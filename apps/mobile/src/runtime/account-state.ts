@@ -13,7 +13,13 @@ import {
 import { DEFAULT_ACCOUNT_CENTER, sameAccountService } from "@ait/client/internal/account-session";
 import { revokeAccountPushNotifications } from "@/push-notifications";
 
-import type { AccountEntry, AccountHost, AccountInfo } from "@ait/client/internal/account-session";
+import type {
+  AccountEntry,
+  AccountHost,
+  AccountInfo,
+  AppStoreTransaction,
+  OnlineServiceMembership,
+} from "@ait/client/internal/account-session";
 export type { AccountHost } from "@ait/client/internal/account-session";
 
 export interface AccountState {
@@ -80,6 +86,21 @@ export async function createShareInvitation(
     return (await invoke("account_share_invite", { center, shareId, recipient })) as string;
   const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
   return manager.createShareInvitation(center, shareId, recipient);
+}
+
+/** Membership never passes account credentials to the UI or native StoreKit adapter. */
+export async function loadOnlineServiceMembership(): Promise<OnlineServiceMembership> {
+  const invoke = getDesktopHost()?.invoke;
+  if (invoke) return (await invoke("account_membership")) as OnlineServiceMembership;
+  const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
+  return manager.getMembership();
+}
+
+export async function verifyAppStoreTransaction(
+  transaction: AppStoreTransaction,
+): Promise<OnlineServiceMembership> {
+  const manager = await getNativeAccount();
+  return manager.verifyAppStoreTransaction(transaction);
 }
 
 let commandTail = Promise.resolve<unknown>(undefined);
