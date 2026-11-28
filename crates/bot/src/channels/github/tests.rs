@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use domain::ChannelId;
 use domain::bot::{Channel, GithubRepositoryBinding, GithubReviewTrigger, TurnContext};
 use hmac::{Hmac, Mac};
@@ -148,14 +146,14 @@ async fn a_signed_push_observes_the_head_without_admitting_a_review() {
     let mut mac = Hmac::<Sha256>::new_from_slice(b"webhook secret").unwrap();
     mac.update(&payload);
     let signature = format!("sha256={:x}", mac.finalize().into_bytes());
+    let verified =
+        super::verify_webhook(&channel, &TestSecret, "delivery-1", &signature, &payload).unwrap();
     let event = super::webhook(
         &channel,
-        &(Arc::new(TestSecret) as Arc<dyn Credentials>),
+        &TestSecret,
         &reqwest::Client::new(),
         "pull_request",
-        "delivery-1",
-        &signature,
-        &payload,
+        &verified,
     )
     .await
     .unwrap();

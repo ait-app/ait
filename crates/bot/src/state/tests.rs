@@ -494,7 +494,7 @@ fn review_status_boards_follow_a_review_and_survive_a_restart() {
 }
 
 #[test]
-fn a_push_outdates_a_running_review_and_a_restart_records_the_uncertain_outcome() {
+fn a_push_cancels_the_old_review_and_keeps_the_outdated_status_after_restart() {
     use domain::bot::review_status::StatusEvent;
 
     let fixture = Fixture::new();
@@ -515,29 +515,114 @@ fn a_push_outdates_a_running_review_and_a_restart_records_the_uncertain_outcome(
     state
         .review_prepared(turn, Ok(OTHER_WORKSPACE.to_owned()))
         .unwrap();
-    assert_eq!(state.ready().unwrap()[0].turn.id, turn);
+    let run = state.ready().unwrap().remove(0);
+    assert_eq!(run.turn.id, turn);
     let board = state.review_status_pending(channel).remove(0);
     let previous = &board.heads[0].head_sha;
     let new = "f".repeat(40);
-    state.review_head_changed(&board.key, &"e".repeat(40), &new);
+    state
+        .review_head_changed(&board.key, &"e".repeat(40), &new)
+        .unwrap();
     assert_eq!(
         state.review_status_pending(channel)[0].revision,
         board.revision
     );
-    state.review_head_changed(&board.key, previous, &new);
-    state.review_head_changed(&board.key, previous, &new);
+    state
+        .review_head_changed(&board.key, previous, &new)
+        .unwrap();
+    state
+        .review_head_changed(&board.key, previous, &new)
+        .unwrap();
     assert_eq!(
         state.review_status_pending(channel)[0].revision,
-        board.revision + 1
+        board.revision + 2
+    );
+    assert!(run.cancel.is_cancelled());
+    assert_eq!(state.turn(turn).unwrap().status, TurnStatus::Cancelled);
+    assert!(state.pending_delivery(channel).unwrap().is_none());
+    state
+        .progress(turn, TurnStatus::Completed, Some("late".to_owned()), None)
+        .unwrap();
+    let mut next = review_input(
+        channel,
+        "new review",
+        GithubReviewTrigger::Mention,
+        OTHER_WORKSPACE,
+    );
+    next.message_id = "new-review".to_owned();
+    next.thread = Some(new.clone());
+    let Some(TurnContext::GithubReview(context)) = &mut next.context else {
+        unreachable!()
+    };
+    context.head_sha = new.clone();
+    let accepted = state.accept(next).unwrap();
+    let next_id: BotTurnId = serde_json::from_value(accepted["turn"]["id"].clone()).unwrap();
+    assert!(state.review_preparations().is_empty());
+    state.finished(run.conversation.id);
+    assert_eq!(state.review_preparations()[0].turn_id, next_id);
+    assert_eq!(
+        state.pending_delivery(channel).unwrap().unwrap().0.status,
+        TurnStatus::Cancelled
     );
     let restarted = fixture.state();
     let boards = restarted.review_status_pending(channel);
     let lines = &boards[0].heads[0].lines;
-    assert!(matches!(lines[lines.len() - 2].event, StatusEvent::Unknown));
+    assert!(matches!(
+        lines[lines.len() - 2].event,
+        StatusEvent::Cancelled
+    ));
     assert_eq!(
         lines.last().unwrap().event,
         StatusEvent::Outdated { head_sha: new }
     );
+}
+
+#[test]
+fn only_the_latest_github_review_waits_for_a_superseded_checkout_to_finish() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    state
+        .execute("bot.setup.request", setup(WORKSPACE))
+        .unwrap();
+    let channel = github_channel(&mut state);
+    let mut accepted = Vec::new();
+    for revision in ["2", "3", "4"] {
+        let mut incoming = review_input(
+            channel,
+            "review",
+            GithubReviewTrigger::Mention,
+            OTHER_WORKSPACE,
+        );
+        let head = revision.repeat(40);
+        incoming.thread = Some(head.clone());
+        incoming.message_id = format!("review-{revision}");
+        let Some(TurnContext::GithubReview(context)) = &mut incoming.context else {
+            unreachable!()
+        };
+        context.head_sha = head;
+        let result = state.accept(incoming).unwrap();
+        let id: BotTurnId = serde_json::from_value(result["turn"]["id"].clone()).unwrap();
+        accepted.push(id);
+        if revision == "2" {
+            assert_eq!(state.review_preparations()[0].turn_id, id);
+        }
+    }
+    assert_eq!(
+        state.turn(accepted[0]).unwrap().status,
+        TurnStatus::Cancelled
+    );
+    assert_eq!(
+        state.turn(accepted[1]).unwrap().status,
+        TurnStatus::Cancelled
+    );
+    assert!(state.review_preparations().is_empty());
+    state
+        .review_prepared(accepted[0], Ok(OTHER_WORKSPACE.to_owned()))
+        .unwrap();
+    assert!(state.ready().unwrap().is_empty());
+    let preparations = state.review_preparations();
+    assert_eq!(preparations.len(), 1);
+    assert_eq!(preparations[0].turn_id, accepted[2]);
 }
 
 #[test]

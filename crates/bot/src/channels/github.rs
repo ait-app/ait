@@ -48,23 +48,37 @@ pub(crate) enum WebhookEvent {
     },
 }
 
-pub(crate) async fn webhook(
+/// A delivery whose raw body has been authenticated for its channel.
+pub(crate) struct VerifiedWebhook(Value);
+
+impl VerifiedWebhook {
+    /// The PR identity shared by pushes, comments and assignments on this channel.
+    pub(crate) fn review_key(&self, channel_id: ChannelId) -> Option<ReviewStatusKey> {
+        let payload = &self.0;
+        let repository = required_text(&payload["repository"], "full_name", 201).ok()?;
+        let pull_number = payload["issue"]["number"]
+            .as_u64()
+            .or_else(|| payload["pull_request"]["number"].as_u64())
+            .or_else(|| payload["number"].as_u64())
+            .filter(|number| *number > 0)?;
+        Some(ReviewStatusKey {
+            channel_id,
+            repository: repository.to_ascii_lowercase(),
+            pull_number,
+        })
+    }
+}
+
+/// Verify the signature before a webhook can observe or update any PR state.
+pub(crate) fn verify_webhook(
     channel: &Channel,
-    credentials: &Arc<dyn Credentials>,
-    client: &reqwest::Client,
-    event: &str,
+    credentials: &dyn Credentials,
     delivery_id: &str,
     signature: &str,
     body: &[u8],
-) -> Result<Option<WebhookEvent>, ErrorCode> {
+) -> Result<VerifiedWebhook, ErrorCode> {
     let ChannelConfig::Github {
-        app_id,
-        private_key_ref,
-        webhook_secret_ref,
-        installation_id,
-        mention,
-        repositories,
-        ..
+        webhook_secret_ref, ..
     } = &channel.config
     else {
         return Err(ErrorCode::InvalidMessage);
@@ -74,7 +88,30 @@ pub(crate) async fn webhook(
     if !model::valid_id(delivery_id) {
         return Err(ErrorCode::InvalidMessage);
     }
-    let payload: Value = serde_json::from_slice(body).map_err(|_| ErrorCode::InvalidMessage)?;
+    serde_json::from_slice(body)
+        .map(VerifiedWebhook)
+        .map_err(|_| ErrorCode::InvalidMessage)
+}
+
+pub(crate) async fn webhook(
+    channel: &Channel,
+    credentials: &dyn Credentials,
+    client: &reqwest::Client,
+    event: &str,
+    verified: &VerifiedWebhook,
+) -> Result<Option<WebhookEvent>, ErrorCode> {
+    let ChannelConfig::Github {
+        app_id,
+        private_key_ref,
+        installation_id,
+        mention,
+        repositories,
+        ..
+    } = &channel.config
+    else {
+        return Err(ErrorCode::InvalidMessage);
+    };
+    let payload = &verified.0;
     if event == "ping" {
         return Ok(None);
     }
@@ -96,7 +133,10 @@ pub(crate) async fn webhook(
         return Ok(None);
     };
     if event == "pull_request" && payload["action"] == "synchronize" {
-        return head_changed(channel.id, repository, &payload).map(Some);
+        let key = verified
+            .review_key(channel.id)
+            .ok_or(ErrorCode::InvalidMessage)?;
+        return head_changed(key, payload).map(Some);
     }
     let sender = required_text(&payload["sender"], "login", 100)?;
     if sender.eq_ignore_ascii_case(mention)
@@ -105,25 +145,20 @@ pub(crate) async fn webhook(
     {
         return Ok(None);
     }
-    let trigger = trigger(event, &payload, mention)?;
+    let trigger = trigger(event, payload, mention)?;
     let Some((trigger, mandate, comment_id)) = trigger else {
         return Ok(None);
     };
-    let pull_number = payload["issue"]["number"]
-        .as_u64()
-        .or_else(|| payload["pull_request"]["number"].as_u64())
-        .filter(|number| *number > 0)
-        .ok_or(ErrorCode::InvalidMessage)?;
-    let pull = if event == "pull_request" {
-        payload["pull_request"].clone()
-    } else {
-        let key = credentials.resolve_key(private_key_ref)?;
-        // A rate limit answers `resource_exhausted`, which the center retries.
-        GithubClient::new(client.clone())
-            .pull(app_id, installation_id, &key, repository, pull_number)
-            .await
-            .map_err(Failure::code)?
-    };
+    let pull_number = verified
+        .review_key(channel.id)
+        .ok_or(ErrorCode::InvalidMessage)?
+        .pull_number;
+    // A delayed assignment can contain an older head. All triggers review GitHub's current head.
+    let key = credentials.resolve_key(private_key_ref)?;
+    let pull = GithubClient::new(client.clone())
+        .pull(app_id, installation_id, &key, repository, pull_number)
+        .await
+        .map_err(Failure::code)?;
     let context = review_context(
         binding,
         repository,
@@ -144,21 +179,9 @@ pub(crate) async fn webhook(
     )))))
 }
 
-fn head_changed(
-    channel_id: ChannelId,
-    repository: &str,
-    payload: &Value,
-) -> Result<WebhookEvent, ErrorCode> {
-    let pull_number = payload["number"]
-        .as_u64()
-        .filter(|number| *number > 0)
-        .ok_or(ErrorCode::InvalidMessage)?;
+fn head_changed(key: ReviewStatusKey, payload: &Value) -> Result<WebhookEvent, ErrorCode> {
     Ok(WebhookEvent::HeadChanged {
-        key: ReviewStatusKey {
-            channel_id,
-            repository: repository.to_ascii_lowercase(),
-            pull_number,
-        },
+        key,
         before: object_name(required_text(payload, "before", 64)?)?,
         after: object_name(required_text(payload, "after", 64)?)?,
     })
@@ -194,7 +217,7 @@ pub(super) async fn run(
     let github = GithubClient::new(client);
     let publishing = deliver(&bots, channel.id, cancel, |turn, _conversation| {
         let (github, app, bots) = (github.clone(), app.clone(), bots.clone());
-        async move { publish(&bots, &github, &app, &turn).await }
+        async move { publish(&bots, &github, &app, channel.id, &turn).await }
     });
     let showing = show_status(
         &bots,
@@ -224,11 +247,42 @@ async fn publish(
     bots: &Bots,
     github: &GithubClient,
     app: &App,
+    channel: ChannelId,
     turn: &domain::bot::Turn,
 ) -> Result<(), ErrorCode> {
-    let workspace = review_workspace(turn)?;
+    let Some(TurnContext::GithubReview(context)) = &turn.context else {
+        return Err(ErrorCode::BotIo);
+    };
     let published = GithubClient::retrying(
-        || github.submit(&app.id, &app.installation, &app.key, turn),
+        || async {
+            if turn.status == domain::bot::TurnStatus::Completed {
+                let pull = github
+                    .pull(
+                        &app.id,
+                        &app.installation,
+                        &app.key,
+                        &context.repository,
+                        context.pull_number,
+                    )
+                    .await?;
+                let head = pull["head"]["sha"].as_str().ok_or(Failure::Final)?;
+                let head = object_name(head).map_err(|_| Failure::Final)?;
+                if head != context.head_sha {
+                    let key = ReviewStatusKey {
+                        channel_id: channel,
+                        repository: context.repository.clone(),
+                        pull_number: context.pull_number,
+                    };
+                    bots.review_head_changed(key, context.head_sha.clone(), head)
+                        .await
+                        .map_err(|_| Failure::Final)?;
+                    return Ok(None);
+                }
+            }
+            github
+                .submit(&app.id, &app.installation, &app.key, turn)
+                .await
+        },
         |wait| {
             let event = StatusEvent::RateLimited {
                 wait_seconds: wait.as_secs(),
@@ -249,7 +303,7 @@ async fn publish(
         };
         let _ = bots.review_status_event(turn.id, event).await;
     }
-    let _ = bots.archive_review(workspace).await;
+    let _ = bots.archive_review(context.workspace_id.clone()).await;
     Ok(())
 }
 
@@ -599,13 +653,6 @@ fn fallback_body(report: &ReviewReport, context: &GithubReviewContext) -> String
 
 fn short_sha(sha: &str) -> &str {
     sha.get(..12).unwrap_or(sha)
-}
-
-fn review_workspace(turn: &domain::bot::Turn) -> Result<String, ErrorCode> {
-    match turn.context.as_ref() {
-        Some(TurnContext::GithubReview(context)) => Ok(context.workspace_id.clone()),
-        None => Err(ErrorCode::BotIo),
-    }
 }
 
 #[cfg(test)]

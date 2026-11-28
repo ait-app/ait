@@ -20,7 +20,8 @@ paths:
 
 - 状态：Accepted
 - 日期：2026-11-11
-- 后续修订：[ADR-322](adr-322-github-app-credential-setup.md) 支持导入 PEM 和发现仓库的安装。
+- 后续修订：[ADR-322](adr-322-github-app-credential-setup.md) 支持导入 PEM 和发现仓库的安装；
+  [ADR-323](adr-323-latest-github-review.md) 规定只运行最新 head 的审阅。
 
 ## 背景
 

@@ -152,7 +152,8 @@ impl State {
                 .ok_or(ErrorCode::BotIo)?
                 .clone();
             if receipt_context(&self.turn(*id)?).is_some()
-                && conversation.execution_workspace_id.is_none()
+                && (conversation.execution_workspace_id.is_none()
+                    || self.review_busy(&conversation))
             {
                 continue;
             }
@@ -293,7 +294,7 @@ impl State {
             let Some(conversation) = self.conversations.get(&turn.conversation_id) else {
                 continue;
             };
-            if conversation.execution_workspace_id.is_some() {
+            if conversation.execution_workspace_id.is_some() || self.review_busy(conversation) {
                 continue;
             }
             self.preparing.insert(id);
@@ -313,6 +314,9 @@ impl State {
     ) -> Result<(), ErrorCode> {
         self.preparing.remove(&turn_id);
         let turn = self.turn(turn_id)?;
+        if turn.status != TurnStatus::Queued {
+            return Ok(());
+        }
         let mut conversation = self
             .conversations
             .get(&turn.conversation_id)
@@ -490,7 +494,16 @@ impl State {
         }
         self.outbox
             .get(&channel)
-            .and_then(|outbox| outbox.first_key_value())
+            .and_then(|outbox| {
+                outbox.iter().find(|(key, id)| {
+                    let cancelled = self
+                        .receipts
+                        .get(id)
+                        .is_some_and(|receipt| receipt.status == TurnStatus::Cancelled);
+                    !cancelled
+                        || (!self.running.contains_key(&key.0) && !self.preparing.contains(id))
+                })
+            })
             .map(|(key, id)| {
                 let conversation = self.conversations.get(&key.0).ok_or(ErrorCode::BotIo)?;
                 Ok((self.turn(*id)?, conversation.clone()))

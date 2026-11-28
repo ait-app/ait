@@ -9,6 +9,33 @@ use crate::service::{Bots, Notified};
 use crate::test_support::{Fixture, OTHER_WORKSPACE, WORKSPACE, setup};
 
 #[tokio::test]
+async fn github_head_lookup_and_admission_are_serialized_only_for_the_same_pr() {
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    let key = domain::bot::review_status::ReviewStatusKey {
+        channel_id: domain::ChannelId::generate(),
+        repository: "owner/repository".to_owned(),
+        pull_number: 7,
+    };
+    let first = bots.lock_github_admission(key.clone()).await;
+
+    let waiting = bots.lock_github_admission(key.clone());
+    tokio::pin!(waiting);
+    assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+
+    let other_pr = domain::bot::review_status::ReviewStatusKey {
+        pull_number: 8,
+        ..key
+    };
+    let independent = bots.lock_github_admission(other_pr);
+    tokio::pin!(independent);
+    assert!(futures_util::poll!(independent.as_mut()).is_ready());
+    drop(first);
+    let _guard = waiting.await;
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn provider_failures_stay_durable_while_restart_recovers_later_inputs() {
     for (status, expected) in [
         (json!({"status":"error"}), "failed"),

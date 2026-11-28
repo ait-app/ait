@@ -76,9 +76,9 @@ Provider 无法接受所需工具配置时，审阅会话无法启动。
 对于私有仓库，daemon 运行账号必须同时能调用已登录的 `gh` 和认证 Git remote。
 使用 HTTPS remote 时，可通过 `gh auth setup-git` 为该账号配置 Git 凭据助手。
 
-Bot 固定事件中的 base/head SHA，创建临时 worktree，返回 summary 与 inline findings，成功投递
-后归档 worktree。同一 `repository + PR + head SHA` 在同一 Channel 只执行一次；push 新提交后
-head SHA 改变，可再次触发。base 分支在接纳后继续前进时，只要冻结的 base 仍在 base 分支历史中，
+Bot 在接纳请求时从 GitHub 查询当前 base/head SHA，创建临时 worktree，返回 summary 与 inline findings，
+完成后归档 worktree。同一 `repository + PR + head SHA` 在同一 Channel 只执行一次。每个 PR 只保留
+最新提交的审阅任务。推送新提交后，旧任务取消，新任务由评论或指派触发。base 分支在接纳后继续前进时，只要冻结的 base 仍在 base 分支历史中，
 就按接纳时的 `base...head` 审阅。head 必须与接纳时完全一致。
 
 Bot 以带 inline finding 的 PR review 发布已确认的结果。无法读取冻结 diff、无法解析审阅结果或投递结果
@@ -94,8 +94,8 @@ installation token 缓存 55 分钟。
 ## 状态评论
 
 Bot 在 PR 上创建一条状态评论。每个提交有一段，每次变化追加一行，包含 emoji 和 UTC 时间。
-已有状态行全部保留，失效时加删除线。推送新提交时，旧提交追加 ⏭️ 已过期，正在运行的审阅仍可
-完成，并将结果发布到原提交。
+已有状态行全部保留，失效时加删除线。推送新提交时，旧提交追加 ⏭️ 已过期。发布前会重新检查 PR
+的 head，以免过期结果被发到 GitHub。
 
 状态包括 📥 已请求、⏳ 已排队、📦 准备检出、🔍 审阅中、⏸️ 限流重试、✅ 已发布、❌ 失败、
 ⚠️ 结果无法确认和 🚫 已取消。发布时显示各级别的问题数量，以及 GitHub 返回的 review 链接。

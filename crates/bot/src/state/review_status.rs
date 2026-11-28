@@ -4,11 +4,11 @@
 //! one comment and reports what it wrote. A board that fails to save stays in memory and is
 //! retried with the next change, so a status problem never stops a review.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Utc;
 use domain::bot::review_status::{ReviewStatus, ReviewStatusKey, ReviewStatusPage, StatusEvent};
-use domain::bot::{ChannelConfig, DeliveryStatus, Turn, TurnContext, TurnStatus};
+use domain::bot::{ChannelConfig, Conversation, DeliveryStatus, Turn, TurnContext, TurnStatus};
 use domain::{BotTurnId, ChannelId};
 use model::ErrorCode;
 use model::bot::Store;
@@ -98,19 +98,118 @@ impl State {
     }
 
     /// Apply a verified PR update without admitting another review.
-    pub(crate) fn review_head_changed(&mut self, key: &ReviewStatusKey, before: &str, after: &str) {
-        if let Some(status) = self.review_status.get_mut(key)
-            && status
+    pub(crate) fn review_head_changed(
+        &mut self,
+        key: &ReviewStatusKey,
+        before: &str,
+        after: &str,
+    ) -> Result<(), ErrorCode> {
+        let Some(status) = self.review_status.get(key) else {
+            return Ok(());
+        };
+        if before == after
+            || status
                 .heads
                 .last()
-                .is_some_and(|head| head.head_sha == before)
+                .is_none_or(|head| head.head_sha != before)
         {
+            return Ok(());
+        }
+        self.supersede_reviews(key, after)?;
+        if let Some(status) = self.review_status.get_mut(key) {
             let revision = status.revision;
             status.observe_head(after, &Utc::now().to_rfc3339());
             if status.revision != revision {
                 let _ = self.store.save_review_status(status);
             }
         }
+        Ok(())
+    }
+
+    /// Stop reviews of earlier revisions before admitting work for a new head.
+    pub(super) fn supersede_reviews(
+        &mut self,
+        key: &ReviewStatusKey,
+        head: &str,
+    ) -> Result<(), ErrorCode> {
+        let running = self.running.keys().filter_map(|id| {
+            self.order
+                .range((*id, 0)..=(*id, u64::MAX))
+                .next_back()
+                .map(|(_, turn)| *turn)
+        });
+        let candidates: BTreeSet<_> = self.pending.values().copied().chain(running).collect();
+        for id in candidates {
+            let Some(receipt) = self.receipts.get(&id) else {
+                continue;
+            };
+            if !matches!(
+                receipt.status,
+                TurnStatus::Queued
+                    | TurnStatus::Sending
+                    | TurnStatus::Running
+                    | TurnStatus::NeedsApproval
+            ) || self
+                .conversations
+                .get(&receipt.conversation)
+                .is_none_or(|c| c.channel_id != key.channel_id)
+            {
+                continue;
+            }
+            let turn = self.turn(id)?;
+            if self
+                .review_key(&turn)
+                .is_some_and(|(current, revision)| &current == key && revision != head)
+            {
+                self.progress(turn.id, TurnStatus::Cancelled, None, None)?;
+                if let Some(cancel) = self.running.get(&turn.conversation_id) {
+                    cancel.cancel();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a review of this pull request is still preparing or releases its native session.
+    pub(super) fn review_busy(&self, conversation: &Conversation) -> bool {
+        self.running
+            .keys()
+            .copied()
+            .chain(
+                self.preparing
+                    .iter()
+                    .filter_map(|id| self.receipts.get(id).map(|turn| turn.conversation)),
+            )
+            .filter_map(|id| self.conversations.get(&id))
+            .any(|other| {
+                other.channel_id == conversation.channel_id && other.peer == conversation.peer
+            })
+    }
+
+    /// Cancel queued revisions superseded before this daemon restarted.
+    pub(super) fn recover_superseded_reviews(&mut self) -> Result<(), ErrorCode> {
+        let pending = self.pending.values().copied().collect::<Vec<_>>();
+        for id in pending {
+            let turn = self.turn(id)?;
+            let Some((key, head)) = self.review_key(&turn) else {
+                continue;
+            };
+            let Some(latest) = self
+                .review_status
+                .get(&key)
+                .and_then(|status| status.heads.last())
+            else {
+                continue;
+            };
+            let current = match latest.lines.last().map(|line| &line.event) {
+                Some(StatusEvent::Outdated { head_sha }) => head_sha,
+                _ => &latest.head_sha,
+            };
+            if *current != head {
+                self.progress(id, TurnStatus::Cancelled, None, None)?;
+            }
+        }
+        Ok(())
     }
 
     /// A review of the same head was asked for again by the user of `turn`'s new request.

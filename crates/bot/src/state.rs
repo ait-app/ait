@@ -178,6 +178,7 @@ impl State {
             released_github: Vec::new(),
         };
         state.load_turns(now)?;
+        state.recover_superseded_reviews()?;
         for (bot, id) in &state.catalog.contexts {
             let context = state.conversation(*bot, *id)?;
             if context.channel_id != state.bot(*bot)?.builtin_channel_id
@@ -491,13 +492,15 @@ impl State {
             .ok_or(ErrorCode::BotIo)?
             .channel_id;
         let outbox = self.outbox.entry(channel).or_default();
-        // A review that failed or whose outcome is unknown still tells its pull request.
-        let github_failure = matches!(turn.status, TurnStatus::Failed | TurnStatus::Uncertain)
-            && matches!(
-                turn.context,
-                Some(domain::bot::TurnContext::GithubReview(_))
-            );
-        if (turn.status == TurnStatus::Completed || github_failure)
+        // A cancelled review still needs its checkout archived after the worker stops.
+        let github_finished = matches!(
+            turn.status,
+            TurnStatus::Failed | TurnStatus::Uncertain | TurnStatus::Cancelled
+        ) && matches!(
+            turn.context,
+            Some(domain::bot::TurnContext::GithubReview(_))
+        );
+        if (turn.status == TurnStatus::Completed || github_finished)
             && turn.delivery == DeliveryStatus::Pending
         {
             outbox.insert((turn.conversation_id, turn.sequence), turn.id);

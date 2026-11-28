@@ -1,4 +1,5 @@
-use domain::bot::{ChannelConfig, Conversation, Turn, TurnStatus};
+use domain::bot::review_status::ReviewStatusKey;
+use domain::bot::{ChannelConfig, Conversation, Turn, TurnContext, TurnStatus};
 use domain::{BotTurnId, ChannelId, ConversationId};
 use model::ErrorCode;
 use serde_json::{Value, json};
@@ -170,6 +171,14 @@ impl State {
             return Ok(json!({"turn":turn,"accepted":true,"duplicate":true}));
         }
         let conversation = self.route(&incoming)?;
+        if let Some(TurnContext::GithubReview(context)) = &incoming.context {
+            let key = ReviewStatusKey {
+                channel_id: incoming.channel_id,
+                repository: context.repository.clone(),
+                pull_number: context.pull_number,
+            };
+            self.supersede_reviews(&key, &context.head_sha)?;
+        }
         if self.backlog_full()
             || self
                 .pending
@@ -416,15 +425,9 @@ impl State {
 
 /// Whether `incoming` asks for the same review differently from `existing`: another trigger,
 /// user or comment. A redelivery of the same event asks nothing new.
-fn another_request(
-    existing: Option<&domain::bot::TurnContext>,
-    incoming: Option<&domain::bot::TurnContext>,
-) -> bool {
+fn another_request(existing: Option<&TurnContext>, incoming: Option<&TurnContext>) -> bool {
     match (existing, incoming) {
-        (
-            Some(domain::bot::TurnContext::GithubReview(existing)),
-            Some(domain::bot::TurnContext::GithubReview(incoming)),
-        ) => {
+        (Some(TurnContext::GithubReview(existing)), Some(TurnContext::GithubReview(incoming))) => {
             (
                 existing.trigger,
                 &existing.trigger_user,
@@ -439,15 +442,9 @@ fn another_request(
     }
 }
 
-fn same_github_review(
-    existing: Option<&domain::bot::TurnContext>,
-    incoming: Option<&domain::bot::TurnContext>,
-) -> bool {
+fn same_github_review(existing: Option<&TurnContext>, incoming: Option<&TurnContext>) -> bool {
     match (existing, incoming) {
-        (
-            Some(domain::bot::TurnContext::GithubReview(existing)),
-            Some(domain::bot::TurnContext::GithubReview(incoming)),
-        ) => {
+        (Some(TurnContext::GithubReview(existing)), Some(TurnContext::GithubReview(incoming))) => {
             existing.repository == incoming.repository
                 && existing.pull_number == incoming.pull_number
                 && existing.head_sha == incoming.head_sha
