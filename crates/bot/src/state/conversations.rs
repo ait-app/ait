@@ -125,7 +125,7 @@ impl State {
             result => result,
         }
     }
-    pub(crate) fn accept(&mut self, incoming: Incoming) -> Result<Value, ErrorCode> {
+    pub(crate) fn accept(&mut self, mut incoming: Incoming) -> Result<Value, ErrorCode> {
         self.ensure_writable()?;
         if !model::valid_id(&incoming.message_id)
             || incoming.text.trim().is_empty()
@@ -144,6 +144,7 @@ impl State {
         {
             return Err(ErrorCode::InvalidMessage);
         }
+        self.route_restored_review(&mut incoming)?;
         if let Some(id) = self
             .inputs
             .get(&(incoming.channel_id, incoming.message_id.clone()))
@@ -165,8 +166,11 @@ impl State {
             {
                 return Err(ErrorCode::IdempotencyConflict);
             }
-            if same_review && another_request(turn.context.as_ref(), incoming.context.as_ref()) {
-                self.review_requested_again(&turn, incoming.context.as_ref());
+            if same_review && let Some((key, head)) = self.review_key(&turn) {
+                self.observe_review_head(&key, &head)?;
+                if another_request(turn.context.as_ref(), incoming.context.as_ref()) {
+                    self.review_requested_again(&turn, incoming.context.as_ref());
+                }
             }
             return Ok(json!({"turn":turn,"accepted":true,"duplicate":true}));
         }
@@ -177,7 +181,7 @@ impl State {
                 repository: context.repository.clone(),
                 pull_number: context.pull_number,
             };
-            self.supersede_reviews(&key, &context.head_sha)?;
+            self.observe_review_head(&key, &context.head_sha)?;
         }
         if self.backlog_full()
             || self
@@ -202,6 +206,30 @@ impl State {
         self.enqueue(conversation, &turn)?;
         Ok(json!({"turn":turn,"accepted":true,"duplicate":false}))
     }
+    // A force-push can restore a SHA whose review was cancelled. Give the renewed
+    // request a different conversation, and still deduplicate requests for that attempt.
+    fn route_restored_review(&self, incoming: &mut Incoming) -> Result<(), ErrorCode> {
+        let Some(TurnContext::GithubReview(context)) = incoming.context.as_ref() else {
+            return Ok(());
+        };
+        let original = incoming.message_id.clone();
+        while let Some(id) = self
+            .inputs
+            .get(&(incoming.channel_id, incoming.message_id.clone()))
+        {
+            let turn = self.turn(*id)?;
+            if turn.status != TurnStatus::Cancelled
+                || turn.error.as_deref() != Some(super::review_status::SUPERSEDED_REVIEW)
+                || !same_github_review(turn.context.as_ref(), incoming.context.as_ref())
+            {
+                break;
+            }
+            incoming.message_id = format!("{original}:{id}");
+            incoming.thread = Some(format!("{}:{id}", context.head_sha));
+        }
+        Ok(())
+    }
+
     /// Commit `turn`, queued at `conversation`'s next sequence, and index it under its
     /// channel message id.
     pub(super) fn enqueue(

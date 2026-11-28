@@ -123,8 +123,8 @@ export const bots = {
     addRepository: "添加仓库",
     removeRepository: "移除",
     triggers: "Review 触发方式",
-    statusLanguage: "状态评论语言",
-    statusLanguageHint: "Bot 会在每个 PR 上维护一条状态评论，并把 review 的每一步追加进去。",
+    statusLanguage: "审阅语言",
+    statusLanguageHint: "用于状态评论、审阅摘要和行内评论。",
     statusLanguageNames: {
       en: "English",
       "zh-cn": "简体中文",

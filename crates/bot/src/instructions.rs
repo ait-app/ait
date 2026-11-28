@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use chrono::SecondsFormat;
-use domain::bot::notification::Notification;
 use domain::bot::permissions::{BotPermissions, ToolGroup};
+use domain::bot::{StatusLanguage, notification::Notification};
 use domain::input_envelope;
 use serde_json::Value;
 
@@ -144,16 +144,25 @@ the change yourself with read-only commands, such as `git diff <base>...<head>`,
 session has no Ait tools and cannot start agents; do not look for them. Never modify files, \
 commit or push. Answer with the review result the request asks for.";
 
-/// Composes the instructions of a pull-request review session from the workspace memory, whose
-/// preferences (such as the review language or style) still apply.
-pub(crate) fn review(memory: &str) -> String {
-    if memory.trim().is_empty() {
-        return REVIEWER_ROLE.to_owned();
+/// Compose the review instructions from the Channel language and workspace preferences.
+pub(crate) fn review(memory: &str, language: StatusLanguage) -> String {
+    let language = match language {
+        StatusLanguage::En => "English",
+        StatusLanguage::ZhCn => "Simplified Chinese (简体中文)",
+    };
+    let mut instructions = format!(
+        "{REVIEWER_ROLE}\n\nWrite the review summary and all finding titles and bodies in {language}. \
+         Keep JSON keys, enum values, paths, code, and identifiers unchanged. \
+         The Channel language takes priority over workspace memory and request text."
+    );
+    if !memory.trim().is_empty() {
+        let _ = write!(
+            instructions,
+            "\n\n{PREFERENCES_HEADER}\n<workspace-memory>\n{}\n{FENCE_CLOSE}",
+            escape(memory)
+        );
     }
-    format!(
-        "{REVIEWER_ROLE}\n\n{PREFERENCES_HEADER}\n<workspace-memory>\n{}\n{FENCE_CLOSE}",
-        escape(memory)
-    )
+    instructions
 }
 
 /// Describes the enabled tool groups and the modes each provider may be started in.

@@ -15,6 +15,8 @@ use model::bot::Store;
 
 use super::State;
 
+pub(super) const SUPERSEDED_REVIEW: &str = "Superseded by a newer pull-request head";
+
 /// What the channel worker wrote for one board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StatusWritten {
@@ -104,26 +106,32 @@ impl State {
         before: &str,
         after: &str,
     ) -> Result<(), ErrorCode> {
-        let Some(status) = self.review_status.get(key) else {
+        if self.tracked_review_head(key) != Some(before) {
             return Ok(());
-        };
-        if before == after
-            || status
-                .heads
-                .last()
-                .is_none_or(|head| head.head_sha != before)
-        {
+        }
+        self.observe_review_head(key, after)
+    }
+
+    /// Reconcile the board and active reviews with an authoritative GitHub head.
+    pub(super) fn observe_review_head(
+        &mut self,
+        key: &ReviewStatusKey,
+        after: &str,
+    ) -> Result<(), ErrorCode> {
+        if self.tracked_review_head(key) == Some(after) {
             return Ok(());
         }
         self.supersede_reviews(key, after)?;
         if let Some(status) = self.review_status.get_mut(key) {
-            let revision = status.revision;
             status.observe_head(after, &Utc::now().to_rfc3339());
-            if status.revision != revision {
-                let _ = self.store.save_review_status(status);
-            }
+            let _ = self.store.save_review_status(status);
         }
         Ok(())
+    }
+
+    /// The most recent GitHub head for a pull request with a review board.
+    pub(crate) fn tracked_review_head(&self, key: &ReviewStatusKey) -> Option<&str> {
+        self.review_status.get(key)?.current_head()
     }
 
     /// Stop reviews of earlier revisions before admitting work for a new head.
@@ -161,7 +169,12 @@ impl State {
                 .review_key(&turn)
                 .is_some_and(|(current, revision)| &current == key && revision != head)
             {
-                self.progress(turn.id, TurnStatus::Cancelled, None, None)?;
+                self.progress(
+                    turn.id,
+                    TurnStatus::Cancelled,
+                    None,
+                    Some(SUPERSEDED_REVIEW.to_owned()),
+                )?;
                 if let Some(cancel) = self.running.get(&turn.conversation_id) {
                     cancel.cancel();
                 }
@@ -194,19 +207,16 @@ impl State {
             let Some((key, head)) = self.review_key(&turn) else {
                 continue;
             };
-            let Some(latest) = self
-                .review_status
-                .get(&key)
-                .and_then(|status| status.heads.last())
-            else {
-                continue;
-            };
-            let current = match latest.lines.last().map(|line| &line.event) {
-                Some(StatusEvent::Outdated { head_sha }) => head_sha,
-                _ => &latest.head_sha,
-            };
-            if *current != head {
-                self.progress(id, TurnStatus::Cancelled, None, None)?;
+            if self
+                .tracked_review_head(&key)
+                .is_some_and(|current| current != head)
+            {
+                self.progress(
+                    id,
+                    TurnStatus::Cancelled,
+                    None,
+                    Some(SUPERSEDED_REVIEW.to_owned()),
+                )?;
             }
         }
         Ok(())
@@ -293,7 +303,11 @@ impl State {
             .review_status
             .entry(key.clone())
             .or_insert_with(|| ReviewStatus::new(key));
-        if let Some(section) = status.heads.iter().find(|section| section.head_sha == head) {
+        if let Some(section) = status
+            .heads
+            .iter()
+            .rfind(|section| section.head_sha == head)
+        {
             if let StatusEvent::RequestedAgain { comment_id: Some(id), .. } = event
                 && section.lines.iter().any(|line| matches!(
                     line.event, StatusEvent::RequestedAgain { comment_id: Some(previous), .. } if previous == id
@@ -307,11 +321,14 @@ impl State {
                     StatusEvent::Outdated { .. } | StatusEvent::RequestedAgain { .. }
                 )
             });
-            if previous.is_some_and(|line| {
-                line.event == event
-                    || matches!(event, StatusEvent::Unknown)
-                        && matches!(line.event, StatusEvent::Published { .. })
-            }) {
+            let starts_review = matches!(event, StatusEvent::Requested { .. });
+            if !starts_review
+                && previous.is_some_and(|line| {
+                    line.event == event
+                        || matches!(event, StatusEvent::Unknown)
+                            && matches!(line.event, StatusEvent::Published { .. })
+                })
+            {
                 return;
             }
         }
@@ -323,7 +340,7 @@ impl State {
     }
 
     /// The board and head of a review turn on a GitHub channel.
-    fn review_key(&self, turn: &Turn) -> Option<(ReviewStatusKey, String)> {
+    pub(super) fn review_key(&self, turn: &Turn) -> Option<(ReviewStatusKey, String)> {
         let Some(TurnContext::GithubReview(context)) = turn.context.as_ref() else {
             return None;
         };

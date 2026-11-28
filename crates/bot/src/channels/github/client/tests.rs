@@ -14,7 +14,7 @@ use domain::{BotTurnId, ConversationId};
 use secrecy::SecretString;
 use serde_json::{Value, json};
 
-use super::{Board, Failure, GithubClient, Published};
+use super::{Board, Failure, GithubClient, Published, Submission};
 use crate::state::StatusWritten;
 use domain::bot::StatusLanguage;
 use domain::bot::review_status::{ReviewStatus, ReviewStatusKey, StatusEvent};
@@ -47,6 +47,10 @@ impl FakeGithub {
             .unwrap()
             .push_back((status, Vec::new(), Some(body)));
         self
+    }
+
+    fn head(&self, sha: &str) -> &Self {
+        self.reply_with(200, json!({"head":{"sha":sha}}))
     }
 
     fn requests(&self) -> Vec<String> {
@@ -164,14 +168,21 @@ fn review_turn(status: TurnStatus) -> Turn {
     }
 }
 
-async fn submit(client: &GithubClient, turn: &Turn) -> Result<Option<Published>, Failure> {
+async fn submit(client: &GithubClient, turn: &Turn) -> Result<Option<Submission>, Failure> {
     client
-        .submit("1", INSTALLATION, &SecretString::from("not a key"), turn)
+        .submit(
+            "1",
+            INSTALLATION,
+            &SecretString::from("not a key"),
+            turn,
+            StatusLanguage::En,
+        )
         .await
 }
 
 async fn no_wait(_: std::time::Duration) {}
 
+const PULL: &str = "/repos/owner/repository/pulls/7";
 const REVIEWS: &str = "/repos/owner/repository/pulls/7/reviews";
 const COMMENTS: &str = "/repos/owner/repository/issues/7/comments";
 
@@ -179,8 +190,11 @@ const COMMENTS: &str = "/repos/owner/repository/issues/7/comments";
 async fn a_rate_limited_review_is_posted_once_after_github_lets_it_through() {
     let github = FakeGithub::default();
     github
+        .head(&"2".repeat(40))
         .reply(429, &[("retry-after", "0".to_owned())])
-        .reply(403, &[("retry-after", "0".to_owned())]);
+        .head(&"2".repeat(40))
+        .reply(403, &[("retry-after", "0".to_owned())])
+        .head(&"2".repeat(40));
     let client = github.start().await;
     let turn = review_turn(TurnStatus::Completed);
     let published = GithubClient::retrying(|| submit(&client, &turn), no_wait)
@@ -189,32 +203,120 @@ async fn a_rate_limited_review_is_posted_once_after_github_lets_it_through() {
         .unwrap();
     assert_eq!(
         published,
-        Published {
+        Submission::Published(Published {
             high: 1,
             medium: 0,
             low: 0,
             url: Some("https://github.com/owner/repository/pull/7#review-1".to_owned()),
-        }
+        })
     );
     // The cached token served every attempt; only the third review was accepted.
-    assert_eq!(github.paths(), [REVIEWS, REVIEWS, REVIEWS]);
-    assert_eq!(github.body(2)["comments"][0]["path"], "src/lib.rs");
-    assert_eq!(github.body(2)["commit_id"], "2".repeat(40));
+    assert_eq!(
+        github.paths(),
+        [PULL, REVIEWS, PULL, REVIEWS, PULL, REVIEWS]
+    );
+    assert_eq!(github.body(5)["comments"][0]["path"], "src/lib.rs");
+    assert_eq!(github.body(5)["commit_id"], "2".repeat(40));
 }
 
 #[tokio::test]
 async fn an_invalid_review_moves_its_findings_into_the_body_then_into_a_comment() {
     let github = FakeGithub::default();
-    github.reply(422, &[]).reply(422, &[]);
+    let head = "2".repeat(40);
+    github
+        .head(&head)
+        .reply(422, &[])
+        .head(&head)
+        .reply(422, &[])
+        .head(&head);
     let client = github.start().await;
     submit(&client, &review_turn(TurnStatus::Completed))
         .await
         .unwrap();
-    assert_eq!(github.paths(), [REVIEWS, REVIEWS, COMMENTS]);
-    assert_eq!(github.body(1)["comments"], json!([]));
-    let fallback = github.body(1)["body"].as_str().unwrap().to_owned();
+    assert_eq!(
+        github.paths(),
+        [PULL, REVIEWS, PULL, REVIEWS, PULL, COMMENTS]
+    );
+    assert_eq!(github.body(3)["comments"], json!([]));
+    let fallback = github.body(3)["body"].as_str().unwrap().to_owned();
     assert!(fallback.contains("Unchecked index"), "{fallback}");
-    assert_eq!(github.body(2)["body"], fallback);
+    assert_eq!(github.body(5)["body"], fallback);
+}
+
+#[tokio::test]
+async fn every_fallback_checks_the_head_before_posting() {
+    let old = "2".repeat(40);
+    let new = "3".repeat(40);
+    for attempts in [1, 2] {
+        let github = FakeGithub::default();
+        for _ in 0..attempts {
+            github.head(&old).reply(422, &[]);
+        }
+        github.head(&new);
+        let client = github.start().await;
+        assert_eq!(
+            submit(&client, &review_turn(TurnStatus::Completed)).await,
+            Ok(Some(Submission::Outdated(new.clone())))
+        );
+        assert_eq!(github.paths().last().unwrap(), PULL);
+        assert_eq!(github.requests().len(), attempts * 2 + 1);
+    }
+}
+
+#[tokio::test]
+async fn a_transient_head_lookup_failure_can_be_retried_without_posting() {
+    let github = FakeGithub::default();
+    github.reply(503, &[]).head(&"2".repeat(40));
+    let client = github.start().await;
+    let turn = review_turn(TurnStatus::Completed);
+    assert!(matches!(
+        submit(&client, &turn).await,
+        Err(Failure::Later(_))
+    ));
+    assert_eq!(github.paths(), [PULL]);
+    assert!(matches!(
+        submit(&client, &turn).await,
+        Ok(Some(Submission::Published(_)))
+    ));
+    assert_eq!(github.paths(), [PULL, PULL, REVIEWS]);
+}
+
+#[tokio::test]
+async fn chinese_reviews_localize_inline_and_fallback_markdown() {
+    let github = FakeGithub::default();
+    let sha = "2".repeat(40);
+    github.head(&sha).reply(422, &[]).head(&sha);
+    let client = github.start().await;
+    let mut turn = review_turn(TurnStatus::Completed);
+    turn.reply = Some(
+        json!({"summary":"发现一处问题","findings":[{"path":"src/lib.rs","line":3,
+        "side":"RIGHT","severity":"high","title":"索引越界","body":"可能会崩溃。"}]})
+        .to_string(),
+    );
+    client
+        .submit(
+            "1",
+            INSTALLATION,
+            &SecretString::from("not a key"),
+            &turn,
+            StatusLanguage::ZhCn,
+        )
+        .await
+        .unwrap();
+    let review = github.body(1);
+    assert!(review["body"].as_str().unwrap().contains("发现一处问题"));
+    assert!(review["body"].as_str().unwrap().contains("已审阅"));
+    let inline = &review["comments"][0];
+    assert_eq!(inline["path"], "src/lib.rs");
+    assert_eq!(inline["side"], "RIGHT");
+    assert_eq!(inline["body"], "**高: 索引越界**\n\n可能会崩溃。");
+    let fallback = github.body(3);
+    assert!(
+        fallback["body"]
+            .as_str()
+            .unwrap()
+            .contains("`src/lib.rs` 第 3 行")
+    );
 }
 
 #[tokio::test]
@@ -250,7 +352,12 @@ async fn a_review_that_did_not_complete_posts_nothing_of_its_own() {
 #[tokio::test]
 async fn errors_whose_effect_is_unknown_are_not_repeated() {
     let github = FakeGithub::default();
-    github.reply(502, &[]).reply(403, &[]);
+    let head = "2".repeat(40);
+    github
+        .head(&head)
+        .reply(502, &[])
+        .head(&head)
+        .reply(403, &[]);
     let client = github.start().await;
     let turn = review_turn(TurnStatus::Completed);
     assert_eq!(
@@ -259,7 +366,7 @@ async fn errors_whose_effect_is_unknown_are_not_repeated() {
     );
     // A plain 403 is a missing permission, not a rate limit.
     assert_eq!(submit(&client, &turn).await, Err(Failure::Final));
-    assert_eq!(github.paths(), [REVIEWS, REVIEWS]);
+    assert_eq!(github.paths(), [PULL, REVIEWS, PULL, REVIEWS]);
 }
 
 #[tokio::test]
@@ -296,7 +403,7 @@ async fn a_rejected_token_is_dropped_so_the_next_attempt_mints_another() {
         submit(&client, &review_turn(TurnStatus::Completed)).await,
         Err(Failure::Final)
     );
-    assert_eq!(github.paths(), [REVIEWS]);
+    assert_eq!(github.paths(), [PULL]);
 }
 
 #[tokio::test]

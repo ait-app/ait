@@ -436,8 +436,19 @@ impl Bots {
         self.webhook_observed(channel.id, &request.event).await;
         let admission = match event {
             Some(WebhookEvent::Review(incoming)) => self.accept(*incoming).await?,
-            Some(WebhookEvent::HeadChanged { key, before, after }) => {
-                self.review_head_changed(key, before, after).await?;
+            Some(WebhookEvent::HeadChanged(key)) => {
+                let tracked: Option<String> = decode(
+                    self.call(Operation::Github(Box::new(GithubOperation::TrackedHead(
+                        key.clone(),
+                    ))))
+                    .await?,
+                )?;
+                if let Some(before) = tracked {
+                    let after =
+                        github::current_head(&channel, self.0.credentials.as_ref(), &client, &key)
+                            .await?;
+                    self.review_head_changed(key, before, after).await?;
+                }
                 return Ok(json!({"accepted":true}));
             }
             None => return Ok(json!({"accepted":true,"ignored":true})),
@@ -1512,6 +1523,7 @@ enum GithubOperation {
     Event(BotTurnId, domain::bot::review_status::StatusEvent),
     Pending(ChannelId),
     Written(crate::state::StatusWritten),
+    TrackedHead(ReviewStatusKey),
     HeadChanged {
         key: ReviewStatusKey,
         before: String,
@@ -1542,6 +1554,7 @@ fn apply_github(state: &mut State, operation: GithubOperation) -> Result<Value, 
             state.review_status_written(&written);
             Ok(Value::Null)
         }
+        GithubOperation::TrackedHead(key) => Ok(json!(state.tracked_review_head(&key))),
         GithubOperation::HeadChanged { key, before, after } => state
             .review_head_changed(&key, &before, &after)
             .map(|()| Value::Null),

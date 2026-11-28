@@ -157,19 +157,13 @@ async fn a_signed_push_observes_the_head_without_admitting_a_review() {
     )
     .await
     .unwrap();
-    let Some(super::WebhookEvent::HeadChanged {
-        key,
-        before: old,
-        after: new,
-    }) = event
-    else {
+    let Some(super::WebhookEvent::HeadChanged(key)) = event else {
         panic!("a head update");
     };
     assert_eq!(
         (key.channel_id, key.repository.as_str(), key.pull_number),
         (channel.id, "owner/repository", 7)
     );
-    assert_eq!((old, new), (before, after));
 }
 
 #[test]

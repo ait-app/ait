@@ -116,6 +116,8 @@ test("discovers the App slug for creation and lets an existing channel correct i
     const mention = form.getByTestId("github-mention");
     await expect(mention).toHaveValue("old-reviewer");
     await mention.fill("@renamed-reviewer[bot]");
+    await form.getByTestId("github-status-language").getByRole("button").click();
+    await page.getByText("Simplified Chinese", { exact: true }).last().click();
     await form.getByTestId("github-channel-save").click();
     await expect(form).toHaveCount(0);
     await expect(page.getByTestId("bot-channels")).toContainText("@renamed-reviewer");
@@ -127,6 +129,7 @@ test("discovers the App slug for creation and lets an existing channel correct i
     ).toMatchObject({
       kind: "github",
       mention: "renamed-reviewer",
+      statusLanguage: "zh-cn",
       privateKeyRef: "env:AIT_SERVER_CREDENTIAL_FIXTURE_PRIVATE_KEY",
     });
   } finally {

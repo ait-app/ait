@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use domain::bot::{
     Bot, BotState, ChannelConfig, Conversation, DeliveryStatus, GithubReviewContext, PauseReason,
-    Turn, TurnContext, TurnMessage, TurnMessageStatus, TurnStatus,
+    StatusLanguage, Turn, TurnContext, TurnMessage, TurnMessageStatus, TurnStatus,
 };
 use domain::{BotId, BotTurnId, ConversationId};
 use model::ErrorCode;
@@ -192,7 +192,13 @@ impl State {
             if !channel.enabled || channel.deleted {
                 continue;
             }
-            let Ok(instructions) = self.instructions(&bot, isolated) else {
+            let review_language = match &channel.config {
+                ChannelConfig::Github {
+                    status_language, ..
+                } if isolated => Some(*status_language),
+                _ => None,
+            };
+            let Ok(instructions) = self.instructions(&bot, review_language) else {
                 failed.push(*id);
                 continue;
             };
@@ -338,15 +344,14 @@ impl State {
     }
     /// The system instructions of a run: a review in its own checkout (`review`) reads the
     /// change itself, every other run manages the workspace as the Bot.
-    fn instructions(&self, bot: &Bot, review: bool) -> Result<String, ErrorCode> {
+    fn instructions(&self, bot: &Bot, review: Option<StatusLanguage>) -> Result<String, ErrorCode> {
         let memory = self
             .store
             .memory(&bot.workspace_id)
             .map_err(|_| ErrorCode::BotIo)?;
-        Ok(if review {
-            crate::instructions::review(&memory)
-        } else {
-            crate::instructions::compose(&memory, &bot.permissions)
+        Ok(match review {
+            Some(language) => crate::instructions::review(&memory, language),
+            None => crate::instructions::compose(&memory, &bot.permissions),
         })
     }
     pub(crate) fn progress(

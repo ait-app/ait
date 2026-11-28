@@ -21,8 +21,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::status::{marker, pages, render};
-use super::{fallback_body, report, review_comment, short_sha};
+use super::status::{catalog, marker, pages, render};
+use super::{fallback_body, object_name, report, review_comment, short_sha};
 use crate::channels::json_response;
 use crate::state::StatusWritten;
 
@@ -87,6 +87,13 @@ pub(super) struct Published {
     pub(super) low: u64,
     /// Link to the review, or to the comment it fell back to.
     pub(super) url: Option<String>,
+}
+
+/// The outcome of attempting to publish a finished review.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Submission {
+    Published(Published),
+    Outdated(String),
 }
 
 /// Where a status board is shown on GitHub.
@@ -164,14 +171,44 @@ impl GithubClient {
         let token = self
             .installation_token(app_id, installation_id, private_key)
             .await?;
+        self.pull_with_token(&token, repository, number).await
+    }
+
+    async fn pull_with_token(
+        &self,
+        token: &SecretString,
+        repository: &str,
+        number: u64,
+    ) -> Result<Value, Failure> {
         let url = format!("{}/repos/{repository}/pulls/{number}", self.api);
         let response = self
-            .send(self.client.get(url).bearer_auth(token.expose_secret()))
+            .send_request(
+                self.client.get(url).bearer_auth(token.expose_secret()),
+                true,
+            )
             .await?;
         if response.status().is_success() {
-            return Ok(json_response(response).await?);
+            return json_response(response)
+                .await
+                .map_err(|_| Failure::Later(CONNECT_WAIT));
+        }
+        if response.status().is_server_error() || response.status() == StatusCode::REQUEST_TIMEOUT {
+            return Err(Failure::Later(CONNECT_WAIT));
         }
         Err(self.refused(&response))
+    }
+
+    async fn changed_head(
+        &self,
+        token: &SecretString,
+        context: &GithubReviewContext,
+    ) -> Result<Option<Submission>, Failure> {
+        let pull = self
+            .pull_with_token(token, &context.repository, context.pull_number)
+            .await?;
+        let sha = pull["head"]["sha"].as_str().ok_or(Failure::Final)?;
+        let head = object_name(sha)?;
+        Ok((head != context.head_sha).then_some(Submission::Outdated(head)))
     }
 
     /// Publish a completed review `turn` on its pull request; any other outcome is shown on
@@ -184,7 +221,8 @@ impl GithubClient {
         installation_id: &str,
         private_key: &SecretString,
         turn: &domain::bot::Turn,
-    ) -> Result<Option<Published>, Failure> {
+        language: StatusLanguage,
+    ) -> Result<Option<Submission>, Failure> {
         let Some(TurnContext::GithubReview(context)) = turn.context.as_ref() else {
             return Err(Failure::Final);
         };
@@ -208,30 +246,39 @@ impl GithubClient {
             low: count("low"),
             url: None,
         };
+        let text = catalog(language);
         let comments = report
             .findings
             .iter()
-            .filter_map(review_comment)
+            .filter_map(|finding| review_comment(finding, text))
             .collect::<Vec<_>>();
         let body = format!(
-            "{}\n\nReviewed `{}` at `{}`.",
+            "{}\n\n{}",
             report.summary,
-            context.repository,
-            short_sha(&context.head_sha)
+            text.review_footer(&context.repository, short_sha(&context.head_sha))
         );
-        // 422 means GitHub refused the review as given; usually an inline position it no
-        // longer accepts. The findings then move into the body, and last into a comment.
-        let fallback = fallback_body(&report, context);
+        // GitHub may reject an inline position. Try the review body, then a general comment.
+        let fallback = fallback_body(&report, &body, text);
+        if let Some(outdated) = self.changed_head(&token, context).await? {
+            return Ok(Some(outdated));
+        }
         let mut posted = self.post_review(&token, context, &body, &comments).await?;
         if posted.is_none() && !comments.is_empty() {
+            if let Some(outdated) = self.changed_head(&token, context).await? {
+                return Ok(Some(outdated));
+            }
             posted = self.post_review(&token, context, &fallback, &[]).await?;
         }
-        let posted = match posted {
-            Some(posted) => posted,
-            None => self.post_comment(&token, context, &fallback).await?,
+        let posted = if let Some(posted) = posted {
+            posted
+        } else {
+            if let Some(outdated) = self.changed_head(&token, context).await? {
+                return Ok(Some(outdated));
+            }
+            self.post_comment(&token, context, &fallback).await?
         };
         published.url = posted["html_url"].as_str().map(str::to_owned);
-        Ok(Some(published))
+        Ok(Some(Submission::Published(published)))
     }
 
     /// Post a `COMMENT` review; `Ok(None)` when GitHub refused it as invalid (422).
@@ -621,6 +668,14 @@ impl GithubClient {
     }
 
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<Response, Failure> {
+        self.send_request(request, false).await
+    }
+
+    async fn send_request(
+        &self,
+        request: reqwest::RequestBuilder,
+        read_only: bool,
+    ) -> Result<Response, Failure> {
         request
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", API_VERSION)
@@ -628,8 +683,7 @@ impl GithubClient {
             .send()
             .await
             .map_err(|error| {
-                if error.is_connect() {
-                    // The request never reached GitHub.
+                if error.is_connect() || (read_only && error.is_timeout()) {
                     Failure::Later(CONNECT_WAIT)
                 } else {
                     Failure::Final

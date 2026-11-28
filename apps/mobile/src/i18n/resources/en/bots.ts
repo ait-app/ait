@@ -134,9 +134,8 @@ export const bots = {
     addRepository: "Add repository",
     removeRepository: "Remove",
     triggers: "Review triggers",
-    statusLanguage: "Status comment language",
-    statusLanguageHint:
-      "The bot keeps one status comment on each pull request and appends each step of the review to it.",
+    statusLanguage: "Review language",
+    statusLanguageHint: "Applies to the status comment, review summary, and inline findings.",
     statusLanguageNames: {
       en: "English",
       "zh-cn": "Simplified Chinese",

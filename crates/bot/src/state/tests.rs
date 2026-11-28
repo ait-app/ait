@@ -160,6 +160,13 @@ fn external(channel: ChannelId, sender: &str, message: &str) -> Incoming {
 
 /// A GitHub review channel of the Bot in [`WORKSPACE`] for `owner/repository`.
 fn github_channel(state: &mut crate::state::State) -> ChannelId {
+    github_channel_with_language(state, domain::bot::StatusLanguage::En)
+}
+
+fn github_channel_with_language(
+    state: &mut crate::state::State,
+    language: domain::bot::StatusLanguage,
+) -> ChannelId {
     let channel = ChannelId::generate();
     state
         .execute(
@@ -175,6 +182,7 @@ fn github_channel(state: &mut crate::state::State) -> ChannelId {
                     "webhookSecretRef":"env:AIT_SERVER_CREDENTIAL_GITHUB_WEBHOOK_SECRET",
                     "installationId":"456",
                     "mention":"ait-review",
+                    "statusLanguage":language,
                     "repositories":[{
                         "fullName":"owner/repository",
                         "projectId":"project-1",
@@ -286,7 +294,7 @@ fn github_reviews_run_in_their_own_session_beside_the_shared_context() {
     state
         .execute("bot.setup.request", setup(WORKSPACE))
         .unwrap();
-    let channel = github_channel(&mut state);
+    let channel = github_channel_with_language(&mut state, domain::bot::StatusLanguage::ZhCn);
     let review = state
         .accept(review_input(
             channel,
@@ -328,6 +336,11 @@ fn github_reviews_run_in_their_own_session_beside_the_shared_context() {
     assert_eq!(ready[0].turn.id, review);
     assert_eq!(ready[0].owner.workspace_id, OTHER_WORKSPACE);
     assert!(ready[0].instructions.contains("git diff <base>...<head>"));
+    assert!(
+        ready[0]
+            .instructions
+            .contains("titles and bodies in Simplified Chinese")
+    );
     assert!(!shared[0].instructions.contains("git diff <base>...<head>"));
     assert_ne!(
         ready[0].conversation.session_id,
@@ -575,6 +588,60 @@ fn a_push_cancels_the_old_review_and_keeps_the_outdated_status_after_restart() {
         lines.last().unwrap().event,
         StatusEvent::Outdated { head_sha: new }
     );
+}
+
+#[test]
+fn a_restored_head_can_be_reviewed_again_and_deduplicated_after_restart() {
+    use domain::bot::review_status::StatusEvent;
+
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    state
+        .execute("bot.setup.request", setup(WORKSPACE))
+        .unwrap();
+    let channel = github_channel(&mut state);
+    let input = review_input(
+        channel,
+        "review",
+        GithubReviewTrigger::Mention,
+        OTHER_WORKSPACE,
+    );
+    let first = state.accept(input.clone()).unwrap();
+    let first_id: BotTurnId = serde_json::from_value(first["turn"]["id"].clone()).unwrap();
+    let board = state.review_status_pending(channel).remove(0);
+    let original = board.current_head().unwrap();
+    let replacement = "4".repeat(40);
+    // GitHub reports the live replacement even if the push immediately before it was missed.
+    state
+        .review_head_changed(&board.key, original, &replacement)
+        .unwrap();
+    assert_eq!(state.turn(first_id).unwrap().status, TurnStatus::Cancelled);
+    state
+        .review_head_changed(&board.key, &replacement, original)
+        .unwrap();
+    drop(state);
+
+    let mut restarted = fixture.state();
+    assert_eq!(restarted.tracked_review_head(&board.key), Some(original));
+    let restored = restarted.accept(input.clone()).unwrap();
+    assert_eq!(restored["duplicate"], false);
+    assert_ne!(restored["turn"]["id"], first["turn"]["id"]);
+    assert_ne!(
+        restored["turn"]["conversationId"],
+        first["turn"]["conversationId"]
+    );
+    let heads = &restarted.review_status_pending(channel)[0].heads;
+    assert_eq!(heads.len(), 2);
+    assert!(matches!(
+        heads[0].lines.last().unwrap().event,
+        StatusEvent::Outdated { .. }
+    ));
+    assert_eq!(heads[1].lines.last().unwrap().event, StatusEvent::Queued);
+    drop(restarted);
+
+    let repeated = fixture.state().accept(input).unwrap();
+    assert_eq!(repeated["duplicate"], true);
+    assert_eq!(repeated["turn"]["id"], restored["turn"]["id"]);
 }
 
 #[test]

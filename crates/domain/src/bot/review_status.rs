@@ -41,7 +41,10 @@ pub struct ReviewStatus {
     /// Trigger comments still waiting for an eyes reaction.
     #[serde(default)]
     pub pending_reactions: Vec<u64>,
-    /// Reviewed heads, oldest first.
+    /// Last observed GitHub head, including heads that never received a review request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    current_head: Option<String>,
+    /// Reviewed heads, oldest first. A restored head can have a new review.
     #[serde(default)]
     pub heads: Vec<ReviewHead>,
 }
@@ -161,6 +164,7 @@ impl ReviewStatus {
             published_revision: 0,
             pending_reactions: Vec::new(),
             heads: Vec::new(),
+            current_head: None,
         }
     }
 
@@ -172,16 +176,21 @@ impl ReviewStatus {
 
     /// Append `event` to `head` at `at`. A newly requested head marks earlier reviews outdated.
     pub fn append(&mut self, head: &str, event: StatusEvent, at: &str) {
-        let index = if let Some(index) = self.heads.iter().position(|known| known.head_sha == head)
-        {
-            index
-        } else {
-            self.observe_head(head, at);
-            self.heads.push(ReviewHead {
-                head_sha: head.to_owned(),
-                lines: Vec::new(),
-            });
-            self.heads.len() - 1
+        let known = self
+            .heads
+            .iter()
+            .rposition(|section| section.head_sha == head);
+        let starts_review = matches!(event, StatusEvent::Requested { .. });
+        let index = match known {
+            Some(index) if !starts_review || !is_outdated(&self.heads[index]) => index,
+            _ => {
+                self.observe_head(head, at);
+                self.heads.push(ReviewHead {
+                    head_sha: head.to_owned(),
+                    lines: Vec::new(),
+                });
+                self.heads.len() - 1
+            }
         };
         let event = match event {
             StatusEvent::Failed { reason } => StatusEvent::Failed {
@@ -192,26 +201,37 @@ impl ReviewStatus {
         self.add_line(index, event, at);
     }
 
-    /// Mark the previous review outdated when GitHub reports a different `head`.
+    /// Last observed GitHub head. Older records recover it from their status lines.
+    #[must_use]
+    pub fn current_head(&self) -> Option<&str> {
+        self.current_head.as_deref().or_else(|| {
+            let last = self.heads.last()?;
+            match last.lines.last().map(|line| &line.event) {
+                Some(StatusEvent::Outdated { head_sha }) => Some(head_sha.as_str()),
+                _ => Some(last.head_sha.as_str()),
+            }
+        })
+    }
+
+    /// Track GitHub's head and mark the previous review outdated when it changes.
     pub fn observe_head(&mut self, head: &str, at: &str) {
-        let Some(previous) = self.heads.last() else {
-            return;
-        };
-        if previous.head_sha == head
-            || previous
-                .lines
-                .last()
-                .is_some_and(|line| matches!(line.event, StatusEvent::Outdated { .. }))
-        {
+        if self.current_head() == Some(head) {
             return;
         }
-        self.add_line(
-            self.heads.len() - 1,
-            StatusEvent::Outdated {
-                head_sha: head.to_owned(),
-            },
-            at,
-        );
+        self.current_head = Some(head.to_owned());
+        if self
+            .heads
+            .last()
+            .is_some_and(|previous| !is_outdated(previous))
+        {
+            self.add_line(
+                self.heads.len() - 1,
+                StatusEvent::Outdated {
+                    head_sha: head.to_owned(),
+                },
+                at,
+            );
+        }
     }
 
     /// Ask for an eyes reaction on trigger comment `comment`.
@@ -237,6 +257,12 @@ impl ReviewStatus {
             },
         );
     }
+}
+
+fn is_outdated(head: &ReviewHead) -> bool {
+    head.lines
+        .last()
+        .is_some_and(|line| matches!(line.event, StatusEvent::Outdated { .. }))
 }
 
 fn bounded(reason: &str) -> String {

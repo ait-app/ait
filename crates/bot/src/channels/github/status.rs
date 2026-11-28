@@ -212,7 +212,7 @@ static CATALOGS: LazyLock<[(StatusLanguage, Catalog); 2]> = LazyLock::new(|| {
     ]
 });
 
-fn catalog(language: StatusLanguage) -> &'static Catalog {
+pub(super) fn catalog(language: StatusLanguage) -> &'static Catalog {
     CATALOGS
         .iter()
         .find_map(|(locale, catalog)| (*locale == language).then_some(catalog))
@@ -221,7 +221,7 @@ fn catalog(language: StatusLanguage) -> &'static Catalog {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Catalog {
+pub(super) struct Catalog {
     title: String,
     head: String,
     earlier: String,
@@ -239,6 +239,11 @@ struct Catalog {
     reviewing: String,
     review_model: String,
     review_reasoning: String,
+    review_footer: String,
+    review_location: String,
+    severity_high: String,
+    severity_medium: String,
+    severity_low: String,
     rate_limited: String,
     published_empty: String,
     published: String,
@@ -252,6 +257,32 @@ struct Catalog {
 }
 
 impl Catalog {
+    /// Footer identifying the exact repository and commit that the review inspected.
+    pub(super) fn review_footer(&self, repository: &str, head: &str) -> String {
+        format_message(
+            &self.review_footer,
+            &[("repository", &code(repository)), ("head", &code(head))],
+        )
+    }
+
+    /// Location shown when an inline finding needs to move into the review body.
+    pub(super) fn review_location(&self, path: &str, line: u64) -> String {
+        format_message(
+            &self.review_location,
+            &[("path", &code(path)), ("line", &line.to_string())],
+        )
+    }
+
+    /// Translate a structured finding severity for display.
+    pub(super) fn review_severity<'a>(&'a self, severity: &'a str) -> &'a str {
+        match severity {
+            "high" => &self.severity_high,
+            "medium" => &self.severity_medium,
+            "low" => &self.severity_low,
+            other => other,
+        }
+    }
+
     fn trigger(&self, trigger: GithubReviewTrigger) -> &str {
         match trigger {
             GithubReviewTrigger::Mention => &self.mention,
@@ -325,7 +356,10 @@ impl Catalog {
                 .map(|(count, severity)| {
                     format_message(
                         &self.finding_count,
-                        &[("count", &count.to_string()), ("severity", severity)],
+                        &[
+                            ("count", &count.to_string()),
+                            ("severity", self.review_severity(severity)),
+                        ],
                     )
                 })
                 .collect();
