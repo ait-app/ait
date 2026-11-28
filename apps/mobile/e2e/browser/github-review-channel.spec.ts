@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { expect, test } from "../support/fixtures";
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
@@ -6,7 +7,9 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 
 const stubPem = "-----BEGIN RSA PRIVATE KEY-----\nQUJD\n-----END RSA PRIVATE KEY-----";
 
-test("creates a GitHub review channel without entering an App slug", async ({ page }) => {
+test("discovers the App slug for creation and lets an existing channel correct it", async ({
+  page,
+}) => {
   const workspace = await seedWorkspace({ repoPrefix: "github-review-channel-" });
   try {
     await workspace.client.renameProject(workspace.projectId, "Example API");
@@ -15,12 +18,33 @@ test("creates a GitHub review channel without entering an App slug", async ({ pa
       workspaceId: workspace.workspaceId,
       execution: { provider: "codex", model: "offline-model", modeId: null, thinking: null },
     });
+    const existingChannelId = randomUUID();
+    await client.botRequest("bot.channel.create.request", {
+      workspaceId: workspace.workspaceId,
+      channelId: existingChannelId,
+      enabled: true,
+      config: {
+        kind: "github",
+        appId: "Iv23example",
+        installationId: "9",
+        mention: "old-reviewer",
+        privateKeyRef: "env:AIT_SERVER_CREDENTIAL_FIXTURE_PRIVATE_KEY",
+        webhookSecretRef: "env:AIT_SERVER_CREDENTIAL_FIXTURE_WEBHOOK_SECRET",
+        repositories: [
+          {
+            fullName: "example/api",
+            projectId: workspace.projectId,
+            allowedSenders: ["maintainer"],
+          },
+        ],
+      },
+    });
     let submitted: Record<string, unknown> | undefined;
     await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
       const server = browser.connectToServer();
       browser.onMessage((message) => {
         const request = JSON.parse(message.toString());
-        if (request.method !== "bot.channel.github.configure.request") {
+        if (request.method !== "bot.channel.github.configure.request" || request.params.editing) {
           server.send(message);
           return;
         }
@@ -86,6 +110,25 @@ test("creates a GitHub review channel without entering an App slug", async ({ pa
     await expect(issued).toContainText("@example-reviewer review");
     expect(submitted).toMatchObject({ clientId: "Iv23example", privateKey: stubPem });
     expect(submitted).not.toHaveProperty("mention");
+
+    await issued.getByRole("button", { name: "Close" }).click();
+    await page.getByTestId(`bot-github-manage-${existingChannelId}`).click();
+    const mention = form.getByTestId("github-mention");
+    await expect(mention).toHaveValue("old-reviewer");
+    await mention.fill("@renamed-reviewer[bot]");
+    await form.getByTestId("github-channel-save").click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByTestId("bot-channels")).toContainText("@renamed-reviewer");
+    const saved = await client.botRequest("bot.channel.list.request", {
+      workspaceId: workspace.workspaceId,
+    });
+    expect(
+      saved.channels.find((channel) => channel.id === existingChannelId)?.config,
+    ).toMatchObject({
+      kind: "github",
+      mention: "renamed-reviewer",
+      privateKeyRef: "env:AIT_SERVER_CREDENTIAL_FIXTURE_PRIVATE_KEY",
+    });
   } finally {
     await workspace.cleanup();
   }
