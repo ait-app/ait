@@ -111,6 +111,12 @@ pub enum StatusEvent {
     Reviewing {
         /// Provider identity, such as `codex`.
         provider: String,
+        /// Model selected when the review started, when explicit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// Reasoning setting selected when the review started, when explicit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thinking: Option<String>,
     },
     /// GitHub rate-limited publishing; it is retried after the wait.
     RateLimited {

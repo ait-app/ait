@@ -237,6 +237,8 @@ struct Catalog {
     queued: String,
     preparing: String,
     reviewing: String,
+    review_model: String,
+    review_reasoning: String,
     rate_limited: String,
     published_empty: String,
     published: String,
@@ -272,8 +274,21 @@ impl Catalog {
             .into(),
             StatusEvent::Queued => self.queued.as_str().into(),
             StatusEvent::Preparing => self.preparing.as_str().into(),
-            StatusEvent::Reviewing { provider: name } => {
-                format_message(&self.reviewing, &[("provider", &provider(name))]).into()
+            StatusEvent::Reviewing {
+                provider: name,
+                model,
+                thinking,
+            } => {
+                let mut message = format_message(&self.reviewing, &[("provider", &provider(name))]);
+                for (value, template) in [
+                    (model.as_deref(), &self.review_model),
+                    (thinking.as_deref(), &self.review_reasoning),
+                ] {
+                    if let Some(value) = value.filter(|value| model::valid_id(value)) {
+                        message.push_str(&format_message(template, &[("value", &code(value))]));
+                    }
+                }
+                message.into()
             }
             StatusEvent::RateLimited { wait_seconds } => format_message(
                 &self.rate_limited,
