@@ -44,8 +44,8 @@ describe("GitHub Channel form model", () => {
   });
 
   it("keeps the existing key and numeric issuer when editing a legacy channel", () => {
-    const result = buildGithubAppSetup(draft(), "", true);
-    expect(result.config).toMatchObject({ clientId: "123456" });
+    const result = buildGithubAppSetup(draft({ mention: "@renamed-app[bot]" }), "", true);
+    expect(result.config).toMatchObject({ clientId: "123456", mention: "renamed-app" });
     expect(result.config).not.toHaveProperty("privateKey");
   });
 

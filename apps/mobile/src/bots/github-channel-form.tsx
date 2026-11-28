@@ -149,7 +149,7 @@ export function GithubChannelForm({
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const canImportKey = useHostFeature(serverId, "workspaceBotGithubCredentialSetup");
-  const discoverMention = useHostFeature(serverId, "workspaceBotGithubSlugDiscovery");
+  const discoverMention = useHostFeature(serverId, "workspaceBotGithubSlugDiscovery") && !channel;
   const [keyMode, setKeyMode] = useState<"upload" | "paste">("upload");
   const [uploadedKey, setUploadedKey] = useState<{ name: string; pem: string } | null>(null);
   const [pastedKey, setPastedKey] = useState("");
