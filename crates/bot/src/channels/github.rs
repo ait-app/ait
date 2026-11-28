@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 use super::{Incoming, deliver};
 use crate::ports::Credentials;
 use crate::service::Bots;
+use crate::state::ReviewPublication;
 use client::{Board, Failure, GithubClient};
 
 mod client;
@@ -243,7 +244,7 @@ pub(super) async fn run(
     let language = *status_language;
     let publishing = deliver(&bots, channel.id, cancel, |turn, _conversation| {
         let (github, app, bots) = (github.clone(), app.clone(), bots.clone());
-        async move { publish(&bots, &github, &app, (channel.id, language), &turn).await }
+        async move { publish(&bots, &github, &app, language, &turn).await }
     });
     let showing = show_status(
         &bots,
@@ -253,10 +254,11 @@ pub(super) async fn run(
         (mention, *status_language),
         cancel,
     );
-    // The status loop only ends with the channel; a delivery error restarts both.
+    // When status updates stop on cancellation, let the outstanding delivery drain.
+    tokio::pin!(publishing);
     tokio::select! {
-        result = publishing => result,
-        () = showing => Ok(()),
+        result = &mut publishing => result,
+        () = showing => publishing.await,
     }
 }
 
@@ -273,7 +275,7 @@ async fn publish(
     bots: &Bots,
     github: &GithubClient,
     app: &App,
-    (channel, language): (ChannelId, StatusLanguage),
+    language: StatusLanguage,
     turn: &domain::bot::Turn,
 ) -> Result<(), ErrorCode> {
     let Some(TurnContext::GithubReview(context)) = &turn.context else {
@@ -291,29 +293,25 @@ async fn publish(
         },
     )
     .await;
-    let _ = bots.archive_review(context.workspace_id.clone()).await;
-    match result.map_err(Failure::code)? {
-        Some(client::Submission::Published(published)) => {
-            let event = StatusEvent::Published {
+    let outcome = match result {
+        Ok(Some(client::Submission::Published(published))) => {
+            let outcome = ReviewPublication::Published {
                 high: published.high,
                 medium: published.medium,
                 low: published.low,
                 url: published.url,
             };
-            let _ = bots.review_status_event(turn.id, event).await;
+            bots.review_publication(turn.id, outcome).await
         }
-        Some(client::Submission::Outdated(head)) => {
-            let key = ReviewStatusKey {
-                channel_id: channel,
-                repository: context.repository.clone(),
-                pull_number: context.pull_number,
-            };
-            bots.review_head_changed(key, context.head_sha.clone(), head)
-                .await?;
+        Ok(Some(client::Submission::Outdated(head))) => {
+            bots.review_publication(turn.id, ReviewPublication::Skipped(head))
+                .await
         }
-        None => {}
-    }
-    Ok(())
+        Ok(None) => Ok(()),
+        Err(failure) => Err(failure.code()),
+    };
+    let _ = bots.archive_review(context.workspace_id.clone()).await;
+    outcome
 }
 
 /// How often the status boards are checked; changes in between are merged into one write.
@@ -471,6 +469,9 @@ fn review_context(
         trigger_comment_id: comment_id,
         workspace_id: domain::workspace::registry::generate_workspace_id()
             .map_err(|_| ErrorCode::RegistryIo)?,
+        delivery_ids: Vec::new(),
+        review_language: None,
+        publication_skipped: false,
     })
 }
 

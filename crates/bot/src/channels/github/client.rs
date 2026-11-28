@@ -246,7 +246,7 @@ impl GithubClient {
             low: count("low"),
             url: None,
         };
-        let text = catalog(language);
+        let text = catalog(context.review_language.unwrap_or(language));
         let comments = report
             .findings
             .iter()

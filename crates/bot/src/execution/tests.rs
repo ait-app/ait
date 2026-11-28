@@ -51,6 +51,9 @@ fn github_review_turns_require_structured_findings() {
         trigger_user: "maintainer".to_owned(),
         trigger_comment_id: None,
         workspace_id: "workspace-review".to_owned(),
+        delivery_ids: Vec::new(),
+        review_language: None,
+        publication_skipped: false,
     }));
     let review = turn(Some(context));
     assert!(review_schema(&review, "opencode").is_none());

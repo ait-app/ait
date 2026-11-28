@@ -379,6 +379,15 @@ pub struct GithubReviewContext {
     pub trigger_comment_id: Option<String>,
     /// Preallocated temporary Workspace identity, making preparation restart-idempotent.
     pub workspace_id: String,
+    /// Webhook delivery identities accepted for this attempt, including duplicate requests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delivery_ids: Vec<String>,
+    /// Review language selected when execution began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_language: Option<StatusLanguage>,
+    /// GitHub had already moved to another head before any review was published.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub publication_skipped: bool,
 }
 
 /// Durable execution state; uncertain work is never replayed automatically.

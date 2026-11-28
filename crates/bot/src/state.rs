@@ -13,7 +13,7 @@ mod tickets;
 mod webhook;
 
 pub(crate) use execution::ReviewPreparation;
-pub(crate) use review_status::StatusWritten;
+pub(crate) use review_status::{ReviewPublication, StatusWritten};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -71,6 +71,8 @@ pub(crate) struct State {
     pending: BTreeMap<(ConversationId, u64), BotTurnId>,
     uncertain: BTreeSet<(ConversationId, u64)>,
     preparing: BTreeSet<BotTurnId>,
+    /// Durable GitHub webhook admissions, rebuilt from turn contexts on startup.
+    github_deliveries: BTreeMap<ChannelId, BTreeSet<String>>,
     /// GitHub review status boards by pull request.
     review_status: BTreeMap<
         domain::bot::review_status::ReviewStatusKey,
@@ -157,6 +159,7 @@ impl State {
             pending: BTreeMap::new(),
             uncertain: BTreeSet::new(),
             preparing: BTreeSet::new(),
+            github_deliveries: BTreeMap::new(),
             review_status,
             outbox: BTreeMap::new(),
             running: BTreeMap::new(),
@@ -491,6 +494,16 @@ impl State {
             .get(&turn.conversation_id)
             .ok_or(ErrorCode::BotIo)?
             .channel_id;
+        if let Some(domain::bot::TurnContext::GithubReview(context)) = &turn.context
+            && !context.delivery_ids.is_empty()
+        {
+            let accepted = self.github_deliveries.entry(channel).or_default();
+            for delivery in &context.delivery_ids {
+                if !accepted.contains(delivery) {
+                    accepted.insert(delivery.clone());
+                }
+            }
+        }
         let outbox = self.outbox.entry(channel).or_default();
         // A cancelled review still needs its checkout archived after the worker stops.
         let github_finished = matches!(

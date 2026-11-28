@@ -192,20 +192,21 @@ impl State {
             if !channel.enabled || channel.deleted {
                 continue;
             }
-            let review_language = match &channel.config {
-                ChannelConfig::Github {
-                    status_language, ..
-                } if isolated => Some(*status_language),
-                _ => None,
-            };
-            let Ok(instructions) = self.instructions(&bot, review_language) else {
+            let Ok((instructions, review_language)) =
+                self.instructions(&bot, &channel.config, isolated)
+            else {
                 failed.push(*id);
                 continue;
             };
             if !isolated {
                 selected_bots.insert(bot.id);
             }
-            ready.push(self.run(pending_turn.clone(), conversation, instructions)?);
+            ready.push(self.run(
+                pending_turn.clone(),
+                conversation,
+                instructions,
+                review_language,
+            )?);
         }
         self.admit(&mut ready, failed, missing)?;
         Ok(ready)
@@ -240,10 +241,14 @@ impl State {
     /// its own session there; every other conversation runs in the Bot's shared context (ADR-306).
     fn run(
         &self,
-        turn: Turn,
+        mut turn: Turn,
         mut conversation: Conversation,
         instructions: String,
+        review_language: Option<StatusLanguage>,
     ) -> Result<Run, ErrorCode> {
+        if let Some(TurnContext::GithubReview(context)) = &mut turn.context {
+            context.review_language = review_language;
+        }
         let (owner, config) = if conversation.execution_workspace_id.is_some() {
             self.scopes
                 .origin(&conversation.session_id, conversation.id);
@@ -342,17 +347,31 @@ impl State {
             ),
         }
     }
-    /// The system instructions of a run: a review in its own checkout (`review`) reads the
-    /// change itself, every other run manages the workspace as the Bot.
-    fn instructions(&self, bot: &Bot, review: Option<StatusLanguage>) -> Result<String, ErrorCode> {
+    /// The system instructions and any review language to keep with the turn.
+    fn instructions(
+        &self,
+        bot: &Bot,
+        config: &ChannelConfig,
+        isolated: bool,
+    ) -> Result<(String, Option<StatusLanguage>), ErrorCode> {
         let memory = self
             .store
             .memory(&bot.workspace_id)
             .map_err(|_| ErrorCode::BotIo)?;
-        Ok(match review {
-            Some(language) => crate::instructions::review(&memory, language),
-            None => crate::instructions::compose(&memory, &bot.permissions),
-        })
+        if let ChannelConfig::Github {
+            status_language, ..
+        } = config
+            && isolated
+        {
+            return Ok((
+                crate::instructions::review(&memory, *status_language),
+                Some(*status_language),
+            ));
+        }
+        Ok((
+            crate::instructions::compose(&memory, &bot.permissions),
+            None,
+        ))
     }
     pub(crate) fn progress(
         &mut self,
@@ -524,6 +543,10 @@ impl State {
         status: DeliveryStatus,
     ) -> Result<(), ErrorCode> {
         let mut turn = self.turn(id)?;
+        if turn.context.is_some() && turn.delivery == DeliveryStatus::Delivered {
+            // GitHub publication is acknowledged before archiving, which can outlast a drain.
+            return Ok(());
+        }
         turn.delivery = status;
         self.commit_turn(&turn)?;
         self.review_delivery_uncertain(&turn);

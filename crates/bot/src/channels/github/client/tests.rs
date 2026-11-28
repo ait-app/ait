@@ -154,6 +154,9 @@ fn review_turn(status: TurnStatus) -> Turn {
             trigger_user: "maintainer".to_owned(),
             trigger_comment_id: None,
             workspace_id: "wks_review".to_owned(),
+            delivery_ids: Vec::new(),
+            review_language: None,
+            publication_skipped: false,
         }))),
         reply: Some(report.to_string()),
         messages: Vec::new(),
@@ -282,12 +285,16 @@ async fn a_transient_head_lookup_failure_can_be_retried_without_posting() {
 }
 
 #[tokio::test]
-async fn chinese_reviews_localize_inline_and_fallback_markdown() {
+async fn github_publication_keeps_the_chinese_language_selected_at_execution() {
     let github = FakeGithub::default();
     let sha = "2".repeat(40);
     github.head(&sha).reply(422, &[]).head(&sha);
     let client = github.start().await;
     let mut turn = review_turn(TurnStatus::Completed);
+    let Some(TurnContext::GithubReview(context)) = &mut turn.context else {
+        panic!("GitHub review context");
+    };
+    context.review_language = Some(StatusLanguage::ZhCn);
     turn.reply = Some(
         json!({"summary":"发现一处问题","findings":[{"path":"src/lib.rs","line":3,
         "side":"RIGHT","severity":"high","title":"索引越界","body":"可能会崩溃。"}]})
@@ -299,7 +306,7 @@ async fn chinese_reviews_localize_inline_and_fallback_markdown() {
             INSTALLATION,
             &SecretString::from("not a key"),
             &turn,
-            StatusLanguage::ZhCn,
+            StatusLanguage::En,
         )
         .await
         .unwrap();

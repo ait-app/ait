@@ -33,7 +33,7 @@ use crate::ports::{Credentials, Executor};
 use crate::protocol::TicketAnswer;
 use crate::protocol::{ChannelCreate, decode};
 use crate::recall::{Origin, Read, Sight};
-use crate::state::{GithubSave, ReviewPreparation, State, StoredChannel};
+use crate::state::{GithubSave, ReviewPreparation, ReviewPublication, State, StoredChannel};
 use crate::tickets::{AssignTicket, OpenTicket, OpenedTicket, WorkerReport};
 use domain::bot::follow::Delivery;
 use domain::forge::PullSnapshot;
@@ -419,6 +419,17 @@ impl Bots {
         } else {
             None
         };
+        if self
+            .call(Operation::Github(Box::new(GithubOperation::DeliverySeen(
+                channel.id,
+                request.delivery.clone(),
+            ))))
+            .await?
+            == true
+        {
+            self.webhook_observed(channel.id, &request.event).await;
+            return Ok(json!({"accepted":true,"backlogged":false}));
+        }
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(45))
@@ -435,7 +446,14 @@ impl Bots {
         .await?;
         self.webhook_observed(channel.id, &request.event).await;
         let admission = match event {
-            Some(WebhookEvent::Review(incoming)) => self.accept(*incoming).await?,
+            Some(WebhookEvent::Review(incoming)) => {
+                self.send(Operation::Github(Box::new(GithubOperation::Admit(
+                    incoming,
+                    request.delivery,
+                ))))
+                .await?["accepted"]
+                    == true
+            }
             Some(WebhookEvent::HeadChanged(key)) => {
                 let tracked: Option<String> = decode(
                     self.call(Operation::Github(Box::new(GithubOperation::TrackedHead(
@@ -454,8 +472,8 @@ impl Bots {
             None => return Ok(json!({"accepted":true,"ignored":true})),
         };
         Ok(json!({
-            "accepted": matches!(admission, Admission::Accepted),
-            "backlogged": matches!(admission, Admission::Backlogged)
+            "accepted": admission,
+            "backlogged": !admission
         }))
     }
 
@@ -1148,6 +1166,18 @@ impl Bots {
         .await
         .map(|_| ())
     }
+    /// Commit the acknowledged publication before the checkout is archived.
+    pub(crate) async fn review_publication(
+        &self,
+        turn: BotTurnId,
+        outcome: ReviewPublication,
+    ) -> Result<(), ErrorCode> {
+        self.send(Operation::Github(Box::new(GithubOperation::Publication(
+            turn, outcome,
+        ))))
+        .await
+        .map(|_| ())
+    }
     /// The review status boards of `channel` that GitHub has yet to see.
     pub(crate) async fn review_status_pending(
         &self,
@@ -1520,6 +1550,9 @@ enum GithubOperation {
     CheckAdmission(String, ChannelId),
     Channel(String, ChannelId),
     Edit(String, ChannelId),
+    DeliverySeen(ChannelId, String),
+    Admit(Box<Incoming>, String),
+    Publication(BotTurnId, ReviewPublication),
     Event(BotTurnId, domain::bot::review_status::StatusEvent),
     Pending(ChannelId),
     Written(crate::state::StatusWritten),
@@ -1544,6 +1577,15 @@ fn apply_github(state: &mut State, operation: GithubOperation) -> Result<Value, 
             serde_json::to_value(state.github_channel_for_edit(&workspace, channel)?)
                 .map_err(|_| ErrorCode::BotIo)
         }
+        GithubOperation::DeliverySeen(channel, delivery) => {
+            Ok(json!(state.github_delivery_seen(channel, &delivery)))
+        }
+        GithubOperation::Admit(incoming, delivery) => {
+            state.accept_github_review(*incoming, delivery)
+        }
+        GithubOperation::Publication(turn, outcome) => state
+            .review_publication(turn, outcome)
+            .map(|()| Value::Null),
         GithubOperation::Event(turn, event) => {
             state.review_status_event(turn, event).map(|()| Value::Null)
         }

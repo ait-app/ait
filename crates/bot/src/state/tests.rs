@@ -1,5 +1,6 @@
 use domain::bot::{
-    ChannelConfig, GithubReviewContext, GithubReviewTrigger, TurnContext, TurnStatus,
+    ChannelConfig, DeliveryStatus, GithubReviewContext, GithubReviewTrigger, TurnContext,
+    TurnStatus,
 };
 use domain::{BotTurnId, ChannelId, ConversationId};
 use model::ErrorCode;
@@ -224,6 +225,9 @@ fn review_input(
             trigger_user: "maintainer".to_owned(),
             trigger_comment_id: None,
             workspace_id: workspace.to_owned(),
+            delivery_ids: Vec::new(),
+            review_language: None,
+            publication_skipped: false,
         }))),
         sender_type: None,
         passive: false,
@@ -340,6 +344,13 @@ fn github_reviews_run_in_their_own_session_beside_the_shared_context() {
         ready[0]
             .instructions
             .contains("titles and bodies in Simplified Chinese")
+    );
+    let Some(TurnContext::GithubReview(context)) = state.turn(review).unwrap().context else {
+        panic!("GitHub review context");
+    };
+    assert_eq!(
+        context.review_language,
+        Some(domain::bot::StatusLanguage::ZhCn)
     );
     assert!(!shared[0].instructions.contains("git diff <base>...<head>"));
     assert_ne!(
@@ -645,6 +656,140 @@ fn a_restored_head_can_be_reviewed_again_and_deduplicated_after_restart() {
     let repeated = fixture.state().accept(input).unwrap();
     assert_eq!(repeated["duplicate"], true);
     assert_eq!(repeated["turn"]["id"], restored["turn"]["id"]);
+}
+
+#[test]
+fn github_assignment_deliveries_deduplicate_across_heads_and_restarts() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    state
+        .execute("bot.setup.request", setup(WORKSPACE))
+        .unwrap();
+    let channel = github_channel(&mut state);
+    let input = review_input(
+        channel,
+        "review",
+        GithubReviewTrigger::AssigneeAssignment,
+        OTHER_WORKSPACE,
+    );
+    let accepted = state
+        .accept_github_review(input.clone(), "assignment-1".to_owned())
+        .unwrap();
+    let duplicate = state
+        .accept_github_review(input.clone(), "assignment-2".to_owned())
+        .unwrap();
+    assert_eq!(duplicate["turn"]["id"], accepted["turn"]["id"]);
+    assert_eq!(duplicate["duplicate"], true);
+    drop(state);
+
+    let mut restarted = fixture.state();
+    let mut next = input;
+    let head = "3".repeat(40);
+    next.thread = Some(head.clone());
+    next.message_id = "github-review:new-head".to_owned();
+    let Some(TurnContext::GithubReview(context)) = &mut next.context else {
+        panic!("GitHub review context");
+    };
+    context.head_sha = head.clone();
+    for delivery in ["assignment-1", "assignment-2"] {
+        assert!(restarted.github_delivery_seen(channel, delivery));
+        let replay = restarted
+            .accept_github_review(next.clone(), delivery.to_owned())
+            .unwrap();
+        assert_eq!(replay["duplicate"], true);
+        assert!(replay.get("turn").is_none());
+    }
+    assert_eq!(restarted.review_status_pending(channel)[0].heads.len(), 1);
+    let fresh = restarted
+        .accept_github_review(next, "assignment-3".to_owned())
+        .unwrap();
+    assert_eq!(fresh["duplicate"], false);
+    assert_eq!(
+        restarted.review_status_pending(channel)[0].current_head(),
+        Some(head.as_str())
+    );
+}
+
+#[test]
+fn github_publication_records_a_known_outcome_before_cleanup() {
+    use domain::bot::review_status::StatusEvent;
+
+    use crate::state::ReviewPublication;
+
+    for skipped in [false, true] {
+        let fixture = Fixture::new();
+        let mut state = fixture.state();
+        state
+            .execute("bot.setup.request", setup(WORKSPACE))
+            .unwrap();
+        let channel = github_channel(&mut state);
+        let input = review_input(
+            channel,
+            "review",
+            GithubReviewTrigger::Mention,
+            OTHER_WORKSPACE,
+        );
+        let accepted = state
+            .accept_github_review(input.clone(), "request-1".to_owned())
+            .unwrap();
+        let id = serde_json::from_value(accepted["turn"]["id"].clone()).unwrap();
+        state
+            .review_prepared(id, Ok(OTHER_WORKSPACE.to_owned()))
+            .unwrap();
+        let run = state.ready().unwrap().remove(0);
+        state
+            .progress(id, TurnStatus::Completed, Some("{}".to_owned()), None)
+            .unwrap();
+        state.finished(run.conversation.id);
+        state.delivery(id, DeliveryStatus::Sending).unwrap();
+
+        let newer = "3".repeat(40);
+        let outcome = if skipped {
+            ReviewPublication::Skipped(newer.clone())
+        } else {
+            ReviewPublication::Published {
+                high: 0,
+                medium: 1,
+                low: 0,
+                url: None,
+            }
+        };
+        state.review_publication(id, outcome).unwrap();
+        // A cancelled channel can finish its drain while the checkout is still archiving.
+        state.delivery(id, DeliveryStatus::Uncertain).unwrap();
+        drop(state);
+
+        let mut restarted = fixture.state();
+        let persisted = restarted.turn(id).unwrap();
+        assert_eq!(persisted.delivery, DeliveryStatus::Delivered);
+        let Some(TurnContext::GithubReview(context)) = persisted.context else {
+            panic!("GitHub review context");
+        };
+        assert_eq!(context.publication_skipped, skipped);
+        let board = restarted.review_status_pending(channel).remove(0);
+        let last = &board.heads[0].lines.last().unwrap().event;
+        if skipped {
+            assert_eq!(
+                last,
+                &StatusEvent::Outdated {
+                    head_sha: newer.clone()
+                }
+            );
+        } else {
+            assert!(matches!(last, StatusEvent::Published { medium: 1, .. }));
+            restarted
+                .review_head_changed(&board.key, &context.head_sha, &newer)
+                .unwrap();
+        }
+        restarted
+            .review_head_changed(&board.key, &newer, &context.head_sha)
+            .unwrap();
+        let restored = restarted
+            .accept_github_review(input, "request-2".to_owned())
+            .unwrap();
+        assert_eq!(restored["duplicate"], !skipped);
+        assert_eq!(restored["turn"]["id"] != accepted["turn"]["id"], skipped);
+    }
 }
 
 #[test]

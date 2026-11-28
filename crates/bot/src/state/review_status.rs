@@ -17,6 +17,19 @@ use super::State;
 
 pub(super) const SUPERSEDED_REVIEW: &str = "Superseded by a newer pull-request head";
 
+/// Confirmed publication decision for a completed review.
+pub(crate) enum ReviewPublication {
+    /// GitHub accepted the review or a fallback comment.
+    Published {
+        high: u64,
+        medium: u64,
+        low: u64,
+        url: Option<String>,
+    },
+    /// GitHub now reports a different head, so nothing was posted.
+    Skipped(String),
+}
+
 /// What the channel worker wrote for one board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StatusWritten {
@@ -246,6 +259,54 @@ impl State {
         let turn = self.turn(turn)?;
         self.review_event(&turn, event);
         Ok(())
+    }
+
+    /// Save a known GitHub outcome before the channel starts archiving its checkout.
+    pub(crate) fn review_publication(
+        &mut self,
+        id: BotTurnId,
+        outcome: ReviewPublication,
+    ) -> Result<(), ErrorCode> {
+        self.ensure_writable()?;
+        let mut turn = self.turn(id)?;
+        let Some(TurnContext::GithubReview(context)) = &mut turn.context else {
+            return Err(ErrorCode::BotNotFound);
+        };
+        if turn.delivery == DeliveryStatus::Delivered {
+            return Ok(());
+        }
+        if turn.status != TurnStatus::Completed {
+            return Err(ErrorCode::BotConflict);
+        }
+        turn.delivery = DeliveryStatus::Delivered;
+        match outcome {
+            ReviewPublication::Published {
+                high,
+                medium,
+                low,
+                url,
+            } => {
+                self.review_event(
+                    &turn,
+                    StatusEvent::Published {
+                        high,
+                        medium,
+                        low,
+                        url,
+                    },
+                );
+                self.commit_turn(&turn)
+            }
+            ReviewPublication::Skipped(head) => {
+                context.publication_skipped = true;
+                let target = self.review_key(&turn);
+                self.commit_turn(&turn)?;
+                if let Some((key, previous)) = target {
+                    self.review_head_changed(&key, &previous, &head)?;
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Append `event` to the board of turn `id`, if it is a GitHub review.
