@@ -31,10 +31,12 @@ function draft(overrides: Partial<GithubChannelDraft> = {}): GithubChannelDraft 
 describe("GitHub Channel form model", () => {
   it("creates with Client ID and PEM while the Host discovers the installation", () => {
     const pem = "-----BEGIN RSA PRIVATE KEY-----\nQUJD\n-----END RSA PRIVATE KEY-----";
-    const form = draft({ appId: "Iv23example", installationId: "" });
-    const result = buildGithubAppSetup(form, pem, false);
+    const form = draft({ appId: "Iv23example", installationId: "", mention: "" });
+    const result = buildGithubAppSetup(form, pem, false, true);
     expect(result.config).toMatchObject({ clientId: "Iv23example", privateKey: pem });
     expect(result.config).not.toHaveProperty("installationId");
+    expect(result.config).not.toHaveProperty("mention");
+    expect(buildGithubAppSetup(form, pem, false).error).toBe("mention");
     expect(result.config).not.toHaveProperty("privateKeyRef");
     expect(buildGithubAppSetup(form, "", false).error).toBe("privateKey");
     expect(buildGithubAppSetup(form, "not a PEM", false).error).toBe("privateKey");

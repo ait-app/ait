@@ -249,7 +249,7 @@ export const BOT_REQUEST_SCHEMAS = [
       .min(1)
       .max(16 * 1024)
       .optional(),
-    mention: z.string(),
+    mention: z.string().optional(),
     repositories: z.array(GithubRepositoryBindingSchema).min(1).max(100),
     statusLanguage: z.enum(["en", "zh-cn"]).optional(),
     editing: z.boolean(),

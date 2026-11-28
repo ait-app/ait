@@ -17,6 +17,7 @@ use reqwest::{Response, StatusCode};
 use ring::rand::SystemRandom;
 use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -30,6 +31,13 @@ fn comment_id(pages: &[Option<ReviewStatusPage>], index: usize) -> Option<u64> {
 }
 
 const API: &str = "https://api.github.com";
+
+/// The installation and App identity returned by GitHub for a repository.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub(super) struct Installation {
+    pub(super) id: u64,
+    pub(super) app_slug: String,
+}
 const API_VERSION: &str = "2022-11-28";
 const USER_AGENT: &str = "ait-github-review";
 /// Installation tokens last an hour; one is reused until shortly before that.
@@ -499,7 +507,7 @@ impl GithubClient {
         client_id: &str,
         private_key: &SecretString,
         repositories: &[domain::bot::GithubRepositoryBinding],
-    ) -> Result<u64, &'static str> {
+    ) -> Result<Installation, &'static str> {
         let jwt = app_jwt(client_id, private_key).map_err(|_| "invalidPrivateKey")?;
         self.installations(&jwt, repositories).await
     }
@@ -508,7 +516,7 @@ impl GithubClient {
         &self,
         jwt: &str,
         repositories: &[domain::bot::GithubRepositoryBinding],
-    ) -> Result<u64, &'static str> {
+    ) -> Result<Installation, &'static str> {
         let mut installation = None;
         for chunk in repositories.chunks(8) {
             let mut pending = FuturesUnordered::new();
@@ -517,7 +525,10 @@ impl GithubClient {
             }
             while let Some(found) = pending.next().await {
                 let found = found?;
-                if installation.is_some_and(|installed| installed != found) {
+                if installation
+                    .as_ref()
+                    .is_some_and(|installed| installed != &found)
+                {
                     return Err("multipleInstallations");
                 }
                 installation = Some(found);
@@ -530,19 +541,24 @@ impl GithubClient {
         &self,
         jwt: &str,
         repository: &str,
-    ) -> Result<u64, &'static str> {
+    ) -> Result<Installation, &'static str> {
         let url = format!("{}/repos/{repository}/installation", self.api);
         let response = self
             .send(self.client.get(url).bearer_auth(jwt))
             .await
             .map_err(|_| "githubUnavailable")?;
         match response.status() {
-            StatusCode::OK => json_response(response)
-                .await
-                .map_err(|_| "githubUnavailable")?["id"]
-                .as_u64()
-                .filter(|id| *id > 0)
-                .ok_or("githubUnavailable"),
+            StatusCode::OK => {
+                let value = json_response(response)
+                    .await
+                    .map_err(|_| "githubUnavailable")?;
+                let installation: Installation =
+                    serde_json::from_value(value).map_err(|_| "githubUnavailable")?;
+                if installation.id == 0 || installation.app_slug.is_empty() {
+                    return Err("githubUnavailable");
+                }
+                Ok(installation)
+            }
             StatusCode::NOT_FOUND => Err("installationNotFound"),
             StatusCode::UNAUTHORIZED => Err("invalidAppCredentials"),
             _ => Err("githubUnavailable"),

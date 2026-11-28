@@ -489,10 +489,16 @@ async fn discovers_one_github_installation_covering_every_repository() {
         });
     let github = FakeGithub::default();
     github
-        .reply_with(200, json!({"id":9}))
-        .reply_with(200, json!({"id":9}));
+        .reply_with(200, json!({"id":9,"app_slug":"ait-bot"}))
+        .reply_with(200, json!({"id":9,"app_slug":"ait-bot"}));
     let client = github.start().await;
-    assert_eq!(client.installations("fixture", &repositories).await, Ok(9));
+    assert_eq!(
+        client.installations("fixture", &repositories).await,
+        Ok(super::Installation {
+            id: 9,
+            app_slug: "ait-bot".to_owned()
+        }),
+    );
     let mut requests = github.requests();
     requests.sort();
     assert_eq!(
@@ -504,11 +510,16 @@ async fn discovers_one_github_installation_covering_every_repository() {
     );
 
     github
-        .reply_with(200, json!({"id":9}))
-        .reply_with(200, json!({"id":10}));
+        .reply_with(200, json!({"id":9,"app_slug":"ait-bot"}))
+        .reply_with(200, json!({"id":10,"app_slug":"ait-bot"}));
     assert_eq!(
         client.installations("fixture", &repositories).await,
         Err("multipleInstallations")
+    );
+    github.reply_with(200, json!({"id":9}));
+    assert_eq!(
+        client.installations("fixture", &repositories[..1]).await,
+        Err("githubUnavailable"),
     );
     github.reply(404, &[]);
     assert_eq!(

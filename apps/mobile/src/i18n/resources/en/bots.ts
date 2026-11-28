@@ -111,7 +111,8 @@ export const bots = {
       githubUnavailable: "Could not verify the GitHub App installation. Try again.",
     },
     mention: "Bot mention",
-    mentionHint: "Users can request a review with @bot review.",
+    mentionHint:
+      "Find the slug at the end of the App’s GitHub URL. For github.com/apps/ait-bot, enter ait-bot.",
     privateKeyRef: "App private key reference",
     webhookSecretRef: "Webhook secret",
     webhookUrl: "Webhook URL",
@@ -140,7 +141,8 @@ export const bots = {
       en: "English",
       "zh-cn": "Simplified Chinese",
     },
-    triggerMention: "@bot review in a pull request comment",
+    triggerMention: "Comment @{{mention}} review on a pull request",
+    triggerMentionDiscovered: "Request a review by mentioning the App in a pull request comment",
     triggerAssignee: "Bot assigned to the pull request",
     summary: "@{{mention}} · {{count}} repository binding(s)",
     validation: {

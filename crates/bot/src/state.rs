@@ -1,5 +1,5 @@
 mod catalog;
-pub(crate) use catalog::validate_channel;
+pub(crate) use catalog::{validate_channel, validate_github_setup};
 mod chats;
 mod conversations;
 mod execution;

@@ -30,19 +30,22 @@ Host 在线后通过受限 service session 接收事件并再次校验签名。�
 
 ## Channel 配置
 
-在 Bot 的 `Settings → Channels` 中添加 GitHub Channel。填写 Client ID 和 Bot mention，选择
+在 Bot 的 `Settings → Channels` 中添加 GitHub Channel。填写 Client ID，选择
 **上传 .pem** 或 **粘贴 PEM**，再添加安装已授权的仓库及对应的 Host Project。为各仓库填写允许发起
 review 的 GitHub login。
 
-执行 review 的 Host 使用 App JWT 查询各仓库的 Installation ID。一个 Channel 的仓库须属于同一个
-安装。私钥保存到 Host 的私有凭据目录，Channel 保存凭据引用。编辑已有 Channel 时可以直接保留原有
-私钥，或上传和粘贴新私钥进行替换。支持 GitHub 下载的 PKCS#1 RSA PEM 以及 PKCS#8，大小上限为
-16 KiB。
+执行 review 的 Host 使用 App JWT 查询各仓库的 Installation ID 和 GitHub App slug。一个 Channel
+的仓库须属于同一个安装。首次保存后界面会显示可用于 PR 评论的命令，例如 `@ait-bot review`。
+
+私钥保存到 Host 的私有凭据目录，Channel 保存凭据引用。编辑已有 Channel 时可以保留或替换私钥。
+支持 GitHub 下载的 PKCS#1 RSA PEM 以及 PKCS#8，大小上限为 16 KiB。
 
 首次保存后，界面显示 center 签发的真实 webhook URL 和仅显示一次的 secret。复制二者并配置到
 GitHub App；关闭结果页后不会再次返回 secret。重新打开设置时只显示私钥替换入口。
 
-旧 Host 的表单使用数字 App ID、Installation ID 和环境变量引用。启动 daemon 前注入：
+仍显示 Bot mention 的 Host 需要填 GitHub App 网址末尾的 slug，例如 `github.com/apps/ait-bot`
+对应 `ait-bot`。更早的 Host 还需要数字 App ID、Installation ID 和环境变量引用。启动 daemon
+前注入：
 
 ```sh
 export AIT_SERVER_CREDENTIAL_GITHUB_APP_PRIVATE_KEY="$(cat app.private-key.pem)"

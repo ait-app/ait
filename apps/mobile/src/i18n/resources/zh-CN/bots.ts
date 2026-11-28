@@ -103,7 +103,7 @@ export const bots = {
       githubUnavailable: "无法验证 GitHub App 的安装，请重试。",
     },
     mention: "机器人艾特名",
-    mentionHint: "用户可以在 PR 评论中输入 @bot review 请求审查。",
+    mentionHint: "填写 GitHub App 网址末尾的标识。例如 github.com/apps/ait-bot 对应 ait-bot。",
     privateKeyRef: "App 私钥引用",
     webhookSecretRef: "Webhook Secret",
     webhookUrl: "Webhook URL",
@@ -129,7 +129,8 @@ export const bots = {
       en: "English",
       "zh-cn": "简体中文",
     },
-    triggerMention: "在 PR 评论中输入 @bot review",
+    triggerMention: "在 PR 评论中输入 @{{mention}} review",
+    triggerMentionDiscovered: "在 PR 评论中提及 GitHub App 以请求审查",
     triggerAssignee: "把机器人 Assign 到 PR",
     summary: "@{{mention}} · {{count}} 个仓库绑定",
     validation: {
