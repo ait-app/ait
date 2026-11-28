@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use domain::bot::{
     Bot, BotState, ChannelConfig, Conversation, DeliveryStatus, GithubReviewContext, PauseReason,
-    Turn, TurnContext, TurnMessage, TurnMessageStatus, TurnStatus,
+    StatusLanguage, Turn, TurnContext, TurnMessage, TurnMessageStatus, TurnStatus,
 };
 use domain::{BotId, BotTurnId, ConversationId};
 use model::ErrorCode;
@@ -152,7 +152,8 @@ impl State {
                 .ok_or(ErrorCode::BotIo)?
                 .clone();
             if receipt_context(&self.turn(*id)?).is_some()
-                && conversation.execution_workspace_id.is_none()
+                && (conversation.execution_workspace_id.is_none()
+                    || self.review_busy(&conversation))
             {
                 continue;
             }
@@ -191,14 +192,21 @@ impl State {
             if !channel.enabled || channel.deleted {
                 continue;
             }
-            let Ok(instructions) = self.instructions(&bot, isolated) else {
+            let Ok((instructions, review_language)) =
+                self.instructions(&bot, &channel.config, isolated)
+            else {
                 failed.push(*id);
                 continue;
             };
             if !isolated {
                 selected_bots.insert(bot.id);
             }
-            ready.push(self.run(pending_turn.clone(), conversation, instructions)?);
+            ready.push(self.run(
+                pending_turn.clone(),
+                conversation,
+                instructions,
+                review_language,
+            )?);
         }
         self.admit(&mut ready, failed, missing)?;
         Ok(ready)
@@ -233,10 +241,14 @@ impl State {
     /// its own session there; every other conversation runs in the Bot's shared context (ADR-306).
     fn run(
         &self,
-        turn: Turn,
+        mut turn: Turn,
         mut conversation: Conversation,
         instructions: String,
+        review_language: Option<StatusLanguage>,
     ) -> Result<Run, ErrorCode> {
+        if let Some(TurnContext::GithubReview(context)) = &mut turn.context {
+            context.review_language = review_language;
+        }
         let (owner, config) = if conversation.execution_workspace_id.is_some() {
             self.scopes
                 .origin(&conversation.session_id, conversation.id);
@@ -293,7 +305,7 @@ impl State {
             let Some(conversation) = self.conversations.get(&turn.conversation_id) else {
                 continue;
             };
-            if conversation.execution_workspace_id.is_some() {
+            if conversation.execution_workspace_id.is_some() || self.review_busy(conversation) {
                 continue;
             }
             self.preparing.insert(id);
@@ -313,6 +325,9 @@ impl State {
     ) -> Result<(), ErrorCode> {
         self.preparing.remove(&turn_id);
         let turn = self.turn(turn_id)?;
+        if turn.status != TurnStatus::Queued {
+            return Ok(());
+        }
         let mut conversation = self
             .conversations
             .get(&turn.conversation_id)
@@ -332,18 +347,31 @@ impl State {
             ),
         }
     }
-    /// The system instructions of a run: a review in its own checkout (`review`) reads the
-    /// change itself, every other run manages the workspace as the Bot.
-    fn instructions(&self, bot: &Bot, review: bool) -> Result<String, ErrorCode> {
+    /// The system instructions and any review language to keep with the turn.
+    fn instructions(
+        &self,
+        bot: &Bot,
+        config: &ChannelConfig,
+        isolated: bool,
+    ) -> Result<(String, Option<StatusLanguage>), ErrorCode> {
         let memory = self
             .store
             .memory(&bot.workspace_id)
             .map_err(|_| ErrorCode::BotIo)?;
-        Ok(if review {
-            crate::instructions::review(&memory)
-        } else {
-            crate::instructions::compose(&memory, &bot.permissions)
-        })
+        if let ChannelConfig::Github {
+            status_language, ..
+        } = config
+            && isolated
+        {
+            return Ok((
+                crate::instructions::review(&memory, *status_language),
+                Some(*status_language),
+            ));
+        }
+        Ok((
+            crate::instructions::compose(&memory, &bot.permissions),
+            None,
+        ))
     }
     pub(crate) fn progress(
         &mut self,
@@ -490,7 +518,19 @@ impl State {
         }
         self.outbox
             .get(&channel)
-            .and_then(|outbox| outbox.first_key_value())
+            .and_then(|outbox| {
+                outbox.iter().find(|(key, id)| {
+                    // Publishing also archives the review checkout, so let its worker
+                    // finish closing the native session before delivery can take it.
+                    let wait_for_worker = matches!(configured.config, ChannelConfig::Github { .. })
+                        || self
+                            .receipts
+                            .get(id)
+                            .is_some_and(|receipt| receipt.status == TurnStatus::Cancelled);
+                    !wait_for_worker
+                        || (!self.running.contains_key(&key.0) && !self.preparing.contains(id))
+                })
+            })
             .map(|(key, id)| {
                 let conversation = self.conversations.get(&key.0).ok_or(ErrorCode::BotIo)?;
                 Ok((self.turn(*id)?, conversation.clone()))
@@ -503,6 +543,10 @@ impl State {
         status: DeliveryStatus,
     ) -> Result<(), ErrorCode> {
         let mut turn = self.turn(id)?;
+        if turn.context.is_some() && turn.delivery == DeliveryStatus::Delivered {
+            // GitHub publication is acknowledged before archiving, which can outlast a drain.
+            return Ok(());
+        }
         turn.delivery = status;
         self.commit_turn(&turn)?;
         self.review_delivery_uncertain(&turn);

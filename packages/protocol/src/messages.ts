@@ -3820,6 +3820,7 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceBotWebhookSetup: z.boolean().optional(),
         workspaceBotGithubSetup: z.boolean().optional(),
         workspaceBotGithubCredentialSetup: z.boolean().optional(),
+        workspaceBotGithubSlugDiscovery: z.boolean().optional(),
         providersSnapshot: z.boolean().optional(),
         // COMPAT(providersSnapshotCwd): added in v0.3.2, remove gate after 2027-02-10.
         providersSnapshotCwd: z.boolean().optional(),

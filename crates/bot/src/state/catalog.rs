@@ -225,6 +225,21 @@ pub(crate) fn validate_channel(id: ChannelId, config: &ChannelConfig) -> Result<
     Ok(())
 }
 
+fn valid_github_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value.bytes().all(|byte| byte.is_ascii_digit())
+        && value != "0"
+}
+
+fn valid_github_login(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 100
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
 fn validate_github(
     app_id: &str,
     private_key_ref: &str,
@@ -233,19 +248,21 @@ fn validate_github(
     mention: &str,
     repositories: &[domain::bot::GithubRepositoryBinding],
 ) -> Result<(), ErrorCode> {
-    let numeric = |value: &str| {
-        !value.is_empty()
-            && value.len() <= 32
-            && value.bytes().all(|byte| byte.is_ascii_digit())
-            && value != "0"
-    };
-    let valid_login = |value: &str| {
-        !value.is_empty()
-            && value.len() <= 100
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-    };
+    if !valid_github_id(installation_id)
+        || !valid_github_login(mention)
+        || !crate::ports::valid_credential_reference(private_key_ref)
+        || !crate::ports::valid_credential_reference(webhook_secret_ref)
+    {
+        return Err(ErrorCode::InvalidMessage);
+    }
+    validate_github_setup(app_id, repositories)
+}
+
+/// Validate the JWT issuer and repository paths before sending a request to GitHub.
+pub(crate) fn validate_github_setup(
+    app_id: &str,
+    repositories: &[domain::bot::GithubRepositoryBinding],
+) -> Result<(), ErrorCode> {
     let mut names = BTreeSet::new();
     let valid_repositories = !repositories.is_empty()
         && repositories.len() <= 100
@@ -267,22 +284,16 @@ fn validate_github(
                 && binding
                     .allowed_senders
                     .iter()
-                    .all(|sender| valid_login(sender))
+                    .all(|sender| valid_github_login(sender))
         });
-    let issuer = numeric(app_id)
+    let issuer = valid_github_id(app_id)
         || (!app_id.is_empty()
             && app_id.len() <= 128
             && app_id.bytes().any(|byte| byte.is_ascii_alphabetic())
             && app_id
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)));
-    if !issuer
-        || !numeric(installation_id)
-        || !valid_login(mention)
-        || !crate::ports::valid_credential_reference(private_key_ref)
-        || !crate::ports::valid_credential_reference(webhook_secret_ref)
-        || !valid_repositories
-    {
+    if !issuer || !valid_repositories {
         return Err(ErrorCode::InvalidMessage);
     }
     Ok(())

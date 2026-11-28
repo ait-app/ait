@@ -31,10 +31,12 @@ function draft(overrides: Partial<GithubChannelDraft> = {}): GithubChannelDraft 
 describe("GitHub Channel form model", () => {
   it("creates with Client ID and PEM while the Host discovers the installation", () => {
     const pem = "-----BEGIN RSA PRIVATE KEY-----\nQUJD\n-----END RSA PRIVATE KEY-----";
-    const form = draft({ appId: "Iv23example", installationId: "" });
-    const result = buildGithubAppSetup(form, pem, false);
+    const form = draft({ appId: "Iv23example", installationId: "", mention: "" });
+    const result = buildGithubAppSetup(form, pem, false, true);
     expect(result.config).toMatchObject({ clientId: "Iv23example", privateKey: pem });
     expect(result.config).not.toHaveProperty("installationId");
+    expect(result.config).not.toHaveProperty("mention");
+    expect(buildGithubAppSetup(form, pem, false).error).toBe("mention");
     expect(result.config).not.toHaveProperty("privateKeyRef");
     expect(buildGithubAppSetup(form, "", false).error).toBe("privateKey");
     expect(buildGithubAppSetup(form, "not a PEM", false).error).toBe("privateKey");
@@ -42,8 +44,8 @@ describe("GitHub Channel form model", () => {
   });
 
   it("keeps the existing key and numeric issuer when editing a legacy channel", () => {
-    const result = buildGithubAppSetup(draft(), "", true);
-    expect(result.config).toMatchObject({ clientId: "123456" });
+    const result = buildGithubAppSetup(draft({ mention: "@renamed-app[bot]" }), "", true);
+    expect(result.config).toMatchObject({ clientId: "123456", mention: "renamed-app" });
     expect(result.config).not.toHaveProperty("privateKey");
   });
 

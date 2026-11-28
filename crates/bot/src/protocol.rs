@@ -63,7 +63,7 @@ pub(crate) struct GithubConfigure {
     pub(crate) channel_id: ChannelId,
     pub(crate) client_id: String,
     pub(crate) private_key: Option<String>,
-    pub(crate) mention: String,
+    pub(crate) mention: Option<String>,
     pub(crate) repositories: Vec<GithubRepositoryBinding>,
     #[serde(default)]
     pub(crate) status_language: StatusLanguage,

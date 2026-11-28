@@ -1,5 +1,6 @@
 use domain::bot::{
-    ChannelConfig, GithubReviewContext, GithubReviewTrigger, TurnContext, TurnStatus,
+    ChannelConfig, DeliveryStatus, GithubReviewContext, GithubReviewTrigger, TurnContext,
+    TurnStatus,
 };
 use domain::{BotTurnId, ChannelId, ConversationId};
 use model::ErrorCode;
@@ -160,6 +161,13 @@ fn external(channel: ChannelId, sender: &str, message: &str) -> Incoming {
 
 /// A GitHub review channel of the Bot in [`WORKSPACE`] for `owner/repository`.
 fn github_channel(state: &mut crate::state::State) -> ChannelId {
+    github_channel_with_language(state, domain::bot::StatusLanguage::En)
+}
+
+fn github_channel_with_language(
+    state: &mut crate::state::State,
+    language: domain::bot::StatusLanguage,
+) -> ChannelId {
     let channel = ChannelId::generate();
     state
         .execute(
@@ -175,6 +183,7 @@ fn github_channel(state: &mut crate::state::State) -> ChannelId {
                     "webhookSecretRef":"env:AIT_SERVER_CREDENTIAL_GITHUB_WEBHOOK_SECRET",
                     "installationId":"456",
                     "mention":"ait-review",
+                    "statusLanguage":language,
                     "repositories":[{
                         "fullName":"owner/repository",
                         "projectId":"project-1",
@@ -216,6 +225,9 @@ fn review_input(
             trigger_user: "maintainer".to_owned(),
             trigger_comment_id: None,
             workspace_id: workspace.to_owned(),
+            delivery_ids: Vec::new(),
+            review_language: None,
+            publication_skipped: false,
         }))),
         sender_type: None,
         passive: false,
@@ -286,7 +298,7 @@ fn github_reviews_run_in_their_own_session_beside_the_shared_context() {
     state
         .execute("bot.setup.request", setup(WORKSPACE))
         .unwrap();
-    let channel = github_channel(&mut state);
+    let channel = github_channel_with_language(&mut state, domain::bot::StatusLanguage::ZhCn);
     let review = state
         .accept(review_input(
             channel,
@@ -328,6 +340,18 @@ fn github_reviews_run_in_their_own_session_beside_the_shared_context() {
     assert_eq!(ready[0].turn.id, review);
     assert_eq!(ready[0].owner.workspace_id, OTHER_WORKSPACE);
     assert!(ready[0].instructions.contains("git diff <base>...<head>"));
+    assert!(
+        ready[0]
+            .instructions
+            .contains("titles and bodies in Simplified Chinese")
+    );
+    let Some(TurnContext::GithubReview(context)) = state.turn(review).unwrap().context else {
+        panic!("GitHub review context");
+    };
+    assert_eq!(
+        context.review_language,
+        Some(domain::bot::StatusLanguage::ZhCn)
+    );
     assert!(!shared[0].instructions.contains("git diff <base>...<head>"));
     assert_ne!(
         ready[0].conversation.session_id,
@@ -355,10 +379,13 @@ fn an_unconfirmed_github_review_still_reaches_its_pull_request() {
     state
         .review_prepared(review, Ok(OTHER_WORKSPACE.to_owned()))
         .unwrap();
-    assert_eq!(state.ready().unwrap()[0].turn.id, review);
+    let run = state.ready().unwrap().remove(0);
+    assert_eq!(run.turn.id, review);
     state
         .progress(review, TurnStatus::Uncertain, None, Some("lost".to_owned()))
         .unwrap();
+    assert!(state.pending_delivery(channel).unwrap().is_none());
+    state.finished(run.conversation.id);
     let (pending, _) = state.pending_delivery(channel).unwrap().unwrap();
     assert_eq!(
         (pending.id, pending.status),
@@ -494,7 +521,7 @@ fn review_status_boards_follow_a_review_and_survive_a_restart() {
 }
 
 #[test]
-fn a_push_outdates_a_running_review_and_a_restart_records_the_uncertain_outcome() {
+fn a_push_cancels_the_old_review_and_keeps_the_outdated_status_after_restart() {
     use domain::bot::review_status::StatusEvent;
 
     let fixture = Fixture::new();
@@ -515,29 +542,302 @@ fn a_push_outdates_a_running_review_and_a_restart_records_the_uncertain_outcome(
     state
         .review_prepared(turn, Ok(OTHER_WORKSPACE.to_owned()))
         .unwrap();
-    assert_eq!(state.ready().unwrap()[0].turn.id, turn);
+    let run = state.ready().unwrap().remove(0);
+    assert_eq!(run.turn.id, turn);
     let board = state.review_status_pending(channel).remove(0);
     let previous = &board.heads[0].head_sha;
     let new = "f".repeat(40);
-    state.review_head_changed(&board.key, &"e".repeat(40), &new);
+    state
+        .review_head_changed(&board.key, &"e".repeat(40), &new)
+        .unwrap();
     assert_eq!(
         state.review_status_pending(channel)[0].revision,
         board.revision
     );
-    state.review_head_changed(&board.key, previous, &new);
-    state.review_head_changed(&board.key, previous, &new);
+    state
+        .review_head_changed(&board.key, previous, &new)
+        .unwrap();
+    state
+        .review_head_changed(&board.key, previous, &new)
+        .unwrap();
     assert_eq!(
         state.review_status_pending(channel)[0].revision,
-        board.revision + 1
+        board.revision + 2
+    );
+    assert!(run.cancel.is_cancelled());
+    assert_eq!(state.turn(turn).unwrap().status, TurnStatus::Cancelled);
+    assert!(state.pending_delivery(channel).unwrap().is_none());
+    state
+        .progress(turn, TurnStatus::Completed, Some("late".to_owned()), None)
+        .unwrap();
+    let mut next = review_input(
+        channel,
+        "new review",
+        GithubReviewTrigger::Mention,
+        OTHER_WORKSPACE,
+    );
+    next.message_id = "new-review".to_owned();
+    next.thread = Some(new.clone());
+    let Some(TurnContext::GithubReview(context)) = &mut next.context else {
+        unreachable!()
+    };
+    context.head_sha = new.clone();
+    let accepted = state.accept(next).unwrap();
+    let next_id: BotTurnId = serde_json::from_value(accepted["turn"]["id"].clone()).unwrap();
+    assert!(state.review_preparations().is_empty());
+    state.finished(run.conversation.id);
+    assert_eq!(state.review_preparations()[0].turn_id, next_id);
+    assert_eq!(
+        state.pending_delivery(channel).unwrap().unwrap().0.status,
+        TurnStatus::Cancelled
     );
     let restarted = fixture.state();
     let boards = restarted.review_status_pending(channel);
     let lines = &boards[0].heads[0].lines;
-    assert!(matches!(lines[lines.len() - 2].event, StatusEvent::Unknown));
+    assert!(matches!(
+        lines[lines.len() - 2].event,
+        StatusEvent::Cancelled
+    ));
     assert_eq!(
         lines.last().unwrap().event,
         StatusEvent::Outdated { head_sha: new }
     );
+}
+
+#[test]
+fn a_restored_head_can_be_reviewed_again_and_deduplicated_after_restart() {
+    use domain::bot::review_status::StatusEvent;
+
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    state
+        .execute("bot.setup.request", setup(WORKSPACE))
+        .unwrap();
+    let channel = github_channel(&mut state);
+    let input = review_input(
+        channel,
+        "review",
+        GithubReviewTrigger::Mention,
+        OTHER_WORKSPACE,
+    );
+    let first = state.accept(input.clone()).unwrap();
+    let first_id: BotTurnId = serde_json::from_value(first["turn"]["id"].clone()).unwrap();
+    let board = state.review_status_pending(channel).remove(0);
+    let original = board.current_head().unwrap();
+    let replacement = "4".repeat(40);
+    // GitHub reports the live replacement even if the push immediately before it was missed.
+    state
+        .review_head_changed(&board.key, original, &replacement)
+        .unwrap();
+    assert_eq!(state.turn(first_id).unwrap().status, TurnStatus::Cancelled);
+    state
+        .review_head_changed(&board.key, &replacement, original)
+        .unwrap();
+    drop(state);
+
+    let mut restarted = fixture.state();
+    assert_eq!(restarted.tracked_review_head(&board.key), Some(original));
+    let restored = restarted.accept(input.clone()).unwrap();
+    assert_eq!(restored["duplicate"], false);
+    assert_ne!(restored["turn"]["id"], first["turn"]["id"]);
+    assert_ne!(
+        restored["turn"]["conversationId"],
+        first["turn"]["conversationId"]
+    );
+    let heads = &restarted.review_status_pending(channel)[0].heads;
+    assert_eq!(heads.len(), 2);
+    assert!(matches!(
+        heads[0].lines.last().unwrap().event,
+        StatusEvent::Outdated { .. }
+    ));
+    assert_eq!(heads[1].lines.last().unwrap().event, StatusEvent::Queued);
+    drop(restarted);
+
+    let repeated = fixture.state().accept(input).unwrap();
+    assert_eq!(repeated["duplicate"], true);
+    assert_eq!(repeated["turn"]["id"], restored["turn"]["id"]);
+}
+
+#[test]
+fn github_assignment_deliveries_deduplicate_across_heads_and_restarts() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    state
+        .execute("bot.setup.request", setup(WORKSPACE))
+        .unwrap();
+    let channel = github_channel(&mut state);
+    let input = review_input(
+        channel,
+        "review",
+        GithubReviewTrigger::AssigneeAssignment,
+        OTHER_WORKSPACE,
+    );
+    let accepted = state
+        .accept_github_review(input.clone(), "assignment-1".to_owned())
+        .unwrap();
+    let duplicate = state
+        .accept_github_review(input.clone(), "assignment-2".to_owned())
+        .unwrap();
+    assert_eq!(duplicate["turn"]["id"], accepted["turn"]["id"]);
+    assert_eq!(duplicate["duplicate"], true);
+    drop(state);
+
+    let mut restarted = fixture.state();
+    let mut next = input;
+    let head = "3".repeat(40);
+    next.thread = Some(head.clone());
+    next.message_id = "github-review:new-head".to_owned();
+    let Some(TurnContext::GithubReview(context)) = &mut next.context else {
+        panic!("GitHub review context");
+    };
+    context.head_sha = head.clone();
+    for delivery in ["assignment-1", "assignment-2"] {
+        assert!(restarted.github_delivery_seen(channel, delivery));
+        let replay = restarted
+            .accept_github_review(next.clone(), delivery.to_owned())
+            .unwrap();
+        assert_eq!(replay["duplicate"], true);
+        assert!(replay.get("turn").is_none());
+    }
+    assert_eq!(restarted.review_status_pending(channel)[0].heads.len(), 1);
+    let fresh = restarted
+        .accept_github_review(next, "assignment-3".to_owned())
+        .unwrap();
+    assert_eq!(fresh["duplicate"], false);
+    assert_eq!(
+        restarted.review_status_pending(channel)[0].current_head(),
+        Some(head.as_str())
+    );
+}
+
+#[test]
+fn github_publication_records_a_known_outcome_before_cleanup() {
+    use domain::bot::review_status::StatusEvent;
+
+    use crate::state::ReviewPublication;
+
+    for skipped in [false, true] {
+        let fixture = Fixture::new();
+        let mut state = fixture.state();
+        state
+            .execute("bot.setup.request", setup(WORKSPACE))
+            .unwrap();
+        let channel = github_channel(&mut state);
+        let input = review_input(
+            channel,
+            "review",
+            GithubReviewTrigger::Mention,
+            OTHER_WORKSPACE,
+        );
+        let accepted = state
+            .accept_github_review(input.clone(), "request-1".to_owned())
+            .unwrap();
+        let id = serde_json::from_value(accepted["turn"]["id"].clone()).unwrap();
+        state
+            .review_prepared(id, Ok(OTHER_WORKSPACE.to_owned()))
+            .unwrap();
+        let run = state.ready().unwrap().remove(0);
+        state
+            .progress(id, TurnStatus::Completed, Some("{}".to_owned()), None)
+            .unwrap();
+        state.finished(run.conversation.id);
+        state.delivery(id, DeliveryStatus::Sending).unwrap();
+
+        let newer = "3".repeat(40);
+        let outcome = if skipped {
+            ReviewPublication::Skipped(newer.clone())
+        } else {
+            ReviewPublication::Published {
+                high: 0,
+                medium: 1,
+                low: 0,
+                url: None,
+            }
+        };
+        state.review_publication(id, outcome).unwrap();
+        // A cancelled channel can finish its drain while the checkout is still archiving.
+        state.delivery(id, DeliveryStatus::Uncertain).unwrap();
+        drop(state);
+
+        let mut restarted = fixture.state();
+        let persisted = restarted.turn(id).unwrap();
+        assert_eq!(persisted.delivery, DeliveryStatus::Delivered);
+        let Some(TurnContext::GithubReview(context)) = persisted.context else {
+            panic!("GitHub review context");
+        };
+        assert_eq!(context.publication_skipped, skipped);
+        let board = restarted.review_status_pending(channel).remove(0);
+        let last = &board.heads[0].lines.last().unwrap().event;
+        if skipped {
+            assert_eq!(
+                last,
+                &StatusEvent::Outdated {
+                    head_sha: newer.clone()
+                }
+            );
+        } else {
+            assert!(matches!(last, StatusEvent::Published { medium: 1, .. }));
+            restarted
+                .review_head_changed(&board.key, &context.head_sha, &newer)
+                .unwrap();
+        }
+        restarted
+            .review_head_changed(&board.key, &newer, &context.head_sha)
+            .unwrap();
+        let restored = restarted
+            .accept_github_review(input, "request-2".to_owned())
+            .unwrap();
+        assert_eq!(restored["duplicate"], !skipped);
+        assert_eq!(restored["turn"]["id"] != accepted["turn"]["id"], skipped);
+    }
+}
+
+#[test]
+fn only_the_latest_github_review_waits_for_a_superseded_checkout_to_finish() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    state
+        .execute("bot.setup.request", setup(WORKSPACE))
+        .unwrap();
+    let channel = github_channel(&mut state);
+    let mut accepted = Vec::new();
+    for revision in ["2", "3", "4"] {
+        let mut incoming = review_input(
+            channel,
+            "review",
+            GithubReviewTrigger::Mention,
+            OTHER_WORKSPACE,
+        );
+        let head = revision.repeat(40);
+        incoming.thread = Some(head.clone());
+        incoming.message_id = format!("review-{revision}");
+        let Some(TurnContext::GithubReview(context)) = &mut incoming.context else {
+            unreachable!()
+        };
+        context.head_sha = head;
+        let result = state.accept(incoming).unwrap();
+        let id: BotTurnId = serde_json::from_value(result["turn"]["id"].clone()).unwrap();
+        accepted.push(id);
+        if revision == "2" {
+            assert_eq!(state.review_preparations()[0].turn_id, id);
+        }
+    }
+    assert_eq!(
+        state.turn(accepted[0]).unwrap().status,
+        TurnStatus::Cancelled
+    );
+    assert_eq!(
+        state.turn(accepted[1]).unwrap().status,
+        TurnStatus::Cancelled
+    );
+    assert!(state.review_preparations().is_empty());
+    state
+        .review_prepared(accepted[0], Ok(OTHER_WORKSPACE.to_owned()))
+        .unwrap();
+    assert!(state.ready().unwrap().is_empty());
+    let preparations = state.review_preparations();
+    assert_eq!(preparations.len(), 1);
+    assert_eq!(preparations[0].turn_id, accepted[2]);
 }
 
 #[test]

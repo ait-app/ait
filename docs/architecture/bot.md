@@ -44,8 +44,9 @@ Bot 对 `crates/provider` 的使用、`crates/api` 与 `bins/daemon` 的作用�
 
 - 每个 GitHub Channel 按仓库与 PR 持久保存审阅状态。轮次和 GitHub 投递的变化追加为状态行，
   GitHub Channel worker 在一个状态评论中同步，达到评论长度时接续到新评论。
-- PR head 更新会标记旧审阅过期，已接纳的审阅继续按原先冻结的比较执行。状态评论的写入与
-  review 发布分别重试，状态记录和评论 ID 在重启后继续使用。
+- 每个 PR 的审阅按最新 head 执行。新 head 取消旧的排队及执行任务，新请求等待旧任务停止后开始。
+  发布前重新核对 GitHub head。状态评论的写入与 review 发布分别重试，状态记录和评论 ID 在重启后
+  继续使用。见 [ADR-323](../decisions/bot/adr-323-latest-github-review.md)。
 - 审阅会话使用严格 MCP 配置；Codex 的继承 MCP、插件和 ChatGPT Apps 均关闭。
   详见 [ADR-321](../decisions/bot/adr-321-github-app-review-channel.md)。
 
