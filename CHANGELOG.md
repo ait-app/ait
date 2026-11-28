@@ -1,10 +1,19 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.0 - 2026-11-28
+
+- Bot can review pull requests through a GitHub App. Bind one GitHub App installation to several
+  repositories, then let Ait receive the webhook, admit mentions, review requests and
+  assignments, and post a review from a temporary worktree. A GitHub App private key is accepted
+  as a multi-line PEM, and a review keeps its own session so it neither waits for nor blocks the
+  Bot's own work.
 
 - Antigravity agents now receive Ait's orchestration tools automatically, like the other
   built-in providers. Calls that AGY wants approved are denied outside Full Access. Verified
   with AGY 1.5.18; turn off agent MCP injection if an older AGY can no longer open sessions.
+
+- An Oh My Pi turn that fails because the agent exited now reports the exit reason instead of a
+  generic write failure. Events queued before the failure are returned before the error.
 
 ## 0.2.29 - 2026-11-27
 
