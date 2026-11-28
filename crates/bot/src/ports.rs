@@ -12,6 +12,10 @@ use serde_json::Value;
 /// valid environment reference, so a downgraded daemon reports the channel as unavailable
 /// instead of refusing the whole catalog at startup.
 const STORED_REFERENCE_PREFIX: &str = "env:AIT_SERVER_CREDENTIAL_STORED_";
+const GITHUB_KEY_PREFIX: &str = "env:AIT_SERVER_CREDENTIAL_GITHUB_KEY_";
+
+/// Maximum size of a GitHub App's RSA private key in PEM format.
+pub const GITHUB_KEY_BYTES: usize = 16 * 1024;
 
 /// Host secret access; implementations must never log secret values.
 pub trait Credentials: std::fmt::Debug + Send + Sync {
@@ -35,7 +39,26 @@ pub trait Credentials: std::fmt::Debug + Send + Sync {
         Err(ErrorCode::BotIo)
     }
 
-    /// Remove any secret stored for `channel`; an absent secret is not an error.
+    /// Privately store a distinct version of the GitHub App key for this channel.
+    /// # Errors
+    /// Returns a safe error if secret storage is unavailable.
+    fn store_github_key(
+        &self,
+        _channel: ChannelId,
+        _version: ChannelId,
+        _secret: &SecretString,
+    ) -> Result<(), ErrorCode> {
+        Err(ErrorCode::BotIo)
+    }
+
+    /// Remove one unreferenced key version without changing other credentials.
+    /// # Errors
+    /// Returns a safe error if the key could not be removed.
+    fn delete_github_key(&self, _channel: ChannelId, _version: ChannelId) -> Result<(), ErrorCode> {
+        Ok(())
+    }
+
+    /// Remove any secrets stored for `channel`; absent secrets are not an error.
     /// # Errors
     /// Returns a safe error when an existing secret cannot be removed.
     fn delete(&self, _channel: ChannelId) -> Result<(), ErrorCode> {
@@ -56,6 +79,19 @@ pub fn stored_credential_channel(reference: &str) -> Option<ChannelId> {
         .strip_prefix(STORED_REFERENCE_PREFIX)?
         .parse()
         .ok()
+}
+
+pub(crate) fn github_key_reference(channel: ChannelId, version: ChannelId) -> String {
+    let channel = channel.to_string().replace('-', "").to_ascii_uppercase();
+    let version = version.to_string().replace('-', "").to_ascii_uppercase();
+    format!("{GITHUB_KEY_PREFIX}{channel}_{version}")
+}
+
+/// Decode a stored GitHub private key reference into its channel and key version.
+#[must_use]
+pub fn stored_github_key(reference: &str) -> Option<(ChannelId, ChannelId)> {
+    let (channel, version) = reference.strip_prefix(GITHUB_KEY_PREFIX)?.split_once('_')?;
+    Some((channel.parse().ok()?, version.parse().ok()?))
 }
 
 /// Validate a nonsecret reference to a daemon-injected credential environment variable.

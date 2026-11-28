@@ -10,6 +10,7 @@ const CHILD_CASE: &str = "AIT_DAEMON_TEST_BOT_CASE";
 fn credentials_at(root: &Path) -> HostCredentials {
     HostCredentials {
         secrets: SecretFiles::new(root.join("credentials")),
+        github_keys: root.join("github-keys"),
     }
 }
 
@@ -171,4 +172,34 @@ async fn startup_ignores_and_discards_malformed_legacy_store_root() {
     assert!(!legacy.exists(), "legacy Bot store must be discarded");
     server.api.begin_shutdown();
     server.api.wait_closed().await;
+}
+
+#[test]
+fn github_keys_have_their_own_storage_and_lifecycle() {
+    let root = tempfile::tempdir().unwrap();
+    let credentials = credentials_at(root.path());
+    let channel = ChannelId::generate();
+    let version = ChannelId::generate();
+    let compact = |id: ChannelId| id.to_string().replace('-', "").to_ascii_uppercase();
+    let reference = format!(
+        "env:AIT_SERVER_CREDENTIAL_GITHUB_KEY_{}_{}",
+        compact(channel),
+        compact(version)
+    );
+    let key = format!("test key\n{}", "A".repeat(5000));
+    credentials
+        .store(channel, &SecretString::from("webhook-secret"))
+        .unwrap();
+    credentials
+        .store_github_key(channel, version, &SecretString::from(key.clone()))
+        .unwrap();
+    assert_eq!(
+        credentials.resolve_key(&reference).unwrap().expose_secret(),
+        key
+    );
+    assert_eq!(credentials.secrets.load(channel).unwrap(), "webhook-secret");
+
+    credentials.delete(channel).unwrap();
+    assert!(credentials.resolve_key(&reference).is_err());
+    assert!(credentials.secrets.load(channel).is_err());
 }

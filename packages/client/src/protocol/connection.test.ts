@@ -611,6 +611,7 @@ describe("Rust v1 connection", () => {
       workspaceBotImessageSetup: false,
       workspaceBotWebhookSetup: false,
       workspaceBotGithubSetup: false,
+      workspaceBotGithubCredentialSetup: false,
     });
     const current = harness();
     current.ready(undefined, ["workspace-bots-v2"]);
@@ -632,6 +633,7 @@ describe("Rust v1 connection", () => {
       workspaceBotImessageSetup: true,
       workspaceBotWebhookSetup: true,
       workspaceBotGithubSetup: true,
+      workspaceBotGithubCredentialSetup: true,
     });
   });
   it("requires both chat reception methods and routes new configuration off the full background connection", () => {

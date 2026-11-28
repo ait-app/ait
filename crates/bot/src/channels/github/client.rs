@@ -11,6 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use domain::bot::review_status::{ReviewStatus, ReviewStatusPage};
 use domain::bot::{GithubReviewContext, StatusLanguage, TurnContext, TurnStatus};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use model::ErrorCode;
 use reqwest::{Response, StatusCode};
 use ring::rand::SystemRandom;
@@ -490,6 +491,62 @@ impl GithubClient {
             return Ok(());
         }
         Err(self.refused(&response))
+    }
+
+    /// Resolve the installation that grants access to every selected repository.
+    pub(super) async fn discover_installation(
+        &self,
+        client_id: &str,
+        private_key: &SecretString,
+        repositories: &[domain::bot::GithubRepositoryBinding],
+    ) -> Result<u64, &'static str> {
+        let jwt = app_jwt(client_id, private_key).map_err(|_| "invalidPrivateKey")?;
+        self.installations(&jwt, repositories).await
+    }
+
+    async fn installations(
+        &self,
+        jwt: &str,
+        repositories: &[domain::bot::GithubRepositoryBinding],
+    ) -> Result<u64, &'static str> {
+        let mut installation = None;
+        for chunk in repositories.chunks(8) {
+            let mut pending = FuturesUnordered::new();
+            for repository in chunk {
+                pending.push(self.repository_installation(jwt, &repository.full_name));
+            }
+            while let Some(found) = pending.next().await {
+                let found = found?;
+                if installation.is_some_and(|installed| installed != found) {
+                    return Err("multipleInstallations");
+                }
+                installation = Some(found);
+            }
+        }
+        installation.ok_or("installationNotFound")
+    }
+
+    async fn repository_installation(
+        &self,
+        jwt: &str,
+        repository: &str,
+    ) -> Result<u64, &'static str> {
+        let url = format!("{}/repos/{repository}/installation", self.api);
+        let response = self
+            .send(self.client.get(url).bearer_auth(jwt))
+            .await
+            .map_err(|_| "githubUnavailable")?;
+        match response.status() {
+            StatusCode::OK => json_response(response)
+                .await
+                .map_err(|_| "githubUnavailable")?["id"]
+                .as_u64()
+                .filter(|id| *id > 0)
+                .ok_or("githubUnavailable"),
+            StatusCode::NOT_FOUND => Err("installationNotFound"),
+            StatusCode::UNAUTHORIZED => Err("invalidAppCredentials"),
+            _ => Err("githubUnavailable"),
+        }
     }
 
     /// A token of `installation_id`, reused while it is fresh.

@@ -33,6 +33,13 @@ Bot 对 `crates/provider` 的使用、`crates/api` 与 `bins/daemon` 的作用�
   旧 `<data>/bots/` 不迁移，daemon 启动时关闭其中记录的隐藏会话后删除该目录
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)）。
 
+## GitHub App Channel
+
+- Host 接收一次性 PEM 导入请求并保存私钥版本。Channel 只持有凭据引用，删除 Channel 时回收
+  其密钥。可继续读取原来的环境变量引用。
+- Client ID 用于签 GitHub App JWT，Host 根据各绑定仓库查询安装并校验它们属于同一个安装。数字
+  Installation ID 用于签发 installation token 和核验 webhook。见 [ADR-322](../decisions/bot/adr-322-github-app-credential-setup.md)。
+
 ## GitHub PR 审阅状态
 
 - 每个 GitHub Channel 按仓库与 PR 持久保存审阅状态。轮次和 GitHub 投递的变化追加为状态行，

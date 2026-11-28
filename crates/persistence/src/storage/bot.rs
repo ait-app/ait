@@ -36,13 +36,20 @@ impl FileStore {
 #[derive(Debug, Clone)]
 pub struct SecretFiles {
     root: PathBuf,
+    limit: u64,
 }
 
 impl SecretFiles {
     /// Select a daemon-owned directory; no I/O is performed until a secret is used.
     #[must_use]
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self::with_limit(root, SECRET_LIMIT)
+    }
+
+    /// Select a secret directory whose values may use a different byte limit.
+    #[must_use]
+    pub fn with_limit(root: PathBuf, limit: u64) -> Self {
+        Self { root, limit }
     }
 
     fn path(&self, channel: ChannelId) -> PathBuf {
@@ -53,7 +60,7 @@ impl SecretFiles {
     /// # Errors
     /// Returns a safe storage error without echoing the secret.
     pub fn save(&self, channel: ChannelId, secret: &str) -> Result<(), StorageError> {
-        if u64::try_from(secret.len()).map_or(true, |length| length > SECRET_LIMIT) {
+        if u64::try_from(secret.len()).map_or(true, |length| length > self.limit) {
             return Err(StorageError);
         }
         fs::create_dir_all(&self.root).map_err(|_| StorageError)?;
@@ -73,7 +80,7 @@ impl SecretFiles {
     /// Returns a safe storage error when the secret is absent, oversized or unreadable.
     pub fn load(&self, channel: ChannelId) -> Result<String, StorageError> {
         let bytes = File::new(self.path(channel))
-            .read_limited(SECRET_LIMIT)
+            .read_limited(self.limit)
             .map_err(|_| StorageError)?;
         String::from_utf8(bytes).map_err(|_| StorageError)
     }

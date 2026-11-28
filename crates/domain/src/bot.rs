@@ -211,9 +211,9 @@ pub enum ChannelConfig {
     },
     /// GitHub App installation receiving review requests for explicitly bound repositories.
     Github {
-        /// Numeric GitHub App identity used as the JWT issuer.
+        /// GitHub App Client ID or legacy numeric App ID used as the JWT issuer.
         app_id: String,
-        /// Runtime environment reference to the App's RSA private key.
+        /// A Host-stored or environment reference to the App's RSA private key.
         private_key_ref: String,
         /// Runtime environment reference to the webhook HMAC secret.
         webhook_secret_ref: String,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildGithubAppSetup,
   buildGithubChannelConfig,
   createGithubChannelDraft,
   type GithubChannelDraft,
@@ -28,6 +29,24 @@ function draft(overrides: Partial<GithubChannelDraft> = {}): GithubChannelDraft 
 }
 
 describe("GitHub Channel form model", () => {
+  it("creates with Client ID and PEM while the Host discovers the installation", () => {
+    const pem = "-----BEGIN RSA PRIVATE KEY-----\nQUJD\n-----END RSA PRIVATE KEY-----";
+    const form = draft({ appId: "Iv23example", installationId: "" });
+    const result = buildGithubAppSetup(form, pem, false);
+    expect(result.config).toMatchObject({ clientId: "Iv23example", privateKey: pem });
+    expect(result.config).not.toHaveProperty("installationId");
+    expect(result.config).not.toHaveProperty("privateKeyRef");
+    expect(buildGithubAppSetup(form, "", false).error).toBe("privateKey");
+    expect(buildGithubAppSetup(form, "not a PEM", false).error).toBe("privateKey");
+    expect(buildGithubAppSetup(draft(), pem, false).error).toBe("clientId");
+  });
+
+  it("keeps the existing key and numeric issuer when editing a legacy channel", () => {
+    const result = buildGithubAppSetup(draft(), "", true);
+    expect(result.config).toMatchObject({ clientId: "123456" });
+    expect(result.config).not.toHaveProperty("privateKey");
+  });
+
   it("normalizes a bot mention and sender list", () => {
     const result = buildGithubChannelConfig(draft({ mention: "@ait-review[bot]" }));
     expect(result).toEqual({

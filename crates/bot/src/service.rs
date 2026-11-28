@@ -32,7 +32,7 @@ use crate::ports::{Credentials, Executor};
 use crate::protocol::TicketAnswer;
 use crate::protocol::{ChannelCreate, decode};
 use crate::recall::{Origin, Read, Sight};
-use crate::state::{ReviewPreparation, State, StoredChannel};
+use crate::state::{GithubSave, ReviewPreparation, State, StoredChannel};
 use crate::tickets::{AssignTicket, OpenTicket, OpenedTicket, WorkerReport};
 use domain::bot::follow::Delivery;
 use domain::forge::PullSnapshot;
@@ -159,6 +159,7 @@ enum Operation {
     ChatAdmission(ChannelId, String, bool, bool),
     AccountAvailable(String),
     CreateStored(StoredChannel, SecretString),
+    SaveGithub(Box<GithubSave>),
     SyncToken(ChannelId, String),
     WebhookTurn(String, BotTurnId),
     CreateWebhook(ChannelCreate),
@@ -361,6 +362,14 @@ impl Bots {
             }
             "bot.channel.github.create.request" => {
                 crate::channels::github::create(self, decode(params)?).await
+            }
+            "bot.channel.github.configure.request" => {
+                crate::channels::github::configure(
+                    self,
+                    decode(params)?,
+                    self.0.credentials.as_ref(),
+                )
+                .await
             }
             "bot.github.webhook.receive.request" => self.github_webhook(decode(params)?).await,
             _ => self.call(Operation::Rpc(method.to_owned(), params)).await,
@@ -929,6 +938,25 @@ impl Bots {
         .map(|_| ())
     }
 
+    /// Inspect the current configuration before validating changes with GitHub.
+    pub(crate) async fn github_channel_for_edit(
+        &self,
+        workspace: String,
+        channel: ChannelId,
+    ) -> Result<Channel, ErrorCode> {
+        decode(
+            self.call(Operation::Github(Box::new(GithubOperation::Edit(
+                workspace, channel,
+            ))))
+            .await?,
+        )
+    }
+
+    /// Persist a GitHub channel and any request-only key.
+    pub(crate) async fn save_github_channel(&self, setup: GithubSave) -> Result<Value, ErrorCode> {
+        self.send(Operation::SaveGithub(Box::new(setup))).await
+    }
+
     /// Whether the Workspace's Bot could keep one more channel right now.
     pub(crate) async fn check_channel_admission(&self, workspace: String) -> Result<(), ErrorCode> {
         self.call(Operation::ChannelAdmission(workspace))
@@ -1341,6 +1369,7 @@ fn apply(
             state.admit_chat(channel, peer, group, mentioned)
         }
         Operation::Github(operation) => apply_github(state, *operation),
+        Operation::SaveGithub(setup) => state.save_github_channel(*setup, credentials),
         Operation::DeliveryNext(channel) => {
             let pending = state.pending_delivery(channel)?;
             if let Some((turn, _)) = &pending {
@@ -1439,6 +1468,7 @@ fn review_workspace_error() -> domain::workspace::worktrees::WorktreeCreationErr
 enum GithubOperation {
     CheckAdmission(String, ChannelId),
     Channel(String, ChannelId),
+    Edit(String, ChannelId),
     Event(BotTurnId, domain::bot::review_status::StatusEvent),
     Pending(ChannelId),
     Written(crate::state::StatusWritten),
@@ -1456,6 +1486,10 @@ fn apply_github(state: &mut State, operation: GithubOperation) -> Result<Value, 
             .map(|()| Value::Null),
         GithubOperation::Channel(workspace, channel) => {
             serde_json::to_value(state.github_channel(&workspace, channel)?)
+                .map_err(|_| ErrorCode::BotIo)
+        }
+        GithubOperation::Edit(workspace, channel) => {
+            serde_json::to_value(state.github_channel_for_edit(&workspace, channel)?)
                 .map_err(|_| ErrorCode::BotIo)
         }
         GithubOperation::Event(turn, event) => {

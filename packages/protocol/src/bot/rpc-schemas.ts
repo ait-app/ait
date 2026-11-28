@@ -5,6 +5,7 @@ import {
   BotExecutionSchema,
   BotChannelSchema,
   BotChannelConfigSchema,
+  GithubRepositoryBindingSchema,
   BotChatSchema,
   BotConversationSchema,
   BotTurnSchema,
@@ -34,6 +35,16 @@ const WebhookFailureSchema = z.enum([
   "automationUnavailable",
   "limitReached",
   "centerError",
+]);
+
+const GithubConfigureFailureSchema = z.enum([
+  ...WebhookFailureSchema.options,
+  "invalidPrivateKey",
+  "invalidAppCredentials",
+  "installationNotFound",
+  "multipleInstallations",
+  "installationChanged",
+  "githubUnavailable",
 ]);
 
 const ImessagePairFailureSchema = z.enum([
@@ -226,6 +237,23 @@ export const BOT_REQUEST_SCHEMAS = [
     channelId: z.guid(),
     config: BotChannelConfigSchema,
     enabled: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("bot.channel.github.configure.request"),
+    requestId: z.string(),
+    workspaceId: WorkspaceIdSchema,
+    channelId: z.guid(),
+    clientId: z.string().max(128),
+    privateKey: z
+      .string()
+      .min(1)
+      .max(16 * 1024)
+      .optional(),
+    mention: z.string(),
+    repositories: z.array(GithubRepositoryBindingSchema).min(1).max(100),
+    statusLanguage: z.enum(["en", "zh-cn"]).optional(),
+    editing: z.boolean(),
+    enabled: z.boolean(),
   }),
   z.strictObject({
     type: z.literal("bot.channel.telegram.pair.start.request"),
@@ -518,6 +546,17 @@ export const BOT_RESPONSE_SCHEMAS = [
     }),
   }),
   z.object({
+    type: z.literal("bot.channel.github.configure.response"),
+    payload: z.object({
+      requestId: z.string(),
+      state: z.enum(["created", "updated", "failed"]),
+      reason: GithubConfigureFailureSchema.optional(),
+      channel: BotChannelSchema.optional(),
+      secret: z.string().optional(),
+      url: z.string().optional(),
+    }),
+  }),
+  z.object({
     type: z.literal("bot.channel.telegram.pair.start.response"),
     payload: z.object({
       requestId: z.string(),
@@ -774,6 +813,7 @@ export const BOT_WEBHOOK_SETUP_METHODS = [
   "bot.channel.webhook.rotate.request",
 ] as const;
 export const BOT_GITHUB_SETUP_METHODS = ["bot.channel.github.create.request"] as const;
+export const BOT_GITHUB_CREDENTIAL_METHODS = ["bot.channel.github.configure.request"] as const;
 const OPTIONAL_BOT_METHODS: readonly string[] = [
   "bot.conversation.reset.request",
   ...BOT_CHAT_RECEPTION_METHODS,
@@ -790,6 +830,7 @@ const OPTIONAL_BOT_METHODS: readonly string[] = [
   ...BOT_IMESSAGE_SETUP_METHODS,
   ...BOT_WEBHOOK_SETUP_METHODS,
   ...BOT_GITHUB_SETUP_METHODS,
+  ...BOT_GITHUB_CREDENTIAL_METHODS,
 ];
 export const BOT_METHODS = BOT_REQUEST_SCHEMAS.map((schema) => schema.shape.type.value).filter(
   (method) => !OPTIONAL_BOT_METHODS.includes(method),

@@ -1,9 +1,9 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context;
 use bot::mcp::Scopes;
-use bot::ports::Credentials;
+use bot::ports::{Credentials, GITHUB_KEY_BYTES};
 use bot::service::{Bots, Dependencies};
 use domain::ChannelId;
 use model::ErrorCode;
@@ -17,6 +17,16 @@ use secrecy::{ExposeSecret, SecretString};
 #[derive(Debug)]
 struct HostCredentials {
     secrets: SecretFiles,
+    github_keys: PathBuf,
+}
+
+impl HostCredentials {
+    fn github_keys(&self, channel: ChannelId) -> SecretFiles {
+        SecretFiles::with_limit(
+            self.github_keys.join(channel.to_string()),
+            GITHUB_KEY_BYTES as u64,
+        )
+    }
 }
 
 /// Longest credential value accepted from any host source.
@@ -29,15 +39,12 @@ fn checked_credential(value: String) -> Result<SecretString, ErrorCode> {
     Ok(SecretString::from(value))
 }
 
-/// Longest multi-line key accepted from the environment; a 4096-bit PEM key is about 3.3 KiB.
-const KEY_LIMIT: usize = 16 * 1024;
-
 /// A multi-line key such as a PEM private key: line breaks are its format, other control
 /// characters are still refused.
 fn checked_key(value: String) -> Result<SecretString, ErrorCode> {
     let line_break = |c: char| c == '\n' || c == '\r';
     if value.trim().is_empty()
-        || value.len() > KEY_LIMIT
+        || value.len() > GITHUB_KEY_BYTES
         || value.chars().any(|c| c.is_control() && !line_break(c))
     {
         return Err(ErrorCode::BotIo);
@@ -63,8 +70,31 @@ impl Credentials for HostCredentials {
             .map_err(|_| ErrorCode::BotIo)
     }
 
+    fn store_github_key(
+        &self,
+        channel: ChannelId,
+        version: ChannelId,
+        secret: &SecretString,
+    ) -> Result<(), ErrorCode> {
+        self.github_keys(channel)
+            .save(version, secret.expose_secret())
+            .map_err(|_| ErrorCode::BotIo)
+    }
+
+    fn delete_github_key(&self, channel: ChannelId, version: ChannelId) -> Result<(), ErrorCode> {
+        self.github_keys(channel)
+            .delete(version)
+            .map_err(|_| ErrorCode::BotIo)
+    }
+
     fn delete(&self, channel: ChannelId) -> Result<(), ErrorCode> {
-        self.secrets.delete(channel).map_err(|_| ErrorCode::BotIo)
+        let webhook = self.secrets.delete(channel).map_err(|_| ErrorCode::BotIo);
+        let keys = match std::fs::remove_dir_all(self.github_keys.join(channel.to_string())) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(ErrorCode::BotIo),
+        };
+        webhook.and(keys)
     }
 
     fn resolve(&self, reference: &str) -> Result<SecretString, ErrorCode> {
@@ -76,6 +106,13 @@ impl Credentials for HostCredentials {
     }
 
     fn resolve_key(&self, reference: &str) -> Result<SecretString, ErrorCode> {
+        if let Some((channel, version)) = bot::ports::stored_github_key(reference) {
+            let value = self
+                .github_keys(channel)
+                .load(version)
+                .map_err(|_| ErrorCode::BotIo)?;
+            return checked_key(value);
+        }
         if bot::ports::stored_credential_channel(reference).is_some() {
             return self.resolve(reference);
         }
@@ -102,6 +139,7 @@ pub(super) fn compose<
         executor: Arc::new(execution.clone()),
         credentials: Arc::new(HostCredentials {
             secrets: SecretFiles::new(root.join("credentials")),
+            github_keys: root.join("github-keys"),
         }),
         scopes,
         image_directory: Some(data.join("agents/provider-images")),

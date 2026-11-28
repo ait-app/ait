@@ -8,7 +8,7 @@ use model::ErrorCode;
 use secrecy::SecretString;
 use serde_json::{Value, json};
 
-use super::{State, StoredChannel};
+use super::{GithubSave, State, StoredChannel};
 use crate::ports::Credentials;
 use crate::protocol::{
     ChannelCreate, ChannelRequest, ChannelUpdate, PermissionsUpdate, Setup, Update,
@@ -137,7 +137,7 @@ fn normalized_execution(mut execution: ExecutionConfig) -> Result<ExecutionConfi
     Ok(execution)
 }
 
-fn validate_channel(id: ChannelId, config: &ChannelConfig) -> Result<(), ErrorCode> {
+pub(crate) fn validate_channel(id: ChannelId, config: &ChannelConfig) -> Result<(), ErrorCode> {
     let reference = match config {
         ChannelConfig::Builtin => return Ok(()),
         ChannelConfig::Webhook { endpoint_id, url } => {
@@ -202,6 +202,15 @@ fn validate_channel(id: ChannelId, config: &ChannelConfig) -> Result<(), ErrorCo
                 mention,
                 repositories,
             )?;
+            if crate::ports::stored_github_key(private_key_ref)
+                .is_some_and(|(owner, _)| owner != id)
+                || crate::ports::stored_credential_channel(private_key_ref)
+                    .is_some_and(|owner| owner != id)
+                || crate::ports::stored_credential_channel(webhook_secret_ref)
+                    .is_some_and(|owner| owner != id)
+            {
+                return Err(ErrorCode::InvalidMessage);
+            }
             return Ok(());
         }
     };
@@ -260,7 +269,14 @@ fn validate_github(
                     .iter()
                     .all(|sender| valid_login(sender))
         });
-    if !numeric(app_id)
+    let issuer = numeric(app_id)
+        || (!app_id.is_empty()
+            && app_id.len() <= 128
+            && app_id.bytes().any(|byte| byte.is_ascii_alphabetic())
+            && app_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)));
+    if !issuer
         || !numeric(installation_id)
         || !valid_login(mention)
         || !crate::ports::valid_credential_reference(private_key_ref)
@@ -584,6 +600,74 @@ impl State {
         }
         created
     }
+    /// Save a verified GitHub setup, keeping credentials needed by any catalog that may have committed.
+    pub(crate) fn save_github_channel(
+        &mut self,
+        setup: GithubSave,
+        credentials: &dyn Credentials,
+    ) -> Result<Value, ErrorCode> {
+        let GithubSave {
+            channel,
+            previous,
+            private_key,
+            webhook_secret,
+            enabled,
+        } = setup;
+        let id = channel.channel_id;
+        self.ensure_writable()?;
+        validate_channel(id, &channel.config)?;
+        if let Some(previous) = &previous {
+            if self.github_channel_for_edit(&channel.workspace_id, id)? != *previous {
+                return Err(ErrorCode::BotConflict);
+            }
+        } else {
+            self.check_github_channel_admission(&channel.workspace_id, id)?;
+        }
+        let ChannelConfig::Github {
+            private_key_ref, ..
+        } = &channel.config
+        else {
+            return Err(ErrorCode::InvalidMessage);
+        };
+        let version = if let Some(key) = &private_key {
+            let (_, version) = crate::ports::stored_github_key(private_key_ref)
+                .ok_or(ErrorCode::InvalidMessage)?;
+            credentials.store_github_key(id, version, key)?;
+            Some(version)
+        } else {
+            None
+        };
+
+        let saved = if let Some(secret) = webhook_secret {
+            self.create_stored_channel(channel, &secret, credentials)
+        } else {
+            self.update_channel(ChannelUpdate {
+                workspace_id: channel.workspace_id,
+                channel_id: id,
+                enabled,
+                config: Some(channel.config),
+            })
+        };
+        let unused = if saved.is_err() && !self.frozen {
+            version
+        } else if saved.is_ok() && version.is_some() {
+            previous.and_then(|channel| match channel.config {
+                ChannelConfig::Github {
+                    private_key_ref, ..
+                } => crate::ports::stored_github_key(&private_key_ref).map(|(_, key)| key),
+                _ => None,
+            })
+        } else {
+            None
+        };
+        if let Some(unused) = unused
+            && let Err(error) = credentials.delete_github_key(id, unused)
+        {
+            tracing::warn!(channel = %id, ?error, "could not remove a GitHub key version");
+        }
+        saved
+    }
+
     pub(super) fn update_channel(&mut self, request: ChannelUpdate) -> Result<Value, ErrorCode> {
         let bot = self.current(&request.workspace_id)?;
         self.workspace(bot)?;
@@ -671,13 +755,23 @@ impl State {
         workspace: &str,
         channel: ChannelId,
     ) -> Result<Channel, ErrorCode> {
+        let channel = self.github_channel_for_edit(workspace, channel)?;
+        if !channel.enabled {
+            return Err(ErrorCode::BotNotFound);
+        }
+        Ok(channel)
+    }
+
+    /// Return a GitHub channel owned by the Workspace's Bot, including a disabled channel.
+    pub(crate) fn github_channel_for_edit(
+        &self,
+        workspace: &str,
+        channel: ChannelId,
+    ) -> Result<Channel, ErrorCode> {
         let bot = self.current(workspace)?;
         self.workspace(bot)?;
         let channel = self.channel(bot.id, channel)?;
-        if channel.deleted
-            || !channel.enabled
-            || !matches!(channel.config, ChannelConfig::Github { .. })
-        {
+        if channel.deleted || !matches!(channel.config, ChannelConfig::Github { .. }) {
             return Err(ErrorCode::BotNotFound);
         }
         Ok(channel.clone())

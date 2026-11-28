@@ -13,7 +13,8 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## Bot
 
-- [ADR-321：GitHub App Channel 执行冻结版本的 PR Review](bot/adr-321-github-app-review-channel.md)
+- [ADR-322：GitHub App 私钥导入与安装发现](bot/adr-322-github-app-credential-setup.md)
+- [ADR-321：GitHub App Channel 执行冻结版本的 PR Review](bot/adr-321-github-app-review-channel.md)（经 [ADR-322](bot/adr-322-github-app-credential-setup.md) 修订）
 - [ADR-309：保留旧客户端的 Bot 能力协商](bot/adr-309-bot-legacy-client-negotiation.md)
 - [ADR-307：Bot 重启换代与有限回执排空](bot/adr-307-bot-restart-recovery-and-delivery-drain.md)
 - [ADR-306：Bot 共享执行上下文与外部会话接收策略](bot/adr-306-shared-bot-context-and-chat-reception.md)（经 [ADR-307](bot/adr-307-bot-restart-recovery-and-delivery-drain.md)、[ADR-309](bot/adr-309-bot-legacy-client-negotiation.md)、[ADR-321](bot/adr-321-github-app-review-channel.md) 修订）
