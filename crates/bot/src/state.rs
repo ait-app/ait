@@ -1,4 +1,5 @@
 mod catalog;
+pub(crate) use catalog::validate_channel;
 mod chats;
 mod conversations;
 mod execution;
@@ -39,6 +40,15 @@ pub(crate) struct StoredChannel {
     pub(crate) workspace_id: String,
     pub(crate) channel_id: ChannelId,
     pub(crate) config: ChannelConfig,
+}
+
+/// One GitHub channel setup ready to commit with its optional new credentials.
+pub(crate) struct GithubSave {
+    pub(crate) channel: StoredChannel,
+    pub(crate) previous: Option<Channel>,
+    pub(crate) private_key: Option<secrecy::SecretString>,
+    pub(crate) webhook_secret: Option<secrecy::SecretString>,
+    pub(crate) enabled: bool,
 }
 
 #[derive(Debug)]

@@ -26,70 +26,31 @@ GitHub 不会自动重投失败的投递。center 暂时无法接收（例如 50
 `ait-server` 原样验证请求体和 `X-Hub-Signature-256`，限制请求体为 700 KiB，并持久化 delivery；
 Host 在线后通过受限 service session 接收事件并再次校验签名。无需把 daemon 暴露到公网。
 
-安装 App 后，从 installation 页面或 webhook payload 取得 numeric installation ID。App ID、
-installation ID 和 App slug 不是秘密；private key 和 webhook secret 是秘密。
+在 GitHub App 设置复制 **Client ID**。App private key 和 webhook secret 都是秘密。
 
-## daemon 凭据
+## Channel 配置
 
-启动 daemon 前注入：
+在 Bot 的 `Settings → Channels` 中添加 GitHub Channel。填写 Client ID 和 Bot mention，选择
+**上传 .pem** 或 **粘贴 PEM**，再添加安装已授权的仓库及对应的 Host Project。为各仓库填写允许发起
+review 的 GitHub login。
+
+执行 review 的 Host 使用 App JWT 查询各仓库的 Installation ID。一个 Channel 的仓库须属于同一个
+安装。私钥保存到 Host 的私有凭据目录，Channel 保存凭据引用。编辑已有 Channel 时可以直接保留原有
+私钥，或上传和粘贴新私钥进行替换。支持 GitHub 下载的 PKCS#1 RSA PEM 以及 PKCS#8，大小上限为
+16 KiB。
+
+首次保存后，界面显示 center 签发的真实 webhook URL 和仅显示一次的 secret。复制二者并配置到
+GitHub App；关闭结果页后不会再次返回 secret。重新打开设置时只显示私钥替换入口。
+
+旧 Host 的表单使用数字 App ID、Installation ID 和环境变量引用。启动 daemon 前注入：
 
 ```sh
 export AIT_SERVER_CREDENTIAL_GITHUB_APP_PRIVATE_KEY="$(cat app.private-key.pem)"
 ```
 
-GitHub 下载的是 PKCS#1 `RSA PRIVATE KEY`；转换后的 PKCS#8 `PRIVATE KEY` 也可以。私钥可以保留
-原有换行，也可以写成单行并以字面 `\n` 表示换行；长度上限 16 KiB。Bot 记录只保存 private key 的 `env:` 引用，不保存
-私钥或短期 installation token。Webhook secret 由 center 签发，并保存于 server 与 Host 的私有
-credential store。
-
-## Channel 配置
-
-在 Bot 的 `Settings → Channels` 中点击 `Add channel`，Channel 类型选择 GitHub，填写 App ID、installation ID、
-Bot mention 和 private key 的 `env:AIT_SERVER_CREDENTIAL_*` 凭据引用。然后为 installation 中的
-每个 GitHub 仓库选择当前 Host 已登记的 Ait Project，并设置允许召唤 review 的 GitHub login。
-
-首次保存后，界面显示 center 签发的真实 webhook URL 和仅显示一次的 secret。复制二者并配置到
-GitHub App；关闭结果页后不会再次返回 secret。界面不会读取或显示 private key。
-
-也可通过认证 WebSocket 直接配置：
-
-先为 Workspace 创建 Bot 并预分配 `channelId`，再通过认证 WebSocket 调用：
-
-```json
-{
-  "type": "request",
-  "request_id": "github-channel-1",
-  "method": "bot.channel.github.create.request",
-  "params": {
-    "workspaceId": "<workspace-id>",
-    "channelId": "<channel-uuid>",
-    "enabled": true,
-    "config": {
-      "kind": "github",
-      "appId": "123456",
-      "privateKeyRef": "env:AIT_SERVER_CREDENTIAL_GITHUB_APP_PRIVATE_KEY",
-      "webhookSecretRef": "env:AIT_SERVER_CREDENTIAL_STORED_<CHANNEL_UUID_WITHOUT_DASHES>",
-      "installationId": "789012",
-      "mention": "ait-review",
-      "repositories": [
-        {
-          "fullName": "example/backend",
-          "projectId": "project-backend",
-          "allowedSenders": ["maintainer", "release-manager"]
-        },
-        {
-          "fullName": "example/frontend",
-          "projectId": "project-frontend",
-          "allowedSenders": ["maintainer"]
-        }
-      ]
-    }
-  }
-}
-```
-
-响应中的 `url` 与 `secret` 只用于首次配置 GitHub App。请求中的 `webhookSecretRef` 是协议兼容字段；
-Host 会覆盖为该 Channel 的私有 stored credential reference，调用方不能指定实际 secret。
+旧环境变量可以保留原有换行，也可以用字面 `\n` 表示换行。旧 Channel 可继续使用原引用。支持导入
+私钥的 Host 通过 `bot.channel.github.configure.request` 接收 `clientId`、`privateKey` 和仓库绑定。
+旧调用方继续使用 `bot.channel.github.create.request`。
 
 同一 installation 在一个 daemon 中只能由一个未删除的 Channel 占用。需要连接其他组织或另一个
 installation 时，在同一个 Bot 下创建另一个 Channel。

@@ -208,6 +208,12 @@ const LarkChannelConfigFields = {
   allowGroups: z.boolean().default(false),
 };
 
+export const GithubRepositoryBindingSchema = z.strictObject({
+  fullName: z.string(),
+  projectId: z.string(),
+  allowedSenders: z.array(z.string()),
+});
+
 export const BotChannelConfigSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("builtin") }),
   z.strictObject({
@@ -252,13 +258,7 @@ export const BotChannelConfigSchema = z.discriminatedUnion("kind", [
     webhookSecretRef: z.string(),
     installationId: z.string(),
     mention: z.string(),
-    repositories: z.array(
-      z.strictObject({
-        fullName: z.string(),
-        projectId: z.string(),
-        allowedSenders: z.array(z.string()),
-      }),
-    ),
+    repositories: z.array(GithubRepositoryBindingSchema),
     // Language of the review status comment; absent means English.
     statusLanguage: z.enum(["en", "zh-cn"]).optional(),
   }),

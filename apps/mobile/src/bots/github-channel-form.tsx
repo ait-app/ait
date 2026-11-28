@@ -9,15 +9,19 @@ import { Field, FormTextInput } from "@/components/ui/form-field";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { useProjects } from "@/hooks/use-projects";
+import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import {
+  buildGithubAppSetup,
   buildGithubChannelConfig,
+  GITHUB_PRIVATE_KEY_BYTES,
   createGithubChannelDraft,
   type GithubChannelDraft,
   type GithubDraftError,
   type GithubRepositoryDraft,
   type GithubStatusLanguage,
 } from "./github-channel-model";
+import { pickGithubPrivateKey } from "./github-private-key";
 import { botStyles as styles } from "./styles";
 
 interface ProjectOption {
@@ -29,6 +33,10 @@ interface ProjectOption {
 
 function validationMessage(t: ReturnType<typeof useTranslation>["t"], error: GithubDraftError) {
   switch (error) {
+    case "clientId":
+      return t("bots.githubChannel.validation.clientId");
+    case "privateKey":
+      return t("bots.githubChannel.validation.privateKey");
     case "appId":
       return t("bots.githubChannel.validation.appId");
     case "installationId":
@@ -140,6 +148,11 @@ export function GithubChannelForm({
 }) {
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
+  const canImportKey = useHostFeature(serverId, "workspaceBotGithubCredentialSetup");
+  const [keyMode, setKeyMode] = useState<"upload" | "paste">("upload");
+  const [uploadedKey, setUploadedKey] = useState<{ name: string; pem: string } | null>(null);
+  const [pastedKey, setPastedKey] = useState("");
+  const [picking, setPicking] = useState(false);
   const projectDirectory = useProjects({ enabled: interactive });
   const projects = useMemo<ProjectOption[]>(
     () =>
@@ -171,13 +184,37 @@ export function GithubChannelForm({
   const save = useMutation({
     mutationFn: async () => {
       if (!client) throw new Error(t("bots.disconnected"));
-      const result = buildGithubChannelConfig(draft);
+      const result = canImportKey
+        ? buildGithubAppSetup(
+            draft,
+            keyMode === "upload" ? (uploadedKey?.pem ?? "") : pastedKey,
+            !!channel,
+          )
+        : buildGithubChannelConfig(draft);
       if (result.error) {
         const message = validationMessage(t, result.error);
         setValidationError(message);
         throw new Error(message);
       }
       setValidationError(null);
+      if ("clientId" in result.config) {
+        const configured = await client.botRequest("bot.channel.github.configure.request", {
+          workspaceId,
+          channelId: draft.channelId,
+          editing: !!channel,
+          enabled: draft.enabled,
+          ...result.config,
+        });
+        if (configured.state === "updated") return;
+        if (configured.state === "created" && configured.url && configured.secret) {
+          return { url: configured.url, secret: configured.secret };
+        }
+        throw new Error(
+          configured.reason
+            ? t(`bots.githubChannel.setupErrors.${configured.reason}`)
+            : t("bots.disconnected"),
+        );
+      }
       if (channel) {
         await client.botRequest("bot.channel.update.request", {
           workspaceId,
@@ -199,11 +236,29 @@ export function GithubChannelForm({
       }
     },
     onSuccess: (endpoint) => {
+      setUploadedKey(null);
+      setPastedKey("");
       if (endpoint) setIssued(endpoint);
       else onDone();
     },
   });
-  const disabled = save.isPending || !interactive || !active;
+  const disabled = save.isPending || picking || !interactive || !active;
+  function clearError() {
+    setValidationError(null);
+    if (save.isError) save.reset();
+  }
+  async function uploadKey() {
+    setPicking(true);
+    clearError();
+    try {
+      const key = await pickGithubPrivateKey();
+      if (key) setUploadedKey(key);
+    } catch {
+      setValidationError(t("bots.githubChannel.validation.privateKey"));
+    } finally {
+      setPicking(false);
+    }
+  }
   const languageLabel = (language: GithubStatusLanguage) =>
     t(`bots.githubChannel.statusLanguageNames.${language}`);
   const updateRepository = (key: string, repository: GithubRepositoryDraft) =>
@@ -233,24 +288,36 @@ export function GithubChannelForm({
         {channel ? t("bots.githubChannel.edit") : t("bots.githubChannel.add")}
       </Text>
       <Text style={styles.hint}>{t("bots.githubChannel.hint")}</Text>
-      <Field label={t("bots.githubChannel.appId")}>
+      <Field
+        label={t(canImportKey ? "bots.githubChannel.clientId" : "bots.githubChannel.appId")}
+        hint={canImportKey ? t("bots.githubChannel.clientIdHint") : undefined}
+      >
         <FormTextInput
           initialValue={draft.appId}
-          onChangeText={(appId) => setDraft((current) => ({ ...current, appId }))}
+          onChangeText={(appId) => {
+            clearError();
+            setDraft((current) => ({ ...current, appId }));
+          }}
           editable={!disabled}
-          keyboardType="number-pad"
-          testID="github-app-id"
+          keyboardType={canImportKey ? "default" : "number-pad"}
+          autoCapitalize="none"
+          autoCorrect={false}
+          testID={canImportKey ? "github-client-id" : "github-app-id"}
         />
       </Field>
-      <Field label={t("bots.githubChannel.installationId")}>
-        <FormTextInput
-          initialValue={draft.installationId}
-          onChangeText={(installationId) => setDraft((current) => ({ ...current, installationId }))}
-          editable={!disabled}
-          keyboardType="number-pad"
-          testID="github-installation-id"
-        />
-      </Field>
+      {!canImportKey ? (
+        <Field label={t("bots.githubChannel.installationId")}>
+          <FormTextInput
+            initialValue={draft.installationId}
+            onChangeText={(installationId) =>
+              setDraft((current) => ({ ...current, installationId }))
+            }
+            editable={!disabled}
+            keyboardType="number-pad"
+            testID="github-installation-id"
+          />
+        </Field>
+      ) : null}
       <Field label={t("bots.githubChannel.mention")} hint={t("bots.githubChannel.mentionHint")}>
         <FormTextInput
           initialValue={draft.mention}
@@ -278,19 +345,89 @@ export function GithubChannelForm({
         disabled={disabled}
         testID="github-status-language"
       />
-      <Field
-        label={t("bots.githubChannel.privateKeyRef")}
-        hint={t("bots.githubChannel.privateKeyHint")}
-      >
-        <FormTextInput
-          initialValue={draft.privateKeyRef}
-          onChangeText={(privateKeyRef) => setDraft((current) => ({ ...current, privateKeyRef }))}
-          editable={!disabled}
-          autoCapitalize="none"
-          autoCorrect={false}
-          testID="github-private-key-ref"
-        />
-      </Field>
+      {canImportKey ? (
+        <Field
+          label={t("bots.githubChannel.privateKey")}
+          hint={t(
+            channel
+              ? "bots.githubChannel.keepPrivateKeyHint"
+              : "bots.githubChannel.importPrivateKeyHint",
+          )}
+        >
+          <View style={styles.row}>
+            <Button
+              variant={keyMode === "upload" ? "default" : "outline"}
+              disabled={disabled}
+              onPress={() => {
+                setKeyMode("upload");
+                void uploadKey();
+              }}
+              testID="github-private-key-upload"
+            >
+              {t("bots.githubChannel.uploadPrivateKey")}
+            </Button>
+            <Button
+              variant={keyMode === "paste" ? "default" : "outline"}
+              disabled={disabled}
+              onPress={() => {
+                clearError();
+                setKeyMode("paste");
+              }}
+              testID="github-private-key-paste"
+            >
+              {t("bots.githubChannel.pastePrivateKey")}
+            </Button>
+          </View>
+          {keyMode === "paste" ? (
+            <FormTextInput
+              initialValue={pastedKey}
+              onChangeText={(pem) => {
+                clearError();
+                setPastedKey(pem);
+              }}
+              editable={!disabled}
+              multiline
+              maxLength={GITHUB_PRIVATE_KEY_BYTES}
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect={false}
+              spellCheck={false}
+              style={styles.multiline}
+              placeholder="-----BEGIN RSA PRIVATE KEY-----"
+              testID="github-private-key-pem"
+            />
+          ) : uploadedKey ? (
+            <View style={styles.row}>
+              <Text style={styles.text}>{uploadedKey.name}</Text>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={disabled}
+                onPress={() => {
+                  clearError();
+                  setUploadedKey(null);
+                }}
+              >
+                {t("bots.githubChannel.clearPrivateKey")}
+              </Button>
+            </View>
+          ) : null}
+        </Field>
+      ) : (
+        <Field
+          label={t("bots.githubChannel.privateKeyRef")}
+          hint={t("bots.githubChannel.privateKeyHint")}
+        >
+          <FormTextInput
+            initialValue={draft.privateKeyRef}
+            onChangeText={(privateKeyRef) => setDraft((current) => ({ ...current, privateKeyRef }))}
+            editable={!disabled}
+            autoCapitalize="none"
+            autoCorrect={false}
+            testID="github-private-key-ref"
+          />
+        </Field>
+      )}
       <View style={styles.subcard}>
         <Text style={styles.subtitle}>{t("bots.githubChannel.webhookUrl")}</Text>
         <Text style={styles.hint}>

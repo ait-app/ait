@@ -25,6 +25,8 @@ export type GithubChannelConfig = Extract<BotChannelConfig, { kind: "github" }>;
 
 export type GithubDraftError =
   | "appId"
+  | "clientId"
+  | "privateKey"
   | "installationId"
   | "mention"
   | "privateKeyRef"
@@ -38,6 +40,9 @@ export type GithubDraftResult =
   | { config: GithubChannelConfig; error: null }
   | { config: null; error: GithubDraftError };
 
+export const GITHUB_PRIVATE_KEY_BYTES = 16 * 1024;
+
+const CLIENT_ID = /^(?=.*[A-Za-z])[A-Za-z0-9._-]{1,128}$/;
 const NUMERIC_ID = /^[1-9][0-9]{0,31}$/;
 const LOGIN = /^[A-Za-z0-9-]{1,100}$/;
 const REPOSITORY_PART = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
@@ -91,14 +96,33 @@ export function buildGithubChannelConfig(draft: GithubChannelDraft): GithubDraft
   if (!NUMERIC_ID.test(appId)) return { config: null, error: "appId" };
   const installationId = draft.installationId.trim();
   if (!NUMERIC_ID.test(installationId)) return { config: null, error: "installationId" };
+  const privateKeyRef = draft.privateKeyRef.trim();
+  if (!CREDENTIAL_REFERENCE.test(privateKeyRef)) return { config: null, error: "privateKeyRef" };
+  const webhookSecretRef = draft.webhookSecretRef.trim();
+  const settings = githubSettings(draft);
+  if (!settings.config) return settings;
+  return {
+    error: null,
+    config: {
+      kind: "github",
+      appId,
+      privateKeyRef,
+      webhookSecretRef,
+      installationId,
+      ...settings.config,
+    },
+  };
+}
+
+type GithubSettings = Pick<GithubChannelConfig, "mention" | "repositories" | "statusLanguage">;
+type Validation<T> = { config: T; error: null } | { config: null; error: GithubDraftError };
+
+function githubSettings(draft: GithubChannelDraft): Validation<GithubSettings> {
   const mention = draft.mention
     .trim()
     .replace(/^@/, "")
     .replace(/\[bot\]$/i, "");
   if (!LOGIN.test(mention)) return { config: null, error: "mention" };
-  const privateKeyRef = draft.privateKeyRef.trim();
-  if (!CREDENTIAL_REFERENCE.test(privateKeyRef)) return { config: null, error: "privateKeyRef" };
-  const webhookSecretRef = draft.webhookSecretRef.trim();
   if (!draft.repositories.length || draft.repositories.length > 100)
     return { config: null, error: "repositories" };
 
@@ -125,17 +149,39 @@ export function buildGithubChannelConfig(draft: GithubChannelDraft): GithubDraft
   }
 
   return {
-    error: null,
     config: {
-      kind: "github",
-      appId,
-      privateKeyRef,
-      webhookSecretRef,
-      installationId,
       mention,
       repositories,
-      // English is the default, so older daemons keep receiving the shape they know.
       ...(draft.statusLanguage === "zh-cn" ? { statusLanguage: "zh-cn" as const } : {}),
     },
+    error: null,
+  };
+}
+
+export function validGithubPrivateKey(value: string): boolean {
+  if (value.length > GITHUB_PRIVATE_KEY_BYTES) return false;
+  return /^-----BEGIN (RSA PRIVATE KEY|PRIVATE KEY)-----\s+[A-Za-z0-9+/=\r\n]+\s+-----END \1-----$/.test(
+    value.trim(),
+  );
+}
+
+export function buildGithubAppSetup(
+  draft: GithubChannelDraft,
+  pem: string,
+  editing: boolean,
+): Validation<GithubSettings & { clientId: string; privateKey?: string }> {
+  const clientId = draft.appId.trim();
+  if (!CLIENT_ID.test(clientId) && !(editing && NUMERIC_ID.test(clientId))) {
+    return { config: null, error: "clientId" };
+  }
+  const privateKey = pem.trim();
+  if ((privateKey || !editing) && !validGithubPrivateKey(privateKey)) {
+    return { config: null, error: "privateKey" };
+  }
+  const settings = githubSettings(draft);
+  if (!settings.config) return settings;
+  return {
+    config: { ...settings.config, clientId, ...(privateKey ? { privateKey } : {}) },
+    error: null,
   };
 }

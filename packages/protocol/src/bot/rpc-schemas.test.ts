@@ -286,7 +286,7 @@ describe("Bot wire contract", () => {
 
   it("registers all 20 core methods and accepts their results in the shared envelope", () => {
     expect(new Set(BOT_METHODS).size).toBe(20);
-    expect(BOT_REQUEST_SCHEMAS).toHaveLength(51);
+    expect(BOT_REQUEST_SCHEMAS).toHaveLength(52);
     expect(
       SessionInboundMessageSchema.parse({
         type: "bot.conversation.open.request",

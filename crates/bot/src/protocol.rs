@@ -1,6 +1,8 @@
 use domain::bot::permissions::BotPermissions;
 use domain::bot::ticket::TicketStatus;
-use domain::bot::{ChannelConfig, ExecutionConfig, WakeScope};
+use domain::bot::{
+    ChannelConfig, ExecutionConfig, GithubRepositoryBinding, StatusLanguage, WakeScope,
+};
 use domain::{BotTurnId, ChannelId, ConversationId, TicketId};
 use serde::Deserialize;
 use serde_json::Value;
@@ -53,6 +55,22 @@ pub(crate) struct ChannelCreate {
     #[serde(default)]
     pub(crate) enabled: bool,
 }
+/// Configure a GitHub App. The PEM is request-only and deliberately excluded from Debug.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct GithubConfigure {
+    pub(crate) workspace_id: String,
+    pub(crate) channel_id: ChannelId,
+    pub(crate) client_id: String,
+    pub(crate) private_key: Option<String>,
+    pub(crate) mention: String,
+    pub(crate) repositories: Vec<GithubRepositoryBinding>,
+    #[serde(default)]
+    pub(crate) status_language: StatusLanguage,
+    pub(crate) editing: bool,
+    pub(crate) enabled: bool,
+}
+
 /// A webhook channel the center hosts for the Workspace's Bot.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

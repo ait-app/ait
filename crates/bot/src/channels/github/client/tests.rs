@@ -478,3 +478,46 @@ async fn an_overflow_comment_preserves_old_lines_and_links_both_ways() {
         110
     );
 }
+
+#[tokio::test]
+async fn discovers_one_github_installation_covering_every_repository() {
+    let repositories =
+        ["owner/one", "owner/two"].map(|name| domain::bot::GithubRepositoryBinding {
+            full_name: name.to_owned(),
+            project_id: "p1".to_owned(),
+            allowed_senders: vec!["maintainer".to_owned()],
+        });
+    let github = FakeGithub::default();
+    github
+        .reply_with(200, json!({"id":9}))
+        .reply_with(200, json!({"id":9}));
+    let client = github.start().await;
+    assert_eq!(client.installations("fixture", &repositories).await, Ok(9));
+    let mut requests = github.requests();
+    requests.sort();
+    assert_eq!(
+        requests,
+        [
+            "GET /repos/owner/one/installation",
+            "GET /repos/owner/two/installation",
+        ]
+    );
+
+    github
+        .reply_with(200, json!({"id":9}))
+        .reply_with(200, json!({"id":10}));
+    assert_eq!(
+        client.installations("fixture", &repositories).await,
+        Err("multipleInstallations")
+    );
+    github.reply(404, &[]);
+    assert_eq!(
+        client.installations("fixture", &repositories[..1]).await,
+        Err("installationNotFound")
+    );
+    github.reply(401, &[]);
+    assert_eq!(
+        client.installations("fixture", &repositories[..1]).await,
+        Err("invalidAppCredentials")
+    );
+}
