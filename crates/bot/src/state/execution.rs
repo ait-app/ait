@@ -501,11 +501,14 @@ impl State {
             .get(&channel)
             .and_then(|outbox| {
                 outbox.iter().find(|(key, id)| {
-                    let cancelled = self
-                        .receipts
-                        .get(id)
-                        .is_some_and(|receipt| receipt.status == TurnStatus::Cancelled);
-                    !cancelled
+                    // Publishing also archives the review checkout, so let its worker
+                    // finish closing the native session before delivery can take it.
+                    let wait_for_worker = matches!(configured.config, ChannelConfig::Github { .. })
+                        || self
+                            .receipts
+                            .get(id)
+                            .is_some_and(|receipt| receipt.status == TurnStatus::Cancelled);
+                    !wait_for_worker
                         || (!self.running.contains_key(&key.0) && !self.preparing.contains(id))
                 })
             })

@@ -28,10 +28,16 @@ const UNSAFE_SESSION: &str =
 pub(crate) async fn run(bots: Bots, executor: Arc<dyn Executor>, mut run: Run) {
     let conversation = run.turn.conversation_id;
     let result = perform(&bots, &executor, &mut run).await;
-    if run.turn.context.is_some() && run.cancel.is_cancelled() {
+    let isolated = run.turn.context.is_some();
+    if isolated && run.cancel.is_cancelled() {
         let _ = bots
             .progress(run.turn.id, TurnStatus::Cancelled, None, None)
             .await;
+    } else if result.is_err() {
+        let _ = bots.progress(run.turn.id, TurnStatus::Uncertain, None,
+            Some("Native execution outcome could not be confirmed; inspect and reset this conversation".into())).await;
+    }
+    if isolated {
         close_review(
             &bots,
             executor.as_ref(),
@@ -39,10 +45,7 @@ pub(crate) async fn run(bots: Bots, executor: Arc<dyn Executor>, mut run: Run) {
             &run.conversation.session_id,
         )
         .await;
-    } else if result.is_err() {
-        let _ = bots.progress(run.turn.id, TurnStatus::Uncertain, None,
-            Some("Native execution outcome could not be confirmed; inspect and reset this conversation".into())).await;
-    } else {
+    } else if result.is_ok() {
         let _ = executor
             .execute(
                 run.owner.clone(),

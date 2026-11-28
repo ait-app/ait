@@ -368,10 +368,13 @@ fn an_unconfirmed_github_review_still_reaches_its_pull_request() {
     state
         .review_prepared(review, Ok(OTHER_WORKSPACE.to_owned()))
         .unwrap();
-    assert_eq!(state.ready().unwrap()[0].turn.id, review);
+    let run = state.ready().unwrap().remove(0);
+    assert_eq!(run.turn.id, review);
     state
         .progress(review, TurnStatus::Uncertain, None, Some("lost".to_owned()))
         .unwrap();
+    assert!(state.pending_delivery(channel).unwrap().is_none());
+    state.finished(run.conversation.id);
     let (pending, _) = state.pending_delivery(channel).unwrap().unwrap();
     assert_eq!(
         (pending.id, pending.status),
