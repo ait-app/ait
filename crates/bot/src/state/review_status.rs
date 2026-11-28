@@ -70,8 +70,11 @@ impl State {
                 let Some(conversation) = self.conversations.get(&turn.conversation_id) else {
                     return;
                 };
+                let execution = &conversation.execution;
                 StatusEvent::Reviewing {
-                    provider: conversation.execution.provider.clone(),
+                    provider: execution.provider.clone(),
+                    model: execution.model.clone(),
+                    thinking: execution.thinking.clone(),
                 }
             }
             TurnStatus::Failed => StatusEvent::Failed {
