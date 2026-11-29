@@ -103,7 +103,7 @@ describe("tool-call-display", () => {
     });
   });
 
-  it("does not derive command summary from unknown raw detail", () => {
+  it("summarizes unknown raw detail by its leading argument", () => {
     const display = buildToolCallDisplayModel({
       name: "exec_command",
       status: "running",
@@ -117,6 +117,7 @@ describe("tool-call-display", () => {
 
     expect(display).toEqual({
       displayName: "Exec command",
+      summary: "npm run test",
     });
   });
 

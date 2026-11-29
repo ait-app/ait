@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDesktopHost } from "@/desktop/host";
 import { buildDaemonWebSocketUrl } from "@/utils/daemon-endpoints";
 import type { HostProfile } from "@/types/host-connection";
-import { useDownloadStore } from "./download-store";
+import { formatEta, formatSpeed, useDownloadStore } from "./download-store";
 
 vi.mock("@/desktop/host", () => ({ getDesktopHost: vi.fn() }));
 vi.mock("expo-file-system", () => ({
@@ -140,5 +140,29 @@ describe("relay download preparation", () => {
       preparationId: "prepared-download",
     });
     expect(result()).toMatchObject({ status: "error", message: "Download interrupted." });
+  });
+});
+
+describe("download progress formatting", () => {
+  it.each([
+    [0, "0 B/s"],
+    [1023.4, "1023 B/s"],
+    [1024, "1.0 KB/s"],
+    [1536, "1.5 KB/s"],
+    [1024 * 1024 - 1, "1024.0 KB/s"],
+    [1024 * 1024, "1.0 MB/s"],
+    [2.5 * 1024 * 1024, "2.5 MB/s"],
+  ])("formats %d bytes per second as %s", (bytesPerSecond, text) => {
+    expect(formatSpeed(bytesPerSecond)).toBe(text);
+  });
+
+  it.each([
+    [0.4, "< 1s"],
+    [1, "1s"],
+    [59.4, "59s"],
+    [60, "1m 0s"],
+    [125, "2m 5s"],
+  ])("formats %d seconds remaining as %s", (seconds, text) => {
+    expect(formatEta(seconds)).toBe(text);
   });
 });

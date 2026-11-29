@@ -965,3 +965,26 @@ it("edits legacy single triggers through the shared time and count controls", ()
   model.setMaxRuns("2");
   expect(model.getState().submitCadence).toEqual({ type: "every", everyMs: 3_600_000 });
 });
+
+it("preselects the only host and leaves the choice open when there are several", () => {
+  const only = openScheduleForm({
+    mode: "create",
+    hosts: [{ serverId: "host-a", label: "Host A" }],
+    defaults: { projectTargets: PROJECT_TARGETS },
+  });
+  expect(only.getState().selectedServerId).toBe("host-a");
+
+  const several = openScheduleForm({
+    mode: "create",
+    hosts: HOSTS,
+    defaults: { projectTargets: PROJECT_TARGETS },
+  });
+  expect(several.getState().selectedServerId).toBeNull();
+
+  const explicitlyNone = openScheduleForm({
+    mode: "create",
+    hosts: [{ serverId: "host-a", label: "Host A" }],
+    defaults: { serverId: null, projectTargets: PROJECT_TARGETS },
+  });
+  expect(explicitlyNone.getState().selectedServerId).toBeNull();
+});

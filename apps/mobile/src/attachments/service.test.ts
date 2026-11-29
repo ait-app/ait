@@ -4,9 +4,15 @@ import { MAX_ORIGINAL_IMAGE_BASE64, MAX_IMAGE_PROMPT_BYTES, imagePromptBytes } f
 import { openSendImage } from "./image-send-codec";
 import { __setAttachmentStoreForTests } from "./store";
 import {
+  deleteAttachments,
   encodeAttachmentsForSend,
   garbageCollectAttachments,
+  persistAttachmentFromBlob,
   persistAttachmentFromBytes,
+  persistAttachmentFromDataUrl,
+  persistAttachmentFromFileUri,
+  releaseAttachmentPreviewUrl,
+  resolveAttachmentPreviewUrl,
 } from "./service";
 
 vi.mock("./image-send-codec", () => ({
@@ -277,5 +283,130 @@ describe("attachment service", () => {
     }
 
     expect(garbageCollections).toEqual([["assistant-preview"]]);
+  });
+
+  it("hands each kind of source to the store with its id, type and file name", async () => {
+    const store = createRecordingStore();
+    __setAttachmentStoreForTests(store);
+    const blob = new Blob(["hello"], { type: "text/plain" });
+
+    await persistAttachmentFromBlob({ id: "a", blob, mimeType: "text/plain", fileName: "a.txt" });
+    await persistAttachmentFromDataUrl({ id: "b", dataUrl: "data:image/png;base64,AAAA" });
+    const fromFile = await persistAttachmentFromFileUri({
+      id: "c",
+      uri: "file:///tmp/c.pdf",
+      mimeType: "application/pdf",
+      fileName: "c.pdf",
+    });
+
+    expect(store.savedSources).toEqual([
+      { id: "a", mimeType: "text/plain", fileName: "a.txt", source: { kind: "blob", blob } },
+      {
+        id: "b",
+        mimeType: undefined,
+        fileName: undefined,
+        source: { kind: "data_url", dataUrl: "data:image/png;base64,AAAA" },
+      },
+      {
+        id: "c",
+        mimeType: "application/pdf",
+        fileName: "c.pdf",
+        source: { kind: "file_uri", uri: "file:///tmp/c.pdf" },
+      },
+    ]);
+    expect(fromFile).toMatchObject({ id: "c", mimeType: "application/pdf", fileName: "c.pdf" });
+  });
+
+  it("resolves and releases preview URLs through the store", async () => {
+    const store = createRecordingStore();
+    __setAttachmentStoreForTests(store);
+    const attachment = createAttachment({ id: "att_preview" });
+
+    const url = await resolveAttachmentPreviewUrl(attachment);
+    await releaseAttachmentPreviewUrl({ attachment, url });
+
+    expect(url).toBe("blob:att_preview");
+    expect(store.releasedUrls).toEqual(["blob:att_preview"]);
+  });
+
+  it("treats releasing as a no-op for a store whose URLs need no cleanup", async () => {
+    const { releasePreviewUrl: _unused, ...store } = createRecordingStore();
+    __setAttachmentStoreForTests(store);
+
+    await expect(
+      releaseAttachmentPreviewUrl({ attachment: createAttachment(), url: "file:///tmp/a.png" }),
+    ).resolves.toBeUndefined();
+    expect(store.releasedUrls).toEqual([]);
+  });
+
+  it("deletes every attachment it can and only warns about the ones it cannot", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const failure = new Error("file is locked");
+    const deleted: string[] = [];
+    __setAttachmentStoreForTests({
+      ...createRecordingStore(),
+      async delete({ attachment }) {
+        if (attachment.id === "locked") throw failure;
+        deleted.push(attachment.id);
+      },
+    });
+
+    await deleteAttachments([
+      createAttachment({ id: "first" }),
+      createAttachment({ id: "locked" }),
+      createAttachment({ id: "last" }),
+    ]);
+
+    expect(deleted).toEqual(["first", "last"]);
+    expect(warn).toHaveBeenCalledWith("[attachments] Failed to delete attachment", {
+      id: "locked",
+      error: failure,
+    });
+    warn.mockRestore();
+  });
+
+  it("does not touch the store when there is nothing to delete", async () => {
+    const remove = vi.fn();
+    __setAttachmentStoreForTests({ ...createRecordingStore(), delete: remove });
+
+    await deleteAttachments(undefined);
+    await deleteAttachments([]);
+
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("holds a save that starts during garbage collection until collection ends, and keeps it", async () => {
+    let finishCollection: () => void = () => undefined;
+    let reportCollectionStarted: () => void = () => undefined;
+    const collectionStarted = new Promise<void>((resolve) => {
+      reportCollectionStarted = resolve;
+    });
+    const events: string[] = [];
+    __setAttachmentStoreForTests({
+      ...createRecordingStore(),
+      async save(input) {
+        events.push(`save:${input.id}`);
+        return createAttachment({ id: input.id });
+      },
+      async garbageCollect({ referencedIds }) {
+        events.push(`collect:${[...referencedIds].join(",")}`);
+        reportCollectionStarted();
+        await new Promise<void>((resolve) => {
+          finishCollection = resolve;
+        });
+        events.push("collected");
+      },
+    });
+
+    const collect = garbageCollectAttachments({ referencedIds: new Set(["kept"]) });
+    await collectionStarted;
+    const persist = persistAttachmentFromBytes({ id: "late", bytes: new Uint8Array([1]) });
+    await Promise.resolve();
+    expect(events).toEqual(["collect:kept"]);
+
+    finishCollection();
+    await Promise.all([collect, persist]);
+
+    expect(events).toEqual(["collect:kept", "collected", "save:late"]);
   });
 });

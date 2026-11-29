@@ -18,6 +18,10 @@ type UseAgentHistoryModule = typeof import("./use-agent-history");
 let fetchAgentHistoryBatch: UseAgentHistoryModule["fetchAgentHistoryBatch"];
 let fetchAgentHistoryPage: UseAgentHistoryModule["fetchAgentHistoryPage"];
 
+// Loaded here as well so the cold transform of the module graph happens at collection, not inside
+// the hook's timeout; it exceeds that budget under V8 coverage.
+import "./use-agent-history";
+
 beforeAll(async () => {
   const module = await import("./use-agent-history");
   fetchAgentHistoryBatch = module.fetchAgentHistoryBatch;
