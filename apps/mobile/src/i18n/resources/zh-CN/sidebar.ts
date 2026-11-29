@@ -84,6 +84,7 @@ export const sidebar = {
     sessions: "历史",
     search: "搜索",
     schedules: "计划",
+    bots: "Bot",
   },
   project: {
     actions: {

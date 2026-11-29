@@ -416,4 +416,14 @@ export const bots = {
     uncertain: "执行已中断，请重置 Bot 对话后继续",
     cancelled: "已取消",
   },
+  directory: {
+    title: "Bot",
+    empty: "还没有 Bot",
+    emptyDescription: "打开一个工作区并新建 Bot 标签页即可设置。",
+    active: "已启用",
+    directoryMissing: "目录缺失",
+    open: "打开 {{workspace}} 的 Bot",
+    failed: "无法检查的工作区：{{count}}",
+    unreachable: "无法连接的 Host：{{count}}",
+  },
 };

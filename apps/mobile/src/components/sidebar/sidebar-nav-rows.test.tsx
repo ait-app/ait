@@ -104,6 +104,7 @@ describe("sidebar navigation rows", () => {
     ["history", "sidebar-sessions", "/sessions"],
     ["tasks", "sidebar-tasks", "/tasks"],
     ["schedules", "sidebar-schedules", "/schedules"],
+    ["bots", "sidebar-bots", "/bots"],
     ["new-workspace", "sidebar-global-new-workspace", "/new"],
   ] as const)(
     "opens the %s screen, after letting the sidebar close itself",
