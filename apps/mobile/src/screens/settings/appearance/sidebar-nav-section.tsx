@@ -17,6 +17,7 @@ import type { TFunction } from "i18next";
 import {
   ArrowDown,
   ArrowUp,
+  Bot,
   CalendarClock,
   History,
   LayoutDashboard,
@@ -43,6 +44,7 @@ const BUILTIN_ICONS: Record<BuiltinSidebarNavId, LucideIcon> = {
   search: Search,
   shared: Users,
   schedules: CalendarClock,
+  bots: Bot,
 };
 
 function NavIcon({ Icon, color = "" }: { Icon: LucideIcon; color?: string }) {

@@ -374,4 +374,14 @@ export const bots = {
     uncertain: "Interrupted. Reset the Bot conversation to continue.",
     cancelled: "취소됨",
   },
+  directory: {
+    title: "Bot",
+    empty: "아직 Bot이 없습니다",
+    emptyDescription: "워크스페이스를 열고 Bot 탭을 추가해 설정하세요.",
+    active: "활성",
+    directoryMissing: "디렉터리 없음",
+    open: "{{workspace}}의 Bot 열기",
+    failed: "확인하지 못한 워크스페이스: {{count}}",
+    unreachable: "연결하지 못한 호스트: {{count}}",
+  },
 };

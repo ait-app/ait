@@ -92,6 +92,7 @@ export const sidebar = {
     sessions: "السجل",
     search: "بحث",
     schedules: "الجداول",
+    bots: "Bots",
   },
   project: {
     actions: {

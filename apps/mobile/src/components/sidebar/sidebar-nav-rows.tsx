@@ -12,13 +12,22 @@ import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useWorkspace } from "@/stores/session-store-hooks";
 import {
+  buildBotsRoute,
   buildNewWorkspaceRoute,
   buildSchedulesRoute,
   buildTasksRoute,
   buildSessionsRoute,
 } from "@/utils/host-routes";
 import { router, usePathname, type Href } from "expo-router";
-import { CalendarClock, History, LayoutDashboard, Plus, Search, Users } from "lucide-react-native";
+import {
+  Bot,
+  CalendarClock,
+  History,
+  LayoutDashboard,
+  Plus,
+  Search,
+  Users,
+} from "lucide-react-native";
 import { memo, useCallback, useMemo, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { View, type StyleProp, type ViewStyle } from "react-native";
@@ -213,6 +222,26 @@ function SidebarSharedRow({ onBeforeNavigate }: SidebarNavRowProps) {
   );
 }
 
+function SidebarBotsRow({ onBeforeNavigate }: SidebarNavRowProps) {
+  const { t } = useTranslation();
+  const pathname = usePathname();
+  const handlePress = useCallback(() => {
+    onBeforeNavigate?.();
+    router.push(buildBotsRoute());
+  }, [onBeforeNavigate]);
+
+  return (
+    <SidebarHeaderRow
+      icon={Bot}
+      label={t(builtinSidebarNavLabelKey("bots"))}
+      onPress={handlePress}
+      isActive={pathname === "/bots"}
+      testID="sidebar-bots"
+      variant="compact"
+    />
+  );
+}
+
 const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps>> = {
   "new-workspace": SidebarNewWorkspaceRow,
   tasks: SidebarTasksRow,
@@ -220,4 +249,5 @@ const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps
   search: SidebarSearchRow,
   shared: SidebarSharedRow,
   schedules: SidebarSchedulesRow,
+  bots: SidebarBotsRow,
 };

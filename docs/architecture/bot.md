@@ -405,6 +405,8 @@ Bot 对 `crates/provider` 的使用、`crates/api` 与 `bins/daemon` 的作用�
   （[ADR-214](../decisions/clients/adr-214-workspace-bot-tab-v2.md)，修订
   [ADR-141](../decisions/clients/adr-141-experimental-workspace-bots.md)；权限门控见
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。
+- Host 没有列出 Bot 的方法：侧边栏的 Bots 页面对每个 Workspace 调用一次 `bot.get`，因此只在页面可见时请求，
+  侧边栏不为它常驻轮询。以 project／workspace 范围共享的 Host 会拒绝 `bot.get`，页面不向它们发起请求。
 - 唤醒范围设置与最近通知列表另要求 `bot.notifications.list.request`（SDK 特性 `workspaceBotNotifications`），
   且 `bot.get` 返回 `wakeScope`；不满足时隐藏，`bot.setup` 不发送 `wakeScope`。`bot.update` 修改唤醒范围时不发送 `execution`
   （支持通知的 Host 省略时保持不变），不会覆盖其他设备对模型的修改。列表对未知的唤醒状态与跳过原因显示通用文本

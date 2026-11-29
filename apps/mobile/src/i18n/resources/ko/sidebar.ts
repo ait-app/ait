@@ -84,6 +84,7 @@ export const sidebar = {
     sessions: "기록",
     search: "검색",
     schedules: "일정",
+    bots: "Bot",
   },
   project: {
     actions: {

@@ -17,20 +17,21 @@ export interface UseSidebarNavItemsReturn {
 export function useSidebarNavItems(): UseSidebarNavItemsReturn {
   const { settings, updateSettings } = useAppSettings();
   const preferences = settings.sidebarNavItems;
+  const experimentalFeatures = settings.experimentalFeatures;
 
   const items = useMemo(
-    () =>
-      resolveSidebarNavItems({
-        preferences,
-      }),
-    [preferences],
+    () => resolveSidebarNavItems({ preferences, experimentalFeatures }),
+    [experimentalFeatures, preferences],
   );
 
   const setVisible = useCallback(
     (key: string, visible: boolean) => {
       void updateSettings((current) => {
         const previous = current.sidebarNavItems;
-        const currentItems = resolveSidebarNavItems({ preferences: previous });
+        const currentItems = resolveSidebarNavItems({
+          preferences: previous,
+          experimentalFeatures: current.experimentalFeatures,
+        });
         return {
           sidebarNavItems: setSidebarNavItemVisible({
             items: currentItems,
@@ -48,7 +49,10 @@ export function useSidebarNavItems(): UseSidebarNavItemsReturn {
     (key: string, direction: "up" | "down") => {
       void updateSettings((current) => {
         const previous = current.sidebarNavItems;
-        const currentItems = resolveSidebarNavItems({ preferences: previous });
+        const currentItems = resolveSidebarNavItems({
+          preferences: previous,
+          experimentalFeatures: current.experimentalFeatures,
+        });
         return {
           sidebarNavItems: moveSidebarNavItem({
             items: currentItems,
