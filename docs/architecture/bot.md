@@ -357,7 +357,9 @@ Bot 对 `crates/provider` 的使用、`crates/api` 与 `bins/daemon` 的作用�
 - QQ 入站消息 ID 超过通用关联 ID 限制时，以 `qq:` 前缀的 SHA-256 十六进制摘要作内部去重键；
   原消息 ID 完整保存在 `replyTo`，用于 QQ 被动回复。已有短 ID 的去重键保持不变。
 - Provider 回复中的 Markdown 图片会在 Telegram、飞书、Lark 与 QQ 走各自的原生图片发送接口；图片来源支持 HTTPS URL、data URL，
-  以及 daemon 数据目录下的 `agents/provider-images` 文件。上述 Channel 的入站图片仍按文本消息处理，微信、iMessage 与 Webhook 保持文本投递（[ADR-292](../decisions/bot/adr-292-rich-media-channel-delivery.md)）。
+  以及 daemon 数据目录下的 `agents/provider-images` 文件。daemon 自行下载的远程图片（目前只有飞书与 Lark）不跟随重定向、
+  不走代理，只连接公网地址，拒绝回环、私有、链路本地和保留地址；响应体边读边计数，超过 10 MiB 即中止，
+  data URL 与本地文件同样在解码或读取前限制大小。上述 Channel 的入站图片仍按文本消息处理，微信、iMessage 与 Webhook 保持文本投递（[ADR-292](../decisions/bot/adr-292-rich-media-channel-delivery.md)）。
 
 ### 中心托管的 Webhook
 

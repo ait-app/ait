@@ -290,3 +290,31 @@ fn antigravity_state_allows_cli_directory_and_protects_configuration() {
         );
     }
 }
+
+#[test]
+fn pi_state_protects_executable_configuration_but_not_credentials() {
+    let worktree = LinkedWorktree::absolute();
+    let home = tempfile::tempdir().expect("home");
+    let real_home = home.path().canonicalize().expect("real home");
+
+    let policy = policy(
+        &confinement(&worktree.base.join("wt")),
+        PI_STATE,
+        &lookup(&[("HOME", home.path().to_str().expect("utf-8 home"))]),
+    )
+    .expect("resolvable policy");
+
+    let agent = real_home.join(".pi/agent");
+    assert!(policy.trees().contains(&agent));
+    for entry in [
+        "bin",
+        "extensions",
+        "mcp.json",
+        "models.json",
+        "settings.json",
+        "trust.json",
+    ] {
+        assert!(policy.protected().contains(&agent.join(entry)), "{entry}");
+    }
+    assert!(!policy.protected().contains(&agent.join("auth.json")));
+}

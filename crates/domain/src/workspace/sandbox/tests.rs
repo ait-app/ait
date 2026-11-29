@@ -82,11 +82,53 @@ fn linked_worktree_policy_allows_common_dir_and_protects_executable_git_state() 
             PathBuf::from("/wt/.git"),
             PathBuf::from("/repo/.git/config"),
             PathBuf::from("/repo/.git/hooks"),
+            PathBuf::from("/repo/.git/config.worktree"),
+            PathBuf::from("/repo/.git/worktrees"),
+            PathBuf::from("/repo/.git/modules"),
             PathBuf::from("/repo/.git/worktrees/wt/config.worktree"),
             PathBuf::from("/repo/.git/worktrees/wt/commondir"),
         ]
     );
+    assert_eq!(
+        policy.reopened(),
+        [PathBuf::from("/repo/.git/worktrees/wt")]
+    );
+    assert_eq!(
+        policy.reprotected().collect::<Vec<_>>(),
+        [
+            Path::new("/repo/.git/worktrees/wt/config.worktree"),
+            Path::new("/repo/.git/worktrees/wt/commondir"),
+        ]
+    );
     assert!(policy.prefixes().is_empty());
+}
+
+#[test]
+fn main_checkout_protects_other_worktrees_without_reopening() {
+    let policy = WritePolicy::worktree(
+        Path::new("/repo"),
+        Path::new("/repo/.git"),
+        Path::new("/repo/.git"),
+    );
+
+    assert_eq!(
+        policy.trees(),
+        [PathBuf::from("/repo"), PathBuf::from("/repo/.git")]
+    );
+    assert_eq!(
+        policy.protected(),
+        [
+            PathBuf::from("/repo/.git"),
+            PathBuf::from("/repo/.git/config"),
+            PathBuf::from("/repo/.git/hooks"),
+            PathBuf::from("/repo/.git/config.worktree"),
+            PathBuf::from("/repo/.git/worktrees"),
+            PathBuf::from("/repo/.git/modules"),
+            PathBuf::from("/repo/.git/commondir"),
+        ]
+    );
+    assert!(policy.reopened().is_empty());
+    assert_eq!(policy.reprotected().count(), 0);
 }
 
 #[test]
@@ -105,6 +147,7 @@ fn separate_git_dir_is_allowed_alongside_common_dir() {
             PathBuf::from("/elsewhere/wt.git"),
         ]
     );
+    assert!(policy.reopened().is_empty());
 }
 
 #[test]

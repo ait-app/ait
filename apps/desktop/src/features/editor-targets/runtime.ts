@@ -96,15 +96,36 @@ function isWindowsCommandScript(executable: string, platform: NodeJS.Platform): 
   return extension === ".cmd" || extension === ".bat";
 }
 
-function escapeWindowsCmdValue(value: string): string {
-  const isQuoted = value.startsWith('"') && value.endsWith('"');
-  const unquoted = isQuoted ? value.slice(1, -1) : value;
-  if (!isQuoted && !/[\s"&|^<>()!]/u.test(unquoted)) return unquoted;
+/** Characters cmd.exe interprets; a caret makes each literal (the scheme cross-spawn uses). */
+const CMD_META_CHARACTERS = /([()\][%!^"`<>&|;, *?])/gu;
 
-  const quoted = unquoted
-    .replace(/(\\*)"/g, (_match, slashes: string) => `${slashes}${slashes}\\"`)
-    .replace(/\\+$/u, (slashes) => `${slashes}${slashes}`);
-  return `"${quoted}"`;
+/**
+ * Reject values cmd.exe cannot carry literally. Quotes end quoting early and line breaks or
+ * NUL end the command; none of them can occur in a Windows path.
+ */
+const CMD_UNQUOTABLE_CHARACTERS = ['"', "\r", "\n", "\0"] as const;
+
+function assertCmdSafe(value: string): void {
+  if (CMD_UNQUOTABLE_CHARACTERS.some((character) => value.includes(character))) {
+    throw new Error("Editor target command lines cannot contain quotes or line breaks");
+  }
+}
+
+/** Caret-escape the script path so cmd.exe runs it without expanding or splitting it. */
+function escapeWindowsCmdCommand(command: string): string {
+  assertCmdSafe(command);
+  return command.replace(CMD_META_CHARACTERS, "^$1");
+}
+
+/**
+ * Quote an argument for the script's own parser, then caret-escape every cmd.exe
+ * metacharacter, including those quotes, so `%VAR%`, `!` and separators stay literal.
+ */
+function escapeWindowsCmdArgument(value: string): string {
+  assertCmdSafe(value);
+  // A trailing backslash would otherwise escape the closing quote.
+  const quoted = `"${value.replace(/\\+$/u, (slashes) => `${slashes}${slashes}`)}"`;
+  return quoted.replace(CMD_META_CHARACTERS, "^$1");
 }
 
 function spawnProcess(command: string, args: string[], options: SpawnOptions): SpawnedProcess {
@@ -147,8 +168,8 @@ export function createEditorTargetRuntime(
     resolveCommand: (commands) => resolveExecutable(commands, { env, pathExists, platform }),
     async spawnDetached({ command, args }) {
       const commandScript = isWindowsCommandScript(command, platform);
-      const launchCommand = commandScript ? escapeWindowsCmdValue(command) : command;
-      const launchArgs = commandScript ? args.map(escapeWindowsCmdValue) : [...args];
+      const launchCommand = commandScript ? escapeWindowsCmdCommand(command) : command;
+      const launchArgs = commandScript ? args.map(escapeWindowsCmdArgument) : [...args];
       await new Promise<void>((resolve, reject) => {
         let child: SpawnedProcess;
         try {

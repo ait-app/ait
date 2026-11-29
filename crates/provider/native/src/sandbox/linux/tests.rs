@@ -135,14 +135,11 @@ fn claude_keeps_credentials_in_place_and_seeds_global_state_only_once() {
     );
 }
 
-#[tokio::test]
-async fn linux_sandbox_enforces_writes_preserves_auth_and_allows_git_commit() {
-    let root = scratch();
-    let repo = root.path().join("repo");
-    let worktree = root.path().join("wt");
-    let home = root.path().join("home");
+/// Create a repository below `root` with the linked worktrees `wt` and `other`; return `wt`.
+fn linked_worktrees(root: &Path) -> PathBuf {
+    let repo = root.join("repo");
+    let worktree = root.join("wt");
     fs::create_dir_all(&repo).expect("repo");
-    fs::create_dir_all(home.join(".codex")).expect("state");
     git(&repo, &["init", "-q"]);
     git(
         &repo,
@@ -167,6 +164,25 @@ async fn linux_sandbox_enforces_writes_preserves_auth_and_allows_git_commit() {
             worktree.to_str().expect("worktree path"),
         ],
     );
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "other",
+            root.join("other").to_str().expect("worktree path"),
+        ],
+    );
+    worktree
+}
+
+#[tokio::test]
+async fn linux_sandbox_enforces_writes_preserves_auth_and_allows_git_commit() {
+    let root = scratch();
+    let worktree = linked_worktrees(root.path());
+    let home = root.path().join("home");
+    fs::create_dir_all(home.join(".codex")).expect("state");
     let auth = home.join(".codex/auth.json");
     fs::write(&auth, "fixture-auth").expect("auth fixture");
     std::os::unix::fs::symlink(&home, worktree.join("outside")).expect("escape symlink");
@@ -205,6 +221,10 @@ private_git=$(git rev-parse --absolute-git-dir)
 if (printf no > "$private_git/config.worktree"); then exit 17; fi
 if mv "$private_git" "$private_git-moved"; then exit 18; fi
 if mv "$(dirname "$private_git")" "$(dirname "$private_git")-moved"; then exit 19; fi
+common_git=$(git rev-parse --path-format=absolute --git-common-dir)
+if (printf no > "$common_git/worktrees/other/commondir"); then exit 20; fi
+if mkdir "$common_git/modules/sub"; then exit 21; fi
+if (printf no > "$common_git/config.worktree"); then exit 22; fi
 git add allowed
 git -c user.name='Sandbox Test' -c user.email=sandbox@example.invalid commit -qm sandbox
 printf ok > /dev/null

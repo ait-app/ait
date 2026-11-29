@@ -47,8 +47,8 @@ describe("editor target runtime", () => {
 
     expect(records).toEqual([
       {
-        command: '"C:/Program Files/Editors & Tools/bin/code.cmd"',
-        args: ['"C:/repo & workspace"', '"C:/repo/src/file & calculator.ts"'],
+        command: "C:/Program^ Files/Editors^ ^&^ Tools/bin/code.cmd",
+        args: ['^"C:/repo^ ^&^ workspace^"', '^"C:/repo/src/file^ ^&^ calculator.ts^"'],
         options: {
           detached: true,
           env: { PATH: "C:/Program Files/Editors & Tools/bin" },
@@ -58,5 +58,41 @@ describe("editor target runtime", () => {
         unrefed: true,
       },
     ]);
+  });
+  it("keeps cmd.exe expansion literal and refuses values it cannot quote", async () => {
+    const records: SpawnRecord[] = [];
+    const runtime = createEditorTargetRuntime({
+      platform: "win32",
+      env: {},
+      spawn: (command, args, options) => {
+        records.push({ command, args, options, unrefed: false });
+        const child = {
+          once(event: "error" | "spawn", handler: (error?: Error) => void) {
+            if (event === "spawn") queueMicrotask(() => handler());
+            return child;
+          },
+          unref() {},
+        };
+        return child;
+      },
+    });
+
+    await runtime.spawnDetached({
+      command: "C:/Editor/bin/code.cmd",
+      args: ["C:/repo/%PATH%!x!", "C:\\repo\\"],
+    });
+    expect(records.map(({ command, args }) => ({ command, args }))).toEqual([
+      {
+        command: "C:/Editor/bin/code.cmd",
+        args: ['^"C:/repo/^%PATH^%^!x^!^"', '^"C:\\repo\\\\^"'],
+      },
+    ]);
+
+    for (const value of ['C:/repo" & calc & "', "C:/repo\r\ncalc", "C:/repo\0"]) {
+      await expect(
+        runtime.spawnDetached({ command: "C:/Editor/bin/code.cmd", args: [value] }),
+      ).rejects.toThrow("cannot contain quotes or line breaks");
+    }
+    expect(records).toHaveLength(1);
   });
 });

@@ -1,14 +1,22 @@
 //! Markdown image extraction and bounded image loading for rich channel replies.
 
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use domain::bot::Turn;
 use model::ErrorCode;
-use reqwest::Client;
-use url::Url;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::{Client, Response};
+use tokio::io::AsyncReadExt;
+use url::{Host, Url};
 
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+/// Longest padded base64 text that can decode to an image within the limit.
+const MAX_DATA_URL_BYTES: usize = MAX_IMAGE_BYTES.div_ceil(3) * 4;
 
 /// One user-visible part of a Bot reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,8 +136,10 @@ pub(crate) fn is_remote_source(source: &str) -> bool {
 }
 
 /// Load a remote or provider-owned local image for a channel upload.
+///
+/// Remote images are fetched only from public addresses, because the source may come from
+/// untrusted reply text and the bytes are re-uploaded to an external channel.
 pub(crate) async fn load_image(
-    client: &Client,
     image_directory: Option<&Path>,
     source: &str,
 ) -> Result<ImageData, ErrorCode> {
@@ -137,7 +147,7 @@ pub(crate) async fn load_image(
         return decode_data_url(data_url);
     }
     if is_remote_source(source) {
-        return load_remote_image(client, source).await;
+        return load_remote_image(source).await;
     }
     let image_directory = image_directory.ok_or(ErrorCode::BotIo)?;
     let path = local_path(source)?;
@@ -146,7 +156,14 @@ pub(crate) async fn load_image(
     if !path.starts_with(&root) {
         return Err(ErrorCode::BotIo);
     }
-    let bytes = tokio::fs::read(&path).await.map_err(|_| ErrorCode::BotIo)?;
+    let mut bytes = Vec::new();
+    tokio::fs::File::open(&path)
+        .await
+        .map_err(|_| ErrorCode::BotIo)?
+        .take(MAX_IMAGE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| ErrorCode::BotIo)?;
     image_data(bytes, mime_from_path(&path), file_name(&path))
 }
 
@@ -158,18 +175,24 @@ fn local_path(source: &str) -> Result<PathBuf, ErrorCode> {
     Ok(PathBuf::from(source))
 }
 
-async fn load_remote_image(client: &Client, source: &str) -> Result<ImageData, ErrorCode> {
+async fn load_remote_image(source: &str) -> Result<ImageData, ErrorCode> {
     let url = Url::parse(source).map_err(|_| ErrorCode::BotIo)?;
-    let response = client
+    // Literal addresses bypass the resolver, so check them here.
+    let literal = match url.host() {
+        Some(Host::Domain(_)) => None,
+        Some(Host::Ipv4(address)) => Some(IpAddr::V4(address)),
+        Some(Host::Ipv6(address)) => Some(IpAddr::V6(address)),
+        None => return Err(ErrorCode::BotIo),
+    };
+    if literal.is_some_and(|address| !is_public(address)) {
+        return Err(ErrorCode::BotIo);
+    }
+    let response = image_client()?
         .get(url.clone())
         .send()
         .await
         .map_err(|_| ErrorCode::BotIo)?;
-    if !response.status().is_success()
-        || response
-            .content_length()
-            .is_some_and(|length| length > MAX_IMAGE_BYTES as u64)
-    {
+    if !response.status().is_success() {
         return Err(ErrorCode::BotIo);
     }
     let content_type = response
@@ -178,9 +201,9 @@ async fn load_remote_image(client: &Client, source: &str) -> Result<ImageData, E
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .and_then(supported_mime);
-    let bytes = response.bytes().await.map_err(|_| ErrorCode::BotIo)?;
+    let bytes = bounded_body(response).await?;
     image_data(
-        bytes.to_vec(),
+        bytes,
         content_type.or_else(|| mime_from_path(Path::new(url.path()))),
         url.path()
             .rsplit('/')
@@ -190,8 +213,110 @@ async fn load_remote_image(client: &Client, source: &str) -> Result<ImageData, E
     )
 }
 
+/// HTTP client for untrusted image URLs: no redirects, no proxy and public addresses only.
+///
+/// A proxy would resolve the host itself, so it is bypassed to keep the address check.
+fn image_client() -> Result<Client, ErrorCode> {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(45))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .dns_resolver(Arc::new(PublicResolver))
+        .build()
+        .map_err(|_| ErrorCode::BotIo)
+}
+
+/// Read a response body, stopping as soon as it exceeds the image limit.
+///
+/// A chunked response has no declared length, so the limit is enforced while reading.
+async fn bounded_body(mut response: Response) -> Result<Vec<u8>, ErrorCode> {
+    let declared = response.content_length().unwrap_or(0);
+    if declared > MAX_IMAGE_BYTES as u64 {
+        return Err(ErrorCode::BotIo);
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(declared).unwrap_or(0));
+    while let Some(chunk) = response.chunk().await.map_err(|_| ErrorCode::BotIo)? {
+        if bytes.len() + chunk.len() > MAX_IMAGE_BYTES {
+            return Err(ErrorCode::BotIo);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+/// Resolver that drops loopback, private, link-local and other non-public addresses.
+struct PublicResolver;
+
+impl Resolve for PublicResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let addresses: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0))
+                .await?
+                .filter(|address| is_public(address.ip()))
+                .collect();
+            if addresses.is_empty() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "image host has no public address",
+                )
+                .into());
+            }
+            Ok(Box::new(addresses.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// Whether `address` is globally routable rather than local, private or reserved.
+fn is_public(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => is_public_v4(address),
+        IpAddr::V6(address) => address
+            .to_ipv4_mapped()
+            .map_or_else(|| is_public_v6(address), is_public_v4),
+    }
+}
+
+fn is_public_v4(address: Ipv4Addr) -> bool {
+    let [first, second, third, _] = address.octets();
+    !(address.is_unspecified()
+        || address.is_loopback()
+        || address.is_private()
+        || address.is_link_local()
+        || address.is_broadcast()
+        || address.is_documentation()
+        || address.is_multicast()
+        || first == 0
+        || first >= 240
+        // Shared address space (RFC 6598), IETF assignments and benchmarking.
+        || (first == 100 && (64..128).contains(&second))
+        || (first == 192 && second == 0 && third == 0)
+        || (first == 198 && (18..20).contains(&second)))
+}
+
+fn is_public_v6(address: Ipv6Addr) -> bool {
+    let segments = address.segments();
+    // NAT64 (RFC 6052) reaches the embedded IPv4 address.
+    if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+        let embedded = (u32::from(segments[6]) << 16) | u32::from(segments[7]);
+        return is_public_v4(Ipv4Addr::from(embedded));
+    }
+    !(address.is_unspecified()
+        || address.is_loopback()
+        || address.is_multicast()
+        || address.is_unique_local()
+        || address.is_unicast_link_local()
+        // IPv4-compatible and other reserved addresses below `::/96`.
+        || segments[..6] == [0; 6]
+        // Documentation (RFC 3849).
+        || segments[..2] == [0x2001, 0xdb8])
+}
+
 fn decode_data_url(data_url: &str) -> Result<ImageData, ErrorCode> {
     let (header, data) = data_url.split_once(',').ok_or(ErrorCode::BotIo)?;
+    if data.len() > MAX_DATA_URL_BYTES {
+        return Err(ErrorCode::BotIo);
+    }
     let mime = header
         .strip_suffix(";base64")
         .and_then(supported_mime)

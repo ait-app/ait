@@ -2,12 +2,13 @@
 //!
 //! The profile allows everything by default and denies only file writes, so dyld, Mach
 //! services, TTYs and network keep working. Writable locations follow the macOS profile of
-//! `@anthropic-ai/sandbox-runtime`; protected paths are denied after the allowances, and
-//! Seatbelt applies the last matching rule.
+//! `@anthropic-ai/sandbox-runtime`; protected paths are denied after the allowances,
+//! reopened trees are allowed after the protections and their own protected entries are
+//! denied last, because Seatbelt applies the last matching rule.
 
 use std::ffi::OsStr;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use domain::workspace::sandbox::WritePolicy;
 use tokio::process::Command;
@@ -87,14 +88,36 @@ pub(super) fn profile(policy: &WritePolicy) -> Result<String, ProfileError> {
         rule(&mut profile, "prefix", &escape(prefix)?);
     }
     profile.push_str(")\n");
-    if !policy.protected().is_empty() {
-        profile.push_str("(deny file-write*");
-        for path in policy.protected() {
-            rule(&mut profile, "subpath", &escape(path)?);
-        }
-        profile.push_str(")\n");
-    }
+    block(
+        &mut profile,
+        "deny",
+        policy.protected().iter().map(PathBuf::as_path),
+    )?;
+    block(
+        &mut profile,
+        "allow",
+        policy.reopened().iter().map(PathBuf::as_path),
+    )?;
+    block(&mut profile, "deny", policy.reprotected())?;
     Ok(profile)
+}
+
+/// Append one `file-write*` rule of `action` over `paths` as subpaths, unless it is empty.
+fn block<'a>(
+    profile: &mut String,
+    action: &str,
+    paths: impl Iterator<Item = &'a Path>,
+) -> Result<(), ProfileError> {
+    let mut paths = paths.peekable();
+    if paths.peek().is_none() {
+        return Ok(());
+    }
+    let _ = write!(profile, "({action} file-write*");
+    for path in paths {
+        rule(profile, "subpath", &escape(path)?);
+    }
+    profile.push_str(")\n");
+    Ok(())
 }
 
 fn rule(profile: &mut String, filter: &str, path: &str) {

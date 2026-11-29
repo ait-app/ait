@@ -12,6 +12,10 @@ paths:
 
 状态说明：采用。中心协议见中心仓库 `docs/hub-protocol.md` §6.1 与 `docs/hub-services.md`「资源共享」，中心侧决策见其 ADR-005。
 
+修订说明（2026-11-29）：文件写入类请求保护的 `ait.json`／`paseo.json` 扩大到项目根和项目内每个活动
+workspace 的目录（含 worktree 根），文件名按 ASCII 大小写不敏感比较，新建与重命名拒绝首尾带空白的名称；
+见 `crates/api/src/guest/policy/resources.rs`。
+
 后续修订：[ADR-315](adr-315-direct-share-recipients.md) 增加由中心授权接收人的直接分享。
 
 ## 背景

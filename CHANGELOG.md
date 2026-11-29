@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Security hardening. Share guests can no longer replace `ait.json` or `paseo.json` in a project
+  worktree, or through a padded or differently cased file name. Sandboxed worktree Agents can no
+  longer rewrite other checkouts' Git state or Pi's extensions, MCP, model and trust files. Feishu
+  and Lark Bot replies download images only from public addresses, without a proxy, and stop at
+  10 MiB. Opening a path in a Windows `.cmd` editor keeps `%`, `!` and other cmd.exe characters
+  literal.
+
 - Find every workspace Bot from one place. With Experimental features on, a Bots row at the top
   of the sidebar opens a page listing the workspaces that have a Bot across all connected hosts,
   with each Bot's state and model. Select one to open that workspace on its Bot tab.

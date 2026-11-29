@@ -50,15 +50,22 @@ impl WriteConfinement {
 ///
 /// Paths are absolute and already resolved to their real locations. Protected paths stay
 /// read-only even inside an allowed tree, because unconfined processes execute them later.
+/// Reopened trees are writable again inside a protected path, and protected paths inside a
+/// reopened tree stay read-only.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WritePolicy {
     trees: Vec<PathBuf>,
     prefixes: Vec<PathBuf>,
     protected: Vec<PathBuf>,
+    reopened: Vec<PathBuf>,
 }
 
-/// Git directory entries that unconfined Git or the daemon would execute or obey.
-const PROTECTED_GIT_ENTRIES: [&str; 2] = ["config", "hooks"];
+/// Shared Git directory entries that unconfined Git or the daemon would execute or obey: the
+/// configuration and hooks, the main checkout's own configuration, and the private
+/// directories of the other linked worktrees and of the main checkout's submodules, whose
+/// configuration, hooks and common-dir pointers steer Git run in those checkouts.
+const PROTECTED_GIT_ENTRIES: [&str; 5] =
+    ["config", "hooks", "config.worktree", "worktrees", "modules"];
 
 impl WritePolicy {
     /// Allow a linked worktree together with the Git directories that `git commit` writes.
@@ -71,8 +78,10 @@ impl WritePolicy {
     ///
     /// # Returns
     ///
-    /// A policy that allows all three trees and protects the worktree's `.git` pointer, the
-    /// shared configuration and hooks, and the private configuration and common-dir pointer.
+    /// A policy that allows the checkout and both Git directories. It protects the
+    /// worktree's `.git` pointer, [`PROTECTED_GIT_ENTRIES`] of the shared directory, and the
+    /// private configuration and common-dir pointer. A private directory inside the protected
+    /// `worktrees` directory is reopened.
     #[must_use]
     pub fn worktree(worktree: &Path, git_dir: &Path, common_dir: &Path) -> Self {
         let mut protected = Vec::with_capacity(PROTECTED_GIT_ENTRIES.len() + 3);
@@ -82,16 +91,23 @@ impl WritePolicy {
                 .iter()
                 .map(|entry| common_dir.join(entry)),
         );
-        protected.push(git_dir.join("config.worktree"));
+        if git_dir != common_dir {
+            protected.push(git_dir.join("config.worktree"));
+        }
         protected.push(git_dir.join("commondir"));
         let mut trees = vec![worktree.to_path_buf(), common_dir.to_path_buf()];
         if !git_dir.starts_with(common_dir) {
             trees.push(git_dir.to_path_buf());
         }
+        let reopened = (git_dir != common_dir && git_dir.starts_with(common_dir))
+            .then(|| git_dir.to_path_buf())
+            .into_iter()
+            .collect();
         Self {
             trees,
             prefixes: Vec::new(),
             protected,
+            reopened,
         }
     }
 
@@ -127,6 +143,21 @@ impl WritePolicy {
     #[must_use]
     pub fn protected(&self) -> &[PathBuf] {
         &self.protected
+    }
+
+    /// Trees writable again inside a protected path; backends apply them after the
+    /// protections, then protect again the protected paths inside them.
+    #[must_use]
+    pub fn reopened(&self) -> &[PathBuf] {
+        &self.reopened
+    }
+
+    /// Protected paths inside a reopened tree, which backends protect again after reopening.
+    pub fn reprotected(&self) -> impl Iterator<Item = &Path> {
+        self.protected
+            .iter()
+            .filter(|path| self.reopened.iter().any(|tree| path.starts_with(tree)))
+            .map(PathBuf::as_path)
     }
 }
 

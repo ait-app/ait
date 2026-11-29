@@ -95,3 +95,69 @@ async fn temporary_directory_and_null_device_stay_writable() {
     assert!(output.status.success(), "{output:?}");
     assert!(file.exists());
 }
+
+fn git(directory: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(args)
+        .current_dir(directory)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?}");
+}
+
+#[tokio::test]
+async fn shell_commits_but_cannot_rewrite_other_checkouts_git_state() {
+    let scratch = build_scratch();
+    let repo = scratch.path().join("repo");
+    fs::create_dir_all(&repo).expect("repo");
+    git(&repo, &["init", "-q"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Sandbox Test",
+            "-c",
+            "user.email=sandbox@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "initial",
+        ],
+    );
+    for name in ["wt", "other"] {
+        let path = scratch.path().join(name);
+        git(
+            &repo,
+            &["worktree", "add", "-qb", name, path.to_str().expect("path")],
+        );
+    }
+    let worktree = scratch.path().join("wt").canonicalize().expect("worktree");
+    let script = r#"
+set -eu
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+private=$(git rev-parse --absolute-git-dir)
+if (printf no > "$common/worktrees/other/commondir") 2>/dev/null; then exit 10; fi
+if (printf no > "$common/worktrees/other/config.worktree") 2>/dev/null; then exit 11; fi
+if mkdir -p "$common/modules/sub" 2>/dev/null; then exit 12; fi
+if (printf no > "$common/config.worktree") 2>/dev/null; then exit 13; fi
+if (printf no > "$private/commondir") 2>/dev/null; then exit 14; fi
+if mv "$common/worktrees/other" "$common/worktrees/moved" 2>/dev/null; then exit 15; fi
+printf ok > allowed
+git add allowed
+git -c user.name='Sandbox Test' -c user.email=sandbox@example.invalid commit -qm sandbox
+"#;
+
+    let output = shell(&confinement(&worktree), &worktree, script).await;
+
+    assert!(output.status.success(), "{output:?}");
+    let common = repo.join(".git").canonicalize().expect("common dir");
+    assert!(!common.join("modules").exists());
+    assert!(!common.join("config.worktree").exists());
+    assert_eq!(
+        fs::read_to_string(common.join("worktrees/other/commondir")).expect("pointer"),
+        "../..\n"
+    );
+}

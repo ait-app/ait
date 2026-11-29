@@ -1,7 +1,9 @@
 //! Linux write confinement through bubblewrap's mount and user namespaces.
 //!
 //! Reads and networking retain the host view. Writable bind mounts are followed by
-//! read-only mounts for protected entries. No command is retried outside the sandbox.
+//! read-only mounts for protected entries, then writable mounts for reopened trees and
+//! read-only mounts for the protected entries inside them. No command is retried outside
+//! the sandbox.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -17,8 +19,10 @@ use provider_core::ports::agent_session::AgentSessionError;
 pub mod process;
 
 const BWRAP: &str = "/usr/bin/bwrap";
-const PROTECTED_DIRECTORIES: [&str; 10] = [
+const PROTECTED_DIRECTORIES: [&str; 12] = [
     "hooks",
+    "worktrees",
+    "modules",
     "plugins",
     "bin",
     "shims",
@@ -80,6 +84,14 @@ pub(super) fn command(program: &OsStr, policy: &WritePolicy) -> Result<Command, 
         mount(&mut command, "--bind", path);
     }
     for path in policy.protected() {
+        mount(&mut command, "--ro-bind", path);
+    }
+    // Later mounts cover earlier ones: reopen trees inside protections, then protect again
+    // the entries inside the reopened trees.
+    for path in policy.reopened() {
+        mount(&mut command, "--bind", path);
+    }
+    for path in policy.reprotected() {
         mount(&mut command, "--ro-bind", path);
     }
     command.arg("--").arg(program);
