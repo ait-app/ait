@@ -99,6 +99,8 @@ export default defineConfig({
       exclude: [
         "src/**/*.{test,spec}.{ts,tsx}",
         "src/**/*.d.ts",
+        // `vitest bench` registrations; there is nothing for a unit test to assert.
+        "src/**/*.bench.ts",
         // Test seeds and harness pages mounted by the browser project.
         "src/test/**",
         "src/**/*.browser.tsx",
