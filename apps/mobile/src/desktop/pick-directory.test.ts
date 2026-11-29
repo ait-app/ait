@@ -31,4 +31,19 @@ describe("pickDirectory", () => {
 
     await expect(pickDirectory(dialog)).resolves.toBeNull();
   });
+
+  it("fails when the desktop dialog bridge cannot open a picker", async () => {
+    await expect(pickDirectory({})).rejects.toThrow(
+      "Desktop dialog open() is unavailable in this environment.",
+    );
+    await expect(pickDirectory(null)).rejects.toThrow(
+      "Desktop dialog open() is unavailable in this environment.",
+    );
+  });
+
+  it("rejects a multi-selection it did not ask for", async () => {
+    const dialog: DesktopDialogBridge = { open: async () => ["/repo/a", "/repo/b"] };
+
+    await expect(pickDirectory(dialog)).rejects.toThrow("Unexpected directory picker response.");
+  });
 });
