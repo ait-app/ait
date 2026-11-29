@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderElement, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AggregatedSchedule, UseSchedulesResult } from "@/hooks/use-schedules";
 import { i18n } from "@/i18n/i18next";
 import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker-constants";
+import type { ToastApi } from "@/components/toast-host";
+import { ToastApiProvider } from "@/contexts/toast-api-context";
 import { SchedulesScreen } from "./schedules-screen";
 
 const state = vi.hoisted(() => ({
@@ -84,6 +86,13 @@ function schedule(index: number, overrides: Partial<AggregatedSchedule> = {}): A
     expiresAt: null,
     ...overrides,
   };
+}
+
+const toast: ToastApi = { show: vi.fn(), copied: vi.fn(), error: vi.fn() };
+
+// Schedule rows report failed actions through the toast the app root provides.
+function render(element: React.ReactElement) {
+  return renderElement(<ToastApiProvider api={toast}>{element}</ToastApiProvider>);
 }
 
 beforeEach(async () => {

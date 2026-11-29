@@ -137,6 +137,19 @@ describe("estimateStreamItemHeight", () => {
     ).toBe(40);
   });
 
+  it("estimates the fixed-height cards by their kind, and anything else at a middling height", () => {
+    const estimate = (item: Partial<StreamItem>) =>
+      estimateStreamItemHeight({
+        item: { id: "row", timestamp: new Date(0), ...item } as StreamItem,
+        contentMaxWidth: DEFAULT_CONTENT_MAX_WIDTH,
+      });
+
+    expect(estimate({ kind: "todo_list" })).toBe(144);
+    expect(estimate({ kind: "notification" })).toBe(88);
+    expect(estimate({ kind: "compaction" })).toBe(72);
+    expect(estimate({ kind: "plugin" })).toBe(120);
+  });
+
   it("uses a larger estimate for user messages with image attachments", () => {
     const item: StreamItem = {
       kind: "user_message",

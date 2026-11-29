@@ -1040,6 +1040,140 @@ describe("createWebStreamStrategy", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
+  function touchEvent(type: string, clientY: number): Event {
+    const event = new Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: [{ clientY }] });
+    return event;
+  }
+
+  it.each([
+    {
+      input: "a page-up key press",
+      act: (scrollContainer: HTMLElement) =>
+        scrollContainer.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }),
+        ),
+      readerScrolledAway: true,
+    },
+    {
+      input: "shift+space",
+      act: (scrollContainer: HTMLElement) =>
+        scrollContainer.dispatchEvent(
+          new KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true }),
+        ),
+      readerScrolledAway: true,
+    },
+    {
+      input: "a downward touch drag",
+      act: (scrollContainer: HTMLElement) => {
+        scrollContainer.dispatchEvent(touchEvent("touchstart", 100));
+        scrollContainer.dispatchEvent(touchEvent("touchmove", 260));
+        scrollContainer.dispatchEvent(new Event("touchend", { bubbles: true }));
+      },
+      readerScrolledAway: true,
+    },
+    {
+      // The key moves the caret in the field; it is not the reader scrolling the transcript.
+      input: "an arrow key typed into a text field",
+      act: (scrollContainer: HTMLElement) => {
+        const field = document.createElement("textarea");
+        scrollContainer.append(field);
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+        field.remove();
+      },
+      readerScrolledAway: false,
+    },
+    {
+      input: "a key that does not scroll",
+      act: (scrollContainer: HTMLElement) =>
+        scrollContainer.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true })),
+      readerScrolledAway: false,
+    },
+  ])(
+    "treats $input as the reader scrolling away: $readerScrolledAway",
+    async ({ act: readerInput, readerScrolledAway }) => {
+      const scrollTo = vi.fn(function (
+        this: HTMLElement,
+        options?: ScrollToOptions | number,
+        y?: number,
+      ) {
+        const top = typeof options === "object" ? (options.top ?? 0) : (y ?? 0);
+        this.scrollTop = top;
+      });
+      HTMLElement.prototype.scrollTo = scrollTo;
+
+      const strategy = createWebStreamStrategy({ isMobileBreakpoint: true });
+      const renderInput: StreamRenderInput = {
+        agentId: "agent",
+        segments: {
+          historyVirtualized: [],
+          historyMounted: Array.from({ length: 20 }, (_, index) => userMessage(index)),
+          liveHead: [],
+        },
+        boundary: { hasVirtualizedHistory: false, hasMountedHistory: true, hasLiveHead: false },
+        renderers: createRenderers(vi.fn()),
+        listEmptyComponent: null,
+        viewportRef: React.createRef<StreamViewportHandle>(),
+        routeBottomAnchorRequest: {
+          agentId: "agent",
+          reason: "initial-entry",
+          requestKey: "server:agent:initial-entry",
+        },
+        isAuthoritativeHistoryReady: false,
+        onNearBottomChange: vi.fn(),
+        onNearHistoryStart: vi.fn().mockReturnValue(true),
+        isLoadingOlderHistory: false,
+        hasOlderHistory: false,
+        olderHistoryProgressKey: null,
+        listStyle: null,
+        baseListContentContainerStyle: null,
+        contentMaxWidth: DEFAULT_CONTENT_MAX_WIDTH,
+      };
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => root?.render(strategy.render(renderInput)));
+
+      const scrollContainer = container.querySelector('[data-testid="agent-chat-scroll"]');
+      if (!(scrollContainer instanceof HTMLElement)) {
+        throw new Error("Expected agent chat scroll container");
+      }
+      Object.defineProperty(scrollContainer, "clientHeight", { configurable: true, value: 500 });
+      Object.defineProperty(scrollContainer, "scrollHeight", { configurable: true, value: 1491 });
+      scrollContainer.scrollTop = 0;
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      act(() => {
+        scrollContainer.dispatchEvent(new Event("scroll"));
+      });
+      scrollTo.mockClear();
+
+      // The viewport rests at the bottom; the input arrives, then the browser moves it up.
+      scrollContainer.scrollTop = 991;
+      act(() => {
+        readerInput(scrollContainer);
+      });
+      scrollContainer.scrollTop = 91;
+      act(() => {
+        scrollContainer.dispatchEvent(new Event("scroll"));
+      });
+      scrollContainer.scrollTop = 0;
+      act(() => {
+        scrollContainer.dispatchEvent(new Event("scroll"));
+      });
+
+      // History turns authoritative afterwards, which re-anchors a viewport that is
+      // still following output and leaves one the reader moved alone.
+      Object.defineProperty(scrollContainer, "scrollHeight", { configurable: true, value: 2531 });
+      act(() =>
+        root?.render(strategy.render({ ...renderInput, isAuthoritativeHistoryReady: true })),
+      );
+
+      expect(scrollTo.mock.calls.length > 0).toBe(!readerScrolledAway);
+    },
+  );
+
   it("reattaches follow-output when a small scroll range returns to bottom", async () => {
     const scrollTo = vi.fn(function (
       this: HTMLElement,

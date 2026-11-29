@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
+import type { AgentFeature, ProviderSnapshotEntry } from "@ait/protocol/agent-types";
 import React, { useEffect } from "react";
 import type { AgentProfile } from "@ait/protocol/messages";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
@@ -12,9 +12,52 @@ const store = vi.hoisted(() => ({
   isSupported: true,
   saveProfiles: vi.fn(async (_next: AgentProfile[]) => {}),
   entries: undefined as ProviderSnapshotEntry[] | undefined,
+  features: undefined as AgentFeature[] | undefined,
 }));
 
 vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => false }));
+// The shared stub lacks some of the icons the appearance grid draws.
+vi.mock("lucide-react-native", async (importOriginal) => {
+  const StubIcon = () => null;
+  return {
+    ...(await importOriginal<typeof import("lucide-react-native")>()),
+    // Drawn so a test can see which colour swatch carries the selection mark.
+    Check: () => <span data-icon="check" />,
+    Boxes: StubIcon,
+    Bug: StubIcon,
+    Compass: StubIcon,
+    Database: StubIcon,
+    Feather: StubIcon,
+    FlaskConical: StubIcon,
+    Microscope: StubIcon,
+    Package: StubIcon,
+    Palette: StubIcon,
+    Rocket: StubIcon,
+    Sparkles: StubIcon,
+    TestTube: StubIcon,
+  };
+});
+vi.mock("@/components/ui/switch", () => ({
+  Switch: ({
+    value,
+    onValueChange,
+    disabled,
+    testID,
+  }: {
+    value: boolean;
+    onValueChange: (value: boolean) => void;
+    disabled?: boolean;
+    testID?: string;
+  }) => (
+    <input
+      type="checkbox"
+      data-testid={testID}
+      checked={value}
+      disabled={disabled}
+      onChange={() => onValueChange(!value)}
+    />
+  ),
+}));
 vi.mock("../internal/use-agent-profiles", () => ({
   useAgentProfiles: () => ({
     profiles: store.profiles,
@@ -36,7 +79,21 @@ vi.mock("../internal/use-profile-form-inputs", () => ({
     }, [model]);
     return { entries: store.entries, error: null, refetchIfStale: vi.fn() };
   },
-  useAgentProfileFormFeatures: () => {},
+  useAgentProfileFormFeatures: ({
+    model,
+    state,
+  }: {
+    model: { applyFeatures: (requestKey: string, features: AgentFeature[]) => void };
+    state: { featureRequestKey: string | null };
+  }) => {
+    // Mirror the real hook: features land for the request the form is currently asking about.
+    const requestKey = state.featureRequestKey;
+    useEffect(() => {
+      if (store.features && requestKey) {
+        model.applyFeatures(requestKey, store.features);
+      }
+    }, [model, requestKey]);
+  },
 }));
 
 const CLAUDE: ProviderSnapshotEntry = {
@@ -72,6 +129,7 @@ beforeEach(async () => {
   store.profiles = [{ ...STORED }];
   store.isSupported = true;
   store.entries = [CLAUDE];
+  store.features = undefined;
   store.saveProfiles.mockClear();
 });
 afterEach(cleanup);
@@ -79,6 +137,10 @@ afterEach(cleanup);
 function renderEdit(profileId: string | null = "p1", onDone = vi.fn()) {
   const view = render(<AgentProfileEditPage serverId="h1" profileId={profileId} onDone={onDone} />);
   return { ...view, onDone };
+}
+
+function isMarkedSelected(colorCell: HTMLElement): boolean {
+  return colorCell.querySelector('[data-icon="check"]') !== null;
 }
 
 describe("AgentProfileEditPage", () => {
@@ -183,5 +245,133 @@ describe("AgentProfileEditPage", () => {
     expect(saved[0].model).toBeUndefined();
     expect(saved[0].modeId).toBeUndefined();
     expect(saved[0].thinkingOptionId).toBeUndefined();
+  });
+
+  it("stores the chosen colour and icon, keeping the picker open until an icon is picked", async () => {
+    const { getByTestId, queryByTestId } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-edit-page")).toBeTruthy());
+    const trigger = getByTestId("agent-profile-icon-trigger");
+    expect(trigger.getAttribute("aria-label")).toBe("Icon (Default)");
+    expect(queryByTestId("agent-profile-appearance-picker")).toBeNull();
+
+    fireEvent.click(trigger);
+    await waitFor(() => expect(getByTestId("agent-profile-appearance-picker")).toBeTruthy());
+    expect(isMarkedSelected(getByTestId("agent-profile-color-cell-none"))).toBe(true);
+    expect(isMarkedSelected(getByTestId("agent-profile-color-cell-sky"))).toBe(false);
+
+    // Colour is still part of choosing, so the picker stays up and redraws around it.
+    fireEvent.click(getByTestId("agent-profile-color-cell-sky"));
+    await waitFor(() => expect(trigger.getAttribute("aria-label")).toBe("Icon (Sky)"));
+    expect(getByTestId("agent-profile-appearance-picker")).toBeTruthy();
+    expect(isMarkedSelected(getByTestId("agent-profile-color-cell-sky"))).toBe(true);
+    expect(isMarkedSelected(getByTestId("agent-profile-color-cell-none"))).toBe(false);
+
+    // The icon is the last decision: it commits and closes.
+    fireEvent.click(getByTestId("agent-profile-icon-cell-bug"));
+    await waitFor(() => expect(queryByTestId("agent-profile-appearance-picker")).toBeNull());
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+
+    await waitFor(() => expect(store.saveProfiles).toHaveBeenCalledTimes(1));
+    const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
+    expect(saved[0].icon).toBe("bug");
+    expect(saved[0].color).toBe("sky");
+  });
+
+  it("clears a stored colour and icon back to the default glyph", async () => {
+    store.profiles = [{ ...STORED, icon: "bug", color: "sky" }];
+    const { getByTestId, queryByTestId } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-edit-page")).toBeTruthy());
+
+    fireEvent.click(getByTestId("agent-profile-icon-trigger"));
+    await waitFor(() => expect(getByTestId("agent-profile-appearance-picker")).toBeTruthy());
+    expect(isMarkedSelected(getByTestId("agent-profile-color-cell-sky"))).toBe(true);
+    fireEvent.click(getByTestId("agent-profile-color-cell-none"));
+    fireEvent.click(getByTestId("agent-profile-icon-cell-default"));
+    await waitFor(() => expect(queryByTestId("agent-profile-appearance-picker")).toBeNull());
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+
+    await waitFor(() => expect(store.saveProfiles).toHaveBeenCalledTimes(1));
+    const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
+    expect(saved[0].icon).toBeUndefined();
+    expect(saved[0].color).toBeUndefined();
+  });
+
+  it("saves the provider features the user switches on and selects", async () => {
+    store.features = [
+      {
+        type: "toggle",
+        id: "web-search",
+        label: "Web search",
+        description: "Let the agent search the web.",
+        value: false,
+      },
+      {
+        type: "select",
+        id: "sandbox",
+        label: "Sandbox",
+        description: "Where commands run.",
+        value: null,
+        options: [
+          { id: "workspace", label: "Workspace only" },
+          { id: "full", label: "Full access", description: "No restrictions." },
+        ],
+      },
+    ];
+    const { getByTestId } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-features-card")).toBeTruthy());
+
+    const toggleRow = getByTestId("agent-profile-feature-row-web-search");
+    expect(toggleRow.textContent).toContain("Web search");
+    expect(toggleRow.textContent).toContain("Let the agent search the web.");
+    fireEvent.click(getByTestId("agent-profile-feature-switch-web-search"));
+
+    expect(getByTestId("agent-profile-feature-field-sandbox").textContent).toContain(
+      "Where commands run.",
+    );
+    fireEvent.click(getByTestId("agent-profile-feature-trigger-sandbox"));
+    const fullAccess = await waitFor(() =>
+      getByTestId("agent-profile-feature-option-sandbox-full"),
+    );
+    expect(fullAccess.textContent).toContain("No restrictions.");
+    fireEvent.click(fullAccess);
+    await waitFor(() =>
+      expect(getByTestId("agent-profile-feature-trigger-sandbox").textContent).toContain(
+        "Full access",
+      ),
+    );
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+
+    await waitFor(() => expect(store.saveProfiles).toHaveBeenCalledTimes(1));
+    const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
+    expect(saved[0].featureValues).toEqual({ "web-search": true, sandbox: "full" });
+  });
+
+  it("shows stored feature values and lets a switched-on feature be turned off again", async () => {
+    store.profiles = [{ ...STORED, featureValues: { "web-search": true, sandbox: "workspace" } }];
+    store.features = [
+      { type: "toggle", id: "web-search", label: "Web search", value: false },
+      {
+        type: "select",
+        id: "sandbox",
+        label: "Sandbox",
+        value: null,
+        options: [{ id: "workspace", label: "Workspace only" }],
+      },
+    ];
+    const { getByTestId } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-features-card")).toBeTruthy());
+
+    const toggle = getByTestId("agent-profile-feature-switch-web-search") as HTMLInputElement;
+    await waitFor(() => expect(toggle.checked).toBe(true));
+    expect(getByTestId("agent-profile-feature-trigger-sandbox").textContent).toContain(
+      "Workspace only",
+    );
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.checked).toBe(false));
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+
+    await waitFor(() => expect(store.saveProfiles).toHaveBeenCalledTimes(1));
+    const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
+    expect(saved[0].featureValues).toEqual({ "web-search": false, sandbox: "workspace" });
   });
 });

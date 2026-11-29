@@ -49,3 +49,6 @@ app-example
 # Playwright artifacts (may contain ephemeral test credentials)
 /test-results/
 /playwright-report/
+
+# Vitest coverage report
+coverage/

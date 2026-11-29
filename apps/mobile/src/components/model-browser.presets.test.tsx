@@ -263,3 +263,25 @@ it("does not expose an owner's preset identity or select a default row to a gues
   expect(screen.queryByTestId("provider-model-preset-omp-Fast preset")).toBeNull();
   expect(apply).not.toHaveBeenCalled();
 });
+
+it("narrows the presets with the provider search, matching preset names and their models", () => {
+  const controls = { cwd: "/project", apply: vi.fn() };
+  const { rerender } = render(
+    <ModelBrowser
+      state={{ ...state, searchQuery: "FAST PRE" }}
+      onSelect={vi.fn()}
+      modelPresets={controls}
+    />,
+  );
+  expect(screen.getByTestId("provider-model-preset-omp-Fast preset")).toBeTruthy();
+
+  rerender(
+    <ModelBrowser
+      state={{ ...state, searchQuery: "large" }}
+      onSelect={vi.fn()}
+      modelPresets={controls}
+    />,
+  );
+  expect(screen.queryByTestId("provider-model-preset-omp-Fast preset")).toBeNull();
+  expect(screen.getByTestId("model-row-omp-large")).toBeTruthy();
+});

@@ -7,7 +7,14 @@ import {
 import {
   buildOpenFileExplorerPatch,
   buildToggleFileExplorerPatch,
+  clampSidebarWidth,
+  clampTreeRailWidth,
+  DEFAULT_SIDEBAR_WIDTH,
   DEFAULT_TREE_RAIL_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  MAX_TREE_RAIL_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  MIN_TREE_RAIL_WIDTH,
   migratePanelState,
   selectIsAgentListOpen,
   selectIsCompactFileExplorerOpen,
@@ -157,6 +164,84 @@ describe("panel-store migration", () => {
 
     expect(state.mobileView).toBeUndefined();
     expect(state.mobilePanel).toBeUndefined();
+  });
+
+  it("keeps the remembered explorer tab per checkout from v4 on and resets older state", () => {
+    const remembered = { "host:/repo": "files", "host:/other": "pr" } as const;
+    expect(
+      migratePanelState({ explorerTabByCheckout: remembered }, 4).explorerTabByCheckout,
+    ).toEqual(remembered);
+    expect(
+      migratePanelState({ explorerTabByCheckout: remembered }, 3).explorerTabByCheckout,
+    ).toEqual({});
+    expect(migratePanelState({}, 16).explorerTabByCheckout).toEqual({});
+  });
+
+  it("falls back to the changes tab when no valid explorer tab was stored", () => {
+    expect(migratePanelState({}, 16).explorerTab).toBe("changes");
+    expect(migratePanelState({ explorerTab: "files" }, 16).explorerTab).toBe("files");
+    // An unknown tab fails the strict schema, so the whole entry starts from defaults.
+    expect(migratePanelState({ explorerTab: "terminal" }, 16).explorerTab).toBe("changes");
+  });
+
+  it.each([
+    ["zoomed", { agentListOpen: true, zoomed: true }],
+    ["focused", { agentListOpen: true, focused: true }],
+  ])("carries the pre-v8 %s flag over as focus mode", (_name, desktop) => {
+    const state = migratePanelState({ desktop }, 7);
+    expect(state.desktop).toEqual({ agentListOpen: true, focusModeEnabled: true });
+  });
+
+  it("starts pre-v8 desktop state with focus mode off when it never had the flag", () => {
+    expect(migratePanelState({ desktop: { agentListOpen: false } }, 7).desktop).toEqual({
+      agentListOpen: false,
+      focusModeEnabled: false,
+    });
+    expect(migratePanelState({}, 7).desktop).toBeUndefined();
+  });
+
+  it("discards the retired docked explorer sidebar state", () => {
+    const state = migratePanelState(
+      { explorerWidth: 400, desktop: { agentListOpen: true, fileExplorerOpen: true } },
+      16,
+    );
+    expect(state.explorerWidth).toBeUndefined();
+    expect(state.desktop).toEqual({ agentListOpen: true });
+  });
+
+  it("keeps a stored sidebar width from v6 on and resets older or missing widths", () => {
+    expect(migratePanelState({ sidebarWidth: 410 }, 6).sidebarWidth).toBe(410);
+    expect(migratePanelState({ sidebarWidth: 410 }, 5).sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
+    expect(migratePanelState({}, 16).sidebarWidth).toBe(DEFAULT_SIDEBAR_WIDTH);
+  });
+
+  it("keeps a current tree rail width within its bounds", () => {
+    expect(migratePanelState({ treeRailWidth: 300 }, 16).treeRailWidth).toBe(300);
+    expect(migratePanelState({ treeRailWidth: 5000 }, 16).treeRailWidth).toBe(MAX_TREE_RAIL_WIDTH);
+    expect(migratePanelState({ treeRailWidth: 10 }, 16).treeRailWidth).toBe(MIN_TREE_RAIL_WIDTH);
+  });
+
+  it("keeps expanded explorer paths from v9 on and resets older state", () => {
+    const expanded = { ws: ["src", "src/app"] };
+    expect(
+      migratePanelState({ expandedPathsByWorkspace: expanded }, 9).expandedPathsByWorkspace,
+    ).toEqual(expanded);
+    expect(
+      migratePanelState({ expandedPathsByWorkspace: expanded }, 8).expandedPathsByWorkspace,
+    ).toEqual({});
+  });
+});
+
+describe("panel-store width clamps", () => {
+  it("keeps the sidebar width between its minimum and maximum", () => {
+    expect(clampSidebarWidth(350)).toBe(350);
+    expect(clampSidebarWidth(50)).toBe(MIN_SIDEBAR_WIDTH);
+    expect(clampSidebarWidth(5000)).toBe(MAX_SIDEBAR_WIDTH);
+  });
+
+  it("falls back to the minimum for a width that is not a number", () => {
+    expect(clampSidebarWidth(Number.NaN)).toBe(MIN_SIDEBAR_WIDTH);
+    expect(clampTreeRailWidth(Number.POSITIVE_INFINITY)).toBe(MIN_TREE_RAIL_WIDTH);
   });
 });
 

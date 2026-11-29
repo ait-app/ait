@@ -56,6 +56,9 @@ describe("native streaming Markdown", () => {
       );
     }
   });
+  // CPU-bound: one full parse per character prefix of the fixture (about 5,200 parses). That is
+  // roughly 10s of work on its own and three times that under V8 coverage, so the budget has to
+  // cover `npm run test:coverage` as well as a plain run.
   it("never retreats or loses source across every prefix of mixed Markdown", () => {
     const fixture = readFileSync(new URL("./streaming.fixture.md", import.meta.url), "utf8");
     let previous = 0;
@@ -67,5 +70,5 @@ describe("native streaming Markdown", () => {
       previous = head.length;
     }
     expect(previous).toBeGreaterThan(1000);
-  }, 15000);
+  }, 120_000);
 });

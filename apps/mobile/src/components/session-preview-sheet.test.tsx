@@ -331,3 +331,118 @@ describe("SessionPreviewSheet user messages", () => {
     expect(screen.getByTestId("user-message-tag-body").textContent).toBe("You are in a worktree.");
   });
 });
+
+describe("SessionPreviewSheet timeline items", () => {
+  type PreviewClient = NonNullable<React.ComponentProps<typeof SessionPreviewSheet>["client"]>;
+
+  function renderSheet(fetchProviderSessionPreview: PreviewClient["fetchProviderSessionPreview"]) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(SessionPreviewSheet, {
+          visible: true,
+          client: { fetchProviderSessionPreview },
+          serverId: "server-1",
+          entry,
+          onClose: vi.fn(),
+        }),
+      ),
+    );
+  }
+
+  function item(key: string, value: unknown): FetchProviderSessionPreviewEntry {
+    return {
+      key,
+      timestamp: "2026-11-11T10:00:00.000Z",
+      item: value,
+    } as FetchProviderSessionPreviewEntry;
+  }
+
+  it("renders each kind of history item read-only, oldest first", async () => {
+    const toolCall = (name: string, status: string) => ({ type: "tool_call", name, status });
+    const fetchProviderSessionPreview = vi.fn().mockResolvedValueOnce({
+      ...olderPage,
+      entries: [
+        item("k9", { type: "something_new" }),
+        item("k8", { type: "compaction" }),
+        item("k7", { type: "notification", message: "Agent finished" }),
+        item("k6", { type: "error", message: "Rate limited" }),
+        item("k5", {
+          type: "todo",
+          items: [
+            { id: "t1", text: "Write tests", completed: true },
+            { text: "Ship", completed: false },
+          ],
+        }),
+        item("k4d", toolCall("deploy", "completed")),
+        item("k4c", toolCall("build", "running")),
+        item("k4b", toolCall("lint", "canceled")),
+        item("k4a", toolCall("shell", "failed")),
+        item("k3", { type: "reasoning", text: "Thinking it through" }),
+        item("k2", { type: "assistant_message", text: "Here is the plan" }),
+        item("k1", { type: "user_message", text: "Plan the work" }),
+      ],
+    });
+    renderSheet(fetchProviderSessionPreview);
+
+    await waitFor(() => expect(screen.getByText("Plan the work")).toBeTruthy());
+    expect(screen.queryByTestId("session-preview-active-notice")).toBeNull();
+    expect(screen.getByTestId("session-preview-user-k1").textContent).toContain(
+      "importSession.sessionPreview.you",
+    );
+    expect(screen.getByTestId("session-preview-assistant-k2").textContent).toBe(
+      "importSession.sessionPreview.assistantHere is the plan",
+    );
+    expect(screen.getByText("Thinking it through")).toBeTruthy();
+
+    const toolStatus = (name: string) => screen.getByText(name).parentElement?.textContent;
+    expect(toolStatus("shell")).toBe("shellimportSession.sessionPreview.toolFailed");
+    expect(toolStatus("lint")).toBe("lintimportSession.sessionPreview.toolCanceled");
+    expect(toolStatus("build")).toBe("buildimportSession.sessionPreview.toolRunning");
+    expect(toolStatus("deploy")).toBe("deployimportSession.sessionPreview.toolCompleted");
+
+    expect(screen.getByText(/Write tests/).textContent).toBe("• Write tests");
+    expect(screen.getByText(/Ship/).textContent).toBe("◦ Ship");
+    expect(screen.getByText("Rate limited")).toBeTruthy();
+    expect(screen.getByText("Agent finished")).toBeTruthy();
+    expect(screen.getByText("importSession.sessionPreview.compacted")).toBeTruthy();
+
+    const sheet = screen.getByTestId("session-preview-sheet").textContent ?? "";
+    expect(sheet.indexOf("Plan the work")).toBeLessThan(sheet.indexOf("Here is the plan"));
+    expect(sheet.indexOf("Rate limited")).toBeLessThan(sheet.indexOf("Agent finished"));
+  });
+
+  it("notes when the previewed native session is still active", async () => {
+    const fetchProviderSessionPreview = vi.fn().mockResolvedValueOnce({
+      ...olderPage,
+      active: true,
+    });
+    renderSheet(fetchProviderSessionPreview);
+    await waitFor(() => expect(screen.getByTestId("session-preview-active-notice")).toBeTruthy());
+    expect(screen.getByTestId("session-preview-active-notice").textContent).toBe(
+      "importSession.sessionPreview.activeNotice",
+    );
+  });
+
+  it("reports a failed read and loads the preview again on retry", async () => {
+    const fetchProviderSessionPreview = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("host unreachable"))
+      .mockResolvedValueOnce(olderPage);
+    renderSheet(fetchProviderSessionPreview);
+
+    expect(screen.getByTestId("session-preview-loading")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("session-preview-error")).toBeTruthy());
+    expect(screen.getByTestId("session-preview-error").textContent).toContain(
+      "importSession.sessionPreview.failed",
+    );
+    expect(screen.queryByTestId("session-preview-loading")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("session-preview-retry"));
+    await waitFor(() => expect(screen.getByText("message 1")).toBeTruthy());
+    expect(screen.queryByTestId("session-preview-error")).toBeNull();
+    expect(fetchProviderSessionPreview).toHaveBeenCalledTimes(2);
+  });
+});

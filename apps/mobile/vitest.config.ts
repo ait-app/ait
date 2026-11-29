@@ -91,6 +91,24 @@ export default defineConfig({
      */
     pool: "forks",
     maxWorkers: 2,
+    // `npm run test:coverage` measures the client source the unit project exercises. Only files
+    // with nothing to execute or that exist for tests are left out; platform files stay in.
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "src/**/*.{test,spec}.{ts,tsx}",
+        "src/**/*.d.ts",
+        // `vitest bench` registrations; there is nothing for a unit test to assert.
+        "src/**/*.bench.ts",
+        // Test seeds and harness pages mounted by the browser project.
+        "src/test/**",
+        "src/**/*.browser.tsx",
+      ],
+      reporter: ["text-summary", "json-summary", "html"],
+      reportsDirectory: "coverage",
+      thresholds: { lines: 90, statements: 90 },
+    },
     server: {
       deps: {
         fallbackCJS: true,

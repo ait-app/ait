@@ -249,4 +249,37 @@ describe("terminal pane focus claim", () => {
     expect(refocused.shouldRequest).toBe(true);
     expect(changed.shouldRequest).toBe(true);
   });
+
+  it("always sends a claim to a host that tracks size ownership, even at an unchanged size", () => {
+    const readiness = {
+      isWorkspaceFocused: true,
+      isPaneFocused: true,
+      isAppActivelyVisible: true,
+      isClientReady: true,
+      isConnected: true,
+      isRendererReady: true,
+    };
+    expect(
+      resolveTerminalResizeClaim({
+        size: { rows: 30, cols: 90 },
+        previousSentSize: { rows: 30, cols: 90 },
+        shouldClaim: true,
+        forceClaim: false,
+        supportsTerminalSizeOwnership: true,
+        readiness,
+      }),
+    ).toEqual({ shouldSend: true, intent: "claim" });
+  });
+
+  it("does not request the same pending claim twice", () => {
+    const first = reconcileFocusClaim(EMPTY_FOCUS_CLAIM_STATE, { key: "a", canRequest: true });
+    expect(first.shouldRequest).toBe(true);
+    const second = reconcileFocusClaim(first.state, { key: "a", canRequest: true });
+    expect(second).toEqual({ state: first.state, shouldRequest: false });
+  });
+
+  it("ignores a settlement for a claim that is no longer the pending one", () => {
+    const pending = request(EMPTY_FOCUS_CLAIM_STATE, { key: "b", canRequest: true });
+    expect(settleFocusClaim(pending, { key: "a", sent: true })).toBe(pending);
+  });
 });
