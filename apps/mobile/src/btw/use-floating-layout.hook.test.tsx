@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 import type { View } from "react-native";
+import { FloatingBoundaryProvider } from "@/components/ui/floating-boundary";
 import type { Rect, Size } from "@/components/ui/menu/menu-anchor";
 import {
   resolveBtwDragBounds,
@@ -64,7 +66,7 @@ interface HookProps {
   keyboardLayoutShift: number;
 }
 
-function renderLayout(overrides: Partial<HookProps> = {}) {
+function renderLayout(overrides: Partial<HookProps> = {}, boundaryRef?: { current: View | null }) {
   const initialProps: HookProps = {
     visible: true,
     version: 0,
@@ -81,7 +83,16 @@ function renderLayout(overrides: Partial<HookProps> = {}) {
         props.modalSize,
         props.keyboardLayoutShift,
       ),
-    { initialProps },
+    {
+      initialProps,
+      wrapper: boundaryRef
+        ? ({ children }: { children: ReactNode }) => (
+            <FloatingBoundaryProvider boundaryRef={boundaryRef}>
+              {children}
+            </FloatingBoundaryProvider>
+          )
+        : undefined,
+    },
   );
 }
 
@@ -185,6 +196,63 @@ describe("useBtwFloatingLayout on web", () => {
     window.dispatchEvent(new Event("resize"));
     await nextFrame();
     expect(result.current.frame).toEqual(resolveBtwFloatingFrame(moves[2]!, WINDOW, 0));
+  });
+
+  it("opens beside a docked sidebar and follows the content as the sidebar resizes", async () => {
+    // The content column is drawn outside the composer's own ancestors, as through a portal.
+    const column = document.createElement("div");
+    document.body.append(column);
+    let content: Rect = { x: 0, y: 0, width: 704, height: 768 };
+    mocks.measureElement.mockImplementation(async (element: unknown) =>
+      element === column ? content : COMPOSER,
+    );
+    const { result } = renderLayout({}, { current: column as unknown as View });
+    await flushMeasurements();
+
+    const frame = resolveBtwFloatingFrame(COMPOSER, WINDOW, 0, content);
+    expect(frame.left).toBe(312);
+    expect(result.current).toEqual({
+      frame,
+      // The sidebar only moves where the window opens; a drag may still cross it.
+      dragBounds: resolveBtwDragBounds(WINDOW, 0, frame),
+      layoutHeight: 768,
+    });
+
+    const observer = FakeResizeObserver.instances[0]!;
+    expect(observer.observed).toContain(column);
+    content = { ...content, width: 1024 };
+    observer.notify();
+    await nextFrame();
+    expect(result.current.frame).toEqual(resolveBtwFloatingFrame(COMPOSER, WINDOW, 0));
+  });
+
+  it("waits a frame for a content column whose ref is not attached yet", async () => {
+    const column = document.createElement("div");
+    const content: Rect = { x: 0, y: 0, width: 704, height: 768 };
+    mocks.measureElement.mockImplementation(async (element: unknown) =>
+      element === column ? content : COMPOSER,
+    );
+    const boundaryRef: { current: View | null } = { current: null };
+    const { result } = renderLayout({}, boundaryRef);
+    await flushMeasurements();
+    expect(mocks.measureElement).not.toHaveBeenCalled();
+    expect(result.current.frame).toBeNull();
+
+    boundaryRef.current = column as unknown as View;
+    await nextFrame();
+    expect(result.current.frame).toEqual(resolveBtwFloatingFrame(COMPOSER, WINDOW, 0, content));
+    expect(FakeResizeObserver.instances.at(-1)!.observed).toContain(column);
+  });
+
+  it("opens at the window edge while the content column is not laid out", async () => {
+    const column = document.createElement("div");
+    mocks.measureElement.mockImplementation(async (element: unknown) =>
+      element === column ? { x: 0, y: 0, width: 0, height: 0 } : COMPOSER,
+    );
+    const { result } = renderLayout({}, { current: column as unknown as View });
+    await flushMeasurements();
+
+    expect(result.current.frame).toEqual(resolveBtwFloatingFrame(COMPOSER, WINDOW, 0));
   });
 
   it("ignores scrolling in a part of the page that does not hold the composer", async () => {

@@ -19,6 +19,28 @@ it("hugs the window's right edge with a gap above its composer", () => {
   ).toEqual({ left: 1048, bottom: 144, width: 384, height: 420 });
 });
 
+it("hugs the content's right edge when a sidebar is docked at the window edge", () => {
+  const anchor = { x: 270, y: 768, width: 580, height: 120 };
+  const viewport = { x: 0, y: 0, width: 1440, height: 900, layoutHeight: 900 };
+  const content = { x: 0, y: 0, width: 1120, height: 900 };
+  expect(resolveBtwFloatingFrame(anchor, viewport, 0, content)).toEqual({
+    left: 728,
+    bottom: 144,
+    width: 384,
+    height: 420,
+  });
+  // The content column starts wherever the left sidebar ends; only its right edge matters.
+  expect(
+    resolveBtwFloatingFrame(anchor, viewport, 0, { ...content, x: 240, width: 880 }).left,
+  ).toBe(728);
+  // Content that reaches the window edge, or past it, leaves the window where it was.
+  expect(resolveBtwFloatingFrame(anchor, viewport, 0, { ...content, width: 1600 })).toEqual(
+    resolveBtwFloatingFrame(anchor, viewport, 0),
+  );
+  // Content narrower than the panel keeps the panel inside the window.
+  expect(resolveBtwFloatingFrame(anchor, viewport, 0, { ...content, width: 300 }).left).toBe(8);
+});
+
 it("caps the window size in a wide viewport and shrinks it in a narrow one", () => {
   expect(
     resolveBtwFloatingFrame(
@@ -72,6 +94,19 @@ it("keeps a docked frame above the composer after the composer has moved", () =>
   expect(layout.layoutHeight - layout.frame.bottom).toBe(shiftedAnchor.y - 12);
   expect(btwKeyboardClearance(layout.frame, nativeInsets.bottom)).toBeGreaterThan(shift);
   expect(layout.frame.height).toBe(361);
+});
+
+it("keeps a native frame beside a docked sidebar while the drag box spans the dialog", () => {
+  const size = { width: 1180, height: 820 };
+  const insets = { top: 24, bottom: 20, left: 0, right: 0 };
+  const anchor = { x: 140, y: 705, width: 580, height: 72 };
+  const content = { x: 0, y: 0, width: 860, height: 820 };
+  const open = resolveBtwNativeLayout(anchor, size, insets, 0, content);
+  const closed = resolveBtwNativeLayout(anchor, size, insets, 0);
+
+  expect(closed.frame.left).toBe(788);
+  expect(open.frame).toEqual({ ...closed.frame, left: 468 });
+  expect(open.dragBounds).toEqual(closed.dragBounds);
 });
 
 it("caps the native frame and drag box at the keyboard edge in a short dialog", () => {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DndContextProps, DragEndEvent, DragMoveEvent, DragStartEvent } from "@dnd-kit/core";
 import type { LayoutChangeEvent } from "react-native";
 import type { ResizeHandleProps } from "@/components/resize-handle";
+import { useFloatingBoundaryRef } from "@/components/ui/floating-boundary";
 import type { SplitDropZoneHover } from "@/components/split-drop-zone-geometry";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import {
@@ -589,6 +590,29 @@ describe("split container explorer sidebar", () => {
     expect(screen.queryByTestId("workspace-pane-explorer")).toBeNull();
     expect(screen.getByTestId("workspace-pane-a")).toBeTruthy();
     expect(screen.getByTestId("workspace-explorer-sidebar-resize-handle")).toBeTruthy();
+  });
+
+  it("bounds floating windows opened from the main panes to the area beside the dock", () => {
+    const boundaries = new Map<string, HTMLElement | null | undefined>();
+    function Probe({ name }: { name: string }) {
+      const boundaryRef = useFloatingBoundaryRef();
+      React.useEffect(() => {
+        boundaries.set(name, boundaryRef?.current as HTMLElement | null | undefined);
+      });
+      return null;
+    }
+    mount(withExplorer(), {
+      renderMainHeader: () => <Probe name="main" />,
+      renderExplorerSidebarHeaderAction: () => <Probe name="dock" />,
+    });
+
+    const main = boundaries.get("main")!;
+    expect(main.contains(screen.getByTestId("workspace-pane-a"))).toBe(true);
+    expect(main.contains(screen.getByTestId("workspace-pane-b"))).toBe(true);
+    expect(main.contains(screen.getByTestId("explorer-dock"))).toBe(false);
+    // A composer that lives in the dock keeps the window edge: it opens above its own pane.
+    expect(boundaries.has("dock")).toBe(true);
+    expect(boundaries.get("dock")).toBeUndefined();
   });
 
   it("routes explorer tab selection to the pane tab selection handler", () => {
