@@ -25,7 +25,6 @@ import {
 } from "@ait/protocol/messages";
 import { AgentProviderSchema } from "@ait/protocol/provider-manifest";
 import { z } from "zod";
-import { clearLegacyReplicaCache } from "./legacy-cleanup";
 import {
   REPLICA_SINGLETON_ROW_ID,
   type ReplicaRow,
@@ -401,7 +400,6 @@ type StoredProject = z.infer<typeof StoredProjectSchema>;
 
 interface ReplicaCacheOptions {
   maxBytes?: number;
-  clearLegacyCache?: () => Promise<void>;
   onInvalidRow?: (event: ReplicaCacheInvalidRowEvent) => void;
 }
 
@@ -1025,13 +1023,10 @@ export class ReplicaCache {
     options: ReplicaCacheOptions = {},
   ) {
     this.maxBytes = Math.max(options.maxBytes ?? MAX_CACHE_BYTES, 0);
-    this.clearLegacyCache = options.clearLegacyCache ?? clearLegacyReplicaCache;
     this.onInvalidRow =
       options.onInvalidRow ??
       ((event) => console.warn("[ReplicaCache] Dropping invalid row", event));
   }
-
-  private readonly clearLegacyCache: () => Promise<void>;
 
   async readAgent(serverId: string, agentId: string): Promise<Agent | undefined> {
     const rows = await this.readRows(serverId, ["agent"], [agentId]);
@@ -1698,8 +1693,6 @@ export class ReplicaCache {
   private prepareStore(): Promise<void> {
     this.preparePromise ??= (async () => {
       await this.rowStore.open();
-      // COMPAT(replica-blob-cache): remove after 2026-11
-      await this.clearLegacyCache().catch(() => undefined);
     })();
     return this.preparePromise;
   }

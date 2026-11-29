@@ -30,7 +30,6 @@ class MemoryStorage implements ReplicaRowStore {
     ids?: readonly string[];
   }> = [];
   writes = 0;
-  cleanups = 0;
   openFailure: Error | null = null;
   readFailure: Error | null = null;
   nextWriteFailure: Error | null = null;
@@ -113,13 +112,8 @@ class MemoryStorage implements ReplicaRowStore {
   }
 }
 
-const noLegacyCleanup = { clearLegacyCache: async () => undefined };
-
 function createCache(storage: MemoryStorage, maxBytes?: number): ReplicaCache {
-  const cache = new ReplicaCache(storage, {
-    ...noLegacyCleanup,
-    ...(maxBytes ? { maxBytes } : {}),
-  });
+  const cache = new ReplicaCache(storage, maxBytes ? { maxBytes } : {});
   cache.setHosts([SERVER_ID]);
   return cache;
 }
@@ -795,7 +789,7 @@ describe("ReplicaCache", () => {
 
   it("still reads a host whose rows are stored when another host's write is rejected", async () => {
     const storage = new MemoryStorage();
-    const cache = new ReplicaCache(storage, noLegacyCleanup);
+    const cache = new ReplicaCache(storage);
     cache.setHosts([SERVER_ID, "other-host"]);
     commitDirectory(cache, SERVER_ID, directory());
     await cache.flush();
@@ -1013,7 +1007,6 @@ describe("ReplicaCache", () => {
       }),
     });
     const cache = new ReplicaCache(storage, {
-      ...noLegacyCleanup,
       onInvalidRow: ({ serverId, kind, id }) => invalidRows.push({ serverId, kind, id }),
     });
     cache.setHosts([SERVER_ID]);
@@ -1030,7 +1023,7 @@ describe("ReplicaCache", () => {
   it("removes a targeted corrupt row from eviction bookkeeping", async () => {
     const otherServerId = "other-host";
     const storage = new MemoryStorage();
-    const writer = new ReplicaCache(storage, noLegacyCleanup);
+    const writer = new ReplicaCache(storage);
     writer.setHosts([SERVER_ID, otherServerId]);
     commitDirectory(writer, SERVER_ID, directory());
     writer.commitTimeline(SERVER_ID, "agent-1", timeline());
@@ -1046,7 +1039,7 @@ describe("ReplicaCache", () => {
       (total, row) => total + Buffer.byteLength(row.payload),
       0,
     );
-    const cache = new ReplicaCache(storage, { ...noLegacyCleanup, maxBytes: initialBytes + 100 });
+    const cache = new ReplicaCache(storage, { maxBytes: initialBytes + 100 });
     cache.setHosts([SERVER_ID, otherServerId]);
     commitDirectory(cache, otherServerId, directory());
     await cache.flush();
@@ -1170,7 +1163,7 @@ describe("ReplicaCache", () => {
 
   it("rebuilds every directory row before restoring its checkpoint after eviction", async () => {
     const storage = new MemoryStorage();
-    const cache = new ReplicaCache(storage, { ...noLegacyCleanup, maxBytes: 2_500 });
+    const cache = new ReplicaCache(storage, { maxBytes: 2_500 });
     cache.setHosts([SERVER_ID, "other-host"]);
     const cachedDirectory = directory();
     commitDirectory(cache, SERVER_ID, cachedDirectory);
@@ -1198,22 +1191,6 @@ describe("ReplicaCache", () => {
         .map((row) => row.kind)
         .sort(),
     ).toEqual(["agent", "checkpoint", "project", "workspace"]);
-  });
-
-  it("runs legacy cleanup once when storage is first used", async () => {
-    const storage = new MemoryStorage();
-    const cache = new ReplicaCache(storage, {
-      clearLegacyCache: async () => {
-        storage.cleanups += 1;
-      },
-    });
-    cache.setHosts([SERVER_ID]);
-
-    await cache.readAgent(SERVER_ID, "missing");
-    commitDirectory(cache, SERVER_ID, directory());
-    await cache.flush();
-
-    expect(storage.cleanups).toBe(1);
   });
 
   describe.each(["timeline", "directory"] as const)(
