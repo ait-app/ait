@@ -371,6 +371,10 @@ export function buildSchedulesRoute() {
   return "/schedules" as const;
 }
 
+export function buildBotsRoute() {
+  return "/bots" as const;
+}
+
 export function buildOpenProjectRoute() {
   return "/open-project" as const;
 }

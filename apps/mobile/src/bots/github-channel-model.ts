@@ -99,6 +99,8 @@ export function buildGithubChannelConfig(draft: GithubChannelDraft): GithubDraft
   const privateKeyRef = draft.privateKeyRef.trim();
   if (!CREDENTIAL_REFERENCE.test(privateKeyRef)) return { config: null, error: "privateKeyRef" };
   const webhookSecretRef = draft.webhookSecretRef.trim();
+  const mention = normalizeMention(draft.mention);
+  if (!mention) return { config: null, error: "mention" };
   const settings = githubSettings(draft);
   if (!settings.config) return settings;
   return {
@@ -109,20 +111,24 @@ export function buildGithubChannelConfig(draft: GithubChannelDraft): GithubDraft
       privateKeyRef,
       webhookSecretRef,
       installationId,
+      mention,
       ...settings.config,
     },
   };
 }
 
-type GithubSettings = Pick<GithubChannelConfig, "mention" | "repositories" | "statusLanguage">;
+type GithubSettings = Pick<GithubChannelConfig, "repositories" | "statusLanguage">;
 type Validation<T> = { config: T; error: null } | { config: null; error: GithubDraftError };
 
-function githubSettings(draft: GithubChannelDraft): Validation<GithubSettings> {
-  const mention = draft.mention
+function normalizeMention(input: string): string | null {
+  const mention = input
     .trim()
     .replace(/^@/, "")
     .replace(/\[bot\]$/i, "");
-  if (!LOGIN.test(mention)) return { config: null, error: "mention" };
+  return LOGIN.test(mention) ? mention : null;
+}
+
+function githubSettings(draft: GithubChannelDraft): Validation<GithubSettings> {
   if (!draft.repositories.length || draft.repositories.length > 100)
     return { config: null, error: "repositories" };
 
@@ -150,7 +156,6 @@ function githubSettings(draft: GithubChannelDraft): Validation<GithubSettings> {
 
   return {
     config: {
-      mention,
       repositories,
       ...(draft.statusLanguage === "zh-cn" ? { statusLanguage: "zh-cn" as const } : {}),
     },
@@ -169,7 +174,8 @@ export function buildGithubAppSetup(
   draft: GithubChannelDraft,
   pem: string,
   editing: boolean,
-): Validation<GithubSettings & { clientId: string; privateKey?: string }> {
+  discoverMention = false,
+): Validation<GithubSettings & { clientId: string; privateKey?: string; mention?: string }> {
   const clientId = draft.appId.trim();
   if (!CLIENT_ID.test(clientId) && !(editing && NUMERIC_ID.test(clientId))) {
     return { config: null, error: "clientId" };
@@ -178,10 +184,17 @@ export function buildGithubAppSetup(
   if ((privateKey || !editing) && !validGithubPrivateKey(privateKey)) {
     return { config: null, error: "privateKey" };
   }
+  const mention = discoverMention ? null : normalizeMention(draft.mention);
+  if (!discoverMention && !mention) return { config: null, error: "mention" };
   const settings = githubSettings(draft);
   if (!settings.config) return settings;
   return {
-    config: { ...settings.config, clientId, ...(privateKey ? { privateKey } : {}) },
+    config: {
+      ...settings.config,
+      clientId,
+      ...(privateKey ? { privateKey } : {}),
+      ...(mention ? { mention } : {}),
+    },
     error: null,
   };
 }

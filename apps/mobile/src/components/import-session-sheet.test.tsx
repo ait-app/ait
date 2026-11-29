@@ -93,13 +93,16 @@ vi.mock("@/components/provider-icons", () => ({
   getProviderIcon: () => () => null,
 }));
 
-vi.mock("lucide-react-native", () => {
+// Start from the shared icon stub so icons that the preview tree imports later (pull-request
+// badges, tool-call glyphs) stay defined; only the sheet's own icons are rendered as markers.
+vi.mock("lucide-react-native", async (importOriginal) => {
   const icon = (name: string) => {
     const Icon = () => React.createElement("span", { "data-icon": name });
     Icon.displayName = name;
     return Icon;
   };
   return {
+    ...(await importOriginal<typeof import("lucide-react-native")>()),
     ChevronDown: icon("ChevronDown"),
     ChevronUp: icon("ChevronUp"),
     Eye: icon("Eye"),

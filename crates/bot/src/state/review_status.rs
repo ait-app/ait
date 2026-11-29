@@ -4,16 +4,31 @@
 //! one comment and reports what it wrote. A board that fails to save stays in memory and is
 //! retried with the next change, so a status problem never stops a review.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Utc;
 use domain::bot::review_status::{ReviewStatus, ReviewStatusKey, ReviewStatusPage, StatusEvent};
-use domain::bot::{ChannelConfig, DeliveryStatus, Turn, TurnContext, TurnStatus};
+use domain::bot::{ChannelConfig, Conversation, DeliveryStatus, Turn, TurnContext, TurnStatus};
 use domain::{BotTurnId, ChannelId};
 use model::ErrorCode;
 use model::bot::Store;
 
 use super::State;
+
+pub(super) const SUPERSEDED_REVIEW: &str = "Superseded by a newer pull-request head";
+
+/// Confirmed publication decision for a completed review.
+pub(crate) enum ReviewPublication {
+    /// GitHub accepted the review or a fallback comment.
+    Published {
+        high: u64,
+        medium: u64,
+        low: u64,
+        url: Option<String>,
+    },
+    /// GitHub now reports a different head, so nothing was posted.
+    Skipped(String),
+}
 
 /// What the channel worker wrote for one board.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +85,11 @@ impl State {
                 let Some(conversation) = self.conversations.get(&turn.conversation_id) else {
                     return;
                 };
+                let execution = &conversation.execution;
                 StatusEvent::Reviewing {
-                    provider: conversation.execution.provider.clone(),
+                    provider: execution.provider.clone(),
+                    model: execution.model.clone(),
+                    thinking: execution.thinking.clone(),
                 }
             }
             TurnStatus::Failed => StatusEvent::Failed {
@@ -95,19 +113,126 @@ impl State {
     }
 
     /// Apply a verified PR update without admitting another review.
-    pub(crate) fn review_head_changed(&mut self, key: &ReviewStatusKey, before: &str, after: &str) {
-        if let Some(status) = self.review_status.get_mut(key)
-            && status
-                .heads
-                .last()
-                .is_some_and(|head| head.head_sha == before)
-        {
-            let revision = status.revision;
+    pub(crate) fn review_head_changed(
+        &mut self,
+        key: &ReviewStatusKey,
+        before: &str,
+        after: &str,
+    ) -> Result<(), ErrorCode> {
+        if self.tracked_review_head(key) != Some(before) {
+            return Ok(());
+        }
+        self.observe_review_head(key, after)
+    }
+
+    /// Reconcile the board and active reviews with an authoritative GitHub head.
+    pub(super) fn observe_review_head(
+        &mut self,
+        key: &ReviewStatusKey,
+        after: &str,
+    ) -> Result<(), ErrorCode> {
+        if self.tracked_review_head(key) == Some(after) {
+            return Ok(());
+        }
+        self.supersede_reviews(key, after)?;
+        if let Some(status) = self.review_status.get_mut(key) {
             status.observe_head(after, &Utc::now().to_rfc3339());
-            if status.revision != revision {
-                let _ = self.store.save_review_status(status);
+            let _ = self.store.save_review_status(status);
+        }
+        Ok(())
+    }
+
+    /// The most recent GitHub head for a pull request with a review board.
+    pub(crate) fn tracked_review_head(&self, key: &ReviewStatusKey) -> Option<&str> {
+        self.review_status.get(key)?.current_head()
+    }
+
+    /// Stop reviews of earlier revisions before admitting work for a new head.
+    pub(super) fn supersede_reviews(
+        &mut self,
+        key: &ReviewStatusKey,
+        head: &str,
+    ) -> Result<(), ErrorCode> {
+        let running = self.running.keys().filter_map(|id| {
+            self.order
+                .range((*id, 0)..=(*id, u64::MAX))
+                .next_back()
+                .map(|(_, turn)| *turn)
+        });
+        let candidates: BTreeSet<_> = self.pending.values().copied().chain(running).collect();
+        for id in candidates {
+            let Some(receipt) = self.receipts.get(&id) else {
+                continue;
+            };
+            if !matches!(
+                receipt.status,
+                TurnStatus::Queued
+                    | TurnStatus::Sending
+                    | TurnStatus::Running
+                    | TurnStatus::NeedsApproval
+            ) || self
+                .conversations
+                .get(&receipt.conversation)
+                .is_none_or(|c| c.channel_id != key.channel_id)
+            {
+                continue;
+            }
+            let turn = self.turn(id)?;
+            if self
+                .review_key(&turn)
+                .is_some_and(|(current, revision)| &current == key && revision != head)
+            {
+                self.progress(
+                    turn.id,
+                    TurnStatus::Cancelled,
+                    None,
+                    Some(SUPERSEDED_REVIEW.to_owned()),
+                )?;
+                if let Some(cancel) = self.running.get(&turn.conversation_id) {
+                    cancel.cancel();
+                }
             }
         }
+        Ok(())
+    }
+
+    /// Whether a review of this pull request is still preparing or releases its native session.
+    pub(super) fn review_busy(&self, conversation: &Conversation) -> bool {
+        self.running
+            .keys()
+            .copied()
+            .chain(
+                self.preparing
+                    .iter()
+                    .filter_map(|id| self.receipts.get(id).map(|turn| turn.conversation)),
+            )
+            .filter_map(|id| self.conversations.get(&id))
+            .any(|other| {
+                other.channel_id == conversation.channel_id && other.peer == conversation.peer
+            })
+    }
+
+    /// Cancel queued revisions superseded before this daemon restarted.
+    pub(super) fn recover_superseded_reviews(&mut self) -> Result<(), ErrorCode> {
+        let pending = self.pending.values().copied().collect::<Vec<_>>();
+        for id in pending {
+            let turn = self.turn(id)?;
+            let Some((key, head)) = self.review_key(&turn) else {
+                continue;
+            };
+            if self
+                .tracked_review_head(&key)
+                .is_some_and(|current| current != head)
+            {
+                self.progress(
+                    id,
+                    TurnStatus::Cancelled,
+                    None,
+                    Some(SUPERSEDED_REVIEW.to_owned()),
+                )?;
+            }
+        }
+        Ok(())
     }
 
     /// A review of the same head was asked for again by the user of `turn`'s new request.
@@ -134,6 +259,54 @@ impl State {
         let turn = self.turn(turn)?;
         self.review_event(&turn, event);
         Ok(())
+    }
+
+    /// Save a known GitHub outcome before the channel starts archiving its checkout.
+    pub(crate) fn review_publication(
+        &mut self,
+        id: BotTurnId,
+        outcome: ReviewPublication,
+    ) -> Result<(), ErrorCode> {
+        self.ensure_writable()?;
+        let mut turn = self.turn(id)?;
+        let Some(TurnContext::GithubReview(context)) = &mut turn.context else {
+            return Err(ErrorCode::BotNotFound);
+        };
+        if turn.delivery == DeliveryStatus::Delivered {
+            return Ok(());
+        }
+        if turn.status != TurnStatus::Completed {
+            return Err(ErrorCode::BotConflict);
+        }
+        turn.delivery = DeliveryStatus::Delivered;
+        match outcome {
+            ReviewPublication::Published {
+                high,
+                medium,
+                low,
+                url,
+            } => {
+                self.review_event(
+                    &turn,
+                    StatusEvent::Published {
+                        high,
+                        medium,
+                        low,
+                        url,
+                    },
+                );
+                self.commit_turn(&turn)
+            }
+            ReviewPublication::Skipped(head) => {
+                context.publication_skipped = true;
+                let target = self.review_key(&turn);
+                self.commit_turn(&turn)?;
+                if let Some((key, previous)) = target {
+                    self.review_head_changed(&key, &previous, &head)?;
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Append `event` to the board of turn `id`, if it is a GitHub review.
@@ -191,7 +364,11 @@ impl State {
             .review_status
             .entry(key.clone())
             .or_insert_with(|| ReviewStatus::new(key));
-        if let Some(section) = status.heads.iter().find(|section| section.head_sha == head) {
+        if let Some(section) = status
+            .heads
+            .iter()
+            .rfind(|section| section.head_sha == head)
+        {
             if let StatusEvent::RequestedAgain { comment_id: Some(id), .. } = event
                 && section.lines.iter().any(|line| matches!(
                     line.event, StatusEvent::RequestedAgain { comment_id: Some(previous), .. } if previous == id
@@ -205,11 +382,14 @@ impl State {
                     StatusEvent::Outdated { .. } | StatusEvent::RequestedAgain { .. }
                 )
             });
-            if previous.is_some_and(|line| {
-                line.event == event
-                    || matches!(event, StatusEvent::Unknown)
-                        && matches!(line.event, StatusEvent::Published { .. })
-            }) {
+            let starts_review = matches!(event, StatusEvent::Requested { .. });
+            if !starts_review
+                && previous.is_some_and(|line| {
+                    line.event == event
+                        || matches!(event, StatusEvent::Unknown)
+                            && matches!(line.event, StatusEvent::Published { .. })
+                })
+            {
                 return;
             }
         }
@@ -221,7 +401,7 @@ impl State {
     }
 
     /// The board and head of a review turn on a GitHub channel.
-    fn review_key(&self, turn: &Turn) -> Option<(ReviewStatusKey, String)> {
+    pub(super) fn review_key(&self, turn: &Turn) -> Option<(ReviewStatusKey, String)> {
         let Some(TurnContext::GithubReview(context)) = turn.context.as_ref() else {
             return None;
         };

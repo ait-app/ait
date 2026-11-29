@@ -28,10 +28,24 @@ const UNSAFE_SESSION: &str =
 pub(crate) async fn run(bots: Bots, executor: Arc<dyn Executor>, mut run: Run) {
     let conversation = run.turn.conversation_id;
     let result = perform(&bots, &executor, &mut run).await;
-    if result.is_err() {
+    let isolated = run.turn.context.is_some();
+    if isolated && run.cancel.is_cancelled() {
+        let _ = bots
+            .progress(run.turn.id, TurnStatus::Cancelled, None, None)
+            .await;
+    } else if result.is_err() {
         let _ = bots.progress(run.turn.id, TurnStatus::Uncertain, None,
             Some("Native execution outcome could not be confirmed; inspect and reset this conversation".into())).await;
-    } else {
+    }
+    if isolated {
+        close_review(
+            &bots,
+            executor.as_ref(),
+            &run.owner,
+            &run.conversation.session_id,
+        )
+        .await;
+    } else if result.is_ok() {
         let _ = executor
             .execute(
                 run.owner.clone(),
@@ -42,6 +56,29 @@ pub(crate) async fn run(bots: Bots, executor: Arc<dyn Executor>, mut run: Run) {
             .await;
     }
     let _ = bots.finished(conversation).await;
+}
+
+// Keep the PR's running slot until the provider confirms the isolated session is closed.
+async fn close_review(bots: &Bots, executor: &dyn Executor, owner: &SessionOwner, agent: &str) {
+    let mut delay = Duration::from_millis(250);
+    loop {
+        let result = executor
+            .execute(
+                owner.clone(),
+                Action::Close {
+                    agent_id: agent.to_owned(),
+                },
+            )
+            .await;
+        if result.is_ok() || result == Err(model::ErrorCode::AgentNotFound) {
+            return;
+        }
+        tokio::select! {
+            () = bots.stopped() => return,
+            () = tokio::time::sleep(delay) => {}
+        }
+        delay = (delay * 2).min(Duration::from_secs(5));
+    }
 }
 
 async fn perform(
@@ -371,14 +408,16 @@ async fn cancel(
     executor: &Arc<dyn Executor>,
     run: &Run,
 ) -> Result<(), model::ErrorCode> {
-    executor
-        .execute(
-            run.owner.clone(),
-            Action::Cancel {
-                agent_id: run.conversation.session_id.clone(),
-            },
-        )
-        .await?;
+    if run.turn.context.is_none() {
+        executor
+            .execute(
+                run.owner.clone(),
+                Action::Cancel {
+                    agent_id: run.conversation.session_id.clone(),
+                },
+            )
+            .await?;
+    }
     bots.progress(run.turn.id, TurnStatus::Cancelled, None, None)
         .await
 }

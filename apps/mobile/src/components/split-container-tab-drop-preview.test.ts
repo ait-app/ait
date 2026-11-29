@@ -70,4 +70,34 @@ describe("computeTabDropPreview", () => {
       indicatorIndex: 4,
     });
   });
+
+  it("has no preview over a tab the target pane does not hold, or over an unmeasured tab", () => {
+    const base = {
+      activePaneId: "source",
+      activeTabId: "x",
+      overPaneId: "target",
+      targetTabs,
+      activeRect: { left: 180, width: 40 },
+    };
+    expect(
+      computeTabDropPreview({ ...base, overTabId: "gone", overRect: { left: 200, width: 100 } }),
+    ).toBeNull();
+    expect(
+      computeTabDropPreview({ ...base, overTabId: "c", overRect: { left: 200, width: 0 } }),
+    ).toBeNull();
+  });
+
+  it("has no preview for a same-pane drag of a tab that pane no longer holds", () => {
+    expect(
+      computeTabDropPreview({
+        activePaneId: "target",
+        activeTabId: "closed",
+        overPaneId: "target",
+        overTabId: "c",
+        targetTabs,
+        activeRect: { left: 180, width: 40 },
+        overRect: { left: 200, width: 100 },
+      }),
+    ).toBeNull();
+  });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyAvailableAddProjectHosts,
   backAddProjectPage,
   chooseAddProjectHost,
   currentAddProjectPage,
@@ -8,6 +9,7 @@ import {
   openAddProjectFlow,
   openDirectorySearchPage,
   openGithubLocationPage,
+  openGithubSearchPage,
   openNewDirectoryNamePage,
   openNewDirectoryParentPage,
   setAddProjectActiveIndex,
@@ -204,5 +206,66 @@ describe("Add Project options", () => {
         disabled: false,
       },
     ]);
+  });
+});
+
+describe("Add Project host availability", () => {
+  const remote: AddProjectHost = { ...HOST, serverId: "host-2", label: "Remote" };
+
+  it("starts on the preferred host when several are connected", () => {
+    const state = openAddProjectFlow({ hosts: [HOST, remote], preferredHostId: "host-2" });
+    expect(currentAddProjectPage(state)).toMatchObject({ kind: "method", hostId: "host-2" });
+
+    const unknown = openAddProjectFlow({ hosts: [HOST, remote], preferredHostId: "gone" });
+    expect(currentAddProjectPage(unknown).kind).toBe("host");
+  });
+
+  it("moves past the host chooser once a late-arriving host settles the choice", () => {
+    const waiting = openAddProjectFlow({ hosts: [] });
+    expect(currentAddProjectPage(waiting).kind).toBe("host");
+
+    const single = applyAvailableAddProjectHosts(waiting, [HOST]);
+    expect(single.hosts).toEqual([HOST]);
+    expect(currentAddProjectPage(single)).toMatchObject({ kind: "method", hostId: "host-1" });
+    expect(backAddProjectPage(single)).toBeNull();
+
+    const preferred = applyAvailableAddProjectHosts(waiting, [HOST, remote], "host-2");
+    expect(currentAddProjectPage(preferred)).toMatchObject({ kind: "method", hostId: "host-2" });
+  });
+
+  it("keeps asking while the choice between hosts is still open", () => {
+    const waiting = openAddProjectFlow({ hosts: [] });
+    const several = applyAvailableAddProjectHosts(waiting, [HOST, remote]);
+
+    expect(several.hosts).toEqual([HOST, remote]);
+    expect(currentAddProjectPage(several).kind).toBe("host");
+  });
+
+  it("only refreshes the host list once the user has moved on", () => {
+    let state = openAddProjectFlow({ hosts: [HOST, remote] });
+    state = chooseAddProjectHost(state, "host-2");
+    state = openGithubSearchPage(state, "host-2");
+
+    const updated = applyAvailableAddProjectHosts(state, [HOST], "host-1");
+
+    expect(updated.hosts).toEqual([HOST]);
+    expect(currentAddProjectPage(updated)).toMatchObject({
+      kind: "github-search",
+      hostId: "host-2",
+    });
+    expect(updated.pages).toHaveLength(state.pages.length);
+  });
+
+  it("rejects a flow that has lost all of its pages", () => {
+    const state = { ...openAddProjectFlow({ hosts: [HOST] }), pages: [] };
+    expect(() => currentAddProjectPage(state)).toThrow(
+      "Add Project flow must always contain a page",
+    );
+  });
+
+  it("parks keyboard selection when no option can be selected", () => {
+    expect(moveAddProjectSelection(2, [false, false, false], "next")).toBe(0);
+    expect(moveAddProjectSelection(0, [], "previous")).toBe(0);
+    expect(moveAddProjectActiveIndex(3, 0, "next")).toBe(0);
   });
 });

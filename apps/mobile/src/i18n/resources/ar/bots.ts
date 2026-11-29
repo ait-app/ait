@@ -368,4 +368,14 @@ export const bots = {
     uncertain: "Interrupted. Reset the Bot conversation to continue.",
     cancelled: "أُلغي",
   },
+  directory: {
+    title: "Bots",
+    empty: "لا يوجد Bot بعد",
+    emptyDescription: "افتح مساحة عمل وأضف علامة تبويب Bot لإعداده.",
+    active: "نشط",
+    directoryMissing: "الدليل مفقود",
+    open: "فتح Bot في {{workspace}}",
+    failed: "مساحات العمل التي تعذّر التحقق منها: {{count}}",
+    unreachable: "المضيفون الذين تعذّر الوصول إليهم: {{count}}",
+  },
 };

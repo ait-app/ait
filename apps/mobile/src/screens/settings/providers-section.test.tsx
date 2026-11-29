@@ -7,44 +7,54 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
 import type { MutableDaemonConfig } from "@ait/protocol/messages";
 
-const { theme, snapshotState, configState, patchConfigMock, openProviderSettingsMock } = vi.hoisted(
-  () => ({
-    theme: {
-      spacing: { 1: 4, "1.5": 6, 2: 8, 3: 12, 4: 16, 6: 24 },
-      iconSize: { sm: 14, md: 20 },
-      fontSize: { xs: 11, sm: 13, base: 15 },
-      fontWeight: { normal: "400" },
-      borderRadius: { lg: 8 },
-      opacity: { 50: 0.5 },
-      colors: {
-        surface1: "#111",
-        surface2: "#222",
-        surface3: "#333",
-        foreground: "#fff",
-        foregroundMuted: "#aaa",
-        border: "#555",
-        accent: "#0a84ff",
-        statusSuccess: "#00ff00",
-        statusWarning: "#ff9500",
-        statusDanger: "#ff0000",
-        palette: { red: { 300: "#ff6b6b" }, white: "#fff" },
-      },
+const {
+  theme,
+  snapshotState,
+  configState,
+  patchConfigMock,
+  openProviderSettingsMock,
+  featureState,
+  confirmDialogMock,
+  showAlertMock,
+} = vi.hoisted(() => ({
+  theme: {
+    spacing: { 1: 4, "1.5": 6, 2: 8, 3: 12, 4: 16, 6: 24 },
+    iconSize: { sm: 14, md: 20 },
+    fontSize: { xs: 11, sm: 13, base: 15 },
+    fontWeight: { normal: "400" },
+    borderRadius: { lg: 8 },
+    opacity: { 50: 0.5 },
+    colors: {
+      surface1: "#111",
+      surface2: "#222",
+      surface3: "#333",
+      foreground: "#fff",
+      foregroundMuted: "#aaa",
+      border: "#555",
+      accent: "#0a84ff",
+      statusSuccess: "#00ff00",
+      statusWarning: "#ff9500",
+      statusDanger: "#ff0000",
+      palette: { red: { 300: "#ff6b6b" }, white: "#fff" },
     },
-    snapshotState: {
-      entries: undefined as ProviderSnapshotEntry[] | undefined,
-      isLoading: false,
-      isRefreshing: false,
-      error: null as string | null,
-      retry: vi.fn(),
-    },
-    configState: {
-      config: null as MutableDaemonConfig | null,
-      providerConfiguration: undefined as boolean | undefined,
-    },
-    patchConfigMock: vi.fn(async () => undefined),
-    openProviderSettingsMock: vi.fn(),
-  }),
-);
+  },
+  snapshotState: {
+    entries: undefined as ProviderSnapshotEntry[] | undefined,
+    isLoading: false,
+    isRefreshing: false,
+    error: null as string | null,
+    retry: vi.fn(),
+  },
+  configState: {
+    config: null as MutableDaemonConfig | null,
+    providerConfiguration: undefined as boolean | undefined,
+  },
+  patchConfigMock: vi.fn(async () => undefined),
+  openProviderSettingsMock: vi.fn(),
+  featureState: { providerRemoval: false },
+  confirmDialogMock: vi.fn(async () => true),
+  showAlertMock: vi.fn(),
+}));
 
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },
@@ -291,11 +301,16 @@ vi.mock("@/runtime/host-runtime", () => ({
 }));
 
 vi.mock("@/runtime/host-features", () => ({
-  useHostFeature: () => false,
+  useHostFeature: (_serverId: string, feature: string) =>
+    feature === "providerRemoval" && featureState.providerRemoval,
 }));
 
 vi.mock("@/utils/confirm-dialog", () => ({
-  confirmDialog: vi.fn(async () => true),
+  confirmDialog: confirmDialogMock,
+}));
+
+vi.mock("@/utils/show-alert", () => ({
+  showAlert: showAlertMock,
 }));
 
 import { ProvidersSection } from "./providers-section";
@@ -372,6 +387,10 @@ describe("ProvidersSection", () => {
     patchConfigMock.mockReset();
     patchConfigMock.mockResolvedValue(undefined);
     openProviderSettingsMock.mockReset();
+    featureState.providerRemoval = false;
+    confirmDialogMock.mockReset();
+    confirmDialogMock.mockResolvedValue(true);
+    showAlertMock.mockReset();
   });
 
   afterEach(() => {
@@ -507,5 +526,169 @@ describe("ProvidersSection", () => {
     expect(patchConfigMock).toHaveBeenCalledWith({
       providers: { claude: { enabled: false } },
     });
+  });
+  it.each([
+    ["loading", "Loading"],
+    ["error", "Error"],
+    ["unavailable", "Not installed"],
+  ] as const)("labels an enabled provider whose status is %s as %s", (status, label) => {
+    snapshotState.entries = [{ ...claudeEntry, status, models: [] }];
+    render();
+    const row = findRow("Claude provider details");
+    expect(indexOfText(descendants(row), label)).toBeGreaterThan(-1);
+    expect(row.querySelector('[data-testid="loading-spinner"]') !== null).toBe(
+      status === "loading",
+    );
+  });
+
+  it("shows a failing provider's error under its name", () => {
+    snapshotState.entries = [
+      { ...claudeEntry, status: "error", error: "  CLI exited with code 1 \n", models: [] },
+    ];
+    render();
+    const row = findRow("Claude provider details");
+    expect(indexOfText(descendants(row), "CLI exited with code 1")).toBeGreaterThan(-1);
+  });
+
+  describe("removing a custom provider", () => {
+    const customEntry: ProviderSnapshotEntry = {
+      ...claudeEntry,
+      provider: "my-acp",
+      label: "My ACP",
+      source: "custom",
+    };
+
+    function removeItem(): HTMLButtonElement {
+      const item = container?.querySelector<HTMLButtonElement>(
+        '[data-testid="provider-remove-my-acp"]',
+      );
+      if (!item) throw new Error("Expected the remove item for my-acp");
+      return item;
+    }
+
+    it("is offered only for custom providers on hosts that support removal", () => {
+      snapshotState.entries = [claudeEntry, customEntry];
+      featureState.providerRemoval = true;
+      render();
+      const menu = container?.querySelector('[data-testid="provider-actions-my-acp"]');
+      expect(menu?.getAttribute("aria-label")).toBe("My ACP actions");
+      expect(container?.querySelector('[data-testid="provider-actions-claude"]')).toBeNull();
+      expect(removeItem().textContent).toBe("Remove provider");
+    });
+
+    it("is not offered when the host cannot remove providers or cannot be configured", () => {
+      snapshotState.entries = [customEntry];
+      render();
+      expect(container?.querySelector('[data-testid="provider-actions-my-acp"]')).toBeNull();
+
+      featureState.providerRemoval = true;
+      configState.providerConfiguration = false;
+      render();
+      expect(container?.querySelector('[data-testid="provider-actions-my-acp"]')).toBeNull();
+    });
+
+    it("opening the actions menu does not open the provider's details", () => {
+      snapshotState.entries = [customEntry];
+      featureState.providerRemoval = true;
+      render();
+      const trigger = container?.querySelector<HTMLElement>(
+        '[data-testid="provider-actions-my-acp"]',
+      );
+      const pressIn = new window.MouseEvent("mousedown", { bubbles: true });
+      const stopPropagation = vi.spyOn(pressIn, "stopPropagation");
+      act(() => {
+        trigger?.dispatchEvent(pressIn);
+        trigger?.click();
+      });
+      expect(stopPropagation).toHaveBeenCalled();
+      expect(openProviderSettingsMock).not.toHaveBeenCalled();
+    });
+
+    it("removes the provider from the config once the removal is confirmed", async () => {
+      snapshotState.entries = [customEntry];
+      featureState.providerRemoval = true;
+      render();
+      await act(async () => {
+        removeItem().click();
+      });
+      expect(confirmDialogMock).toHaveBeenCalledExactlyOnceWith({
+        title: "Remove My ACP?",
+        message: "This deletes the provider entry from config.json. It cannot be undone.",
+        confirmLabel: "Remove",
+        destructive: true,
+      });
+      expect(patchConfigMock).toHaveBeenCalledExactlyOnceWith({ removeProviders: ["my-acp"] });
+      expect(openProviderSettingsMock).not.toHaveBeenCalled();
+      expect(removeItem().disabled).toBe(false);
+    });
+
+    it("keeps the provider when the removal is declined", async () => {
+      snapshotState.entries = [customEntry];
+      featureState.providerRemoval = true;
+      confirmDialogMock.mockResolvedValue(false);
+      render();
+      await act(async () => {
+        removeItem().click();
+      });
+      expect(patchConfigMock).not.toHaveBeenCalled();
+      expect(showAlertMock).not.toHaveBeenCalled();
+    });
+
+    it("locks the provider's controls while the removal is pending and ignores a second request", async () => {
+      snapshotState.entries = [customEntry];
+      featureState.providerRemoval = true;
+      let confirm!: (confirmed: boolean) => void;
+      confirmDialogMock.mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          confirm = resolve;
+        }),
+      );
+      render();
+      act(() => {
+        removeItem().click();
+      });
+      expect(removeItem().textContent).toBe("Removing...");
+      expect(removeItem().disabled).toBe(true);
+      const row = findRow("My ACP provider details");
+      expect(row.querySelector('[role="switch"]')?.getAttribute("aria-disabled")).toBe("true");
+
+      await act(async () => {
+        confirm(true);
+      });
+      expect(confirmDialogMock).toHaveBeenCalledOnce();
+      expect(patchConfigMock).toHaveBeenCalledExactlyOnceWith({ removeProviders: ["my-acp"] });
+      expect(removeItem().textContent).toBe("Remove provider");
+    });
+
+    it("reports a removal that the daemon rejected", async () => {
+      snapshotState.entries = [customEntry];
+      featureState.providerRemoval = true;
+      patchConfigMock.mockRejectedValue(new Error("config.json is read-only"));
+      render();
+      await act(async () => {
+        removeItem().click();
+      });
+      expect(showAlertMock).toHaveBeenCalledExactlyOnceWith(
+        "Unable to remove provider",
+        "config.json is read-only",
+      );
+      expect(removeItem().disabled).toBe(false);
+    });
+  });
+
+  it("reports a provider toggle that the daemon rejected", async () => {
+    snapshotState.entries = [claudeEntry];
+    patchConfigMock.mockRejectedValue(new Error("daemon went away"));
+    render();
+    const switchEl =
+      findRow("Claude provider details").querySelector<HTMLElement>('[role="switch"]');
+    await act(async () => {
+      switchEl?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    expect(showAlertMock).toHaveBeenCalledExactlyOnceWith(
+      "Unable to update provider",
+      "daemon went away",
+    );
+    expect(switchEl?.getAttribute("aria-disabled")).toBeNull();
   });
 });

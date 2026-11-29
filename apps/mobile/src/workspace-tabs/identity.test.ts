@@ -264,3 +264,89 @@ describe("Bot tab identity", () => {
     expect(workspaceTabTargetsEqual({ kind: "bot" }, { kind: "bot" })).toBe(true);
   });
 });
+
+describe("draft tab identity", () => {
+  const setup = {
+    provider: "codex",
+    cwd: "/repo",
+    modeId: "plan",
+    model: "gpt-5",
+    thinkingOptionId: "high",
+    featureValues: { fast: true },
+  };
+
+  it("trims the launch setup and fills optional fields", () => {
+    expect(
+      normalizeWorkspaceTabTarget({
+        kind: "draft",
+        draftId: " d1 ",
+        setup: {
+          provider: " codex ",
+          cwd: " /repo ",
+          modeId: "  ",
+          model: " gpt-5 ",
+          thinkingOptionId: null,
+          featureValues: { fast: true },
+        },
+      }),
+    ).toEqual({
+      kind: "draft",
+      draftId: "d1",
+      setup: {
+        provider: "codex",
+        cwd: "/repo",
+        modeId: null,
+        model: "gpt-5",
+        thinkingOptionId: null,
+        featureValues: { fast: true },
+      },
+    });
+  });
+
+  it.each([
+    ["a non-object", "codex"],
+    ["a missing provider", { cwd: "/repo" }],
+    ["a blank working directory", { provider: "codex", cwd: "  " }],
+  ])("drops a setup that is %s", (_label, invalid) => {
+    expect(
+      normalizeWorkspaceTabTarget({ kind: "draft", draftId: "d1", setup: invalid } as never),
+    ).toEqual({ kind: "draft", draftId: "d1" });
+  });
+
+  it("defaults malformed feature values to none and rejects a blank draft id", () => {
+    const target = normalizeWorkspaceTabTarget({
+      kind: "draft",
+      draftId: "d1",
+      setup: { provider: "codex", cwd: "/repo", featureValues: "fast" },
+    } as never);
+    expect(target).toMatchObject({ setup: { featureValues: {}, modeId: null, model: null } });
+    expect(normalizeWorkspaceTabTarget({ kind: "draft", draftId: "  " })).toBeNull();
+  });
+
+  it("compares drafts by id and by every part of their setup", () => {
+    const draft = (patch?: Partial<typeof setup> | null) =>
+      ({
+        kind: "draft",
+        draftId: "d1",
+        ...(patch === null ? {} : { setup: { ...setup, ...patch } }),
+      }) as const;
+
+    expect(workspaceTabTargetsEqual(draft(), draft())).toBe(true);
+    expect(workspaceTabTargetsEqual(draft(null), draft(null))).toBe(true);
+    expect(workspaceTabTargetsEqual(draft(), draft(null))).toBe(false);
+    expect(workspaceTabTargetsEqual(draft(), { ...draft(), draftId: "d2" })).toBe(false);
+    expect(workspaceTabTargetsEqual(draft(), draft({ model: "gpt-4" }))).toBe(false);
+    expect(workspaceTabTargetsEqual(draft(), draft({ featureValues: { fast: false } }))).toBe(
+      false,
+    );
+    expect(
+      workspaceTabTargetsEqual(
+        draft(),
+        draft({ featureValues: { fast: true, web: true } as never }),
+      ),
+    ).toBe(false);
+    expect(
+      workspaceTabTargetsEqual(draft(), draft({ featureValues: { slow: true } as never })),
+    ).toBe(false);
+  });
+});

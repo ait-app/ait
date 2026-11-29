@@ -18,10 +18,6 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/constants/layout")>()),
   useIsCompactFormFactor: () => false,
 }));
-vi.mock("@gorhom/portal", () => ({
-  Portal: ({ children }: React.PropsWithChildren) => children,
-}));
-vi.mock("@gorhom/bottom-sheet", () => ({ useBottomSheetModalInternal: () => null }));
 vi.mock("@/hooks/use-hover-safe-zone", () => ({ useHoverSafeZone: () => undefined }));
 vi.mock("@/hooks/use-is-local-daemon", () => ({ useIsLocalDaemon: () => false }));
 // No host is connected, so the card can only show what a search already left in the cache.

@@ -1,9 +1,12 @@
 use domain::bot::{
-    DeliveryStatus, GithubReviewContext, GithubReviewTrigger, Turn, TurnContext, TurnStatus,
+    DeliveryStatus, GithubReviewContext, GithubReviewTrigger, SessionOwner, Turn, TurnContext,
+    TurnStatus,
 };
 use domain::{BotTurnId, ConversationId};
 
-use super::review_schema;
+use super::{close_review, review_schema};
+use crate::ports::Executor;
+use crate::test_support::{Fixture, WORKSPACE};
 
 fn turn(context: Option<TurnContext>) -> Turn {
     Turn {
@@ -48,6 +51,9 @@ fn github_review_turns_require_structured_findings() {
         trigger_user: "maintainer".to_owned(),
         trigger_comment_id: None,
         workspace_id: "workspace-review".to_owned(),
+        delivery_ids: Vec::new(),
+        review_language: None,
+        publication_skipped: false,
     }));
     let review = turn(Some(context));
     assert!(review_schema(&review, "opencode").is_none());
@@ -60,4 +66,41 @@ fn github_review_turns_require_structured_findings() {
         schema["properties"]["findings"]["items"]["properties"]["severity"]["enum"],
         serde_json::json!(["high", "medium", "low"])
     );
+}
+
+#[derive(Debug, Default)]
+struct PendingClose(tokio::sync::Notify);
+
+#[async_trait::async_trait]
+impl Executor for PendingClose {
+    async fn execute(
+        &self,
+        _: SessionOwner,
+        action: provider::service::bot_execution::Action,
+    ) -> Result<serde_json::Value, model::ErrorCode> {
+        assert!(matches!(
+            action,
+            provider::service::bot_execution::Action::Close { .. }
+        ));
+        self.0.notified().await;
+        Ok(serde_json::Value::Null)
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_github_review_awaits_native_session_close() {
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    let executor = PendingClose::default();
+    let owner = SessionOwner {
+        workspace_id: WORKSPACE.to_owned(),
+        bot_id: domain::BotId::generate(),
+        conversation_id: ConversationId::generate(),
+    };
+    let closing = close_review(&bots, &executor, &owner, "review-session");
+    tokio::pin!(closing);
+    assert!(futures_util::poll!(closing.as_mut()).is_pending());
+    executor.0.notify_one();
+    closing.await;
+    bots.shutdown().await.unwrap();
 }

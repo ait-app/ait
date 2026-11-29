@@ -5,6 +5,7 @@ const BUILTIN_SIDEBAR_NAV_IDS = [
   "search",
   "shared",
   "schedules",
+  "bots",
 ] as const;
 export type BuiltinSidebarNavId = (typeof BUILTIN_SIDEBAR_NAV_IDS)[number];
 
@@ -30,6 +31,7 @@ const BUILTIN_LABEL_KEYS: Record<BuiltinSidebarNavId, string> = {
   search: "sidebar.sections.search",
   shared: "sharing.title",
   schedules: "sidebar.sections.schedules",
+  bots: "sidebar.sections.bots",
 };
 
 export function builtinSidebarNavLabelKey(id: BuiltinSidebarNavId): string {
@@ -48,6 +50,7 @@ const BUILTIN_SHORTCUT_ACTIONS: Record<BuiltinSidebarNavId, string | null> = {
   search: "toggle-command-center",
   shared: null,
   schedules: null,
+  bots: null,
 };
 
 export function builtinSidebarNavShortcutAction(id: BuiltinSidebarNavId): string | null {
@@ -58,15 +61,26 @@ function isBuiltinSidebarNavId(key: string): key is BuiltinSidebarNavId {
   return (BUILTIN_SIDEBAR_NAV_IDS as readonly string[]).includes(key);
 }
 
+/** Items offered only while the client's experimental features are on. */
+const EXPERIMENTAL_SIDEBAR_NAV_IDS: ReadonlySet<BuiltinSidebarNavId> = new Set(["bots"]);
+
+/**
+ * The items on offer, in display order. An experimental item is left out while
+ * `experimentalFeatures` is off; its saved preference stays stored, so it returns
+ * where the user left it.
+ */
 export function resolveSidebarNavItems(input: {
   preferences: readonly SidebarNavPreference[];
+  experimentalFeatures?: boolean;
 }): SidebarNavItem[] {
   const items: SidebarNavItem[] = [];
   const placed = new Set<string>();
+  const offered = (id: BuiltinSidebarNavId) =>
+    input.experimentalFeatures === true || !EXPERIMENTAL_SIDEBAR_NAV_IDS.has(id);
 
   for (const preference of input.preferences) {
     if (placed.has(preference.key)) continue;
-    if (isBuiltinSidebarNavId(preference.key)) {
+    if (isBuiltinSidebarNavId(preference.key) && offered(preference.key)) {
       placed.add(preference.key);
       items.push({
         kind: "builtin",
@@ -78,7 +92,7 @@ export function resolveSidebarNavItems(input: {
   }
 
   for (const id of BUILTIN_SIDEBAR_NAV_IDS) {
-    if (placed.has(id)) continue;
+    if (placed.has(id) || !offered(id)) continue;
     items.push({ kind: "builtin", key: id, id, visible: true });
   }
   return items;

@@ -381,4 +381,14 @@ export const bots = {
     uncertain: "Interrupted. Reset the Bot conversation to continue.",
     cancelled: "キャンセル済み",
   },
+  directory: {
+    title: "Bot",
+    empty: "Bot はまだありません",
+    emptyDescription: "ワークスペースを開き、Bot タブを追加して設定します。",
+    active: "有効",
+    directoryMissing: "ディレクトリがありません",
+    open: "{{workspace}} の Bot を開く",
+    failed: "確認できなかったワークスペース: {{count}}",
+    unreachable: "接続できなかったホスト: {{count}}",
+  },
 };

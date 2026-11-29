@@ -2,7 +2,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RootErrorFallback } from "./root-error-boundary";
+import { RootErrorBoundary, RootErrorFallback } from "./root-error-boundary";
 
 const { runtime, theme } = vi.hoisted(() => ({
   runtime: { breakpoint: "xs" },
@@ -93,4 +93,54 @@ describe("RootErrorFallback", () => {
       expect(screen?.contains(reload)).toBe(true);
     });
   }
+});
+
+describe("RootErrorBoundary", () => {
+  function Broken({ fail }: { fail: boolean }): React.ReactNode {
+    if (fail) throw new Error("render exploded");
+    return <span data-testid="healthy-child">ok</span>;
+  }
+
+  it("renders its children while nothing has failed", () => {
+    act(() => {
+      root?.render(
+        <RootErrorBoundary onReload={vi.fn()}>
+          <Broken fail={false} />
+        </RootErrorBoundary>,
+      );
+    });
+    expect(document.querySelector('[data-testid="healthy-child"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="root-error-boundary"]')).toBeNull();
+  });
+
+  it("replaces a crashed tree with the error details, logs the crash and offers a reload", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onReload = vi.fn();
+    act(() => {
+      root?.render(
+        <RootErrorBoundary onReload={onReload}>
+          <Broken fail />
+        </RootErrorBoundary>,
+      );
+    });
+
+    expect(document.querySelector('[data-testid="healthy-child"]')).toBeNull();
+    const details = document.querySelector('[data-testid="root-error-boundary-details"]');
+    expect(details?.textContent).toContain("render exploded");
+
+    const logged = consoleError.mock.calls.find(
+      ([message]) => message === "[RootErrorBoundary] Unhandled render error",
+    );
+    expect(logged?.[1]).toMatchObject({
+      error: expect.stringContaining("render exploded"),
+      componentStack: expect.stringContaining("Broken"),
+    });
+
+    const reload = document.querySelector<HTMLElement>(
+      '[data-testid="root-error-boundary-reload"]',
+    );
+    act(() => reload?.click());
+    expect(onReload).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
 });

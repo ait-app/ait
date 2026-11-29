@@ -73,4 +73,31 @@ describe("DiffViewer", () => {
     );
     expect(keyWarnings).toEqual([]);
   });
+
+  it("renders a syntax-highlighted line as its prefix followed by its tokens", () => {
+    const diffLines: DiffLine[] = [
+      {
+        type: "add",
+        content: "+const total = 1;",
+        tokens: [{ text: "const", style: "keyword" }, { text: " total = " }, { text: "1;" }],
+      },
+      { type: "remove", content: "-let total;", tokens: [{ text: "let total;" }] },
+      { type: "context", content: " return total;", tokens: [{ text: "return total;" }] },
+      { type: "header", content: "@@ -1,2 +1,2 @@" },
+    ] as DiffLine[];
+
+    act(() => root?.render(<DiffViewer diffLines={diffLines} />));
+
+    // Each line is its marker, then its tokens in order; a header line has neither.
+    expect(container?.textContent).toBe(
+      "+const total = 1;-let total; return total;@@ -1,2 +1,2 @@",
+    );
+  });
+
+  it("says there is nothing to show for an empty diff, in the caller's words when given", () => {
+    act(() => root?.render(<DiffViewer diffLines={[]} />));
+    expect(container?.textContent).toBe("diffViewer.empty");
+    act(() => root?.render(<DiffViewer diffLines={[]} emptyLabel="No edits in this turn" />));
+    expect(container?.textContent).toBe("No edits in this turn");
+  });
 });

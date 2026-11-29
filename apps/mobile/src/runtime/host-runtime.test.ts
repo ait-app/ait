@@ -4855,6 +4855,79 @@ describe("HostRuntimeStore", () => {
 
     store.syncHosts([]);
   });
+
+  it("moves a host saved under a placeholder id to the server id its daemon reports", async () => {
+    useHostRuntimeClock();
+    const connection = makeHost().connections[0]!;
+    const placeholderId = "local:lan:6767";
+    const realId = "srv_real_reconciled";
+    const deps = makeDeps({ [connection.id]: 5 }, []);
+    const connect = deps.connectToDaemon;
+    deps.connectToDaemon = async (input) => ({ ...(await connect(input)), serverId: realId });
+    const storage = createMemoryHostRuntimeStorage({ "@paseo:e2e": "1" });
+    const store = new HostRuntimeStore({ storage, deps });
+    try {
+      await store.boot();
+      const placeholderListener = vi.fn();
+      store.subscribe(placeholderId, placeholderListener);
+      await store.upsertDirectConnection({ serverId: placeholderId, endpoint: "lan:6767" });
+
+      await waitForHostOnline(store, realId);
+
+      expect(store.getHosts().map((host) => host.serverId)).toEqual([realId]);
+      expect(store.getSnapshot(placeholderId)).toBeNull();
+      expect(store.getSnapshot(realId)).toMatchObject({
+        serverId: realId,
+        connectionStatus: "online",
+        activeConnectionId: connection.id,
+      });
+      // The live session moves with the host instead of staying under the placeholder.
+      expect(useSessionStore.getState().sessions[placeholderId]).toBeUndefined();
+      expect(useSessionStore.getState().sessions[realId]?.client).toBe(
+        store.getSnapshot(realId)?.client,
+      );
+
+      // A subscriber that registered under the placeholder keeps receiving the host's updates.
+      placeholderListener.mockClear();
+      store.retryConnection(realId);
+      await store.runProbeCycleNow(realId);
+      expect(placeholderListener).toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(0);
+      const saved = JSON.parse((await storage.getItem("@paseo:daemon-registry"))!) as HostProfile[];
+      expect(saved.map((host) => host.serverId)).toEqual([realId]);
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
+  it("refuses to merge a placeholder host into a server id that is already registered", async () => {
+    useHostRuntimeClock();
+    const store = new HostRuntimeStore({
+      storage: createMemoryHostRuntimeStorage({ "@paseo:e2e": "1" }),
+      deps: makeDeps({ "direct:lan:6767": 5, "direct:other:1": 5 }, []),
+    });
+    try {
+      await store.boot();
+      await store.upsertDirectConnection({ serverId: "srv_existing", endpoint: "lan:6767" });
+      await store.upsertDirectConnection({ serverId: "local:other:1", endpoint: "other:1" });
+      await waitForHostOnline(store, "srv_existing");
+      await waitForHostOnline(store, "local:other:1");
+
+      store.reconcileServerId("local:other:1", "srv_existing");
+      store.reconcileServerId("local:missing", "srv_new");
+      store.reconcileServerId("srv_existing", "srv_existing");
+
+      expect(store.getHosts().map((host) => host.serverId)).toEqual([
+        "srv_existing",
+        "local:other:1",
+      ]);
+      expect(store.getSnapshot("srv_new")).toBeNull();
+      expect(store.getSnapshot("local:other:1")?.connectionStatus).toBe("online");
+    } finally {
+      store.syncHosts([]);
+    }
+  });
 });
 
 describe("readInitialDaemonConnectionHint", () => {

@@ -35,6 +35,8 @@ fn board() -> ReviewStatus {
         head,
         StatusEvent::Reviewing {
             provider: "codex".to_owned(),
+            model: Some("gpt-6.2-sol".to_owned()),
+            thinking: Some("high".to_owned()),
         },
         &at(48),
     );
@@ -71,7 +73,7 @@ fn a_finished_review_strikes_every_line_but_its_result() {
 - ~~📥 `08:45 UTC` Review requested by `@oowl` (comment)~~
 - ~~🔁 `08:46 UTC` Requested again by `@oowl` (assignment); this review covers it~~
 - ~~📦 `08:47 UTC` Preparing a read-only checkout~~
-- ~~🔍 `08:48 UTC` Reviewing with Codex~~
+- ~~🔍 `08:48 UTC` Reviewing with Codex · model `gpt-6.2-sol` · reasoning `high`~~
 - ✅ `08:52 UTC` Review published: 7 findings (7 medium) · [view review](https://github.com/owner/repository/pull/32#pullrequestreview-1)
 "
     );
@@ -97,13 +99,23 @@ fn a_newer_head_strikes_the_earlier_result_and_chinese_reads_naturally() {
 - ~~📥 `08:45 UTC` `@oowl` 请求 review（评论召唤）~~
 - ~~🔁 `08:46 UTC` `@oowl` 再次请求（指派），由本次 review 覆盖~~
 - ~~📦 `08:47 UTC` 正在准备只读检出~~
-- ~~🔍 `08:48 UTC` 正在用 Codex 审阅~~
-- ~~✅ `08:52 UTC` Review 已发布：7 条发现（7 条 medium） · [查看 review](https://github.com/owner/repository/pull/32#pullrequestreview-1)~~
+- ~~🔍 `08:48 UTC` 正在用 Codex 审阅 · 模型 `gpt-6.2-sol` · 推理档位 `high`~~
+- ~~✅ `08:52 UTC` Review 已发布：7 条发现（7 条中严重性） · [查看 review](https://github.com/owner/repository/pull/32#pullrequestreview-1)~~
 - ⏭️ `09:01 UTC` 已过期：有新提交（`c22db06`）
 
 **提交 `c22db06`**
 - 📥 `09:01 UTC` `@oowl` 请求 review（评论召唤）
 "
+    );
+}
+
+#[test]
+fn legacy_review_lines_render_without_model_details() {
+    let event: StatusEvent =
+        serde_json::from_str(r#"{"kind":"reviewing","provider":"codex"}"#).unwrap();
+    assert_eq!(
+        catalog(StatusLanguage::En).event(&event),
+        "Reviewing with Codex"
     );
 }
 
@@ -249,7 +261,7 @@ fn both_catalogs_render_queue_retry_unknown_and_severity_counts() {
             "已排队",
             "发布暂缓，12 秒后重试",
             "结果无法确认；推送新提交后可再次请求",
-            "Review 已发布：3 条发现（1 条 high，2 条 low）",
+            "Review 已发布：3 条发现（1 条高严重性，2 条低严重性）",
         ]
     );
 }

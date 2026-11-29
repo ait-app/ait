@@ -194,4 +194,53 @@ describe("history start pagination", () => {
         .shouldLoad,
     ]).toEqual([false, false, false, false]);
   });
+
+  it("keeps a request that has already been observed or belongs to another page", () => {
+    const requested = evaluateHistoryStartPagination(
+      createArmedHistoryStartPaginationState(),
+      visibleHistoryStart,
+    ).state;
+    const observed = evaluateHistoryStartPagination(requested, {
+      ...visibleHistoryStart,
+      isLoadingOlderHistory: true,
+    }).state;
+
+    expect(abandonHistoryStartPaginationRequest(observed, "epoch-1:20")).toBe(observed);
+    expect(abandonHistoryStartPaginationRequest(requested, "epoch-1:10")).toBe(requested);
+    const ready = createArmedHistoryStartPaginationState();
+    expect(abandonHistoryStartPaginationRequest(ready, "epoch-1:20")).toBe(ready);
+  });
+
+  it("latches a request when the history turns out to have nothing older", () => {
+    const requested = evaluateHistoryStartPagination(
+      createArmedHistoryStartPaginationState(),
+      visibleHistoryStart,
+    ).state;
+
+    expect(
+      evaluateHistoryStartPagination(requested, { ...visibleHistoryStart, hasOlderHistory: false }),
+    ).toEqual({ state: { status: "latched" }, shouldLoad: false });
+  });
+
+  it("leaves a settling page to the settle step, and settles nothing that is not settling", () => {
+    const requested = evaluateHistoryStartPagination(
+      createArmedHistoryStartPaginationState(),
+      visibleHistoryStart,
+    ).state;
+    const settling = evaluateHistoryStartPagination(requested, {
+      ...visibleHistoryStart,
+      progressKey: "epoch-1:10",
+    }).state;
+    expect(settling).toEqual({ status: "settling", loadedProgressKey: "epoch-1:10" });
+    expect(isHistoryStartLoadingOperation(settling)).toBe(true);
+
+    expect(evaluateHistoryStartPagination(settling, visibleHistoryStart)).toEqual({
+      state: settling,
+      shouldLoad: false,
+    });
+    expect(settleHistoryStartPagination(requested, visibleHistoryStart)).toEqual({
+      state: requested,
+      shouldLoad: false,
+    });
+  });
 });

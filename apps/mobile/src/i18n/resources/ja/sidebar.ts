@@ -85,6 +85,7 @@ export const sidebar = {
     sessions: "履歴",
     search: "検索",
     schedules: "スケジュール",
+    bots: "Bot",
   },
   project: {
     actions: {

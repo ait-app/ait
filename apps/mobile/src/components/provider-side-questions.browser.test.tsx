@@ -19,6 +19,7 @@ import {
 } from "@/styles/theme";
 import { Button } from "@/components/ui/button";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
+import { FloatingBoundaryProvider } from "@/components/ui/floating-boundary";
 import { applyAppearance } from "@/appearance/apply";
 
 const mocks = vi.hoisted(() => ({
@@ -293,6 +294,57 @@ it("leaves the main conversation interactive and follows up in a desktop floatin
     recordId: "topic",
   });
   expect(mocks.ask).toHaveBeenCalledTimes(1);
+});
+
+function DockedSidebarHarness() {
+  const anchorRef = useRef<View>(null);
+  const columnRef = useRef<View>(null);
+  const [docked, setDocked] = useState(true);
+  return (
+    <div style={{ display: "flex", height: "100vh" }}>
+      <View ref={columnRef} style={{ flex: 1, minWidth: 0 }}>
+        <FloatingBoundaryProvider boundaryRef={columnRef}>
+          <button onClick={() => setDocked((value) => !value)}>Toggle sidebar</button>
+          <View
+            ref={anchorRef}
+            style={{ position: "absolute", bottom: 24, left: 80, right: 80, height: 96 }}
+          />
+          <BtwFloatingSurface
+            anchorRef={anchorRef}
+            visible
+            onClose={() => undefined}
+            onSubmit={() => undefined}
+          >
+            <View testID="docked-btw-window" style={{ flex: 1 }} />
+          </BtwFloatingSurface>
+        </FloatingBoundaryProvider>
+      </View>
+      {docked ? <div data-testid="docked-sidebar" style={{ width: 320, flexShrink: 0 }} /> : null}
+    </div>
+  );
+}
+
+it("opens beside a docked right sidebar and returns to the window edge when it closes", async () => {
+  await page.viewport(1440, 900);
+  const host = document.createElement("div");
+  document.body.style.margin = "0";
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(<DockedSidebarHarness />));
+  await expect.element(page.getByTestId("docked-btw-window")).toBeVisible();
+  const panel = () => page.getByTestId("docked-btw-window").element().getBoundingClientRect();
+  const sidebar = page.getByTestId("docked-sidebar").element().getBoundingClientRect();
+
+  expect(sidebar.left).toBe(1120);
+  // Open from the first commit, before the column's ref is attached, it still settles here.
+  expect(panel().right).toBe(sidebar.left - 8);
+  expect(panel().width).toBe(384);
+
+  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await expect.poll(() => panel().right).toBe(1432);
+
+  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await expect.poll(() => panel().right).toBe(1112);
 });
 
 async function dragHeader(byX: number, byY: number) {

@@ -8,6 +8,8 @@ import {
 
 const mocks = vi.hoisted(() => ({
   settings: { isLoading: true, releaseChannel: "stable" as "stable" | "beta" },
+  isDesktopApp: true,
+  reportError: vi.fn(),
   checkDesktopAppUpdate: vi.fn(),
   installDesktopAppUpdate: vi.fn(),
 }));
@@ -15,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/desktop/updates/desktop-updates", () => ({
   checkDesktopAppUpdate: mocks.checkDesktopAppUpdate,
   installDesktopAppUpdate: mocks.installDesktopAppUpdate,
-  shouldShowDesktopUpdateSection: () => true,
+  shouldShowDesktopUpdateSection: () => mocks.isDesktopApp,
   formatVersionWithPrefix: (version: string | null | undefined) => version ?? "",
 }));
 vi.mock("@/desktop/settings/desktop-settings", () => ({
@@ -25,8 +27,12 @@ vi.mock("@/desktop/settings/desktop-settings", () => ({
   }),
 }));
 vi.mock("@/desktop/hooks/desktop-ipc-error", () => ({
-  useDesktopIpcErrorReporter: () => vi.fn(),
+  useDesktopIpcErrorReporter: () => mocks.reportError,
 }));
+
+// Transform the module graph during collection, so the first test's fresh import is not charged
+// for it against the test timeout.
+import "./use-desktop-app-updater";
 
 async function loadHook() {
   vi.resetModules();
@@ -40,6 +46,7 @@ describe("useDesktopAppUpdater", () => {
     vi.clearAllMocks();
     mocks.settings.isLoading = true;
     mocks.settings.releaseChannel = "stable";
+    mocks.isDesktopApp = true;
     mocks.checkDesktopAppUpdate.mockResolvedValue(buildFakeCheckResult());
     mocks.installDesktopAppUpdate.mockResolvedValue(buildFakeInstallResult({ installed: true }));
   });
@@ -98,5 +105,83 @@ describe("useDesktopAppUpdater", () => {
       await first;
     });
     expect(settings.result.current.status).toBe("installed");
+  });
+
+  it("checks manually on the configured channel and reports when it last checked", async () => {
+    mocks.settings.releaseChannel = "beta";
+    const useDesktopAppUpdater = await loadHook();
+    const { result } = renderHook(() => useDesktopAppUpdater());
+    expect(result.current).toMatchObject({ isDesktopApp: true, status: "idle", isChecking: false });
+
+    await act(async () => {
+      expect(await result.current.checkForUpdates()).toEqual(buildFakeCheckResult());
+    });
+
+    expect(mocks.checkDesktopAppUpdate).toHaveBeenCalledWith({
+      releaseChannel: "beta",
+      intent: "manual",
+    });
+    expect(result.current.status).toBe("up-to-date");
+    expect(result.current.lastCheckedAt).toEqual(expect.any(Number));
+    expect(result.current.statusText).not.toBe("");
+    expect(result.current.availableUpdate).toBeNull();
+  });
+
+  it("offers an available update for installation", async () => {
+    const update = buildFakeCheckResult({
+      hasUpdate: true,
+      readyToInstall: true,
+      latestVersion: "1.3.0",
+    });
+    mocks.checkDesktopAppUpdate.mockResolvedValue(update);
+    const useDesktopAppUpdater = await loadHook();
+    const { result } = renderHook(() => useDesktopAppUpdater());
+
+    await act(async () => {
+      await result.current.checkForUpdates();
+    });
+
+    expect(result.current.status).toBe("available");
+    expect(result.current.availableUpdate).toEqual(update);
+    expect(result.current.statusText).toContain("1.3.0");
+  });
+
+  it("reports a failed install through the desktop error reporter", async () => {
+    const failure = new Error("signature mismatch");
+    mocks.installDesktopAppUpdate.mockRejectedValue(failure);
+    const useDesktopAppUpdater = await loadHook();
+    const { result } = renderHook(() => useDesktopAppUpdater());
+
+    await act(async () => {
+      expect(await result.current.installUpdate()).toBeNull();
+    });
+
+    expect(mocks.reportError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: failure,
+        logLabel: "[DesktopUpdater] Failed to install app update",
+      }),
+    );
+    expect(result.current).toMatchObject({
+      status: "error",
+      errorMessage: "signature mismatch",
+      isInstalling: false,
+    });
+  });
+
+  it("never talks to the updater outside the desktop app", async () => {
+    mocks.isDesktopApp = false;
+    mocks.settings.isLoading = false;
+    const useDesktopAppUpdater = await loadHook();
+    const { result } = renderHook(() => useDesktopAppUpdater());
+
+    await act(async () => {
+      expect(await result.current.checkForUpdates()).toBeNull();
+      expect(await result.current.installUpdate()).toBeNull();
+    });
+
+    expect(result.current.isDesktopApp).toBe(false);
+    expect(mocks.checkDesktopAppUpdate).not.toHaveBeenCalled();
+    expect(mocks.installDesktopAppUpdate).not.toHaveBeenCalled();
   });
 });

@@ -38,6 +38,11 @@ export function getOverlayRoot(): HTMLElement {
   return el;
 }
 
+/**
+ * The Workspace browser shares the app tree's plane but comes later in the document, so its page
+ * paints over anything the app tree draws there. Only the overlay root is above it: floating UI
+ * that can reach into the browser pane has to be portaled there.
+ */
 export const WEB_SURFACE_PLANE = {
   browser: 0,
   overlay: 1,

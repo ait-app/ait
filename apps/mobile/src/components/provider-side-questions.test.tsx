@@ -348,27 +348,40 @@ it("closes only the BTW window after a confirmed cancel and retains the native h
 });
 
 it("expands the selected multi-turn conversation and closes only after transfer succeeds", async () => {
-  mocks.history.mockResolvedValue({
-    records: [
-      {
-        ...topic,
-        followUps: [
-          {
-            question: "Next",
-            answer: "Next answer",
-            status: "complete",
-            createdAt: 3,
-            updatedAt: 4,
-          },
-        ],
-      },
-    ],
-    omitted: 0,
-  });
+  const history = Promise.withResolvers<SideQuestionsState>();
+  const transfer = Promise.withResolvers<void>();
+  mocks.history.mockReturnValue(history.promise);
+  mocks.transfer.mockReturnValue(transfer.promise);
+
   render(panel());
-  await screen.findByText("Next answer");
-  fireEvent.click(screen.getByTestId("side-question-expand"));
-  await waitFor(() => expect(mocks.transfer).toHaveBeenCalledWith("topic"));
+  await act(async () => {
+    history.resolve({
+      records: [
+        {
+          ...topic,
+          followUps: [
+            {
+              question: "Next",
+              answer: "Next answer",
+              status: "complete",
+              createdAt: 3,
+              updatedAt: 4,
+            },
+          ],
+        },
+      ],
+      omitted: 0,
+    });
+  });
+
+  expect(screen.getByText("Next answer")).toBeTruthy();
+  const expand = screen.getByTestId("side-question-expand");
+  expect(expand).toHaveProperty("disabled", false);
+  fireEvent.click(expand);
+
+  expect(mocks.transfer).toHaveBeenCalledExactlyOnceWith("topic");
+  expect(onOpenedChange).not.toHaveBeenCalled();
+  await act(async () => transfer.resolve());
   expect(onOpenedChange).toHaveBeenCalledWith(false);
   expect(mocks.ask).not.toHaveBeenCalled();
 });

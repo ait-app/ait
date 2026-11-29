@@ -112,3 +112,46 @@ test("fails instead of falling back to client localhost when remote routing fail
     }),
   ).rejects.toThrow("relay profile failed");
 });
+
+test.each([
+  [{ id: "sock", type: "directSocket", path: "/tmp/ait.sock" }, "socket"],
+  [{ id: "pipe", type: "directPipe", path: "\\\\.\\pipe\\ait" }, "pipe"],
+] as const)(
+  "routes a $0.type connection through the local %s transport without a token",
+  async (connection, transportType) => {
+    state.connection = connection;
+    const prepareWorkspaceProfile = vi
+      .fn()
+      .mockResolvedValue({ profilePartition: "persist:local-profile" });
+
+    await resolveBrowserProfileHost("remote-server", {
+      prepareWorkspaceProfile,
+      registerAttachedBrowser: vi.fn(),
+    });
+
+    expect(prepareWorkspaceProfile).toHaveBeenCalledWith({
+      serverId: "remote-server",
+      target: { transportType, transportPath: connection.path },
+      bearerToken: undefined,
+    });
+  },
+);
+
+test("uses the default desktop profile when the app cannot prepare workspace profiles", async () => {
+  await expect(resolveBrowserProfileHost("remote-server", {})).resolves.toBeUndefined();
+  await expect(
+    resolveBrowserProfileHost("remote-server", { prepareWorkspaceProfile: vi.fn() }),
+  ).resolves.toBeUndefined();
+});
+
+test("refuses to route a browser for a host that is not registered", async () => {
+  const prepareWorkspaceProfile = vi.fn();
+
+  await expect(
+    resolveBrowserProfileHost("unknown-server", {
+      prepareWorkspaceProfile,
+      registerAttachedBrowser: vi.fn(),
+    }),
+  ).rejects.toThrow("Workspace Host is not available for browser routing");
+  expect(prepareWorkspaceProfile).not.toHaveBeenCalled();
+});

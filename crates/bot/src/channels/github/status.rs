@@ -212,7 +212,7 @@ static CATALOGS: LazyLock<[(StatusLanguage, Catalog); 2]> = LazyLock::new(|| {
     ]
 });
 
-fn catalog(language: StatusLanguage) -> &'static Catalog {
+pub(super) fn catalog(language: StatusLanguage) -> &'static Catalog {
     CATALOGS
         .iter()
         .find_map(|(locale, catalog)| (*locale == language).then_some(catalog))
@@ -221,7 +221,7 @@ fn catalog(language: StatusLanguage) -> &'static Catalog {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Catalog {
+pub(super) struct Catalog {
     title: String,
     head: String,
     earlier: String,
@@ -237,6 +237,13 @@ struct Catalog {
     queued: String,
     preparing: String,
     reviewing: String,
+    review_model: String,
+    review_reasoning: String,
+    review_footer: String,
+    review_location: String,
+    severity_high: String,
+    severity_medium: String,
+    severity_low: String,
     rate_limited: String,
     published_empty: String,
     published: String,
@@ -250,6 +257,32 @@ struct Catalog {
 }
 
 impl Catalog {
+    /// Footer identifying the exact repository and commit that the review inspected.
+    pub(super) fn review_footer(&self, repository: &str, head: &str) -> String {
+        format_message(
+            &self.review_footer,
+            &[("repository", &code(repository)), ("head", &code(head))],
+        )
+    }
+
+    /// Location shown when an inline finding needs to move into the review body.
+    pub(super) fn review_location(&self, path: &str, line: u64) -> String {
+        format_message(
+            &self.review_location,
+            &[("path", &code(path)), ("line", &line.to_string())],
+        )
+    }
+
+    /// Translate a structured finding severity for display.
+    pub(super) fn review_severity<'a>(&'a self, severity: &'a str) -> &'a str {
+        match severity {
+            "high" => &self.severity_high,
+            "medium" => &self.severity_medium,
+            "low" => &self.severity_low,
+            other => other,
+        }
+    }
+
     fn trigger(&self, trigger: GithubReviewTrigger) -> &str {
         match trigger {
             GithubReviewTrigger::Mention => &self.mention,
@@ -272,8 +305,21 @@ impl Catalog {
             .into(),
             StatusEvent::Queued => self.queued.as_str().into(),
             StatusEvent::Preparing => self.preparing.as_str().into(),
-            StatusEvent::Reviewing { provider: name } => {
-                format_message(&self.reviewing, &[("provider", &provider(name))]).into()
+            StatusEvent::Reviewing {
+                provider: name,
+                model,
+                thinking,
+            } => {
+                let mut message = format_message(&self.reviewing, &[("provider", &provider(name))]);
+                for (value, template) in [
+                    (model.as_deref(), &self.review_model),
+                    (thinking.as_deref(), &self.review_reasoning),
+                ] {
+                    if let Some(value) = value.filter(|value| model::valid_id(value)) {
+                        message.push_str(&format_message(template, &[("value", &code(value))]));
+                    }
+                }
+                message.into()
             }
             StatusEvent::RateLimited { wait_seconds } => format_message(
                 &self.rate_limited,
@@ -310,7 +356,10 @@ impl Catalog {
                 .map(|(count, severity)| {
                     format_message(
                         &self.finding_count,
-                        &[("count", &count.to_string()), ("severity", severity)],
+                        &[
+                            ("count", &count.to_string()),
+                            ("severity", self.review_severity(severity)),
+                        ],
                     )
                 })
                 .collect();

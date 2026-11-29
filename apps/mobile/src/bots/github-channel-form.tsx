@@ -149,6 +149,7 @@ export function GithubChannelForm({
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const canImportKey = useHostFeature(serverId, "workspaceBotGithubCredentialSetup");
+  const discoverMention = useHostFeature(serverId, "workspaceBotGithubSlugDiscovery") && !channel;
   const [keyMode, setKeyMode] = useState<"upload" | "paste">("upload");
   const [uploadedKey, setUploadedKey] = useState<{ name: string; pem: string } | null>(null);
   const [pastedKey, setPastedKey] = useState("");
@@ -180,6 +181,7 @@ export function GithubChannelForm({
   const [issued, setIssued] = useState<{
     url: string;
     secret: string;
+    mention?: string;
   } | null>(null);
   const save = useMutation({
     mutationFn: async () => {
@@ -189,6 +191,7 @@ export function GithubChannelForm({
             draft,
             keyMode === "upload" ? (uploadedKey?.pem ?? "") : pastedKey,
             !!channel,
+            discoverMention,
           )
         : buildGithubChannelConfig(draft);
       if (result.error) {
@@ -207,7 +210,12 @@ export function GithubChannelForm({
         });
         if (configured.state === "updated") return;
         if (configured.state === "created" && configured.url && configured.secret) {
-          return { url: configured.url, secret: configured.secret };
+          const config = configured.channel?.config;
+          return {
+            url: configured.url,
+            secret: configured.secret,
+            mention: config?.kind === "github" ? config.mention : result.config.mention,
+          };
         }
         throw new Error(
           configured.reason
@@ -232,7 +240,7 @@ export function GithubChannelForm({
         if (created.state !== "created" || !created.url || !created.secret) {
           throw new Error(created.reason ?? t("bots.disconnected"));
         }
-        return { url: created.url, secret: created.secret };
+        return { url: created.url, secret: created.secret, mention: result.config.mention };
       }
     },
     onSuccess: (endpoint) => {
@@ -278,6 +286,11 @@ export function GithubChannelForm({
           {issued.secret}
         </Text>
         <Text style={styles.hint}>{t("bots.githubChannel.webhookCopyHint")}</Text>
+        {issued.mention ? (
+          <Text style={styles.hint}>
+            {t("bots.githubChannel.triggerMention", { mention: issued.mention })}
+          </Text>
+        ) : null}
         <Button onPress={onDone}>{t("common.actions.close")}</Button>
       </View>
     );
@@ -318,17 +331,22 @@ export function GithubChannelForm({
           />
         </Field>
       ) : null}
-      <Field label={t("bots.githubChannel.mention")} hint={t("bots.githubChannel.mentionHint")}>
-        <FormTextInput
-          initialValue={draft.mention}
-          onChangeText={(mention) => setDraft((current) => ({ ...current, mention }))}
-          editable={!disabled}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="ait-review"
-          testID="github-mention"
-        />
-      </Field>
+      {!discoverMention ? (
+        <Field label={t("bots.githubChannel.mention")} hint={t("bots.githubChannel.mentionHint")}>
+          <FormTextInput
+            initialValue={draft.mention}
+            onChangeText={(mention) => {
+              clearError();
+              setDraft((current) => ({ ...current, mention }));
+            }}
+            editable={!disabled}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="ait-review"
+            testID="github-mention"
+          />
+        </Field>
+      ) : null}
       <SelectField<GithubStatusLanguage>
         label={t("bots.githubChannel.statusLanguage")}
         hint={t("bots.githubChannel.statusLanguageHint")}
@@ -479,7 +497,14 @@ export function GithubChannelForm({
       ))}
       <View style={styles.subcard}>
         <Text style={styles.subtitle}>{t("bots.githubChannel.triggers")}</Text>
-        <Text style={styles.text}>✓ {t("bots.githubChannel.triggerMention")}</Text>
+        <Text style={styles.text}>
+          ✓{" "}
+          {discoverMention && !draft.mention
+            ? t("bots.githubChannel.triggerMentionDiscovered")
+            : t("bots.githubChannel.triggerMention", {
+                mention: discoverMention ? draft.mention : "bot",
+              })}
+        </Text>
         <Text style={styles.text}>✓ {t("bots.githubChannel.triggerAssignee")}</Text>
       </View>
       <View style={styles.row}>

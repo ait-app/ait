@@ -131,6 +131,10 @@ export function serverInfo(
       serverFeatures.has("workspace-bots-v2") &&
       BOT_METHODS.every(has) &&
       BOT_GITHUB_CREDENTIAL_METHODS.every(has),
+    workspaceBotGithubSlugDiscovery:
+      serverFeatures.has("workspace-bots-v2") &&
+      serverFeatures.has("github-app-slug-discovery-v1") &&
+      BOT_GITHUB_CREDENTIAL_METHODS.every(has),
     providersSnapshot: has("provider.snapshot.get.request"),
     providersSnapshotCwd: has("provider.snapshot.get.request"),
     directorySync: !scopedGuest && supportsDirectories && serverFeatures.has("directory-sync-v1"),

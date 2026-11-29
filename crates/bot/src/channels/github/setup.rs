@@ -14,7 +14,7 @@ use crate::ports::{
 };
 use crate::protocol::{ChannelCreate, GithubConfigure};
 use crate::service::Bots;
-use crate::state::{GithubSave, StoredChannel, validate_channel};
+use crate::state::{GithubSave, StoredChannel, validate_channel, validate_github_setup};
 
 /// Keep the environment-based setup route available for clients without PEM import.
 pub(crate) async fn create(bots: &Bots, request: ChannelCreate) -> Result<Value, ErrorCode> {
@@ -70,9 +70,9 @@ pub(crate) async fn configure(
             .await?;
         None
     };
+    validate_github_setup(&request.client_id, &request.repositories)?;
     let (mut config, check_installation) =
         configuration(&request, previous.as_ref().map(|channel| &channel.config))?;
-    validate_channel(request.channel_id, &config)?;
     let private_key = request.private_key.map(SecretString::from);
     if check_installation
         && let Err(reason) = install(
@@ -85,6 +85,7 @@ pub(crate) async fn configure(
     {
         return Ok(failed(reason));
     }
+    validate_channel(request.channel_id, &config)?;
     let setup = GithubSave {
         channel: StoredChannel {
             workspace_id: request.workspace_id,
@@ -108,12 +109,13 @@ fn configuration(
     request: &GithubConfigure,
     previous: Option<&ChannelConfig>,
 ) -> Result<(ChannelConfig, bool), ErrorCode> {
-    let (private_key_ref, installation, webhook, same_binding) = match previous {
+    let (private_key_ref, installation, webhook, previous_mention, same_binding) = match previous {
         Some(ChannelConfig::Github {
             app_id,
             private_key_ref,
             installation_id,
             webhook_secret_ref,
+            mention,
             repositories,
             ..
         }) => {
@@ -128,13 +130,15 @@ fn configuration(
                 Some(private_key_ref.clone()),
                 installation_id.clone(),
                 webhook_secret_ref.clone(),
+                mention.as_str(),
                 same,
             )
         }
         _ => (
             None,
-            "1".to_owned(),
+            String::new(),
             stored_credential_reference(request.channel_id),
+            "",
             false,
         ),
     };
@@ -152,7 +156,11 @@ fn configuration(
             private_key_ref,
             webhook_secret_ref: webhook,
             installation_id: installation,
-            mention: request.mention.clone(),
+            mention: request
+                .mention
+                .as_deref()
+                .unwrap_or(previous_mention)
+                .to_owned(),
             repositories: request.repositories.clone(),
             status_language: request.status_language,
         },
@@ -170,6 +178,7 @@ async fn install(
         app_id,
         private_key_ref,
         installation_id,
+        mention,
         repositories,
         ..
     } = config
@@ -196,12 +205,15 @@ async fn install(
         github.discover_installation(app_id, key, repositories),
     )
     .await
-    .map_err(|_| "githubUnavailable")??
-    .to_string();
-    if editing && *installation_id != found {
+    .map_err(|_| "githubUnavailable")??;
+    let found_id = found.id.to_string();
+    if editing && *installation_id != found_id {
         return Err("installationChanged");
     }
-    *installation_id = found;
+    *installation_id = found_id;
+    if mention.is_empty() {
+        *mention = found.app_slug;
+    }
     Ok(())
 }
 

@@ -1,7 +1,10 @@
+/** @vitest-environment jsdom */
 import type { ToolCallDetail } from "@ait/protocol/agent-types";
-import { describe, expect, it } from "vitest";
-import type { useSessionStore } from "@/stores/session-store";
-import { selectTargetAgentTitle } from "./use-target-agent-title";
+import type { DaemonClient } from "@ait/client/internal/daemon-client";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { useSessionStore, type Agent } from "@/stores/session-store";
+import { selectTargetAgentTitle, useTargetAgentTitle } from "./use-target-agent-title";
 
 type SessionStoreSnapshot = ReturnType<typeof useSessionStore.getState>;
 
@@ -41,5 +44,37 @@ describe("selectTargetAgentTitle", () => {
 
   it("shows no title for a host it has no session for, never the caller's agent", () => {
     expect(title({ agentId: "agt-1", hostId: "absent" })).toBeUndefined();
+  });
+});
+
+describe("useTargetAgentTitle", () => {
+  const SERVER_ID = "target-title-host";
+
+  function setTitle(title: string) {
+    useSessionStore
+      .getState()
+      .setAgents(SERVER_ID, new Map([["agt-1", { id: "agt-1", title } as Agent]]));
+  }
+
+  afterEach(() => {
+    useSessionStore.getState().clearSession(SERVER_ID);
+  });
+
+  it("follows the target agent's title as the session learns it", () => {
+    useSessionStore.getState().initializeSession(SERVER_ID, null as unknown as DaemonClient);
+    const { result } = renderHook(() =>
+      useTargetAgentTitle({
+        serverId: SERVER_ID,
+        toolName: "mcp__ait__agent_get",
+        detail: call({ agentId: "agt-1" }),
+      }),
+    );
+    expect(result.current).toBeUndefined();
+
+    act(() => setTitle("Write the tests"));
+    expect(result.current).toBe("Write the tests");
+
+    act(() => setTitle("Renamed"));
+    expect(result.current).toBe("Renamed");
   });
 });

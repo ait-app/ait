@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use domain::bot::notification::Notification;
+use domain::bot::review_status::ReviewStatusKey;
 use domain::bot::ticket::{TicketStatus, TicketUpdate};
 use domain::bot::{Channel, Conversation, DeliveryStatus, Turn, TurnMessage, TurnStatus};
 use domain::{BotTurnId, ChannelId, ConversationId, TicketId};
@@ -16,7 +17,7 @@ use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
 use model::workspace::worktrees::WorktreeProvisioning;
 use secrecy::SecretString;
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -32,7 +33,7 @@ use crate::ports::{Credentials, Executor};
 use crate::protocol::TicketAnswer;
 use crate::protocol::{ChannelCreate, decode};
 use crate::recall::{Origin, Read, Sight};
-use crate::state::{GithubSave, ReviewPreparation, State, StoredChannel};
+use crate::state::{GithubSave, ReviewPreparation, ReviewPublication, State, StoredChannel};
 use crate::tickets::{AssignTicket, OpenTicket, OpenedTicket, WorkerReport};
 use domain::bot::follow::Delivery;
 use domain::forge::PullSnapshot;
@@ -121,7 +122,9 @@ struct Worker {
     /// This Host's serve link, through which webhook endpoints are requested.
     center: OnceLock<Arc<dyn Center>>,
     /// Serializes admission and external provisioning of GitHub Channels.
-    github_setup: tokio::sync::Mutex<()>,
+    github_setup: Mutex<()>,
+    /// Serialize the head lookup and admission of deliveries for the same pull request.
+    github_admissions: Mutex<BTreeMap<ReviewStatusKey, Weak<Mutex<()>>>>,
     /// Pull request reads and Agent delivery for tickets that follow pull requests.
     follow: OnceLock<Ports>,
     /// Tickets the follower serves; empty while none follows anything.
@@ -259,7 +262,8 @@ impl Bots {
             imessage: ImessageOnboarding::default(),
             webhooks: hub,
             center: OnceLock::new(),
-            github_setup: tokio::sync::Mutex::new(()),
+            github_setup: Mutex::new(()),
+            github_admissions: Mutex::new(BTreeMap::new()),
             follow: OnceLock::new(),
             follows: watch::Sender::new(Vec::new()),
             image_directory,
@@ -403,6 +407,29 @@ impl Bots {
             ))))
             .await?,
         )?;
+        let verified = github::verify_webhook(
+            &channel,
+            self.0.credentials.as_ref(),
+            &request.delivery,
+            &request.signature,
+            &body,
+        )?;
+        let _admission = if let Some(key) = verified.review_key(channel.id) {
+            Some(self.lock_github_admission(key).await)
+        } else {
+            None
+        };
+        if self
+            .call(Operation::Github(Box::new(GithubOperation::DeliverySeen(
+                channel.id,
+                request.delivery.clone(),
+            ))))
+            .await?
+            == true
+        {
+            self.webhook_observed(channel.id, &request.event).await;
+            return Ok(json!({"accepted":true,"backlogged":false}));
+        }
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(45))
@@ -411,32 +438,58 @@ impl Bots {
             .map_err(|_| ErrorCode::BotIo)?;
         let event = github::webhook(
             &channel,
-            &self.0.credentials,
+            self.0.credentials.as_ref(),
             &client,
             &request.event,
-            &request.delivery,
-            &request.signature,
-            &body,
+            &verified,
         )
         .await?;
         self.webhook_observed(channel.id, &request.event).await;
         let admission = match event {
-            Some(WebhookEvent::Review(incoming)) => self.accept(*incoming).await?,
-            Some(WebhookEvent::HeadChanged { key, before, after }) => {
-                self.call(Operation::Github(Box::new(GithubOperation::HeadChanged {
-                    key,
-                    before,
-                    after,
-                })))
-                .await?;
+            Some(WebhookEvent::Review(incoming)) => {
+                self.send(Operation::Github(Box::new(GithubOperation::Admit(
+                    incoming,
+                    request.delivery,
+                ))))
+                .await?["accepted"]
+                    == true
+            }
+            Some(WebhookEvent::HeadChanged(key)) => {
+                let tracked: Option<String> = decode(
+                    self.call(Operation::Github(Box::new(GithubOperation::TrackedHead(
+                        key.clone(),
+                    ))))
+                    .await?,
+                )?;
+                if let Some(before) = tracked {
+                    let after =
+                        github::current_head(&channel, self.0.credentials.as_ref(), &client, &key)
+                            .await?;
+                    self.review_head_changed(key, before, after).await?;
+                }
                 return Ok(json!({"accepted":true}));
             }
             None => return Ok(json!({"accepted":true,"ignored":true})),
         };
         Ok(json!({
-            "accepted": matches!(admission, Admission::Accepted),
-            "backlogged": matches!(admission, Admission::Backlogged)
+            "accepted": admission,
+            "backlogged": !admission
         }))
+    }
+
+    async fn lock_github_admission(&self, key: ReviewStatusKey) -> OwnedMutexGuard<()> {
+        let mut admissions = self.0.github_admissions.lock().await;
+        let lock = admissions
+            .get(&key)
+            .and_then(Weak::upgrade)
+            .unwrap_or_else(|| {
+                admissions.retain(|_, lock| lock.strong_count() > 0);
+                let lock = Arc::new(Mutex::new(()));
+                admissions.insert(key, Arc::downgrade(&lock));
+                lock
+            });
+        drop(admissions);
+        lock.lock_owned().await
     }
 
     /// Use this Host's serve link for webhook endpoints; later attachments are ignored.
@@ -1085,6 +1138,22 @@ impl Bots {
             .await
             .map(|_| ())
     }
+    /// Record a verified change to the current pull request head.
+    pub(crate) async fn review_head_changed(
+        &self,
+        key: ReviewStatusKey,
+        before: String,
+        after: String,
+    ) -> Result<(), ErrorCode> {
+        self.call(Operation::Github(Box::new(GithubOperation::HeadChanged {
+            key,
+            before,
+            after,
+        })))
+        .await
+        .map(|_| ())
+    }
+
     /// Append `event` to the review status board of turn `turn`.
     pub(crate) async fn review_status_event(
         &self,
@@ -1093,6 +1162,18 @@ impl Bots {
     ) -> Result<(), ErrorCode> {
         self.call(Operation::Github(Box::new(GithubOperation::Event(
             turn, event,
+        ))))
+        .await
+        .map(|_| ())
+    }
+    /// Commit the acknowledged publication before the checkout is archived.
+    pub(crate) async fn review_publication(
+        &self,
+        turn: BotTurnId,
+        outcome: ReviewPublication,
+    ) -> Result<(), ErrorCode> {
+        self.send(Operation::Github(Box::new(GithubOperation::Publication(
+            turn, outcome,
         ))))
         .await
         .map(|_| ())
@@ -1469,11 +1550,15 @@ enum GithubOperation {
     CheckAdmission(String, ChannelId),
     Channel(String, ChannelId),
     Edit(String, ChannelId),
+    DeliverySeen(ChannelId, String),
+    Admit(Box<Incoming>, String),
+    Publication(BotTurnId, ReviewPublication),
     Event(BotTurnId, domain::bot::review_status::StatusEvent),
     Pending(ChannelId),
     Written(crate::state::StatusWritten),
+    TrackedHead(ReviewStatusKey),
     HeadChanged {
-        key: domain::bot::review_status::ReviewStatusKey,
+        key: ReviewStatusKey,
         before: String,
         after: String,
     },
@@ -1492,6 +1577,15 @@ fn apply_github(state: &mut State, operation: GithubOperation) -> Result<Value, 
             serde_json::to_value(state.github_channel_for_edit(&workspace, channel)?)
                 .map_err(|_| ErrorCode::BotIo)
         }
+        GithubOperation::DeliverySeen(channel, delivery) => {
+            Ok(json!(state.github_delivery_seen(channel, &delivery)))
+        }
+        GithubOperation::Admit(incoming, delivery) => {
+            state.accept_github_review(*incoming, delivery)
+        }
+        GithubOperation::Publication(turn, outcome) => state
+            .review_publication(turn, outcome)
+            .map(|()| Value::Null),
         GithubOperation::Event(turn, event) => {
             state.review_status_event(turn, event).map(|()| Value::Null)
         }
@@ -1502,10 +1596,10 @@ fn apply_github(state: &mut State, operation: GithubOperation) -> Result<Value, 
             state.review_status_written(&written);
             Ok(Value::Null)
         }
-        GithubOperation::HeadChanged { key, before, after } => {
-            state.review_head_changed(&key, &before, &after);
-            Ok(Value::Null)
-        }
+        GithubOperation::TrackedHead(key) => Ok(json!(state.tracked_review_head(&key))),
+        GithubOperation::HeadChanged { key, before, after } => state
+            .review_head_changed(&key, &before, &after)
+            .map(|()| Value::Null),
     }
 }
 
