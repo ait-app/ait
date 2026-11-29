@@ -34,6 +34,51 @@ implement Ait's v1 API. No installed or published Paseo server is used.
   `E2E_KEEP_AIT_DATA=1` preserves generated state for debugging.
 - Playwright traces and recordings may include temporary credentials and remain ignored.
 
+## New-user onboarding journey
+
+```sh
+npm run test:e2e:onboarding --workspace=@ait/mobile
+```
+
+`e2e/onboarding/onboarding-new-user.spec.ts` walks one browser, starting without storage, through
+a new user's first session: sign-up and sign-in, `aitd login` approved by that account, `aitd run`,
+the first project, workspace and prompt, a reload, a daemon stop and restart, and sign-out. It has
+its own config (`playwright.onboarding.config.ts`) because it needs Metro in console mode
+(`EXPO_PUBLIC_AIT_CONSOLE=1`) and must start without the seeded direct host of the `browser`
+project. `E2E_AITD_BIN` skips the Cargo build here too.
+
+- Real: the web client bundle in console mode, driven only through its UI, and the `aitd` binary,
+  run as [the headless daemon guide](../../../docs/operations/headless-daemon.md) describes. The
+  daemon obtains and stores its own credentials; the spec passes it `AIT_CENTER_URL`, a data
+  directory and a listen address. Its provider is the offline Codex stdio peer.
+- Stand-in: the online service, which is not in this repository. `e2e/onboarding/support/test-center.ts`
+  serves the client and the service on one loopback origin, as the service gateway does. It
+  provides `/login` and `/auth/device` (markup invented, in `pages.ts`), the `/api/v1/*` endpoints
+  the client and the daemon call, and an `ait-hub-v1` relay between the browser's access link and
+  the daemon's serve link. Each behavior cites the client or daemon code it follows.
+- `aitd login` prints the official approval URL whatever `AIT_CENTER_URL` is, so the spec opens the
+  same path on the stand-in.
+- The client comes from the development Metro behind a reverse proxy, like the other specs, not
+  from `npm run build:web-console`: the export needs a cold single-worker build. The development
+  server injects `EXPO_PUBLIC_*` when it serves a bundle, so a transform cached by an ordinary
+  Metro cannot leak the other value.
+- `E2E_ONBOARDING_METRO_PORT` reuses a console-mode Metro you started yourself.
+
+The stand-in is deliberately smaller than a real service:
+
+- State lives in memory. Tokens are unsigned and never expire early; node-session leases never
+  expire, and a second process registering the same Host is not refused as a conflict.
+- Hub links cannot be resumed: the welcome announces a zero grace period, nothing is kept for
+  replay, and a resume attempt gets `error{resume_expired}`. Frames are acknowledged one by one.
+- `hosts` is always a full snapshot with `online` or `offline`, never a delta or `reconnecting`.
+- Session windows and `credit` pass through between the two peers; the stand-in enforces neither
+  them nor the per-link session limit.
+- The only center method is `share.subscribe`, answered with no groups and no shares. Push
+  registration, account events, the agent directory, guest, peer, automation and cross-DP
+  (`redirect`) sessions are absent.
+- `bulk` is advertised because both peers require it, but bulk tickets are refused, so a download
+  would run on the main link.
+
 Relay, plugin and historical Paseo server compatibility tests have been removed. All
 remaining server launchers target Ait. The broad inherited `browser` project also contains
 UI behavior tests that still assume Paseo's mock provider, directory subscriptions,

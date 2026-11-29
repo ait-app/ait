@@ -15,7 +15,8 @@
 
 const STYLE = `
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; }
-  form, section { display: grid; gap: 0.5rem; margin: 1.5rem 0; }
+  /* Not for [hidden]: an author display rule would override the attribute. */
+  form:not([hidden]), section:not([hidden]) { display: grid; gap: 0.5rem; margin: 1.5rem 0; }
   input, button { font: inherit; padding: 0.5rem; }
   [role="alert"] { color: #b00020; }
   .fixture { color: #666; font-size: 0.85rem; }

@@ -20,7 +20,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import type { Duplex } from "node:stream";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { DEVICE_PAGE, LOGIN_PAGE } from "./pages";
 
 /** `HUB_PATH` in packages/client/src/hub/frame.ts; `endpoint(&center, "v1/hub")` in crates/relay. */
@@ -177,6 +177,11 @@ function decodeFrame(data: Buffer): { header: Record<string, unknown>; payload: 
   }
 }
 
+function toBuffer(data: RawData): Buffer {
+  if (Buffer.isBuffer(data)) return data;
+  return Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
+}
+
 function json(payload: object): Buffer {
   return Buffer.from(JSON.stringify(payload));
 }
@@ -254,7 +259,11 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
   function sendHosts(link: Link): void {
     const list = [...hosts.values()].filter((host) => host.userId === link.session.userId);
     link.hostsVersion += 1;
-    sendSequenced(link, { t: "hosts", ver: link.hostsVersion, full: true }, json({ hosts: list.map(hostEntry) }));
+    sendSequenced(
+      link,
+      { t: "hosts", ver: link.hostsVersion, full: true },
+      json({ hosts: list.map(hostEntry) }),
+    );
   }
 
   function publishHosts(userId: string): void {
@@ -277,7 +286,11 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
     const session = hubSessions.get(id);
     if (!session || (session.access !== from && session.serve !== from)) return;
     hubSessions.delete(id);
-    sendSequenced(session.access === from ? session.serve : session.access, { t: "close", s: id, code });
+    sendSequenced(session.access === from ? session.serve : session.access, {
+      t: "close",
+      s: id,
+      code,
+    });
   }
 
   function dropLink(link: Link): void {
@@ -319,7 +332,11 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
         );
         // Guest sessions (`share`) need the sharing service, which the stand-in does not have.
         if (!id || !host?.link || header.share !== undefined) {
-          sendSequenced(link, { t: "close", s: id, code: host?.link ? "unsupported" : "peer_gone" });
+          sendSequenced(link, {
+            t: "close",
+            s: id,
+            code: host?.link ? "unsupported" : "peer_gone",
+          });
           return;
         }
         hubSessions.set(id, { access: link, serve: host.link });
@@ -394,7 +411,11 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
         return;
       case "call":
         // `Calls::reply()` in crates/relay/src/hub/calls.rs: `{result}` or `{error:{code}}`.
-        sendSequenced(link, { t: "reply", id: header.id }, json({ error: { code: "unsupported" } }));
+        sendSequenced(
+          link,
+          { t: "reply", id: header.id },
+          json({ error: { code: "unsupported" } }),
+        );
         return;
       default:
         return;
@@ -438,8 +459,8 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
   function attach(socket: WebSocket, session: NodeSession | null): void {
     let link: Link | null = null;
     let ping: ReturnType<typeof setInterval> | null = null;
-    socket.on("message", (data: Buffer, binary: boolean) => {
-      const frame = binary ? decodeFrame(data) : null;
+    socket.on("message", (data: RawData, binary: boolean) => {
+      const frame = binary ? decodeFrame(toBuffer(data)) : null;
       if (!frame) {
         socket.close(1002);
         return;
@@ -478,7 +499,6 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
         host.features = features;
         host.offlineSince = null;
         ping = setInterval(() => socket.ping(), SERVE_PING_MS);
-        ping.unref();
         publishHosts(host.userId);
         return;
       }
@@ -743,7 +763,9 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
         },
       ];
     }
-    const sessionRoute = /^\/v1\/node-sessions\/([0-9a-f-]{36})(\/renew|\/hub-tickets)?$/.exec(path);
+    const sessionRoute = /^\/v1\/node-sessions\/([0-9a-f-]{36})(\/renew|\/hub-tickets)?$/.exec(
+      path,
+    );
     if (sessionRoute) {
       const session = findSession(request, sessionRoute[1]);
       if (method === "DELETE" && !sessionRoute[2]) {
@@ -868,7 +890,10 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
   }
 
   function page(response: ServerResponse, html: string): void {
-    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
     response.end(html);
   }
 
@@ -889,7 +914,9 @@ export async function startTestCenter(options: { metroPort: number }): Promise<T
         // `HttpCenter::request()` and `AccountSessionManager.http()` both read `error.code`.
         const failure =
           error instanceof HttpError ? error : new HttpError(500, "internal_error", String(error));
-        reply(response, failure.status, { error: { code: failure.code, message: failure.message } });
+        reply(response, failure.status, {
+          error: { code: failure.code, message: failure.message },
+        });
       },
     );
   });
