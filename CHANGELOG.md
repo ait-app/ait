@@ -1,6 +1,12 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.1 - 2026-11-30
+
+- Setting up a GitHub App review channel is easier. Ait discovers the App installation and the App
+  slug from the repositories you connect, so the Bot mention no longer has to be typed by hand, and
+  the first save shows the command to use in a pull request comment. The review status reports the
+  model and reasoning in use, a review follows the language of the request, and a pull request keeps
+  only the review of its latest commit.
 
 - Security hardening. Share guests can no longer replace `ait.json` or `paseo.json` in a project
   worktree, or through a padded or differently cased file name. Sandboxed worktree Agents can no
@@ -15,6 +21,9 @@
 
 - The workspace details card and the issue, pull request and context usage cards now appear above
   the desktop browser pane instead of behind the page.
+
+- The BTW window opens beside the main content column, so it no longer covers the Explorer sidebar
+  when that sidebar is docked on the right.
 
 - The Git button, its panel and the pull request panel now follow pull requests that change
   outside Ait. A pull request an agent opens from the shell, finished checks, reviews and merges
