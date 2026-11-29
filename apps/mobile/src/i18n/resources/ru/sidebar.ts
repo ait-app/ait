@@ -89,6 +89,7 @@ export const sidebar = {
     sessions: "История",
     search: "Поиск",
     schedules: "Расписания",
+    bots: "Боты",
   },
   project: {
     actions: {

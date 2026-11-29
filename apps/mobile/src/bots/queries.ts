@@ -83,6 +83,14 @@ export function isBotTurnPending(turn: BotTurn): boolean {
   return ["queued", "sending", "running", "needs_approval"].includes(turn.status);
 }
 
+/** The workspace's current Bot, or `null` when none is set up. */
+export async function fetchWorkspaceBot(
+  client: Pick<DaemonClient, "botRequest">,
+  workspaceId: string,
+): Promise<BotView | null> {
+  return (await client.botRequest("bot.get.request", { workspaceId })).bot;
+}
+
 export function useWorkspaceBot(serverId: string, workspaceId: string, enabled: boolean) {
   const client = useHostRuntimeClient(serverId);
   return useQuery({
@@ -92,7 +100,7 @@ export function useWorkspaceBot(serverId: string, workspaceId: string, enabled: 
     refetchInterval: (query) => (query.state.data === null ? 5_000 : 10_000),
     queryFn: async (): Promise<BotView | null> => {
       if (!client) throw new Error("Bot unavailable");
-      return (await client.botRequest("bot.get.request", { workspaceId })).bot;
+      return fetchWorkspaceBot(client, workspaceId);
     },
   });
 }

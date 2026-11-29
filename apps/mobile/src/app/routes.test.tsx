@@ -12,6 +12,7 @@ import LegacyHostSettingsRoute from "./h/[serverId]/settings";
 import Index from "./index";
 import NewWorkspaceRoute from "./new";
 import OpenProjectRoute from "./open-project";
+import BotsRoute from "./bots";
 import SchedulesRoute from "./schedules";
 import SessionsRoute from "./sessions";
 import SettingsSectionRoute from "./settings/[section]";
@@ -154,6 +155,7 @@ vi.mock("@/composer/editing-session", () => ({
 function screen(name: string) {
   return () => <div data-testid={`screen-${name}`} />;
 }
+vi.mock("@/screens/bots-screen", () => ({ BotsScreen: screen("bots") }));
 vi.mock("@/screens/open-project-screen", () => ({ OpenProjectScreen: screen("open-project") }));
 vi.mock("@/screens/schedules-screen", () => ({ SchedulesScreen: screen("schedules") }));
 vi.mock("@/screens/sessions-screen", () => ({ SessionsScreen: screen("sessions") }));
@@ -195,6 +197,7 @@ afterEach(cleanup);
 
 describe("screen routes", () => {
   it.each([
+    ["bots", BotsRoute],
     ["open-project", OpenProjectRoute],
     ["schedules", SchedulesRoute],
     ["sessions", SessionsRoute],

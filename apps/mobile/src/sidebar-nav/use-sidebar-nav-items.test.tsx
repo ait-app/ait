@@ -8,6 +8,7 @@ import { useSidebarNavItems } from "./use-sidebar-nav-items";
 interface Settings {
   sidebarNavItems: SidebarNavPreference[];
   theme: string;
+  experimentalFeatures?: boolean;
 }
 
 const h = vi.hoisted(() => ({
@@ -54,6 +55,17 @@ describe("useSidebarNavItems", () => {
       "schedules",
     ]);
     expect(result.current.items.every((item) => item.visible)).toBe(true);
+  });
+
+  it("lists Bots last once experimental features are on, and can hide it", () => {
+    h.settings.current = { sidebarNavItems: [], theme: "dark", experimentalFeatures: true };
+    const { result } = renderHook(() => useSidebarNavItems());
+
+    expect(order(result.current.items).at(-1)).toBe("bots");
+
+    act(() => result.current.setVisible("bots", false));
+    expect(result.current.items.at(-1)).toMatchObject({ key: "bots", visible: false });
+    expect(stored()).toContainEqual({ key: "bots", visible: false });
   });
 
   it("puts saved items first in their saved order and keeps hidden ones listed", () => {

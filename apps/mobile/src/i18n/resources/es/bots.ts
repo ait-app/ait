@@ -382,4 +382,14 @@ export const bots = {
     uncertain: "Interrupted. Reset the Bot conversation to continue.",
     cancelled: "Cancelado",
   },
+  directory: {
+    title: "Bots",
+    empty: "Aún no hay Bots",
+    emptyDescription: "Abre un espacio de trabajo y añade una pestaña de Bot para configurar uno.",
+    active: "Activo",
+    directoryMissing: "Falta el directorio",
+    open: "Abrir el Bot de {{workspace}}",
+    failed: "Espacios de trabajo que no se pudieron comprobar: {{count}}",
+    unreachable: "Hosts a los que no se pudo acceder: {{count}}",
+  },
 };

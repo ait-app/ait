@@ -639,6 +639,7 @@ describe("RootLayout startup", () => {
       view.getByTestId("protected-screens").querySelectorAll('[data-testid="stack-screen"]'),
     ).map((entry) => entry.textContent);
     expect(guarded).toContain("settings/[section]");
+    expect(guarded).toContain("bots");
     expect(guarded).not.toContain("index");
     expect(guarded).not.toContain("h/[serverId]");
     expect(view.getByTestId("protected-screens").dataset.guard).toBe("true");
@@ -646,7 +647,7 @@ describe("RootLayout startup", () => {
 });
 
 describe("RootLayout app chrome", () => {
-  it.each(["/open-project", "/new", "/sessions", "/schedules", "/shared", "/tasks"])(
+  it.each(["/open-project", "/new", "/sessions", "/schedules", "/shared", "/tasks", "/bots"])(
     "shows the sidebar chrome on %s",
     async (pathname) => {
       h.pathname.current = pathname;
