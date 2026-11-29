@@ -1167,6 +1167,106 @@ describe("WorkspaceScreen route gate", () => {
 
     expect(props<{ enabled: boolean }>("recoveryInput").enabled).toBe(false);
   });
+
+  it("asks for a host upgrade when the host cannot inspect recovery", async () => {
+    seedSession({ workspace: null });
+    h.recovery = {
+      state: { kind: "needsHostUpgrade" },
+      restore: vi.fn(),
+      retryInspection: vi.fn(),
+    };
+    router.canGoBack.mockReturnValue(true);
+    await renderScreen({ recoveryRequested: true });
+
+    expect(screen.getByText(t("workspace.route.needsHostUpgrade"))).toBeTruthy();
+    expect(screen.getByText("Studio")).toBeTruthy();
+    pressButton(t("common.actions.back"));
+    expect(router.back).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {
+      name: "the host's reason when the workspace cannot be recovered",
+      state: {
+        kind: "unavailable",
+        recovery: { kind: "unavailable", message: "Branch was deleted" },
+      },
+      message: "Branch was deleted",
+    },
+    {
+      name: "an update hint for a recovery action this client does not know",
+      state: { kind: "unsupportedAction", action: "rebuild" },
+      message: "Update Ait to recover this workspace.",
+    },
+  ])("explains $name", async ({ state, message }) => {
+    seedSession({ workspace: null });
+    h.recovery = { state, restore: vi.fn(), retryInspection: vi.fn() };
+    await renderScreen({ recoveryRequested: true });
+
+    expect(screen.getByText(t("workspace.route.recovery.unavailableTitle"))).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByTestId("workspace-recovery-action")).toBeNull();
+  });
+
+  it("offers to retry a restore that failed and shows why it failed", async () => {
+    seedSession({ workspace: null });
+    const restore = vi.fn();
+    h.recovery = {
+      state: {
+        kind: "recoverable",
+        phase: "failed",
+        error: "worktree is locked",
+        recovery: {
+          kind: "recoverable",
+          action: "restore",
+          workspaceName: "feature-login",
+          branch: "feature/login",
+        },
+      },
+      restore,
+      retryInspection: vi.fn(),
+    };
+    await renderScreen({ recoveryRequested: true });
+
+    expect(
+      screen.getByText(
+        t("workspace.route.recovery.restoreDescription", {
+          workspaceName: "feature-login",
+          branch: "feature/login",
+        }),
+      ),
+    ).toBeTruthy();
+    expect(screen.getByTestId("workspace-recovery-error").textContent).toBe("worktree is locked");
+    const action = screen.getByTestId("workspace-recovery-action");
+    expect(action.textContent).toBe(t("common.actions.retry"));
+    fireEvent.click(action);
+    expect(restore).toHaveBeenCalledOnce();
+  });
+
+  it("names the restore action for a workspace whose worktree must be rebuilt", async () => {
+    seedSession({ workspace: null });
+    h.recovery = {
+      state: {
+        kind: "recoverable",
+        phase: "ready",
+        error: null,
+        recovery: {
+          kind: "recoverable",
+          action: "restore",
+          workspaceName: "feature-login",
+          branch: "feature/login",
+        },
+      },
+      restore: vi.fn(),
+      retryInspection: vi.fn(),
+    };
+    await renderScreen({ recoveryRequested: true });
+
+    expect(screen.getByTestId("workspace-recovery-action").textContent).toBe(
+      t("workspace.route.recovery.restoreAction"),
+    );
+    expect(screen.queryByTestId("workspace-recovery-error")).toBeNull();
+  });
 });
 
 describe("WorkspaceScreen header", () => {
