@@ -22,6 +22,7 @@ import {
   type CompactExplorerSidebarHostModel,
 } from "@/components/compact-explorer-sidebar-host-state";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
+import { FloatingBoundaryProvider } from "@/components/ui/floating-boundary";
 
 interface CompactExplorerOpenGestureSurfaceProps {
   children: ReactNode;
@@ -40,10 +41,14 @@ function CompactExplorerOpenGestureSurface({
     enabled,
     onOpen: onOpenExplorer,
   });
+  // The docked Explorer sits beside this view, so floating windows keep to it.
+  const boundaryRef = useRef<View>(null);
 
   return (
     <GestureDetector gesture={explorerOpenGesture} touchAction={COMPACT_WEB_GESTURE_TOUCH_ACTION}>
-      <View style={styles.fill}>{children}</View>
+      <View ref={boundaryRef} collapsable={false} style={styles.fill}>
+        <FloatingBoundaryProvider boundaryRef={boundaryRef}>{children}</FloatingBoundaryProvider>
+      </View>
     </GestureDetector>
   );
 }

@@ -3,6 +3,7 @@ import { useWindowDimensions, type View } from "react-native";
 import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
 import { isWeb } from "@/constants/platform";
 import { useSettledKeyboardShift } from "@/keyboard/shift";
+import { useFloatingBoundaryRef } from "@/components/ui/floating-boundary";
 import { measureElement, type Rect, type Size } from "@/components/ui/menu/menu-anchor";
 import { SPACING } from "@/styles/theme";
 import type { BtwDragBounds, BtwFloatingFrame } from "@/btw/floating-drag";
@@ -23,19 +24,24 @@ const MIN_TYPING_HEIGHT = 128;
 /**
  * The window opens above its composer, hugging the right edge of the window. The composer is
  * centred in a reading column, so its own right edge sits far inside a wide layout; the window
- * edge is where a floating window is looked for. A window too narrow for the panel shrinks the
- * panel instead of pushing it outside.
+ * edge is where a floating window is looked for. A sidebar docked at that edge moves the window
+ * to the right edge of `boundary`, the content beside the sidebar, so it does not open on top of
+ * it; a composer inside that sidebar has no boundary and keeps the window edge. A window too
+ * narrow for the panel shrinks the panel instead of pushing it outside.
  */
 export function resolveBtwFloatingFrame(
   anchor: Rect,
   viewport: Viewport,
   safeTop: number,
+  boundary: Rect | null = null,
 ): BtwFloatingFrame {
   const width = Math.max(0, Math.min(MAX_WIDTH, viewport.width - EDGE * 2));
   const top = viewport.y + safeTop + EDGE;
   const bottom = Math.min(anchor.y - COMPOSER_GAP, viewport.y + viewport.height - EDGE);
+  const viewportRight = viewport.x + viewport.width;
+  const right = boundary ? Math.min(viewportRight, boundary.x + boundary.width) : viewportRight;
   return {
-    left: Math.max(viewport.x + EDGE, viewport.x + viewport.width - EDGE - width),
+    left: Math.max(viewport.x + EDGE, right - EDGE - width),
     bottom: viewport.layoutHeight - bottom,
     width,
     height: Math.max(0, Math.min(MAX_HEIGHT, bottom - top)),
@@ -72,6 +78,7 @@ export function resolveBtwNativeLayout(
   size: Size,
   insets: EdgeInsets,
   keyboardShift: number,
+  boundary: Rect | null = null,
 ) {
   const restingViewport = {
     x: insets.left,
@@ -84,7 +91,7 @@ export function resolveBtwNativeLayout(
     ...restingViewport,
     height: Math.max(0, restingViewport.height - keyboardShift),
   };
-  const docked = resolveBtwFloatingFrame(anchor, restingViewport, insets.top);
+  const docked = resolveBtwFloatingFrame(anchor, restingViewport, insets.top, boundary);
   const availableHeight = Math.max(0, viewport.height - insets.top - EDGE * 2);
   // A short gap above the main composer should still leave room to type. Let
   // the floating window overlap that composer if the keyboard leaves no other space.
@@ -119,6 +126,11 @@ function measureNativeAnchor(anchor: View): Promise<Rect> {
   });
 }
 
+/** A boundary that is not laid out yet says nothing about where the window may go. */
+function usableBoundary(rect: Rect | null): Rect | null {
+  return rect && rect.width > 0 && Number.isFinite(rect.x + rect.width) ? rect : null;
+}
+
 export function useBtwFloatingLayout(
   visible: boolean,
   anchorRef: RefObject<View | null>,
@@ -130,7 +142,12 @@ export function useBtwFloatingLayout(
   const insets = useSafeAreaInsets();
   // Remeasure the composer after its own keyboard animation settles.
   const keyboardShift = useSettledKeyboardShift();
-  const [measurement, setMeasurement] = useState<{ anchor: Rect; viewport: Viewport } | null>(null);
+  const boundaryRef = useFloatingBoundaryRef();
+  const [measurement, setMeasurement] = useState<{
+    anchor: Rect;
+    viewport: Viewport;
+    boundary: Rect | null;
+  } | null>(null);
 
   useLayoutEffect(() => {
     if (!visible) {
@@ -141,6 +158,7 @@ export function useBtwFloatingLayout(
     let generation = 0;
     let raf = 0;
     let observed: View | null = null;
+    let observedBoundary: View | null = null;
     let resize: ResizeObserver | undefined;
     let mutation: MutationObserver | undefined;
     const ancestors = new Set<Element>();
@@ -151,7 +169,12 @@ export function useBtwFloatingLayout(
     const update = () => {
       const anchor = anchorRef.current;
       if (!anchor) return;
-      if (isWeb && anchor !== observed && anchor instanceof HTMLElement) {
+      const boundary = boundaryRef?.current ?? null;
+      if (
+        isWeb &&
+        (anchor !== observed || boundary !== observedBoundary) &&
+        anchor instanceof HTMLElement
+      ) {
         resize?.disconnect();
         mutation?.disconnect();
         ancestors.clear();
@@ -163,7 +186,10 @@ export function useBtwFloatingLayout(
           resize?.observe(element);
           mutation?.observe(element, { attributes: true, attributeFilter: ["style", "class"] });
         }
+        // Usually an ancestor already; a composer drawn through a portal is not under it.
+        if (boundary instanceof HTMLElement) resize?.observe(boundary);
         observed = anchor;
+        observedBoundary = boundary;
       }
       const current = ++generation;
       const visual = isWeb ? window.visualViewport : null;
@@ -175,16 +201,20 @@ export function useBtwFloatingLayout(
         layoutHeight: height,
       };
       const measure = isWeb ? measureElement : measureNativeAnchor;
-      void measure(anchor).then((rect) => {
-        if (disposed || current !== generation) return;
-        if (!Number.isFinite(rect.y)) return;
-        setMeasurement({ anchor: rect, viewport });
-      });
+      void Promise.all([measure(anchor), boundary ? measure(boundary) : null]).then(
+        ([rect, bounds]) => {
+          if (disposed || current !== generation) return;
+          if (!Number.isFinite(rect.y)) return;
+          setMeasurement({ anchor: rect, viewport, boundary: usableBoundary(bounds) });
+        },
+      );
     };
     const onScroll = (event: Event) => {
       if (!(event.target instanceof Element) || ancestors.has(event.target)) schedule();
     };
-    update();
+    // A window already open when its boundary mounts runs this effect before the boundary's ref
+    // is attached. Placing it now would draw one frame on top of the sidebar, so wait a frame.
+    if (!boundaryRef || boundaryRef.current) update();
     schedule();
     if (isWeb) {
       window.addEventListener("resize", schedule);
@@ -205,16 +235,25 @@ export function useBtwFloatingLayout(
         window.visualViewport?.removeEventListener("scroll", schedule);
       }
     };
-  }, [visible, anchorRef, anchorLayoutVersion, width, height, keyboardShift, modalSize]);
+  }, [
+    visible,
+    anchorRef,
+    boundaryRef,
+    anchorLayoutVersion,
+    width,
+    height,
+    keyboardShift,
+    modalSize,
+  ]);
 
   if (!measurement || (!isWeb && !modalSize)) {
     return { frame: null, dragBounds: null, layoutHeight: 0 };
   }
-  const { anchor, viewport } = measurement;
+  const { anchor, viewport, boundary } = measurement;
   if (modalSize) {
-    return resolveBtwNativeLayout(anchor, modalSize, insets, keyboardLayoutShift);
+    return resolveBtwNativeLayout(anchor, modalSize, insets, keyboardLayoutShift, boundary);
   }
-  const frame = resolveBtwFloatingFrame(anchor, viewport, insets.top);
+  const frame = resolveBtwFloatingFrame(anchor, viewport, insets.top, boundary);
   return {
     frame,
     dragBounds: resolveBtwDragBounds(viewport, insets.top, frame),
