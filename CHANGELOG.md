@@ -6,6 +6,9 @@
   of the sidebar opens a page listing the workspaces that have a Bot across all connected hosts,
   with each Bot's state and model. Select one to open that workspace on its Bot tab.
 
+- The workspace details card and the issue, pull request and context usage cards now appear above
+  the desktop browser pane instead of behind the page.
+
 ## 0.3.0 - 2026-11-28
 
 - Bot can review pull requests through a GitHub App. Bind one GitHub App installation to several

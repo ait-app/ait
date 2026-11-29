@@ -25,10 +25,6 @@ vi.mock("@/constants/platform", async (importOriginal) => ({
   isWeb: true,
 }));
 vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => card.compact }));
-vi.mock("@gorhom/portal", () => ({
-  Portal: ({ children }: React.PropsWithChildren) => children,
-}));
-vi.mock("@gorhom/bottom-sheet", () => ({ useBottomSheetModalInternal: () => null }));
 vi.mock("@/hooks/use-hover-safe-zone", () => ({ useHoverSafeZone: () => undefined }));
 vi.mock("@/components/ui/menu/menu-anchor", () => ({
   measureElement: () => new Promise<Rect>((resolve) => (card.measured = resolve)),

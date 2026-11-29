@@ -31,8 +31,6 @@ import type {
   StyleProp,
   ViewStyle,
 } from "react-native";
-import { Portal } from "@gorhom/portal";
-import { useBottomSheetModalInternal } from "@gorhom/bottom-sheet";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { PrHint } from "@/git/use-pr-status-query";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -41,6 +39,8 @@ import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { useHoverSafeZone } from "@/hooks/use-hover-safe-zone";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { FloatingSurface } from "@/components/ui/floating";
+import { HoverCardPortal } from "@/components/ui/hover-card";
+import { useOverlayLayer } from "@/lib/overlay-root";
 import { isWeb } from "@/constants/platform";
 import { useHosts } from "@/runtime/host-runtime";
 import {
@@ -182,14 +182,18 @@ function WorkspaceHoverCardDesktop({
     };
   }, [clearGraceTimer]);
 
+  // The card is the row's sibling, not its child: React reports the pointer entering and leaving
+  // by its own tree, so a card portaled from inside the row would count as part of the row.
   return (
-    <View
-      ref={triggerRef}
-      collapsable={false}
-      onPointerEnter={handleTriggerEnter}
-      onPointerLeave={handleTriggerLeave}
-    >
-      {children}
+    <>
+      <View
+        ref={triggerRef}
+        collapsable={false}
+        onPointerEnter={handleTriggerEnter}
+        onPointerLeave={handleTriggerLeave}
+      >
+        {children}
+      </View>
       {open ? (
         <WorkspaceHoverCardContent
           workspace={workspace}
@@ -197,7 +201,7 @@ function WorkspaceHoverCardDesktop({
           contentRef={contentRef}
         />
       ) : null}
-    </View>
+    </>
   );
 }
 
@@ -212,7 +216,7 @@ function WorkspaceHoverCardContent({
 }): ReactElement | null {
   const { t } = useTranslation();
   const { prHint } = workspace;
-  const bottomSheetInternal = useBottomSheetModalInternal(true);
+  const layer = useOverlayLayer("floating");
   const [triggerRect, setTriggerRect] = useState<Rect | null>(null);
   const [contentSize, setContentSize] = useState<{ width: number; height: number } | null>(null);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
@@ -265,67 +269,61 @@ function WorkspaceHoverCardContent({
   );
 
   return (
-    <Portal hostName={bottomSheetInternal?.hostName}>
-      <View pointerEvents="box-none" style={styles.portalOverlay}>
-        <FloatingSurface
-          ref={contentRef}
-          entering={FadeIn.duration(80)}
-          exiting={FadeOut.duration(80)}
-          collapsable={false}
-          onLayout={handleLayout}
-          accessibilityRole="menu"
-          accessibilityLabel={t("workspace.hoverCard.scriptsAccessibility")}
-          testID="workspace-hover-card"
-          style={styles.card}
-          frameStyle={frameStyle}
-        >
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle} testID="hover-card-workspace-name">
-              {workspace.name}
-            </Text>
+    <HoverCardPortal layer={layer}>
+      <FloatingSurface
+        ref={contentRef}
+        entering={FadeIn.duration(80)}
+        exiting={FadeOut.duration(80)}
+        collapsable={false}
+        onLayout={handleLayout}
+        accessibilityRole="menu"
+        accessibilityLabel={t("workspace.hoverCard.scriptsAccessibility")}
+        testID="workspace-hover-card"
+        style={styles.card}
+        frameStyle={frameStyle}
+      >
+        <View style={styles.cardHeader}>
+          <Text style={styles.cardTitle} testID="hover-card-workspace-name">
+            {workspace.name}
+          </Text>
+        </View>
+        {prHint ? <PrBadge hint={prHint} style={styles.cardInfoRow} /> : null}
+        {workspace.diffStat ? (
+          <View style={styles.cardInfoRow}>
+            <ThemedFileDiff size={12} uniProps={mutedIconColorMapping} />
+            <DiffStat
+              additions={workspace.diffStat.additions}
+              deletions={workspace.diffStat.deletions}
+            />
           </View>
-          {prHint ? <PrBadge hint={prHint} style={styles.cardInfoRow} /> : null}
-          {workspace.diffStat ? (
-            <View style={styles.cardInfoRow}>
-              <ThemedFileDiff size={12} uniProps={mutedIconColorMapping} />
-              <DiffStat
-                additions={workspace.diffStat.additions}
-                deletions={workspace.diffStat.deletions}
-              />
-            </View>
-          ) : null}
-          <HostRow serverId={workspace.serverId} />
-          {workspace.currentBranch ? (
-            <CopyableInfoRow
-              icon={ThemedGitBranch}
-              value={workspace.currentBranch}
-              copyValue={workspace.currentBranch}
-              copyLabel={t("workspace.hoverCard.copyBranchName")}
-              testID="hover-card-workspace-branch"
-            />
-          ) : null}
-          {workspace.workspaceDirectoryLabel ? (
-            <CopyableInfoRow
-              icon={ThemedFolder}
-              value={workspace.workspaceDirectoryLabel}
-              copyValue={workspace.workspaceDirectory}
-              copyLabel={t("workspace.hoverCard.copyPath")}
-              testID="hover-card-workspace-cwd"
-            />
-          ) : null}
-          {prHint?.checks && prHint.checks.length > 0 ? (
-            <>
-              <View style={styles.separator} />
-              <ChecksSummaryPressable
-                checks={prHint.checks}
-                url={prHint.url}
-                forge={prHint.forge}
-              />
-            </>
-          ) : null}
-        </FloatingSurface>
-      </View>
-    </Portal>
+        ) : null}
+        <HostRow serverId={workspace.serverId} />
+        {workspace.currentBranch ? (
+          <CopyableInfoRow
+            icon={ThemedGitBranch}
+            value={workspace.currentBranch}
+            copyValue={workspace.currentBranch}
+            copyLabel={t("workspace.hoverCard.copyBranchName")}
+            testID="hover-card-workspace-branch"
+          />
+        ) : null}
+        {workspace.workspaceDirectoryLabel ? (
+          <CopyableInfoRow
+            icon={ThemedFolder}
+            value={workspace.workspaceDirectoryLabel}
+            copyValue={workspace.workspaceDirectory}
+            copyLabel={t("workspace.hoverCard.copyPath")}
+            testID="hover-card-workspace-cwd"
+          />
+        ) : null}
+        {prHint?.checks && prHint.checks.length > 0 ? (
+          <>
+            <View style={styles.separator} />
+            <ChecksSummaryPressable checks={prHint.checks} url={prHint.url} forge={prHint.forge} />
+          </>
+        ) : null}
+      </FloatingSurface>
+    </HoverCardPortal>
   );
 }
 
@@ -638,14 +636,6 @@ const prBadgeStyles = StyleSheet.create((theme) => ({
 }));
 
 const styles = StyleSheet.create((theme) => ({
-  portalOverlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    zIndex: 1000,
-  },
   card: {
     backgroundColor: theme.colors.surface1,
     borderWidth: 1,

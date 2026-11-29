@@ -10,12 +10,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { Dimensions, View, type Role, type StyleProp, type ViewStyle } from "react-native";
 import { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
-import { Portal } from "@gorhom/portal";
-import { useBottomSheetModalInternal } from "@gorhom/bottom-sheet";
 import {
+  getOverlayRoot,
   OverlayLayerProvider,
   useOverlayLayer,
   useWebOverlayRegistration,
@@ -352,6 +352,39 @@ interface HoverCardContentProps {
   children: ReactNode;
 }
 
+function stopPropagation(event: { stopPropagation: () => void }): void {
+  event.stopPropagation();
+}
+
+// A React portal still bubbles events to the trigger's ancestors, and on web a press arrives as a
+// click. The card is its own surface: pressing it must not press the row, message or disclosure
+// its trigger happens to sit in.
+const cardPressBoundary = { onClick: stopPropagation, onContextMenu: stopPropagation };
+
+/**
+ * Where an open hover card is drawn. Hover cards exist only on web, and there the overlay root is
+ * the one plane above the Workspace browser: the app's own tree, portal hosts included, paints
+ * below the browser, so a card that reaches into the browser pane would be hidden by the page.
+ */
+export function HoverCardPortal({
+  layer,
+  children,
+}: {
+  layer: number;
+  children: ReactNode;
+}): ReactElement {
+  return createPortal(
+    <View
+      {...cardPressBoundary}
+      pointerEvents="box-none"
+      style={[styles.portalOverlay, { zIndex: layer }]}
+    >
+      {children}
+    </View>,
+    getOverlayRoot(),
+  );
+}
+
 export function HoverCardContent(props: HoverCardContentProps): ReactElement | null {
   const ctx = useContext(HoverCardContext);
   if (!ctx?.open) return null;
@@ -382,7 +415,6 @@ function HoverCardSurface({
   triggerRef: RefObject<View | null>;
   contentRef: RefObject<View | null>;
 }): ReactElement {
-  const bottomSheetInternal = useBottomSheetModalInternal(true);
   const [triggerRect, setTriggerRect] = useState<Rect | null>(null);
   const [contentSize, setContentSize] = useState<Size | null>(null);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
@@ -432,24 +464,22 @@ function HoverCardSurface({
   const surfaceStyle = useMemo(() => [styles.surface, style], [style]);
 
   return (
-    <Portal hostName={bottomSheetInternal?.hostName}>
-      <View pointerEvents="box-none" style={[styles.portalOverlay, { zIndex: layer }]}>
-        <FloatingSurface
-          ref={contentRef}
-          entering={FadeIn.duration(80)}
-          exiting={FadeOut.duration(80)}
-          collapsable={false}
-          onLayout={handleLayout}
-          role={role}
-          accessibilityLabel={accessibilityLabel}
-          testID={testID}
-          style={surfaceStyle}
-          frameStyle={frameStyle}
-        >
-          {children}
-        </FloatingSurface>
-      </View>
-    </Portal>
+    <HoverCardPortal layer={layer}>
+      <FloatingSurface
+        ref={contentRef}
+        entering={FadeIn.duration(80)}
+        exiting={FadeOut.duration(80)}
+        collapsable={false}
+        onLayout={handleLayout}
+        role={role}
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
+        style={surfaceStyle}
+        frameStyle={frameStyle}
+      >
+        {children}
+      </FloatingSurface>
+    </HoverCardPortal>
   );
 }
 
@@ -460,7 +490,6 @@ const styles = StyleSheet.create((theme) => ({
     right: 0,
     bottom: 0,
     left: 0,
-    zIndex: 1000,
   },
   surface: {
     backgroundColor: theme.colors.popover,
