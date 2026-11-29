@@ -51,6 +51,20 @@ fn throttles_each_checkout_independently_and_forgets_old_reads() {
     assert_eq!(throttle.take_due(after), vec!["a".to_owned()]);
 }
 
+#[test]
+fn an_urgent_request_is_due_at_once_and_delays_the_next_ordinary_one() {
+    let start = Instant::now();
+    let mut throttle = Throttle::default();
+    throttle.request("a".to_owned(), start);
+    assert_eq!(throttle.take_due(start), vec!["a".to_owned()]);
+    let later = start + Duration::from_secs(10);
+    throttle.request("a".to_owned(), later);
+    throttle.request_now("a".to_owned(), later);
+    assert_eq!(throttle.take_due(later), vec!["a".to_owned()]);
+    throttle.request("a".to_owned(), later);
+    assert_eq!(throttle.next_due(), Some(later + MIN_INTERVAL));
+}
+
 #[derive(Debug, Default)]
 struct Registry(Mutex<BTreeMap<String, PersistedAgentRuntimeRecord>>);
 
@@ -139,6 +153,7 @@ struct Harness {
     runtime: Arc<Runtime>,
     events: SessionEvents,
     backend: Arc<Backend>,
+    changes: CheckoutChanges,
     updates: Arc<Mutex<Vec<Value>>>,
     _connection: model::session::SessionConnection,
     _subscription: model::session::SessionSubscription,
@@ -176,13 +191,16 @@ impl Harness {
             .unwrap();
         subscription.activate().unwrap();
         let backend = Arc::new(Backend::default());
+        let changes = CheckoutChanges::default();
         let _source = GitFetch::new(backend.clone())
             .with_agent_turns(Arc::new(registry))
+            .with_checkout_changes(changes.clone())
             .start(&runtime, events.clone());
         Self {
             runtime,
             events,
             backend,
+            changes,
             updates,
             _connection: connection,
             _subscription: subscription,
@@ -297,4 +315,70 @@ async fn does_not_republish_an_unchanged_status() {
     harness.turn_end("agent", "finished");
     wait_for(|| harness.reads() == 3 && harness.updates().len() == 2).await;
     assert_eq!(harness.updates()[1]["isDirty"], true);
+}
+
+/// The payload a reporter encodes; the publisher nests it without reading it.
+fn pull_request(number: u64) -> Value {
+    json!({"cwd": "/work/feature", "status": {"number": number}})
+}
+
+#[tokio::test(start_paused = true)]
+async fn publishes_a_reported_pull_request_with_the_status_read() {
+    let harness = Harness::new(Registry::default());
+    harness
+        .changes
+        .pull_request("/work/feature", pull_request(7));
+    wait_for(|| harness.updates().len() == 1).await;
+    let update = &harness.updates()[0];
+    assert_eq!(update["cwd"], "/work/feature");
+    assert_eq!(update["isDirty"], false);
+    assert_eq!(update["prStatus"], pull_request(7));
+}
+
+#[tokio::test(start_paused = true)]
+async fn reads_a_reported_pull_request_at_once_and_makes_later_local_changes_wait() {
+    let registry = Registry::default();
+    registry.add("agent", "/work/feature");
+    let harness = Harness::new(registry);
+    harness.turn_end("agent", "finished");
+    wait_for(|| harness.updates().len() == 1).await;
+    assert!(harness.updates()[0].get("prStatus").is_none());
+    tokio::time::advance(Duration::from_secs(10)).await;
+    harness
+        .changes
+        .pull_request("/work/feature", pull_request(7));
+    wait_for(|| harness.updates().len() == 2).await;
+    assert_eq!(harness.reads(), 2);
+    assert_eq!(harness.updates()[1]["prStatus"]["status"]["number"], 7);
+
+    harness.backend.dirty.store(true, Ordering::SeqCst);
+    harness.changes.local("/work/feature");
+    tokio::time::advance(Duration::from_secs(59)).await;
+    settle().await;
+    assert_eq!(harness.reads(), 2);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    wait_for(|| harness.updates().len() == 3).await;
+    assert_eq!(harness.reads(), 3);
+    assert_eq!(harness.updates()[2]["isDirty"], true);
+}
+
+#[tokio::test(start_paused = true)]
+async fn publishes_a_changed_status_without_repeating_an_unchanged_pull_request() {
+    let harness = Harness::new(Registry::default());
+    harness
+        .changes
+        .pull_request("/work/feature", pull_request(7));
+    wait_for(|| harness.updates().len() == 1).await;
+    tokio::time::advance(MIN_INTERVAL).await;
+    harness
+        .changes
+        .pull_request("/work/feature", pull_request(7));
+    wait_for(|| harness.reads() == 2).await;
+    // Reads run one after another, so the next update proves the second read published none.
+    harness.backend.dirty.store(true, Ordering::SeqCst);
+    tokio::time::advance(MIN_INTERVAL).await;
+    harness.changes.local("/work/feature");
+    wait_for(|| harness.reads() == 3 && harness.updates().len() == 2).await;
+    assert_eq!(harness.updates()[1]["isDirty"], true);
+    assert!(harness.updates()[1].get("prStatus").is_none());
 }

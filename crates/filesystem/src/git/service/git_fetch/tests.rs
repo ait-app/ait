@@ -330,8 +330,8 @@ async fn repeated_fetch_failures_keep_runtime_ready_and_foreground_jobs_availabl
     harness.stop().await;
 }
 
-#[test]
-fn shared_publisher_suppresses_only_the_last_snapshot_of_each_path() {
+/// A publisher with the status events it publishes, as one subscribed connection receives them.
+fn publisher() -> (StatusPublisher, Arc<Mutex<Vec<Value>>>, impl Sized + use<>) {
     let events = SessionEvents::default();
     let connection = events.connect();
     let updates = Arc::new(Mutex::new(Vec::new()));
@@ -342,7 +342,9 @@ fn shared_publisher_suppresses_only_the_last_snapshot_of_each_path() {
                 events: vec!["checkout_status_update".to_owned()],
                 notifications: false,
             },
-            Arc::new(move |_, payload| {
+            Arc::new(move |_, mut payload: Value| {
+                // Delivery adds the subscription; the tests compare what was published.
+                payload.as_object_mut().unwrap().remove("subscriptionId");
                 captured.lock().unwrap().push(payload);
                 Ok(())
             }),
@@ -352,16 +354,80 @@ fn shared_publisher_suppresses_only_the_last_snapshot_of_each_path() {
     let publisher = StatusPublisher {
         events,
         published: Arc::default(),
+        reads: Arc::default(),
     };
+    (publisher, updates, (connection, subscription))
+}
+
+/// Publish `status` for the path `feature` as the result of a read that starts now.
+fn publish_now(publisher: &StatusPublisher, status: &Value) {
+    let read = publisher.begin();
+    publisher.publish("feature".to_owned(), read, Some(status.clone()), None);
+}
+
+#[test]
+fn shared_publisher_suppresses_only_the_last_snapshot_of_each_path() {
+    let (publisher, updates, _subscribed) = publisher();
     let dirty = serde_json::json!({"cwd": "feature", "isDirty": true});
     let clean = serde_json::json!({"cwd": "feature", "isDirty": false});
     // A fetch read, a turn-end read, then the fetch reading the first state again.
-    publisher.publish("feature".to_owned(), dirty.clone());
-    publisher.publish("feature".to_owned(), clean);
-    publisher.publish("feature".to_owned(), dirty.clone());
-    publisher.publish("feature".to_owned(), dirty.clone());
+    publish_now(&publisher, &dirty);
+    publish_now(&publisher, &clean);
+    publish_now(&publisher, &dirty);
+    publish_now(&publisher, &dirty);
     assert_eq!(updates.lock().unwrap().len(), 3);
     publisher.forget("feature");
-    publisher.publish("feature".to_owned(), dirty);
+    publish_now(&publisher, &dirty);
     assert_eq!(updates.lock().unwrap().len(), 4);
+}
+
+#[test]
+fn a_read_that_started_earlier_does_not_publish_over_a_later_one() {
+    let (publisher, updates, _subscribed) = publisher();
+    let old = serde_json::json!({"cwd": "feature", "isDirty": false});
+    let new = serde_json::json!({"cwd": "feature", "isDirty": true});
+    let slow = publisher.begin();
+    publish_now(&publisher, &new);
+    publisher.publish("feature".to_owned(), slow, Some(old.clone()), None);
+    assert_eq!(*updates.lock().unwrap(), vec![new.clone()]);
+
+    // Its pull request is still news, and travels with the newer status.
+    let pull_request = serde_json::json!({"status": {"number": 7}});
+    publisher.publish(
+        "feature".to_owned(),
+        slow,
+        Some(old),
+        Some(pull_request.clone()),
+    );
+    let carried = serde_json::json!({"cwd": "feature", "isDirty": true, "prStatus": pull_request});
+    assert_eq!(updates.lock().unwrap()[1], carried);
+}
+
+#[test]
+fn a_failed_read_publishes_its_pull_request_over_the_last_status_or_nothing() {
+    let (publisher, updates, _subscribed) = publisher();
+    let pull_request = serde_json::json!({"status": {"number": 7}});
+    let failed = publisher.begin();
+    publisher.publish(
+        "feature".to_owned(),
+        failed,
+        None,
+        Some(pull_request.clone()),
+    );
+    assert!(
+        updates.lock().unwrap().is_empty(),
+        "no status was ever read"
+    );
+
+    let status = serde_json::json!({"cwd": "feature", "isDirty": false});
+    publish_now(&publisher, &status);
+    let failed = publisher.begin();
+    publisher.publish(
+        "feature".to_owned(),
+        failed,
+        None,
+        Some(pull_request.clone()),
+    );
+    let carried = serde_json::json!({"cwd": "feature", "isDirty": false, "prStatus": pull_request});
+    assert_eq!(*updates.lock().unwrap(), vec![status, carried]);
 }

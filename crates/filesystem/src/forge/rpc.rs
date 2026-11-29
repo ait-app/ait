@@ -184,17 +184,7 @@ fn status(forge: &Forge, request: &protocol::ForgePathRequest) -> Result<Value, 
     let result = forge.current_pull_request_status(&request.cwd);
     match result {
         Ok(read) => encode(
-            protocol::PullRequestStatusResult {
-                cwd: request.cwd.clone(),
-                status: read.status.map(protocol_status),
-                github_features_enabled: matches!(
-                    read.auth_state,
-                    port::ForgeAuthState::Authenticated | port::ForgeAuthState::Error
-                ),
-                auth_state: Some(protocol_auth_state(read.auth_state)),
-                forge: read.forge,
-                error: None,
-            },
+            pull_request_status_result(&request.cwd, read),
             ErrorCode::ProjectIo,
         ),
         Err(error) => {
@@ -216,6 +206,38 @@ fn status(forge: &Forge, request: &protocol::ForgePathRequest) -> Result<Value, 
                 ErrorCode::ProjectIo,
             )
         }
+    }
+}
+
+/// The `prStatus` payload that a checkout status event carries for a successful current pull
+/// request `read` of `cwd`. Clients validate it with the schema of the correlated status
+/// response, so it has the empty request id of an unsolicited message.
+pub(crate) fn pull_request_status_event(
+    cwd: &str,
+    read: port::PullRequestStatusRead,
+) -> Option<Value> {
+    let mut payload = serde_json::to_value(pull_request_status_result(cwd, read)).ok()?;
+    payload
+        .as_object_mut()?
+        .insert("requestId".to_owned(), Value::String(String::new()));
+    Some(payload)
+}
+
+/// The status payload of a successful current pull request `read` for `cwd`.
+fn pull_request_status_result(
+    cwd: &str,
+    read: port::PullRequestStatusRead,
+) -> protocol::PullRequestStatusResult {
+    protocol::PullRequestStatusResult {
+        cwd: cwd.to_owned(),
+        status: read.status.map(protocol_status),
+        github_features_enabled: matches!(
+            read.auth_state,
+            port::ForgeAuthState::Authenticated | port::ForgeAuthState::Error
+        ),
+        auth_state: Some(protocol_auth_state(read.auth_state)),
+        forge: read.forge,
+        error: None,
     }
 }
 

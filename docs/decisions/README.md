@@ -91,6 +91,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 工作区、文件与 Git
 
+- [ADR-324：Workspace 运行时缓存的变化触发 checkout 状态推送，并携带 PR 状态](workspace/adr-324-checkout-status-push-from-runtime-cache.md)
 - [ADR-304：Git 控制合并为一个始终可按的主按钮与分组面板，分叉用 rebase 修复](workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)
 - [ADR-297：记事本是数据目录下的 Markdown 文件，由文件编辑器打开](workspace/adr-297-notepad-file-in-data-directory.md)
 - [ADR-296：每个 Workspace 一份由 daemon 保存的记事本](workspace/adr-296-workspace-notepad.md)（经 [ADR-297](workspace/adr-297-notepad-file-in-data-directory.md) 修订）
@@ -99,7 +100,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-230：归档 Worktree 时运行 teardown](workspace/adr-230-worktree-teardown.md)
 - [ADR-229：Workspace 脚本运行记录、输出与参数](workspace/adr-229-workspace-script-runs.md)
 - [ADR-223：Linux 沙箱化 Worktree](workspace/adr-223-linux-worktree-sandbox.md)（经 [ADR-248](providers/adr-248-omp-paseo-native-rpc.md)、[ADR-311](providers/adr-311-antigravity-worktree-sandbox.md) 修订）
-- [ADR-217：事件驱动的 Workspace 运行时事实与低能耗 Git 读取](workspace/adr-217-event-driven-workspace-runtime.md)
+- [ADR-217：事件驱动的 Workspace 运行时事实与低能耗 Git 读取](workspace/adr-217-event-driven-workspace-runtime.md)（经 [ADR-324](workspace/adr-324-checkout-status-push-from-runtime-cache.md) 修订）
 - [ADR-215：沙箱化 Worktree 隔离级别](workspace/adr-215-sandboxed-worktree-isolation.md)（经 [ADR-223](workspace/adr-223-linux-worktree-sandbox.md)、[ADR-248](providers/adr-248-omp-paseo-native-rpc.md)、[ADR-311](providers/adr-311-antigravity-worktree-sandbox.md) 修订）
 - [ADR-168：Setup 全局摘要与面板日志订阅分离](workspace/adr-168-scoped-setup-observation.md)
 - [ADR-146：Workspace 重置清除变更请求关联](workspace/adr-146-reset-workspace-change-request-association.md)
@@ -117,7 +118,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-082：Workspace 可空字段使用单级 Option](workspace/adr-082-canonical-nullable-workspace-fields.md)
 - [ADR-081：由状态变更唤醒 Workspace 与 Agent 目录订阅](workspace/adr-081-directory-change-push.md)（经 [ADR-126](workspace/adr-126-workspace-target-read.md)、[ADR-156](clients/adr-156-setup-and-activity-events.md)、[ADR-210](providers/adr-210-committed-runtime-read-snapshots.md) 修订）
 - [ADR-071：在 Rust checkout adapter 生成 Diff 语法 token](workspace/adr-071-checkout-diff-syntax-highlighting.md)
-- [ADR-069：活跃工作区的后台 Git fetch](workspace/adr-069-background-git-fetch.md)（经 [ADR-083](workspace/adr-083-reset-workspace-to-origin-default.md)、[ADR-104](workspace/adr-104-filesystem-model-collaboration.md) 修订）
+- [ADR-069：活跃工作区的后台 Git fetch](workspace/adr-069-background-git-fetch.md)（经 [ADR-083](workspace/adr-083-reset-workspace-to-origin-default.md)、[ADR-104](workspace/adr-104-filesystem-model-collaboration.md)、[ADR-324](workspace/adr-324-checkout-status-push-from-runtime-cache.md) 修订）
 - [ADR-068：Workspace 侧边栏运行时摘要](workspace/adr-068-workspace-runtime-summaries.md)（经 [ADR-104](workspace/adr-104-filesystem-model-collaboration.md)、[ADR-113](workspace/adr-113-filesystem-capability-groups.md)、[ADR-217](workspace/adr-217-event-driven-workspace-runtime.md) 修订）
 - [ADR-066：通过 glab 支持 GitLab Forge](workspace/adr-066-gitlab-forge.md)（经 [ADR-287](bot/adr-287-ticket-pull-request-follow-and-answers.md) 修订）
 - [ADR-065：Paseo 目录、时间线与会话 API 兼容行为](workspace/adr-065-paseo-directory-and-timeline-projections.md)（经 [ADR-082](workspace/adr-082-canonical-nullable-workspace-fields.md) 修订）

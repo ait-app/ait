@@ -1,8 +1,10 @@
 //! Repository-wide remote refreshes owned by active workspace directory observations, and
-//! local checkout status reads after Agent turns end.
+//! local checkout status reads after Agent turns end or the Workspace runtime cache reports a
+//! change.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -18,7 +20,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::git::ports::git_fetch::{GitFetchError, GitFetchRuntime};
 
-mod turn_end;
+pub mod changes;
+mod local_status;
 
 const FETCH_INTERVAL: Duration = Duration::from_secs(180);
 
@@ -27,21 +30,32 @@ const FETCH_INTERVAL: Duration = Duration::from_secs(180);
 pub struct GitFetch {
     backend: Arc<dyn GitFetchRuntime>,
     agents: Option<Arc<dyn AgentRuntimeRegistry>>,
+    changes: Option<changes::CheckoutChanges>,
 }
 
-/// Publishes checkout status snapshots, suppressing any equal to the last one published for
+/// Publishes checkout status snapshots, suppressing any that repeat what was last published for
 /// the same path, whichever background read produced it.
 #[derive(Debug, Clone)]
 struct StatusPublisher {
     events: SessionEvents,
-    published: Arc<Mutex<BTreeMap<String, serde_json::Value>>>,
+    published: Arc<Mutex<BTreeMap<String, Published>>>,
+    reads: Arc<AtomicU64>,
+}
+
+/// What clients were last told about one path.
+#[derive(Debug, Default)]
+struct Published {
+    /// The number of the read that produced `status`.
+    read: u64,
+    status: serde_json::Value,
+    pull_request: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default)]
 struct Observers {
     paths: RwLock<BTreeMap<u64, BTreeSet<String>>>,
     changed: Notify,
-    next_id: std::sync::atomic::AtomicU64,
+    next_id: AtomicU64,
 }
 
 #[derive(Debug)]
@@ -73,6 +87,7 @@ impl GitFetch {
         Self {
             backend,
             agents: None,
+            changes: None,
         }
     }
 
@@ -81,6 +96,15 @@ impl GitFetch {
     #[must_use]
     pub fn with_agent_turns(mut self, agents: Arc<dyn AgentRuntimeRegistry>) -> Self {
         self.agents = Some(agents);
+        self
+    }
+
+    /// Also read the local status of each checkout reported through `changes`: at once for a
+    /// reported pull request, which is published with it, and otherwise at most once a minute
+    /// per checkout.
+    #[must_use]
+    pub fn with_checkout_changes(mut self, changes: changes::CheckoutChanges) -> Self {
+        self.changes = Some(changes);
         self
     }
 
@@ -95,22 +119,25 @@ impl GitFetch {
         let observers = Arc::new(Observers::default());
         let source = Arc::new(Source(observers.clone()));
         // Subscribe before admission so no turn that ends during start-up is missed.
-        let turn_ends = self
-            .agents
-            .map(|agents| (agents, events.subscribe_committed_attention()));
+        let sources = local_status::Sources {
+            turns: self
+                .agents
+                .map(|agents| (events.subscribe_committed_attention(), agents)),
+            changes: self.changes,
+        };
         let publisher = StatusPublisher {
             events,
             published: Arc::default(),
+            reads: Arc::default(),
         };
         let admission = runtime
             .admission
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !runtime.cancellation.is_cancelled() {
-            if let Some((agents, attention)) = turn_ends {
-                runtime.tasks.spawn(turn_end::refresh_after_turns(
-                    attention,
-                    agents,
+            if sources.turns.is_some() || sources.changes.is_some() {
+                runtime.tasks.spawn(local_status::publish_on_request(
+                    sources,
                     self.backend.clone(),
                     publisher.clone(),
                     runtime.cancellation.clone(),
@@ -129,17 +156,54 @@ impl GitFetch {
 }
 
 impl StatusPublisher {
-    /// Publish `snapshot` for `path` unless it equals the last snapshot published for it.
-    fn publish(&self, path: String, snapshot: serde_json::Value) {
+    /// Number a status read that is about to start. The fetch workers and the local status
+    /// task read the same checkouts concurrently, and a read that started earlier must not
+    /// publish over a later one.
+    fn begin(&self) -> u64 {
+        self.reads.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Publish what read number `read` found for `path`, unless it repeats what was last
+    /// published for it.
+    ///
+    /// `status` is None when the read failed; like a status older than the published one, it
+    /// is dropped. `pull_request` is nested as `prStatus` when it differs from the last one
+    /// published, over the newest status known; without one, clients keep the last they saw.
+    fn publish(
+        &self,
+        path: String,
+        read: u64,
+        status: Option<serde_json::Value>,
+        pull_request: Option<serde_json::Value>,
+    ) {
         let mut published = self
             .published
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if published.get(&path) != Some(&snapshot) {
-            self.events
-                .publish(SessionEventKind::CheckoutStatus, &snapshot);
-            published.insert(path, snapshot);
+        let last = published.entry(path).or_default();
+        let mut changed = false;
+        if let Some(status) = status.filter(|_| read >= last.read) {
+            changed = last.status != status;
+            last.status = status;
+            last.read = read;
         }
+        let pull_request = pull_request.filter(|read| last.pull_request.as_ref() != Some(read));
+        // Without any status there is nothing to carry a pull request.
+        if last.status.is_null() || !(changed || pull_request.is_some()) {
+            return;
+        }
+        let Some(pull_request) = pull_request else {
+            self.events
+                .publish(SessionEventKind::CheckoutStatus, &last.status);
+            return;
+        };
+        let mut event = last.status.clone();
+        if let Some(fields) = event.as_object_mut() {
+            fields.insert("prStatus".to_owned(), pull_request.clone());
+        }
+        self.events
+            .publish(SessionEventKind::CheckoutStatus, &event);
+        last.pull_request = Some(pull_request);
     }
 
     /// Forget `path`, so its next snapshot is published even when unchanged.
@@ -160,10 +224,7 @@ fn status_snapshot(backend: &dyn GitFetchRuntime, path: &str) -> Option<serde_js
 impl WorkspaceGitObserver for Source {
     fn observe(&self) -> Box<dyn WorkspaceGitObservation> {
         Box::new(Observation {
-            id: self
-                .0
-                .next_id
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            id: self.0.next_id.fetch_add(1, Ordering::Relaxed),
             observers: self.0.clone(),
         })
     }
@@ -366,9 +427,10 @@ async fn fetch_repository(
         let read_paths = paths.clone();
         let read_backend = backend.clone();
         let read_cancel = cancellation.clone();
+        let reads = publisher.clone();
         let snapshots = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            fetch_snapshots(&read_paths, read_backend.as_ref(), &read_cancel)
+            fetch_snapshots(&read_paths, read_backend.as_ref(), &reads, &read_cancel)
         })
         .await;
         if cancellation.is_cancelled() {
@@ -383,18 +445,20 @@ async fn fetch_repository(
                 publisher.forget(path);
             }
             previous = snapshots.keys().cloned().collect();
-            for (path, snapshot) in snapshots {
-                publisher.publish(path, snapshot);
+            for (path, (read, snapshot)) in snapshots {
+                publisher.publish(path, read, Some(snapshot), None);
             }
         }
     }
 }
 
+/// Fetch the repository, then read the status of each observed path, numbered by `publisher`.
 fn fetch_snapshots(
     paths: &RwLock<BTreeSet<String>>,
     backend: &dyn GitFetchRuntime,
+    publisher: &StatusPublisher,
     cancellation: &CancellationToken,
-) -> BTreeMap<String, serde_json::Value> {
+) -> BTreeMap<String, (u64, serde_json::Value)> {
     let cwd = paths
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -416,7 +480,10 @@ fn fetch_snapshots(
     observed
         .into_iter()
         .take_while(|_| !cancellation.is_cancelled())
-        .filter_map(|path| status_snapshot(backend, &path).map(|snapshot| (path, snapshot)))
+        .filter_map(|path| {
+            let read = publisher.begin();
+            status_snapshot(backend, &path).map(|snapshot| (path, (read, snapshot)))
+        })
         .collect()
 }
 

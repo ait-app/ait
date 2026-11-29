@@ -12,6 +12,8 @@ paths:
 - 关联：ADR-030、ADR-037、ADR-065
 - 后续修订：[ADR-104](adr-104-filesystem-model-collaboration.md) 将 `WorkspaceGitObserver` / `WorkspaceGitObservation` 移入 `model::workspace::git`；
   第 1 条中“metadata 声明”以此为准，metadata 仍是消费者，filesystem 仍是实现者。
+- 后续修订：[ADR-324](adr-324-checkout-status-push-from-runtime-cache.md) 为第 4 条的 `checkout.status.update`
+  增加 Workspace 运行时缓存这一推送来源，并让事件携带 PR 状态。
 
 “从 main 更新”的合并行为已由 [ADR-083](adr-083-reset-workspace-to-origin-default.md) 中的工作区重置取代。
 

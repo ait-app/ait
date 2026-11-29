@@ -14,8 +14,11 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
         LocalForge::new(),
     );
     let entry = Entry {
+        requested: cwd.to_string_lossy().into_owned(),
         value: WorkspaceRuntimeSnapshot::default(),
         head: None,
+        pull_request: None,
+        forge_seen: false,
         git_read: ReadState {
             running: true,
             ..ReadState::default()
@@ -57,10 +60,16 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
     assert!(source.inner.cache.lock().unwrap().is_empty());
 }
 
+/// How the reader of [`idle_entry`] spelled its directory.
+const REQUESTED: &str = "/requested/spelling";
+
 fn idle_entry() -> Entry {
     Entry {
+        requested: REQUESTED.to_owned(),
         value: WorkspaceRuntimeSnapshot::default(),
         head: None,
+        pull_request: None,
+        forge_seen: false,
         git_read: ReadState {
             running: true,
             ..ReadState::default()
