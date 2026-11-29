@@ -5,6 +5,7 @@ import {
   estimateAssistantMessageHeightFromCache,
   getAssistantImageMetadata,
   setAssistantImageMetadata,
+  touchCacheEntry,
 } from "./assistant-image-metadata";
 
 describe("assistant image metadata", () => {
@@ -92,5 +93,27 @@ describe("assistant image metadata", () => {
 
     expect(imageOnlyHeight).toBeGreaterThan(220);
     expect(mixedHeight).toBeGreaterThan(imageOnlyHeight ?? 0);
+  });
+
+  it("evicts the least recently touched entry once the cache is over its limit", () => {
+    const cache = new Map<string, number>();
+    touchCacheEntry(cache, "a", 1, 2);
+    touchCacheEntry(cache, "b", 2, 2);
+    // Touching "a" again makes "b" the oldest entry.
+    touchCacheEntry(cache, "a", 10, 2);
+    touchCacheEntry(cache, "c", 3, 2);
+
+    expect([...cache.entries()]).toEqual([
+      ["a", 10],
+      ["c", 3],
+    ]);
+  });
+
+  it("ignores dimensions that cannot describe an image", () => {
+    const image = { source: "https://example.test/broken.png" };
+
+    expect(setAssistantImageMetadata(image, { width: 0, height: 100 })).toBeNull();
+    expect(setAssistantImageMetadata(image, { width: 100, height: Number.NaN })).toBeNull();
+    expect(getAssistantImageMetadata(image)).toBeNull();
   });
 });
