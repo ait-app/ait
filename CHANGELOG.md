@@ -1,5 +1,10 @@
 # Ait changelog
 
+## Unreleased
+
+- The workspace details card and the issue, pull request and context usage cards now appear above
+  the desktop browser pane instead of behind the page.
+
 ## 0.3.0 - 2026-11-28
 
 - Bot can review pull requests through a GitHub App. Bind one GitHub App installation to several
