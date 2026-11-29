@@ -522,11 +522,9 @@ function AppContainer({ children, chromeEnabled }: AppContainerProps) {
     // Off a workspace route there is no explorer — only the agent list.
     toggleAgentList();
   }, [keyboardActionDispatcher, toggleAgentList]);
-  // TODO: stop matching pathname here as a branch. `chromeEnabled` should not
-  // conflate workspace/project-specific chrome (sidebar, mobile gesture) with
-  // global concerns like keyboard shortcuts. Split those out so settings (and
-  // other non-workspace routes) don't need a special-case to keep shortcuts alive.
-  const keyboardShortcutsEnabled = chromeEnabled || pathname.startsWith("/settings");
+  // Keyboard shortcuts are global. They remain active whenever no workspace is
+  // selected, including settings and other app-wide routes.
+  const keyboardShortcutsEnabled = chromeEnabled || activeWorkspaceSelection === null;
 
   useKeyboardShortcuts({
     enabled: keyboardShortcutsEnabled,

@@ -18,9 +18,8 @@ export type AgentProviderModeDefinition = Omit<AgentMode, "icon" | "colorTier"> 
     isUnattended?: boolean;
   };
 
-// TODO: `modes` should not be static. Providers (especially ACP) report their
-// own modes at runtime via session/new. We should fetch modes from the provider
-// as source of truth and enrich with UI metadata (icons, colorTier) on top.
+// The daemon supplies the current mode list in each provider snapshot. These
+// definitions provide presentation defaults for modes that omit UI metadata.
 export interface AgentProviderDefinition {
   supportsRealtimeVoice?: boolean;
   id: string;

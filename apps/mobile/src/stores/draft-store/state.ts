@@ -152,8 +152,6 @@ export const CanonicalDraftInputSchema = z.strictObject({
         : value,
     z.array(UserComposerAttachmentSchema),
   ),
-  // COMPAT(draft-cwd): accept legacy persisted drafts that include cwd. Stop accepting after 2026-11-09.
-  cwd: z.string().optional(),
 });
 const DraftRecordSchema: z.ZodType<DraftRecord> = z.strictObject({
   input: CanonicalDraftInputSchema,
