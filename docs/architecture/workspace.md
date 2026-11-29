@@ -93,10 +93,16 @@
   `git fetch origin --prune --quiet`。全进程最多两个并发，单次限 120 秒并禁用凭据提示；
   它从不修改 HEAD、索引或工作树。无 origin 的目录跳过
   （[ADR-069](../decisions/workspace/adr-069-background-git-fetch.md)）。
-- Agent 一轮以完成或失败结束时，daemon 读取该 Agent `cwd` 的本地 checkout 状态（不 fetch），
-  有变化时发布 `checkout.status.update`，让客户端及时切换未提交变更与基准比较。同一目录至少间隔
-  60 秒读取一次，间隔内再次结束的轮次合并为间隔到期时的一次读取；与后台 fetch 共用“上次发布”
-  记录，任一来源只在状态变化时发布。
+- 两次 fetch 之间，daemon 在两种情况下读取本地 checkout 状态（不 fetch），有变化时发布
+  `checkout.status.update`：Agent 一轮以完成或失败结束时读取该 Agent 的 `cwd`；Workspace 运行时缓存
+  发现某个目录的 HEAD、分支、脏状态或领先落后计数变化时读取该目录。同一目录至少间隔 60 秒读取一次，
+  间隔内的请求合并为间隔到期时的一次读取；与后台 fetch 共用“上次发布”记录，任一来源只在状态变化时发布。
+- 运行时缓存读到的当前 PR 与上一次成功读取不同时，daemon 立即读取该目录的状态，并在同一条
+  `checkout.status.update` 中以 `prStatus` 携带新的 PR 状态，Git 控件和 PR 面板据此更新。
+  比较时忽略检查的耗时（运行中的检查每次读取都不同）；缓存条目的首次读取和失败的 Forge 读取不触发推送，
+  首次读取失败之后的第一次成功读取照常推送。并发的状态读取按开始的先后排序，较早开始的读取不覆盖已发布的
+  较新状态。没有目录订阅的 checkout 不刷新
+  （[ADR-324](../decisions/workspace/adr-324-checkout-status-push-from-runtime-cache.md)）。
 
 ## Checkout 刷新与背压
 

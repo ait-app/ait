@@ -1,4 +1,5 @@
-//! Real server transport regression for sidebar Git, PR, and CI presentation facts.
+//! Real server transport regression for sidebar Git, PR, and CI presentation facts, and for the
+//! checkout status push that follows them.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -166,5 +167,110 @@ async fn binary_workspace_runtime_streams_sidebar_facts_and_live_edits() {
         .await
         .is_err()
     );
+    terminate(&mut process).await;
+}
+
+const OPEN_PULL_REQUEST: &str = r#"{"number":NUMBER,"url":"https://github.com/acme/repo/pull/NUMBER","title":"Sidebar","state":"OPEN","mergedAt":null,"isDraft":false,"baseRefName":"main","headRefName":"feature","mergeable":"MERGEABLE","reviewDecision":null,"statusCheckRollup":[]}"#;
+
+/// The next response, skipping events that subscriptions deliver in between.
+async fn response(client: &mut Socket, method: &str, params: Value) -> Value {
+    let mut reply = request(client, method, params).await;
+    while reply["type"] != "response" {
+        reply = receive(client).await;
+    }
+    reply["result"].clone()
+}
+
+/// The next checkout status event that carries a pull request. The cache notices the commit
+/// that precedes it by polling where no file events exist, so each message may take a while.
+async fn pull_request_push(client: &mut Socket) -> Value {
+    loop {
+        let message = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            futures_util::StreamExt::next(client),
+        )
+        .await
+        .expect("no checkout status carried the pull request")
+        .unwrap()
+        .unwrap();
+        let event: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        if event["method"] == "checkout.status.update" && event["params"]["prStatus"].is_object() {
+            return event["params"].clone();
+        }
+    }
+}
+
+#[tokio::test]
+async fn binary_pushes_a_changed_pull_request_with_the_checkout_status() {
+    let root = tempfile::tempdir().unwrap();
+    let repo = prepare(root.path());
+    // Fetches resolve to a local remote, while the Forge still sees the GitHub address.
+    let remote = root.path().join("remote.git");
+    git(
+        root.path(),
+        &["init", "--bare", "-b", "main", remote.to_str().unwrap()],
+    );
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", remote.display()),
+            "https://github.com/acme/repo.git",
+        ],
+    );
+    let pull_request = root.path().join("pull-request.json");
+    fs::write(&pull_request, OPEN_PULL_REQUEST.replace("NUMBER", "136")).unwrap();
+    fs::write(
+        root.path().join("bin/gh"),
+        format!("#!/bin/sh\ncat '{}'\n", pull_request.display()),
+    )
+    .unwrap();
+    let state = root.path().join("server");
+    let log = root.path().join("server.log");
+    let path = std::env::join_paths(
+        std::iter::once(root.path().join("bin"))
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let mut process = start_with_path(&state, &log, Some(&path));
+    let address = ready(&mut process, &log).await;
+    let mut client = connect(
+        &address,
+        &[
+            "workspace.open.request",
+            "workspace.list.request",
+            "session.events.set_subscription.request",
+        ],
+    )
+    .await;
+    response(&mut client, "workspace.open.request", json!({"cwd":repo})).await;
+    response(
+        &mut client,
+        "session.events.set_subscription.request",
+        json!({"events":["checkout_status_update"]}),
+    )
+    .await;
+    let subscribed = response(
+        &mut client,
+        "workspace.list.request",
+        json!({"subscribe":{},"sync":{}}),
+    )
+    .await;
+    let mut workspace = subscribed["entries"][0].clone();
+    while workspace["githubRuntime"]["pullRequest"]["number"] != 136 {
+        workspace = next_workspace(&mut client).await;
+    }
+
+    // A commit makes the cache read the Forge again, which now answers with another pull request.
+    fs::write(&pull_request, OPEN_PULL_REQUEST.replace("NUMBER", "137")).unwrap();
+    git(&repo, &["commit", "-am", "feature"]);
+    let update = pull_request_push(&mut client).await;
+    assert_eq!(update["cwd"], repo.to_str().unwrap());
+    assert_eq!(update["isDirty"], false);
+    let pushed = &update["prStatus"];
+    assert_eq!(pushed["cwd"], repo.to_str().unwrap());
+    assert_eq!(pushed["status"]["number"], 137);
+    assert_eq!(pushed["authState"], "authenticated");
+    assert_eq!(pushed["requestId"], "");
     terminate(&mut process).await;
 }

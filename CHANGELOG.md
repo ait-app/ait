@@ -9,6 +9,11 @@
 - The workspace details card and the issue, pull request and context usage cards now appear above
   the desktop browser pane instead of behind the page.
 
+- The Git button, its panel and the pull request panel now follow pull requests that change
+  outside Ait. A pull request an agent opens from the shell, finished checks, reviews and merges
+  reach them within the sidebar's refresh interval, and commits made outside an agent turn no
+  longer wait for the next background fetch.
+
 ## 0.3.0 - 2026-11-28
 
 - Bot can review pull requests through a GitHub App. Bind one GitHub App installation to several

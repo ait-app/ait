@@ -13,6 +13,8 @@ paths:
 
 - 关系：修订 [ADR-068](adr-068-workspace-runtime-summaries.md) 的刷新与唤醒规则；
   共享目录唤醒信号沿用 [ADR-210](../providers/adr-210-committed-runtime-read-snapshots.md) 的读视图边界。
+- 后续修订：[ADR-324](adr-324-checkout-status-push-from-runtime-cache.md) 让缓存把读到的 Git 与 PR 变化
+  报告给 checkout 状态发布者；读取与唤醒规则不变。
 
 ## 背景
 

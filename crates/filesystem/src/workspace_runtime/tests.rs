@@ -330,3 +330,82 @@ fn workspace_runtime_dirty_checkouts_refresh_at_the_base_interval() {
     assert!(read.running && !read.dirty);
     assert!(!read.due(WATCHED_GIT_REFRESH));
 }
+
+/// Make the next snapshot read Git again while keeping the record that it was read before,
+/// which [`expire`] erases.
+fn age_git_read(source: &LocalWorkspaceRuntime, cwd: &Path) {
+    let mut cache = source.inner.cache.lock().unwrap();
+    let read = &mut cache
+        .get_mut(&cwd.canonicalize().unwrap())
+        .unwrap()
+        .git_read;
+    read.dirty = true;
+    read.completed_at = Instant::now().checked_sub(GIT_REFRESH.base);
+}
+
+/// Wait until every cache worker has retired, then take what the cache reported meanwhile.
+fn reported(
+    source: &LocalWorkspaceRuntime,
+    changes: &CheckoutChanges,
+) -> BTreeMap<String, Option<serde_json::Value>> {
+    settle(source);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while source.inner.forge_reads.load(Ordering::Relaxed) != 0 {
+        assert!(Instant::now() < deadline, "Forge reads did not finish");
+        std::thread::yield_now();
+    }
+    changes.drain()
+}
+
+#[test]
+fn workspace_runtime_reports_git_status_changes_after_the_first_read() {
+    let root = tempfile::tempdir().unwrap();
+    let repo = repository(root.path());
+    let changes = CheckoutChanges::default();
+    let source = LocalWorkspaceRuntime::new(
+        LocalCheckout::new(root.path().join("managed")),
+        LocalForge::new(),
+    )
+    .with_checkout_changes(changes.clone());
+    let local_change = BTreeMap::from([(repo.to_str().unwrap().to_owned(), None)]);
+
+    wait_for(&source, &repo, |snapshot| snapshot.git.is_some());
+    assert!(
+        reported(&source, &changes).is_empty(),
+        "a client that starts reading fetches the status itself"
+    );
+
+    fs::write(repo.join("tracked.txt"), "edited\n").unwrap();
+    age_git_read(&source, &repo);
+    wait_for(&source, &repo, |snapshot| {
+        snapshot
+            .git
+            .as_ref()
+            .is_some_and(|git| git.is_dirty == Some(true))
+    });
+    assert_eq!(reported(&source, &changes), local_change);
+
+    fs::write(repo.join("tracked.txt"), "edited\nagain\n").unwrap();
+    age_git_read(&source, &repo);
+    wait_for(&source, &repo, |snapshot| {
+        snapshot
+            .git
+            .as_ref()
+            .and_then(|git| git.diff_stat)
+            .is_some_and(|stat| stat.additions == 2)
+    });
+    assert!(
+        reported(&source, &changes).is_empty(),
+        "diff statistics are not part of the checkout status"
+    );
+
+    git(&repo, &["commit", "-am", "edit"]);
+    age_git_read(&source, &repo);
+    wait_for(&source, &repo, |snapshot| {
+        snapshot
+            .git
+            .as_ref()
+            .is_some_and(|git| git.is_dirty == Some(false))
+    });
+    assert_eq!(reported(&source, &changes), local_change);
+}

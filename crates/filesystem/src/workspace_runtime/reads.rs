@@ -6,8 +6,10 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use domain::workspace::runtime::WorkspaceGitSnapshot;
+
 use super::{Identity, Inner, Permit, forge, watch};
-use crate::forge::ports::ForgeRuntime;
+use crate::forge::ports::{ForgeRuntime, PullRequestStatusRead};
 
 /// Queued reads are skipped once no reader requested the checkout for this long.
 pub(super) const DEMAND_TTL: Duration = Duration::from_secs(5);
@@ -156,6 +158,12 @@ fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
     let changed = entry.git_read.completed_at.is_none()
         || entry.head != read.head
         || entry.value.git != read.git;
+    // A client that starts reading fetches the status itself; only later changes are reported.
+    let reported = (inner.checkout_changes.is_some()
+        && entry.git_read.completed_at.is_some()
+        && (entry.head != read.head
+            || entry.value.git.as_ref().map(status_facts) != read.git.as_ref().map(status_facts)))
+    .then(|| entry.requested.clone());
     entry.head = read.head;
     entry.value.git = read.git;
     entry.git_read.finish(changed);
@@ -167,14 +175,54 @@ fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
         watch::sync(inner);
     }
     notify_if(inner, changed);
+    if let (Some(changes), Some(requested)) = (&inner.checkout_changes, reported) {
+        changes.local(&requested);
+    }
+}
+
+/// The Git facts that checkout status reports. Diff statistics change with every edit and are
+/// not among them.
+fn status_facts(git: &WorkspaceGitSnapshot) -> impl PartialEq + '_ {
+    let WorkspaceGitSnapshot {
+        current_branch,
+        remote_url,
+        is_managed_worktree,
+        is_dirty,
+        ahead_behind,
+        ahead_of_origin,
+        behind_of_origin,
+        diff_stat: _,
+    } = git;
+    (
+        current_branch,
+        remote_url,
+        is_managed_worktree,
+        is_dirty,
+        ahead_behind,
+        ahead_of_origin,
+        behind_of_origin,
+    )
+}
+
+/// `read` without the fields that differ between two reads of an unchanged pull request: the
+/// duration of a running check counts up to the time of the read.
+fn steady(mut read: PullRequestStatusRead) -> PullRequestStatusRead {
+    for check in read.status.iter_mut().flat_map(|status| &mut status.checks) {
+        check.duration = None;
+    }
+    read
 }
 
 fn read_forge(inner: &Inner, cwd: &std::path::Path, identity: &Identity) {
-    let read = forge::snapshot(
-        inner
-            .forge
-            .current_pull_request_status(&cwd.to_string_lossy()),
-    );
+    let result = inner
+        .forge
+        .current_pull_request_status(&cwd.to_string_lossy());
+    // Failed reads are not reported: clients keep the pull request they last saw.
+    let pull_request = inner
+        .checkout_changes
+        .as_ref()
+        .and_then(|_| result.as_ref().ok().cloned());
+    let read = forge::snapshot(result);
     let mut cache = inner
         .cache
         .lock()
@@ -197,8 +245,24 @@ fn read_forge(inner: &Inner, cwd: &std::path::Path, identity: &Identity) {
     let changed = entry.value.forge.as_ref() != Some(&read);
     entry.value.forge = Some(read);
     entry.forge_read.finish(changed);
+    // As with Git facts, the first read is what a client that starts reading fetches itself.
+    // A first read that failed counts: the client's own read may have failed with it.
+    let seen = std::mem::replace(&mut entry.forge_seen, true);
+    let reported = pull_request.and_then(|read| {
+        let steady = steady(read.clone());
+        if entry.pull_request.as_ref() == Some(&steady) {
+            return None;
+        }
+        entry.pull_request = Some(steady);
+        seen.then(|| (entry.requested.clone(), read))
+    });
     drop(cache);
     notify_if(inner, changed);
+    if let (Some(changes), Some((requested, read))) = (&inner.checkout_changes, reported)
+        && let Some(payload) = crate::forge::rpc::pull_request_status_event(&requested, read)
+    {
+        changes.pull_request(&requested, payload);
+    }
 }
 
 /// Wake directory observers only when a read changed published facts. Unchanged reads must stay

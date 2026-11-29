@@ -25,6 +25,7 @@ use filesystem::git::local::{
     checkout::LocalCheckout, provisioning::LocalDirectorySource, worktrees::LocalManagedWorktrees,
 };
 use filesystem::git::service::checkout::Checkout;
+use filesystem::git::service::git_fetch::changes::CheckoutChanges;
 use filesystem::workspace_runtime::LocalWorkspaceRuntime;
 use metadata::automation::local::LocalWorkspaceAutomation;
 use metadata::automation::service::WorkspaceAutomation;
@@ -423,7 +424,7 @@ fn compose_services(
         &storage.projects,
         &storage.workspaces,
         server_id,
-        storage.changes,
+        (storage.changes.clone(), storage.checkout_changes.clone()),
     )?
     .with_worktrees(Arc::new(WorkspaceWorktrees::new(worktrees.clone())))
     .with_workspace_names(workspace_names.clone())
@@ -451,7 +452,7 @@ fn compose_services(
         (&storage.workspaces, &storage.projects, &storage.agents),
         (&directory, &worktrees, scopes),
     )?;
-    let filesystem = compose_filesystem(config, &storage.workspaces, &storage.agents);
+    let filesystem = compose_filesystem(config, &storage);
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
@@ -614,13 +615,11 @@ fn compose_background(
     Ok((schedules, bots))
 }
 
-fn compose_filesystem(
-    config: &Config,
-    workspace_registry: &FileBackedWorkspaceRegistry,
-    agents: &FileBackedAgentRuntimeRegistry,
-) -> filesystem::Service {
-    let (checkout, git_fetch) = compose_git(&config.data_dir, workspace_registry);
-    let git_fetch = git_fetch.with_agent_turns(Arc::new(agents.clone()));
+fn compose_filesystem(config: &Config, storage: &Registries) -> filesystem::Service {
+    let (checkout, git_fetch) = compose_git(&config.data_dir, &storage.workspaces);
+    let git_fetch = git_fetch
+        .with_agent_turns(Arc::new(storage.agents.clone()))
+        .with_checkout_changes(storage.checkout_changes.clone());
     filesystem::Service::new(filesystem::Dependencies {
         checkout,
         git_fetch,
@@ -644,6 +643,7 @@ fn open_directory_registries(config: &Config) -> anyhow::Result<Registries> {
         workspaces,
         agents,
         changes,
+        checkout_changes: CheckoutChanges::default(),
     })
 }
 
@@ -652,6 +652,8 @@ struct Registries {
     workspaces: FileBackedWorkspaceRegistry,
     agents: FileBackedAgentRuntimeRegistry,
     changes: model::changes::Changes,
+    /// Checkouts the Workspace runtime cache saw change, read by the checkout status publisher.
+    checkout_changes: CheckoutChanges,
 }
 
 impl Registries {
@@ -766,7 +768,7 @@ fn compose_directory(
     project_registry: &FileBackedProjectRegistry,
     workspace_registry: &FileBackedWorkspaceRegistry,
     server_id: String,
-    changes: model::changes::Changes,
+    (changes, checkout_changes): (model::changes::Changes, CheckoutChanges),
 ) -> anyhow::Result<Directory> {
     let creations =
         persistence::storage::creation::open(&config.data_dir.join("creations/receipts.json"))
@@ -787,7 +789,8 @@ fn compose_directory(
     let runtime = LocalWorkspaceRuntime::new(
         LocalCheckout::new(config.data_dir.join("worktrees")),
         LocalForge::new(),
-    );
+    )
+    .with_checkout_changes(checkout_changes);
     let runtime = match directory.workspace_changes() {
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,

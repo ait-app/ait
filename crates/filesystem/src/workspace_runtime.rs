@@ -10,7 +10,9 @@ use domain::workspace::runtime::{WorkspaceForgeSnapshot, WorkspaceRuntimeSnapsho
 use model::workspace::runtime::WorkspaceRuntimeSource;
 
 use crate::forge::local::forge::LocalForge;
+use crate::forge::ports::PullRequestStatusRead;
 use crate::git::local::checkout::LocalCheckout;
+use crate::git::service::git_fetch::changes::CheckoutChanges;
 
 mod forge;
 mod reads;
@@ -56,6 +58,7 @@ struct Inner {
     watched_git_refresh: Refresh,
     forge_refresh: Refresh,
     changes: Option<model::changes::Changes>,
+    checkout_changes: Option<CheckoutChanges>,
     #[cfg(target_os = "macos")]
     watch: watch::Watch,
 }
@@ -89,8 +92,16 @@ impl Refresh {
 
 #[derive(Debug)]
 struct Entry {
+    /// The directory as its latest reader spelled it, which is how clients address it.
+    requested: String,
     value: WorkspaceRuntimeSnapshot,
     head: Option<String>,
+    /// The latest successful pull request read without its volatile fields, which later reads
+    /// are compared with to report a checkout change. The published Forge facts leave out
+    /// fields of it that clients of the checkout status show.
+    pull_request: Option<PullRequestStatusRead>,
+    /// A Forge read of this entry has completed, so a read that differs is a change.
+    forge_seen: bool,
     git_read: ReadState,
     forge_read: ReadState,
     accessed_at: Instant,
@@ -185,6 +196,7 @@ impl LocalWorkspaceRuntime {
                 watched_git_refresh: WATCHED_GIT_REFRESH,
                 forge_refresh: FORGE_REFRESH,
                 changes: None,
+                checkout_changes: None,
                 #[cfg(target_os = "macos")]
                 watch: watch::Watch::default(),
             }),
@@ -200,6 +212,19 @@ impl LocalWorkspaceRuntime {
         Arc::get_mut(&mut self.inner)
             .expect("new Workspace runtime has one owner")
             .changes = Some(changes);
+        self
+    }
+
+    /// Report checkouts whose Git facts or pull request changed to the checkout status
+    /// publisher, so the Git controls of connected clients follow the cache.
+    ///
+    /// # Panics
+    /// Panics if the runtime has already been cloned before composition completes.
+    #[must_use]
+    pub fn with_checkout_changes(mut self, changes: CheckoutChanges) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("new Workspace runtime has one owner")
+            .checkout_changes = Some(changes);
         self
     }
 }
@@ -230,8 +255,8 @@ impl Identity {
 }
 
 impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
-    fn snapshot(&self, cwd: &str) -> WorkspaceRuntimeSnapshot {
-        let cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| PathBuf::from(cwd));
+    fn snapshot(&self, requested: &str) -> WorkspaceRuntimeSnapshot {
+        let cwd = std::fs::canonicalize(requested).unwrap_or_else(|_| PathBuf::from(requested));
         let mut cache = self
             .inner
             .cache
@@ -253,8 +278,11 @@ impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
             }
         }
         let entry = cache.entry(cwd.clone()).or_insert_with(|| Entry {
+            requested: requested.to_owned(),
             value: WorkspaceRuntimeSnapshot::default(),
             head: None,
+            pull_request: None,
+            forge_seen: false,
             git_read: ReadState::default(),
             forge_read: ReadState::default(),
             accessed_at: Instant::now(),
@@ -262,6 +290,9 @@ impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
             watched: false,
         });
         entry.accessed_at = Instant::now();
+        if entry.requested != requested {
+            requested.clone_into(&mut entry.requested);
+        }
         let git_due = entry.git_read.due(self.inner.git_refresh(entry));
         if git_due {
             entry.git_read.start();

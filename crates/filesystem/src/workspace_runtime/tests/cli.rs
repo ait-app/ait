@@ -8,6 +8,7 @@ struct Fixture {
     root: tempfile::TempDir,
     repo: PathBuf,
     source: LocalWorkspaceRuntime,
+    changes: CheckoutChanges,
 }
 
 impl Fixture {
@@ -43,11 +44,18 @@ exit 0
         )
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let changes = CheckoutChanges::default();
         let source = LocalWorkspaceRuntime::new(
             LocalCheckout::new(root.path().join("managed")),
             LocalForge::with_executable(executable),
-        );
-        let fixture = Self { root, repo, source };
+        )
+        .with_checkout_changes(changes.clone());
+        let fixture = Self {
+            root,
+            repo,
+            source,
+            changes,
+        };
         fixture.status(136, "OPEN", "IN_PROGRESS", None);
         fixture
     }
@@ -64,6 +72,24 @@ exit 0
         })).unwrap()).unwrap();
     }
 
+    /// Serve pull request 136 with one check that has been running since `started_at`.
+    fn running_since(&self, started_at: &str) {
+        fs::write(
+            self.root.path().join("status.json"),
+            serde_json::to_vec(&json!({
+                "number":136,"url":"https://github.com/acme/repo/pull/136",
+                "title":"Workspace status","state":"OPEN","isDraft":false,
+                "baseRefName":"main","headRefName":"feature","mergeable":"MERGEABLE",
+                "mergedAt":null,"reviewDecision":"APPROVED","statusCheckRollup":[{
+                    "__typename":"CheckRun","name":"test","status":"IN_PROGRESS",
+                    "conclusion":null,"startedAt":started_at
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
     fn read(
         &self,
         predicate: impl Fn(&WorkspaceForgeSnapshot) -> bool,
@@ -71,6 +97,21 @@ exit 0
         wait_for(&self.source, &self.repo, |snapshot| {
             snapshot.forge.as_ref().is_some_and(&predicate)
         })
+    }
+
+    /// The pull request numbers reported since the last call, by directory as the reader
+    /// spelled it.
+    fn reported(&self) -> BTreeMap<String, Option<u64>> {
+        reported(&self.source, &self.changes)
+            .into_iter()
+            .map(|(cwd, payload)| {
+                let number = payload.and_then(|payload| {
+                    assert_eq!(payload["cwd"], cwd.as_str());
+                    payload["status"]["number"].as_u64()
+                });
+                (cwd, number)
+            })
+            .collect()
     }
 
     fn calls(&self) -> usize {
@@ -170,4 +211,100 @@ fn workspace_runtime_missing_cli_keeps_local_git_information() {
     let result = wait_for(&source, &repo, |snapshot| snapshot.forge.is_some());
     assert!(result.git.is_some());
     assert!(!result.forge.unwrap().features_enabled);
+}
+
+#[test]
+fn workspace_runtime_reports_pull_request_reads_that_differ_from_the_one_before() {
+    let fixture = Fixture::new();
+    let requested = fixture.repo.to_str().unwrap().to_owned();
+    fixture.read(|forge| forge.pull_request.is_some());
+    assert!(
+        fixture.reported().is_empty(),
+        "a client that starts reading fetches the pull request itself"
+    );
+
+    expire(&fixture.source, &fixture.repo, true);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fixture.calls() < 2 {
+        fixture.source.snapshot(&requested);
+        assert!(Instant::now() < deadline, "the second read did not start");
+        std::thread::yield_now();
+    }
+    assert!(fixture.reported().is_empty(), "an identical read is silent");
+
+    fixture.status(137, "OPEN", "COMPLETED", Some("SUCCESS"));
+    expire(&fixture.source, &fixture.repo, true);
+    fixture.read(|forge| {
+        forge
+            .pull_request
+            .as_ref()
+            .is_some_and(|pr| pr.number == Some(137))
+    });
+    assert_eq!(fixture.reported(), BTreeMap::from([(requested, Some(137))]));
+
+    fs::write(fixture.root.path().join("fail"), "").unwrap();
+    expire(&fixture.source, &fixture.repo, true);
+    fixture.read(|forge| forge.error.is_some());
+    assert!(
+        fixture.reported().is_empty(),
+        "a failed read leaves clients with the pull request they last saw"
+    );
+}
+
+fn check_duration(forge: &WorkspaceForgeSnapshot) -> Option<String> {
+    forge
+        .pull_request
+        .as_ref()?
+        .checks
+        .first()?
+        .duration
+        .clone()
+}
+
+#[test]
+fn workspace_runtime_does_not_report_the_growing_duration_of_a_running_check() {
+    let fixture = Fixture::new();
+    fixture.running_since("2026-10-02T00:00:00Z");
+    let first = fixture.read(|forge| check_duration(forge).is_some());
+    let first = check_duration(&first.forge.unwrap());
+    assert!(fixture.reported().is_empty());
+
+    // An earlier start stands in for the time that passes between two reads.
+    fixture.running_since("2026-10-01T00:00:00Z");
+    expire(&fixture.source, &fixture.repo, true);
+    fixture.read(|forge| check_duration(forge) != first);
+    assert!(
+        fixture.reported().is_empty(),
+        "only the running time of the check differs"
+    );
+
+    fixture.status(136, "OPEN", "COMPLETED", Some("SUCCESS"));
+    expire(&fixture.source, &fixture.repo, true);
+    fixture.read(|forge| {
+        forge
+            .pull_request
+            .as_ref()
+            .is_some_and(|pr| pr.checks_status == ChecksStatus::Success)
+    });
+    assert_eq!(
+        fixture.reported(),
+        BTreeMap::from([(fixture.repo.to_str().unwrap().to_owned(), Some(136))])
+    );
+}
+
+#[test]
+fn workspace_runtime_reports_the_first_pull_request_read_that_succeeds_after_a_failure() {
+    let fixture = Fixture::new();
+    fs::write(fixture.root.path().join("fail"), "").unwrap();
+    fixture.read(|forge| forge.error.is_some());
+    assert!(fixture.reported().is_empty());
+
+    fs::remove_file(fixture.root.path().join("fail")).unwrap();
+    expire(&fixture.source, &fixture.repo, true);
+    fixture.read(|forge| forge.pull_request.is_some());
+    assert_eq!(
+        fixture.reported(),
+        BTreeMap::from([(fixture.repo.to_str().unwrap().to_owned(), Some(136))]),
+        "the client's own first read may have failed with the cache's"
+    );
 }

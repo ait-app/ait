@@ -344,3 +344,24 @@ fn keeps_paseo_inline_errors_for_invalid_application_shapes() {
     .unwrap();
     assert_eq!(timeline["error"]["kind"], "unknown");
 }
+
+#[test]
+fn checkout_status_events_carry_the_status_payload_with_an_empty_request_id() {
+    let read = PullRequestStatusRead {
+        status: None,
+        auth_state: ForgeAuthState::Unauthenticated,
+        forge: Some("github".to_owned()),
+    };
+    assert_eq!(
+        super::pull_request_status_event("/repo", read),
+        Some(json!({
+            "cwd": "/repo",
+            "status": null,
+            "githubFeaturesEnabled": false,
+            "authState": "unauthenticated",
+            "forge": "github",
+            "error": null,
+            "requestId": "",
+        }))
+    );
+}
