@@ -92,12 +92,23 @@ pub const CODEX_STATE: &[StateLocation] = &[StateLocation::tree(
 )];
 
 /// Pi agent configuration and session history.
+///
+/// Protected are the entries later unconfined Pi sessions execute or obey: downloaded tool
+/// binaries, extension code, MCP server commands, `!command` keys in models, saved project
+/// trust that loads project extensions, and settings with package declarations.
 pub const PI_STATE: &[StateLocation] = &[
     StateLocation::tree(
         Some("PI_CODING_AGENT_DIR"),
         "",
         ".pi/agent",
-        &["settings.json"],
+        &[
+            "bin",
+            "extensions",
+            "mcp.json",
+            "models.json",
+            "settings.json",
+            "trust.json",
+        ],
     ),
     StateLocation::tree(
         Some("PI_CODING_AGENT_SESSION_DIR"),

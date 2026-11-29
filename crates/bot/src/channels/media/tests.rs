@@ -104,3 +104,123 @@ fn image_data_rejects_empty_and_unsupported_content() {
     assert!(image_data(Vec::new(), Some("image/png"), "image".into()).is_err());
     assert!(image_data(b"x".to_vec(), None, "image".into()).is_err());
 }
+
+/// Serve one HTTP response whose body arrives in `chunks` without a declared length.
+async fn chunked_server(chunks: Vec<Vec<u8>>) -> SocketAddr {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0; 1024];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            let read = stream.read(&mut buffer).await.unwrap();
+            if read == 0 {
+                return;
+            }
+            request.extend_from_slice(&buffer[..read]);
+        }
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ntransfer-encoding: chunked\r\n\r\n";
+        if stream.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        for chunk in chunks {
+            let frame = [
+                format!("{:x}\r\n", chunk.len()).into_bytes(),
+                chunk,
+                b"\r\n".to_vec(),
+            ]
+            .concat();
+            // The client stops reading once the body exceeds the limit.
+            if stream.write_all(&frame).await.is_err() {
+                return;
+            }
+        }
+        let _ = stream.write_all(b"0\r\n\r\n").await;
+    });
+    address
+}
+
+async fn chunked_response(chunks: Vec<Vec<u8>>) -> Response {
+    let address = chunked_server(chunks).await;
+    Client::new()
+        .get(format!("http://{address}/image.png"))
+        .send()
+        .await
+        .unwrap()
+}
+
+#[test]
+fn only_globally_routable_addresses_are_public() {
+    for address in [
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "0.0.0.0",
+        "255.255.255.255",
+        "::1",
+        "::",
+        "fd00::1",
+        "fe80::1",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+        "64:ff9b::a9fe:a9fe",
+        "2001:db8::1",
+    ] {
+        assert!(!is_public(address.parse().unwrap()), "{address}");
+    }
+    for address in ["93.184.216.34", "2606:4700::1111", "64:ff9b::5db8:d822"] {
+        assert!(is_public(address.parse().unwrap()), "{address}");
+    }
+}
+
+#[tokio::test]
+async fn remote_images_from_local_addresses_are_refused() {
+    let address = chunked_server(vec![b"png".to_vec()]).await;
+    for host in ["127.0.0.1", "localhost"] {
+        let source = format!("http://{host}:{}/image.png", address.port());
+        assert_eq!(
+            load_image(None, &source).await.unwrap_err(),
+            ErrorCode::BotIo,
+            "{source}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn chunked_bodies_stop_at_the_image_limit() {
+    let small = chunked_response(vec![b"im".to_vec(), b"age".to_vec()]).await;
+    assert_eq!(bounded_body(small).await.unwrap(), b"image");
+    let chunk = vec![0; 1024 * 1024];
+    let oversized = chunked_response(vec![chunk; 11]).await;
+    assert_eq!(bounded_body(oversized).await.unwrap_err(), ErrorCode::BotIo);
+}
+
+#[test]
+fn oversized_data_urls_are_refused_before_decoding() {
+    let data = "A".repeat(MAX_DATA_URL_BYTES + 4);
+    assert!(decode_data_url(&format!("image/png;base64,{data}")).is_err());
+}
+
+#[tokio::test]
+async fn oversized_local_images_are_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let small = directory.path().join("small.png");
+    let large = directory.path().join("large.png");
+    std::fs::write(&small, b"png").unwrap();
+    std::fs::write(&large, vec![0; MAX_IMAGE_BYTES + 1]).unwrap();
+    let image = load_image(Some(directory.path()), small.to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(image.bytes, b"png");
+    assert!(
+        load_image(Some(directory.path()), large.to_str().unwrap())
+            .await
+            .is_err()
+    );
+}

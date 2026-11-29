@@ -183,7 +183,7 @@ async fn send_photo(
         call_at(client, token, "sendPhoto", body, api).await?;
         return Ok(());
     }
-    let image = media::load_image(client, context.image_directory, source).await?;
+    let image = media::load_image(context.image_directory, source).await?;
     let mut form = reqwest::multipart::Form::new()
         .text("chat_id", context.conversation.peer.clone())
         .part(

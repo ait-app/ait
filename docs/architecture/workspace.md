@@ -156,7 +156,9 @@
   任何失败都不退化为不受限运行（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
 - `domain::workspace::sandbox::WritePolicy::worktree` 允许写 worktree、私有与公共 Git 目录，并保持
-  `.git` 指针、公共 `config`/`hooks`、私有 `config.worktree` 与 `commondir` 只读；Provider 配置文件
+  `.git` 指针、公共 `config`/`hooks`/`config.worktree`、私有 `config.worktree` 与 `commondir` 只读。
+  公共目录的 `worktrees` 与 `modules` 整体只读，因为其他检出的配置、hooks 与 `commondir` 指针在那里；
+  自身私有 Git 目录在其中重新开放，后端按“保护、重新开放、再保护其中条目”的顺序生效。Provider 配置文件
   另行保护（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
 - 受限会话中 Codex sandbox 固定为 `danger-full-access`，Claude Code 合并 `sandbox.enabled: false`，

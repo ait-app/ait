@@ -175,6 +175,66 @@ async fn scoped_file_mutations_cannot_replace_project_configuration() {
     }
 }
 
+#[tokio::test]
+async fn padded_or_recased_names_cannot_replace_configuration() {
+    let guest = Guest::with(ResourceKind::Project).await;
+    std::fs::write(guest.fixture.shared_path().join("file.txt"), "content").unwrap();
+    for name in [" ait.json ", "paseo.json\t", "AIT.JSON", "Paseo.Json"] {
+        for (method, params) in [
+            (
+                "fs.entry.create.request",
+                json!({"cwd": guest.root(), "parentPath": ".", "name": name}),
+            ),
+            (
+                "fs.entry.rename.request",
+                json!({"cwd": guest.root(), "path": "file.txt", "name": name}),
+            ),
+        ] {
+            assert_eq!(
+                guest.refused(method, params).await,
+                ErrorCode::Forbidden,
+                "{method} {name:?}"
+            );
+        }
+    }
+    guest
+        .forwarded(
+            "fs.entry.create.request",
+            json!({"cwd": guest.root(), "parentPath": ".", "name": "notes.json"}),
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn worktree_workspaces_protect_their_own_configuration() {
+    let guest = Guest::with(ResourceKind::Project).await;
+    let sibling = guest.path("sibling");
+    for config in ["ait.json", "paseo.json"] {
+        for (method, params) in [
+            (
+                "fs.file.write.request",
+                json!({"cwd": sibling, "path": config}),
+            ),
+            (
+                "fs.entry.create.request",
+                json!({"cwd": sibling, "parentPath": ".", "name": config}),
+            ),
+        ] {
+            assert_eq!(
+                guest.refused(method, params).await,
+                ErrorCode::Forbidden,
+                "{method} {config}"
+            );
+        }
+    }
+    guest
+        .forwarded(
+            "fs.file.write.request",
+            json!({"cwd": sibling, "path": "file.txt"}),
+        )
+        .await;
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn trailing_whitespace_and_symlink_aliases_do_not_bypass_path_checks() {

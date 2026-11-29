@@ -401,8 +401,7 @@ impl Connection<'_> {
         let body = if media::is_remote_source(source) {
             json!({"file_type":1,"url":source,"srv_send_msg":false})
         } else {
-            let image =
-                media::load_image(self.client, self.image_directory.as_deref(), source).await?;
+            let image = media::load_image(self.image_directory.as_deref(), source).await?;
             json!({
                 "file_type":1,
                 "file_data":STANDARD.encode(image.bytes),

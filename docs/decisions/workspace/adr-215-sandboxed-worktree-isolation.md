@@ -25,6 +25,9 @@ paths:
 - Antigravity 修订：[ADR-311](../providers/adr-311-antigravity-worktree-sandbox.md) 起，Antigravity
   纳入受限 Provider 范围，开放 `~/.gemini/antigravity-cli` 可写并保护其 `builtin`、`hooks.json`、
   `plugins`、`settings.json`，受限启动时通过 `--settings` 关闭内置终端沙箱。
+- 修订说明（2026-11-29）：公共 Git 目录的 `config.worktree`、`worktrees` 与 `modules` 也只读，
+  自身私有 Git 目录在 `worktrees` 中重新开放；Pi 另外保护 `bin`、`extensions`、`mcp.json`、`models.json`、
+  `trust.json`。现状见 [Workspace 规格](../../architecture/workspace.md)与 `crates/provider/native/src/sandbox.rs`。
 - 关系：在 [ADR-060](adr-060-workspace-create-worktree.md) 的 Paseo 自有 worktree 之上增加隔离级别；
   Provider 测试归属沿用 [ADR-179](../providers/adr-179-provider-owned-tests.md)。
 - 沙箱适配器现位于 `crates/provider-native`（[ADR-270](../providers/adr-270-provider-crate-family.md)）。

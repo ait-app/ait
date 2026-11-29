@@ -117,33 +117,76 @@ async fn configuration(
         }
         Reach::Node => return Ok(()),
     };
-    let project = active_project(state, &project)
-        .await?
-        .ok_or(ErrorCode::Forbidden)?;
-    // The config store falls back to the legacy name, so both files steer setup commands.
-    let root = Path::new(&project.root_path);
-    let protected = [
-        resolved(&root.join(PROJECT_CONFIG_FILE_NAME)).await?,
-        resolved(&root.join(LEGACY_PROJECT_CONFIG_FILE_NAME)).await?,
-    ];
+    let protected = configuration_files(state, &project).await?;
+    let name = || {
+        params["name"]
+            .as_str()
+            // The file service trims names, so a padded name would bypass the comparison.
+            .filter(|name| *name == name.trim())
+            .ok_or(ErrorCode::Forbidden)
+    };
     let path = if method == "fs.entry.create.request" {
         Path::new(cwd)
             .join(params["parentPath"].as_str().ok_or(ErrorCode::Forbidden)?)
-            .join(params["name"].as_str().ok_or(ErrorCode::Forbidden)?)
+            .join(name()?)
     } else {
         Path::new(cwd).join(params["path"].as_str().ok_or(ErrorCode::Forbidden)?)
     };
-    let replaces = |target: PathBuf| protected.iter().any(|file| file.starts_with(&target));
-    if replaces(resolved(&path).await?) {
+    let replaces = |target: &Path| protected.iter().any(|file| covers(target, file));
+    if replaces(&resolved(&path).await?) {
         return Err(ErrorCode::Forbidden);
     }
-    if method == "fs.entry.rename.request" {
-        let renamed = path.with_file_name(params["name"].as_str().ok_or(ErrorCode::Forbidden)?);
-        if replaces(resolved(&renamed).await?) {
-            return Err(ErrorCode::Forbidden);
-        }
+    if method == "fs.entry.rename.request"
+        && replaces(&resolved(&path.with_file_name(name()?)).await?)
+    {
+        return Err(ErrorCode::Forbidden);
     }
     Ok(())
+}
+
+/// Resolve the configuration files of `project`'s root and of each of its active workspaces.
+///
+/// Scripts read the configuration of the workspace directory, and setup reads the project
+/// root; the store falls back to the legacy name, so both names steer commands.
+///
+/// # Errors
+/// Returns `Forbidden` for an unknown project and registry failures.
+async fn configuration_files(state: &Shared, project: &str) -> Result<Vec<PathBuf>, ErrorCode> {
+    let project = active_project(state, project)
+        .await?
+        .ok_or(ErrorCode::Forbidden)?;
+    let workspaces = all_workspaces(state).await?;
+    // Collected first: iterator adapters held across an await make the future not `Send`.
+    let roots: Vec<&str> = workspaces
+        .iter()
+        .filter(|item| item.project_id == project.project_id && !item.is_archived())
+        .flat_map(|item| [Some(item.cwd.as_str()), item.worktree_root.as_deref()])
+        .flatten()
+        .chain([project.root_path.as_str()])
+        .collect();
+    let mut files = Vec::with_capacity(roots.len() * 2);
+    for root in roots {
+        // A missing workspace directory holds no file to protect.
+        let Ok(root) = tokio::fs::canonicalize(root).await else {
+            continue;
+        };
+        for name in [PROJECT_CONFIG_FILE_NAME, LEGACY_PROJECT_CONFIG_FILE_NAME] {
+            files.push(resolved(&root.join(name)).await?);
+        }
+    }
+    files.sort_unstable();
+    files.dedup();
+    Ok(files)
+}
+
+/// Whether `target` names `file` or one of its ancestors, ignoring ASCII case the way the
+/// default macOS and Windows file systems resolve names.
+fn covers(target: &Path, file: &Path) -> bool {
+    let mut file = file.components();
+    target.components().all(|part| {
+        file.next()
+            .is_some_and(|own| own.as_os_str().eq_ignore_ascii_case(part.as_os_str()))
+    })
 }
 
 /// Resolve existing files or a new leaf beneath an existing directory, following aliases.

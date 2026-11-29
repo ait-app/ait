@@ -13,6 +13,9 @@ paths:
 
 # ADR-292：按平台能力投递 Bot 图片回复
 
+修订说明（2026-11-29）：daemon 下载的远程图片只连接公网地址，响应体按 10 MiB 边读边限制；
+现状见 [Bot 规格](../../architecture/bot.md)与 `crates/bot/src/channels/media.rs`。
+
 ## 背景
 
 Provider 已经通过 Markdown 图片产生可显示的图片路径或 URL。Bot 的外部 Channel 只把回复当作文本发送，导致支持原生图片接口的平台仍收到路径文字。

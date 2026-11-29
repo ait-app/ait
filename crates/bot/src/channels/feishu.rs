@@ -352,9 +352,7 @@ impl Connection<'_> {
                     }
                 }
                 media::ReplyPart::Image { source, .. } => {
-                    let image =
-                        media::load_image(self.client, self.image_directory.as_deref(), &source)
-                            .await?;
+                    let image = media::load_image(self.image_directory.as_deref(), &source).await?;
                     self.post_image(
                         &conversation.peer,
                         turn.reply_to.as_deref(),

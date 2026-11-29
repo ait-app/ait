@@ -43,7 +43,7 @@ fn protected_paths_are_denied_after_the_allowances() {
 
     let allowances = profile.find("(allow file-write*").expect("allow block");
     let protections = profile
-        .rfind("(deny file-write*")
+        .find("(deny file-write*\n")
         .expect("protection block");
     assert!(protections > allowances);
     let protected = &profile[protections..];
@@ -51,6 +51,9 @@ fn protected_paths_are_denied_after_the_allowances() {
         "/Users/dev/wt/.git",
         "/Users/dev/repo/.git/config",
         "/Users/dev/repo/.git/hooks",
+        "/Users/dev/repo/.git/config.worktree",
+        "/Users/dev/repo/.git/worktrees",
+        "/Users/dev/repo/.git/modules",
         "/Users/dev/repo/.git/worktrees/wt/config.worktree",
         "/Users/dev/repo/.git/worktrees/wt/commondir",
         "/Users/dev/.codex/config.toml",
@@ -60,6 +63,18 @@ fn protected_paths_are_denied_after_the_allowances() {
             "missing protection {path}"
         );
     }
+}
+
+#[test]
+fn reopened_git_directory_is_allowed_then_its_pointers_denied_again() {
+    let profile = profile(&policy()).expect("renderable policy");
+
+    assert!(profile.ends_with(
+        "(allow file-write*\n    (subpath \"/Users/dev/repo/.git/worktrees/wt\"))\n\
+         (deny file-write*\n    \
+         (subpath \"/Users/dev/repo/.git/worktrees/wt/config.worktree\")\n    \
+         (subpath \"/Users/dev/repo/.git/worktrees/wt/commondir\"))\n"
+    ));
 }
 
 #[test]
