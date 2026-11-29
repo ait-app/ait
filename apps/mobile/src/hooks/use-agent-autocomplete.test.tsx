@@ -613,7 +613,10 @@ describe("useAgentAutocomplete file mentions", () => {
   });
 
   it("falls back to the directory list of an older host", async () => {
-    runtime.getDirectorySuggestions.mockResolvedValue({ error: null, directories: ["docs", "e2e"] });
+    runtime.getDirectorySuggestions.mockResolvedValue({
+      error: null,
+      directories: ["docs", "e2e"],
+    });
     const { view } = mount({ userInput: "@" });
 
     await waitFor(() => expect(view.result.current.options).toHaveLength(2));

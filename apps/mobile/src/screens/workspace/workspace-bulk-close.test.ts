@@ -260,4 +260,109 @@ describe("workspace bulk close helpers", () => {
 
     await vi.waitFor(() => expect(onBulkCloseFailed).toHaveBeenCalledOnce());
   });
+
+  it.each([
+    {
+      name: "agents, terminals and tabs",
+      tabs: [makeAgentTab("a1"), makeTerminalTab("t1"), makeFileTab("/repo/a.ts")],
+      message:
+        "This will archive 1 agent(s), close 1 terminal(s), and close 1 tab(s). Any running process in a closed terminal will be stopped immediately.",
+    },
+    {
+      name: "agents and terminals",
+      tabs: [makeAgentTab("a1"), makeAgentTab("a2"), makeTerminalTab("t1")],
+      message:
+        "This will archive 2 agent(s) and close 1 terminal(s). Any running process in a closed terminal will be stopped immediately.",
+    },
+    {
+      name: "terminals and tabs",
+      tabs: [makeTerminalTab("t1"), makeFileTab("/repo/a.ts"), makeFileTab("/repo/b.ts")],
+      message:
+        "This will close 1 terminal(s) and close 2 tab(s). Any running process in a closed terminal will be stopped immediately.",
+    },
+    {
+      name: "agents and tabs",
+      tabs: [makeAgentTab("a1"), makeFileTab("/repo/a.ts")],
+      message: "This will archive 1 agent(s) and close 1 tab(s).",
+    },
+    {
+      name: "tabs only",
+      tabs: [makeFileTab("/repo/a.ts")],
+      message: "This will close 1 tab(s).",
+    },
+    {
+      name: "agents only",
+      tabs: [makeAgentTab("a1"), makeAgentTab("a2")],
+      message: "This will archive 2 agent(s).",
+    },
+  ])("words the default confirmation for $name", ({ tabs, message }) => {
+    expect(buildBulkCloseConfirmationMessage(classifyBulkClosableTabs(tabs))).toBe(message);
+  });
+
+  it("counts subagent tabs as plain tabs, since closing them archives nothing", () => {
+    const groups = classifyBulkClosableTabs([makeAgentTab("root"), makeAgentTab("child")], (id) =>
+      id === "child" ? "layout-only" : "archive",
+    );
+
+    expect(buildBulkCloseConfirmationMessage(groups)).toBe(
+      "This will archive 1 agent(s) and close 1 tab(s).",
+    );
+  });
+
+  it("leaves a subagent tab open when detaching it fails, and closes the rest", async () => {
+    const warn = vi.fn();
+    const cleanedTabs: string[] = [];
+    const groups = classifyBulkClosableTabs(
+      [makeAgentTab("child"), makeFileTab("/repo/a.ts")],
+      () => "layout-only",
+    );
+
+    await closeBulkWorkspaceTabs({
+      groups,
+      client: { closeItems: vi.fn(async () => undefined) } as never,
+      closeTab: async (_tabId, action) => action(),
+      closeWorkspaceTabWithCleanup: ({ tabId }) => {
+        cleanedTabs.push(tabId);
+      },
+      closeLayoutOnlyAgent: async () => {
+        throw new Error("offline");
+      },
+      removeTerminalFromCache: () => {},
+      onBulkCloseFailed: () => {},
+      logLabel: "others",
+      warn,
+    });
+
+    expect(cleanedTabs).toEqual(["file_/repo/a.ts"]);
+    expect(warn).toHaveBeenCalledWith("[WorkspaceScreen] Failed to close subagent tab others", {
+      error: expect.any(Error),
+      agentId: "child",
+    });
+  });
+
+  it("reports a destructive bulk close attempted without a host client", async () => {
+    const onBulkCloseFailed = vi.fn();
+    const warn = vi.fn();
+    const cleanedTabs: string[] = [];
+
+    await closeBulkWorkspaceTabs({
+      groups: classifyBulkClosableTabs([makeAgentTab("a1")]),
+      client: null,
+      closeTab: async (_tabId, action) => action(),
+      closeWorkspaceTabWithCleanup: ({ tabId }) => {
+        cleanedTabs.push(tabId);
+      },
+      closeLayoutOnlyAgent: async () => {},
+      removeTerminalFromCache: () => {},
+      onBulkCloseFailed,
+      logLabel: "to the left",
+      warn,
+    });
+
+    expect(onBulkCloseFailed).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith("[WorkspaceScreen] Failed to bulk close tabs to the left", {
+      error: expect.any(Error),
+    });
+    expect(cleanedTabs).toEqual(["agent_a1"]);
+  });
 });

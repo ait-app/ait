@@ -1,0 +1,974 @@
+// @vitest-environment jsdom
+import React, { type ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "@/i18n/i18next";
+import { useWorkspaceAttachmentsStore } from "@/attachments/workspace-attachments-store";
+import type { ToastApi } from "@/components/toast-host";
+import { ToastApiProvider } from "@/contexts/toast-context";
+import { useCheckoutGitActionsStore } from "@/git/actions-store";
+import { useSessionStore } from "@/stores/session-store";
+import type { PrPaneActivity, PrPaneCheck, PrPaneData } from "./data";
+import { PullRequestPane } from "./pane";
+
+const harness = vi.hoisted(() => ({
+  compact: false,
+  client: null as Record<string, unknown> | null,
+  openExternalUrl: vi.fn(async (_url: string) => undefined),
+  writeMarkdownToRichClipboard: vi.fn(async (_markdown: string, _environment: unknown) => true),
+  pipeline: {
+    pipeline: null,
+    isLoading: false,
+    isFetching: false,
+    isPlaceholderData: false,
+    error: null,
+  },
+}));
+
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: vi.fn(async () => null),
+    setItem: vi.fn(async () => undefined),
+    removeItem: vi.fn(async () => undefined),
+  },
+}));
+vi.mock("@/constants/layout", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useIsCompactFormFactor: () => harness.compact,
+}));
+vi.mock("@/runtime/host-runtime", () => ({
+  useHostRuntimeClient: () => harness.client,
+  useHostRuntimeIsConnected: () => true,
+}));
+vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: harness.openExternalUrl }));
+vi.mock("@/utils/rich-clipboard", () => ({
+  writeMarkdownToRichClipboard: harness.writeMarkdownToRichClipboard,
+}));
+vi.mock("@/git/pull-request-panel/use-pipeline", () => ({
+  useGitLabPipeline: () => harness.pipeline,
+}));
+vi.mock("@/components/ui/skeleton-pulse", () => ({
+  SkeletonPulse: () => null,
+  useSkeletonPulse: () => null,
+}));
+vi.mock("@/components/markdown/renderer", () => ({
+  MarkdownRenderer: ({
+    text,
+    onLinkPress,
+  }: {
+    text: string;
+    onLinkPress: (url: string) => boolean;
+  }) => (
+    <div data-testid="markdown">
+      {text}
+      <button
+        data-testid="markdown-link"
+        onClick={(event) => {
+          event.currentTarget.dataset.handled = String(onLinkPress("https://example.com/docs"));
+        }}
+      />
+    </div>
+  ),
+}));
+vi.mock("@/components/ui/dropdown-menu", async () => {
+  const { createContext, useContext } = await import("react");
+  const MenuContext = createContext<((open: boolean) => void) | undefined>(undefined);
+  return {
+    DropdownMenu: ({
+      children,
+      onOpenChange,
+    }: {
+      children: ReactNode;
+      onOpenChange?: (open: boolean) => void;
+    }) => <MenuContext.Provider value={onOpenChange}>{children}</MenuContext.Provider>,
+    DropdownMenuContent: ({ children }: { children: ReactNode }) => (
+      <div data-testid="menu">{children}</div>
+    ),
+    DropdownMenuTrigger: ({
+      children,
+      accessibilityLabel,
+    }: {
+      children: ReactNode | ((state: { hovered: boolean; pressed: boolean }) => ReactNode);
+      accessibilityLabel?: string;
+    }) => {
+      const onOpenChange = useContext(MenuContext);
+      return (
+        <button
+          aria-label={accessibilityLabel}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenChange?.(true);
+          }}
+        >
+          {typeof children === "function" ? children({ hovered: false, pressed: false }) : children}
+        </button>
+      );
+    },
+    DropdownMenuItem: ({ children, onSelect }: { children: ReactNode; onSelect: () => void }) => (
+      <button
+        role="menuitem"
+        onClick={(event) => {
+          event.stopPropagation();
+          onSelect();
+        }}
+      >
+        {children}
+      </button>
+    ),
+  };
+});
+
+const serverId = "server-1";
+const cwd = "/repo";
+const scopeKey = "workspace-attachments:test";
+const prUrl = "https://github.com/acme/repo/pull/7";
+
+function comment(id: string, overrides: Partial<PrPaneActivity> = {}): PrPaneActivity {
+  return {
+    provider: "github",
+    id,
+    kind: "comment",
+    author: "octocat",
+    avatarColor: "#336699",
+    body: `Body of ${id}`,
+    age: "2h",
+    url: `${prUrl}#${id}`,
+    ...overrides,
+  };
+}
+
+function review(id: string, overrides: Partial<PrPaneActivity> = {}): PrPaneActivity {
+  return comment(id, { kind: "review", reviewState: "commented", author: "hubot", ...overrides });
+}
+
+function check(name: string, overrides: Partial<PrPaneCheck> = {}): PrPaneCheck {
+  return {
+    provider: "github",
+    name,
+    status: "success",
+    url: `https://ci.example.com/${name}`,
+    ...overrides,
+  };
+}
+
+function paneData(overrides: Partial<PrPaneData> = {}): PrPaneData {
+  return {
+    provider: { id: "github", label: "GitHub" },
+    forge: "github",
+    number: 7,
+    repoOwner: "acme",
+    repoName: "repo",
+    title: "Add widgets",
+    state: "open",
+    url: prUrl,
+    reviewDecision: "pending",
+    awaitingReviewers: [],
+    checks: [],
+    activity: [],
+    ...overrides,
+  };
+}
+
+function seedSession(features: Record<string, boolean> = {}) {
+  useSessionStore.setState((state) => ({
+    ...state,
+    sessions: {
+      [serverId]: { serverInfo: { features } } as unknown as (typeof state.sessions)[string],
+    },
+  }));
+}
+
+function toastApi(): ToastApi {
+  return { show: vi.fn(), copied: vi.fn(), error: vi.fn() };
+}
+
+function renderPane(
+  data: PrPaneData,
+  options: { attach?: boolean; activityLoading?: boolean; api?: ToastApi } = {},
+) {
+  const api = options.api ?? toastApi();
+  const view = render(
+    <ToastApiProvider api={api}>
+      <PullRequestPane
+        serverId={serverId}
+        cwd={cwd}
+        data={data}
+        activityLoading={options.activityLoading ?? false}
+        workspaceAttachmentScopeKey={options.attach === false ? undefined : scopeKey}
+      />
+    </ToastApiProvider>,
+  );
+  return { ...view, api };
+}
+
+function attachments() {
+  return useWorkspaceAttachmentsStore.getState().attachmentsByScope[scopeKey] ?? [];
+}
+
+function rows() {
+  return screen.getAllByTestId("pr-pane-activity-row");
+}
+
+/** The slot around a row's kebab menu, which fades out until the row is hovered. */
+function kebabSlot(trigger: HTMLElement): HTMLElement {
+  const slot = trigger.parentElement;
+  if (!slot) throw new Error("kebab trigger has no slot");
+  return slot;
+}
+
+const initialGitActionsState = useCheckoutGitActionsStore.getState();
+
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+  harness.compact = false;
+  harness.client = null;
+  harness.pipeline = {
+    pipeline: null,
+    isLoading: false,
+    isFetching: false,
+    isPlaceholderData: false,
+    error: null,
+  };
+  seedSession();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  useSessionStore.setState((state) => ({ ...state, sessions: {} }));
+  useWorkspaceAttachmentsStore.setState({ attachmentsByScope: {} });
+  useCheckoutGitActionsStore.setState(initialGitActionsState, true);
+});
+
+describe("PullRequestPane header", () => {
+  it("shows the title, number, state and repository, and opens the pull request", () => {
+    renderPane(paneData());
+
+    expect(screen.getByTestId("pr-pane-title").textContent).toBe("Add widgets #7");
+    expect(screen.getByTestId("pr-pane-state").textContent).toBe("Open");
+    expect(screen.getByText("acme/repo")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("pr-pane-title"));
+    fireEvent.click(screen.getByTestId("pr-pane-view-pr"));
+    expect(harness.openExternalUrl.mock.calls).toEqual([[prUrl], [prUrl]]);
+  });
+
+  it.each([
+    ["draft", "Draft", "rgb(102, 102, 102)"],
+    ["merged", "Merged", "rgb(124, 58, 237)"],
+    ["closed", "Closed", "rgb(185, 28, 28)"],
+    ["open", "Open", "rgb(21, 128, 61)"],
+  ] as const)("labels a %s pull request in its state colour", (state, label, color) => {
+    renderPane(paneData({ state }));
+
+    const stateLabel = screen.getByTestId("pr-pane-state");
+    expect(stateLabel.textContent).toBe(label);
+    expect(stateLabel.style.color).toBe(color);
+  });
+
+  it("prefers the forge's project path and uses its number prefix", () => {
+    renderPane(
+      paneData({
+        forge: "gitlab",
+        provider: { id: "gitlab", label: "GitLab" },
+        projectPath: "group/sub/project",
+      }),
+    );
+
+    expect(screen.getByTestId("pr-pane-title").textContent).toBe("Add widgets !7");
+    expect(screen.getByText("group/sub/project")).toBeTruthy();
+    expect(screen.queryByText("acme/repo")).toBeNull();
+  });
+
+  it("omits the repository when the status carries no identity", () => {
+    renderPane(paneData({ repoOwner: undefined, repoName: undefined }));
+
+    expect(screen.queryByText("acme/repo")).toBeNull();
+  });
+
+  it("marks a pull request waiting in the merge queue", () => {
+    renderPane(paneData({ forgeSpecific: { forge: "github", isInMergeQueue: true } }));
+
+    // The badge's label is left unasserted: it reads an i18n key no locale defines.
+    expect(screen.getByTestId("pr-pane-merge-queue")).toBeTruthy();
+  });
+
+  it("shows no merge queue badge outside the queue", () => {
+    renderPane(paneData({ forgeSpecific: { forge: "github", isInMergeQueue: false } }));
+
+    expect(screen.queryByTestId("pr-pane-merge-queue")).toBeNull();
+    expect(screen.getByTestId("pr-pane-checks")).toBeTruthy();
+  });
+});
+
+describe("PullRequestPane refresh", () => {
+  it("is hidden on a host without checkout refresh", () => {
+    renderPane(paneData());
+
+    expect(screen.queryByTestId("pr-pane-refresh")).toBeNull();
+  });
+
+  it("refreshes git and forge state and reports a failure", async () => {
+    seedSession({ checkoutRefresh: true });
+    const refresh = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    useCheckoutGitActionsStore.setState({ refresh });
+    const { api } = renderPane(paneData());
+
+    const button = screen.getByTestId("pr-pane-refresh");
+    expect(button.getAttribute("aria-label")).toBe("Refresh git and GitHub state");
+    fireEvent.click(button);
+
+    expect(refresh).toHaveBeenCalledWith({ serverId, cwd });
+    await waitFor(() => expect(api.error).toHaveBeenCalledWith("offline"));
+  });
+
+  it("reports a generic failure when the refresh rejects without an error", async () => {
+    seedSession({ checkoutRefresh: true });
+    useCheckoutGitActionsStore.setState({ refresh: vi.fn(() => Promise.reject("nope")) });
+    const { api } = renderPane(paneData());
+
+    fireEvent.click(screen.getByTestId("pr-pane-refresh"));
+
+    await waitFor(() => expect(api.error).toHaveBeenCalledWith("Failed to refresh git state."));
+  });
+
+  it("is disabled while a refresh is running", () => {
+    seedSession({ checkoutRefresh: true });
+    const refresh = vi.fn(async () => undefined);
+    useCheckoutGitActionsStore.setState({ refresh, getStatus: () => "pending" });
+    renderPane(paneData());
+
+    const button = screen.getByTestId("pr-pane-refresh");
+    expect(button.getAttribute("aria-label")).toBe("Refreshing");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("PullRequestPane activity", () => {
+  it("counts approvals, change requests and comments in the section header", () => {
+    renderPane(
+      paneData({
+        activity: [
+          review("r1", { reviewState: "approved", body: "" }),
+          review("r2", { reviewState: "changes_requested" }),
+          review("r3", { reviewState: "changes_requested" }),
+          review("r4"),
+          comment("c1"),
+          comment("c2"),
+        ],
+      }),
+    );
+
+    const header = screen.getByText("Activity").parentElement;
+    expect(header?.textContent).toBe("Activity123");
+  });
+
+  it("says so when there is no activity", () => {
+    renderPane(paneData());
+
+    expect(screen.getByText("No activity yet")).toBeTruthy();
+    expect(screen.queryByText("Add all to chat")).toBeNull();
+  });
+
+  it("shows a skeleton instead of entries while activity loads", () => {
+    renderPane(paneData({ activity: [comment("c1")] }), { activityLoading: true });
+
+    expect(screen.getByTestId("pr-pane-activity-skeleton")).toBeTruthy();
+    expect(screen.queryByTestId("pr-pane-activity-row")).toBeNull();
+    expect(screen.queryByText("No activity yet")).toBeNull();
+    fireEvent.click(screen.getByText("Add all to chat"));
+    expect(attachments()).toEqual([]);
+  });
+
+  it("collapses the section from its header", () => {
+    renderPane(paneData({ activity: [comment("c1")] }));
+
+    fireEvent.click(screen.getByText("Activity"));
+    expect(screen.queryByTestId("pr-pane-activity-row")).toBeNull();
+
+    fireEvent.click(screen.getByText("Activity"));
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("renders a comment with its author, verb, age and body", () => {
+    renderPane(paneData({ activity: [comment("c1", { age: "5m" })] }));
+
+    const row = within(rows()[0]);
+    expect(row.getByText("octocat")).toBeTruthy();
+    expect(row.getByText("commented")).toBeTruthy();
+    expect(row.getByText("5m")).toBeTruthy();
+    expect(row.getByTestId("markdown").textContent).toBe("Body of c1");
+    // No avatar image, so the author's initial stands in.
+    expect(row.getByText("O")).toBeTruthy();
+    expect(rows()[0].querySelector("img")).toBeNull();
+  });
+
+  it("shows the author's avatar image when the forge provides one", () => {
+    renderPane(
+      paneData({ activity: [comment("c1", { avatarUrl: "https://avatars.example.com/1.png" })] }),
+    );
+
+    expect(within(rows()[0]).queryByText("O")).toBeNull();
+    expect(rows()[0].innerHTML).toContain("https://avatars.example.com/1.png");
+  });
+
+  it("colours an approval and a change request by their verdict", () => {
+    renderPane(
+      paneData({
+        activity: [
+          review("r1", { reviewState: "approved" }),
+          review("r2", { reviewState: "changes_requested" }),
+          review("r3"),
+        ],
+      }),
+    );
+
+    expect(screen.getByText("approved").style.color).toBe("rgb(21, 128, 61)");
+    expect(screen.getByText("requested changes").style.color).toBe("rgb(185, 28, 28)");
+    expect(screen.getByText("reviewed").style.color).toBe("rgb(102, 102, 102)");
+  });
+
+  it("collapses and expands a comment from its header", () => {
+    renderPane(paneData({ activity: [comment("c1")] }));
+
+    // Expanded: the menu item and the footer button both offer "Add to chat".
+    expect(screen.getAllByText("Add to chat")).toHaveLength(2);
+
+    fireEvent.click(screen.getByText("octocat"));
+    expect(screen.queryByTestId("markdown")).toBeNull();
+    expect(screen.getAllByText("Add to chat")).toHaveLength(1);
+
+    fireEvent.click(screen.getByText("octocat"));
+    expect(screen.getByTestId("markdown")).toBeTruthy();
+  });
+
+  it("opens a bodyless event on the forge instead of expanding it", () => {
+    const approval = review("r1", { reviewState: "approved", body: "  " });
+    renderPane(paneData({ activity: [approval] }));
+
+    expect(screen.queryByTestId("markdown")).toBeNull();
+    fireEvent.click(screen.getByText("hubot"));
+
+    expect(harness.openExternalUrl).toHaveBeenCalledWith(approval.url);
+  });
+
+  it("opens markdown links externally rather than in the pane", () => {
+    renderPane(paneData({ activity: [comment("c1")] }));
+
+    const link = screen.getByTestId("markdown-link");
+    fireEvent.click(link);
+
+    expect(harness.openExternalUrl).toHaveBeenCalledWith("https://example.com/docs");
+    expect(link.dataset.handled).toBe("false");
+  });
+});
+
+describe("PullRequestPane add to chat", () => {
+  it("attaches a comment from its footer button", () => {
+    renderPane(paneData({ activity: [comment("c1")] }));
+
+    fireEvent.click(within(rows()[0]).getAllByText("Add to chat").at(-1)!);
+
+    expect(attachments()).toEqual([
+      expect.objectContaining({
+        kind: "forge.change_request_comment",
+        id: "7:c1",
+        title: "octocat",
+        url: `${prUrl}#c1`,
+      }),
+    ]);
+  });
+
+  it("attaches a review as a review", () => {
+    renderPane(paneData({ activity: [review("r1", { reviewState: "changes_requested" })] }));
+
+    fireEvent.click(within(rows()[0]).getAllByText("Add to chat").at(-1)!);
+
+    expect(attachments()).toEqual([
+      expect.objectContaining({ kind: "forge.change_request_review", id: "7:r1" }),
+    ]);
+  });
+
+  it("offers no attach affordance outside a workspace", () => {
+    renderPane(
+      paneData({
+        activity: [comment("c1")],
+        checks: [check("build", { status: "failure" })],
+      }),
+      { attach: false },
+    );
+
+    expect(screen.queryByText("Add to chat")).toBeNull();
+    expect(screen.queryByText("Add all to chat")).toBeNull();
+  });
+
+  it("adds every visible comment, review and unresolved thread at once", () => {
+    renderPane(
+      paneData({
+        activity: [
+          comment("c1"),
+          review("r1", { body: "Please fix" }),
+          comment("t1", {
+            reviewId: "r1",
+            location: { path: "src/a.ts", line: 4, threadId: "t-a" },
+          }),
+          comment("t2", {
+            reviewId: "r1",
+            location: { path: "src/b.ts", line: 9, threadId: "t-b", isResolved: true },
+          }),
+          comment("t3", { location: { path: "src/c.ts", line: 1, threadId: "t-c" } }),
+          comment("t4", {
+            location: { path: "src/d.ts", line: 2, threadId: "t-d", isResolved: true },
+          }),
+          review("r2", { reviewState: "approved", body: "" }),
+        ],
+      }),
+    );
+
+    fireEvent.click(screen.getByText("Add all to chat"));
+
+    expect(attachments().map((attachment) => "id" in attachment && attachment.id)).toEqual([
+      "7:c1",
+      "7:r1",
+      "7:thread:t-a",
+      "7:thread:t-c",
+    ]);
+  });
+});
+
+describe("PullRequestPane activity menu", () => {
+  it("copies a comment, opens it on the forge, and attaches it", () => {
+    const activity = comment("c1");
+    renderPane(paneData({ activity: [activity] }));
+    const menu = within(within(rows()[0]).getByTestId("menu"));
+
+    fireEvent.click(menu.getByText("Copy"));
+    expect(harness.writeMarkdownToRichClipboard).toHaveBeenCalledWith(
+      "Body of c1",
+      expect.objectContaining({ writePlainText: expect.any(Function) }),
+    );
+
+    fireEvent.click(menu.getByText("Open on GitHub"));
+    expect(harness.openExternalUrl).toHaveBeenCalledWith(activity.url);
+
+    fireEvent.click(menu.getByText("Add to chat"));
+    expect(attachments()).toHaveLength(1);
+  });
+
+  it("offers only the forge link for an event with no body", () => {
+    renderPane(paneData({ activity: [review("r1", { reviewState: "approved", body: "" })] }));
+    const menu = within(within(rows()[0]).getByTestId("menu"));
+
+    expect(menu.queryByText("Copy")).toBeNull();
+    expect(menu.queryByText("Add to chat")).toBeNull();
+    expect(menu.getByText("Open on GitHub")).toBeTruthy();
+  });
+
+  it("reveals the menu on hover and keeps it while the menu is open", () => {
+    renderPane(paneData({ activity: [comment("c1")] }));
+    const trigger = screen.getByLabelText("Comment actions");
+
+    expect(kebabSlot(trigger).style.opacity).toBe("0");
+    fireEvent.pointerEnter(rows()[0]);
+    expect(kebabSlot(trigger).style.opacity).toBe("");
+    fireEvent.pointerLeave(rows()[0]);
+    expect(kebabSlot(trigger).style.opacity).toBe("0");
+
+    fireEvent.click(trigger);
+    expect(kebabSlot(trigger).style.opacity).toBe("");
+  });
+
+  it("always shows the menu on a compact form factor, where nothing hovers", () => {
+    harness.compact = true;
+    renderPane(paneData({ activity: [comment("c1")] }));
+
+    expect(kebabSlot(screen.getByLabelText("Comment actions")).style.opacity).toBe("");
+  });
+});
+
+describe("PullRequestPane threads", () => {
+  const root = comment("t1", {
+    author: "alice",
+    location: { path: "src/a.ts", startLine: 10, line: 12, threadId: "t-a" },
+  });
+  const reply = comment("t2", {
+    author: "bob",
+    location: { path: "src/a.ts", startLine: 10, line: 12, threadId: "t-a" },
+  });
+
+  it("groups a thread under its file location with the root and its replies", () => {
+    renderPane(paneData({ activity: [root, reply] }));
+
+    expect(rows()).toHaveLength(1);
+    const row = within(rows()[0]);
+    expect(row.getByText("src/a.ts:10-12")).toBeTruthy();
+    expect(row.getAllByTestId("markdown").map((node) => node.textContent)).toEqual([
+      "Body of t1",
+      "Body of t2",
+    ]);
+    expect(row.queryByText("Resolved")).toBeNull();
+    expect(row.queryByText("Outdated")).toBeNull();
+  });
+
+  it("attaches the whole thread and opens it at its root comment", () => {
+    renderPane(paneData({ activity: [root, reply] }));
+    const row = within(rows()[0]);
+
+    fireEvent.click(row.getAllByText("Add to chat").at(-1)!);
+    expect(attachments()).toEqual([
+      expect.objectContaining({
+        id: "7:thread:t-a",
+        title: "src/a.ts:10-12",
+        url: root.url,
+        text: expect.stringContaining("bob (2h):\nBody of t2"),
+      }),
+    ]);
+
+    const threadMenu = screen.getByLabelText("Thread actions").parentElement as HTMLElement;
+    fireEvent.click(within(threadMenu).getByText("Open on GitHub"));
+    expect(harness.openExternalUrl).toHaveBeenCalledWith(root.url);
+  });
+
+  it("keeps a resolved or outdated thread collapsed until its header is pressed", () => {
+    renderPane(
+      paneData({
+        activity: [
+          comment("t1", {
+            location: {
+              path: "src/a.ts",
+              line: 3,
+              threadId: "t-a",
+              isResolved: true,
+              isOutdated: true,
+            },
+          }),
+          comment("t2", { location: { path: "src/a.ts", line: 3, threadId: "t-a" } }),
+        ],
+      }),
+    );
+    const row = within(rows()[0]);
+
+    expect(row.getByText("Resolved")).toBeTruthy();
+    expect(row.getByText("Outdated")).toBeTruthy();
+    expect(row.queryByTestId("markdown")).toBeNull();
+    // The collapsed header counts the comments it hides.
+    expect(row.getByText("2")).toBeTruthy();
+
+    fireEvent.click(row.getByText("src/a.ts:3"));
+    expect(row.getAllByTestId("markdown")).toHaveLength(2);
+    expect(row.queryByText("2")).toBeNull();
+
+    fireEvent.click(row.getByText("src/a.ts:3"));
+    expect(row.queryByTestId("markdown")).toBeNull();
+  });
+
+  it("titles a thread without a file position as a discussion", () => {
+    renderPane(
+      paneData({
+        activity: [
+          comment("d1", { threadId: "disc-1", body: "" }),
+          comment("d2", { threadId: "disc-1" }),
+        ],
+      }),
+    );
+    const row = within(rows()[0]);
+
+    expect(row.getByText("Discussion thread")).toBeTruthy();
+    // A root with no body renders no markdown block; its reply still does.
+    expect(row.getAllByTestId("markdown").map((node) => node.textContent)).toEqual(["Body of d2"]);
+  });
+});
+
+describe("PullRequestPane reviews", () => {
+  const activity = [
+    review("r1", { body: "Two things" }),
+    comment("t1", { reviewId: "r1", location: { path: "src/a.ts", line: 4, threadId: "t-a" } }),
+    comment("t2", { reviewId: "r1", location: { path: "src/b.ts", line: 9, threadId: "t-b" } }),
+  ];
+
+  it("nests a review's threads under the review", () => {
+    renderPane(paneData({ activity }));
+
+    expect(rows()).toHaveLength(1);
+    const row = within(rows()[0]);
+    expect(row.getByText("hubot")).toBeTruthy();
+    expect(row.getByText("src/a.ts:4")).toBeTruthy();
+    expect(row.getByText("src/b.ts:9")).toBeTruthy();
+    expect(row.getAllByTestId("markdown").map((node) => node.textContent)).toEqual([
+      "Two things",
+      "Body of t1",
+      "Body of t2",
+    ]);
+  });
+
+  it("collapses to a header that counts its threads and still offers add to chat", () => {
+    renderPane(paneData({ activity }));
+    const row = within(rows()[0]);
+
+    fireEvent.click(row.getByText("hubot"));
+
+    expect(row.queryByTestId("markdown")).toBeNull();
+    expect(row.queryByText("src/a.ts:4")).toBeNull();
+    expect(row.getByText("2")).toBeTruthy();
+    fireEvent.click(row.getAllByText("Add to chat")[0]);
+    expect(attachments()).toEqual([
+      expect.objectContaining({ kind: "forge.change_request_review", id: "7:r1" }),
+    ]);
+
+    fireEvent.click(row.getByText("hubot"));
+    expect(row.getAllByTestId("markdown")).toHaveLength(3);
+  });
+
+  it("collapses one nested thread without collapsing the review", () => {
+    renderPane(paneData({ activity }));
+    const row = within(rows()[0]);
+
+    fireEvent.click(row.getByText("src/a.ts:4"));
+
+    expect(row.getAllByTestId("markdown").map((node) => node.textContent)).toEqual([
+      "Two things",
+      "Body of t2",
+    ]);
+  });
+
+  it("shows a bodyless review with threads without a body block or an attach button", () => {
+    renderPane(
+      paneData({
+        activity: [
+          review("r1", { body: "" }),
+          comment("t1", {
+            reviewId: "r1",
+            location: { path: "src/a.ts", line: 4, threadId: "t-a" },
+          }),
+        ],
+      }),
+    );
+    const row = within(rows()[0]);
+
+    expect(row.getAllByTestId("markdown").map((node) => node.textContent)).toEqual(["Body of t1"]);
+    // Only the nested thread offers "Add to chat"; the empty review has nothing to attach.
+    fireEvent.click(row.getByText("hubot"));
+    expect(row.queryByText("Add to chat")).toBeNull();
+  });
+});
+
+describe("PullRequestPane checks", () => {
+  const checks = [
+    check("build", { timing: "2m", workflow: "CI" }),
+    check("lint", { status: "failure", detailRef: { checkRunId: 99 } }),
+    check("deploy", { status: "pending", timing: "running 1m" }),
+  ];
+
+  it("summarises the run and groups the checks by status", () => {
+    renderPane(paneData({ checks }));
+    const section = within(screen.getByTestId("pr-pane-checks"));
+
+    expect(section.getByText("Some checks were not successful")).toBeTruthy();
+    expect(section.getByTestId("pr-pane-check-summary").textContent).toBe(
+      "1 failing, 1 in progress, 1 successful checks",
+    );
+    expect(section.getByTestId("pr-pane-check-failed").textContent).toBe("1 failing");
+    expect(
+      within(section.getByTestId("pr-pane-check-group-failure")).getByText("lint"),
+    ).toBeTruthy();
+    const passed = within(section.getByTestId("pr-pane-check-group-success"));
+    expect(passed.getByText("build")).toBeTruthy();
+    expect(passed.getByText("CI")).toBeTruthy();
+    expect(passed.getByText("2m")).toBeTruthy();
+  });
+
+  it("reports a run with no checks", () => {
+    renderPane(paneData());
+    const section = within(screen.getByTestId("pr-pane-checks"));
+
+    expect(section.getByText("No checks")).toBeTruthy();
+    expect(section.queryByTestId("pr-pane-check-summary")).toBeNull();
+    expect(section.queryByTestId("pr-pane-check-row")).toBeNull();
+  });
+
+  it("collapses the list from the header and one group from its label", () => {
+    renderPane(paneData({ checks }));
+    const section = within(screen.getByTestId("pr-pane-checks"));
+
+    fireEvent.click(section.getByText("1 successful check"));
+    expect(section.queryByText("build")).toBeNull();
+    expect(section.getByText("lint")).toBeTruthy();
+    fireEvent.click(section.getByText("1 successful check"));
+    expect(section.getByText("build")).toBeTruthy();
+
+    fireEvent.click(section.getByText("Some checks were not successful"));
+    expect(section.queryByTestId("pr-pane-check-row")).toBeNull();
+    expect(section.getByTestId("pr-pane-check-summary")).toBeTruthy();
+  });
+
+  it("opens a check on its CI page", () => {
+    renderPane(paneData({ checks }));
+
+    fireEvent.click(screen.getByText("build"));
+
+    expect(harness.openExternalUrl).toHaveBeenCalledWith("https://ci.example.com/build");
+  });
+
+  it("offers logs only for a failing check", () => {
+    renderPane(paneData({ checks }));
+
+    expect(
+      within(screen.getByTestId("pr-pane-check-group-failure")).getByText("Add to chat"),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("pr-pane-check-group-success")).queryByText("Add to chat"),
+    ).toBeNull();
+  });
+
+  it("fetches a failing check's details through the forge RPC and attaches them", async () => {
+    seedSession({ forgeCheckDetails: true });
+    const settled = Promise.withResolvers<unknown>();
+    const checkoutForgeGetCheckDetails = vi.fn(() => settled.promise);
+    harness.client = { checkoutForgeGetCheckDetails };
+    renderPane(paneData({ checks }));
+    const failing = within(screen.getByTestId("pr-pane-check-group-failure"));
+
+    fireEvent.click(failing.getByText("Add to chat"));
+
+    expect(checkoutForgeGetCheckDetails).toHaveBeenCalledWith({
+      cwd,
+      repoOwner: "acme",
+      repoName: "repo",
+      checkRunId: 99,
+      workflowRunId: undefined,
+      changeRequestNumber: 7,
+    });
+    expect(await failing.findByText("Adding...")).toBeTruthy();
+    // Pressing the button does not also open the check's page.
+    expect(harness.openExternalUrl).not.toHaveBeenCalled();
+
+    await act(async () => {
+      settled.resolve({
+        success: true,
+        details: { checkRunId: 99, name: "lint", detailsUrl: "https://ci.example.com/lint/logs" },
+      });
+      await settled.promise;
+    });
+
+    await waitFor(() => expect(attachments()).toHaveLength(1));
+    expect(attachments()[0]).toEqual(
+      expect.objectContaining({
+        kind: "forge.change_request_check",
+        id: "7:check-run:99",
+        title: "lint",
+        url: "https://ci.example.com/lint/logs",
+      }),
+    );
+    expect(await failing.findByText("Add to chat")).toBeTruthy();
+  });
+
+  it("uses the legacy GitHub RPC against a host that predates the forge one", async () => {
+    seedSession({ githubCheckDetails: true });
+    const checkoutGithubGetCheckDetails = vi.fn(async () => ({ success: false }));
+    harness.client = { checkoutGithubGetCheckDetails };
+    renderPane(paneData({ checks }));
+
+    fireEvent.click(
+      within(screen.getByTestId("pr-pane-check-group-failure")).getByText("Add to chat"),
+    );
+
+    await waitFor(() => expect(attachments()).toHaveLength(1));
+    expect(checkoutGithubGetCheckDetails).toHaveBeenCalledOnce();
+    // An unsuccessful response still attaches the check, pointing at its own page.
+    expect(attachments()[0]).toEqual(
+      expect.objectContaining({ id: "7:check-run:99", url: "https://ci.example.com/lint" }),
+    );
+  });
+
+  it("attaches the check without details when the host cannot fetch them", async () => {
+    const checkoutForgeGetCheckDetails = vi.fn();
+    harness.client = { checkoutForgeGetCheckDetails };
+    renderPane(paneData({ checks }));
+
+    fireEvent.click(
+      within(screen.getByTestId("pr-pane-check-group-failure")).getByText("Add to chat"),
+    );
+
+    await waitFor(() => expect(attachments()).toHaveLength(1));
+    expect(checkoutForgeGetCheckDetails).not.toHaveBeenCalled();
+  });
+
+  it("still attaches the check when fetching its details fails", async () => {
+    seedSession({ forgeCheckDetails: true });
+    harness.client = {
+      checkoutForgeGetCheckDetails: vi.fn(async () => {
+        throw new Error("timeout");
+      }),
+    };
+    renderPane(paneData({ checks }));
+
+    fireEvent.click(
+      within(screen.getByTestId("pr-pane-check-group-failure")).getByText("Add to chat"),
+    );
+
+    await waitFor(() => expect(attachments()).toHaveLength(1));
+    expect(attachments()[0]).toEqual(
+      expect.objectContaining({ url: "https://ci.example.com/lint" }),
+    );
+  });
+
+  it("identifies a check without a run id by its name when attaching", async () => {
+    renderPane(paneData({ checks: [check("unit", { status: "failure" })] }));
+
+    fireEvent.click(screen.getByText("Add to chat"));
+
+    await waitFor(() => expect(attachments()).toHaveLength(1));
+    expect(attachments()[0]).toEqual(expect.objectContaining({ id: "7:check:unit" }));
+  });
+});
+
+describe("PullRequestPane GitLab surfaces", () => {
+  const gitlab = {
+    forge: "gitlab" as const,
+    provider: { id: "gitlab" as const, label: "GitLab" },
+  };
+
+  it("shows approvals and replaces the checks with the pipeline", () => {
+    seedSession({ forgeProviders: true });
+    renderPane(
+      paneData({
+        ...gitlab,
+        forgeSpecific: {
+          forge: "gitlab",
+          approvalsRequired: 2,
+          approvalsGiven: 1,
+          pipelineId: 555,
+          pipelineStatus: "running",
+          pipelineUrl: "https://gitlab.example.com/acme/repo/-/pipelines/555",
+        },
+      }),
+    );
+
+    expect(screen.getByTestId("pr-pane-approvals").textContent).toBe("1 of 2 approvals");
+    expect(screen.getByText("Pipeline #555")).toBeTruthy();
+    expect(screen.queryByTestId("pr-pane-checks")).toBeNull();
+
+    // The pane's checks toggle drives the pipeline section too.
+    fireEvent.click(screen.getByText("Pipeline"));
+    expect(screen.queryByText("Pipeline #555")).toBeNull();
+  });
+
+  it("falls back to the neutral checks when the host has no forge providers", () => {
+    renderPane(
+      paneData({
+        ...gitlab,
+        checks: [check("pipeline", { provider: "gitlab" })],
+        forgeSpecific: { forge: "gitlab", pipelineId: 555, pipelineStatus: "success" },
+      }),
+    );
+
+    expect(screen.queryByText("Pipeline #555")).toBeNull();
+    expect(screen.getByTestId("pr-pane-checks")).toBeTruthy();
+    expect(screen.queryByTestId("pr-pane-approvals")).toBeNull();
+  });
+});
