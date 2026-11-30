@@ -260,7 +260,6 @@ describe("desktop Hub data connections", () => {
     socket.hosts(1, [HOST]);
     const account = {
       openVisit: vi.fn(),
-      closeVisit: vi.fn(),
       snapshot: () => ({ hosts: [] }),
     };
     const manager = new AccountTransportManager(

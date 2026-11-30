@@ -45,13 +45,6 @@ function fixture() {
       });
     if (path.endsWith("/control-tickets"))
       return Response.json({ control_ticket: "short-lived-control-ticket" });
-    if (path.endsWith("/relay-downloads"))
-      return Response.json({
-        relay_session_id: "visit",
-        client_ticket: "one-use",
-        server_id: "server-b",
-        instance_id: "instance-b",
-      });
     return new Response(null, { status: 204 });
   });
   const deps: AccountDependencies = {
@@ -133,9 +126,6 @@ describe("account activation", () => {
     ]);
     await manager.select("remote");
     expect(
-      (await manager.openDownload("remote", "download-token", DEFAULT_ACCOUNT_CENTER)).url,
-    ).toBe("wss://aitapp.cn/api/v1/relay/sessions/visit/client");
-    expect(
       http.mock.calls.every(([url]) => String(url).startsWith(`${DEFAULT_ACCOUNT_CENTER}/v1/`)),
     ).toBe(true);
     await manager.logout();
@@ -181,12 +171,6 @@ describe("account activation", () => {
     const { manager, http, deps } = fixture();
     await manager.loginWithBrowser("https://center.example/api");
     await vi.advanceTimersByTimeAsync(1);
-    const visit = await manager.openDownload(
-      "remote",
-      "download-token",
-      "https://center.example/api",
-    );
-    expect(visit.url).toBe("wss://center.example/api/v1/relay/sessions/visit/client");
     await manager.logout();
     expect(manager.snapshot().selected).toBeNull();
     expect(deps.closeTransports).toHaveBeenCalled();
@@ -195,8 +179,8 @@ describe("account activation", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(http.mock.calls).toHaveLength(count);
     await expect(
-      manager.openDownload("remote", "download-token", "https://center.example/api"),
-    ).rejects.toThrow();
+      manager.openHubDownload("remote", "download-token", "https://center.example/api"),
+    ).rejects.toThrow("Sign in and wait for this device to register.");
   });
 
   it("keeps the last online list and selected host when discovery fails", async () => {

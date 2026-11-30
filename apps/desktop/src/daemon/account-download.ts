@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { open, rename, unlink, type FileHandle } from "node:fs/promises";
 import { HubSessionClosedError, type HubSession } from "@ait/client/internal/hub";
 import path from "node:path";
-import { WebSocket } from "ws";
 import { sameAccountService } from "@ait/client/internal/account-session";
 import { normalizeCenter, type AccountSessionManager } from "./account-session.js";
 
@@ -11,69 +10,20 @@ interface DirectDownloadTarget {
   baseUrl: string;
   authHeader: string | null;
 }
-/** The Host's serve link no longer supports Hub downloads; the relay route applies. */
-class HubDownloadUnsupported extends Error {}
-
-/** One download's message route: the legacy relay WebSocket or a Hub download session. */
+/** One download's Hub session, as the file writer uses it. */
 interface DownloadChannel {
-  /** Relay routes start with a `relay.ready` pairing for this visit; Hub sessions do not. */
-  relaySessionId: string | null;
   send(text: string): Promise<void>;
-  pause(): void;
-  resume(): void;
-  /** Bytes written to disk; Hub sessions grant credit for them. */
+  /** Bytes written to disk; the session grants credit for them. */
   consumed(bytes: number): void;
   close(completed: boolean): void;
   onMessage(handler: (chunk: Buffer, binary: boolean) => void): void;
   onEnd(handler: (error?: Error) => void): void;
 }
 
-function relayChannel(grant: {
-  relay_session_id: string;
-  client_ticket: string;
-  url: string;
-}): DownloadChannel {
-  const socket = new WebSocket(grant.url, {
-    headers: { Authorization: `Bearer ${grant.client_ticket}` },
-    maxPayload: 1024 * 1024,
-    perMessageDeflate: false,
-    handshakeTimeout: 5000,
-  });
-  return {
-    relaySessionId: grant.relay_session_id,
-    send: (text) =>
-      new Promise<void>((resolve, reject) =>
-        socket.send(text, (error) => (error ? reject(error) : resolve())),
-      ),
-    pause: () => socket.pause(),
-    resume: () => socket.resume(),
-    consumed: () => undefined,
-    close: () => socket.terminate(),
-    onMessage: (handler) =>
-      socket.on("message", (raw, binary) =>
-        handler(
-          Buffer.isBuffer(raw)
-            ? raw
-            : raw instanceof ArrayBuffer
-              ? Buffer.from(raw)
-              : Buffer.concat(raw),
-          binary,
-        ),
-      ),
-    onEnd: (handler) => {
-      socket.on("error", () => handler(new Error("Download connection failed.")));
-      socket.on("close", () => handler());
-    },
-  };
-}
-
 /** Credit, granted after each disk write, bounds what the Host sends ahead. */
 function hubChannel(session: HubSession): DownloadChannel {
   return {
-    relaySessionId: null,
     send: async (text) => session.send(text),
-    pause: () => undefined,
-    resume: () => undefined,
     consumed: (bytes) => session.consumed(bytes),
     close: (completed) => session.end(completed ? "closed" : "cancelled"),
     onMessage: (handler) =>
@@ -83,10 +33,10 @@ function hubChannel(session: HubSession): DownloadChannel {
     onEnd: (handler) =>
       session.onError((error) =>
         handler(
-          error instanceof HubSessionClosedError && error.code === "unsupported"
-            ? new HubDownloadUnsupported("Hub downloads are unsupported by this Host.")
-            : error instanceof HubSessionClosedError && error.code === "done"
-              ? undefined
+          error instanceof HubSessionClosedError && error.code === "done"
+            ? undefined
+            : error instanceof HubSessionClosedError && error.code === "unsupported"
+              ? new Error("Update the host to download files through the online service.")
               : new Error("Download interrupted."),
         ),
       ),
@@ -327,35 +277,13 @@ export class AccountDownloadManager {
     const temporary = `${destination}.ait-${randomUUID()}.part`;
     const file = await open(temporary, "wx", 0o600);
     let completed = false;
-    let visit: string | null = null;
     try {
-      // Hosts and links with Hub downloads stream over a Hub session; others use the relay route.
-      const hub =
-        (await this.account.openHubDownload?.(input.hostId, input.token, input.center)) ?? null;
-      const grant = hub
-        ? null
-        : await this.account.openDownload(input.hostId, input.token, input.center);
-      visit = grant?.relay_session_id ?? null;
+      const hub = await this.account.openHubDownload(input.hostId, input.token, input.center);
       if (isAborted()) {
-        hub?.end("cancelled");
+        hub.end("cancelled");
         throw new Error("Download cancelled.");
       }
-      try {
-        await this.stream(
-          owner,
-          input,
-          file,
-          hub ? hubChannel(hub) : relayChannel(grant!),
-          setCancel,
-        );
-      } catch (error) {
-        // A Host that lost the feature since the hosts snapshot: retry on the relay route.
-        if (!(error instanceof HubDownloadUnsupported) || isAborted()) throw error;
-        await file.truncate(0);
-        const fallback = await this.account.openDownload(input.hostId, input.token, input.center);
-        visit = fallback.relay_session_id;
-        await this.stream(owner, input, file, relayChannel(fallback), setCancel);
-      }
+      await this.stream(owner, input, file, hubChannel(hub), setCancel);
       await file.close();
       await rename(temporary, destination);
       completed = true;
@@ -363,11 +291,10 @@ export class AccountDownloadManager {
       setCancel(() => undefined);
       await file.close().catch(() => undefined);
       if (!completed) await unlink(temporary).catch(() => undefined);
-      if (visit) await this.account.closeVisit(visit);
     }
   }
 
-  /** Write one download's messages to `file`; the relay and Hub routes carry the same ones. */
+  /** Write one download's messages to `file`. */
   private stream(
     owner: WebContents,
     input: { downloadId: string; maxBytes?: number; expectedSize?: number },
@@ -377,13 +304,10 @@ export class AccountDownloadManager {
   ): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
-      let stage: "pairing" | "headers" | "body" | "done" = channel.relaySessionId
-        ? "pairing"
-        : "headers";
+      let stage: "headers" | "body" | "done" = "headers";
       let bytes = 0;
       let total: number | null = null;
       let pendingBytes = 0;
-      let pendingMessages = 0;
       let lastProgress = 0;
       let work = Promise.resolve();
       let timer = setTimeout(() => finish(new Error("Download connection timed out.")), 30_000);
@@ -411,13 +335,8 @@ export class AccountDownloadManager {
       channel.onMessage((chunk, binary) => {
         if (settled) return;
         pendingBytes += chunk.length;
-        pendingMessages += 1;
-        channel.pause();
         // Hub credit already bounds a session to one window ahead of the disk writes.
-        if (
-          pendingBytes > 4 * 1024 * 1024 ||
-          (channel.relaySessionId !== null && pendingMessages > 16)
-        ) {
+        if (pendingBytes > 4 * 1024 * 1024) {
           finish(new Error("Download buffer is full."));
           return;
         }
@@ -453,19 +372,10 @@ export class AccountDownloadManager {
             }
             const message = JSON.parse(chunk.toString()) as {
               type?: string;
-              relay_session_id?: string;
               content_length?: number | null;
               status?: number;
               bytes?: number;
             };
-            if (
-              stage === "pairing" &&
-              message.type === "relay.ready" &&
-              message.relay_session_id === channel.relaySessionId
-            ) {
-              stage = "headers";
-              return;
-            }
             if (
               stage === "headers" &&
               message.type === "download.headers" &&
@@ -490,12 +400,9 @@ export class AccountDownloadManager {
               await file.sync();
               await channel.send(JSON.stringify({ type: "download.complete" }));
               stage = "done";
-              // A Hub Host acknowledges with close `done`; wait briefly for it.
-              if (channel.relaySessionId) queueMicrotask(() => finish());
-              else {
-                clearTimeout(timer);
-                timer = setTimeout(() => finish(), 10_000);
-              }
+              // The Host acknowledges with close `done`; wait briefly for it.
+              clearTimeout(timer);
+              timer = setTimeout(() => finish(), 10_000);
               return;
             }
             throw new Error("Invalid or incomplete download response.");
@@ -507,8 +414,6 @@ export class AccountDownloadManager {
           })
           .finally(() => {
             pendingBytes -= chunk.length;
-            pendingMessages -= 1;
-            if (!settled && pendingMessages === 0) channel.resume();
           });
       });
     });
