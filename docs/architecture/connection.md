@@ -147,8 +147,11 @@
 - Hub 链路存在（在线或续传中）时由中心续租，daemon 不发 HTTP renew；链路不存在或刚轮换 JWT 时
   才 renew（[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)）。
 - daemon 只以 Hub `k:"download"` 会话提供下载，在中心提示后走独立 bulk 链路；daemon 不再建立
-  `/v1/relay/control` 或下载 Relay。客户端只对 `hosts[].f` 不含 `download` 的旧 Host 使用
-  `/v1/hosts/{hostId}/relay-downloads`（[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)）。
+  `/v1/relay/control` 或下载 Relay（[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)）。
+- 客户端的在线下载同样只开 Hub 下载会话，bulk 链路不可用时退回 main 链路，没有其它路由：Hub 链路未就绪
+  （最多等待 5 秒）、Host 不在线、`hosts[].f` 不含 `download` 或会话以 `unsupported` 关闭时下载失败并说明原因，
+  后两种提示升级 Host（[ADR-326](../decisions/clients/adr-326-hub-only-account-downloads.md)，修订
+  [ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)）。
 - 访问端从 Hub `hosts` 帧取得 Host 列表与在线状态，不再连接 `/v1/relay/channel`
   （[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)，修订
   [ADR-154](../decisions/clients/adr-154-account-status-channel.md)）。

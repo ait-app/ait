@@ -6,7 +6,6 @@ import { HubSessionClosedError } from "@ait/client/internal/hub";
 import { AccountDownloadManager } from "./account-download.js";
 import type { AccountSessionManager } from "./account-session.js";
 
-const relay = vi.hoisted(() => ({ length: 0 as number | null }));
 vi.mock("electron", () => ({
   BrowserWindow: { fromWebContents: () => ({}) },
   dialog: { showSaveDialog: vi.fn() },
@@ -15,7 +14,6 @@ vi.mock("node:fs/promises", () => ({
   open: vi.fn(async () => ({
     sync: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined),
-    truncate: vi.fn(async () => undefined),
     write: vi.fn(async (chunk: Buffer, offset: number, length: number) => ({
       bytesWritten: Math.min(length, chunk.length - offset),
     })),
@@ -23,31 +21,6 @@ vi.mock("node:fs/promises", () => ({
   rename: vi.fn(async () => undefined),
   unlink: vi.fn(async () => undefined),
 }));
-vi.mock("ws", async () => {
-  const { EventEmitter } = await import("node:events");
-  return {
-    WebSocket: class extends EventEmitter {
-      constructor() {
-        super();
-        queueMicrotask(() => {
-          for (const frame of [
-            { type: "relay.ready", relay_session_id: "visit" },
-            { type: "download.headers", status: 200, content_length: relay.length },
-            { type: "download.end", bytes: 0 },
-          ])
-            this.emit("message", Buffer.from(JSON.stringify(frame)), false);
-        });
-      }
-      pause() {}
-      resume() {}
-      terminate() {}
-      send(_message: string, callback: () => void) {
-        callback();
-      }
-    },
-  };
-});
-
 function webContents() {
   return Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
@@ -63,26 +36,73 @@ const input = {
 };
 let manager: AccountDownloadManager;
 let owner: WebContents;
-const openDownload = vi.fn(async () => ({
-  relay_session_id: "visit",
-  client_ticket: "ticket",
-  url: "wss://center.example/download",
-}));
+
+/** A Hub download session the test scripts as the Host. */
+function hubSession() {
+  const handlers = {
+    message: (_data: unknown, _binary: boolean) => {},
+    error: (_error: unknown) => {},
+  };
+  return {
+    session: {
+      send: vi.fn(),
+      consumed: vi.fn(),
+      end: vi.fn(),
+      onMessage: vi.fn((handler: typeof handlers.message) => {
+        handlers.message = handler;
+        return () => {};
+      }),
+      onError: vi.fn((handler: typeof handlers.error) => {
+        handlers.error = handler;
+        return () => {};
+      }),
+    },
+    text: (value: object) => handlers.message(JSON.stringify(value), false),
+    binary: (value: Uint8Array) => handlers.message(value, true),
+    close: (code: string) => handlers.error(new HubSessionClosedError(code)),
+  };
+}
+
+/** Declared length of the empty file the default Host sends. */
+const host = { length: 0 as number | null };
+/** How long a finished download waits for the Host to close the session. */
+const DONE_WAIT_MS = 10_000;
+/**
+ * A Host that sends an empty file as soon as the download listens and never closes the session:
+ * the download finishes when its wait for the Host's `done` runs out.
+ */
+const openHubDownload = vi.fn(async (..._args: [string, string, string]) => {
+  const hub = hubSession();
+  hub.session.onMessage.mockImplementationOnce((handler) => {
+    queueMicrotask(() => {
+      handler(
+        JSON.stringify({ type: "download.headers", status: 200, content_length: host.length }),
+        false,
+      );
+      handler(JSON.stringify({ type: "download.end", bytes: 0 }), false);
+    });
+    return () => {};
+  });
+  return hub.session;
+});
+
+function downloadManager(open: (...args: [string, string, string]) => Promise<unknown>) {
+  return new AccountDownloadManager({
+    snapshot: () => ({ status: "online", center: input.center, selected: null }),
+    openHubDownload: open,
+  } as unknown as AccountSessionManager);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  relay.length = 0;
+  host.length = 0;
   vi.useFakeTimers();
   vi.mocked(dialog.showSaveDialog).mockResolvedValue({
     canceled: false,
     filePath: "/chosen/report.txt",
   });
   owner = webContents();
-  manager = new AccountDownloadManager({
-    snapshot: () => ({ status: "online", center: input.center, selected: null }),
-    openDownload,
-    closeVisit: vi.fn(async () => undefined),
-  } as unknown as AccountSessionManager);
+  manager = downloadManager(openHubDownload);
 });
 afterEach(() => {
   manager.closeAll();
@@ -95,7 +115,7 @@ describe("account download preparations", () => {
       manager.prepare(owner, { ...input, center: "https://other.test/api" }),
     ).rejects.toThrow("Sign in to the online service used by this host.");
     expect(dialog.showSaveDialog).not.toHaveBeenCalled();
-    expect(openDownload).not.toHaveBeenCalled();
+    expect(openHubDownload).not.toHaveBeenCalled();
   });
   it("keeps the selected path in main and starts a one-use transfer after a long save dialog", async () => {
     let confirm!: (result: Electron.SaveDialogReturnValue) => void;
@@ -106,14 +126,16 @@ describe("account download preparations", () => {
     );
     const preparing = manager.prepare(owner, input);
     await vi.advanceTimersByTimeAsync(360_000);
-    expect(openDownload).not.toHaveBeenCalled();
+    expect(openHubDownload).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
 
     confirm({ canceled: false, filePath: "/chosen/report.txt" });
     const preparationId = await preparing;
     expect(preparationId).not.toContain("/chosen");
-    await manager.download(owner, { preparationId, token: "fresh-token" });
-    expect(openDownload).toHaveBeenCalledExactlyOnceWith("host", "fresh-token", input.center);
+    const downloading = manager.download(owner, { preparationId, token: "fresh-token" });
+    await vi.advanceTimersByTimeAsync(DONE_WAIT_MS);
+    await downloading;
+    expect(openHubDownload).toHaveBeenCalledExactlyOnceWith("host", "fresh-token", input.center);
     expect(dialog.showSaveDialog).toHaveBeenCalledOnce();
     expect(rename).toHaveBeenCalledWith(
       expect.stringMatching(/^\/chosen\/report\.txt\.ait-.*\.part$/),
@@ -127,16 +149,16 @@ describe("account download preparations", () => {
   });
 
   it.each([0, null])(
-    "rejects a short receipt-bound relay download with length %s",
+    "rejects an empty receipt-bound download declared with length %s",
     async (length) => {
-      relay.length = length;
+      host.length = length;
       const preparationId = await manager.prepare(owner, { ...input, expectedSize: 4 });
       await expect(manager.download(owner, { preparationId, token: "once" })).rejects.toThrow(
         /mismatch|incomplete/,
       );
       expect(rename).not.toHaveBeenCalled();
       expect(unlink).toHaveBeenCalledWith(expect.stringMatching(/\.part$/));
-      expect(openDownload).toHaveBeenCalledOnce();
+      expect(openHubDownload).toHaveBeenCalledOnce();
     },
   );
 
@@ -147,13 +169,15 @@ describe("account download preparations", () => {
     await expect(manager.download(other, { preparationId, token: "token" })).rejects.toThrow(
       "Invalid download preparation.",
     );
-    expect(openDownload).not.toHaveBeenCalled();
-    await manager.download(owner, { preparationId, token: "token" });
-    expect(openDownload).toHaveBeenCalledOnce();
+    expect(openHubDownload).not.toHaveBeenCalled();
+    const downloading = manager.download(owner, { preparationId, token: "token" });
+    await vi.advanceTimersByTimeAsync(DONE_WAIT_MS);
+    await downloading;
+    expect(openHubDownload).toHaveBeenCalledOnce();
   });
 
   it.each(["cancel", "closeAll", "navigation", "destroyed", "expiry"])(
-    "invalidates the preparation on %s before any relay session opens",
+    "invalidates the preparation on %s before any session opens",
     async (reason) => {
       const preparationId = await manager.prepare(owner, input);
       if (reason === "cancel") manager.cancel(owner, preparationId);
@@ -164,7 +188,7 @@ describe("account download preparations", () => {
       await expect(manager.download(owner, { preparationId, token: "token" })).rejects.toThrow(
         "Invalid download preparation.",
       );
-      expect(openDownload).not.toHaveBeenCalled();
+      expect(openHubDownload).not.toHaveBeenCalled();
       expect(owner.listenerCount("destroyed")).toBe(0);
       expect(owner.listenerCount("did-start-navigation")).toBe(0);
     },
@@ -181,7 +205,7 @@ describe("account download preparations", () => {
     manager.closeAll();
     confirm({ canceled: false, filePath: "/chosen/report.txt" });
     await expect(preparing).rejects.toThrow("Download cancelled.");
-    expect(openDownload).not.toHaveBeenCalled();
+    expect(openHubDownload).not.toHaveBeenCalled();
   });
 
   it("counts preparations toward the concurrency limit and releases cancelled slots", async () => {
@@ -193,39 +217,7 @@ describe("account download preparations", () => {
 });
 
 describe("account Hub downloads", () => {
-  function hubSession() {
-    const handlers = {
-      message: (_data: unknown, _binary: boolean) => {},
-      error: (_error: unknown) => {},
-    };
-    return {
-      session: {
-        send: vi.fn(),
-        consumed: vi.fn(),
-        end: vi.fn(),
-        onMessage: vi.fn((handler: typeof handlers.message) => {
-          handlers.message = handler;
-          return () => {};
-        }),
-        onError: vi.fn((handler: typeof handlers.error) => {
-          handlers.error = handler;
-          return () => {};
-        }),
-      },
-      text: (value: object) => handlers.message(JSON.stringify(value), false),
-      binary: (value: Uint8Array) => handlers.message(value, true),
-      close: (code: string) => handlers.error(new HubSessionClosedError(code)),
-    };
-  }
-
-  function hubManager(openHubDownload: () => Promise<unknown>) {
-    return new AccountDownloadManager({
-      snapshot: () => ({ status: "online", center: input.center, selected: null }),
-      openDownload,
-      openHubDownload: vi.fn(openHubDownload),
-      closeVisit: vi.fn(async () => undefined),
-    } as unknown as AccountSessionManager);
-  }
+  const hubManager = (open: () => Promise<unknown>) => downloadManager(vi.fn(open));
 
   it("streams over a Hub session, grants credit after writes and finishes on done", async () => {
     const hub = hubSession();
@@ -241,7 +233,6 @@ describe("account Hub downloads", () => {
     expect(hub.session.send).toHaveBeenCalledWith('{"type":"download.complete"}');
     hub.close("done");
     await downloading;
-    expect(openDownload).not.toHaveBeenCalled();
     expect(rename).toHaveBeenCalledWith(expect.any(String), "/chosen/report.txt");
     expect(hub.session.end).toHaveBeenCalledWith("closed");
   });
@@ -260,7 +251,6 @@ describe("account Hub downloads", () => {
     expect(hub.session.send).not.toHaveBeenCalled();
     expect(rename).not.toHaveBeenCalled();
     expect(unlink).toHaveBeenCalledWith(expect.stringMatching(/\.part$/));
-    expect(openDownload).not.toHaveBeenCalled();
     local.closeAll();
   });
 
@@ -289,21 +279,29 @@ describe("account Hub downloads", () => {
     expect(rename).toHaveBeenCalledWith(expect.any(String), "/chosen/report.txt");
   });
 
-  it("falls back to the relay route when the Host answers unsupported", async () => {
+  it("fails without another route when the Host answers unsupported", async () => {
     const hub = hubSession();
     const local = hubManager(async () => hub.session);
     const preparationId = await local.prepare(owner, input);
     const downloading = local.download(owner, { preparationId, token: "token" });
+    const failed = expect(downloading).rejects.toThrow(
+      "Update the host to download files through the online service.",
+    );
     await vi.advanceTimersByTimeAsync(0);
     hub.close("unsupported");
-    await downloading;
-    expect(openDownload).toHaveBeenCalledExactlyOnceWith("host", "token", input.center);
+    await failed;
+    expect(rename).not.toHaveBeenCalled();
+    expect(unlink).toHaveBeenCalledWith(expect.stringMatching(/\.part$/));
   });
 
-  it("uses the relay route when the Host lacks Hub downloads", async () => {
-    const local = hubManager(async () => null);
+  it("reports why no session could open and removes the partial file", async () => {
+    const local = hubManager(async () => {
+      throw new Error("The host is offline.");
+    });
     const preparationId = await local.prepare(owner, input);
-    await local.download(owner, { preparationId, token: "token" });
-    expect(openDownload).toHaveBeenCalledOnce();
+    await expect(local.download(owner, { preparationId, token: "token" })).rejects.toThrow(
+      "The host is offline.",
+    );
+    expect(unlink).toHaveBeenCalledWith(expect.stringMatching(/\.part$/));
   });
 });

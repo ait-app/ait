@@ -1,22 +1,9 @@
-import {
-  createWebSocketTransportFactory,
-  defaultWebSocketFactory,
-} from "@ait/client/internal/daemon-client-websocket-transport";
 import { getBrowserAccount, registerBrowserAccountTransport } from "../browser-account";
 import { streamNativeAccountDownload } from "./native-account-download";
-import type { TransportFactory } from "@ait/client/internal/protocol/types";
 
-const connect = createWebSocketTransportFactory(defaultWebSocketFactory);
-/** Browsers authenticate with the server's one-use, Origin-bound subprotocol. */
-export const connectBrowserRelay: TransportFactory = ({ url, headers }) => {
-  const ticket = headers?.Authorization?.replace(/^Bearer /, "");
-  if (!ticket || !/^[A-Za-z0-9_-]+$/.test(ticket)) throw new Error("Invalid relay ticket.");
-  return connect({ url, protocols: [`ait.ticket.${ticket}`] });
-};
 const dependencies = {
   account: getBrowserAccount,
   register: registerBrowserAccountTransport,
-  connect: connectBrowserRelay,
 };
 
 const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024;

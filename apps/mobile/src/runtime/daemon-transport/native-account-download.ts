@@ -1,19 +1,11 @@
 import type { AccountSessionManager } from "@ait/client/internal/account-session";
 import type { HubSession } from "@ait/client/internal/hub";
-import {
-  createWebSocketTransportFactory,
-  nativeWebSocketFactory,
-} from "@ait/client/internal/daemon-client-websocket-transport";
 import { getNativeAccount, registerNativeAccountTransport } from "../native-account";
-import { object, type Transport, type TransportFactory } from "@ait/client/internal/protocol/types";
+import { object } from "@ait/client/internal/protocol/types";
 
 interface DownloadDependencies {
-  account(): Promise<
-    Pick<AccountSessionManager, "openDownload" | "closeVisit"> &
-      Partial<Pick<AccountSessionManager, "openHubDownload">>
-  >;
+  account(): Promise<Pick<AccountSessionManager, "openHubDownload">>;
   register(close: () => void): () => void;
-  connect: TransportFactory;
 }
 
 /** After `download.complete`, wait this long for the Host's `done` before finishing anyway. */
@@ -21,8 +13,7 @@ const DONE_WAIT_MS = 10_000;
 
 /**
  * Write download frames directly to a native file without accumulating the file in JS memory.
- * When the Host and this link both support Hub downloads the file streams over a Hub session;
- * otherwise the legacy `/relay-downloads` route carries the same messages.
+ * The file streams over a Hub download session.
  */
 export function streamNativeAccountDownload(
   input: {
@@ -38,17 +29,12 @@ export function streamNativeAccountDownload(
   deps: DownloadDependencies = {
     account: getNativeAccount,
     register: registerNativeAccountTransport,
-    connect: createWebSocketTransportFactory(nativeWebSocketFactory),
   },
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let closed = false;
-    let socket: Transport | undefined;
     let hub: HubSession | null = null;
-    let account: Awaited<ReturnType<DownloadDependencies["account"]>> | undefined;
-    let grant: Awaited<ReturnType<AccountSessionManager["openDownload"]>> | undefined;
-    // A Hub session has no relay pairing; its first message is `download.headers`.
-    let stage: "pairing" | "headers" | "body" | "done" = "pairing";
+    let stage: "headers" | "body" | "done" = "headers";
     let bytes = 0;
     let total: number | null = null;
     let lastProgress = 0;
@@ -59,9 +45,7 @@ export function streamNativeAccountDownload(
       closed = true;
       clearTimeout(timer);
       for (const remove of cleanup) remove();
-      socket?.close();
       hub?.end(error ? "cancelled" : "closed");
-      if (grant) void account?.closeVisit(grant.relay_session_id).catch(() => undefined);
       if (error) reject(error);
       else resolve();
     }
@@ -93,7 +77,7 @@ export function streamNativeAccountDownload(
           if (input.expectedSize !== undefined && bytes + chunk.length > input.expectedSize)
             throw new Error("File size mismatch.");
           input.write(chunk);
-          // Hub downloads grant credit only for bytes already written.
+          // The session grants credit only for bytes already written.
           hub?.consumed(chunk.length);
           bytes += chunk.length;
           if (Date.now() - lastProgress > 200) {
@@ -105,14 +89,6 @@ export function streamNativeAccountDownload(
         if (typeof data !== "string" || data.length > 16384)
           throw new Error("Invalid download response.");
         const message = object(JSON.parse(data));
-        if (
-          stage === "pairing" &&
-          message.type === "relay.ready" &&
-          message.relay_session_id === grant?.relay_session_id
-        ) {
-          stage = "headers";
-          return;
-        }
         if (stage === "headers" && message.type === "download.headers" && message.status === 200) {
           if (
             message.content_length !== null &&
@@ -134,16 +110,11 @@ export function streamNativeAccountDownload(
           (input.expectedSize === undefined || input.expectedSize === bytes)
         ) {
           input.progress(bytes, input.expectedSize ?? total ?? bytes);
-          if (hub) {
-            hub.send(JSON.stringify({ type: "download.complete" }));
-            // The Host acknowledges with close `done`; the file is complete either way.
-            stage = "done";
-            clearTimeout(timer);
-            timer = setTimeout(() => finish(), DONE_WAIT_MS);
-            return;
-          }
-          socket!.send(JSON.stringify({ type: "download.complete" }));
-          finish();
+          hub?.send(JSON.stringify({ type: "download.complete" }));
+          // The Host acknowledges with close `done`; the file is complete either way.
+          stage = "done";
+          clearTimeout(timer);
+          timer = setTimeout(() => finish(), DONE_WAIT_MS);
           return;
         }
         throw new Error("Invalid or incomplete download response.");
@@ -151,25 +122,8 @@ export function streamNativeAccountDownload(
         finish(error instanceof Error ? error : new Error("Download failed."));
       }
     }
-    async function relay(): Promise<void> {
-      grant = await account!.openDownload(input.hostId, input.token, input.center);
-      if (closed) {
-        await account!.closeVisit(grant.relay_session_id);
-        return;
-      }
-      socket = deps.connect({
-        url: grant.url,
-        headers: { Authorization: `Bearer ${grant.client_ticket}` },
-      });
-      cleanup.push(
-        socket.onMessage(receive),
-        socket.onError(() => finish(new Error("Download connection failed."))),
-        socket.onClose(() => finish(new Error("Download interrupted."))),
-      );
-    }
     function attach(session: HubSession): void {
       hub = session;
-      stage = "headers";
       cleanup.push(
         session.onMessage(receive),
         session.onClose((event) => {
@@ -178,31 +132,25 @@ export function streamNativeAccountDownload(
             finish();
             return;
           }
-          // The Host lost the feature after the hosts snapshot: use the relay route.
-          if ((event as { hubCode?: string } | undefined)?.hubCode === "unsupported") {
-            if (stage === "headers") {
-              hub = null;
-              stage = "pairing";
-              relay().catch((error: unknown) =>
-                finish(error instanceof Error ? error : new Error("Download failed.")),
-              );
-              return;
-            }
-          }
-          finish(new Error("Download interrupted."));
+          // The Host stopped offering Hub downloads after the hosts snapshot.
+          finish(
+            new Error(
+              (event as { hubCode?: string } | undefined)?.hubCode === "unsupported"
+                ? "Update the host to download files through the online service."
+                : "Download interrupted.",
+            ),
+          );
         }),
       );
     }
     void Promise.resolve()
       .then(async () => {
         cleanup.push(deps.register(() => finish(new Error("Download cancelled."))));
-        account = await deps.account();
+        const account = await deps.account();
         if (closed) return;
-        const session =
-          (await account.openHubDownload?.(input.hostId, input.token, input.center)) ?? null;
-        if (closed) session?.end("cancelled");
-        else if (session) attach(session);
-        else await relay();
+        const session = await account.openHubDownload(input.hostId, input.token, input.center);
+        if (closed) session.end("cancelled");
+        else attach(session);
       })
       .catch((error: unknown) =>
         finish(error instanceof Error ? error : new Error("Download failed.")),

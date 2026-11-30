@@ -398,8 +398,6 @@ describe("account center domain migration", () => {
           expiresAt: saved.expiresAt,
         }),
       );
-      const visit = await manager.openDownload("remote", "download-token", saved.center);
-      expect(visit.url).toBe("wss://aitapp.cn/api/v1/relay/sessions/visit/client");
       expect(
         http.mock.calls.every(([url]) => String(url).startsWith("https://aitapp.cn/api/")),
       ).toBe(true);
@@ -469,13 +467,6 @@ function fixture(autoHub = true) {
         hub_path: "/v1/hub",
         protocol: "ait-hub-v1",
         ...features,
-      });
-    if (path.endsWith("/relay-downloads"))
-      return Response.json({
-        relay_session_id: "visit",
-        client_ticket: "once",
-        server_id: host.server_id,
-        instance_id: host.instance_id,
       });
     return new Response(null, { status: 204 });
   });
@@ -787,19 +778,14 @@ describe("hosted account login", () => {
 });
 
 describe("client-only account lifecycle", () => {
-  it("keeps host downloads available when another host is selected or deselected", async () => {
+  it("keeps host transports open when another host is selected or deselected", async () => {
     const { manager, deps, login, host, hosts } = fixture();
     hosts.push({ ...host, host_id: "another", node_id: "another-node" });
     await login();
     vi.mocked(deps.closeTransports).mockClear();
-    const center = manager.snapshot().center;
     await manager.select("remote");
-    await manager.openDownload("remote", "download-token", center);
     await manager.select("another");
-    await manager.openDownload("remote", "download-token", center);
-    await manager.openDownload("another", "download-token", center);
     await manager.select(null);
-    await manager.openDownload("remote", "download-token", center);
     expect(deps.closeTransports).not.toHaveBeenCalled();
     await manager.logout();
     expect(deps.closeTransports).toHaveBeenCalledOnce();
@@ -809,9 +795,9 @@ describe("client-only account lifecycle", () => {
     const { manager, login, http } = fixture();
     await login();
     const count = http.mock.calls.length;
-    await expect(manager.openDownload("remote", "token", "https://other.test/api")).rejects.toThrow(
-      "Sign in to the online service used by this host.",
-    );
+    await expect(
+      manager.openHubDownload("remote", "token", "https://other.test/api"),
+    ).rejects.toThrow("Sign in to the online service used by this host.");
     expect(http).toHaveBeenCalledTimes(count);
     await manager.logout();
   });
@@ -841,24 +827,20 @@ describe("client-only account lifecycle", () => {
     await manager.logout();
   });
 
-  it("allows downloads without a new selection and revokes them on logout", async () => {
+  it("closes transports on logout and refuses downloads afterwards", async () => {
     const { manager, deps, login } = fixture();
     await login();
-    expect(
-      await manager.openDownload("remote", "download-token", manager.snapshot().center),
-    ).toMatchObject({
-      url: "wss://aitapp.cn/api/v1/relay/sessions/visit/client",
-    });
+    const center = manager.snapshot().center;
     await manager.logout();
     expect(deps.closeTransports).toHaveBeenCalled();
     expect(deps.save).toHaveBeenLastCalledWith(null);
-    await expect(
-      manager.openDownload("remote", "download-token", manager.snapshot().center),
-    ).rejects.toThrow();
+    await expect(manager.openHubDownload("remote", "download-token", center)).rejects.toThrow(
+      "Sign in and wait for this device to register.",
+    );
   });
 
-  it("lets a download opened during a cold restore wait for this device's registration", async () => {
-    const { manager, http } = fixture();
+  it("lets a hub ticket requested during a cold restore wait for this device's registration", async () => {
+    const { manager, calls } = fixture();
     const saved = {
       center: "https://aitapp.cn/api",
       token: "saved-jwt",
@@ -867,13 +849,11 @@ describe("client-only account lifecycle", () => {
     };
     await manager.restore(saved);
     // Saved hosts reconnect before the first registration tick has run.
-    const visit = manager.openDownload("remote", "download-token", saved.center);
+    expect(calls("/nodes/register")).toBe(0);
+    const ticket = manager.openHubTicket();
     await vi.advanceTimersByTimeAsync(1);
-    await expect(visit).resolves.toMatchObject({ relay_session_id: "visit" });
-    const paths = http.mock.calls.map(([url]) => String(url));
-    expect(paths.findIndex((path) => path.endsWith("/nodes/register"))).toBeLessThan(
-      paths.findIndex((path) => path.endsWith("/relay-downloads")),
-    );
+    await expect(ticket).resolves.toMatchObject({ centerUrl: saved.center });
+    expect(calls("/nodes/register")).toBe(1);
     await manager.logout();
   });
 
@@ -892,16 +872,15 @@ describe("client-only account lifecycle", () => {
         : original(url, options),
     );
     await manager.restore(saved);
-    const timedOut = manager.openDownload("remote", "download-token", saved.center);
+    const timedOut = manager.openHubTicket();
     const timedOutResult = expect(timedOut).rejects.toThrow("wait for this device to register");
     await vi.advanceTimersByTimeAsync(10_000);
     await timedOutResult;
 
-    const signedOut = manager.openDownload("remote", "download-token", saved.center);
+    const signedOut = manager.openHubTicket();
     const signedOutResult = expect(signedOut).rejects.toThrow("wait for this device to register");
     await manager.logout();
     await signedOutResult;
-    expect(http.mock.calls.some(([url]) => String(url).endsWith("/relay-sessions"))).toBe(false);
   });
 
   it("stops network activity in background and re-registers an expired lease on resume", async () => {
@@ -916,8 +895,8 @@ describe("client-only account lifecycle", () => {
     await vi.advanceTimersByTimeAsync(180_000);
     expect(http).toHaveBeenCalledTimes(count);
     await expect(
-      manager.openDownload("remote", "download-token", manager.snapshot().center),
-    ).rejects.toThrow();
+      manager.openHubDownload("remote", "download-token", manager.snapshot().center),
+    ).rejects.toThrow("Sign in and wait for this device to register.");
     expect(deps.closeTransports).toHaveBeenCalled();
     expireLease();
     foreground();
@@ -1472,7 +1451,7 @@ describe("hub features", () => {
         { t: "hosts", seq: 1, ver: 1, full: true },
         JSON.stringify({ hosts: [elsewhere] }),
       );
-      const session = (await f.manager.openHubDownload("remote", "token", CENTER))!;
+      const session = await f.manager.openHubDownload("remote", "token", CENTER);
       await vi.advanceTimersByTimeAsync(1);
       const remote = f.socket();
       expect(remote.url).toBe(JP_HUB);
@@ -1516,7 +1495,7 @@ describe("hub features", () => {
       expect(bulk).not.toBe(f.main);
       bulk.open();
       bulk.welcome({ link: "bulk-1", f: BULK, ping_seconds: 3600 });
-      return { bulk, session: (await pending)! };
+      return { bulk, session: await pending };
     }
 
     it("opens downloads on a bulk link and keeps RPC sessions on the main link", async () => {
@@ -1535,8 +1514,8 @@ describe("hub features", () => {
       bulk.welcome({ link: "bulk-1", f: BULK, ping_seconds: 3600 });
       const [a, b] = await Promise.all([first, second]);
       expect(bulk.frames("open")).toEqual([
-        { t: "open", seq: 1, s: a!.id, to: { node: "other" }, k: "download", w: 1024 * 1024 },
-        { t: "open", seq: 2, s: b!.id, to: { node: "other" }, k: "download", w: 1024 * 1024 },
+        { t: "open", seq: 1, s: a.id, to: { node: "other" }, k: "download", w: 1024 * 1024 },
+        { t: "open", seq: 2, s: b.id, to: { node: "other" }, k: "download", w: 1024 * 1024 },
       ]);
       const rpc = f.link.openSession("other");
       rpc.send("hello");
@@ -1587,7 +1566,7 @@ describe("hub features", () => {
         const pending = f.manager.openHubDownload("remote", "token", CENTER);
         await vi.advanceTimersByTimeAsync(1);
         if (failure === "socket") f.socket().fail();
-        const session = (await pending)!;
+        const session = await pending;
         expect(f.main.frames("open")).toEqual([
           {
             t: "open",
@@ -1609,13 +1588,15 @@ describe("hub features", () => {
       },
     );
 
-    it("leaves downloads from a Host without `download` to the legacy route", async () => {
+    it("refuses downloads from a Host without `download`", async () => {
       const f = await bulkFixture();
       f.main.receive(
         { t: "hosts", seq: 2, ver: 2 },
         JSON.stringify({ upsert: [{ ...hubHost, f: ["credit"] }] }),
       );
-      await expect(f.manager.openHubDownload("remote", "token", CENTER)).resolves.toBeNull();
+      await expect(f.manager.openHubDownload("remote", "token", CENTER)).rejects.toThrow(
+        "Update the host to download files through the online service.",
+      );
       expect(f.tickets()).toEqual([]);
       expect(f.sockets).toHaveLength(1);
       f.link.stop();
@@ -1730,8 +1711,11 @@ describe("official service entry", () => {
         headers: expect.objectContaining({ Authorization: "Bearer private-jwt" }),
       }),
     );
-    const download = await manager.openDownload("remote", "download-token", DEFAULT_ACCOUNT_CENTER);
-    expect(download.url).toMatch(/^wss:\/\/hub\.ait-app\.com\//);
+    // A Host saved under the other official entry gets past the service check; the fixture's
+    // Host offers no Hub downloads.
+    await expect(
+      manager.openHubDownload("remote", "download-token", DEFAULT_ACCOUNT_CENTER),
+    ).rejects.toThrow("Update the host to download files through the online service.");
     await manager.logout();
   });
 
