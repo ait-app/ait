@@ -73,6 +73,18 @@ describe("applyDaemonConfigPatch", () => {
     expect(next.enableTerminalAgentHooks).toBe(false);
   });
 
+  it("turns background agent notifications off and back on", () => {
+    const off = applyDaemonConfigPatch(
+      { ...base, backgroundAgentNotifications: true },
+      { backgroundAgentNotifications: false },
+    );
+    expect(off.backgroundAgentNotifications).toBe(false);
+    expect(
+      applyDaemonConfigPatch(off, { backgroundAgentNotifications: true })
+        .backgroundAgentNotifications,
+    ).toBe(true);
+  });
+
   it("removes a provider from the config and from metadata generation targets", () => {
     const config: MutableDaemonConfig = {
       ...base,

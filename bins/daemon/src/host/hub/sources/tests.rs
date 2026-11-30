@@ -29,6 +29,23 @@ fn lightweight_agent_projection_hides_internal_archived_and_provider_configurati
             .len(),
         1
     );
+    record
+        .muted_attention
+        .clone_from(&record.attention_timestamp);
+    sources.agents.upsert(&record).unwrap();
+    let recovered = sources
+        .attention(chrono::Utc::now().timestamp_millis())
+        .unwrap();
+    assert_eq!(recovered[0]["muted"], true, "recovery keeps the mute mark");
+    record.muted_attention = Some("2020-01-01T00:00:00Z".to_owned());
+    sources.agents.upsert(&record).unwrap();
+    assert!(
+        sources
+            .attention(chrono::Utc::now().timestamp_millis())
+            .unwrap()[0]
+            .get("muted")
+            .is_none()
+    );
     record.internal = true;
     sources.agents.upsert(&record).unwrap();
     assert_eq!(sources.snapshots().unwrap()[2].1, json!([]));

@@ -483,6 +483,12 @@ export const settings = {
         updating: "브라우저 도구 업데이트 중…",
         accessibilityLabel: "브라우저 도구 사용",
       },
+      backgroundNotifications: {
+        title: "백그라운드 에이전트 완료 시 알림",
+        hint: "다른 에이전트, 예약 작업 또는 Bot이 시작한 에이전트가 완료될 때와 내 에이전트에서 예약 실행이 완료될 때 알림을 보냅니다. 오류와 권한 요청은 항상 알립니다.",
+        accessibilityLabel: "백그라운드 에이전트 완료 시 알림",
+        updateFailed: "백그라운드 에이전트 알림을 업데이트할 수 없음",
+      },
     },
     workspaces: {
       unavailable: "워크스페이스를 관리하려면 이 호스트에 연결하세요",

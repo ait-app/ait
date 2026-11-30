@@ -491,6 +491,12 @@ export const settings = {
         updating: "Mise à jour des outils du navigateur…",
         accessibilityLabel: "Activer les outils du navigateur",
       },
+      backgroundNotifications: {
+        title: "Notifier quand les agents en arrière-plan terminent",
+        hint: "Envoie une notification lorsqu'un agent démarré par un autre agent, une planification ou un Bot termine, ou lorsqu'une exécution planifiée sur l'un de vos agents se termine. Les erreurs et les demandes d'autorisation notifient toujours.",
+        accessibilityLabel: "Notifier quand les agents en arrière-plan terminent",
+        updateFailed: "Impossible de mettre à jour les notifications des agents en arrière-plan",
+      },
     },
     workspaces: {
       unavailable: "Connectez-vous à cet hôte pour gérer les espaces de travail",

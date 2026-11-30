@@ -214,6 +214,7 @@ fn agent(
         requires_attention,
         attention_reason,
         attention_timestamp: requires_attention.then(|| updated_at.to_owned()),
+        muted_attention: None,
         internal: false,
         archived_at: None,
         owner: None,

@@ -508,6 +508,12 @@ export const settings = {
         updating: "正在更新浏览器工具…",
         accessibilityLabel: "启用浏览器工具",
       },
+      backgroundNotifications: {
+        title: "后台智能体完成时通知",
+        hint: "由其他智能体、定时任务或 Bot 启动的智能体完成时，以及定时任务在你的智能体上的运行完成时发送通知。出错和权限请求始终会通知。",
+        accessibilityLabel: "后台智能体完成时通知",
+        updateFailed: "无法更新后台智能体通知",
+      },
     },
     workspaces: {
       unavailable: "连接到这个主机以管理工作区",

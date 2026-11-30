@@ -140,6 +140,36 @@ fn config_defaults_and_passthrough_match_paseo_mutable_shape() {
 }
 
 #[test]
+fn background_agent_notifications_default_on_and_must_be_boolean() {
+    let defaults = serde_json::to_value(DaemonConfig::default()).unwrap();
+    assert_eq!(defaults["backgroundAgentNotifications"], true);
+
+    let mut older = defaults.clone();
+    older
+        .as_object_mut()
+        .unwrap()
+        .remove("backgroundAgentNotifications");
+    let parsed: DaemonConfig = serde_json::from_value(older).unwrap();
+    assert_eq!(
+        serde_json::to_value(&parsed).unwrap(),
+        defaults,
+        "a configuration without the key reports the setting as on"
+    );
+    let mut invalid = defaults;
+    invalid["backgroundAgentNotifications"] = json!("off");
+    assert!(serde_json::from_value::<DaemonConfig>(invalid).is_err());
+
+    let patch = json!({"backgroundAgentNotifications":false});
+    let parsed: DaemonConfigPatch = serde_json::from_value(patch.clone()).unwrap();
+    parsed.validate().unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), patch);
+    assert!(
+        serde_json::from_value::<DaemonConfigPatch>(json!({"backgroundAgentNotifications":1}))
+            .is_err()
+    );
+}
+
+#[test]
 fn accept_peers_defaults_off_and_must_be_boolean() {
     let defaults = serde_json::to_value(DaemonConfig::default()).unwrap();
     assert_eq!(defaults["mcp"]["acceptPeers"], false);

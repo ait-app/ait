@@ -2,6 +2,12 @@
 
 ## 0.3.1 - 2026-11-30
 
+- Fewer notifications from work you did not start. A new host setting, Settings → host → Agents →
+  "Notify when background agents finish", turns off the "Agent finished" notification for agents
+  started by another agent, a schedule or a Bot, and for scheduled runs on your own agents. It
+  applies to desktop, mobile and push notifications at once. Those agents still show as unread,
+  and errors and permission requests always notify. The setting is on by default.
+
 - Antigravity tools denied by local permission rules now show an information card. A turn that
   ends normally after a denial no longer reports an account or permissions error when AGY returns
   no reply text.

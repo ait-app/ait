@@ -64,6 +64,7 @@ impl AgentManager {
             usage_ledger: self.usage_ledger.clone(),
             auto_archives: super::auto_archive::AutoArchives::default(),
             presets: self.presets.clone(),
+            daemon_config: self.daemon_config.clone(),
         }
     }
 

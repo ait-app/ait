@@ -202,6 +202,7 @@ pub(super) fn new_record(
         requires_attention: false,
         attention_reason: None,
         attention_timestamp: None,
+        muted_attention: None,
         internal: false,
         archived_at: None,
         owner: None,

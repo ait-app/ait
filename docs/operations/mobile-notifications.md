@@ -4,6 +4,21 @@ Android 与 iOS 在 App 前台、连接仍能收到事件时，直接发起本�
 
 App 的 **Settings → App → Notifications（设置 → 应用 → 通知）** 显示系统权限，可以请求授权、打开系统设置或发送本地测试。测试只验证系统显示，不验证远程 provider。登录账号或首次连接主机后自动请求权限；此前拒绝过的权限须在系统设置修改，回前台重新登记。
 
+## 后台 Agent 的完成通知
+
+主机设置 **Settings → Host → Agents → Notify when background agents finish（设置 → 主机 → 智能体 →
+后台智能体完成时通知）**（daemon 配置
+`backgroundAgentNotifications`，默认开启）关闭后，下列轮次正常结束时不再产生任何通知，
+桌面、移动端本地提醒与 APNs／FCM 同时生效：
+
+- 由其他 Agent（含兄弟主机上的 Agent）、定时任务运行或 Bot 启动的 Agent 的轮次；
+- 定时任务（心跳）在你自己的 Agent 上发起的轮次。
+
+这些 Agent 仍标记为未读，失败与审批请求照常通知，Bot 的唤醒不受影响。是否静音在轮次结束时按当时的设置决定并
+记在 Agent 记录上，之后修改设置不改变已产生的 attention。归属按 Agent 的来源判断：你直接向一个由其他 Agent
+启动的 Agent 发消息，它的完成同样静音；Agent 通过 MCP 向你创建的 Agent 发消息，其完成仍会通知。
+早于此设置的 App 经账号（Hub）事件在前台收到这类 attention 时仍会显示本地提醒，后台推送不受影响；更新 App 后一致。
+
 ## Hub 账号通知
 
 支持账号方法的中心部署后，App 登录即向 Hub 登记本设备，覆盖账号下所有同步主机。

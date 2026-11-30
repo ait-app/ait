@@ -39,6 +39,8 @@ export function hubAttentionNotification(
     const agent = agents.find((item) => item.hostId === event.hostId && item.id === params.agentId);
     const workspaceId = typeof agent?.data.workspaceId === "string" ? agent.data.workspaceId : null;
     if (typeof params.agentId !== "string" || typeof params.timestamp !== "string") return null;
+    // The Host muted this attention (a background turn finished): unread, but no notification.
+    if (params.muted === true) return null;
     // An older directory snapshot may still say false when a new attention arrives first.
     const eventAt = Date.parse(params.timestamp);
     const summaryAt =

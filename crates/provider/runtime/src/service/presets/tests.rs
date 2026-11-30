@@ -64,6 +64,19 @@ async fn ait_backend_creates_lists_replaces_and_deletes_across_restarts() {
     assert!(service.delete("claude", cwd, None, "team").await.is_err());
 }
 
+#[test]
+fn the_service_shares_the_store_it_keeps_presets_in() {
+    let root = tempfile::tempdir().unwrap();
+    let (service, store) = service(&root);
+    store
+        .patch(&json!({"backgroundAgentNotifications":false}))
+        .unwrap();
+    assert_eq!(
+        service.daemon_config().get().unwrap()["backgroundAgentNotifications"],
+        false
+    );
+}
+
 #[tokio::test]
 async fn an_invalid_preset_is_rejected_before_storage() {
     let root = tempfile::tempdir().unwrap();
