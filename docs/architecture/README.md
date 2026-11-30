@@ -60,6 +60,9 @@ daemon 经它注册全部内置 adapter，不直接依赖任何 adapter crate。
 Antigravity 的主会话由其 adapter 统一通过官方 ACP 运行，支持 ACP 的旧版仍可使用；缺失能力在对应操作提示升级，
 1.5.15 是后台任务、子代理和取消收尾修复的推荐版本，不是整项 Provider 的准入门槛。
 旧 handle 按原 conversation 直接经 ACP 恢复，摘要与额度查询保持既有辅助命令边界（[ADR-312](../decisions/providers/adr-312-antigravity-acp-migration.md)）。
+Antigravity 的交互审批通过现有 Provider 权限端口交给客户端，原样保留 AGY 的选项与授权范围，
+由单一 ACP worker 回传用户选择；未决请求随取消、关闭、故障或轮次结束撤回
+（[ADR-325](../decisions/providers/adr-325-antigravity-interactive-permissions.md)）。
 `domain` 不含 Tokio、传输或存储实现；`model` 含异步请求资源，不属于纯领域层。
 RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 filesystem 继续在各自
 边界内定义错误码，并把错误值交给共享编码器。

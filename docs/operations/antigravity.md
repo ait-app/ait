@@ -75,13 +75,18 @@ Ait 不自动安装或升级 CLI。
 
 | 模式                      | 原生行为                                                   |
 | ------------------------- | ---------------------------------------------------------- |
-| Local Permissions（默认） | 保留本机 AGY 权限规则；需要交互审批的工具由 adapter 拒绝   |
-| Accept Edits              | 原生 `accept-edits` 模式，允许编辑；需要审批的命令仍被拒绝 |
+| Local Permissions（默认） | 保留本机 AGY 权限规则；需要审批时显示原生允许与拒绝选项    |
+| Accept Edits              | 原生 `accept-edits` 模式，允许编辑；需要审批的命令询问用户 |
 | Plan                      | 原生 `plan` 模式                                           |
 | Full Access               | `--dangerously-skip-permissions`，全部工具调用自动批准     |
 
-普通模式的交互审批回调由 adapter 自动拒绝，不增加审批弹窗。
-需要运行特定命令时，可在 AGY 自身配置权限规则，或显式选择 Full Access；Ait 不改写全局权限文件。
+需要审批时，Ait 暂停该工具并显示 AGY 提供的选项，等待用户选择。
+选项数量、名称和授权范围以本次 AGY 请求为准，例如仅允许一次、记住允许或拒绝；
+用户选中的原生选项原样回传 AGY，不把一次允许扩展成 Full Access，也不由 Ait 改写全局权限文件。
+AGY 本地规则已经允许或拒绝的操作继续由 AGY 自行处理。
+取消、关闭、会话故障或轮次结束会撤回未决审批，过期选择不能用于后续工具调用。
+无人值守 Bot 仍由 runtime 拒绝交互审批，不等待用户。
+权限边界见 [ADR-325](../decisions/providers/adr-325-antigravity-interactive-permissions.md)。
 
 在沙箱化 Worktree（`sandbox: worktree_writes`）中，交互会话进程（含取消或切换配置后的重连）受外层
 Seatbelt / `bubblewrap` 写入隔离约束：允许写入当前 worktree、Git 目录及 `~/.gemini/antigravity-cli`，

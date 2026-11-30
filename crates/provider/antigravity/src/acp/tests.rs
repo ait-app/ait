@@ -12,6 +12,7 @@ use crate::tests::logs;
 mod audit;
 mod compatibility;
 mod native;
+mod permissions;
 mod recovery;
 
 fn fixture(scenario: &str) -> (TempDir, AntigravityClient, AgentSessionSpec) {
@@ -55,6 +56,19 @@ async fn finish(session: &mut Session) -> Vec<AgentTurnEvent> {
         events.push(event);
         if done {
             return events;
+        }
+    }
+}
+
+async fn permission(session: &mut Session) -> Value {
+    loop {
+        let event = next(session).await;
+        assert!(
+            !turn::terminal(&event),
+            "turn ended before requesting permission: {event:?}"
+        );
+        if let AgentTurnEvent::PermissionRequested(request) = event {
+            return request;
         }
     }
 }
@@ -213,16 +227,16 @@ async fn malformed_partial_and_foreign_streams_fail_once_without_retry() {
 }
 
 #[tokio::test]
-async fn callbacks_deny_unattended_requests_without_host_permissions() {
+async fn refused_approval_preserves_the_native_reply_and_shows_an_information_card() {
     let (_directory, client, spec) = fixture("");
     let mut session = open(&client, &spec, None).await.unwrap();
     session.start_turn("deny", &spec.config).await.unwrap();
+    let request = permission(&mut session).await;
+    session
+        .respond_permission(request["id"].as_str().unwrap(), &json!({"behavior":"deny"}))
+        .await
+        .unwrap();
     let events = finish(&mut session).await;
-    assert!(
-        events
-            .iter()
-            .all(|event| !matches!(event, AgentTurnEvent::PermissionRequested(_)))
-    );
     assert!(events.iter().any(|event|matches!(event,AgentTurnEvent::Timeline(item) if item.item["status"] == "failed" && item.item["detail"]["type"] == "write")));
     assert!(events.iter().any(|event| matches!(event,
         AgentTurnEvent::Timeline(entry)

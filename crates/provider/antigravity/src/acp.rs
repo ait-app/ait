@@ -410,6 +410,33 @@ impl Session {
 
 #[async_trait::async_trait]
 impl AgentSession for Session {
+    fn pending_permissions(&self) -> Vec<Value> {
+        self.running
+            .as_ref()
+            .map_or_else(Vec::new, turn::Running::pending_permissions)
+    }
+    fn prepare_permission_response(
+        &self,
+        id: &str,
+        response: &Value,
+    ) -> Result<Option<AgentPrompt>, AgentSessionError> {
+        self.running
+            .as_ref()
+            .ok_or(AgentSessionError::Rejected)?
+            .prepare_permission_response(id, response)?;
+        Ok(None)
+    }
+    async fn respond_permission(
+        &mut self,
+        id: &str,
+        response: &Value,
+    ) -> Result<(), AgentSessionError> {
+        self.running
+            .as_ref()
+            .ok_or(AgentSessionError::Rejected)?
+            .respond_permission(id, response, self.client.deadline)
+            .await
+    }
     fn provider(&self) -> &'static str {
         PROVIDER
     }

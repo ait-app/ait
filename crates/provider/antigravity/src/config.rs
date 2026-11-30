@@ -64,27 +64,25 @@ pub(super) fn modes() -> Vec<Value> {
         json!({
             "id":"default", "label":"Local Permissions",
             "description":concat!("Uses AGY's local permission rules. ",
-                "Tools requiring interactive approval are denied in headless mode."),
+                "Tools requiring approval ask for your permission."),
             "icon":"Shield", "colorTier":"moderate",
         }),
         json!({
             "id":"accept-edits", "label":"Accept Edits",
             "description":concat!("Allows edits under AGY's local permission rules. ",
-                "Commands requiring approval are denied in headless mode; ",
-                "add a scoped AGY allow rule or select Full Access."),
+                "Commands requiring approval ask for your permission."),
             "icon":"ShieldPlus", "colorTier":"moderate",
         }),
         json!({
             "id":"auto", "label":"Auto",
             "description":concat!("Uses AGY's auto mode: edits and commands AGY judges safe run ",
-                "without asking; irreversible actions still need approval and are denied in ",
-                "headless mode."),
+                "without asking; actions requiring approval ask for your permission."),
             "icon":"ShieldCheck", "colorTier":"moderate",
         }),
         json!({
             "id":"plan", "label":"Plan",
             "description":concat!("Uses AGY's planning execution mode. ",
-                "Tools requiring interactive approval are denied in headless mode."),
+                "Tools requiring approval ask for your permission."),
             "icon":"ShieldEllipsis", "colorTier":"planning",
         }),
         json!({

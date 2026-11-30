@@ -117,6 +117,10 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   ACP 每轮用量只提交一个账本 segment，累计展示保存于可选 `metadata.acpUsage`，与上下文占用独立；
   结构化摘要（headless `--json-schema`）、账号额度（`--print /usage`）与未接入能力保持原边界
   （[ADR-312](../decisions/providers/adr-312-antigravity-acp-migration.md)）。
+  原生工具审批进入现有 `PermissionRequested` / `PermissionResolved` 链路，保留 AGY 给出的选项与授权范围；
+  未经选择不回复、不执行。取消时回传 ACP `cancelled`，关闭、故障和轮次结束清空未决请求，过期选择拒绝。
+  用户拒绝展示普通信息卡片，不将原生正常结束升级为 Provider 故障；无人值守 Bot 保持 runtime 的自动拒绝策略
+  （[ADR-325](../decisions/providers/adr-325-antigravity-interactive-permissions.md)）。
   会话配置中的 MCP 只接受 HTTP 项，随 ACP `session/new` 与 `session/resume` 的 `mcpServers` 交付，
   不以 AGY 声明 `mcpCapabilities.http` 为前提
   （[ADR-320](../decisions/providers/adr-320-antigravity-agent-mcp-over-acp.md)）。

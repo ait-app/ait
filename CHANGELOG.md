@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
+  preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
+  Cancelling or closing the conversation withdraws pending approvals.
+
 ## 0.3.2 - 2026-11-30
 
 - Fewer notifications from work you did not start. A new host setting, Settings → host → Agents →

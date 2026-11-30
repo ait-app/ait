@@ -92,7 +92,7 @@ impl Projection {
         Ok(())
     }
 
-    /// Display a local permission denial without changing the native prompt's outcome.
+    /// Display a refused approval without changing the native prompt's outcome.
     pub(super) fn permission_denied(&mut self, request: &Value) {
         self.stream.flush();
         self.stream
@@ -103,10 +103,7 @@ impl Projection {
                 timestamp: chrono::Utc::now().to_rfc3339(),
                 item: json!({
                     "type":"notification", "level":"info",
-                    "message":concat!(
-                        "AGY denied this tool because it requires approval ",
-                        "under the current local permission rules."
-                    ),
+                    "message":"AGY tool permission was denied. The tool was not run.",
                     "metadata":{"toolCallId":request["metadata"]["toolCallId"]}
                 }),
             }));
