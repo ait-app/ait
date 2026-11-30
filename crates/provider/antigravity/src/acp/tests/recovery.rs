@@ -1,25 +1,116 @@
 use super::*;
 
 #[tokio::test]
-async fn an_empty_permission_denial_retains_the_failure_semantics() {
-    let (_directory, client, spec) = fixture("");
+async fn an_empty_permission_denial_completes_with_an_information_card() {
+    let (directory, client, spec) = fixture("");
     let mut session = open(&client, &spec, None).await.unwrap();
     session
         .start_turn("deny-empty", &spec.config)
         .await
         .unwrap();
     let events = finish(&mut session).await;
-    assert_eq!(events.last(), Some(&AgentTurnEvent::Failed));
-    assert_eq!(
-        session.failure_diagnostic().unwrap().category,
-        Category::Permission
+    assert_eq!(events.last(), Some(&AgentTurnEvent::Completed(None)));
+    let notices: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["type"] == "notification" => Some(entry),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].item["level"], "info");
+    assert_eq!(notices[0].item["metadata"]["toolCallId"], "file");
+    assert!(
+        notices[0].item["message"]
+            .as_str()
+            .unwrap()
+            .contains("denied")
     );
+    assert!(notices[0].turn_id.is_some());
+    assert!(events.iter().any(|event| matches!(event,
+        AgentTurnEvent::Timeline(entry)
+            if entry.item["type"] == "tool_call" && entry.item["status"] == "failed"
+    )));
+    assert!(session.failure_diagnostic().is_none());
+    assert!(session.failure_message().is_none());
     session.start_turn("recover", &spec.config).await.unwrap();
     assert!(matches!(
         finish(&mut session).await.last(),
         Some(AgentTurnEvent::Completed(_))
     ));
     session.close().await.unwrap();
+    assert_eq!(
+        logs(&directory)
+            .iter()
+            .filter(|frame| frame["rpc"]["method"] == "initialize")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_permission_denial_does_not_hide_a_native_authentication_failure() {
+    let (_directory, client, spec) = fixture("");
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session.start_turn("deny-auth", &spec.config).await.unwrap();
+
+    let events = finish(&mut session).await;
+
+    assert_eq!(events.last(), Some(&AgentTurnEvent::Failed));
+    assert_eq!(
+        session.failure_diagnostic().unwrap().category,
+        Category::Authentication
+    );
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn permission_denial_cards_are_persisted_without_a_turn_error() {
+    use provider::{
+        storage::timeline::Timeline,
+        testing::{request, worker_at},
+    };
+
+    let (directory, client, spec) = fixture("");
+    let (worker, _registry) = worker_at(
+        directory.path(),
+        Path::new(&spec.cwd),
+        model::creation::Creations::default(),
+        Box::new(client),
+    );
+    let created = request(
+        &worker,
+        "agent.create.request",
+        json!({"config":{"provider":PROVIDER,"cwd":spec.cwd},"initialPrompt":"deny-empty"}),
+    )
+    .await;
+    let id = created["agentId"].as_str().unwrap();
+
+    let result = request(&worker, "agent.finish.wait.request", json!({"agentId":id})).await;
+    assert_eq!(result["status"], "idle");
+    assert_eq!(
+        request(
+            &worker,
+            "agent.message.send.request",
+            json!({"agentId":id,"text":"deny"}),
+        )
+        .await["accepted"],
+        true
+    );
+    let result = request(&worker, "agent.finish.wait.request", json!({"agentId":id})).await;
+    assert_eq!(result["status"], "idle");
+    assert_eq!(result["lastMessage"], "permission denied");
+    worker.shutdown().await.unwrap();
+
+    let timeline = Timeline::open(&directory.path().join("timeline.sqlite")).unwrap();
+    let (_, rows) = provider::testing::timeline_entries(&timeline, id).unwrap();
+    assert_eq!(
+        rows.iter()
+            .filter(|entry| entry.item["type"] == "notification" && entry.item["level"] == "info")
+            .count(),
+        2
+    );
+    assert!(rows.iter().all(|entry| entry.item["type"] != "error"));
 }
 
 #[tokio::test]

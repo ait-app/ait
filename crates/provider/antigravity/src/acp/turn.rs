@@ -100,7 +100,6 @@ async fn receive(
 ) -> Result<AgentTurnEvent, AgentSessionError> {
     let (session, turn, rpc) = identity;
     let mut cancellation = None;
-    let mut denied = false;
     loop {
         drain(projection, events).await?;
         let message = tokio::select! {
@@ -130,10 +129,10 @@ async fn receive(
                     return Err(AgentSessionError::Failed);
                 }
                 let pending = acp_permissions::capture(&message, crate::PROVIDER)?;
-                denied = true;
                 let response = acp_permissions::resolve(&pending, &json!({"behavior":"deny"}))
                     .unwrap_or_else(|_| acp_permissions::cancelled(&pending));
                 transport.send(&response).await?;
+                projection.permission_denied(&pending.request);
             }
             Some(_) => {
                 if let Some(id) = message.get("id") {
@@ -152,15 +151,6 @@ async fn receive(
                     transport.diagnostics.observe_failure(
                         Diagnostic::new(Category::Protocol, "unfinished_tools"),
                         "AGY ended the turn while tools were still running. Completion could not be confirmed. Upgrade agy to 1.5.15 or newer if using an older release; the input will not be retried automatically.",
-                        "session/prompt",
-                    );
-                    terminal = AgentTurnEvent::Failed;
-                }
-                if denied
-                    && matches!(&terminal,AgentTurnEvent::Completed(text) if text.as_ref().is_none_or(|text|text.trim().is_empty()))
-                {
-                    transport.diagnostics.observe(
-                        Diagnostic::new(Category::Permission, "permission"),
                         "session/prompt",
                     );
                     terminal = AgentTurnEvent::Failed;

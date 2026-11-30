@@ -224,7 +224,17 @@ async fn callbacks_deny_unattended_requests_without_host_permissions() {
             .all(|event| !matches!(event, AgentTurnEvent::PermissionRequested(_)))
     );
     assert!(events.iter().any(|event|matches!(event,AgentTurnEvent::Timeline(item) if item.item["status"] == "failed" && item.item["detail"]["type"] == "write")));
-    assert!(matches!(events.last(), Some(AgentTurnEvent::Completed(_))));
+    assert!(events.iter().any(|event| matches!(event,
+        AgentTurnEvent::Timeline(entry)
+            if entry.item["type"] == "notification" && entry.item["level"] == "info"
+    )));
+    assert_eq!(
+        events.last(),
+        Some(&AgentTurnEvent::Completed(Some(
+            "permission denied".to_owned()
+        )))
+    );
+    assert!(session.failure_diagnostic().is_none());
     session.close().await.unwrap();
 }
 

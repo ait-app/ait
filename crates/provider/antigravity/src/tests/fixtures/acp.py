@@ -125,7 +125,7 @@ for line in sys.stdin:
             continue
         if scenario == 'large-input':
             text('accepted')
-        elif content != 'deny-empty':
+        elif content not in ['deny-empty', 'deny-auth']:
             reply_text = (
                 'partial'
                 if content in ['disconnect', 'wait', 'race', 'deny', 'no-cancel']
@@ -133,7 +133,7 @@ for line in sys.stdin:
             )
             text(reply_text)
         update({'sessionUpdate': 'usage_update', 'used': 42, 'size': 1000})
-        if content in ['disconnect', 'wait', 'race', 'deny', 'deny-empty', 'no-cancel', 'tool', 'unfinished']:
+        if content in ['disconnect', 'wait', 'race', 'deny', 'deny-empty', 'deny-auth', 'no-cancel', 'tool', 'unfinished']:
             update({'sessionUpdate': 'tool_call', 'toolCallId': 'file', 'name': 'write_file',
                     'title': 'File result.txt', 'kind': 'edit', 'status': 'in_progress',
                     'rawInput': {'Path': '/tmp/result.txt', 'Content': 'test'}})
@@ -144,7 +144,7 @@ for line in sys.stdin:
         if content in ['wait', 'race', 'no-cancel']:
             scenario = content
             continue
-        if content in ['deny', 'deny-empty']:
+        if content in ['deny', 'deny-empty', 'deny-auth']:
             scenario = content
             emit({'id': 'permission', 'method': 'session/request_permission', 'params': {
                 'sessionId': session, 'toolCall': {'toolCallId': 'file', 'title': 'write_file', 'kind': 'edit'},
@@ -167,6 +167,9 @@ for line in sys.stdin:
     elif request.get('id') == 'permission':
         assert request['result']['outcome'] == {'outcome': 'selected', 'optionId': 'no'}
         update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'file', 'status': 'failed'})
+        if scenario == 'deny-auth':
+            emit({'id': prompt_id, 'error': {'code': -32000, 'message': 'authentication required'}})
+            continue
         if scenario != 'deny-empty':
             text('permission denied')
         done()
