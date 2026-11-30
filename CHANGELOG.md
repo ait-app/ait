@@ -6,6 +6,10 @@
   ends normally after a denial no longer reports an account or permissions error when AGY returns
   no reply text.
 
+- Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
+  preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
+  Cancelling or closing the conversation withdraws pending approvals.
+
 - Setting up a GitHub App review channel is easier. Ait discovers the App installation and the App
   slug from the repositories you connect, so the Bot mention no longer has to be typed by hand, and
   the first save shows the command to use in a pull request comment. The review status reports the

@@ -22,6 +22,7 @@ if not args or args[0] != 'acp':
 session = '11111111-2222-4333-8444-555555555555'
 prompt_id = None
 turns = 0
+pending_approvals = set()
 options = [
     {'id': 'model', 'category': 'model', 'type': 'select', 'currentValue': 'gemini-test',
      'options': [{'value': value, 'name': value} for value in ['gemini-test', 'claude-test', 'plain-test']]},
@@ -133,7 +134,8 @@ for line in sys.stdin:
             )
             text(reply_text)
         update({'sessionUpdate': 'usage_update', 'used': 42, 'size': 1000})
-        if content in ['disconnect', 'wait', 'race', 'deny', 'deny-empty', 'deny-auth', 'no-cancel', 'tool', 'unfinished']:
+        approval = content in ['deny', 'deny-empty', 'deny-auth'] or content.startswith('approval')
+        if approval or content in ['disconnect', 'wait', 'race', 'no-cancel', 'tool', 'unfinished']:
             update({'sessionUpdate': 'tool_call', 'toolCallId': 'file', 'name': 'write_file',
                     'title': 'File result.txt', 'kind': 'edit', 'status': 'in_progress',
                     'rawInput': {'Path': '/tmp/result.txt', 'Content': 'test'}})
@@ -144,12 +146,31 @@ for line in sys.stdin:
         if content in ['wait', 'race', 'no-cancel']:
             scenario = content
             continue
-        if content in ['deny', 'deny-empty', 'deny-auth']:
+        if approval:
             scenario = content
-            emit({'id': 'permission', 'method': 'session/request_permission', 'params': {
-                'sessionId': session, 'toolCall': {'toolCallId': 'file', 'title': 'write_file', 'kind': 'edit'},
+            callback = {'id': 'permission', 'method': 'session/request_permission', 'params': {
+                'sessionId': session, 'toolCall': {'toolCallId': 'file', 'title': 'write_file', 'kind': 'edit',
+                    'rawInput': {'Path': '/tmp/result.txt', 'Content': 'test'}},
                 'options': [{'optionId': 'yes', 'name': 'Allow once', 'kind': 'allow_once'},
-                            {'optionId': 'no', 'name': 'Reject once', 'kind': 'reject_once'}]}})
+                            {'optionId': 'always', 'name': 'Always allow this tool', 'kind': 'allow_always'},
+                            {'optionId': 'no', 'name': 'Refuse', 'kind': 'reject_once'},
+                            {'optionId': 'never', 'name': 'Never allow this tool', 'kind': 'reject_always'}]}}
+            emit(callback)
+            if content == 'approval-two':
+                update({'sessionUpdate': 'tool_call', 'toolCallId': 'file-two', 'name': 'write_file',
+                        'title': 'Second file', 'kind': 'edit', 'status': 'in_progress'})
+                second = json.loads(json.dumps(callback))
+                second['id'] = 'permission-two'
+                second['params']['toolCall']['toolCallId'] = 'file-two'
+                emit(second)
+                pending_approvals = {'permission', 'permission-two'}
+            if content == 'approval-duplicate':
+                emit(callback)
+            if content == 'approval-disconnect':
+                sys.exit(1)
+            if content == 'approval-finish':
+                update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'file', 'status': 'failed'})
+                done()
             continue
         if content == 'tool':
             update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'file', 'status': 'completed'})
@@ -164,14 +185,30 @@ for line in sys.stdin:
             done('end_turn' if scenario == 'race' else 'cancelled')
     elif method == 'session/close':
         reply(request, {})
-    elif request.get('id') == 'permission':
-        assert request['result']['outcome'] == {'outcome': 'selected', 'optionId': 'no'}
-        update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'file', 'status': 'failed'})
+    elif request.get('id') in ['permission', 'permission-two']:
+        if scenario == 'approval-finish':
+            continue
+        tool = 'file-two' if request['id'] == 'permission-two' else 'file'
+        outcome = request['result']['outcome']
+        if outcome == {'outcome': 'cancelled'}:
+            update({'sessionUpdate': 'tool_call_update', 'toolCallId': tool, 'status': 'failed'})
+            continue
+        selected = outcome['optionId']
+        assert outcome['outcome'] == 'selected' and selected in ['yes', 'always', 'no', 'never']
+        allowed = selected in ['yes', 'always']
+        update({'sessionUpdate': 'tool_call_update', 'toolCallId': tool,
+                'status': 'completed' if allowed else 'failed'})
         if scenario == 'deny-auth':
             emit({'id': prompt_id, 'error': {'code': -32000, 'message': 'authentication required'}})
             continue
         if scenario != 'deny-empty':
-            text('permission denied')
+            text('tool allowed' if allowed else 'permission denied')
+        if scenario == 'approval-two':
+            pending_approvals.discard(request['id'])
+            if pending_approvals:
+                continue
+        if scenario == 'approval-interrupt':
+            continue
         done()
     else:
         emit({'id': request['id'], 'error': {'code': -32601, 'message': 'Method not found'}})

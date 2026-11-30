@@ -212,7 +212,7 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
         id: "default",
         label: "Local Permissions",
         description:
-          "Uses AGY's local permission rules. Tools requiring interactive approval are denied in headless mode.",
+          "Uses AGY's local permission rules. Tools requiring approval ask for your permission.",
         icon: "Shield",
         colorTier: "moderate",
       },
@@ -220,7 +220,7 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
         id: "accept-edits",
         label: "Accept Edits",
         description:
-          "Allows edits under AGY's local permission rules. Commands requiring approval are denied in headless mode; add a scoped AGY allow rule or select Full Access.",
+          "Allows edits under AGY's local permission rules. Commands requiring approval ask for your permission.",
         icon: "ShieldPlus",
         colorTier: "moderate",
       },
@@ -228,7 +228,7 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
         id: "plan",
         label: "Plan",
         description:
-          "Uses AGY's planning execution mode. Tools requiring interactive approval are denied in headless mode.",
+          "Uses AGY's planning execution mode. Tools requiring approval ask for your permission.",
         icon: "ShieldEllipsis",
         colorTier: "planning",
       },

@@ -8,6 +8,11 @@ async fn an_empty_permission_denial_completes_with_an_information_card() {
         .start_turn("deny-empty", &spec.config)
         .await
         .unwrap();
+    let request = permission(&mut session).await;
+    session
+        .respond_permission(request["id"].as_str().unwrap(), &json!({"behavior":"deny"}))
+        .await
+        .unwrap();
     let events = finish(&mut session).await;
     assert_eq!(events.last(), Some(&AgentTurnEvent::Completed(None)));
     let notices: Vec<_> = events
@@ -53,6 +58,11 @@ async fn a_permission_denial_does_not_hide_a_native_authentication_failure() {
     let (_directory, client, spec) = fixture("");
     let mut session = open(&client, &spec, None).await.unwrap();
     session.start_turn("deny-auth", &spec.config).await.unwrap();
+    let request = permission(&mut session).await;
+    session
+        .respond_permission(request["id"].as_str().unwrap(), &json!({"behavior":"deny"}))
+        .await
+        .unwrap();
 
     let events = finish(&mut session).await;
 
@@ -86,6 +96,18 @@ async fn permission_denial_cards_are_persisted_without_a_turn_error() {
     .await;
     let id = created["agentId"].as_str().unwrap();
 
+    let waited = request(&worker, "agent.finish.wait.request", json!({"agentId":id})).await;
+    assert_eq!(waited["status"], "permission");
+    let snapshot = request(&worker, "agent.get.request", json!({"agentId":id})).await;
+    request(
+        &worker,
+        "agent.permission.resolve.request",
+        json!({
+            "agentId":id,"requestId":snapshot["agent"]["pendingPermissions"][0]["id"],
+            "response":{"behavior":"deny","selectedActionId":"no"}
+        }),
+    )
+    .await;
     let result = request(&worker, "agent.finish.wait.request", json!({"agentId":id})).await;
     assert_eq!(result["status"], "idle");
     assert_eq!(
@@ -97,6 +119,18 @@ async fn permission_denial_cards_are_persisted_without_a_turn_error() {
         .await["accepted"],
         true
     );
+    let waited = request(&worker, "agent.finish.wait.request", json!({"agentId":id})).await;
+    assert_eq!(waited["status"], "permission");
+    let snapshot = request(&worker, "agent.get.request", json!({"agentId":id})).await;
+    request(
+        &worker,
+        "agent.permission.resolve.request",
+        json!({
+            "agentId":id,"requestId":snapshot["agent"]["pendingPermissions"][0]["id"],
+            "response":{"behavior":"deny","selectedActionId":"no"}
+        }),
+    )
+    .await;
     let result = request(&worker, "agent.finish.wait.request", json!({"agentId":id})).await;
     assert_eq!(result["status"], "idle");
     assert_eq!(result["lastMessage"], "permission denied");
