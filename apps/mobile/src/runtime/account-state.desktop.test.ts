@@ -4,6 +4,7 @@ import {
   accountCommand,
   createShareInvitation,
   loadAccountInfo,
+  loadOnlineServiceMembership,
   useAccountState,
 } from "./account-state";
 
@@ -43,6 +44,11 @@ describe("desktop account host persistence", () => {
     await expect(loadAccountInfo()).resolves.toEqual(info);
     expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("account_info");
     expect(mocks.discover).not.toHaveBeenCalled();
+  });
+  it("restores the missing-endpoint status that desktop IPC reports as null", async () => {
+    mocks.invoke.mockResolvedValue(null);
+    await expect(loadOnlineServiceMembership()).rejects.toMatchObject({ status: 404 });
+    expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("account_membership");
   });
   it("passes invitation creation to desktop without reading account credentials", async () => {
     const center = "https://center.test/api";

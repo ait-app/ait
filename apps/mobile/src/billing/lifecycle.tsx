@@ -6,6 +6,7 @@ import {
   reconcilePurchases,
   refreshMembership,
   resetBillingState,
+  useBillingState,
 } from "./state";
 
 /** One observer handles pending purchases even when the purchase screen is closed. */
@@ -23,12 +24,16 @@ export function OnlineServiceBillingLifecycle() {
   useEffect(() => {
     if (!identity || !visible) return;
     let disposed = false;
+    // Background work never reports on the card; a center without billing stops it for this account.
     const refresh = async () => {
-      await refreshMembership();
+      await refreshMembership({ background: true });
       if (!disposed) await reconcilePurchases();
     };
     void refresh();
-    const timer = setInterval(() => void refreshMembership(), 60_000);
+    const timer = setInterval(() => {
+      if (useBillingState.getState().unsupported) clearInterval(timer);
+      else void refreshMembership({ background: true });
+    }, 60_000);
     return () => {
       disposed = true;
       clearInterval(timer);

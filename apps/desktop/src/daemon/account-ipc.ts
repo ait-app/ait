@@ -5,6 +5,7 @@ import { WebSocket } from "ws";
 import { HubLink, formatDiagnosticFields } from "@ait/client/internal/hub";
 import log from "electron-log/main";
 import {
+  AccountError,
   readSavedAccountEntry,
   type SavedAccountEntry,
 } from "@ait/client/internal/account-session";
@@ -214,7 +215,11 @@ export function createAccountIpc(
         case "account_status":
           return snapshot();
         case "account_membership":
-          return manager.getMembership();
+          // IPC keeps only error messages; null tells the renderer this center has no billing.
+          return manager.getMembership().catch((error: unknown) => {
+            if (error instanceof AccountError && error.status === 404) return null;
+            throw error;
+          });
         case "account_info":
           return manager.getAccountInfo();
         case "account_share_invite":

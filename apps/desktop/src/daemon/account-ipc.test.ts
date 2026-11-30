@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountError } from "@ait/client/internal/account-session";
 import type { AccountDependencies, AccountSnapshot, SavedAccount } from "./account-session";
 import type { RustDaemonManager } from "./rust-daemon";
 import { createAccountIpc } from "./account-ipc";
@@ -368,4 +369,11 @@ it("reads subscription status through the account session owner", async () => {
   mocks.membership.mockResolvedValueOnce(membership);
   await expect(invoke()(event, "account_membership")).resolves.toEqual(membership);
   expect(mocks.membership).toHaveBeenCalledOnce();
+});
+
+it("reports a center without the billing endpoint as null across IPC", async () => {
+  mocks.membership.mockRejectedValueOnce(new AccountError("Not found", 404, "not_found"));
+  await expect(invoke()(event, "account_membership")).resolves.toBeNull();
+  mocks.membership.mockRejectedValueOnce(new AccountError("Unavailable", 503, "unavailable"));
+  await expect(invoke()(event, "account_membership")).rejects.toThrow("Unavailable");
 });

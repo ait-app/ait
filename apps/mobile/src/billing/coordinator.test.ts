@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { PurchaseCoordinator } from "./coordinator";
 import type { SubscriptionStore, StoreTransaction } from "./store";
-import type { OnlineServiceMembership } from "@ait/client/internal/account-session";
+import { AccountError, type OnlineServiceMembership } from "@ait/client/internal/account-session";
 
 const membership: OnlineServiceMembership = {
   required: true,
@@ -109,6 +109,53 @@ describe("account-bound StoreKit purchase delivery", () => {
     f.account.verify.mockRejectedValue(new Error("purchase belongs to another Ait account"));
     await expect(f.coordinator.synchronize(true)).rejects.toThrow("another Ait account");
     expect(f.store.finish).not.toHaveBeenCalled();
+  });
+  it("refreshes membership past proofs owned by another account and reports them only on restore", async () => {
+    const f = fixture();
+    const other: StoreTransaction = { ...transaction, id: "20000002" };
+    f.store.transactions.mockResolvedValue([other, transaction]);
+    f.account.verify.mockImplementation(async ({ transaction_id }) => {
+      if (transaction_id === other.id)
+        throw new AccountError(
+          "Restore with the original account.",
+          409,
+          "purchase_account_mismatch",
+        );
+      return membership;
+    });
+    expect(await f.coordinator.synchronize()).toBe(2);
+    expect(f.store.transactions).toHaveBeenCalledWith(false);
+    expect(f.store.finish).toHaveBeenCalledExactlyOnceWith(transaction.id);
+    expect(f.account.membership).toHaveBeenCalledOnce();
+    expect(f.account.updated).toHaveBeenLastCalledWith(membership);
+    f.store.finish.mockClear();
+    await expect(f.coordinator.synchronize(true)).rejects.toThrow("original account");
+    expect(f.store.transactions).toHaveBeenLastCalledWith(true);
+    expect(f.store.finish).not.toHaveBeenCalledWith(other.id);
+    expect(f.account.membership).toHaveBeenCalledTimes(2);
+  });
+  it("submits restored proofs one at a time", async () => {
+    const f = fixture();
+    const second: StoreTransaction = { ...transaction, id: "20000002" };
+    f.store.transactions.mockResolvedValue([transaction, second]);
+    let release!: () => void;
+    f.account.verify.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(membership);
+        }),
+    );
+    const restore = f.coordinator.synchronize(true);
+    await vi.waitFor(() => expect(f.account.verify).toHaveBeenCalledOnce());
+    expect(f.account.verify).not.toHaveBeenCalledWith(
+      expect.objectContaining({ transaction_id: second.id }),
+    );
+    release();
+    expect(await restore).toBe(2);
+    expect(f.account.verify).toHaveBeenLastCalledWith({
+      transaction_id: second.id,
+      environment: "Sandbox",
+    });
   });
 });
 

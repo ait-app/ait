@@ -1,5 +1,6 @@
 import React from "react";
 import { Platform, Text, View } from "react-native";
+import { applicationId } from "expo-application";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
@@ -21,17 +22,20 @@ const googleTermsURL = "https://play.google.com/intl/en_us/about/play-terms/";
 
 export function OnlineServiceMembershipCard() {
   const { t, i18n } = useTranslation();
-  const { membership, price, busy, error, message } = useBillingState();
+  const { membership, price, busy, error, message, unsupported } = useBillingState();
   const native = supportsStorePurchases();
-  if (!membership && !native && !error) return null;
+  if (unsupported || (!membership && !native)) return null;
   const active = membership?.status === "active" || membership?.status === "grace_period";
   const provider =
     subscriptionStore?.provider ?? (Platform.OS === "android" ? "google_play" : "app_store");
   const option = membership ? purchaseOption(membership, { provider }) : null;
   const currentSubscription = membership?.subscriptions?.find((item) => item.store === provider);
+  // The store refuses a second purchase while its subscription is retrying, held or paused; use Manage.
   const subscribedHere = currentSubscription
-    ? ["active", "grace_period", "pending"].includes(currentSubscription.status) &&
-      (currentSubscription.status === "pending" ||
+    ? ["billing_retry", "on_hold", "paused", "grace_period", "pending"].includes(
+        currentSubscription.status,
+      ) ||
+      (currentSubscription.status === "active" &&
         Date.parse(currentSubscription.expires_at) > Date.now())
     : !membership?.subscriptions && active;
   // Purchases follow store availability, not enforcement, so they can be tested and bought early.
@@ -39,7 +43,7 @@ export function OnlineServiceMembershipCard() {
   const termsURL = provider === "google_play" ? googleTermsURL : appleTermsURL;
   const manageURL =
     provider === "google_play"
-      ? `https://play.google.com/store/account/subscriptions?sku=${encodeURIComponent(option?.product_id ?? "monthly")}&package=dev.ait.mobile`
+      ? `https://play.google.com/store/account/subscriptions?sku=${encodeURIComponent(option?.product_id ?? "monthly")}&package=${encodeURIComponent(applicationId ?? "dev.ait.mobile")}`
       : "https://apps.apple.com/account/subscriptions";
   const status = membership
     ? t(`onlineService.billing.states.${membership.status}`, {

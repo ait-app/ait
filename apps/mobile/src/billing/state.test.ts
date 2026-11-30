@@ -2,11 +2,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import {
   observePurchases,
   purchaseMembership,
+  reconcilePurchases,
   refreshMembership,
   resetBillingState,
+  restoreMembership,
   useBillingState,
 } from "./state";
-import type { OnlineServiceMembership } from "@ait/client/internal/account-session";
+import { AccountError, type OnlineServiceMembership } from "@ait/client/internal/account-session";
 import type { StoreTransaction } from "./store";
 const mocks = vi.hoisted(() => ({
   account: { accountId: "account-a", status: "online", center: "https://aitapp.cn/api" },
@@ -59,6 +61,7 @@ beforeEach(() => {
   mocks.store.product.mockResolvedValue({ id: "monthly", displayPrice: "$4.99" });
   mocks.store.purchase.mockResolvedValue({ status: "purchased", transaction });
   mocks.store.finish.mockResolvedValue(undefined);
+  mocks.store.transactions.mockResolvedValue([]);
   mocks.refresh.mockResolvedValue(undefined);
 });
 it("keeps a verified purchase when an older membership refresh arrives late", async () => {
@@ -133,4 +136,63 @@ it("shows pending approval when the other store already provides active membersh
   await purchaseMembership();
   expect(useBillingState.getState().message).toBe("pending");
   expect(useBillingState.getState().membership?.can_connect).toBe(true);
+});
+
+const mismatch = () =>
+  new AccountError("Restore with the original account.", 409, "purchase_account_mismatch");
+
+it("keeps background failures off the card and reports a user's refresh", async () => {
+  mocks.membership.mockRejectedValue(new Error("offline"));
+  await refreshMembership({ background: true });
+  expect(useBillingState.getState().error).toBeNull();
+  mocks.store.transactions.mockRejectedValue(new Error("store offline"));
+  await reconcilePurchases();
+  expect(useBillingState.getState().error).toBeNull();
+  await refreshMembership();
+  expect(useBillingState.getState().error).toBe("offline");
+});
+
+it("treats a center without the billing endpoint as unsupported and stops asking", async () => {
+  mocks.membership.mockRejectedValue(new AccountError("Not found", 404, "not_found"));
+  await refreshMembership({ background: true });
+  expect(useBillingState.getState()).toMatchObject({
+    unsupported: true,
+    membership: null,
+    error: null,
+  });
+  await refreshMembership({ background: true });
+  await reconcilePurchases();
+  expect(mocks.membership).toHaveBeenCalledOnce();
+  expect(mocks.store.transactions).not.toHaveBeenCalled();
+  mocks.account.accountId = "account-b";
+  resetBillingState();
+  mocks.membership.mockResolvedValue(inactive);
+  await refreshMembership({ background: true });
+  expect(useBillingState.getState().membership).toEqual(inactive);
+});
+
+it("skips another account's proofs silently in passive paths but reports them on restore", async () => {
+  let receive!: (transaction: StoreTransaction) => void;
+  mocks.store.subscribe.mockImplementationOnce((listener) => {
+    receive = listener;
+    return () => undefined;
+  });
+  const stop = observePurchases();
+  mocks.verify.mockRejectedValue(mismatch());
+  mocks.store.transactions.mockResolvedValue([transaction]);
+  await reconcilePurchases();
+  expect(mocks.membership).toHaveBeenCalledOnce();
+  expect(useBillingState.getState()).toMatchObject({ membership: inactive, error: null });
+  const errors: Array<string | null> = [];
+  const unsubscribe = useBillingState.subscribe((state) => errors.push(state.error));
+  receive(transaction);
+  mocks.verify.mockRejectedValueOnce(new Error("offline"));
+  receive({ ...transaction, id: "20000002" });
+  await vi.waitFor(() => expect(useBillingState.getState().error).toBe("offline"));
+  expect(errors).not.toContain("Restore with the original account.");
+  unsubscribe();
+  await restoreMembership();
+  expect(useBillingState.getState().error).toContain("original account");
+  expect(mocks.store.finish).not.toHaveBeenCalled();
+  stop();
 });

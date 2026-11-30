@@ -10,7 +10,11 @@ import {
   getBrowserAccount,
   subscribeBrowserAccount,
 } from "./browser-account";
-import { DEFAULT_ACCOUNT_CENTER, sameAccountService } from "@ait/client/internal/account-session";
+import {
+  AccountError,
+  DEFAULT_ACCOUNT_CENTER,
+  sameAccountService,
+} from "@ait/client/internal/account-session";
 import { revokeAccountPushNotifications } from "@/push-notifications";
 
 import type {
@@ -92,7 +96,13 @@ export async function createShareInvitation(
 /** Membership never passes account credentials to the UI or native StoreKit adapter. */
 export async function loadOnlineServiceMembership(): Promise<OnlineServiceMembership> {
   const invoke = getDesktopHost()?.invoke;
-  if (invoke) return (await invoke("account_membership")) as OnlineServiceMembership;
+  if (invoke) {
+    const membership = await invoke("account_membership");
+    // The desktop bridge reports a center without billing as null; restore the HTTP status.
+    if (membership === null)
+      throw new AccountError("Online Service membership is unavailable.", 404, "not_found");
+    return membership as OnlineServiceMembership;
+  }
   const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
   return manager.getMembership();
 }

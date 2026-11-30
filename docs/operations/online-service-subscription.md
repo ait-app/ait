@@ -2,15 +2,30 @@
 
 日期：2026-10-30。商品为 `monthly`（6822790958），订阅组 `22477177`，周期一个月，美国区 $4.99；仅解锁在线连接。
 
+## 术语
+
+- **账号有效期**：账号在管理规则下允许登录和使用服务的期限，独立于付费订阅周期。不要称为“会员到期”。
+- **Online Service 会员**：Ait 账号通过有效订阅获得的在线连接权益。到期后仍可登录、续费和恢复购买。不要称为“付费账号”或“账号有效期”。
+- **恢复购买**：把商店账户已有购买重新核验到购买时绑定的 Ait 账号，不转移订阅归属。不要称为“转移会员”。
+- **会员付款账本**：按商店、环境和付款 ID 去重的已验证月付记录，规则见[累计规则](#累计规则)。
+- **商店订阅状态**：App Store 或 Google Play 的续费、扣款重试、冻结、暂停、到期状态，独立于账号已购累计会员时长。
+
 ## 代码与职责
 
 - `apps/mobile/modules/ait-play-billing`：Google Play Billing 9.1，月付基础方案、本地化价格、购买及恢复；服务器确认付款。
 - `apps/mobile/modules/ait-storekit`：StoreKit 2 商品、购买、交易更新、恢复与完成交易；iOS 16+。
 - `apps/mobile/src/billing`：账号绑定的购买交付协调、全局前台补验与会员卡。设置、欢迎页和添加在线连接共用账号面板。
 - `packages/client/src/account-session.ts`：使用当前账号凭据读取会员、提交交易编号，拒绝切换账号后的迟到结果。
-- 本地 `ait-server`：独立付款账本、Apple API/JWS 与 Google Developer API 验证、通知去重、周期对账与 Hub/Relay 准入。
+- 本地 `ait-server`：独立付款账本、Apple API/JWS 与 Google Developer API 验证、通知去重、周期对账与 Hub access 准入。
 
 App Store 生产 bundle 为 `com.necokeine.ait`（与 Xcode Cloud 发布包一致），App ID 为 `6817043477`；中心的 `APP_STORE_BUNDLE_ID` 必须相同。默认 development build 使用 `dev.ait.mobile.debug`，不能获取生产 App 下的真实商品；沙盒或 TestFlight 测试必须使用生产 bundle。Xcode 本地 StoreKit 配置不是 Apple 服务端可查询的交易，端到端验收需真实 Sandbox/TestFlight。
+
+## 客户端补验
+
+- 前台补验和定时刷新的失败不在会员卡显示，凭据保持未完成，下次前台或恢复购买重试；购买、恢复购买、手动刷新和商店更新事件的失败照常提示。
+- 前台补验只读取未交付凭据：iOS 只取 `Transaction.unfinished`，Android 只取未 acknowledge 的已付款购买（中心保存后才 acknowledge）。恢复购买读取全部未完成交易，另加每个 `originalID` 的最新交易；中心从一笔交易查询 Apple 完整签名历史，无需逐期提交。凭据逐个提交。
+- 中心以 `purchase_account_mismatch` 拒绝已绑定其它 Ait 账号的凭据。前台补验和商店更新事件静默跳过，仍刷新会员状态，且不结束该交易；恢复购买和购买显示该提示。
+- 中心没有 `/v1/billing/membership`（HTTP 404，自建或未升级的中心）时，客户端视为不支持会员：不显示会员卡，该账号停止轮询，切换账号或重启 App 后再检查。
 
 ## 部署次序
 
@@ -24,7 +39,7 @@ App Store 生产 bundle 为 `com.necokeine.ait`（与 Xcode Cloud 发布包一�
 
 使用专用 Ait 账号和 Apple Sandbox tester，在生产 bundle 的设备构建/TestFlight 上依次检查：
 
-- 未订阅可登录、查看在线 Host、看到本地化月价格；Hub/Relay 业务连接被拒绝；本地连接可用。
+- 未订阅可登录、查看在线 Host、看到本地化月价格；Hub 业务连接被拒绝；本地连接可用。
 - 购买、取消、待批准、购买后立即断网/杀进程；重新打开后补验并获得在线连接，未保存前不结束交易。
 - 删除/重装 App 后恢复；切换另一 Ait 账号恢复应提示原账号，不能转移购买。
 - 加速续费、取消续费后剩余周期、到期、扣款宽限期/重试、退款；核对中心会员期限及已有连接的关闭。

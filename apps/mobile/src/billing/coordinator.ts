@@ -1,6 +1,7 @@
-import type {
-  AppStoreTransaction,
-  OnlineServiceMembership,
+import {
+  AccountError,
+  type AppStoreTransaction,
+  type OnlineServiceMembership,
 } from "@ait/client/internal/account-session";
 import type { SubscriptionStore, StoreTransaction } from "./store";
 
@@ -37,20 +38,30 @@ export class PurchaseCoordinator {
     return result.status;
   }
 
+  /**
+   * Routine reconciliation submits only undelivered proofs; `restore` is the user's request and
+   * also reports proofs bound to another Ait account, which stay unfinished either way.
+   */
   async synchronize(restore = false): Promise<number> {
     const identity = this.requireAccount();
     if (restore) await this.store.restore();
     this.assertAccount(identity);
     const transactions = await this.store.transactions(restore);
     this.assertAccount(identity);
-    const results = await Promise.allSettled(
-      transactions.map((transaction) => this.accept(transaction, identity)),
-    );
-    const failed = results.find((result) => result.status === "rejected");
-    if (failed?.status === "rejected") throw failed.reason;
+    let mismatch: unknown = null;
+    // One at a time: the center reads each subscription's full history from a single proof.
+    for (const transaction of transactions) {
+      try {
+        await this.accept(transaction, identity);
+      } catch (error) {
+        if (!accountMismatch(error)) throw error;
+        mismatch ??= error;
+      }
+    }
     const membership = await this.account.membership();
     this.assertAccount(identity);
     this.account.updated(membership);
+    if (restore && mismatch) throw mismatch;
     return transactions.length;
   }
 
@@ -107,6 +118,11 @@ export class PurchaseCoordinator {
     if (this.account.identity() !== identity)
       throw new Error("The account changed. Sign in again to restore the purchase.");
   }
+}
+
+/** The center refuses a store proof already bound to a different Ait account. */
+export function accountMismatch(error: unknown): boolean {
+  return error instanceof AccountError && error.code === "purchase_account_mismatch";
 }
 
 export function purchaseOption(

@@ -22,9 +22,9 @@ App Store 与 Google Play 的 `monthly` 自动续订商品只购买 Online Servi
 
 iOS 本地 Expo 模块封装 StoreKit 2；Android 本地模块封装 Google Play Billing。共享客户端向账号中心提交 Apple 交易编号/环境或 Play purchase token。中心独立验证商店交易，拥有会员账本和在线连接准入决定；daemon 不持有商店密钥或订阅期限。Play 在绑定账号并保存凭据后由服务端 acknowledge，失败保留待重试凭据且不增加时长。
 
-账号中心生成稳定的 `appAccountToken`，购买时绑定当前 Ait 账号。恢复购买必须回到原账号，订阅链不在账号之间转移。Play 的 obfuscatedAccountId 使用同一稳定 UUID。App 仅在中心确认保存交易后调用 `finish`；待批准和未完成交易通过单一全局监听器及前台恢复补验。
+账号中心生成稳定的 `appAccountToken`，购买时绑定当前 Ait 账号。恢复购买必须回到原账号，订阅链不在账号之间转移。Play 的 obfuscatedAccountId 使用同一稳定 UUID。App 仅在中心确认保存交易后调用 `finish`；待批准和未完成交易通过单一全局监听器及前台补验。前台补验只提交尚未交付的凭据（Apple 未 finish、Play 未 acknowledge），恢复购买才提交每条订阅链的最新交易。
 
-订阅控制 Hub access 和旧 Relay 的业务连接，覆盖票据签发、兑换/恢复和现有连接的周期复核。Host serve、控制链路、在线发现、认证与账单 HTTP 接口保持可用。本地、TCP、SSH 连接不受该权益限制。
+订阅控制 Hub access 业务连接，覆盖票据签发、兑换/恢复和现有连接的周期复核。Host serve、控制链路、在线发现、认证与账单 HTTP 接口保持可用。本地、TCP、SSH 连接不受该权益限制。
 
 ## 取舍与后果
 

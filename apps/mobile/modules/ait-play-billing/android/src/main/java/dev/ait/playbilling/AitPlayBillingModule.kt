@@ -43,11 +43,13 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
         }
       }
     }
-    AsyncFunction("transactions") { productId: String, promise: Promise ->
+    AsyncFunction("transactions") { productId: String, includeAll: Boolean, promise: Promise ->
       ready(promise) { billing ->
-        owned(billing, promise) { purchases ->
+        owned(billing, { promise.reject("E_RESTORE_FAILED", RESTORE_FAILED, null) }) { purchases ->
+          // The server acknowledges after saving, so routine reads return only undelivered proofs.
           promise.resolve(purchases.filter {
-            productId in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED
+            productId in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED &&
+              (includeAll || !it.isAcknowledged)
           }.map(::describe))
         }
       }
@@ -64,6 +66,10 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
         }
         details(billing, productId, basePlanId, promise) { product, offer ->
           val activity = appContext.currentActivity
+          if (purchase != null) {
+            promise.reject("E_PURCHASE_BUSY", "Another purchase is already in progress.", null)
+            return@details
+          }
           if (activity == null) {
             promise.reject("E_ACTIVITY", "Open the app to purchase.", null)
             return@details
@@ -83,7 +89,10 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
           when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> Unit
             BillingClient.BillingResponseCode.USER_CANCELED -> resolvePurchase(mapOf("status" to "cancelled"))
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> owned(billing, promise) { current ->
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> owned(billing, {
+              if (purchase === promise) rejectPurchase("E_RESTORE_FAILED", RESTORE_FAILED)
+            }) { current ->
+              if (purchase !== promise) return@owned
               val existing = current.firstOrNull {
                 productId in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED
               }
@@ -162,12 +171,11 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
     } }
   }
 
-  private fun owned(billing: BillingClient, promise: Promise, done: (List<Purchase>) -> Unit) {
+  private fun owned(billing: BillingClient, failed: () -> Unit, done: (List<Purchase>) -> Unit) {
     val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS)
       .includeSuspendedSubscriptions(true).build()
     billing.queryPurchasesAsync(params) { result, current -> main.post {
-      if (result.responseCode == BillingClient.BillingResponseCode.OK) done(current)
-      else promise.reject("E_RESTORE_FAILED", "Could not read Google Play purchases. Try again.", null)
+      if (result.responseCode == BillingClient.BillingResponseCode.OK) done(current) else failed()
     } }
   }
 
@@ -183,11 +191,16 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
               resolvePurchase(mapOf("status" to "pending"))
             }
           }
+          // OK without the requested product must not leave the purchase waiting for the timeout.
+          rejectPurchase("E_PURCHASE_INTERRUPTED", "Purchase was interrupted. Restore purchases to retry.")
         }
         BillingClient.BillingResponseCode.USER_CANCELED -> resolvePurchase(mapOf("status" to "cancelled"))
         else -> rejectPurchase("E_BILLING_${result.responseCode}", "Google Play purchase failed. Try again or restore purchases.")
       }
     }
+  }
+  private companion object {
+    const val RESTORE_FAILED = "Could not read Google Play purchases. Try again."
   }
   private fun describe(item: Purchase): Map<String, Any> = mapOf(
     "store" to "google_play",

@@ -44,25 +44,27 @@ public final class AitStoreKitModule: Module {
       }
     }
     AsyncFunction("transactions") { (includeHistory: Bool) async -> [[String: Any]] in
-      var transactions: [UInt64: [String: Any]] = [:]
-      for await result in Transaction.currentEntitlements {
-        if case .verified(let transaction) = result, transaction.productID == self.productID {
-          transactions[transaction.id] = self.describe(transaction)
-        }
-      }
+      // Finished transactions were saved by the center, so routine reads return only unfinished ones.
+      var transactions: [UInt64: Transaction] = [:]
       for await result in Transaction.unfinished {
         if case .verified(let transaction) = result, transaction.productID == self.productID {
-          transactions[transaction.id] = self.describe(transaction)
+          transactions[transaction.id] = transaction
         }
       }
       if includeHistory {
+        // The center reads Apple's signed history from one transaction, so restore sends the
+        // latest transaction of each subscription chain instead of every renewal.
+        var latest: [UInt64: Transaction] = [:]
         for await result in Transaction.all {
-          if case .verified(let transaction) = result, transaction.productID == self.productID {
-            transactions[transaction.id] = self.describe(transaction)
-          }
+          guard case .verified(let transaction) = result,
+                transaction.productID == self.productID else { continue }
+          if let current = latest[transaction.originalID],
+             current.purchaseDate >= transaction.purchaseDate { continue }
+          latest[transaction.originalID] = transaction
         }
+        for transaction in latest.values { transactions[transaction.id] = transaction }
       }
-      return Array(transactions.values)
+      return transactions.values.map { self.describe($0) }
     }
     AsyncFunction("restore") { () async throws in try await AppStore.sync() }
     AsyncFunction("finish") { (id: String) async throws in

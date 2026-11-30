@@ -19,7 +19,9 @@ const mocks = vi.hoisted(() => ({
     busy: false,
     error: null as string | null,
     message: null as string | null,
+    unsupported: false,
   },
+  native: true,
   store: {
     provider: "app_store" as "app_store" | "google_play",
     productId: "monthly",
@@ -31,16 +33,19 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
 }));
 vi.mock("./store", () => ({ subscriptionStore: mocks.store }));
+const savedMembership = mocks.state.membership;
 vi.mock("./state", () => ({
   useBillingState: () => mocks.state,
-  supportsStorePurchases: () => true,
+  supportsStorePurchases: () => mocks.native,
   purchaseMembership: mocks.purchase,
   restoreMembership: mocks.restore,
   refreshMembership: mocks.refresh,
 }));
 vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: mocks.open }));
+vi.mock("expo-application", () => ({ applicationId: "dev.ait.mobile.preview" }));
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.state.membership = savedMembership;
   mocks.store.provider = "app_store";
   Object.assign(mocks.state.membership, { subscriptions: undefined, purchase_options: undefined });
   mocks.state.membership.status = "inactive";
@@ -51,6 +56,8 @@ beforeEach(async () => {
   mocks.state.busy = false;
   mocks.state.message = null;
   mocks.state.error = null;
+  mocks.state.unsupported = false;
+  mocks.native = true;
   mocks.open.mockResolvedValue(undefined);
   await i18n.changeLanguage("en");
 });
@@ -160,6 +167,39 @@ it("uses Google Play renewal and management on Android even with active Apple cr
   expect(view.getByText(/Payment is charged through Google Play/)).toBeTruthy();
   fireEvent.click(view.getByText("Manage subscription"));
   expect(mocks.open).toHaveBeenCalledWith(
-    "https://play.google.com/store/account/subscriptions?sku=monthly&package=dev.ait.mobile",
+    "https://play.google.com/store/account/subscriptions?sku=monthly&package=dev.ait.mobile.preview",
   );
+});
+it("asks to manage instead of resubscribing while this store retries, holds or pauses", () => {
+  mocks.state.membership.status = "expired";
+  const subscription = (status: string, expires_at: string) => ({
+    store: "app_store",
+    status,
+    expires_at,
+    auto_renewing: true,
+  });
+  const view = render(<OnlineServiceMembershipCard />);
+  for (const status of ["billing_retry", "on_hold", "paused", "grace_period", "pending"]) {
+    Object.assign(mocks.state.membership, {
+      subscriptions: [subscription(status, "2020-01-01T00:00:00Z")],
+    });
+    view.rerender(<OnlineServiceMembershipCard />);
+    expect(view.queryByTestId("subscribe-online-service")).toBeNull();
+    expect(view.getByText("Manage subscription")).toBeTruthy();
+  }
+  Object.assign(mocks.state.membership, {
+    subscriptions: [subscription("active", "2020-01-01T00:00:00Z")],
+  });
+  view.rerender(<OnlineServiceMembershipCard />);
+  expect(view.getByTestId("subscribe-online-service")).toBeTruthy();
+});
+it("stays hidden without membership off the store build and on centers without billing", () => {
+  mocks.native = false;
+  Object.assign(mocks.state, { membership: null, error: "offline" });
+  const view = render(<OnlineServiceMembershipCard />);
+  expect(view.queryByTestId("online-service-membership")).toBeNull();
+  mocks.native = true;
+  Object.assign(mocks.state, { membership: savedMembership, error: null, unsupported: true });
+  view.rerender(<OnlineServiceMembershipCard />);
+  expect(view.queryByTestId("online-service-membership")).toBeNull();
 });

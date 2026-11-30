@@ -3,7 +3,7 @@ import type { PurchaseResult, StoreProduct, StoreTransaction, SubscriptionStore 
 interface PlayModule {
   product(productId: string, basePlanId: string): Promise<StoreProduct | null>;
   purchase(productId: string, basePlanId: string, accountToken: string): Promise<PurchaseResult>;
-  transactions(productId: string): Promise<StoreTransaction[]>;
+  transactions(productId: string, includeAll: boolean): Promise<StoreTransaction[]>;
   addListener(
     event: "transaction",
     listener: (transaction: StoreTransaction) => void,
@@ -19,7 +19,8 @@ export const subscriptionStore: SubscriptionStore | null = native
       basePlanId,
       product: () => native.product(productId, basePlanId),
       purchase: (token) => native.purchase(productId, basePlanId, token),
-      transactions: () => native.transactions(productId),
+      // Routine reads skip acknowledged purchases: the server acknowledges only after saving them.
+      transactions: (includeHistory = false) => native.transactions(productId, includeHistory),
       // Play restoration queries owned purchases. Acknowledgement happens on the secure server.
       restore: async () => undefined,
       finish: async () => undefined,
