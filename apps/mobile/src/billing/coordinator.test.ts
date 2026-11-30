@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PurchaseCoordinator } from "./coordinator";
+import { accountMismatch, PurchaseCoordinator } from "./coordinator";
 import type { SubscriptionStore, StoreTransaction } from "./store";
 import { AccountError, type OnlineServiceMembership } from "@ait/client/internal/account-session";
 
@@ -216,4 +216,15 @@ it("rejects Play product/base-plan drift and leaves failed Play verification ret
   f.account.verifyPlay.mockRejectedValue(new Error("verification offline"));
   await expect(coordinator.accept(transaction)).rejects.toThrow("offline");
   expect(f.store.finish).not.toHaveBeenCalled();
+});
+
+describe("accountMismatch", () => {
+  it("matches ownership conflicts by status or code only", () => {
+    expect(accountMismatch(new AccountError("Conflict", 409, "conflict"))).toBe(true);
+    expect(accountMismatch(new AccountError("Mismatch", 400, "purchase_account_mismatch"))).toBe(
+      true,
+    );
+    expect(accountMismatch(new AccountError("Not found", 404, "not_found"))).toBe(false);
+    expect(accountMismatch(new Error("offline"))).toBe(false);
+  });
 });

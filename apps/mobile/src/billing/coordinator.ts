@@ -120,9 +120,12 @@ export class PurchaseCoordinator {
   }
 }
 
-/** The center refuses a store proof already bound to a different Ait account. */
+/** The center refuses a store proof already bound to a different Ait account (409 or its code). */
 export function accountMismatch(error: unknown): boolean {
-  return error instanceof AccountError && error.code === "purchase_account_mismatch";
+  return (
+    error instanceof AccountError &&
+    (error.status === 409 || error.code === "purchase_account_mismatch")
+  );
 }
 
 export function purchaseOption(

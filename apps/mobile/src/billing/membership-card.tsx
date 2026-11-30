@@ -25,6 +25,17 @@ export function OnlineServiceMembershipCard() {
   const { membership, price, busy, error, message, unsupported } = useBillingState();
   const native = supportsStorePurchases();
   if (unsupported || (!membership && !native)) return null;
+  // A center without a configured store reports an inactive, unenforced membership: nothing to show.
+  if (
+    membership &&
+    !membership.required &&
+    !purchaseOption(membership, { provider: "app_store" }).available &&
+    !purchaseOption(membership, { provider: "google_play" }).available &&
+    membership.status === "inactive" &&
+    !membership.subscriptions?.length &&
+    !membership.expires_at
+  )
+    return null;
   const active = membership?.status === "active" || membership?.status === "grace_period";
   const provider =
     subscriptionStore?.provider ?? (Platform.OS === "android" ? "google_play" : "app_store");

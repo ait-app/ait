@@ -24,8 +24,8 @@ App Store 生产 bundle 为 `com.necokeine.ait`（与 Xcode Cloud 发布包一�
 
 - 前台补验和定时刷新的失败不在会员卡显示，凭据保持未完成，下次前台或恢复购买重试；购买、恢复购买、手动刷新和商店更新事件的失败照常提示。
 - 前台补验只读取未交付凭据：iOS 只取 `Transaction.unfinished`，Android 只取未 acknowledge 的已付款购买（中心保存后才 acknowledge）。恢复购买读取全部未完成交易，另加每个 `originalID` 的最新交易；中心从一笔交易查询 Apple 完整签名历史，无需逐期提交。凭据逐个提交。
-- 中心以 `purchase_account_mismatch` 拒绝已绑定其它 Ait 账号的凭据。前台补验和商店更新事件静默跳过，仍刷新会员状态，且不结束该交易；恢复购买和购买显示该提示。
-- 中心没有 `/v1/billing/membership`（HTTP 404，自建或未升级的中心）时，客户端视为不支持会员：不显示会员卡，该账号停止轮询，切换账号或重启 App 后再检查。
+- 中心以 `purchase_account_mismatch` 或 HTTP 409（`conflict`）拒绝已绑定其它 Ait 账号的凭据；客户端对两者一视同仁。前台补验和商店更新事件静默跳过，仍刷新会员状态，且不结束该交易；恢复购买和购买显示该提示。
+- 中心没有 `/v1/billing/membership`（HTTP 404，自建或未升级的中心）时，客户端视为不支持会员：不显示会员卡，该账号停止轮询，切换账号或重启 App 后再检查。中心始终提供该接口，但未配置商店时返回未启用（`required:false`、各商店 `available:false`、`inactive`、无订阅且无到期时间），此时同样不显示会员卡；有过付费时长或要求会员时仍显示。
 
 ## 部署次序
 

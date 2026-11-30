@@ -80,9 +80,30 @@ it("offers purchases before the center enforces membership, following store avai
   expect(view.getByText(/available without a subscription/)).toBeTruthy();
   expect(view.getByTestId("subscribe-online-service")).toBeTruthy();
   mocks.state.membership.purchases_available = false;
+  mocks.state.membership.expires_at = "2020-01-01T00:00:00Z";
   view.rerender(<OnlineServiceMembershipCard />);
   expect(view.queryByTestId("subscribe-online-service")).toBeNull();
   expect(view.getByTestId("restore-online-service")).toBeTruthy();
+});
+it("hides the card on a center with no store configured, but not for past or required access", () => {
+  mocks.state.membership.required = false;
+  mocks.state.membership.purchases_available = false;
+  Object.assign(mocks.state.membership, {
+    subscriptions: [],
+    purchase_options: {
+      app_store: { available: false, product_id: "monthly", base_plan_id: null },
+      google_play: { available: false, product_id: "monthly", base_plan_id: "monthly" },
+    },
+  });
+  const view = render(<OnlineServiceMembershipCard />);
+  expect(view.queryByTestId("online-service-membership")).toBeNull();
+  mocks.state.membership.expires_at = "2020-01-01T00:00:00Z";
+  view.rerender(<OnlineServiceMembershipCard />);
+  expect(view.getByTestId("online-service-membership")).toBeTruthy();
+  mocks.state.membership.expires_at = null;
+  mocks.state.membership.required = true;
+  view.rerender(<OnlineServiceMembershipCard />);
+  expect(view.getByTestId("online-service-membership")).toBeTruthy();
 });
 it("keeps restoration available for expired members and hides repurchase for active members", () => {
   mocks.state.membership.status = "expired";
