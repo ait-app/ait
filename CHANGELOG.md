@@ -1,14 +1,24 @@
 # Ait changelog
 
-## 0.3.1 - 2026-11-30
+## Unreleased
+
+- Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
+  preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
+  Cancelling or closing the conversation withdraws pending approvals.
+
+## 0.3.2 - 2026-11-30
+
+- Fewer notifications from work you did not start. A new host setting, Settings → host → Agents →
+  "Notify when background agents finish", turns off the "Agent finished" notification for agents
+  started by another agent, a schedule or a Bot, and for scheduled runs on your own agents. It
+  applies to desktop, mobile and push notifications at once. Those agents still show as unread,
+  and errors and permission requests always notify. The setting is on by default.
 
 - Antigravity tools denied by local permission rules now show an information card. A turn that
   ends normally after a denial no longer reports an account or permissions error when AGY returns
   no reply text.
 
-- Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
-  preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
-  Cancelling or closing the conversation withdraws pending approvals.
+## 0.3.1 - 2026-11-30
 
 - Setting up a GitHub App review channel is easier. Ait discovers the App installation and the App
   slug from the repositories you connect, so the Bot mention no longer has to be typed by hand, and

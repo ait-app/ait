@@ -98,6 +98,13 @@ impl PresetService {
         }
     }
 
+    /// The daemon configuration this service keeps Ait-managed presets in, for the other
+    /// settings its composer reads from the same store.
+    #[must_use]
+    pub fn daemon_config(&self) -> Arc<dyn DaemonConfigStore> {
+        self.config.clone()
+    }
+
     pub(crate) fn revision(&self) -> u64 {
         self.revision.load(std::sync::atomic::Ordering::SeqCst)
     }

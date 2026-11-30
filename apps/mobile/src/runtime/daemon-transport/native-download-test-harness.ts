@@ -1,51 +1,36 @@
 import { vi } from "vitest";
-import type { Transport } from "@ait/client/internal/protocol/types";
+import type { HubSession } from "@ait/client/internal/hub";
 
-export function nativeRelayHarness() {
+/** A download's dependencies with a scripted Hub session in place of the account's link. */
+export function nativeDownloadHarness() {
   const callbacks = {
     message: (_data: unknown, _binary: boolean) => {},
-    close: () => {},
-    error: () => {},
+    close: (_event?: unknown) => {},
   };
-  const socket: Transport = {
+  const session = {
     send: vi.fn(),
-    close: vi.fn(),
-    onOpen: () => () => {},
-    onMessage: (handler) => {
+    consumed: vi.fn(),
+    end: vi.fn(),
+    onMessage: (handler: typeof callbacks.message) => {
       callbacks.message = handler;
       return () => {
         callbacks.message = () => {};
       };
     },
-    onClose: (handler) => {
+    onClose: (handler: typeof callbacks.close) => {
       callbacks.close = handler;
       return () => {
         callbacks.close = () => {};
       };
     },
-    onError: (handler) => {
-      callbacks.error = handler;
-      return () => {
-        callbacks.error = () => {};
-      };
-    },
-  };
-  const grant = {
-    relay_session_id: "visit",
-    server_id: "server",
-    instance_id: "instance",
-    client_ticket: "private-ticket",
-    url: "wss://example.test/api/v1/relay/sessions/visit/client",
   };
   const account = {
-    openDownload: vi.fn(async () => grant),
-    closeVisit: vi.fn(async () => {}),
+    openHubDownload: vi.fn(async () => session as unknown as HubSession),
   };
   let cancel = () => {};
   const remove = vi.fn();
   const deps = {
     account: async () => account,
-    connect: vi.fn(() => socket),
     register: vi.fn((close: () => void) => {
       cancel = close;
       return remove;
@@ -54,13 +39,13 @@ export function nativeRelayHarness() {
   return {
     deps,
     account,
-    grant,
-    socket,
+    session,
     remove,
     cancel: () => cancel(),
     message: (data: unknown, binary = false) =>
       callbacks.message(binary ? data : JSON.stringify(data), binary),
-    disconnect: () => callbacks.close(),
+    /** The center closed the session with `code`, or the link dropped without one. */
+    close: (code?: string) => callbacks.close(code ? { hubCode: code } : undefined),
     flush: async () => {
       for (let i = 0; i < 12; i++) await Promise.resolve();
     },

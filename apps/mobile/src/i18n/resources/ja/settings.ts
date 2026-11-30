@@ -486,6 +486,12 @@ export const settings = {
         updating: "ブラウザーツールを更新中…",
         accessibilityLabel: "ブラウザツールを有効にする",
       },
+      backgroundNotifications: {
+        title: "バックグラウンドのエージェントが完了したら通知する",
+        hint: "他のエージェント、スケジュール、Bot が開始したエージェントの完了時と、自分のエージェントでのスケジュール実行の完了時に通知します。エラーと権限リクエストは常に通知されます。",
+        accessibilityLabel: "バックグラウンドのエージェントが完了したら通知する",
+        updateFailed: "バックグラウンドエージェントの通知を更新できません",
+      },
     },
     workspaces: {
       unavailable: "ワークスペースを管理するにはこのホストに接続してください",

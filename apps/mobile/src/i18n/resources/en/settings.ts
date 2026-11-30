@@ -515,6 +515,12 @@ export const settings = {
         updating: "Updating browser tools…",
         accessibilityLabel: "Enable browser tools",
       },
+      backgroundNotifications: {
+        title: "Notify when background agents finish",
+        hint: "Send a notification when an agent started by another agent, a schedule or a Bot finishes, or when a scheduled run on one of your agents finishes. Errors and permission requests always notify.",
+        accessibilityLabel: "Notify when background agents finish",
+        updateFailed: "Unable to update background agent notifications",
+      },
     },
     workspaces: {
       unavailable: "Connect to this host to manage workspaces",

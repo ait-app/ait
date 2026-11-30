@@ -242,6 +242,30 @@ fn content_rejects_stale_deleted_archived_internal_and_unknown_attention() {
             .is_none()
         );
     }
+    // A muted attention prepares nothing; the mark of an earlier turn does not silence the
+    // permission request that follows it.
+    let (_, _, registry) = fixture();
+    registry.0.lock().unwrap().as_mut().unwrap().muted_attention = Some("now".to_owned());
+    let prepared = |payload: &Value| {
+        prepare_notification(
+            registry.as_ref(),
+            SessionEventKind::AgentAttention,
+            payload,
+            "host",
+        )
+        .unwrap()
+    };
+    let finished = json!({"agentId":"agent","reason":"finished","timestamp":"now"});
+    assert!(prepared(&finished).is_none());
+    registry
+        .0
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .attention_timestamp = Some("later".to_owned());
+    let later = json!({"agentId":"agent","reason":"permission","timestamp":"later"});
+    assert!(prepared(&later).is_some());
     let terminal = prepare_notification(registry.as_ref(), SessionEventKind::TerminalAttention, &json!({"terminalId":"terminal","workspaceId":"workspace","title":"Done","body":"Completed"}), "host").unwrap().unwrap();
     assert_eq!(terminal.data["terminalId"], "terminal");
     assert!(

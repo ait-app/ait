@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { connectBrowserRelay, downloadBrowserAccountFile } from "./browser-account-relay";
-import { nativeRelayHarness } from "./native-relay-test-harness";
+import { downloadBrowserAccountFile } from "./browser-account-relay";
+import { nativeDownloadHarness } from "./native-download-test-harness";
 import type * as NativeDownload from "./native-account-download";
 
 const stream = vi.hoisted(() => vi.fn());
@@ -14,46 +14,11 @@ afterEach(() => {
 });
 
 async function nativeDownloadFixture() {
-  const h = nativeRelayHarness();
+  const h = nativeDownloadHarness();
   const actual = await vi.importActual<typeof NativeDownload>("./native-account-download");
   stream.mockImplementation((input) => actual.streamNativeAccountDownload(input, h.deps));
   return h;
 }
-
-describe("browser relay authentication", () => {
-  it("passes the one-use ticket using the standard two-argument WebSocket constructor", () => {
-    const opened = vi.fn();
-    class BrowserSocket extends EventTarget {
-      binaryType = "blob";
-      constructor(...args: unknown[]) {
-        super();
-        opened(...args);
-      }
-      close() {}
-    }
-    vi.stubGlobal("WebSocket", BrowserSocket);
-    connectBrowserRelay({
-      url: "wss://console.test/api/v1/relay",
-      headers: { Authorization: "Bearer one_use-ticket", "X-Unused": "value" },
-    });
-    expect(opened).toHaveBeenCalledExactlyOnceWith("wss://console.test/api/v1/relay", [
-      "ait.ticket.one_use-ticket",
-    ]);
-  });
-  it("rejects missing or malformed tickets before opening a socket", () => {
-    const opened = vi.fn();
-    vi.stubGlobal("WebSocket", opened);
-    for (const authorization of [undefined, "Bearer ", "Bearer ticket,second", "Bearer a\\nb"]) {
-      expect(() =>
-        connectBrowserRelay({
-          url: "wss://console.test/api/v1/relay",
-          headers: authorization ? { Authorization: authorization } : undefined,
-        }),
-      ).toThrow("Invalid relay ticket");
-    }
-    expect(opened).not.toHaveBeenCalled();
-  });
-});
 
 describe("browser artifact handoff", () => {
   it.each([3, null])(
@@ -72,13 +37,12 @@ describe("browser artifact handoff", () => {
       });
       const failed = expect(pending).rejects.toThrow(/mismatch|incomplete/);
       await h.flush();
-      h.message({ type: "relay.ready", relay_session_id: "visit" });
       h.message({ type: "download.headers", status: 200, content_length: length });
       h.message(new Uint8Array([1, 2, 3]), true);
       h.message({ type: "download.end", bytes: 3 });
       await failed;
       expect(createObjectURL).not.toHaveBeenCalled();
-      expect(h.account.closeVisit).toHaveBeenCalledWith("visit");
+      expect(h.session.end).toHaveBeenCalledExactlyOnceWith("cancelled");
     },
   );
 
@@ -103,11 +67,11 @@ describe("browser artifact handoff", () => {
       progress: vi.fn(),
     });
     await h.flush();
-    h.message({ type: "relay.ready", relay_session_id: "visit" });
     h.message({ type: "download.headers", status: 200, content_length: null });
     h.message(new Uint8Array([9, 1, 2, 3, 9]).subarray(1, 4), true);
     expect(link.click).not.toHaveBeenCalled();
     h.message({ type: "download.end", bytes: 3 });
+    h.close("done");
     await pending;
     expect(link.click).toHaveBeenCalledOnce();
     expect(new Uint8Array(await blob!.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));

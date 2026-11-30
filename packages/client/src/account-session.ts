@@ -204,7 +204,7 @@ export function readSavedAccountEntry(value: unknown): SavedAccountEntry | undef
   }
 }
 
-/** A relay visit started during startup may wait this long for this device's registration. */
+/** A hub ticket requested during startup may wait this long for this device's registration. */
 const NODE_READY_WAIT_MS = 10_000;
 /** Use a registration's hub ticket only while comfortably inside its lifetime. */
 const TICKET_MARGIN_MS = 5000;
@@ -348,7 +348,7 @@ export class AccountSessionManager {
   /**
    * The link to this account's center exists (online or within its grace period), so the center
    * renews this device's node lease (`lease`). Without one, e.g. while the link cannot connect,
-   * HTTP renewal keeps the node session (and Relay downloads from older Hosts) alive.
+   * HTTP renewal keeps the node session alive.
    */
   private leaseByHub(): boolean {
     return Boolean(this.account && this.hub?.centerUrl === this.account.center);
@@ -869,72 +869,35 @@ export class AccountSessionManager {
     return authorization;
   }
 
-  async openDownload(
-    hostId: string,
-    token: string,
-    expectedCenter: string,
-  ): Promise<{
-    relay_session_id: string;
-    client_ticket: string;
-    server_id: string;
-    instance_id: string;
-    url: string;
-  }> {
-    // Cold starts restore saved hosts before this device has registered. Let their
-    // visits wait for the registration in flight instead of failing into backoff.
-    if (!this.suspended && this.account && !this.node) await this.waitForNode(NODE_READY_WAIT_MS);
-    if (this.suspended || !this.account || !this.node) {
-      throw new Error("Sign in and wait for this device to register.");
-    }
-    if (!sameAccountService(expectedCenter, this.account.center)) {
-      throw new Error("Sign in to the online service used by this host.");
-    }
-    const generation = this.generation;
-    const center = this.account.center;
-    const result = await this.api<{
-      relay_session_id: string;
-      client_ticket: string;
-      server_id: string;
-      instance_id: string;
-    }>(`/v1/hosts/${hostId}/relay-downloads`, "POST", {
-      source_node_session_id: this.node.node_session_id,
-      attempt_id: this.deps.randomUUID(),
-      mode: "ait-download-v1",
-      download_token: token,
-    });
-    if (generation !== this.generation) {
-      await this.closeVisit(result.relay_session_id);
-      throw new Error("Connection cancelled.");
-    }
-    const url = new URL(`${center}/v1/relay/sessions/${result.relay_session_id}/client`);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    return { ...result, url: url.toString() };
-  }
-
   /**
-   * Open a download as a Hub session (`k:"download"`) when the target Host enabled `download`.
-   * Resolves null otherwise (an older Host): the caller uses `openDownload`, the legacy
-   * `/relay-downloads` route. The session carries the relay download messages unchanged. It runs
-   * on a separate bulk link, so download data never queues ahead of RPC responses; while no bulk
-   * link can connect it opens on the main link.
+   * Open a download as a Hub session (`k:"download"`), which carries the download messages. It
+   * runs on a separate bulk link, so download data never queues ahead of RPC responses; while no
+   * bulk link can connect it opens on the main link. Online downloads have no other route: this
+   * rejects when the account, the link or the Host cannot carry one.
    */
   async openHubDownload(
     hostId: string,
     token: string,
     expectedCenter: string,
-  ): Promise<HubSession | null> {
+  ): Promise<HubSession> {
     const hub = this.hub;
-    if (!hub || this.suspended || !this.account) return null;
-    if (!sameAccountService(expectedCenter, this.account.center)) return null;
+    if (!hub || this.suspended || !this.account)
+      throw new Error("Sign in and wait for this device to register.");
+    if (!sameAccountService(expectedCenter, this.account.center))
+      throw new Error("Sign in to the online service used by this host.");
     if (hub.pending) await hub.whenReady(NODE_READY_WAIT_MS / 2);
-    if (!hub.ready || hub.centerUrl !== this.account.center) return null;
+    if (!hub.ready || hub.centerUrl !== this.account.center)
+      throw new Error("The online service is not connected. Try again.");
     const host = hub.hostFor(hostId);
-    if (!host?.node_id || host.state !== "online" || !host.f.includes("download")) return null;
+    if (!host?.node_id || host.state !== "online") throw new Error("The host is offline.");
+    if (!host.f.includes("download"))
+      throw new Error("Update the host to download files through the online service.");
     const generation = this.generation;
     // A Host another DP serves is reached through the link to that DP, which the main link
     // opens; the bulk link only reaches Hosts of this DP.
     const bulk = host.center ? null : await this.bulkLink(hub);
-    if (generation !== this.generation || this.hub !== hub) return null;
+    if (generation !== this.generation || this.hub !== hub)
+      throw new Error("Connection cancelled.");
     if (bulk) {
       try {
         return bulk.openDownload(host.node_id, token);
@@ -1034,10 +997,6 @@ export class AccountSessionManager {
         });
       });
     }
-  }
-
-  async closeVisit(id: string): Promise<void> {
-    if (this.account) await this.api(`/v1/relay/sessions/${id}`, "DELETE").catch(() => undefined);
   }
 
   /** Stop network activity while a native client is backgrounded; keep its saved login. */

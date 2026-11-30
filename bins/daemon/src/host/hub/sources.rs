@@ -104,10 +104,15 @@ impl Sources {
                 if now.saturating_sub(occurred) >= 24 * 60 * 60 * 1000 || occurred > now {
                     return None;
                 }
-                Some(json!({
+                let mut params = json!({
                     "agentId":record.id,"workspaceId":record.workspace_id,
                     "reason":record.attention_reason?,"timestamp":timestamp
-                }))
+                });
+                // As on the live event, so account clients raise no notification either.
+                if record.mutes_attention() {
+                    params["muted"] = json!(true);
+                }
+                Some(params)
             })
             .collect())
     }

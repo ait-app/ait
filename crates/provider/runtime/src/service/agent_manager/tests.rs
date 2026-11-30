@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::*;
 use provider_core::ports::agent_session::AgentSessionSpec;
 
+mod attention;
 mod auto_archive;
 mod bot_permissions;
 mod child_controls;
@@ -596,6 +597,7 @@ pub(super) fn stored_record() -> PersistedAgentRuntimeRecord {
         requires_attention: true,
         attention_reason: None,
         attention_timestamp: None,
+        muted_attention: None,
         internal: false,
         archived_at: None,
         owner: None,

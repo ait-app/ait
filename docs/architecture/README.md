@@ -188,11 +188,10 @@ Desktop/移动客户端批准 device authorization 后把待领取授权交给 d
 退出客户端账号不撤销 daemon 授权；显式断开清除机器凭据，重启后也不会自动恢复发布。
 见 [ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md)。
 
-| 通道                    | 当前用途                                                                          |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| Hub access → Hub serve  | 在线业务 RPC、终端、实时语音、浏览器隧道；协商后承载租约、Host 列表、可见性和下载 |
-| 中心 `/relay-downloads` | 客户端仅对未声明 `download` 的旧 Host 使用的下载入口                              |
-| 直接 TCP / SSH          | 经认证的 daemon 直连，优先单连接                                                  |
+| 通道                   | 当前用途                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| Hub access → Hub serve | 在线业务 RPC、终端、实时语音、浏览器隧道；协商后承载租约、Host 列表、可见性和下载 |
+| 直接 TCP / SSH         | 经认证的 daemon 直连，优先单连接                                                  |
 
 `@ait/client` 原生处理 Rust v1 握手、请求关联、订阅归属、消息分块和二进制路由。
 业务 API 直接传递对象给 SDK 内部协议模块，仅在物理传输处编码/解析 JSON。
@@ -204,6 +203,8 @@ Electron 的 `rust-daemon.ts` 继续只负责本机进程管理。见
 [ADR-204](../decisions/clients/adr-204-hub-only-online-business-transport.md)。
 Hub feature 协商与旧版本兼容见
 [ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)。
+在线下载只走 Hub 下载会话，没有 Relay 回退，见
+[ADR-326](../decisions/clients/adr-326-hub-only-account-downloads.md)。
 中心拆成多个数据面时，客户端经可选 feature `redirect` 为其它数据面的 Host 另建链路，见
 [ADR-314](../decisions/clients/adr-314-hub-cross-dp-routing.md)与[连接规格](connection.md#在线连接hub)。
 官方服务的账号与 Host 身份跨入口共享。原生客户端持有账号入口偏好，daemon 按本机出口自主选路，见
@@ -219,6 +220,8 @@ SDK 负责按连接代次退避清理、限制订阅恢复并发，并持有审�
 [MCP 手册](../operations/mcp.md#跨主机调用)。
 Host 通过 `model::hub` 发布事件和目录摘要，`persistence` 保存发布 journal；中心方法由握手协商。
 Desktop 内置 daemon 默认启用 Hub 原生通知，独立 daemon 默认直发，可用 `AIT_SERVER_HUB_NOTIFICATIONS` 覆盖。
+是否为一次 `finished` attention 发通知由 provider 运行时在轮次结束时决定一次：静音时把该 attention 的时间戳写入
+Agent 记录的 `mutedAttention` 并在事件载荷带 `muted: true`，连接的 `shouldNotify`、原生推送内容和 Hub 补发都只读取这一结果，不各自判断。
 通知配置和凭据归属见[移动端通知](../operations/mobile-notifications.md)。
 
 macOS/Linux Desktop 管理自己启动或验证接管的 daemon，Windows Desktop 只连接远端。

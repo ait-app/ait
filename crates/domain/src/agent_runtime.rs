@@ -220,6 +220,10 @@ pub struct PersistedAgentRuntimeRecord {
     /// Attention timestamp string.
     #[serde(default)]
     pub attention_timestamp: Option<String>,
+    /// Timestamp of the `finished` attention that raises no notification, because a background
+    /// turn ended while the Host mutes those; read it through [`Self::mutes_attention`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted_attention: Option<String>,
     /// Internal runtime records never appear in the public directory.
     #[serde(default)]
     pub internal: bool,
@@ -232,6 +236,21 @@ pub struct PersistedAgentRuntimeRecord {
     /// Read-only native child binding; absent for sessions managed by Ait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation: Option<observation::ObservedAgent>,
+}
+
+impl PersistedAgentRuntimeRecord {
+    /// Whether the current attention must not raise a client or native notification.
+    ///
+    /// The mark names the attention it was set for, so one left by an earlier turn never
+    /// silences a later attention, whoever raises it.
+    ///
+    /// # Returns
+    ///
+    /// `true` only while the current attention is the muted one.
+    #[must_use]
+    pub fn mutes_attention(&self) -> bool {
+        self.muted_attention.is_some() && self.muted_attention == self.attention_timestamp
+    }
 }
 
 // Serde supplies a reference to fields in skip_serializing_if predicates.
