@@ -92,6 +92,26 @@ impl Projection {
         Ok(())
     }
 
+    /// Display a local permission denial without changing the native prompt's outcome.
+    pub(super) fn permission_denied(&mut self, request: &Value) {
+        self.stream.flush();
+        self.stream
+            .events
+            .push_back(AgentTurnEvent::Timeline(NativeItem {
+                key: format!("native:{}:permission:{}", self.turn, request["id"]),
+                turn_id: Some(self.turn.clone()),
+                timestamp: chrono::Utc::now().to_rfc3339(),
+                item: json!({
+                    "type":"notification", "level":"info",
+                    "message":concat!(
+                        "AGY denied this tool because it requires approval ",
+                        "under the current local permission rules."
+                    ),
+                    "metadata":{"toolCallId":request["metadata"]["toolCallId"]}
+                }),
+            }));
+    }
+
     /// Flush partial output and settle every still-running tool before the single turn terminal.
     pub(super) fn finish(&mut self, cancelled: bool) {
         self.stream.flush();

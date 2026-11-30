@@ -2,6 +2,10 @@
 
 ## 0.3.1 - 2026-11-30
 
+- Antigravity tools denied by local permission rules now show an information card. A turn that
+  ends normally after a denial no longer reports an account or permissions error when AGY returns
+  no reply text.
+
 - Setting up a GitHub App review channel is easier. Ait discovers the App installation and the App
   slug from the repositories you connect, so the Bot mention no longer has to be typed by hand, and
   the first save shows the command to use in a pull request comment. The review status reports the
