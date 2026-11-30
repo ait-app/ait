@@ -1,4 +1,50 @@
 export const onlineService = {
+  billing: {
+    deleteWarning:
+      "Ait アカウントを削除しても、Apple や Google Play のサブスクリプションは解約されません。各サブスクリプションは購入したストアで管理または解約してください。",
+    title: "オンラインサービスのサブスクリプション",
+    stacking:
+      "確認済みの月額支払いごとに、メンバーシップに 1 か月が加算されます。App Store と Google Play のサブスクリプションは併用でき、支払い済みの期間は合算されます。購入を復元しても期間が重複して加算されることはありません。返金された場合は、対応する支払い済み期間が按分で差し引かれます。",
+    renewalCancelled: "自動更新オフ",
+    stores: {
+      app_store: "App Store のサブスクリプション",
+      google_play: "Google Play のサブスクリプション",
+    },
+    renewalByStore: {
+      app_store:
+        "お支払いは Apple アカウントに請求されます。現在の期間が終了する 24 時間前までに解約しない限り、サブスクリプションは毎月自動更新されます。支払いが成功するたびに 1 か月が加算されます。App Store のサブスクリプション設定で解約できます。Ait アカウントを削除しても解約されません。",
+      google_play:
+        "お支払いは Google Play を通じて請求されます。更新前に解約しない限り、毎月自動更新されます。支払いが成功するたびに 1 か月が加算されます。Google Play で管理または解約できます。Ait アカウントを削除しても解約されません。",
+    },
+    plan: "月額メンバーシップ",
+    benefit: "Ait のオンラインサービスでコンピューターに接続できます。",
+    accessUntil: "メンバーシップの有効期限",
+    loading: "メンバーシップを読み込み中…",
+    subscribe: "登録 · {{price}} / 月",
+    unavailable: "購入できません",
+    restore: "購入を復元",
+    manage: "サブスクリプションを管理",
+    privacy: "プライバシーポリシー",
+    terms: "利用規約",
+    pending: "購入は承認待ちです。承認後にアクセスが更新されます。",
+    restored: "購入を復元し、確認しました。",
+    nothingToRestore: "このストアアカウントには購入が見つかりません。",
+    openFailed: "このリンクを開けませんでした。もう一度お試しください。",
+    accessAvailable:
+      "現在このサービスでは、サブスクリプションなしでオンラインサービスを利用できます。",
+    states: {
+      active: "有効",
+      inactive: "未登録",
+      expired: "期限切れ",
+      billing_retry: "支払いの問題",
+      grace_period: "請求の猶予期間",
+      revoked: "返金済みまたは取り消し済み",
+      verification_required: "確認が必要",
+      pending: "支払い待ち",
+      paused: "一時停止中",
+      on_hold: "支払い保留中",
+    },
+  },
   title: "オンラインサービス",
   connectionDescription: "サインインしてオンラインホストに接続します。",
   loginDescription:

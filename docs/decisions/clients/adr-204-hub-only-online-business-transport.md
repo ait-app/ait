@@ -16,6 +16,7 @@ paths:
 # ADR-204：在线业务连接只使用 Hub
 
 - 修订：[ADR-074](adr-074-account-host-relay.md)、[ADR-155](../daemon/adr-155-persistent-relay-data-tunnel.md)、[ADR-180](../daemon/adr-180-hub-serve-endpoint.md)、[ADR-182](adr-182-hub-account-client.md)
+- 后续修订：[ADR-327](adr-327-online-service-subscription.md) 让中心按 Online Service 会员准入 Hub access 业务连接：会员强制开启后，票据签发、续传和已建立链路的周期复核都校验会员。
 - 后续修订：[ADR-326](adr-326-hub-only-account-downloads.md) 删除客户端的独立下载路由：在线下载只走 Hub 下载会话。
 - 后续修订：[ADR-314](adr-314-hub-cross-dp-routing.md) 让会话在同一中心的其它数据面上打开：连接配置的 center 仍须是账号 center，目标 Host 由其它 DP 服务时不再失败。
 

@@ -239,7 +239,7 @@ macOS/Linux Desktop 管理自己启动或验证接管的 daemon，Windows Deskto
 浏览器直连先换取一次性 WebSocket 票据；连接所属订阅在关闭时释放。
 Hub 会话支持物理链路续传，超出恢复窗口后仍需重新建立会话和订阅。
 Online Service 会员由中心账本判定，只约束 Hub access 业务连接，账号登录与本地连接不受影响，
-见 [ADR-236](../decisions/clients/adr-236-online-service-subscription.md)。
+见 [ADR-327](../decisions/clients/adr-327-online-service-subscription.md)。
 
 Provider 模型目录在客户端共享一份按 Host+目录键控的快照缓存：选择器、Profile 编辑、定时任务与
 设置入口打开时经同一单飞刷新触发原生重新发现，正在发现的不追加刷新；失败保留最近可用候选并可见

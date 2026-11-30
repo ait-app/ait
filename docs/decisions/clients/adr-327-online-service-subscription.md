@@ -1,5 +1,5 @@
 ---
-id: ADR-236
+id: ADR-327
 status: accepted
 date: 2026-10-30
 amends:
@@ -10,7 +10,9 @@ paths:
   - packages/client
 ---
 
-# ADR-236：Online Service 订阅与账号认证分离
+# ADR-327：Online Service 订阅与账号认证分离
+
+- 修订：[ADR-204](adr-204-hub-only-online-business-transport.md) 的在线业务会话准入：Hub access 在中心开启会员强制后还须校验 Online Service 会员。
 
 ## 背景
 
