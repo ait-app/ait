@@ -126,7 +126,11 @@ import {
   useHostRuntimeClient,
   useHostRuntimeIsConnected,
 } from "@/runtime/host-runtime";
-import { selectAgentTurnPresentation, useSessionStore } from "@/stores/session-store";
+import {
+  selectAgentTurnPresentation,
+  selectTypedPrompts,
+  useSessionStore,
+} from "@/stores/session-store";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { encodeImages } from "@/attachments/encode-images";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -2592,6 +2596,10 @@ function ComposerContentImpl({
       runClientSlashCommand,
     ],
   );
+  const getPromptHistory = useCallback(
+    () => selectTypedPrompts(useSessionStore.getState().sessions[serverId], agentId),
+    [agentId, serverId],
+  );
   const messageInputContainerRef = useRef<View>(null);
   const [btwAnchorLayoutVersion, setBtwAnchorLayoutVersion] = useState(0);
   const handleBtwAnchorLayout = useCallback(
@@ -2743,6 +2751,7 @@ function ComposerContentImpl({
                   inputMode={inputMode}
                   readOnly={readOnly}
                   textReplacement={textReplacement}
+                  getPromptHistory={getPromptHistory}
                   submitLabel={submitLabel}
                 />
               </RenderProfile>

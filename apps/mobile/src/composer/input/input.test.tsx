@@ -606,6 +606,18 @@ describe("MessageInput key handling", () => {
     expect(harness.onChangeText).toHaveBeenLastCalledWith("");
   });
 
+  it("recalls the conversation's prompts in an editor that has sent nothing yet", () => {
+    const harness = mount({ getPromptHistory: () => ["first prompt", "second prompt"] });
+
+    expect(press(harness, "ArrowUp")).toBe(false);
+    expect(harness.textarea().value).toBe("second prompt");
+    press(harness, "ArrowUp");
+    expect(harness.textarea().value).toBe("first prompt");
+    press(harness, "ArrowDown");
+    press(harness, "ArrowDown");
+    expect(harness.textarea().value).toBe("");
+  });
+
   it("keeps the arrow keys for caret movement inside a draft or with modifiers", () => {
     const harness = mount();
     type(harness, "sent");

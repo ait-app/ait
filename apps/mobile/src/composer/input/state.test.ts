@@ -372,6 +372,65 @@ describe("prompt history", () => {
     expect(history.entries).toEqual(["same prompt"]);
     expect(navigatePromptHistory(history, "up", "")).toBe("same prompt");
   });
+
+  it("walks the conversation's prompts when this editor has sent nothing", () => {
+    const history = createPromptHistoryState();
+    const conversation = ["first prompt", "  second prompt  ", " "];
+
+    expect(navigatePromptHistory(history, "up", "draft", conversation)).toBe("second prompt");
+    expect(navigatePromptHistory(history, "up", "second prompt", conversation)).toBe(
+      "first prompt",
+    );
+    expect(navigatePromptHistory(history, "up", "first prompt", conversation)).toBe("first prompt");
+    expect(navigatePromptHistory(history, "down", "first prompt", conversation)).toBe(
+      "second prompt",
+    );
+    expect(navigatePromptHistory(history, "down", "second prompt", conversation)).toBe("draft");
+  });
+
+  it("lists a prompt once when the conversation already shows what this editor sent", () => {
+    const history = createPromptHistoryState();
+    rememberPrompt(history, "second prompt");
+
+    const conversation = ["first prompt", "second prompt"];
+    expect(navigatePromptHistory(history, "up", "", conversation)).toBe("second prompt");
+    expect(navigatePromptHistory(history, "up", "", conversation)).toBe("first prompt");
+  });
+
+  it("keeps a prompt the conversation does not show in the order it was sent", () => {
+    const history = createPromptHistoryState();
+    rememberPrompt(history, "first prompt");
+    rememberPrompt(history, "/local command");
+    rememberPrompt(history, "second prompt");
+    rememberPrompt(history, "queued prompt");
+
+    const conversation = ["older prompt", "first prompt", "second prompt"];
+    const walked = [
+      navigatePromptHistory(history, "up", "", conversation),
+      navigatePromptHistory(history, "up", "", conversation),
+      navigatePromptHistory(history, "up", "", conversation),
+      navigatePromptHistory(history, "up", "", conversation),
+      navigatePromptHistory(history, "up", "", conversation),
+    ];
+    expect(walked).toEqual([
+      "queued prompt",
+      "second prompt",
+      "/local command",
+      "first prompt",
+      "older prompt",
+    ]);
+  });
+
+  it("keeps walking the same list while the conversation grows", () => {
+    const history = createPromptHistoryState();
+
+    expect(navigatePromptHistory(history, "up", "", ["first prompt", "second prompt"])).toBe(
+      "second prompt",
+    );
+    expect(
+      navigatePromptHistory(history, "up", "", ["first prompt", "second prompt", "third prompt"]),
+    ).toBe("first prompt");
+  });
 });
 
 describe("stopRealtimeVoice", () => {

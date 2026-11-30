@@ -14,6 +14,7 @@ import { agentCommandRevisionKey } from "@/data/agent-commands-query";
 import { markDeliveredSendError } from "@/stores/message-submission-model";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSessionStore, type Agent } from "@/stores/session-store";
+import { createUserMessage } from "@/types/stream";
 import { ComposerEditingSession } from "./editing-session";
 import type { MessageInputProps, MessageInputRef } from "./input/input";
 import type { TextReplacement } from "./types";
@@ -759,6 +760,29 @@ describe("Composer sending", () => {
 
     expect(clientMock().sendAgentMessage).not.toHaveBeenCalled();
     expect(harness.input().isSubmitLoading).toBe(false);
+  });
+
+  it("offers the conversation's typed prompts for arrow-key recall, oldest first", () => {
+    seedAgent();
+    const timestamp = new Date(0);
+    act(() => {
+      useSessionStore.getState().setAgentStreamState(SERVER, AGENT, {
+        tail: [
+          createUserMessage({ id: "u1", text: "first prompt", timestamp }),
+          { kind: "assistant_message", id: "a1", text: "an answer", timestamp },
+          createUserMessage({
+            id: "u2",
+            text: "run the nightly check",
+            timestamp,
+            origin: { kind: "schedule", scheduleId: "s1", runId: "r1" },
+          }),
+        ],
+        head: [createUserMessage({ id: "u3", text: "second prompt", timestamp })],
+      });
+    });
+    const harness = mount();
+
+    expect(harness.input().getPromptHistory?.()).toEqual(["first prompt", "second prompt"]);
   });
 
   it("sends workspace context with the message and drops it once sent", async () => {
