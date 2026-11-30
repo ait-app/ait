@@ -274,6 +274,7 @@ export function HostAgentsPage({ serverId }: { serverId: string }) {
           <InjectPaseoToolsCard serverId={serverId} />
           <AcceptPeersCard serverId={serverId} />
           <BrowserToolsOptInCard serverId={serverId} />
+          <BackgroundAgentNotificationsCard serverId={serverId} />
           <AppendSystemPromptCard serverId={serverId} />
         </SettingsSection>
       ) : (
@@ -805,19 +806,24 @@ function InjectPaseoToolsCard({ serverId }: { serverId: string }) {
   );
 }
 
-/** A daemon-config boolean that defaults off; a failed save is reported in an alert. */
+/**
+ * A daemon-config boolean; a failed save is reported in an alert. With `hideWhenAbsent` the
+ * card is not shown for a host whose configuration lacks the setting.
+ */
 function DaemonConfigSwitchCard({
   serverId,
   configKey,
   labels,
   logLabel,
   testID,
+  hideWhenAbsent = false,
 }: {
   serverId: string;
-  configKey: "autoArchiveAfterMerge" | "enableTerminalAgentHooks";
+  configKey: "autoArchiveAfterMerge" | "enableTerminalAgentHooks" | "backgroundAgentNotifications";
   labels: { title: string; hint: string; accessibilityLabel: string; updateFailed: string };
   logLabel: string;
   testID: string;
+  hideWhenAbsent?: boolean;
 }) {
   const isConnected = useHostRuntimeIsConnected(serverId);
   const { config, patchConfig } = useDaemonConfig(serverId);
@@ -833,6 +839,7 @@ function DaemonConfigSwitchCard({
   );
 
   if (!isConnected) return null;
+  if (hideWhenAbsent && config?.[configKey] === undefined) return null;
 
   return (
     <View style={settingsStyles.card} testID={`${testID}-card`}>
@@ -866,6 +873,25 @@ function AutoArchiveMergedWorkspacesCard({ serverId }: { serverId: string }) {
       }}
       logLabel="auto-archive after merge"
       testID="host-page-auto-archive-merged-workspaces"
+    />
+  );
+}
+
+function BackgroundAgentNotificationsCard({ serverId }: { serverId: string }) {
+  const { t } = useTranslation();
+  return (
+    <DaemonConfigSwitchCard
+      serverId={serverId}
+      configKey="backgroundAgentNotifications"
+      labels={{
+        title: t("settings.host.agents.backgroundNotifications.title"),
+        hint: t("settings.host.agents.backgroundNotifications.hint"),
+        accessibilityLabel: t("settings.host.agents.backgroundNotifications.accessibilityLabel"),
+        updateFailed: t("settings.host.agents.backgroundNotifications.updateFailed"),
+      }}
+      logLabel="background agent notifications"
+      testID="host-page-background-agent-notifications"
+      hideWhenAbsent
     />
   );
 }

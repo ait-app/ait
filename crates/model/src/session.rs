@@ -206,6 +206,7 @@ impl SessionEvents {
     /// Publish after the owning service commits a change. Slow/closed observers cannot fail it.
     /// For attention, `payload.agentId` selects the focus target; notification is elected once
     /// across present connections and duplicate subscriptions. Every observer still gets state.
+    /// Attention whose payload carries `muted: true` notifies nobody and raises no push.
     pub fn publish(&self, kind: SessionEventKind, payload: &Value) {
         self.publish_at(kind, payload, Utc::now().timestamp_millis());
     }
@@ -279,7 +280,8 @@ impl SessionEvents {
         };
         let mut recipient = None;
         let mut latest = i64::MIN;
-        let mut focused = false;
+        // A muted attention is treated as already seen: state is delivered, nobody is notified.
+        let mut focused = payload["muted"] == true;
         if attention {
             let candidates: BTreeSet<_> = listeners
                 .iter()

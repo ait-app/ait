@@ -282,6 +282,10 @@ pub(crate) struct DaemonConfig {
     auto_archive_after_merge: bool,
     /// Whether terminal agent hooks are enabled.
     enable_terminal_agent_hooks: bool,
+    /// Whether a finished turn of an Agent that another Agent, a schedule or a Bot started
+    /// notifies; files written before the setting existed omit it, which means on.
+    #[serde(default = "enabled")]
+    background_agent_notifications: bool,
     /// Text appended to the system prompt.
     append_system_prompt: String,
     /// Paseo terminal profiles.
@@ -302,6 +306,11 @@ pub(crate) struct DaemonConfig {
     /// Forward-compatible Paseo fields.
     #[serde(flatten)]
     extra: Map<String, Value>,
+}
+
+/// Serde default of a setting that is on unless the file turns it off.
+const fn enabled() -> bool {
+    true
 }
 
 impl Default for DaemonConfig {
@@ -340,6 +349,7 @@ impl Default for DaemonConfig {
             },
             auto_archive_after_merge: false,
             enable_terminal_agent_hooks: false,
+            background_agent_notifications: true,
             append_system_prompt: String::new(),
             terminal_profiles: None,
             agent_profiles: None,
@@ -411,6 +421,9 @@ pub(crate) struct DaemonConfigPatch {
     /// Terminal hook setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     enable_terminal_agent_hooks: Option<bool>,
+    /// Background Agent notification setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background_agent_notifications: Option<bool>,
     /// System prompt suffix.
     #[serde(skip_serializing_if = "Option::is_none")]
     append_system_prompt: Option<String>,

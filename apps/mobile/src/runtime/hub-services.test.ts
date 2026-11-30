@@ -70,6 +70,17 @@ describe("internal Hub notification metadata", () => {
       ),
     ).toBeNull();
   });
+  it("raises no notification for an attention the Host muted", () => {
+    const agents: HubDirectoryItem[] = [item("host-b")];
+    expect(hubAttentionNotification(attention, "server-b", agents)).not.toBeNull();
+    expect(
+      hubAttentionNotification(
+        { ...attention, params: { ...(attention.params as object), muted: true } },
+        "server-b",
+        agents,
+      ),
+    ).toBeNull();
+  });
   it("accepts attention that arrives before its newer directory summary", () => {
     const agents: HubDirectoryItem[] = [
       { ...item("host-b"), data: { requiresAttention: false, updatedAt: "2026-10-21T23:00:00Z" } },

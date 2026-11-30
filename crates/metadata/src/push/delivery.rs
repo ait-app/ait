@@ -168,7 +168,7 @@ async fn send_with_retry(
 
 /// Prepare notification content from current Host state, without device or foreground filtering.
 /// `agents` is blocking storage; callers must run this outside an async reactor.
-/// Returns none for stale, cleared, internal, archived or unsupported attention.
+/// Returns none for stale, cleared, muted, internal, archived or unsupported attention.
 /// # Errors
 /// Returns `RegistryIo` when Agent state cannot be read.
 pub fn prepare_notification(
@@ -204,6 +204,7 @@ pub fn prepare_notification(
         || record.archived_at.is_some()
         || !record.requires_attention
         || record.attention_timestamp.as_deref() != payload["timestamp"].as_str()
+        || record.mutes_attention()
     {
         return Ok(None);
     }

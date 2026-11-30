@@ -487,6 +487,12 @@ export const settings = {
         updating: "Atualizando ferramentas do navegador…",
         accessibilityLabel: "Ativar ferramentas do navegador",
       },
+      backgroundNotifications: {
+        title: "Notificar quando agentes em segundo plano terminarem",
+        hint: "Envia uma notificação quando termina um agente iniciado por outro agente, um agendamento ou um Bot, ou quando termina uma execução agendada em um dos seus agentes. Erros e solicitações de permissão sempre notificam.",
+        accessibilityLabel: "Notificar quando agentes em segundo plano terminarem",
+        updateFailed: "Não foi possível atualizar as notificações de agentes em segundo plano",
+      },
     },
     workspaces: {
       unavailable: "Conecte-se a este host para gerenciar workspaces",

@@ -118,6 +118,35 @@ fn committed_attention_reaches_host_consumers_despite_focus_and_center_delivery(
     assert!(committed.try_recv().is_err(), "only attention is tapped");
 }
 
+#[test]
+fn muted_attention_reaches_every_observer_without_notifying_or_pushing() {
+    let events = SessionEvents::default();
+    let mut push = events.subscribe_attention();
+    let mut committed = events.subscribe_committed_attention();
+    let connection = events.connect();
+    let (subscription, local) = capture(&connection, true);
+    subscription.activate().unwrap();
+    let now = Utc::now().timestamp_millis();
+    heartbeat(&connection, None, true, now);
+    let mut payload = json!({"agentId":"agent","reason":"finished","timestamp":"t1"});
+
+    events.publish_at(SessionEventKind::AgentAttention, &payload, now);
+    assert_eq!(local.lock().unwrap()[0].1["shouldNotify"], true);
+    assert_eq!(push.try_recv().unwrap().1, payload);
+
+    payload["muted"] = json!(true);
+    events.publish_at(SessionEventKind::AgentAttention, &payload, now);
+    assert_eq!(local.lock().unwrap()[1].1["shouldNotify"], false);
+    assert_eq!(local.lock().unwrap()[1].1["muted"], true);
+    assert!(push.try_recv().is_err(), "a muted attention raises no push");
+    assert_eq!(committed.try_recv().unwrap().1["timestamp"], "t1");
+    assert_eq!(
+        committed.try_recv().unwrap().1,
+        payload,
+        "Host consumers still receive a muted attention"
+    );
+}
+
 fn capture(connection: &SessionConnection, notifications: bool) -> (SessionSubscription, Captured) {
     let events = Arc::new(Mutex::new(Vec::new()));
     let captured = events.clone();

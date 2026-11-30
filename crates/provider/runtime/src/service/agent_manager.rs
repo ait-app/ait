@@ -1,5 +1,6 @@
 //! Provider session registration and recovery for the independent server.
 
+mod attention;
 pub(crate) mod auto_archive;
 mod child_controls;
 mod confinement;
@@ -130,6 +131,8 @@ struct LiveAgent {
     pending: Option<AgentTurnEvent>,
     pending_runtime: Option<StoredAgentRuntimeInfo>,
     pending_input_at: Option<String>,
+    /// What started the current turn; decides whether its end may notify.
+    origin: attention::TurnOrigin,
     failure_diagnostic: Option<provider_core::ports::diagnostics::Diagnostic>,
     failure_entry: Option<provider_core::protocol::timeline::NativeItem>,
     exclusive: bool,
@@ -161,6 +164,7 @@ impl LiveAgent {
             pending: None,
             pending_runtime: None,
             pending_input_at: None,
+            origin: attention::TurnOrigin::default(),
             failure_diagnostic: None,
             failure_entry: None,
             exclusive: false,
@@ -210,6 +214,8 @@ pub struct AgentManager {
     usage_ledger: Arc<dyn UsageLedger>,
     /// Unified preset editor; installed by the daemon so Ait and native stores share one path.
     presets: Option<super::presets::PresetService>,
+    /// Daemon configuration that can turn background `finished` notifications off.
+    daemon_config: Option<Arc<dyn model::storage::daemon_config::DaemonConfigStore>>,
 }
 
 impl AgentManager {
@@ -254,7 +260,18 @@ impl AgentManager {
             usage_cache: usage::UsageCache::for_host(),
             usage_ledger: Arc::new(NoopUsageLedger),
             presets: None,
+            daemon_config: None,
         }
+    }
+
+    /// Install the daemon configuration that decides whether background turns notify.
+    #[must_use]
+    pub fn with_daemon_config(
+        mut self,
+        config: Arc<dyn model::storage::daemon_config::DaemonConfigStore>,
+    ) -> Self {
+        self.daemon_config = Some(config);
+        self
     }
 
     /// Install the host's private MCP connection policy before spawning execution lanes.
@@ -753,6 +770,7 @@ impl AgentManager {
             requires_attention: false,
             attention_reason: None,
             attention_timestamp: None,
+            muted_attention: None,
             internal: registration.internal,
             archived_at: None,
             owner: registration.owner,
@@ -1044,6 +1062,7 @@ impl AgentManager {
                 .begin_input(turn.clone(), &record, runtime.as_ref().ok(), &effective);
             agent.latest_turn = Some(turn.clone());
             agent.turn = Some(turn);
+            agent.origin = attention::TurnOrigin::of(&prompt.text);
             match runtime {
                 Ok(info) => agent.pending_runtime = Some(info),
                 Err(_) => agent.pending = Some(AgentTurnEvent::Failed),
@@ -1144,6 +1163,9 @@ impl AgentManager {
                 .map_err(|_| AgentManagerError::Registry)?
                 .unwrap_or(false);
             let now = now_timestamp();
+            let ended = !(permission || cancelled || queued);
+            let origin = agent.origin;
+            let quiet = ended && !failed && attention::disabled(self.daemon_config.as_deref());
             let committed = self
                 .registry
                 .update(&id, &|current| {
@@ -1168,6 +1190,9 @@ impl AgentManager {
                         domain::agent_runtime::AgentAttentionReason::Finished
                     });
                     next.attention_timestamp = next.requires_attention.then(|| now.clone());
+                    // Decided from the committed labels, which outlive the live snapshot.
+                    next.muted_attention =
+                        (quiet && attention::background(origin, current)).then(|| now.clone());
                     next
                 })
                 .map_err(map_registry)?;
@@ -1183,17 +1208,15 @@ impl AgentManager {
             );
             ledger::finish_turn(agent);
             agent.turn = None;
+            agent.origin = attention::TurnOrigin::default();
             agent.pending = None;
             agent.exclusive = false;
             agent.interruption_requested = false;
-            if !permission
-                && !cancelled
-                && !queued
-                && committed
-                    .as_ref()
-                    .is_some_and(|record| record.archived_at.is_none() && !record.internal)
+            if let Some(record) = committed
+                .as_ref()
+                .filter(|record| ended && record.archived_at.is_none() && !record.internal)
             {
-                publish_terminal_attention(&self.events, &id, &now, failed);
+                publish_terminal_attention(&self.events, record, &now, failed);
             }
             if let Some(record) = committed
                 .as_ref()
@@ -1465,20 +1488,23 @@ fn publish_failure_activity(
     );
 }
 
+/// Publish the attention of `record`'s turn that ended at `timestamp`, marked `muted` when the
+/// committed record says it must not raise a notification.
 fn publish_terminal_attention(
     events: &SessionEvents,
-    agent_id: &str,
+    record: &PersistedAgentRuntimeRecord,
     timestamp: &str,
     failed: bool,
 ) {
-    events.publish(
-        SessionEventKind::AgentAttention,
-        &json!({
-            "agentId": agent_id,
-            "reason": if failed { "error" } else { "finished" },
-            "timestamp": timestamp,
-        }),
-    );
+    let mut payload = json!({
+        "agentId": record.id,
+        "reason": if failed { "error" } else { "finished" },
+        "timestamp": timestamp,
+    });
+    if record.mutes_attention() {
+        payload["muted"] = json!(true);
+    }
+    events.publish(SessionEventKind::AgentAttention, &payload);
 }
 
 fn begin_input_status(

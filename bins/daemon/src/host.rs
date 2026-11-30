@@ -915,6 +915,7 @@ fn compose_provider(
         .with_summary_generation(generator)
         .with_workspace_names(Arc::new(names))
         .with_workspaces(Arc::new(workspace_registry.clone()))
+        .with_daemon_config(presets.daemon_config())
         .with_presets(presets);
     if let Some(ledger) = usage_ledger {
         manager = manager.with_usage_ledger(ledger.clone());

@@ -17,6 +17,7 @@ const PATCH_FIELDS: &[&str] = &[
     "metadataGeneration",
     "autoArchiveAfterMerge",
     "enableTerminalAgentHooks",
+    "backgroundAgentNotifications",
     "appendSystemPrompt",
     "terminalProfiles",
     "agentProfiles",
@@ -213,6 +214,8 @@ fn validate_config(value: &Value) -> Result<(), DaemonConfigStoreError> {
     }
     boolean_field(config, "autoArchiveAfterMerge", true)?;
     boolean_field(config, "enableTerminalAgentHooks", true)?;
+    // Absent in files written before the setting existed; absent means on.
+    boolean_field(config, "backgroundAgentNotifications", false)?;
     if !config
         .get("appendSystemPrompt")
         .is_some_and(Value::is_string)
@@ -405,6 +408,7 @@ fn reloadable_path(path: &str) -> Option<String> {
         | "git"
         | "autoArchiveAfterMerge"
         | "enableTerminalAgentHooks"
+        | "backgroundAgentNotifications"
         | "appendSystemPrompt"
         | "terminalProfiles"
         | "agentProfiles" => {

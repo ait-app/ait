@@ -216,6 +216,8 @@ SDK 负责按连接代次退避清理、限制订阅恢复并发，并持有审�
 [MCP 手册](../operations/mcp.md#跨主机调用)。
 Host 通过 `model::hub` 发布事件和目录摘要，`persistence` 保存发布 journal；中心方法由握手协商。
 Desktop 内置 daemon 默认启用 Hub 原生通知，独立 daemon 默认直发，可用 `AIT_SERVER_HUB_NOTIFICATIONS` 覆盖。
+是否为一次 `finished` attention 发通知由 provider 运行时在轮次结束时决定一次：静音时把该 attention 的时间戳写入
+Agent 记录的 `mutedAttention` 并在事件载荷带 `muted: true`，连接的 `shouldNotify`、原生推送内容和 Hub 补发都只读取这一结果，不各自判断。
 通知配置和凭据归属见[移动端通知](../operations/mobile-notifications.md)。
 
 macOS/Linux Desktop 管理自己启动或验证接管的 daemon，Windows Desktop 只连接远端。

@@ -108,6 +108,24 @@ fn agent_notifications_validate_durable_attention_and_retry_payload_has_no_crede
             .get("notification")
             .is_none()
     );
+    // A muted attention is published for state, without a native notification, and a
+    // notification queued before the mark is not delivered afterwards.
+    record.muted_attention = Some("now".to_owned());
+    sources.agents.upsert(&record).unwrap();
+    let muted = Event::project(
+        "agent_attention_required",
+        &json!({"agentId":"agent","timestamp":"now","reason":"finished","muted":true}),
+    )
+    .unwrap()
+    .0
+    .publication(&sources, "server", true)
+    .unwrap();
+    assert_eq!(muted["params"]["muted"], true);
+    assert!(muted.get("notification").is_none());
+    assert!(!Event::current_notification(&publication, &sources, "server").unwrap());
+    record.muted_attention = None;
+    sources.agents.upsert(&record).unwrap();
+    assert!(Event::current_notification(&publication, &sources, "server").unwrap());
     record.requires_attention = false;
     sources.agents.upsert(&record).unwrap();
     assert!(!Event::current_notification(&publication, &sources, "server").unwrap());

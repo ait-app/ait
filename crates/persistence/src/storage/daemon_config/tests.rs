@@ -205,6 +205,41 @@ fn initializes_and_atomically_patches_supported_fields() {
 }
 
 #[test]
+fn background_agent_notifications_are_optional_patchable_and_boolean() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = store(&directory);
+    assert!(
+        store
+            .get()
+            .unwrap()
+            .get("backgroundAgentNotifications")
+            .is_none(),
+        "a file written before the setting existed stays valid"
+    );
+    let next = store
+        .patch(&json!({"backgroundAgentNotifications":false}))
+        .unwrap();
+    assert_eq!(next["backgroundAgentNotifications"], false);
+    assert_eq!(
+        store.patch(&json!({"backgroundAgentNotifications":"off"})),
+        Err(DaemonConfigStoreError::Invalid)
+    );
+    assert_eq!(store.get().unwrap(), next);
+
+    let mut edited = next;
+    edited["backgroundAgentNotifications"] = json!(true);
+    fs::write(
+        directory.path().join("config.json"),
+        serde_json::to_vec_pretty(&edited).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        store.reload().unwrap().applied_paths,
+        ["daemon.backgroundAgentNotifications"]
+    );
+}
+
+#[test]
 fn provider_removal_updates_overrides_and_metadata_candidates() {
     let directory = tempfile::tempdir().unwrap();
     let store = store(&directory);

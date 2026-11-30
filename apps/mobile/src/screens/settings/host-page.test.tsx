@@ -618,6 +618,24 @@ describe("HostAgentsPage", () => {
     ).toBe("true");
   });
 
+  it("turns background agent notifications off through the daemon config", () => {
+    mocks.config = configWith({ backgroundAgentNotifications: true });
+    const view = render(<HostAgentsPage serverId="remote" />);
+    const toggle = view.getByTestId("host-page-background-agent-notifications-switch");
+    expect(toggle.getAttribute("aria-label")).toBe("Notify when background agents finish");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(mocks.patchConfig).toHaveBeenCalledExactlyOnceWith({
+      backgroundAgentNotifications: false,
+    });
+  });
+
+  it("hides background agent notifications for a host without the setting", () => {
+    mocks.config = configWith({});
+    const view = render(<HostAgentsPage serverId="remote" />);
+    expect(view.queryByTestId("host-page-background-agent-notifications-card")).toBeNull();
+  });
+
   it("turns tool injection off through the daemon config", () => {
     const view = render(<HostAgentsPage serverId="remote" />);
     fireEvent.click(view.getByRole("switch", { name: "Inject Ait tools" }));
