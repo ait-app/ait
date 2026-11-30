@@ -195,6 +195,11 @@ export interface MessageInputProps {
   readOnly?: boolean;
   /** Command issued when application state must replace native-owned text. */
   textReplacement: TextReplacement;
+  /**
+   * The prompts already in the conversation, oldest first. Arrow-key recall walks them
+   * together with what this editor sent, so it works in a conversation that was just opened.
+   */
+  getPromptHistory?: () => string[];
   /** Replaces the submit icon with this label, still inside the composer's own toolbar row. */
   submitLabel?: string;
 }
@@ -1068,6 +1073,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       inputMode = "chat",
       readOnly = false,
       textReplacement,
+      getPromptHistory,
       submitLabel,
     } = props;
     const { isPaneFocused } = useComposerKeyboardScope();
@@ -1239,6 +1245,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
           promptHistoryRef.current,
           key === "ArrowUp" ? "up" : "down",
           input.text,
+          // Only the start of a walk reads the conversation; the walk then keeps its own list.
+          key === "ArrowUp" && promptHistoryRef.current.cursor === -1 ? getPromptHistory?.() : [],
         );
         if (text === null) return false;
 
@@ -1246,7 +1254,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         replaceText(text, { start: text.length, end: text.length });
         return true;
       },
-      [replaceText],
+      [getPromptHistory, replaceText],
     );
 
     useImperativeHandle(ref, () => ({

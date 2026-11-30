@@ -26,16 +26,20 @@ export function shouldPrioritizeAlternateSend(input: {
 }
 
 export interface PromptHistoryState {
+  /** Prompts this editor sent since it mounted, oldest first. */
   entries: string[];
+  /** The prompts being walked. Fixed when a walk starts, so a growing conversation does not shift it. */
+  recalled: string[];
   cursor: number;
   draft: string;
 }
 
 export function createPromptHistoryState(): PromptHistoryState {
-  return { entries: [], cursor: -1, draft: "" };
+  return { entries: [], recalled: [], cursor: -1, draft: "" };
 }
 
 export function resetPromptHistoryNavigation(state: PromptHistoryState): void {
+  state.recalled = [];
   state.cursor = -1;
   state.draft = "";
 }
@@ -53,27 +57,52 @@ export function rememberPrompt(state: PromptHistoryState, prompt: string): void 
   resetPromptHistoryNavigation(state);
 }
 
+/**
+ * The conversation's prompts, oldest first, with the prompts this editor sent that the
+ * conversation does not show (a queued message, a client command) placed where they were sent.
+ */
+function resolveRecallablePrompts(
+  conversationPrompts: readonly string[],
+  sentPrompts: readonly string[],
+): string[] {
+  const merged = conversationPrompts.map((prompt) => prompt.trim()).filter(Boolean);
+  // Newest first: each sent prompt found in the conversation bounds where older ones may go.
+  let boundary = merged.length;
+  for (let index = sentPrompts.length - 1; index >= 0; index -= 1) {
+    const prompt = sentPrompts[index];
+    const found = boundary > 0 ? merged.lastIndexOf(prompt, boundary - 1) : -1;
+    if (found === -1) {
+      merged.splice(boundary, 0, prompt);
+    } else {
+      boundary = found;
+    }
+  }
+  return merged.filter((prompt, index) => prompt !== merged[index - 1]);
+}
+
 export function navigatePromptHistory(
   state: PromptHistoryState,
   direction: "up" | "down",
   currentText: string,
+  conversationPrompts: readonly string[] = [],
 ): string | null {
-  if (state.entries.length === 0) return null;
-
   if (direction === "up") {
     if (state.cursor === -1) {
+      const recalled = resolveRecallablePrompts(conversationPrompts, state.entries);
+      if (recalled.length === 0) return null;
+      state.recalled = recalled;
       state.draft = currentText;
-      state.cursor = state.entries.length - 1;
+      state.cursor = recalled.length - 1;
     } else if (state.cursor > 0) {
       state.cursor -= 1;
     }
-    return state.entries[state.cursor] ?? null;
+    return state.recalled[state.cursor] ?? null;
   }
 
   if (state.cursor === -1) return null;
-  if (state.cursor < state.entries.length - 1) {
+  if (state.cursor < state.recalled.length - 1) {
     state.cursor += 1;
-    return state.entries[state.cursor] ?? null;
+    return state.recalled[state.cursor] ?? null;
   }
 
   const draft = state.draft;

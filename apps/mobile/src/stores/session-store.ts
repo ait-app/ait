@@ -334,6 +334,24 @@ export function selectAgentTimelineState(
   return items.length > 0 ? { status: "painted", items } : { status: "cold" };
 }
 
+/**
+ * The prompts a person typed into an agent's conversation, oldest first, as far as the
+ * conversation is loaded. A message with an origin was written by a schedule or a bot.
+ */
+export function selectTypedPrompts(session: SessionState | undefined, agentId: string): string[] {
+  if (!session) return [];
+  const prompts: string[] = [];
+  for (const items of [
+    session.agentStreamTail.get(agentId),
+    session.agentStreamHead.get(agentId),
+  ]) {
+    for (const item of items ?? []) {
+      if (item.kind === "user_message" && !item.origin) prompts.push(item.text);
+    }
+  }
+  return prompts;
+}
+
 export function selectAgentTurnPresentation(
   session: SessionState | undefined,
   agentId: string,
