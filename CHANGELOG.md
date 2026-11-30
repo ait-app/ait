@@ -1,6 +1,6 @@
 # Ait changelog
 
-## 0.3.1 - 2026-11-30
+## 0.3.2 - 2026-11-30
 
 - Fewer notifications from work you did not start. A new host setting, Settings → host → Agents →
   "Notify when background agents finish", turns off the "Agent finished" notification for agents
@@ -11,6 +11,8 @@
 - Antigravity tools denied by local permission rules now show an information card. A turn that
   ends normally after a denial no longer reports an account or permissions error when AGY returns
   no reply text.
+
+## 0.3.1 - 2026-11-30
 
 - Setting up a GitHub App review channel is easier. Ait discovers the App installation and the App
   slug from the repositories you connect, so the Bot mention no longer has to be typed by hand, and
