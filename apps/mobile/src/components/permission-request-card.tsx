@@ -111,6 +111,17 @@ export function PermissionRequestCard({
   const isMobile = useIsCompactFormFactor();
 
   const { request } = permission;
+  const mismatchedRequester = Boolean(
+    request.requestingAgentId && request.requestingAgentId !== permission.agentId,
+  );
+  const responseTargetAgentId = request.requestingAgentId
+    ? (request.ownerAgentId ?? null)
+    : (request.ownerAgentId ?? permission.agentId);
+  const responseRequestingAgentId =
+    request.requestingAgentId ??
+    (request.ownerAgentId && request.ownerAgentId !== permission.agentId
+      ? permission.agentId
+      : undefined);
   const openSession = onOpenSession ?? onOpenDetails;
   const isPlanRequest = request.kind === "plan";
   const isCommand = request.name === "commandExecution";
@@ -197,6 +208,7 @@ export function PermissionRequestCard({
     retry: false,
     mutationFn: async (input: {
       agentId: string;
+      requestingAgentId?: string;
       requestId: string;
       response: AgentPermissionResponse;
     }) => {
@@ -205,6 +217,15 @@ export function PermissionRequestCard({
       }
       if (request.kind === "question") {
         return respondToQuestionWithTimeout(client, input);
+      }
+      if (input.requestingAgentId) {
+        return client.respondToPermissionAndWait(
+          input.agentId,
+          input.requestId,
+          input.response,
+          undefined,
+          { requestingAgentId: input.requestingAgentId },
+        );
       }
       return client.respondToPermissionAndWait(input.agentId, input.requestId, input.response);
     },
@@ -219,7 +240,11 @@ export function PermissionRequestCard({
     ? operation.phase === "uncertain"
     : permissionMutation.error instanceof PermissionOutcomeUnknownError;
   const blocked =
-    isResponding || uncertain || operation?.phase === "confirmed" || permissionMutation.isSuccess;
+    !responseTargetAgentId ||
+    isResponding ||
+    uncertain ||
+    operation?.phase === "confirmed" ||
+    permissionMutation.isSuccess;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -239,11 +264,13 @@ export function PermissionRequestCard({
   }, [permission.request.id, resetPermissionMutation]);
   const handleResponse = useCallback(
     (response: AgentPermissionResponse) => {
+      if (!responseTargetAgentId) return;
       if (request.kind !== "question" && blocked) return;
       if (request.kind !== "question")
         client?.permissionResponses?.remember(permission.agentId, request);
       respondToPermission({
-        agentId: permission.agentId,
+        agentId: responseTargetAgentId,
+        ...(responseRequestingAgentId ? { requestingAgentId: responseRequestingAgentId } : {}),
         requestId: permission.request.id,
         response,
       }).catch((error) => {
@@ -251,7 +278,16 @@ export function PermissionRequestCard({
         console.error("[PermissionRequestCard] Failed to respond to permission:", error);
       });
     },
-    [permission.agentId, permission.request.id, respondToPermission, blocked, client, request],
+    [
+      permission.agentId,
+      permission.request.id,
+      responseRequestingAgentId,
+      responseTargetAgentId,
+      respondToPermission,
+      blocked,
+      client,
+      request,
+    ],
   );
   const handleActionPress = useCallback(
     (action: AgentPermissionAction) => {
@@ -279,6 +315,10 @@ export function PermissionRequestCard({
     ],
     [isMobile],
   );
+
+  if (mismatchedRequester) {
+    return null;
+  }
 
   if (compact && request.kind === "question") {
     const questions = parseQuestionFormQuestions(request.input);

@@ -148,30 +148,23 @@ pub(super) async fn drain(
             // record or context meter.
             Some(AgentTurnEvent::RequestUsage(_)) => Ok(()),
             Some(AgentTurnEvent::PermissionRequested(request)) => {
-                if agent.record.internal && agent.record.owner.is_some() {
-                    let Some(request_id) = request["id"].as_str() else {
-                        agent.pending = Some(AgentTurnEvent::Failed);
-                        break;
-                    };
-                    // Bot turns cannot acquire permissions or wait for interactive approval.
-                    if agent
-                        .session
-                        .respond_permission(request_id, &serde_json::json!({"behavior":"deny"}))
-                        .await
-                        .is_err()
-                    {
-                        agent.pending = Some(AgentTurnEvent::Failed);
-                        break;
-                    }
-                    agent.pending = None;
-                    checkpoint_handle(registry, id, agent)?;
-                    continue;
+                let request = request.clone();
+                if !permission_requested(registry, timeline, events, agent, &request).await? {
+                    break;
                 }
-                super::controls::publish_permission(registry, timeline, events, agent, request)?;
                 Ok(())
             }
             Some(AgentTurnEvent::PermissionResolved(request)) => {
-                super::controls::resolve_permission(registry, timeline, events, agent, request)?;
+                let request = request.clone();
+                if !super::child_permissions::Context::new(registry, timeline, events).resolved(
+                    agent,
+                    &request,
+                    &serde_json::json!({"behavior":"deny","message":"Resolved by native provider"}),
+                )? {
+                    super::controls::resolve_permission(
+                        registry, timeline, events, agent, &request,
+                    )?;
+                }
                 Ok(())
             }
             Some(AgentTurnEvent::Progress { observation, entry }) => timeline
@@ -214,10 +207,45 @@ pub(super) async fn drain(
         }
     }
     checkpoint_handle(registry, id, agent)?;
+    super::child_permissions::Context::new(registry, timeline, events).reconcile(agent)?;
+    if matches!(agent.pending, Some(AgentTurnEvent::Cancelled)) {
+        super::child_permissions::Context::new(registry, timeline, events).expire(agent)?;
+    }
     if matches!(agent.pending, Some(AgentTurnEvent::Failed)) {
         settle_failure(registry, timeline, events, id, agent).await?;
+        super::child_permissions::Context::new(registry, timeline, events).expire(agent)?;
     }
     Ok(())
+}
+
+async fn permission_requested(
+    registry: &dyn domain::agent_runtime::registry::AgentRuntimeRegistry,
+    timeline: Option<&crate::storage::timeline::Timeline>,
+    events: &model::session::SessionEvents,
+    agent: &mut super::LiveAgent,
+    request: &serde_json::Value,
+) -> Result<bool, AgentManagerError> {
+    if agent.record.internal && agent.record.owner.is_some() {
+        let Some(request_id) = request["id"].as_str() else {
+            agent.pending = Some(AgentTurnEvent::Failed);
+            return Ok(false);
+        };
+        // Bot turns cannot acquire permissions or wait for interactive approval.
+        if agent
+            .session
+            .respond_permission(request_id, &serde_json::json!({"behavior":"deny"}))
+            .await
+            .is_err()
+        {
+            agent.pending = Some(AgentTurnEvent::Failed);
+            return Ok(false);
+        }
+    } else if !super::child_permissions::Context::new(registry, timeline, events)
+        .requested(agent, request)?
+    {
+        super::controls::publish_permission(registry, timeline, events, &agent.record, request)?;
+    }
+    Ok(true)
 }
 
 fn next_event(agent: &mut super::LiveAgent, id: &str) -> Option<AgentTurnEvent> {

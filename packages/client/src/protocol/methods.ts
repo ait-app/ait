@@ -715,6 +715,12 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 0,
     response: "provider.usage.list.response",
   },
+  "provider.usage.get.request": {
+    method: "provider.usage.get.request",
+    kind: "request",
+    channel: 3,
+    response: "provider.usage.get.response",
+  },
   "provider.usage.ledger.request": {
     method: "provider.usage.ledger.request",
     kind: "request",

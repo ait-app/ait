@@ -177,6 +177,19 @@ const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
     sourceType: z.enum(["error", "notification"]),
     level: z.enum(["info", "warning", "error"]),
     message: z.string(),
+    metadata: z
+      .object({
+        orchestrationExecutionId: z.string().min(1).optional(),
+        role: z.enum(["planner", "executor"]).nullable().optional(),
+        model: z
+          .object({
+            id: z.string().min(1),
+            label: z.string().min(1).optional(),
+          })
+          .optional(),
+      })
+      .catchall(z.unknown())
+      .optional(),
   }),
   z.strictObject({
     ...TimelineItemBaseShape,
@@ -520,6 +533,7 @@ function serializeTimelineItem(item: StreamItem): StoredTimelineItem | null {
         sourceType: item.sourceType,
         level: item.level,
         message: item.message,
+        ...(item.metadata ? { metadata: item.metadata } : {}),
       };
     case "compaction":
       return {
@@ -615,6 +629,7 @@ function deserializeBuiltinTimelineItem(
         sourceType: item.sourceType,
         level: item.level,
         message: item.message,
+        ...(item.metadata ? { metadata: item.metadata } : {}),
       };
     case "compaction":
       return {

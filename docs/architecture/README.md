@@ -61,11 +61,14 @@ daemon 经它注册全部内置 adapter，不直接依赖任何 adapter crate。
 （[ADR-299](../decisions/providers/adr-299-runtime-reads-adapter-capabilities.md)）。`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode`、`provider-pi` 与 `provider-builtin` 仅以 dev 边启用
 `provider` 的 `test-support` feature；反向只有 `provider` 以 dev 边启用 `provider-codex` 的 `test-support`，供运行时执行测试驱动 Codex 假程序。`provider-codex` 与 `provider-antigravity` 以 dev 边启用 `provider-native` 的 `test-support`，回放从真实 CLI 录下的 stdio 帧（[ADR-298](../decisions/providers/adr-298-provider-stdio-replay-transcripts.md)）。非 dev 边启用会被依赖守卫拒绝。
 Antigravity 的主会话由其 adapter 统一通过官方 ACP 运行，支持 ACP 的旧版仍可使用；缺失能力在对应操作提示升级，
-1.5.15 是后台任务、子代理和取消收尾修复的推荐版本，不是整项 Provider 的准入门槛。
+1.5.15 修复后台任务和取消收尾，1.5.16 修复子代理审批转发；修复版本不是整项 Provider 的准入门槛。
 旧 handle 按原 conversation 直接经 ACP 恢复，摘要与额度查询保持既有辅助命令边界（[ADR-312](../decisions/providers/adr-312-antigravity-acp-migration.md)）。
 Antigravity 的交互审批通过现有 Provider 权限端口交给客户端，原样保留 AGY 的选项与授权范围，
 由单一 ACP worker 回传用户选择；未决请求随取消、关闭、故障或轮次结束撤回
 （[ADR-325](../decisions/providers/adr-325-antigravity-interactive-permissions.md)）。
+原生子代理与 Orchestrator 观测由同一 owned AGY 进程的本地 harness 补足；runtime 仅按 adapter 声明
+允许验证完整后代链后通过原 owner 控制，子项不取得 writer。委托额度查询按账号身份和共享池缓存，
+未知模型映射与缺失总量不能推成健康（[ADR-330](../decisions/providers/adr-330-agy-owned-harness-observation.md)）。
 `domain` 不含 Tokio、传输或存储实现；`model` 含异步请求资源，不属于纯领域层。
 RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 filesystem 继续在各自
 边界内定义错误码，并把错误值交给共享编码器。

@@ -5,6 +5,44 @@ use serde_json::json;
 use super::{all, resolve};
 
 #[test]
+fn permission_response_optionally_names_the_child_requester() {
+    let (tool, _) = resolve("permission_respond").unwrap();
+    let schema = tool.schema(None);
+    let mut arguments = json!({"agentId":"owner","requestId":"approval","response":{}});
+    assert!(crate::mcp::validation::matches(&schema, &arguments));
+    arguments["requestingAgentId"] = json!("child");
+    assert!(crate::mcp::validation::matches(&schema, &arguments));
+    arguments["requestingAgentId"] = json!("");
+    assert!(!crate::mcp::validation::matches(&schema, &arguments));
+}
+
+#[test]
+fn usage_query_is_read_only_local_and_does_not_accept_account_identity() {
+    let (tool, _) = resolve("provider_usage_get").unwrap();
+    assert!(!tool.peer);
+    assert_eq!(tool.methods, ["provider.usage.get.request"]);
+    let descriptor = tool.descriptor(None);
+    assert_eq!(descriptor["annotations"]["readOnlyHint"], true);
+    assert_eq!(descriptor["annotations"]["destructiveHint"], false);
+    let schema = tool.schema(None);
+    for arguments in [
+        json!({"provider":"codex"}),
+        json!({"provider":"codex","model":"vendor/exact-model","cwd":"/repo"}),
+    ] {
+        assert!(crate::mcp::validation::matches(&schema, &arguments));
+    }
+    for arguments in [
+        json!({"provider":"codex","agentId":"another-agent"}),
+        json!({"provider":"codex","hostId":"another-host"}),
+        json!({"provider":"codex","model":""}),
+        json!({"provider":"codex","cwd":""}),
+        json!({"provider":""}),
+    ] {
+        assert!(!crate::mcp::validation::matches(&schema, &arguments));
+    }
+}
+
+#[test]
 fn retired_names_resolve_to_their_tool_and_never_shadow_a_current_name() {
     let current: BTreeSet<_> = all().iter().map(|tool| tool.name.as_str()).collect();
     let mut retired = BTreeSet::new();

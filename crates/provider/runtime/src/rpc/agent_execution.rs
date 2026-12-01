@@ -189,6 +189,7 @@ impl ExecutionState {
             | Operation::PresetSave
             | Operation::PresetDelete => self.presets(method.as_str(), &params).await,
             Operation::Usage => self.usage(params).await,
+            Operation::UsageGet => self.usage_get(params).await,
             Operation::UsageLedger => self.usage_ledger(params).await,
             Operation::RecentSessions => self.recent_sessions(params).await,
             Operation::SessionPreview => self.session_preview(params).await,
@@ -222,16 +223,7 @@ impl ExecutionState {
             Operation::Configure => self.configure("config", &params).await,
             Operation::Mode => self.configure("modeId", &params).await,
             Operation::Feature => self.configure("value", &params).await,
-            Operation::Cancel => {
-                only(&params, &["agentId"])?;
-                let request: AgentIdRequest = decode(params)?;
-                let id = self.resolve(&request.agent_id)?;
-                self.manager
-                    .cancel(&id)
-                    .await
-                    .map_err(|error| map_manager(&error))?;
-                Ok(json!({"agentId":id,"agent":self.snapshot(&id)?,"error":null}))
-            }
+            Operation::Cancel => self.cancel(params).await,
             Operation::Wait => {
                 let request: AgentIdRequest = decode(params)?;
                 let id = self.resolve(&request.agent_id)?;
@@ -261,6 +253,17 @@ impl ExecutionState {
                 Ok(value)
             }
         }
+    }
+
+    async fn cancel(&mut self, params: Value) -> Result<Value, ErrorCode> {
+        only(&params, &["agentId"])?;
+        let request: AgentIdRequest = decode(params)?;
+        let id = self.resolve(&request.agent_id)?;
+        self.manager
+            .cancel(&id)
+            .await
+            .map_err(|error| map_manager(&error))?;
+        Ok(json!({"agentId":id,"agent":self.snapshot(&id)?,"error":null}))
     }
 
     fn resolve_identities(&self, params: &Value) -> Result<Value, ErrorCode> {
@@ -981,6 +984,12 @@ impl ExecutionState {
             }
         }
         self.manager.control_snapshot(record, &mut snapshot);
+        if let Some(source) = &record.observation
+            && self.manager.live_snapshot(&source.root_agent_id).is_none()
+            && self.manager.child_permission_readable(record)
+        {
+            snapshot["pendingPermissions"] = json!(self.owners.child_permissions(record));
+        }
         if record.observation.is_none() && self.manager.owns_runtime(&record.id) {
             self.owners.publish_controls(record, &snapshot);
         } else if record.observation.is_none() {

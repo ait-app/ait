@@ -1,0 +1,222 @@
+{
+  "_meta": {
+    "cliVersion": "1.5.16",
+    "recordedAt": "2026-12-01",
+    "scenario": "native exit_plan_mode, executor writes and reads result.txt, new user message returns to planner",
+    "sanitized": "allowlisted identity, order, model and phase fields only; no prompts, tool arguments, signatures, usage or account data"
+  },
+  "trajectory": {
+    "cascadeId": "cc9716b2-a14b-458e-93a6-51ef5c776369",
+    "trajectoryId": "2e717e92-a50b-447c-9382-67a04e54d1b4",
+    "steps": [
+      {
+        "type": "CORTEX_STEP_TYPE_USER_INPUT",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "d1ff964e-ab6a-40d8-bad9-e84fa188b4fb",
+          "createdAt": "2026-12-01T08:59:47.310729336Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "d1ff964e-ab6a-40d8-bad9-e84fa188b4fb",
+          "generatorModel": "MODEL_PLACEHOLDER_M537",
+          "createdAt": "2026-12-01T08:59:47.351604660Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_GENERIC",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "d1ff964e-ab6a-40d8-bad9-e84fa188b4fb",
+          "generatorModel": "MODEL_PLACEHOLDER_M537",
+          "createdAt": "2026-12-01T09:00:04.236956949Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_SYSTEM_MESSAGE",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+          "createdAt": "2026-12-01T09:00:04.361529077Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+          "generatorModel": "MODEL_PLACEHOLDER_M669",
+          "createdAt": "2026-12-01T09:00:04.402744832Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_CODE_ACTION",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+          "generatorModel": "MODEL_PLACEHOLDER_M669",
+          "createdAt": "2026-12-01T09:00:07.585815278Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+          "generatorModel": "MODEL_PLACEHOLDER_M669",
+          "createdAt": "2026-12-01T09:00:09.195836701Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_VIEW_FILE",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+          "generatorModel": "MODEL_PLACEHOLDER_M669",
+          "createdAt": "2026-12-01T09:00:13.238272463Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+          "generatorModel": "MODEL_PLACEHOLDER_M669",
+          "createdAt": "2026-12-01T09:00:13.416864260Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_USER_INPUT",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "bba7097e-289d-4008-a67e-5f18552add64",
+          "createdAt": "2026-12-01T09:00:17.127019744Z"
+        }
+      },
+      {
+        "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+        "status": "CORTEX_STEP_STATUS_DONE",
+        "metadata": {
+          "executionId": "bba7097e-289d-4008-a67e-5f18552add64",
+          "generatorModel": "MODEL_PLACEHOLDER_M537",
+          "createdAt": "2026-12-01T09:00:17.165740658Z"
+        }
+      }
+    ],
+    "generatorMetadata": [
+      {
+        "executionId": "d1ff964e-ab6a-40d8-bad9-e84fa188b4fb",
+        "stepIndices": [
+          1,
+          2
+        ],
+        "chatModel": {
+          "model": "MODEL_PLACEHOLDER_M537",
+          "responseModel": "gemini-pro-orchestrator-neon",
+          "modelDisplayName": "Orchestrator (Neon)"
+        },
+        "plannerConfig": {}
+      },
+      {
+        "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+        "stepIndices": [
+          4,
+          5
+        ],
+        "chatModel": {
+          "model": "MODEL_PLACEHOLDER_M669",
+          "responseModel": "gemini-flash-worker-agy",
+          "modelDisplayName": "Gemini 4 Hydrogen (Orchestrator)"
+        },
+        "plannerConfig": {}
+      },
+      {
+        "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+        "stepIndices": [
+          6,
+          7
+        ],
+        "chatModel": {
+          "model": "MODEL_PLACEHOLDER_M669",
+          "responseModel": "gemini-flash-worker-agy",
+          "modelDisplayName": "Gemini 4 Hydrogen (Orchestrator)"
+        },
+        "plannerConfig": {}
+      },
+      {
+        "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+        "stepIndices": [
+          8
+        ],
+        "chatModel": {
+          "model": "MODEL_PLACEHOLDER_M669",
+          "responseModel": "gemini-flash-worker-agy",
+          "modelDisplayName": "Gemini 4 Hydrogen (Orchestrator)"
+        },
+        "plannerConfig": {}
+      },
+      {
+        "executionId": "bba7097e-289d-4008-a67e-5f18552add64",
+        "stepIndices": [
+          10
+        ],
+        "chatModel": {
+          "model": "MODEL_PLACEHOLDER_M537",
+          "responseModel": "gemini-pro-orchestrator-neon",
+          "modelDisplayName": "Orchestrator (Neon)"
+        },
+        "plannerConfig": {
+          "planModel": "MODEL_PLACEHOLDER_M537",
+          "modelName": "gemini-pro-orchestrator-neon",
+          "planExecuteConfig": {
+            "executionModel": "MODEL_PLACEHOLDER_M669"
+          }
+        }
+      }
+    ],
+    "executorMetadatas": [
+      {
+        "executionId": "d1ff964e-ab6a-40d8-bad9-e84fa188b4fb",
+        "terminationReason": "EXECUTOR_TERMINATION_REASON_CHAINED",
+        "cascadeConfig": {
+          "plannerConfig": {
+            "planModel": "MODEL_PLACEHOLDER_M537",
+            "modelName": "gemini-pro-orchestrator-neon",
+            "planExecuteConfig": {
+              "executionModel": "MODEL_PLACEHOLDER_M669"
+            }
+          }
+        }
+      },
+      {
+        "executionId": "91815187-151e-4a7d-abf4-0389e779f105",
+        "terminationReason": "EXECUTOR_TERMINATION_REASON_NO_TOOL_CALL",
+        "cascadeConfig": {
+          "plannerConfig": {
+            "planModel": "MODEL_PLACEHOLDER_M669",
+            "modelName": "gemini-flash-worker-agy",
+            "planExecuteConfig": {
+              "executionModel": "MODEL_PLACEHOLDER_M669"
+            }
+          }
+        }
+      },
+      {
+        "executionId": "bba7097e-289d-4008-a67e-5f18552add64",
+        "terminationReason": "EXECUTOR_TERMINATION_REASON_NO_TOOL_CALL",
+        "cascadeConfig": {
+          "plannerConfig": {
+            "planModel": "MODEL_PLACEHOLDER_M537",
+            "modelName": "gemini-pro-orchestrator-neon",
+            "planExecuteConfig": {
+              "executionModel": "MODEL_PLACEHOLDER_M669"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -33,20 +33,26 @@ BTW 的窗口、RPC、持久化、追问、取消和展开由 Ait 统一处理�
 有原生 `/btw` 且能通过机器接口调用的 provider，可沿此端口接入而无需修改前端。
 仅在 TUI 里能输入同名命令，并不保证远程接口也能执行它。
 
-| Provider                               | 执行方式                                                             |
-| -------------------------------------- | -------------------------------------------------------------------- |
-| OMP                                    | 独立辅助进程调用原生 BTW RPC                                         |
-| Codex                                  | 独立辅助 app-server thread，按侧问答规则隔离执行                     |
-| Claude Code                            | 独立无工具执行，禁用 MCP、hooks 和原生 session 持久化                |
-| Pi                                     | 独立无 session 的 RPC 进程，禁用工具、扩展、MCP、skills 与上下文文件 |
-| OpenCode                               | 独立私有原生 server 的无 session 文本生成 API；回答完成后一次返回    |
-| DeepSeek Harness、Antigravity、MiniMax | 当前未接入此端口；不把 BTW 输入交给主会话执行                        |
+| Provider                  | 执行方式                                                             |
+| ------------------------- | -------------------------------------------------------------------- |
+| OMP                       | 独立辅助进程调用原生 BTW RPC                                         |
+| Codex                     | 独立辅助 app-server thread，按侧问答规则隔离执行                     |
+| Claude Code               | 独立无工具执行，禁用 MCP、hooks 和原生 session 持久化                |
+| Pi                        | 独立无 session 的 RPC 进程，禁用工具、扩展、MCP、skills 与上下文文件 |
+| OpenCode                  | 独立私有原生 server 的无 session 文本生成 API；回答完成后一次返回    |
+| Antigravity               | 独立 ACP 辅助进程中的原生 SIDE_QUESTION 分支，禁用工具及 MCP         |
+| DeepSeek Harness、MiniMax | 当前未接入此端口；不把 BTW 输入交给主会话执行                        |
 
 执行器只选当前 provider 的 adapter。原生接受不明确时保留收据并核对事实，不自动重发、
 切换 provider 或改成普通主会话提示词。原生版本、可执行文件或隔离能力不可用时显示错误，
 历史仍可读取；旧 daemon 缺少侧问答 RPC 时显示不支持。
 
 目前这些辅助执行要求 Unix Host 的进程组能力，可用性在所连接的 Host 上探测。
+
+Antigravity 的侧问题在辅助进程内创建原生分支，不恢复或接管主 conversation。
+模型与思考强度必须能在该进程的原生模型目录中精确匹配；未知映射不退回其他模型。
+停止只取消侧问题并回收其辅助进程组。AGY 1.5.16 已通过真实两轮冻结上下文和追问测试；
+这项后端测试不替代移动端界面及辅助功能验收。
 
 OMP 沿用原生 BTW 的工具描述目录以兼容要求非空 `tools` 的模型接口；原生 BTW
 消费单次模型输出并丢弃工具调用，不进入工具执行循环。辅助进程仍禁用扩展、skills、

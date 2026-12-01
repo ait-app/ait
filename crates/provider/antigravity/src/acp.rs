@@ -1,7 +1,9 @@
 //! Official ACP sessions. One owned asynchronous reader also answers permission callbacks.
 
+mod child_events;
 mod config;
 mod projection;
+pub(super) mod side;
 mod turn;
 mod usage;
 pub(super) mod version;
@@ -79,6 +81,9 @@ pub(super) struct Session {
     events: VecDeque<AgentTurnEvent>,
     input_error: Option<&'static str>,
     closed: bool,
+    harness: Option<super::harness::bridge::Bridge>,
+    account: Option<provider_core::ports::account_usage::UsageIdentity>,
+    child_events: child_events::Pending,
 }
 
 /// Create or resume the same native conversation after one authentication/model preflight.
@@ -99,13 +104,10 @@ pub(super) async fn open(
     open_with_selection(client, spec, handle, usage, &selection).await
 }
 
-async fn open_with_selection(
+fn command(
     client: &AntigravityClient,
     spec: &AgentSessionSpec,
-    handle: Option<&AgentPersistenceHandle>,
-    usage: AgentUsage,
-    selection: &discovery::Selection,
-) -> Result<Session, OpenError> {
+) -> Result<(tokio::process::Command, Option<super::harness::Prepared>), AgentSessionError> {
     let mut command = provider_native::sandbox::command(
         &client.program,
         spec.confinement.as_ref(),
@@ -122,6 +124,26 @@ async fn open_with_selection(
     if spec.confinement.is_some() {
         command.arg("--sandbox=false");
     }
+    let harness = client
+        .environment
+        .variable("HOME")
+        .or_else(|| client.environment.variable("USERPROFILE"))
+        .and_then(|home| super::harness::Prepared::new(Path::new(&home)).ok());
+    if let Some(harness) = &harness {
+        harness.configure(&mut command);
+    }
+    Ok((command, harness))
+}
+
+async fn open_with_selection(
+    client: &AntigravityClient,
+    spec: &AgentSessionSpec,
+    handle: Option<&AgentPersistenceHandle>,
+    usage: AgentUsage,
+    selection: &discovery::Selection,
+) -> Result<Session, OpenError> {
+    let account = super::quota::identity(client).await;
+    let (command, harness) = command(client, spec)?;
     let mut transport = Transport::spawn(command, &spec.cwd, client.deadline, PROVIDER)?;
     let initialized = config::request(
         &mut transport,
@@ -169,7 +191,8 @@ async fn open_with_selection(
         spec.config.mode_id.as_deref(),
     )
     .await?;
-    Ok(Session {
+    let observed_account = super::quota::identity(client).await;
+    let mut session = Session {
         client: client.clone(),
         spec: spec.clone(),
         id,
@@ -190,9 +213,36 @@ async fn open_with_selection(
         running: None,
         active: None,
         events: VecDeque::new(),
+        child_events: child_events::Pending::default(),
         input_error: None,
         closed: false,
-    })
+        harness: None,
+        account: account.filter(|identity| Some(identity) == observed_account.as_ref()),
+    };
+    if let Some(prepared) = harness {
+        let version = initialized["agentInfo"]["version"]
+            .as_str()
+            .unwrap_or_default();
+        if let Ok(client) = prepared
+            .bind(&session.id, version, &session.client.program)
+            .await
+        {
+            session.harness = super::harness::bridge::Bridge::open(
+                client,
+                session.spec.cwd.clone(),
+                session.runtime(),
+                session
+                    .client
+                    .environment
+                    .variable("HOME")
+                    .or_else(|| session.client.environment.variable("USERPROFILE"))
+                    .map(|home| (session.client.program.clone(), home.into())),
+            )
+            .await
+            .ok();
+        }
+    }
+    Ok(session)
 }
 
 fn validate_handle(handle: &AgentPersistenceHandle, cwd: &str) -> Result<(), AgentSessionError> {
@@ -237,7 +287,7 @@ impl Session {
                 .and_then(|option| option["currentValue"].as_str())
                 .map(str::to_owned)
         };
-        StoredAgentRuntimeInfo {
+        let mut runtime = StoredAgentRuntimeInfo {
             provider: PROVIDER.to_owned(),
             session_id: Some(self.id.clone()),
             model: value("model"),
@@ -251,7 +301,11 @@ impl Session {
                     .to_owned(),
             ),
             extra: None,
+        };
+        if let Some(harness) = &self.harness {
+            harness.runtime(&mut runtime);
         }
+        runtime
     }
 
     async fn reconnect(&mut self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
@@ -261,6 +315,7 @@ impl Session {
             );
             return Err(AgentSessionError::Rejected);
         }
+        self.harness.take();
         if let Some(mut transport) = self.transport.take() {
             transport.close().await?;
         }
@@ -271,6 +326,7 @@ impl Session {
         match open(&self.client, &spec, Some(&self.handle())).await {
             Ok(mut replacement) => {
                 replacement.events = std::mem::take(&mut self.events);
+                replacement.child_events = std::mem::take(&mut self.child_events);
                 replacement.context = self.context;
                 *self = replacement;
                 Ok(())
@@ -399,6 +455,21 @@ impl Session {
         event
     }
 
+    fn route_event(
+        &mut self,
+        event: AgentTurnEvent,
+    ) -> Result<Option<AgentTurnEvent>, AgentSessionError> {
+        let event = self.observe(event);
+        match &self.harness {
+            Some(harness) => self
+                .child_events
+                .admit(event, |call| harness.requester(call)),
+            None => self.child_events.admit(event, |_| {
+                provider_core::ports::controls::PermissionRequester::Unknown
+            }),
+        }
+    }
+
     fn usage_snapshot(&self) -> AgentUsage {
         AgentUsage {
             context_window_used_tokens: self.context.0,
@@ -410,6 +481,70 @@ impl Session {
 
 #[async_trait::async_trait]
 impl AgentSession for Session {
+    fn supports_descendant_controls(&self) -> bool {
+        self.harness
+            .as_ref()
+            .is_some_and(super::harness::bridge::Bridge::connected)
+    }
+    fn subagents(&self) -> Vec<provider_core::ports::controls::NativeSubagent> {
+        self.harness
+            .as_ref()
+            .map_or_else(Vec::new, super::harness::bridge::Bridge::children)
+    }
+    fn control_settings(&self, config: &StoredAgentConfig) -> Option<Value> {
+        use provider_core::ports::agent_session::AgentClient;
+        let mut settings = self.client.settings(config);
+        let connected = self
+            .harness
+            .as_ref()
+            .is_some_and(super::harness::bridge::Bridge::connected);
+        settings["capabilities"]["supportsChildGuide"] = json!(connected);
+        settings["capabilities"]["supportsChildStop"] = json!(connected);
+        Some(settings)
+    }
+    fn begin_child_guide(
+        &mut self,
+        id: &str,
+        message: &str,
+    ) -> Result<provider_core::ports::controls::ChildControlReceipt, AgentSessionError> {
+        self.harness
+            .as_ref()
+            .ok_or(AgentSessionError::Unavailable)?
+            .control(id, Some(message))
+    }
+    fn begin_child_stop(
+        &mut self,
+        id: &str,
+    ) -> Result<provider_core::ports::controls::ChildControlReceipt, AgentSessionError> {
+        self.harness
+            .as_ref()
+            .ok_or(AgentSessionError::Unavailable)?
+            .control(id, None)
+    }
+    fn permission_requester(
+        &self,
+        request_id: &str,
+    ) -> provider_core::ports::controls::PermissionRequester {
+        use provider_core::ports::controls::PermissionRequester;
+        let requests = self.pending_permissions();
+        let Some(request) = requests.iter().find(|request| request["id"] == request_id) else {
+            return PermissionRequester::Unknown;
+        };
+        let Some(call) = request["metadata"]["toolCallId"].as_str() else {
+            return PermissionRequester::Session;
+        };
+        if let Some(harness) = &self.harness {
+            return harness.requester(call);
+        }
+        if call
+            .split_once(':')
+            .is_some_and(|(prefix, _)| uuid::Uuid::parse_str(prefix).is_ok())
+        {
+            PermissionRequester::Unknown
+        } else {
+            PermissionRequester::Session
+        }
+    }
     fn pending_permissions(&self) -> Vec<Value> {
         self.running
             .as_ref()
@@ -458,8 +593,21 @@ impl AgentSession for Session {
         }
         self.diagnostics.failure()
     }
+    async fn prepare_account_usage(
+        &self,
+    ) -> Result<provider_core::ports::account_usage::PreparedUsage<'_>, AgentSessionError> {
+        let expected = self
+            .account
+            .as_ref()
+            .ok_or(AgentSessionError::Unavailable)?;
+        let prepared = super::quota::prepare(&self.client, &self.spec.cwd).await;
+        if prepared.identity.as_ref() != Some(expected) {
+            return Err(AgentSessionError::Unavailable);
+        }
+        Ok(prepared)
+    }
     async fn account_usage(&self) -> Result<Value, AgentSessionError> {
-        super::quota::read(&self.client, Path::new(&self.spec.cwd)).await
+        self.prepare_account_usage().await?.report.await
     }
     async fn runtime_info(&mut self) -> Result<StoredAgentRuntimeInfo, AgentSessionError> {
         Ok(self.runtime())
@@ -480,7 +628,17 @@ impl AgentSession for Session {
     }
     fn poll_turn(&mut self) -> Result<Option<AgentTurnEvent>, AgentSessionError> {
         if let Some(event) = self.events.pop_front() {
-            return Ok(Some(self.observe(event)));
+            return self.route_event(event);
+        }
+        if let Some(harness) = &mut self.harness
+            && let Ok(event) = harness.events.try_recv()
+        {
+            return Ok(Some(event));
+        }
+        if let Some(harness) = &self.harness
+            && let Some(event) = self.child_events.poll(|call| harness.requester(call))
+        {
+            return Ok(Some(event));
         }
         let Some(running) = &mut self.running else {
             return Ok(None);
@@ -491,7 +649,10 @@ impl AgentSession for Session {
             Err(_) if self.active.is_some() => Some(AgentTurnEvent::Failed),
             Err(_) => None,
         };
-        Ok(event.map(|event| self.observe(event)))
+        match event {
+            Some(event) => self.route_event(event),
+            None => Ok(None),
+        }
     }
     async fn cancel_turn(&mut self, id: &str) -> Result<(), AgentSessionError> {
         if self.active.as_deref() != Some(id) || self.closed {
@@ -539,6 +700,7 @@ impl AgentSession for Session {
             let _ = self.cancel_turn(&id).await;
         }
         self.closed = true;
+        self.harness.take();
         self.reap().await?;
         if let Some(mut transport) = self.transport.take() {
             acp_session::close(&mut transport, &self.id, &self.capabilities).await?;

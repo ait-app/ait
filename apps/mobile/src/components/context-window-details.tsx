@@ -1,6 +1,12 @@
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/shallow";
+import {
+  buildOrchestrationDetailLines,
+  readOrchestrationRuntimeInfo,
+} from "@/agent-controls/orchestration";
+import { useSessionStore } from "@/stores/session-store";
 import { AgentUsage } from "@/usage";
 import { formatTokenCount } from "./context-window-meter.utils";
 import { TimelineExport } from "./timeline-export";
@@ -33,6 +39,31 @@ export function ContextWindowDetails({
   refreshable,
 }: ContextWindowDetailsProps) {
   const { t } = useTranslation();
+  const { runtimeInfo, disconnected, selection } = useSessionStore(
+    useShallow((state) => {
+      const session = state.sessions[serverId];
+      const current = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+      return {
+        runtimeInfo: current?.runtimeInfo ?? null,
+        disconnected: session?.client?.isConnected === false,
+        selection: current
+          ? {
+              provider: current.provider,
+              configuredModelId: current.model,
+              runtimeModelId: current.runtimeInfo?.model ?? null,
+            }
+          : undefined,
+      };
+    }),
+  );
+  const orchestrationLines = buildOrchestrationDetailLines(
+    readOrchestrationRuntimeInfo(runtimeInfo),
+    t,
+    {
+      disconnected,
+      selection,
+    },
+  );
   return (
     <>
       <View style={styles.summary}>
@@ -56,6 +87,16 @@ export function ContextWindowDetails({
           <Text style={styles.detail}>{t("contextWindow.sessionCost", { cost: sessionCost })}</Text>
         ) : null}
       </View>
+      {orchestrationLines.length > 0 ? (
+        <View style={styles.summary} testID="context-window-orchestration">
+          <Text style={styles.title}>{t("agentControls.orchestration.detailsTitle")}</Text>
+          {orchestrationLines.map((line) => (
+            <Text key={line.key} style={styles.detail} selectable>
+              {line.text}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       <TimelineExport serverId={serverId} agentId={agentId} />
       <AgentUsage serverId={serverId} agentId={agentId} refreshable={refreshable} />
     </>

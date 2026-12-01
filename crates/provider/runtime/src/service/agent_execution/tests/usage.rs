@@ -9,6 +9,126 @@ use crate::testing::request;
 use provider_core::ports::usage_ledger::{RequestUsage, UsageBoundary};
 
 #[tokio::test]
+async fn delegation_quota_preserves_caller_account_scope_and_explicit_unknowns() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let directory = fixture.cwd.canonicalize().unwrap();
+    let unknown = execution
+        .execute(
+            "provider.usage.get.request",
+            json!({
+                "providerId":"codex","model":"unmapped","cwd":directory
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unknown["scope"], "workspace");
+    assert_eq!(unknown["health"]["status"], "unknown");
+    assert_eq!(unknown["mapping"]["status"], "unknown");
+    assert!(unknown["fetchedAt"].is_null() || unknown["fetchedAt"].is_string());
+    let mut agents = Vec::new();
+    for (account, percent) in [("first@example.test", "17"), ("second@example.test", "83")] {
+        let created = execution
+            .execute(
+                "agent.create.request",
+                json!({
+                    "idempotencyKey":account,"config":{"provider":"codex","cwd":directory},
+                    "env":{"AIT_TEST_USAGE_ACCOUNT":account,"AIT_TEST_USAGE_PERCENT":percent}
+                }),
+            )
+            .await
+            .unwrap();
+        agents.push(created["agentId"].clone());
+        let params = json!({"providerId":"codex","model":"unmapped",
+            "cwd":directory,"agentId":created["agentId"]});
+        let report = execution
+            .execute("provider.usage.get.request", params.clone())
+            .await
+            .unwrap();
+        assert_eq!(report["scope"], "live_agent");
+        assert_eq!(report["cwd"], directory.to_str().unwrap());
+        assert_eq!(report["health"]["status"], "unknown");
+        assert_eq!(report["mapping"]["status"], "unknown");
+        assert_eq!(
+            report["unmappedWindows"][0]["remaining"].as_f64(),
+            Some(100.0 - percent.parse::<f64>().unwrap())
+        );
+        assert!(report.get("accountLabel").is_none());
+        assert_eq!(
+            execution
+                .execute("provider.usage.get.request", params)
+                .await
+                .unwrap(),
+            report
+        );
+    }
+    assert_eq!(
+        execution
+            .execute(
+                "provider.usage.get.request",
+                json!({
+                    "providerId":"codex","agentId":agents[0],"cwd":fixture.root.path()
+                })
+            )
+            .await,
+        Err(ErrorCode::InvalidMessage)
+    );
+    execution.shutdown().await.unwrap();
+    let (restarted, _) = worker(&fixture);
+    let stopped = restarted
+        .execute(
+            "provider.usage.get.request",
+            json!({"providerId":"codex","agentId":agents[0]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stopped["scope"], "live_agent");
+    assert_eq!(stopped["health"]["status"], "unknown");
+    assert_eq!(stopped["freshness"]["status"], "unknown");
+    assert_eq!(stopped["unmappedWindows"], json!([]));
+    restarted.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn delegation_quota_rejects_invalid_queries_and_unknown_targets() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    for params in [
+        json!({}),
+        json!({"providerId":true}),
+        json!({"providerId":"codex","model":""}),
+        json!({"providerId":"codex","cwd":"/not/a/real/quota/directory"}),
+        json!({"providerId":"codex","agentId":42}),
+    ] {
+        assert_eq!(
+            execution
+                .execute("provider.usage.get.request", params)
+                .await,
+            Err(ErrorCode::InvalidMessage)
+        );
+    }
+    assert_eq!(
+        execution
+            .execute(
+                "provider.usage.get.request",
+                json!({"providerId":"unknown"})
+            )
+            .await,
+        Err(ErrorCode::UnsupportedCapability)
+    );
+    assert_eq!(
+        execution
+            .execute(
+                "provider.usage.get.request",
+                json!({"providerId":"codex","agentId":"unknown"})
+            )
+            .await,
+        Err(ErrorCode::AgentNotFound)
+    );
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn usage_response_slots_stay_bounded_until_delivery_and_reject_mutations() {
     let fixture = Fixture::new();
     let (execution, _) = worker(&fixture);

@@ -32,6 +32,7 @@ export class PermissionResponses {
         requestId: string,
         response: AgentPermissionResponse,
         timeout: number,
+        options?: { requestingAgentId?: string },
       ): Promise<Resolution>;
       definitive(error: unknown): boolean;
       check(agentId: string, requestId: string): Promise<Resolution | null>;
@@ -91,8 +92,10 @@ export class PermissionResponses {
     requestId: string,
     response: AgentPermissionResponse,
     timeout: number,
+    options?: { requestingAgentId?: string },
   ): Promise<Resolution> {
-    const key = JSON.stringify([agentId, requestId]);
+    const trackedAgentId = options?.requestingAgentId ?? agentId;
+    const key = JSON.stringify([trackedAgentId, requestId]);
     const pending = this.pending.get(key);
     if (pending) return pending;
     const state = this.states.get(key);
@@ -113,9 +116,9 @@ export class PermissionResponses {
     const startedAt = Date.now();
     this.set(key, { phase: "submitting", startedAt });
     const task = this.host
-      .send(agentId, requestId, response, timeout)
+      .send(agentId, requestId, response, timeout, options)
       .then((result) => {
-        this.confirm(result);
+        this.confirm({ ...result, agentId: trackedAgentId });
         return result;
       })
       .catch((error: unknown) => {

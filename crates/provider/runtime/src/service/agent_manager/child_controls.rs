@@ -4,6 +4,9 @@
 //! observed record and never acquires a writer. Every request is validated against the parent
 //! chain, live single-writer ownership and current observation health before any native write.
 
+use std::collections::HashSet;
+
+use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use domain::agent_runtime::observation::{ObservationHealth, ObservedStatus};
 
 use super::{AgentManager, AgentManagerError, map_registry, map_session};
@@ -30,7 +33,7 @@ pub(crate) struct DispatchedControl {
 }
 
 impl AgentManager {
-    /// Dispatch guidance for one observed native child through its parent's live managed writer.
+    /// Dispatch guidance for one observed native descendant through its root's managed writer.
     ///
     /// # Errors
     /// Rejects a non-live or non-managed parent, a wrong-parent/stale/not-running child, blank
@@ -55,7 +58,7 @@ impl AgentManager {
         Self::track_child_control(agent, receipt)
     }
 
-    /// Dispatch a stop for one observed native child through its parent's live managed writer.
+    /// Dispatch a stop for one observed native descendant through its root's managed writer.
     ///
     /// # Errors
     /// Rejects a non-live or non-managed parent, a wrong-parent/stale child, a provider without
@@ -173,20 +176,6 @@ impl AgentManager {
             .observation
             .as_ref()
             .ok_or(AgentManagerError::InvalidRequest)?;
-        // Wrong-parent and stale-observation requests are rejected without disclosing the target.
-        if observation.parent_agent_id != parent_id
-            || observation.root_agent_id != parent_id
-            || child.provider != live_parent.provider
-            || !live_parent.persistence.as_ref().is_some_and(|handle| {
-                handle.provider == child.provider
-                    && handle.session_id == observation.root_session_id
-                    && handle.session_id == observation.parent_native_id
-            })
-            || !observation.ready
-            || observation.health != ObservationHealth::Current
-        {
-            return Err(AgentManagerError::Busy);
-        }
         if let Some(expected) = expected_revision
             && observation.revision != expected
         {
@@ -195,9 +184,70 @@ impl AgentManager {
         if require_running && observation.status != ObservedStatus::Running {
             return Err(AgentManagerError::Busy);
         }
-        Ok(ChildTarget {
+        let nested = observation.parent_agent_id != parent_id;
+        let target = ChildTarget {
             native_id: observation.native_id.clone(),
-        })
+        };
+        validate_child_ancestry(self.registry.as_ref(), live_parent, child)?;
+        if nested
+            && !self
+                .live
+                .get(parent_id)
+                .is_some_and(|agent| agent.session.supports_descendant_controls())
+        {
+            return Err(AgentManagerError::SessionRejected);
+        }
+        Ok(target)
+    }
+}
+
+/// Follow current observed links to the original live owner without opening child writers.
+pub(super) fn validate_child_ancestry(
+    registry: &dyn domain::agent_runtime::registry::AgentRuntimeRegistry,
+    owner: &PersistedAgentRuntimeRecord,
+    mut child: PersistedAgentRuntimeRecord,
+) -> Result<(), AgentManagerError> {
+    let handle = owner
+        .persistence
+        .as_ref()
+        .filter(|handle| handle.provider == owner.provider)
+        .ok_or(AgentManagerError::Busy)?;
+    let mut visited = HashSet::new();
+    loop {
+        let source = child.observation.as_ref().ok_or(AgentManagerError::Busy)?;
+        // Every link must retain the original root identity and a current native binding.
+        if child.provider != owner.provider
+            || child.internal
+            || child.archived_at.is_some()
+            || source.root_agent_id != owner.id
+            || source.root_session_id != handle.session_id
+            || !source.ready
+            || source.health != ObservationHealth::Current
+            || source.native_id.is_empty()
+            || source.native_id == handle.session_id
+            || !visited.insert(source.native_id.clone())
+        {
+            return Err(AgentManagerError::Busy);
+        }
+        if source.parent_agent_id == owner.id {
+            return if source.parent_native_id == handle.session_id {
+                Ok(())
+            } else {
+                Err(AgentManagerError::Busy)
+            };
+        }
+        let parent = registry
+            .get(&source.parent_agent_id)
+            .map_err(map_registry)?
+            .ok_or(AgentManagerError::Busy)?;
+        if parent
+            .observation
+            .as_ref()
+            .is_none_or(|parent| parent.native_id != source.parent_native_id)
+        {
+            return Err(AgentManagerError::Busy);
+        }
+        child = parent;
     }
 }
 

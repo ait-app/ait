@@ -1,6 +1,92 @@
 use super::*;
 
 #[test]
+fn metadata_update_preserves_the_complete_configuration_receipt() {
+    let configuration = json!({"agentId":"child","accepted":true,"error":null,
+        "notice":{"type":"warning","message":"Configuration applies next turn"},
+        "appliesTo":"next_turn","configuredModeId":"auto","nativeModeId":"read-only",
+        "futureNativeReceipt":{"revision":7}});
+    for metadata in [
+        json!({"agent":{"id":"child","title":"Updated"}}),
+        json!({"accepted":false,"error":"Metadata was rejected"}),
+    ] {
+        let mut expected = metadata.clone();
+        expected["configuration"] = configuration.clone();
+        let combined = with_configuration(Ok(metadata.clone()), configuration.clone());
+        assert_eq!(combined, expected);
+        assert_eq!(queries::failed(&combined), queries::failed(&metadata));
+    }
+}
+
+#[test]
+fn failed_metadata_update_retains_the_successful_configuration_receipt() {
+    let configuration = json!({"agentId":"child","accepted":true,"error":null,
+        "appliesTo":"next_turn","configuredModeId":"auto","nativeModeId":null});
+    for (metadata, error) in [
+        (Err(ErrorCode::AgentIo), ErrorCode::AgentIo),
+        (Ok(Value::Null), ErrorCode::InvalidMessage),
+    ] {
+        let combined = with_configuration(metadata, configuration.clone());
+        assert_eq!(combined["configuration"], configuration);
+        assert_eq!(combined["accepted"], false);
+        assert_eq!(combined["error"], error.message());
+        assert!(queries::failed(&combined));
+        let envelope = crate::mcp::tool_result(Ok(combined.clone()));
+        assert_eq!(envelope["isError"], true);
+        assert_eq!(envelope["structuredContent"], combined);
+        let text: Value =
+            serde_json::from_str(envelope["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(text, combined);
+    }
+}
+
+#[test]
+fn usage_query_inherits_caller_directory_and_only_reuses_its_own_account() {
+    let caller = json!({"id":"canonical-agent","provider":"codex","cwd":"/repo"});
+    for (arguments, expected) in [
+        (
+            json!({"provider":"codex","model":"vendor/exact-model"}),
+            json!({"providerId":"codex","model":"vendor/exact-model", "cwd":"/repo",
+                "agentId":"canonical-agent"}),
+        ),
+        (
+            json!({"provider":"codex","cwd":"/repo"}),
+            json!({"providerId":"codex","cwd":"/repo","agentId":"canonical-agent"}),
+        ),
+        (
+            json!({"provider":"claude","model":"model"}),
+            json!({"providerId":"claude","model":"model","cwd":"/repo"}),
+        ),
+        (
+            json!({"provider":"codex","cwd":"/other"}),
+            json!({"providerId":"codex","cwd":"/other"}),
+        ),
+    ] {
+        assert_eq!(
+            queries::usage_arguments(arguments, Some(&caller)).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn usage_query_preserves_runtime_default_and_explicit_host_directory() {
+    for arguments in [
+        json!({"provider":"codex"}),
+        json!({"provider":"codex","cwd":"/repo"}),
+    ] {
+        let mut expected = arguments.clone();
+        expected.as_object_mut().unwrap().remove("provider");
+        expected["providerId"] = json!("codex");
+        assert_eq!(queries::usage_arguments(arguments, None).unwrap(), expected);
+    }
+    assert_eq!(
+        queries::usage_arguments(Value::Null, None),
+        Err(ErrorCode::InvalidMessage)
+    );
+}
+
+#[test]
 fn creation_preserves_workspace_intent_and_rejects_conflicting_modes() {
     let caller = json!({"cwd":"/repo","workspaceId":"ws"});
     let params =

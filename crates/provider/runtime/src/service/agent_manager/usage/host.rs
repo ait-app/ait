@@ -21,6 +21,30 @@ struct Attempt {
     activity: u64,
 }
 
+/// The native launch context whose identity and quota query must remain paired.
+struct QueryContext {
+    client: Arc<dyn AgentClient>,
+    cwd: Option<String>,
+}
+
+impl QueryContext {
+    async fn key(&self) -> Option<UsageIdentity> {
+        match &self.cwd {
+            Some(cwd) => self.client.usage_cache_key_in(cwd).await,
+            None => self.client.usage_cache_key().await,
+        }
+    }
+
+    async fn prepare(
+        &self,
+    ) -> Result<provider_core::ports::account_usage::PreparedUsage<'_>, AgentSessionError> {
+        match &self.cwd {
+            Some(cwd) => self.client.prepare_usage_in(cwd).await,
+            None => self.client.prepare_usage().await,
+        }
+    }
+}
+
 impl UsageCache {
     /// Read a host snapshot or join a refresh; cheap credential checks precede cache reuse.
     pub(super) async fn host(
@@ -29,18 +53,36 @@ impl UsageCache {
         force: bool,
         started: Instant,
     ) -> Value {
-        let provider = client.provider().to_owned();
+        self.host_query(QueryContext { client, cwd: None }, force, started)
+            .await
+    }
+
+    /// Share directory-scoped reads only when their native account identities match.
+    pub(super) async fn host_in(&self, client: Arc<dyn AgentClient>, cwd: String) -> Value {
+        self.host_query(
+            QueryContext {
+                client,
+                cwd: Some(cwd),
+            },
+            false,
+            Instant::now(),
+        )
+        .await
+    }
+
+    async fn host_query(&self, query: QueryContext, force: bool, started: Instant) -> Value {
+        let provider = query.client.provider().to_owned();
         if self.tasks.is_closed() {
             return failure(&provider, AgentSessionError::Failed);
         }
         let deadline = started + COLLECTION_TIMEOUT;
-        let Ok(source) = tokio::time::timeout_at(deadline, client.usage_cache_key()).await else {
+        let Ok(source) = tokio::time::timeout_at(deadline, query.key()).await else {
             return failure(&provider, AgentSessionError::Failed);
         };
         if let Some(cached) = self.snapshot(&provider, source.as_ref(), force) {
             return cached;
         }
-        let mut result = match self.refresh_host(client, source, deadline, force) {
+        let mut result = match self.refresh_host(query, source, deadline, force) {
             Ok(result) => result,
             Err(error) => return failure(&provider, error),
         };
@@ -74,7 +116,7 @@ impl UsageCache {
         let activity = self.activity_count(provider);
         let entries = self.entries.lock().ok()?;
         let entry = entries.get(provider)?;
-        (entry.source.as_ref() == Some(source) && entry.answers(force, self.max_age, activity))
+        (entry.source.as_ref() == Some(source) && self.answers(entry, force, activity))
             .then(|| entry.value.clone())
     }
 
@@ -86,13 +128,14 @@ impl UsageCache {
         attempt: &Attempt,
     ) -> Value {
         let (identity, value, changed) = report;
+        let Ok(mut entries) = self.entries.lock() else {
+            return failure(provider, AgentSessionError::Failed);
+        };
         let value = if changed {
             // Native labels may match across workspaces; history also belongs
             // to the verified local credential/config generation.
             let mut failures = 0;
-            if let Ok(mut entries) = self.entries.lock()
-                && let Some(entry) = entries.get(provider)
-            {
+            if let Some(entry) = entries.get(provider) {
                 if entry.source == source {
                     failures = entry.failures;
                 } else {
@@ -100,14 +143,17 @@ impl UsageCache {
                 }
             }
             let unknown = identity.is_none();
-            let value = self.put(provider, identity, value, &attempt.at);
+            let value = Self::put_locked(
+                &mut entries,
+                provider,
+                identity.clone(),
+                value,
+                &attempt.at,
+                attempt.activity,
+            );
             // Verified local credentials also bound preparation failures. Keep
             // this snapshot separate from native-account success/history.
-            if unknown
-                && source.is_some()
-                && value["status"] != "available"
-                && let Ok(mut entries) = self.entries.lock()
-            {
+            if unknown && source.is_some() && value["status"] != "available" {
                 if entries.len() >= 64 {
                     entries.pop_first();
                 }
@@ -134,8 +180,8 @@ impl UsageCache {
         } else {
             value
         };
-        if let Ok(mut entries) = self.entries.lock()
-            && let Some(entry) = entries.get_mut(provider)
+        if let Some(entry) = entries.get_mut(provider)
+            && (changed || entry.identity == identity)
         {
             entry.source = source;
             if changed {
@@ -148,12 +194,12 @@ impl UsageCache {
 
     fn refresh_host(
         &self,
-        client: Arc<dyn AgentClient>,
+        query: QueryContext,
         source: Option<UsageIdentity>,
         deadline: Instant,
         force: bool,
     ) -> Result<watch::Receiver<Option<Value>>, AgentSessionError> {
-        let provider = client.provider().to_owned();
+        let provider = query.client.provider().to_owned();
         let mut flights = self.flights.lock().map_err(|_| AgentSessionError::Failed)?;
         if self.tasks.is_closed() {
             return Err(AgentSessionError::Failed);
@@ -202,7 +248,7 @@ impl UsageCache {
                     .acquire()
                     .await
                     .map_err(|_| AgentSessionError::Failed)?;
-                let prepared = client.prepare_usage().await?;
+                let prepared = query.prepare().await?;
                 // A changed local credential/config generation must collect again even
                 // if native account labels match (for example another workspace).
                 if source.is_none()
@@ -214,7 +260,7 @@ impl UsageCache {
                     && let Some(identity) = &prepared.identity
                     && let Some(value) = cache.get(&provider, identity, force)
                 {
-                    if client.usage_cache_key().await != source {
+                    if query.key().await != source {
                         known_identity = None;
                         return Err(AgentSessionError::Failed);
                     }
@@ -226,7 +272,7 @@ impl UsageCache {
                     .report
                     .await
                     .unwrap_or_else(|error| failure(&provider, error));
-                if client.usage_cache_key().await != source {
+                if query.key().await != source {
                     known_identity = None;
                     return Err(AgentSessionError::Failed);
                 }

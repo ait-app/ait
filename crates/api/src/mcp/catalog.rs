@@ -92,7 +92,9 @@ impl Tool {
         let description = match (scope.is_some(), self.name.as_str()) {
             (true, "agent_create") => {
                 "Create and start an agent. provider is a provider/model pair: copy a model's \
-                 providerModel from provider_model_list verbatim. workspaceId defaults to your \
+                 providerModel from provider_model_list verbatim. Before delegating, call \
+                 provider_usage_get for the target provider and exact model; unknown health \
+                 is not healthy, and do not automatically switch models. workspaceId defaults to your \
                  allowed workspace. Omit cwd; Ait resolves the directory. Omit settings.modeId \
                  to use the configured Bot mode. Returns after initial prompt admission. Reuse \
                  idempotencyKey on retries."
@@ -113,6 +115,13 @@ impl Tool {
             (true, "provider_get") => {
                 "Inspect provider modes and draft features in the Bot's root workspace. \
                  Omit cwd; Ait resolves the directory."
+            }
+            (true, "provider_usage_get") => {
+                "Query account quota pools and target model health before delegating work in \
+                 the Bot's root workspace. Omit cwd; Ait resolves the directory. provider is \
+                 a provider id; model is an exact model id from provider_model_list. Reports \
+                 remaining quota, reset times, recent consumption, freshness and unknown \
+                 mappings without assuming health or changing models."
             }
             _ => self.description.as_str(),
         };

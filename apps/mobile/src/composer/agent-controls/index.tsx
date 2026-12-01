@@ -21,6 +21,7 @@ import {
   ThinkingIcon,
 } from "@/agent-controls/icons";
 import { formatAgentFeatureLabel, formatThinkingOptionLabel } from "@/agent-controls/labels";
+import { readOrchestrationRuntimeInfo } from "@/agent-controls/orchestration";
 import { usePresetPermissionDenied } from "@/agent-controls/preset-permission";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
 import {
@@ -49,6 +50,7 @@ import type {
   AgentFeature,
   AgentMode,
   AgentModelDefinition,
+  AgentOrchestrationConfiguration,
   AgentProvider,
 } from "@ait/protocol/agent-types";
 import type { AgentProviderDefinition } from "@ait/protocol/provider-manifest";
@@ -114,6 +116,7 @@ interface ControlledAgentControlsProps {
   agentProfiles?: AgentProfilePicker | null;
   onApplyAgentProfile?: (profileId: string) => void;
   modelPresets?: ModelPresetControls;
+  orchestrationConfig?: AgentOrchestrationConfiguration | null;
   onEditAgentProfiles?: () => void;
   features?: AgentFeature[];
   onSetFeature?: (featureId: string, value: unknown) => void;
@@ -302,6 +305,7 @@ type AgentControlsSlice = {
   thinkingOptionId: string | null | undefined;
   modelPresetRevision: number | undefined;
   hasSelectedModelPreset: boolean | undefined;
+  rawRuntimeInfo: { extra?: Record<string, unknown> } | null;
 } | null;
 
 function selectAgentControlsSlice(
@@ -322,6 +326,7 @@ function selectAgentControlsSlice(
     thinkingOptionId: currentAgent.thinkingOptionId,
     modelPresetRevision: currentAgent.modelPresetRevision,
     hasSelectedModelPreset: currentAgent.hasSelectedModelPreset,
+    rawRuntimeInfo: currentAgent.runtimeInfo ?? null,
   };
 }
 
@@ -392,6 +397,7 @@ function ControlledAgentControls({
   agentProfiles = null,
   onApplyAgentProfile,
   modelPresets,
+  orchestrationConfig,
   onEditAgentProfiles,
   features: nativeFeatures,
   onSetFeature,
@@ -608,6 +614,7 @@ function ControlledAgentControls({
             onSetFeature={onSetFeature}
             onApplyAgentProfile={onApplyAgentProfile}
             modelPresets={modelPresets}
+            orchestrationConfig={orchestrationConfig}
             onEditAgentProfiles={onEditAgentProfiles}
             onDropdownClose={onDropdownClose}
             onModelSelectorOpen={onModelSelectorOpen}
@@ -643,6 +650,7 @@ function ControlledAgentControls({
             onSetFeature={onSetFeature}
             onApplyAgentProfile={onApplyAgentProfile}
             modelPresets={modelPresets}
+            orchestrationConfig={orchestrationConfig}
             onEditAgentProfiles={onEditAgentProfiles}
             onDropdownClose={onDropdownClose}
             onModelSelectorOpen={onModelSelectorOpen}
@@ -682,6 +690,7 @@ interface DesktopAgentControlsContentProps {
   onSetFeature?: (featureId: string, value: unknown) => void;
   onApplyAgentProfile?: (profileId: string) => void;
   modelPresets?: ModelPresetControls;
+  orchestrationConfig?: AgentOrchestrationConfiguration | null;
   onEditAgentProfiles?: () => void;
   onDropdownClose?: () => void;
   onModelSelectorOpen?: () => void;
@@ -727,6 +736,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     onSetFeature,
     onApplyAgentProfile,
     modelPresets,
+    orchestrationConfig,
     onEditAgentProfiles,
     onDropdownClose,
     onModelSelectorOpen,
@@ -771,6 +781,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
                 profiles={agentProfiles}
                 onApplyProfile={onApplyAgentProfile}
                 modelPresets={modelPresets}
+                orchestrationConfig={orchestrationConfig}
                 onEditProfiles={onEditAgentProfiles}
                 isLoading={isModelLoading}
                 disabled={disabled}
@@ -873,6 +884,7 @@ interface SheetAgentControlsContentProps {
   onSetFeature?: (featureId: string, value: unknown) => void;
   onApplyAgentProfile?: (profileId: string) => void;
   modelPresets?: ModelPresetControls;
+  orchestrationConfig?: AgentOrchestrationConfiguration | null;
   onEditAgentProfiles?: () => void;
   onDropdownClose?: () => void;
   onModelSelectorOpen?: () => void;
@@ -913,6 +925,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     onSetFeature,
     onApplyAgentProfile,
     modelPresets,
+    orchestrationConfig,
     onEditAgentProfiles,
     onDropdownClose,
     onModelSelectorOpen,
@@ -1022,6 +1035,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       profiles={agentProfiles}
       onApplyProfile={onApplyAgentProfile}
       modelPresets={modelPresets}
+      orchestrationConfig={orchestrationConfig}
       onEditProfiles={onEditAgentProfiles}
       isLoading={isModelLoading}
       disabled={disabled}
@@ -1559,6 +1573,11 @@ export const AgentControls = memo(function AgentControls({
     [refreshSnapshot],
   );
 
+  const orchestrationConfig = useMemo(
+    () => readOrchestrationRuntimeInfo(agent?.rawRuntimeInfo)?.configuration ?? null,
+    [agent?.rawRuntimeInfo],
+  );
+
   if (!agent) {
     return null;
   }
@@ -1571,6 +1590,7 @@ export const AgentControls = memo(function AgentControls({
         modelSelectorProviders={agentModelSelectorProviders}
         selectedModelId={modelSelection.activeModelId ?? undefined}
         modelPresets={modelPresets}
+        orchestrationConfig={orchestrationConfig}
         onSelectModel={handleSelectModel}
         agentProfiles={agentProfiles}
         onApplyAgentProfile={agentProfiles?.applyProfile}

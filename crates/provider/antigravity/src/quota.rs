@@ -7,7 +7,60 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{AntigravityClient, PROVIDER, discovery, transport};
+use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::AgentSessionError;
+use tokio::io::AsyncReadExt;
+
+/// Fingerprint native account identity without exporting credentials or relying on a workspace name.
+pub(super) async fn identity(client: &AntigravityClient) -> Option<UsageIdentity> {
+    let home = client
+        .environment
+        .variable("HOME")
+        .or_else(|| client.environment.variable("USERPROFILE"))?;
+    let path = Path::new(&home).join(".gemini/antigravity-cli/antigravity-oauth-token");
+    let file = tokio::fs::File::open(path).await.ok()?;
+    let mut bytes = Vec::new();
+    file.take(64 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .ok()?;
+    if bytes.len() > 64 * 1024 {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    account_identity(&value)
+}
+
+fn account_identity(value: &Value) -> Option<UsageIdentity> {
+    let email = value["id_token_email"]
+        .as_str()
+        .filter(|email| !email.is_empty() && email.len() <= 512)?;
+    let method = value["auth_method"]
+        .as_str()
+        .filter(|method| !method.is_empty() && method.len() <= 128)?;
+    if !value["token"].is_object() {
+        return None;
+    }
+    let material = serde_json::to_vec(&(method, email)).ok()?;
+    Some(UsageIdentity::from_native(PROVIDER, &material))
+}
+
+/// Bind a lazy quota read to the same native account and effective launch environment.
+pub(super) async fn prepare<'a>(client: &'a AntigravityClient, cwd: &str) -> PreparedUsage<'a> {
+    let prepared_identity = identity(client).await;
+    let expected = prepared_identity.clone();
+    let cwd = cwd.to_owned();
+    PreparedUsage {
+        identity: prepared_identity,
+        report: Box::pin(async move {
+            let report = read(client, Path::new(&cwd)).await?;
+            if identity(client).await != expected {
+                return Err(AgentSessionError::Failed);
+            }
+            Ok(report)
+        }),
+    }
+}
 
 /// Read quotas with the client's native launch environment and the supplied working directory.
 ///
@@ -45,25 +98,31 @@ fn project(response: &Value) -> Result<Value, AgentSessionError> {
         .ok_or(AgentSessionError::Failed)?;
     let mut ids = BTreeSet::new();
     let mut windows = Vec::new();
+    let mut pools = Vec::new();
     for group in groups {
         let name = text(&group["name"])?;
         let buckets = group["buckets"]
             .as_array()
             .filter(|buckets| buckets.len() <= 512 - windows.len())
             .ok_or(AgentSessionError::Failed)?;
+        let mut window_ids = Vec::new();
         for bucket in buckets {
             let id = text(&bucket["id"])?;
             if !ids.insert(id) {
                 return Err(AgentSessionError::Failed);
             }
-            windows.push(window(name, id, bucket)?);
+            let projected = window(name, id, bucket)?;
+            window_ids.push(id);
+            windows.push(projected);
         }
+        pools.push(json!({"id":name,"label":name,"modelIds":[],
+            "mappingSource":null,"windowIds":window_ids}));
     }
     let empty = windows.is_empty();
     let mut report = json!({
         "providerId":PROVIDER,"displayName":"Antigravity",
         "status":if empty {"unavailable"} else {"available"},
-        "planLabel":null,"windows":windows,"balances":[],"details":[],"error":null,
+        "planLabel":null,"windows":windows,"pools":pools,"balances":[],"details":[],"error":null,
         "sourceLabel":"Antigravity CLI /usage",
         "fetchedAt":chrono::Utc::now().to_rfc3339(),"nextRefreshAt":null
     });

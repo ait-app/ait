@@ -189,6 +189,41 @@ impl ExecutionState {
             .map_err(Into::into)
     }
 
+    /// Read one target's account quota without substituting the host login for a live session.
+    pub(super) async fn usage_get(&self, params: Value) -> Result<Value, ErrorCode> {
+        only(&params, &["providerId", "model", "cwd", "agentId"])?;
+        for key in ["providerId", "model", "cwd", "agentId"] {
+            if let Some(value) = params.get(key)
+                && !value.as_str().is_some_and(|value| {
+                    !value.trim().is_empty()
+                        && value.len() <= 4096
+                        && !value.chars().any(char::is_control)
+                })
+            {
+                return Err(ErrorCode::InvalidMessage);
+            }
+        }
+        let provider = params["providerId"]
+            .as_str()
+            .ok_or(ErrorCode::InvalidMessage)?;
+        let agent = params["agentId"]
+            .as_str()
+            .map(|id| self.resolve(id))
+            .transpose()?;
+        if let Some(id) = &agent {
+            self.active_workspace(id)?;
+        }
+        self.manager
+            .usage_for_delegation(
+                provider,
+                params["model"].as_str(),
+                params["cwd"].as_str(),
+                agent.as_deref(),
+            )
+            .await
+            .map_err(Into::into)
+    }
+
     /// Summarize this host's usage ledger for a validated `provider.usage.ledger` request.
     /// # Errors
     /// Rejects malformed or out-of-bounds queries as invalid; maps ledger read failures.
@@ -225,9 +260,15 @@ impl ExecutionState {
         let request: PermissionRequest = decode(params)?;
         let id = self.resolve(&request.agent_id)?;
         self.active_workspace(&id)?;
-        self.manager
-            .permission(&id, &request.request_id, &request.response)
-            .await?;
+        if let Some(requester) = &request.requesting_agent_id {
+            self.manager
+                .child_permission(&id, requester, &request.request_id, &request.response)
+                .await?;
+        } else {
+            self.manager
+                .permission(&id, &request.request_id, &request.response)
+                .await?;
+        }
         Ok(json!({"agentId":id,"requestId":request.request_id,"resolution":request.response}))
     }
 
@@ -282,9 +323,16 @@ impl ExecutionState {
         let result = self.manager.configure(&id, &patch).await;
         let notice = (result.is_ok() && self.manager.active_turn(&id).is_some())
             .then(|| json!({"type":"warning","message":"Configuration applies next turn"}));
-        Ok(
-            json!({"agentId":id,"accepted":result.is_ok(),"error":result.err().map(|error|error.to_string()),"notice":notice}),
-        )
+        let configured_mode = self
+            .registry
+            .get(&id)
+            .ok()
+            .flatten()
+            .and_then(|record| record.config.and_then(|config| config.mode_id));
+        Ok(json!({"agentId":id,"accepted":result.is_ok(),
+                "appliesTo":result.is_ok().then_some("next_turn"),
+                "configuredModeId":configured_mode,"nativeModeId":self.manager.native_mode_id(&id),
+                "error":result.err().map(|error|error.to_string()),"notice":notice}))
     }
 
     pub(super) async fn commands(

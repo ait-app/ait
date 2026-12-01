@@ -1,4 +1,8 @@
 import { VoiceTimelineEntry } from "@/components/voice-timeline-entry";
+import {
+  formatOrchestrationPhaseFact,
+  readOrchestrationRuntimeInfo,
+} from "@/agent-controls/orchestration";
 import { PermissionRequestCard } from "@/components/permission-request-card";
 import { useRetainedPermissions } from "./use-retained-permissions";
 import { ChatFind, ChatFindExpansion } from "@/agent-stream/chat-find";
@@ -69,6 +73,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
+import { useShallow } from "zustand/shallow";
 import {
   type BottomAnchorLocalRequest,
   type BottomAnchorRouteRequest,
@@ -828,7 +833,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             return renderToolCallItem(layoutItem, item);
 
           case "notification":
-            return <Notification level={item.level} message={item.message} />;
+            return (
+              <Notification level={item.level} message={item.message} metadata={item.metadata} />
+            );
 
           case "todo_list":
             return <TodoListCard items={item.items} activity={item.activity} />;
@@ -877,7 +884,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const permissionRequests = useMemo(
       () =>
         Array.from(pendingPermissions.values())
-          .filter((perm) => perm.agentId === agentId)
+          .filter(
+            (perm) =>
+              perm.agentId === agentId &&
+              (!perm.request.requestingAgentId || perm.request.requestingAgentId === agentId),
+          )
           .map((perm) => perm.request),
       [pendingPermissions, agentId],
     );
@@ -900,12 +911,46 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         }),
       [client, pendingPermissionItems],
     );
+    const rawRuntimeInfo = useSessionStore((state) => {
+      const session = serverId ? state.sessions[serverId] : undefined;
+      const current = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+      return current?.runtimeInfo ?? null;
+    });
+    const orchestration = useMemo(
+      () => readOrchestrationRuntimeInfo(rawRuntimeInfo),
+      [rawRuntimeInfo],
+    );
+    const orchestrationSelection = useSessionStore(
+      useShallow((state) => {
+        const session = serverId ? state.sessions[serverId] : undefined;
+        const current = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+        return current
+          ? {
+              provider: current.provider,
+              configuredModelId: current.model,
+              runtimeModelId: current.runtimeInfo?.model ?? null,
+            }
+          : undefined;
+      }),
+    );
+    const isHostDisconnected = useSessionStore(
+      (state) => Boolean(serverId) && state.sessions[serverId!]?.client?.isConnected === false,
+    );
+    const orchestrationPhaseLabel = useMemo(
+      () =>
+        formatOrchestrationPhaseFact(orchestration, t, {
+          disconnected: isHostDisconnected,
+          selection: orchestrationSelection,
+        }),
+      [isHostDisconnected, orchestration, orchestrationSelection, t],
+    );
     const turnFooterNode = useMemo(
       () =>
-        isTurnActive || bottomTurnFooterHost ? (
+        isTurnActive || bottomTurnFooterHost || orchestrationPhaseLabel ? (
           <TurnFooter
             isRunning={isTurnActive}
             inFlightTurnStartedAt={baseRenderModel.turnTiming.runningStartedAt}
+            orchestrationPhaseLabel={orchestrationPhaseLabel}
             host={bottomTurnFooterHost}
             strategy={streamRenderStrategy}
             supportsTimelineCursor={supportsAgentForkContextCursor}
@@ -919,6 +964,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         readOnly,
         isTurnActive,
         baseRenderModel.turnTiming.runningStartedAt,
+        orchestrationPhaseLabel,
         bottomTurnFooterHost,
         streamRenderStrategy,
         supportsAgentForkContextCursor,

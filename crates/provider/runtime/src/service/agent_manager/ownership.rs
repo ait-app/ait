@@ -48,6 +48,21 @@ struct ControlSnapshot {
     features: Value,
 }
 
+#[derive(Clone, PartialEq)]
+struct ChildApprovalSnapshot {
+    provider: String,
+    source: domain::agent_runtime::observation::ObservedAgent,
+    permissions: Vec<Value>,
+}
+
+impl std::fmt::Debug for ChildApprovalSnapshot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ChildApprovalSnapshot")
+            .finish_non_exhaustive()
+    }
+}
+
 impl std::fmt::Debug for ControlSnapshot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -71,6 +86,7 @@ pub(crate) struct Owners {
     routes: Arc<Mutex<Routes>>,
     observations: Arc<Mutex<BTreeMap<String, watch::Sender<Value>>>>,
     controls: Arc<Mutex<BTreeMap<String, ControlSnapshot>>>,
+    child_approvals: Arc<Mutex<BTreeMap<String, BTreeMap<String, ChildApprovalSnapshot>>>>,
     barriers: Arc<Mutex<BTreeMap<String, Vec<CancellationToken>>>>,
     retirements: Arc<Mutex<BTreeMap<String, PendingRetirement>>>,
     retired: Arc<Notify>,
@@ -109,6 +125,62 @@ pub(crate) struct Owner {
 }
 
 impl Owners {
+    /// Publish verified approvals from one live owner for independent observed-Agent reads.
+    /// Empty entries revoke that owner's previous projection; no native authority is cached.
+    pub(crate) fn publish_child_permissions(
+        &self,
+        owner: &str,
+        entries: Vec<(PersistedAgentRuntimeRecord, Vec<Value>)>,
+    ) {
+        let next = entries
+            .into_iter()
+            .filter_map(|(record, permissions)| {
+                let source = record.observation?;
+                (source.root_agent_id == owner && !permissions.is_empty()).then_some((
+                    record.id,
+                    ChildApprovalSnapshot {
+                        provider: record.provider,
+                        source,
+                        permissions,
+                    },
+                ))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let mut approvals = self
+            .child_approvals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = if next.is_empty() {
+            approvals.remove(owner).is_some()
+        } else if approvals.get(owner) == Some(&next) {
+            false
+        } else {
+            approvals.insert(owner.to_owned(), next);
+            true
+        };
+        drop(approvals);
+        if changed && let Some(changes) = &self.changes {
+            changes.notify();
+        }
+    }
+
+    /// Read only the exact child binding that the original live owner last published.
+    /// Callers also validate current ancestry; responses always recheck the writer's pending ID.
+    pub(crate) fn child_permissions(&self, record: &PersistedAgentRuntimeRecord) -> Vec<Value> {
+        let Some(source) = &record.observation else {
+            return Vec::new();
+        };
+        let approvals = self
+            .child_approvals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        approvals
+            .get(&source.root_agent_id)
+            .and_then(|children| children.get(&record.id))
+            .filter(|entry| entry.provider == record.provider && &entry.source == source)
+            .map_or_else(Vec::new, |entry| entry.permissions.clone())
+    }
+
     /// Retain the owner's safe control projection with its exact configuration and runtime facts.
     /// Configuration is private in-memory state and never added to a response or event.
     pub(crate) fn publish_controls(&self, record: &PersistedAgentRuntimeRecord, snapshot: &Value) {
@@ -294,6 +366,10 @@ impl Owners {
             routes.agents.retain(|id, owner| {
                 if owner == lane {
                     controls.remove(id);
+                    self.child_approvals
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(id);
                     false
                 } else {
                     true
@@ -310,6 +386,10 @@ impl Owners {
 
     /// Drop the cached controls and unobserved completion snapshot of a deleted Agent.
     pub(crate) fn forget(&self, id: &str) {
+        self.child_approvals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(id);
         self.controls
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -503,6 +583,7 @@ impl Owner {
     }
     /// Fence observations before publishing a newly registered native writer.
     pub(super) fn admitting(&self, id: &str) -> Result<(), ErrorCode> {
+        self.shared.publish_child_permissions(id, Vec::new());
         let mut observations = self
             .shared
             .observations

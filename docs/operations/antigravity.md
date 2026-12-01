@@ -1,7 +1,8 @@
 # Antigravity CLI
 
 Ait 的 `antigravity` Provider 使用 Google 官方 AGY CLI，主会话通过官方 ACP（`agy acp`）运行，
-支持 ACP 的旧版也可使用，推荐 **AGY 1.5.15 或更新版本**以获得后台任务、子代理与取消收尾修复。
+支持 ACP 的旧版也可使用，推荐 **AGY 1.5.16 或更新版本**以获得原生子代理审批转发，
+以及 1.5.15 已提供的后台任务、子代理与取消收尾修复。
 仅安装 Antigravity IDE 不足以启动这个 Provider。
 
 ## 安装与登录
@@ -87,6 +88,12 @@ AGY 本地规则已经允许或拒绝的操作继续由 AGY 自行处理。
 取消、关闭、会话故障或轮次结束会撤回未决审批，过期选择不能用于后续工具调用。
 无人值守 Bot 仍由 runtime 拒绝交互审批，不等待用户。
 权限边界见 [ADR-325](../decisions/providers/adr-325-antigravity-interactive-permissions.md)。
+
+AGY 1.5.15 在原生子代理需要工具审批或提问时，可能停在等待状态而不向父 ACP 客户端转发请求。
+这是原生 CLI 的转发缺陷，不代表登录失效。1.5.16 已修复，见
+[官方更新记录](https://antigravity.google/docs/changelog.md)。升级后新建会话会启动新版进程；
+已有会话需在旧原生进程关闭后恢复，单纯关闭聊天界面再打开不保证重启原生进程。
+已运行的旧进程不会随二进制替换自动升级。不要将切换 Full Access 当作修复。
 
 在沙箱化 Worktree（`sandbox: worktree_writes`）中，交互会话进程（含取消或切换配置后的重连）受外层
 Seatbelt / `bubblewrap` 写入隔离约束：允许写入当前 worktree、Git 目录及 `~/.gemini/antigravity-cli`，

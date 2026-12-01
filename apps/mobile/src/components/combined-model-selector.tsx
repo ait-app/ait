@@ -3,7 +3,7 @@ import { Pressable, Text, View, type PressableStateCallbackType } from "react-na
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { ModelPresetControls } from "@/agent-controls/model-presets";
-import type { AgentProvider } from "@ait/protocol/agent-types";
+import type { AgentOrchestrationConfiguration, AgentProvider } from "@ait/protocol/agent-types";
 import type { AgentProfilePicker } from "@/agent-profiles";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -30,6 +30,7 @@ interface CombinedModelSelectorProps {
   profiles?: AgentProfilePicker | null;
   onApplyProfile?: (profileId: string) => void;
   modelPresets?: ModelPresetControls;
+  orchestrationConfig?: AgentOrchestrationConfiguration | null;
   onEditProfiles?: () => void;
   renderTrigger?: (input: {
     selectedModelLabel: string;
@@ -71,6 +72,7 @@ export function CombinedModelSelector({
   profiles = null,
   onApplyProfile,
   modelPresets,
+  orchestrationConfig,
   onEditProfiles,
   renderTrigger,
   onOpen,
@@ -196,6 +198,7 @@ export function CombinedModelSelector({
       onSelect={handleSelect}
       onApplyProfile={handleApplyProfile}
       modelPresets={presetControls}
+      orchestrationConfig={orchestrationConfig}
       onEditProfiles={onEditProfiles ? handleEditProfiles : undefined}
       onRetryProvider={onRetryProvider}
       isRetryingProvider={isRetryingProvider}

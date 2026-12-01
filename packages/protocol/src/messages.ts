@@ -287,10 +287,13 @@ import type {
   AgentCapabilityFlags,
   AgentModelDefinition,
   AgentMode,
+  AgentNotificationMetadata,
+  AgentOrchestrationRuntimeInfo,
   AgentPermissionRequest,
   AgentPermissionResponse,
   AgentPersistenceHandle,
   ProviderStatus,
+  AgentRuntimeExtra,
   AgentRuntimeInfo,
   AgentTimelineItem,
   AgentProviderNotice,
@@ -474,6 +477,9 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
     supportsRewindFiles: z.boolean().optional().default(false),
     // COMPAT(rewind): added in v0.1.X, drop when floor >= v0.1.X.
     supportsRewindBoth: z.boolean().optional().default(false),
+    supportsChildGuide: z.boolean().optional(),
+    supportsChildStop: z.boolean().optional(),
+    supportsDescendantControls: z.boolean().optional(),
   })
   .catchall(z.boolean());
 
@@ -590,6 +596,8 @@ export const AgentPermissionRequestPayloadSchema: z.ZodType<AgentPermissionReque
     suggestions: z.array(AgentPermissionUpdateSchema).optional(),
     actions: z.array(AgentPermissionActionSchema).optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    ownerAgentId: z.string().min(1).optional(),
+    requestingAgentId: z.string().min(1).optional(),
   });
 
 const UnknownValueSchema = z.union([
@@ -826,6 +834,39 @@ const AgentTaskItemPayloadSchema = z.object({
   group: z.object({ id: z.string(), title: z.string() }).optional(),
 });
 
+export const AgentOrchestrationModelFactSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1).optional(),
+});
+
+export const AgentOrchestrationExecutionFactSchema = z.object({
+  id: z.string().min(1),
+  role: z.enum(["planner", "executor"]).nullable(),
+  model: AgentOrchestrationModelFactSchema.optional(),
+  observedAt: z.string().min(1),
+  state: z.enum(["current", "unknown"]),
+});
+
+export const AgentOrchestrationConfigurationSchema = z.object({
+  planner: AgentOrchestrationModelFactSchema.optional(),
+  executor: AgentOrchestrationModelFactSchema.optional(),
+  access: z.literal("readonly"),
+});
+
+export const AgentOrchestrationRuntimeInfoSchema: z.ZodType<AgentOrchestrationRuntimeInfo> =
+  z.object({
+    execution: AgentOrchestrationExecutionFactSchema,
+    configuration: AgentOrchestrationConfigurationSchema.optional(),
+  });
+
+const AgentNotificationMetadataSchema: z.ZodType<AgentNotificationMetadata> = z
+  .object({
+    orchestrationExecutionId: z.string().min(1).optional(),
+    role: z.enum(["planner", "executor"]).nullable().optional(),
+    model: AgentOrchestrationModelFactSchema.optional(),
+  })
+  .catchall(z.unknown());
+
 // zod-aot 0.20.4 miscompiles this as a nested discriminated union by omitting
 // the inner tool_call branch from the generated outer dispatch.
 export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknown> = z.union([
@@ -861,6 +902,9 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     type: z.literal("notification"),
     level: z.enum(["info", "warning", "error"]),
     message: z.string(),
+    metadata: AgentNotificationMetadataSchema.nullable()
+      .transform((value) => value ?? undefined)
+      .optional(),
   }),
   CompactionTimelineItemPayloadSchema,
   z.object({
@@ -970,15 +1014,19 @@ const AgentPersistenceHandleSchema: z.ZodType<AgentPersistenceHandle | null> = z
   })
   .nullable();
 
+const AgentRuntimeExtraSchema: z.ZodType<AgentRuntimeExtra> = z
+  .object({
+    orchestration: AgentOrchestrationRuntimeInfoSchema.optional(),
+  })
+  .catchall(z.unknown());
+
 const AgentRuntimeInfoSchema: z.ZodType<AgentRuntimeInfo> = z.object({
   provider: AgentProviderSchema,
   sessionId: z.string().nullable(),
   model: z.string().nullable().optional(),
   thinkingOptionId: z.string().nullable().optional(),
   modeId: z.string().nullable().optional(),
-  extra: z
-    .record(z.string(), z.unknown())
-    .nullable()
+  extra: AgentRuntimeExtraSchema.nullable()
     .transform((value) => value ?? undefined)
     .optional(),
 });
@@ -1996,6 +2044,15 @@ export const ProviderUsageListRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+export const ProviderUsageGetRequestMessageSchema = z.object({
+  type: z.literal("provider.usage.get.request"),
+  providerId: z.string().min(1).max(4096),
+  model: z.string().min(1).max(4096).optional(),
+  cwd: z.string().min(1).max(4096).optional(),
+  agentId: z.string().min(1).max(4096).optional(),
+  requestId: z.string(),
+});
+
 export const UsageLedgerGroupSchema = z.enum(["provider", "model", "source", "outcome", "day"]);
 
 // `from` is inclusive and `to` exclusive, both Unix ms (UTC). The host rejects an empty or
@@ -2174,6 +2231,13 @@ const AgentActionResponsePayloadSchema = z.object({
   notice: AgentProviderNoticeSchema.nullable().optional(),
 });
 
+/** Desired configuration is applied on the next turn; native mode is the live writer's report. */
+export const AgentConfigSetResultSchema = AgentActionResponsePayloadSchema.extend({
+  appliesTo: z.literal("next_turn").nullable().optional(),
+  configuredModeId: z.string().nullable().optional(),
+  nativeModeId: z.string().nullable().optional(),
+});
+
 export const SelectAgentModelPresetRequestSchema = z.object({
   type: z.literal("agent.model_preset.select.request"),
   agentId: z.string(),
@@ -2207,7 +2271,7 @@ export const AgentModelPresetContextResponseSchema = z.object({
 
 export const SetAgentModeResponseMessageSchema = z.object({
   type: z.literal("agent.mode.set.response"),
-  payload: AgentActionResponsePayloadSchema,
+  payload: AgentConfigSetResultSchema,
 });
 
 export const SetAgentModelRequestMessageSchema = z.object({
@@ -2219,7 +2283,7 @@ export const SetAgentModelRequestMessageSchema = z.object({
 
 export const SetAgentModelResponseMessageSchema = z.object({
   type: z.literal("agent.model.set.response"),
-  payload: AgentActionResponsePayloadSchema,
+  payload: AgentConfigSetResultSchema,
 });
 
 export const SetAgentThinkingRequestMessageSchema = z.object({
@@ -2231,7 +2295,7 @@ export const SetAgentThinkingRequestMessageSchema = z.object({
 
 export const SetAgentThinkingResponseMessageSchema = z.object({
   type: z.literal("agent.thinking.set.response"),
-  payload: AgentActionResponsePayloadSchema,
+  payload: AgentConfigSetResultSchema,
 });
 
 export const SetAgentFeatureRequestMessageSchema = z.object({
@@ -2244,7 +2308,7 @@ export const SetAgentFeatureRequestMessageSchema = z.object({
 
 export const SetAgentFeatureResponseMessageSchema = z.object({
   type: z.literal("agent.feature.set.response"),
-  payload: AgentActionResponsePayloadSchema,
+  payload: AgentConfigSetResultSchema,
 });
 
 /**
@@ -2276,7 +2340,7 @@ export const AgentConfigApplyRequestMessageSchema = z.object({
 
 export const AgentConfigApplyResponseMessageSchema = z.object({
   type: z.literal("agent.config.apply.response"),
-  payload: AgentActionResponsePayloadSchema,
+  payload: AgentConfigSetResultSchema,
 });
 
 export const AgentDetachRequestMessageSchema = z.object({
@@ -2430,6 +2494,7 @@ export const AgentPermissionResponseMessageSchema = z.object({
   agentId: z.string(),
   requestId: z.string(),
   response: AgentPermissionResponseSchema,
+  requestingAgentId: z.string().min(1).optional(),
 });
 
 const CheckoutErrorCodeSchema = z.enum([
@@ -3495,6 +3560,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ProviderPresetsSaveRequestMessageSchema,
   ProviderPresetsDeleteRequestMessageSchema,
   ProviderUsageListRequestMessageSchema,
+  ProviderUsageGetRequestMessageSchema,
   ProviderUsageLedgerRequestMessageSchema,
   ResumeAgentRequestMessageSchema,
   ImportAgentRequestMessageSchema,
@@ -6778,6 +6844,63 @@ export const ProviderUsageListResponseMessageSchema = z.object({
   }),
 });
 
+// Native quota percentages are separate from the local token ledger. Unknown absolute totals,
+// account health and model-to-pool mappings remain explicit through protocol validation.
+const ProviderQuotaHealthSchema = z.enum(["available", "limited", "unknown"]);
+export const ProviderQuotaWindowSchema = z.object({
+  id: z.string().nullable(),
+  label: z.string().nullable(),
+  unit: z.enum(["percent", "unknown"]),
+  total: z.literal(100).nullable(),
+  absoluteTotal: z.null(),
+  remaining: z.number().min(0).max(100).nullable(),
+  resetsAt: z.string().nullable(),
+  consumptionRate: z.object({
+    perHour: z.number().nonnegative().nullable(),
+    unit: z.literal("percentage_points"),
+    sampledFrom: z.string().nullable(),
+    sampledTo: z.string().nullable(),
+  }),
+});
+
+export const ProviderQuotaPoolSchema = z.object({
+  id: z.string(),
+  label: z.string().nullable(),
+  modelIds: z.array(z.string()),
+  mappingSource: z.string().nullable(),
+  health: ProviderQuotaHealthSchema,
+  windows: z.array(ProviderQuotaWindowSchema),
+});
+
+export const ProviderUsageGetResultSchema = z.object({
+  provider: z.string(),
+  model: z.string().nullable(),
+  cwd: z.string(),
+  scope: z.enum(["workspace", "live_agent"]),
+  mapping: z.object({
+    status: z.enum(["known", "unknown"]),
+    poolIds: z.array(z.string()),
+    source: z.string().nullable(),
+  }),
+  health: z.object({
+    status: z.enum(["available", "limited", "error", "unknown"]),
+    reason: z.string().nullable(),
+  }),
+  fetchedAt: z.string().nullable(),
+  freshness: z.object({
+    status: z.enum(["fresh", "stale", "unknown"]),
+    ageSeconds: z.number().int().nonnegative().nullable(),
+    nextRefreshAt: z.string().nullable(),
+  }),
+  pools: z.array(ProviderQuotaPoolSchema),
+  unmappedWindows: z.array(ProviderQuotaWindowSchema),
+});
+
+export const ProviderUsageGetResponseMessageSchema = z.object({
+  type: z.literal("provider.usage.get.response"),
+  payload: ProviderUsageGetResultSchema.extend({ requestId: z.string() }),
+});
+
 // Only grouped dimensions are present. `source` and `outcome` stay open strings so a newer host
 // can add values without failing older clients.
 export const UsageLedgerKeySchema = z.object({
@@ -7256,6 +7379,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ProviderPresetsSaveResponseMessageSchema,
   ProviderPresetsDeleteResponseMessageSchema,
   ProviderUsageListResponseMessageSchema,
+  ProviderUsageGetResponseMessageSchema,
   ProviderUsageLedgerResponseMessageSchema,
   ListCommandsResponseSchema,
   ListCommandsV2ResponseSchema,
@@ -7363,6 +7487,11 @@ export type ProviderUsage = z.infer<typeof ProviderUsageSchema>;
 export type ProviderUsageListResponseMessage = z.infer<
   typeof ProviderUsageListResponseMessageSchema
 >;
+export type ProviderUsageGetRequestMessage = z.infer<typeof ProviderUsageGetRequestMessageSchema>;
+export type ProviderUsageGetResponseMessage = z.infer<typeof ProviderUsageGetResponseMessageSchema>;
+export type ProviderUsageGetResult = z.infer<typeof ProviderUsageGetResultSchema>;
+export type ProviderQuotaPool = z.infer<typeof ProviderQuotaPoolSchema>;
+export type ProviderQuotaWindow = z.infer<typeof ProviderQuotaWindowSchema>;
 export type UsageLedgerGroup = z.infer<typeof UsageLedgerGroupSchema>;
 export type ProviderUsageLedgerResponseMessage = z.infer<
   typeof ProviderUsageLedgerResponseMessageSchema

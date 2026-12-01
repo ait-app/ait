@@ -23,10 +23,20 @@ fn classifies_supported_old_and_unverified_release_strings() {
         assert!(!status.has_completion_fixes());
         assert!(status.upgrade_guidance().unwrap().contains("1.5.15"));
     }
-    for ok in ["1.5.15", "1.5.18\n", "1.6.0", "2.0.0"] {
+    for ok in ["1.5.16", "1.5.18\n", "1.6.0", "2.0.0"] {
         let status = classify(ok.as_bytes());
         assert_eq!(status, Status::Supported(ok.trim().to_owned()), "{ok}");
         assert!(status.has_completion_fixes());
         assert_eq!(status.upgrade_guidance(), None);
     }
+}
+
+#[test]
+fn completion_fix_does_not_claim_child_approval_support() {
+    let status = classify(b"1.5.15");
+    assert!(status.has_completion_fixes());
+    let guidance = status.upgrade_guidance().unwrap();
+    assert!(guidance.contains("1.5.16"));
+    assert!(guidance.contains("new session"));
+    assert!(guidance.contains("approval"));
 }

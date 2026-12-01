@@ -20,7 +20,8 @@ import {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { AlertTriangle, Check, ChevronRight, Pencil, Search, Settings } from "lucide-react-native";
-import type { AgentProvider } from "@ait/protocol/agent-types";
+import type { AgentOrchestrationConfiguration, AgentProvider } from "@ait/protocol/agent-types";
+import { buildOrchestrationConfigRows } from "@/agent-controls/orchestration";
 import {
   AgentProfileGlyph,
   type AgentProfilePicker,
@@ -179,6 +180,8 @@ interface ModelBrowserProps {
   rootBrowseContent?: React.ReactNode;
   /** Hide the pinned Profiles section while still using rows for model matching. */
   showProfilesSection?: boolean;
+  /** Readonly planner/executor configuration reported by the host; absent means never guess. */
+  orchestrationConfig?: AgentOrchestrationConfiguration | null;
 }
 
 type ProviderGlyphTone = "muted" | "foreground";
@@ -943,6 +946,42 @@ function ModelSearchEmptyState() {
   );
 }
 
+function OrchestrationConfigSection({
+  configuration,
+}: {
+  configuration: AgentOrchestrationConfiguration;
+}) {
+  const { t } = useTranslation();
+  const rows = buildOrchestrationConfigRows(configuration, t);
+  if (rows.length === 0) return null;
+  return (
+    <View style={styles.orchestrationSection} testID="model-selector-orchestration-config">
+      <View style={styles.separator} />
+      <View style={styles.sectionHeading}>
+        <Text style={styles.sectionHeadingText}>
+          {t("modelSelector.orchestrationConfigHeading")}
+        </Text>
+      </View>
+      {rows.map((row) => (
+        <View
+          key={row.role}
+          style={styles.orchestrationRow}
+          accessible
+          accessibilityRole="text"
+          testID={`model-selector-orchestration-${row.role}`}
+        >
+          <Text style={styles.orchestrationRoleLabel} numberOfLines={1}>
+            {row.label}
+          </Text>
+          <Text style={styles.orchestrationRoleValue} numberOfLines={1}>
+            {row.value}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function ProviderModelBrowserContent({
   serverId,
   view,
@@ -956,6 +995,7 @@ function ProviderModelBrowserContent({
   modelPresets,
   onEditProfiles,
   showProfilesSection = true,
+  orchestrationConfig,
   onRetryProvider,
   isRetryingProvider,
   scrolling,
@@ -972,6 +1012,7 @@ function ProviderModelBrowserContent({
   modelPresets?: ModelPresetControls;
   onEditProfiles?: () => void;
   showProfilesSection?: boolean;
+  orchestrationConfig?: AgentOrchestrationConfiguration | null;
   onRetryProvider?: (provider: AgentProvider) => void;
   isRetryingProvider: boolean;
   scrolling: "sheet" | "independent";
@@ -1086,8 +1127,17 @@ function ProviderModelBrowserContent({
       {modelRowsHeading}
     </>
   );
+  const orchestrationFooter =
+    normalizedQuery.length === 0 && view.providerId === selectedProvider && orchestrationConfig ? (
+      <OrchestrationConfigSection configuration={orchestrationConfig} />
+    ) : undefined;
   if (visibleRows.length === 0) {
-    return <View>{header}</View>;
+    return (
+      <View>
+        {header}
+        {orchestrationFooter}
+      </View>
+    );
   }
   return (
     <ModelRowList
@@ -1103,6 +1153,7 @@ function ProviderModelBrowserContent({
       }
       onSelect={onSelect}
       header={header}
+      footer={orchestrationFooter}
       scrolling={scrolling}
     />
   );
@@ -1120,6 +1171,7 @@ export function ModelBrowser({
   searchAllOnFocus = false,
   rootBrowseContent,
   showProfilesSection = true,
+  orchestrationConfig,
 }: ModelBrowserProps) {
   const {
     serverId,
@@ -1174,6 +1226,7 @@ export function ModelBrowser({
         modelPresets={modelPresets}
         onEditProfiles={onEditProfiles}
         showProfilesSection={showProfilesSection}
+        orchestrationConfig={orchestrationConfig}
         onRetryProvider={onRetryProvider}
         isRetryingProvider={isRetryingProvider}
         scrolling={scrolling}
@@ -1420,5 +1473,28 @@ const styles = StyleSheet.create((theme) => ({
   },
   providerIconForeground: {
     color: theme.colors.foreground,
+  },
+  orchestrationSection: {
+    paddingTop: theme.spacing[1],
+  },
+  orchestrationRow: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[1.5],
+  },
+  orchestrationRoleLabel: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+    flexShrink: 0,
+  },
+  orchestrationRoleValue: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+    flexShrink: 1,
+    textAlign: "right",
   },
 }));

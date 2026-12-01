@@ -20,6 +20,7 @@ mod support;
 mod terminals;
 mod tickets;
 mod transport;
+mod updates;
 
 use support::{BOT_SESSION, Scoped, codex_modes, rejected, structured, succeeded};
 

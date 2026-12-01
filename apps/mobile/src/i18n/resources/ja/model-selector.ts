@@ -24,4 +24,5 @@ export const modelSelector = {
   searchAllPlaceholder: "すべてのモデルを検索...",
   searchPlaceholder: "モデルを検索...",
   openProviderSettings: "{{provider}}の設定を開く",
+  orchestrationConfigHeading: "オーケストレーター · AGY 設定",
 };

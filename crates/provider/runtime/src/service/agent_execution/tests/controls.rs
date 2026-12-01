@@ -1,6 +1,118 @@
 use super::*;
 
 #[tokio::test]
+async fn child_configuration_receipts_separate_next_turn_selection_from_native_mode() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let parent = create(&execution, &fixture).await;
+    let child = execution
+        .execute(
+            "agent.create.request",
+            json!({
+                "callerAgentId":parent["agentId"],
+                "config":{"provider":"codex","cwd":fixture.cwd,"modeId":"auto"}
+            }),
+        )
+        .await
+        .unwrap();
+    let id = child["agentId"].as_str().unwrap();
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":id,"text":"hang"}),
+        )
+        .await
+        .unwrap();
+    let selected = execution
+        .execute(
+            "agent.config.apply.request",
+            json!({
+                "agentId":id,"config":{"modeId":"full-access"}
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(selected["accepted"], true);
+    assert_eq!(selected["appliesTo"], "next_turn");
+    assert_eq!(selected["configuredModeId"], "full-access");
+    assert_eq!(selected["nativeModeId"], "auto");
+    let rejected = execution
+        .execute(
+            "agent.mode.set.request",
+            json!({
+                "agentId":id,"modeId":"invalid-native-mode"
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rejected["accepted"], false);
+    assert!(rejected["appliesTo"].is_null());
+    assert_eq!(rejected["configuredModeId"], "full-access");
+    assert_eq!(rejected["nativeModeId"], "auto");
+    let turns: Vec<_> = fixture
+        .requests()
+        .into_iter()
+        .filter(|request| request["method"] == "turn/start")
+        .collect();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0]["params"]["sandboxPolicy"]["type"],
+        "workspaceWrite"
+    );
+    execution
+        .execute("agent.cancel.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    execution
+        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":id,"text":"apply queued selection"}),
+        )
+        .await
+        .unwrap();
+    execution
+        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    let applied = execution
+        .execute("agent.get.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    assert_eq!(applied["agent"]["runtimeInfo"]["modeId"], "full-access");
+    let unchanged = execution
+        .execute("agent.get.request", json!({"agentId":parent["agentId"]}))
+        .await
+        .unwrap();
+    assert_ne!(unchanged["agent"]["currentModeId"], "full-access");
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn closed_agent_configuration_receipt_does_not_promote_historical_native_mode() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let created = create(&execution, &fixture).await;
+    let id = created["agentId"].as_str().unwrap();
+    execution.shutdown().await.unwrap();
+    let (restarted, _) = worker(&fixture);
+    let pending = restarted
+        .execute(
+            "agent.mode.set.request",
+            json!({"agentId":id,"modeId":"full-access"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending["appliesTo"], "next_turn");
+    assert_eq!(pending["configuredModeId"], "full-access");
+    assert!(pending["nativeModeId"].is_null());
+    restarted.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn controls_use_each_sessions_native_modes_and_preserve_static_fallback() {
     let fixture = Fixture::new();
     let (execution, registry) = worker(&fixture);

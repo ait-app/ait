@@ -56,12 +56,77 @@ function mayDriveParent(
 }
 
 /**
- * Guide and stop one observed native subagent through its parent's live managed writer.
+ * Resolve the live managed owner for an observed native child or nested descendant without
+ * starting a child writer. Nested targets are allowed only when the verified ancestry reaches
+ * the original managed root and that root explicitly declares `supportsDescendantControls`.
+ */
+function resolveControlOwnerId(
+  session:
+    | {
+        agents: Map<string, Agent>;
+        agentDetails: Map<string, Agent>;
+      }
+    | undefined,
+  childId: string,
+  observation: NonNullable<Agent["observation"]> | undefined,
+): string | null {
+  if (!session || !observation) return null;
+  const read = (id: string) => session.agents.get(id) ?? session.agentDetails.get(id);
+  const child = read(childId);
+  const directParentId = child?.parentAgentId ?? null;
+  const ownerId = observation.rootAgentId;
+  if (!directParentId || !ownerId) return null;
+
+  const owner = read(ownerId);
+  if (
+    !owner ||
+    owner.management === "observed" ||
+    owner.status === "closed" ||
+    Boolean(owner.archivedAt)
+  ) {
+    return null;
+  }
+
+  if (directParentId === ownerId) {
+    return ownerId;
+  }
+
+  // Only a managed owner declaring `supportsDescendantControls` may control nested descendants.
+  if (owner.capabilities.supportsDescendantControls !== true) {
+    return null;
+  }
+
+  const visited = new Set<string>([childId]);
+  let cursorId: string | null = directParentId;
+  while (cursorId) {
+    if (cursorId === ownerId) return ownerId;
+    if (visited.has(cursorId)) return null;
+    visited.add(cursorId);
+    const ancestor = read(cursorId);
+    const ancestorObs = ancestor?.observation;
+    if (
+      !ancestor ||
+      ancestor.archivedAt ||
+      ancestor.provider !== owner.provider ||
+      !ancestorObs ||
+      ancestorObs.rootAgentId !== ownerId ||
+      ancestorObs.health !== "current" ||
+      ancestorObs.status === "unknown"
+    ) {
+      return null;
+    }
+    cursorId = ancestor.parentAgentId ?? null;
+  }
+  return null;
+}
+
+/**
+ * Guide and stop one observed native subagent through its owning managed writer.
  *
- * Controls act on Ait identities only: the child stays a read-only observation, the parent's
+ * Controls act on Ait identities only: observed descendants stay read-only, the managed owner's
  * adapter resolves the native identity, and the typed receipt distinguishes acceptance from the
- * fact that nothing was running. A child that is nested under another observed subagent is not
- * offered control, because the owning writer is that intermediate parent, not this root.
+ * fact that nothing was running. Nested descendants are controllable only when the managed root
+ * explicitly declares `supportsDescendantControls` and the observed ancestry chain is current.
  */
 export function NativeSubagentControls({
   serverId,
@@ -82,14 +147,9 @@ export function NativeSubagentControls({
     (state) => state.sessions[serverId]?.serverInfo?.features?.subagentControls === true,
   );
   const observation = row.kind === "paseo" ? row.observation : undefined;
-  const parentAgentId = useSessionStore((state) => {
-    const session = state.sessions[serverId];
-    if (!observation) return null;
-    const child = session?.agents.get(row.id) ?? session?.agentDetails.get(row.id);
-    const direct = child?.parentAgentId ?? null;
-    // The root parent owns the writer; an intermediate observed parent has none.
-    return direct && direct === observation.rootAgentId ? direct : null;
-  });
+  const parentAgentId = useSessionStore((state) =>
+    resolveControlOwnerId(state.sessions[serverId], row.id, observation),
+  );
   const parent = useSessionStore((state): Agent | undefined =>
     parentAgentId
       ? (state.sessions[serverId]?.agents.get(parentAgentId) ??

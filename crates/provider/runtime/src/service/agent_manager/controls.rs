@@ -23,21 +23,35 @@ pub(super) fn replacement_pending(record: &PersistedAgentRuntimeRecord) -> bool 
 }
 
 impl AgentManager {
+    /// Last mode confirmed by this live writer, never the queued configuration selection.
+    pub(crate) fn native_mode_id(&self, id: &str) -> Option<&str> {
+        let agent = self.live.get(id).filter(|agent| agent.registered)?;
+        let info = agent.record.runtime_info.as_ref()?;
+        let handle = agent.record.persistence.as_ref()?;
+        (info.provider == agent.record.provider
+            && info.session_id.as_deref() == Some(handle.session_id.as_str()))
+        .then_some(info.mode_id.as_deref())
+        .flatten()
+    }
+
     pub(crate) fn recover_permissions(&self) -> Result<(), super::AgentManagerError> {
         use domain::agent_runtime::AgentAttentionReason;
         for record in self.registry.list().map_err(super::map_registry)? {
-            if !self.live.contains_key(&record.id)
+            let stale_child =
+                record.observation.is_some() && self.child_pending_permissions(&record).is_empty();
+            let stale_session = !self.live.contains_key(&record.id)
                 && self.clients.contains_key(&record.provider)
                 && record
                     .persistence
                     .as_ref()
                     .is_some_and(|handle| handle.provider == record.provider)
-                && record.attention_reason == Some(AgentAttentionReason::Permission)
                 && record.persistence.as_ref().is_none_or(|handle| {
                     self.clients
                         .get(&record.provider)
                         .is_none_or(|client| client.persisted_permissions(handle).is_empty())
-                })
+                });
+            if record.attention_reason == Some(AgentAttentionReason::Permission)
+                && (stale_child || stale_session)
             {
                 self.registry
                     .update(&record.id, &|current| {
@@ -61,6 +75,10 @@ impl AgentManager {
         snapshot: &mut Value,
     ) {
         if record.observation.is_some() {
+            snapshot["pendingPermissions"] = json!(self.child_pending_permissions(record));
+            if let Some(flags) = snapshot["capabilities"].as_object_mut() {
+                flags.remove("supportsDescendantControls");
+            }
             snapshot["providerUnavailable"] = json!(false);
             if record.last_status == domain::agent_runtime::AgentRuntimeStatus::Running {
                 if let Some(snapshot) = snapshot.as_object_mut() {
@@ -85,6 +103,12 @@ impl AgentManager {
                 .unwrap_or(&settings["availableModes"])
                 .clone();
             snapshot["features"] = settings["features"].clone();
+            if let (Some(target), Some(flags)) = (
+                snapshot["capabilities"].as_object_mut(),
+                settings["capabilities"].as_object(),
+            ) {
+                target.extend(flags.clone());
+            }
             if let Some(controls) = self.live.get(&record.id).and_then(|agent| {
                 agent
                     .session
@@ -92,19 +116,36 @@ impl AgentManager {
             }) {
                 snapshot["availableModes"] = controls["availableModes"].clone();
                 snapshot["features"] = controls["features"].clone();
-            }
-            if let (Some(target), Some(flags)) = (
-                snapshot["capabilities"].as_object_mut(),
-                settings["capabilities"].as_object(),
-            ) {
-                target.extend(flags.clone());
+                if let (Some(target), Some(flags)) = (
+                    snapshot["capabilities"].as_object_mut(),
+                    controls["capabilities"].as_object(),
+                ) {
+                    target.extend(flags.clone());
+                }
             }
         }
         for flag in crate::rpc::agent_runtime::CHILD_CONTROL_FLAGS {
             let enabled = !record.internal
-                && self.live.contains_key(&record.id)
+                && record.archived_at.is_none()
+                && self
+                    .live
+                    .get(&record.id)
+                    .is_some_and(|agent| agent.registered)
                 && snapshot["capabilities"][flag] == true;
             snapshot["capabilities"][flag] = json!(enabled);
+        }
+        // This is authority of the live owner, never a persisted or catalog capability.
+        if let Some(flags) = snapshot["capabilities"].as_object_mut() {
+            if !record.internal
+                && record.archived_at.is_none()
+                && self.live.get(&record.id).is_some_and(|agent| {
+                    agent.registered && agent.session.supports_descendant_controls()
+                })
+            {
+                flags.insert("supportsDescendantControls".to_owned(), json!(true));
+            } else {
+                flags.remove("supportsDescendantControls");
+            }
         }
         snapshot["pendingPermissions"] = json!(self.live.get(&record.id).map_or_else(
             || {
@@ -118,7 +159,7 @@ impl AgentManager {
                     })
                     .unwrap_or_default()
             },
-            |agent| agent.session.pending_permissions()
+            super::child_permissions::session_permissions
         ));
     }
 
@@ -262,7 +303,21 @@ impl AgentManager {
         if record.internal && record.owner.is_some() && response != &json!({"behavior":"deny"}) {
             return Err(ErrorCode::InvalidMessage);
         }
+        if self
+            .live
+            .get(id)
+            .is_some_and(|agent| !super::child_permissions::is_session_request(agent, request))
+        {
+            return Err(ErrorCode::InvalidMessage);
+        }
         self.resume(id).await.map_err(|_| ErrorCode::AgentIo)?;
+        if !self
+            .live
+            .get(id)
+            .is_some_and(|agent| super::child_permissions::is_session_request(agent, request))
+        {
+            return Err(ErrorCode::InvalidMessage);
+        }
         let follow_up = self
             .live
             .get(id)
@@ -296,7 +351,7 @@ impl AgentManager {
         }
         super::streaming::persist_handle(self.registry.as_ref(), id, agent)
             .map_err(|_| ErrorCode::AgentIo)?;
-        let empty = agent.session.pending_permissions().is_empty();
+        let empty = super::child_permissions::session_permissions(agent).is_empty();
         if empty {
             self.registry
                 .update(id, &|current| {
@@ -665,10 +720,10 @@ pub(super) fn publish_permission(
     registry: &dyn domain::agent_runtime::registry::AgentRuntimeRegistry,
     timeline: Option<&crate::storage::timeline::Timeline>,
     events: &model::session::SessionEvents,
-    agent: &super::LiveAgent,
+    record: &PersistedAgentRuntimeRecord,
     request: &Value,
 ) -> Result<(), super::AgentManagerError> {
-    let id = &agent.record.id;
+    let id = &record.id;
     let now = now_timestamp();
     registry
         .update(id, &|current| {
@@ -687,7 +742,7 @@ pub(super) fn publish_permission(
                 "agentId": id,
                 "event": {
                     "type": "permission_requested",
-                    "provider": agent.record.provider,
+                    "provider": record.provider,
                     "request": request
                 },
                 "timestamp": now
@@ -713,7 +768,7 @@ pub(super) fn resolve_permission(
     request: &str,
 ) -> Result<(), super::AgentManagerError> {
     let id = &agent.record.id;
-    if agent.session.pending_permissions().is_empty() {
+    if super::child_permissions::session_permissions(agent).is_empty() {
         registry
             .update(id, &|current| {
                 let mut next = current.clone();

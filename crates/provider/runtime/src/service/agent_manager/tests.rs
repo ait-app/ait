@@ -14,6 +14,7 @@ mod attention;
 mod auto_archive;
 mod bot_permissions;
 mod child_controls;
+mod child_permissions;
 mod delivery;
 mod environment;
 mod generated_titles;
@@ -135,6 +136,7 @@ enum CommandOwnership {
 enum ChildControlSupport {
     Unsupported,
     Supported,
+    Descendants,
 }
 
 #[derive(Debug)]
@@ -146,6 +148,7 @@ struct FakeState {
     available: bool,
     fail_info: bool,
     runtime_info: Option<StoredAgentRuntimeInfo>,
+    control_settings: Option<Value>,
     fail_close: bool,
     handle_session_id: String,
     create_calls: usize,
@@ -171,6 +174,8 @@ struct FakeState {
     out_of_band_calls: usize,
     out_of_band_result: Result<(), AgentSessionError>,
     permission_responses: Vec<(String, Value)>,
+    pending_permissions: Vec<Value>,
+    permission_requesters: BTreeMap<String, provider_core::ports::controls::PermissionRequester>,
     permission_result: Result<(), AgentSessionError>,
     during_resume: Option<MemoryRegistry>,
     interrupted_turns: InterruptedTurns,
@@ -195,6 +200,7 @@ impl Default for FakeState {
             available: true,
             fail_info: false,
             runtime_info: None,
+            control_settings: None,
             fail_close: false,
             handle_session_id: "native-1".to_owned(),
             create_calls: 0,
@@ -220,6 +226,8 @@ impl Default for FakeState {
             out_of_band_calls: 0,
             out_of_band_result: Ok(()),
             permission_responses: Vec::new(),
+            pending_permissions: Vec::new(),
+            permission_requesters: BTreeMap::new(),
             permission_result: Ok(()),
             during_resume: None,
             interrupted_turns: InterruptedTurns::Continue,
@@ -345,6 +353,14 @@ async fn unsupported_commands_are_distinct_from_rejected_requests_and_provider_f
 
 #[async_trait::async_trait]
 impl AgentSession for FakeSession {
+    fn control_settings(&self, _config: &StoredAgentConfig) -> Option<Value> {
+        self.0.lock().expect("state").control_settings.clone()
+    }
+
+    fn supports_descendant_controls(&self) -> bool {
+        self.0.lock().expect("state").child_control_supported == ChildControlSupport::Descendants
+    }
+
     fn subagents(&self) -> Vec<provider_core::ports::controls::NativeSubagent> {
         self.0.lock().expect("state").subagents.clone()
     }
@@ -428,7 +444,29 @@ impl AgentSession for FakeSession {
         state
             .permission_responses
             .push((id.to_owned(), response.clone()));
+        if state.permission_result.is_ok() {
+            state
+                .pending_permissions
+                .retain(|request| request["id"] != id);
+        }
         state.permission_result
+    }
+
+    fn pending_permissions(&self) -> Vec<Value> {
+        self.0.lock().unwrap().pending_permissions.clone()
+    }
+
+    fn permission_requester(
+        &self,
+        id: &str,
+    ) -> provider_core::ports::controls::PermissionRequester {
+        self.0
+            .lock()
+            .unwrap()
+            .permission_requesters
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn failure_message(&self) -> Option<Cow<'_, str>> {

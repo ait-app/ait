@@ -169,6 +169,7 @@ async fn dispatch(
         "agent_activity_read" => queries::activity(state, arguments).await,
         "provider_model_list" => queries::models(state, arguments).await,
         "provider_get" => queries::provider(state, arguments, caller).await,
+        "provider_usage_get" => queries::usage(state, arguments, caller).await,
         "agent_update" => update_agent(state, arguments).await,
         "agent_wait" => {
             if arguments.get("timeoutMs").is_none() {
@@ -246,7 +247,21 @@ async fn update_agent(state: &Shared, mut arguments: Value) -> Result<Value, Err
     if arguments.get("name").is_none() && arguments.get("labels").is_none() {
         return settings_result.ok_or(ErrorCode::InvalidMessage);
     }
-    rpc::execute(state, "agent.update.request", arguments).await
+    let metadata_result = rpc::execute(state, "agent.update.request", arguments).await;
+    match settings_result {
+        Some(configuration) => Ok(with_configuration(metadata_result, configuration)),
+        None => metadata_result,
+    }
+}
+
+fn with_configuration(metadata: Result<Value, ErrorCode>, configuration: Value) -> Value {
+    let mut result = match metadata {
+        Ok(Value::Object(object)) => Value::Object(object),
+        Ok(_) => json!({"accepted":false,"error":ErrorCode::InvalidMessage.message()}),
+        Err(error) => json!({"accepted":false,"error":error.message()}),
+    };
+    result["configuration"] = configuration;
+    result
 }
 
 async fn terminal_keys(state: &Shared, arguments: &Value) -> Result<Value, ErrorCode> {

@@ -370,4 +370,73 @@ describe("shared permission card", () => {
       ),
     );
   });
+
+  it("routes observed child approvals through ownerAgentId with requestingAgentId", async () => {
+    const respondToPermissionAndWait = vi.fn().mockResolvedValue({});
+    const remember = vi.fn();
+    const childPermission = {
+      key: "child-1:request-child",
+      agentId: "child-1",
+      request: {
+        ...permission.request,
+        id: "request-child",
+        ownerAgentId: "root-1",
+        requestingAgentId: "child-1",
+      },
+    };
+    mount(
+      {
+        respondToPermissionAndWait,
+        permissionResponses: {
+          remember,
+          subscribe: () => () => {},
+          snapshot: () => undefined,
+        },
+      },
+      childPermission,
+    );
+    fireEvent.click(screen.getByText("Allow once"));
+    await waitFor(() =>
+      expect(respondToPermissionAndWait).toHaveBeenCalledWith(
+        "root-1",
+        "request-child",
+        { behavior: "allow", selectedActionId: "provider-allow-once" },
+        undefined,
+        { requestingAgentId: "child-1" },
+      ),
+    );
+    expect(remember).toHaveBeenCalledWith("child-1", childPermission.request);
+  });
+
+  it("does not render a mismatched child request inside the root view and disables unknown owners", () => {
+    const mismatched = mount(
+      { respondToPermissionAndWait: vi.fn() },
+      {
+        key: "root-1:request-child",
+        agentId: "root-1",
+        request: {
+          ...permission.request,
+          id: "request-child",
+          ownerAgentId: "root-1",
+          requestingAgentId: "child-1",
+        },
+      },
+    );
+    expect(screen.queryByText("Allow once")).toBeNull();
+    mismatched.unmount();
+
+    mount(
+      { respondToPermissionAndWait: vi.fn() },
+      {
+        key: "child-1:request-orphan",
+        agentId: "child-1",
+        request: {
+          ...permission.request,
+          id: "request-orphan",
+          requestingAgentId: "child-1",
+        },
+      },
+    );
+    expect((screen.getByText("Allow once") as HTMLButtonElement).disabled).toBe(true);
+  });
 });

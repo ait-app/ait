@@ -42,6 +42,8 @@ impl ExecutionState {
     pub(crate) fn publish(&mut self) -> Result<(), ErrorCode> {
         self.observe_messages();
         for id in self.manager.owned_agents() {
+            self.owners
+                .publish_child_permissions(&id, self.manager.child_permission_snapshots(&id)?);
             let mut result = match self.wait_result(&id) {
                 Ok(value) => value,
                 Err(ErrorCode::AgentNotFound) => json!({"status":"error","final":null,

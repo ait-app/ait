@@ -2,6 +2,10 @@ import type { AgentMode, AgentModelDefinition } from "@ait/protocol/agent-types"
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/shallow";
 import { formatAgentModeLabel } from "@/agent-controls/labels";
+import {
+  formatOrchestrationPhaseFact,
+  readOrchestrationRuntimeInfo,
+} from "@/agent-controls/orchestration";
 import { formatTokenCount } from "@/components/context-window-meter.utils";
 import { resolveAgentModelSelection } from "@/composer/agent-controls/utils";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
@@ -17,19 +21,31 @@ interface AgentFactsInput {
   currentModeId: string | null | undefined;
   contextWindowUsedTokens: number | null | undefined;
   contextWindowMaxTokens: number | null | undefined;
+  orchestrationPhase?: string | null;
 }
 
 /**
  * What the composer's controls and context meter show about a Paseo agent, as one line: model,
- * thinking, mode, and context usage, each resolved exactly as its control resolves it. Null until
- * the agent has a model at all.
+ * thinking, confirmed orchestration phase (when active), mode, and context usage, each resolved
+ * exactly as its control resolves it. Null until the agent has a model or phase fact.
  */
 function buildAgentFactsLine(input: AgentFactsInput): string | null {
   const hasModel = Boolean(input.runtimeModelId?.trim() || input.configuredModelId?.trim());
-  if (!hasModel) return null;
-  const selection = resolveAgentModelSelection(input);
-  const parts = [selection.displayModel];
-  if (selection.selectedThinkingId) parts.push(selection.displayThinking);
+  const parts: string[] = [];
+  if (input.orchestrationPhase) {
+    // Runtime facts lead with the verified phase/execution model rather than repeating the
+    // configured Orchestrator alias alongside the executor model.
+    parts.push(input.orchestrationPhase);
+    if (hasModel) {
+      const selection = resolveAgentModelSelection(input);
+      if (selection.selectedThinkingId) parts.push(selection.displayThinking);
+    }
+  } else if (hasModel) {
+    const selection = resolveAgentModelSelection(input);
+    parts.push(selection.displayModel);
+    if (selection.selectedThinkingId) parts.push(selection.displayThinking);
+  }
+  if (parts.length === 0) return null;
   const mode = resolveModeLabel(input.availableModes, input.currentModeId);
   if (mode) parts.push(mode);
   const context = formatContextUsage(input.contextWindowUsedTokens, input.contextWindowMaxTokens);
@@ -53,6 +69,8 @@ export function useAgentFactsLine(serverId: string, agentId: string): string | n
             configuredModelId: current.model ?? null,
             runtimeThinkingOptionId: current.runtimeInfo?.thinkingOptionId ?? null,
             explicitThinkingOptionId: current.thinkingOptionId ?? null,
+            runtimeInfo: current.runtimeInfo ?? null,
+            disconnected: session?.client?.isConnected === false,
             availableModes: current.availableModes,
             currentModeId: current.currentModeId,
             contextWindowUsedTokens: current.lastUsage?.contextWindowUsedTokens ?? null,
@@ -70,7 +88,20 @@ export function useAgentFactsLine(serverId: string, agentId: string): string | n
       return t("subagents.observationUnknown");
     return observation.subtitle ?? t("subagents.observing");
   }
-  return agent ? buildAgentFactsLine({ ...agent, models }) : null;
+  if (!agent) return null;
+  const orchestrationPhase = formatOrchestrationPhaseFact(
+    readOrchestrationRuntimeInfo(agent.runtimeInfo),
+    t,
+    {
+      disconnected: agent.disconnected,
+      selection: {
+        provider: agent.provider,
+        configuredModelId: agent.configuredModelId,
+        runtimeModelId: agent.runtimeModelId,
+      },
+    },
+  );
+  return buildAgentFactsLine({ ...agent, models, orchestrationPhase });
 }
 
 /** The mode control shows the current mode, or the provider's first one until the agent reports. */

@@ -120,3 +120,23 @@ fn empty_quotas_are_not_an_authentication_failure_and_projection_is_bounded() {
         .push(json!({"id":"overflow","window":"5h","remaining_fraction":0.5}));
     assert!(project(&native).is_err());
 }
+
+#[test]
+fn pool_facts_preserve_shared_windows_without_inventing_model_mapping_or_total_tokens() {
+    let report = project(&response()).unwrap();
+    assert_eq!(report["pools"][0]["windowIds"], json!(["gemini-5h"]));
+    assert_eq!(report["pools"][0]["modelIds"], json!([]));
+    assert!(report["pools"][0]["mappingSource"].is_null());
+}
+
+#[test]
+fn account_identity_survives_refresh_but_changes_with_account_or_auth_method() {
+    let mut first = json!({"id_token_email":"first@example.invalid","auth_method":"test-oauth","token":{"access_token":"first-test"}});
+    let identity = account_identity(&first).unwrap();
+    first["token"]["access_token"] = json!("refreshed-test");
+    assert_eq!(account_identity(&first), Some(identity.clone()));
+    first["id_token_email"] = json!("second@example.invalid");
+    assert_ne!(account_identity(&first), Some(identity));
+    assert!(account_identity(&json!({"token":{}})).is_none());
+    assert!(!format!("{:?}", account_identity(&first)).contains("example"));
+}

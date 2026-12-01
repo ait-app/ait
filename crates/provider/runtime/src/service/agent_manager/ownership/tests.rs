@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn child_permissions_share_only_exact_bindings_and_expire_with_the_owner() {
+    let owners = Owners::default();
+    let lane = owners.agent("root").unwrap();
+    let record: PersistedAgentRuntimeRecord = serde_json::from_value(json!({
+        "id":"child", "provider":"contract", "cwd":"/repo",
+        "createdAt":"2026-12-01T00:00:00Z", "updatedAt":"2026-12-01T00:00:00Z",
+        "observation": {
+            "revision":1,"rootAgentId":"root","rootSessionId":"native-root",
+            "parentAgentId":"root","nativeId":"native-child","parentNativeId":"native-root",
+            "ready":true,"status":"running","health":"current","observedAt":"2026-12-01T00:00:00Z"
+        }
+    }))
+    .unwrap();
+    let permissions =
+        vec![json!({"id":"approval","ownerAgentId":"root","requestingAgentId":"child"})];
+    let reader = owners.clone();
+    owners.publish_child_permissions("root", vec![(record.clone(), permissions.clone())]);
+    assert_eq!(reader.child_permissions(&record), permissions);
+    let mut changed = record.clone();
+    changed.observation.as_mut().unwrap().revision += 1;
+    assert!(reader.child_permissions(&changed).is_empty());
+    changed = record.clone();
+    changed.provider = "different".into();
+    assert!(reader.child_permissions(&changed).is_empty());
+    owners.owner(lane.clone()).admitting("root").unwrap();
+    assert!(reader.child_permissions(&record).is_empty());
+    owners.publish_child_permissions("root", vec![(record.clone(), permissions.clone())]);
+    owners.release(&lane);
+    assert!(reader.child_permissions(&record).is_empty());
+    owners.publish_child_permissions("root", vec![(record.clone(), permissions.clone())]);
+    owners.forget("root");
+    assert!(reader.child_permissions(&record).is_empty());
+    owners.publish_child_permissions("root", vec![(record.clone(), permissions)]);
+    owners.publish_child_permissions("root", Vec::new());
+    assert!(reader.child_permissions(&record).is_empty());
+}
+
+#[test]
 fn waiters_receive_completion_fields_without_republishing_an_unchanged_directory_overlay() {
     let changes = model::changes::Changes::default();
     let owners = Owners::default().with_changes(Some(changes.clone()));

@@ -23,6 +23,8 @@ struct Client {
     failing: AtomicBool,
     /// Seconds until the reported window resets; zero reports no window.
     reset_in: AtomicI64,
+    directory_accounts: std::sync::Mutex<std::collections::BTreeMap<String, usize>>,
+    directory_reads: std::sync::Mutex<Vec<String>>,
 }
 
 #[async_trait::async_trait]
@@ -106,6 +108,148 @@ impl AgentClient for Client {
             }),
         })
     }
+
+    async fn usage_cache_key_in(&self, cwd: &str) -> Option<UsageIdentity> {
+        if self.unknown_source.load(Ordering::SeqCst) {
+            return None;
+        }
+        let account = self
+            .directory_accounts
+            .lock()
+            .unwrap()
+            .get(cwd)
+            .copied()
+            .unwrap_or_default();
+        Some(UsageIdentity::from_native(
+            "directory-account",
+            &account.to_le_bytes(),
+        ))
+    }
+
+    async fn prepare_usage_in(&self, cwd: &str) -> Result<PreparedUsage<'_>, AgentSessionError> {
+        self.directory_reads.lock().unwrap().push(cwd.to_owned());
+        let mut prepared = self.prepare_usage().await?;
+        prepared.identity = self.usage_cache_key_in(cwd).await;
+        Ok(prepared)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn directory_queries_share_only_verified_accounts_and_preserve_native_context() {
+    let cache = UsageCache::for_host();
+    let client = Arc::new(Client::default());
+    client
+        .directory_accounts
+        .lock()
+        .unwrap()
+        .insert("/other-account".into(), 1);
+    let (first, joined) = tokio::join!(
+        cache.host_in(client.clone(), "/first".into()),
+        cache.host_in(client.clone(), "/same-account".into())
+    );
+    assert_eq!(first, joined);
+    assert_eq!(client.polls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        client.directory_reads.lock().unwrap().as_slice(),
+        ["/first"]
+    );
+    let other = cache.host_in(client.clone(), "/other-account".into()).await;
+    assert_eq!(other["status"], "available");
+    assert!(other["lastSuccessful"].is_null());
+    assert!(
+        other["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|window| window["consumptionRate"]["perHour"].is_null())
+    );
+    assert_eq!(client.polls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        client.directory_reads.lock().unwrap().as_slice(),
+        ["/first", "/other-account"]
+    );
+
+    client.unknown_source.store(true, Ordering::SeqCst);
+    for _ in 0..2 {
+        let unknown = cache.host_in(client.clone(), "/first".into()).await;
+        assert!(unknown["lastSuccessful"].is_null());
+    }
+    assert_eq!(client.polls.load(Ordering::SeqCst), 4);
+}
+
+#[test]
+fn finishing_a_cached_host_read_cannot_relabel_a_new_live_account() {
+    let cache = UsageCache::for_host();
+    let host = UsageIdentity::from_native("account", b"host");
+    let live = UsageIdentity::from_native("account", b"live");
+    let attempt = Attempt {
+        at: now_timestamp(),
+        activity: 0,
+    };
+    let report = cache.commit_host(
+        "codex",
+        Some(host.clone()),
+        (
+            Some(host.clone()),
+            json!({"status":"available", "windows":[], "account":"host"}),
+            true,
+        ),
+        &attempt,
+    );
+    let replacement = cache.put(
+        "codex",
+        Some(live.clone()),
+        json!({"status":"available", "windows":[], "account":"live"}),
+        &attempt.at,
+    );
+    let completed = cache.commit_host(
+        "codex",
+        Some(host.clone()),
+        (Some(host.clone()), report, false),
+        &attempt,
+    );
+    assert_eq!(completed["account"], "host");
+    assert!(cache.snapshot("codex", Some(&host), false).is_none());
+    assert_eq!(cache.get("codex", &live, false), Some(replacement));
+    assert!(cache.entries.lock().unwrap()["codex"].source.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn delegation_reads_refresh_old_success_without_shortening_account_backoff() {
+    let cache = UsageCache::for_host();
+    let directed = cache.for_delegation();
+    let client = Arc::new(Client::default());
+    let first = cache.host_in(client.clone(), "/repo".into()).await;
+    tokio::time::advance(OUTDATED_MAX_AGE).await;
+    assert_eq!(cache.host_in(client.clone(), "/repo".into()).await, first);
+    assert_eq!(client.polls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        directed.host_in(client.clone(), "/repo".into()).await["status"],
+        "available"
+    );
+    assert_eq!(client.polls.load(Ordering::SeqCst), 2);
+    let account = client.usage_cache_key_in("/repo").await;
+    for _ in 0..5 {
+        cache.commit_host(
+            "codex",
+            account.clone(),
+            (
+                account.clone(),
+                failure("codex", AgentSessionError::Failed),
+                true,
+            ),
+            &Attempt {
+                at: now_timestamp(),
+                activity: 0,
+            },
+        );
+    }
+    tokio::time::advance(OUTDATED_MAX_AGE).await;
+    assert_eq!(
+        directed.host_in(client.clone(), "/repo".into()).await["status"],
+        "error"
+    );
+    assert_eq!(client.polls.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test(start_paused = true)]

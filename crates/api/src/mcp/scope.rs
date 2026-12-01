@@ -158,7 +158,7 @@ fn rule(tool: &str) -> Option<Rule> {
         | "bot_read" | "ticket_read" | "heartbeat_list" => Rule::Open,
         "notepad_read" | "notepad_write" => Rule::Notepad,
         "agent_list" | "permission_list" | "schedule_list" => Rule::Listing,
-        "provider_model_list" | "provider_get" => Rule::RootDirectory,
+        "provider_model_list" | "provider_get" | "provider_usage_get" => Rule::RootDirectory,
         "agent_create" => Rule::CreateAgent,
         "agent_prompt"
         | "agent_cancel"

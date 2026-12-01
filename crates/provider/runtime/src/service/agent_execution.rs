@@ -299,7 +299,9 @@ impl AgentExecution {
         method: Operation,
         params: Value,
     ) -> Result<AdmittedResponse, ErrorCode> {
-        if method.access() != Access::Catalog && method != Operation::Usage {
+        if method.access() != Access::Catalog
+            && !matches!(method, Operation::Usage | Operation::UsageGet)
+        {
             return Err(ErrorCode::UnsupportedCapability);
         }
         self.admit(method, params, &self.0.discovery_responses)

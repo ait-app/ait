@@ -1,0 +1,233 @@
+//! A bounded connection to the native server inside our own ACP process.
+//! Endpoint discovery reads only the private log supplied when launching that process.
+
+pub(super) mod bridge;
+mod children;
+pub(super) mod history;
+mod orchestration;
+mod schema;
+pub(super) mod side;
+mod stream;
+
+use std::{io::Read, sync::Arc, time::Duration};
+
+use provider_core::ports::agent_session::AgentSessionError;
+use reqwest::{Client as HttpClient, Response};
+use serde_json::{Value, json};
+use tempfile::NamedTempFile;
+
+const SERVICE: &str = "exa.language_server_pb.LanguageServerService";
+const MAX_BODY: usize = 16 * 1024 * 1024;
+
+/// Private native startup log, retained for the lifetime of the owning connection.
+#[derive(Debug)]
+pub(super) struct Prepared {
+    log: Arc<NamedTempFile>,
+}
+
+impl Prepared {
+    /// Create an owner-only log in the native state directory already allowed by confinement.
+    pub(super) fn new(home: &std::path::Path) -> Result<Self, AgentSessionError> {
+        let directory = home.join(".gemini/antigravity-cli/log");
+        let log = tempfile::Builder::new()
+            .prefix("ait-harness-")
+            .suffix(".log")
+            .tempfile_in(directory)
+            .map_err(|_| AgentSessionError::Unavailable)?;
+        Ok(Self { log: Arc::new(log) })
+    }
+
+    /// Configure only the process that will own this file, never a shared native setting.
+    pub(super) fn configure(&self, command: &mut tokio::process::Command) {
+        command.arg("--log-file").arg(self.log.path());
+    }
+
+    /// Bind after native session creation has completed and confirm the exact conversation.
+    pub(super) async fn bind(
+        self,
+        root: &str,
+        version: &str,
+        program: &std::path::Path,
+    ) -> Result<Client, AgentSessionError> {
+        // Internal methods must not silently use an untested native schema.
+        if version != "1.5.16" {
+            return Err(AgentSessionError::Unavailable);
+        }
+        valid_id(root)?;
+        let log = self.log.clone();
+        let program = program.to_owned();
+        let port = tokio::task::spawn_blocking(move || {
+            if !schema::compatible(&program) {
+                return Err(AgentSessionError::Unavailable);
+            }
+            let mut text = String::new();
+            log.reopen()
+                .map_err(|_| AgentSessionError::Failed)?
+                .take(128 * 1024)
+                .read_to_string(&mut text)
+                .map_err(|_| AgentSessionError::Failed)?;
+            http_port(&text).ok_or(AgentSessionError::Unavailable)
+        })
+        .await
+        .map_err(|_| AgentSessionError::Failed)??;
+        let http = HttpClient::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|_| AgentSessionError::Failed)?;
+        let client = Client {
+            http,
+            origin: format!("http://127.0.0.1:{port}/{SERVICE}"),
+            root: root.to_owned(),
+            _log: self.log,
+        };
+        let metadata = client.metadata(root).await?;
+        if metadata["metadata"]["rootConversationId"] != root {
+            return Err(AgentSessionError::Rejected);
+        }
+        Ok(client)
+    }
+}
+
+/// The endpoint is private and carries no account credentials or persisted network locator.
+#[derive(Clone, Debug)]
+pub(super) struct Client {
+    http: HttpClient,
+    origin: String,
+    root: String,
+    _log: Arc<NamedTempFile>,
+}
+
+impl Client {
+    async fn request(&self, method: &str, body: Value) -> Result<Value, AgentSessionError> {
+        let response = self
+            .http
+            .post(format!("{}/{method}", self.origin))
+            .header("Connect-Protocol-Version", "1")
+            .timeout(Duration::from_secs(10))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| AgentSessionError::Failed)?;
+        if !response.status().is_success() {
+            return Err(if response.status().is_server_error() {
+                AgentSessionError::Failed
+            } else {
+                AgentSessionError::Rejected
+            });
+        }
+        let bytes = bounded(response).await?;
+        serde_json::from_slice(&bytes).map_err(|_| AgentSessionError::Failed)
+    }
+
+    /// Read native ancestry without admitting a prompt or creating a writer.
+    async fn metadata(&self, id: &str) -> Result<Value, AgentSessionError> {
+        valid_id(id)?;
+        self.request("GetConversationMetadata", json!({"conversationId":id}))
+            .await
+    }
+
+    /// Read a verified descendant's native trajectory and lifecycle snapshot.
+    async fn trajectory(&self, id: &str) -> Result<Value, AgentSessionError> {
+        self.verify(id).await?;
+        self.request("GetCascadeTrajectory", json!({"cascadeId":id}))
+            .await
+    }
+
+    async fn verify(&self, id: &str) -> Result<(), AgentSessionError> {
+        valid_id(id)?;
+        if id != self.root {
+            let metadata = self.metadata(id).await?;
+            if metadata["metadata"]["rootConversationId"] != self.root {
+                return Err(AgentSessionError::Rejected);
+            }
+        }
+        Ok(())
+    }
+
+    /// Ask the owning harness to deliver guidance once; transport errors are never retried.
+    async fn guide(&self, id: &str, message: &str) -> Result<(), AgentSessionError> {
+        self.verify(id).await?;
+        if id == self.root || message.is_empty() || message.len() > 64 * 1024 {
+            return Err(AgentSessionError::Rejected);
+        }
+        self.request(
+            "SendUserCascadeMessage",
+            json!({"cascadeId":id,
+            "items":[{"text":message}],"clientMessageId":uuid::Uuid::new_v4().to_string()}),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Request cancellation of one child, preserving its parent and siblings.
+    async fn stop(&self, id: &str) -> Result<(), AgentSessionError> {
+        self.verify(id).await?;
+        if id == self.root {
+            return Err(AgentSessionError::Rejected);
+        }
+        self.request(
+            "CancelCascadeInvocation",
+            json!({"cascadeId":id,
+            "notifyParent":true,"killBackgroundTasks":false}),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Subscribe to native changes before loading snapshots so racing changes are retained.
+    async fn subscribe(&self, id: &str) -> Result<stream::Events, AgentSessionError> {
+        self.verify(id).await?;
+        let body = serde_json::to_vec(&json!({"conversationId":id,
+            "subscriberId":uuid::Uuid::new_v4().to_string()}))
+        .map_err(|_| AgentSessionError::Failed)?;
+        let length = u32::try_from(body.len()).map_err(|_| AgentSessionError::Rejected)?;
+        let mut frame = vec![0];
+        frame.extend_from_slice(&length.to_be_bytes());
+        frame.extend_from_slice(&body);
+        let request = self
+            .http
+            .post(format!("{}/StreamAgentStateUpdates", self.origin))
+            .header("Content-Type", "application/connect+json")
+            .header("Connect-Protocol-Version", "1")
+            .body(frame);
+        let response = tokio::time::timeout(Duration::from_secs(10), request.send())
+            .await
+            .map_err(|_| AgentSessionError::Failed)?
+            .map_err(|_| AgentSessionError::Failed)?;
+        stream::Events::new(response)
+    }
+}
+
+fn valid_id(id: &str) -> Result<(), AgentSessionError> {
+    uuid::Uuid::parse_str(id)
+        .map(|_| ())
+        .map_err(|_| AgentSessionError::Rejected)
+}
+
+fn http_port(log: &str) -> Option<u16> {
+    log.lines().find_map(|line| {
+        let (_, suffix) = line.split_once("Language server listening on random port at ")?;
+        let port = suffix.strip_suffix(" for HTTP")?.parse::<u16>().ok()?;
+        (port != 0).then_some(port)
+    })
+}
+
+async fn bounded(mut response: Response) -> Result<Vec<u8>, AgentSessionError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| AgentSessionError::Failed)?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_BODY {
+            return Err(AgentSessionError::Failed);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests;

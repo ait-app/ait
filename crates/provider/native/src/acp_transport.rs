@@ -101,6 +101,13 @@ impl Transport {
         self.deadline
     }
 
+    /// Owned process-group identity for payload-free auxiliary recovery markers.
+    /// Returns `None` after the child has been reaped.
+    #[must_use]
+    pub fn process_group(&self) -> Option<u32> {
+        self.child.id()
+    }
+
     /// Set the deadline for subsequent control requests on this owned connection.
     pub fn set_control_deadline(&mut self, deadline: Duration) {
         self.deadline = deadline;

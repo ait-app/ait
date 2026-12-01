@@ -1387,7 +1387,11 @@ const AgentStreamSection = memo(function AgentStreamSection({
       }
       const filtered: PendingPermission[] = [];
       for (const permission of allPendingPermissions.values()) {
-        if (permission.agentId === agentId) {
+        if (
+          permission.agentId === agentId &&
+          (!permission.request.requestingAgentId ||
+            permission.request.requestingAgentId === agentId)
+        ) {
           filtered.push(permission);
         }
       }

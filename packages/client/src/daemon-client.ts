@@ -1119,8 +1119,14 @@ interface PingProbe {
 
 export class DaemonClient {
   readonly permissionResponses = new PermissionResponses({
-    send: (agentId, requestId, response, timeout) =>
-      this.sendPermissionResponse(agentId, requestId, response, timeout),
+    send: (agentId, requestId, response, timeout, options) =>
+      this.sendPermissionResponse(
+        agentId,
+        requestId,
+        response,
+        timeout,
+        options?.requestingAgentId,
+      ),
     definitive: (error) => error instanceof DaemonRpcError && error.code !== "timeout",
     failed: (error, unconfirmed) =>
       this.logger.warn(
@@ -5887,8 +5893,9 @@ export class DaemonClient {
     agentId: string,
     requestId: string,
     response: AgentPermissionResponse,
+    options?: { requestingAgentId?: string },
   ): Promise<void> {
-    await this.respondToPermissionAndWait(agentId, requestId, response);
+    await this.respondToPermissionAndWait(agentId, requestId, response, undefined, options);
   }
 
   async getAgentSkillsStatus(): Promise<AgentSkillsStatus> {
@@ -5951,12 +5958,24 @@ export class DaemonClient {
     requestId: string,
     response: AgentPermissionResponse,
     timeout = PERMISSION_RESPONSE_TIMEOUT_MS,
-    options?: { kind: "question" },
+    options?: { kind?: "question"; requestingAgentId?: string },
   ): Promise<AgentPermissionResolvedPayload> {
     // Structured question forms retain their independent, explicitly supplied deadline.
     if (options?.kind === "question")
-      return this.sendPermissionResponse(agentId, requestId, response, timeout);
-    return this.permissionResponses.submit(agentId, requestId, response, timeout);
+      return this.sendPermissionResponse(
+        agentId,
+        requestId,
+        response,
+        timeout,
+        options.requestingAgentId,
+      );
+    return this.permissionResponses.submit(
+      agentId,
+      requestId,
+      response,
+      timeout,
+      options?.requestingAgentId ? { requestingAgentId: options.requestingAgentId } : undefined,
+    );
   }
 
   private async sendPermissionResponse(
@@ -5964,6 +5983,7 @@ export class DaemonClient {
     requestId: string,
     response: AgentPermissionResponse,
     timeout: number,
+    requestingAgentId?: string,
   ): Promise<AgentPermissionResolvedPayload> {
     if (!this.isConnected)
       throw new DaemonRpcError({
@@ -5977,7 +5997,9 @@ export class DaemonClient {
       agentId,
       requestId,
       response,
+      ...(requestingAgentId ? { requestingAgentId } : {}),
     });
+    const expectedAgentId = requestingAgentId ?? agentId;
     return this.sendRequest({
       requestId,
       message,
@@ -5990,7 +6012,7 @@ export class DaemonClient {
         if (msg.payload.requestId !== requestId) {
           return null;
         }
-        if (msg.payload.agentId !== agentId) {
+        if (msg.payload.agentId !== expectedAgentId && msg.payload.agentId !== agentId) {
           return null;
         }
         return msg.payload;

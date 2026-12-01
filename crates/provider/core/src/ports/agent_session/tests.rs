@@ -95,6 +95,11 @@ async fn optional_session_controls_fail_without_claiming_unsupported_authority()
     assert_eq!(session.failure_message(), None);
     assert!(!session.pending_foreground());
     assert!(!session.reports_token_usage());
+    assert!(!session.supports_descendant_controls());
+    assert_eq!(
+        session.permission_requester("unknown"),
+        crate::ports::controls::PermissionRequester::Session
+    );
     assert_eq!(session.cancel_pending().await, Ok(()));
     assert_eq!(
         session.subagents(),
@@ -222,6 +227,8 @@ async fn default_discovery_and_control_contracts_report_unavailable() {
     unavailable(client.generate_summary(&spec, "title", &json!({}))).await;
     unavailable(client.diagnostic()).await;
     unavailable(client.usage()).await;
+    assert_eq!(client.usage_cache_key_in(&spec.cwd).await, None);
+    unavailable(client.prepare_usage_in(&spec.cwd)).await;
     unavailable(client.commands(&spec)).await;
     unavailable(client.subagents(&spec.cwd)).await;
     unavailable(client.rewind(&handle, &spec, "message")).await;
