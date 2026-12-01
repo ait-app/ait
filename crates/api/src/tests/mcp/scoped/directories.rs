@@ -1,6 +1,63 @@
 use super::*;
 
 #[tokio::test]
+async fn provider_usage_preserves_unknown_model_health_in_the_scoped_root() {
+    let scoped = Scoped::start().await;
+    scoped.setup(json!({"groups":["observe"],"modes":{}})).await;
+    let bot = scoped.bot_credential();
+    let child = scoped.subtree_agent().await;
+    let subtree = scoped.subtree_credential(&child);
+
+    for credential in [&bot, &subtree] {
+        let response = scoped
+            .call(
+                credential,
+                None,
+                "provider_usage_get",
+                json!({"provider":"codex","model":"unmapped/exact-model"}),
+            )
+            .await;
+        assert!(succeeded(&response), "{response}");
+        let usage = structured(&response);
+        assert_eq!(usage["provider"], "codex");
+        assert_eq!(usage["model"], "unmapped/exact-model");
+        assert_eq!(usage["cwd"], json!(scoped.cwd));
+        assert_eq!(usage["mapping"]["status"], "unknown");
+        assert_eq!(usage["health"]["status"], "unknown");
+        assert!(usage["pools"].is_array());
+        assert!(usage["unmappedWindows"].is_array());
+        let text: Value =
+            serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(text, *usage);
+    }
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn provider_usage_inherits_host_caller_directory_and_accepts_an_explicit_override() {
+    let scoped = Scoped::start().await;
+    let agent = scoped
+        .agent_in(&scoped.other, &scoped.other_cwd, json!({}), None)
+        .await;
+
+    for (arguments, expected_cwd) in [
+        (json!({"provider":"codex"}), &scoped.other_cwd),
+        (json!({"provider":"codex","cwd":scoped.cwd}), &scoped.cwd),
+    ] {
+        let response = scoped
+            .call(TOKEN, Some(&agent), "provider_usage_get", arguments)
+            .await;
+        assert!(succeeded(&response), "{response}");
+        assert_eq!(structured(&response)["cwd"], json!(expected_cwd));
+        if expected_cwd == &scoped.cwd {
+            assert_eq!(structured(&response)["scope"], "workspace");
+        }
+    }
+    scoped.stop().await;
+}
+
+#[tokio::test]
 async fn scoped_tools_hide_directory_arguments_and_keep_bot_only_ticket_assignment() {
     let scoped = Scoped::start().await;
     scoped
@@ -25,6 +82,7 @@ async fn scoped_tools_hide_directory_arguments_and_keep_bot_only_ticket_assignme
             "schedule_create",
             "schedule_update",
             "provider_model_list",
+            "provider_usage_get",
             "provider_get",
         ] {
             let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
@@ -36,6 +94,10 @@ async fn scoped_tools_hide_directory_arguments_and_keep_bot_only_ticket_assignme
             );
             if name == "agent_create" {
                 assert_eq!(properties.get("ticketId").is_some(), credential == bot);
+                let description = tool["description"].as_str().unwrap();
+                assert!(description.contains("provider_usage_get"));
+                assert!(description.contains("unknown health is not healthy"));
+                assert!(description.contains("do not automatically switch models"));
             }
             if credential != TOKEN && !name.starts_with("schedule_") {
                 assert!(tool["description"].as_str().unwrap().contains("Omit cwd"));
@@ -56,6 +118,10 @@ async fn scoped_agent_creation_recovers_from_directory_and_model_argument_errors
         ("terminal_create", json!({"cwd":scoped.cwd})),
         (
             "provider_model_list",
+            json!({"provider":"codex","cwd":scoped.cwd}),
+        ),
+        (
+            "provider_usage_get",
             json!({"provider":"codex","cwd":scoped.cwd}),
         ),
     ] {

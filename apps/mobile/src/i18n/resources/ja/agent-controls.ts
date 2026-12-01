@@ -13,6 +13,22 @@ export const agentControls = {
   model: {
     unknown: "不明なモデル",
   },
+  orchestration: {
+    planningPhase: "計画フェーズ",
+    executionPhase: "実行フェーズ",
+    phaseUnknown: "フェーズ不明",
+    phaseWithModel: "{{phase}} · {{model}}",
+    handoffToExecution: "実行フェーズへ移行",
+    handoffToExecutionWithModel: "実行フェーズへ移行 · {{model}}",
+    handoffToPlanning: "計画フェーズへ戻る",
+    handoffToPlanningWithModel: "計画フェーズへ戻る · {{model}}",
+    plannerModel: "計画モデル",
+    executorModel: "実行モデル",
+    configuredInProvider: "AGY 設定",
+    detailsTitle: "オーケストレーション",
+    modelIdDetail: "モデル ID: {{id}}",
+    roleModelDetail: "{{role}}: {{model}}",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "機能を検索...",

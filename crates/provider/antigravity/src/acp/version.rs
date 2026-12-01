@@ -7,6 +7,9 @@ use crate::{AntigravityClient, transport};
 /// Minimum AGY release whose ACP server settles background work and cancelled tools cleanly.
 pub(crate) const COMPLETION_FIX_VERSION: (u64, u64, u64) = (1, 5, 15);
 
+/// First release that forwards native child approvals and questions to the ACP client.
+const CHILD_APPROVAL_FIX_VERSION: (u64, u64, u64) = (1, 5, 16);
+
 /// Release information used only for diagnostics and feature-local completion notices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Status {
@@ -28,14 +31,22 @@ impl Status {
     pub(crate) fn upgrade_guidance(&self) -> Option<String> {
         let (major, minor, patch) = COMPLETION_FIX_VERSION;
         match self {
+            Self::Supported(version)
+                if parse(version).is_some_and(|value| value < CHILD_APPROVAL_FIX_VERSION) =>
+            {
+                Some(format!(
+                    "Antigravity CLI (agy) {version} can stall when a native subagent asks for approval or asks a question. \
+                     Upgrade agy to 1.5.16 or newer, then start a new session so subagent approvals and questions reach Ait."
+                ))
+            }
             Self::Supported(_) => None,
             Self::Legacy(version) => Some(format!(
                 "Antigravity CLI (agy) {version} remains usable through ACP. \
-                 Upgrade agy to {major}.{minor}.{patch} or newer for reliable background-task, subagent and cancellation completion."
+                 Upgrade agy to 1.5.16 or newer for native child approvals, including the background-task and cancellation fixes introduced in {major}.{minor}.{patch}."
             )),
             Self::Unverified => Some(format!(
                 "Antigravity CLI (agy) version could not be verified. \
-                 Available ACP features remain usable; upgrade agy to {major}.{minor}.{patch} or newer for background-task and cancellation fixes."
+                 Available ACP features remain usable; upgrade agy to 1.5.16 or newer for native child approvals, including the background-task and cancellation fixes introduced in {major}.{minor}.{patch}."
             )),
         }
     }

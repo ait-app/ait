@@ -8,7 +8,7 @@
       }
     ],
     "methods": ["agent.create.request"],
-    "description": "Create and start an agent. provider is a provider/model pair: copy a model's providerModel from provider_model_list verbatim. Supply cwd or workspaceId for an external caller. X-Ait-Agent-Id inherits the caller workspace and records parentage. Returns after initial prompt admission. Reuse idempotencyKey on retries.",
+    "description": "Create and start an agent. provider is a provider/model pair: copy a model's providerModel from provider_model_list verbatim. Before delegating, call provider_usage_get for the target provider and exact model; unknown health is not healthy, and do not automatically switch models. Supply cwd or workspaceId for an external caller. X-Ait-Agent-Id inherits the caller workspace and records parentage. Returns after initial prompt admission. Reuse idempotencyKey on retries.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -244,7 +244,7 @@
       }
     ],
     "methods": ["agent.update.request", "agent.config.apply.request"],
-    "description": "Update an agent title, labels and next-turn runtime settings.",
+    "description": "Update an agent title, labels and next-turn runtime settings. Accepted settings apply on the next turn, not immediately; configuredModeId is desired configuration and nativeModeId is the last mode reported by the live writer, or null when unknown. When settings accompany title or labels, the full settings receipt is in configuration, including if the metadata update fails.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1258,6 +1258,32 @@
     "peer": true
   },
   {
+    "name": "provider_usage_get",
+    "title": "Get provider quota and health",
+    "methods": ["provider.usage.get.request"],
+    "description": "Query account quota pools and target model health before delegating work. provider is a provider id; model is an exact model id from provider_model_list. Reports remaining quota, reset times, recent consumption, freshness and unknown mappings without assuming health or changing models. cwd defaults to the X-Ait-Agent-Id caller directory, or the daemon directory when no caller is supplied.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["provider"],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
     "name": "provider_get",
     "title": "Get provider",
     "aliases": [
@@ -1355,6 +1381,10 @@
       "type": "object",
       "properties": {
         "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requestingAgentId": {
           "type": "string",
           "minLength": 1
         },

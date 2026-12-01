@@ -71,6 +71,7 @@ pub const TOOLS: &[(&str, ToolAccess)] = &[
     ("profile_list", Group(Observe)),
     ("provider_list", Group(Observe)),
     ("provider_model_list", Group(Observe)),
+    ("provider_usage_get", Group(Observe)),
     ("provider_get", Group(Observe)),
     ("permission_list", Group(Observe)),
     ("agent_create", Group(Agents)),

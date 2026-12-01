@@ -111,6 +111,7 @@ fn methods_are_classified_by_default_deny() {
         ("checkout.diff.unsubscribe.request", Rule::Open),
         ("provider.models.list.request", Rule::Catalog),
         ("provider.snapshot.refresh.request", Rule::Deny),
+        ("provider.usage.get.request", Rule::Deny),
         ("workspace.mark_unread.request", Rule::Workspace),
         ("workspace.script.run.get.request", Rule::Workspace),
         ("workspace.script.run.wait.request", Rule::Workspace),

@@ -13,6 +13,22 @@ export const agentControls = {
   model: {
     unknown: "نموذج غير معروف",
   },
+  orchestration: {
+    planningPhase: "مرحلة التخطيط",
+    executionPhase: "مرحلة التنفيذ",
+    phaseUnknown: "المرحلة غير معروفة",
+    phaseWithModel: "{{phase}} · {{model}}",
+    handoffToExecution: "الانتقال إلى مرحلة التنفيذ",
+    handoffToExecutionWithModel: "الانتقال إلى مرحلة التنفيذ · {{model}}",
+    handoffToPlanning: "العودة إلى مرحلة التخطيط",
+    handoffToPlanningWithModel: "العودة إلى مرحلة التخطيط · {{model}}",
+    plannerModel: "نموذج التخطيط",
+    executorModel: "نموذج التنفيذ",
+    configuredInProvider: "إعداد AGY",
+    detailsTitle: "التنسيق",
+    modelIdDetail: "معرّف النموذج: {{id}}",
+    roleModelDetail: "{{role}}: {{model}}",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "البحث في الميزات...",

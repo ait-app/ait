@@ -109,6 +109,29 @@ fn script_run_reads_are_observe_tools_confined_to_scoped_workspaces() {
 }
 
 #[test]
+fn usage_query_is_observe_only_and_confined_to_the_root_directory() {
+    let observe_only = BotPermissions {
+        groups: BTreeSet::from([ToolGroup::Observe]),
+        modes: BTreeMap::new(),
+    };
+    for kind in [bot(), subtree(), worker()] {
+        let scope = scope(kind, observe_only.clone());
+        assert!(scope.allows("provider_usage_get"));
+        assert_eq!(
+            admit("provider_usage_get", &json!({"provider":"codex"})),
+            Ok(Rule::RootDirectory)
+        );
+        assert_eq!(
+            admit(
+                "provider_usage_get",
+                &json!({"provider":"codex","cwd":"/other"})
+            ),
+            Err(ErrorCode::Forbidden)
+        );
+    }
+}
+
+#[test]
 fn created_agent_modes_are_capped_and_defaulted() {
     let permissions = capped(&["auto"]);
     let mut omitted = json!({"provider":"codex/model","title":"Task"});

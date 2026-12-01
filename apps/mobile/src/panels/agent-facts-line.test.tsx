@@ -178,4 +178,115 @@ describe("useAgentFactsLine", () => {
 
     expect(facts()).toBe(expected);
   });
+
+  it("keeps ordinary single-model sessions unaffected when orchestration has role=null and no config", () => {
+    seed(
+      agent({
+        runtimeInfo: {
+          provider: "antigravity",
+          sessionId: "native-1",
+          extra: {
+            orchestration: {
+              execution: {
+                id: "exec-1",
+                role: null,
+                model: { id: "sonnet" },
+                observedAt: "2026-12-01T08:00:00.000Z",
+                state: "current",
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    expect(facts()).toBe("Sonnet · Low");
+  });
+
+  it("shows verified orchestration phase or unknown state without conflicting with configured alias or leaking raw IDs", () => {
+    h.entries = [
+      {
+        provider: "antigravity",
+        models: [
+          {
+            provider: "antigravity",
+            id: "gemini-pro-orchestrator-neon",
+            label: "Orchestrator (Neon)",
+          },
+        ],
+      },
+    ];
+    // Explicitly selected AGY Orchestrator with missing observation must show phaseUnknown.
+    seed(
+      agent({
+        provider: "antigravity",
+        model: "gemini-pro-orchestrator-neon",
+        runtimeInfo: {
+          provider: "antigravity",
+          sessionId: "native-1",
+          model: "gemini-pro-orchestrator-neon",
+        },
+      }),
+    );
+    expect(facts()).toBe("agentControls.orchestration.phaseUnknown");
+
+    // Confirmed executor phase without native label shows only phase (no raw ID, no alias clash).
+    seed(
+      agent({
+        provider: "antigravity",
+        model: "gemini-pro-orchestrator-neon",
+        runtimeInfo: {
+          provider: "antigravity",
+          sessionId: "native-1",
+          model: "gemini-pro-orchestrator-neon",
+          extra: {
+            orchestration: {
+              execution: {
+                id: "exec-1",
+                role: "executor",
+                model: { id: "RAW_HYDROGEN_ID" },
+                observedAt: "2026-12-01T08:00:00.000Z",
+                state: "current",
+              },
+              configuration: {
+                planner: { id: "RAW_NEON_ID", label: "Orchestrator (Neon)" },
+                executor: { id: "RAW_HYDROGEN_ID" },
+                access: "readonly",
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(facts()).toBe("agentControls.orchestration.executionPhase");
+    expect(facts()).not.toContain("RAW_HYDROGEN_ID");
+
+    // Unknown state under configured orchestration shows phaseUnknown.
+    seed(
+      agent({
+        provider: "antigravity",
+        model: "gemini-pro-orchestrator-neon",
+        runtimeInfo: {
+          provider: "antigravity",
+          sessionId: "native-1",
+          model: "gemini-pro-orchestrator-neon",
+          extra: {
+            orchestration: {
+              execution: {
+                id: "exec-1",
+                role: null,
+                observedAt: "2026-12-01T08:01:00.000Z",
+                state: "unknown",
+              },
+              configuration: {
+                planner: { id: "RAW_NEON_ID", label: "Orchestrator (Neon)" },
+                access: "readonly",
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(facts()).toBe("agentControls.orchestration.phaseUnknown");
+  });
 });

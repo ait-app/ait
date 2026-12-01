@@ -3,6 +3,7 @@
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("provider.usage.list.request"),
+    MethodSpec::request("provider.usage.get.request"),
     MethodSpec::request("provider.available.list.request"),
     MethodSpec::request("provider.models.list.request"),
     MethodSpec::request("provider.modes.list.request"),

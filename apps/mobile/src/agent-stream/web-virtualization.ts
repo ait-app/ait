@@ -66,7 +66,11 @@ export function estimateStreamItemHeight({
     case "todo_list":
       return 144;
     case "notification":
-      return 88;
+      return typeof item.metadata?.orchestrationExecutionId === "string" &&
+        item.metadata.orchestrationExecutionId.trim().length > 0 &&
+        (item.metadata.role === "planner" || item.metadata.role === "executor")
+        ? 44
+        : 88;
     case "compaction":
       return 72;
     default:

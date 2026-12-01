@@ -279,7 +279,8 @@ fn plan(
     } else if matches!(
         method.access(),
         Access::Read | Access::Catalog | Access::Discovery
-    ) && !(method == Operation::Usage && params.get("agentId").is_some())
+    ) && !(matches!(method, Operation::Usage | Operation::UsageGet)
+        && params.get("agentId").is_some())
         && !session_catalog
     {
         None

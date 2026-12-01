@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 
+mod delegation;
 mod host;
 
 use futures_util::{StreamExt, stream};
@@ -23,11 +24,14 @@ use provider_core::ports::agent_session::AgentSessionError;
 pub(super) struct UsageCache {
     entries: Arc<Mutex<BTreeMap<String, CachedUsage>>>,
     flights: Arc<Mutex<BTreeMap<String, host::Flight>>>,
+    reads: Arc<Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     activity: Arc<Mutex<BTreeMap<String, Activity>>>,
     budget: Arc<tokio::sync::Semaphore>,
     tasks: tokio_util::task::TaskTracker,
     /// How long a snapshot answers reads that do not force a refresh.
     max_age: Duration,
+    /// A caller may require fresher success facts without shortening error backoff.
+    successful_max_age: Duration,
 }
 
 impl Default for UsageCache {
@@ -153,11 +157,30 @@ impl UsageCache {
         Self {
             entries: Arc::default(),
             flights: Arc::default(),
+            reads: Arc::default(),
             activity: Arc::default(),
             budget: Arc::new(tokio::sync::Semaphore::new(4)),
             tasks: tokio_util::task::TaskTracker::new(),
             max_age,
+            successful_max_age: max_age,
         }
+    }
+
+    /// Share account storage and refreshes while requiring five-minute delegation facts.
+    fn for_delegation(&self) -> Self {
+        Self {
+            successful_max_age: OUTDATED_MAX_AGE,
+            ..self.clone()
+        }
+    }
+
+    fn answers(&self, entry: &CachedUsage, force: bool, activity: u64) -> bool {
+        let max_age = if entry.value["status"] == "available" {
+            self.successful_max_age.min(self.max_age)
+        } else {
+            self.max_age
+        };
+        entry.answers(force, max_age, activity)
     }
 
     /// The activity counter of `provider`, shared by every session that runs it.
@@ -183,8 +206,7 @@ impl UsageCache {
             .ok()?
             .get(provider)
             .filter(|cached| {
-                cached.identity.as_ref() == Some(identity)
-                    && cached.answers(force, self.max_age, activity)
+                cached.identity.as_ref() == Some(identity) && self.answers(cached, force, activity)
             })
             .map(|cached| cached.value.clone())
     }
@@ -201,6 +223,26 @@ impl UsageCache {
         let Ok(mut cache) = self.entries.lock() else {
             return value;
         };
+        Self::put_locked(
+            &mut cache,
+            provider,
+            identity,
+            value,
+            attempted_at,
+            activity,
+        )
+    }
+
+    /// Publish quota facts and their account identity within one cache transaction.
+    fn put_locked(
+        cache: &mut BTreeMap<String, CachedUsage>,
+        provider: &str,
+        identity: Option<UsageIdentity>,
+        mut value: Value,
+        attempted_at: &str,
+        activity: u64,
+    ) -> Value {
+        value["fetchedAt"] = json!(attempted_at);
         let previous = cache
             .remove(provider)
             .filter(|cached| identity.is_some() && cached.identity == identity);
@@ -208,8 +250,15 @@ impl UsageCache {
         let successful = if available {
             let successful_at = now_timestamp();
             value["successfulAt"] = json!(successful_at);
+            delegation::attach_rates(
+                &mut value,
+                previous
+                    .as_ref()
+                    .and_then(|cached| cached.successful.as_ref()),
+                &successful_at,
+            );
             let mut report = json!({"status":"available","windows":value["windows"]});
-            for key in ["planLabel", "balances", "details"] {
+            for key in ["planLabel", "balances", "details", "pools"] {
                 if !value[key].is_null() {
                     report[key] = value[key].clone();
                 }
@@ -262,6 +311,15 @@ impl UsageCache {
         prepared: Result<provider_core::ports::account_usage::PreparedUsage<'_>, AgentSessionError>,
         force: bool,
     ) -> Value {
+        let lane = self
+            .reads
+            .lock()
+            .ok()
+            .map(|mut lanes| lanes.entry(provider.to_owned()).or_default().clone());
+        let Some(lane) = lane else {
+            return failure(provider, AgentSessionError::Failed);
+        };
+        let _read = lane.lock().await;
         let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {

@@ -13,6 +13,22 @@ export const agentControls = {
   model: {
     unknown: "Неизвестная модель",
   },
+  orchestration: {
+    planningPhase: "Этап планирования",
+    executionPhase: "Этап выполнения",
+    phaseUnknown: "Этап неизвестен",
+    phaseWithModel: "{{phase}} · {{model}}",
+    handoffToExecution: "Переход к этапу выполнения",
+    handoffToExecutionWithModel: "Переход к этапу выполнения · {{model}}",
+    handoffToPlanning: "Возврат к этапу планирования",
+    handoffToPlanningWithModel: "Возврат к этапу планирования · {{model}}",
+    plannerModel: "Модель планирования",
+    executorModel: "Модель выполнения",
+    configuredInProvider: "Конфигурация AGY",
+    detailsTitle: "Оркестрация",
+    modelIdDetail: "ID модели: {{id}}",
+    roleModelDetail: "{{role}}: {{model}}",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "Поиск функций...",

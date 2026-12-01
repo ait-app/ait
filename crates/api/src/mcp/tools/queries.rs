@@ -12,6 +12,9 @@ use crate::connection::rpc;
 use super::overview::AGENT_PAGE;
 use super::{creation, recall};
 
+#[cfg(test)]
+mod tests;
+
 /// Return whether a capability `value` reports a business rejection.
 pub(super) fn failed(value: &Value) -> bool {
     value.get("error").is_some_and(|error| !error.is_null())
@@ -101,7 +104,7 @@ pub(super) async fn permissions(
     workspaces: Option<&BTreeSet<String>>,
     sight: Option<&Sight>,
 ) -> Result<Value, ErrorCode> {
-    let mut params = json!({"page":{"limit":200}});
+    let mut params = json!({"page":{"limit":200},"includeObserved":true});
     within(&mut params, workspaces);
     let mut permissions = Vec::new();
     loop {
@@ -118,7 +121,7 @@ pub(super) async fn permissions(
                 permissions.extend(
                     pending
                         .iter()
-                        .map(|request| json!({"agentId":agent["id"],"request":request})),
+                        .filter_map(|request| permission_entry(agent, request)),
                 );
             }
         }
@@ -128,6 +131,21 @@ pub(super) async fn permissions(
         params["page"]["cursor"] = value["pageInfo"]["nextCursor"].clone();
     }
     Ok(json!({"permissions":permissions}))
+}
+
+/// Keep response routing on the original writer while exposing the observed requester.
+fn permission_entry(agent: &Value, request: &Value) -> Option<Value> {
+    if agent["management"] != "observed" {
+        return Some(json!({"agentId":agent["id"],"request":request}));
+    }
+    let owner = request["ownerAgentId"]
+        .as_str()
+        .filter(|id| !id.is_empty())?;
+    let requester = request["requestingAgentId"].as_str()?;
+    if agent["id"] != requester || agent["observation"]["rootAgentId"] != owner {
+        return None;
+    }
+    Some(json!({"agentId":owner,"requestingAgentId":requester,"request":request}))
 }
 
 /// Restrict directory `params` to `workspaces` when given.
@@ -181,6 +199,49 @@ pub(super) async fn models(state: &Shared, arguments: Value) -> Result<Value, Er
     let mut value = rpc::execute(state, "provider.models.list.request", arguments).await?;
     pair_models(&mut value);
     Ok(value)
+}
+
+/// Query account quota and model health in `state` for `arguments` and the resolved `caller`.
+/// Provider unknowns and cache freshness are returned without reinterpretation.
+/// # Errors
+/// Returns malformed arguments and propagates usage discovery failures.
+pub(super) async fn usage(
+    state: &Shared,
+    arguments: Value,
+    caller: Option<&Value>,
+) -> Result<Value, ErrorCode> {
+    rpc::execute(
+        state,
+        "provider.usage.get.request",
+        usage_arguments(arguments, caller)?,
+    )
+    .await
+}
+
+/// Resolve usage `arguments` against `caller`, reusing its account only within its directory.
+/// With neither directory nor caller, runtime resolves the daemon's default directory.
+/// # Errors
+/// Returns `InvalidMessage` when arguments are not an object.
+pub(super) fn usage_arguments(
+    mut arguments: Value,
+    caller: Option<&Value>,
+) -> Result<Value, ErrorCode> {
+    super::rename(&mut arguments, "provider", "providerId")?;
+    if let Some(caller) = caller {
+        if arguments.get("cwd").is_none()
+            && let Some(cwd) = caller["cwd"].as_str()
+        {
+            arguments["cwd"] = json!(cwd);
+        }
+        if caller["provider"] == arguments["providerId"]
+            && caller["cwd"].is_string()
+            && caller["cwd"] == arguments["cwd"]
+            && let Some(id) = caller["id"].as_str()
+        {
+            arguments["agentId"] = json!(id);
+        }
+    }
+    Ok(arguments)
 }
 
 /// Give every model of the model list `value` its `providerModel`: the `provider/model` pair

@@ -76,3 +76,94 @@ test("explicit rejection allows a user retry without automatic resubmission", as
   await f.submit();
   expect(f.send).toHaveBeenCalledTimes(2);
 });
+
+test("tracks observed child approvals under requestingAgentId while sending through ownerAgentId", async () => {
+  const ownerAck = {
+    agentId: "owner",
+    requestId: "perm-child",
+    resolution: { behavior: "allow" as const },
+  };
+  const send = vi.fn(async () => ownerAck);
+  const check = vi.fn(async () => null);
+  const responses = new PermissionResponses({
+    send,
+    check,
+    definitive: () => false,
+  });
+
+  responses.remember("child", {
+    id: "perm-child",
+    provider: "antigravity",
+    name: "run_command",
+    kind: "tool",
+    ownerAgentId: "owner",
+    requestingAgentId: "child",
+  });
+  await expect(
+    responses.submit("owner", "perm-child", { behavior: "allow" }, PERMISSION_RESPONSE_TIMEOUT_MS, {
+      requestingAgentId: "child",
+    }),
+  ).resolves.toEqual(ownerAck);
+  expect(send).toHaveBeenCalledWith(
+    "owner",
+    "perm-child",
+    { behavior: "allow" },
+    PERMISSION_RESPONSE_TIMEOUT_MS,
+    { requestingAgentId: "child" },
+  );
+  expect(responses.snapshot("child", "perm-child")?.phase).toBe("confirmed");
+  expect(responses.snapshot("owner", "perm-child")).toBeUndefined();
+  expect(responses.unconfirmed("child")).toEqual([]);
+  expect(responses.unconfirmed("owner")).toEqual([]);
+});
+
+test("child uncertain approval clears only on matching child event and never duplicates pending", async () => {
+  const send = vi.fn().mockRejectedValue(new Error("response lost"));
+  const check = vi.fn(async () => null);
+  const responses = new PermissionResponses({
+    send,
+    check,
+    definitive: () => false,
+  });
+
+  responses.remember("child-a", {
+    id: "perm-1",
+    provider: "antigravity",
+    name: "run_command",
+    kind: "tool",
+    ownerAgentId: "owner",
+    requestingAgentId: "child-a",
+  });
+  await expect(
+    responses.submit("owner", "perm-1", { behavior: "allow" }, PERMISSION_RESPONSE_TIMEOUT_MS, {
+      requestingAgentId: "child-a",
+    }),
+  ).rejects.toBeInstanceOf(PermissionOutcomeUnknownError);
+
+  expect(responses.unconfirmed("child-a")).toHaveLength(1);
+  expect(responses.unconfirmed("owner")).toEqual([]);
+  expect(responses.snapshot("child-a", "perm-1")?.phase).toBe("uncertain");
+
+  // Unrelated child or request ID must not clear the unknown state.
+  responses.confirm({
+    agentId: "child-b",
+    requestId: "perm-1",
+    resolution: { behavior: "allow" },
+  });
+  responses.confirm({
+    agentId: "child-a",
+    requestId: "perm-other",
+    resolution: { behavior: "allow" },
+  });
+  expect(responses.snapshot("child-a", "perm-1")?.phase).toBe("uncertain");
+  expect(responses.unconfirmed("child-a")).toHaveLength(1);
+
+  // Matching child resolution event clears unknown state cleanly.
+  responses.confirm({
+    agentId: "child-a",
+    requestId: "perm-1",
+    resolution: { behavior: "allow" },
+  });
+  expect(responses.snapshot("child-a", "perm-1")?.phase).toBe("confirmed");
+  expect(responses.unconfirmed("child-a")).toEqual([]);
+});

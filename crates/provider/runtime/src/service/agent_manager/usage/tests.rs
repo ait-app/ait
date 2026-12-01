@@ -15,6 +15,41 @@ fn available() -> Value {
 }
 
 #[test]
+fn consumption_history_never_crosses_an_account_or_an_unverified_identity() {
+    for next_identity in [Some(identity("first")), Some(identity("other")), None] {
+        let cache = UsageCache::for_host();
+        let now = chrono::Utc::now();
+        let reset = (now + chrono::Duration::hours(5)).to_rfc3339();
+        let mut report = json!({"status":"available", "pools":[{"id":"shared", "windowIds":["5h"]}],
+            "windows":[{"id":"5h", "remainingPct":90, "resetsAt":reset}]});
+        cache.put(
+            "codex",
+            Some(identity("first")),
+            report.clone(),
+            &now.to_rfc3339(),
+        );
+        cache
+            .entries
+            .lock()
+            .unwrap()
+            .get_mut("codex")
+            .unwrap()
+            .successful
+            .as_mut()
+            .unwrap()["fetchedAt"] = json!((now - chrono::Duration::minutes(30)).to_rfc3339());
+        report["windows"][0]["remainingPct"] = json!(60);
+        let same = next_identity == Some(identity("first"));
+        let measured = cache.put("codex", next_identity, report, &now.to_rfc3339());
+        let rate = &measured["windows"][0]["consumptionRate"]["perHour"];
+        if same {
+            assert!((rate.as_f64().unwrap() - 60.0).abs() < 0.1);
+        } else {
+            assert!(rate.is_null());
+        }
+    }
+}
+
+#[test]
 fn quota_cache_reuses_bounded_facts_and_force_refresh_bypasses_them() {
     let cache = UsageCache::default();
     let account = identity("account");

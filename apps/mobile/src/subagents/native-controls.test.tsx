@@ -22,8 +22,14 @@ const fixture = vi.hoisted(() => ({
   observationStatus: "running",
   parentManagement: "managed",
   parentStatus: "running",
+  parentProvider: "omp",
   supportsChildGuide: true,
   supportsChildStop: true,
+  supportsDescendantControls: false,
+  workerParentId: "parent",
+  intermediateHealth: "current",
+  intermediateStatus: "running",
+  intermediateRootId: "parent",
 }));
 
 vi.mock("@/stores/session-store", () => ({
@@ -37,7 +43,7 @@ vi.mock("@/stores/session-store", () => ({
               "parent",
               {
                 id: "parent",
-                provider: "omp",
+                provider: fixture.parentProvider,
                 status: fixture.parentStatus,
                 management: fixture.parentManagement,
                 labels: {
@@ -47,10 +53,30 @@ vi.mock("@/stores/session-store", () => ({
                 capabilities: {
                   supportsChildGuide: fixture.supportsChildGuide,
                   supportsChildStop: fixture.supportsChildStop,
+                  supportsDescendantControls: fixture.supportsDescendantControls,
                 },
               },
             ],
-            ["worker", { id: "worker", parentAgentId: "parent" }],
+            [
+              "mid",
+              {
+                id: "mid",
+                provider: fixture.parentProvider,
+                parentAgentId: "parent",
+                management: "observed",
+                status: "running",
+                observation: {
+                  rootAgentId: fixture.intermediateRootId,
+                  nativeId: "native-mid",
+                  status: fixture.intermediateStatus,
+                  health: fixture.intermediateHealth,
+                  observedAt: new Date(1).toISOString(),
+                  description: null,
+                  subtitle: null,
+                },
+              },
+            ],
+            ["worker", { id: "worker", parentAgentId: fixture.workerParentId }],
           ]),
           agentDetails: new Map(),
         },
@@ -199,8 +225,14 @@ function reset() {
   fixture.observationStatus = "running";
   fixture.parentManagement = "managed";
   fixture.parentStatus = "running";
+  fixture.parentProvider = "omp";
   fixture.supportsChildGuide = true;
   fixture.supportsChildStop = true;
+  fixture.supportsDescendantControls = false;
+  fixture.workerParentId = "parent";
+  fixture.intermediateHealth = "current";
+  fixture.intermediateStatus = "running";
+  fixture.intermediateRootId = "parent";
 }
 
 beforeEach(() => {
@@ -350,9 +382,47 @@ it("exposes no control without a feature, a managed parent writer or a current r
     ["observed parent", () => (fixture.parentManagement = "observed"), []],
     ["closed parent", () => (fixture.parentStatus = "closed"), []],
     ["stale observation", () => (fixture.health = "stale"), []],
+    ["unknown observation status", () => (fixture.observationStatus = "unknown"), []],
     ["terminal observation", () => (fixture.observationStatus = "completed"), []],
     ["only guide supported", () => (fixture.supportsChildStop = false), ["native-guide-worker"]],
     ["only stop supported", () => (fixture.supportsChildGuide = false), ["native-stop-worker"]],
+    [
+      "nested descendant without supportsDescendantControls",
+      () => {
+        fixture.workerParentId = "mid";
+        fixture.supportsDescendantControls = false;
+      },
+      [],
+    ],
+    [
+      "nested descendant with supportsDescendantControls on managed root",
+      () => {
+        fixture.parentProvider = "antigravity";
+        fixture.workerParentId = "mid";
+        fixture.supportsDescendantControls = true;
+      },
+      ["native-guide-worker", "native-stop-worker"],
+    ],
+    [
+      "nested descendant with stale intermediate ancestor",
+      () => {
+        fixture.parentProvider = "antigravity";
+        fixture.workerParentId = "mid";
+        fixture.supportsDescendantControls = true;
+        fixture.intermediateHealth = "stale";
+      },
+      [],
+    ],
+    [
+      "nested descendant with observed root cannot claim descendant controls",
+      () => {
+        fixture.parentProvider = "antigravity";
+        fixture.workerParentId = "mid";
+        fixture.parentManagement = "observed";
+        fixture.supportsDescendantControls = true;
+      },
+      [],
+    ],
   ];
   for (const [name, mutate, expected] of cases) {
     reset();
@@ -381,6 +451,27 @@ it("preserves guidance whitespace and refuses UTF-8 payloads beyond the limit", 
   });
   await act(async () => fireEvent.click(screen.getByTestId("native-control-confirm")));
   expect(fixture.guide).toHaveBeenCalledExactlyOnceWith("parent", "worker", "  keep whitespace\n", {
+    expectedRevision: 7,
+  });
+});
+
+it("routes nested descendant guide and stop through the managed root owner", async () => {
+  fixture.parentProvider = "antigravity";
+  fixture.workerParentId = "mid";
+  fixture.supportsDescendantControls = true;
+  render(
+    <NativeSubagentControls
+      serverId="host"
+      row={row({ provider: "antigravity" })}
+      compact={false}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("native-guide-worker"));
+  fireEvent.change(screen.getByTestId("native-control-guidance"), {
+    target: { value: "Focus on tests" },
+  });
+  await act(async () => fireEvent.click(screen.getByTestId("native-control-confirm")));
+  expect(fixture.guide).toHaveBeenCalledExactlyOnceWith("parent", "worker", "Focus on tests", {
     expectedRevision: 7,
   });
 });

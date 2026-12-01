@@ -34,6 +34,8 @@ pub(crate) struct CommandsRequest {
 pub(crate) struct PermissionRequest {
     /// Registered Agent identifier.
     pub(crate) agent_id: String,
+    /// Verified observed requester; `agent_id` remains its original live writer owner.
+    pub(crate) requesting_agent_id: Option<String>,
     /// Permission identity from the pending request, distinct from the RPC envelope ID.
     pub(crate) request_id: String,
     /// Allow/deny decision, with optional question answers.

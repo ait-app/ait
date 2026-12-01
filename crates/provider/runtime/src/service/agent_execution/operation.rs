@@ -74,6 +74,7 @@ pub(crate) enum Operation {
     PresetSave,
     PresetDelete,
     Usage,
+    UsageGet,
     UsageLedger,
     Available,
     Models,
@@ -149,6 +150,7 @@ impl Operation {
             "provider.presets.save.request" => Ok(Self::PresetSave),
             "provider.presets.delete.request" => Ok(Self::PresetDelete),
             "provider.usage.list.request" => Ok(Self::Usage),
+            "provider.usage.get.request" => Ok(Self::UsageGet),
             "provider.usage.ledger.request" => Ok(Self::UsageLedger),
             "provider.available.list.request" => Ok(Self::Available),
             "provider.models.list.request" => Ok(Self::Models),
@@ -223,6 +225,7 @@ impl Operation {
             Self::PresetSave => "provider.presets.save.request",
             Self::PresetDelete => "provider.presets.delete.request",
             Self::Usage => "provider.usage.list.request",
+            Self::UsageGet => "provider.usage.get.request",
             Self::UsageLedger => "provider.usage.ledger.request",
             Self::Available => "provider.available.list.request",
             Self::Models => "provider.models.list.request",
@@ -312,7 +315,8 @@ impl Operation {
             | Self::PresetList
             | Self::PresetSave
             | Self::PresetDelete
-            | Self::Usage => Access::Discovery,
+            | Self::Usage
+            | Self::UsageGet => Access::Discovery,
             Self::Available
             | Self::Models
             | Self::Modes
@@ -356,6 +360,7 @@ impl Operation {
             | Self::Commands
             | Self::CommandsV2
             | Self::Usage
+            | Self::UsageGet
             | Self::Get
             | Self::Update
             | Self::Archive

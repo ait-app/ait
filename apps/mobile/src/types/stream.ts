@@ -1,5 +1,6 @@
 import type { AttachmentMetadata } from "@/attachments/types";
 import type {
+  AgentNotificationMetadata,
   AgentProvider,
   AgentTimelineItem,
   CompactionTimelineItem,
@@ -855,6 +856,7 @@ export interface NotificationItem {
   timestamp: Date;
   level: NotificationLevel;
   message: string;
+  metadata?: AgentNotificationMetadata;
 }
 
 export interface CompactionItem extends Pick<
@@ -1326,11 +1328,36 @@ function appendAgentToolCall(input: AppendAgentToolCallInput): StreamItem[] {
   return [...state, item];
 }
 
+function isOrchestrationPhaseNotification(
+  metadata: AgentNotificationMetadata | undefined,
+): metadata is AgentNotificationMetadata & {
+  orchestrationExecutionId: string;
+  role: "planner" | "executor";
+} {
+  return (
+    typeof metadata?.orchestrationExecutionId === "string" &&
+    metadata.orchestrationExecutionId.trim().length > 0 &&
+    (metadata.role === "planner" || metadata.role === "executor")
+  );
+}
+
 function appendNotification(state: StreamItem[], entry: NotificationItem): StreamItem[] {
   const index = state.findIndex((existing) => existing.id === entry.id);
   if (index >= 0) {
     const next = [...state];
     next[index] = entry;
+    return next;
+  }
+  const previous = state[state.length - 1];
+  if (
+    previous?.kind === "notification" &&
+    isOrchestrationPhaseNotification(previous.metadata) &&
+    isOrchestrationPhaseNotification(entry.metadata) &&
+    previous.metadata.role === entry.metadata.role &&
+    previous.metadata.orchestrationExecutionId === entry.metadata.orchestrationExecutionId
+  ) {
+    const next = [...state];
+    next[state.length - 1] = { ...entry, id: previous.id };
     return next;
   }
   return [...state, entry];
@@ -1706,16 +1733,28 @@ function reduceTimelineEvent(
       return finalizeActiveThoughts(appendNotification(state, notification));
     }
     case "notification": {
+      const orchestrationKey =
+        item.metadata?.orchestrationExecutionId && isOrchestrationPhaseNotification(item.metadata)
+          ? `orchestration:${item.metadata.orchestrationExecutionId}:${item.metadata.role}`
+          : null;
+      const updatesExistingOrchestration =
+        orchestrationKey !== null && state.some((existing) => existing.id === orchestrationKey);
       const notification: NotificationItem = {
         kind: "notification",
         sourceType: "notification",
-        id: createUniqueTimelineId(state, "notification", item.message, timestamp),
+        id:
+          orchestrationKey ??
+          createUniqueTimelineId(state, "notification", item.message, timestamp),
         ...(timelineCursor ? { timelineCursor } : {}),
         timestamp,
         level: item.level,
         message: item.message,
+        ...(item.metadata ? { metadata: item.metadata } : {}),
       };
-      return finalizeActiveThoughts(appendNotification(state, notification));
+      const next = appendNotification(state, notification);
+      // Updating an already-inserted phase divider (e.g. native model label arriving late)
+      // must not split or finalize an active thought.
+      return updatesExistingOrchestration ? next : finalizeActiveThoughts(next);
     }
     case "compaction":
       return finalizeActiveThoughts(

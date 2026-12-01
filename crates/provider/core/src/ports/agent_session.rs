@@ -126,6 +126,15 @@ pub enum AgentTurnEvent {
 /// Shared account inspection must produce sendable futures, so sessions are also `Sync`.
 #[async_trait::async_trait]
 pub trait AgentSession: Debug + Send + Sync {
+    /// Whether this writer can control verified descendants beyond its direct native children.
+    ///
+    /// The host still validates the complete observed ancestry and dispatches through this
+    /// managed root. Adapters must reject targets they cannot control in `begin_child_guide`
+    /// and `begin_child_stop`; this declaration never grants a descendant its own writer.
+    fn supports_descendant_controls(&self) -> bool {
+        false
+    }
+
     /// Queue guidance for a verified native child through this parent's managed writer.
     ///
     /// The returned token correlates the later [`AgentTurnEvent::ChildControl`]; this method
@@ -308,6 +317,14 @@ pub trait AgentSession: Debug + Send + Sync {
     /// Inspect pending approvals for reconnecting clients; IDs expire with this native session.
     fn pending_permissions(&self) -> Vec<serde_json::Value> {
         Vec::new()
+    }
+
+    /// Identify who requested one currently pending approval by its native request ID.
+    /// `Child` contains a verified native descendant ID, never a host Agent ID.
+    /// Return `Unknown` when a suspected descendant has not been verified; the host
+    /// must not display that request as a session approval or answer it.
+    fn permission_requester(&self, _request_id: &str) -> super::controls::PermissionRequester {
+        super::controls::PermissionRequester::Session
     }
 
     /// Answer one pending approval without extending its authority to later calls.
@@ -704,6 +721,25 @@ pub trait AgentClient: Debug + Send + Sync {
     /// whenever login or launch authority changes and must never expose its source material.
     async fn usage_cache_key(&self) -> Option<super::account_usage::UsageIdentity> {
         None
+    }
+
+    /// Cheap account identity for a quota query in the validated `cwd` launch context.
+    /// Directory-dependent credentials must participate in this key. Unknown identity disables
+    /// reuse; the host never substitutes its default login for a directory-scoped query.
+    async fn usage_cache_key_in(&self, _cwd: &str) -> Option<super::account_usage::UsageIdentity> {
+        None
+    }
+
+    /// Prepare native quota facts using the account a session in validated `cwd` would use.
+    ///
+    /// # Errors
+    /// Returns unavailable when the adapter cannot bind quota inspection to this directory,
+    /// or a native identity inspection failure. It must not execute a model turn.
+    async fn prepare_usage_in(
+        &self,
+        _cwd: &str,
+    ) -> Result<super::account_usage::PreparedUsage<'_>, AgentSessionError> {
+        Err(AgentSessionError::Unavailable)
     }
 
     /// Resolve the host's account before deciding whether its quota read can reuse history.

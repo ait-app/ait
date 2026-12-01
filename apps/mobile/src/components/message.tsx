@@ -98,6 +98,11 @@ import {
   getTurnFooterAccessibilityLabel,
 } from "./assistant-turn-footer-label";
 import { capAssistantMessageForRender, getUtf8ByteLength } from "./assistant-message-render-limit";
+import type { AgentNotificationMetadata } from "@ait/protocol/agent-types";
+import {
+  formatOrchestrationNotificationMessage,
+  isOrchestrationNotificationMetadata,
+} from "@/agent-controls/orchestration";
 import { getCompactionMarkerLabel } from "./message-compaction-label";
 import { PlanCard } from "./plan-card";
 import { ToolCallDetailsContent } from "./tool-call-details";
@@ -1348,6 +1353,7 @@ export const SpeakMessage = memo(function SpeakMessage({ message }: SpeakMessage
 interface NotificationProps {
   level: "info" | "warning" | "error";
   message: string;
+  metadata?: AgentNotificationMetadata;
 }
 
 const notificationStylesheet = StyleSheet.create((theme) => ({
@@ -1391,8 +1397,15 @@ const notificationStylesheet = StyleSheet.create((theme) => ({
   },
 }));
 
-export const Notification = memo(function Notification({ level, message }: NotificationProps) {
+export const Notification = memo(function Notification({
+  level,
+  message,
+  metadata,
+}: NotificationProps) {
+  const { t } = useTranslation();
   const resolvedDisableOuterSpacing = useDisableOuterSpacing();
+
+  const isOrchestrationPhase = isOrchestrationNotificationMetadata(metadata);
 
   const typeConfig = {
     info: {
@@ -1423,6 +1436,22 @@ export const Notification = memo(function Notification({ level, message }: Notif
     ],
     [resolvedDisableOuterSpacing, config.bg],
   );
+
+  if (isOrchestrationPhase) {
+    const phaseLabel = formatOrchestrationNotificationMessage(message, metadata, t);
+    return (
+      <View style={compactionStylesheet.container} testID="orchestration-phase-divider">
+        <View style={compactionStylesheet.line} />
+        <View style={compactionStylesheet.label}>
+          <Text style={compactionStylesheet.text} selectable>
+            {phaseLabel}
+          </Text>
+        </View>
+        <View style={compactionStylesheet.line} />
+      </View>
+    );
+  }
+
   return (
     <View style={containerStyle}>
       <View style={notificationStylesheet.content}>

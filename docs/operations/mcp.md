@@ -47,7 +47,7 @@ AGY 的 ACP `initialize` 没有声明 `mcpCapabilities.http`，Ait 仍然发送 
 都会带着请求头连接，新建会话时已确认它与 daemon 完成握手并读取工具列表；其他版本未验证。
 旧版 AGY 因此无法打开会话时，关闭 `injectIntoAgents` 即恢复普通会话的原行为；Bot 会话不受该项控制，
 只有关闭 `mcp.enabled`（同时关闭整个 MCP 入口）才不再向它交付。
-AGY 要求交互审批的 `ait` 调用与它的其他工具一样由 adapter 拒绝，只有 Full Access 模式放行
+AGY 要求交互审批的 `ait` 调用与其他工具一样交给现有审批卡片，按该次请求的原生选项答复。旧版 daemon 会自动拒绝交互审批，需更新 daemon；这不表示账号掉线，也不需要改为 Full Access
 （[Antigravity 手册](antigravity.md)）。
 
 已有配置为 `false` 时，可调用 RPC 方法 `daemon.config.set.request` 开启，参数如下；
@@ -110,6 +110,33 @@ curl --fail-with-body --unix-socket /absolute/private-directory/mcp.sock \
 客户端需要支持 HTTP over Unix socket。Provider 自动注入继续使用 TCP HTTP 地址；只接受
 普通 HTTP URL 的客户端需通过本地代理或桥接接入，不能直接把 socket 文件路径作为 MCP URL。
 监听与生命周期约定见 [ADR-203](../decisions/daemon/adr-203-mcp-unix-socket.md)。
+
+## 子 Agent 权限配置回执
+
+主 Agent 可用 `agent_create.settings.modeId` 指定新 Ait 子 Agent 的初始模式，或用 `agent_update` /
+`agent_mode_set` 调整其后续模式。配置成功回执中的 `appliesTo=next_turn` 表示已排队，不代表当前
+工具调用的原生权限已经改变；`configuredModeId` 是已保存配置，`nativeModeId` 只来自当前 live writer
+最后确认的原生状态，关闭或未知时为 null。组合配置与元数据更新在 `configuration` 中保留配置回执，
+元数据失败不会抹去已接纳的配置事实。
+
+Host 与共享 Agent 凭据保持既有完整 Ait 委托授权，`X-Ait-Agent-Id` 用于归因，不是通用的父原生模式
+上限。Bot／子树凭据继续执行显式 provider、mode grant；不能按模式名称或显示颜色推断跨 provider
+权限高低。AGY 原生 observed 子项的权限修改另受 native harness 能力限制，不能套用 Ait 受管 Agent
+的配置成功回执来宣称立即生效。
+
+## 委托前的模型额度
+
+`provider_usage_get` 接收 `provider`、可选的精确 `model` 和 `cwd`。创建子 Agent 前，先从
+`provider_model_list` 取得模型身份，再检查对应额度池。结果包含 `mapping`、`health`、
+`freshness` 和 `pools`，窗口保留剩余百分比、重置时间及 `percentage_points` 每小时消耗速度。
+绝对总量缺失时 `absoluteTotal` 为 null，首次采样、补充额度或跨重置窗口不计算速度。
+模型与池无法核验、数据过期或账号不可读均不能视为健康；工具不自动改选模型。
+
+查询继承调用者 Workspace。目标与活动 caller 的 provider 相同时使用其受管 session 的启动账号，
+查询前后核对原生账号；停止的 session 不回退成主机当前账号。相同受核验账号共享成功缓存与
+并发查询，委托查询最多使用五分钟前的成功快照；重试仍遵守缓存退避，`freshness` 明示旧数据。
+它读取 provider 原生额度，和 Ait 本地 token 消耗账本不是同一数据源。
+AGY 当前只报告共享额度组，没有精确模型关联及绝对 token 总量，因此保留池事实，模型健康为未知。
 
 ## Bot 与子树凭据
 

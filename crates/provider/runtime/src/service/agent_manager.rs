@@ -3,6 +3,7 @@
 mod attention;
 pub(crate) mod auto_archive;
 mod child_controls;
+mod child_permissions;
 mod confinement;
 mod controls;
 mod delivery;
@@ -141,6 +142,7 @@ struct LiveAgent {
     exclusive: bool,
     interruption_requested: bool,
     child_controls: BTreeMap<String, Option<provider_core::ports::controls::ChildControlOutcome>>,
+    child_permissions: child_permissions::Pending,
     /// Usage ledger calls of this session's turns.
     calls: ledger::Calls,
 }
@@ -174,6 +176,7 @@ impl LiveAgent {
             exclusive: false,
             interruption_requested: false,
             child_controls: BTreeMap::new(),
+            child_permissions: child_permissions::Pending::default(),
             calls,
         }
     }
@@ -923,6 +926,12 @@ impl AgentManager {
             }
         }
         agent.session.close().await.map_err(map_session)?;
+        child_permissions::Context::new(
+            self.registry.as_ref(),
+            self.timeline.as_ref(),
+            &self.events,
+        )
+        .expire(agent)?;
         if agent.registered {
             controls::publish_children(
                 self.registry.as_ref(),
@@ -1173,6 +1182,7 @@ impl AgentManager {
             let failed = matches!(event, AgentTurnEvent::Failed);
             let cancelled = matches!(event, AgentTurnEvent::Cancelled);
             let permission = !agent.session.pending_permissions().is_empty();
+            let session_permission = !child_permissions::session_permissions(agent).is_empty();
             let queued = self
                 .timeline
                 .as_ref()
@@ -1199,14 +1209,16 @@ impl AgentManager {
                         failed.then(|| streaming::failure_message(agent).into_owned());
                     next.updated_at.clone_from(&now);
                     next.last_activity_at = Some(now.clone());
-                    next.requires_attention = permission || (!cancelled && !queued);
-                    next.attention_reason = next.requires_attention.then_some(if permission {
-                        domain::agent_runtime::AgentAttentionReason::Permission
-                    } else if failed {
-                        domain::agent_runtime::AgentAttentionReason::Error
-                    } else {
-                        domain::agent_runtime::AgentAttentionReason::Finished
-                    });
+                    next.requires_attention =
+                        session_permission || (!permission && !cancelled && !queued);
+                    next.attention_reason =
+                        next.requires_attention.then_some(if session_permission {
+                            domain::agent_runtime::AgentAttentionReason::Permission
+                        } else if failed {
+                            domain::agent_runtime::AgentAttentionReason::Error
+                        } else {
+                            domain::agent_runtime::AgentAttentionReason::Finished
+                        });
                     next.attention_timestamp = next.requires_attention.then(|| now.clone());
                     // Decided from the committed labels, which outlive the live snapshot.
                     next.muted_attention =

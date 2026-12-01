@@ -4,7 +4,7 @@ import { Keyboard, ScrollView, Text, View, type PressableStateCallbackType } fro
 import { StyleSheet } from "react-native-unistyles";
 import { Bot } from "lucide-react-native";
 import type { ModelPresetControls } from "@/agent-controls/model-presets";
-import type { AgentProvider } from "@ait/protocol/agent-types";
+import type { AgentOrchestrationConfiguration, AgentProvider } from "@ait/protocol/agent-types";
 import type { AgentProfilePicker } from "@/agent-profiles";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
@@ -35,6 +35,7 @@ interface CompactModelSheetProps {
   profiles?: AgentProfilePicker | null;
   onApplyProfile?: (profileId: string) => void;
   modelPresets?: ModelPresetControls;
+  orchestrationConfig?: AgentOrchestrationConfiguration | null;
   onEditProfiles?: () => void;
   onOpen?: () => void;
   onClose?: () => void;
@@ -62,6 +63,7 @@ export function CompactModelSheet({
   profiles = null,
   onApplyProfile,
   modelPresets,
+  orchestrationConfig,
   onEditProfiles,
   onOpen,
   onClose,
@@ -307,6 +309,7 @@ export function CompactModelSheet({
             onSelect={usesBottomSheet ? handleSearchSelect : handleDesktopSelect}
             onApplyProfile={handleApplyProfile}
             modelPresets={presetControls}
+            orchestrationConfig={orchestrationConfig}
             onEditProfiles={onEditProfiles ? handleEditProfiles : undefined}
             onRetryProvider={onRetryProvider}
             isRetryingProvider={isRetryingProvider}
@@ -350,6 +353,7 @@ export function CompactModelSheet({
               state={modelBrowser}
               onSelect={handleBrowserSelect}
               modelPresets={presetControls}
+              orchestrationConfig={orchestrationConfig}
               onEditProfiles={onEditProfiles ? handleEditProfiles : undefined}
               onRetryProvider={onRetryProvider}
               isRetryingProvider={isRetryingProvider}

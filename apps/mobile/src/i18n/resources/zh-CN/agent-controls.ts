@@ -13,6 +13,22 @@ export const agentControls = {
   model: {
     unknown: "未知模型",
   },
+  orchestration: {
+    planningPhase: "规划阶段",
+    executionPhase: "执行阶段",
+    phaseUnknown: "阶段未知",
+    phaseWithModel: "{{phase}} · {{model}}",
+    handoffToExecution: "转入执行阶段",
+    handoffToExecutionWithModel: "转入执行阶段 · {{model}}",
+    handoffToPlanning: "回到规划阶段",
+    handoffToPlanningWithModel: "回到规划阶段 · {{model}}",
+    plannerModel: "规划模型",
+    executorModel: "执行模型",
+    configuredInProvider: "AGY 配置",
+    detailsTitle: "编排阶段",
+    modelIdDetail: "模型 ID：{{id}}",
+    roleModelDetail: "{{role}}：{{model}}",
+  },
   features: {
     withValue: "{{label}}：{{status}}",
     searchPlaceholder: "搜索功能...",

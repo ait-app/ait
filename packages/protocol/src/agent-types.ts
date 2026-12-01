@@ -180,6 +180,9 @@ export interface AgentCapabilityFlags {
   supportsRewindConversation?: boolean;
   supportsRewindFiles?: boolean;
   supportsRewindBoth?: boolean;
+  supportsChildGuide?: boolean;
+  supportsChildStop?: boolean;
+  supportsDescendantControls?: boolean;
 }
 
 export interface AgentPersistenceHandle {
@@ -424,6 +427,7 @@ export type AgentTimelineItem =
       type: "notification";
       level: "info" | "warning" | "error";
       message: string;
+      metadata?: AgentNotificationMetadata;
     }
   | CompactionTimelineItem
   | PluginTimelineItem;
@@ -452,6 +456,10 @@ export interface AgentPermissionRequest {
   suggestions?: AgentPermissionUpdate[];
   actions?: AgentPermissionAction[];
   metadata?: AgentMetadata;
+  /** Managed writer Ait ID that receives `agent.permission.resolve.request` for an observed child. */
+  ownerAgentId?: string;
+  /** Observed child Ait ID that originated this permission request. */
+  requestingAgentId?: string;
 }
 
 export type AgentPermissionResponse =
@@ -521,11 +529,48 @@ export interface AgentSessionConfig {
   internal?: boolean;
 }
 
+export type AgentOrchestrationRole = "planner" | "executor";
+export type AgentOrchestrationExecutionState = "current" | "unknown";
+
+export interface AgentOrchestrationModelFact {
+  id: string;
+  label?: string;
+}
+
+export interface AgentOrchestrationExecutionFact {
+  id: string;
+  role: AgentOrchestrationRole | null;
+  model?: AgentOrchestrationModelFact;
+  observedAt: string;
+  state: AgentOrchestrationExecutionState;
+}
+
+export interface AgentOrchestrationConfiguration {
+  planner?: AgentOrchestrationModelFact;
+  executor?: AgentOrchestrationModelFact;
+  access: "readonly";
+}
+
+export interface AgentOrchestrationRuntimeInfo {
+  execution: AgentOrchestrationExecutionFact;
+  configuration?: AgentOrchestrationConfiguration;
+}
+
+export interface AgentNotificationMetadata extends AgentMetadata {
+  orchestrationExecutionId?: string;
+  role?: AgentOrchestrationRole | null;
+  model?: AgentOrchestrationModelFact;
+}
+
+export interface AgentRuntimeExtra extends AgentMetadata {
+  orchestration?: AgentOrchestrationRuntimeInfo;
+}
+
 export interface AgentRuntimeInfo {
   provider: AgentProvider;
   sessionId: string | null;
   model?: string | null;
   thinkingOptionId?: string | null;
   modeId?: string | null;
-  extra?: AgentMetadata;
+  extra?: AgentRuntimeExtra;
 }

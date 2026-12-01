@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useMemo, type ReactNode } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { foregroundIconColorMapping } from "@/components/ui/icon-color";
 import { SPACING } from "@/styles/theme";
@@ -41,6 +41,7 @@ export type InFlightTurnForkHandler = (target: AssistantForkTarget) => Promise<v
 export const TurnFooter = memo(function TurnFooter({
   isRunning,
   inFlightTurnStartedAt,
+  orchestrationPhaseLabel,
   host,
   strategy,
   supportsTimelineCursor,
@@ -49,6 +50,7 @@ export const TurnFooter = memo(function TurnFooter({
 }: {
   isRunning: boolean;
   inFlightTurnStartedAt: Date | null;
+  orchestrationPhaseLabel?: string | null;
   host: TurnFooterHost | null;
   strategy: TurnContentStrategy;
   supportsTimelineCursor: boolean;
@@ -60,23 +62,52 @@ export const TurnFooter = memo(function TurnFooter({
       <TurnFooterRow>
         <RunningTurnFooter
           inFlightTurnStartedAt={inFlightTurnStartedAt}
+          orchestrationPhaseLabel={orchestrationPhaseLabel}
           onForkInFlightTurn={onForkInFlightTurn}
         />
       </TurnFooterRow>
     );
   }
   if (!host) {
-    return null;
+    if (!orchestrationPhaseLabel) {
+      return null;
+    }
+    return (
+      <TurnFooterRow>
+        <View style={stylesheet.turnFooterSlot}>
+          <Text
+            style={stylesheet.workingPhase}
+            numberOfLines={1}
+            testID="turn-last-orchestration-phase"
+          >
+            {orchestrationPhaseLabel}
+          </Text>
+        </View>
+      </TurnFooterRow>
+    );
   }
   return (
-    <CompletedTurnFooterRow
-      strategy={strategy}
-      items={host.items}
-      timing={host.timing}
-      startIndex={host.startIndex}
-      supportsTimelineCursor={supportsTimelineCursor}
-      onForkAssistantTurn={onForkAssistantTurn}
-    />
+    <TurnFooterRow>
+      <View style={stylesheet.turnFooterWithPhase}>
+        <CompletedTurnFooter
+          strategy={strategy}
+          items={host.items}
+          timing={host.timing}
+          startIndex={host.startIndex}
+          supportsTimelineCursor={supportsTimelineCursor}
+          onForkAssistantTurn={onForkAssistantTurn}
+        />
+        {orchestrationPhaseLabel ? (
+          <Text
+            style={stylesheet.workingPhase}
+            numberOfLines={1}
+            testID="turn-last-orchestration-phase"
+          >
+            {orchestrationPhaseLabel}
+          </Text>
+        ) : null}
+      </View>
+    </TurnFooterRow>
   );
 });
 
@@ -111,9 +142,11 @@ export const CompletedTurnFooterRow = memo(function CompletedTurnFooterRow({
 
 const WorkingIndicator = memo(function WorkingIndicator({
   inFlightTurnStartedAt = null,
+  orchestrationPhaseLabel,
   onForkInFlightTurn,
 }: {
   inFlightTurnStartedAt?: Date | null;
+  orchestrationPhaseLabel?: string | null;
   onForkInFlightTurn?: InFlightTurnForkHandler;
 }) {
   const active = useRetainedPanelActive();
@@ -132,21 +165,33 @@ const WorkingIndicator = memo(function WorkingIndicator({
           testID="turn-working-elapsed"
         />
       ) : null}
+      {orchestrationPhaseLabel ? (
+        <Text
+          style={stylesheet.workingPhase}
+          numberOfLines={1}
+          testID="turn-working-orchestration-phase"
+        >
+          {orchestrationPhaseLabel}
+        </Text>
+      ) : null}
     </View>
   );
 });
 
 function RunningTurnFooter({
   inFlightTurnStartedAt,
+  orchestrationPhaseLabel,
   onForkInFlightTurn,
 }: {
   inFlightTurnStartedAt: Date | null;
+  orchestrationPhaseLabel?: string | null;
   onForkInFlightTurn?: InFlightTurnForkHandler;
 }) {
   return (
     <View style={stylesheet.turnFooterSlot} testID="turn-working-indicator">
       <WorkingIndicator
         inFlightTurnStartedAt={inFlightTurnStartedAt}
+        orchestrationPhaseLabel={orchestrationPhaseLabel}
         onForkInFlightTurn={onForkInFlightTurn}
       />
     </View>
@@ -220,17 +265,29 @@ const stylesheet = StyleSheet.create((theme) => ({
     minHeight: 24,
     paddingBottom: TURN_FOOTER_BOTTOM_SPACING,
   },
+  turnFooterWithPhase: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    flexShrink: 1,
+  },
   turnFooterContent: {
     height: 24,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-start",
     gap: theme.spacing[3],
+    flexShrink: 1,
   },
   workingElapsed: {
     color: theme.colors.foregroundMuted,
     fontSize: STREAM_METADATA_FONT_SIZE,
     fontVariant: ["tabular-nums"],
+  },
+  workingPhase: {
+    color: theme.colors.foregroundMuted,
+    fontSize: STREAM_METADATA_FONT_SIZE,
+    flexShrink: 1,
   },
   workingLoader: {
     marginLeft: -2,

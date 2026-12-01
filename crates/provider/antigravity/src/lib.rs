@@ -4,8 +4,10 @@ mod acp;
 mod config;
 mod diagnostics;
 mod discovery;
+mod harness;
 mod input;
 mod quota;
+mod side;
 mod summary;
 mod transport;
 
@@ -108,6 +110,16 @@ impl AgentClient for AntigravityClient {
         true
     }
 
+    async fn create_side_questions(
+        &self,
+        spec: &provider_core::ports::side_questions::SideRunnerSpec,
+    ) -> Result<Box<dyn provider_core::ports::side_questions::SideQuestions>, AgentSessionError>
+    {
+        let mut client = self.clone();
+        client.environment = spec.environment.clone();
+        Ok(Box::new(side::Runner::open(client, spec.clone()).await?))
+    }
+
     fn summary_model(&self, models: &[Value]) -> Option<domain::summary::SummarySelection> {
         summary::select_model(models)
     }
@@ -177,6 +189,20 @@ impl AgentClient for AntigravityClient {
             modes: config::modes(),
             features: Vec::new(),
         })
+    }
+
+    async fn usage_cache_key_in(
+        &self,
+        _cwd: &str,
+    ) -> Option<provider_core::ports::account_usage::UsageIdentity> {
+        quota::identity(self).await
+    }
+
+    async fn prepare_usage_in(
+        &self,
+        cwd: &str,
+    ) -> Result<provider_core::ports::account_usage::PreparedUsage<'_>, AgentSessionError> {
+        Ok(quota::prepare(self, cwd).await)
     }
 
     async fn validate_selection(&self, spec: &AgentSessionSpec) -> Result<(), AgentSessionError> {

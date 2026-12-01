@@ -15,7 +15,7 @@ pub(super) fn allows(method: &str, kind: InboundKind) -> bool {
     if ["share.", "publication.", "relay.", "hub.", "push."]
         .iter()
         .any(|prefix| method.starts_with(prefix))
-        || method == "session.heartbeat"
+        || matches!(method, "session.heartbeat" | "provider.usage.get.request")
     {
         return false;
     }

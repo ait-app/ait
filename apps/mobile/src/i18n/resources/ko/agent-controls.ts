@@ -13,6 +13,22 @@ export const agentControls = {
   model: {
     unknown: "알 수 없는 모델",
   },
+  orchestration: {
+    planningPhase: "계획 단계",
+    executionPhase: "실행 단계",
+    phaseUnknown: "단계 알 수 없음",
+    phaseWithModel: "{{phase}} · {{model}}",
+    handoffToExecution: "실행 단계로 전환",
+    handoffToExecutionWithModel: "실행 단계로 전환 · {{model}}",
+    handoffToPlanning: "계획 단계로 복귀",
+    handoffToPlanningWithModel: "계획 단계로 복귀 · {{model}}",
+    plannerModel: "계획 모델",
+    executorModel: "실행 모델",
+    configuredInProvider: "AGY 설정",
+    detailsTitle: "오케스트레이션",
+    modelIdDetail: "모델 ID: {{id}}",
+    roleModelDetail: "{{role}}: {{model}}",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "기능 검색...",

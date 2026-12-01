@@ -2,6 +2,18 @@
 
 use serde_json::Value;
 
+/// Verified origin of an approval carried by one native session's writer.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum PermissionRequester {
+    /// The managed session itself requested the approval.
+    #[default]
+    Session,
+    /// A verified native descendant requested it; this is its native identity.
+    Child(String),
+    /// The origin is not yet verified; the host must withhold approval controls.
+    Unknown,
+}
+
 /// A discovered native descendant and its verified immediate-parent link.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeSubagent {

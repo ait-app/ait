@@ -17,6 +17,7 @@ print('{"jsonrpc":"2.0","method":"first"}')
 sys.stdout.write('{"jsonrpc":"2.0","method":"last"}')
 "#,
     );
+    assert!(transport.process_group().is_some());
     assert_eq!(transport.receive().await.unwrap()["method"], "first");
     assert_eq!(transport.receive().await.unwrap()["method"], "last");
     assert_eq!(transport.receive().await, Err(AgentSessionError::Failed));
@@ -25,6 +26,7 @@ sys.stdout.write('{"jsonrpc":"2.0","method":"last"}')
         Category::Closed
     );
     transport.close().await.unwrap();
+    assert_eq!(transport.process_group(), None);
 }
 
 #[tokio::test]
