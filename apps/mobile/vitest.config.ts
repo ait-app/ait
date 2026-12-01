@@ -107,7 +107,7 @@ export default defineConfig({
       ],
       reporter: ["text-summary", "json-summary", "html"],
       reportsDirectory: "coverage",
-      thresholds: { lines: 90, statements: 90 },
+      thresholds: { lines: 95, statements: 95 },
     },
     server: {
       deps: {
