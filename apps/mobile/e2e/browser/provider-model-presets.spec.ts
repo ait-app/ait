@@ -37,7 +37,7 @@ test("same-model presets stay distinct across selection, editing and refresh", a
   await page.setViewportSize({ width: 1440, height: 1000 });
   const workspace = await seedWorkspace({ repoPrefix: "preset-identity-" });
   const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "preset-identity" });
-  const model = JSON.stringify(["test", "model"]);
+  const model = "test/model";
   const first = "IdentityFirst";
   const second = "IdentitySecond";
   try {
@@ -139,7 +139,7 @@ test("a draft applies saved roles before its first message creates the agent", a
   await page.setViewportSize({ width: 1440, height: 1000 });
   const workspace = await seedWorkspace({ repoPrefix: "provider-preset-draft-" });
   const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "preset-draft" });
-  const model = JSON.stringify(["test", "model"]);
+  const model = "test/model";
   try {
     const saved = await client.saveProviderPreset(
       "omp",
@@ -202,7 +202,7 @@ for (const mobile of [false, true]) {
         provider: "omp",
         cwd: workspace.repoPath,
         workspaceId: workspace.workspaceId,
-        model: JSON.stringify(["test", "model"]),
+        model: "test/model",
         thinkingOptionId: "high",
         featureValues: { "modelRole.task": "unset", fastMode: true },
         title: "Provider preset browser verification",
@@ -281,7 +281,7 @@ for (const mobile of [false, true]) {
           };
         })
         .toEqual({
-          model: JSON.stringify(["other", "model"]),
+          model: "other/model",
           thinking: "low",
           role: "native",
           fast: true,

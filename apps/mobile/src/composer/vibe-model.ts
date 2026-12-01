@@ -1,4 +1,4 @@
-import { parseModelRoute } from "@/components/provider-preset-form";
+import { parseModelRoute } from "@/provider-selection/model-catalog";
 import type { SubagentRow } from "@/subagents/select";
 import { resolveAgentTitleLabel } from "@/utils/agent-title-label";
 
@@ -33,7 +33,10 @@ export function readVibe(value: unknown): VibeSnapshot | null {
     workers.push({
       id: entry.id,
       description: typeof entry.description === "string" ? entry.description.trim() : "",
-      model: parseModelRoute(model)?.join(" / ") ?? (model.startsWith("[") ? "" : model),
+      // The host names a worker's model `provider/model`; one older than ADR-329 sends the route.
+      model:
+        parseModelRoute(model)?.join(" / ") ??
+        (model.startsWith("[") ? "" : model.replace("/", " / ")),
       status: ["running", "completed", "failed", "canceled"].includes(entry.status)
         ? entry.status
         : "unknown",

@@ -186,7 +186,7 @@ async fn installed_omp_launch_flags_thinking_and_fast_follow_native_state_withou
     }
     assert!(!agent.join("sessions").exists());
 
-    spec.config.model = Some(json!(["ait-local-fixture", "gpt-5.4"]).to_string());
+    spec.config.model = Some("ait-local-fixture/gpt-5.4".to_owned());
     spec.config.thinking_option_id = Some("high".to_owned());
     spec.config.feature_values = Some(BTreeMap::from([("fastMode".to_owned(), json!(true))]));
     let mut session = session::open(&client, &spec, None).await.unwrap();
@@ -449,7 +449,7 @@ async fn installed_with_plugins() -> Installed {
         provider: "omp".to_owned(),
         cwd: root.path().to_str().unwrap().to_owned(),
         config: StoredAgentConfig {
-            model: Some(json!(["ait-local-fixture", "fixture"]).to_string()),
+            model: Some("ait-local-fixture/fixture".to_owned()),
             ..StoredAgentConfig::default()
         },
         confinement: None,

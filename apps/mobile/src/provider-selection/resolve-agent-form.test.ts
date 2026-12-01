@@ -162,6 +162,27 @@ describe("model aliases", () => {
     expect(resolved.thinkingOptionId).toBe("low");
   });
 
+  // COMPAT(modelRouteIds): preferences saved before ADR-329 name the model by its JSON route.
+  it("canonicalizes a preferred model stored as a JSON route and restores its thinking", () => {
+    const route = '["mafia","MiniMax-M78"]';
+    const resolved = resolveFormState(
+      undefined,
+      {
+        provider: "codex",
+        providerPreferences: {
+          codex: { model: route, thinkingByModel: { [route]: "low" } },
+        },
+      },
+      [{ ...CODEX_MODELS[0], id: "mafia/MiniMax-M78" }],
+      INITIAL_USER_MODIFIED,
+      makeState().form,
+      codexProviderMap,
+    );
+
+    expect(resolved.model).toBe("mafia/MiniMax-M78");
+    expect(resolved.thinkingOptionId).toBe("low");
+  });
+
   it("prefers thinking stored under the canonical model id over an alias", () => {
     const resolved = resolveFormState(
       undefined,

@@ -30,7 +30,7 @@ async fn catalog_models_use_paseo_labels_and_thinking_options() {
     };
 
     assert_eq!(details.models.len(), 4);
-    assert_eq!(details.models[0]["id"], r#"["test","model"]"#);
+    assert_eq!(details.models[0]["id"], "test/model");
     assert_eq!(details.models[0]["label"], "Fixture model");
     assert_eq!(details.models[0]["description"], "test/model");
     assert_eq!(
@@ -93,7 +93,7 @@ fn modes_are_dynamic_while_mcp_and_rewind_stay_deferred() {
 async fn drafts_offer_no_tier_controls_and_start_no_process() {
     let (root, client, mut spec) = fixture();
     spec.config = with_fast(&spec.config, true);
-    spec.config.model = Some(json!(["unknown", "model"]).to_string());
+    spec.config.model = Some("unknown/model".to_owned());
 
     // Fast needs a live session's native state, so a draft has no tier controls. Discovered
     // model roles are the only draft-time features and come from the metadata CLI.
@@ -112,7 +112,7 @@ async fn drafts_offer_no_tier_controls_and_start_no_process() {
                 .as_str()
                 .is_some_and(|id| id.starts_with("modelRole.")))
     );
-    spec.config.model = Some("unknown/model".to_owned());
+    spec.config.model = Some("unqualified".to_owned());
     assert_eq!(
         client.draft_features(&spec).await,
         Err(AgentSessionError::Rejected)
@@ -132,7 +132,7 @@ async fn fast_is_restored_at_launch_and_follows_live_model_changes() {
     assert_eq!(toggle["value"], true);
     assert!(toggle.get("description").is_none());
 
-    spec.config.model = Some(json!(["other", "model"]).to_string());
+    spec.config.model = Some("other/model".to_owned());
     session.start_turn("hello", &spec.config).await.unwrap();
     complete(session.as_mut()).await;
     let toggle = fast_toggle(session.as_ref(), &spec.config).unwrap();
@@ -172,7 +172,7 @@ async fn fast_is_restored_at_launch_and_follows_live_model_changes() {
 #[tokio::test]
 async fn a_refused_fast_selection_keeps_omps_value_without_failing() {
     let (_root, client, mut spec) = fixture();
-    spec.config.model = Some(json!(["other", "model"]).to_string());
+    spec.config.model = Some("other/model".to_owned());
     spec.config = with_fast(&spec.config, true);
 
     let mut session = client.create_session(&spec).await.unwrap();
@@ -224,7 +224,7 @@ async fn images_reach_text_only_models_too_and_provider_options_reach_the_launch
         .unwrap();
     complete(session.as_mut()).await;
     // `other/model` reports text input only.
-    spec.config.model = Some(json!(["other", "model"]).to_string());
+    spec.config.model = Some("other/model".to_owned());
     session
         .start_input(&image("again"), &spec.config)
         .await

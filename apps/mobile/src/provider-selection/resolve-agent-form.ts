@@ -5,7 +5,7 @@ import type {
   ProviderSnapshotEntry,
 } from "@ait/protocol/agent-types";
 import type { FormPreferences } from "@/hooks/use-form-preferences";
-import { findModelByReference } from "./model-catalog";
+import { findModelByReference, storedModelRoute } from "./model-catalog";
 
 export interface FormInitialValues {
   provider?: AgentProvider;
@@ -165,7 +165,12 @@ function resolvePreferredThinkingOptionId(input: {
   modelId: string;
 }): string {
   const model = findModelByReference(input.availableModels, input.modelId);
-  const modelReferences = model ? [model.id, ...(model.aliases ?? [])] : [input.modelId];
+  // A preference saved before ADR-329 is keyed by the JSON route of its model
+  // (COMPAT(modelRouteIds)); it is tried last.
+  const storedRoute = model ? storedModelRoute(model.id) : null;
+  const modelReferences = model
+    ? [model.id, ...(model.aliases ?? []), ...(storedRoute ? [storedRoute] : [])]
+    : [input.modelId];
   for (const modelReference of modelReferences) {
     const thinkingOptionId = input.providerPrefs?.thinkingByModel?.[modelReference]?.trim();
     if (thinkingOptionId) return thinkingOptionId;

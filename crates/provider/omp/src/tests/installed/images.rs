@@ -56,7 +56,7 @@ pub(super) async fn installed_with_recording_model() -> (Installed, Requests) {
         provider: "omp".to_owned(),
         cwd: root.path().to_str().unwrap().to_owned(),
         config: StoredAgentConfig {
-            model: Some(json!(["ait-local-fixture", "fixture"]).to_string()),
+            model: Some("ait-local-fixture/fixture".to_owned()),
             ..StoredAgentConfig::default()
         },
         confinement: None,

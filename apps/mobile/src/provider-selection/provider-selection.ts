@@ -8,7 +8,7 @@ import type { AgentProviderDefinition } from "@ait/protocol/provider-manifest";
 import type { DraftCommandConfig } from "@/hooks/use-agent-commands-query";
 import { i18n } from "@/i18n/i18next";
 import { compareMatchScores, scoreTextFields } from "@ait/protocol/search/text-match";
-import { filterSelectableModels } from "./model-catalog";
+import { filterSelectableModels, isModelReference } from "./model-catalog";
 import { resolveDefaultModelId } from "./resolve-agent-form";
 
 export interface ProviderSelectionModelRow {
@@ -208,7 +208,9 @@ export function resolveSelectedModelLabel(input: {
     return i18n.t("providerSelection.selectModel");
   }
 
-  const model = provider.modelSelection.rows.find((entry) => entry.modelId === input.selectedModel);
+  const model = provider.modelSelection.rows.find((entry) =>
+    isModelReference(entry.modelId, input.selectedModel),
+  );
   const selectedModel = input.selectedModel.trim();
   if (!model && selectedModel) {
     return selectedModel;

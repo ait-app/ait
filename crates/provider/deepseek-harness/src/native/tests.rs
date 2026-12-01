@@ -139,7 +139,7 @@ async fn discovery_does_not_require_session_permissions_or_create_native_history
     let fixture = fixture::Fixture::new().await;
     fixture.set_snapshot_fields(serde_json::json!({"projections":{"values":{}}}));
     let details = fixture.client.discover(&fixture.spec.cwd).await.unwrap();
-    assert_eq!(details.models[0]["id"], "[\"local\",\"test\"]");
+    assert_eq!(details.models[0]["id"], "local/test");
     assert_ne!(details.modes, [] as [serde_json::Value; 0]);
     assert!(
         details.features[0]["options"]

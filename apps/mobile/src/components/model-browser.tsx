@@ -42,6 +42,7 @@ import {
   type ProviderSelectionModelRow,
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
+import { isModelReference } from "@/provider-selection/model-catalog";
 import { useProviderSettingsStore } from "@/stores/provider-settings-store";
 import { useCurrentOverlayLayer } from "@/lib/overlay-root";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
@@ -847,7 +848,9 @@ function ModelRowList({
       <ModelRow
         row={item}
         serverId={serverId}
-        isSelected={item.provider === selectedProvider && item.modelId === selectedModel}
+        isSelected={
+          item.provider === selectedProvider && isModelReference(item.modelId, selectedModel)
+        }
         showProviderLabel={showProviderLabel}
         onSelect={onSelect}
       />

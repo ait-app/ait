@@ -151,7 +151,10 @@ async fn inspect_owned(
         None => runtime.api.call("session/modelCatalog", json!({})).await?["default"].clone(),
     };
     let config = StoredAgentConfig {
-        model: Some(json!([text(&model, "provider")?, text(&model, "model")?]).to_string()),
+        model: Some(provider_native::model_route::join(
+            text(&model, "provider")?,
+            text(&model, "model")?,
+        )),
         thinking_option_id: model["reasoningEffort"].as_str().map(str::to_owned),
         mode_id: journal.values["agentPreset"]
             .as_str()

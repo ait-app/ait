@@ -78,6 +78,8 @@ async fn native_permissions_questions_order_and_resume_use_exact_session() {
     );
     fixture.spec.config.mode_id = Some("workspace-write".into());
     fixture.spec.config.thinking_option_id = Some("high".into());
+    // A configuration stored before ADR-329 names its model as a JSON array.
+    fixture.spec.config.model = Some(r#"["local","test"]"#.into());
     session
         .start_turn("hello", &fixture.spec.config)
         .await
@@ -86,10 +88,10 @@ async fn native_permissions_questions_order_and_resume_use_exact_session() {
         next(session.as_mut()).await,
         AgentTurnEvent::RuntimeInfo(_)
     ));
-    assert_eq!(
-        fixture.requests("session/selectModel")[0]["request"]["reasoningEffort"],
-        "high"
-    );
+    let selected = &fixture.requests("session/selectModel")[0]["request"];
+    assert_eq!(selected["provider"], "local");
+    assert_eq!(selected["model"], "test");
+    assert_eq!(selected["reasoningEffort"], "high");
     fixture.history(1, "turn/start", json!({"turn":1}));
     // Different logical streams may deliver the approval before the durable tool record.
     fixture.interaction(json!({"type":"waterfall","agentId":"session","eventId":"approval","event":"approval/request","request":{"toolName":"bash","callId":"call"}}));

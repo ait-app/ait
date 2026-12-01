@@ -8,7 +8,7 @@ import type {
 import type { AgentProfile } from "@ait/protocol/messages";
 import { formatAgentModeLabel, formatThinkingOptionLabel } from "@/agent-controls/labels";
 import { applyFeatureValues, pruneFeatureValues } from "@/hooks/feature-preferences";
-import { filterSelectableModels } from "@/provider-selection/model-catalog";
+import { filterSelectableModels, findModelByReference } from "@/provider-selection/model-catalog";
 import {
   resolveDefaultModel,
   resolveDefaultModelId,
@@ -160,7 +160,7 @@ function resolveEffectiveModel(
 ): AgentModelDefinition | null {
   const trimmed = modelId.trim();
   if (trimmed) {
-    return models.find((model) => model.id === trimmed) ?? null;
+    return findModelByReference(models, trimmed);
   }
   return resolveDefaultModel(models);
 }
@@ -469,7 +469,7 @@ export function openAgentProfileForm(snapshot: AgentProfileFormSnapshot): AgentP
       modelDisplay: refineDisplay(
         next.modelDisplay,
         next.modelId,
-        models.find((model) => model.id === next.modelId)?.label ?? null,
+        findModelByReference(models, next.modelId)?.label ?? null,
         catalogResolution === "complete",
       ),
       modeDisplay: refineDisplay(

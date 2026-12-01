@@ -151,6 +151,10 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   共享的 Agent MCP 注入检查在 `provider::testing::agent_mcp`
   （[ADR-082](../decisions/providers/adr-082-deepseek-harness-native-host.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
+- 面向多个模型服务的 adapter（OMP、DeepSeek Harness）用 `<原生 provider>/<模型>` 作模型 ID，按第一个斜杠切分；
+  编解码在 `provider_native::model_route`，同时读取此前保存的 `["provider","model"]` JSON 字符串，输出只用斜杠形式。
+  DeepSeek Harness 的 ACP profile 在边界把上游的数组值换成该形式，选择时发回上游原值
+  （[ADR-329](../decisions/providers/adr-329-provider-slash-model-ids.md)）。
 - MiniMax Code 的 adapter 在 `crates/provider/minimax`，生产依赖为 `provider-core`、`provider-native` 与
   `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `MiniMaxClient`；
   `provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它，可执行文件默认 `mcode`，

@@ -15,16 +15,12 @@ impl DeepSeekHarnessClient {
         prompt: &str,
         schema: &Value,
     ) -> Result<String, AgentSessionError> {
-        let model: Vec<String> = serde_json::from_str(
-            spec.config
-                .model
-                .as_deref()
-                .ok_or(AgentSessionError::Rejected)?,
-        )
-        .map_err(|_| AgentSessionError::Rejected)?;
-        if model.len() != 2 || model.iter().any(|part| part.trim().is_empty()) {
-            return Err(AgentSessionError::Rejected);
-        }
+        let model = spec
+            .config
+            .model
+            .as_deref()
+            .and_then(provider_native::model_route::split)
+            .ok_or(AgentSessionError::Rejected)?;
         let mut probe = self.metadata_command(&spec.cwd);
         probe.args(["--profile", "headless", "--dump-config"]);
         // A wedged native command must not hold the summary call forever.

@@ -131,25 +131,31 @@ pub(super) fn validate_spec(spec: &AgentSessionSpec) -> Result<(), AgentSessionE
     validate(&spec.config)
 }
 
-pub(super) fn model_route(id: &str) -> Result<[String; 2], AgentSessionError> {
-    let route: [String; 2] = serde_json::from_str(id).map_err(|_| AgentSessionError::Rejected)?;
-    if route
-        .iter()
-        .any(|part| part.is_empty() || part.len() > 1024 || part.chars().any(char::is_control))
-    {
-        return Err(AgentSessionError::Rejected);
-    }
-    Ok(route)
-}
-
-/// Convert Ait's JSON model route into OMP's exact `provider/id` model argument.
+/// Split a model id into OMP's native provider and model id. The id is OMP's own
+/// `provider/id` selector; the `[provider, id]` JSON array stored before ADR-329 is read too.
 ///
 /// # Errors
 ///
-/// Returns `AgentSessionError::Rejected` for a malformed route.
+/// Returns `AgentSessionError::Rejected` for a malformed, oversized or control-bearing id.
+pub(super) fn model_route(id: &str) -> Result<[String; 2], AgentSessionError> {
+    provider_native::model_route::split(id)
+        .filter(|route| {
+            route
+                .iter()
+                .all(|part| part.len() <= 1024 && !part.chars().any(char::is_control))
+        })
+        .ok_or(AgentSessionError::Rejected)
+}
+
+/// Convert a model id, current or stored, into OMP's exact `provider/id` model argument,
+/// which is also the current id.
+///
+/// # Errors
+///
+/// Returns `AgentSessionError::Rejected` for a malformed id.
 pub(super) fn model_argument(id: &str) -> Result<String, AgentSessionError> {
     let [provider, model] = model_route(id)?;
-    Ok(format!("{provider}/{model}"))
+    Ok(provider_native::model_route::join(&provider, &model))
 }
 
 /// Return OMP's `provider/id` for the model `state` reports, if any.
@@ -161,14 +167,20 @@ pub(super) fn state_model(state: &Value) -> Result<Option<String>, AgentSessionE
     state
         .get("model")
         .filter(|model| !model.is_null())
-        .map(|model| {
-            Ok(format!(
-                "{}/{}",
-                text(model, "provider")?,
-                text(model, "id")?
-            ))
-        })
+        .map(model_id)
         .transpose()
+}
+
+/// Return the id of a native `model` object: its `provider/id`.
+///
+/// # Errors
+///
+/// Returns `AgentSessionError::Failed` when the provider or id is missing.
+fn model_id(model: &Value) -> Result<String, AgentSessionError> {
+    Ok(provider_native::model_route::join(
+        text(model, "provider")?,
+        text(model, "id")?,
+    ))
 }
 
 /// Return `level` when OMP's `--thinking` accepts it; Paseo ignores any other level.
@@ -264,7 +276,7 @@ pub(super) struct Launch<'a> {
     pub(super) session: Option<&'a str>,
     /// Do not save the session, for disposable probes.
     pub(super) ephemeral: bool,
-    /// Requested JSON route applied after resuming only when OMP lists it (D29).
+    /// Requested model id applied after resuming only when OMP lists it (D29).
     pub(super) resume_model: Option<&'a str>,
     /// Fast selection restored once OMP is ready.
     pub(super) fast: Option<bool>,
@@ -332,7 +344,7 @@ pub(super) async fn apply(
     validate(next)?;
     if let Some(model) = &next.model {
         let [provider, model_id] = model_route(model)?;
-        let route = format!("{provider}/{model_id}");
+        let route = provider_native::model_route::join(&provider, &model_id);
         if next.model != previous.model || state_model(current)?.as_deref() != Some(route.as_str())
         {
             transport
@@ -429,7 +441,7 @@ pub(super) async fn discover(transport: &mut Transport) -> Result<Details, Agent
 
 /// Project one native model as Paseo does: the label is the normalized last segment of its
 /// name, the description is `provider/id`, the metadata names the native provider and model,
-/// and a non-reasoning model has no thinking options. The id stays Ait's JSON route (ADR-180).
+/// and a non-reasoning model has no thinking options. The id is that `provider/id` (ADR-329).
 fn model_entry(model: &Value, current: &Value) -> Result<Value, AgentSessionError> {
     let provider = text(model, "provider")?;
     let id = text(model, "id")?;
@@ -437,8 +449,9 @@ fn model_entry(model: &Value, current: &Value) -> Result<Value, AgentSessionErro
         .as_str()
         .filter(|name| !name.trim().is_empty())
         .unwrap_or(id);
-    let mut entry = json!({"provider":PROVIDER,"id":json!([provider,id]).to_string(),
-        "label":model_label(name),"description":format!("{provider}/{id}"),"isSelectable":true,
+    let route = provider_native::model_route::join(provider, id);
+    let mut entry = json!({"provider":PROVIDER,"id":route,
+        "label":model_label(name),"description":route,"isSelectable":true,
         "isDefault":current["provider"] == provider && current["id"] == id,
         "metadata":{"provider":provider,"modelId":id}});
     if let Some((options, default)) = thinking_options(model) {
@@ -514,7 +527,7 @@ pub(super) fn runtime(state: &Value) -> Result<StoredAgentRuntimeInfo, AgentSess
     let model = state
         .get("model")
         .filter(|model| !model.is_null())
-        .map(|model| Ok(json!([text(model, "provider")?, text(model, "id")?]).to_string()))
+        .map(model_id)
         .transpose()?;
     Ok(StoredAgentRuntimeInfo {
         provider: PROVIDER.to_owned(),

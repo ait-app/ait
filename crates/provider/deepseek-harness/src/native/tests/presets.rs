@@ -220,14 +220,26 @@ async fn selection_validation_checks_catalogs_without_creating_probe_sessions() 
             .is_err()
     );
     fixture.spec.config.mode_id = None;
-    fixture.spec.config.model = Some("unknown-model".into());
-    assert!(
+    // The id stored before ADR-329 selects the same model as the current one.
+    for model in ["local/test", r#"["local","test"]"#] {
+        fixture.spec.config.model = Some(model.into());
         fixture
             .client
             .validate_selection(&fixture.spec)
             .await
-            .is_err()
-    );
+            .unwrap();
+    }
+    for model in ["unknown-model", "local/unknown", r#"["local","unknown"]"#] {
+        fixture.spec.config.model = Some(model.into());
+        assert!(
+            fixture
+                .client
+                .validate_selection(&fixture.spec)
+                .await
+                .is_err(),
+            "{model}"
+        );
+    }
     assert_eq!(
         fixture.requests("session/create"),
         [] as [serde_json::Value; 0]

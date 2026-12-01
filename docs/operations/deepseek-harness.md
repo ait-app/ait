@@ -89,7 +89,8 @@ DSH `0.2.1-rc.2` 的全新 profile 在未配置凭据时可返回空模型目录
 ```
 
 向 `agent.create.request` 发送此 payload。可省略模型沿用 Harness 默认值；
-指定模型时使用 `provider.models.list.request` 返回的完整 `id`，不要把 opaque ID 改写成裸模型名。
+指定模型时使用 `provider.models.list.request` 返回的完整 `id`（`<原生 provider>/<模型>`，如
+`deepseek-official/deepseek-v4-pro`），不要改写成裸模型名。
 `thinkingOptionId` 也应使用返回选项的 `id`；某些模型的空字符串表示 provider default。
 
 模式菜单从 DSH 的 `agentPresets/list` 读取当前 profile 的插件情景模式，包括用户自定义预设；不硬编码内置名称。权限单独显示为 Permissions，选项来自原生权限目录，在下一次输入前应用。

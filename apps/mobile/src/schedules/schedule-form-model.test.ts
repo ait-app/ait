@@ -289,6 +289,39 @@ describe("schedule form model", () => {
     });
   });
 
+  // COMPAT(modelRouteIds): a schedule saved before ADR-329 holds the JSON route of its model.
+  it("keeps an edited schedule's model when it was saved as a JSON route", () => {
+    const form = open({
+      mode: "edit",
+      schedule: scheduleOnHost({
+        serverId: "host-a",
+        serverName: "Host A",
+        cwd: "/repo/a",
+        model: '["mafia","MiniMax-M78"]',
+      }),
+      defaults: { serverId: null, projectTargets: PROJECT_TARGETS, preferences: {} },
+    });
+
+    form.applyProviderSnapshot(
+      "host-a",
+      providerSnapshot([
+        { provider: "mock", id: "mafia/other", label: "Other", isDefault: true },
+        {
+          provider: "mock",
+          id: "mafia/MiniMax-M78",
+          label: "MiniMax M78",
+          thinkingOptions: [{ id: "high", label: "High" }],
+        },
+      ]),
+    );
+
+    expect(form.getState()).toMatchObject({
+      selectedModelDisplay: { label: "MiniMax M78" },
+      selectedThinkingDisplay: { label: "High" },
+      canSubmit: true,
+    });
+  });
+
   it("reconciles untouched thinking when a loading provider snapshot becomes ready", () => {
     const form = open({
       mode: "edit",

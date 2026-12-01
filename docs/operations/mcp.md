@@ -306,6 +306,10 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
 ## 编排流程
 
 先用 `profile_list` 读取保存的 profile 和 notes，用 `provider_model_list` 确认模型。
+`provider_model_list` 的每个模型带 `providerModel`，即选中它的 `provider/model` 组合，原样作为
+`agent_create` 等工具的 `provider` 参数。模型 ID 可能自带斜杠：OMP、DeepSeek Harness 与 Pi 的 ID 是
+`<原生 provider>/<模型>`，组合形如 `omp/mafia/MiniMax-M78`，按第一个斜杠切出 Ait 的 provider
+（[ADR-329](../decisions/providers/adr-329-provider-slash-model-ids.md)）。
 外部创建 Agent 使用以下调用：
 
 ```json
@@ -316,7 +320,7 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
   "params": {
     "name": "agent_create",
     "arguments": {
-      "provider": "codex/<provider_model_list 返回的模型 ID>",
+      "provider": "<provider_model_list 返回的 providerModel>",
       "title": "修复登录问题",
       "cwd": "/absolute/project/path",
       "initialPrompt": "修复登录问题并运行相关测试",

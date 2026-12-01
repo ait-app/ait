@@ -213,7 +213,7 @@ fn history_maps_omp_entries_as_paseo_does_and_tolerates_damaged_lines() {
     assert_eq!(history.entries[5].key, "native:omp:id:tool:run");
     assert_eq!(items[6]["text"], "continue");
     assert!(history.active);
-    assert_eq!(history.config.model.as_deref(), Some(r#"["test","model"]"#));
+    assert_eq!(history.config.model.as_deref(), Some("test/model"));
 }
 
 #[test]

@@ -48,7 +48,7 @@ test("a workspace draft remains editable and responds to resize while switching 
     await gotoWorkspace(page, workspace.workspaceId);
     await clickNewChat(page);
     await expectComposerVisible(page);
-    await selectProviderModel(page, "omp", JSON.stringify(["test", "model"]));
+    await selectProviderModel(page, "omp", "test/model");
     await writeFile(path.join(workspace.repoPath, "behavior"), "delayed-discovery");
     // This model has never been selected, so its feature request cannot reuse
     // the initial draft's cached default-model discovery.
@@ -76,7 +76,7 @@ test("a workspace draft remains editable and responds to resize while switching 
     await page.setViewportSize({ width: 1440, height: 1000 });
     await expect(page.getByTestId("agent-feature-service_tier")).toBeVisible();
     await page.getByTestId("agent-feature-service_tier").click();
-    await selectProviderModel(page, "omp", JSON.stringify(["test", "model"]));
+    await selectProviderModel(page, "omp", "test/model");
     await input.fill("Still responsive after discovery");
     expect(errors).toEqual([]);
   } finally {

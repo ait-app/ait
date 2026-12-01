@@ -9,7 +9,7 @@ use provider_core::ports::agent_session::AgentClient;
 fn preset(name: &str) -> Preset {
     Preset {
         name: name.to_owned(),
-        model: json!(["test", "model"]).to_string(),
+        model: "test/model".to_owned(),
         thinking_option_id: Some("high".to_owned()),
         feature_values: BTreeMap::from([("modelRole.task".to_owned(), json!("test/model:low"))]),
     }
@@ -146,7 +146,7 @@ async fn invalid_models_roles_and_unrelated_features_never_reach_a_native_write(
         .insert("fastMode".to_owned(), json!(true));
     invalid.push(unsupported);
     let mut missing = preset("Missing");
-    missing.model = json!(["test", "missing"]).to_string();
+    missing.model = "test/missing".to_owned();
     invalid.push(missing);
     let mut bad_role = preset("WrongKind");
     bad_role
@@ -190,7 +190,7 @@ async fn preset_aliases_resolve_to_current_selectors_and_cycles_stay_unresolved(
 
     let listed = client.native_presets(&spec.cwd).await.unwrap();
 
-    assert_eq!(listed[0].preset.model, json!(["test", "model"]).to_string());
+    assert_eq!(listed[0].preset.model, "test/model".to_owned());
     assert_eq!(listed[0].preset.thinking_option_id.as_deref(), Some("high"));
     assert_eq!(
         listed[0].preset.feature_values["modelRole.task"],
@@ -224,16 +224,17 @@ async fn unresolved_native_entries_remain_editable_and_deletable_beside_valid_en
         .unwrap()
         .preset
         .clone();
-    assert_eq!(retired.model, json!(["test", "retired"]).to_string());
+    assert_eq!(retired.model, "test/retired".to_owned());
     assert_eq!(
         retired.feature_values["modelRole.custom"],
         "test/retired:low"
     );
     retired.thinking_option_id = Some("low".to_owned());
-    client
-        .save_native_preset(&spec.cwd, &retired)
-        .await
-        .unwrap();
+    // A client that read the preset before ADR-329 still holds its model as a JSON array;
+    // saving it keeps the retired model instead of refusing it as a new, unknown one.
+    let mut stale = retired.clone();
+    stale.model = r#"["test","retired"]"#.to_owned();
+    client.save_native_preset(&spec.cwd, &stale).await.unwrap();
     let after = client.native_presets(&spec.cwd).await.unwrap();
     assert_eq!(
         after
