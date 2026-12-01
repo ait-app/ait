@@ -120,7 +120,7 @@
       }
     ],
     "methods": ["agent.get.request"],
-    "description": "Read the latest agent snapshot, status and pending permissions.",
+    "description": "Read an agent's status and compact snapshot: its agent_list entry with model, currentModeId, thinkingOptionId, attention, lastError, createdAt and lastUserMessageAt, without mode, capability and model option catalogs.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -173,10 +173,14 @@
       }
     ],
     "methods": ["agent.list.request"],
-    "description": "List compact agent snapshots, newest first. limit defaults to 50. nextCursor continues the directory. Internal Bot sessions remain private. Where only the agents of this conversation's own tasks are reachable, the newest 200 agents are read and filtered, nextCursor is null and truncated says whether the list is incomplete.",
+    "description": "List compact agent snapshots, newest first. level chooses the reach around the caller agent named by X-Ait-Agent-Id: workspace (its workspace, the default), project (every workspace with its project key) or host (every agent on this host). Without a caller agent the default is host, and workspace or project are rejected. limit defaults to 50. nextCursor continues the directory. Internal Bot sessions remain private. Where only the agents of this conversation's own tasks are reachable, the newest 200 agents are read and filtered, nextCursor is null and truncated says whether the list is incomplete.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["workspace", "project", "host"]
+        },
         "includeArchived": {
           "type": "boolean"
         },
@@ -212,7 +216,7 @@
       }
     ],
     "methods": ["agent.finish.wait.request"],
-    "description": "Wait up to timeoutMs (default 30000, maximum 45000) for an agent run to finish. A timeout does not cancel the run.",
+    "description": "Wait up to timeoutMs (default 30000, maximum 45000) for an agent run to finish. A timeout does not cancel the run. final is the same compact snapshot agent_get returns.",
     "inputSchema": {
       "type": "object",
       "properties": {

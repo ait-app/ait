@@ -8,6 +8,9 @@ use crate::connection::rpc;
 
 use super::{queries, rename, take};
 
+#[cfg(test)]
+mod tests;
+
 /// Fill missing directory and placement in `arguments` from `caller` or an active Workspace.
 /// # Errors
 /// Returns missing context, unknown Workspace or directory RPC failures from `state`.
@@ -80,7 +83,33 @@ pub(super) async fn agent(
     if let Some(caller) = caller {
         arguments["callerAgentId"] = caller["id"].clone();
     }
-    rpc::execute(state, "agent.create.request", arguments).await
+    let reply = rpc::execute(state, "agent.create.request", arguments).await?;
+    Ok(created(reply))
+}
+
+/// Return the MCP view of an `agent.create` `reply`: the Agent's `agent_list` entry in place of
+/// its full snapshot, and the creation phase in place of the creation record, which repeats the
+/// snapshot. An idempotent replay has no `status` and no Agent before it is ready, and keeps the
+/// record's `outcomeUnknown` warning that a failed attempt may have left an Agent behind.
+fn created(mut reply: Value) -> Value {
+    let agent = match &reply["agent"] {
+        agent @ Value::Object(_) => queries::entry(agent),
+        _ => Value::Null,
+    };
+    let phase = reply.pointer_mut("/creation/phase").map(Value::take);
+    let mut view = json!({
+        "agentId": reply["agentId"].take(),
+        "agent": agent,
+        "error": reply["error"].take(),
+        "phase": phase,
+    });
+    if let Some(status) = reply.get_mut("status") {
+        view["status"] = status.take();
+    }
+    if let Some(unknown) = reply.pointer_mut("/creation/outcomeUnknown") {
+        view["outcomeUnknown"] = unknown.take();
+    }
+    view
 }
 
 /// Split `value` at its first slash, requiring a model when `required_model` is true.

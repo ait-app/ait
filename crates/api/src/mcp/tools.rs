@@ -157,7 +157,7 @@ async fn dispatch(
         "agent_get" => queries::status(state, arguments).await,
         "agent_list" => {
             let sight = reach(state, scope, caller).await?;
-            queries::agents(state, &arguments, workspaces, sight.as_ref()).await
+            queries::agents(state, &arguments, workspaces, sight.as_ref(), caller).await
         }
         "workspace_list" => queries::workspaces(state, &arguments).await,
         "permission_list" => {
@@ -175,7 +175,8 @@ async fn dispatch(
             if arguments.get("timeoutMs").is_none() {
                 arguments["timeoutMs"] = json!(30_000);
             }
-            rpc::execute(state, "agent.finish.wait.request", arguments).await
+            let result = rpc::execute(state, "agent.finish.wait.request", arguments).await?;
+            Ok(queries::waited(result))
         }
         "workspace_rename" => {
             if arguments.get("workspaceId").is_none() {

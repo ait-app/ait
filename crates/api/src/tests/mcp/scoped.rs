@@ -10,6 +10,7 @@ mod confinement;
 mod directories;
 mod follow;
 mod hosts;
+mod levels;
 mod notepad;
 mod notifications;
 mod peer;

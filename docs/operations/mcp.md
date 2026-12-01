@@ -357,6 +357,19 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
 }
 ```
 
+`agent_create` 的结果为 `status`、`agentId`、`error`、`phase`（创建阶段，如 `completed`）和 `agent`；
+`agent` 是与 `agent_list` 条目相同的紧凑投影，不含模式、能力与模型选项目录。
+`agent_get` 的 `snapshot` 与 `agent_wait` 的 `final` 是同一个单 Agent 紧凑快照：`agent_list` 条目加上 `model`、
+`currentModeId`、`thinkingOptionId`、`requiresAttention`、`attentionReason`、`attentionTimestamp`、`lastError`、
+`createdAt` 与 `lastUserMessageAt`；选项目录、用量、运行时与持久化信息只经客户端 RPC 提供。
+复用 `idempotencyKey` 的重放没有 `status`，Agent 就绪前 `agent` 为 null；失败的尝试可能已留下 Agent 时带
+`outcomeUnknown: true`。
+
+`agent_list` 的 `level` 决定以调用者 Agent（`X-Ait-Agent-Id`）为中心列出的范围：`workspace`（默认）只列它所在的
+Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的全部 Workspace，`host` 列本机全部 Agent。
+没有调用者 Agent 或它不在 Workspace 中时默认为 `host`，显式的 `workspace` 或 `project` 返回 `InvalidMessage`；
+跨主机调用在目标主机上没有调用者 Agent，因此按 `host` 列出。作用域凭据仍只列其可达的 Workspace 与 Agent。
+
 创建和 prompt 在输入接纳后返回。用 `agent_get` / `agent_activity_read` 检查进展，
 或用 `agent_wait` 等待，默认 30 秒、最多 45 秒。超时返回 `status: "timeout"`，
 不会取消执行；通过 `agent_cancel` 显式取消。重试创建复用原 `idempotencyKey`，prompt 重试复用 `messageId`。
