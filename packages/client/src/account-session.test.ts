@@ -939,6 +939,39 @@ describe("client-only account lifecycle", () => {
     await manager.shutdown();
   });
 
+  it("waits for a refresh instead of retrying a full node quota", async () => {
+    const { manager, http, login } = fixture();
+    const original = http.getMockImplementation()!;
+    let full = true;
+    http.mockImplementation((url, options) =>
+      String(url).endsWith("/nodes/register") && full
+        ? Promise.resolve(
+            Response.json(
+              { error: { code: "node_limit", message: "Account node limit reached" } },
+              { status: 409 },
+            ),
+          )
+        : original(url, options),
+    );
+    const registrations = () =>
+      http.mock.calls.filter(([url]) => String(url).endsWith("/nodes/register"));
+    await login();
+    expect(registrations()).toHaveLength(1);
+    expect(manager.snapshot()).toMatchObject({
+      status: "error",
+      error: "Account node limit reached",
+    });
+    await vi.advanceTimersByTimeAsync(10 * 60_000); // virtual time
+    expect(registrations()).toHaveLength(1);
+    // The user removed a node elsewhere and came back to the app.
+    full = false;
+    manager.refresh();
+    await vi.advanceTimersByTimeAsync(1); // virtual time
+    expect(registrations()).toHaveLength(2);
+    expect(manager.snapshot().status).toBe("online");
+    await manager.logout();
+  });
+
   it("restores a valid saved account and releases the previous activation before registering", async () => {
     const { manager, http } = fixture();
     await manager.restore({

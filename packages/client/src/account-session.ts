@@ -1123,6 +1123,10 @@ export class AccountSessionManager {
         this.nextRegistration = 0;
         this.registrationFailures = 0;
         this.schedule(0);
+      } else if (!this.node && error instanceof AccountError && error.code === "node_limit") {
+        // Only freeing a slot on the center helps. Wait for refresh(): focus, back online,
+        // resume or the Refresh button, typically after removing a node in account settings.
+        this.nextRegistration = Number.POSITIVE_INFINITY;
       } else if (!this.node) {
         this.nextRegistration = Date.now() + retryDelay(this.registrationFailures++);
       }
