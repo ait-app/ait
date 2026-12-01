@@ -19,6 +19,10 @@
   to offer. Turn suggestions off in Settings → host → Agents → "Suggest a follow-up prompt".
   Agents started by another agent, a schedule or a Bot never ask for one.
 
+- More files are syntax-highlighted in the file editor, file previews and diffs: Terraform/HCL,
+  TOML, shell scripts, SQL, Dockerfiles, Ruby (including Gemfile and Rakefile), Lua, Kotlin,
+  INI/properties and Protocol Buffers.
+
 - Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
   preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
   Cancelling or closing the conversation withdraws pending approvals.

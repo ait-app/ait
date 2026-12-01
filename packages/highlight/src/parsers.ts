@@ -1,6 +1,14 @@
 import { defineLanguageFacet, Language, StreamLanguage } from "@codemirror/language";
-import { dart } from "@codemirror/legacy-modes/mode/clike";
+import { dart, kotlin } from "@codemirror/legacy-modes/mode/clike";
+import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
+import { lua } from "@codemirror/legacy-modes/mode/lua";
+import { properties } from "@codemirror/legacy-modes/mode/properties";
+import { protobuf } from "@codemirror/legacy-modes/mode/protobuf";
+import { ruby } from "@codemirror/legacy-modes/mode/ruby";
+import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { standardSQL } from "@codemirror/legacy-modes/mode/sql";
 import { swift } from "@codemirror/legacy-modes/mode/swift";
+import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { parser as jsParser } from "@lezer/javascript";
 import { parser as jsonParser } from "@lezer/json";
 import { parser as cssParser } from "@lezer/css";
@@ -20,12 +28,19 @@ import { csharpLanguage } from "./csharp/language.js";
 import { astroParser } from "./astro/parser.js";
 import { vueParser } from "./vue/parser.js";
 import { nixLanguage } from "./nix/language.js";
+import { hclLanguage } from "./hcl/language.js";
 import { parser as svelteBaseParser } from "./svelte/parser.js";
 import { configureNesting, defaultNesting } from "./svelte/nesting.js";
 
 function language(parser: Parser): Language {
   return new Language(defineLanguageFacet(), parser);
 }
+
+const dockerfileLanguage = StreamLanguage.define(dockerFile);
+const rubyLanguage = StreamLanguage.define(ruby);
+const shellLanguage = StreamLanguage.define(shell);
+const kotlinLanguage = StreamLanguage.define(kotlin);
+const propertiesLanguage = StreamLanguage.define(properties);
 
 const languagesByExtension: Record<string, Language> = {
   // JavaScript/TypeScript
@@ -88,12 +103,49 @@ const languagesByExtension: Record<string, Language> = {
   // Markdown
   md: language(markdownParser),
   mdx: language(markdownParser),
+  // Terraform / HCL
+  tf: hclLanguage,
+  tfvars: hclLanguage,
+  hcl: hclLanguage,
+  // TOML
+  toml: StreamLanguage.define(toml),
+  // Shell
+  sh: shellLanguage,
+  bash: shellLanguage,
+  zsh: shellLanguage,
+  // SQL
+  sql: StreamLanguage.define(standardSQL),
+  // Dockerfile
+  dockerfile: dockerfileLanguage,
+  // Ruby
+  rb: rubyLanguage,
+  // Lua
+  lua: StreamLanguage.define(lua),
+  // Kotlin
+  kt: kotlinLanguage,
+  kts: kotlinLanguage,
+  // INI / properties
+  ini: propertiesLanguage,
+  properties: propertiesLanguage,
+  // Protocol Buffers
+  proto: StreamLanguage.define(protobuf),
+};
+
+/** Files whose name, not an extension, says what they hold. */
+const languagesByFilename: Record<string, Language> = {
+  dockerfile: dockerfileLanguage,
+  containerfile: dockerfileLanguage,
+  gemfile: rubyLanguage,
+  rakefile: rubyLanguage,
 };
 
 export function getLanguageForFile(filename: string): Language | null {
-  const ext = filename.split(".").pop()?.toLowerCase();
-  if (!ext) return null;
-  return languagesByExtension[ext] ?? null;
+  const basename = filename.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  const byName = languagesByFilename[basename];
+  if (byName) return byName;
+  const dot = basename.lastIndexOf(".");
+  if (dot < 0) return null;
+  return languagesByExtension[basename.slice(dot + 1)] ?? null;
 }
 
 export function getParserForFile(filename: string): Parser | null {
