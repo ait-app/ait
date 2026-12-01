@@ -10,10 +10,21 @@ import {
   getBrowserAccount,
   subscribeBrowserAccount,
 } from "./browser-account";
-import { DEFAULT_ACCOUNT_CENTER, sameAccountService } from "@ait/client/internal/account-session";
+import {
+  AccountError,
+  DEFAULT_ACCOUNT_CENTER,
+  sameAccountService,
+} from "@ait/client/internal/account-session";
 import { revokeAccountPushNotifications } from "@/push-notifications";
 
-import type { AccountEntry, AccountHost, AccountInfo } from "@ait/client/internal/account-session";
+import type {
+  AccountEntry,
+  AccountHost,
+  AccountInfo,
+  AppStoreTransaction,
+  GooglePlayPurchase,
+  OnlineServiceMembership,
+} from "@ait/client/internal/account-session";
 export type { AccountHost } from "@ait/client/internal/account-session";
 
 export interface AccountState {
@@ -80,6 +91,34 @@ export async function createShareInvitation(
     return (await invoke("account_share_invite", { center, shareId, recipient })) as string;
   const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
   return manager.createShareInvitation(center, shareId, recipient);
+}
+
+/** Membership never passes account credentials to the UI or native StoreKit adapter. */
+export async function loadOnlineServiceMembership(): Promise<OnlineServiceMembership> {
+  const invoke = getDesktopHost()?.invoke;
+  if (invoke) {
+    const membership = await invoke("account_membership");
+    // The desktop bridge reports a center without billing as null; restore the HTTP status.
+    if (membership === null)
+      throw new AccountError("Online Service membership is unavailable.", 404, "not_found");
+    return membership as OnlineServiceMembership;
+  }
+  const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
+  return manager.getMembership();
+}
+
+export async function verifyAppStoreTransaction(
+  transaction: AppStoreTransaction,
+): Promise<OnlineServiceMembership> {
+  const manager = await getNativeAccount();
+  return manager.verifyAppStoreTransaction(transaction);
+}
+
+export async function verifyGooglePlayPurchase(
+  purchase: GooglePlayPurchase,
+): Promise<OnlineServiceMembership> {
+  const manager = await getNativeAccount();
+  return manager.verifyGooglePlayPurchase(purchase);
 }
 
 let commandTail = Promise.resolve<unknown>(undefined);

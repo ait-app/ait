@@ -1,4 +1,50 @@
 export const onlineService = {
+  billing: {
+    deleteWarning:
+      "Eliminar tu cuenta de Ait no cancela las suscripciones de Apple ni de Google Play. Gestiona o cancela cada suscripción en la tienda donde la compraste.",
+    title: "Suscripción al servicio en línea",
+    stacking:
+      "Cada pago mensual verificado añade un mes natural a tu membresía. Las suscripciones de App Store y Google Play pueden coexistir y su tiempo pagado se acumula. Restaurar compras no añade tiempo duplicado. Los reembolsos reducen proporcionalmente el tiempo pagado correspondiente.",
+    renewalCancelled: "Renovación automática desactivada",
+    stores: {
+      app_store: "Suscripción de App Store",
+      google_play: "Suscripción de Google Play",
+    },
+    renewalByStore: {
+      app_store:
+        "El pago se carga a tu cuenta de Apple. La suscripción se renueva automáticamente cada mes, salvo que la canceles al menos 24 horas antes de que termine el período actual. Cada pago correcto añade un mes. Cancélala en las suscripciones de App Store; eliminar tu cuenta de Ait no la cancela.",
+      google_play:
+        "El pago se cobra a través de Google Play. Se renueva cada mes salvo que la canceles antes de la renovación. Cada pago correcto añade un mes. Gestiónala o cancélala en Google Play; eliminar tu cuenta de Ait no la cancela.",
+    },
+    plan: "Membresía mensual",
+    benefit: "Conéctate a tus equipos con el servicio en línea de Ait.",
+    accessUntil: "Membresía válida hasta",
+    loading: "Cargando membresía…",
+    subscribe: "Suscribirse · {{price}} / mes",
+    unavailable: "Compra no disponible",
+    restore: "Restaurar compras",
+    manage: "Gestionar suscripción",
+    privacy: "Política de privacidad",
+    terms: "Condiciones de uso",
+    pending: "Tu compra está pendiente de aprobación. El acceso se actualizará cuando se apruebe.",
+    restored: "Compras restauradas y verificadas.",
+    nothingToRestore: "No se encontraron compras para esta cuenta de la tienda.",
+    openFailed: "No se pudo abrir este enlace. Inténtalo de nuevo.",
+    accessAvailable:
+      "Actualmente puedes usar el servicio en línea sin suscripción en este servicio.",
+    states: {
+      active: "Activa",
+      inactive: "Sin suscripción",
+      expired: "Caducada",
+      billing_retry: "Problema con el pago",
+      grace_period: "Período de gracia de facturación",
+      revoked: "Reembolsada o revocada",
+      verification_required: "Verificación necesaria",
+      pending: "Pago pendiente",
+      paused: "En pausa",
+      on_hold: "Pago retenido",
+    },
+  },
   title: "Servicio en línea",
   connectionDescription: "Inicia sesión y conéctate a tus hosts en línea.",
   loginDescription: "Inicia sesión para acceder a los equipos conectados a tu servicio en línea.",

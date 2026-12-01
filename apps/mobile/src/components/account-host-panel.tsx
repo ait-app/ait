@@ -1,3 +1,4 @@
+import { OnlineServiceMembershipCard } from "@/billing/membership-card";
 import { supportsBrowserAccount } from "@/runtime/browser-account";
 import React, { useRef, useState, type ReactNode } from "react";
 import { Keyboard, Text, View } from "react-native";
@@ -216,6 +217,7 @@ export function AccountHostPanel({
               {t("onlineService.refresh")}
             </Button>
           </View>
+          <OnlineServiceMembershipCard />
           {!browserAccount && (
             <SettingsSection title={t("onlineService.serviceEntry")} flush>
               <SettingsCard>
@@ -254,7 +256,7 @@ export function AccountHostPanel({
                 void runAccountAction(async () => {
                   const confirmed = await confirmDialog({
                     title: t("onlineService.deleteAccountTitle"),
-                    message: t("onlineService.deleteAccountMessage"),
+                    message: `${t("onlineService.deleteAccountMessage")}\n\n${t("onlineService.billing.deleteWarning")}`,
                     confirmLabel: t("onlineService.deleteAccount"),
                     cancelLabel: t("common.actions.cancel"),
                     destructive: true,

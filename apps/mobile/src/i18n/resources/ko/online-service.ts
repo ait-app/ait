@@ -1,4 +1,49 @@
 export const onlineService = {
+  billing: {
+    deleteWarning:
+      "Ait 계정을 삭제해도 Apple 또는 Google Play 구독은 취소되지 않습니다. 각 구독은 구매한 스토어에서 관리하거나 취소하세요.",
+    title: "온라인 서비스 구독",
+    stacking:
+      "확인된 월 결제마다 멤버십 기간이 1개월씩 늘어납니다. App Store와 Google Play 구독은 함께 이용할 수 있으며 결제한 기간이 합산됩니다. 구매를 복원해도 기간이 중복으로 추가되지 않습니다. 환불 시 해당 결제 기간이 비례하여 차감됩니다.",
+    renewalCancelled: "자동 갱신 꺼짐",
+    stores: {
+      app_store: "App Store 구독",
+      google_play: "Google Play 구독",
+    },
+    renewalByStore: {
+      app_store:
+        "결제 금액은 Apple 계정으로 청구됩니다. 현재 기간이 끝나기 최소 24시간 전에 취소하지 않으면 구독이 매월 자동으로 갱신됩니다. 결제가 완료될 때마다 1개월이 추가됩니다. App Store 구독에서 취소할 수 있으며, Ait 계정을 삭제해도 구독은 취소되지 않습니다.",
+      google_play:
+        "결제 금액은 Google Play를 통해 청구됩니다. 갱신 전에 취소하지 않으면 매월 갱신됩니다. 결제가 완료될 때마다 1개월이 추가됩니다. Google Play에서 관리하거나 취소할 수 있으며, Ait 계정을 삭제해도 구독은 취소되지 않습니다.",
+    },
+    plan: "월간 멤버십",
+    benefit: "Ait 온라인 서비스로 내 컴퓨터에 연결하세요.",
+    accessUntil: "멤버십 유효 기간",
+    loading: "멤버십 정보를 불러오는 중…",
+    subscribe: "구독 · {{price}} / 월",
+    unavailable: "구매할 수 없음",
+    restore: "구매 복원",
+    manage: "구독 관리",
+    privacy: "개인정보 처리방침",
+    terms: "이용 약관",
+    pending: "구매가 승인 대기 중입니다. 승인되면 이용 권한이 업데이트됩니다.",
+    restored: "구매를 복원하고 확인했습니다.",
+    nothingToRestore: "이 스토어 계정에서 구매 내역을 찾을 수 없습니다.",
+    openFailed: "링크를 열 수 없습니다. 다시 시도하세요.",
+    accessAvailable: "현재 이 서비스에서는 구독 없이 온라인 서비스를 이용할 수 있습니다.",
+    states: {
+      active: "구독 중",
+      inactive: "구독 안 함",
+      expired: "만료됨",
+      billing_retry: "결제 문제",
+      grace_period: "결제 유예 기간",
+      revoked: "환불 또는 취소됨",
+      verification_required: "확인 필요",
+      pending: "결제 대기 중",
+      paused: "일시 중지됨",
+      on_hold: "결제 보류",
+    },
+  },
   title: "온라인 서비스",
   connectionDescription: "로그인하여 온라인 호스트에 연결하세요.",
   loginDescription: "온라인 서비스에 연결된 컴퓨터에 액세스하려면 로그인하세요.",

@@ -1,4 +1,51 @@
 export const onlineService = {
+  billing: {
+    deleteWarning:
+      "La suppression de votre compte Ait n’annule pas les abonnements Apple ou Google Play. Gérez ou annulez chaque abonnement dans la boutique où vous l’avez acheté.",
+    title: "Abonnement au service en ligne",
+    stacking:
+      "Chaque paiement mensuel vérifié ajoute un mois calendaire à votre adhésion. Les abonnements App Store et Google Play peuvent coexister et leur durée payée s’additionne. La restauration des achats n’ajoute pas de durée en double. Les remboursements réduisent proportionnellement la durée payée correspondante.",
+    renewalCancelled: "Renouvellement automatique désactivé",
+    stores: {
+      app_store: "Abonnement App Store",
+      google_play: "Abonnement Google Play",
+    },
+    renewalByStore: {
+      app_store:
+        "Le paiement est débité de votre compte Apple. Votre abonnement se renouvelle automatiquement chaque mois, sauf annulation au moins 24 heures avant la fin de la période en cours. Chaque paiement réussi ajoute un mois. Annulez-le dans les abonnements App Store ; la suppression de votre compte Ait ne l’annule pas.",
+      google_play:
+        "Le paiement est prélevé via Google Play. L’abonnement se renouvelle chaque mois, sauf annulation avant le renouvellement. Chaque paiement réussi ajoute un mois. Gérez-le ou annulez-le dans Google Play ; la suppression de votre compte Ait ne l’annule pas.",
+    },
+    plan: "Adhésion mensuelle",
+    benefit: "Connectez-vous à vos ordinateurs avec le service en ligne Ait.",
+    accessUntil: "Adhésion valable jusqu’au",
+    loading: "Chargement de l’adhésion…",
+    subscribe: "S’abonner · {{price}} / mois",
+    unavailable: "Achat indisponible",
+    restore: "Restaurer les achats",
+    manage: "Gérer l’abonnement",
+    privacy: "Politique de confidentialité",
+    terms: "Conditions d’utilisation",
+    pending:
+      "Votre achat est en attente d’approbation. L’accès sera mis à jour après l’approbation.",
+    restored: "Achats restaurés et vérifiés.",
+    nothingToRestore: "Aucun achat trouvé pour ce compte de la boutique.",
+    openFailed: "Impossible d’ouvrir ce lien. Réessayez.",
+    accessAvailable:
+      "L’accès au service en ligne est actuellement disponible sans abonnement sur ce service.",
+    states: {
+      active: "Actif",
+      inactive: "Non abonné",
+      expired: "Expiré",
+      billing_retry: "Problème de paiement",
+      grace_period: "Délai de grâce de facturation",
+      revoked: "Remboursé ou révoqué",
+      verification_required: "Vérification requise",
+      pending: "Paiement en attente",
+      paused: "En pause",
+      on_hold: "Paiement suspendu",
+    },
+  },
   title: "Service en ligne",
   connectionDescription: "Connectez-vous et reliez vos hôtes en ligne.",
   loginDescription: "Connectez-vous pour accéder aux ordinateurs reliés à votre service en ligne.",

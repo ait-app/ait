@@ -1,4 +1,50 @@
 export const onlineService = {
+  billing: {
+    deleteWarning:
+      "Excluir sua conta Ait não cancela assinaturas da Apple ou do Google Play. Gerencie ou cancele cada assinatura na loja em que ela foi comprada.",
+    title: "Assinatura do serviço online",
+    stacking:
+      "Cada pagamento mensal verificado adiciona um mês civil à sua assinatura. Assinaturas da App Store e do Google Play podem coexistir, e o tempo pago é somado. Restaurar compras não adiciona tempo em duplicidade. Reembolsos reduzem proporcionalmente o tempo pago correspondente.",
+    renewalCancelled: "Renovação automática desativada",
+    stores: {
+      app_store: "Assinatura da App Store",
+      google_play: "Assinatura do Google Play",
+    },
+    renewalByStore: {
+      app_store:
+        "O pagamento é cobrado na sua conta Apple. A assinatura é renovada automaticamente todo mês, a menos que seja cancelada pelo menos 24 horas antes do fim do período atual. Cada pagamento bem-sucedido adiciona um mês. Cancele nas assinaturas da App Store; excluir sua conta Ait não a cancela.",
+      google_play:
+        "O pagamento é cobrado pelo Google Play. A renovação é mensal, a menos que você cancele antes da renovação. Cada pagamento bem-sucedido adiciona um mês. Gerencie ou cancele no Google Play; excluir sua conta Ait não a cancela.",
+    },
+    plan: "Plano mensal",
+    benefit: "Conecte-se aos seus computadores com o serviço online do Ait.",
+    accessUntil: "Assinatura válida até",
+    loading: "Carregando assinatura…",
+    subscribe: "Assinar · {{price}} / mês",
+    unavailable: "Compra indisponível",
+    restore: "Restaurar compras",
+    manage: "Gerenciar assinatura",
+    privacy: "Política de Privacidade",
+    terms: "Termos de Uso",
+    pending: "Sua compra está aguardando aprovação. O acesso será atualizado após a aprovação.",
+    restored: "Compras restauradas e verificadas.",
+    nothingToRestore: "Nenhuma compra encontrada para esta conta da loja.",
+    openFailed: "Não foi possível abrir este link. Tente novamente.",
+    accessAvailable:
+      "No momento, o acesso ao serviço online está disponível sem assinatura neste serviço.",
+    states: {
+      active: "Ativa",
+      inactive: "Sem assinatura",
+      expired: "Expirada",
+      billing_retry: "Problema no pagamento",
+      grace_period: "Período de carência da cobrança",
+      revoked: "Reembolsada ou revogada",
+      verification_required: "Verificação necessária",
+      pending: "Aguardando pagamento",
+      paused: "Pausada",
+      on_hold: "Pagamento suspenso",
+    },
+  },
   title: "Serviço online",
   connectionDescription: "Entre e conecte-se aos seus hosts online.",
   loginDescription: "Entre para acessar os computadores conectados ao seu serviço online.",
