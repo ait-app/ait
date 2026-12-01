@@ -62,24 +62,86 @@ async fn run_at(
         username,
         api,
     };
+    let private_topics = me["has_topics_enabled"] == true;
     let image_directory = bots.image_directory();
     let receiving = receiver.receive(cancel);
     let stop = cancel.child_token();
-    let sending = Box::pin(deliver(bots, channel.id, &stop, |turn, conversation| {
-        let image_directory = image_directory.clone();
-        async move {
-            send_reply(
-                client,
-                token,
-                &turn,
-                &conversation,
-                image_directory.as_deref(),
-                api,
-            )
-            .await
-        }
-    }));
+    let sending = Box::pin(deliver(
+        bots,
+        channel.id,
+        &stop,
+        |turn, mut conversation| {
+            let image_directory = image_directory.clone();
+            async move {
+                // The outbox claims this turn before the first Telegram request, so replaying an
+                // update or recovering an interrupted send cannot create a second topic.
+                if private_topics
+                    && conversation.thread.is_none()
+                    && conversation.peer.parse::<u64>().is_ok_and(|id| id > 0)
+                    && turn.wake.is_none()
+                    && turn.reply_to.is_some()
+                {
+                    conversation.thread = Some(
+                        create_private_topic(client, token, &conversation.peer, &turn.text, api)
+                            .await?,
+                    );
+                }
+                send_reply(
+                    client,
+                    token,
+                    &turn,
+                    &conversation,
+                    image_directory.as_deref(),
+                    api,
+                )
+                .await
+            }
+        },
+    ));
     supervise(cancel, &stop, receiving, sending).await
+}
+
+async fn create_private_topic(
+    client: &reqwest::Client,
+    token: &SecretString,
+    peer: &str,
+    prompt: &str,
+    api: &str,
+) -> Result<String, ErrorCode> {
+    let topic = call_at(
+        client,
+        token,
+        "createForumTopic",
+        json!({
+            "chat_id": peer, "name": topic_name(prompt)
+        }),
+        api,
+    )
+    .await?;
+    topic["message_thread_id"]
+        .as_i64()
+        .filter(|id| *id > 0)
+        .map(|id| id.to_string())
+        .ok_or(ErrorCode::BotIo)
+}
+
+/// Telegram accepts up to 128 characters. Use the first line and at most 64 Unicode scalars
+/// so even a title made entirely of surrogate pairs fits in 128 UTF-16 code units.
+fn topic_name(text: &str) -> String {
+    let title: String = text
+        .trim()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(64)
+        .collect();
+    if title.trim().is_empty() {
+        "Conversation".to_owned()
+    } else {
+        title
+    }
 }
 
 /// The status of a connected account, warning when group privacy hides mentions the channel accepts.

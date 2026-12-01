@@ -129,3 +129,10 @@ fn channel_status_reports_private_topic_mode_and_creation_permission() {
         assert_eq!(status["allowsUsersToCreateTopics"], creation);
     }
 }
+
+#[test]
+fn topic_names_use_the_first_line_and_fit_telegram_limits() {
+    assert_eq!(topic_name("  A topic\nmore detail"), "A topic");
+    assert_eq!(topic_name("\u{0007}"), "Conversation");
+    assert_eq!(topic_name(&"🎵".repeat(100)), "🎵".repeat(64));
+}

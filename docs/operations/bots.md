@@ -379,7 +379,7 @@ Telegram 使用 getUpdates 长轮询。已有 webhook 会报告冲突，不会�
 在 Bot 设置页添加 Telegram Channel，按页面步骤在 BotFather 创建机器人并粘贴 Token，daemon 向 Telegram 验证后显示一个二维码和链接。打开后在机器人对话中点击 Start 完成连接验证，Channel 随后自动启用，任何人都可私聊；群聊需在继续前勾选。链接 10 分钟后过期，daemon 重启后需重新开始。
 配对期间发给该机器人的其他消息会被丢弃。Token 与飞书 App Secret 保存在同一位置，边界相同。
 
-在 @BotFather 选择机器人，开启 Threaded Mode 并允许用户创建话题后，用户可以在同一个私聊里创建、切换话题。每个话题有自己的消息记录，长回复的每一段都会发回原话题。同一个 Bot 的话题共享模型上下文。连接时，`bot.channel.status.request` 的 `connection.hasTopicsEnabled` 和 `connection.allowsUsersToCreateTopics` 分别反映话题模式和用户创建权限。[Telegram 私聊话题](https://core.telegram.org/bots/features#topics-in-private-chats)
+在 @BotFather 为机器人开启 Threaded Mode 后，用户直接发到私聊主界面的每条新消息都会在 Bot 回答时创建一个原生话题，标题取自消息首行。答复和长回复的所有分段都发进这个话题。在话题里继续发消息，Bot 就在原话题回答。用户也可以在 BotFather 开启用户创建话题的权限后手动开话题。话题模式关闭时，Bot 直接回复原私聊。同一个 Bot 的话题共享模型上下文。连接时，`bot.channel.status.request` 的 `connection.hasTopicsEnabled` 和 `connection.allowsUsersToCreateTopics` 分别反映话题模式和用户创建权限。[Telegram 私聊话题](https://core.telegram.org/bots/features#topics-in-private-chats)
 
 ### 微信接入
 
