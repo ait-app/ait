@@ -70,6 +70,19 @@ export interface GitControlMergeMethod {
   onSelect: (method: CheckoutPrMergeMethod) => void;
 }
 
+/** Where the base branch picker reads branches and what it does with the chosen one. */
+export interface GitControlBasePicker {
+  serverId: string;
+  cwd: string;
+  onSelect: (branch: string) => void;
+}
+
+export interface GitControlBase extends GitControlBasePicker {
+  label: string;
+  /** The branch the checkout compares with now; null when the host reports none. */
+  selected: string | null;
+}
+
 export interface GitControlSummary {
   branch: string;
   base: string | null;
@@ -83,6 +96,8 @@ export interface GitControl {
   sections: GitControlSection[];
   /** Null unless an open PR allows more than one method; unknown capability allows all three. */
   mergeMethod: GitControlMergeMethod | null;
+  /** Null when the host cannot record a base branch. */
+  base: GitControlBase | null;
   summary: GitControlSummary | null;
 }
 
@@ -150,6 +165,8 @@ export interface BuildGitControlInput {
   remoteBehindCount: number | null;
   /** The host advertises the rebase operation. */
   rebaseSupported: boolean;
+  /** Null when the host does not advertise recording a base branch. */
+  basePicker: GitControlBasePicker | null;
   runtime: GitControlRuntimes;
 }
 
@@ -214,7 +231,7 @@ export function resolveMergeMethod(
 
 export function buildGitControl(input: BuildGitControlInput): GitControl {
   if (!input.isGit) {
-    return { primary: null, sections: [], mergeMethod: null, summary: null };
+    return { primary: null, sections: [], mergeMethod: null, base: null, summary: null };
   }
   const allowedMethods = getAllowedMergeMethods(input);
   const mergeMethod = resolveMergeMethod(allowedMethods, input.rememberedMergeMethod);
@@ -223,6 +240,7 @@ export function buildGitControl(input: BuildGitControlInput): GitControl {
     primary: buildPrimary(input, actions),
     sections: buildSections(input, actions),
     mergeMethod: buildMergeMethod(input, allowedMethods, mergeMethod),
+    base: buildBase(input),
     summary: buildSummary(input),
   };
 }
@@ -551,6 +569,15 @@ function buildMergeMethod(
       label: i18n.t(MERGE_METHOD_LABEL_KEYS[method]),
     })),
     onSelect: input.onSelectMergeMethod,
+  };
+}
+
+function buildBase(input: BuildGitControlInput): GitControlBase | null {
+  if (!input.basePicker) return null;
+  return {
+    ...input.basePicker,
+    label: i18n.t("workspace.git.actions.baseBranch.label"),
+    selected: input.baseRefAvailable ? input.baseRefLabel : null,
   };
 }
 

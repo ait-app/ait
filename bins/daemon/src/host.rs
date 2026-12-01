@@ -804,15 +804,37 @@ fn compose_worktrees(
     workspaces: &FileBackedWorkspaceRegistry,
     server_id: &str,
 ) -> Worktrees {
+    let managed = LocalManagedWorktrees::new(
+        config.data_dir.join("worktrees"),
+        Arc::new(LocalForge::new()),
+    );
+    adopt_saved_bases(&managed, workspaces);
     Worktrees::new(
         Box::new(projects.clone()),
         Box::new(workspaces.clone()),
-        Box::new(LocalManagedWorktrees::new(
-            config.data_dir.join("worktrees"),
-            Arc::new(LocalForge::new()),
-        )),
+        Box::new(managed),
         server_id.to_owned(),
     )
+}
+
+/// Give worktrees that have no base branch of their own the base their workspace saved: the
+/// ones created before bases were recorded. A worktree that needs nothing costs a few small
+/// file reads and no Git command, so this runs on every start.
+fn adopt_saved_bases(managed: &LocalManagedWorktrees, workspaces: &FileBackedWorkspaceRegistry) {
+    match workspaces.list() {
+        Ok(records) => {
+            let adopted = managed.adopt_saved_bases(&records);
+            if adopted > 0 {
+                tracing::info!(
+                    adopted,
+                    "recorded saved base branches for existing worktrees"
+                );
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "could not read workspaces to record their base branches");
+        }
+    }
 }
 
 fn compose_daemon(

@@ -410,7 +410,8 @@ pub trait CheckoutRuntime: std::fmt::Debug + Send + Sync {
         require_clean_target: bool,
     ) -> Result<(), CheckoutRuntimeError>;
 
-    /// Fetch origin's default branch, restore the workspace's initial branch name, and reset HEAD.
+    /// Fetch the checkout's base branch from origin (the recorded one, else origin's default
+    /// branch), restore the workspace's initial branch name, and reset HEAD.
     /// Remove untracked files and directories, including nested repositories, respecting Git ignores.
     /// Force-push the reset HEAD if origin has a branch with that initial name.
     ///
@@ -422,6 +423,22 @@ pub trait CheckoutRuntime: std::fmt::Debug + Send + Sync {
     /// Returns categorized validation, remote, Git, timeout, or output failures. A push failure
     /// leaves the local reset in place and reports that the remote reset did not complete.
     fn reset_workspace(&self, cwd: &str, initial_branch: &str) -> Result<(), CheckoutRuntimeError>;
+
+    /// Record the base branch of the checkout's worktree: the branch its status, comparison,
+    /// merge, pull request and reset use in place of the repository's default branch. The record
+    /// follows the worktree across branch renames and switches.
+    ///
+    /// # Arguments
+    /// * `cwd` - Directory of the checkout.
+    /// * `base_ref` - A local or `origin` branch, by name or by reference.
+    ///
+    /// # Returns
+    /// The short branch name that was recorded.
+    ///
+    /// # Errors
+    /// Rejects a malformed name, a reference on another remote, and a branch found neither
+    /// locally nor on `origin`; returns Git, timeout, output, or write failures.
+    fn set_base(&self, cwd: &str, base_ref: &str) -> Result<String, CheckoutRuntimeError>;
 
     /// Pull the current branch.
     ///

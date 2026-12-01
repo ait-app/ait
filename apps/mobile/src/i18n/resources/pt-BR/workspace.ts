@@ -383,7 +383,7 @@ export const workspace = {
         success: "Workspace redefinido",
         confirmTitle: "Redefinir workspace?",
         confirmMessage:
-          "Buscar a versão mais recente da branch padrão de origin, restaurar a branch {{branch}} e descartar alterações rastreadas e commits locais. Excluir também todos os arquivos e diretórios não rastreados, incluindo repositórios aninhados; os arquivos ignorados pelo Git são preservados. Se origin tiver uma branch com o mesmo nome, ela será redefinida para o mesmo commit por um push forçado.",
+          "Buscar a versão mais recente de {{base}} em origin, restaurar a branch {{branch}} e descartar alterações rastreadas e commits locais. Excluir também todos os arquivos e diretórios não rastreados, incluindo repositórios aninhados; os arquivos ignorados pelo Git são preservados. Se origin tiver uma branch com o mesmo nome, ela será redefinida para o mesmo commit por um push forçado.",
         confirm: "Redefinir",
       },
       mergePr: {
@@ -436,6 +436,14 @@ export const workspace = {
         merge: "Commit de merge",
         rebase: "Fazer rebase",
       },
+      baseBranch: {
+        label: "Branch base",
+        searchPlaceholder: "Filtrar branches...",
+        empty: "Nenhuma branch encontrada.",
+        loading: "Carregando branches...",
+        failedLoad: "Não foi possível carregar as branches",
+        success: "Branch base definida como {{base}}",
+      },
       detail: {
         incoming: "A receber: {{count}}",
         outgoing: "A enviar: {{count}}",
@@ -479,6 +487,7 @@ export const workspace = {
       },
       toasts: {
         failedRebase: "Falha ao fazer rebase",
+        failedSetBase: "Falha ao definir a branch base",
         failedCommit: "Falha ao fazer commit",
         failedPull: "Falha ao fazer pull",
         failedPush: "Falha ao fazer push",

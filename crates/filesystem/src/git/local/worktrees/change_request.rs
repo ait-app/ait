@@ -1,7 +1,7 @@
 //! Pull-request Git placement, tracking and push refs without changing existing branches.
 
 use super::{CreatePlan, Path, READ_TIMEOUT, WRITE_TIMEOUT, WorktreeError};
-use super::{default_branch, git, optional_git, unique_branch, validate_branch};
+use super::{default_branch, git, optional_git, recordable_base, unique_branch, validate_branch};
 use domain::workspace::worktrees::{ChangeRequestCheckout, ChangeRequestCheckoutRef};
 
 pub(super) fn plan(
@@ -30,7 +30,8 @@ pub(super) fn plan(
     }
     Ok(CreatePlan {
         branch_name: branch.clone(),
-        comparison_base_ref: target.base_sha.clone().or(Some(base)),
+        comparison_base_ref: target.base_sha.clone().or_else(|| Some(base.clone())),
+        base_branch: recordable_base(&base),
         arguments: vec![branch],
     })
 }

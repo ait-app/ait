@@ -48,14 +48,26 @@
 
 ## Git 操作与重置
 
+- Workspace 的基础分支是 worktree 的属性，记在该 checkout 私有 Git 目录的 `ait-base` 文件中
+  （[ADR-330](../decisions/workspace/adr-330-workspace-base-branch-record.md)）。checkout 状态的 `baseRef`、侧边栏计数、
+  提交历史、未指定基准的 diff 与本地合并、未指定目标的 PR 创建和重置都先读它，没有记录、内容不合法或记录的分支在本地和 `origin` 都不存在时才用仓库默认分支
+  （`origin/HEAD`，否则本地 `main`／`master`，否则当前分支）。记录随 worktree 保留，分支改名、切换或新建都不影响它。
+  创建时写入：新建分支记录所选的本地或 `origin` 分支，PR／MR 检出记录目标分支，检出已有分支不记录，
+  归档恢复按 Workspace 记录的 `base_branch` 重写，该字段优先保存创建时记录的分支。
+  `checkout.set_base.request` 改写文件，分支必须在本地或 `origin` 存在，客户端从公布的方法列表判断支持；
+  带 `workspaceId` 时同时改写该 Workspace 记录的 `base_branch`，Workspace 不存在、已归档或登记在别的目录时先行拒绝。
+  daemon 启动时为没有文件的未归档托管 worktree 按记录补写，保存的是提交、标签或 worktree 自己的分支时跳过；
+  补写只读常规文件，只写进反向指回该 worktree 的 Git 目录，只为确认旧记录里的裸名字是分支才启动 Git。
 - `checkout.reset_workspace.request` 只接受托管 worktree，且 `workspaceId`、`cwd`、未归档状态和
   创建时分支名（记录的 `display_name`）都必须与登记记录一致。远端查询或 fetch 在本地变更前完成，
   失败时本地分支、HEAD 和文件保持原状
   （[ADR-083](../decisions/workspace/adr-083-reset-workspace-to-origin-default.md)、
   [ADR-092](../decisions/workspace/adr-092-reset-same-named-remote-branch.md)）。
-- 重置把工作区切回初始分支，`git reset --hard` 到 origin 默认分支，再执行 `git clean -ffd`
-  删除未跟踪文件与嵌套仓库；不使用 `-x`，忽略文件保留
-  （[ADR-083](../decisions/workspace/adr-083-reset-workspace-to-origin-default.md) 2026-10-19 修订）。
+- 重置把工作区切回初始分支，`git reset --hard` 到 origin 上的基础分支（没有记录时为 origin 默认分支），再执行
+  `git clean -ffd` 删除未跟踪文件与嵌套仓库；不使用 `-x`，忽略文件保留。生效的基础分支只在本地存在、
+  不在 origin 上时，重置在任何本地改动之前拒绝，未指定目标的 PR 创建同样拒绝
+  （[ADR-083](../decisions/workspace/adr-083-reset-workspace-to-origin-default.md) 2026-10-19 修订、
+  [ADR-330](../decisions/workspace/adr-330-workspace-base-branch-record.md)）。
 - 只有本地变更前的 `ls-remote` 观察到 origin 同名分支时，才用 `--force-with-lease` 和 `--no-follow-tags`
   推送到该提交，不创建远端分支。推送失败时本地重置不回滚，错误说明远端未完成；只有完整成功才更新
   记录中的分支（[ADR-092](../decisions/workspace/adr-092-reset-same-named-remote-branch.md)）。

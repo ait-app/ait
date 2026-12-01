@@ -78,6 +78,7 @@ function createInput(overrides: Partial<BuildGitControlInput> = {}): BuildGitCon
     remoteAheadCount: 0,
     remoteBehindCount: 0,
     rebaseSupported: true,
+    basePicker: null,
     runtime: {
       commit: runtime(),
       pull: runtime(),
@@ -737,8 +738,31 @@ describe("buildGitControl panel", () => {
       primary: null,
       sections: [],
       mergeMethod: null,
+      base: null,
       summary: null,
     });
+  });
+});
+
+describe("buildGitControl base", () => {
+  const basePicker = { serverId: "server-1", cwd: "/repo", onSelect: () => undefined };
+
+  it("offers no base choice when the host cannot record one", () => {
+    expect(buildGitControl(featureBranch()).base).toBeNull();
+  });
+
+  it("names the branch the checkout compares with and where to pick another", () => {
+    const control = buildGitControl(featureBranch({ basePicker, baseRefLabel: "develop" }));
+    expect(control.base).toEqual({ ...basePicker, label: "Base branch", selected: "develop" });
+  });
+
+  it("offers the choice on the base branch itself", () => {
+    expect(buildGitControl(createInput({ basePicker })).base?.selected).toBe("main");
+  });
+
+  it("has nothing selected while the host reports no base", () => {
+    const control = buildGitControl(featureBranch({ basePicker, baseRefAvailable: false }));
+    expect(control.base?.selected).toBeNull();
   });
 });
 

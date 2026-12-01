@@ -2515,6 +2515,15 @@ export const CheckoutPullRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const CheckoutSetBaseRequestSchema = z.object({
+  type: z.literal("checkout.set_base.request"),
+  cwd: z.string(),
+  baseRef: z.string(),
+  // The workspace at `cwd`; its record keeps the base for a later restore.
+  workspaceId: z.string().optional(),
+  requestId: z.string(),
+});
+
 export const CheckoutRebaseRequestSchema = z.object({
   type: z.literal("checkout.rebase.request"),
   cwd: z.string(),
@@ -3537,6 +3546,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutMergeFromBaseRequestSchema,
   CheckoutResetWorkspaceRequestSchema,
   CheckoutPullRequestSchema,
+  CheckoutSetBaseRequestSchema,
   CheckoutRebaseRequestSchema,
   CheckoutPushRequestSchema,
   CheckoutRefreshRequestSchema,
@@ -3851,6 +3861,8 @@ export const ServerInfoStatusPayloadSchema = z
         checkoutForgeSetAutoMerge: z.boolean().optional(),
         // COMPAT(checkoutRebase): added in v0.2.26, remove gate after 2027-05-24.
         checkoutRebase: z.boolean().optional(),
+        // COMPAT(checkoutSetBase): added in v0.3.3, remove gate after 2027-06-01.
+        checkoutSetBase: z.boolean().optional(),
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
         // the fallback for checkoutForgeSetAutoMerge. Stop advertising and
         // consuming it after 2027-01-17 once supported floors are >= v0.2.0.
@@ -5864,6 +5876,16 @@ export const CheckoutPullResponseSchema = z.object({
   }),
 });
 
+export const CheckoutSetBaseResponseSchema = z.object({
+  type: z.literal("checkout.set_base.response"),
+  payload: z.object({
+    cwd: z.string(),
+    success: z.boolean(),
+    error: CheckoutErrorSchema.nullable(),
+    requestId: z.string(),
+  }),
+});
+
 export const CheckoutRebaseResponseSchema = z.object({
   type: z.literal("checkout.rebase.response"),
   payload: z.object({
@@ -7204,6 +7226,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutMergeFromBaseResponseSchema,
   CheckoutResetWorkspaceResponseSchema,
   CheckoutPullResponseSchema,
+  CheckoutSetBaseResponseSchema,
   CheckoutRebaseResponseSchema,
   CheckoutPushResponseSchema,
   CheckoutRefreshResponseSchema,
@@ -7387,6 +7410,7 @@ export type CheckoutCommitResponse = z.infer<typeof CheckoutCommitResponseSchema
 export type CheckoutMergeResponse = z.infer<typeof CheckoutMergeResponseSchema>;
 export type CheckoutResetWorkspaceResponse = z.infer<typeof CheckoutResetWorkspaceResponseSchema>;
 export type CheckoutPullResponse = z.infer<typeof CheckoutPullResponseSchema>;
+export type CheckoutSetBaseResponse = z.infer<typeof CheckoutSetBaseResponseSchema>;
 export type CheckoutRebaseResponse = z.infer<typeof CheckoutRebaseResponseSchema>;
 export type CheckoutPushResponse = z.infer<typeof CheckoutPushResponseSchema>;
 export type CheckoutRefreshResponse = z.infer<typeof CheckoutRefreshResponseSchema>;

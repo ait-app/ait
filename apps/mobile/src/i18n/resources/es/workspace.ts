@@ -386,7 +386,7 @@ export const workspace = {
         success: "Espacio de trabajo restablecido",
         confirmTitle: "¿Restablecer el espacio de trabajo?",
         confirmMessage:
-          "Obtener la última versión de la rama predeterminada de origin, restaurar la rama {{branch}} y descartar los cambios rastreados y los commits locales. Eliminar también todos los archivos y directorios sin seguimiento, incluidos los repositorios anidados; se conservan los archivos ignorados por Git. Si origin tiene una rama con el mismo nombre, se restablecerá al mismo commit mediante un push forzado.",
+          "Obtener la última versión de {{base}} de origin, restaurar la rama {{branch}} y descartar los cambios rastreados y los commits locales. Eliminar también todos los archivos y directorios sin seguimiento, incluidos los repositorios anidados; se conservan los archivos ignorados por Git. Si origin tiene una rama con el mismo nombre, se restablecerá al mismo commit mediante un push forzado.",
         confirm: "Restablecer",
       },
       mergePr: {
@@ -439,6 +439,14 @@ export const workspace = {
         merge: "Commit de fusión",
         rebase: "Rebasar",
       },
+      baseBranch: {
+        label: "Rama base",
+        searchPlaceholder: "Filtrar ramas...",
+        empty: "No se encontraron ramas.",
+        loading: "Cargando ramas...",
+        failedLoad: "No se pudieron cargar las ramas",
+        success: "Rama base establecida en {{base}}",
+      },
       detail: {
         incoming: "Entrantes: {{count}}",
         outgoing: "Salientes: {{count}}",
@@ -482,6 +490,7 @@ export const workspace = {
       },
       toasts: {
         failedRebase: "Error al rebasar",
+        failedSetBase: "Error al establecer la rama base",
         failedCommit: "No se pudo confirmar",
         failedPull: "No se pudo hacer pull",
         failedPush: "No se pudo hacer push",

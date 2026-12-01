@@ -102,6 +102,7 @@ async fn checkout(
                 | "checkout.merge.request"
                 | "checkout.merge_from_base.request"
                 | "checkout.reset_workspace.request"
+                | "checkout.set_base.request"
                 | "checkout.pull.request"
                 | "checkout.rebase.request"
                 | "checkout.push.request"

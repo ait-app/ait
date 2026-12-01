@@ -162,9 +162,11 @@ fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
     let reported = (inner.checkout_changes.is_some()
         && entry.git_read.completed_at.is_some()
         && (entry.head != read.head
+            || entry.base_ref != read.base_ref
             || entry.value.git.as_ref().map(status_facts) != read.git.as_ref().map(status_facts)))
     .then(|| entry.requested.clone());
     entry.head = read.head;
+    entry.base_ref = read.base_ref;
     entry.value.git = read.git;
     entry.git_read.finish(changed);
     let roots = Some(watch::WatchRoots::new(cwd, read.git_dirs));

@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use domain::workspace::records::PersistedWorkspaceRecord;
 use model::workspace::registry::WorkspaceRegistry;
 
 use crate::git::ports::checkout::{
@@ -223,6 +224,65 @@ impl Checkout {
                 return Err(invalid_reset_workspace(
                     "Workspace record changed during reset",
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Record the base branch of the checkout's worktree, and save it in the record of
+    /// `workspace_id` so an archived workspace is restored with it.
+    ///
+    /// # Arguments
+    /// * `cwd` - Directory of the checkout.
+    /// * `base_ref` - A local or `origin` branch, by name or by reference.
+    /// * `workspace_id` - Workspace registered at `cwd`; `None` records the checkout only.
+    ///
+    /// # Errors
+    /// Rejects, before anything is recorded, a workspace that is missing, archived or
+    /// registered at another directory. Returns validation, missing-branch, Git, or write
+    /// failures. When the workspace record cannot take the base after the checkout did, the
+    /// checkout's own record stays and the error says so.
+    pub(crate) fn set_base(
+        &self,
+        cwd: &str,
+        base_ref: &str,
+        workspace_id: Option<&str>,
+    ) -> Result<(), CheckoutRuntimeError> {
+        let registered = self.workspace_registry.as_ref().zip(workspace_id);
+        let owns_checkout = |workspace: &PersistedWorkspaceRecord| {
+            // Clients normalize trailing separators in registered workspace paths.
+            Path::new(&workspace.cwd) == Path::new(cwd) && !workspace.is_archived()
+        };
+        if let Some((registry, workspace_id)) = registered {
+            let workspace = registry
+                .get(workspace_id)
+                .map_err(registry_reset_error)?
+                .ok_or_else(|| invalid_reset_workspace("Workspace not found"))?;
+            if !owns_checkout(&workspace) {
+                return Err(invalid_reset_workspace("Workspace identity mismatch"));
+            }
+        }
+        let base = self.runtime.set_base(cwd, base_ref)?;
+        if let Some((registry, workspace_id)) = registered {
+            let saved = registry
+                .update(workspace_id, &|workspace| {
+                    let mut updated = workspace.clone();
+                    if owns_checkout(workspace) {
+                        updated.base_branch = Some(base.clone());
+                    }
+                    updated
+                })
+                .ok()
+                .flatten()
+                .is_some_and(|updated| updated.base_branch.as_deref() == Some(base.as_str()));
+            // The workspace was archived, moved or removed meanwhile, or the registry failed.
+            if !saved {
+                return Err(CheckoutRuntimeError {
+                    kind: CheckoutFailureKind::Unknown,
+                    message: format!(
+                        "Base branch {base} was set for this checkout, but saving it with the workspace failed"
+                    ),
+                });
             }
         }
         Ok(())

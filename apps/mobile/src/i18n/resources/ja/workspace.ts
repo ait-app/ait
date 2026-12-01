@@ -384,7 +384,7 @@ export const workspace = {
         success: "リセット完了",
         confirmTitle: "ワークスペースをリセットしますか？",
         confirmMessage:
-          "origin の最新のデフォルトブランチを取得し、ブランチを {{branch}} に戻して、追跡済みファイルの変更とローカルコミットを破棄します。未追跡のファイルとディレクトリ（入れ子のリポジトリを含む）もすべて削除します。Git の無視対象ファイルは保持します。origin に同名のブランチがある場合は、強制プッシュで同じコミットにリセットします。",
+          "origin の最新の {{base}} を取得し、ブランチを {{branch}} に戻して、追跡済みファイルの変更とローカルコミットを破棄します。未追跡のファイルとディレクトリ（入れ子のリポジトリを含む）もすべて削除します。Git の無視対象ファイルは保持します。origin に同名のブランチがある場合は、強制プッシュで同じコミットにリセットします。",
         confirm: "リセット",
       },
       mergePr: {
@@ -437,6 +437,14 @@ export const workspace = {
         merge: "マージコミット",
         rebase: "リベース",
       },
+      baseBranch: {
+        label: "ベースブランチ",
+        searchPlaceholder: "ブランチをフィルタ...",
+        empty: "ブランチが見つかりません。",
+        loading: "ブランチを読み込み中...",
+        failedLoad: "ブランチを読み込めませんでした",
+        success: "ベースブランチを {{base}} に設定しました",
+      },
       detail: {
         incoming: "受信 {{count}} 件",
         outgoing: "送信 {{count}} 件",
@@ -480,6 +488,7 @@ export const workspace = {
       },
       toasts: {
         failedRebase: "リベースに失敗しました",
+        failedSetBase: "ベースブランチの設定に失敗しました",
         failedCommit: "コミットに失敗しました",
         failedPull: "プルに失敗しました",
         failedPush: "プッシュに失敗しました",

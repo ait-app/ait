@@ -670,6 +670,11 @@ describe("Rust v1 connection", () => {
       { chat: { channelId: "c", peer: "p", enabled: false } },
     ],
     ["bot.context.reset.request", { workspaceId: "w" }, { conversation: { id: "context" } }],
+    [
+      "checkout.set_base.request",
+      { cwd: "/repo", baseRef: "develop" },
+      { cwd: "/repo", success: true, error: null },
+    ],
   ] as const)(
     "carries %s and its response over the dedicated split connection",
     (method, params, result) => {

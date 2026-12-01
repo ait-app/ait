@@ -108,6 +108,12 @@ fn same_repo_pr_uses_unique_local_branches_and_tracks_the_original_remote_head()
         Some(read_git(&remote, &["rev-parse", "refs/heads/main"]).as_str())
     );
     let cwd = Path::new(&first.worktree_path);
+    assert_eq!(recorded_base(cwd).as_deref(), Some("main"));
+    assert_eq!(
+        first.base_branch.as_deref(),
+        Some("main"),
+        "the registry saves the target branch, not the comparison commit"
+    );
     assert_eq!(
         read_git(cwd, &["rev-parse", "HEAD"]),
         read_git(&remote, &["rev-parse", "refs/pull/123/head"])

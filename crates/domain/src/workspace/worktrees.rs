@@ -192,8 +192,11 @@ pub struct CreatedManagedWorktree {
     pub worktree_path: String,
     /// Actual local branch, including collision suffixes.
     pub branch_name: String,
-    /// Comparison base retained in the workspace registry.
+    /// Comparison base at creation: a reference, or the base commit of a change request.
     pub comparison_base_ref: Option<String>,
+    /// Branch recorded as the checkout's base, when one was. The workspace registry retains it
+    /// in preference to the comparison base, so a restore can record it again.
+    pub base_branch: Option<String>,
     /// Preferred origin URL, when configured.
     pub remote_url: Option<String>,
 }

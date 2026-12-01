@@ -230,7 +230,8 @@
 - 直连、SSH 和本机 daemon 先以 `connection.single.v1` 建立单连接，daemon 拒绝时回退分拆连接并按端点
   记住；Hub 会话始终为单连接（[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)，
   修订 [ADR-211](../decisions/clients/adr-211-sdk-native-daemon-protocol.md) 的“直连与 SSH 保留四通道”）。
-  Bot 配置方法使用独立的第 5 条分拆连接，原有四条连接路由不变，各连接保持 64 capability 预算。
+  Bot 配置方法使用独立的第 5 条分拆连接，原有四条连接路由不变，各连接保持 64 capability 预算；
+  前四条连接的预算用满后新增的方法（如 `checkout.set_base.request`）也走第 5 条。
   单连接模式仍使用四个内部 worker，Bot 配置调用进入文件 lane，socket 数量和 worker 数量不对应
   （[ADR-306](../decisions/bot/adr-306-shared-bot-context-and-chat-reception.md)）。
 

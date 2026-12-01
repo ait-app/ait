@@ -212,4 +212,79 @@ describe("useGitActions reset confirmation", () => {
       }),
     );
   });
+
+  it("names the recorded base the reset fetches", () => {
+    seedDeliveredWorkspace();
+    queries.checkoutStatus = {
+      ...(queries.checkoutStatus as object),
+      isDirty: true,
+      baseRef: "develop",
+    };
+
+    resetAction(toastApi()).handler();
+
+    expect(confirmDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("Fetch the latest develop from origin"),
+      }),
+    );
+  });
+});
+
+describe("useGitActions base branch", () => {
+  function seedSetBase(
+    checkoutSetBase: (cwd: string, baseRef: string, workspaceId: string | null) => Promise<unknown>,
+  ) {
+    seedDeliveredWorkspace();
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        [serverId]: {
+          ...state.sessions[serverId],
+          client: { checkoutSetBase },
+          serverInfo: { features: { checkoutSetBase: true } },
+        } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+  }
+
+  it("offers no base choice on a host that cannot record one", () => {
+    seedDeliveredWorkspace();
+    const { result } = renderHook(() => useGitActions({ serverId, cwd }), {
+      wrapper: withToasts(toastApi()),
+    });
+
+    expect(result.current.gitControl.base).toBeNull();
+  });
+
+  it("records the picked branch on the host and reports it", async () => {
+    const checkoutSetBase = vi.fn(async () => ({ success: true, error: null }));
+    seedSetBase(checkoutSetBase);
+    const api = toastApi();
+    const { result } = renderHook(() => useGitActions({ serverId, cwd }), {
+      wrapper: withToasts(api),
+    });
+    const base = result.current.gitControl.base;
+    expect(base).toMatchObject({ label: "Base branch", selected: "main", serverId, cwd });
+
+    base?.onSelect("develop");
+
+    await vi.waitFor(() =>
+      expect(api.show).toHaveBeenCalledWith("Base branch set to develop", { variant: "success" }),
+    );
+    expect(checkoutSetBase).toHaveBeenCalledWith(cwd, "develop", "workspace-1");
+  });
+
+  it("shows the host's reason when it refuses the branch", async () => {
+    const message = "Base branch not found locally or on origin: absent";
+    seedSetBase(async () => ({ success: false, error: { message } }));
+    const api = toastApi();
+    const { result } = renderHook(() => useGitActions({ serverId, cwd }), {
+      wrapper: withToasts(api),
+    });
+
+    result.current.gitControl.base?.onSelect("absent");
+
+    await vi.waitFor(() => expect(api.error).toHaveBeenCalledWith(message));
+  });
 });

@@ -341,6 +341,7 @@ impl Default for Managed {
                     worktree_path: "/managed/hash/topic".to_owned(),
                     branch_name: "topic".to_owned(),
                     comparison_base_ref: Some("refs/heads/main".to_owned()),
+                    base_branch: None,
                     remote_url: Some("git@github.com:Acme/Repo.git".to_owned()),
                 },
             })),
@@ -455,6 +456,11 @@ fn create_reuses_source_project_and_records_paseo_placement() {
     assert_eq!(created.workspace.main_repo_root.as_deref(), Some("/repo"));
     assert!(created.workspace.is_paseo_owned_worktree);
     assert_eq!(
+        created.workspace.base_branch.as_deref(),
+        Some("refs/heads/main"),
+        "without a recorded base the comparison base is retained"
+    );
+    assert_eq!(
         created.workspace.title.as_deref(),
         Some("Review the change carefully")
     );
@@ -470,6 +476,35 @@ fn create_reuses_source_project_and_records_paseo_placement() {
             base_ref: Some("main".to_owned()),
             branch_name: "topic-name".to_owned()
         }
+    );
+}
+
+#[test]
+fn create_retains_the_recorded_base_branch_over_the_comparison_commit() {
+    let projects = Projects::default();
+    projects
+        .0
+        .lock()
+        .expect("projects")
+        .push(project("prj_source"));
+    let workspaces = Workspaces::default();
+    let managed = Managed::default();
+    {
+        let mut state = managed.state.lock().expect("managed");
+        state.create_result.comparison_base_ref = Some("a".repeat(40));
+        state.create_result.base_branch = Some("release/2.0".to_owned());
+    }
+
+    let created = service(&projects, &workspaces, &managed)
+        .create(
+            &create_input(Some("prj_source")),
+            "2026-01-02T00:00:00.000Z",
+        )
+        .expect("create workspace");
+
+    assert_eq!(
+        created.workspace.base_branch.as_deref(),
+        Some("release/2.0")
     );
 }
 

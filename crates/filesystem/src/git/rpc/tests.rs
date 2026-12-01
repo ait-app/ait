@@ -374,6 +374,10 @@ fn mutation_defaults_and_inline_errors_match_paseo() {
             "checkout.reset_workspace.request",
             json!({"cwd":"/repo","workspaceId":"workspace-1","initialBranch":"feature"}),
         ),
+        (
+            "checkout.set_base.request",
+            json!({"cwd":"/repo","baseRef":"develop"}),
+        ),
         ("checkout.pull.request", json!({"cwd":"/repo"})),
         ("checkout.rebase.request", json!({"cwd":"/repo"})),
         ("checkout.push.request", json!({"cwd":"/repo"})),
@@ -683,6 +687,10 @@ impl CheckoutRuntime for FakeCheckout {
 
     fn pull(&self, cwd: &str) -> Result<(), CheckoutRuntimeError> {
         fail(cwd)
+    }
+
+    fn set_base(&self, cwd: &str, base_ref: &str) -> Result<String, CheckoutRuntimeError> {
+        fail(cwd).map(|()| base_ref.to_owned())
     }
 
     fn rebase(&self, cwd: &str) -> Result<(), CheckoutRuntimeError> {

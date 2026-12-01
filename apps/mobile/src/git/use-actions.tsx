@@ -232,6 +232,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   const runPull = useCheckoutGitActionsStore((s) => s.pull);
   const runPush = useCheckoutGitActionsStore((s) => s.push);
   const runRebase = useCheckoutGitActionsStore((s) => s.rebase);
+  const runSetBase = useCheckoutGitActionsStore((s) => s.setBase);
   const runCreatePr = useCheckoutGitActionsStore((s) => s.createPr);
   const runMergePr = useCheckoutGitActionsStore((s) => s.mergePr);
   const runEnablePrAutoMerge = useCheckoutGitActionsStore((s) => s.enablePrAutoMerge);
@@ -245,6 +246,9 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   );
   const rebaseSupported = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.checkoutRebase === true,
+  );
+  const setBaseSupported = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.checkoutSetBase === true,
   );
   // Remembered per host and project; without a workspace descriptor the directory stands in for the project.
   const mergeMethodStoreKey = mergeMethodKey(serverId, resetWorkspaceDescriptor?.projectId ?? cwd);
@@ -314,6 +318,22 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
       "workspace.git.actions.toasts.failedRebase",
     );
   }, [cwd, runRebase, runWithToasts, serverId]);
+
+  const handleSelectBase = useCallback(
+    (branch: string) => {
+      runWithToasts(
+        runSetBase({ serverId, cwd, baseRef: branch, workspaceId: resetWorkspaceId }),
+        "workspace.git.actions.baseBranch.success",
+        "workspace.git.actions.toasts.failedSetBase",
+        { base: branch },
+      );
+    },
+    [cwd, resetWorkspaceId, runSetBase, runWithToasts, serverId],
+  );
+  const basePicker = useMemo(
+    () => (setBaseSupported ? { serverId, cwd, onSelect: handleSelectBase } : null),
+    [cwd, handleSelectBase, serverId, setBaseSupported],
+  );
 
   const handleCreatePr = useCallback(() => {
     runWithToasts(
@@ -425,7 +445,10 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
       // Delivered work has nothing left to lose, so the warning is short; otherwise it is in full.
       message: isDelivered
         ? t("workspace.git.actions.resetWorkspace.deliveredConfirmMessage", { base: baseRefLabel })
-        : t("workspace.git.actions.resetWorkspace.confirmMessage", { branch: initialBranch }),
+        : t("workspace.git.actions.resetWorkspace.confirmMessage", {
+            branch: initialBranch,
+            base: baseRefLabel,
+          }),
       confirmLabel: t("workspace.git.actions.resetWorkspace.confirm"),
       cancelLabel: t("common.actions.cancel"),
       destructive: true,
@@ -515,6 +538,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
       remoteAheadCount,
       remoteBehindCount,
       rebaseSupported,
+      basePicker,
       runtime: {
         commit: runtime(commitStatus, icons.commit, handleCommit),
         pull: runtime(pullStatus, icons.pull, handlePull),
@@ -586,6 +610,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     remoteAheadCount,
     remoteBehindCount,
     rebaseSupported,
+    basePicker,
     prStatusKnown,
     prActionStatus,
     baseRefLabel,

@@ -80,6 +80,7 @@ import type {
   CheckoutMergeResponse,
   CheckoutResetWorkspaceResponse,
   CheckoutPullResponse,
+  CheckoutSetBaseResponse,
   CheckoutRebaseResponse,
   CheckoutPushResponse,
   CheckoutRefreshResponse,
@@ -443,6 +444,7 @@ type CheckoutCommitPayload = CheckoutCommitResponse["payload"];
 type CheckoutMergePayload = CheckoutMergeResponse["payload"];
 type CheckoutResetWorkspacePayload = CheckoutResetWorkspaceResponse["payload"];
 type CheckoutPullPayload = CheckoutPullResponse["payload"];
+type CheckoutSetBasePayload = CheckoutSetBaseResponse["payload"];
 type CheckoutRebasePayload = CheckoutRebaseResponse["payload"];
 type CheckoutPushPayload = CheckoutPushResponse["payload"];
 type CheckoutRefreshPayload = CheckoutRefreshResponse["payload"];
@@ -4638,6 +4640,28 @@ export class DaemonClient {
         cwd,
       },
       responseType: "checkout.pull.response",
+    });
+  }
+
+  /**
+   * Record the base branch of the checkout's worktree, in place of the default branch. With
+   * `workspaceId`, the workspace registered at `cwd` also keeps it for a later restore.
+   */
+  async checkoutSetBase(
+    cwd: string,
+    baseRef: string,
+    workspaceId?: string | null,
+    requestId?: string,
+  ): Promise<CheckoutSetBasePayload> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "checkout.set_base.request",
+        cwd,
+        baseRef,
+        ...(workspaceId ? { workspaceId } : {}),
+      },
+      responseType: "checkout.set_base.response",
     });
   }
 

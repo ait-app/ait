@@ -18,7 +18,8 @@ export interface MethodSpec {
 }
 
 // Platform onboarding stays on the file connection. Bot chat configuration has a separate
-// split connection: all four original hellos already use the 64-capability budget.
+// split connection, which later methods share: all four original hellos already use the
+// 64-capability budget.
 const BOT_CONFIGURATION_METHODS: readonly string[] = [
   ...BOT_CHAT_RECEPTION_METHODS,
   ...BOT_SHARED_CONTEXT_METHODS,
@@ -854,6 +855,14 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     kind: "request",
     channel: 2,
     response: "checkout.pull.response",
+  },
+  // The file connection's hello is at the 64-capability budget, so this checkout method rides
+  // the fifth split connection.
+  "checkout.set_base.request": {
+    method: "checkout.set_base.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.set_base.response",
   },
   "checkout.rebase.request": {
     method: "checkout.rebase.request",

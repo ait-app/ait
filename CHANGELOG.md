@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A workspace keeps the base branch you pick. The branch chosen when creating a workspace is now
+  the one its changes, commit list, "ahead/behind" counts, local merge, new pull request and
+  Reset workspace use, instead of the repository's default branch. Change it at any time from
+  the Git menu → "Base branch"; the choice is kept when a workspace is archived and restored.
+  Most workspaces created earlier pick up the branch they were created from after the host
+  restarts. Ones that checked out an existing branch as it was, and recent GitHub pull request
+  checkouts, compare with the default branch until you pick a base there.
+
 - Agents that delegate through Ait's tools recover from a refused call. An Oh My Pi agent now
   sees the daemon's own reason when it refuses a tool call, such as a missing model, instead of
   a generic failure. The model list gives each model a `providerModel` value to pass as

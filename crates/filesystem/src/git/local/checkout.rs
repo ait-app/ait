@@ -1,5 +1,6 @@
 //! Bounded local Git reads for checkout status, diff, and commit history.
 
+mod base;
 mod branch_status;
 mod highlight;
 mod naming;
@@ -66,12 +67,20 @@ impl LocalCheckout {
             Some(root) => canonical_git_path(&root)?,
             None => return Ok(CheckoutStatus::default()),
         };
-        let common_dir = git_required(
+        let git_dirs = git_required(
             &cwd,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+                "--absolute-git-dir",
+            ],
             SMALL_OUTPUT_LIMIT,
         )?;
-        let common_dir = canonical_git_path(&common_dir)?;
+        let (common_dir, git_dir) = git_dirs.split_once('\n').ok_or_else(|| {
+            checkout_error(CheckoutFailureKind::Unknown, "Unexpected Git layout output")
+        })?;
+        let common_dir = canonical_git_path(common_dir)?;
         let main_repo_root = main_repo_root(&common_dir);
         let managed = self.is_managed_worktree(&repo_root, main_repo_root.as_ref());
         let current_branch = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
@@ -88,7 +97,10 @@ impl LocalCheckout {
             preferred_remote.map(String::as_str),
             has_conflicts,
         )?;
-        let base_ref = resolve_default_branch(&cwd, current_branch.as_deref())?;
+        let base_ref = match base::recorded_in(&cwd, Path::new(git_dir.trim()))? {
+            Some(base) => Some(base),
+            None => resolve_default_branch(&cwd, current_branch.as_deref())?,
+        };
         let ahead_behind = match (&base_ref, &current_branch) {
             (Some(base), Some(_)) => compare_refs(&cwd, &comparison_base(&cwd, base)?, "HEAD")?,
             _ => None,
@@ -193,7 +205,7 @@ impl CheckoutRuntime for LocalCheckout {
                     .map(str::trim)
                     .filter(|base| !base.is_empty())
                     .map(str::to_owned)
-                    .map_or_else(|| resolve_default_branch(&cwd, None), |base| Ok(Some(base)))?
+                    .map_or_else(|| base::resolve(&cwd, None), |base| Ok(Some(base)))?
                     .ok_or_else(|| {
                         checkout_error(
                             CheckoutFailureKind::Unknown,
@@ -289,8 +301,8 @@ impl CheckoutRuntime for LocalCheckout {
                 commits: Vec::new(),
             });
         };
-        let default_base = resolve_default_branch(&cwd, Some(&current_branch))?;
-        let comparison_base = default_base
+        let workspace_base = base::resolve(&cwd, Some(&current_branch))?;
+        let comparison_base = workspace_base
             .filter(|base| base != &current_branch)
             .map(|base| most_ahead_base(&cwd, &base))
             .transpose()?;
@@ -557,9 +569,11 @@ impl CheckoutRuntime for LocalCheckout {
         let current = current_branch(&cwd, "reset")?;
         require_origin(&cwd)?;
         let workspace_ref = format!("refs/heads/{initial_branch}");
-        let (default_branch, workspace_tip) = origin_reset_branches(&cwd, &workspace_ref)?;
-        let remote_ref = format!("refs/remotes/origin/{default_branch}");
-        let fetch_refspec = format!("+refs/heads/{default_branch}:{remote_ref}");
+        let recorded_base = base::recorded(&cwd)?;
+        let (base_branch, workspace_tip) =
+            origin_reset_branches(&cwd, &workspace_ref, recorded_base.as_deref())?;
+        let remote_ref = format!("refs/remotes/origin/{base_branch}");
+        let fetch_refspec = format!("+refs/heads/{base_branch}:{remote_ref}");
         git_write_noninteractive(&cwd, &["fetch", "--no-tags", "origin", &fetch_refspec])?;
         verify_commit(&cwd, &remote_ref)?;
         if current != initial_branch {
@@ -614,6 +628,11 @@ impl CheckoutRuntime for LocalCheckout {
             )?;
         }
         Ok(())
+    }
+
+    fn set_base(&self, cwd: &str, base_ref: &str) -> Result<String, CheckoutRuntimeError> {
+        let cwd = require_git_directory(cwd)?;
+        base::set(&cwd, base_ref)
     }
 
     fn pull(&self, cwd: &str) -> Result<(), CheckoutRuntimeError> {
@@ -1277,10 +1296,7 @@ fn operation_base(
         .map(str::trim)
         .filter(|base| !base.is_empty())
         .map(str::to_owned)
-        .map_or_else(
-            || resolve_default_branch(cwd, current),
-            |base| Ok(Some(base)),
-        )?
+        .map_or_else(|| base::resolve(cwd, current), |base| Ok(Some(base)))?
         .ok_or_else(|| {
             checkout_error(
                 CheckoutFailureKind::Unknown,
@@ -1447,37 +1463,53 @@ fn require_origin(cwd: &Path) -> Result<(), CheckoutRuntimeError> {
     }
 }
 
+/// Ask origin for the branch a reset lands on and for the tip of `workspace_ref` there.
+///
+/// The branch is `recorded_base` when given, which origin must have, else origin's default
+/// branch.
 fn origin_reset_branches(
     cwd: &Path,
     workspace_ref: &str,
+    recorded_base: Option<&str>,
 ) -> Result<(String, Option<String>), CheckoutRuntimeError> {
-    let output = git_write_noninteractive(
-        cwd,
-        &["ls-remote", "--symref", "origin", "HEAD", workspace_ref],
-    )?;
-    let branch = output
-        .lines()
-        .find_map(|line| {
-            line.strip_prefix("ref: refs/heads/")
-                .and_then(|name| name.strip_suffix("\tHEAD"))
+    let base_ref = recorded_base.map(|base| format!("refs/heads/{base}"));
+    let mut arguments = vec!["ls-remote", "--symref", "origin", "HEAD", workspace_ref];
+    arguments.extend(base_ref.as_deref());
+    let output = git_write_noninteractive(cwd, &arguments)?;
+    let tip = |wanted: &str| {
+        output.lines().find_map(|line| {
+            let (revision, reference) = line.split_once('\t')?;
+            (reference == wanted && !revision.starts_with("ref: ")).then(|| revision.to_owned())
         })
-        .ok_or_else(|| {
-            checkout_error(
+    };
+    let branch = match (recorded_base, &base_ref) {
+        (Some(base), Some(base_ref)) if tip(base_ref).is_some() => base,
+        (Some(base), _) => {
+            return Err(checkout_error(
                 CheckoutFailureKind::Unknown,
-                "Unable to resolve origin's default branch",
-            )
-        })?;
+                format!("Base branch {base} was not found on origin; choose another base branch"),
+            ));
+        }
+        (None, _) => output
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("ref: refs/heads/")
+                    .and_then(|name| name.strip_suffix("\tHEAD"))
+            })
+            .ok_or_else(|| {
+                checkout_error(
+                    CheckoutFailureKind::Unknown,
+                    "Unable to resolve origin's default branch",
+                )
+            })?,
+    };
     let branch = validate_branch_name(branch)?;
     git_required(
         cwd,
         &["check-ref-format", "--branch", &branch],
         SMALL_OUTPUT_LIMIT,
     )?;
-    let workspace_tip = output.lines().find_map(|line| {
-        let (revision, reference) = line.split_once('\t')?;
-        (reference == workspace_ref && !revision.starts_with("ref: ")).then(|| revision.to_owned())
-    });
-    Ok((branch, workspace_tip))
+    Ok((branch, tip(workspace_ref)))
 }
 
 fn abort_pull_state(cwd: &Path) {

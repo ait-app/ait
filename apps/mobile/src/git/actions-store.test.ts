@@ -131,6 +131,50 @@ describe("checkout-git-actions-store", () => {
     invalidate.mockRestore();
   });
 
+  it("setBase records the chosen branch and refreshes Git queries", async () => {
+    const client = { checkoutSetBase: vi.fn(async () => ({ success: true, error: null })) };
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        [serverId]: { client } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const invalidate = vi.spyOn(appQueryClient, "invalidateQueries");
+
+    await useCheckoutGitActionsStore
+      .getState()
+      .setBase({ serverId, cwd, baseRef: "develop", workspaceId: "workspace-1" });
+
+    expect(client.checkoutSetBase).toHaveBeenCalledTimes(1);
+    expect(client.checkoutSetBase).toHaveBeenCalledWith(cwd, "develop", "workspace-1");
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: checkoutStatusQueryKey(serverId, cwd),
+    });
+    invalidate.mockRestore();
+  });
+
+  it("rejects a refused base branch with the host's message", async () => {
+    const message = "Base branch not found locally or on origin: absent";
+    const client = {
+      checkoutSetBase: vi.fn(async () => ({ success: false, error: { message } })),
+    };
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        [serverId]: { client } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+
+    await expect(
+      useCheckoutGitActionsStore
+        .getState()
+        .setBase({ serverId, cwd, baseRef: "absent", workspaceId: null }),
+    ).rejects.toThrow(message);
+    expect(
+      useCheckoutGitActionsStore.getState().getStatus({ serverId, cwd, actionId: "set-base" }),
+    ).toBe("idle");
+  });
+
   it("a second rebase while one is pending does not send a second request", async () => {
     const deferred = createDeferred<unknown>();
     const client = { checkoutRebase: vi.fn(() => deferred.promise) };

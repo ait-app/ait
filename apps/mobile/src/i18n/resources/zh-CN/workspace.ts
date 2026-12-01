@@ -376,7 +376,7 @@ export const workspace = {
         success: "工作区已重置",
         confirmTitle: "重置工作区？",
         confirmMessage:
-          "将获取 origin 的最新默认分支，把分支恢复为 {{branch}}，并丢弃此工作区的已跟踪文件改动和本地提交，同时删除所有未跟踪文件和目录（包括嵌套仓库，保留 Git 忽略的文件）。如果 origin 上存在同名分支，也会通过强制推送将其重置到同一提交。",
+          "将获取 origin 上最新的 {{base}}，把分支恢复为 {{branch}}，并丢弃此工作区的已跟踪文件改动和本地提交，同时删除所有未跟踪文件和目录（包括嵌套仓库，保留 Git 忽略的文件）。如果 origin 上存在同名分支，也会通过强制推送将其重置到同一提交。",
         confirm: "重置工作区",
       },
       mergePr: {
@@ -429,6 +429,14 @@ export const workspace = {
         merge: "合并提交",
         rebase: "变基",
       },
+      baseBranch: {
+        label: "基础分支",
+        searchPlaceholder: "筛选分支...",
+        empty: "没有找到分支。",
+        loading: "正在加载分支...",
+        failedLoad: "无法加载分支",
+        success: "基础分支已设为 {{base}}",
+      },
       detail: {
         incoming: "{{count}} 个待拉取",
         outgoing: "{{count}} 个待推送",
@@ -472,6 +480,7 @@ export const workspace = {
       },
       toasts: {
         failedRebase: "变基失败",
+        failedSetBase: "设置基础分支失败",
         failedCommit: "提交失败",
         failedPull: "拉取失败",
         failedPush: "推送失败",

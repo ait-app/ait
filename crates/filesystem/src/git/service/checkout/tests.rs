@@ -124,6 +124,76 @@ fn reset_workspace_rejects_archived_and_unmanaged_records_without_mutation() {
     }
 }
 
+#[test]
+fn set_base_records_the_checkout_and_saves_the_base_in_the_workspace_record() {
+    let fixture = ResetFixture::new("");
+    let cwd = fixture.linked.to_str().unwrap();
+    git(&fixture.linked, &["branch", "develop", "main"]);
+
+    fixture
+        .checkout
+        .set_base(cwd, "refs/heads/develop", Some("workspace-1"))
+        .expect("set base");
+
+    assert_eq!(fixture.workspace().base_branch.as_deref(), Some("develop"));
+    assert_eq!(
+        fixture.checkout.status(cwd).unwrap().base_ref.as_deref(),
+        Some("develop")
+    );
+
+    // Without a workspace only the checkout takes the base.
+    fixture
+        .checkout
+        .set_base(cwd, "main", None)
+        .expect("set base");
+    assert_eq!(fixture.workspace().base_branch.as_deref(), Some("develop"));
+    assert_eq!(
+        fixture.checkout.status(cwd).unwrap().base_ref.as_deref(),
+        Some("main")
+    );
+}
+
+#[test]
+fn set_base_rejects_other_workspaces_and_bad_branches_without_recording() {
+    let fixture = ResetFixture::new("");
+    let cwd = fixture.linked.to_str().unwrap();
+    git(&fixture.linked, &["branch", "develop", "main"]);
+    let elsewhere = fixture.linked.parent().unwrap().to_str().unwrap();
+
+    for (requested_cwd, workspace_id, base) in [
+        (cwd, "missing-workspace", "develop"),
+        (elsewhere, "workspace-1", "develop"),
+        (cwd, "workspace-1", "absent"),
+    ] {
+        assert!(
+            fixture
+                .checkout
+                .set_base(requested_cwd, base, Some(workspace_id))
+                .is_err(),
+            "{requested_cwd} {workspace_id} {base}"
+        );
+    }
+    fixture
+        .registry
+        .archive(
+            "workspace-1",
+            "2026-10-06T00:00:00Z",
+            &domain::workspace::registry::WorkspaceArchiveContext::default(),
+        )
+        .expect("archive workspace");
+    let archived = fixture
+        .checkout
+        .set_base(cwd, "develop", Some("workspace-1"))
+        .unwrap_err();
+    assert_eq!(archived.kind, CheckoutFailureKind::NotAllowed);
+
+    assert_eq!(fixture.workspace().base_branch, None);
+    assert_eq!(
+        fixture.checkout.status(cwd).unwrap().base_ref.as_deref(),
+        Some("main")
+    );
+}
+
 struct ResetFixture {
     _temp: TempDir,
     linked: PathBuf,
