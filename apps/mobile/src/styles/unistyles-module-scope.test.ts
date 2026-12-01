@@ -11,7 +11,10 @@ function listSourceFiles(directory: string): string[] {
     if (entry.isDirectory()) {
       return listSourceFiles(entryPath);
     }
-    return /\.tsx?$/.test(entry.name) ? [entryPath] : [];
+    // Test files never load in the app, so they cannot read a style before the theme loads.
+    return /\.tsx?$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name)
+      ? [entryPath]
+      : [];
   });
 }
 

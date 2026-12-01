@@ -657,7 +657,7 @@ describe("useAgentInputDraft live contract", () => {
     });
   });
 
-  it("hydrates drafts saved by old builds with cwd", async () => {
+  it("hydrates a draft saved by an old build and drops its retired cwd on rewrite", async () => {
     let latest: ReturnType<typeof useAgentInputDraft> | null = null;
     const githubIssue: ComposerAttachment = {
       kind: "github_issue",
@@ -725,7 +725,6 @@ describe("useAgentInputDraft live contract", () => {
     expect(useDraftStore.getState().drafts["draft:new-shape"]?.input).toEqual({
       text: "new text",
       attachments: [githubIssue],
-      cwd: "/persisted",
     });
   });
 

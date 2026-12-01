@@ -666,6 +666,7 @@ describe("RootLayout app chrome", () => {
     cleanup();
 
     h.pathname.current = "/h/missing/workspace/ws-1";
+    h.activeWorkspace.current = { serverId: "missing", workspaceId: "ws-1" };
     const unknown = await renderLayout();
     expect(unknown.getByTestId("gesture-surface").dataset.chrome).toBe("false");
     expect(unknown.queryByTestId("left-sidebar")).toBeNull();
