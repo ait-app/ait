@@ -250,6 +250,7 @@ fn syntax_for_path(path: &str) -> Option<&'static SyntaxReference> {
     let extension = match extension.as_str() {
         "mjs" | "cjs" | "jsx" => "js",
         "mdx" => "md",
+        "cu" | "cuh" => "cpp",
         extension => extension,
     };
     SYNTAXES

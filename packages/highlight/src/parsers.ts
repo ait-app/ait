@@ -50,7 +50,7 @@ const languagesByExtension: Record<string, Language> = {
   tsx: language(jsParser.configure({ dialect: "ts jsx" })),
   mjs: language(jsParser),
   cjs: language(jsParser),
-  // C / C++ / Objective-C
+  // C / C++ / CUDA / Objective-C
   c: language(cppParser),
   h: language(cppParser),
   cc: language(cppParser),
@@ -58,6 +58,8 @@ const languagesByExtension: Record<string, Language> = {
   cxx: language(cppParser),
   hpp: language(cppParser),
   hxx: language(cppParser),
+  cu: language(cppParser),
+  cuh: language(cppParser),
   m: language(cppParser),
   mm: language(cppParser),
   // JSON
