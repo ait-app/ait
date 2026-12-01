@@ -249,6 +249,7 @@ impl AgentManager {
                 cwd: record.cwd.clone(),
                 config,
                 confinement: None,
+                prompt_suggestions: false,
             },
             record.workspace_id.as_deref(),
         )?;

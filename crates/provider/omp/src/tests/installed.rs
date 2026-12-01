@@ -52,6 +52,7 @@ async fn installed_omp_discovers_and_opens_native_rpc_without_inference() {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     assert!(client.is_available().await.unwrap());
     let details = client.discover(&spec.cwd).await.unwrap();
@@ -158,6 +159,7 @@ async fn installed_omp_launch_flags_thinking_and_fast_follow_native_state_withou
         cwd: root.path().to_str().unwrap().to_owned(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     let details = client.discover(&spec.cwd).await.unwrap();
     assert!(details.features.is_empty());
@@ -451,6 +453,7 @@ async fn installed_with_plugins() -> Installed {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     Installed {
         root,

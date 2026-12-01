@@ -22,6 +22,7 @@ fn fixture() -> (tempfile::TempDir, AntigravityClient, AgentSessionSpec) {
         cwd: cwd.to_str().unwrap().to_owned(),
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     (directory, client, spec)
 }

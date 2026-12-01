@@ -49,11 +49,21 @@ def finish(text, with_usage=False):
     emit({"type":"result", "subtype":"success", "is_error":False, "session_id":session, "result":text,
         **({"usage":{"input_tokens":10,"cache_read_input_tokens":20,"output_tokens":5},"total_cost_usd":0.02,"modelUsage":{"fixture":{"contextWindow":200000}}} if with_usage else {})})
 
+# Claude Code predicts the next prompt only when the variable and the initialize option agree.
+predicts = False
+
+def predict(text):
+    if predicts:
+        emit({"type":"prompt_suggestion", "suggestion":text, "uuid":str(uuid.uuid4()), "session_id":session})
+
 for line in sys.stdin:
     message = json.loads(line)
     if message["type"] == "control_request":
         kind = message["request"]["subtype"]
         if kind == "initialize":
+            asked = [message["request"].get("promptSuggestions") is True, os.environ.get("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION") == "true"]
+            predicts = all(asked)
+            (cwd / "claude-predicts.json").write_text(json.dumps(asked))
             (cwd / "claude-args.json").write_text(json.dumps(args))
             if "--mcp-config" in args:
                 mcp = Path(args[args.index("--mcp-config") + 1])
@@ -161,6 +171,14 @@ for line in sys.stdin:
             assistant([{"type":"text","text":"Preparing structured output"}])
             emit({"type":"result", "uuid":str(uuid.uuid4()), "subtype":"success", "is_error":False,
                 "session_id":session,"structured_output":{"answer":42}})
+            continue
+        if prompt == "predict":
+            finish("Claude: predict")
+            predict("run the tests")
+            continue
+        if prompt == "predict-early":
+            predict("stale")
+            finish("Claude: predict-early")
             continue
         if prompt == "autonomous":
             finish("Foreground finished")

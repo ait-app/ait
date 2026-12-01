@@ -367,6 +367,23 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 [Pi 官方扩展示例](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/examples/extensions/todo.ts)。
 DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为准。
 
+## 后续提示词建议
+
+- Provider 为刚结束的轮次预测的下一条用户提示词经 `AgentTurnEvent::PromptSuggestion` 上报，
+  运行时写入 `runtimeInfo.extra.promptSuggestion`，下一轮开始时清除；它不进入 Timeline，
+  Provider 再次上报运行时信息时保留（[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)）。
+- 只有 `AgentSessionSpec.prompt_suggestions` 为真时 adapter 才向原生程序索取预测，因为每条预测是一次额外的
+  模型请求。运行时在会话启动时判定：交互式启动、非内部会话、Agent 不是由其他 Agent、定时任务运行或 Bot 启动，
+  且 daemon 配置 `promptSuggestions`（缺省开启）未关闭。
+- 不展示的预测直接丢弃，不使会话失败：被后续轮次取代、由定时任务发起的轮次、失败或取消的轮次、
+  设置已关闭、空文本、超过 2000 字符或含控制字符。
+- 目前只有 Claude Code 产生预测：需要初始化请求的 `promptSuggestions` 与环境变量
+  `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true` 同时存在；Claude Code 在对话不足两轮回复、提示缓存未命中
+  或预测未通过自身过滤时不发出，因此并非每轮都有结果。
+  Codex 0.172.0 声明了 `thread/prediction/request` 但返回 `-32601`，尚未接入。
+- 客户端在草稿为空且没有活动轮次或在途提交时，用建议的首行代替输入框占位文字；Tab（桌面）或点按提示行
+  把完整建议填入草稿，不自动发送。主机设置关闭时客户端立即不再展示已保存的建议。其他 adapter 上报同一事件后无需客户端改动。
+
 ## 技能与 MCP 注入
 
 - `ait-orchestration` Skill 编译进 provider。daemon 启动时先恢复事务，自动分发开启时按保存的

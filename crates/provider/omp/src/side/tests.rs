@@ -32,6 +32,7 @@ impl Fixture {
                     ..StoredAgentConfig::default()
                 },
                 confinement: None,
+                prompt_suggestions: false,
             },
             directory: root.path().join("aux"),
         };

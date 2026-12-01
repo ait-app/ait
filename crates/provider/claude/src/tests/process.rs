@@ -3,6 +3,7 @@ use provider_core::ports::agent_session::AgentTurnEvent;
 
 mod environment;
 mod parity;
+mod suggestions;
 mod worker;
 
 #[tokio::test]

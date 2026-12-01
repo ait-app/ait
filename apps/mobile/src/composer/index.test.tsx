@@ -117,6 +117,7 @@ vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeAgentDirectoryStatus: () => "ready",
   getHostRuntimeStore: () => h.runtimeStore,
 }));
+vi.mock("@/hooks/use-daemon-config", () => ({ useDaemonConfig: () => ({ config: undefined }) }));
 vi.mock("@/contexts/toast-context", () => ({ useToast: () => ({ error: h.toastError }) }));
 vi.mock("@/contexts/voice-context", () => ({ useVoiceOptional: () => h.voice }));
 vi.mock("@/hooks/use-settings", () => ({
@@ -1989,6 +1990,7 @@ describe("Composer autocomplete", () => {
 
     const event = {
       key: "ArrowDown",
+      shiftKey: false,
       preventDefault: vi.fn(),
       input: { text: "/he", selection: { start: 3, end: 3 } },
     };
@@ -2010,6 +2012,7 @@ describe("Composer autocomplete", () => {
     expect(
       harness.input().onKeyPress?.({
         key: "ArrowDown",
+        shiftKey: false,
         preventDefault: vi.fn(),
         input: { text: "/he", selection: { start: 3, end: 3 } },
       }),
@@ -2369,6 +2372,105 @@ describe("Composer surface", () => {
 
     harness.rerender({ placeholder: "Prompt Codex" });
     expect(harness.input().placeholder).toBe("Prompt Codex");
+  });
+
+  it("shows the predicted prompt as ghost text and fills the empty draft with it on Tab", () => {
+    const suggestion = "run the tests\nthen commit";
+    seedAgent({
+      runtimeInfo: {
+        provider: "claude",
+        sessionId: "native-1",
+        extra: { promptSuggestion: suggestion },
+      },
+    } as Partial<Agent>);
+    const harness = mount();
+    const press = (key: string, shiftKey = false) => {
+      const preventDefault = vi.fn();
+      let handled = false;
+      act(() => {
+        handled =
+          harness.input().onKeyPress?.({
+            key,
+            shiftKey,
+            preventDefault,
+            input: { text: h.editor.text, selection: h.editor.selection },
+          }) ?? false;
+      });
+      return { handled, prevented: preventDefault.mock.calls.length > 0 };
+    };
+
+    expect(harness.input().placeholder).toBe("run the tests…");
+    expect(screen.getByTestId("composer-prompt-suggestion-hint").textContent).toBe(
+      "Tab to use the suggestion",
+    );
+    // Shift+Tab still moves focus, and other keys type.
+    expect(press("Tab", true)).toEqual({ handled: false, prevented: false });
+    expect(press("a")).toEqual({ handled: false, prevented: false });
+    expect(harness.text.getSnapshot()).toBe("");
+
+    expect(press("Tab")).toEqual({ handled: true, prevented: true });
+    expect(harness.text.getSnapshot()).toBe(suggestion);
+    expect(h.editor.selection).toEqual({ start: suggestion.length, end: suggestion.length });
+    expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
+    // With text in the draft Tab is an ordinary key again.
+    expect(press("Tab")).toEqual({ handled: false, prevented: false });
+    expect(clientMock().sendAgentMessage).not.toHaveBeenCalled();
+  });
+
+  it("fills the draft when the suggestion hint is pressed and lets autocomplete take Tab first", () => {
+    seedAgent({
+      runtimeInfo: {
+        provider: "claude",
+        sessionId: "native-1",
+        extra: { promptSuggestion: "commit it" },
+      },
+    } as Partial<Agent>);
+    const harness = mount({ isCompactLayout: true });
+    expect(screen.getByTestId("composer-prompt-suggestion-hint").textContent).toBe(
+      "Use suggestion",
+    );
+
+    (h.autocompleteResult as { onKeyPress: ReturnType<typeof vi.fn> }).onKeyPress = vi.fn(
+      () => true,
+    );
+    harness.rerender();
+    let handled = false;
+    act(() => {
+      handled =
+        harness.input().onKeyPress?.({
+          key: "Tab",
+          shiftKey: false,
+          preventDefault: vi.fn(),
+          input: { text: "", selection: { start: 0, end: 0 } },
+        }) ?? false;
+    });
+    expect(handled).toBe(true);
+    expect(harness.text.getSnapshot()).toBe("");
+
+    fireEvent.click(screen.getByTestId("composer-prompt-suggestion-hint"));
+    expect(harness.text.getSnapshot()).toBe("commit it");
+  });
+
+  it("shows no predicted prompt while the agent runs or in a read-only composer", () => {
+    const suggested = {
+      runtimeInfo: {
+        provider: "claude",
+        sessionId: "native-1",
+        extra: { promptSuggestion: "commit it" },
+      },
+    } as Partial<Agent>;
+    seedAgent({ ...suggested, ...runTurn() });
+    const harness = mount();
+    expect(harness.input().placeholder).toBe(
+      "Message the agent, tag @files, or use /commands and /skills",
+    );
+    expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
+    harness.unmount();
+
+    seedAgent(suggested);
+    const readOnly = mount({ readOnly: true });
+    expect(readOnly.input().placeholder).not.toBe("commit it");
+    expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
   });
 
   it("shows read-only content without command hints or side questions", () => {

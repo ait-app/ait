@@ -54,6 +54,13 @@ export AIT_SERVER_CLAUDE_BIN=/absolute/path/to/claude
 文件再切换会话，后一步失败时文件恢复不会自动撤销。`/rewind [message-id]` 可恢复指定
 检查点的文件，省略 ID 时选择最近的可用检查点。
 
+你自己发起的对话每轮结束后，Claude Code 会预测下一条提示词，以灰色文字显示在空的输入框中；
+按 Tab 或点按输入框下方的提示即可填入，不会自动发送。每条预测是一次额外的模型请求；Claude Code 在对话刚开始、
+提示缓存未命中或预测不合格时不给出，所以不是每轮都有。
+该功能可在 **设置 → 主机 → 智能体 → 建议后续提示词**（daemon 配置 `promptSuggestions`，默认开启）关闭，
+关闭后客户端立即不再显示建议，已启动的会话要到下次启动才停止向 Claude Code 索取预测。由其他 Agent、定时任务或 Bot 启动的 Agent 不索取预测。Ait 在索取预测的会话中设置
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`，因此 Claude Code 自己的 `promptSuggestionEnabled` 设置不起作用。
+
 子 Agent、后台任务和 Workflow 使用独立时间线，父轮次完成后仍可接收子任务输出。
 子任务由原生父子关系确认身份，关闭或丢失进程后不会继续显示为运行中。
 

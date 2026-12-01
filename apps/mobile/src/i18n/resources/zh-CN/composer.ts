@@ -5,6 +5,10 @@ export const composer = {
     fallback: "输入消息...",
     terminal: "提示词",
   },
+  promptSuggestion: {
+    use: "使用建议",
+    tabHint: "按 Tab 使用建议",
+  },
   input: {
     accessibilityLabel: "给 Agent 发消息...",
     terminalAccessibilityLabel: "终端提示词",

@@ -21,6 +21,7 @@ fn fixture() -> (tempfile::TempDir, MiniMaxClient, AgentSessionSpec) {
         cwd: root.path().to_str().unwrap().into(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     (root, client, spec)
 }

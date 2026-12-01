@@ -4,6 +4,8 @@
 //! unread, but the Host can be told not to notify for it. The decision is made once, when the
 //! turn ends, and stored on the Agent record so every later reader agrees with it.
 
+use std::collections::BTreeMap;
+
 use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use domain::bot::{BOT_SCOPE_LABEL, BOT_TICKET_LABEL};
 use domain::input_envelope::{self, Origin};
@@ -53,19 +55,28 @@ impl TurnOrigin {
 /// Whether a turn that `origin` started on `record`'s Agent is a background turn: a schedule
 /// started the turn, or another Agent, a schedule run or a Bot started the Agent.
 pub(super) fn background(origin: TurnOrigin, record: &PersistedAgentRuntimeRecord) -> bool {
-    origin == TurnOrigin::Schedule
-        || BACKGROUND_LABELS
-            .iter()
-            .any(|label| record.labels.contains_key(*label))
+    origin == TurnOrigin::Schedule || automated(&record.labels)
+}
+
+/// Whether `labels` are those of an Agent that another Agent, a schedule run or a Bot started.
+pub(super) fn automated(labels: &BTreeMap<String, String>) -> bool {
+    BACKGROUND_LABELS
+        .iter()
+        .any(|label| labels.contains_key(*label))
 }
 
 /// Whether `config` turns background `finished` notifications off.
-///
-/// An absent store, an unreadable configuration and an absent field all keep them on.
 pub(super) fn disabled(config: Option<&dyn DaemonConfigStore>) -> bool {
+    turned_off(config, SETTING)
+}
+
+/// Whether `config` turns off `setting`, a daemon configuration field that is on by default.
+///
+/// An absent store, an unreadable configuration and an absent field all keep it on.
+pub(super) fn turned_off(config: Option<&dyn DaemonConfigStore>, setting: &str) -> bool {
     config
         .and_then(|config| config.get().ok())
-        .is_some_and(|config| config[SETTING] == false)
+        .is_some_and(|config| config[setting] == false)
 }
 
 #[cfg(test)]

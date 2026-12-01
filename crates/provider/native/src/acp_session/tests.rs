@@ -53,6 +53,7 @@ fn spec() -> AgentSessionSpec {
         cwd: "/work".to_owned(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     }
 }
 

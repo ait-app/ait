@@ -162,6 +162,7 @@ async fn installed_pi_side_questions_isolate_context_and_leave_no_native_state()
                 ..StoredAgentConfig::default()
             },
             confinement: None,
+            prompt_suggestions: false,
         },
         directory: root.join("btw"),
         environment: AgentEnvironment::default(),

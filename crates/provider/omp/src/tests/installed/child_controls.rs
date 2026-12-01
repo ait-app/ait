@@ -145,6 +145,7 @@ async fn installed_child_fixture() -> Fixture {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     Fixture {
         _root: root,

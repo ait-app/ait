@@ -521,6 +521,12 @@ export const settings = {
         accessibilityLabel: "Notify when background agents finish",
         updateFailed: "Unable to update background agent notifications",
       },
+      promptSuggestions: {
+        title: "Suggest a follow-up prompt",
+        hint: "After a turn, show the next prompt the provider predicts as grey text in the empty message box of agents you started. Each suggestion is one more model request on your plan. Only providers that predict a next prompt show one, currently Claude Code.",
+        accessibilityLabel: "Suggest a follow-up prompt",
+        updateFailed: "Unable to update prompt suggestions",
+      },
     },
     workspaces: {
       unavailable: "Connect to this host to manage workspaces",

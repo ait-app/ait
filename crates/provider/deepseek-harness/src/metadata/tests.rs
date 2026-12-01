@@ -163,6 +163,7 @@ async fn installed_dsh_metadata_has_no_tools_or_persisted_session() {
             ..Default::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     let result = tokio::time::timeout(
         Duration::from_secs(30),

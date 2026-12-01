@@ -234,6 +234,7 @@ impl ExecutionState {
                         ..StoredAgentConfig::default()
                     },
                     confinement: None,
+                    prompt_suggestions: false,
                 },
                 AgentRegistration {
                     workspace_id: Some(owner.workspace_id.clone()),

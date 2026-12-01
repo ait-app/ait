@@ -489,6 +489,12 @@ export const settings = {
         accessibilityLabel: "백그라운드 에이전트 완료 시 알림",
         updateFailed: "백그라운드 에이전트 알림을 업데이트할 수 없음",
       },
+      promptSuggestions: {
+        title: "후속 프롬프트 제안",
+        hint: "턴이 끝나면 내가 시작한 에이전트의 빈 입력창에 제공자가 예측한 다음 프롬프트를 회색 글자로 표시합니다. 제안 하나마다 요금제의 모델 요청이 한 번 더 사용됩니다. 다음 프롬프트를 예측하는 제공자에서만 표시되며, 현재는 Claude Code입니다.",
+        accessibilityLabel: "후속 프롬프트 제안",
+        updateFailed: "프롬프트 제안을 업데이트할 수 없음",
+      },
     },
     workspaces: {
       unavailable: "워크스페이스를 관리하려면 이 호스트에 연결하세요",

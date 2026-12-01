@@ -59,6 +59,10 @@ pub struct AgentSessionSpec {
     pub config: StoredAgentConfig,
     /// OS write confinement for the native process tree; never persisted with the Agent.
     pub confinement: Option<domain::workspace::sandbox::WriteConfinement>,
+    /// Whether the host shows the next user prompt that the provider predicts after a turn.
+    /// An adapter asks its provider for predictions only when this is set, because each one
+    /// is a further model request; never persisted with the Agent.
+    pub prompt_suggestions: bool,
 }
 
 /// Whether a resumed native session may accept a new foreground turn.
@@ -107,6 +111,9 @@ pub enum AgentTurnEvent {
     RequestUsage(super::usage_ledger::RequestUsage),
     /// Native initialization resolved the session's actual model or runtime settings.
     RuntimeInfo(StoredAgentRuntimeInfo),
+    /// The provider predicted the user's next prompt for the turn that just ended. It is
+    /// reported outside a foreground turn and is never part of display history.
+    PromptSuggestion(String),
     /// The native provider drained its turn successfully.
     Completed(Option<String>),
     /// The native provider acknowledged interruption.

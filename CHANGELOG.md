@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Follow-up prompt suggestions. After a turn in a Claude Code chat you started, the prompt Claude
+  predicts you will send next appears as grey text in the empty message box. Press Tab on desktop,
+  or tap "Use suggestion" on any device, to put it in the box and edit it; nothing is sent until
+  you send it. Each suggestion is one more model request on your plan. Claude does not predict
+  after every turn: it skips the start of a conversation and turns where it has nothing useful
+  to offer. Turn suggestions off in Settings → host → Agents → "Suggest a follow-up prompt".
+  Agents started by another agent, a schedule or a Bot never ask for one.
+
 - Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
   preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
   Cancelling or closing the conversation withdraws pending approvals.

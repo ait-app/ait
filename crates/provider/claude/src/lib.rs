@@ -66,8 +66,14 @@ impl ClaudeClient {
         self
     }
 
+    /// Initialize a Claude process for `spec` to learn its models, then close it. It runs no
+    /// turn, so it never asks for predictions, whatever the session it is probed for does.
     async fn probe(&self, spec: &AgentSessionSpec) -> Result<Value, AgentSessionError> {
         config::validate_spec(spec)?;
+        let spec = &AgentSessionSpec {
+            prompt_suggestions: false,
+            ..spec.clone()
+        };
         let mut transport = transport::Transport::spawn(self, spec, None, None)?;
         let result = transport.initialize().await;
         transport.close().await?;
@@ -315,6 +321,7 @@ impl AgentClient for ClaudeClient {
                 cwd: cwd.to_owned(),
                 config: StoredAgentConfig::default(),
                 confinement: None,
+                prompt_suggestions: false,
             })
             .await?;
         let models = config::models(&response)?;

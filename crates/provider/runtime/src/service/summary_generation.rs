@@ -100,6 +100,7 @@ impl Generation {
                     ..StoredAgentConfig::default()
                 },
                 confinement: None,
+                prompt_suggestions: false,
             };
             // Match Paseo's two repair attempts; transport failures move to the next candidate.
             let attempts = if request.kind == domain::summary::SummaryKind::ChatHistory {

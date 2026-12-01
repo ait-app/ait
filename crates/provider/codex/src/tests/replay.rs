@@ -41,6 +41,7 @@ fn text_turn_spec(cwd: &str) -> AgentSessionSpec {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     }
 }
 

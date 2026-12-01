@@ -71,6 +71,7 @@ fn spec() -> AgentSessionSpec {
         cwd: "/repo".into(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     }
 }
 

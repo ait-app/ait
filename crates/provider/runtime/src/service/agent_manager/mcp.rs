@@ -16,7 +16,10 @@ impl AgentManager {
     /// [`crate::service::agent_mcp::GUEST_SHARE_LABEL`] never receives it, and any `ait`
     /// entry it configured is removed. Bot and subtree sessions that cannot receive their
     /// scoped credential (history, or no HTTP MCP support) are stripped as well.
-    pub(super) fn prepare_mcp<'a>(
+    ///
+    /// The same launch asks the provider to predict prompts when the host shows them for
+    /// this Agent ([`super::suggestions::launched`]); history is read without a turn.
+    pub(super) fn prepare_launch<'a>(
         &self,
         subject: &McpSubject<'_>,
         spec: &'a AgentSessionSpec,
@@ -42,6 +45,11 @@ impl AgentManager {
         let mut launch = Cow::Borrowed(spec);
         if let Some(binding) = &binding {
             binding.apply(&mut launch.to_mut().config);
+        }
+        if purpose == AgentResumePurpose::Interactive
+            && super::suggestions::launched(self.daemon_config.as_deref(), subject)
+        {
+            launch.to_mut().prompt_suggestions = true;
         }
         Ok((launch, binding))
     }

@@ -85,6 +85,7 @@ async fn installed_codex_offline_turns_rewind_and_unarchive_use_the_current_prot
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     let handle = session.persistence().unwrap();

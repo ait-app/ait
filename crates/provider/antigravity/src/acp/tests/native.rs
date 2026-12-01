@@ -23,6 +23,7 @@ async fn scenario(peer: &StdioPeer) {
             ..Default::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     let handle = session.persistence().unwrap();

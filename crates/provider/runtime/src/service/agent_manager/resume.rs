@@ -37,6 +37,7 @@ impl AgentManager {
             cwd: record.cwd.clone(),
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
+            prompt_suggestions: false,
         };
         validate_identity(&id, &spec)?;
         if let Some(workspace) = &record.workspace_id {
@@ -53,7 +54,7 @@ impl AgentManager {
             .persistence
             .as_ref()
             .ok_or_else(|| AgentManagerError::MissingPersistence(id.clone()))?;
-        let (launch, binding) = self.prepare_mcp(
+        let (launch, binding) = self.prepare_launch(
             &mcp_subject(&record),
             &spec,
             AgentResumePurpose::Interactive,
@@ -117,6 +118,7 @@ impl AgentManager {
             cwd: record.cwd.clone(),
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
+            prompt_suggestions: false,
         };
         validate_identity(agent_id, &spec)?;
         self.available_client(&record.provider)
@@ -138,7 +140,7 @@ impl AgentManager {
             .as_ref()
             .ok_or_else(|| AgentManagerError::MissingPersistence(agent_id.to_owned()))?;
         let client = self.available_client(&record.provider).await?;
-        let (launch, binding) = self.prepare_mcp(
+        let (launch, binding) = self.prepare_launch(
             &mcp_subject(&record),
             &spec,
             AgentResumePurpose::Interactive,

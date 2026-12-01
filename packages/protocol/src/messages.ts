@@ -248,6 +248,8 @@ export const MutableDaemonConfigSchema = z
     enableTerminalAgentHooks: z.boolean().default(false),
     // Absent on a daemon that does not have the setting, where such turns always notify.
     backgroundAgentNotifications: z.boolean().optional(),
+    // Absent on a daemon that does not have the setting, which never reports a suggestion.
+    promptSuggestions: z.boolean().optional(),
     appendSystemPrompt: z.string().default(""),
     terminalProfiles: z.array(TerminalProfileSchema).optional(),
     agentProfiles: z.array(AgentProfileSchema).optional(),
@@ -271,6 +273,7 @@ export const MutableDaemonConfigPatchSchema = z
     autoArchiveAfterMerge: z.boolean().optional(),
     enableTerminalAgentHooks: z.boolean().optional(),
     backgroundAgentNotifications: z.boolean().optional(),
+    promptSuggestions: z.boolean().optional(),
     appendSystemPrompt: z.string().optional(),
     terminalProfiles: z.array(TerminalProfileSchema).optional(),
     agentProfiles: z.array(AgentProfileSchema).optional(),

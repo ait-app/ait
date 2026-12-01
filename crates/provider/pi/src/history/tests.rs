@@ -744,6 +744,7 @@ async fn symlink_lookup_survives_canonical_placement_resume_and_a_renamed_file()
         cwd,
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     let mut session = client
         .resume_session(&imported, &spec, AgentResumePurpose::Interactive)
@@ -2460,6 +2461,7 @@ async fn imported_session_refresh_uses_the_native_handle_after_resume() {
         cwd,
         config: history.config,
         confinement: None,
+        prompt_suggestions: false,
     };
     let mut session = client
         .resume_session(&imported, &spec, AgentResumePurpose::Interactive)

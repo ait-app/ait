@@ -248,6 +248,7 @@ pub(super) fn fresh_history(
             cwd: cwd.to_owned(),
             config: StoredAgentConfig::default(),
             confinement: None,
+            prompt_suggestions: false,
         },
     );
     created.clone_into(&mut history.created_at);

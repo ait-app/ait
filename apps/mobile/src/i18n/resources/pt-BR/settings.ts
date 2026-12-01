@@ -493,6 +493,12 @@ export const settings = {
         accessibilityLabel: "Notificar quando agentes em segundo plano terminarem",
         updateFailed: "Não foi possível atualizar as notificações de agentes em segundo plano",
       },
+      promptSuggestions: {
+        title: "Sugerir a próxima mensagem",
+        hint: "Depois de um turno, mostra em cinza, na caixa de mensagem vazia dos agentes que você iniciou, a próxima mensagem prevista pelo provedor. Cada sugestão é mais uma solicitação ao modelo no seu plano. Só os provedores que preveem a próxima mensagem mostram uma, atualmente o Claude Code.",
+        accessibilityLabel: "Sugerir a próxima mensagem",
+        updateFailed: "Não foi possível atualizar as sugestões de mensagens",
+      },
     },
     workspaces: {
       unavailable: "Conecte-se a este host para gerenciar workspaces",

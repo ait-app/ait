@@ -20,6 +20,7 @@ mod resume;
 mod side_flow;
 mod side_recovery;
 mod streaming;
+mod suggestions;
 mod titles;
 mod usage;
 
@@ -133,6 +134,8 @@ struct LiveAgent {
     pending_input_at: Option<String>,
     /// What started the current turn; decides whether its end may notify.
     origin: attention::TurnOrigin,
+    /// What happens to a prompt the provider predicts for the turn that ended last.
+    predictions: suggestions::Predictions,
     failure_diagnostic: Option<provider_core::ports::diagnostics::Diagnostic>,
     failure_entry: Option<provider_core::protocol::timeline::NativeItem>,
     exclusive: bool,
@@ -165,6 +168,7 @@ impl LiveAgent {
             pending_runtime: None,
             pending_input_at: None,
             origin: attention::TurnOrigin::default(),
+            predictions: suggestions::Predictions::default(),
             failure_diagnostic: None,
             failure_entry: None,
             exclusive: false,
@@ -172,6 +176,18 @@ impl LiveAgent {
             child_controls: BTreeMap::new(),
             calls,
         }
+    }
+
+    /// Forget the turn that just settled. Its prediction arrives after the terminal event,
+    /// when the origin is gone, so `predictions` already says what happens to it.
+    fn end_turn(&mut self, predictions: suggestions::Predictions) {
+        ledger::finish_turn(self);
+        self.turn = None;
+        self.origin = attention::TurnOrigin::default();
+        self.predictions = predictions;
+        self.pending = None;
+        self.exclusive = false;
+        self.interruption_requested = false;
     }
 }
 
@@ -639,6 +655,7 @@ impl AgentManager {
                 cwd: record.cwd.clone(),
                 config: effective,
                 confinement: None,
+                prompt_suggestions: false,
             })
             .await
             .map_err(|_| AgentManagerError::InvalidRequest)?;
@@ -723,7 +740,7 @@ impl AgentManager {
         }
         let permit = self.reserve_session()?;
         let client = self.available_client(&spec.provider).await?;
-        let (launch, binding) = self.prepare_mcp(
+        let (launch, binding) = self.prepare_launch(
             &McpSubject {
                 agent_id,
                 internal: registration.internal,
@@ -847,6 +864,7 @@ impl AgentManager {
             cwd: record.cwd.clone(),
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
+            prompt_suggestions: false,
         };
         validate_identity(agent_id, &spec)?;
         let purpose = if record.archived_at.is_some() {
@@ -855,7 +873,7 @@ impl AgentManager {
             AgentResumePurpose::Interactive
         };
         let client = self.available_client(&record.provider).await?;
-        let (launch, binding) = self.prepare_mcp(&mcp_subject(&record), &spec, purpose)?;
+        let (launch, binding) = self.prepare_launch(&mcp_subject(&record), &spec, purpose)?;
         let launch = self.confine(launch, record.workspace_id.as_deref())?;
         let session = execution::native(
             &spec.provider,
@@ -1206,12 +1224,9 @@ impl AgentManager {
                 event,
                 committed.as_ref(),
             );
-            ledger::finish_turn(agent);
-            agent.turn = None;
-            agent.origin = attention::TurnOrigin::default();
-            agent.pending = None;
-            agent.exclusive = false;
-            agent.interruption_requested = false;
+            let completed = committed.as_ref().filter(|_| ended && !failed);
+            let config = self.daemon_config.as_deref();
+            agent.end_turn(suggestions::after_turn(config, origin, completed));
             if let Some(record) = committed
                 .as_ref()
                 .filter(|record| ended && record.archived_at.is_none() && !record.internal)
@@ -1319,7 +1334,7 @@ impl AgentManager {
                 return Err(self.reject_session(agent_id, session, record, permit).await);
             }
         };
-        streaming::preserve_usage(&mut runtime_info, record.runtime_info.as_ref());
+        streaming::preserve_host_facts(&mut runtime_info, record.runtime_info.as_ref());
         let persistence = session.persistence().or(record.persistence.clone());
         if persistence.as_ref().is_some_and(|handle| {
             handle.provider != record.provider
@@ -1530,6 +1545,7 @@ fn begin_input_status(
             next.requires_attention = false;
             next.attention_reason = None;
             next.attention_timestamp = None;
+            suggestions::clear(&mut next);
             if titles::missing(current) {
                 next.title = titles::from_prompt(&prompt.text);
                 next.title_origin = next
@@ -1571,6 +1587,10 @@ fn restore_command_admission(
                 next.attention_reason = before.attention_reason;
                 next.attention_timestamp
                     .clone_from(&before.attention_timestamp);
+                // No turn ran, so the suggestion the admission cleared still follows the last one.
+                if let Some(text) = suggestions::kept(before) {
+                    suggestions::keep(&mut next, text);
+                }
                 if current.title == admission.title
                     && current.title_origin == admission.title_origin
                 {
@@ -1613,7 +1633,7 @@ fn persist_runtime(
             .update(id, &|current| {
                 let mut next = current.clone();
                 let mut info = info.clone();
-                streaming::preserve_usage(&mut info, current.runtime_info.as_ref());
+                streaming::preserve_host_facts(&mut info, current.runtime_info.as_ref());
                 next.runtime_info = Some(info);
                 next
             })

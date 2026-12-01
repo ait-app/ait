@@ -15,6 +15,7 @@ fn spec() -> SideRunnerSpec {
                 ..StoredAgentConfig::default()
             },
             confinement: None,
+            prompt_suggestions: false,
         },
         directory: "/tmp/aux".into(),
         environment: AgentEnvironment::default(),

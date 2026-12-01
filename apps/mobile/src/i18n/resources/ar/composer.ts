@@ -5,6 +5,10 @@ export const composer = {
     fallback: "رسالة...",
     terminal: "مطالبة",
   },
+  promptSuggestion: {
+    use: "استخدام الاقتراح",
+    tabHint: "Tab لاستخدام الاقتراح",
+  },
   input: {
     accessibilityLabel: "أرسل رسالة إلى الوكيل...",
     terminalAccessibilityLabel: "مطالبة الطرفية",

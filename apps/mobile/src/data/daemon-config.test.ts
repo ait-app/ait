@@ -85,6 +85,15 @@ describe("applyDaemonConfigPatch", () => {
     ).toBe(true);
   });
 
+  it("turns prompt suggestions off and back on", () => {
+    const off = applyDaemonConfigPatch(
+      { ...base, promptSuggestions: true },
+      { promptSuggestions: false },
+    );
+    expect(off.promptSuggestions).toBe(false);
+    expect(applyDaemonConfigPatch(off, { promptSuggestions: true }).promptSuggestions).toBe(true);
+  });
+
   it("removes a provider from the config and from metadata generation targets", () => {
     const config: MutableDaemonConfig = {
       ...base,

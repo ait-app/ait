@@ -14,6 +14,7 @@ async fn installed_codex_completes_a_native_turn_and_reopens_history() {
         cwd: root.path().to_str().unwrap().to_owned(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     session

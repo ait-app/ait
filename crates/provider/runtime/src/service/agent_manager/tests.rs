@@ -26,6 +26,7 @@ mod presets;
 mod recovery;
 mod resume;
 mod side_questions;
+mod suggestions;
 mod titles;
 mod usage;
 
@@ -554,6 +555,7 @@ fn spec() -> AgentSessionSpec {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     }
 }
 

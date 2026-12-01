@@ -46,6 +46,7 @@ pub(super) fn fixture(scenario: &str) -> (TempDir, PiClient, AgentSessionSpec) {
         cwd: cwd.to_str().unwrap().into(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     (directory, client, spec)
 }

@@ -42,6 +42,7 @@ async fn installed_pi_off_catalog_hint_does_not_gate_native_sessions() {
                 ..StoredAgentConfig::default()
             },
             confinement: None,
+            prompt_suggestions: false,
         };
         let details = client.discover(&spec.cwd).await.unwrap();
         let model = details

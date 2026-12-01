@@ -16,6 +16,7 @@ fn spec(cwd: &std::path::Path) -> AgentSessionSpec {
         cwd: cwd.to_str().unwrap().to_owned(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     }
 }
 
