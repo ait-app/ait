@@ -31,7 +31,12 @@ import { toErrorMessage } from "@/utils/error-messages";
 
 export interface TimelineReplicaStorage {
   readTimeline(serverId: string, agentId: string): Promise<CachedTimeline | undefined>;
-  commitTimeline(serverId: string, agentId: string, timeline: CachedTimeline): void;
+  commitTimeline(
+    serverId: string,
+    agentId: string,
+    timeline: CachedTimeline,
+    head?: StreamItem[],
+  ): void;
 }
 
 async function prepareCachedTimeline(input: {
@@ -162,12 +167,18 @@ class TimelineReplicaOwner implements TimelineReplica {
       const range = session?.agentTimelineCursor.get(agentId);
       if (range && this.cachedRanges.has(agentId)) this.cachedRanges.set(agentId, range);
     }
-    this.storage.commitTimeline(this.serverId, agentId, {
+    const head = session?.agentStreamHead.get(agentId);
+    this.storage.commitTimeline(
+      this.serverId,
       agentId,
-      items: [...timeline.items, ...(session?.agentStreamHead.get(agentId) ?? [])],
-      range: timeline.status === "synced" ? timeline.range : null,
-      hasOlder: timeline.status === "synced" && timeline.older === "available",
-    });
+      {
+        agentId,
+        items: timeline.items,
+        range: timeline.status === "synced" ? timeline.range : null,
+        hasOlder: timeline.status === "synced" && timeline.older === "available",
+      },
+      head,
+    );
   }
 }
 

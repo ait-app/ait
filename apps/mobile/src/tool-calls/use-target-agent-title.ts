@@ -1,5 +1,6 @@
 import type { ToolCallDetail } from "@ait/protocol/agent-types";
 import { getPaseoToolTargetAgentId } from "@ait/protocol/paseo-tool-presentation/index";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useSessionStore } from "@/stores/session-store";
 
 type SessionStoreSnapshot = ReturnType<typeof useSessionStore.getState>;
@@ -39,5 +40,23 @@ export function selectTargetAgentTitle(
 
 /** Title of the agent a Paseo tool call acts on, when this host knows it. */
 export function useTargetAgentTitle(input: TargetAgentInput): string | undefined {
-  return useSessionStore((state) => selectTargetAgentTitle(state, input));
+  const agentId = useMemo(
+    () => getPaseoToolTargetAgentId(input.toolName, input.detail),
+    [input.toolName, input.detail],
+  );
+  const serverId = targetServerId(input);
+  const readTitle = useCallback(() => {
+    if (!serverId || !agentId) return undefined;
+    const session = useSessionStore.getState().sessions[serverId];
+    return (session?.agents.get(agentId) ?? session?.agentDetails.get(agentId))?.title ?? undefined;
+  }, [serverId, agentId]);
+  // Most tool rows do not target an agent. They must not each subscribe to every session
+  // mutation, and target identity only needs parsing when the tool input changes.
+  return useSyncExternalStore(
+    serverId && agentId ? useSessionStore.subscribe : subscribeToNothing,
+    readTitle,
+    readTitle,
+  );
 }
+
+const subscribeToNothing = () => () => {};

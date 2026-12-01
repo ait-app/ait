@@ -281,8 +281,8 @@ describe("viewed timeline persistence", () => {
     let pending: CachedTimeline | undefined;
     const storage: TimelineReplicaStorage = {
       readTimeline: async () => durable,
-      commitTimeline: (_serverId, _agentId, timeline) => {
-        pending = timeline;
+      commitTimeline: (_serverId, _agentId, timeline, head = []) => {
+        pending = { ...timeline, items: [...timeline.items, ...head] };
       },
     };
     const first = createOwner(storage);
@@ -341,8 +341,8 @@ describe("viewed timeline persistence", () => {
     };
     const storage: TimelineReplicaStorage = {
       readTimeline: async () => durable,
-      commitTimeline: (_serverId, _agentId, timeline) => {
-        durable = timeline;
+      commitTimeline: (_serverId, _agentId, timeline, head = []) => {
+        durable = { ...timeline, items: [...timeline.items, ...head] };
       },
     };
     for (let restart = 0; restart < 3; restart++) {
@@ -528,7 +528,12 @@ describe("viewed timeline persistence", () => {
     const commits: CachedTimeline[] = [];
     const owner = createOwner({
       readTimeline: async () => undefined,
-      commitTimeline: (_serverId, _agentId, timeline) => commits.push(timeline),
+      commitTimeline: (_serverId, _agentId, timeline, head = []) => {
+        const session = useSessionStore.getState().sessions[SERVER_ID];
+        expect(timeline.items).toBe(session?.agentStreamTail.get(AGENT_ID));
+        expect(head).toBe(session?.agentStreamHead.get(AGENT_ID));
+        commits.push({ ...timeline, items: [...timeline.items, ...head] });
+      },
     });
     owner.enqueueStreamEvent(AGENT_ID, {
       event: {

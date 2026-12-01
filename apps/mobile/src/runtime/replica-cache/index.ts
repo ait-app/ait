@@ -407,7 +407,13 @@ type StructuredReplicaUpsert =
   | { serverId: string; kind: "agent"; id: string; value: Agent }
   | { serverId: string; kind: "workspace"; id: string; value: WorkspaceDescriptor }
   | { serverId: string; kind: "project"; id: string; value: ProjectDescriptor }
-  | { serverId: string; kind: "timeline"; id: string; value: CachedTimeline }
+  | {
+      serverId: string;
+      kind: "timeline";
+      id: string;
+      value: CachedTimeline;
+      head?: StreamItem[];
+    }
   | { serverId: string; kind: "checkpoint"; id: string; value: DirectoryCheckpoint };
 
 const DirectoryCursorSchema = z.strictObject({
@@ -809,32 +815,48 @@ function isTimelineItemStoredLosslessly(item: StreamItem): boolean {
   }
 }
 
-function serializeTimeline(timeline: CachedTimeline): StoredTimeline | null {
-  const canonicalItems = timeline.items.filter(
-    (item) => item.kind !== "user_message" || !isUnreconciledLocalUserMessage(item),
-  );
-  const items = canonicalItems.map(serializeTimelineItem).filter((item) => item !== null);
+function serializeTimeline(
+  timeline: CachedTimeline,
+  head: StreamItem[] = [],
+): StoredTimeline | null {
+  const items: StoredTimelineItem[] = [];
   const range = timeline.range;
-  const canPersistCoverage =
-    range !== null &&
-    range.retainedRanges === undefined &&
-    canonicalItems.length <= MAX_TIMELINE_ITEMS &&
-    items.length === canonicalItems.length &&
-    canonicalItems.every(
-      (item) =>
-        isTimelineItemStoredLosslessly(item) &&
-        item.timelineCursor?.epoch === range.epoch &&
-        item.timelineCursor.seq >= range.startSeq &&
-        item.timelineCursor.seq <= range.endSeq,
-    ) &&
-    canonicalItems.some((item) => item.timelineCursor?.seq === range.endSeq);
+  let canPersistCoverage = range !== null && range.retainedRanges === undefined;
+  let includesRangeEnd = false;
+  // Walk backwards so old history is never serialized just to discard it. A skipped local
+  // submission does not affect coverage, but any omitted canonical item does.
+  segments: for (const segment of [head, timeline.items]) {
+    for (let index = segment.length - 1; index >= 0; index -= 1) {
+      const item = segment[index]!;
+      if (item.kind === "user_message" && isUnreconciledLocalUserMessage(item)) continue;
+      if (items.length === MAX_TIMELINE_ITEMS) {
+        canPersistCoverage = false;
+        break segments;
+      }
+      const stored = serializeTimelineItem(item);
+      if (stored) items.push(stored);
+      if (
+        !stored ||
+        !range ||
+        !isTimelineItemStoredLosslessly(item) ||
+        item.timelineCursor?.epoch !== range.epoch ||
+        item.timelineCursor.seq < range.startSeq ||
+        item.timelineCursor.seq > range.endSeq
+      ) {
+        canPersistCoverage = false;
+      }
+      if (range && item.timelineCursor?.seq === range.endSeq) includesRangeEnd = true;
+    }
+  }
+  canPersistCoverage &&= includesRangeEnd;
   return {
     projectionVersion: TIMELINE_PROJECTION_VERSION,
     agentId: timeline.agentId,
-    items: items.slice(-MAX_TIMELINE_ITEMS),
-    range: canPersistCoverage
-      ? { epoch: range.epoch, startSeq: range.startSeq, endSeq: range.endSeq }
-      : null,
+    items: items.reverse(),
+    range:
+      canPersistCoverage && range
+        ? { epoch: range.epoch, startSeq: range.startSeq, endSeq: range.endSeq }
+        : null,
     hasOlder: canPersistCoverage ? timeline.hasOlder : false,
   };
 }
@@ -847,9 +869,8 @@ function pendingRowKey(key: ReplicaRowKey): string {
   return `${key.serverId}\u0000${rowKey(key)}`;
 }
 
-// Budget accounting runs over every stored row of a touched host on each persist. Rows are
-// immutable once stored, so their size is computed once. The count itself avoids the JS Buffer
-// polyfill, which materialises the whole byte array just to measure it.
+// Rows are immutable once stored, so their size is computed once. The count avoids the JS
+// Buffer polyfill, which materialises the whole byte array just to measure it.
 const rowBytesCache = new WeakMap<ReplicaRow, number>();
 
 function utf8ByteLength(text: string): number {
@@ -1319,10 +1340,17 @@ export class ReplicaCache {
     this.schedulePersist();
   }
 
-  commitTimeline(serverId: string, agentId: string, timeline: CachedTimeline): void {
+  commitTimeline(
+    serverId: string,
+    agentId: string,
+    timeline: CachedTimeline,
+    head?: StreamItem[],
+  ): void {
     if (!this.activeServerIds.has(serverId)) return;
     if (timeline.agentId !== agentId) throw new Error("Timeline cache key does not match payload");
-    this.queueUpsert({ serverId, kind: "timeline", id: agentId, value: timeline });
+    // Capture immutable tail/head references. Joining them on each stream flush allocates
+    // an entire transcript even when this pending write is immediately superseded.
+    this.queueUpsert({ serverId, kind: "timeline", id: agentId, value: timeline, head });
     this.schedulePersist();
   }
 
@@ -1527,7 +1555,7 @@ export class ReplicaCache {
         value = serializeProject(upsert.value);
         break;
       case "timeline":
-        value = serializeTimeline(upsert.value);
+        value = serializeTimeline(upsert.value, upsert.head);
         if (!value) return null;
         break;
       case "checkpoint":
@@ -1614,29 +1642,32 @@ export class ReplicaCache {
     for (const key of changes.deletes) touchedServerIds.add(key.serverId);
     for (const row of changes.upserts) touchedServerIds.add(row.serverId);
 
-    const projectedRows = new Map<string, Map<string, ReplicaRow>>();
+    // Project only changed keys; copying a host's whole index makes every streamed update
+    // cost as much as its entire cache. The overlay also handles delete-then-upsert batches.
+    const projectedRows = new Map<string, ReplicaRow | null>();
     const projectedBytes = new Map(this.hostBytes);
-    for (const serverId of touchedServerIds) {
-      projectedRows.set(serverId, new Map(this.storedRows.get(serverId)));
-    }
+    let projectedTotal = this.totalBytes;
+    const projectRow = (key: ReplicaRowKey, row: ReplicaRow | null) => {
+      const pendingKey = pendingRowKey(key);
+      const previous = projectedRows.has(pendingKey)
+        ? projectedRows.get(pendingKey)
+        : this.storedRows.get(key.serverId)?.get(rowKey(key));
+      const delta = (row ? rowBytes(row) : 0) - (previous ? rowBytes(previous) : 0);
+      projectedRows.set(pendingKey, row);
+      projectedBytes.set(key.serverId, (projectedBytes.get(key.serverId) ?? 0) + delta);
+      projectedTotal += delta;
+    };
     for (const key of changes.deletes) {
-      projectedRows.get(key.serverId)?.delete(rowKey(key));
+      projectRow(key, null);
     }
     for (const row of changes.upserts) {
-      projectedRows.get(row.serverId)?.set(rowKey(row), row);
-    }
-    for (const [serverId, rows] of projectedRows) {
-      projectedBytes.set(
-        serverId,
-        [...rows.values()].reduce((sum, row) => sum + rowBytes(row), 0),
-      );
+      projectRow(row, row);
     }
 
     const writeOrder = [...this.hostWriteOrder.keys()].filter(
       (serverId) => !touchedServerIds.has(serverId),
     );
     writeOrder.push(...touchedServerIds);
-    let projectedTotal = [...projectedBytes.values()].reduce((sum, bytes) => sum + bytes, 0);
     const evicted = new Set<string>();
     while (projectedTotal > this.maxBytes) {
       const serverId = writeOrder.shift();

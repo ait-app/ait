@@ -6,6 +6,20 @@ import { RetainedPanelActiveContext } from "@/hooks/use-retained-panel-active";
 import { SyncedLoader } from "./synced-loader";
 
 const motion = vi.hoisted(() => ({ reduced: false }));
+const clockMode = vi.hoisted(() => ({ native: false }));
+
+vi.mock("@/components/synced-loader-clock", async () => {
+  const native = await vi.importActual<typeof import("./synced-loader-clock")>(
+    "./synced-loader-clock.ts",
+  );
+  const web = await vi.importActual<typeof import("./synced-loader-clock.web")>(
+    "./synced-loader-clock.web.ts",
+  );
+  return {
+    useSyncedLoaderStep: (active: boolean, reduced: boolean) =>
+      (clockMode.native ? native : web).useSyncedLoaderStep(active, reduced),
+  };
+});
 
 // Shared values that notify listeners and re-render their readers, standing in for the UI thread.
 vi.mock("react-native-reanimated", async () => {
@@ -60,7 +74,7 @@ function opacities(container: HTMLElement): string[] {
 
 function advance(ms: number) {
   act(() => {
-    vi.advanceTimersByTime(ms);
+    vi.advanceTimersByTime(ms); // virtual time
   });
 }
 
@@ -68,16 +82,21 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(950 * 1000);
   motion.reduced = false;
+  clockMode.native = false;
 });
 
 afterEach(() => {
   cleanup();
   // Let the shared clock notice that no loader is left and stop.
-  vi.advanceTimersByTime(50);
+  vi.advanceTimersByTime(50); // virtual time
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-describe("synced loader", () => {
+describe.each(["native", "web"])("synced loader (%s)", (platform) => {
+  beforeEach(() => {
+    clockMode.native = platform === "native";
+  });
   it("draws six dots in a two-column grid that fills the requested size", () => {
     const { container } = render(<SyncedLoader size={20} color="#ff0000" />);
     const box = container.firstElementChild as HTMLElement;
@@ -164,6 +183,51 @@ describe("synced loader", () => {
     expect(opacities(container)).toEqual(STEP_0);
     advance(STEP_MS * 2);
     expect(opacities(container)).toEqual(STEP_0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("web loader scheduling", () => {
+  it("shares six step wakeups per cycle instead of polling every display frame", () => {
+    const timeout = vi.spyOn(globalThis, "setTimeout");
+    const frame = vi.spyOn(globalThis, "requestAnimationFrame");
+    const first = render(<SyncedLoader color="#000" />);
+    const second = render(<SyncedLoader color="#000" />);
+    timeout.mockClear();
+    advance(950); // virtual time
+    expect(timeout).toHaveBeenCalledTimes(6);
+    expect(frame).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+    first.unmount();
+    second.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops when the document is hidden and resynchronizes when visible", () => {
+    let visibility = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(
+      () => visibility as DocumentVisibilityState,
+    );
+    const view = render(<SyncedLoader color="#000" />);
+    advance(STEP_MS + 20); // virtual time
+    visibility = "hidden";
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(vi.getTimerCount()).toBe(0);
+    advance(STEP_MS * 2); // virtual time
+    expect(opacities(view.container)).toEqual(STEP_1);
+    visibility = "visible";
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(opacities(view.container)).toEqual(STEP_3);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it("removes its visibility listener when the last hidden loader leaves", () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const remove = vi.spyOn(document, "removeEventListener");
+    const view = render(<SyncedLoader color="#000" />);
+    expect(vi.getTimerCount()).toBe(0);
+    view.unmount();
+    expect(remove).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
     expect(vi.getTimerCount()).toBe(0);
   });
 });

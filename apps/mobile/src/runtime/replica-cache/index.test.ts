@@ -704,6 +704,164 @@ describe("ReplicaCache", () => {
     ]);
   });
 
+  it("serializes only the retained end of a long timeline", async () => {
+    const storage = new MemoryStorage();
+    const cache = createCache(storage);
+    let textReads = 0;
+    const items = Array.from(
+      { length: 10_000 },
+      (_, index): StreamItem => ({
+        ...timelineItem(),
+        id: `message-${index}`,
+        timelineCursor: { epoch: "epoch-1", seq: index + 1 },
+        get text() {
+          textReads += 1;
+          return `Reply ${index}`;
+        },
+      }),
+    );
+    cache.commitTimeline(SERVER_ID, "agent-1", {
+      ...timeline(),
+      items,
+      range: { epoch: "epoch-1", startSeq: 1, endSeq: items.length },
+    });
+    await cache.flush();
+
+    expect(textReads).toBe(50);
+    const restored = await createCache(storage).readTimeline(SERVER_ID, "agent-1");
+    expect(restored?.items.map((item) => item.id)).toEqual(items.slice(-50).map((item) => item.id));
+    expect(restored).toMatchObject({ range: null, hasOlder: false });
+  });
+
+  it("keeps coverage for exactly 50 canonical items mixed with local submissions", async () => {
+    const storage = new MemoryStorage();
+    const cache = createCache(storage);
+    const canonical = Array.from(
+      { length: 50 },
+      (_, index): StreamItem => ({
+        ...timelineItem(),
+        id: `message-${index}`,
+        timelineCursor: { epoch: "epoch-1", seq: index + 1 },
+      }),
+    );
+    const local: StreamItem = {
+      kind: "user_message",
+      id: "local",
+      clientMessageId: "pending",
+      text: "Sending",
+      timestamp: new Date(1),
+    };
+    const range = { epoch: "epoch-1", startSeq: 1, endSeq: 50 };
+    cache.commitTimeline(SERVER_ID, "agent-1", {
+      ...timeline(),
+      items: [local, ...canonical.flatMap((item) => [item, local])],
+      range,
+    });
+    await cache.flush();
+
+    expect(await createCache(storage).readTimeline(SERVER_ID, "agent-1")).toEqual({
+      ...timeline(),
+      items: canonical,
+      range,
+    });
+  });
+
+  it.each([0, 2, 55])(
+    "retains the newest items across a separate %i-item live head",
+    async (headSize) => {
+      const storage = new MemoryStorage();
+      const cache = createCache(storage);
+      const items = Array.from(
+        { length: 100 + headSize },
+        (_, index): StreamItem => ({
+          ...timelineItem(),
+          id: `message-${index}`,
+          timelineCursor: { epoch: "epoch-1", seq: index + 1 },
+        }),
+      );
+      cache.commitTimeline(
+        SERVER_ID,
+        "agent-1",
+        {
+          ...timeline(),
+          items: items.slice(0, 100),
+          range: { epoch: "epoch-1", startSeq: 1, endSeq: items.length },
+        },
+        items.slice(100),
+      );
+      await cache.flush();
+      expect(await createCache(storage).readTimeline(SERVER_ID, "agent-1")).toEqual({
+        ...timeline(),
+        items: items.slice(-50),
+        range: null,
+        hasOlder: false,
+      });
+    },
+  );
+
+  it("fills the retained window past unpersistable items without claiming coverage", async () => {
+    const storage = new MemoryStorage();
+    const cache = createCache(storage);
+    const canonical = Array.from(
+      { length: 51 },
+      (_, index): StreamItem => ({
+        ...timelineItem(),
+        id: `message-${index}`,
+        timelineCursor: { epoch: "epoch-1", seq: index + 1 },
+      }),
+    );
+    const omitted: StreamItem = {
+      kind: "tool_call",
+      id: "orchestrator",
+      timestamp: new Date(1),
+      payload: {
+        source: "orchestrator",
+        data: { toolCallId: "call", toolName: "test", arguments: {}, status: "completed" },
+      },
+    };
+    cache.commitTimeline(SERVER_ID, "agent-1", {
+      ...timeline(),
+      items: canonical.flatMap((item) => [item, omitted]),
+      range: { epoch: "epoch-1", startSeq: 1, endSeq: 51 },
+    });
+    await cache.flush();
+
+    expect(await createCache(storage).readTimeline(SERVER_ID, "agent-1")).toEqual({
+      ...timeline(),
+      items: canonical.slice(-50),
+      range: null,
+      hasOlder: false,
+    });
+  });
+
+  it("accounts for replaced rows at the exact budget before evicting the oldest host", async () => {
+    const storage = new MemoryStorage();
+    const writer = new ReplicaCache(storage);
+    writer.setHosts([SERVER_ID, "other-host"]);
+    for (const serverId of [SERVER_ID, "other-host"]) {
+      writer.commitTimeline(serverId, "agent-1", timeline("x".repeat(1_000)));
+    }
+    await writer.flush();
+    const maxBytes = [...storage.rows.values()].reduce(
+      (total, row) => total + new TextEncoder().encode(row.payload).length,
+      0,
+    );
+    const cache = new ReplicaCache(storage, { maxBytes });
+    cache.setHosts([SERVER_ID, "other-host"]);
+    cache.commitTimeline(SERVER_ID, "agent-1", timeline("y".repeat(1_000)));
+    await cache.flush();
+    expect(storage.rows.size).toBe(2);
+
+    cache.commitTimeline(SERVER_ID, "agent-1", timeline("z".repeat(1_001)));
+    await cache.flush();
+    expect([...storage.rows.values()].map((row) => row.serverId)).toEqual([SERVER_ID]);
+
+    cache.commitTimeline(SERVER_ID, "agent-1", timeline("Shorter"));
+    cache.commitTimeline("other-host", "agent-1", timeline("x".repeat(1_000)));
+    await cache.flush();
+    expect(storage.rows.size).toBe(2);
+  });
+
   it("never reads directory rows older than an accepted deferred deletion", async () => {
     const storage = new MemoryStorage();
     const cache = createCache(storage);

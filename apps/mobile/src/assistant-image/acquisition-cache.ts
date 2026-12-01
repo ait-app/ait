@@ -47,10 +47,17 @@ export function createAssistantImageFileAcquisitionKey(input: {
 
 export function createAssistantImageAcquisitionCache<T>(input: {
   capacity: number;
+  byteBudget?: { maxBytes: number; measure: (value: T) => number };
   onRetain?: (value: T) => () => void;
 }): AssistantImageAcquisitionCache<T> {
   if (!Number.isInteger(input.capacity) || input.capacity < 1) {
     throw new Error("Assistant image acquisition cache capacity must be a positive integer.");
+  }
+  if (
+    input.byteBudget &&
+    (!Number.isSafeInteger(input.byteBudget.maxBytes) || input.byteBudget.maxBytes < 1)
+  ) {
+    throw new Error("Assistant image acquisition cache byte budget must be a positive integer.");
   }
   interface CacheEntry {
     pending: Promise<T>;
@@ -58,19 +65,25 @@ export function createAssistantImageAcquisitionCache<T>(input: {
     value?: T;
     release: (() => void) | null;
     activeConsumers: number;
+    bytes: number;
   }
   const entries = new Map<string, CacheEntry>();
+  let retainedBytes = 0;
 
   const evict = (key: string, entry: CacheEntry) => {
     if (entries.get(key) === entry) {
       entries.delete(key);
+      retainedBytes -= entry.bytes;
     }
     entry.release?.();
     entry.release = null;
   };
 
   const enforceCapacity = () => {
-    while (entries.size > input.capacity) {
+    while (
+      entries.size > input.capacity ||
+      retainedBytes > (input.byteBudget?.maxBytes ?? Infinity)
+    ) {
       let evicted = false;
       for (const [key, entry] of entries) {
         if (entry.activeConsumers > 0) {
@@ -102,6 +115,7 @@ export function createAssistantImageAcquisitionCache<T>(input: {
       resolved: false,
       release: null,
       activeConsumers: retain ? 1 : 0,
+      bytes: 0,
     };
     entries.set(key, entry);
     enforceCapacity();
@@ -113,6 +127,11 @@ export function createAssistantImageAcquisitionCache<T>(input: {
           entry.value = value;
           entry.resolved = true;
           entry.release = release;
+          const bytes = input.byteBudget?.measure(value) ?? 0;
+          entry.bytes =
+            Number.isFinite(bytes) && bytes >= 0 ? bytes : (input.byteBudget?.maxBytes ?? 0);
+          retainedBytes += entry.bytes;
+          enforceCapacity();
         } else {
           release?.();
         }

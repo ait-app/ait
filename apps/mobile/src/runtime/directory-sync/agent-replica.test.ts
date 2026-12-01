@@ -57,6 +57,56 @@ function entry(agent: AgentSnapshotPayload): FetchAgentsEntry {
 }
 
 describe("AgentDirectoryReplica", () => {
+  it.each([false, true])("does not republish unchanged permissions (pending: %s)", (pending) => {
+    const serverId = "agent-replica-stable-permissions";
+    const store = useSessionStore.getState();
+    store.initializeSession(serverId, null);
+    const replica = new AgentDirectoryReplica(
+      serverId,
+      () => undefined,
+      () => undefined,
+    );
+    const request = {
+      id: "permission",
+      provider: "codex" as const,
+      name: "shell",
+      kind: "tool" as const,
+      title: "Run command",
+    };
+    try {
+      replica.applyDelta({
+        kind: "upsert",
+        agent: {
+          ...payload("First"),
+          pendingPermissions: pending ? [request] : [],
+        },
+      });
+      const permissions = store.getSession(serverId)?.pendingPermissions;
+      replica.applyDelta({
+        kind: "upsert",
+        agent: {
+          ...payload("Second"),
+          pendingPermissions: pending ? [{ ...request }] : [],
+        },
+      });
+      expect(store.getSession(serverId)?.pendingPermissions).toBe(permissions);
+      replica.applyDelta({
+        kind: "upsert",
+        agent: {
+          ...payload("Changed permission"),
+          pendingPermissions: [{ ...request, title: "Changed command" }],
+        },
+      });
+      expect([...store.getSession(serverId)!.pendingPermissions.values()]).toMatchObject([
+        { request: { title: "Changed command" } },
+      ]);
+      replica.applyDelta({ kind: "upsert", agent: payload("Resolved permission") });
+      expect(store.getSession(serverId)?.pendingPermissions.size).toBe(0);
+    } finally {
+      store.clearSession(serverId);
+    }
+  });
+
   it.each(["delta", "snapshot"] as const)(
     "does not erase freshly fetched history when the active directory removes it by %s",
     (removal) => {

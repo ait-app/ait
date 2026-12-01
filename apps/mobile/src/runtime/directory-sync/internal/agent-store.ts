@@ -198,7 +198,18 @@ export class AgentStoreProjection {
   }
 
   replacePendingPermissions(agent: Agent): void {
-    const pending = new Map(useSessionStore.getState().sessions[this.serverId]?.pendingPermissions);
+    const current = useSessionStore.getState().sessions[this.serverId]?.pendingPermissions;
+    let index = 0;
+    let unchanged = true;
+    for (const entry of current?.values() ?? []) {
+      if (entry.agentId !== agent.id) continue;
+      if (!equal(entry.request, agent.pendingPermissions[index])) unchanged = false;
+      index += 1;
+    }
+    // Directory status/title updates usually carry the same permissions. Preserve the map
+    // identity so those updates do not also notify every permission subscriber.
+    if (unchanged && index === agent.pendingPermissions.length) return;
+    const pending = new Map(current);
     for (const [key, entry] of pending) if (entry.agentId === agent.id) pending.delete(key);
     for (const request of agent.pendingPermissions) {
       const key = derivePendingPermissionKey(agent.id, request);

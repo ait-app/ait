@@ -11,6 +11,61 @@ import {
 } from "./acquisition-cache";
 
 describe("assistant image acquisition cache", () => {
+  it("evicts idle image bytes while keeping previews retained by visible consumers", async () => {
+    const released: string[] = [];
+    const cache = createAssistantImageAcquisitionCache<{ id: string; bytes: number }>({
+      capacity: 500,
+      byteBudget: { maxBytes: 10, measure: (value) => value.bytes },
+      onRetain: (value) => () => released.push(value.id),
+    });
+    const first = cache.acquireRetained("first", async () => ({ id: "first", bytes: 6 }));
+    await first.promise;
+    const second = cache.acquireRetained("second", async () => ({ id: "second", bytes: 6 }));
+    await second.promise;
+    expect(released).toEqual([]);
+    first.release();
+    expect(released).toEqual(["first"]);
+    expect(cache.peek("first")).toBeUndefined();
+    expect(cache.peek("second")?.id).toBe("second");
+    second.release();
+    expect(released).toEqual(["first"]);
+
+    const large = cache.acquireRetained("large", async () => ({ id: "large", bytes: 20 }));
+    await large.promise;
+    expect(released).toEqual(["first", "second"]);
+    expect(cache.peek("large")?.id).toBe("large");
+    large.release();
+    large.release();
+    expect(released).toEqual(["first", "second", "large"]);
+    expect(cache.size()).toBe(0);
+  });
+
+  it("does not charge a late result after its pending acquisition was evicted", async () => {
+    const released: string[] = [];
+    const cache = createAssistantImageAcquisitionCache<{ id: string; bytes: number }>({
+      capacity: 2,
+      byteBudget: { maxBytes: 10, measure: (value) => value.bytes },
+      onRetain: (value) => () => released.push(value.id),
+    });
+    let resolve!: (value: { id: string; bytes: number }) => void;
+    const pending = new Promise<{ id: string; bytes: number }>((done) => {
+      resolve = done;
+    });
+    const abandoned = cache.acquireRetained("abandoned", () => pending);
+    abandoned.release();
+    await cache.acquire("second", async () => ({ id: "second", bytes: 6 }));
+    await cache.acquire("third", async () => ({ id: "third", bytes: 4 }));
+    resolve({ id: "abandoned", bytes: 20 });
+    await abandoned.promise;
+    expect(released).toEqual(["abandoned"]);
+    expect(cache.size()).toBe(2);
+
+    await cache.acquire("fourth", async () => ({ id: "fourth", bytes: 6 }));
+    expect(released).toEqual(["abandoned", "second"]);
+    expect(cache.peek("third")?.id).toBe("third");
+    expect(cache.peek("fourth")?.id).toBe("fourth");
+  });
+
   it("evicts a rejected acquisition so the next request can retry", async () => {
     const cache = createAssistantImageAcquisitionCache<string>({ capacity: 2 });
     let attempts = 0;
