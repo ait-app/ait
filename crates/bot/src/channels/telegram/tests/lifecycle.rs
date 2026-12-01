@@ -10,6 +10,8 @@ use tokio::sync::Notify;
 use super::*;
 use crate::test_support::{Fixture, WORKSPACE, setup};
 
+mod private_topics;
+
 const QUOTED_REPLY: &str =
     "reply:@ait_bot hello\n\n[Quoted Telegram message]\nhttps://x.com/paseo_sh/status/123";
 

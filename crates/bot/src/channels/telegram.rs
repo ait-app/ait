@@ -84,7 +84,12 @@ async fn run_at(
 
 /// The status of a connected account, warning when group privacy hides mentions the channel accepts.
 fn connected_status(channel: &Channel, me: &Value, identity: i64) -> Value {
-    let mut status = json!({"state":"connected","accountId":identity.to_string()});
+    let mut status = json!({
+        "state": "connected",
+        "accountId": identity.to_string(),
+        "hasTopicsEnabled": me["has_topics_enabled"] == true,
+        "allowsUsersToCreateTopics": me["allows_users_to_create_topics"] == true,
+    });
     if matches!(
         channel.config,
         ChannelConfig::Telegram {
