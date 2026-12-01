@@ -144,20 +144,17 @@ impl<'a> Context<'a> {
                 self.resolved(agent, &id, &expired())?;
                 continue;
             }
-            let target = verified_requester(self.registry, agent, &id)?;
             let request = agent
                 .child_permissions
                 .0
                 .get(&id)
                 .expect("pending request retained");
-            if let Some(previous) = &request.requester {
-                if target.as_ref().is_none_or(|target| &target.id != previous) {
-                    // Never move an already displayed approval to another requester.
-                    self.resolved(agent, &id, &expired())?;
-                }
+            if request.requester.is_some() {
+                // Observation loss suspends display and replies, not the native request.
+                // Retain its original attribution so it can recover without moving requesters.
                 continue;
             }
-            if let Some(target) = target {
+            if let Some(target) = verified_requester(self.registry, agent, &id)? {
                 let value = attributed(&request.value, &agent.record.id, &target.id);
                 super::controls::publish_permission(
                     self.registry,

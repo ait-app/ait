@@ -1,10 +1,13 @@
 /** @vitest-environment jsdom */
-import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Profiler, type ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import "@/i18n/i18next";
+import { ContextWindowDetails } from "@/components/context-window-details";
 import { ContextWindowMeter } from "@/components/context-window-meter";
 import { formatTokenCount } from "@/components/context-window-meter.utils";
+import { useSessionStore, type Agent } from "@/stores/session-store";
 
 const mocks = vi.hoisted(() => ({
   compact: false,
@@ -149,8 +152,89 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useSessionStore.getState().clearSession("host-1");
   vi.restoreAllMocks();
   window.dispatchEvent(new Event("resize"));
+});
+
+it("keeps context details stable with an existing agent and unrelated store updates", () => {
+  useSessionStore.getState().initializeSession("host-1", { isConnected: true } as DaemonClient);
+  const agent: Agent = {
+    serverId: "host-1",
+    id: "agent-1",
+    provider: "claude",
+    model: "sonnet",
+    status: "idle",
+    turn: { phase: "idle", cancellationRequestId: null },
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    lastActivityAt: new Date(0),
+    lastUserMessageAt: null,
+    capabilities: {
+      supportsStreaming: true,
+      supportsSessionPersistence: true,
+      supportsDynamicModes: false,
+      supportsMcpServers: false,
+      supportsReasoningStream: false,
+      supportsToolInvocations: false,
+    },
+    currentModeId: null,
+    availableModes: [],
+    pendingPermissions: [],
+    persistence: null,
+    title: null,
+    cwd: "/repo",
+    parentAgentId: null,
+    labels: {},
+  };
+  useSessionStore.setState((state) => ({
+    sessions: {
+      ...state.sessions,
+      "host-1": { ...state.sessions["host-1"]!, agents: new Map([[agent.id, agent]]) },
+    },
+  }));
+  const committed = vi.fn();
+  render(
+    <Profiler id="context-details" onRender={committed}>
+      <ContextWindowDetails
+        serverId="host-1"
+        agentId="agent-1"
+        context={null}
+        sessionCost={null}
+        showTitle
+        refreshable
+      />
+    </Profiler>,
+  );
+  expect(committed).toHaveBeenCalledTimes(1);
+  act(() => {
+    useSessionStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        "host-1": { ...state.sessions["host-1"]!, agentDetails: new Map() },
+      },
+    }));
+  });
+  expect(committed).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("No context usage yet")).toBeTruthy();
+  act(() => {
+    useSessionStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        "host-1": {
+          ...state.sessions["host-1"]!,
+          agents: new Map([
+            [
+              agent.id,
+              { ...agent, provider: "antigravity", model: "gemini-pro-orchestrator-neon" },
+            ],
+          ]),
+        },
+      },
+    }));
+  });
+  expect(committed).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("Phase unknown")).toBeTruthy();
 });
 
 describe("token count formatting", () => {

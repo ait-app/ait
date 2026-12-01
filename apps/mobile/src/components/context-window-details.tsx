@@ -39,23 +39,21 @@ export function ContextWindowDetails({
   refreshable,
 }: ContextWindowDetailsProps) {
   const { t } = useTranslation();
-  const { runtimeInfo, disconnected, selection } = useSessionStore(
-    useShallow((state) => {
-      const session = state.sessions[serverId];
-      const current = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
-      return {
-        runtimeInfo: current?.runtimeInfo ?? null,
-        disconnected: session?.client?.isConnected === false,
-        selection: current
-          ? {
-              provider: current.provider,
-              configuredModelId: current.model,
-              runtimeModelId: current.runtimeInfo?.model ?? null,
-            }
-          : undefined,
-      };
-    }),
-  );
+  const { runtimeInfo, disconnected, provider, configuredModelId, runtimeModelId } =
+    useSessionStore(
+      useShallow((state) => {
+        const session = state.sessions[serverId];
+        const current = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+        return {
+          runtimeInfo: current?.runtimeInfo ?? null,
+          disconnected: session?.client?.isConnected === false,
+          provider: current?.provider,
+          configuredModelId: current?.model ?? null,
+          runtimeModelId: current?.runtimeInfo?.model ?? null,
+        };
+      }),
+    );
+  const selection = provider ? { provider, configuredModelId, runtimeModelId } : undefined;
   const orchestrationLines = buildOrchestrationDetailLines(
     readOrchestrationRuntimeInfo(runtimeInfo),
     t,

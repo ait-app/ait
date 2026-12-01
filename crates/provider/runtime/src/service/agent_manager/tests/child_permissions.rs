@@ -219,6 +219,82 @@ async fn unknown_attribution_drains_events_and_waits_for_verified_ready_identity
 }
 
 #[tokio::test]
+async fn observation_loss_preserves_pending_approval_until_the_same_requester_recovers() {
+    for cause in ["health", "requester"] {
+        let (mut manager, registry, client) = setup().await;
+        request(
+            &client,
+            "recoverable",
+            PermissionRequester::Child("native-child-1".into()),
+        );
+        manager.poll().await.unwrap();
+        let current = registry.get("child-1").unwrap().unwrap();
+        assert_eq!(
+            permissions(&manager, &registry, "child-1")[0]["id"],
+            "recoverable"
+        );
+
+        if cause == "health" {
+            let mut unavailable = current.clone();
+            unavailable.observation.as_mut().unwrap().health = ObservationHealth::Unavailable;
+            registry.upsert(&unavailable).unwrap();
+        } else {
+            client
+                .0
+                .lock()
+                .unwrap()
+                .permission_requesters
+                .insert("recoverable".into(), PermissionRequester::Unknown);
+        }
+        manager.poll().await.unwrap();
+        assert_eq!(permissions(&manager, &registry, "child-1"), json!([]));
+        assert!(registry.get("child-1").unwrap().unwrap().requires_attention);
+        {
+            let native = client.0.lock().unwrap();
+            assert_eq!(native.pending_permissions.len(), 1);
+            assert!(native.permission_responses.is_empty());
+        }
+        assert_eq!(
+            manager
+                .child_permission(
+                    "agent-1",
+                    "child-1",
+                    "recoverable",
+                    &json!({"behavior":"allow"})
+                )
+                .await,
+            Err(ErrorCode::InvalidMessage)
+        );
+
+        registry.upsert(&current).unwrap();
+        client.0.lock().unwrap().permission_requesters.insert(
+            "recoverable".into(),
+            PermissionRequester::Child("native-child-1".into()),
+        );
+        manager.poll().await.unwrap();
+        assert_eq!(
+            permissions(&manager, &registry, "child-1")[0]["id"],
+            "recoverable"
+        );
+        manager
+            .child_permission(
+                "agent-1",
+                "child-1",
+                "recoverable",
+                &json!({"behavior":"deny"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(permissions(&manager, &registry, "child-1"), json!([]));
+        assert!(!registry.get("child-1").unwrap().unwrap().requires_attention);
+        assert_eq!(
+            client.0.lock().unwrap().permission_responses,
+            [("recoverable".into(), json!({"behavior":"deny"}))]
+        );
+    }
+}
+
+#[tokio::test]
 async fn expired_requests_and_closed_writers_retract_child_approval_without_resuming() {
     let (mut manager, registry, client) = setup().await;
     request(
