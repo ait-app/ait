@@ -383,7 +383,7 @@ export const workspace = {
         success: "초기화됨",
         confirmTitle: "워크스페이스를 초기화할까요?",
         confirmMessage:
-          "origin의 최신 기본 브랜치를 가져오고 브랜치를 {{branch}}로 복원한 뒤 추적 파일 변경 사항과 로컬 커밋을 삭제합니다. 추적되지 않은 모든 파일과 디렉터리(중첩 저장소 포함)도 삭제합니다. Git에서 무시하는 파일은 유지합니다. origin에 같은 이름의 브랜치가 있으면 강제 푸시로 동일한 커밋으로 초기화합니다.",
+          "origin의 최신 {{base}}을(를) 가져오고 브랜치를 {{branch}}로 복원한 뒤 추적 파일 변경 사항과 로컬 커밋을 삭제합니다. 추적되지 않은 모든 파일과 디렉터리(중첩 저장소 포함)도 삭제합니다. Git에서 무시하는 파일은 유지합니다. origin에 같은 이름의 브랜치가 있으면 강제 푸시로 동일한 커밋으로 초기화합니다.",
         confirm: "초기화",
       },
       mergePr: {
@@ -435,6 +435,14 @@ export const workspace = {
         merge: "병합 커밋",
         rebase: "리베이스",
       },
+      baseBranch: {
+        label: "기준 브랜치",
+        searchPlaceholder: "브랜치 필터...",
+        empty: "브랜치를 찾을 수 없습니다.",
+        loading: "브랜치 불러오는 중...",
+        failedLoad: "브랜치를 불러올 수 없습니다",
+        success: "기준 브랜치를 {{base}}(으)로 설정했습니다",
+      },
       detail: {
         incoming: "받을 커밋 {{count}}개",
         outgoing: "보낼 커밋 {{count}}개",
@@ -478,6 +486,7 @@ export const workspace = {
       },
       toasts: {
         failedRebase: "리베이스 실패",
+        failedSetBase: "기준 브랜치 설정 실패",
         failedCommit: "커밋하지 못했습니다",
         failedPull: "가져오지 못했습니다",
         failedPush: "푸시하지 못했습니다",

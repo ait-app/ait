@@ -387,7 +387,7 @@ export const workspace = {
         success: "Espace de travail réinitialisé",
         confirmTitle: "Réinitialiser l’espace de travail ?",
         confirmMessage:
-          "Récupérer la dernière version de la branche par défaut de origin, restaurer la branche {{branch}} et supprimer les modifications suivies et les commits locaux. Supprimer également tous les fichiers et répertoires non suivis, y compris les dépôts imbriqués ; les fichiers ignorés par Git sont conservés. Si origin possède une branche du même nom, un push forcé la réinitialisera au même commit.",
+          "Récupérer la dernière version de {{base}} depuis origin, restaurer la branche {{branch}} et supprimer les modifications suivies et les commits locaux. Supprimer également tous les fichiers et répertoires non suivis, y compris les dépôts imbriqués ; les fichiers ignorés par Git sont conservés. Si origin possède une branche du même nom, un push forcé la réinitialisera au même commit.",
         confirm: "Réinitialiser",
       },
       mergePr: {
@@ -440,6 +440,14 @@ export const workspace = {
         merge: "Commit de fusion",
         rebase: "Rebaser",
       },
+      baseBranch: {
+        label: "Branche de base",
+        searchPlaceholder: "Filtrer les branches...",
+        empty: "Aucune branche trouvée.",
+        loading: "Chargement des branches...",
+        failedLoad: "Impossible de charger les branches",
+        success: "Branche de base définie sur {{base}}",
+      },
       detail: {
         incoming: "Entrants : {{count}}",
         outgoing: "Sortants : {{count}}",
@@ -483,6 +491,7 @@ export const workspace = {
       },
       toasts: {
         failedRebase: "Échec du rebasage",
+        failedSetBase: "Échec de la définition de la branche de base",
         failedCommit: "Échec de la validation",
         failedPull: "Échec de l'extraction",
         failedPush: "Échec du push",

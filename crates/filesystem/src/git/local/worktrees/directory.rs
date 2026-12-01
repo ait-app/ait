@@ -2,8 +2,9 @@ use domain::workspace::worktrees::DirectoryGit;
 
 use super::{
     LocalManagedWorktrees, READ_TIMEOUT, WRITE_TIMEOUT, WorktreeError, default_branch, git,
-    local_branch_exists, resolve_base, validate_branch, validate_slug,
+    local_branch_exists, record_base, resolve_base, validate_branch, validate_slug,
 };
+use crate::support::checkout_base;
 
 pub(super) fn prepare(cwd: &str, intent: &DirectoryGit) -> Result<(), WorktreeError> {
     let repository = LocalManagedWorktrees::repository(cwd)?;
@@ -37,10 +38,13 @@ pub(super) fn prepare(cwd: &str, intent: &DirectoryGit) -> Result<(), WorktreeEr
             "Working tree has uncommitted changes".to_owned(),
         ));
     }
-    if let Some(base) = base {
+    // The checkout takes the base of the branch it now holds: the one branched off, and the
+    // default branch for an existing branch checked out as it is.
+    let recorded = base.as_deref().and_then(checkout_base::branch_of_ref);
+    if let Some(base) = &base {
         git(
             cwd,
-            &["checkout", "-b", branch, "--no-track", &base],
+            &["checkout", "-b", branch, "--no-track", base],
             WRITE_TIMEOUT,
             &[0],
         )?;
@@ -61,7 +65,7 @@ pub(super) fn prepare(cwd: &str, intent: &DirectoryGit) -> Result<(), WorktreeEr
             return Err(WorktreeError::UnknownBranch(branch.clone()));
         }
     }
-    Ok(())
+    record_base(cwd, recorded)
 }
 
 fn validate_reference(reference: &str) -> Result<(), WorktreeError> {

@@ -25,6 +25,7 @@ fn capabilities_use_only_canonical_checkout_names() {
             "checkout.merge.request",
             "checkout.merge_from_base.request",
             "checkout.reset_workspace.request",
+            "checkout.set_base.request",
             "checkout.pull.request",
             "checkout.rebase.request",
             "checkout.push.request",

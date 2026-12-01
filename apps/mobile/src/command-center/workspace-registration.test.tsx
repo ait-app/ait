@@ -130,6 +130,7 @@ function gitControl(primary: GitControlAction | null): GitControl {
       : null,
     sections: [],
     mergeMethod: null,
+    base: null,
     summary: null,
   };
 }

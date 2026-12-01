@@ -3,6 +3,7 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+mod base;
 mod failures;
 mod file_diff;
 mod highlight;

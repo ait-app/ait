@@ -472,6 +472,59 @@ fn inferred_pull_request_base_prefers_remote_head_and_rejects_using_head_itself(
 }
 
 #[test]
+fn inferred_pull_request_base_prefers_the_recorded_base_over_the_remote_head() {
+    let fixture = Fixture::new("exit 99");
+    run(
+        &fixture.repository,
+        &["update-ref", "refs/remotes/origin/release", "HEAD"],
+    );
+    run(
+        &fixture.repository,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/release",
+        ],
+    );
+    checkout_base::write(&fixture.repository.join(".git"), "develop").unwrap();
+    assert_eq!(
+        resolve_base(&fixture.repository, None, "feature").unwrap(),
+        "release",
+        "a recorded branch that does not exist is not a pull request target"
+    );
+
+    run(&fixture.repository, &["branch", "develop"]);
+    let local_only = resolve_base(&fixture.repository, None, "feature").unwrap_err();
+    assert_eq!(local_only.kind, ForgeFailureKind::Unknown);
+    assert!(
+        local_only
+            .message
+            .contains("Base branch develop is not on origin"),
+        "{}",
+        local_only.message
+    );
+
+    run(
+        &fixture.repository,
+        &["update-ref", "refs/remotes/origin/develop", "HEAD"],
+    );
+    assert_eq!(
+        resolve_base(&fixture.repository, None, "feature").unwrap(),
+        "develop"
+    );
+    assert_eq!(
+        resolve_base(&fixture.repository, None, "develop").unwrap(),
+        "release",
+        "a branch is not its own pull request target"
+    );
+    assert_eq!(
+        resolve_base(&fixture.repository, Some("origin/hotfix"), "feature").unwrap(),
+        "hotfix"
+    );
+    assert!(!fixture.root.path().join("calls").exists());
+}
+
+#[test]
 fn checkout_falls_back_to_pr_view_for_a_missing_head_and_rejects_mismatched_forge_data() {
     use domain::workspace::worktrees::WorktreeChangeRequest;
     let fixture = Fixture::new(

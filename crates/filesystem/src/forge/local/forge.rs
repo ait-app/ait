@@ -23,6 +23,7 @@ use crate::forge::ports::{
     PullRequestTimelineItem, TimelineCommentLocation, TimelineError, TimelineErrorKind,
     TimelineReviewState,
 };
+use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError, StderrTap};
 
 mod gitlab;
@@ -835,6 +836,9 @@ fn resolve_base(
     if let Some(requested) = requested.map(str::trim).filter(|value| !value.is_empty()) {
         return Ok(normalize_branch(requested));
     }
+    if let Some(recorded) = recorded_base(cwd, head)? {
+        return Ok(recorded);
+    }
     if let Some(reference) = origin_default_branch(cwd)? {
         return Ok(reference);
     }
@@ -854,6 +858,40 @@ fn resolve_base(
         ForgeFailureKind::Unknown,
         "Unable to determine base branch for PR",
     ))
+}
+
+/// Base branch recorded for the worktree containing `cwd` that a pull request from `head`
+/// targets. A record naming `head` itself, or a branch that no longer exists, is ignored.
+///
+/// # Errors
+/// Refuses a recorded branch that exists only locally: the forge does not have it, and the
+/// default branch is not the target the user chose.
+fn recorded_base(cwd: &Path, head: &str) -> Result<Option<String>, ForgeRuntimeError> {
+    let git_dir = git_required(cwd, &["rev-parse", "--absolute-git-dir"], READ_TIMEOUT)?;
+    let Some(base) = checkout_base::read(Path::new(&git_dir))
+        .map_err(|error| forge_error(ForgeFailureKind::Unknown, error.to_string()))?
+        .filter(|base| base != head)
+    else {
+        return Ok(None);
+    };
+    let exists = |reference: String| {
+        git_optional(
+            cwd,
+            &["rev-parse", "--verify", "--quiet", &reference],
+            READ_TIMEOUT,
+        )
+        .map(|revision| revision.is_some())
+    };
+    if exists(format!("refs/remotes/origin/{base}"))? {
+        return Ok(Some(base));
+    }
+    if exists(format!("refs/heads/{base}"))? {
+        return Err(forge_error(
+            ForgeFailureKind::Unknown,
+            format!("Base branch {base} is not on origin; push it or choose another base branch"),
+        ));
+    }
+    Ok(None)
 }
 
 fn origin_default_branch(cwd: &Path) -> Result<Option<String>, ForgeRuntimeError> {

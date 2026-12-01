@@ -382,7 +382,7 @@ export const workspace = {
         success: "Workspace reset",
         confirmTitle: "Reset workspace?",
         confirmMessage:
-          "Fetch the latest default branch from origin, restore branch {{branch}}, and discard tracked changes and local commits in this workspace. Delete all untracked files and directories, including nested repositories; Git-ignored files are kept. If origin has a branch with the same name, force-push it to the same commit.",
+          "Fetch the latest {{base}} from origin, restore branch {{branch}}, and discard tracked changes and local commits in this workspace. Delete all untracked files and directories, including nested repositories; Git-ignored files are kept. If origin has a branch with the same name, force-push it to the same commit.",
         confirm: "Reset workspace",
       },
       mergePr: {
@@ -434,6 +434,14 @@ export const workspace = {
         merge: "Merge commit",
         rebase: "Rebase",
       },
+      baseBranch: {
+        label: "Base branch",
+        searchPlaceholder: "Filter branches...",
+        empty: "No branches found.",
+        loading: "Loading branches...",
+        failedLoad: "Couldn't load branches",
+        success: "Base branch set to {{base}}",
+      },
       detail: {
         incoming: "{{count}} incoming",
         outgoing: "{{count}} outgoing",
@@ -477,6 +485,7 @@ export const workspace = {
       },
       toasts: {
         failedRebase: "Failed to rebase",
+        failedSetBase: "Failed to set base branch",
         failedCommit: "Failed to commit",
         failedPull: "Failed to pull",
         failedPush: "Failed to push",

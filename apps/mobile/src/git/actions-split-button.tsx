@@ -20,6 +20,7 @@ import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import type {
   GitControl,
   GitControlAction,
+  GitControlBase,
   GitControlMergeMethod,
   GitControlPrimary,
   GitControlSection,
@@ -28,9 +29,11 @@ import type {
 import type { CheckoutPrMergeMethod } from "@ait/protocol/messages";
 import { useGitActionRunner } from "@/git/use-actions";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
+import { BaseBranchPage } from "@/git/base-branch-page";
 import { buttonControlHeight, HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
 
 const MERGE_METHOD_PAGE_ID = "git-merge-method";
+const BASE_BRANCH_PAGE_ID = "git-base-branch";
 const PANEL_MIN_WIDTH = 260;
 
 const ThemedGitBranch = withUnistyles(GitBranch);
@@ -50,7 +53,7 @@ export function GitActionsSplitButton({ control, menuOnly = false }: GitActionsS
   const { t } = useTranslation();
   const runGitAction = useGitActionRunner();
   const [open, setOpen] = useState(false);
-  const pages = useMergeMethodPages(control.mergeMethod);
+  const pages = useGitControlPages(control.mergeMethod, control.base);
   const { primary } = control;
 
   const handlePrimaryPress = useCallback(() => {
@@ -200,9 +203,10 @@ function GitControlPanel({
   return (
     <>
       {control.summary ? <GitControlSummaryRows summary={control.summary} /> : null}
+      {control.base ? <BaseBranchTrigger base={control.base} /> : null}
       {control.sections.map((section, index) => (
         <Fragment key={section.id}>
-          {control.summary || index > 0 ? <DropdownMenuSeparator /> : null}
+          {control.summary || control.base || index > 0 ? <DropdownMenuSeparator /> : null}
           <GitControlSectionRows
             section={section}
             mergeMethod={section.id === "pull-request" ? control.mergeMethod : null}
@@ -309,22 +313,43 @@ function MergeMethodTrigger({ mergeMethod }: { mergeMethod: GitControlMergeMetho
   );
 }
 
-function useMergeMethodPages(
-  mergeMethod: GitControlMergeMethod | null,
-): readonly MenuPageDefinition[] | undefined {
-  return useMemo(
-    () =>
-      mergeMethod
-        ? [
-            {
-              id: MERGE_METHOD_PAGE_ID,
-              title: mergeMethod.label,
-              content: <MergeMethodPage mergeMethod={mergeMethod} />,
-            },
-          ]
-        : undefined,
-    [mergeMethod],
+function BaseBranchTrigger({ base }: { base: GitControlBase }) {
+  return (
+    <DropdownMenuSubTrigger
+      id={BASE_BRANCH_PAGE_ID}
+      value={base.selected ?? undefined}
+      leading={GIT_ACTION_ICONS.baseBranch}
+      testID="changes-base-branch-trigger"
+    >
+      {base.label}
+    </DropdownMenuSubTrigger>
   );
+}
+
+function useGitControlPages(
+  mergeMethod: GitControlMergeMethod | null,
+  base: GitControlBase | null,
+): readonly MenuPageDefinition[] | undefined {
+  return useMemo(() => {
+    const pages: MenuPageDefinition[] = [];
+    if (mergeMethod) {
+      pages.push({
+        id: MERGE_METHOD_PAGE_ID,
+        title: mergeMethod.label,
+        content: <MergeMethodPage mergeMethod={mergeMethod} />,
+      });
+    }
+    if (base) {
+      pages.push({
+        id: BASE_BRANCH_PAGE_ID,
+        title: base.label,
+        // A page you type into is not one the pointer opens or dismisses on its own.
+        hoverIntent: false,
+        content: <BaseBranchPage base={base} />,
+      });
+    }
+    return pages.length > 0 ? pages : undefined;
+  }, [base, mergeMethod]);
 }
 
 function MergeMethodPage({ mergeMethod }: { mergeMethod: GitControlMergeMethod }): ReactElement {

@@ -2,7 +2,8 @@
 //!
 //! One refresh runs about seven Git commands: `rev-parse` for the checkout layout, a porcelain v2
 //! `status` for HEAD, branch, upstream counts, dirtiness and untracked paths, `remote -v`,
-//! `for-each-ref` for default-branch facts, then the base comparison and `diff --numstat`.
+//! `for-each-ref` for default-branch facts, then the base comparison and `diff --numstat`. The
+//! recorded base branch is a file read in the layout's Git directory, not a command.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -13,7 +14,7 @@ use domain::workspace::runtime::{WorkspaceDiffStat, WorkspaceGitSnapshot};
 
 use super::{
     CheckoutFailureKind, CheckoutRuntime, CheckoutRuntimeError, DIFF_OUTPUT_LIMIT, LocalCheckout,
-    OUTPUT_EXCEEDED, SMALL_OUTPUT_LIMIT, canonical_git_path, checkout_error, compare_refs,
+    OUTPUT_EXCEEDED, SMALL_OUTPUT_LIMIT, base, canonical_git_path, checkout_error, compare_refs,
     comparison_base_with, default_branch_from, diff_head, expanded_directory, git_optional,
     git_required, main_repo_root, path_text, ref_exists, run_git, validate_relative_path,
 };
@@ -28,6 +29,8 @@ pub(crate) struct GitSummary {
     pub(crate) git: Option<WorkspaceGitSnapshot>,
     /// Current commit, absent for an unborn checkout.
     pub(crate) head: Option<String>,
+    /// Branch the counts are measured against, as checkout status reports it.
+    pub(crate) base_ref: Option<String>,
     /// Git directories whose changes can alter these facts, absent for a non-Git directory.
     pub(crate) git_dirs: Option<GitDirs>,
 }
@@ -61,13 +64,21 @@ impl LocalCheckout {
             return self.oversized_summary(&cwd, git_dirs);
         };
         let remote_url = preferred_remote_url(&cwd)?;
-        let refs = RefFacts::read(&cwd, status.branch.as_deref())?;
-        let origin_head = refs.origin_head(&cwd, &git_dirs.common_dir)?;
-        let base_ref = default_branch_from(
-            origin_head.as_deref(),
-            status.branch.as_deref(),
-            |reference| refs.contains(reference),
-        );
+        let recorded_base = base::unverified_in(&git_dirs.git_dir)?;
+        let refs = RefFacts::read(&cwd, status.branch.as_deref(), recorded_base.as_deref())?;
+        // As in the full status read, a record whose branch is gone is ignored.
+        let recorded_base = recorded_base.filter(|base| {
+            refs.contains(&format!("refs/remotes/origin/{base}"))
+                || refs.contains(&format!("refs/heads/{base}"))
+        });
+        let base_ref = match recorded_base {
+            Some(base) => Some(base),
+            None => default_branch_from(
+                refs.origin_head(&cwd, &git_dirs.common_dir)?.as_deref(),
+                status.branch.as_deref(),
+                |reference| refs.contains(reference),
+            ),
+        };
         let (ahead_behind, comparison) = match &status.head {
             Some(head) => {
                 let compared = compare_base(&cwd, &refs, base_ref.as_deref(), &status)?;
@@ -98,6 +109,7 @@ impl LocalCheckout {
                 diff_stat: diff_stat.filter(|stat| stat.additions != 0 || stat.deletions != 0),
             }),
             head: status.head,
+            base_ref,
             git_dirs: Some(git_dirs),
         })
     }
@@ -125,6 +137,7 @@ impl LocalCheckout {
                 diff_stat: None,
             }),
             head,
+            base_ref: status.base_ref,
             git_dirs: Some(git_dirs),
         })
     }
@@ -259,7 +272,7 @@ fn preferred_remote_url(cwd: &Path) -> Result<Option<String>, CheckoutRuntimeErr
         .map(str::to_owned))
 }
 
-/// Default-branch references read with one `for-each-ref`; other names fall back to Git.
+/// Default-branch and base references read with one `for-each-ref`; other names fall back to Git.
 #[derive(Debug)]
 struct RefFacts {
     queried: Vec<String>,
@@ -268,7 +281,13 @@ struct RefFacts {
 }
 
 impl RefFacts {
-    fn read(cwd: &Path, branch: Option<&str>) -> Result<Self, CheckoutRuntimeError> {
+    /// Query the default-branch references, the `origin` tracking ref of `branch`, and both
+    /// refs a recorded `base` can exist as.
+    fn read(
+        cwd: &Path,
+        branch: Option<&str>,
+        base: Option<&str>,
+    ) -> Result<Self, CheckoutRuntimeError> {
         let mut queried: Vec<String> = [
             ORIGIN_HEAD,
             "refs/heads/main",
@@ -279,6 +298,12 @@ impl RefFacts {
         .map(str::to_owned)
         .into();
         queried.extend(branch.map(|branch| format!("refs/remotes/origin/{branch}")));
+        queried.extend(base.into_iter().flat_map(|base| {
+            [
+                format!("refs/remotes/origin/{base}"),
+                format!("refs/heads/{base}"),
+            ]
+        }));
         let mut arguments = vec!["for-each-ref", "--format=%(refname)%09%(symref:short)"];
         arguments.extend(queried.iter().map(String::as_str));
         let listing = git_required(cwd, &arguments, SMALL_OUTPUT_LIMIT)?;

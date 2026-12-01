@@ -152,6 +152,7 @@ export function serverInfo(
     workspaceTerminals: has("terminal.list.request"),
     checkoutForgeSetAutoMerge: has("checkout.forge.set_auto_merge.request"),
     checkoutRebase: has("checkout.rebase.request"),
+    checkoutSetBase: has("checkout.set_base.request"),
     // Keep the legacy GitHub flags populated for clients that still select the
     // GitHub-specific RPCs while the forge-neutral aliases roll out.
     checkoutGithubSetAutoMerge: has("checkout.github.set_auto_merge.request"),

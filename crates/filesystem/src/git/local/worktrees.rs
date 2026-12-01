@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
 use domain::workspace::provisioning::{LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME};
+use domain::workspace::records::PersistedWorkspaceRecord;
 use sha2::{Digest, Sha256};
 
 use domain::workspace::worktrees::{
@@ -22,6 +23,7 @@ use model::workspace::worktrees::{
     ChangeRequestResolver, ManagedWorktrees, WorkspaceRecoveryRuntime,
 };
 
+use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError};
 
 const OUTPUT_LIMIT: u64 = 64 * 1024;
@@ -80,7 +82,55 @@ impl LocalManagedWorktrees {
         self.root.join(repository_hash(repo_root))
     }
 
-    fn normalize_owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {
+    /// Record, for every active managed worktree in `workspaces` that has no base branch of
+    /// its own yet, the base the workspace registry saved for it. Worktrees created before
+    /// bases were recorded, and ones whose record was lost, take their base this way.
+    ///
+    /// The worktree's Git directory is read from its `.git` pointer, so a worktree that needs
+    /// nothing costs a few small file reads. Git runs only to confirm that a bare name saved
+    /// by an older server is a branch. A workspace without a usable saved base, outside the
+    /// managed root, or whose worktree is missing is skipped.
+    ///
+    /// # Returns
+    /// The number of worktrees that took a base.
+    #[must_use]
+    pub fn adopt_saved_bases(&self, workspaces: &[PersistedWorkspaceRecord]) -> usize {
+        workspaces
+            .iter()
+            .filter(|workspace| self.adopt_saved_base(workspace))
+            .count()
+    }
+
+    fn adopt_saved_base(&self, workspace: &PersistedWorkspaceRecord) -> bool {
+        if workspace.is_archived() || !workspace.is_paseo_owned_worktree {
+            return false;
+        }
+        let (Some(root), Some(saved)) = (&workspace.worktree_root, &workspace.base_branch) else {
+            return false;
+        };
+        // A workspace that checked out an existing branch saved that branch itself.
+        let Some(base) = checkout_base::saved_branch(saved).filter(|base| {
+            *base != workspace.display_name && Some(*base) != workspace.branch.as_deref()
+        }) else {
+            return false;
+        };
+        let Ok(root) = self.owned_root(root) else {
+            return false;
+        };
+        let Some(git_dir) = linked_git_dir(&root) else {
+            return false;
+        };
+        if !matches!(checkout_base::read(&git_dir), Ok(None)) {
+            return false;
+        }
+        // A full reference was a branch when it was saved. A bare name from an older server
+        // can also be a tag, an abbreviated commit or another remote's branch.
+        (saved.starts_with("refs/") || branch_exists(&root, base))
+            && checkout_base::write(&git_dir, base).is_ok()
+    }
+
+    /// Managed worktree root containing `path`: `<root>/<repository-hash>/<slug>`.
+    fn owned_root(&self, path: &str) -> Result<PathBuf, WorktreeError> {
         let base = normalized_absolute(&self.root)?;
         let target = normalized_absolute(Path::new(path))?;
         let relative = target
@@ -93,7 +143,11 @@ impl LocalManagedWorktrees {
         let Some(Component::Normal(slug)) = components.next() else {
             return Err(WorktreeError::NotAllowed);
         };
-        let worktree_path = base.join(project).join(slug);
+        Ok(base.join(project).join(slug))
+    }
+
+    fn normalize_owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {
+        let worktree_path = self.owned_root(path)?;
         let repo_root = infer_repo_root(&worktree_path).and_then(|path| path_text(&path).ok());
         Ok(OwnedWorktree {
             path: path_text(&worktree_path)?,
@@ -179,6 +233,9 @@ impl ManagedWorktrees for LocalManagedWorktrees {
                 )));
             }
             seed_config(&repository.source_cwd, &workspace_cwd)?;
+            if let Some(base) = &plan.base_branch {
+                record_base(&worktree_path, Some(base))?;
+            }
             if let WorktreeCreateMode::ChangeRequest(target) = &input.mode {
                 change_request::configure(&worktree_path, &plan.branch_name, target)?;
             }
@@ -189,6 +246,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
                 worktree_path: path_text(&worktree_path)?,
                 branch_name: plan.branch_name,
                 comparison_base_ref: plan.comparison_base_ref,
+                base_branch: plan.base_branch,
                 remote_url: repository.remote_url,
             })
         })();
@@ -350,7 +408,58 @@ struct Repository {
 struct CreatePlan {
     branch_name: String,
     comparison_base_ref: Option<String>,
+    /// Branch recorded as the new worktree's base; `None` leaves it on the default branch.
+    base_branch: Option<String>,
     arguments: Vec<String>,
+}
+
+/// Private Git directory of the linked worktree at `root`, read from its `.git` pointer file
+/// without starting Git. `None` when `root` is not a linked worktree with a Git directory.
+///
+/// The directory must point back at this worktree, as Git's `gitdir` file in it does: a
+/// rewritten `.git` cannot lead a write anywhere else.
+fn linked_git_dir(root: &Path) -> Option<PathBuf> {
+    let pointer_path = root.join(".git");
+    let pointer = checkout_base::regular_file_text(&pointer_path, OUTPUT_LIMIT).ok()??;
+    // A relative pointer is relative to the worktree root; joining keeps an absolute one.
+    let git_dir = root.join(pointer.strip_prefix("gitdir:")?.trim());
+    let back = checkout_base::regular_file_text(&git_dir.join("gitdir"), OUTPUT_LIMIT).ok()??;
+    let back = git_dir.join(back.trim()).canonicalize().ok()?;
+    (back == pointer_path.canonicalize().ok()?).then_some(git_dir)
+}
+
+/// Whether `name` is a local branch or an `origin` branch of the repository at `cwd`.
+fn branch_exists(cwd: &Path, name: &str) -> bool {
+    [
+        format!("refs/heads/{name}"),
+        format!("refs/remotes/origin/{name}"),
+    ]
+    .iter()
+    .any(|reference| {
+        git(
+            cwd,
+            &["show-ref", "--verify", "--quiet", reference],
+            READ_TIMEOUT,
+            &[0],
+        )
+        .is_ok()
+    })
+}
+
+/// `branch` as a base to record, or `None` when the record cannot hold its name.
+fn recordable_base(branch: &str) -> Option<String> {
+    checkout_base::is_branch_name(branch).then(|| branch.to_owned())
+}
+
+/// Record `base` in the private Git directory of the checkout at `checkout`; `None` removes
+/// the record, so the checkout compares with the default branch.
+fn record_base(checkout: &Path, base: Option<&str>) -> Result<(), WorktreeError> {
+    let git_dir = git_path(checkout, &["rev-parse", "--absolute-git-dir"])?;
+    match base {
+        Some(base) => checkout_base::write(&git_dir, base),
+        None => checkout_base::clear(&git_dir),
+    }
+    .map_err(|error| WorktreeError::Io(error.to_string()))
 }
 
 fn create_plan(
@@ -387,6 +496,7 @@ fn create_plan(
             let actual_branch = unique_branch(repo_root, candidate);
             Ok(CreatePlan {
                 branch_name: actual_branch.clone(),
+                base_branch: checkout_base::branch_of_ref(&resolved_base).map(str::to_owned),
                 comparison_base_ref: Some(resolved_base),
                 arguments: vec![
                     "-b".to_owned(),
@@ -404,6 +514,7 @@ fn create_plan(
                 return Ok(CreatePlan {
                     branch_name: actual_branch.clone(),
                     comparison_base_ref: Some(branch_name.clone()),
+                    base_branch: recordable_base(branch_name),
                     arguments: vec![
                         "-b".to_owned(),
                         actual_branch,
@@ -412,9 +523,11 @@ fn create_plan(
                     ],
                 });
             }
+            // An existing branch checked out as it is keeps comparing with the default branch.
             Ok(CreatePlan {
                 branch_name: branch_name.clone(),
                 comparison_base_ref: Some(branch_name.clone()),
+                base_branch: None,
                 arguments: vec![branch_name.clone()],
             })
         }
@@ -427,11 +540,19 @@ fn create_plan(
             if branch_checked_out(repo_root, branch_name)? {
                 return Err(WorktreeError::BranchAlreadyCheckedOut(branch_name.clone()));
             }
+            let comparison_base_ref = base_ref
+                .as_deref()
+                .and_then(|base_ref| resolve_base(repo_root, base_ref).ok());
             Ok(CreatePlan {
                 branch_name: branch_name.clone(),
-                comparison_base_ref: base_ref
+                // A workspace that checked out an existing branch saved that branch as its
+                // comparison base; it has no base of its own to record.
+                base_branch: comparison_base_ref
                     .as_deref()
-                    .and_then(|base_ref| resolve_base(repo_root, base_ref).ok()),
+                    .and_then(checkout_base::branch_of_ref)
+                    .filter(|base| base != branch_name)
+                    .map(str::to_owned),
+                comparison_base_ref,
                 arguments: vec![branch_name.clone()],
             })
         }

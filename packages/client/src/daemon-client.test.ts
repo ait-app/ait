@@ -4817,6 +4817,60 @@ test("requests checkout pull via RPC", async () => {
   });
 });
 
+test("records a checkout base branch via RPC", async () => {
+  const logger = createMockLogger();
+  const mock = createMockTransport();
+
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger,
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+
+  const connectPromise = client.connect();
+  mock.triggerOpen();
+  await connectPromise;
+
+  const promise = client.checkoutSetBase("/tmp/project", "develop", "wks_1", "req-set-base");
+
+  expect(mock.sent).toHaveLength(1);
+  const request = parseSentFrame(mock.sent[0]);
+  expect(request.type).toBe("checkout.set_base.request");
+  expect(request.cwd).toBe("/tmp/project");
+  expect(request.baseRef).toBe("develop");
+  expect(request.workspaceId).toBe("wks_1");
+  expect(request.requestId).toBe("req-set-base");
+
+  mock.triggerMessage(
+    JSON.stringify({
+      type: "session",
+      message: {
+        type: "checkout.set_base.response",
+        payload: {
+          cwd: "/tmp/project",
+          requestId: "req-set-base",
+          success: true,
+          error: null,
+        },
+      },
+    }),
+  );
+
+  await expect(promise).resolves.toEqual({
+    cwd: "/tmp/project",
+    requestId: "req-set-base",
+    success: true,
+    error: null,
+  });
+
+  // A checkout that is not a workspace sends no workspace identity.
+  void client.checkoutSetBase("/tmp/project", "develop", null, "req-plain").catch(() => undefined);
+  expect("workspaceId" in parseSentFrame(mock.sent[1])).toBe(false);
+});
+
 test("requests checkout rebase via RPC", async () => {
   const logger = createMockLogger();
   const mock = createMockTransport();

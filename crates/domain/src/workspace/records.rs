@@ -119,7 +119,8 @@ pub struct PersistedWorkspaceRecord {
     /// Exact backing checkout/worktree root, retained after deletion.
     #[serde(default)]
     pub worktree_root: Option<String>,
-    /// Creation-time comparison base, retained on reconciliation and restore.
+    /// Base branch recorded at creation, else the creation-time comparison base; retained on
+    /// reconciliation and restore.
     #[serde(default)]
     pub base_branch: Option<String>,
     /// Original Paseo field spelling is retained for serialized compatibility.

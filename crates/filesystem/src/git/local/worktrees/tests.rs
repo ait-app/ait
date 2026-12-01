@@ -2,6 +2,7 @@ use std::process::Command;
 
 use super::*;
 
+mod base;
 #[cfg(unix)]
 mod change_request;
 mod directory;
@@ -374,6 +375,12 @@ fn branch(root: &Path) -> String {
         .expect("UTF-8 branch")
         .trim()
         .to_owned()
+}
+
+/// Base branch recorded for the checkout at `checkout`.
+fn recorded_base(checkout: &Path) -> Option<String> {
+    let git_dir = git_path(checkout, &["rev-parse", "--absolute-git-dir"]).expect("git dir");
+    checkout_base::read(&git_dir).expect("read recorded base")
 }
 
 fn path(path: &Path) -> String {

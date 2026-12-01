@@ -409,3 +409,34 @@ fn workspace_runtime_reports_git_status_changes_after_the_first_read() {
     });
     assert_eq!(reported(&source, &changes), local_change);
 }
+
+#[test]
+fn workspace_runtime_reports_a_base_branch_change_that_leaves_the_counts_alone() {
+    use crate::git::ports::checkout::CheckoutRuntime;
+
+    let root = tempfile::tempdir().unwrap();
+    let repo = repository(root.path());
+    git(&repo, &["branch", "other", "main"]);
+    let checkout = LocalCheckout::new(root.path().join("managed"));
+    let changes = CheckoutChanges::default();
+    let source = LocalWorkspaceRuntime::new(checkout.clone(), LocalForge::new())
+        .with_checkout_changes(changes.clone());
+    let cwd = repo.to_str().unwrap();
+    wait_for(&source, &repo, |snapshot| snapshot.git.is_some());
+    assert!(reported(&source, &changes).is_empty());
+
+    checkout.set_base(cwd, "other").unwrap();
+    age_git_read(&source, &repo);
+    source.snapshot(cwd);
+    assert_eq!(
+        reported(&source, &changes),
+        BTreeMap::from([(cwd.to_owned(), None)])
+    );
+
+    age_git_read(&source, &repo);
+    source.snapshot(cwd);
+    assert!(
+        reported(&source, &changes).is_empty(),
+        "an unchanged base is not a change"
+    );
+}

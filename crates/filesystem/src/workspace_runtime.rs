@@ -96,6 +96,9 @@ struct Entry {
     requested: String,
     value: WorkspaceRuntimeSnapshot,
     head: Option<String>,
+    /// Base branch of the latest Git read. Checkout status reports it, the published Git facts
+    /// do not.
+    base_ref: Option<String>,
     /// The latest successful pull request read without its volatile fields, which later reads
     /// are compared with to report a checkout change. The published Forge facts leave out
     /// fields of it that clients of the checkout status show.
@@ -281,6 +284,7 @@ impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
             requested: requested.to_owned(),
             value: WorkspaceRuntimeSnapshot::default(),
             head: None,
+            base_ref: None,
             pull_request: None,
             forge_seen: false,
             git_read: ReadState::default(),

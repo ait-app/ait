@@ -14,6 +14,7 @@ paths:
 
 - 关系：扩展 [ADR-069](adr-069-background-git-fetch.md) 第 4 条的推送来源与负载；
   [ADR-217](adr-217-event-driven-workspace-runtime.md) 的缓存读取规则不变，只增加一个变化报告出口。
+- 后续修订：[ADR-330](adr-330-workspace-base-branch-record.md) 把基础分支的变化加入第 2 条的报告条件。
 
 ## 背景
 

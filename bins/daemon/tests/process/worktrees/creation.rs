@@ -188,3 +188,63 @@ async fn unified_worktree_creation_supports_project_only_checkout_and_reports_er
     assert_eq!(listed["result"]["worktrees"].as_array().unwrap().len(), 1);
     terminate(&mut process).await;
 }
+
+#[tokio::test]
+async fn a_chosen_base_branch_is_saved_with_the_workspace_and_readopted_after_restart() {
+    const BASE_METHODS: &[&str] = &[
+        "workspace.create.request",
+        "checkout.status.get.request",
+        "checkout.set_base.request",
+    ];
+    let root = tempfile::tempdir().unwrap();
+    let repository = root.path().join("repo");
+    create_repository(&repository);
+    run(&repository, &["branch", "develop"]);
+    let state = root.path().join("server");
+    let log = root.path().join("server.log");
+    let mut process = start(&state, &log);
+    let address = ready(&mut process, &log).await;
+    let mut client = connect(&address, BASE_METHODS).await;
+    let created = call(
+        &mut client,
+        "workspace.create.request",
+        json!({"source":{"kind":"worktree", "cwd":repository, "worktreeSlug":"based",
+            "baseBranch":"main"}}),
+    )
+    .await;
+    let workspace = &created["result"]["workspace"];
+    let workspace_id = workspace["id"].as_str().expect("workspace id").to_owned();
+    let cwd = PathBuf::from(workspace["workspaceDirectory"].as_str().unwrap());
+    let base_ref = async |client: &mut Socket| {
+        call(client, "checkout.status.get.request", json!({"cwd":cwd})).await["result"]["baseRef"]
+            .clone()
+    };
+    assert_eq!(base_ref(&mut client).await, "main");
+
+    let set = call(
+        &mut client,
+        "checkout.set_base.request",
+        json!({"cwd":cwd, "baseRef":"develop", "workspaceId":workspace_id}),
+    )
+    .await;
+    assert_eq!(set["result"]["success"], true, "{set}");
+    assert_eq!(base_ref(&mut client).await, "develop");
+    terminate(&mut process).await;
+
+    // The worktree loses its own record, as one created by an older server never had it.
+    let git_dir = Command::new("git")
+        .args(["rev-parse", "--absolute-git-dir"])
+        .current_dir(&cwd)
+        .output()
+        .unwrap();
+    let record = PathBuf::from(String::from_utf8(git_dir.stdout).unwrap().trim()).join("ait-base");
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), "develop\n");
+    std::fs::remove_file(&record).unwrap();
+
+    let mut process = start(&state, &log);
+    let address = ready(&mut process, &log).await;
+    let mut client = connect(&address, BASE_METHODS).await;
+    assert_eq!(base_ref(&mut client).await, "develop");
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), "develop\n");
+    terminate(&mut process).await;
+}

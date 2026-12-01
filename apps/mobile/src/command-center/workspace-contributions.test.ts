@@ -30,6 +30,7 @@ function gitControl(
     primary,
     sections: actions.length > 0 ? [{ id: "sync", label: "Sync", actions }] : [],
     mergeMethod: null,
+    base: null,
     summary: null,
   };
 }

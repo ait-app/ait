@@ -2,7 +2,7 @@
 import React, { type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GitControl, GitControlAction, GitControlPrimary } from "./control";
+import type { GitControl, GitControlAction, GitControlBase, GitControlPrimary } from "./control";
 import "@/i18n/i18next";
 import { GitActionsSplitButton } from "./actions-split-button";
 
@@ -89,6 +89,14 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuSeparator: () => <hr />,
 }));
 
+vi.mock("@/git/base-branch-page", () => ({
+  BaseBranchPage: ({ base }: { base: GitControlBase }) => (
+    <button data-testid="base-branch-page-pick" onClick={() => base.onSelect("develop")}>
+      {base.selected}
+    </button>
+  ),
+}));
+
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => {
   cleanup();
@@ -127,6 +135,7 @@ function control(overrides: Partial<GitControl> = {}): GitControl {
     primary: { kind: "state", state: "up-to-date", label: "Up to date", tone: "neutral" },
     sections: [],
     mergeMethod: null,
+    base: null,
     summary: { branch: "feature", base: "main", facts: ["2 ahead", "Clean"] },
     ...overrides,
   };
@@ -271,6 +280,48 @@ describe("GitActionsSplitButton", () => {
       "Sync",
     ]);
     expect(screen.getByTestId("changes-menu-push")).toBeTruthy();
+  });
+
+  it("offers the base branch under the summary and hands the pick to the control", () => {
+    const onSelect = vi.fn();
+    render(
+      <GitActionsSplitButton
+        control={control({
+          sections: [{ id: "sync", label: "Sync", actions: [action("push", "Push")] }],
+          base: {
+            label: "Base branch",
+            selected: "main",
+            serverId: "server-1",
+            cwd: "/repo",
+            onSelect,
+          },
+        })}
+      />,
+    );
+    const menu = screen.getByTestId("changes-primary-cta-menu");
+    const trigger = within(menu).getByTestId("changes-base-branch-trigger");
+    expect(trigger.textContent).toBe("Base branch main");
+    expect(
+      within(menu).getByTestId("changes-git-summary-facts").compareDocumentPosition(trigger) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      trigger.compareDocumentPosition(within(menu).getAllByTestId("menu-label")[0]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(screen.getByTestId("page-git-base-branch")).getByTestId("base-branch-page-pick"),
+    );
+
+    expect(onSelect).toHaveBeenCalledWith("develop");
+  });
+
+  it("has no base branch row when the host cannot record one", () => {
+    render(<GitActionsSplitButton control={control()} />);
+
+    expect(screen.queryByTestId("changes-base-branch-trigger")).toBeNull();
+    expect(screen.queryByTestId("page-git-base-branch")).toBeNull();
   });
 
   it("shows the branch summary and its facts at the top of the panel", () => {

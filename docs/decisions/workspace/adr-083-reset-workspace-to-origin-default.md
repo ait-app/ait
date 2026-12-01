@@ -13,6 +13,8 @@ paths:
 
 - 关联：ADR-069、ADR-072
 - 修订：2026-10-19，重置同时清理未跟踪文件和目录。
+- 后续修订：[ADR-330](adr-330-workspace-base-branch-record.md) 让有基础分支记录的 worktree 重置到该分支，
+  没有记录时仍是 origin 的默认分支。
 
 ## 背景
 

@@ -565,6 +565,19 @@ pub(crate) struct CheckoutMergeFromBaseRequest {
     pub(crate) require_clean_target: Option<bool>,
 }
 
+/// Request to record the base branch of a checkout's worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CheckoutSetBaseRequest {
+    /// Directory inside the checkout.
+    pub(crate) cwd: String,
+    /// Local or origin branch, by name or by reference.
+    pub(crate) base_ref: String,
+    /// Workspace registered at `cwd` whose record also takes the base.
+    #[serde(default)]
+    pub(crate) workspace_id: Option<String>,
+}
+
 /// Managed-workspace reset request.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]

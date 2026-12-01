@@ -698,3 +698,81 @@ fn reset_workspace_preserves_branch_and_head_when_remote_lookup_fails() {
         "keep\n"
     );
 }
+
+/// Publish `develop` on origin from the fixture's writer clone and return its tip.
+fn publish_develop(fixture: &ResetFixture, content: &str) -> String {
+    let writer = fixture.repository.temp.path().join("writer");
+    git(&writer, &["checkout", "-B", "develop"]);
+    std::fs::write(writer.join("tracked.txt"), content).unwrap();
+    git(&writer, &["commit", "-am", "develop change"]);
+    git(&writer, &["push", "origin", "develop"]);
+    git_output(&writer, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn reset_workspace_lands_on_the_recorded_base_branch() {
+    for (workspace_branch, initial_branch_exists) in
+        [("renamed-workspace", false), ("initial-workspace", true)]
+    {
+        let fixture = ResetFixture::new("main", workspace_branch, initial_branch_exists);
+        let cwd = fixture.linked.to_str().unwrap();
+        publish_develop(&fixture, "first develop\n");
+        git(&fixture.linked, &["fetch", "origin"]);
+        fixture.runtime.set_base(cwd, "develop").unwrap();
+        // The reset fetches the base itself, so a stale tracking ref does not decide the result.
+        let latest_develop = publish_develop(&fixture, "latest develop\n");
+
+        fixture
+            .runtime
+            .reset_workspace(cwd, "initial-workspace")
+            .unwrap();
+
+        assert_eq!(
+            git_output(&fixture.linked, &["branch", "--show-current"]),
+            "initial-workspace"
+        );
+        assert_eq!(
+            git_output(&fixture.linked, &["rev-parse", "HEAD"]),
+            latest_develop
+        );
+        assert_eq!(
+            std::fs::read_to_string(fixture.linked.join("tracked.txt")).unwrap(),
+            "latest develop\n"
+        );
+        assert_eq!(
+            fixture.runtime.status(cwd).unwrap().base_ref.as_deref(),
+            Some("develop")
+        );
+    }
+}
+
+#[test]
+fn reset_workspace_refuses_a_recorded_base_that_origin_lacks() {
+    let fixture = ResetFixture::new("main", "initial-workspace", true);
+    let cwd = fixture.linked.to_str().unwrap();
+    git(&fixture.linked, &["branch", "local-only", "main"]);
+    fixture.runtime.set_base(cwd, "local-only").unwrap();
+
+    let error = fixture
+        .runtime
+        .reset_workspace(cwd, "initial-workspace")
+        .unwrap_err();
+
+    assert_eq!(error.kind, CheckoutFailureKind::Unknown);
+    assert!(
+        error
+            .message
+            .contains("Base branch local-only was not found on origin"),
+        "{}",
+        error.message
+    );
+    assert_eq!(
+        git_output(&fixture.linked, &["rev-parse", "HEAD"]),
+        fixture.local_commit
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.linked.join("tracked.txt")).unwrap(),
+        "dirty changes\n"
+    );
+    assert!(fixture.linked.join("untracked.txt").exists());
+}

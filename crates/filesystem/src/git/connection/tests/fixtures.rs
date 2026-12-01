@@ -242,6 +242,10 @@ impl CheckoutRuntime for GatedCheckout {
         unreachable!("these observation tests only read diffs")
     }
 
+    fn set_base(&self, _cwd: &str, _base_ref: &str) -> Result<String, CheckoutRuntimeError> {
+        unreachable!("these observation tests only read diffs")
+    }
+
     fn rebase(&self, _cwd: &str) -> Result<(), CheckoutRuntimeError> {
         unreachable!("these observation tests only read diffs")
     }

@@ -17,6 +17,7 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
         requested: cwd.to_string_lossy().into_owned(),
         value: WorkspaceRuntimeSnapshot::default(),
         head: None,
+        base_ref: None,
         pull_request: None,
         forge_seen: false,
         git_read: ReadState {
@@ -68,6 +69,7 @@ fn idle_entry() -> Entry {
         requested: REQUESTED.to_owned(),
         value: WorkspaceRuntimeSnapshot::default(),
         head: None,
+        base_ref: None,
         pull_request: None,
         forge_seen: false,
         git_read: ReadState {

@@ -30,6 +30,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("checkout.merge.request"),
     MethodSpec::request("checkout.merge_from_base.request"),
     MethodSpec::request("checkout.reset_workspace.request"),
+    MethodSpec::request("checkout.set_base.request"),
     MethodSpec::request("checkout.pull.request"),
     MethodSpec::request("checkout.rebase.request"),
     MethodSpec::request("checkout.push.request"),
@@ -62,6 +63,7 @@ pub(crate) fn execute(
         "checkout.merge.request" => merge_to_base(checkout, &decode(params)?),
         "checkout.merge_from_base.request" => merge_from_base(checkout, &decode(params)?),
         "checkout.reset_workspace.request" => reset_workspace(checkout, &decode(params)?),
+        "checkout.set_base.request" => set_base(checkout, &decode(params)?),
         "checkout.pull.request" => mutate_path(checkout, &decode(params)?, Checkout::pull),
         "checkout.rebase.request" => mutate_path(checkout, &decode(params)?, Checkout::rebase),
         "checkout.push.request" => mutate_path(checkout, &decode(params)?, Checkout::push),
@@ -300,6 +302,20 @@ fn reset_workspace(
     mutation(
         request.cwd.clone(),
         checkout.reset_workspace(&request.cwd, &request.workspace_id, &request.initial_branch),
+    )
+}
+
+fn set_base(
+    checkout: &Checkout,
+    request: &protocol::CheckoutSetBaseRequest,
+) -> Result<Value, ErrorCode> {
+    mutation(
+        request.cwd.clone(),
+        checkout.set_base(
+            &request.cwd,
+            &request.base_ref,
+            request.workspace_id.as_deref(),
+        ),
     )
 }
 

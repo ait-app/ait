@@ -540,7 +540,10 @@ impl Worktrees {
             },
             branch: Some(created.branch_name.clone()),
             worktree_root: Some(created.worktree_path.clone()),
-            base_branch: created.comparison_base_ref.clone(),
+            base_branch: created
+                .base_branch
+                .clone()
+                .or_else(|| created.comparison_base_ref.clone()),
             is_paseo_owned_worktree: true,
             main_repo_root: Some(created.repo_root.clone()),
             created_at: timestamp.to_owned(),
