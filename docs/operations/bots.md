@@ -381,6 +381,8 @@ Telegram 使用 getUpdates 长轮询。已有 webhook 会报告冲突，不会�
 
 在 @BotFather 为机器人开启 Threaded Mode 后，用户直接发到私聊主界面的每条新消息都会在 Bot 回答时创建一个原生话题，标题取自消息首行。答复和长回复的所有分段都发进这个话题。在话题里继续发消息，Bot 就在原话题回答。用户也可以在 BotFather 开启用户创建话题的权限后手动开话题。话题模式关闭时，Bot 直接回复原私聊。同一个 Bot 的话题共享模型上下文。连接时，`bot.channel.status.request` 的 `connection.hasTopicsEnabled` 和 `connection.allowsUsersToCreateTopics` 分别反映话题模式和用户创建权限。[Telegram 私聊话题](https://core.telegram.org/bots/features#topics-in-private-chats)
 
+群里使用自动话题时，先在群设置开启「话题」，并把 Bot 设为管理员，授予「管理话题」权限。任意群成员在「常规」（General）中 @Bot 都能触发 Bot 新建公开话题并在里面回答。在已有话题中 @Bot 或回复 Bot 的消息，答复会留在该话题。普通群仍在原聊天回复；Telegram 拒绝 Bot 建群话题时，Bot 回到「常规」回答。[Telegram 建话题接口](https://core.telegram.org/bots/api#createforumtopic)
+
 ### 微信接入
 
 在 Bot 设置页添加微信 Channel，点击“显示二维码”，用微信扫码并在手机上确认，Channel 随后自动启用。任何人都可以在单聊中给机器人发消息，不支持群聊，也没有手动接入。

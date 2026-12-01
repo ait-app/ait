@@ -10,6 +10,7 @@ use tokio::sync::Notify;
 use super::*;
 use crate::test_support::{Fixture, WORKSPACE, setup};
 
+mod group_topics;
 mod private_topics;
 
 const QUOTED_REPLY: &str =
