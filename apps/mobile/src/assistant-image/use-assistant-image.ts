@@ -112,8 +112,19 @@ interface CachedPreviewUrl {
   uri: string;
 }
 
+const PREVIEW_URL_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+
 const previewUrlCache = createAssistantImageAcquisitionCache<CachedPreviewUrl>({
   capacity: 500,
+  byteBudget: {
+    maxBytes: PREVIEW_URL_CACHE_MAX_BYTES,
+    // Web object URLs keep their Blob alive until revoked. Native file URLs do not.
+    // Unknown legacy sizes consume the budget rather than accumulating uncounted blobs.
+    measure: ({ attachment }) =>
+      attachment.storageType === "web-indexeddb"
+        ? (attachment.byteSize ?? PREVIEW_URL_CACHE_MAX_BYTES)
+        : 0,
+  },
   onRetain:
     ({ attachment, uri }) =>
     () => {

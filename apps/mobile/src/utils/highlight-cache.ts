@@ -20,29 +20,54 @@ export interface KeyedLine {
 // monospace text. Generous enough to cover the vast majority of real blocks.
 export const MAX_HIGHLIGHT_CHARS = 100_000;
 
-class LRUCache<K, V> {
-  private readonly map = new Map<K, V>();
-  constructor(private readonly max: number) {}
+// Token objects and per-line arrays can dwarf the source text. Bound both, not
+// just entry count: 200 near-limit code blocks otherwise stay alive indefinitely.
+const MAX_CACHE_CHARS = 1_000_000;
+const MAX_CACHE_PARTS = 100_000;
+const MAX_CACHE_ENTRIES = 200;
 
-  get(key: K): V | undefined {
+class TokenizationCache {
+  private readonly map = new Map<string, { lines: HighlightToken[][]; parts: number }>();
+  private chars = 0;
+  private parts = 0;
+
+  get(key: string): HighlightToken[][] | undefined {
     const value = this.map.get(key);
     if (value === undefined) return undefined;
     this.map.delete(key);
     this.map.set(key, value);
-    return value;
+    return value.lines;
   }
 
-  set(key: K, value: V): void {
-    if (this.map.has(key)) this.map.delete(key);
-    else if (this.map.size >= this.max) {
+  set(key: string, lines: HighlightToken[][]): void {
+    const parts = lines.reduce((total, line) => total + line.length, lines.length);
+    // Oversized results still render; they just don't displace the useful cache.
+    if (key.length > MAX_CACHE_CHARS || parts > MAX_CACHE_PARTS) return;
+    this.remove(key);
+    while (
+      this.map.size >= MAX_CACHE_ENTRIES ||
+      this.chars + key.length > MAX_CACHE_CHARS ||
+      this.parts + parts > MAX_CACHE_PARTS
+    ) {
       const oldest = this.map.keys().next().value;
-      if (oldest !== undefined) this.map.delete(oldest);
+      if (oldest === undefined) break;
+      this.remove(oldest);
     }
-    this.map.set(key, value);
+    this.map.set(key, { lines, parts });
+    this.chars += key.length;
+    this.parts += parts;
+  }
+
+  private remove(key: string): void {
+    const entry = this.map.get(key);
+    if (!entry) return;
+    this.map.delete(key);
+    this.chars -= key.length;
+    this.parts -= entry.parts;
   }
 }
 
-const tokenizationCache = new LRUCache<string, HighlightToken[][]>(200);
+const tokenizationCache = new TokenizationCache();
 
 // Tokenize `code` to per-line tokens, cached. Returns null when the language is
 // unsupported, the input is over the size cap, or parsing throws — callers then
