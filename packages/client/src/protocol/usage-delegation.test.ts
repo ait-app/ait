@@ -4,12 +4,12 @@ import { validateWSOutboundMessage } from "@ait/protocol/validation/ws-outbound"
 import { METHODS } from "./methods.js";
 import { responseMessage } from "./messages.js";
 
-it("routes directed quota reads through the discovery lane and preserves unknown health", () => {
+it("routes directed quota reads through the available split connection and preserves unknown health", () => {
   const method = METHODS["provider.usage.get.request"];
   expect(method).toEqual({
     method: "provider.usage.get.request",
     kind: "request",
-    channel: 3,
+    channel: 4,
     response: "provider.usage.get.response",
   });
   const result = {

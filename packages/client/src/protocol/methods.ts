@@ -718,7 +718,8 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
   "provider.usage.get.request": {
     method: "provider.usage.get.request",
     kind: "request",
-    channel: 3,
+    // The original split connections already use the legacy 64-capability budget.
+    channel: 4,
     response: "provider.usage.get.response",
   },
   "provider.usage.ledger.request": {
