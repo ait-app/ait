@@ -1,6 +1,21 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.3 - 2026-12-01
+
+- Antigravity runs its own orchestration inside Ait. AGY's native child agents appear in the same
+  agent list and timeline as the ones you start, and a tool approval from a child is answered in
+  the requester's view instead of a separate writer. The run row reports the stage AGY verified
+  and the model it used, a stage without a label shows only the stage, and a read-only SQLite
+  restore keeps the stages without counting their usage again. A provider tool reports AGY's
+  quota as a percentage with its rate and freshness; a quota that cannot be mapped is reported as
+  unknown instead of a guessed token budget. `/btw` works with Antigravity too: the side question
+  runs in a native AGY branch with tools and MCP disabled, and the model and thinking effort must
+  match exactly in that process's model catalog.
+
+- Antigravity 1.5.16 or newer forwards the approvals of its native subagents. On an older
+  version a native subagent that needs a tool approval can wait without asking anything. Upgrade
+  the CLI and start a new session so the new binary is used; a running session does not pick up
+  the replacement on its own.
 
 - A workspace keeps the base branch you pick. The branch chosen when creating a workspace is now
   the one its changes, commit list, "ahead/behind" counts, local merge, new pull request and
@@ -27,6 +42,12 @@
   to offer. Turn suggestions off in Settings → host → Agents → "Suggest a follow-up prompt".
   Agents started by another agent, a schedule or a Bot never ask for one.
 
+- The message box recalls the prompts of the session. Pressing Up walks the prompts of the
+  loaded conversation, so it works for the first prompt of an agent and after a restart, not only
+  for the prompts one editor had sent. Down past the newest prompt returns your draft, prompts
+  written by a schedule or a bot are left out, and the list stays fixed while you walk it. Recall
+  only reaches the history that is loaded.
+
 - More files are syntax-highlighted in the file editor, file previews and diffs: Terraform/HCL,
   TOML, shell scripts, SQL, Dockerfiles, Ruby (including Gemfile and Rakefile), Lua, Kotlin,
   INI/properties and Protocol Buffers.
@@ -34,6 +55,15 @@
 - Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
   preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
   Cancelling or closing the conversation withdraws pending approvals.
+
+- Long conversations use less renderer CPU and memory. A streaming conversation no longer copies
+  and serializes the whole transcript, the web loader clock only ticks at step boundaries and
+  pauses while the window is hidden, the syntax highlight cache is bounded by source size, and
+  the image preview cache keeps at most 64 MiB of images.
+
+- The MCP agent tools answer with less. `agent_create` returns the agent entry, a phase and an
+  error instead of the full snapshot twice, `agent_get` and `agent_wait` share one compact
+  snapshot, and `agent_list` takes a reach level that scopes it to the workspace that asks.
 
 ## 0.3.2 - 2026-11-30
 
