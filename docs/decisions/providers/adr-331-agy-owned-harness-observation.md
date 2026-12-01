@@ -1,5 +1,5 @@
 ---
-id: ADR-330
+id: ADR-331
 status: accepted
 date: 2026-12-01
 amends:
@@ -14,7 +14,7 @@ paths:
   - apps/mobile/src
 ---
 
-# ADR-330：AGY 同进程观测与经过验证的后代控制
+# ADR-331：AGY 同进程观测与经过验证的后代控制
 
 ## 背景
 

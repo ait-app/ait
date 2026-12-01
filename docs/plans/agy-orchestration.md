@@ -2,7 +2,7 @@
 
 状态：用户批准实施，工程实现与隔离验证进行中；完整功能和 AGY 最终 UI 验收尚未完成，尚未发布。
 运行中的 Switchyard 会话不在测试或重启范围内。边界见
-[ADR-330](../decisions/providers/adr-330-agy-owned-harness-observation.md)。
+[ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)。
 
 ## 必需能力
 

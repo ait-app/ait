@@ -17,7 +17,7 @@ paths:
 
 # ADR-300：由父会话控制原生子 Agent
 
-后续修订：[ADR-330](adr-330-agy-owned-harness-observation.md) 允许明确声明能力的 adapter 经完整原生祖先链控制后代，保留同一 live owner 与逐目标观测校验。
+后续修订：[ADR-331](adr-331-agy-owned-harness-observation.md) 允许明确声明能力的 adapter 经完整原生祖先链控制后代，保留同一 live owner 与逐目标观测校验。
 
 ## 背景
 

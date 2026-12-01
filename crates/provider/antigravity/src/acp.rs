@@ -219,29 +219,7 @@ async fn open_with_selection(
         harness: None,
         account: account.filter(|identity| Some(identity) == observed_account.as_ref()),
     };
-    if let Some(prepared) = harness {
-        let version = initialized["agentInfo"]["version"]
-            .as_str()
-            .unwrap_or_default();
-        if let Ok(client) = prepared
-            .bind(&session.id, version, &session.client.program)
-            .await
-        {
-            session.harness = super::harness::bridge::Bridge::open(
-                client,
-                session.spec.cwd.clone(),
-                session.runtime(),
-                session
-                    .client
-                    .environment
-                    .variable("HOME")
-                    .or_else(|| session.client.environment.variable("USERPROFILE"))
-                    .map(|home| (session.client.program.clone(), home.into())),
-            )
-            .await
-            .ok();
-        }
-    }
+    session.connect_harness(harness, &initialized).await;
     Ok(session)
 }
 
@@ -263,6 +241,34 @@ fn validate_handle(handle: &AgentPersistenceHandle, cwd: &str) -> Result<(), Age
 }
 
 impl Session {
+    async fn connect_harness(
+        &mut self,
+        prepared: Option<super::harness::Prepared>,
+        initialized: &Value,
+    ) {
+        let Some(prepared) = prepared else { return };
+        let version = initialized["agentInfo"]["version"]
+            .as_str()
+            .unwrap_or_default();
+        let Ok(client) = prepared.bind(&self.id, version, &self.client.program).await else {
+            return;
+        };
+        let history_source = self
+            .client
+            .environment
+            .variable("HOME")
+            .or_else(|| self.client.environment.variable("USERPROFILE"))
+            .map(|home| (self.client.program.clone(), home.into()));
+        self.harness = super::harness::bridge::Bridge::open(
+            client,
+            self.spec.cwd.clone(),
+            self.runtime(),
+            history_source,
+        )
+        .await
+        .ok();
+    }
+
     async fn reap(&mut self) -> Result<(), AgentSessionError> {
         if let Some(running) = self.running.take() {
             self.transport = running.finish().await?;

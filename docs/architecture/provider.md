@@ -115,7 +115,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   校验失败时保留主会话、撤回扩展能力，不自动切换传输重发。原生创建结果与父子元数据共同确认子项
   身份和递归关系，子项保持只读 observed，不因打开历史创建 writer。Orchestrator 使用原始角色模型对、
   execution ID、step indices 和实际生成模型建立事实，迟到元数据不倒退当前阶段，运行事实不反写配置
-  （[ADR-330](../decisions/providers/adr-330-agy-owned-harness-observation.md)）。
+  （[ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)）。
   已核验的原生 SQLite 元数据通过短只读事务补录阶段交接，重新读取活动尾部以处理原位更新；
   schema 不匹配或预算超限不返回不完整的阶段判断。历史数据进入同一映射器，不累计用量，
   静态读取不恢复实时状态或子项控制权。子工具历史以原生 trajectory 为唯一来源，ACP 的同一子工具
@@ -258,7 +258,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   observed 子项本身仍不可写。adapter 默认仅支持直接子项，显式支持后代时须沿当前 observed 链回溯
   同一 live owner，拒绝跨树、孤儿、环和陈旧身份；活动会话能力优先于 catalog，失去 owner 后撤回控制
   （[ADR-300](../decisions/providers/adr-300-parent-owned-subagent-controls.md)、
-  [ADR-330](../decisions/providers/adr-330-agy-owned-harness-observation.md)）。
+  [ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)）。
 - Bot 隐藏会话（`internal` 且有 `owner`）的权限请求在发布前直接回复原生 deny；请求缺少 ID 或
   拒绝失败时该轮按失败结算。只有 get、timeline、时间线搜索和 prompts 可以按完整 ID 寻址隐藏会话
   （[ADR-145](../decisions/bot/adr-145-bot-permission-denial.md)，第 3、4 条已由

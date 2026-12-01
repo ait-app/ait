@@ -68,7 +68,7 @@ Antigravity 的交互审批通过现有 Provider 权限端口交给客户端，�
 （[ADR-325](../decisions/providers/adr-325-antigravity-interactive-permissions.md)）。
 原生子代理与 Orchestrator 观测由同一 owned AGY 进程的本地 harness 补足；runtime 仅按 adapter 声明
 允许验证完整后代链后通过原 owner 控制，子项不取得 writer。委托额度查询按账号身份和共享池缓存，
-未知模型映射与缺失总量不能推成健康（[ADR-330](../decisions/providers/adr-330-agy-owned-harness-observation.md)）。
+未知模型映射与缺失总量不能推成健康（[ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)）。
 `domain` 不含 Tokio、传输或存储实现；`model` 含异步请求资源，不属于纯领域层。
 RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 filesystem 继续在各自
 边界内定义错误码，并把错误值交给共享编码器。
