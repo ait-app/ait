@@ -22,7 +22,7 @@ pub(super) fn failed(value: &Value) -> bool {
         || value["accepted"] == false
 }
 
-/// Return Agent status and snapshot selected by `arguments` in `state`.
+/// Return the status and compact snapshot of the Agent selected by `arguments` in `state`.
 /// # Errors
 /// Propagates existing Agent lookup failures.
 pub(super) async fn status(state: &Shared, arguments: Value) -> Result<Value, ErrorCode> {
@@ -30,23 +30,67 @@ pub(super) async fn status(state: &Shared, arguments: Value) -> Result<Value, Er
     if failed(&value) {
         return Ok(value);
     }
-    Ok(json!({"status":value["agent"]["status"],"snapshot":value["agent"]}))
+    let agent = &value["agent"];
+    Ok(json!({"status":agent["status"],"snapshot":detail(agent)}))
 }
 
-/// Return a compact Agent directory page filtered and bounded by `arguments` in `state`,
-/// limited to `workspaces` when given and to the Agents `sight` reaches (ADR-280 §4).
+/// How far an Agent listing reaches from the caller Agent's Workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level<'a> {
+    /// Agents in the caller's Workspace, given by its id.
+    Workspace(&'a str),
+    /// Agents in any Workspace of the project of the caller's Workspace, given by its id.
+    Project(&'a str),
+    /// Every Agent on this Host.
+    Host,
+}
+
+/// Return the `level` that `arguments` selects for the `caller` Agent: its Workspace by default,
+/// and the whole Host for callers without a Workspace.
+/// # Errors
+/// Returns `InvalidMessage` for a Workspace or project level without a caller Workspace.
+fn level<'a>(arguments: &Value, caller: Option<&'a Value>) -> Result<Level<'a>, ErrorCode> {
+    let workspace = caller.and_then(|caller| caller["workspaceId"].as_str());
+    match (arguments["level"].as_str(), workspace) {
+        (Some("host"), _) | (None, None) => Ok(Level::Host),
+        (Some("workspace") | None, Some(workspace)) => Ok(Level::Workspace(workspace)),
+        (Some("project"), Some(workspace)) => Ok(Level::Project(workspace)),
+        _ => Err(ErrorCode::InvalidMessage),
+    }
+}
+
+/// Return the project key of `workspace`, read from one of its Agents' directory placement so it
+/// matches the key the directory filters on.
+/// # Errors
+/// Returns `InvalidMessage` for a Workspace without Agents and propagates directory failures.
+async fn project_key(state: &Shared, workspace: &str) -> Result<Value, ErrorCode> {
+    let params = json!({"filter":{"workspaceIds":[workspace],"includeArchived":true},
+        "page":{"limit":1}});
+    let mut value = rpc::execute(state, "agent.list.request", params).await?;
+    value
+        .pointer_mut("/entries/0/project/projectKey")
+        .filter(|key| key.is_string())
+        .map(Value::take)
+        .ok_or(ErrorCode::InvalidMessage)
+}
+
+/// Return a compact Agent directory page filtered and bounded by `arguments` in `state`, at the
+/// level `arguments` selects around the `caller` Agent, limited to `workspaces` when given and to
+/// the Agents `sight` reaches (ADR-280 §4).
 ///
 /// A sight that reaches only its own work reads the newest [`AGENT_PAGE`] Agents, keeps those it
 /// reaches up to `limit`, and reports `truncated` instead of a cursor: the directory's cursor
 /// encodes the id and update time of the last Agent it read, which may be someone else's.
 /// # Errors
-/// Returns invalid filters, pagination or directory failures.
+/// Returns invalid filters or levels, pagination or directory failures.
 pub(super) async fn agents(
     state: &Shared,
     arguments: &Value,
     workspaces: Option<&BTreeSet<String>>,
     sight: Option<&Sight>,
+    caller: Option<&Value>,
 ) -> Result<Value, ErrorCode> {
+    let level = level(arguments, caller)?;
     let limit = arguments["limit"].as_u64().unwrap_or(50);
     let restricted = recall::external(sight);
     let mut params = json!({
@@ -61,17 +105,28 @@ pub(super) async fn agents(
         params["page"]["cursor"] = cursor.clone();
     }
     within(&mut params, workspaces);
+    match level {
+        Level::Workspace(workspace) => {
+            // Within a credential's Workspaces, the caller's own may be the only one listed.
+            let reachable = workspaces.is_none_or(|workspaces| workspaces.contains(workspace));
+            params["filter"]["workspaceIds"] =
+                json!(if reachable { vec![workspace] } else { vec![] });
+        }
+        Level::Project(workspace) => {
+            params["filter"]["projectKeys"] = json!([project_key(state, workspace).await?]);
+        }
+        Level::Host => {}
+    }
     let value = rpc::execute(state, "agent.list.request", params).await?;
     let entries = value["entries"]
         .as_array()
         .ok_or(ErrorCode::InvalidMessage)?;
-    let mut agents: Vec<_> = entries.iter().map(|entry| &entry["agent"])
-        .filter(|agent| recall::sees_agent(sight, agent)).map(|agent| {
-        json!({"id":agent["id"],"title":agent["title"],"provider":agent["provider"],
-            "cwd":agent["cwd"],"workspaceId":agent["workspaceId"],"status":agent["status"],
-            "labels":agent["labels"],"updatedAt":agent["updatedAt"],"archivedAt":agent["archivedAt"],
-            "pendingPermissions":agent["pendingPermissions"]})
-    }).collect();
+    let mut agents: Vec<_> = entries
+        .iter()
+        .map(|entry| &entry["agent"])
+        .filter(|agent| recall::sees_agent(sight, agent))
+        .map(entry)
+        .collect();
     let next = &value["pageInfo"]["nextCursor"];
     if !restricted {
         return Ok(json!({"agents":agents,"nextCursor":next}));
@@ -80,6 +135,62 @@ pub(super) async fn agents(
     let truncated = agents.len() > kept || next.is_string();
     agents.truncate(kept);
     Ok(json!({"agents":agents,"nextCursor":null,"truncated":truncated}))
+}
+
+/// Agent snapshot fields of a directory entry.
+const ENTRY: [&str; 10] = [
+    "id",
+    "title",
+    "provider",
+    "cwd",
+    "workspaceId",
+    "status",
+    "labels",
+    "updatedAt",
+    "archivedAt",
+    "pendingPermissions",
+];
+
+/// Agent snapshot fields a read of one Agent adds to its directory entry.
+const DETAIL: [&str; 9] = [
+    "model",
+    "currentModeId",
+    "thinkingOptionId",
+    "requiresAttention",
+    "attentionReason",
+    "attentionTimestamp",
+    "lastError",
+    "createdAt",
+    "lastUserMessageAt",
+];
+
+/// Return `fields` of Agent snapshot `agent`, absent ones as null.
+fn project<'a>(agent: &Value, fields: impl Iterator<Item = &'a str>) -> Value {
+    Value::Object(
+        fields
+            .map(|field| (field.to_owned(), agent[field].clone()))
+            .collect(),
+    )
+}
+
+/// Return the compact directory entry of Agent snapshot `agent`, without its option catalogs,
+/// usage or runtime details.
+pub(super) fn entry(agent: &Value) -> Value {
+    project(agent, ENTRY.into_iter())
+}
+
+/// Return the compact view of one Agent snapshot `agent`: its directory entry with its model,
+/// mode, attention and error state, still without option catalogs, usage or runtime details.
+pub(super) fn detail(agent: &Value) -> Value {
+    project(agent, ENTRY.into_iter().chain(DETAIL))
+}
+
+/// Replace the full Agent snapshot of an `agent.finish.wait` `result` with its compact view.
+pub(super) fn waited(mut result: Value) -> Value {
+    if result["final"].is_object() {
+        result["final"] = detail(&result["final"]);
+    }
+    result
 }
 
 /// Return a Workspace page and next cursor selected by `arguments` from `state`.
