@@ -82,7 +82,13 @@ async fn mcp_catalog_configuration_and_workspace_lifecycle() {
     let address = ready(&mut process, &log).await;
     let client = Client::new(&address);
     let list = client.rpc("tools/list", json!({}), None).await;
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 45);
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 46);
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "provider_usage_get")
+    );
     let workspace = client.tool("workspace_create",json!({"isolation":"local","path":cwd,"title":"MCP workspace","idempotencyKey":"mcp-workspace"}),None).await;
     let id = workspace["workspace"]["id"]
         .as_str()
@@ -163,7 +169,7 @@ async fn mcp_catalog_configuration_and_workspace_lifecycle() {
             .as_array()
             .unwrap()
             .len(),
-        45
+        46
     );
     terminate(&mut process).await;
     assert!(!std::fs::read_to_string(&log).unwrap().contains(TOKEN));
