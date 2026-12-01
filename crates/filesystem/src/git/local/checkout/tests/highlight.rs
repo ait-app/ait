@@ -176,6 +176,41 @@ fn deleted_and_untracked_files_keep_syntax_tokens() {
 }
 
 #[test]
+fn working_diff_highlights_cuda_sources_and_headers() {
+    let fixture = Fixture::new();
+    let source = "constexpr int blockSize = 256;\n";
+    for path in ["kernel.cpp", "kernel.cu", "kernel.cuh"] {
+        fs::write(fixture.repo.join(path), source).expect("write source fixture");
+    }
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+
+    let result = runtime
+        .diff(
+            fixture.repo.to_str().expect("fixture path is UTF-8"),
+            &CheckoutDiffCompare {
+                mode: CheckoutDiffMode::Uncommitted,
+                base_ref: None,
+                ignore_whitespace: false,
+            },
+        )
+        .expect("read working diff");
+
+    assert_eq!(result.files.len(), 3);
+    let find_file = |path: &str| {
+        result
+            .files
+            .iter()
+            .find(|file| file.path == path)
+            .expect("find source in diff")
+    };
+    let cpp = find_file("kernel.cpp");
+    assert_role(cpp, DiffLineKind::Add, "number");
+    for path in ["kernel.cu", "kernel.cuh"] {
+        assert_eq!(find_file(path).hunks, cpp.hunks);
+    }
+}
+
+#[test]
 fn cached_snapshots_follow_head_and_working_tree_changes() {
     let fixture = Fixture::new();
     commit(&fixture, "source.ts", "/* before */\n");

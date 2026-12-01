@@ -19,6 +19,14 @@ describe("highlightCode", () => {
     expect(numberToken?.style).toBe("number");
   });
 
+  it.each(["cu", "cuh"])("highlights .%s files like C++", (extension) => {
+    const code = "constexpr int blockSize = 256;";
+    const result = highlightCode(code, `kernel.${extension}`);
+
+    expect(result).toEqual(highlightCode(code, "kernel.cpp"));
+    expect(result[0]).toContainEqual({ text: "256", style: "number" });
+  });
+
   it("highlights Python code", () => {
     const code = 'def hello():\n    print("world")';
     const result = highlightCode(code, "test.py");
