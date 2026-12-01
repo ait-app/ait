@@ -187,6 +187,11 @@ import {
 import { resolveActiveSendBehavior } from "./input/state";
 import { useComposerVoiceStart } from "./voice-start";
 import { normalizeNativePastedImages, type NativePastedFile } from "./native-pasted-image";
+import {
+  PromptSuggestionHint,
+  promptSuggestionGhost,
+  usePromptSuggestion,
+} from "./prompt-suggestion";
 import type { ComposerTextSource } from "./text-source";
 import type { ImageAttachment, MessagePayload, TextReplacement } from "./types";
 const composerImageAttachmentPersister: Pick<
@@ -1281,7 +1286,15 @@ function ComposerContentImpl({
   const isCompactLayout = isCompactLayoutOverride ?? isCompactFormFactor;
   const isDesktopWebBreakpoint = resolveIsDesktopWebBreakpoint(isCompactFormFactor);
   const isDesktopLayout = resolveIsDesktopWebBreakpoint(isCompactLayout);
-  const messagePlaceholder = resolveMessagePlaceholder(inputMode, isDesktopLayout, t, placeholder);
+  const promptSuggestion = usePromptSuggestion(
+    serverId,
+    agentId,
+    inputMode === "chat" && !readOnly,
+  );
+  // The suggestion takes the placeholder's place, so it shows exactly while the draft is empty.
+  const messagePlaceholder = promptSuggestion
+    ? promptSuggestionGhost(promptSuggestion)
+    : resolveMessagePlaceholder(inputMode, isDesktopLayout, t, placeholder);
   const hasText = useSyncExternalStore(
     textSource.subscribe,
     () => textSource.getSnapshot().trim().length > 0,
@@ -2162,10 +2175,23 @@ function ComposerContentImpl({
     ],
   );
 
-  // Handle keyboard navigation for command autocomplete.
+  const acceptPromptSuggestion = useCallback(() => {
+    if (!promptSuggestion || textSource.getSnapshot() !== "") return false;
+    replaceUserInput(promptSuggestion);
+    focusInput();
+    return true;
+  }, [focusInput, promptSuggestion, replaceUserInput, textSource]);
+
+  // Command autocomplete navigates first; Tab in an empty draft then takes the suggestion.
+  // Shift+Tab keeps moving focus backwards.
   const handleCommandKeyPress = useCallback(
-    (event: ComposerKeyPressEvent) => autocompleteRef.current?.onKeyPress(event) ?? false,
-    [],
+    (event: ComposerKeyPressEvent) => {
+      if (autocompleteRef.current?.onKeyPress(event)) return true;
+      if (event.key !== "Tab" || event.shiftKey || !acceptPromptSuggestion()) return false;
+      event.preventDefault();
+      return true;
+    },
+    [acceptPromptSuggestion],
   );
 
   const cancelButtonStyle = useMemo(
@@ -2567,14 +2593,34 @@ function ComposerContentImpl({
   const commandHintContent = useMemo(
     () =>
       inputMode === "chat" && !readOnly ? (
-        <CommandArgumentHint
-          text={textSource}
-          serverId={serverId}
-          agentId={agentId}
-          draftConfig={commandDraftConfig}
-        />
+        <>
+          <CommandArgumentHint
+            text={textSource}
+            serverId={serverId}
+            agentId={agentId}
+            draftConfig={commandDraftConfig}
+          />
+          {promptSuggestion ? (
+            <PromptSuggestionHint
+              text={textSource}
+              suggestion={promptSuggestion}
+              showsKey={isDesktopLayout}
+              onAccept={acceptPromptSuggestion}
+            />
+          ) : null}
+        </>
       ) : null,
-    [inputMode, readOnly, textSource, serverId, agentId, commandDraftConfig],
+    [
+      inputMode,
+      readOnly,
+      textSource,
+      serverId,
+      agentId,
+      commandDraftConfig,
+      promptSuggestion,
+      isDesktopLayout,
+      acceptPromptSuggestion,
+    ],
   );
 
   const autocompleteConfiguration = useMemo(

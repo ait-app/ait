@@ -636,6 +636,22 @@ describe("HostAgentsPage", () => {
     expect(view.queryByTestId("host-page-background-agent-notifications-card")).toBeNull();
   });
 
+  it("turns prompt suggestions off through the daemon config", () => {
+    mocks.config = configWith({ promptSuggestions: true });
+    const view = render(<HostAgentsPage serverId="remote" />);
+    const toggle = view.getByTestId("host-page-prompt-suggestions-switch");
+    expect(toggle.getAttribute("aria-label")).toBe("Suggest a follow-up prompt");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(mocks.patchConfig).toHaveBeenCalledExactlyOnceWith({ promptSuggestions: false });
+  });
+
+  it("hides prompt suggestions for a host without the setting", () => {
+    mocks.config = configWith({});
+    const view = render(<HostAgentsPage serverId="remote" />);
+    expect(view.queryByTestId("host-page-prompt-suggestions-card")).toBeNull();
+  });
+
   it("turns tool injection off through the daemon config", () => {
     const view = render(<HostAgentsPage serverId="remote" />);
     fireEvent.click(view.getByRole("switch", { name: "Inject Ait tools" }));

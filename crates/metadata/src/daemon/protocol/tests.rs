@@ -170,6 +170,30 @@ fn background_agent_notifications_default_on_and_must_be_boolean() {
 }
 
 #[test]
+fn prompt_suggestions_default_on_and_must_be_boolean() {
+    let defaults = serde_json::to_value(DaemonConfig::default()).unwrap();
+    assert_eq!(defaults["promptSuggestions"], true);
+
+    let mut older = defaults.clone();
+    older.as_object_mut().unwrap().remove("promptSuggestions");
+    let parsed: DaemonConfig = serde_json::from_value(older).unwrap();
+    assert_eq!(
+        serde_json::to_value(&parsed).unwrap(),
+        defaults,
+        "a configuration without the key reports the setting as on"
+    );
+    let mut invalid = defaults;
+    invalid["promptSuggestions"] = json!("off");
+    assert!(serde_json::from_value::<DaemonConfig>(invalid).is_err());
+
+    let patch = json!({"promptSuggestions":false});
+    let parsed: DaemonConfigPatch = serde_json::from_value(patch.clone()).unwrap();
+    parsed.validate().unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), patch);
+    assert!(serde_json::from_value::<DaemonConfigPatch>(json!({"promptSuggestions":1})).is_err());
+}
+
+#[test]
 fn accept_peers_defaults_off_and_must_be_boolean() {
     let defaults = serde_json::to_value(DaemonConfig::default()).unwrap();
     assert_eq!(defaults["mcp"]["acceptPeers"], false);

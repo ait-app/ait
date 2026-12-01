@@ -25,6 +25,7 @@ fn fixture() -> (tempfile::TempDir, DeepSeekHarnessClient, AgentSessionSpec) {
             ..Default::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     (root, client, spec)
 }

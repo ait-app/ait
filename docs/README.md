@@ -27,6 +27,7 @@
 - [任务总览](operations/task-board.md)：跨主机任务看板、父子任务、审批、停止、已读和归档。
 - [BTW 侧会话](operations/btw.md)：浮窗问答、连续追问、关闭恢复与展开为完整会话。
 - [Provider TODO](architecture/provider.md#原生-todo)：原生任务完整快照、支持范围与输入区 TODO 胶囊。
+- [后续提示词建议](architecture/provider.md#后续提示词建议)：Provider 预测的下一条提示词、启用条件与输入框中的采纳方式。
 - [OpenCode 子会话终态核对](architecture/provider.md#各原生适配器的特有约束)：已验证的原生子项通过只读持久记录纠正遗漏的完成通知。
 - [Workspace 定时任务](operations/schedules.md)、[Workspace Bot](operations/bots.md)、
   [GitHub Bot PR Review](operations/github-bot-review.md)。

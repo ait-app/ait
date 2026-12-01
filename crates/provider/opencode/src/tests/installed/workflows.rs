@@ -202,6 +202,7 @@ async fn installed_acp_project_catalogs_and_defaults_do_not_leak_between_directo
                 .into_owned(),
             config: StoredAgentConfig::default(),
             confinement: None,
+            prompt_suggestions: false,
         });
     }
     let (alpha, beta, gamma, delta) = tokio::join!(

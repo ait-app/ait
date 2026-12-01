@@ -275,6 +275,7 @@ export function HostAgentsPage({ serverId }: { serverId: string }) {
           <AcceptPeersCard serverId={serverId} />
           <BrowserToolsOptInCard serverId={serverId} />
           <BackgroundAgentNotificationsCard serverId={serverId} />
+          <PromptSuggestionsCard serverId={serverId} />
           <AppendSystemPromptCard serverId={serverId} />
         </SettingsSection>
       ) : (
@@ -819,7 +820,11 @@ function DaemonConfigSwitchCard({
   hideWhenAbsent = false,
 }: {
   serverId: string;
-  configKey: "autoArchiveAfterMerge" | "enableTerminalAgentHooks" | "backgroundAgentNotifications";
+  configKey:
+    | "autoArchiveAfterMerge"
+    | "enableTerminalAgentHooks"
+    | "backgroundAgentNotifications"
+    | "promptSuggestions";
   labels: { title: string; hint: string; accessibilityLabel: string; updateFailed: string };
   logLabel: string;
   testID: string;
@@ -891,6 +896,25 @@ function BackgroundAgentNotificationsCard({ serverId }: { serverId: string }) {
       }}
       logLabel="background agent notifications"
       testID="host-page-background-agent-notifications"
+      hideWhenAbsent
+    />
+  );
+}
+
+function PromptSuggestionsCard({ serverId }: { serverId: string }) {
+  const { t } = useTranslation();
+  return (
+    <DaemonConfigSwitchCard
+      serverId={serverId}
+      configKey="promptSuggestions"
+      labels={{
+        title: t("settings.host.agents.promptSuggestions.title"),
+        hint: t("settings.host.agents.promptSuggestions.hint"),
+        accessibilityLabel: t("settings.host.agents.promptSuggestions.accessibilityLabel"),
+        updateFailed: t("settings.host.agents.promptSuggestions.updateFailed"),
+      }}
+      logLabel="prompt suggestions"
+      testID="host-page-prompt-suggestions"
       hideWhenAbsent
     />
   );

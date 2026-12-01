@@ -5,6 +5,10 @@ export const composer = {
     fallback: "Mensaje...",
     terminal: "Prompt",
   },
+  promptSuggestion: {
+    use: "Usar sugerencia",
+    tabHint: "Tab para usar la sugerencia",
+  },
   input: {
     accessibilityLabel: "Enviar mensaje al agente...",
     terminalAccessibilityLabel: "Prompt de la terminal",

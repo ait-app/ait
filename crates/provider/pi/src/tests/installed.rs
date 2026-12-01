@@ -47,6 +47,7 @@ async fn installed_pi_streams_and_resumes_with_loopback_model() {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     let details = client.discover(&spec.cwd).await.unwrap();
     assert!(

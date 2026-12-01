@@ -468,6 +468,7 @@ impl AgentManager {
                 cwd: record.cwd.clone(),
                 config: record.config.clone().unwrap_or_default(),
                 confinement: None,
+                prompt_suggestions: false,
             },
             record.workspace_id.as_deref(),
         )?;
@@ -565,6 +566,7 @@ impl AgentManager {
                 cwd: record.cwd.clone(),
                 config,
                 confinement: None,
+                prompt_suggestions: false,
             },
             record.workspace_id.as_deref(),
         )?;

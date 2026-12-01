@@ -514,6 +514,12 @@ export const settings = {
         accessibilityLabel: "后台智能体完成时通知",
         updateFailed: "无法更新后台智能体通知",
       },
+      promptSuggestions: {
+        title: "建议后续提示词",
+        hint: "一轮结束后，在你启动的智能体的空输入框中，以灰色文字显示 Provider 预测的下一条提示词。每条建议会多消耗一次套餐内的模型请求。只有会预测下一条提示词的 Provider 才会显示，目前为 Claude Code。",
+        accessibilityLabel: "建议后续提示词",
+        updateFailed: "无法更新提示词建议",
+      },
     },
     workspaces: {
       unavailable: "连接到这个主机以管理工作区",

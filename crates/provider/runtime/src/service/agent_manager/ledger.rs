@@ -157,6 +157,7 @@ pub(super) fn finish_turn(agent: &mut super::LiveAgent) {
             AgentTurnEvent::Started(_)
             | AgentTurnEvent::CommandsChanged
             | AgentTurnEvent::RuntimeInfo(_)
+            | AgentTurnEvent::PromptSuggestion(_)
             | AgentTurnEvent::Usage(_)
             | AgentTurnEvent::RequestUsage(_)
             | AgentTurnEvent::Subagent(_)

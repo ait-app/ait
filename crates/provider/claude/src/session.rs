@@ -339,6 +339,14 @@ impl ClaudeSession {
                 }
             }
             Some("result") if self.active.is_some() => self.settle(message)?,
+            // Predicted after the turn's `result`; one that a later turn overtook is stale.
+            Some("prompt_suggestion") if self.active.is_none() => {
+                if let Some(suggestion) = message["suggestion"].as_str() {
+                    self.stream
+                        .events
+                        .push_back(AgentTurnEvent::PromptSuggestion(suggestion.to_owned()));
+                }
+            }
             Some("control_response") => return Err(AgentSessionError::Failed),
             _ if self.active.is_some()
                 || matches!(

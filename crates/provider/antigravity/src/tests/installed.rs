@@ -28,6 +28,7 @@ async fn authenticated_model_starts_with_its_default_thinking_level() {
         cwd: cwd.to_str().unwrap().to_owned(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     let models = client.discover(&spec.cwd).await.unwrap().models;
     for model in &models {
@@ -79,6 +80,7 @@ async fn authenticated_session_starts_in_a_sandboxed_worktree() {
         cwd: cwd.to_str().unwrap().to_owned(),
         config: StoredAgentConfig::default(),
         confinement: domain::workspace::sandbox::WriteConfinement::for_workspace(&workspace),
+        prompt_suggestions: false,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     let runtime = session.runtime_info().await.unwrap();
@@ -132,6 +134,7 @@ async fn authenticated_multi_turn_and_resume() {
             ..Default::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     let handle = session.persistence().unwrap();

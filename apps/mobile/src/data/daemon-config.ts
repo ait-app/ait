@@ -79,6 +79,7 @@ export function applyDaemonConfigPatch(
   if (patch.backgroundAgentNotifications !== undefined) {
     next.backgroundAgentNotifications = patch.backgroundAgentNotifications;
   }
+  if (patch.promptSuggestions !== undefined) next.promptSuggestions = patch.promptSuggestions;
   if (patch.appendSystemPrompt !== undefined) next.appendSystemPrompt = patch.appendSystemPrompt;
   if (patch.terminalProfiles) next.terminalProfiles = patch.terminalProfiles;
   if (patch.agentProfiles) next.agentProfiles = patch.agentProfiles;

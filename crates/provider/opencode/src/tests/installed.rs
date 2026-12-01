@@ -96,6 +96,7 @@ async fn installed(question: bool) -> Installed {
             ..Default::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     Installed {
         root,

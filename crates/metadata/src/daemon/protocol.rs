@@ -248,6 +248,8 @@ enum BooleanOrStrings {
 /// Mutable daemon configuration returned to clients.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Each boolean is an independent setting of the wire configuration that clients read and patch.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct DaemonConfig {
     /// Relay configuration.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -286,6 +288,10 @@ pub(crate) struct DaemonConfig {
     /// notifies; files written before the setting existed omit it, which means on.
     #[serde(default = "enabled")]
     background_agent_notifications: bool,
+    /// Whether the next prompt a provider predicts after a turn is shown in the composer of an
+    /// Agent a person started; files written before the setting existed omit it, which means on.
+    #[serde(default = "enabled")]
+    prompt_suggestions: bool,
     /// Text appended to the system prompt.
     append_system_prompt: String,
     /// Paseo terminal profiles.
@@ -350,6 +356,7 @@ impl Default for DaemonConfig {
             auto_archive_after_merge: false,
             enable_terminal_agent_hooks: false,
             background_agent_notifications: true,
+            prompt_suggestions: true,
             append_system_prompt: String::new(),
             terminal_profiles: None,
             agent_profiles: None,
@@ -424,6 +431,9 @@ pub(crate) struct DaemonConfigPatch {
     /// Background Agent notification setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     background_agent_notifications: Option<bool>,
+    /// Prompt suggestion setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_suggestions: Option<bool>,
     /// System prompt suffix.
     #[serde(skip_serializing_if = "Option::is_none")]
     append_system_prompt: Option<String>,

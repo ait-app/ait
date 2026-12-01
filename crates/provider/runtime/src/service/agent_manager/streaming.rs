@@ -67,6 +67,7 @@ fn event_kind(event: &AgentTurnEvent) -> &'static str {
         AgentTurnEvent::Usage(_) => "usage",
         AgentTurnEvent::RequestUsage(_) => "request_usage",
         AgentTurnEvent::RuntimeInfo(_) => "runtime_info",
+        AgentTurnEvent::PromptSuggestion(_) => "prompt_suggestion",
         AgentTurnEvent::Completed(_) => "completed",
         AgentTurnEvent::Cancelled => "cancelled",
         AgentTurnEvent::Failed => "failed",
@@ -123,6 +124,9 @@ pub(super) async fn drain(
         }
         let result = match &agent.pending {
             Some(AgentTurnEvent::RuntimeInfo(info)) => persist_info(registry, id, agent, info),
+            Some(AgentTurnEvent::PromptSuggestion(suggestion)) => {
+                persist_suggestion(registry, id, agent, suggestion)
+            }
             Some(AgentTurnEvent::Started(turn)) => {
                 persist_started(registry, timeline, id, agent, turn)
             }
@@ -273,8 +277,37 @@ fn persist_info(
         .update_status(id, &|record| {
             let mut next = record.clone();
             let mut info = info.clone();
-            preserve_usage(&mut info, record.runtime_info.as_ref());
+            preserve_host_facts(&mut info, record.runtime_info.as_ref());
             next.runtime_info = Some(info);
+            next
+        })
+        .map_err(|_| model::ErrorCode::AgentIo)?
+        .ok_or(model::ErrorCode::AgentNotFound)?;
+    Ok(())
+}
+
+/// Keep the prompt the provider predicted for Agent `id` on its record.
+///
+/// A prediction the host does not show for the turn that ended, one that a later turn overtook
+/// and one with no usable text are dropped: none of them is a reason to fail the session.
+///
+/// # Errors
+/// Returns `AgentIo` when the record cannot be written and `AgentNotFound` when it is gone.
+fn persist_suggestion(
+    registry: &dyn domain::agent_runtime::registry::AgentRuntimeRegistry,
+    id: &str,
+    agent: &super::LiveAgent,
+    suggestion: &str,
+) -> Result<(), model::ErrorCode> {
+    let Some(text) = super::suggestions::text(suggestion).filter(|_| {
+        agent.predictions == super::suggestions::Predictions::Kept && agent.turn.is_none()
+    }) else {
+        return Ok(());
+    };
+    registry
+        .update_status(id, &|record| {
+            let mut next = record.clone();
+            super::suggestions::keep(&mut next, text);
             next
         })
         .map_err(|_| model::ErrorCode::AgentIo)?
@@ -310,6 +343,7 @@ fn persist_started(
                 next.attention_reason = None;
                 next.attention_timestamp = None;
             }
+            super::suggestions::clear(&mut next);
             next
         })
         .map_err(|_| ErrorCode::AgentIo)?
@@ -335,6 +369,7 @@ fn take_processed(id: &str, agent: &mut super::LiveAgent) {
         // because its loop breaks on them.
         Some(
             AgentTurnEvent::RuntimeInfo(_)
+            | AgentTurnEvent::PromptSuggestion(_)
             | AgentTurnEvent::CommandsChanged
             | AgentTurnEvent::Usage(_)
             | AgentTurnEvent::Subagent(_)
@@ -413,17 +448,22 @@ fn persist_usage(
     Ok(())
 }
 
-pub(super) fn preserve_usage(
+/// Carry the runtime facts the host keeps beside the provider's own (the last usage and the
+/// predicted prompt) from `previous` into `info`, which a provider report is about to replace
+/// it with.
+pub(super) fn preserve_host_facts(
     info: &mut domain::agent_runtime::StoredAgentRuntimeInfo,
     previous: Option<&domain::agent_runtime::StoredAgentRuntimeInfo>,
 ) {
-    if let Some(usage) = previous
-        .and_then(|info| info.extra.as_ref())
-        .and_then(|extra| extra.get("lastUsage"))
-    {
-        info.extra
-            .get_or_insert_with(Default::default)
-            .insert("lastUsage".to_owned(), usage.clone());
+    let Some(previous) = previous.and_then(|info| info.extra.as_ref()) else {
+        return;
+    };
+    for fact in ["lastUsage", super::suggestions::FACT] {
+        if let Some(value) = previous.get(fact) {
+            info.extra
+                .get_or_insert_with(Default::default)
+                .insert(fact.to_owned(), value.clone());
+        }
     }
 }
 

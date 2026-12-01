@@ -149,10 +149,12 @@ async fn command_catalog_change_does_not_leave_a_fake_running_turn() {
             next.requires_attention = true;
             next.attention_reason = Some(domain::agent_runtime::AgentAttentionReason::Finished);
             next.attention_timestamp = Some("2026-01-01T00:00:00Z".into());
+            crate::service::agent_manager::suggestions::keep(&mut next, "run the tests");
             next
         })
         .unwrap();
     let before = registry.get("agent-1").unwrap().unwrap();
+    assert!(crate::service::agent_manager::suggestions::kept(&before).is_some());
     {
         let mut state = client.0.lock().unwrap();
         state.command_ownership = CommandOwnership::Supported;
@@ -177,6 +179,8 @@ async fn command_catalog_change_does_not_leave_a_fake_running_turn() {
     assert_eq!(after.last_user_message_at, before.last_user_message_at);
     assert_eq!(after.last_activity_at, before.last_activity_at);
     assert_eq!(after.title, before.title);
+    // No turn ran, so the suggestion that followed the last one is still offered.
+    assert_eq!(after.runtime_info, before.runtime_info);
     assert!(manager.active_turn("agent-1").is_none());
     assert_eq!(
         timeline

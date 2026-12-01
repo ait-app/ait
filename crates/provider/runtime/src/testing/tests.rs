@@ -132,6 +132,7 @@ async fn manager_delegates_registration_and_reports_unknown_agents() {
         cwd: root.path().to_str().unwrap().to_owned(),
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     assert!(
         manager
@@ -318,6 +319,7 @@ async fn manager_delegates_unknown_restores_and_command_lists() {
         cwd,
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     assert_eq!(
         manager.commands(&spec).await,

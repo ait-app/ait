@@ -60,6 +60,7 @@ pub(super) async fn installed_with_recording_model() -> (Installed, Requests) {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     let installed = Installed {
         root,

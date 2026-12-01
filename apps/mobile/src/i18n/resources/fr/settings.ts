@@ -497,6 +497,12 @@ export const settings = {
         accessibilityLabel: "Notifier quand les agents en arrière-plan terminent",
         updateFailed: "Impossible de mettre à jour les notifications des agents en arrière-plan",
       },
+      promptSuggestions: {
+        title: "Suggérer le message suivant",
+        hint: "Après un tour, affiche en gris, dans la zone de message vide des agents que vous avez démarrés, le prochain message prédit par le fournisseur. Chaque suggestion est une requête de plus au modèle sur votre forfait. Seuls les fournisseurs qui prédisent le message suivant en affichent une, actuellement Claude Code.",
+        accessibilityLabel: "Suggérer le message suivant",
+        updateFailed: "Impossible de mettre à jour les suggestions de messages",
+      },
     },
     workspaces: {
       unavailable: "Connectez-vous à cet hôte pour gérer les espaces de travail",

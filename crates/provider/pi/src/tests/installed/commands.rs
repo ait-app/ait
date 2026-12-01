@@ -31,6 +31,7 @@ async fn installed_pi_catalog_names_invoke_native_resources_and_respect_trust() 
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     assert_native_command_contract(&client, &spec).await;
     let catalog = client.commands(&spec).await.unwrap();

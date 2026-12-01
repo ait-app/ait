@@ -253,6 +253,7 @@ impl super::AgentManager {
                         cwd: record.cwd.clone(),
                         config: effective,
                         confinement: None,
+                        prompt_suggestions: false,
                     })
                     .await
                     .map_err(|_| ErrorCode::InvalidMessage)?;

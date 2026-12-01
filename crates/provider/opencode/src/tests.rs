@@ -149,6 +149,7 @@ pub(super) fn fixture(scenario: &str) -> (TempDir, OpenCodeClient, AgentSessionS
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     (root, client, spec)
 }

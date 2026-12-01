@@ -27,6 +27,7 @@ pub(super) async fn features(
                     cwd,
                     config: config.stored,
                     confinement: None,
+                    prompt_suggestions: false,
                 })
                 .await
             {

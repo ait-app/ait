@@ -53,6 +53,8 @@ pub(super) struct Transport {
     closed: bool,
     /// Owner-only MCP document read by the child; removed when the transport is dropped.
     _mcp_config: Option<tempfile::NamedTempFile>,
+    /// Whether this process was started to predict the next user prompt after each turn.
+    prompt_suggestions: bool,
 }
 
 /// What a spawned Claude process is for.
@@ -114,7 +116,13 @@ impl Transport {
             return Err(AgentSessionError::Unavailable);
         }
         let (mut command, mcp_config) = launch_command(client, spec, binding)?;
+        let prompt_suggestions = matches!(purpose, Purpose::Session) && spec.prompt_suggestions;
         match purpose {
+            // Claude Code 2.1 emits no `prompt_suggestion` for the initialize option alone: the
+            // variable also has to turn the feature on. Without the option it emits none.
+            Purpose::Session if prompt_suggestions => {
+                command.env("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "true");
+            }
             Purpose::Session => {}
             Purpose::Metadata => {
                 command.args([
@@ -181,12 +189,16 @@ impl Transport {
             deadline,
             closed: false,
             _mcp_config: mcp_config,
+            prompt_suggestions,
         })
     }
 
     pub(super) async fn initialize(&mut self) -> Result<Value, AgentSessionError> {
-        self.request(json!({"subtype":"initialize","hooks":{}}))
-            .await
+        let mut request = json!({"subtype":"initialize","hooks":{}});
+        if self.prompt_suggestions {
+            request["promptSuggestions"] = json!(true);
+        }
+        self.request(request).await
     }
 
     pub(super) async fn request(&mut self, request: Value) -> Result<Value, AgentSessionError> {

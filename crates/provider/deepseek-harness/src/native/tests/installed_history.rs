@@ -68,6 +68,7 @@ async fn installed_existing_session_import_and_resume_preserve_history() {
         cwd: before.descriptor.cwd.clone(),
         config: before.config.clone(),
         confinement: None,
+        prompt_suggestions: false,
     };
     let mut session = client
         .resume_session(&handle, &spec, AgentResumePurpose::Interactive)

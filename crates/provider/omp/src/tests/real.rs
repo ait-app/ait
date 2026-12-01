@@ -200,6 +200,7 @@ fn real_fixture() -> (tempfile::TempDir, OmpClient, AgentSessionSpec) {
             ..StoredAgentConfig::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     (root, client, spec)
 }

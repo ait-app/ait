@@ -167,6 +167,7 @@ pub(super) async fn probe(
         cwd: cwd.to_owned(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     })?;
     let launch = config::Launch {
         ephemeral: true,
@@ -575,6 +576,7 @@ impl Session {
                     cwd: self.cwd.clone(),
                     config: config.clone(),
                     confinement: self.confinement.clone(),
+                    prompt_suggestions: false,
                 },
                 config::text(&state, "sessionId")?,
                 config::text(&state, "sessionFile")?,

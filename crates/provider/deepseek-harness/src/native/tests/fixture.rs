@@ -105,6 +105,7 @@ impl Fixture {
                 cwd,
                 config: StoredAgentConfig::default(),
                 confinement: None,
+                prompt_suggestions: false,
             },
         }
     }

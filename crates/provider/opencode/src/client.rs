@@ -78,6 +78,7 @@ impl OpenCodeClient {
             cwd: cwd.clone(),
             config: StoredAgentConfig::default(),
             confinement: None,
+            prompt_suggestions: false,
         })?;
         let (mut transport, capabilities) =
             launcher::spawn(self, &cwd, &StoredAgentConfig::default()).await?;
@@ -242,6 +243,7 @@ impl AgentClient for OpenCodeClient {
             cwd: cwd.into(),
             config: StoredAgentConfig::default(),
             confinement: None,
+            prompt_suggestions: false,
         })?;
         super::discovery::discover(self, cwd).await
     }

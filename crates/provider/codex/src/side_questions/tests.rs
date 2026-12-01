@@ -34,6 +34,7 @@ impl Fixture {
                         ..StoredAgentConfig::default()
                     },
                     confinement: None,
+                    prompt_suggestions: false,
                 },
             },
             client,

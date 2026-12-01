@@ -492,6 +492,12 @@ export const settings = {
         accessibilityLabel: "バックグラウンドのエージェントが完了したら通知する",
         updateFailed: "バックグラウンドエージェントの通知を更新できません",
       },
+      promptSuggestions: {
+        title: "次のプロンプトを提案する",
+        hint: "ターンの終了後、自分で開始したエージェントの空の入力欄に、プロバイダーが予測した次のプロンプトをグレーの文字で表示します。提案 1 件ごとにプランのモデルリクエストを 1 回多く消費します。次のプロンプトを予測するプロバイダーでのみ表示され、現在は Claude Code が対象です。",
+        accessibilityLabel: "次のプロンプトを提案する",
+        updateFailed: "プロンプトの提案を更新できません",
+      },
     },
     workspaces: {
       unavailable: "ワークスペースを管理するにはこのホストに接続してください",

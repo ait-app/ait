@@ -43,6 +43,7 @@ fn live_profile() -> (TempDir, OpenCodeClient, AgentSessionSpec) {
             ..Default::default()
         },
         confinement: None,
+        prompt_suggestions: false,
     };
     (root, client, spec)
 }

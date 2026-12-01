@@ -292,6 +292,7 @@ pub(super) async fn inspect(
         cwd: cwd.into(),
         config: StoredAgentConfig::default(),
         confinement: None,
+        prompt_suggestions: false,
     };
     config::validate_spec(&spec)?;
     let (mut transport, _, source) = launcher::observed(client, cwd, &spec.config).await?;
