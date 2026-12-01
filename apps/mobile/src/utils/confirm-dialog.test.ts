@@ -126,4 +126,32 @@ describe("confirmDialog", () => {
     expect(confirmed).toBe(true);
     expect(alertMock).toHaveBeenCalled();
   });
+  it("resolves false when the native alert is cancelled or dismissed", async () => {
+    const { confirmDialog, alertMock } = await loadModuleForPlatform("ios");
+
+    const cancelled = confirmDialog({ title: "Delete", message: "Sure?" });
+    const [, , cancelButtons] = alertMock.mock.calls[0] as [string, string, AlertButton[]];
+    cancelButtons[0]?.onPress?.();
+    await expect(cancelled).resolves.toBe(false);
+
+    const dismissed = confirmDialog({ title: "Delete", message: "Sure?" });
+    const [, , , options] = alertMock.mock.calls[1] as [
+      string,
+      string,
+      AlertButton[],
+      { onDismiss: () => void },
+    ];
+    options.onDismiss();
+    await expect(dismissed).resolves.toBe(false);
+  });
+
+  it("falls back to the browser confirm when the desktop bridge cannot ask", async () => {
+    desktopHostState.api = { dialog: {} };
+    const confirmMock = vi.fn(() => true);
+    (globalThis as { confirm?: unknown }).confirm = confirmMock;
+
+    const { confirmDialog } = await loadModuleForPlatform("web");
+    await expect(confirmDialog({ title: "Archive", message: "Archive it?" })).resolves.toBe(true);
+    expect(confirmMock).toHaveBeenCalledWith("Archive\n\nArchive it?");
+  });
 });

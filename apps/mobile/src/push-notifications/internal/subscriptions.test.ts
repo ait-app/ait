@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { HubAccountConnection } from "@ait/client/internal/hub";
-import { startPushNotifications } from "../index.native";
+import { revokePushNotifications, startPushNotifications } from "../index.native";
 import { startAccountPushNotifications, revokeAccountPushNotifications } from "./account";
 import { refreshPushRegistrations } from "./subscriptions";
 
@@ -203,6 +203,144 @@ describe("native push registration", () => {
     await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledTimes(2));
     expect(mocks.deviceToken).not.toHaveBeenCalled();
     expect(JSON.parse(host.registerPushToken.mock.calls[1][0]).token).toBe("rotated-native-token");
+  });
+});
+
+describe("native push registration recovery", () => {
+  const cachedToken = JSON.stringify({ provider: "fcm", token: "cached-device" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.platform.OS = "android";
+    mocks.appState.currentState = "active";
+    mocks.appState.addEventListener.mockReturnValue({ remove: vi.fn() });
+    mocks.tokenListener.mockReturnValue({ remove: vi.fn() });
+    mocks.getItem.mockResolvedValue(null);
+    mocks.setItem.mockResolvedValue(undefined);
+    mocks.removeItem.mockResolvedValue(undefined);
+    mocks.permissions.mockResolvedValue(granted);
+    mocks.deviceToken.mockResolvedValue({ type: "android", data: "native-device" });
+    mocks.channel.mockResolvedValue(null);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    cleanups.splice(0).forEach((stop) => stop());
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("falls back to the cached token when the native lookup fails or is empty", async () => {
+    mocks.getItem.mockResolvedValue(cachedToken);
+    mocks.deviceToken.mockRejectedValueOnce(new Error("FCM unavailable"));
+    const host = start();
+    await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledWith(cachedToken));
+
+    mocks.deviceToken.mockResolvedValueOnce({ type: "android", data: "   " });
+    refreshPushRegistrations();
+    await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledTimes(2));
+    expect(host.registerPushToken).toHaveBeenLastCalledWith(cachedToken);
+    expect(host.unregisterPushToken).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed token lookup while the app stays active", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    mocks.deviceToken.mockRejectedValueOnce(new Error("FCM unavailable"));
+    const host = start();
+    await vi.waitFor(() =>
+      expect(console.warn).toHaveBeenCalledWith(
+        "[PushNotifications] Registration failed; retrying while active",
+      ),
+    );
+    expect(host.registerPushToken).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(30_000); // virtual time
+    await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledOnce());
+  });
+
+  it("retries a registration the daemon rejected", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const host = start();
+    host.registerPushToken.mockImplementationOnce(() => Promise.reject(new Error("daemon busy")));
+    await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledOnce());
+
+    await vi.advanceTimersByTimeAsync(30_000); // virtual time
+    await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledTimes(2));
+  });
+
+  it("registers again when the daemon reconnects", async () => {
+    const host = start();
+    const onStatus = (
+      host.subscribeConnectionStatus.mock.calls[0] as unknown as [
+        (state: { status: string }) => void,
+      ]
+    )[0];
+    onStatus({ status: "connected" });
+    await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledOnce());
+
+    onStatus({ status: "disconnected" });
+    onStatus({ status: "connected" });
+    expect(host.registerPushToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("applies a token rotation that arrives during a lookup", async () => {
+    const lookup = Promise.withResolvers<{ type: string; data: string }>();
+    mocks.deviceToken.mockReturnValueOnce(lookup.promise);
+    const host = start();
+    const changed = mocks.tokenListener.mock.calls[0][0];
+    changed({ type: "android", data: "rotated-device" });
+    lookup.resolve({ type: "android", data: "native-device" });
+
+    await vi.waitFor(() => expect(host.registerPushToken).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(host.registerPushToken.mock.calls[1][0]).token).toBe("rotated-device");
+    expect(host.unregisterPushToken).toHaveBeenCalledWith(
+      JSON.stringify({ provider: "fcm", token: "native-device" }),
+    );
+  });
+});
+
+describe("native push revocation", () => {
+  const cachedToken = JSON.stringify({ provider: "fcm", token: "cached-device" });
+  const revokingClient = (revocation: boolean) => ({
+    isConnected: true,
+    getLastServerInfoMessage: () => ({ features: { pushTokenRevocation: revocation } }),
+    unregisterPushToken: vi.fn(async (_token: string) => {}),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getItem.mockResolvedValue(cachedToken);
+    mocks.removeItem.mockResolvedValue(undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("unregisters the cached token from a daemon that supports revocation", async () => {
+    const host = revokingClient(true);
+    await revokePushNotifications({ client: host as unknown as DaemonClient, serverId: "host" });
+    expect(host.unregisterPushToken).toHaveBeenCalledWith(cachedToken);
+    expect(mocks.removeItem).toHaveBeenCalledWith("@ait:native-push-token:host");
+  });
+
+  it("forgets the token locally when the daemon cannot revoke it", async () => {
+    const legacy = revokingClient(false);
+    await revokePushNotifications({ client: legacy as unknown as DaemonClient, serverId: "host" });
+    expect(legacy.unregisterPushToken).not.toHaveBeenCalled();
+
+    const failing = revokingClient(true);
+    failing.unregisterPushToken.mockRejectedValueOnce(new Error("offline"));
+    await revokePushNotifications({ client: failing as unknown as DaemonClient, serverId: "host" });
+    expect(console.warn).toHaveBeenCalledWith("[PushNotifications] Failed to revoke push token");
+    expect(mocks.removeItem).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a local removal failure without throwing", async () => {
+    mocks.removeItem.mockRejectedValueOnce(new Error("storage locked"));
+    await expect(
+      revokePushNotifications({ client: null, serverId: "host" }),
+    ).resolves.toBeUndefined();
+    expect(console.warn).toHaveBeenCalledWith(
+      "[PushNotifications] Failed to remove local push subscription",
+    );
   });
 });
 

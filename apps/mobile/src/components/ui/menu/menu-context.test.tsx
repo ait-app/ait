@@ -60,4 +60,13 @@ describe("useMenuState selectItem elsewhere", () => {
     expect(result.current.open).toBe(false);
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
+
+  it("just closes for an item with no action", () => {
+    const { result } = renderHook(() => useMenuState({ defaultOpen: true }));
+
+    act(() => result.current.selectItem(undefined, true));
+
+    expect(result.current.open).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

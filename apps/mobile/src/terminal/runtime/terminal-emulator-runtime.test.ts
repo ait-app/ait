@@ -736,3 +736,211 @@ describe("terminal-emulator-runtime", () => {
     expect(fitAndEmitResize).not.toHaveBeenCalled();
   });
 });
+
+describe("terminal-emulator-runtime keyboard and option guards", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function keyEvent(overrides: Partial<KeyboardEvent>): KeyboardEvent {
+    return {
+      type: "keydown",
+      key: "a",
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      isComposing: false,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      ...overrides,
+    } as unknown as KeyboardEvent;
+  }
+
+  function attachHandler(selection = "") {
+    const runtime = new TerminalEmulatorRuntime({ isMac: false });
+    const paste = vi.fn();
+    let handler!: (event: KeyboardEvent) => boolean;
+    runtime.attachKeyEventHandler({
+      attachCustomKeyEventHandler: (next) => {
+        handler = next;
+      },
+      hasSelection: () => selection.length > 0,
+      getSelection: () => selection,
+      paste,
+      input: () => {},
+      scrollToBottom: () => {},
+    });
+    return { handler, paste };
+  }
+
+  it.each([
+    ["a key release", { type: "keyup" }],
+    ["an IME composition", { isComposing: true }],
+    ["Ctrl+C without a selection", { ctrlKey: true, key: "c" }],
+    ["another Ctrl shortcut", { ctrlKey: true, key: "x" }],
+    ["a bare modifier key", { key: "Shift", shiftKey: true }],
+  ])("leaves %s to xterm", (_case, overrides) => {
+    const { handler } = attachHandler();
+    expect(handler(keyEvent(overrides))).toBe(true);
+  });
+
+  it("copies the selection on Ctrl+C instead of sending an interrupt", () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const { handler } = attachHandler("selected text");
+
+    expect(handler(keyEvent({ ctrlKey: true, key: "C" }))).toBe(false);
+    expect(writeText).toHaveBeenCalledWith("selected text");
+  });
+
+  it.each([
+    ["clipboard text", "echo hi", ["echo hi"]],
+    ["an empty clipboard", "", []],
+  ])("pastes %s on Ctrl+V", async (_case, text, pasted) => {
+    vi.stubGlobal("navigator", { clipboard: { readText: async () => text } });
+    const { handler, paste } = attachHandler();
+    const event = keyEvent({ ctrlKey: true, key: "v" });
+
+    expect(handler(event)).toBe(false);
+    expect(event.preventDefault).toHaveBeenCalled();
+    await vi.waitFor(() => expect(paste.mock.calls.map(([value]) => value)).toEqual(pasted));
+  });
+
+  it("commits empty writes at once and renders a missing snapshot as a clear", () => {
+    const { runtime, terminal, writeCallbacks } = createRuntimeWithTerminal();
+    const committed: string[] = [];
+
+    runtime.write({ data: new Uint8Array(0), onCommitted: () => committed.push("empty") });
+    runtime.renderSnapshot({ state: null, onCommitted: () => committed.push("cleared") });
+    writeCallbacks.forEach((callback) => callback());
+
+    expect(committed).toEqual(["empty", "cleared"]);
+    expect(terminal.resetCalls).toBe(1);
+  });
+
+  it("ignores option updates before mount and when the terminal rejects them", () => {
+    const unmounted = new TerminalEmulatorRuntime();
+    expect(() => {
+      unmounted.setScrollback({ lines: 10 });
+      unmounted.setFont({ fontSize: 12 });
+    }).not.toThrow();
+
+    const runtime = new TerminalEmulatorRuntime();
+    const refresh = vi.fn();
+    const fitAndEmitResize = vi.fn();
+    const options = {};
+    for (const key of ["theme", "scrollback", "fontFamily", "fontSize"]) {
+      Object.defineProperty(options, key, {
+        set: () => {
+          throw new Error("terminal disposed");
+        },
+      });
+    }
+    (runtime as unknown as { terminal: StubTerminal }).terminal = {
+      write: () => {},
+      reset: () => {},
+      focus: () => {},
+      refresh,
+      options: options as StubTerminal["options"],
+      rows: 12,
+      cols: 40,
+    };
+    (runtime as unknown as RuntimeFitProbe).fitAndEmitResize = fitAndEmitResize;
+
+    runtime.setTheme({ theme: { background: "x" } as never });
+    runtime.setScrollback({ lines: 10 });
+    runtime.setFont({ fontSize: 12 });
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(fitAndEmitResize).not.toHaveBeenCalled();
+  });
+
+  it("does not refresh a terminal that has no rows yet", () => {
+    const { runtime, terminal } = createRuntimeWithTerminal();
+    const refresh = vi.fn();
+    terminal.refresh = refresh;
+    terminal.options = { scrollback: 1 };
+
+    runtime.setScrollback({ lines: 5 });
+
+    expect(terminal.options.scrollback).toBe(5);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("terminal-emulator-runtime output queue failures", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("holds output written before mount and commits it on unmount", () => {
+    const runtime = new TerminalEmulatorRuntime();
+    const committed: string[] = [];
+
+    runtime.write({ data: terminalOutput("early"), onCommitted: () => committed.push("early") });
+    expect(committed).toEqual([]);
+
+    runtime.unmount();
+    expect(committed).toEqual(["early"]);
+  });
+
+  it("commits a snapshot whose resize or write the terminal rejects", () => {
+    const { runtime, terminal } = createRuntimeWithTerminal();
+    const committed: string[] = [];
+    terminal.resize = () => {
+      throw new Error("disposed");
+    };
+    runtime.restoreOutput({
+      data: terminalOutput("snapshot"),
+      rows: 10,
+      cols: 20,
+      onCommitted: () => committed.push("resize-failed"),
+    });
+
+    terminal.write = () => {
+      throw new Error("disposed");
+    };
+    runtime.restoreOutput({
+      data: terminalOutput("snapshot"),
+      onCommitted: () => committed.push("write-failed"),
+    });
+
+    expect(committed).toEqual(["resize-failed", "write-failed"]);
+  });
+
+  it("starts a barrier at once when the gate write throws", () => {
+    const { runtime, terminal, writeTexts } = createRuntimeWithTerminal();
+    const committed: string[] = [];
+    runtime.write({ data: terminalOutput("plain") });
+    const write = terminal.write;
+    terminal.write = (data, callback) => {
+      if (decodeTerminalOutput(data).length === 0) throw new Error("gate failed");
+      write(data, callback);
+    };
+
+    runtime.clear({ onCommitted: () => committed.push("clear") });
+
+    expect(committed).toEqual(["clear"]);
+    expect(terminal.resetCalls).toBe(1);
+    expect(writeTexts).toEqual(["plain"]);
+  });
+
+  it("commits a barrier waiting on its gate when unmounted, and ignores the late gate", () => {
+    const { runtime, terminal, writeCallbacks } = createRuntimeWithTerminal();
+    const committed: string[] = [];
+    runtime.write({ data: terminalOutput("plain") });
+    runtime.clear({ onCommitted: () => committed.push("clear") });
+
+    runtime.unmount();
+    expect(committed).toEqual(["clear"]);
+    writeCallbacks.at(-1)?.();
+
+    expect(committed).toEqual(["clear"]);
+    expect(terminal.resetCalls).toBe(0);
+  });
+});

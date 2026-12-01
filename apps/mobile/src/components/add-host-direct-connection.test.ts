@@ -146,3 +146,38 @@ describe("buildConnectionFailureCopy", () => {
     );
   });
 });
+
+describe("buildConnectionFailureCopy transport details", () => {
+  it("says there is nothing more to tell when the transport only reports generic failures", () => {
+    const error = new DaemonConnectionTestError("Connection failed", {
+      reason: "Transport error",
+      lastError: "transport closed",
+    });
+
+    expect(buildConnectionFailureCopy({ endpoint: "tcp://lan:7316", error, labels }).raw).toBe(
+      "Transport error (no details)",
+    );
+  });
+
+  it("joins distinct transport details and ignores blank ones", () => {
+    const error = new DaemonConnectionTestError("Connection failed", {
+      reason: "socket hang up",
+      lastError: "   ",
+    });
+    const withDetail = new DaemonConnectionTestError("Connection failed", {
+      reason: "socket hang up",
+      lastError: "TLS alert",
+    });
+
+    expect(buildConnectionFailureCopy({ endpoint: "e", error, labels }).raw).toBe("socket hang up");
+    expect(buildConnectionFailureCopy({ endpoint: "e", error: withDetail, labels }).raw).toBe(
+      "socket hang up — TLS alert",
+    );
+  });
+
+  it("falls back to the error's own message when the transport says nothing", () => {
+    const error = new DaemonConnectionTestError("  Gave up  ", { reason: null, lastError: null });
+
+    expect(buildConnectionFailureCopy({ endpoint: "e", error, labels }).raw).toBe("Gave up");
+  });
+});

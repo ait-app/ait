@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatShortcut } from "@/utils/format-shortcut";
 import {
   comboStringToShortcutKeys,
+  heldModifiersFromEvent,
   keyboardEventToComboString,
   parseShortcutString,
   SHORTCUT_KEY_NAMES,
@@ -144,5 +145,41 @@ describe("comboStringToShortcutKeys", () => {
       const rendered = formatShortcut([key], "non-mac");
       expect(rendered, `${name} renders as ${rendered}`).not.toBe(name.toUpperCase());
     }
+  });
+});
+
+describe("parseShortcutString validation", () => {
+  it.each([
+    ["Ctrl+", "Invalid shortcut string"],
+    ["Ctrl+K+J", "multiple key parts"],
+    ["Ctrl+Shift", "no key part"],
+    ["Ctrl+Nonsense", "Unknown key"],
+  ])("rejects %s", (input, message) => {
+    expect(() => parseShortcutString(input)).toThrow(message);
+  });
+
+  it("parses Mod as the platform command modifier", () => {
+    expect(parseShortcutString("Mod+K")).toEqual({ code: "KeyK", key: "k", mod: true });
+  });
+});
+
+describe("heldModifiersFromEvent", () => {
+  it("lists held modifiers in combo order", () => {
+    expect(
+      heldModifiersFromEvent(
+        keyboardEvent({ ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }),
+      ),
+    ).toBe("Ctrl+Alt+Shift+Cmd");
+    expect(heldModifiersFromEvent(keyboardEvent({ shiftKey: true }))).toBe("Shift");
+  });
+
+  it("returns null when no modifier is held", () => {
+    expect(heldModifiersFromEvent(keyboardEvent({ key: "a" }))).toBeNull();
+  });
+});
+
+describe("keyboardEventToComboString without a key name", () => {
+  it("returns null for a key no name can express", () => {
+    expect(keyboardEventToComboString(keyboardEvent({ key: "Dead", code: "IntlRo" }))).toBeNull();
   });
 });

@@ -106,3 +106,82 @@ describe("applyLegacyDaemonWorkspaceOwnership", () => {
     expect(visibility.activeAgentIds).toEqual(new Set(["agent-running"]));
   });
 });
+
+describe("applyLegacyDaemonWorkspaceOwnership fallbacks", () => {
+  function baseAgent(cwd: string): Agent {
+    const snapshot = buildAgentDirectoryState({
+      serverId: SERVER_ID,
+      entries: [legacyAgent({ id: "agent-new", cwd })],
+    });
+    return { ...getSnapshotAgent(snapshot, "agent-new"), workspaceId: undefined };
+  }
+
+  function startSession(version: { workspaceMultiplicity?: boolean } = {}) {
+    const store = useSessionStore.getState();
+    store.initializeSession(SERVER_ID, null as unknown as DaemonClient);
+    store.updateSessionServerInfo(SERVER_ID, {
+      serverId: SERVER_ID,
+      hostname: null,
+      version: "0.1.96",
+      ...(version.workspaceMultiplicity === undefined
+        ? {}
+        : { features: { workspaceMultiplicity: version.workspaceMultiplicity } }),
+    });
+  }
+
+  it("keeps an agent that already names its workspace", () => {
+    const agent = { ...baseAgent("/repo/app"), workspaceId: "ws-1" };
+    expect(applyLegacyDaemonWorkspaceOwnership({ serverId: SERVER_ID, agent })).toBe(agent);
+  });
+
+  it("leaves agents alone on hosts with workspace multiplicity", () => {
+    startSession({ workspaceMultiplicity: true });
+    const agent = baseAgent("/repo/app");
+    expect(applyLegacyDaemonWorkspaceOwnership({ serverId: SERVER_ID, agent })).toBe(agent);
+  });
+
+  it("places an unknown legacy agent in the workspace for its directory", () => {
+    startSession();
+    useSessionStore.getState().setWorkspaces(
+      SERVER_ID,
+      new Map([
+        [
+          "ws-app",
+          {
+            id: "ws-app",
+            projectId: "repo",
+            projectDisplayName: "repo",
+            projectRootPath: "/repo",
+            workspaceDirectory: "/repo/app/",
+            projectKind: "git",
+            workspaceKind: "local_checkout",
+            name: "app",
+            status: "done",
+            statusEnteredAt: null,
+            archivingAt: null,
+            diffStat: null,
+            scripts: [],
+          },
+        ],
+      ]),
+    );
+    const agent = baseAgent("/repo/app");
+    expect(applyLegacyDaemonWorkspaceOwnership({ serverId: SERVER_ID, agent }).workspaceId).toBe(
+      "ws-app",
+    );
+  });
+
+  it("falls back to the agent's directory as its workspace", () => {
+    startSession();
+    const agent = baseAgent("/repo/other");
+    expect(applyLegacyDaemonWorkspaceOwnership({ serverId: SERVER_ID, agent }).workspaceId).toBe(
+      "/repo/other",
+    );
+  });
+
+  it("cannot place a legacy agent without a directory", () => {
+    startSession();
+    const agent = { ...baseAgent("/repo/app"), cwd: "" };
+    expect(applyLegacyDaemonWorkspaceOwnership({ serverId: SERVER_ID, agent })).toBe(agent);
+  });
+});

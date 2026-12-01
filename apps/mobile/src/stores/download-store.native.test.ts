@@ -154,6 +154,50 @@ describe("native mobile relay download files", () => {
   });
 });
 
+describe("native mobile download names and token failures", () => {
+  async function downloadNamed(
+    fileName: string,
+    response: { token: string | null; error: string | null; fileName: string | null },
+  ) {
+    mocks.platform = "ios";
+    await useDownloadStore.getState().startDownload({
+      serverId: "server",
+      scopeId: "workspace",
+      fileName,
+      path: "file",
+      daemonProfile: { connections: [relayConnection] } as HostProfile,
+      requestFileDownloadToken: async () => ({ ...response, mimeType: null }),
+    });
+    return [...useDownloadStore.getState().downloads.values()][0]!;
+  }
+
+  it("names a blank file download and keeps extensionless names", async () => {
+    mocks.stream.mockResolvedValue(undefined);
+    await downloadNamed("   ", { token: "once", error: null, fileName: null });
+    await downloadNamed("ignored", { token: "once", error: null, fileName: "README" });
+    await downloadNamed("README", { token: "once", error: null, fileName: null });
+    await downloadNamed("a/b:c?.txt", { token: "once", error: null, fileName: null });
+    expect(mocks.files).toEqual(
+      new Set([
+        "file:///cache/download",
+        "file:///cache/README",
+        "file:///cache/README (1)",
+        "file:///cache/a_b_c_.txt",
+      ]),
+    );
+  });
+
+  it.each([
+    [{ token: null, error: "Expired" }, "Expired"],
+    [{ token: null, error: null }, "downloads.requestTokenFailed"],
+  ])("fails without touching files when the token response is %o", async (response, message) => {
+    const result = await downloadNamed("report.txt", { ...response, fileName: null });
+    expect(result).toMatchObject({ status: "error", message });
+    expect(mocks.stream).not.toHaveBeenCalled();
+    expect(mocks.files.size).toBe(0);
+  });
+});
+
 describe("native mobile direct-host download files", () => {
   it("shares a successful download", async () => {
     mocks.directDownload.mockImplementation(async (_url: string, uri: string) => {

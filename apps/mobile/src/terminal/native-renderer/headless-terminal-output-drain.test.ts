@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   createNativeHeadlessTerminal,
@@ -266,5 +266,187 @@ describe("native terminal output drain", () => {
       paintedMode: "following",
       bottomRows: [expectedBenchmarkLine(18), expectedBenchmarkLine(19)],
     });
+  });
+});
+
+describe("native terminal output drain lifecycle", () => {
+  const VIEWPORT = {
+    rows: 1,
+    cols: 1,
+    firstRow: 0,
+    oldestRow: 0,
+    newestRow: 0,
+    grid: [[{ char: "x" }]],
+    cursor: { row: 0, col: 1 },
+  } as TerminalViewportState;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function createDrain(overrides: Partial<Parameters<typeof createNativeTerminalOutputDrain>[0]>) {
+    const writes: string[] = [];
+    const paints: TerminalViewportState[] = [];
+    const reset = vi.fn();
+    const drain = createNativeTerminalOutputDrain({
+      write: async (chunk) => {
+        writes.push(chunk);
+      },
+      reset,
+      getViewportState: () => VIEWPORT,
+      onPaint: (state) => paints.push(state),
+      ...overrides,
+    });
+    return { drain, writes, paints, reset };
+  }
+
+  test("paints on the next animation frame by default and cancels it on clear", async () => {
+    const frames = new Map<number, () => void>();
+    let nextFrame = 0;
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (frame: number) => frames.delete(frame));
+    const { drain, paints } = createDrain({});
+
+    drain.enqueueText("a");
+    await drain.flush();
+    expect(frames.size).toBe(1);
+    drain.clear();
+    expect(frames.size).toBe(0);
+
+    drain.enqueueText("b");
+    await drain.flush();
+    [...frames.values()][0]?.();
+    expect(paints).toEqual([VIEWPORT]);
+  });
+
+  test("falls back to timers when animation frames are unavailable", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", undefined);
+    vi.stubGlobal("cancelAnimationFrame", undefined);
+    const { drain, paints } = createDrain({});
+
+    drain.enqueueText("a");
+    await drain.flush();
+    drain.clear();
+    await vi.advanceTimersByTimeAsync(16); // virtual time
+    expect(paints).toEqual([]);
+
+    drain.enqueueText("b");
+    await drain.flush();
+    await vi.advanceTimersByTimeAsync(16); // virtual time
+    expect(paints).toEqual([VIEWPORT]);
+  });
+
+  test("skips painting when no viewport is available or the drain was disposed", async () => {
+    const frames: Array<() => void> = [];
+    const getViewportState = vi.fn(() => null);
+    const { drain, paints } = createDrain({
+      getViewportState,
+      scheduleFrame: (callback) => frames.push(callback),
+      cancelFrame: () => {},
+    });
+
+    drain.enqueueText("a");
+    await drain.flush();
+    frames.shift()?.();
+    expect(getViewportState).toHaveBeenCalledOnce();
+
+    drain.enqueueText("b");
+    await drain.flush();
+    const frame = frames.shift();
+    drain.dispose();
+    frame?.();
+    expect(getViewportState).toHaveBeenCalledOnce();
+    expect(paints).toEqual([]);
+  });
+
+  test("ignores input after dispose and releases pending flush waiters", async () => {
+    const work: Array<() => void> = [];
+    const { drain, writes } = createDrain({
+      scheduleWork: (callback) => work.push(callback),
+      scheduleFrame: () => 1,
+      cancelFrame: () => {},
+    });
+
+    drain.enqueueText("pending");
+    expect(drain.getQueuedChars()).toBe(7);
+    const flushed = drain.flush();
+    drain.dispose();
+    await flushed;
+    expect(drain.getQueuedChars()).toBe(0);
+
+    drain.enqueueText("late");
+    drain.restoreText("late");
+    drain.restoreSnapshot(
+      terminalStateFromLines({ lines: [], rows: 1, cols: 1, cursor: { row: 0, col: 0 } }),
+    );
+    work.forEach((callback) => callback());
+    expect(writes).toEqual([]);
+    expect(drain.getQueuedChars()).toBe(0);
+  });
+
+  test("resolves an idle flush immediately and ignores empty text", async () => {
+    const work: Array<() => void> = [];
+    const { drain } = createDrain({ scheduleWork: (callback) => work.push(callback) });
+
+    drain.enqueueText("");
+    await drain.flush();
+
+    expect(work).toEqual([]);
+  });
+
+  test("yields after the chunk budget for one turn and continues in the next", async () => {
+    const work: Array<() => void> = [];
+    const { drain, writes } = createDrain({
+      scheduleWork: (callback) => work.push(callback),
+      scheduleFrame: () => 1,
+      cancelFrame: () => {},
+      chunkChars: 2,
+      chunksPerTurn: 2,
+    });
+
+    drain.enqueueText("abcdef");
+    const flushed = drain.flush();
+    work.shift()?.();
+    await vi.waitFor(() => expect(work).toHaveLength(1));
+    expect(writes).toEqual(["ab", "cd"]);
+    expect(drain.getQueuedChars()).toBe(2);
+
+    work.shift()?.();
+    await flushed;
+    expect(writes).toEqual(["ab", "cd", "ef"]);
+  });
+
+  test("drops the rest of a burst when it is cleared during a write", async () => {
+    let finishWrite!: () => void;
+    const writes: string[] = [];
+    const onParse = vi.fn();
+    const { drain } = createDrain({
+      write: (chunk) => {
+        writes.push(chunk);
+        return new Promise<void>((resolve) => {
+          finishWrite = resolve;
+        });
+      },
+      onParse,
+      scheduleFrame: () => 1,
+      cancelFrame: () => {},
+      chunkChars: 2,
+    });
+
+    drain.enqueueText("abcd");
+    const flushed = drain.flush();
+    await vi.waitFor(() => expect(writes).toEqual(["ab"]));
+    drain.clear();
+    finishWrite();
+    await flushed;
+
+    expect(writes).toEqual(["ab"]);
+    expect(onParse).not.toHaveBeenCalled();
+    expect(drain.getQueuedChars()).toBe(0);
   });
 });

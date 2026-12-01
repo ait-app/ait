@@ -315,3 +315,71 @@ describe("current TODO state independent of transcript pages", () => {
     expect(currentTasks()).toEqual(tasks);
   });
 });
+
+describe("authoritative page edge cases", () => {
+  const session = () => useSessionStore.getState().sessions[serverId]!;
+  const setInitializing = () =>
+    useSessionStore.getState().setInitializingAgents(serverId, new Map([[agentId, true]]));
+
+  it("leaves the timeline cold and clears initialization when the host reports a page error", () => {
+    setInitializing();
+
+    owner.applyTimelineResponse(response({ error: "history unavailable", entries: [] }));
+
+    expect(session().initializingAgents.get(agentId)).toBe(false);
+    expect(session().agentAuthoritativeHistoryApplied.get(agentId)).toBeUndefined();
+    expect(session().agentStreamTail.get(agentId)).toBeUndefined();
+  });
+
+  it("clears initialization once a complete page arrives", () => {
+    setInitializing();
+
+    owner.applyTimelineResponse(response());
+
+    expect(session().initializingAgents.get(agentId)).toBe(false);
+    expect(session().agentStreamTail.get(agentId)).toHaveLength(1);
+  });
+
+  it("ignores a task snapshot recorded in another epoch", () => {
+    owner.applyTimelineResponse(
+      response({ taskSnapshot: { epoch: "stale", seq: 2, items: tasks } }),
+    );
+
+    expect(currentTasks() ?? []).toEqual([]);
+  });
+
+  it("still applies tasks and receipts from a page that adds no new rows", () => {
+    owner.applyTimelineResponse(response());
+    const tailBefore = session().agentStreamTail.get(agentId);
+    useSessionStore.getState().beginAgentMessageSubmission(serverId, agentId, {
+      kind: "user_message",
+      id: "client-1",
+      clientMessageId: "client-1",
+      text: "hello",
+      timestamp: new Date(100_500),
+    });
+
+    owner.applyTimelineResponse(
+      response({
+        taskSnapshot: { epoch, seq: 2, items: tasks },
+        entries: [
+          {
+            sourceSeqRanges: [],
+            collapsed: [],
+            seqStart: 100,
+            seqEnd: 100,
+            provider: "codex",
+            item: { type: "user_message", text: "hello", clientMessageId: "client-1" },
+            timestamp: new Date(100_000).toISOString(),
+          },
+        ],
+      }),
+    );
+
+    expect(currentTasks()).toEqual(tasks);
+    expect(session().messageSubmissions.get(agentId)).toEqual([
+      expect.objectContaining({ clientMessageId: "client-1", providerAcknowledged: true }),
+    ]);
+    expect(session().agentStreamTail.get(agentId)?.slice(0, 1)).toEqual(tailBefore);
+  });
+});

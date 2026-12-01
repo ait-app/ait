@@ -470,3 +470,52 @@ describe("native mobile hub link without an account", () => {
     await expect(getNativeAccount()).resolves.toBeDefined();
   });
 });
+
+describe("native mobile account registry", () => {
+  it("replaces a malformed installation id with a new one", async () => {
+    mocks.getInstallation.mockResolvedValueOnce("not-a-uuid");
+    const { getNativeAccount } = await import("./native-account.native");
+    const manager = await getNativeAccount();
+    expect(mocks.setInstallation).toHaveBeenCalledWith(
+      expect.any(String),
+      "22222222-2222-4222-8222-222222222222",
+    );
+    await manager.shutdown();
+  });
+
+  it("publishes account changes to subscribers until they unsubscribe", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => center(url)),
+    );
+    const native = await import("./native-account.native");
+    const listener = vi.fn();
+    const unsubscribe = native.subscribeNativeAccount(listener);
+    const manager = await native.getNativeAccount();
+    await manager.restore({
+      center: "https://center.test/api",
+      token: "private-jwt",
+      expiresAt: Date.now() + 3600_000,
+      name: "Me",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Me" }));
+
+    unsubscribe();
+    listener.mockClear();
+    await manager.logout();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("limits relay transports and forgets released ones", async () => {
+    const native = await import("./native-account.native");
+    const releases = Array.from({ length: 16 }, () =>
+      native.registerNativeAccountTransport(() => {}),
+    );
+    expect(() => native.registerNativeAccountTransport(() => {})).toThrow(
+      "Too many account relay connections.",
+    );
+    releases[0]!();
+    expect(() => native.registerNativeAccountTransport(() => {})).not.toThrow();
+  });
+});

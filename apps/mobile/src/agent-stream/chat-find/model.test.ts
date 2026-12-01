@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { hydrateStreamState, type StreamItem } from "@/types/stream";
 import { ChatFindModel, type ChatFindOperations } from "./model";
 
@@ -354,4 +354,251 @@ it("counts one match per message from a host that reports no counts", async () =
   } finally {
     model.close();
   }
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function operations(overrides: Partial<ChatFindOperations>): ChatFindOperations {
+  return {
+    async search() {
+      return response([{ seq: 1, role: "assistant" }]);
+    },
+    async load() {},
+    async reveal() {
+      return { count: 1, occurrence: 0 };
+    },
+    clear() {},
+    ...overrides,
+  };
+}
+
+describe("chat find edge cases", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stays idle for a blank query without searching", () => {
+    const search = vi.fn();
+    const model = new ChatFindModel(operations({ search }));
+    model.open();
+    model.setQuery("   ");
+    expect(model.getSnapshot()).toMatchObject({ query: "   ", phase: "idle", count: 0 });
+    expect(search).not.toHaveBeenCalled();
+    model.close();
+  });
+
+  it("searches again for the kept query when reopened", async () => {
+    const search = vi.fn(async () => response([{ seq: 1, role: "assistant" as const }]));
+    const model = new ChatFindModel(operations({ search }));
+    try {
+      model.updateHistory("epoch", [message(1)]);
+      model.open();
+      model.setQuery("target");
+      await expect.poll(() => model.getSnapshot().phase).toBe("ready");
+      model.close();
+      model.open();
+      expect(model.getSnapshot()).toMatchObject({ open: true, phase: "searching" });
+      await expect.poll(() => model.getSnapshot().phase).toBe("ready");
+      expect(search).toHaveBeenCalledTimes(2);
+      model.open();
+      expect(search).toHaveBeenCalledTimes(2);
+    } finally {
+      model.close();
+    }
+  });
+
+  it("reports a changed history when a later page comes from another search epoch", async () => {
+    const model = new ChatFindModel(
+      operations({
+        async search(_query, cursor) {
+          return cursor === undefined
+            ? { ...response([{ seq: 1, role: "assistant" }]), nextCursor: 1 }
+            : { ...response([{ seq: 2, role: "assistant" }]), epoch: "epoch-2" };
+        },
+      }),
+    );
+    try {
+      model.open();
+      model.setQuery("target");
+      await expect.poll(() => model.getSnapshot().phase).toBe("error");
+      expect(model.getSnapshot().failure).toBe("historyChanged");
+    } finally {
+      model.close();
+    }
+  });
+
+  it("reports a located match that never loads as a reveal failure", async () => {
+    vi.useFakeTimers();
+    const load = vi.fn(async () => undefined);
+    const model = new ChatFindModel(operations({ load }));
+    try {
+      // A row from an older epoch never stands in for the located message.
+      model.updateHistory("epoch", [
+        { ...message(1), id: "stale", timelineCursor: { epoch: "old", seq: 1 } },
+      ]);
+      model.open();
+      model.setQuery("target");
+      await vi.advanceTimersByTimeAsync(120); // virtual time
+      expect(load).toHaveBeenCalledWith("epoch", 1);
+      expect(model.getSnapshot().phase).toBe("loading");
+      await vi.advanceTimersByTimeAsync(5000); // virtual time
+      expect(model.getSnapshot()).toMatchObject({ phase: "error", failure: "reveal" });
+    } finally {
+      model.close();
+    }
+  });
+
+  it("drops a pending location wait when the search closes", async () => {
+    const model = new ChatFindModel(operations({}));
+    model.updateHistory("epoch", []);
+    model.open();
+    model.setQuery("target");
+    await expect.poll(() => model.getSnapshot().phase).toBe("loading");
+    model.close();
+    await Promise.resolve();
+    expect(model.getSnapshot()).toMatchObject({ open: false, phase: "idle", failure: null });
+  });
+
+  it("ignores a load that finishes after the search closed", async () => {
+    const loading = deferred<void>();
+    const reveal = vi.fn(async () => ({ count: 1, occurrence: 0 }));
+    const model = new ChatFindModel(operations({ load: () => loading.promise, reveal }));
+    model.updateHistory("epoch", []);
+    model.open();
+    model.setQuery("target");
+    await expect.poll(() => model.getSnapshot().phase).toBe("loading");
+    model.close();
+    model.updateHistory("epoch", [message(1)]);
+    loading.resolve();
+    await loading.promise;
+    await Promise.resolve();
+    expect(reveal).not.toHaveBeenCalled();
+    expect(model.getSnapshot().phase).toBe("idle");
+  });
+
+  it("ignores a located message that arrives together with closing", async () => {
+    const reveal = vi.fn(async () => ({ count: 1, occurrence: 0 }));
+    const model = new ChatFindModel(operations({ reveal }));
+    model.updateHistory("epoch", []);
+    model.open();
+    model.setQuery("target");
+    await expect.poll(() => model.getSnapshot().phase).toBe("loading");
+    model.updateHistory("epoch", [message(1)]);
+    model.close();
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await Promise.resolve();
+    expect(reveal).not.toHaveBeenCalled();
+    expect(model.getSnapshot()).toMatchObject({ phase: "idle", selectedItemId: null });
+  });
+
+  it("ignores a reveal that finishes after the search closed", async () => {
+    const revealing = deferred<{ count: number; occurrence: number }>();
+    const model = new ChatFindModel(operations({ reveal: () => revealing.promise }));
+    model.updateHistory("epoch", [message(1)]);
+    model.open();
+    model.setQuery("target");
+    await expect.poll(() => model.getSnapshot().selectedItemId).toBe("row-1");
+    model.close();
+    revealing.resolve({ count: 1, occurrence: 0 });
+    await revealing.promise;
+    await Promise.resolve();
+    expect(model.getSnapshot()).toMatchObject({ phase: "idle", count: 0, selectedItemId: null });
+  });
+
+  it("does not move before results are ready", () => {
+    const reveal = vi.fn();
+    const model = new ChatFindModel(operations({ reveal }));
+    model.next();
+    model.previous();
+    expect(reveal).not.toHaveBeenCalled();
+    expect(model.getSnapshot().phase).toBe("idle");
+  });
+
+  it("skips a rejected candidate when moving backwards", async () => {
+    const revealed: string[] = [];
+    const model = new ChatFindModel(
+      operations({
+        async search() {
+          return response([
+            { seq: 1, role: "assistant" },
+            { seq: 2, role: "assistant" },
+            { seq: 3, role: "assistant" },
+          ]);
+        },
+        async reveal(id) {
+          revealed.push(id);
+          return { count: id === "row-3" ? 0 : 1, occurrence: 0 };
+        },
+      }),
+    );
+    try {
+      model.updateHistory("epoch", [message(1), message(2), message(3)]);
+      model.open();
+      model.setQuery("target");
+      await expect.poll(() => model.getSnapshot().phase).toBe("ready");
+      expect(model.getSnapshot()).toMatchObject({ selectedItemId: "row-1", count: 3 });
+      model.previous();
+      await expect.poll(() => model.getSnapshot().selectedItemId).toBe("row-2");
+      expect(revealed).toEqual(["row-1", "row-3", "row-2"]);
+      expect(model.getSnapshot()).toMatchObject({ phase: "ready", occurrence: 1, count: 2 });
+    } finally {
+      model.close();
+    }
+  });
+
+  it("ignores an in-message reveal that finishes after closing", async () => {
+    let calls = 0;
+    const revealing = deferred<{ count: number; occurrence: number }>();
+    const model = new ChatFindModel(
+      operations({
+        reveal() {
+          calls += 1;
+          return calls === 1 ? Promise.resolve({ count: 2, occurrence: 0 }) : revealing.promise;
+        },
+      }),
+    );
+    model.updateHistory("epoch", [message(1)]);
+    model.open();
+    model.setQuery("target");
+    await expect.poll(() => model.getSnapshot().phase).toBe("ready");
+    model.next();
+    expect(model.getSnapshot().phase).toBe("loading");
+    model.close();
+    revealing.resolve({ count: 2, occurrence: 1 });
+    await revealing.promise;
+    await Promise.resolve();
+    expect(model.getSnapshot()).toMatchObject({ phase: "idle", occurrence: 0 });
+  });
+
+  it("reports a failed in-message reveal", async () => {
+    let calls = 0;
+    const model = new ChatFindModel(
+      operations({
+        async reveal() {
+          calls += 1;
+          if (calls === 1) return { count: 2, occurrence: 0 };
+          throw new Error("renderer gone");
+        },
+      }),
+    );
+    try {
+      model.updateHistory("epoch", [message(1)]);
+      model.open();
+      model.setQuery("target");
+      await expect.poll(() => model.getSnapshot().phase).toBe("ready");
+      model.next();
+      await expect.poll(() => model.getSnapshot().phase).toBe("error");
+      expect(model.getSnapshot()).toMatchObject({ failure: "reveal", selectedItemId: null });
+    } finally {
+      model.close();
+    }
+  });
 });

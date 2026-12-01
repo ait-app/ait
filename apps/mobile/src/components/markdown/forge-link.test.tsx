@@ -19,6 +19,17 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
   useIsCompactFormFactor: () => false,
 }));
 vi.mock("@/hooks/use-hover-safe-zone", () => ({ useHoverSafeZone: () => undefined }));
+// Code blocks hand off to the highlighter or the diagram renderer; stand in for both.
+vi.mock("./fence/mermaid", () => ({
+  MermaidFence: ({ code }: { code: string }) => <div data-testid="mermaid">{code}</div>,
+}));
+vi.mock("@/components/highlighted-code-block", () => ({
+  HighlightedCodeBlock: ({ code, language }: { code: string; language?: string }) => (
+    <pre data-testid="highlighted" data-language={language}>
+      {code}
+    </pre>
+  ),
+}));
 vi.mock("@/hooks/use-is-local-daemon", () => ({ useIsLocalDaemon: () => false }));
 // No host is connected, so the card can only show what a search already left in the cache.
 vi.mock("@/runtime/host-runtime", () => ({
@@ -148,4 +159,32 @@ describe("a link to an issue or change request", () => {
       expect(screen.queryByTestId("forge-link-hover-card")).toBeNull();
     },
   );
+});
+
+describe("web code blocks", () => {
+  it("draws a mermaid fence as a diagram and anything else as highlighted code", () => {
+    const CodeBlock = WEB_RENDERERS.codeBlock!;
+    render(
+      <>
+        <CodeBlock code="graph TD; A-->B" language="Mermaid" />
+        <CodeBlock code="const a = 1;" language="ts" />
+      </>,
+    );
+
+    expect(screen.getByTestId("mermaid").textContent).toBe("graph TD; A-->B");
+    expect(screen.getByTestId("highlighted").textContent).toBe("const a = 1;");
+    expect(screen.getByTestId("highlighted").getAttribute("data-language")).toBe("ts");
+  });
+});
+
+describe("a plain link", () => {
+  it("underlines itself while the pointer is over it", () => {
+    const link = renderLink("https://example.com/docs").closest("a")!;
+    expect(link.style.textDecoration).toBe("");
+
+    fireEvent.mouseEnter(link);
+    expect(link.style.textDecoration).toBe("underline");
+    fireEvent.mouseLeave(link);
+    expect(link.style.textDecoration).toBe("");
+  });
 });

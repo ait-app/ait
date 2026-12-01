@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyAssistantFileLink,
+  isFileLookingAssistantToken,
   normalizeInlinePathTarget,
   parseAssistantFileLink,
   parseFileProtocolUrl,
@@ -653,4 +654,59 @@ describe("encoded filename line markers", () => {
       ).toBeUndefined();
     },
   );
+});
+
+describe("malformed and blank inputs", () => {
+  it("rejects line markers that cannot address a line", () => {
+    expect(parseInlinePathToken("   ")).toBeNull();
+    expect(parseInlinePathToken("http://example.com:8080")).toBeNull();
+    expect(parseInlinePathToken('"":12')).toBeNull();
+    expect(parseInlinePathToken("src/app.ts:0")).toBeNull();
+    expect(parseInlinePathToken("src/app.ts:3-0")).toBeNull();
+    expect(parseInlinePathToken("src/app.ts:5-3")).toBeNull();
+  });
+
+  it("returns nothing for blank links", () => {
+    expect(parseFileProtocolUrl("  ")).toBeNull();
+    expect(parseAssistantFileLink("  ")).toBeNull();
+    expect(classifyAssistantFileLink("  ")).toBeNull();
+  });
+
+  it("needs a workspace to resolve a relative path", () => {
+    expect(parseAssistantFileLink("src/app.ts", { explicitLink: true })).toBeNull();
+  });
+
+  it("resolves a link to the workspace directory itself to the workspace root", () => {
+    expect(
+      parseAssistantFileLink("./", { workspaceRoot: "/repo", explicitLink: true }),
+    ).toMatchObject({ path: "/repo" });
+  });
+
+  it("rejects a Windows path with an inverted line range", () => {
+    expect(parseAssistantFileLink("C:/repo/app.ts#L5-L2")).toBeNull();
+  });
+
+  it("normalizes blank and dot-slash inline targets", () => {
+    expect(normalizeInlinePathTarget("")).toBeNull();
+    expect(normalizeInlinePathTarget("  ")).toBeNull();
+    expect(normalizeInlinePathTarget("./")).toEqual({ directory: "." });
+  });
+});
+
+describe("isFileLookingAssistantToken", () => {
+  it("accepts paths and dotfiles", () => {
+    expect(isFileLookingAssistantToken("src/app.ts:12")).toBe(true);
+    expect(isFileLookingAssistantToken(".env")).toBe(true);
+    expect(isFileLookingAssistantToken("/etc/hosts")).toBe(true);
+  });
+
+  it("rejects text that is not a local path", () => {
+    expect(isFileLookingAssistantToken("  ")).toBe(false);
+    expect(isFileLookingAssistantToken("two words.ts")).toBe(false);
+    expect(isFileLookingAssistantToken("app.ts?raw")).toBe(false);
+    expect(isFileLookingAssistantToken("https://example.com/app.ts")).toBe(false);
+    expect(isFileLookingAssistantToken("app.ts#L0")).toBe(false);
+    expect(isFileLookingAssistantToken("scheme:app.ts")).toBe(false);
+    expect(isFileLookingAssistantToken("README")).toBe(false);
+  });
 });

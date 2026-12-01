@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { useSessionStore } from "@/stores/session-store";
 import {
+  getCurrentProjectRemoveReadiness,
   getProjectRemoveReadiness,
   removeProjectFromHosts,
   type ProjectRemoveProject,
@@ -81,5 +83,44 @@ describe("project remove policy", () => {
 
     expect(outcome).toEqual({ kind: "host_disconnected", serverIds: ["host-b"] });
     expect(hostA.removedProjectKeys).toEqual([]);
+  });
+});
+
+describe("project remove against live hosts", () => {
+  afterEach(() => {
+    useSessionStore.setState((state) => ({ ...state, sessions: {} }));
+  });
+
+  it("checks each host's advertised support in the session store", () => {
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        "host-a": { serverInfo: { features: { projectRemove: true } } },
+        "host-b": { serverInfo: { features: {} } },
+      } as unknown as typeof state.sessions,
+    }));
+
+    expect(getCurrentProjectRemoveReadiness(project)).toEqual({
+      kind: "needs_host_update",
+      serverIds: ["host-b"],
+    });
+  });
+
+  it("names the hosts whose remove request failed", async () => {
+    const hostA = createProjectRemoveClient();
+    const outcome = await removeProjectFromHosts({
+      targets: project.hosts,
+      getClient: (serverId) =>
+        serverId === "host-a"
+          ? hostA.client
+          : {
+              removeProject: async () => {
+                throw new Error("project is busy");
+              },
+            },
+    });
+
+    expect(outcome).toEqual({ kind: "failed", serverIds: ["host-b"] });
+    expect(hostA.removedProjectKeys).toEqual(["prj_host_a"]);
   });
 });

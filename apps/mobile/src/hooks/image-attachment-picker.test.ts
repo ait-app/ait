@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DesktopDialogBridge, DesktopDialogOpenOptions } from "@/desktop/host";
 import { normalizePickedImageAssets, pickImagesWithDesktopDialog } from "./image-attachment-picker";
 
@@ -124,6 +124,52 @@ describe("image-attachment-picker", () => {
     );
     await expect(pickImagesWithDesktopDialog({})).rejects.toThrow(
       "Desktop dialog API is not available.",
+    );
+  });
+});
+
+describe("image-attachment-picker failures", () => {
+  it("fails when a picked URI cannot be read", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 404 }));
+    try {
+      await expect(
+        normalizePickedImageAssets([
+          { uri: "https://example.test/missing.png", mimeType: "image/png" },
+        ]),
+      ).rejects.toThrow("Failed to read picked image from 'https://example.test/missing.png'.");
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("rejects a picked file whose type is not a raster image", async () => {
+    await expect(
+      normalizePickedImageAssets([{ uri: "file:///tmp/notes.txt", fileName: "notes.txt" }]),
+    ).rejects.toThrow("Unsupported image type for 'notes.txt'.");
+  });
+
+  it("returns nothing when the desktop dialog is cancelled", async () => {
+    const { dialog } = fakeDialogReturning(null);
+    await expect(pickImagesWithDesktopDialog(dialog)).resolves.toEqual([]);
+  });
+
+  it("accepts a single desktop selection", async () => {
+    const { dialog } = fakeDialogReturning("/tmp/photo.jpg");
+    await expect(pickImagesWithDesktopDialog(dialog)).resolves.toEqual([
+      {
+        source: { kind: "file_uri", uri: "/tmp/photo.jpg" },
+        mimeType: "image/jpeg",
+        fileName: "photo.jpg",
+      },
+    ]);
+  });
+
+  it("rejects a desktop selection that is not an image", async () => {
+    const { dialog } = fakeDialogReturning(["/tmp/archive.zip"]);
+    await expect(pickImagesWithDesktopDialog(dialog)).rejects.toThrow(
+      "Unsupported image type for '/tmp/archive.zip'.",
     );
   });
 });

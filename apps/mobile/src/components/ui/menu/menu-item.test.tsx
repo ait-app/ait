@@ -255,3 +255,27 @@ describe("MenuItem tooltip", () => {
     expect(view.queryByText("Needs a connected host")).toBeNull();
   });
 });
+
+describe("MenuItem status", () => {
+  it("shows its pending and success labels, and takes no presses while showing them", () => {
+    const onSelect = vi.fn();
+    const view = render(
+      <MenuRoot defaultOpen>
+        <MenuItem status="pending" pendingLabel="Pushing…" onSelect={onSelect}>
+          Push
+        </MenuItem>
+        <MenuItem status="success" successLabel="Pushed" onSelect={onSelect}>
+          Push again
+        </MenuItem>
+        <MenuItem status="pending" onSelect={onSelect}>
+          Fetch
+        </MenuItem>
+      </MenuRoot>,
+    );
+
+    const labels = view.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(labels).toEqual(["Pushing…", "Pushed", "Fetch"]);
+    for (const item of view.getAllByRole("menuitem")) fireEvent.click(item);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});

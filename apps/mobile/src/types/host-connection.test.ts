@@ -1,9 +1,11 @@
 import { defaultHostAppearance } from "@/hosts/appearance";
 import { describe, expect, it } from "vitest";
 import {
+  connectionFromListen,
   createRemoteSshHostConnection,
   createAccountRelayHostConnection,
   normalizeStoredHostProfile,
+  registryHasConnection,
   orderHostsLocalFirst,
   resolveActiveHostServerId,
   upsertHostConnectionInProfiles,
@@ -461,4 +463,152 @@ it("drops legacy relay connections while preserving authenticated direct connect
   expect(profile?.connections).toHaveLength(1);
   expect(profile?.connections[0]).toMatchObject({ type: "directTcp", password: "test-token" });
   expect(profile?.preferredConnectionId).toBe(profile?.connections[0]?.id);
+});
+
+describe("connectionFromListen", () => {
+  it.each([
+    ["", null],
+    ["   ", null],
+    ["pipe://ait", { id: "pipe:ait", type: "directPipe", path: "ait" }],
+    ["pipe://  ", null],
+    [
+      "unix:///tmp/ait.sock",
+      { id: "socket:/tmp/ait.sock", type: "directSocket", path: "/tmp/ait.sock" },
+    ],
+    ["unix://", null],
+    [
+      "\\\\.\\pipe\\ait",
+      { id: "pipe:\\\\.\\pipe\\ait", type: "directPipe", path: "\\\\.\\pipe\\ait" },
+    ],
+    ["/tmp/ait.sock", { id: "socket:/tmp/ait.sock", type: "directSocket", path: "/tmp/ait.sock" }],
+    [
+      "127.0.0.1:6767",
+      { id: "direct:localhost:6767", type: "directTcp", endpoint: "localhost:6767" },
+    ],
+    [
+      "0.0.0.0:6767",
+      { id: "direct:localhost:6767", type: "directTcp", endpoint: "localhost:6767" },
+    ],
+    [" lan:7000 ", { id: "direct:lan:7000", type: "directTcp", endpoint: "lan:7000" }],
+    ["not a host", null],
+  ])("maps the listen address %j", (listen, expected) => {
+    expect(connectionFromListen(listen)).toEqual(expected);
+  });
+});
+
+describe("registryHasConnection", () => {
+  const relayHostId = "11111111-1111-4111-8111-111111111111";
+  const shareId = "22222222-2222-4222-8222-222222222222";
+  const relay = createAccountRelayHostConnection({
+    hostId: relayHostId,
+    center: "https://center.test",
+  });
+  const shared = createAccountRelayHostConnection({
+    hostId: relayHostId,
+    center: "https://center.test",
+    shareId,
+    nodeId: "node-1",
+  });
+  const ssh = createRemoteSshHostConnection({ host: "box.local", sshPort: 2222 });
+  const socket: HostConnection = { id: "socket:/tmp/a", type: "directSocket", path: "/tmp/a" };
+  const pipe: HostConnection = { id: "pipe:a", type: "directPipe", path: "a" };
+  const host = { ...makeHost("srv"), connections: [relay, shared, ssh, socket, pipe] };
+
+  it.each([
+    ["the same relay", relay, true],
+    ["the same shared relay", shared, true],
+    ["a shared relay served by another node", { ...shared, nodeId: "node-2" }, false],
+    ["the same SSH host", ssh, true],
+    ["an SSH host with another password", { ...ssh, password: "other" }, false],
+    ["the same socket", socket, true],
+    ["a socket with another path", { ...socket, path: "/tmp/b" }, false],
+    ["the same pipe", pipe, true],
+    ["a pipe with another path", { ...pipe, path: "b" }, false],
+    ["a different kind with a reused id", { ...pipe, id: socket.id }, false],
+  ] satisfies [string, HostConnection, boolean][])("matches %s", (_label, connection, expected) => {
+    expect(registryHasConnection([makeHost("empty"), host], connection)).toBe(expected);
+  });
+});
+
+describe("upsertHostConnectionInProfiles registry maintenance", () => {
+  const direct: HostConnection = { id: "direct:lan:6767", type: "directTcp", endpoint: "lan:6767" };
+
+  it("requires a server id", () => {
+    expect(() =>
+      upsertHostConnectionInProfiles({ profiles: [], serverId: "  ", connection: direct }),
+    ).toThrow("serverId is required");
+  });
+
+  it("returns the same registry when nothing changes", () => {
+    const profiles = upsertHostConnectionInProfiles({
+      profiles: [],
+      serverId: "srv",
+      label: "Studio",
+      connection: direct,
+      now: "2026-01-01T00:00:00.000Z",
+    });
+    const again = upsertHostConnectionInProfiles({
+      profiles,
+      serverId: "srv",
+      connection: { ...direct },
+      now: "2026-02-01T00:00:00.000Z",
+    });
+    expect(again).toBe(profiles);
+  });
+
+  it("collapses duplicate connection ids when merging hosts that share a connection", () => {
+    const first = { ...makeHost("srv-a"), connections: [direct], preferredConnectionId: direct.id };
+    const second = {
+      ...makeHost("srv-b"),
+      connections: [direct, { ...direct, endpoint: "lan:6767" }],
+      createdAt: "2025-01-01T00:00:00.000Z",
+    };
+    const merged = upsertHostConnectionInProfiles({
+      profiles: [first, second],
+      serverId: "srv-a",
+      connection: direct,
+      now: "2026-03-01T00:00:00.000Z",
+    });
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({
+      serverId: "srv-a",
+      connections: [direct],
+      createdAt: "2025-01-01T00:00:00.000Z",
+      updatedAt: "2026-03-01T00:00:00.000Z",
+    });
+  });
+});
+
+describe("normalizeStoredHostProfile connection repair", () => {
+  it.each([
+    ["a blank socket path", { type: "directSocket", path: "  " }],
+    ["a blank pipe path", { type: "directPipe", path: "" }],
+    ["an unparseable TCP endpoint", { type: "directTcp", endpoint: "not a host" }],
+    ["an invalid SSH destination", { type: "remoteSsh", host: "bad host;rm" }],
+    [
+      "an invalid relay host id",
+      { type: "accountRelay", hostId: "nope", center: "https://c.test" },
+    ],
+  ])("drops a host whose only connection has %s", (_label, connection) => {
+    expect(normalizeStoredHostProfile({ serverId: "srv", connections: [connection] })).toBeNull();
+  });
+
+  it("normalizes stored pipe and socket paths and keeps the first as preferred", () => {
+    expect(
+      normalizeStoredHostProfile({
+        serverId: "srv",
+        connections: [
+          { type: "directPipe", path: " ait " },
+          { type: "directSocket", path: "/tmp/ait.sock" },
+        ],
+        preferredConnectionId: "missing",
+      }),
+    ).toMatchObject({
+      connections: [
+        { id: "pipe:ait", type: "directPipe", path: "ait" },
+        { id: "socket:/tmp/ait.sock", type: "directSocket", path: "/tmp/ait.sock" },
+      ],
+      preferredConnectionId: "pipe:ait",
+    });
+  });
 });

@@ -9,7 +9,7 @@ import type { ToastApi } from "@/components/toast-host";
 import type { InlinePathTarget } from "./parse";
 import { AssistantFileLinkResolverProvider } from "./provider";
 import type { DirectorySuggestionResult } from "./resolver";
-import { useFileLink } from "./use-file-link";
+import { useAssistantFileLinkActions, useFileLink } from "./use-file-link";
 import type { OpenFileDisposition } from "@/workspace/file-open";
 import { createAssistantMarkdownParser } from "@/utils/assistant-markdown-parser";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -415,5 +415,167 @@ describe("external link dispatch", () => {
     await waitFor(() =>
       expect(toast.show).toHaveBeenCalledWith("No app can open this link", { variant: "error" }),
     );
+  });
+});
+
+describe("useAssistantFileLinkActions", () => {
+  function renderActions(openedFiles: OpenedFile[] = []) {
+    const getDirectorySuggestions = vi.fn(async () =>
+      resolvedSuggestions([{ path: "docs/dumm.md", kind: "file" }]),
+    );
+    const { result } = renderHook(() => useAssistantFileLinkActions(), {
+      wrapper: createWrapper({ client: { getDirectorySuggestions }, openedFiles }),
+    });
+    return { actions: result.current, getDirectorySuggestions };
+  }
+
+  it("says which links can be opened and which name a file", () => {
+    const { actions } = renderActions();
+
+    expect(actions.canOpen({ href: "https://example.com" })).toBe(true);
+    expect(actions.canOpen({ href: "/Users/test/project/src/app.ts" })).toBe(true);
+    expect(actions.canOpen(SOURCE)).toBe(true);
+    expect(actions.canOpen({ href: "   " })).toBe(false);
+
+    expect(actions.canResolveFile({ href: "/Users/test/project/src/app.ts" })).toBe(true);
+    expect(actions.canResolveFile(SOURCE)).toBe(true);
+    expect(actions.canResolveFile({ href: "https://example.com" })).toBe(false);
+  });
+
+  it("opens any link with the requested disposition", async () => {
+    const openedFiles: OpenedFile[] = [];
+    const { actions } = renderActions(openedFiles);
+
+    await act(async () => {
+      actions.open({ href: "/Users/test/project/src/app.ts:4", markup: "link" }, "side");
+    });
+
+    expect(openedFiles).toEqual([
+      {
+        target: expect.objectContaining({ path: "/Users/test/project/src/app.ts", lineStart: 4 }),
+        disposition: "side",
+      },
+    ]);
+  });
+});
+
+describe("resolved link hover", () => {
+  it("does not look up a link that is already resolved", () => {
+    const getDirectorySuggestions = vi.fn(async () => resolvedSuggestions([]));
+    const { result } = renderHook(
+      () => useFileLink({ href: "/Users/test/project/src/app.ts", markup: "link" }),
+      { wrapper: createWrapper({ client: { getDirectorySuggestions }, openedFiles: [] }) },
+    );
+
+    act(() => {
+      result.current.onHoverIn();
+    });
+
+    expect(getDirectorySuggestions).not.toHaveBeenCalled();
+    expect(result.current.target?.path).toBe("/Users/test/project/src/app.ts");
+    expect(result.current.tooltipPath).not.toBeNull();
+  });
+});
+
+describe("local directory opener", () => {
+  function renderDirectoryLink(input: { openedFiles: OpenedFile[]; toast?: ToastApi }) {
+    localOpening.local = true;
+    return renderHook(
+      () => useFileLink({ href: "/tmp/reports", text: "/tmp/reports", markup: "link" }),
+      {
+        wrapper: createWrapper({
+          client: { getDirectorySuggestions: vi.fn(async () => resolvedSuggestions([])) },
+          ...input,
+        }),
+      },
+    );
+  }
+
+  it("falls back to the workspace when the system declines the path", async () => {
+    localOpening.openDirectory.mockResolvedValueOnce(false);
+    const openedFiles: OpenedFile[] = [];
+    const { result } = renderDirectoryLink({ openedFiles });
+
+    await act(async () => {
+      result.current.onPress();
+    });
+
+    await waitFor(() => expect(openedFiles).toHaveLength(1));
+    expect(openedFiles[0]?.target.path).toBe("/tmp/reports");
+  });
+
+  it("reports a failed system opener without opening the workspace file", async () => {
+    localOpening.openDirectory.mockRejectedValueOnce(new Error("Permission denied"));
+    const openedFiles: OpenedFile[] = [];
+    const toast = createToast();
+    const { result } = renderDirectoryLink({ openedFiles, toast });
+
+    await act(async () => {
+      result.current.onPress();
+    });
+
+    await waitFor(() =>
+      expect(toast.show).toHaveBeenCalledWith("Permission denied", { variant: "error" }),
+    );
+    expect(openedFiles).toEqual([]);
+  });
+});
+
+describe("stale link results", () => {
+  function renderSwitchable(input: {
+    source: Parameters<typeof useFileLink>[0];
+    getDirectorySuggestions: TestClient["getDirectorySuggestions"];
+    toast?: ToastApi;
+  }) {
+    const queryClient = createQueryClient();
+    function Wrapper({ children }: { children: ReactNode }) {
+      const [workspaceRoot, setWorkspaceRoot] = useState("/Users/test/project");
+      const client = useMemo(
+        () => ({ getDirectorySuggestions: input.getDirectorySuggestions }),
+        [],
+      );
+      return (
+        <QueryClientProvider client={queryClient}>
+          <AssistantFileLinkResolverProvider
+            client={client}
+            serverId="server-1"
+            workspaceRoot={workspaceRoot}
+            toast={input.toast}
+          >
+            <WorkspaceSwitchContext.Provider value={setWorkspaceRoot}>
+              {children}
+            </WorkspaceSwitchContext.Provider>
+          </AssistantFileLinkResolverProvider>
+        </QueryClientProvider>
+      );
+    }
+    return renderHook(
+      () => ({
+        link: useFileLink(input.source),
+        setWorkspaceRoot: React.useContext(WorkspaceSwitchContext),
+      }),
+      { wrapper: Wrapper },
+    );
+  }
+
+  it("does not report a missing file after the workspace changes", async () => {
+    const deferred = createDeferred<DirectorySuggestionResult>();
+    const getDirectorySuggestions = vi.fn(() => deferred.promise);
+    const toast = createToast();
+    const { result } = renderSwitchable({ source: SOURCE, getDirectorySuggestions, toast });
+
+    act(() => {
+      result.current.link.onPress();
+    });
+    act(() => {
+      result.current.setWorkspaceRoot("/Users/test/other");
+    });
+    await act(async () => {
+      deferred.resolve(resolvedSuggestions([]));
+      await deferred.promise;
+    });
+
+    expect(getDirectorySuggestions).toHaveBeenCalledOnce();
+    expect(toast.show).not.toHaveBeenCalled();
   });
 });

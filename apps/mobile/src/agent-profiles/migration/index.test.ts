@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentProfile } from "@ait/protocol/messages";
 import { LegacyFavoriteProfileMigration } from ".";
 
@@ -199,5 +199,71 @@ describe("legacy favourite profile migration", () => {
     await migration.migrateHost("host-a", host);
 
     expect(host.patches[0]?.map((profile) => profile.name)).toEqual(["Opus", "Sonnet"]);
+  });
+});
+
+describe("legacy favourite migration edge cases", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("numbers a profile name once every descriptive name is taken", async () => {
+    const taken = [
+      "Opus",
+      "Claude Code · Opus",
+      "Claude Code · Opus (opus)",
+      "Claude Code · Opus (opus) 2",
+    ].map((name, index) => ({
+      id: `existing-${index}`,
+      name,
+      provider: "codex",
+      model: `m-${index}`,
+    }));
+    const host = new FakeProfileHost(taken);
+    const storage = new MemoryStorage({
+      [PREFERENCES_KEY]: { favoriteModels: [{ provider: "claude", modelId: "opus" }] },
+    });
+
+    await new LegacyFavoriteProfileMigration(storage).migrateHost("host-a", host);
+
+    expect(host.patches[0]?.at(-1)).toMatchObject({
+      name: "Claude Code · Opus (opus) 3",
+      provider: "claude",
+      model: "opus",
+    });
+  });
+
+  it("completes immediately for a device without favourites", async () => {
+    const host = new FakeProfileHost();
+    const storage = new MemoryStorage();
+    const migration = new LegacyFavoriteProfileMigration(storage);
+
+    await migration.migrateHost("host-a", host);
+    host.shouldFailCatalog = true;
+    await migration.migrateHost("host-a", host);
+
+    expect(host.patches).toEqual([]);
+  });
+
+  it("shares one migration between concurrent calls for a host", async () => {
+    const host = new FakeProfileHost();
+    const migration = new LegacyFavoriteProfileMigration(migrationStorage());
+
+    const first = migration.migrateHost("host-a", host);
+    expect(migration.migrateHost("host-a", host)).toBe(first);
+    await first;
+    expect(host.patches).toHaveLength(1);
+  });
+
+  it("gives up while the relevant catalog never finishes loading", async () => {
+    vi.useFakeTimers();
+    const host = new FakeProfileHost();
+    host.catalogLoadingReads = Number.POSITIVE_INFINITY;
+    const migration = new LegacyFavoriteProfileMigration(migrationStorage());
+
+    const outcome = expect(migration.migrateHost("host-a", host)).rejects.toThrow(
+      "Provider catalog remained loading during legacy favourite migration",
+    );
+    await vi.advanceTimersByTimeAsync(10_000); // virtual time
+    await outcome;
+    expect(host.patches).toEqual([]);
   });
 });

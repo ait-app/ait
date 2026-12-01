@@ -5214,3 +5214,61 @@ describe("TODO snapshot sequencing while browsing historical windows", () => {
     expect(result.taskSnapshotCursor).toEqual({ epoch: "new-epoch", seq: 1 });
   });
 });
+
+describe("timeline response edge cases", () => {
+  const cursor: TimelineCursor = { epoch: "epoch-1", startSeq: 5, endSeq: 5 };
+  const currentTail = hydrateStreamState(
+    [{ event: makeTimelineEvent("current"), timestamp: new Date(1005) }],
+    { source: "canonical" },
+  ).map((item) => ({ ...item, timelineCursor: { epoch: "epoch-1", seq: 5 } }));
+
+  it("keeps the current coverage for an empty page without cursors", () => {
+    const result = processTimelineResponse({
+      ...baseTimelineInput,
+      currentTail,
+      currentCursor: cursor,
+    });
+
+    expect(result.tail).toBe(currentTail);
+    expect(result.cursor).toEqual(cursor);
+    expect(result.sideEffects).toEqual([]);
+  });
+
+  it.each([
+    ["an empty older page keeps the current rows", [], currentTail, ["current"]],
+    ["an older page fills an empty timeline", [makeTimelineEntry(3, "older")], [], ["older"]],
+  ])("%s", (_case, entries, tail, texts) => {
+    const result = processTimelineResponse({
+      ...baseTimelineInput,
+      currentTail: tail,
+      currentCursor: cursor,
+      payload: {
+        ...baseTimelineInput.payload,
+        direction: "before",
+        startCursor: { seq: 3 },
+        endCursor: { seq: 4 },
+        entries,
+        hasOlder: false,
+      },
+    });
+
+    expect(result.tail.map((item) => item.kind === "assistant_message" && item.text)).toEqual(
+      texts,
+    );
+  });
+
+  it("does not commit when an agent with nothing queued is flushed", () => {
+    const commits: string[] = [];
+    const queue = createAgentStreamReducerQueue({
+      getSnapshot: () => ({ currentTail: [], currentHead: [], currentCursor: undefined }),
+      commit: (agentId) => commits.push(agentId),
+      handleSideEffects: () => {},
+      scheduleFlush: () => 1,
+      cancelFlush: () => {},
+    });
+
+    queue.flushAgent("agent-1");
+
+    expect(commits).toEqual([]);
+  });
+});

@@ -1,12 +1,22 @@
 /** @vitest-environment jsdom */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
-import { GoalTrack, useAgentGoal } from "./goal";
+import { AgentGoalTrack, GoalTrack, useAgentGoal } from "./goal";
 import { useSessionStore } from "@/stores/session-store";
 import { normalizeAgentSnapshot, projectAgentSnapshot } from "@/utils/agent-snapshots";
 import { readGoal } from "./goal-model";
+
+const runtime = vi.hoisted(() => ({
+  client: null as { sendMessage: ReturnType<typeof vi.fn> } | null,
+  connected: true,
+}));
+vi.mock("@/runtime/host-runtime", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useHostRuntimeClient: () => runtime.client,
+  useHostRuntimeIsConnected: () => runtime.connected,
+}));
 
 const goal = readGoal({
   objective: "Ship the feature",
@@ -137,3 +147,37 @@ it.each(["codex", "omp"])(
     expect(await screen.findByText("Ship the feature")).toBeTruthy();
   },
 );
+
+describe("AgentGoalTrack", () => {
+  beforeEach(() => {
+    runtime.client = { sendMessage: vi.fn(async () => undefined) };
+    runtime.connected = true;
+  });
+
+  it("renders nothing without a goal", () => {
+    const { container } = render(<AgentGoalTrack serverId="host" agentId="agent-1" goal={null} />);
+
+    expect(container.textContent).toBe("");
+  });
+
+  it("sends goal actions to the agent as commands", async () => {
+    render(<AgentGoalTrack serverId="host" agentId="agent-1" goal={goal} />);
+    fireEvent.click(screen.getByTestId("agent-goal-pill"));
+
+    fireEvent.click(await screen.findByText("清除目标"));
+
+    await waitFor(() =>
+      expect(runtime.client?.sendMessage).toHaveBeenCalledWith("agent-1", "/goal clear"),
+    );
+  });
+
+  it("disables goal actions while the host is disconnected", async () => {
+    runtime.connected = false;
+    render(<AgentGoalTrack serverId="host" agentId="agent-1" goal={goal} />);
+    fireEvent.click(screen.getByTestId("agent-goal-pill"));
+
+    fireEvent.click(await screen.findByText("暂停目标"));
+
+    expect(runtime.client?.sendMessage).not.toHaveBeenCalled();
+  });
+});

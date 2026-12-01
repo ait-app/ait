@@ -216,3 +216,63 @@ describe("local assistant Markdown images", () => {
     await expect(readFile(path.resolve(target.cwd, target.path))).resolves.toEqual(imageBytes);
   });
 });
+
+describe("resolveMarkdownFileDirectory edge cases", () => {
+  it("has no directory for an empty path or a relative path outside an absolute workspace", () => {
+    expect(resolveMarkdownFileDirectory({ markdownPath: "  " })).toBeNull();
+    expect(resolveMarkdownFileDirectory({ markdownPath: "docs/a.md" })).toBeNull();
+    expect(
+      resolveMarkdownFileDirectory({ markdownPath: "docs/a.md", workspaceRoot: "relative/root" }),
+    ).toBeNull();
+  });
+
+  it("resolves documents at a filesystem or drive root", () => {
+    expect(resolveMarkdownFileDirectory({ markdownPath: "/a.md" })).toBe("/");
+    expect(resolveMarkdownFileDirectory({ markdownPath: "C:\\a.md" })).toBe("C:/");
+    expect(resolveMarkdownFileDirectory({ markdownPath: "a.md", workspaceRoot: "/" })).toBe("/");
+  });
+
+  it("normalizes Windows drive and UNC document paths", () => {
+    expect(resolveMarkdownFileDirectory({ markdownPath: "C:\\repo\\docs\\..\\notes\\a.md" })).toBe(
+      "C:/repo/notes",
+    );
+    expect(resolveMarkdownFileDirectory({ markdownPath: "//server/share/./docs/a.md" })).toBe(
+      "//server/share/docs",
+    );
+    expect(
+      resolveMarkdownFileDirectory({ markdownPath: "docs/a.md", workspaceRoot: "D:\\work\\" }),
+    ).toBe("D:/work/docs");
+  });
+
+  it("treats a bare root or home as its own directory, and home itself as having none", () => {
+    expect(resolveMarkdownFileDirectory({ markdownPath: "/" })).toBe("/");
+    expect(resolveMarkdownFileDirectory({ markdownPath: "C:\\" })).toBe("C:/");
+    expect(resolveMarkdownFileDirectory({ markdownPath: "~" })).toBeNull();
+  });
+
+  it("keeps a document path that climbs above the root at the root", () => {
+    expect(resolveMarkdownFileDirectory({ markdownPath: "/../../docs/a.md" })).toBe("/docs");
+  });
+});
+
+describe("resolveMarkdownPreviewImageSource edge cases", () => {
+  it("has no source for a blank destination or one that is only a query", () => {
+    expect(resolveMarkdownPreviewImageSource({ source: "   ", markdownPath: "a.md" })).toBeNull();
+    expect(resolveMarkdownPreviewImageSource({ source: "?v=1", markdownPath: "a.md" })).toBeNull();
+  });
+
+  it("leaves a relative image relative when the document has no directory", () => {
+    expect(
+      resolveMarkdownPreviewImageSource({ source: "images/a.png", markdownPath: "docs/a.md" }),
+    ).toBe("images/a.png");
+  });
+
+  it("resolves a relative image beside a Windows document", () => {
+    expect(
+      resolveMarkdownPreviewImageSource({
+        source: "images\\a.png",
+        markdownPath: "C:\\repo\\docs\\a.md",
+      }),
+    ).toBe("C:/repo/docs/images/a.png");
+  });
+});

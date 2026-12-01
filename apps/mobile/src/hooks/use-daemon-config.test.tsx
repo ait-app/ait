@@ -144,3 +144,35 @@ describe("useDaemonConfig patchConfig", () => {
     }
   });
 });
+
+describe("useDaemonConfig loading", () => {
+  beforeEach(() => {
+    runtime.connected = true;
+    runtime.client.getDaemonConfig.mockReset();
+    runtime.client.patchDaemonConfig.mockReset();
+    runtime.client.getDaemonConfig.mockResolvedValue({ config });
+  });
+
+  it("loads the config from the host and reloads it on retry", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderHook(() => useDaemonConfig(serverId), {
+      wrapper: makeWrapper(queryClient),
+    });
+    await vi.waitFor(() => expect(view.result.current.config).toEqual(config));
+    expect(runtime.client.getDaemonConfig).toHaveBeenCalledTimes(1);
+
+    const updated = { ...config, appendSystemPrompt: "be brief" };
+    runtime.client.getDaemonConfig.mockResolvedValue({ config: updated });
+    act(() => view.result.current.retry());
+    await vi.waitFor(() => expect(view.result.current.config).toEqual(updated));
+  });
+
+  it("refuses to patch while the host is disconnected", async () => {
+    runtime.connected = false;
+    const { view } = await mountHook();
+    await expect(
+      view.result.current.patchConfig({ providers: { codex: { enabled: false } } }),
+    ).rejects.toThrow("workspace.terminal.hostDisconnected");
+    expect(runtime.client.patchDaemonConfig).not.toHaveBeenCalled();
+  });
+});

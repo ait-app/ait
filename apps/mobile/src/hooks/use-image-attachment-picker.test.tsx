@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   cameraPermission: vi.fn<() => Promise<CameraPermissionResponse>>(),
   requestCameraPermission: vi.fn<() => Promise<CameraPermissionResponse>>(),
   requestMediaPermission: vi.fn(),
+  mediaPermission: null as null | { status: string; granted: boolean },
   pendingResult: vi.fn<() => Promise<ImagePickerResult | null>>(),
   launchCamera: vi.fn<() => Promise<ImagePickerResult>>(),
   launchLibrary: vi.fn<() => Promise<ImagePickerResult>>(),
@@ -38,7 +39,7 @@ vi.mock("@/desktop/host", () => ({
 }));
 vi.mock("expo-image-picker", () => ({
   PermissionStatus: { UNDETERMINED: "undetermined", GRANTED: "granted", DENIED: "denied" },
-  useMediaLibraryPermissions: () => [null, mocks.requestMediaPermission],
+  useMediaLibraryPermissions: () => [mocks.mediaPermission, mocks.requestMediaPermission],
   getCameraPermissionsAsync: mocks.cameraPermission,
   requestCameraPermissionsAsync: mocks.requestCameraPermission,
   getPendingResultAsync: mocks.pendingResult,
@@ -72,6 +73,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.native = true;
   mocks.electron = false;
+  mocks.mediaPermission = null;
   mocks.cameraPermission.mockResolvedValue(permission(true));
   mocks.requestCameraPermission.mockResolvedValue(permission(true));
   mocks.requestMediaPermission.mockResolvedValue(permission(true));
@@ -209,5 +211,49 @@ describe("camera attachments", () => {
     expect(mocks.desktopDialog).toHaveBeenCalledOnce();
     expect(mocks.cameraPermission).not.toHaveBeenCalled();
     expect(mocks.launchLibrary).not.toHaveBeenCalled();
+  });
+});
+
+describe("library attachments", () => {
+  it("explains and stops when photo library access is denied", async () => {
+    mocks.requestMediaPermission.mockResolvedValue(permission(false));
+    const { result } = renderHook(useImageAttachmentPicker);
+
+    await expect(result.current.pickImages()).resolves.toBeNull();
+    expect(mocks.alert).toHaveBeenCalledWith(
+      "imageAttachmentPicker.permissionTitle",
+      "imageAttachmentPicker.permissionMessage",
+    );
+    expect(mocks.launchLibrary).not.toHaveBeenCalled();
+  });
+
+  it("asks again for a previously denied library permission", async () => {
+    mocks.mediaPermission = { status: "denied", granted: false };
+    const { result } = renderHook(useImageAttachmentPicker);
+
+    await expect(result.current.pickImages()).resolves.toHaveLength(1);
+    expect(mocks.requestMediaPermission).toHaveBeenCalledOnce();
+    expect(mocks.launchLibrary).toHaveBeenCalledWith({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      quality: 0.8,
+    });
+  });
+
+  it("uses an already granted library permission without asking", async () => {
+    mocks.mediaPermission = { status: "granted", granted: true };
+    const { result } = renderHook(useImageAttachmentPicker);
+
+    await expect(result.current.pickImages()).resolves.toHaveLength(1);
+    expect(mocks.requestMediaPermission).not.toHaveBeenCalled();
+  });
+
+  it("returns nothing when the desktop dialog selects no images", async () => {
+    mocks.native = false;
+    mocks.electron = true;
+    mocks.desktopDialog.mockResolvedValue([]);
+    const { result } = renderHook(useImageAttachmentPicker);
+
+    await expect(result.current.pickImages()).resolves.toBeNull();
   });
 });

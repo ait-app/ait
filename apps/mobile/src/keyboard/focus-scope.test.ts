@@ -77,4 +77,48 @@ describe("resolveKeyboardFocusScope", () => {
     });
     expect(scope).toBe("editable");
   });
+  it("reports the command center when nothing is focused and it is open", () => {
+    expect(resolveKeyboardFocusScope({ target: null, commandCenterOpen: false })).toBe("other");
+    expect(resolveKeyboardFocusScope({ target: null, commandCenterOpen: true })).toBe(
+      "command-center",
+    );
+  });
+
+  it("resolves the command center from its panel only while it is open", () => {
+    const panel = new FakeElement({ selectors: ["[data-testid='command-center-panel']"] });
+    const input = new FakeElement({ tagName: "input" });
+    input.parentElement = panel;
+    const target = input as unknown as EventTarget;
+    expect(resolveKeyboardFocusScope({ target, commandCenterOpen: true })).toBe("command-center");
+    expect(resolveKeyboardFocusScope({ target, commandCenterOpen: false })).toBe("editable");
+  });
+
+  it("resolves the message input from an ancestor of the target", () => {
+    const root = new FakeElement({ selectors: ["[data-testid='message-input-root']"] });
+    const textarea = new FakeElement({ tagName: "textarea" });
+    textarea.parentElement = root;
+    expect(
+      resolveKeyboardFocusScope({
+        target: textarea as unknown as EventTarget,
+        commandCenterOpen: false,
+      }),
+    ).toBe("message-input");
+  });
+
+  it("treats content-editable elements as editable", () => {
+    const target = new FakeElement({ isContentEditable: true }) as unknown as EventTarget;
+    expect(resolveKeyboardFocusScope({ target, commandCenterOpen: false })).toBe("editable");
+  });
+
+  it("routes editable and plain focus to the open command center", () => {
+    const select = new FakeElement({ tagName: "select" }) as unknown as EventTarget;
+    const plain = new FakeElement({ tagName: "div" }) as unknown as EventTarget;
+    expect(resolveKeyboardFocusScope({ target: select, commandCenterOpen: true })).toBe(
+      "command-center",
+    );
+    expect(resolveKeyboardFocusScope({ target: plain, commandCenterOpen: true })).toBe(
+      "command-center",
+    );
+    expect(resolveKeyboardFocusScope({ target: plain, commandCenterOpen: false })).toBe("other");
+  });
 });

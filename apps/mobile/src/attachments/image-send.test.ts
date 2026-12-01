@@ -255,3 +255,105 @@ describe("whole image send preparation", () => {
     },
   );
 });
+
+describe("image header preflight", () => {
+  function webp(type: "VP8 " | "VP8L", width: number, height: number): string {
+    const bytes = Buffer.alloc(40);
+    bytes.write("RIFF", 0);
+    bytes.write("WEBP", 8);
+    bytes.write(type, 12);
+    if (type === "VP8 ") {
+      bytes.writeUInt16LE(width, 26);
+      bytes.writeUInt16LE(height, 28);
+    } else {
+      bytes.writeUInt32LE(((height - 1) << 14) | (width - 1), 21);
+    }
+    return bytes.toString("base64");
+  }
+
+  function jpeg(...segments: number[][]): string {
+    return Buffer.from([0xff, 0xd8, ...segments.flat(), 0, 0, 0, 0]).toString("base64");
+  }
+
+  const sof = (width: number, height: number) => [
+    0xff,
+    0xc0,
+    0,
+    17,
+    8,
+    height >> 8,
+    height & 0xff,
+    width >> 8,
+    width & 0xff,
+  ];
+
+  it.each([
+    ["lossy", webp("VP8 ", 16000, 16000)],
+    ["lossless", webp("VP8L", 16000, 16000)],
+  ])("rejects an oversized %s WebP before decoding", async (_kind, data) => {
+    const open = vi.fn();
+    await expect(prepareImageForSend({ data, mimeType: "image/webp" }, open, 1)).rejects.toThrow(
+      "too large to process safely",
+    );
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("finds JPEG dimensions after fill bytes and application segments", async () => {
+    const open = vi.fn();
+    const data = jpeg([0xff], [0xff, 0xe0, 0, 4, 0, 0], sof(60000, 60000));
+    await expect(prepareImageForSend({ data, mimeType: "image/jpeg" }, open, 1)).rejects.toThrow(
+      "too large to process safely",
+    );
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["scan data before a frame header", jpeg([0xff, 0xda, 0, 4])],
+    ["a segment length below two", jpeg([0xff, 0xe0, 0, 1])],
+    [
+      "a truncated frame header",
+      Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8]).toString("base64"),
+    ],
+    ["bytes that are not a marker", jpeg([0x12, 0x34, 0, 4])],
+  ])("decodes a JPEG with %s instead of trusting its header", async (_case, data) => {
+    const image = source(10, 10);
+    image.encode = vi.fn(async (_size, mimeType) => ({ data: "ok", mimeType }));
+    const open = vi.fn(async () => image);
+
+    await expect(
+      prepareImageForSend({ data, mimeType: "image/jpeg" }, open, data.length - 1),
+    ).resolves.toEqual({ data: "ok", mimeType: "image/jpeg" });
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("walks PNG chunks to decide whether an image is animated", () => {
+    const signature = Buffer.from("89504e470d0a1a0a", "hex");
+    const chunk = (type: string, length: number) => {
+      const header = Buffer.alloc(12 + length);
+      header.writeUInt32BE(length, 0);
+      header.write(type, 4);
+      return header;
+    };
+    const png = (...parts: Buffer[]) => ({
+      data: Buffer.concat([signature, ...parts]).toString("base64"),
+      mimeType: "image/png",
+    });
+
+    expect(isAnimatedSendImage(png(chunk("IHDR", 13), chunk("acTL", 8)))).toBe(true);
+    expect(isAnimatedSendImage(png(chunk("IHDR", 13), chunk("IDAT", 4)))).toBe(false);
+    expect(isAnimatedSendImage(png(Buffer.from([0, 0])))).toBe(false);
+    expect(isAnimatedSendImage({ data: "AAAA", mimeType: "image/png" })).toBe(false);
+    expect(isAnimatedSendImage({ data: "AAAA", mimeType: "image/jpeg" })).toBe(false);
+  });
+
+  it("gives up once a single-pixel image still cannot fit", async () => {
+    const image = source(1, 1);
+    image.encode = vi.fn(async (_size, mimeType) => ({ data: "A".repeat(64), mimeType }));
+
+    await expect(
+      prepareImageForSend({ data: "A".repeat(64), mimeType: "image/png" }, async () => image, 8),
+    ).rejects.toThrow("cannot fit the message budget");
+    expect(vi.mocked(image.encode).mock.calls.every(([size]) => size.width === 1)).toBe(true);
+    expect(image.release).toHaveBeenCalledOnce();
+  });
+});

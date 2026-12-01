@@ -1062,6 +1062,105 @@ describe("ReplicaCache", () => {
     expect((await reader.readTimeline(SERVER_ID, "agent-1"))?.items).toEqual([pluginItem]);
   });
 
+  it("round-trips thoughts, notifications, compactions and agent tool calls", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const at = (seq: number) => ({
+      timestamp: new Date(`2026-07-18T08:0${seq}:00.000Z`),
+      timelineCursor: { epoch: "epoch-1", seq },
+    });
+    const detail = { type: "shell" as const, command: "ls", output: "Café 中文 😀" };
+    const items: StreamItem[] = [
+      { kind: "thought", id: "thought", text: "Thinking…", status: "ready", ...at(1) },
+      {
+        kind: "notification",
+        id: "notice",
+        sourceType: "error",
+        level: "error",
+        message: "Provider failed",
+        turnId: "turn-1",
+        ...at(2),
+      },
+      {
+        kind: "compaction",
+        id: "compaction-full",
+        status: "completed",
+        compactionId: "c-1",
+        trigger: "auto",
+        preTokens: 120_000,
+        ...at(3),
+      },
+      { kind: "compaction", id: "compaction-bare", status: "loading", ...at(4) },
+      {
+        kind: "tool_call",
+        id: "tool-failed",
+        payload: {
+          source: "agent",
+          data: {
+            provider: "codex",
+            callId: "call-1",
+            name: "shell",
+            status: "failed",
+            error: { message: "exit 1" },
+            detail,
+            metadata: { exitCode: 1 },
+          },
+        },
+        ...at(5),
+      },
+      {
+        kind: "tool_call",
+        id: "tool-canceled",
+        payload: {
+          source: "agent",
+          data: {
+            provider: "codex",
+            callId: "call-2",
+            name: "shell",
+            status: "canceled",
+            error: null,
+            detail,
+          },
+        },
+        ...at(6),
+      },
+    ];
+    const value = {
+      agentId: "agent-1",
+      items,
+      range: { epoch: "epoch-1", startSeq: 1, endSeq: 6 },
+      hasOlder: false,
+    };
+    writer.commitTimeline(SERVER_ID, "agent-1", value);
+    await writer.flush();
+
+    expect(await createCache(storage).readTimeline(SERVER_ID, "agent-1")).toEqual(value);
+  });
+
+  it("moves stored and pending rows to the server id a host reports", async () => {
+    const storage = new MemoryStorage();
+    const cache = createCache(storage);
+    cache.commitTimeline(SERVER_ID, "agent-1", timeline("Stored"));
+    await cache.flush();
+    cache.commitTimeline(SERVER_ID, "agent-2", { ...timeline("Pending"), agentId: "agent-2" });
+
+    cache.reconcileServerId(SERVER_ID, "reported-host");
+    await cache.flush();
+
+    expect([...storage.rows.values()].map((row) => row.serverId)).toEqual([
+      "reported-host",
+      "reported-host",
+    ]);
+    const reader = new ReplicaCache(storage);
+    reader.setHosts(["reported-host"]);
+    expect((await reader.readTimeline("reported-host", "agent-1"))?.items[0]).toMatchObject({
+      text: "Stored",
+    });
+    expect((await reader.readTimeline("reported-host", "agent-2"))?.items[0]).toMatchObject({
+      text: "Pending",
+    });
+  });
+
   it("drops cached plugin timeline items without a plugin-local id", async () => {
     const storage = new MemoryStorage();
     const writer = createCache(storage);

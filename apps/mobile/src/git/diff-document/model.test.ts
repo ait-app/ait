@@ -653,6 +653,45 @@ describe("diff document model", () => {
   });
 });
 
+describe("scroll anchors that no longer match", () => {
+  it("falls back to the top when the anchored file is gone", () => {
+    const model = buildDiffDocumentModel(input({ files: [fileWithChangedLine("abc")] }));
+
+    expect(
+      resolveScrollAnchor(model, { kind: "header", path: "src/removed.ts", viewportDelta: -10 }),
+    ).toBe(0);
+  });
+
+  it("falls back to the file header when the anchored line left the diff", () => {
+    const model = buildDiffDocumentModel(input({ files: [fileWithChangedLine("abc")] }));
+    const file = model.files[0]!;
+
+    expect(
+      resolveScrollAnchor(model, {
+        kind: "text",
+        path: file.path,
+        sourceIdentity: { hunkIndex: 9, lineIndex: 9, side: "new" },
+        cellOffset: 0,
+        viewportDelta: -4,
+      }),
+    ).toBe(file.top + 4);
+  });
+
+  it("anchors to the header of a collapsed file", () => {
+    const expanded = buildDiffDocumentModel(input({ files: [fileWithChangedLine("abc")] }));
+    const path = expanded.files[0]!.path;
+    const collapsed = buildDiffDocumentModel(
+      input({ files: [fileWithChangedLine("abc")], collapsedFilePaths: new Set([path]) }),
+    );
+
+    expect(captureScrollAnchor(collapsed, collapsed.files[0]!.top + 2)).toEqual({
+      kind: "header",
+      path,
+      viewportDelta: -2,
+    });
+  });
+});
+
 function measuredFragments(model: ReturnType<typeof buildDiffDocumentModel>, path: string): number {
   const fileSection = model.files.find((entry) => entry.path === path);
   if (!fileSection) throw new Error(`Expected ${path}`);

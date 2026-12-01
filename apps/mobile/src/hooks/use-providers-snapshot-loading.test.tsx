@@ -311,3 +311,55 @@ describe("provider discovery without completion pushes", () => {
     expect(result.current.error).toBeNull();
   });
 });
+
+describe("provider snapshot refresh controls", () => {
+  beforeEach(() => {
+    host.connected = true;
+    host.active = true;
+    host.connectionEpoch = 1;
+    host.clientGeneration = 1;
+    host.client = originalClient;
+    host.listeners.clear();
+    host.client.refreshProvidersSnapshot.mockReset();
+    host.client.getProvidersSnapshot.mockReset();
+    host.client.getProvidersSnapshot.mockResolvedValue(snapshot("ready"));
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  });
+
+  afterEach(() => {
+    cleanup();
+    queryClient.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("skips a refresh while the panel is not active", async () => {
+    host.active = false;
+    const { result } = renderHook(() => useProvidersSnapshot(serverId, { cwd }), { wrapper });
+    await act(() => result.current.refresh(["codex"]));
+    expect(host.client.refreshProvidersSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a refresh the host rejects", async () => {
+    host.client.refreshProvidersSnapshot.mockRejectedValue(new Error("refresh failed"));
+    const { result } = renderHook(() => useProvidersSnapshot(serverId, { cwd }), { wrapper });
+    await vi.waitFor(() => expect(result.current.entries?.[0]?.status).toBe("ready"));
+    await act(async () => {
+      await expect(result.current.refresh(["codex"])).rejects.toThrow("refresh failed");
+    });
+  });
+
+  it("refetches the cached query instead of refreshing while disconnected", () => {
+    host.connected = false;
+    const refetch = vi.spyOn(queryClient, "refetchQueries").mockResolvedValue(undefined);
+    const queryKey = providersSnapshotQueryKey(serverId, cwd);
+    queryClient.setQueryData(queryKey, snapshot("ready"));
+    const { result } = renderHook(() => useProvidersSnapshot(serverId, { cwd }), { wrapper });
+
+    act(() => result.current.refetchIfStale("claude"));
+    expect(refetch).toHaveBeenLastCalledWith({ queryKey, type: "active" });
+
+    act(() => result.current.refetchIfStale("codex"));
+    expect(refetch).toHaveBeenLastCalledWith({ queryKey, type: "active", stale: true });
+    expect(host.client.refreshProvidersSnapshot).not.toHaveBeenCalled();
+  });
+});

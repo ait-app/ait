@@ -723,3 +723,56 @@ describe("useComposerForgeAutoAttach", () => {
     vi.useRealTimers();
   });
 });
+
+describe("useComposerForgeAutoAttach lookups that find nothing", () => {
+  it("adds nothing and stops resolving when the forge search fails", async () => {
+    vi.useFakeTimers();
+    const client: ForgeSearchClient = {
+      async searchForge() {
+        throw new Error("forge unavailable");
+      },
+    };
+    const { result } = renderHook(() => useHarness(client), { wrapper: createWrapper() });
+
+    act(() => {
+      result.current.setText("Please review https://github.com/acme/paseo/pull/101");
+    });
+    await flushDebounce();
+
+    expect(result.current.attachments).toEqual([]);
+    expect(result.current.isResolving).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("adds nothing when the search does not return the linked number", async () => {
+    vi.useFakeTimers();
+    const client = createSearchClient([pr202]);
+    const { result } = renderHook(() => useHarness(client), { wrapper: createWrapper() });
+
+    act(() => {
+      result.current.setText("Please review https://github.com/acme/paseo/pull/101");
+    });
+    await flushDebounce();
+
+    expect(result.current.attachments).toEqual([]);
+    expect(client.calls).toEqual([{ cwd, query: "101", limit: 20 }]);
+    vi.useRealTimers();
+  });
+
+  it("looks nothing up without a working directory", async () => {
+    vi.useFakeTimers();
+    const client = createSearchClient([pr101]);
+    const { result } = renderHook(() => useHarness(client, { initialCwd: "  " }), {
+      wrapper: createWrapper(),
+    });
+
+    act(() => {
+      result.current.setText("Please review https://github.com/acme/paseo/pull/101");
+    });
+    await flushDebounce();
+
+    expect(client.calls).toEqual([]);
+    expect(result.current.attachments).toEqual([]);
+    vi.useRealTimers();
+  });
+});

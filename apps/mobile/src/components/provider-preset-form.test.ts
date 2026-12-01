@@ -6,7 +6,9 @@ import {
   encodePresetRoles,
   inheritedRoleFallbacks,
   nativeRolePreview,
+  presetModelDisplay,
   presetModelLabel,
+  qualifyModelLabel,
   roleFallbackChoices,
   roleModelChoices,
   splitRoleSelector,
@@ -195,4 +197,85 @@ it("shows inherited model with vendor and effort from routing metadata", () => {
   ).toEqual({ model: "provider/model", thinking: "high", label: "provider / Fast model" });
   feature.options[0]!.metadata.resolvedSelector = "auto";
   expect(nativeRolePreview(feature, [])).toBeNull();
+});
+
+it("names a model by its upstream vendor without repeating it", () => {
+  expect(qualifyModelLabel("openai", "")).toBe("openai");
+  expect(qualifyModelLabel("OpenAI", "openai / gpt")).toBe("openai / gpt");
+  expect(qualifyModelLabel("openai", "openai/gpt")).toBe("openai/gpt");
+  expect(qualifyModelLabel("", "gpt")).toBe("gpt");
+  expect(qualifyModelLabel("openai", "gpt")).toBe("openai / gpt");
+});
+
+it("indexes a model's vendor from metadata, its id, or not at all, and finds it by alias", () => {
+  const index = buildModelCatalogIndex([
+    { provider: "omp", id: "sonnet", label: "Sonnet", metadata: { provider: "anthropic" } },
+    {
+      provider: "omp",
+      id: "vendor/model-x",
+      label: "Model X",
+      aliases: ["mx", "vendor/model-x", ""],
+    },
+    { provider: "omp", id: "@alias", label: "Alias" },
+    { provider: "omp", id: "bad vendor/model", label: "Spaced" },
+  ]);
+
+  expect(index.byId.get("sonnet")?.vendor).toBe("anthropic");
+  expect(index.bySelector.get("anthropic/sonnet")?.label).toBe("Sonnet");
+  expect(index.byId.get("mx")?.id).toBe("vendor/model-x");
+  expect(index.byId.get("vendor/model-x")?.qualifiedLabel).toBe("vendor / Model X");
+  expect(index.byId.get("@alias")?.vendor).toBeNull();
+  expect(index.byId.get("bad vendor/model")?.vendor).toBeNull();
+  expect(index.providers).toEqual(["anthropic", "vendor"]);
+});
+
+it("labels a selector nobody listed, including a vendor wildcard", () => {
+  expect(presetModelDisplay("tokencake-2/*", [])).toEqual({
+    label: "tokencake-2 / *",
+    vendor: "tokencake-2",
+  });
+  expect(presetModelDisplay("vendor/family/model", [])).toMatchObject({
+    label: "vendor / model",
+    description: "vendor/family/model",
+    vendor: "vendor",
+  });
+});
+
+it("adds a role option's own effort to the choices once", () => {
+  const choices = roleModelChoices(
+    {
+      type: "select",
+      id: "modelRole.default",
+      label: "Default",
+      value: "native",
+      options: [
+        { id: "native", label: "Native" },
+        { id: "vendor/model:high", label: "model" },
+        { id: "vendor/model:high", label: "model" },
+        { id: "vendor/model:low", label: "model" },
+      ],
+    },
+    [],
+  );
+
+  expect(choices).toHaveLength(1);
+  expect(choices[0]?.thinkingOptions.map((option) => option.id)).toEqual(["high", "low"]);
+});
+
+it("skips malformed fallback chains and refuses a fallback without a model", () => {
+  const preset = {
+    name: "p",
+    model: "m",
+    featureValues: { "modelFallback.": ["a"], "modelFallback.task": ["a", 3], other: 1 },
+  };
+  expect(decodePresetFallbacks(preset)).toEqual({});
+
+  expect(encodePresetRoles(preset, [], { task: [] })).toEqual({
+    "modelFallback.": ["a"],
+    "modelFallback.task": ["a", 3],
+    other: 1,
+  });
+  expect(() =>
+    encodePresetRoles(preset, [], { task: [{ id: "f", model: "", thinking: "" }] }),
+  ).toThrow("Invalid fallback model selector");
 });

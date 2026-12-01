@@ -6,8 +6,16 @@ const token = () =>
   `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.signature`;
 let manager: import("@ait/client/internal/account-session").AccountSessionManager | undefined;
 let request: ReturnType<typeof vi.fn>;
+// Each test imports a fresh module that listens on the shared jsdom window; drop those
+// listeners afterwards so an earlier test's account never reacts to a later test's events.
+const windowListeners: [string, EventListenerOrEventListenerObject | null][] = [];
+const addWindowListener = window.addEventListener.bind(window);
 
 beforeEach(() => {
+  vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
+    windowListeners.push([type, listener]);
+    addWindowListener(type, listener, options);
+  });
   vi.resetModules();
   vi.useFakeTimers();
   localStorage.clear();
@@ -32,6 +40,10 @@ beforeEach(() => {
 afterEach(async () => {
   await manager?.shutdown();
   manager = undefined;
+  for (const [type, listener] of windowListeners.splice(0)) {
+    if (listener) window.removeEventListener(type, listener);
+  }
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -104,5 +116,130 @@ describe("browser console account", () => {
       `${location.origin}/api/v1/auth/logout`,
       expect.objectContaining({ headers: { Authorization: `Bearer ${saved}` }, keepalive: true }),
     );
+  });
+});
+
+describe("browser console account startup", () => {
+  it("is offered only inside the AIT console build", async () => {
+    const { supportsBrowserAccount } = await import("./browser-account.web");
+    expect(supportsBrowserAccount()).toBe(true);
+    vi.stubEnv("EXPO_PUBLIC_AIT_CONSOLE", "0");
+    expect(supportsBrowserAccount()).toBe(false);
+  });
+
+  it("refuses a saved login replaced by another tab while it was being checked", async () => {
+    localStorage.setItem("ait.access-token", token());
+    request.mockImplementationOnce(async () => {
+      localStorage.setItem("ait.access-token", "other-tab-login");
+      return Response.json({ email: "web@example.test" });
+    });
+    const { getBrowserAccount } = await import("./browser-account.web");
+    await expect(getBrowserAccount()).rejects.toThrow("The account changed. Reload the page.");
+  });
+
+  it("keeps the saved login when the account service is unavailable", async () => {
+    const saved = token();
+    localStorage.setItem("ait.access-token", saved);
+    request.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const { getBrowserAccount, getBrowserHubLink } = await import("./browser-account.web");
+    await expect(getBrowserAccount()).rejects.toThrow(
+      "Could not reach the account service. Try again.",
+    );
+    expect(localStorage.getItem("ait.access-token")).toBe(saved);
+    request.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(getBrowserHubLink()).resolves.toBeNull();
+  });
+
+  it.each([
+    ["expired", `header.${btoa(JSON.stringify({ exp: 1 }))}.signature`],
+    ["malformed", "header.%%%.signature"],
+    ["payload-less", "opaque-token"],
+  ])("signs out of an %s saved login", async (_label, saved) => {
+    localStorage.setItem("ait.access-token", saved);
+    manager = await (await import("./browser-account.web")).getBrowserAccount();
+    expect(manager.snapshot().status).toBe("logged_out");
+    expect(localStorage.getItem("ait.access-token")).toBeNull();
+  });
+
+  it("shares one Hub link once the account is ready", async () => {
+    const { getBrowserAccount, getBrowserHubLink } = await import("./browser-account.web");
+    const pending = getBrowserHubLink();
+    expect(pending).toBeInstanceOf(Promise);
+    const hub = await pending;
+    expect(hub).not.toBeNull();
+    manager = await getBrowserAccount();
+    expect(getBrowserHubLink()).toBe(hub);
+  });
+});
+
+describe("browser console account lifecycle", () => {
+  it("publishes account changes to subscribers until they unsubscribe", async () => {
+    localStorage.setItem("ait.access-token", token());
+    const { getBrowserAccount, subscribeBrowserAccount } = await import("./browser-account.web");
+    const listener = vi.fn();
+    const unsubscribe = subscribeBrowserAccount(listener);
+    manager = await getBrowserAccount();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(listener).toHaveBeenLastCalledWith(
+      expect.objectContaining({ center: `${location.origin}/api` }),
+    );
+
+    unsubscribe();
+    listener.mockClear();
+    await manager.logout();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("limits relay transports and forgets released ones", async () => {
+    const { registerBrowserAccountTransport } = await import("./browser-account.web");
+    const releases = Array.from({ length: 16 }, () => registerBrowserAccountTransport(() => {}));
+    expect(() => registerBrowserAccountTransport(() => {})).toThrow(
+      "Too many account relay connections.",
+    );
+    releases[0]!();
+    expect(() => registerBrowserAccountTransport(() => {})).not.toThrow();
+  });
+
+  it("refreshes when the page comes back online or regains focus", async () => {
+    localStorage.setItem("ait.access-token", token());
+    manager = await (await import("./browser-account.web")).getBrowserAccount();
+    const refresh = vi.spyOn(manager, "refresh").mockResolvedValue(undefined as never);
+
+    window.dispatchEvent(new Event("online"));
+    window.dispatchEvent(new Event("focus"));
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores unrelated storage changes", async () => {
+    localStorage.setItem("ait.access-token", token());
+    manager = await (await import("./browser-account.web")).getBrowserAccount();
+    const suspend = vi.spyOn(manager, "suspend");
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "unrelated" }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "ait.access-token" }));
+    expect(suspend).not.toHaveBeenCalled();
+  });
+
+  it("reloads a page restored from the back-forward cache, and only that page", async () => {
+    localStorage.setItem("ait.access-token", token());
+    manager = await (await import("./browser-account.web")).getBrowserAccount();
+    const reload = vi.fn();
+    const location = window.location;
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...location, reload } as Location);
+
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+    expect(reload).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("shuts the account down when the page is hidden for good", async () => {
+    localStorage.setItem("ait.access-token", token());
+    manager = await (await import("./browser-account.web")).getBrowserAccount();
+    const shutdown = vi.spyOn(manager, "shutdown");
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(shutdown).toHaveBeenCalledTimes(1);
   });
 });

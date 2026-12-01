@@ -174,3 +174,43 @@ describe("buildWorkspaceStructureProjects", () => {
     );
   });
 });
+
+describe("buildWorkspaceStructureProjects edges", () => {
+  const key = "remote:github.com/acme/app";
+
+  test("drops workspaces whose project the host did not list", () => {
+    const result = buildWorkspaceStructureProjects({
+      sessions: [
+        {
+          serverId: "host-a",
+          projects: [project({ id: "prj_a", key, root: "/a/app" })],
+          workspaces: [workspace("ws-a", "prj_a", "/a/app"), workspace("ws-x", "prj_gone", "/x")],
+        },
+      ],
+    });
+
+    expect(result[0]?.workspaceKeys).toEqual(["host-a:ws-a"]);
+  });
+
+  test("names a shared project with the custom name another host gave it", () => {
+    const result = buildWorkspaceStructureProjects({
+      sessions: [
+        {
+          serverId: "host-a",
+          projects: [project({ id: "prj_a", key, root: "/a/app" })],
+          workspaces: [],
+        },
+        {
+          serverId: "host-b",
+          projects: [
+            { ...project({ id: "prj_b", key, root: "/b/app" }), projectCustomName: "Acme" },
+          ],
+          workspaces: [],
+        },
+      ],
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]?.projectName).toBe("Acme");
+  });
+});

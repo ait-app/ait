@@ -377,4 +377,57 @@ describe("TerminalProfileEditModal", () => {
       args: "",
     });
   });
+  it("focuses the name field shortly after opening", () => {
+    vi.useFakeTimers();
+    const focus = vi.mocked(HTMLElement.prototype.focus);
+    renderModal();
+    expect(focus).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(50); // virtual time
+    });
+    expect(focus.mock.contexts.at(-1)).toBe(queryInput("terminal-profile-name-input"));
+  });
+
+  it("moves focus from name to command to args on Enter", () => {
+    const focus = vi.mocked(HTMLElement.prototype.focus);
+    renderModal();
+    pressEnter("terminal-profile-name-input");
+    expect(focus.mock.contexts.at(-1)).toBe(queryInput("terminal-profile-command-input"));
+    pressEnter("terminal-profile-command-input");
+    expect(focus.mock.contexts.at(-1)).toBe(queryInput("terminal-profile-args-input"));
+  });
+
+  it("ignores a second save and closing while a save is pending", async () => {
+    let finish!: () => void;
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const onClose = vi.fn();
+    renderModal({ onSave, onClose, initialDraft: { name: "Codex", command: "codex", args: "" } });
+
+    pressEnter("terminal-profile-args-input");
+    await flush();
+    pressEnter("terminal-profile-args-input");
+    click(document.querySelector('[data-testid="adaptive-modal-sheet-close"]'));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finish();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the initial draft when reopened after edits", () => {
+    renderModal({ initialDraft: { name: "Claude", command: "claude", args: "" } });
+    typeInto("terminal-profile-name-input", "Edited");
+    renderModal({ visible: false, initialDraft: { name: "Claude", command: "claude", args: "" } });
+    expect(queryInput("terminal-profile-name-input")).toBeNull();
+
+    renderModal({ initialDraft: { name: "Claude", command: "claude", args: "" } });
+    expect(queryInput("terminal-profile-name-input")?.value).toBe("Claude");
+  });
 });

@@ -1021,3 +1021,143 @@ it("preselects the only host and leaves the choice open when there are several",
   });
   expect(explicitlyNone.getState().selectedServerId).toBeNull();
 });
+
+describe("schedule form model lifecycle and no-op changes", () => {
+  function openCreate(serverId: string | null = "host-a") {
+    return open({
+      mode: "create",
+      defaults: { serverId, projectTargets: PROJECT_TARGETS, preferences: {} },
+    });
+  }
+
+  it("ignores every change once closed", () => {
+    const form = openCreate();
+    const notified: number[] = [];
+    form.subscribe(() => notified.push(1));
+    form.close();
+    const closedState = form.getState();
+    const unsubscribe = form.subscribe(() => notified.push(2));
+
+    form.applyAgents([]);
+    form.setTargetKind("agent");
+    form.setAgent("agent-1");
+    form.setStartAt("2026-07-02T09:00");
+    form.setExpiresAt("2026-07-03T09:00");
+    form.applyHosts([...HOSTS]);
+    form.applyProjectTargets([...PROJECT_TARGETS]);
+    form.applyPreferences({ providerPreferences: {} });
+    form.applyProviderSnapshot("host-a", providerSnapshot(HOST_A_MODELS));
+    form.setHost("host-b");
+    form.setProject(buildProjectOptionId("host-a", "project-a"), { label: "Project A" });
+    form.setModel("mock", "model-a");
+    form.setThinking("high");
+    form.setSessionMode("load-test");
+    form.applyFeatures("key", [PERMISSION_FEATURE]);
+    form.applyFeaturesUnavailable("key");
+    form.setFeatureValue("permissionMode", "auto");
+    unsubscribe();
+
+    expect(form.getState()).toBe(closedState);
+    expect(notified).toEqual([]);
+  });
+
+  it("does not republish for the same hosts, host, or an unknown project", () => {
+    const form = openCreate();
+    const notified: string[] = [];
+    form.subscribe(() => notified.push("change"));
+
+    form.applyHosts(HOSTS);
+    form.setHost("host-a");
+    form.setProject("missing-option", { label: "Missing" });
+
+    expect(notified).toEqual([]);
+    expect(form.getState()).toMatchObject({ selectedServerId: "host-a", workingDir: "" });
+
+    form.applyHosts([HOSTS[0]]);
+    expect(notified).toEqual(["change"]);
+    expect(form.getState().hosts).toEqual([HOSTS[0]]);
+    form.close();
+  });
+
+  it("starts without host resolution when no host is chosen", () => {
+    const form = openCreate(null);
+
+    expect(form.getState()).toMatchObject({
+      selectedServerId: null,
+      providerResolutionByServerId: {},
+    });
+    form.close();
+  });
+
+  it("keeps the model when another project shares the same directory", () => {
+    const form = openCreate();
+    const sibling = target({
+      serverId: "host-a",
+      projectKey: "project-a-alias",
+      projectName: "Project A alias",
+      cwd: "/repo/a",
+    });
+    form.applyProjectTargets([...PROJECT_TARGETS, sibling]);
+    form.setProject(buildProjectOptionId("host-a", "project-a"), { label: "Project A" });
+    form.applyProviderSnapshot("host-a", providerSnapshot(HOST_A_MODELS));
+    form.setModel("mock", "model-a");
+    const notified: string[] = [];
+    form.subscribe(() => notified.push("change"));
+
+    form.setProject(buildProjectOptionId("host-a", "project-a"), { label: "Project A" });
+    expect(notified).toEqual([]);
+    form.setProject(sibling.optionId, { label: "Project A (renamed)" });
+
+    expect(form.getState()).toMatchObject({
+      selectedProvider: "mock",
+      selectedModel: "model-a",
+      // The directory decides the project, so the first target for it stays selected.
+      selectedProjectOptionId: buildProjectOptionId("host-a", "project-a"),
+      workingDir: "/repo/a",
+    });
+    form.close();
+  });
+
+  it("chooses the provider default when no model is named and keeps thinking per model", () => {
+    const form = open({
+      mode: "create",
+      defaults: { serverId: "host-b", projectTargets: PROJECT_TARGETS, preferences: {} },
+    });
+    form.setProject(buildProjectOptionId("host-b", "project-b"), { label: "Project B" });
+    form.applyProviderSnapshot("host-b", providerSnapshot(THINKING_MODELS));
+
+    form.setModel("mock", "");
+    expect(form.getState().selectedModel).toBe("model-b");
+
+    form.setModel("mock", "model-c");
+    form.setThinking("high");
+    form.setSessionMode("load-test");
+    form.setModel("mock", "model-b");
+    form.setModel("mock", "model-c");
+
+    expect(form.getState()).toMatchObject({
+      selectedModel: "model-c",
+      selectedThinkingOptionId: "high",
+      selectedMode: "load-test",
+    });
+    form.close();
+  });
+
+  it("submits the form's own feature values when the host cannot list features", () => {
+    const form = openCreate();
+    form.setProject(buildProjectOptionId("host-a", "project-a"), { label: "Project A" });
+    form.applyProviderSnapshot("host-a", providerSnapshot(HOST_A_MODELS));
+    form.setModel("mock", "model-a");
+    form.setFeatureValue("permissionMode", "bypassPermissions");
+    const key = form.getState().featureRequestKey!;
+
+    form.applyFeaturesUnavailable("stale-key");
+    form.applyFeaturesUnavailable(key);
+
+    expect(form.getState()).toMatchObject({
+      features: [],
+      submitFeatureValues: { permissionMode: "bypassPermissions" },
+    });
+    form.close();
+  });
+});

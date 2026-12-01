@@ -229,3 +229,191 @@ describe("native continuous playback", () => {
     await engine.destroy();
   });
 });
+
+function pcmOf(samples: number[], rate: number) {
+  const bytes = new Uint8Array(new Int16Array(samples).buffer);
+  return {
+    size: bytes.byteLength,
+    type: `audio/pcm;rate=${rate};bits=16`,
+    arrayBuffer: async () => bytes.slice().buffer,
+  };
+}
+
+function enqueuedSamples(call = 0): number[] {
+  const data = native.enqueuePCMData.mock.calls[call][0];
+  return Array.from(new Int16Array(data.buffer, data.byteOffset, data.byteLength / 2));
+}
+
+function completeAll() {
+  for (const [, id] of native.enqueuePCMData.mock.calls) {
+    native.listeners.get("onPlaybackComplete")!({ id });
+  }
+}
+
+describe("native PCM conversion", () => {
+  it("passes 16 kHz PCM through unchanged", async () => {
+    const engine = fixture();
+    const playing = engine.play(pcmOf([1, -2, 300, -32768], 16000));
+    await vi.waitFor(() => expect(native.enqueuePCMData).toHaveBeenCalledOnce());
+    expect(enqueuedSamples()).toEqual([1, -2, 300, -32768]);
+    completeAll();
+    await expect(playing).resolves.toBe(4 / 16000);
+    await engine.destroy();
+  });
+
+  it("rejects a sample rate the device path does not support", async () => {
+    const engine = fixture();
+    await expect(engine.play(pcmOf([1, 2], 32000))).rejects.toThrow("Unsupported PCM sample rate");
+    expect(native.enqueuePCMData).not.toHaveBeenCalled();
+    await engine.destroy();
+  });
+
+  it("resamples signed samples down and up to 16 kHz", async () => {
+    const engine = fixture();
+    const up = engine.play(pcmOf([-1000, 1000], 8000));
+    await vi.waitFor(() => expect(native.enqueuePCMData).toHaveBeenCalledOnce());
+    expect(enqueuedSamples()).toEqual([-1000, 0, 1000, 1000]);
+
+    const halved = engine.play(pcmOf([-4000, -2000, 0, 2000], 48000));
+    await vi.waitFor(() => expect(native.enqueuePCMData).toHaveBeenCalledTimes(2));
+    expect(enqueuedSamples(1)).toEqual([-4000]);
+    completeAll();
+    await Promise.all([up, halved]);
+    await engine.destroy();
+  });
+
+  it("rejects empty, odd-length, and oversized PCM", async () => {
+    const engine = fixture();
+    const sized = (byteLength: number) => ({
+      size: byteLength,
+      type: "audio/pcm;rate=24000",
+      arrayBuffer: async () => new ArrayBuffer(byteLength),
+    });
+    for (const byteLength of [0, 3, 512 * 1024 + 2]) {
+      await expect(engine.play(sized(byteLength))).rejects.toThrow("Invalid PCM audio length");
+    }
+    expect(native.enqueuePCMData).not.toHaveBeenCalled();
+    await engine.destroy();
+  });
+});
+
+describe("native capture lifecycle", () => {
+  it("forwards microphone data and volume only while capturing and unmuted", async () => {
+    const callbacks = { onCaptureData: vi.fn(), onVolumeLevel: vi.fn() };
+    const engine = createAudioEngine(callbacks);
+    const mic = native.listeners.get("onMicrophoneData")!;
+    const volume = native.listeners.get("onInputVolumeLevelData")!;
+
+    mic({ data: new Uint8Array([1]) });
+    volume({ data: 0.5 });
+    expect(callbacks.onCaptureData).not.toHaveBeenCalled();
+    expect(callbacks.onVolumeLevel).not.toHaveBeenCalled();
+
+    await engine.startCapture();
+    await engine.startCapture();
+    expect(native.toggleRecording).toHaveBeenCalledOnce();
+    mic({ data: new Uint8Array([2]) });
+    volume({ data: 0.5 });
+    expect(callbacks.onCaptureData).toHaveBeenCalledWith(new Uint8Array([2]));
+    expect(callbacks.onVolumeLevel).toHaveBeenLastCalledWith(0.5);
+
+    expect(engine.toggleMute()).toBe(true);
+    expect(engine.isMuted()).toBe(true);
+    expect(callbacks.onVolumeLevel).toHaveBeenLastCalledWith(0);
+    mic({ data: new Uint8Array([3]) });
+    volume({ data: 0.7 });
+    expect(callbacks.onCaptureData).toHaveBeenCalledOnce();
+    expect(callbacks.onVolumeLevel).toHaveBeenLastCalledWith(0);
+    expect(engine.toggleMute()).toBe(false);
+
+    await engine.stopCapture();
+    expect(native.toggleRecording).toHaveBeenLastCalledWith(false);
+    await engine.destroy();
+  });
+
+  it("requests permission after a failed check and reports a recorder that will not start", async () => {
+    const onError = vi.fn();
+    const engine = createAudioEngine({ onCaptureData: vi.fn(), onVolumeLevel: vi.fn(), onError });
+    native.getMicrophonePermissionsAsync.mockRejectedValueOnce(new Error("no module"));
+    native.toggleRecording.mockReturnValueOnce(false);
+
+    await expect(engine.startCapture()).rejects.toThrow("Microphone capture could not start.");
+    expect(native.requestMicrophonePermissionsAsync).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.any(String) }));
+
+    native.getMicrophonePermissionsAsync.mockResolvedValueOnce({ granted: false });
+    native.requestMicrophonePermissionsAsync.mockRejectedValueOnce(new Error("no module"));
+    await expect(engine.startCapture()).rejects.toThrow("Microphone permission is required");
+    await engine.destroy();
+  });
+
+  it("abandons a capture start stopped while permission was being requested", async () => {
+    const engine = fixture();
+    const request = deferred<{ granted: boolean }>();
+    native.getMicrophonePermissionsAsync.mockResolvedValueOnce({ granted: false });
+    native.requestMicrophonePermissionsAsync.mockReturnValueOnce(request.promise);
+
+    const starting = engine.startCapture();
+    await vi.waitFor(() => expect(native.requestMicrophonePermissionsAsync).toHaveBeenCalled());
+    await engine.stopCapture();
+    request.resolve({ granted: true });
+
+    await expect(starting).resolves.toBeUndefined();
+    expect(native.initialize).not.toHaveBeenCalled();
+    expect(native.toggleRecording).not.toHaveBeenCalled();
+    await engine.destroy();
+  });
+
+  it("swallows a capture failure from an attempt that was already stopped", async () => {
+    const onError = vi.fn();
+    const engine = createAudioEngine({ onCaptureData: vi.fn(), onVolumeLevel: vi.fn(), onError });
+    const initialization = deferred<boolean>();
+    native.initialize.mockReturnValueOnce(initialization.promise);
+
+    const starting = engine.startCapture();
+    await vi.waitFor(() => expect(native.initialize).toHaveBeenCalledOnce());
+    await engine.stopCapture();
+    initialization.resolve(false);
+
+    await expect(starting).resolves.toBeUndefined();
+    expect(onError).not.toHaveBeenCalled();
+    await engine.destroy();
+  });
+
+  it("fails initialization when the device refuses and after the engine is destroyed", async () => {
+    const engine = fixture();
+    native.initialize.mockResolvedValueOnce(false);
+    await expect(engine.initialize()).rejects.toThrow("Audio engine initialization failed");
+
+    const initialization = deferred<boolean>();
+    native.initialize.mockReturnValueOnce(initialization.promise);
+    const initializing = engine.initialize();
+    await engine.destroy();
+    initialization.resolve(true);
+    await expect(initializing).rejects.toThrow("Audio engine destroyed");
+    expect(native.tearDown).toHaveBeenCalledOnce();
+
+    await expect(engine.initialize()).rejects.toThrow("Audio engine destroyed");
+    await expect(engine.play(pcm())).rejects.toThrow("Audio playback unavailable");
+    await engine.startCapture();
+    expect(native.toggleRecording).not.toHaveBeenCalled();
+    await engine.destroy();
+  });
+
+  it("drops a queued packet whose playback was stopped before decoding began", async () => {
+    const engine = fixture();
+    const decoding = deferred<ArrayBuffer>();
+    const first = engine.play({ ...pcm(), arrayBuffer: () => decoding.promise });
+    const second = engine.play(pcm());
+    const stopped = Promise.all([
+      expect(first).rejects.toThrow("stopped"),
+      expect(second).rejects.toThrow("stopped"),
+    ]);
+    await vi.waitFor(() => expect(native.initialize).toHaveBeenCalledOnce());
+    engine.stop();
+    decoding.resolve(new ArrayBuffer(3840));
+    await stopped;
+    expect(native.enqueuePCMData).not.toHaveBeenCalled();
+    await engine.destroy();
+  });
+});

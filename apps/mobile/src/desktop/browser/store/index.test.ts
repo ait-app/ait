@@ -7,6 +7,15 @@ import {
   useBrowserStore,
 } from ".";
 
+// The store persists through AsyncStorage, whose web build needs `window`; this suite runs in Node.
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: vi.fn(async () => null),
+    setItem: vi.fn(async () => {}),
+    removeItem: vi.fn(async () => {}),
+  },
+}));
+
 afterEach(() => {
   useBrowserStore.setState({ browsersById: {} });
   vi.unstubAllGlobals();

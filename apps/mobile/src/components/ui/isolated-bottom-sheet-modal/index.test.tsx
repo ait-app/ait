@@ -41,23 +41,45 @@ vi.mock("@gorhom/portal", () => ({
   PortalHost: () => React.createElement("div", { "data-host": true }),
 }));
 
+/** The methods Gorhom's modal exposes, and the backdrop renderer it was last handed. */
+const gorhom = vi.hoisted(() => ({
+  methods: {} as Record<string, (...args: unknown[]) => void>,
+  backdropComponent: undefined as unknown,
+}));
+
 vi.mock("@gorhom/bottom-sheet", async () => {
   const { Portal } = await import("@gorhom/portal");
   return {
     BottomSheetModalProvider: ({ children }: { children?: React.ReactNode }) =>
       React.createElement("div", { "data-bottom-sheet-provider": true }, children),
     BottomSheetModal: React.forwardRef(
-      ({ children, stackBehavior }: { children?: React.ReactNode; stackBehavior?: string }, _ref) =>
-        React.createElement(
+      (
+        {
+          children,
+          stackBehavior,
+          backdropComponent,
+        }: { children?: React.ReactNode; stackBehavior?: string; backdropComponent?: unknown },
+        ref,
+      ) => {
+        gorhom.backdropComponent = backdropComponent;
+        React.useImperativeHandle(ref, () => gorhom.methods);
+        return React.createElement(
           Portal,
           null,
           React.createElement("div", { "data-stack-behavior": stackBehavior }, children),
-        ),
+        );
+      },
     ),
   };
 });
 
-import { IsolatedBottomSheetModal, type ContextBridge } from ".";
+import { renderHook } from "@testing-library/react";
+import {
+  IsolatedBottomSheetModal,
+  useIsolatedBottomSheetVisibility,
+  type ContextBridge,
+  type IsolatedBottomSheetModalRef,
+} from ".";
 import { useIsInsideBottomSheet } from "@/components/ui/bottom-sheet-scope";
 
 /** Renders whatever the portal is currently holding, from its own place in the tree. */
@@ -198,5 +220,154 @@ describe("IsolatedBottomSheetModal context bridging", () => {
         node.getAttribute("data-inside-bottom-sheet"),
       ),
     ).toEqual(["false", "true"]);
+  });
+});
+
+describe("IsolatedBottomSheetModal handle and backdrop", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    gorhom.backdropComponent = undefined;
+    gorhom.methods = Object.fromEntries(
+      [
+        "present",
+        "dismiss",
+        "snapToIndex",
+        "snapToPosition",
+        "expand",
+        "collapse",
+        "close",
+        "forceClose",
+      ].map((name) => [name, vi.fn()]),
+    );
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    portalStore.reset();
+  });
+
+  it("forwards every imperative call to the underlying sheet", () => {
+    const ref = React.createRef<IsolatedBottomSheetModalRef>();
+    act(() => {
+      root.render(
+        <IsolatedBottomSheetModal ref={ref} contextBridge={null}>
+          Sheet
+        </IsolatedBottomSheetModal>,
+      );
+    });
+    const handle = ref.current!;
+
+    handle.present();
+    handle.dismiss();
+    handle.snapToIndex(1);
+    handle.snapToPosition("50%");
+    handle.expand();
+    handle.collapse();
+    handle.close();
+    handle.forceClose();
+
+    expect(gorhom.methods.snapToIndex).toHaveBeenCalledWith(1);
+    expect(gorhom.methods.snapToPosition).toHaveBeenCalledWith("50%");
+    for (const method of Object.values(gorhom.methods)) expect(method).toHaveBeenCalledOnce();
+  });
+
+  it("draws a backdrop only when given an opacity, dismissing or closing as asked", () => {
+    act(() => {
+      root.render(<IsolatedBottomSheetModal contextBridge={null}>Sheet</IsolatedBottomSheetModal>);
+    });
+    expect(gorhom.backdropComponent).toBeUndefined();
+
+    const backdropProps = (render: unknown) =>
+      (
+        (render as (props: object) => React.ReactElement)({
+          animatedIndex: 0,
+        }) as React.ReactElement<{
+          opacity?: number;
+          pressBehavior?: string;
+        }>
+      ).props;
+
+    act(() => {
+      root.render(
+        <IsolatedBottomSheetModal contextBridge={null} backdropOpacity={0.4}>
+          Sheet
+        </IsolatedBottomSheetModal>,
+      );
+    });
+    expect(backdropProps(gorhom.backdropComponent)).toMatchObject({
+      opacity: 0.4,
+      pressBehavior: "dismiss",
+    });
+
+    act(() => {
+      root.render(
+        <IsolatedBottomSheetModal
+          contextBridge={null}
+          backdropOpacity={0.4}
+          enableDismissOnClose={false}
+        >
+          Sheet
+        </IsolatedBottomSheetModal>,
+      );
+    });
+    expect(backdropProps(gorhom.backdropComponent)).toMatchObject({ pressBehavior: "close" });
+  });
+});
+
+describe("useIsolatedBottomSheetVisibility", () => {
+  function controller() {
+    return { present: vi.fn(), dismiss: vi.fn() } as unknown as IsolatedBottomSheetModalRef & {
+      present: ReturnType<typeof vi.fn>;
+      dismiss: ReturnType<typeof vi.fn>;
+    };
+  }
+
+  it("presents the sheet when asked to show, and dismisses it when asked to hide", () => {
+    const onClose = vi.fn();
+    const sheet = controller();
+    const { result, rerender } = renderHook(
+      ({ visible }) => useIsolatedBottomSheetVisibility({ visible, onClose }),
+      { initialProps: { visible: true } },
+    );
+
+    act(() => result.current.sheetRef(sheet));
+    expect(sheet.present).toHaveBeenCalledOnce();
+    act(() => result.current.handleSheetChange(0));
+
+    rerender({ visible: false });
+    expect(sheet.dismiss).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("tells the owner when the user dismisses a sheet it still wants shown", () => {
+    const onClose = vi.fn();
+    const sheet = controller();
+    const { result } = renderHook(() =>
+      useIsolatedBottomSheetVisibility({ visible: true, onClose }),
+    );
+    act(() => result.current.sheetRef(sheet));
+    act(() => result.current.handleSheetChange(0));
+
+    act(() => result.current.handleSheetChange(-1));
+    act(() => result.current.handleSheetDismiss());
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a disabled sheet alone", () => {
+    const sheet = controller();
+    const { result } = renderHook(() =>
+      useIsolatedBottomSheetVisibility({ visible: true, isEnabled: false, onClose: vi.fn() }),
+    );
+
+    act(() => result.current.sheetRef(sheet));
+
+    expect(sheet.present).not.toHaveBeenCalled();
   });
 });

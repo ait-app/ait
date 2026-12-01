@@ -1,5 +1,5 @@
 import type { DaemonClientConfig } from "@ait/client/internal/daemon-client";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   connectToDaemon,
   type DaemonConnectionDependencies,
@@ -257,5 +257,122 @@ describe("test-daemon-connection connectToDaemon", () => {
     ).rejects.toMatchObject({
       message: "Transport error",
     });
+  });
+});
+
+describe("test-daemon-connection probe failures", () => {
+  const direct = { id: "direct:lan:6767", type: "directTcp", endpoint: "lan:6767" } as const;
+  let closed = 0;
+
+  function depsFor(client: {
+    lastError?: string | null;
+    connect: () => Promise<void>;
+    serverInfo?: { serverId: string; hostname: string | null } | null;
+  }): DaemonConnectionDependencies<DaemonProbeClient> {
+    return {
+      getClientId: async () => "cid",
+      resolveAppVersion: () => "1.2.3",
+      createDesktopTransportFactory: () => null,
+      buildDesktopTransportUrl: () => "ait+desktop://unused",
+      createClient: () => ({
+        lastError: client.lastError ?? null,
+        connect: client.connect,
+        close: async () => {
+          closed += 1;
+        },
+        getLastServerInfoMessage: () =>
+          client.serverInfo === undefined ? { serverId: "srv", hostname: null } : client.serverInfo,
+      }),
+    };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("__DEV__", false);
+    closed = 0;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("prefers a specific last error over a generic transport reason", async () => {
+    const deps = depsFor({
+      lastError: "certificate expired",
+      connect: async () => {
+        throw new Error("Transport closed");
+      },
+    });
+    await expect(connectToDaemon(direct, undefined, deps)).rejects.toMatchObject({
+      message: "certificate expired",
+      reason: "Transport closed",
+      incorrectPassword: false,
+    });
+    expect(closed).toBe(1);
+  });
+
+  it("falls back to the last error, then to a generic message, when the failure has no text", async () => {
+    await expect(
+      connectToDaemon(
+        direct,
+        undefined,
+        depsFor({
+          lastError: "refused",
+          connect: async () => {
+            throw new Error(" ");
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ message: "refused" });
+    await expect(
+      connectToDaemon(
+        direct,
+        undefined,
+        depsFor({
+          connect: async () => {
+            throw new Error(" ");
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ message: "Unable to connect", lastError: null });
+  });
+
+  it("does not blame the password when none was supplied", async () => {
+    const deps = depsFor({
+      connect: async () => {
+        throw new Error("401 Unauthorized");
+      },
+    });
+    await expect(connectToDaemon(direct, undefined, deps)).rejects.toMatchObject({
+      message: "401 Unauthorized",
+      incorrectPassword: false,
+    });
+  });
+
+  it("rejects a host that connects without identifying itself", async () => {
+    const deps = depsFor({ connect: async () => undefined, serverInfo: null, lastError: "x" });
+    await expect(connectToDaemon(direct, undefined, deps)).rejects.toMatchObject({
+      name: "DaemonConnectionTestError",
+      message: "Missing server info message",
+      lastError: "x",
+    });
+    expect(closed).toBe(1);
+  });
+
+  it("times out a probe that never connects", async () => {
+    vi.useFakeTimers();
+    const deps = depsFor({ connect: () => new Promise<void>(() => undefined) });
+    const result = connectToDaemon(direct, { timeoutMs: 250 }, deps);
+    const assertion = expect(result).rejects.toMatchObject({ message: "Connection timed out" });
+    await vi.advanceTimersByTimeAsync(250); // virtual time
+    await assertion;
+    expect(closed).toBe(1);
+  });
+
+  it("rejects a connection type it cannot probe", async () => {
+    const deps = depsFor({ connect: async () => undefined });
+    await expect(
+      connectToDaemon({ id: "x", type: "carrierPigeon" } as never, undefined, deps),
+    ).rejects.toThrow("Unsupported host connection");
   });
 });

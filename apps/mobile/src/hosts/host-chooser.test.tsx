@@ -140,3 +140,85 @@ it("keeps the keyboard target when another host disappears and skips unavailable
   press("Enter");
   expect(onChooseHost).toHaveBeenLastCalledWith(second.serverId);
 });
+
+function useChooserResult(
+  input: Omit<ChooseHostInput, "onChooseHost">,
+  onChooseHost: (serverId: string) => void,
+) {
+  const choose = useHostChooser();
+  return () => choose({ ...input, onChooseHost });
+}
+
+it("sends the user to add a host when none is available", () => {
+  hosts = [];
+  const onNoHosts = vi.fn();
+  const onChooseHost = vi.fn();
+  let result: boolean | undefined;
+  function Launcher() {
+    const choose = useChooserResult({ onNoHosts }, onChooseHost);
+    return <button onClick={() => (result = choose())}>Choose</button>;
+  }
+  render(<Launcher />);
+  fireEvent.click(screen.getByText("Choose"));
+  expect(result).toBe(false);
+  expect(onNoHosts).toHaveBeenCalledOnce();
+  expect(onChooseHost).not.toHaveBeenCalled();
+});
+
+it("chooses the only host matching the caller's filter without asking", () => {
+  const onChooseHost = vi.fn();
+  let result: boolean | undefined;
+  function Launcher() {
+    const choose = useChooserResult(
+      { filter: (candidate) => candidate.serverId === "host-b" },
+      onChooseHost,
+    );
+    return (
+      <>
+        <button onClick={() => (result = choose())}>Choose</button>
+        <HostChooserModal />
+      </>
+    );
+  }
+  render(<Launcher />);
+  fireEvent.click(screen.getByText("Choose"));
+  expect(result).toBe(true);
+  expect(onChooseHost).toHaveBeenCalledExactlyOnceWith("host-b");
+  expect(screen.queryByTestId("host-chooser")).toBeNull();
+});
+
+it("closes on Escape and ignores navigation keys without matches", async () => {
+  const onChooseHost = vi.fn();
+  function Launcher() {
+    const choose = useChooserResult({ title: "Pick" }, onChooseHost);
+    return (
+      <>
+        <button onClick={() => choose()}>Choose</button>
+        <HostChooserModal />
+      </>
+    );
+  }
+  render(<Launcher />);
+  fireEvent.click(screen.getByText("Choose"));
+  const press = (key: string) => {
+    let handled = false;
+    act(() => {
+      handled = handleKey(new KeyboardEvent("keydown", { key }));
+    });
+    return handled;
+  };
+
+  expect(press("Tab")).toBe(false);
+  await act(async () => {
+    fireEvent.change(screen.getByPlaceholderText("Search hosts..."), {
+      target: { value: "nothing-matches" },
+    });
+  });
+  expect(press("Enter")).toBe(false);
+  expect(press("ArrowDown")).toBe(false);
+  expect(screen.getByText("Pick")).toBeTruthy();
+
+  expect(press("Escape")).toBe(true);
+  expect(screen.queryByText("Pick")).toBeNull();
+  expect(onChooseHost).not.toHaveBeenCalled();
+});

@@ -455,3 +455,25 @@ describe("getAssistantFileLinkToken", () => {
     ).toBe("workspace-git-service.ts:1553");
   });
 });
+
+describe("resolution without a usable workspace", () => {
+  it("cannot look a file up without a workspace root", async () => {
+    const getDirectorySuggestions = async () => ({ entries: [], error: null });
+
+    await expect(
+      fetchDaemonResolution({
+        ambiguousQuery: "app.ts",
+        token: "app.ts",
+        target: { raw: "app.ts", path: "app.ts" },
+        workspaceRoot: "  ",
+        getDirectorySuggestions,
+      }),
+    ).rejects.toBeInstanceOf(UnresolvedFileLinkError);
+  });
+
+  it("ignores bare inline-code filenames when no workspace is open", () => {
+    expect(
+      classifyForResolution({ href: "app.ts", text: "app.ts", sourceType: "inline-code" }, {}),
+    ).toEqual({ kind: "resolved", value: { kind: "ignored" } });
+  });
+});

@@ -264,3 +264,69 @@ describe("useArchiveAgent", () => {
     });
   });
 });
+
+describe("archive cache edge cases", () => {
+  afterEach(() => seedSessionHosts([]));
+  beforeEach(() => {
+    useSessionStore.setState((state) => ({ ...state, sessions: {} }));
+    seedSessionHosts(["server-a"]);
+  });
+
+  it("returns the same list payload when the agent is not listed", () => {
+    const payload = { entries: [{ agent: { id: "agent-2" } }] };
+    expect(removeAgentFromListPayload(payload, "agent-1")).toBe(payload);
+    expect(removeAgentFromListPayload(payload, "")).toBe(payload);
+    expect(removeAgentFromListPayload(undefined, "agent-1")).toBeUndefined();
+  });
+
+  it("ignores close results with a blank agent id or an unreadable archive time", () => {
+    const queryClient = new QueryClient();
+    useSessionStore.getState().initializeSession("server-a", {} as DaemonClient);
+    useSessionStore.getState().setAgents("server-a", new Map([["agent-1", makeAgent()]]));
+    const list = { entries: [{ agent: { id: "agent-1" } }] };
+    const history = {
+      pages: [{ agents: [{ id: "agent-1", archivedAt: null }] }, { agents: null }],
+      pageParams: [null, "next"],
+    };
+    queryClient.setQueryData(["sidebarAgentsList", "server-a"], list);
+    queryClient.setQueryData(agentHistoryQueryKey("server-a"), history);
+
+    applyArchivedAgentCloseResults({
+      queryClient,
+      serverId: "server-a",
+      results: [
+        { agentId: "  ", archivedAt: "2026-04-01T04:00:00.000Z" },
+        { agentId: "agent-1", archivedAt: "not a date" },
+      ],
+    });
+
+    expect(useSessionStore.getState().sessions["server-a"]?.agents.get("agent-1")?.archivedAt).toBe(
+      null,
+    );
+    expect(queryClient.getQueryData(agentHistoryQueryKey("server-a"))).toBe(history);
+    // The list drops the agent regardless: the host has already closed it.
+    expect(queryClient.getQueryData(["sidebarAgentsList", "server-a"])).toEqual({ entries: [] });
+  });
+
+  it("keeps history pages without agents while marking the others", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(agentHistoryQueryKey("server-a"), {
+      pages: [{ agents: null }, { agents: [{ id: "agent-1", archivedAt: null }] }],
+      pageParams: [null, "next"],
+    });
+
+    applyArchivedAgentCloseResults({
+      queryClient,
+      serverId: "server-a",
+      results: [{ agentId: "agent-1", archivedAt: "2026-04-01T04:00:00.000Z" }],
+    });
+
+    expect(queryClient.getQueryData(agentHistoryQueryKey("server-a"))).toEqual({
+      pages: [
+        { agents: null },
+        { agents: [{ id: "agent-1", archivedAt: new Date("2026-04-01T04:00:00.000Z") }] },
+      ],
+      pageParams: [null, "next"],
+    });
+  });
+});

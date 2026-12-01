@@ -156,3 +156,54 @@ describe("iOS system authentication session", () => {
     expect(mocks.dismiss).not.toHaveBeenCalled();
   });
 });
+
+describe("system browser login failures", () => {
+  const state = "a".repeat(64);
+  const authorize = () => "https://center.test/authorize";
+
+  it("refuses an Android login that was cancelled before it started", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    await expect(androidBrowserLogin.open(authorize, state, abort.signal)).rejects.toThrow(
+      "Sign-in cancelled.",
+    );
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.remove).toHaveBeenCalledOnce();
+  });
+
+  it("reports an Android browser that cannot open and ignores later events", async () => {
+    mocks.open.mockRejectedValueOnce(new Error("no browser"));
+    const pending = androidBrowserLogin.open(authorize, state, new AbortController().signal);
+    await expect(pending).rejects.toThrow("Could not open the system browser.");
+    mocks.listener!({ url: `ait://auth/callback?state=${state}&code=${"b".repeat(64)}` });
+    expect(mocks.remove).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["an unexpected session result", () => mocks.authSession.mockResolvedValue({ type: "locked" })],
+    ["a session that fails to start", () => mocks.authSession.mockRejectedValue(new Error("x"))],
+    [
+      "a session API that throws",
+      () =>
+        mocks.authSession.mockImplementation(() => {
+          throw new Error("unavailable");
+        }),
+    ],
+  ])("reports %s on iOS", async (_label, arrange) => {
+    arrange();
+    await expect(
+      iosBrowserLogin.open(authorize, state, new AbortController().signal),
+    ).rejects.toThrow("Could not open the system browser.");
+  });
+
+  it("still cancels an iOS login when the native sheet cannot be dismissed", async () => {
+    mocks.authSession.mockReturnValue(new Promise(() => {}));
+    mocks.dismiss.mockImplementation(() => {
+      throw new Error("already closed");
+    });
+    const abort = new AbortController();
+    const pending = iosBrowserLogin.open(authorize, state, abort.signal);
+    abort.abort();
+    await expect(pending).rejects.toThrow("Sign-in cancelled.");
+  });
+});

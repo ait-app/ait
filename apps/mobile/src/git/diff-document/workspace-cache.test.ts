@@ -267,3 +267,44 @@ function measuredFragmentCount(model: DiffDocumentModel, fileIndex: number): num
     .flatMap((row) => row.cells)
     .reduce((count, cell) => count + (cell?.fragments.length ?? 0), 0);
 }
+
+describe("diff workspace typography cache", () => {
+  function typographyInput(size: number, load = async () => undefined) {
+    return {
+      typography: { family: "Test Mono", size, lineHeight: size + 6 },
+      load,
+      createMeasurer: () => countingMeasurer().measureText,
+    };
+  }
+
+  it("loads fonts once, even when the loader rejects", async () => {
+    const cache = createDiffDocumentWorkspaceCache();
+    let calls = 0;
+    const resource = cache.typography(
+      typographyInput(12, async () => {
+        calls += 1;
+        throw new Error("invalid font shorthand");
+      }),
+    );
+
+    expect(resource.isReady()).toBe(false);
+    await expect(resource.load()).resolves.toEqual(resource.typography);
+    expect(resource.isReady()).toBe(true);
+    await expect(resource.load()).resolves.toEqual(resource.typography);
+    expect(calls).toBe(1);
+  });
+
+  it("reuses a typography and forgets the least recently used beyond four", () => {
+    const cache = createDiffDocumentWorkspaceCache();
+    const first = cache.typography(typographyInput(10));
+    const second = cache.typography(typographyInput(11));
+    for (const size of [12, 13]) cache.typography(typographyInput(size));
+
+    // Touching the first keeps it; adding a fifth evicts the second instead.
+    expect(cache.typography(typographyInput(10))).toBe(first);
+    cache.typography(typographyInput(14));
+
+    expect(cache.typography(typographyInput(10))).toBe(first);
+    expect(cache.typography(typographyInput(11))).not.toBe(second);
+  });
+});

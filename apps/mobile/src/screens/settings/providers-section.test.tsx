@@ -44,6 +44,7 @@ const {
     isRefreshing: false,
     error: null as string | null,
     retry: vi.fn(),
+    refresh: vi.fn(async (_providers?: string[]) => {}),
   },
   configState: {
     config: null as MutableDaemonConfig | null,
@@ -272,7 +273,36 @@ vi.mock("@/stores/provider-settings-store", () => ({
 }));
 
 vi.mock("@/components/provider-catalog-list", () => ({
-  ProviderCatalogList: () => null,
+  ProviderCatalogList: ({
+    installingProviderId,
+    onInstall,
+  }: {
+    installingProviderId: string | null;
+    onInstall: (entry: {
+      id: string;
+      title: string;
+      description: string;
+      command: string[];
+      env?: Record<string, string>;
+    }) => void;
+  }) =>
+    React.createElement(
+      "button",
+      {
+        type: "button",
+        "data-testid": "catalog-install-gemini",
+        "data-installing": installingProviderId ?? "",
+        onClick: () =>
+          onInstall({
+            id: "gemini",
+            title: "Gemini",
+            description: "Gemini CLI",
+            command: ["gemini", "--acp"],
+            env: { GEMINI_HOME: "/tmp" },
+          }),
+      },
+      "Install Gemini",
+    ),
 }));
 
 vi.mock("@/hooks/use-providers-snapshot", () => ({
@@ -283,7 +313,7 @@ vi.mock("@/hooks/use-providers-snapshot", () => ({
     isRefreshing: snapshotState.isRefreshing,
     error: snapshotState.error,
     supportsSnapshot: true,
-    refresh: vi.fn(async () => {}),
+    refresh: snapshotState.refresh,
     refetchIfStale: snapshotState.retry,
   }),
 }));
@@ -382,6 +412,8 @@ describe("ProvidersSection", () => {
     snapshotState.isRefreshing = false;
     snapshotState.error = null;
     snapshotState.retry.mockReset();
+    snapshotState.refresh.mockReset();
+    snapshotState.refresh.mockResolvedValue(undefined);
     configState.providerConfiguration = undefined;
     configState.config = null;
     patchConfigMock.mockReset();
@@ -690,5 +722,83 @@ describe("ProvidersSection", () => {
       "daemon went away",
     );
     expect(switchEl?.getAttribute("aria-disabled")).toBeNull();
+  });
+  describe("installing a catalog provider", () => {
+    function installButton(): HTMLElement {
+      const button = container?.querySelector<HTMLElement>(
+        '[data-testid="catalog-install-gemini"]',
+      );
+      if (!button) throw new Error("Expected the catalog install button");
+      return button;
+    }
+
+    it("adds the provider to the config and refreshes its snapshot", async () => {
+      snapshotState.entries = [claudeEntry];
+      render();
+
+      await act(async () => {
+        installButton().dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+
+      expect(patchConfigMock).toHaveBeenCalledWith({
+        providers: {
+          gemini: {
+            extends: "acp",
+            label: "Gemini",
+            description: "Gemini CLI",
+            command: ["gemini", "--acp"],
+            env: { GEMINI_HOME: "/tmp" },
+          },
+        },
+      });
+      expect(snapshotState.refresh).toHaveBeenCalledWith(["gemini"]);
+      expect(installButton().getAttribute("data-installing")).toBe("");
+    });
+
+    it("ignores another install while one is in flight", async () => {
+      let finish!: () => void;
+      patchConfigMock.mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve) => {
+            finish = () => resolve(undefined);
+          }),
+      );
+      snapshotState.entries = [claudeEntry];
+      render();
+
+      await act(async () => {
+        installButton().dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+      expect(installButton().getAttribute("data-installing")).toBe("gemini");
+      await act(async () => {
+        installButton().dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+      expect(patchConfigMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        finish();
+      });
+      expect(installButton().getAttribute("data-installing")).toBe("");
+    });
+
+    it("reports an install that the daemon rejected", async () => {
+      patchConfigMock.mockRejectedValueOnce(new Error("config locked"));
+      snapshotState.entries = [claudeEntry];
+      render();
+
+      await act(async () => {
+        installButton().dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+
+      expect(showAlertMock).toHaveBeenCalledWith("Unable to add provider", "config locked");
+      expect(snapshotState.refresh).not.toHaveBeenCalled();
+    });
+
+    it("is not offered when the host cannot be configured", () => {
+      configState.providerConfiguration = false;
+      snapshotState.entries = [claudeEntry];
+      render();
+      expect(container?.querySelector('[data-testid="catalog-install-gemini"]')).toBeNull();
+    });
   });
 });

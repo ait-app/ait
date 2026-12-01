@@ -746,3 +746,102 @@ describe("FileEditorModel", () => {
     ).toEqual({ kind: "checkFailed" });
   });
 });
+
+describe("FileEditorModel guards", () => {
+  const missing = { status: "missing", cwd: "/workspace", path: "file.ts" } as const;
+
+  test("ignores edits, saves, reloads and resumes after disposal", async () => {
+    const { model, session, clock } = makeModel();
+    model.edit("local");
+    const resume = model.suspendAutosave();
+    model.dispose();
+
+    model.edit("after dispose");
+    resume();
+    clock.fire();
+    await model.save();
+    await model.reload();
+    await model.overwrite();
+
+    expect(model.getSnapshot().content).toBe("local");
+    expect(session.writes).toEqual([]);
+  });
+
+  test("resuming autosave twice schedules it once", async () => {
+    const { model, session, clock } = makeModel();
+    model.edit("local");
+    const resume = model.suspendAutosave();
+
+    resume();
+    resume();
+    clock.fire();
+    await Promise.resolve();
+
+    expect(session.writes).toHaveLength(1);
+  });
+
+  test("has nothing to save or overwrite for a clean buffer", async () => {
+    const { model, session } = makeModel();
+
+    await model.save();
+    await model.overwrite();
+
+    expect(model.getSnapshot().status).toBe("clean");
+    expect(session.writes).toEqual([]);
+  });
+
+  test("cannot overwrite a file that was deleted underneath local changes", async () => {
+    const { model, session } = makeModel();
+    model.edit("local");
+    observeVersion(model, missing);
+    expect(getFileConflictCallout(model.getSnapshot())).toEqual({ kind: "deleted" });
+
+    await model.overwrite();
+
+    expect(model.getSnapshot().status).toBe("conflict");
+    expect(session.writes).toEqual([]);
+  });
+
+  test("reports a deletion seen during a failing save as a conflict", async () => {
+    const { model, session } = makeModel();
+    model.edit("local");
+    session.holdNextWrite();
+    const pending = model.save();
+    observeVersion(model, missing);
+    session.finishHeldWrite({ status: "error", error: "disk full" } as FileWriteResult);
+    await pending;
+    expect(model.getSnapshot().status).toBe("conflict");
+    expect(getFileConflictCallout(model.getSnapshot())).toEqual({ kind: "deleted" });
+
+    await model.save();
+    expect(session.writes).toHaveLength(1);
+  });
+
+  test("ignores a write that completes after disposal", async () => {
+    const { model, session } = makeModel();
+    model.edit("local");
+    session.holdNextWrite();
+    const pending = model.save();
+    model.dispose();
+    session.finishHeldWrite({
+      status: "written",
+      modifiedAt: "2026-07-18T00:00:01.000Z",
+      size: 5,
+    } as FileWriteResult);
+    await pending;
+
+    expect(model.getSnapshot()).toMatchObject({ status: "saving", modified: true });
+  });
+
+  test("drops a write failure that lands after disposal or a newer save", async () => {
+    const { model, session } = makeModel();
+    model.edit("local");
+    session.nextWrite = new Error("socket closed");
+    const pending = model.save();
+    model.dispose();
+    await pending;
+
+    expect(model.getSnapshot()).toMatchObject({ status: "saving", error: null });
+    expect(session.writes).toHaveLength(1);
+  });
+});

@@ -102,3 +102,25 @@ it("disables the trigger while configuration is unavailable", () => {
   render(<AgentFeaturesControl features={features} disabled />);
   expect(screen.getByTestId("agent-controls-features").getAttribute("aria-disabled")).toBe("true");
 });
+
+it("lists features read-only when nothing can change them", async () => {
+  render(<AgentFeaturesControl features={features} />);
+  fireEvent.click(screen.getByTestId("agent-controls-features"));
+
+  fireEvent.click(await screen.findByText("Tools"));
+
+  expect(screen.queryByText("Allow")).toBeNull();
+  expect(screen.getByText("Automatic retry")).toBeTruthy();
+});
+
+it("returns from a feature's options to the feature list", async () => {
+  render(<AgentFeaturesControl features={features} onSetFeature={vi.fn()} />);
+  fireEvent.click(screen.getByTestId("agent-controls-features"));
+  fireEvent.click(await screen.findByText("Tools"));
+  expect(await screen.findByText("Allow")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /back/i }));
+
+  expect(await screen.findByText("Automatic retry")).toBeTruthy();
+  expect(screen.queryByText("Allow")).toBeNull();
+});

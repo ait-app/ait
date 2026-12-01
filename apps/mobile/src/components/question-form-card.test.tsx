@@ -293,3 +293,112 @@ describe("question response recovery", () => {
     });
   });
 });
+
+describe("question form navigation and choices", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    vi.stubGlobal("React", React);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  function withQuestions(questions: unknown[]): PendingPermission {
+    return { ...permission, request: { ...permission.request, input: { questions } } };
+  }
+
+  const twoQuestions = withQuestions([
+    {
+      header: "Runtime",
+      question: "Choose a runtime",
+      options: [{ label: "Rust" }, { label: "Python" }],
+      allowOther: true,
+    },
+    {
+      header: "Targets",
+      question: "Pick targets",
+      options: [{ label: "Linux" }, { label: "macOS" }],
+      multiSelect: true,
+    },
+  ]);
+
+  function current(): string | null {
+    return screen.getByTestId("question-form-current-question").textContent;
+  }
+
+  it("toggles choices, steps through questions and submits every answer", () => {
+    const onRespond = vi.fn();
+    render(
+      <QuestionFormCard permission={twoQuestions} onRespond={onRespond} isResponding={false} />,
+    );
+    const primary = () => screen.getByTestId("question-form-primary-action");
+
+    // Next does nothing until the question is answered.
+    fireEvent.click(primary());
+    expect(current()).toBe("Choose a runtime");
+
+    // A single choice moves on to the next question; pressing it again takes it back.
+    fireEvent.click(screen.getByRole("radio", { name: "Rust" }));
+    expect(current()).toBe("Pick targets");
+    fireEvent.click(screen.getByTestId("question-form-question-nav-1"));
+    fireEvent.click(screen.getByRole("radio", { name: "Rust" }));
+    expect(current()).toBe("Choose a runtime");
+    expect(screen.getByRole("radio", { name: "Rust" }).getAttribute("aria-checked")).toBe("false");
+
+    // Typing an answer of its own clears the choice, and Next then moves on.
+    fireEvent.click(screen.getByRole("radio", { name: "Python" }));
+    fireEvent.click(screen.getByTestId("question-form-question-nav-1"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Choose a runtime" }), {
+      target: { value: "Zig" },
+    });
+    expect(screen.getByRole("radio", { name: "Python" }).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    fireEvent.click(primary());
+    expect(current()).toBe("Pick targets");
+
+    // Multi-select toggles each option on its own.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Linux" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "macOS" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Linux" }));
+    fireEvent.click(primary());
+
+    expect(onRespond).toHaveBeenCalledOnce();
+    const response = onRespond.mock.calls[0]?.[0] as {
+      behavior: string;
+      updatedInput: { answers: Record<string, unknown> };
+    };
+    expect(response.behavior).toBe("allow");
+    expect(JSON.stringify(response.updatedInput.answers)).toContain("Zig");
+    expect(JSON.stringify(response.updatedInput.answers)).toContain("macOS");
+    expect(JSON.stringify(response.updatedInput.answers)).not.toContain("Linux");
+  });
+
+  it("answers an optional free-text form with what it holds when dismissed", () => {
+    const onRespond = vi.fn();
+    render(
+      <QuestionFormCard
+        permission={withQuestions([
+          { header: "Notes", question: "Anything else?", options: [], allowEmpty: true },
+        ])}
+        onRespond={onRespond}
+        isResponding={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("question-form-dismiss"));
+
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ behavior: "allow" }),
+    );
+  });
+
+  it("renders nothing for a request without questions", () => {
+    render(
+      <QuestionFormCard permission={withQuestions([])} onRespond={vi.fn()} isResponding={false} />,
+    );
+
+    expect(screen.queryByTestId("question-form-card")).toBeNull();
+  });
+});

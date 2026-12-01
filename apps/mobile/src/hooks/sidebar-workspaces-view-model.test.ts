@@ -3,12 +3,14 @@ import type { Agent, WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceStructureProject } from "@/projects/workspace-structure";
 import { buildWorkspaceAgentActivityIndex } from "@/utils/workspace-agent-activity";
 import {
+  areSidebarWorkspaceSessionsEqual,
   buildSidebarWorkspaceEntries,
   buildSidebarWorkspacePlacementModel,
   buildSidebarProjectsFromHostProjects,
   createSidebarWorkspaceEntry,
   deriveProjectStatusBucket,
   deriveSidebarLoadingState,
+  selectSidebarWorkspaceSessions,
   type ProjectStatusSession,
   type SidebarWorkspacePlacement,
 } from "./sidebar-workspaces-view-model";
@@ -838,5 +840,125 @@ describe("deriveProjectStatusBucket", () => {
         },
       }),
     ).toBe("done");
+  });
+});
+
+describe("sidebar workspace sessions selection", () => {
+  const activity = new Map();
+  const workspaces = new Map();
+
+  it("selects hydrated sessions in server order and skips missing ones", () => {
+    const selected = selectSidebarWorkspaceSessions(
+      { a: { workspaces, workspaceAgentActivity: activity }, b: undefined },
+      ["b", "a", "c"],
+    );
+    expect(selected).toEqual([{ serverId: "a", workspaces, workspaceAgentActivity: activity }]);
+  });
+
+  it("compares sessions by server and map identity", () => {
+    const session = { serverId: "a", workspaces, workspaceAgentActivity: activity };
+    expect(areSidebarWorkspaceSessionsEqual([session], [{ ...session }])).toBe(true);
+    expect(areSidebarWorkspaceSessionsEqual([session], [])).toBe(false);
+    expect(areSidebarWorkspaceSessionsEqual([session], [{ ...session, serverId: "b" }])).toBe(
+      false,
+    );
+    expect(
+      areSidebarWorkspaceSessionsEqual([session], [{ ...session, workspaces: new Map() }]),
+    ).toBe(false);
+  });
+});
+
+describe("sidebar workspace model gaps", () => {
+  it("ignores pending creates for other workspaces, hosts, or abandoned drafts", () => {
+    const descriptor = projectWorkspace("ws-1", "done");
+    const pending = (overrides: Record<string, unknown>) => ({
+      draftId: "draft",
+      serverId: "srv",
+      workspaceId: "ws-1",
+      agentId: "agent",
+      clientMessageId: "message",
+      text: "task",
+      timestamp: 1_000,
+      lifecycle: "sent" as const,
+      ...overrides,
+    });
+    const entry = createSidebarWorkspaceEntry({
+      serverId: "srv",
+      workspace: descriptor,
+      pendingCreateAttempts: {
+        otherHost: pending({ serverId: "other" }),
+        otherWorkspace: pending({ workspaceId: "ws-2" }),
+        abandoned: pending({ lifecycle: "abandoned" }),
+      },
+    });
+    expect(entry.statusBucket).toBe("done");
+  });
+
+  it("skips project workspaces that are not in the hydrated session", () => {
+    expect(
+      deriveProjectStatusBucket({
+        workspaces: [
+          workspacePlacement({ workspaceId: "missing" }),
+          workspacePlacement({ workspaceId: "ws-1" }),
+        ],
+        sessions: { srv: sessionWith({ workspaces: [projectWorkspace("ws-1", "running")] }) },
+      }),
+    ).toBe("running");
+  });
+
+  it("splits unknown host keys at the first colon and falls back for empty ids", () => {
+    const projects = buildSidebarProjectsFromHostProjects({
+      projects: [project({ projectKey: "p", workspaceKeys: ["srv:", "other:ws-9"] })],
+    });
+    expect(
+      projects[0]?.workspaces.map(({ workspaceKey, serverId, workspaceId }) => ({
+        workspaceKey,
+        serverId,
+        workspaceId,
+      })),
+    ).toEqual([
+      { workspaceKey: "srv:", serverId: "srv", workspaceId: "" },
+      { workspaceKey: "other:ws-9", serverId: "other", workspaceId: "ws-9" },
+    ]);
+  });
+
+  it("builds no entries without placements and skips unknown hosts or workspaces", () => {
+    const session = {
+      serverId: "srv",
+      workspaceAgentActivity: new Map(),
+      workspaces: new Map([["ws-1", projectWorkspace("ws-1", "done")]]),
+    };
+    expect(buildSidebarWorkspaceEntries({ placements: [], sessions: [session] }).size).toBe(0);
+
+    const entries = buildSidebarWorkspaceEntries({
+      placements: [
+        workspacePlacement({ serverId: "elsewhere", workspaceId: "ws-1" }),
+        workspacePlacement({ workspaceId: "gone" }),
+        workspacePlacement({ workspaceId: "ws-1" }),
+      ],
+      sessions: [session],
+    });
+    expect([...entries.keys()]).toEqual(["srv:ws-1"]);
+  });
+
+  it("replaces a previous entry whose shape no longer matches", () => {
+    const session = {
+      serverId: "srv",
+      workspaceAgentActivity: new Map(),
+      workspaces: new Map([["ws-1", projectWorkspace("ws-1", "done")]]),
+    };
+    const placements = [workspacePlacement({ workspaceId: "ws-1" })];
+    const current = buildSidebarWorkspaceEntries({ placements, sessions: [session] });
+    const stale = new Map(
+      [...current].map(([key, entry]) => [key, { ...entry, removedField: true }]),
+    );
+
+    const next = buildSidebarWorkspaceEntries({
+      placements,
+      sessions: [session],
+      previousEntries: stale as typeof current,
+    });
+    expect(next).not.toBe(stale);
+    expect(next.get("srv:ws-1")).not.toHaveProperty("removedField");
   });
 });

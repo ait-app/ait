@@ -7,6 +7,7 @@ import { WelcomeScreen } from "./welcome-screen";
 
 const mocks = vi.hoisted(() => ({
   command: vi.fn(async () => ({})),
+  openExternalUrl: vi.fn(async () => {}),
   push: vi.fn(),
   replace: vi.fn(),
   desktop: false,
@@ -41,16 +42,33 @@ vi.mock("@/runtime/account-state", async (original) => ({
 vi.mock("expo-router", () => ({ useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/utils/app-version", () => ({ resolveAppVersion: () => "0.0.14" }));
-vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: vi.fn() }));
+vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: mocks.openExternalUrl }));
 vi.mock("@/desktop/updates/desktop-updates", () => ({
   formatVersionWithPrefix: (version: string) => `v${version}`,
 }));
 vi.mock("./icons/ait-logo", () => ({ AitLogo: () => <div>Ait</div> }));
-vi.mock("./add-host-modal", () => ({
-  AddHostModal: ({ visible }: { visible: boolean }) =>
-    visible ? <div data-testid="direct-form" /> : null,
+interface HostModalProps {
+  visible: boolean;
+  onClose: () => void;
+  onSaved: (saved: { profile: { serverId: string }; serverId: string }) => void;
+}
+function hostModal(testID: string) {
+  return ({ visible, onClose, onSaved }: HostModalProps) =>
+    visible ? (
+      <div data-testid={testID}>
+        <button
+          type="button"
+          data-testid={`${testID}-save`}
+          onClick={() => onSaved({ profile: { serverId: "saved" }, serverId: "saved" })}
+        />
+        <button type="button" data-testid={`${testID}-close`} onClick={onClose} />
+      </div>
+    ) : null;
+}
+vi.mock("./add-host-modal", () => ({ AddHostModal: hostModal("direct-form") }));
+vi.mock("./add-remote-ssh-host-modal", () => ({
+  AddRemoteSshHostModal: hostModal("remote-ssh-form"),
 }));
-vi.mock("./add-remote-ssh-host-modal", () => ({ AddRemoteSshHostModal: () => null }));
 vi.mock("./adaptive-modal-sheet", () => ({
   AdaptiveModalSheet: ({
     visible,
@@ -205,5 +223,64 @@ describe("welcome account entry", () => {
     await waitFor(() =>
       expect(mocks.command).toHaveBeenCalledExactlyOnceWith("account_login_hosted"),
     );
+  });
+});
+
+describe("welcome navigation", () => {
+  it("moves on to the project picker once a saved host is online", async () => {
+    mocks.online = true;
+    render(<WelcomeScreen />);
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledOnce());
+    expect(mocks.replace.mock.calls[0]?.[0]).not.toBe("/settings");
+  });
+
+  it("finishes onboarding when a direct host is saved, telling the caller", () => {
+    const onHostAdded = vi.fn();
+    const view = render(<WelcomeScreen onHostAdded={onHostAdded} />);
+    fireEvent.click(view.getByTestId("welcome-direct-connection"));
+
+    fireEvent.click(view.getByTestId("direct-form-save"));
+    fireEvent.click(view.getByTestId("direct-form-save"));
+
+    expect(onHostAdded).toHaveBeenCalledWith({ serverId: "saved" });
+    expect(mocks.replace).toHaveBeenCalledOnce();
+  });
+
+  it("closes the direct connection form without leaving the page", () => {
+    const view = render(<WelcomeScreen />);
+    fireEvent.click(view.getByTestId("welcome-direct-connection"));
+
+    fireEvent.click(view.getByTestId("direct-form-close"));
+
+    expect(view.queryByTestId("direct-form")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("opens and closes the remote SSH form in Electron", () => {
+    Platform.OS = "web";
+    mocks.desktop = true;
+    const view = render(<WelcomeScreen />);
+
+    fireEvent.click(view.getByTestId("welcome-remote-ssh"));
+    expect(view.getByTestId("remote-ssh-form")).toBeTruthy();
+    fireEvent.click(view.getByTestId("remote-ssh-form-close"));
+    expect(view.queryByTestId("remote-ssh-form")).toBeNull();
+  });
+
+  it("opens settings", () => {
+    const view = render(<WelcomeScreen />);
+
+    fireEvent.click(view.getByTestId("welcome-open-settings"));
+
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/settings");
+  });
+
+  it("links to the project on GitHub from the native app", () => {
+    const view = render(<WelcomeScreen />);
+
+    fireEvent.click(view.getByText("Ait on GitHub"));
+
+    expect(mocks.openExternalUrl).toHaveBeenCalledExactlyOnceWith("https://github.com/ait-app/ait");
   });
 });

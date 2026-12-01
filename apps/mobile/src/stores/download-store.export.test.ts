@@ -1,12 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTimelineExportResult } from "@ait/protocol/messages";
 import type { HostProfile } from "@/types/host-connection";
+import { openExternalUrl } from "@/utils/open-external-url";
 import { useDownloadStore } from "./download-store";
 
 const browser = vi.hoisted(() => ({ account: false, download: vi.fn() }));
-const desktop = vi.hoisted(() => ({ enabled: false, invoke: vi.fn() }));
+const desktop = vi.hoisted(() => ({
+  enabled: false,
+  invoke: vi.fn(),
+  progress: null as ((event: unknown) => void) | null,
+}));
+const endpoint = vi.hoisted(() => ({ url: "ws://host.test/ws" }));
 vi.mock("@/desktop/host", () => ({
-  getDesktopHost: () => (desktop.enabled ? { invoke: desktop.invoke } : undefined),
+  getDesktopHost: () =>
+    desktop.enabled
+      ? {
+          invoke: desktop.invoke,
+          events: {
+            on: (_name: string, listener: (event: unknown) => void) => {
+              desktop.progress = listener;
+              return () => {
+                desktop.progress = null;
+              };
+            },
+          },
+        }
+      : undefined,
 }));
 vi.mock("@/constants/platform", () => ({ isWeb: true }));
 vi.mock("@/runtime/browser-account", () => ({ supportsBrowserAccount: () => browser.account }));
@@ -17,7 +36,7 @@ vi.mock("expo-file-system", () => ({ File: class {}, Paths: {} }));
 vi.mock("expo-file-system/legacy", () => ({}));
 vi.mock("expo-sharing", () => ({}));
 vi.mock("@/i18n/i18next", () => ({ i18n: { t: (key: string) => key } }));
-vi.mock("@/utils/daemon-endpoints", () => ({ buildDaemonWebSocketUrl: () => "ws://host.test/ws" }));
+vi.mock("@/utils/daemon-endpoints", () => ({ buildDaemonWebSocketUrl: () => endpoint.url }));
 vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: vi.fn() }));
 
 const artifact: AgentTimelineExportResult = {
@@ -44,6 +63,10 @@ beforeEach(() => {
   blobs.length = 0;
   browser.account = false;
   desktop.enabled = false;
+  desktop.progress = null;
+  endpoint.url = "ws://host.test/ws";
+  link.href = "";
+  link.download = "";
   useDownloadStore.setState({ downloads: new Map(), activeDownloadId: null });
   vi.stubGlobal("fetch", fetchFile);
   vi.stubGlobal("document", { createElement: () => link, body: { appendChild: vi.fn() } });
@@ -235,5 +258,191 @@ describe("timeline export browser transfer", () => {
     expect(release).toHaveBeenCalledExactlyOnceWith("single-use");
     expect(generate).toHaveBeenCalledOnce();
     expect(fetchFile).not.toHaveBeenCalled();
+  });
+});
+
+function streamOf(text: string): Response {
+  return new Response(new TextEncoder().encode(text));
+}
+
+describe("timeline export edge cases", () => {
+  it("revokes the handed-off blob URL after a minute", async () => {
+    fetchFile.mockResolvedValue(streamOf("hello"));
+    await start();
+    expect(current().status).toBe("browser_handoff");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:export");
+  });
+
+  it("fails when the body is shorter than the receipt and tolerates a failed release", async () => {
+    fetchFile.mockResolvedValue(streamOf("hi"));
+    release.mockRejectedValueOnce(new Error("already released"));
+    await start();
+    expect(current()).toMatchObject({ status: "error", message: "downloads.failed" });
+    expect(release).toHaveBeenCalledExactlyOnceWith("single-use");
+    expect(link.click).not.toHaveBeenCalled();
+  });
+
+  it("fails without a direct address or relay", async () => {
+    await useDownloadStore.getState().startTimelineExport({
+      serverId: "host",
+      agentId: "agent",
+      generate,
+      release,
+      daemonProfile: undefined,
+    });
+    expect(current()).toMatchObject({ status: "error", message: "downloads.hostUnavailable" });
+    expect(fetchFile).not.toHaveBeenCalled();
+  });
+
+  it("opens the blob URL externally when there is no document", async () => {
+    fetchFile.mockResolvedValue(streamOf("hello"));
+    vi.stubGlobal("document", undefined);
+    vi.stubGlobal("window", {});
+    await start();
+    expect(openExternalUrl).toHaveBeenCalledWith("blob:export");
+
+    vi.mocked(openExternalUrl).mockClear();
+    vi.stubGlobal("window", undefined);
+    fetchFile.mockResolvedValue(streamOf("hello"));
+    await start();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it("completes a desktop transfer, reporting only its own progress", async () => {
+    desktop.enabled = true;
+    let downloadId = "";
+    const progressSeen: unknown[] = [];
+    desktop.invoke.mockImplementation(async (method: string, args: { downloadId?: string }) => {
+      if (method === "account_download_prepare") {
+        downloadId = args.downloadId!;
+        return "preparation";
+      }
+      if (method === "account_download") {
+        desktop.progress?.({ id: "other", bytesWritten: 1, totalBytes: 5 });
+        progressSeen.push(current().progress);
+        desktop.progress?.({ id: downloadId, bytesWritten: 5, totalBytes: 5 });
+        progressSeen.push(current().progress?.percent);
+      }
+      if (method === "account_download_cancel") throw new Error("nothing to cancel");
+      return undefined;
+    });
+    await start();
+    expect(progressSeen).toEqual([undefined, 1]);
+    expect(current().status).toBe("complete");
+    expect(desktop.progress).toBeNull();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("rejects a desktop preparation without an id", async () => {
+    desktop.enabled = true;
+    desktop.invoke.mockResolvedValue(undefined);
+    await start();
+    expect(current()).toMatchObject({ status: "error", message: "Invalid download preparation." });
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("cancels the desktop preparation when the user cancels mid-transfer", async () => {
+    desktop.enabled = true;
+    const transfer = Promise.withResolvers<void>();
+    desktop.invoke.mockImplementation((method: string) => {
+      if (method === "account_download_prepare") return Promise.resolve("preparation");
+      if (method === "account_download") return transfer.promise;
+      return Promise.reject(new Error("cancel failed"));
+    });
+    const pending = start();
+    await vi.advanceTimersByTimeAsync(0);
+    current().cancel!();
+    expect(desktop.invoke).toHaveBeenCalledWith("account_download_cancel", {
+      preparationId: "preparation",
+    });
+    transfer.reject(new Error("aborted"));
+    await pending;
+    expect(current()).toMatchObject({ status: "error", message: "downloads.cancelled" });
+  });
+});
+
+describe("web file downloads", () => {
+  function startFile(
+    connection: HostProfile["connections"][number],
+    response: { token: string | null; error: string | null } = { token: "once", error: null },
+  ) {
+    return useDownloadStore.getState().startDownload({
+      serverId: "host",
+      scopeId: "/workspace",
+      fileName: "report.txt",
+      path: "src/report.txt",
+      daemonProfile: { connections: [connection] } as HostProfile,
+      requestFileDownloadToken: async () => ({
+        ...response,
+        fileName: null,
+        mimeType: "text/plain",
+      }),
+    });
+  }
+  const direct = { id: "direct", type: "directTcp", endpoint: "host.test" } as const;
+  const relay = {
+    id: "relay",
+    type: "accountRelay",
+    hostId: "remote-host",
+    center: "https://account.test/api",
+  } as const;
+
+  it("hands a direct download to the browser with the endpoint credentials in the URL", async () => {
+    endpoint.url = "ws://me:pw@host.test/ws";
+    await startFile(direct);
+    expect(link.href).toBe("http://me:pw@host.test/api/files/download?token=once");
+    expect(link.download).toBe("report.txt");
+    expect(link.click).toHaveBeenCalledOnce();
+    expect(current().status).toBe("complete");
+  });
+
+  it("reports a failed token request", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await startFile(direct, { token: null, error: "Forbidden" });
+    expect(current()).toMatchObject({ status: "error", message: "Forbidden" });
+    expect(warn).toHaveBeenCalledWith("[DownloadStore] Download failed:", "Forbidden");
+    expect(link.click).not.toHaveBeenCalled();
+  });
+
+  it("downloads through the browser account relay with progress", async () => {
+    browser.account = true;
+    const progressSeen: unknown[] = [];
+    browser.download.mockImplementation(
+      async (input: { progress(bytes: number, total: number): void }) => {
+        vi.advanceTimersByTime(1000);
+        input.progress(50, 100);
+        progressSeen.push(current().progress);
+        input.progress(0, 0);
+        progressSeen.push(current().progress);
+      },
+    );
+    await startFile(relay);
+    expect(browser.download).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostId: "remote-host",
+        center: "https://account.test/api",
+        token: "once",
+        fileName: "report.txt",
+        mimeType: "text/plain",
+      }),
+    );
+    expect(progressSeen).toEqual([
+      { bytesWritten: 50, totalBytes: 100, percent: 0.5, speed: 50, eta: 1 },
+      { bytesWritten: 0, totalBytes: 0, percent: 0, speed: 0, eta: 0 },
+    ]);
+    expect(current().status).toBe("complete");
+  });
+
+  it.each([
+    [{ token: null, error: "Expired" }, "Expired"],
+    [{ token: null, error: null }, "downloads.requestTokenFailed"],
+  ])("fails a browser relay download when the token response is %o", async (response, message) => {
+    browser.account = true;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await startFile(relay, response);
+    expect(current()).toMatchObject({ status: "error", message });
+    expect(browser.download).not.toHaveBeenCalled();
   });
 });

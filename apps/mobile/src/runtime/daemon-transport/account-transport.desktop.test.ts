@@ -121,3 +121,91 @@ describe("desktop relay closure", () => {
     transport.close();
   });
 });
+
+describe("desktop relay frames", () => {
+  it("announces open, decodes binary frames and acknowledges each", async () => {
+    const { transport, emit } = await openDesktopTransport();
+    const open = vi.fn();
+    const message = vi.fn();
+    const stopOpen = transport.onOpen(open);
+    transport.onMessage(message);
+
+    emit({ kind: "open" });
+    emit({ kind: "message", binaryBase64: btoa("\u0001\u0002\u00ff"), sequence: 7 });
+    emit({ kind: "message", sequence: 8 });
+    emit({ sessionId: "someone-else", kind: "open" });
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(message).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1, 2, 255]), true);
+    expect(mocks.invoke).toHaveBeenCalledWith("account_transport_ack", {
+      sessionId: expect.stringMatching(/^account-/),
+      sequence: 7,
+    });
+    expect(mocks.invoke).toHaveBeenCalledWith("account_transport_ack", {
+      sessionId: expect.stringMatching(/^account-/),
+      sequence: 8,
+    });
+
+    stopOpen();
+    emit({ kind: "open" });
+    expect(open).toHaveBeenCalledTimes(1);
+    transport.close();
+  });
+
+  it("sends binary frames base64 encoded", async () => {
+    const { transport } = await openDesktopTransport();
+    transport.send(new Uint8Array([104, 105]));
+    transport.send(new Uint8Array([0, 255]).buffer);
+
+    const sends = mocks.invoke.mock.calls.filter(
+      ([command]) => command === "account_transport_send",
+    );
+    expect(sends.map(([, args]) => args?.binaryBase64)).toEqual([btoa("hi"), btoa("\u0000\u00ff")]);
+    transport.close();
+  });
+
+  it("recovers liveness through the main process until closed", async () => {
+    const { transport } = await openDesktopTransport();
+    mocks.invoke.mockResolvedValueOnce(true).mockResolvedValueOnce(0);
+    expect(await transport.recoverLiveness?.()).toBe(true);
+    expect(await transport.recoverLiveness?.()).toBe(false);
+
+    const failure = new Error("main process busy");
+    mocks.invoke.mockRejectedValueOnce(failure);
+    await expect(transport.recoverLiveness?.()).rejects.toBe(failure);
+
+    transport.close();
+    transport.close();
+    expect(
+      mocks.invoke.mock.calls.filter(([command]) => command === "account_transport_close"),
+    ).toHaveLength(1);
+    expect(() => transport.send("late")).toThrow("Relay connection closed");
+  });
+
+  it("stops listening when closed before the event listener is registered", async () => {
+    const listener = Promise.withResolvers<() => void>();
+    mocks.on.mockReturnValueOnce(listener.promise);
+    const transport = createAccountRelayTransportFactory(target);
+    const unsubscribers = [
+      transport.onClose(() => {}),
+      transport.onError(() => {}),
+      transport.onMessage(() => {}),
+    ];
+    for (const unsubscribe of unsubscribers) unsubscribe();
+    transport.close();
+    listener.resolve(removeListener);
+
+    await vi.waitFor(() => expect(removeListener).toHaveBeenCalledTimes(1));
+    expect(mocks.invoke).not.toHaveBeenCalledWith("account_transport_open", expect.anything());
+  });
+
+  it("reports a failed open as a transport error", async () => {
+    const failure = new Error("not signed in");
+    mocks.invoke.mockRejectedValueOnce(failure);
+    const transport = createAccountRelayTransportFactory(target);
+    const error = vi.fn();
+    transport.onError(error);
+    await vi.waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith(failure));
+    transport.close();
+  });
+});

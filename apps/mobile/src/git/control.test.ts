@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CheckoutPrMergeMethod } from "@ait/protocol/messages";
 import { i18n } from "@/i18n/i18next";
 
@@ -6,6 +6,7 @@ import {
   buildGitControl,
   isWorkspaceDelivered,
   listGitControlActions,
+  narrowPullRequestState,
   resolveMergeMethod,
   type BuildGitControlInput,
   type GitControl,
@@ -806,5 +807,36 @@ describe("buildGitControl summary", () => {
       openPullRequest({ forgeChangeRequestNoun: "MR", pullRequestNumberPrefix: "!" }),
     );
     expect(control.summary?.facts).toContain("MR !812");
+  });
+});
+
+describe("buildGitControl unavailable reasons", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it("explains that pull, push and reset need a remote", () => {
+    const control = buildGitControl(featureBranch({ hasRemote: false, aheadOfOrigin: 1 }));
+
+    expect(findAction(control, "pull")?.unavailableReason).toBe("Not connected to a remote");
+    expect(findAction(control, "push")?.unavailableReason).toBe("Not connected to a remote");
+    expect(findAction(control, "reset-workspace")?.unavailableReason).toBe(
+      "Origin isn't configured",
+    );
+  });
+
+  it("explains a pull without a tracked remote branch", () => {
+    const control = buildGitControl(featureBranch({ behindOfOrigin: null, aheadOfOrigin: null }));
+
+    expect(findAction(control, "pull")?.unavailableReason).toBe("Not connected to a remote");
+  });
+});
+
+describe("narrowPullRequestState", () => {
+  it("keeps open and closed and drops every other state", () => {
+    expect(narrowPullRequestState("open")).toBe("open");
+    expect(narrowPullRequestState("closed")).toBe("closed");
+    expect(narrowPullRequestState("merged")).toBeNull();
+    expect(narrowPullRequestState(undefined)).toBeNull();
   });
 });

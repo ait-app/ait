@@ -4,11 +4,12 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
 import { DropdownMenu, useDropdownMenuClose } from "../dropdown-menu";
+import { RetainedPanelActiveContext } from "@/hooks/use-retained-panel-active";
 import { useMenuContext } from "./menu-context";
 import { MenuItem } from "./menu-item";
 import { MenuRoot } from "./menu-root";
 import { MenuSubTrigger } from "./menu-sub";
-import { MenuSurface } from "./menu-surface";
+import { MenuSurface, useMenuSurface, type MenuPageDefinition } from "./menu-surface";
 
 const env = vi.hoisted(() => ({ compact: false }));
 
@@ -61,6 +62,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -129,3 +131,161 @@ describe("useDropdownMenuClose", () => {
     expect(open).toBe(false);
   });
 });
+
+function pointerEnter(node: Element) {
+  act(() => {
+    fireEvent(node, new MouseEvent("pointerover", { bubbles: true, relatedTarget: null }));
+  });
+}
+
+function pointerLeave(node: Element) {
+  act(() => {
+    fireEvent(node, new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+  });
+}
+
+function advance(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms); // virtual time
+  });
+}
+
+function HoverMenu({ pages = PAGES }: { pages?: readonly MenuPageDefinition[] }) {
+  return (
+    <MenuRoot defaultOpen>
+      <MenuSurface pages={pages} testID="menu">
+        <MenuSubTrigger id={pages[0]!.id} testID="grouping">
+          Grouping
+        </MenuSubTrigger>
+        <MenuItem>Refresh</MenuItem>
+      </MenuSurface>
+    </MenuRoot>
+  );
+}
+
+describe("MenuSurface hover intent", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("opens a flyout after the pointer rests on its row, and closes it after a grace", () => {
+    render(<HoverMenu />);
+
+    pointerEnter(screen.getByTestId("grouping"));
+    advance(89);
+    expect(screen.queryByText("By host")).toBeNull();
+    advance(1);
+    expect(screen.getByTestId("menu-grouping").textContent).toBe("By host");
+
+    pointerLeave(screen.getByTestId("grouping"));
+    advance(259);
+    expect(screen.queryByText("By host")).not.toBeNull();
+    advance(1);
+    expect(screen.queryByText("By host")).toBeNull();
+    expect(screen.getByText("Refresh")).toBeTruthy();
+  });
+
+  it("keeps the flyout open when the pointer crosses into it", () => {
+    render(<HoverMenu />);
+    pointerEnter(screen.getByTestId("grouping"));
+    advance(90);
+
+    pointerLeave(screen.getByTestId("grouping"));
+    pointerEnter(screen.getByText("By host"));
+    advance(500);
+    expect(screen.queryByText("By host")).not.toBeNull();
+
+    pointerLeave(screen.getByText("By host"));
+    advance(260);
+    expect(screen.queryByText("By host")).toBeNull();
+  });
+
+  it("never opens for a pointer that only passes over the row", () => {
+    render(<HoverMenu />);
+
+    pointerEnter(screen.getByTestId("grouping"));
+    pointerLeave(screen.getByTestId("grouping"));
+    pointerLeave(screen.getByTestId("grouping"));
+    advance(1_000);
+
+    expect(screen.queryByText("By host")).toBeNull();
+  });
+
+  it("leaves a page that takes typed input to presses alone", () => {
+    const pages = [{ ...PAGES[0]!, hoverIntent: false }];
+    render(<HoverMenu pages={pages} />);
+
+    pointerEnter(screen.getByTestId("grouping"));
+    advance(500);
+    expect(screen.queryByText("By host")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("grouping"));
+    expect(screen.getByText("By host")).toBeTruthy();
+
+    pointerLeave(screen.getByText("By host"));
+    pointerLeave(screen.getByTestId("grouping"));
+    advance(1_000);
+    expect(screen.getByText("By host")).toBeTruthy();
+  });
+});
+
+describe("MenuSurface boundaries", () => {
+  it("closes from its backdrop", () => {
+    render(<Menu />);
+    expect(screen.getByText("Refresh")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("menu-backdrop"));
+
+    expect(screen.queryByText("Refresh")).toBeNull();
+  });
+
+  it("renders nothing inside a hidden retained panel", () => {
+    render(
+      <RetainedPanelActiveContext.Provider value={false}>
+        <Menu />
+      </RetainedPanelActiveContext.Provider>,
+    );
+
+    expect(screen.queryByText("Refresh")).toBeNull();
+  });
+
+  it("drops a flyout whose trigger is not on the page", () => {
+    render(
+      <MenuRoot defaultOpen>
+        <MenuSurface pages={PAGES} testID="menu">
+          <MenuItem>Refresh</MenuItem>
+        </MenuSurface>
+        <OpenSub id="grouping" />
+      </MenuRoot>,
+    );
+
+    expect(screen.getByText("Refresh")).toBeTruthy();
+    expect(screen.queryByText("By host")).toBeNull();
+  });
+
+  it("insists its parts sit inside a surface", () => {
+    function Orphan() {
+      useMenuSurface("Orphan");
+      return null;
+    }
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(() => render(<Orphan />)).toThrow("Orphan must be used within <MenuSurface />");
+  });
+});
+
+/** Opens a submenu once, on mount, as a trigger elsewhere on the page would. */
+function OpenSub({ id }: { id: string }) {
+  const menu = useMenuContext("OpenSub");
+  const opened = React.useRef(false);
+  React.useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    menu.openSub({ id, depth: 0 });
+  }, [id, menu]);
+  return null;
+}

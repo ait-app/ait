@@ -519,3 +519,30 @@ describe("computeEmptyState", () => {
     expect(result.emptyStateTitle).toBe("No z-ai sessions found.");
   });
 });
+
+describe("resolveDirectoryLabel project choice", () => {
+  it("prefers the deepest owning project whatever order they are listed in, skipping blank roots", () => {
+    const projects = [
+      { rootPath: "", name: "blank" },
+      { rootPath: "/home/me/paseo/packages/app/", name: "paseo app" },
+      { rootPath: "/home/me/paseo", name: "paseo" },
+    ];
+
+    expect(resolveDirectoryLabel("/home/me/paseo/packages/app/src", projects)).toEqual({
+      name: "paseo app",
+      detail: "src",
+    });
+  });
+});
+
+describe("collectProviderErrorRows alignment", () => {
+  it("skips providers whose request has not been made yet", () => {
+    expect(
+      collectProviderErrorRows(
+        ["claude", "codex"],
+        [settled(undefined, { isError: true })],
+        new Map(),
+      ),
+    ).toEqual([{ provider: "claude", label: "claude" }]);
+  });
+});

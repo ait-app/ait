@@ -221,3 +221,154 @@ describe("native Hub downloads", () => {
     await failed;
   });
 });
+
+describe("native download guards", () => {
+  afterEach(() => vi.useRealTimers());
+
+  function start(
+    h: ReturnType<typeof nativeDownloadHarness>,
+    extra: { signal?: AbortSignal; write?: (bytes: Uint8Array) => void } = {},
+  ) {
+    return streamNativeAccountDownload(
+      {
+        hostId: "host",
+        center: "https://example.test/api",
+        token: "once",
+        write: extra.write ?? vi.fn(),
+        progress: vi.fn(),
+        ...(extra.signal ? { signal: extra.signal } : {}),
+      },
+      h.deps,
+    );
+  }
+
+  it("refuses an already cancelled download without opening a session", async () => {
+    const h = nativeDownloadHarness();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(start(h, { signal: controller.signal })).rejects.toThrow("Download cancelled.");
+    expect(h.account.openHubDownload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "a binary frame before headers",
+      (h: ReturnType<typeof nativeDownloadHarness>) => h.message(new Uint8Array([1]), true),
+      "Invalid download frame.",
+    ],
+    [
+      "a binary frame that is not bytes",
+      (h: ReturnType<typeof nativeDownloadHarness>) => {
+        h.message({ type: "download.headers", status: 200, content_length: null });
+        h.message("not bytes", true);
+      },
+      "Invalid download frame.",
+    ],
+    [
+      "an oversized text frame",
+      (h: ReturnType<typeof nativeDownloadHarness>) => h.message("x".repeat(20_000)),
+      "Invalid download response.",
+    ],
+    [
+      "a negative file size",
+      (h: ReturnType<typeof nativeDownloadHarness>) =>
+        h.message({ type: "download.headers", status: 200, content_length: -1 }),
+      "Invalid file size.",
+    ],
+    [
+      "more bytes than declared",
+      (h: ReturnType<typeof nativeDownloadHarness>) => {
+        h.message({ type: "download.headers", status: 200, content_length: 1 });
+        h.message(new Uint8Array([1, 2]).buffer, true);
+      },
+      "File size mismatch.",
+    ],
+    [
+      "a failed request status",
+      (h: ReturnType<typeof nativeDownloadHarness>) =>
+        h.message({ type: "download.headers", status: 404 }),
+      "Invalid or incomplete download response.",
+    ],
+    [
+      "a host without Hub downloads",
+      (h: ReturnType<typeof nativeDownloadHarness>) => h.close("unsupported"),
+      "Update the host to download files through the online service.",
+    ],
+  ])("rejects %s", async (_label, act, message) => {
+    const h = nativeDownloadHarness();
+    const finished = start(h);
+    const failed = expect(finished).rejects.toThrow(message);
+    await h.flush();
+    act(h);
+    await failed;
+    expect(h.session.send).not.toHaveBeenCalled();
+  });
+
+  it("accepts ArrayBuffer frames", async () => {
+    const h = nativeDownloadHarness();
+    const write = vi.fn();
+    const finished = start(h, { write });
+    await h.flush();
+    h.message({ type: "download.headers", status: 200, content_length: 2 });
+    h.message(new Uint8Array([7, 8]).buffer, true);
+    h.message({ type: "download.end", bytes: 2 });
+    h.close("done");
+    await finished;
+    expect(write).toHaveBeenCalledExactlyOnceWith(new Uint8Array([7, 8]));
+  });
+
+  it("times out a connection that never answers and a stream that stalls", async () => {
+    vi.useFakeTimers();
+    const silent = nativeDownloadHarness();
+    const neverAnswered = expect(start(silent)).rejects.toThrow("Download connection timed out.");
+    await vi.advanceTimersByTimeAsync(30_000); // virtual time
+    await neverAnswered;
+
+    const stalled = nativeDownloadHarness();
+    const stalledDownload = expect(start(stalled)).rejects.toThrow("Download stalled.");
+    await stalled.flush();
+    stalled.message({ type: "download.headers", status: 200, content_length: null });
+    await vi.advanceTimersByTimeAsync(30_000); // virtual time
+    await stalledDownload;
+    expect(stalled.session.end).toHaveBeenCalledWith("cancelled");
+  });
+
+  it("finishes a complete file when the host never confirms", async () => {
+    vi.useFakeTimers();
+    const h = nativeDownloadHarness();
+    const finished = start(h);
+    await h.flush();
+    h.message({ type: "download.headers", status: 200, content_length: 0 });
+    h.message({ type: "download.end", bytes: 0 });
+    await vi.advanceTimersByTimeAsync(10_000); // virtual time
+    await expect(finished).resolves.toBeUndefined();
+    expect(h.session.end).toHaveBeenCalledWith("closed");
+  });
+
+  it("ends a session that opens after the download was cancelled", async () => {
+    const h = nativeDownloadHarness();
+    const opened = Promise.withResolvers<HubSession>();
+    h.account.openHubDownload.mockReturnValueOnce(opened.promise);
+    const finished = start(h);
+    await h.flush();
+    h.cancel();
+    await expect(finished).rejects.toThrow("Download cancelled.");
+    opened.resolve(h.session as unknown as HubSession);
+    await vi.waitFor(() => expect(h.session.end).toHaveBeenCalledWith("cancelled"));
+  });
+
+  it("does not open a session when cancelled while the account loads", async () => {
+    const h = nativeDownloadHarness();
+    const account = Promise.withResolvers<typeof h.account>();
+    const finished = streamNativeAccountDownload(
+      { hostId: "host", center: "c", token: "once", write: vi.fn(), progress: vi.fn() },
+      { ...h.deps, account: () => account.promise },
+    );
+    await h.flush();
+    h.cancel();
+    account.resolve(h.account);
+    await expect(finished).rejects.toThrow("Download cancelled.");
+    await h.flush();
+    expect(h.account.openHubDownload).not.toHaveBeenCalled();
+  });
+});

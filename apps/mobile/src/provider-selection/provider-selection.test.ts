@@ -9,6 +9,7 @@ import {
   filterAndRankModelRows,
   resolveSelectedModelLabel,
   resolveAgentCreationReadiness,
+  type ProviderSelectionModelRow,
 } from "./provider-selection";
 
 describe("combined model selector data", () => {
@@ -485,3 +486,70 @@ function getAllModelLabels(providers: ReturnType<typeof buildSelectableProviderS
       : [],
   );
 }
+
+describe("agent creation readiness reasons", () => {
+  const ready = {
+    providerCount: 1,
+    selection: {
+      provider: "codex",
+      modelId: "gpt",
+      availableModels: [{}],
+      isModelLoading: false,
+    },
+    autoSubmitConfig: null,
+    workspaceDirectory: "/repo",
+    hasClient: true,
+  };
+
+  it.each([
+    ["no providers", { providerCount: 0 }, "providerSelection.readiness.noProviders"],
+    [
+      "no provider chosen",
+      { selection: { ...ready.selection, provider: null } },
+      "providerSelection.selectModel",
+    ],
+    [
+      "model defaults still loading",
+      { selection: { ...ready.selection, isModelLoading: true } },
+      "providerSelection.readiness.modelDefaultsLoading",
+    ],
+    ["a disconnected host", { hasClient: false }, "providerSelection.readiness.hostDisconnected"],
+  ])("blocks creation with %s", (_label, patch, reasonKey) => {
+    expect(resolveAgentCreationReadiness({ ...ready, ...patch })).toEqual({
+      ok: false,
+      reason: i18n.t(reasonKey),
+    });
+  });
+
+  it("is ready once every prerequisite holds", () => {
+    expect(resolveAgentCreationReadiness(ready)).toEqual({ ok: true });
+  });
+});
+
+describe("model labels and ranking edge cases", () => {
+  it("names a selection whose provider is not listed by its model or provider id", () => {
+    const base = { providers: [], isLoading: false };
+    expect(
+      resolveSelectedModelLabel({ ...base, selectedProvider: "gone", selectedModel: " m-1 " }),
+    ).toBe("m-1");
+    expect(
+      resolveSelectedModelLabel({ ...base, selectedProvider: "gone", selectedModel: "" }),
+    ).toBe("gone");
+  });
+
+  it("orders equally scored rows by model label", () => {
+    const row = (modelLabel: string): ProviderSelectionModelRow => ({
+      favoriteKey: `codex:${modelLabel}`,
+      provider: "codex",
+      providerLabel: "Codex",
+      modelId: modelLabel.toLowerCase(),
+      modelLabel,
+      isDefault: false,
+    });
+    const rows = [row("Mini B"), row("Mini A")];
+    expect(filterAndRankModelRows(rows, "mini").map((entry) => entry.modelLabel)).toEqual([
+      "Mini A",
+      "Mini B",
+    ]);
+  });
+});

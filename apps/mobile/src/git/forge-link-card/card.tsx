@@ -184,18 +184,18 @@ function StatePill({
 }): ReactElement {
   const { t } = useTranslation();
   // A closed change request was turned down; a closed issue is most often simply done.
-  const tone = kind === "issue" && state === "closed" ? "neutral" : state;
+  const tone: PillTone = kind === "issue" && state === "closed" ? "neutral" : state;
   return (
     <View style={styles.pill} testID={`forge-link-card-state-${state}`}>
       {/* A layer of its own: on web a theme color is a CSS variable, so the pill cannot mix a
         translucent fill out of one and fades a solid layer instead. */}
-      <View style={[styles.pillTint, PILL_TINT_STYLES[tone]]} pointerEvents="none" />
+      <View style={[styles.pillTint, pillTintStyle(tone)]} pointerEvents="none" />
       {kind === "issue" ? (
         <IssueStateIcon open={state === "open"} />
       ) : (
         <PullRequestStateIcon state={state} size={STATE_ICON_SIZE} />
       )}
-      <Text style={[styles.pillText, PILL_TEXT_STYLES[tone]]}>{t(STATE_LABEL_KEYS[state])}</Text>
+      <Text style={[styles.pillText, pillTextStyle(tone)]}>{t(STATE_LABEL_KEYS[state])}</Text>
     </View>
   );
 }
@@ -357,16 +357,32 @@ const styles = StyleSheet.create((theme) => ({
   },
 }));
 
-const PILL_TINT_STYLES = {
-  open: styles.pillTintOpen,
-  merged: styles.pillTintMerged,
-  closed: styles.pillTintClosed,
-  neutral: styles.pillTintNeutral,
-} as const;
+type PillTone = ForgeLinkState | "neutral";
 
-const PILL_TEXT_STYLES = {
-  open: styles.pillTextOpen,
-  merged: styles.pillTextMerged,
-  closed: styles.pillTextClosed,
-  neutral: styles.pillTextNeutral,
-} as const;
+// Functions, not module-level maps: reading a Unistyles style at module scope materializes it
+// before the persisted theme loads.
+function pillTintStyle(tone: PillTone) {
+  switch (tone) {
+    case "open":
+      return styles.pillTintOpen;
+    case "merged":
+      return styles.pillTintMerged;
+    case "closed":
+      return styles.pillTintClosed;
+    case "neutral":
+      return styles.pillTintNeutral;
+  }
+}
+
+function pillTextStyle(tone: PillTone) {
+  switch (tone) {
+    case "open":
+      return styles.pillTextOpen;
+    case "merged":
+      return styles.pillTextMerged;
+    case "closed":
+      return styles.pillTextClosed;
+    case "neutral":
+      return styles.pillTextNeutral;
+  }
+}

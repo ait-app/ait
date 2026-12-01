@@ -32,6 +32,7 @@ import {
 } from "./index";
 
 import { subscriptionFixture } from "../subscription-fixture";
+import { createInitDeferred, getInitKey } from "@/utils/agent-initialization";
 
 type WorkspaceFetchResult = Awaited<ReturnType<DaemonClient["fetchWorkspaces"]>>;
 type ProjectListResult = Awaited<ReturnType<DaemonClient["listProjects"]>>;
@@ -2389,6 +2390,346 @@ describe("DirectorySync workspace labels", () => {
       status: "online",
       labels: [{ name: "Urgent", color: "red" }],
     });
+    directory.dispose();
+  });
+});
+
+describe("target read guards", () => {
+  function agentEntry(serverId: string, id: string, workspaceId = "target") {
+    return {
+      agent: { ...projectAgentSnapshot(createAgent(serverId, id)), workspaceId },
+      project: null,
+    } as unknown as AgentFetchResult["entries"][number];
+  }
+
+  it("rejects a ready target that omits its descriptor", async () => {
+    const serverId = "target-no-descriptor";
+    const { client, directory } = targetDirectory(serverId);
+    client.getWorkspaceResult = { ...targetResult("target"), workspace: null };
+    await expect(directory.prepareWorkspaceRoute("target")).rejects.toThrow(
+      "Workspace lookup did not return its descriptor",
+    );
+    expect(useSessionStore.getState().sessions[serverId].workspaces.size).toBe(0);
+    directory.dispose();
+  });
+
+  it("gives up when the workspace directory changes during every target read", async () => {
+    const serverId = "target-churn";
+    const { client, directory } = targetDirectory(serverId);
+    client.holdWorkspaceFetch();
+    directory.setDemand({}, true);
+    await vi.waitFor(() => expect(client.fetchWorkspacesCalls).toBe(1));
+    Object.assign(client, {
+      getWorkspace: async (workspaceId: string) => {
+        client.getWorkspaceCalls += 1;
+        client.emit({
+          type: "project.update",
+          payload: { kind: "remove", projectId: `churn-${client.getWorkspaceCalls}` },
+        });
+        return targetResult(workspaceId);
+      },
+    });
+    await expect(directory.prepareWorkspaceRoute("target")).rejects.toThrow(
+      "Workspace changed during loading. Please retry.",
+    );
+    expect(client.getWorkspaceCalls).toBe(3);
+    directory.dispose();
+  });
+
+  it("leaves an unknown agent unloaded and rejects a reply for another agent", async () => {
+    const serverId = "target-agent-guards";
+    const { client, directory } = targetDirectory(serverId);
+    const fetchAgent = vi.fn(async (): Promise<unknown> => null);
+    Object.assign(client, { fetchAgent });
+
+    await directory.prepareAgentRoute("ghost");
+    expect(fetchAgent).toHaveBeenCalledWith("ghost");
+    expect(useSessionStore.getState().sessions[serverId].agents.has("ghost")).toBe(false);
+
+    fetchAgent.mockResolvedValueOnce({
+      agent: projectAgentSnapshot(createAgent(serverId, "other")),
+      project: null,
+    });
+    await expect(directory.refreshAgentSnapshot("ghost")).rejects.toThrow(
+      "Agent lookup identity mismatch",
+    );
+    expect(useSessionStore.getState().sessions[serverId].agents.has("other")).toBe(false);
+    directory.dispose();
+  });
+
+  it("gives up when an agent's turn changes during every snapshot read", async () => {
+    const serverId = "target-agent-churn";
+    const { client, directory } = targetDirectory(serverId);
+    const agent = createAgent(serverId, "busy");
+    directory.acceptAgent(agent);
+    let reads = 0;
+    Object.assign(client, {
+      fetchAgent: async () => {
+        reads += 1;
+        directory.applyAgentTurnLiveness(agent.id, {
+          type: "stream_open",
+          turn: { turnId: `turn-${reads}`, startedAt: new Date(reads) },
+        });
+        return { agent: projectAgentSnapshot(agent), project: null };
+      },
+    });
+    await expect(directory.refreshAgentSnapshot(agent.id)).rejects.toThrow(
+      "Agent changed during loading. Please retry.",
+    );
+    expect(reads).toBe(3);
+    directory.dispose();
+  });
+
+  it("rejects a workspace agent page that leaks another workspace's agents", async () => {
+    const serverId = "target-agent-scope";
+    const { client, directory } = targetDirectory(serverId);
+    const finish = client.holdAgentFetch();
+    const pending = directory.prepareWorkspaceAgents("target");
+    await vi.waitFor(() => expect(client.fetchAgentsCalls).toBe(1));
+    finish({
+      requestId: "agents",
+      entries: [agentEntry(serverId, "mine"), agentEntry(serverId, "theirs", "elsewhere")],
+      pageInfo: { hasMore: false, nextCursor: null, prevCursor: null },
+    });
+    await expect(pending).rejects.toThrow("Workspace agent lookup returned an invalid scope");
+    expect(useSessionStore.getState().sessions[serverId].agents.size).toBe(0);
+    directory.dispose();
+  });
+
+  it("drops a workspace agent page that arrives after a reconnect", async () => {
+    const serverId = "target-agent-reconnect";
+    const { client, directory } = targetDirectory(serverId);
+    const finish = client.holdAgentFetch();
+    const pending = directory.prepareWorkspaceAgents("target");
+    await vi.waitFor(() => expect(client.fetchAgentsCalls).toBe(1));
+    directory.connectionChanged({
+      client: client as unknown as DaemonClient,
+      status: "online",
+      source: { clientGeneration: 1, connectionEpoch: 2 },
+    });
+    finish({
+      requestId: "agents",
+      entries: [agentEntry(serverId, "late")],
+      pageInfo: { hasMore: false, nextCursor: null, prevCursor: null },
+    });
+    expect(await pending).toBe(false);
+    expect(useSessionStore.getState().sessions[serverId].agents.has("late")).toBe(false);
+    directory.dispose();
+  });
+
+  it("does not read workspace agents from a host without targeted reads", async () => {
+    const serverId = "target-agent-legacy";
+    const { client, directory } = targetDirectory(serverId);
+    client.supportsWorkspaceTargetRead = false;
+    expect(await directory.prepareWorkspaceAgents("target")).toBe(false);
+    expect(client.fetchAgentsCalls).toBe(0);
+    directory.dispose();
+  });
+
+  it("rejects host-assigned subscription ids supplied by the caller", async () => {
+    const serverId = "target-subscription-id";
+    const { client, directory } = targetDirectory(serverId);
+    await expect(
+      directory.refreshAgents({ subscribe: { subscriptionId: "mine" } }),
+    ).rejects.toThrow("Subscription IDs are assigned by the host");
+    expect(client.fetchAgentsCalls).toBe(0);
+    directory.dispose();
+  });
+
+  it("ignores a repeated agent route demand", async () => {
+    const serverId = "target-route-demand";
+    const { client, directory } = targetDirectory(serverId);
+    directory.setAgentRouteDemand(["a", "b"]);
+    await vi.waitFor(() => expect(client.fetchAgentsCalls).toBe(1));
+    directory.setAgentRouteDemand(["b", "a"]);
+    directory.setAgentRouteDemand(["a", "b"]);
+    await directory.refreshDemand();
+    expect(client.fetchAgentsCalls).toBe(2);
+    directory.dispose();
+  });
+});
+
+describe("offline directory", () => {
+  function offlineDirectory(serverId: string, checkpoints?: DirectoryCheckpointStorage) {
+    serverIds.add(serverId);
+    const markAgentReady = vi.fn();
+    const directory = new DirectorySync(
+      serverId,
+      {
+        onAgentStoppedRunning: () => undefined,
+        markAgentLoading: () => undefined,
+        markAgentReady,
+        markAgentError: () => undefined,
+      },
+      checkpoints,
+    );
+    return { directory, markAgentReady };
+  }
+
+  it("serves the agents it already holds and refuses host reads", async () => {
+    const serverId = "offline-directory";
+    const { directory, markAgentReady } = offlineDirectory(serverId);
+    useSessionStore.getState().initializeSession(serverId, null as unknown as DaemonClient, 1);
+    const agent = createAgent(serverId, "kept");
+    directory.acceptAgent(agent);
+
+    const result = await directory.refreshAgents();
+    expect([...result.agents.keys()]).toEqual(["kept"]);
+    expect(result.subscriptionId).toBeNull();
+    expect(markAgentReady).toHaveBeenCalled();
+    await expect(directory.refreshWorkspaces()).resolves.toBeUndefined();
+    await expect(directory.refreshAgentSnapshot("kept")).rejects.toThrow(
+      `Host ${serverId} is not connected`,
+    );
+    await expect(directory.fetchTimeline("kept", {})).rejects.toThrow(
+      `Host ${serverId} is not connected`,
+    );
+    expect(await directory.prepareWorkspaceRoute("unknown")).toBeNull();
+    directory.dispose();
+  });
+
+  it("skips cached workspace reads that the session already has or cannot hold", async () => {
+    const serverId = "offline-cached-workspace";
+    const readWorkspace = vi.fn(async () => ({
+      workspace: normalizeWorkspaceDescriptor(createWorkspaceEntry("cached")),
+    }));
+    const { directory } = offlineDirectory(serverId, {
+      readAgent: async () => undefined,
+      readWorkspace,
+      readDirectory: async () => ({
+        agents: new Map(),
+        workspaces: new Map(),
+        projects: new Map(),
+      }),
+      commitDirectoryMutations: () => undefined,
+    });
+
+    expect(await directory.prepareWorkspaceRoute("cached")).toBeNull();
+    expect(readWorkspace).toHaveBeenCalledTimes(1);
+
+    useSessionStore.getState().initializeSession(serverId, null as unknown as DaemonClient, 1);
+    expect(await directory.prepareWorkspaceRoute("cached")).toBe("ready");
+    expect(await directory.prepareWorkspaceRoute("cached")).toBe("ready");
+    expect(readWorkspace).toHaveBeenCalledTimes(2);
+    directory.dispose();
+  });
+});
+
+describe("directory facade writes", () => {
+  it("accepts the agent a timeline page carries and persists the change", async () => {
+    const serverId = "timeline-agent";
+    const commits: unknown[] = [];
+    const { client, directory } = targetDirectory(serverId, {
+      readAgent: async () => undefined,
+      readWorkspace: async () => undefined,
+      readDirectory: async () => ({
+        agents: new Map(),
+        workspaces: new Map(),
+        projects: new Map(),
+      }),
+      commitDirectoryMutations: (_serverId, mutations, checkpoint) =>
+        commits.push({ mutations, checkpoint }),
+    });
+    const agent = { ...createAgent(serverId, "timeline"), title: "From timeline" };
+    const page = { requestId: "timeline", agent: projectAgentSnapshot(agent), entries: [] };
+    Object.assign(client, { fetchAgentTimeline: vi.fn(async () => page) });
+
+    await expect(directory.fetchTimeline("timeline", { direction: "tail" })).resolves.toBe(page);
+    expect(useSessionStore.getState().sessions[serverId].agents.get("timeline")?.title).toBe(
+      "From timeline",
+    );
+    expect(commits.length).toBeGreaterThan(0);
+    directory.dispose();
+  });
+
+  it("accepts a project snapshot into the session and its checkpoint", () => {
+    const serverId = "accept-project";
+    const commits: DirectoryReplicaMutation[][] = [];
+    const { directory } = targetDirectory(serverId, {
+      readAgent: async () => undefined,
+      readWorkspace: async () => undefined,
+      readDirectory: async () => ({
+        agents: new Map(),
+        workspaces: new Map(),
+        projects: new Map(),
+      }),
+      commitDirectoryMutations: (_serverId, mutations) => commits.push([...mutations]),
+    });
+    const project = normalizeProjectDescriptor({
+      projectId: "project-9",
+      projectDisplayName: "Nine",
+      projectRootPath: "/repo/nine",
+      projectKind: "git",
+    });
+    directory.acceptProject(project);
+    expect(useSessionStore.getState().sessions[serverId].projects.get("project-9")).toEqual(
+      project,
+    );
+    expect(commits.flat()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "project", id: "project-9" })]),
+    );
+    directory.dispose();
+  });
+});
+
+describe("agent removal and closed turns", () => {
+  it("removes an agent's permissions and activity and fails its pending initialization", async () => {
+    const serverId = "remove-agent-state";
+    const { directory } = targetDirectory(serverId);
+    const agent = createAgent(serverId, "doomed");
+    directory.acceptAgent(agent);
+    const session = () => useSessionStore.getState().sessions[serverId];
+    const request = { id: "perm", provider: "codex", name: "shell", kind: "tool" as const };
+    useSessionStore.getState().setPendingPermissions(
+      serverId,
+      new Map([
+        ["doomed:perm", { key: "doomed:perm", agentId: agent.id, request }],
+        ["other:perm", { key: "other:perm", agentId: "other", request }],
+      ]),
+    );
+    useSessionStore.getState().setAgentLastActivity(agent.id, new Date(1));
+    const initKey = getInitKey(serverId, agent.id);
+    const initialization = createInitDeferred(initKey, "tail").promise;
+
+    directory.removeAgent(agent.id);
+
+    await expect(initialization).rejects.toThrow("Agent was removed during initialization");
+    expect(session().agents.has(agent.id)).toBe(false);
+    expect([...session().pendingPermissions.keys()]).toEqual(["other:perm"]);
+    expect(useSessionStore.getState().agentLastActivity.has(agent.id)).toBe(false);
+    directory.dispose();
+  });
+
+  it("archives nothing for an agent it does not hold", () => {
+    const serverId = "archive-missing";
+    const { directory } = targetDirectory(serverId);
+    const before = useSessionStore.getState().sessions[serverId].agents;
+    directory.archiveAgent("ghost", "2026-11-01T00:00:00.000Z");
+    expect(useSessionStore.getState().sessions[serverId].agents).toBe(before);
+    directory.dispose();
+  });
+
+  it("forgets the oldest closed turn once an agent has closed too many", () => {
+    const serverId = "closed-turn-window";
+    const { directory } = targetDirectory(serverId);
+    const agent = createAgent(serverId, "busy");
+    directory.acceptAgent(agent);
+    const open = (turnId: string) =>
+      directory.applyAgentTurnLiveness(agent.id, {
+        type: "stream_open",
+        turn: { turnId, startedAt: new Date(1) },
+      });
+    const phase = () =>
+      useSessionStore.getState().sessions[serverId].agents.get(agent.id)?.turn.phase;
+    for (let index = 0; index <= 128; index += 1) {
+      open(`turn-${index}`);
+      directory.applyAgentTurnLiveness(agent.id, { type: "stream_close", turnId: `turn-${index}` });
+    }
+
+    open("turn-1");
+    expect(phase()).toBe("idle");
+    open("turn-0");
+    expect(phase()).toBe("open");
     directory.dispose();
   });
 });

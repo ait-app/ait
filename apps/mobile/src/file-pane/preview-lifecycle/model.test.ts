@@ -149,6 +149,41 @@ describe("FilePreviewLifecycleModel", () => {
   });
 });
 
+describe("FilePreviewLifecycleModel failures", () => {
+  it("reports a file that cannot be checked or no longer exists", () => {
+    const model = new FilePreviewLifecycleModel(async () => null);
+
+    model.setSource(
+      source("/workspace:file.ts", {
+        observation: { status: "error", cwd: "/workspace", path: "file.ts", error: "EACCES" },
+        read: { status: "idle" },
+      }),
+    );
+    expect(model.getSnapshot()).toEqual({ status: "error", message: "EACCES" });
+
+    model.setSource(
+      source("/workspace:file.ts", {
+        observation: { status: "missing", cwd: "/workspace", path: "file.ts" },
+        read: { status: "idle" },
+      }),
+    );
+    expect(model.getSnapshot()).toEqual({ status: "error", message: "File not found" });
+  });
+
+  it("drops a conversion failure for a file it has moved away from", async () => {
+    const first = deferred<FilePanePreview | null>();
+    const model = new FilePreviewLifecycleModel((rawFile) =>
+      rawFile.revision === "one" ? first.promise : new Promise(() => undefined),
+    );
+
+    model.setSource(source("/workspace:file.ts", completed(file("one"))));
+    model.setSource(source("/workspace:second.ts", completed(file("two", "second.ts"))));
+    first.reject(new Error("stale failure"));
+
+    await expectSnapshot(model, { status: "preparing" });
+  });
+});
+
 async function expectSnapshot(
   model: FilePreviewLifecycleModel,
   expected: FilePreviewLifecycleSnapshot,

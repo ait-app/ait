@@ -102,3 +102,23 @@ describe("extractForgeRefs", () => {
     expect(extractForgeRefs("https://github.com/getpaseo/paseo/pull/1", null)).toEqual([]);
   });
 });
+
+describe("extractForgeRefs with unusable input", () => {
+  const remote = "git@github.com:getpaseo/paseo.git";
+
+  it("finds nothing for a remote that is not a git location", () => {
+    expect(extractForgeRefs("https://github.com/getpaseo/paseo/pull/1", "not a remote")).toEqual(
+      [],
+    );
+  });
+
+  it("skips links that are not valid URLs or whose path cannot be decoded", () => {
+    const text = [
+      "https://[github.com/getpaseo/paseo/pull/7",
+      "https://github.com/getpaseo/paseo/pull/%E0%A4%A",
+      "https://github.com/getpaseo/paseo/issues/8",
+    ].join(" ");
+
+    expect(extractForgeRefs(text, remote)).toEqual([{ kind: "issue", number: 8 }]);
+  });
+});

@@ -342,3 +342,92 @@ describe("LiveFileModel", () => {
     });
   });
 });
+
+describe("LiveFileModel lifecycle edges", () => {
+  const target = { cwd: "/workspace", path: "file.ts" };
+
+  it("does nothing on refresh before a file is open", () => {
+    const model = new LiveFileModel();
+    const listener = vi.fn();
+    model.subscribe(listener);
+
+    model.refresh();
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(model.getSnapshot().read).toEqual({ status: "idle" });
+  });
+
+  it("marks a pending read as requested and reads again once it lands", async () => {
+    const session = new TestLiveFileSession();
+    const model = new LiveFileModel();
+    model.open({ session, target, liveUpdates: false });
+    await waitForRead(session, 1);
+
+    model.refresh();
+    expect(model.getSnapshot().read).toEqual({ status: "pending", requested: true });
+    expect(session.reads).toHaveLength(1);
+
+    session.reads[0].resolve(file("revision-1"));
+    await waitForRead(session, 2);
+    expect(model.getSnapshot()).toMatchObject({
+      observation: { status: "ready" },
+      read: { status: "pending", requested: true },
+    });
+  });
+
+  it("drops a subscription that is answered after the model closes", async () => {
+    const session = new DeferredSubscribeSession();
+    const model = new LiveFileModel();
+    model.open({ session, target, liveUpdates: true });
+    model.close();
+
+    const unsubscribe = vi.fn();
+    session.emit(ready("revision-2"));
+    session.subscription.resolve({ initial: ready(), unsubscribe });
+
+    await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
+    expect(session.reads).toHaveLength(0);
+  });
+
+  it("does not fall back to reading when a subscription fails after the model closes", async () => {
+    const session = new DeferredSubscribeSession();
+    const model = new LiveFileModel();
+    model.open({ session, target, liveUpdates: true });
+    model.close();
+
+    session.subscription.reject(new Error("Connection closed."));
+    await expect(session.subscription.promise).rejects.toThrow("Connection closed.");
+    await Promise.resolve();
+
+    expect(session.reads).toHaveLength(0);
+    expect(model.getSnapshot().observation).toBeNull();
+  });
+
+  it("reads again instead of reporting a failure that predates a newer version", async () => {
+    const session = new TestLiveFileSession();
+    const model = new LiveFileModel();
+    model.open({ session, target, liveUpdates: true });
+    await waitForRead(session, 1);
+
+    session.emit(ready("revision-2"));
+    session.reads[0].reject(new Error("read raced a write"));
+    await waitForRead(session, 2);
+    expect(model.getSnapshot().read.status).toBe("pending");
+
+    session.reads[1].resolve(file("revision-2", "two"));
+    await vi.waitFor(() => expect(model.getObservation()?.status).toBe("ready"));
+  });
+
+  it("ignores a read failure that arrives after the model closes", async () => {
+    const session = new TestLiveFileSession();
+    const model = new LiveFileModel();
+    model.open({ session, target, liveUpdates: false });
+    await waitForRead(session, 1);
+
+    model.close();
+    session.reads[0].reject(new Error("gone"));
+    await Promise.resolve();
+
+    expect(model.getSnapshot()).toEqual({ observation: null, read: { status: "idle" } });
+  });
+});
