@@ -27,7 +27,8 @@ vi.mock("@/components/ui/context-menu", () => {
   const Pass = ({ children }: React.PropsWithChildren) => <>{children}</>;
   return {
     ContextMenu: Pass,
-    ContextMenuContent: () => null,
+    // The context menu repeats the dropdown's items; its rows draw nothing so ids stay unique.
+    ContextMenuContent: Pass,
     ContextMenuItem: () => null,
     ContextMenuTrigger: ({
       children,
@@ -70,13 +71,16 @@ vi.mock("@/components/sharing/share-manager-sheet", () => ({
   ShareManagerSheet: ({
     visible,
     target,
+    onClose,
   }: {
     visible: boolean;
     target: { resourceKind: string; resourceKey: string; displayName: string } | null;
+    onClose: () => void;
   }) =>
     visible && target ? (
       <div data-testid="share-sheet">
         {`${target.resourceKind}:${target.resourceKey}:${target.displayName}`}
+        <button type="button" data-testid="share-sheet-close" onClick={onClose} />
       </div>
     ) : null,
 }));
@@ -188,6 +192,25 @@ describe("sidebar project row menu", () => {
     expect(screen.queryByTestId("share-sheet")).toBeNull();
     fireEvent.click(menuItem("share"));
     expect(screen.getByTestId("share-sheet").textContent).toBe("project:p-1:Alpha");
+
+    fireEvent.click(screen.getByTestId("share-sheet-close"));
+    expect(screen.queryByTestId("share-sheet")).toBeNull();
+  });
+
+  it("starts a new workspace from the project header's add button", () => {
+    const { onWorkspacePress } = renderProject();
+    const add = screen.getByTestId(`sidebar-project-new-worktree-${KEY}`);
+    // The button only takes presses once the pointer is over the row.
+    const hover = new Event("pointerover", { bubbles: true });
+    Object.defineProperty(hover, "pointerType", { value: "mouse" });
+    act(() => {
+      fireEvent(add, hover);
+    });
+
+    fireEvent.click(add);
+
+    expect(onWorkspacePress).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(String(h.navigate.mock.calls[0]?.[0]))).toContain("/code/alpha");
   });
 
   it("offers a new window only in the desktop app and opens the project's folder there", async () => {
@@ -232,6 +255,8 @@ describe("removing a project from the sidebar", () => {
     expect(h.confirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }));
     expect(h.readiness).toHaveBeenCalledWith({ hosts: project.hosts });
     expect(h.remove.mock.calls[0]?.[0].targets).toEqual([{ serverId: "host", projectId: "p-1" }]);
+    // The removal reaches each host through the runtime's client, which is absent here.
+    expect(h.remove.mock.calls[0]?.[0].getClient("host")).toBeNull();
     expect(menuItem("remove").getAttribute("data-status")).toBe("pending");
 
     // A second request while one is running is ignored.

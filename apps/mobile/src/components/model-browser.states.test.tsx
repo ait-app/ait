@@ -401,3 +401,34 @@ describe("useModelBrowser", () => {
     expect(latest.selectedModelLabel).toBe("large");
   });
 });
+
+describe("ModelBrowser provider rows", () => {
+  it("says on each provider's row whether its models are loading or failed", () => {
+    const loading: ProviderSelectorProvider = {
+      id: "codex",
+      label: "Codex",
+      modelSelection: { kind: "loading" },
+    };
+    const failed: ProviderSelectorProvider = {
+      id: "claude",
+      label: "Claude",
+      modelSelection: { kind: "error", message: "not installed" },
+    };
+    render(
+      <ModelBrowser
+        state={browserState({ providers: [providers[0]!, loading, failed] })}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("model-provider-codex").textContent).toContain(
+      "modelSelector.loadingShort",
+    );
+    expect(screen.getByTestId("model-provider-claude").textContent).toContain(
+      "modelSelector.error",
+    );
+    expect(screen.getByTestId("model-provider-omp").textContent).toContain(
+      "modelSelector.modelCountPlural",
+    );
+  });
+});

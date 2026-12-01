@@ -58,7 +58,7 @@ function shown(message: string) {
 
 beforeEach(() => {
   Object.assign(host, { active: false, status: "online", restoring: false });
-  useAccountState.setState({ status: "online" });
+  useAccountState.setState({ status: "online", center: "https://center.test" });
   useHubServices.setState({ connection: null, snapshot: null });
   vi.useFakeTimers();
   vi.clearAllMocks();
@@ -159,5 +159,20 @@ describe("online service connection notice", () => {
     advance();
     expect(toast.show).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("online service notice across account changes", () => {
+  it("drops a pending or shown notice when the account switches service", () => {
+    mount();
+    setState("reconnecting");
+    advance();
+    expect(shown(unavailable)).toHaveLength(1);
+
+    act(() => useAccountState.setState({ center: "https://other.test" }));
+    expect(dismiss).toHaveBeenCalledOnce();
+    advance();
+    // The new service starts its own notice for its own recovery.
+    expect(shown(unavailable)).toHaveLength(2);
   });
 });

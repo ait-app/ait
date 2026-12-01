@@ -471,4 +471,13 @@ describe("checkout-git-actions-store", () => {
         .getStatus({ serverId, cwd, actionId: "enable-pr-auto-merge-merge" }),
     ).toBe("idle");
   });
+
+  it("fails without a request when the host has no connected client", async () => {
+    await expect(useCheckoutGitActionsStore.getState().pull({ serverId, cwd })).rejects.toThrow(
+      "Daemon client unavailable",
+    );
+    expect(
+      useCheckoutGitActionsStore.getState().getStatus({ serverId, cwd, actionId: "pull" }),
+    ).toBe("idle");
+  });
 });

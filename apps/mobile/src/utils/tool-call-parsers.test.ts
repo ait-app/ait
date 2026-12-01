@@ -153,3 +153,59 @@ describe("tool-call-parsers", () => {
     ]);
   });
 });
+
+describe("tool-call-parsers edge cases", () => {
+  it("returns no lines when both sides are empty", () => {
+    expect(buildLineDiff("", "")).toEqual([]);
+  });
+
+  it("lists trailing removed lines after the common prefix", () => {
+    const diff = buildLineDiff("same\nold-1\nold-2", "same");
+    expect(diff.map((line) => line.content)).toEqual([" same", "-old-1", "-old-2"]);
+    expect(diff.filter((line) => line.type === "remove")).toHaveLength(2);
+  });
+
+  it("gives a replaced blank line no word segments", () => {
+    const diff = buildLineDiff("a\n\nb", "a\nfilled\nb");
+    const removed = diff.find((line) => line.type === "remove");
+    const added = diff.find((line) => line.type === "add");
+    expect(removed).toMatchObject({ content: "-", segments: [] });
+    expect(added?.segments).toEqual([{ text: "filled", changed: true }]);
+  });
+
+  it("returns no lines for a missing unified diff", () => {
+    expect(parseUnifiedDiff()).toEqual([]);
+    expect(parseUnifiedDiff("")).toEqual([]);
+  });
+
+  it("skips index lines and keeps no-newline markers as headers", () => {
+    const parsed = parseUnifiedDiff(
+      [
+        "diff --git a/f b/f",
+        "index 123..456 100644",
+        "--- a/f",
+        "+++ b/f",
+        "@@ -1 +1 @@",
+        "-old",
+        "\\ No newline at end of file",
+        "+new",
+      ].join("\n"),
+    );
+    expect(parsed).toEqual([
+      { type: "header", content: "@@ -1 +1 @@" },
+      { type: "remove", content: "-old" },
+      { type: "header", content: "\\ No newline at end of file" },
+      { type: "add", content: "+new" },
+    ]);
+  });
+
+  it("does not read plan approvals or unknown tools as task lists", () => {
+    expect(extractTaskEntriesFromToolCall("ExitPlanMode", { plan: "do it" })).toBeNull();
+    expect(extractTaskEntriesFromToolCall("Read", { file_path: "a" })).toBeNull();
+  });
+
+  it("ignores malformed task list inputs", () => {
+    expect(extractTaskEntriesFromToolCall("TodoWrite", { todos: "nope" })).toBeNull();
+    expect(extractTaskEntriesFromToolCall("update_plan", { plan: [{ step: 1 }] })).toBeNull();
+  });
+});

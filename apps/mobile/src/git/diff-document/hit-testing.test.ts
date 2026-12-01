@@ -7,6 +7,7 @@ import {
   selectAllSource,
   selectCellSource,
   selectedSourceText,
+  selectionRectangles,
 } from "./hit-testing";
 import { buildDiffDocumentModel } from "./model";
 import type { BuildDiffDocumentModelInput, DiffCell, DiffSelection } from "./types";
@@ -162,6 +163,151 @@ describe("diff hit testing", () => {
 
     expect(selectedSourceText(model, selectAllSource(model, position(model, header!, 0))!)).toBe(
       "@@ -1,2 +1,0 @@\nold-one\nold-two",
+    );
+  });
+});
+
+describe("diff hit testing edges", () => {
+  function binaryFile(): ParsedDiffFile {
+    return {
+      path: "assets/logo.png",
+      isNew: false,
+      isDeleted: false,
+      additions: 0,
+      deletions: 0,
+      status: "binary",
+      hunks: [],
+    };
+  }
+
+  function textFile(path: string): ParsedDiffFile {
+    return {
+      path,
+      isNew: false,
+      isDeleted: false,
+      additions: 1,
+      deletions: 0,
+      hunks: [
+        {
+          oldStart: 1,
+          oldCount: 0,
+          newStart: 1,
+          newCount: 1,
+          lines: [
+            { type: "header", content: "@@ -1,0 +1,1 @@" },
+            { type: "add", content: `${path} body` },
+          ],
+        },
+      ],
+    };
+  }
+
+  it("finds nothing past the document or on a file's status row", () => {
+    const model = buildModel("unused", { files: [binaryFile()] });
+    const status = model.rows.find((row) => row.kind === "status");
+    expect(status).toBeDefined();
+
+    expect(
+      hitTestDiffDocument({ model, x: 20, documentY: status!.top + 1, horizontalOffset: 0 }),
+    ).toBeNull();
+    expect(
+      hitTestDiffDocument({ model, x: 20, documentY: model.height + 50, horizontalOffset: 0 }),
+    ).toBeNull();
+    expect(hitTestDiffDocument({ model, x: 20, documentY: 1, horizontalOffset: 0 })).toEqual({
+      kind: "header",
+      path: "assets/logo.png",
+    });
+  });
+
+  it("finds nothing on the empty side of a split deletion", () => {
+    const model = buildModel("unused", { files: [deletedSplitFile()], layout: "split" });
+    const row = model.rows.find(
+      (candidate) => candidate.kind === "line" && candidate.cells[0]?.content === "old-one",
+    );
+    expect(row?.kind === "line" && row.cells[1]).toBeNull();
+
+    expect(
+      hitTestDiffDocument({
+        model,
+        x: model.viewportWidth * 0.75,
+        documentY: row!.top + 1,
+        horizontalOffset: 0,
+      }),
+    ).toBeNull();
+    expect(
+      hitTestDiffDocument({
+        model,
+        x: 60,
+        documentY: row!.top + 1,
+        horizontalOffset: 0,
+      }),
+    ).toMatchObject({ kind: "cell", position: { cellIndex: 0, side: "old" } });
+  });
+
+  it("places the caret at the start of a cell that has no text fragments", () => {
+    const cell = { ...changedCell(buildModel("abc")), fragments: [] } as DiffCell;
+
+    expect(characterOffsetAtPoint({ cell, x: 40, y: 0, lineHeight: 18 })).toBe(0);
+  });
+
+  it("selects and copies across a binary file without its status row", () => {
+    const model = buildModel("unused", {
+      files: [textFile("src/first.ts"), binaryFile(), textFile("src/last.ts")],
+      wrapLines: false,
+    });
+    const cells = model.rows
+      .filter((row) => row.kind === "line")
+      .flatMap((row) => row.cells)
+      .filter((cell): cell is DiffCell => cell?.type === "add");
+    const selection: DiffSelection = {
+      anchor: position(model, cells[0]!, 0),
+      focus: position(model, cells[1]!, cells[1]!.content.length),
+    };
+
+    expect(selectedSourceText(model, selection)).toBe(
+      "src/first.ts body\n@@ -1,0 +1,1 @@\nsrc/last.ts body",
+    );
+    expect(selectedSourceText(model, selectAllSource(model)!)).toContain("src/last.ts body");
+    const rectangles = selectionRectangles({ model, selection });
+    expect(new Set(rectangles.map((rectangle) => rectangle.fileIndex))).toEqual(new Set([0, 2]));
+  });
+
+  it("outlines only the selected part of a wrapped line on one split side", () => {
+    const model = buildModel("unused", {
+      files: [splitFile()],
+      layout: "split",
+      viewportWidth: 300,
+    });
+    const row = model.rows.find(
+      (candidate) => candidate.kind === "line" && candidate.cells.every(Boolean),
+    );
+    const left = row?.kind === "line" ? row.cells[0]! : null;
+    const selection: DiffSelection = {
+      anchor: position(model, left!, 0),
+      focus: position(model, left!, 3),
+    };
+
+    const rectangles = selectionRectangles({ model, selection });
+
+    expect(rectangles).toHaveLength(1);
+    expect(rectangles[0]!.width).toBe(30);
+    expect(rectangles[0]!.x).toBeLessThan(model.viewportWidth / 2);
+  });
+
+  it("skips wrapped fragments that lie outside the selection", () => {
+    const model = buildModel("abcdefghijklmnopqrstuvwxyz", { viewportWidth: 120 });
+    const cell = changedCell(model);
+    expect(cell.fragments.length).toBeGreaterThan(1);
+
+    const rectangles = selectionRectangles({
+      model,
+      selection: { anchor: position(model, cell, 0), focus: position(model, cell, 2) },
+    });
+
+    expect(rectangles).toHaveLength(1);
+    expect(rectangles[0]!.y).toBe(
+      cell.fragments[0]!.top +
+        model.rows.find((row) => row.kind === "line" && row.cells.includes(cell))!.top,
     );
   });
 });

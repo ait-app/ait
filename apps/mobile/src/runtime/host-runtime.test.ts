@@ -18,12 +18,15 @@ import type {
   FetchAgentsOptions,
 } from "@ait/client/internal/daemon-client";
 import type { AgentPermissionRequest } from "@ait/protocol/agent-types";
-import type { SessionOutboundMessage } from "@ait/protocol/messages";
+import type { SessionOutboundMessage, WorkspaceDescriptorPayload } from "@ait/protocol/messages";
+import { normalizeWorkspaceDescriptor } from "@/stores/session-store";
+import type { ViewedTimelineOwner } from "@/timeline/viewed-timeline-sync";
 import type { AppStateStatus } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   HostRuntimeController,
   HostRuntimeStore,
+  isHostRuntimeDirectoryLoading,
   readInitialDaemonConnectionHint,
   type HostRuntimeControllerDeps,
   type HostRuntimeStorage,
@@ -4818,6 +4821,73 @@ describe("HostRuntimeStore", () => {
     store.syncHosts([]);
   });
 
+  it.each([
+    {
+      label: "direct host with TLS and a trimmed password",
+      add: (store: HostRuntimeStore) =>
+        store.probeAndUpsertDirectConnection({
+          endpoint: "lan:7000",
+          useTls: true,
+          password: "  secret  ",
+          label: "Studio",
+        }),
+      connection: {
+        id: "direct:lan:7000",
+        type: "directTcp",
+        endpoint: "lan:7000",
+        useTls: true,
+        password: "secret",
+      },
+    },
+    {
+      label: "direct host without a password",
+      add: (store: HostRuntimeStore) =>
+        store.probeAndUpsertDirectConnection({ endpoint: "lan:7001", password: "   " }),
+      connection: { id: "direct:lan:7001", type: "directTcp", endpoint: "lan:7001", useTls: false },
+    },
+    {
+      label: "remote SSH host",
+      add: (store: HostRuntimeStore) =>
+        store.probeAndUpsertRemoteSshConnection({ host: "box.local", sshPort: 2222, label: "Box" }),
+      connection: {
+        id: "ssh:box.local:2222:",
+        type: "remoteSsh",
+        host: "box.local",
+        sshPort: 2222,
+      },
+    },
+  ] satisfies {
+    label: string;
+    add: (store: HostRuntimeStore) => Promise<unknown>;
+    connection: HostConnection;
+  }[])("probes and stores a $label", async ({ add, connection }) => {
+    const probed: HostConnection[] = [];
+    const store = new HostRuntimeStore({
+      storage: createMemoryHostRuntimeStorage(),
+      deps: {
+        createClient: () => new FakeDaemonClient() as unknown as DaemonClient,
+        connectToDaemon: async ({ connection: probedConnection }) => {
+          probed.push(probedConnection);
+          return {
+            client: makeConnectedProbeClient(5) as unknown as DaemonClient,
+            serverId: "srv_probed",
+            hostname: "probed",
+          };
+        },
+        getClientId: async () => "cid_test_runtime",
+      },
+    });
+    try {
+      await expect(add(store)).resolves.toMatchObject({ serverId: "srv_probed" });
+      expect(probed).toEqual([connection]);
+      expect(store.getHosts()).toMatchObject([
+        { serverId: "srv_probed", connections: [connection] },
+      ]);
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
   it("probeAndUpsertConnection replaces a matching placeholder host with the real server id", async () => {
     const connection: HostConnection = {
       id: "direct:lan:6767",
@@ -5064,4 +5134,340 @@ describe("HostRuntimeStore initial connection hint bootstrap", () => {
     expect(seenProbes).not.toContainEqual(expect.objectContaining({ endpoint: "metro-host:8081" }));
     expect(store.getHosts()).toHaveLength(0);
   });
+});
+
+describe("isHostRuntimeDirectoryLoading", () => {
+  const snapshot = (
+    patch: Partial<NonNullable<ReturnType<HostRuntimeStore["getSnapshot"]>>>,
+  ): NonNullable<ReturnType<HostRuntimeStore["getSnapshot"]>> =>
+    ({
+      agentDirectoryStatus: "ready",
+      hasEverLoadedAgentDirectory: true,
+      connectionStatus: "online",
+      ...patch,
+    }) as NonNullable<ReturnType<HostRuntimeStore["getSnapshot"]>>;
+
+  it("treats an unknown host and in-flight loads as loading", () => {
+    expect(isHostRuntimeDirectoryLoading(null)).toBe(true);
+    expect(
+      isHostRuntimeDirectoryLoading(snapshot({ agentDirectoryStatus: "initial_loading" })),
+    ).toBe(true);
+    expect(isHostRuntimeDirectoryLoading(snapshot({ agentDirectoryStatus: "revalidating" }))).toBe(
+      true,
+    );
+  });
+
+  it("is loading only while a never-loaded directory can still arrive", () => {
+    expect(isHostRuntimeDirectoryLoading(snapshot({}))).toBe(false);
+    const neverLoaded = {
+      agentDirectoryStatus: "idle",
+      hasEverLoadedAgentDirectory: false,
+    } as const;
+    expect(
+      isHostRuntimeDirectoryLoading(snapshot({ ...neverLoaded, connectionStatus: "online" })),
+    ).toBe(true);
+    expect(
+      isHostRuntimeDirectoryLoading(snapshot({ ...neverLoaded, connectionStatus: "connecting" })),
+    ).toBe(true);
+    expect(
+      isHostRuntimeDirectoryLoading(snapshot({ ...neverLoaded, connectionStatus: "offline" })),
+    ).toBe(false);
+  });
+});
+
+describe("HostRuntimeStore directory facade", () => {
+  function workspacePayload(id: string): WorkspaceDescriptorPayload {
+    return {
+      id,
+      projectId: "project",
+      projectDisplayName: "project",
+      projectRootPath: "/repo/project",
+      workspaceDirectory: `/repo/project/${id}`,
+      projectKind: "git",
+      workspaceKind: "worktree",
+      name: id,
+      title: id,
+      status: "done",
+      activityAt: null,
+      statusEnteredAt: null,
+      archivingAt: null,
+      diffStat: null,
+      scripts: [],
+    };
+  }
+
+  async function onlineStore(serverId: string, options: { viaRegistry?: boolean } = {}) {
+    const host = makeHost({
+      serverId,
+      connections: [{ id: "direct:lan:6767", type: "directTcp", endpoint: "lan:6767" }],
+    });
+    const fakeClient = new FakeDaemonClient();
+    fakeClient.setConnectionState({ status: "connected" });
+    const store = new HostRuntimeStore({
+      deps: {
+        createClient: () => fakeClient as unknown as DaemonClient,
+        connectToDaemon: async ({ host: hostProfile }) => ({
+          client: fakeClient as unknown as DaemonClient,
+          serverId: hostProfile.serverId,
+          hostname: hostProfile.label ?? null,
+        }),
+        getClientId: async () => "cid_test_runtime",
+      },
+      replicaRowStore: createMemoryReplicaRowStore(),
+      storage: createMemoryHostRuntimeStorage(),
+    });
+    if (options.viaRegistry) await store.upsertDirectConnection({ serverId, endpoint: "lan:6767" });
+    else store.syncHosts([host]);
+    await waitForHostOnline(store, serverId);
+    return { store, host, fakeClient };
+  }
+
+  it("rejects directory work for a host it does not run", async () => {
+    const store = createAppearanceStore(createMemoryHostRuntimeStorage());
+    const unknown = "Unknown host runtime for serverId srv_missing";
+    const agent = replicaAgent(
+      makeFetchAgentsEntry({ id: "a", cwd: "/repo", updatedAt: "2026-01-01T00:00:00.000Z" }).agent,
+      "srv_missing",
+    );
+
+    expect(() => store.acceptAgentSnapshot("srv_missing", agent)).toThrow(unknown);
+    expect(() => store.archiveAgentSnapshot("srv_missing", "a", "2026-01-01")).toThrow(unknown);
+    expect(() => store.restoreAgentSnapshot("srv_missing", "a", undefined)).toThrow(unknown);
+    expect(() => store.acceptWorkspaceSnapshots("srv_missing", [])).toThrow(unknown);
+    expect(() => store.removeWorkspaceSnapshot("srv_missing", "w")).toThrow(unknown);
+    expect(() =>
+      store.createViewedTimelineOwner(
+        "srv_missing",
+        {} as Parameters<HostRuntimeStore["createViewedTimelineOwner"]>[1],
+      ),
+    ).toThrow(unknown);
+    await expect(store.refreshDirectories("srv_missing")).rejects.toThrow(unknown);
+    await expect(store.prepareAgentRoute("srv_missing", "a")).rejects.toThrow(unknown);
+    await expect(store.refreshAgentSnapshot("srv_missing", "a")).rejects.toThrow(unknown);
+    await expect(store.prepareWorkspaceRoute("srv_missing", "w")).rejects.toThrow(unknown);
+    await expect(store.prepareWorkspaceAgents("srv_missing", "w")).rejects.toThrow(unknown);
+    await expect(store.prepareAgentTimeline("srv_missing", "a")).rejects.toThrow(unknown);
+    await expect(store.fetchAgentTimeline("srv_missing", "a", {})).rejects.toThrow(unknown);
+
+    // Work that only observes a host is a no-op for an unknown one.
+    store.acquireDirectoryDemand("srv_missing")();
+    store.applyAgentTurnLiveness("srv_missing", "a", { type: "destructive_close" });
+    store.retryConnection("srv_missing");
+    await expect(store.runProbeCycleNow("srv_missing")).resolves.toBeUndefined();
+    expect(store.getSnapshot("srv_missing")).toBeNull();
+    expect(store.getClient("srv_missing")).toBeNull();
+    expect(store.getEarliestOnlineHostServerId()).toBeNull();
+  });
+
+  it("applies agent snapshots, archives, restores and cancellations to the host session", async () => {
+    const serverId = "srv_facade_agents";
+    const { store } = await onlineStore(serverId);
+    try {
+      const agents = () => useSessionStore.getState().sessions[serverId]!.agents;
+      const agent = replicaAgent(
+        makeFetchAgentsEntry({
+          id: "agent-1",
+          cwd: "/repo",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          title: "First",
+        }).agent,
+        serverId,
+      );
+
+      const accepted = store.acceptAgentSnapshot(serverId, agent);
+      expect(accepted.id).toBe("agent-1");
+      expect(agents().get("agent-1")?.title).toBe("First");
+
+      const requestId = store.beginAgentCancellation(serverId, "agent-1");
+      expect(agents().get("agent-1")?.turn.cancellationRequestId).toBe(requestId);
+      store.settleAgentCancellation(serverId, "agent-1", requestId);
+      expect(agents().get("agent-1")?.turn.cancellationRequestId).toBeNull();
+      expect(store.beginAgentCancellation(serverId, "agent-1")).toBeGreaterThan(requestId);
+
+      store.archiveAgentSnapshot(serverId, "agent-1", "2026-01-02T00:00:00.000Z");
+      expect(agents().get("agent-1")?.archivedAt).toEqual(new Date("2026-01-02T00:00:00.000Z"));
+
+      store.restoreAgentSnapshot(serverId, "agent-1", undefined);
+      expect(agents().has("agent-1")).toBe(false);
+      store.restoreAgentSnapshot(serverId, "agent-1", agent);
+      expect(agents().get("agent-1")?.archivedAt ?? null).toBeNull();
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
+  it("applies workspace snapshots and removals to the host session", async () => {
+    const serverId = "srv_facade_workspaces";
+    const { store } = await onlineStore(serverId);
+    try {
+      const workspaces = () => useSessionStore.getState().sessions[serverId]!.workspaces;
+      store.acceptWorkspaceSnapshots(serverId, [
+        normalizeWorkspaceDescriptor(workspacePayload("ws-1")),
+        normalizeWorkspaceDescriptor(workspacePayload("ws-2")),
+      ]);
+      expect([...workspaces().keys()].sort()).toEqual(["ws-1", "ws-2"]);
+
+      store.removeWorkspaceSnapshot(serverId, "ws-1");
+      expect([...workspaces().keys()]).toEqual(["ws-2"]);
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
+  it("reports the online host, notifies subscribers and reconnects on demand", async () => {
+    const serverId = "srv_facade_online";
+    const { store, fakeClient } = await onlineStore(serverId, { viaRegistry: true });
+    try {
+      expect(store.getHosts().map((entry) => entry.serverId)).toEqual([serverId]);
+      expect(store.getEarliestOnlineHostServerId()).toBe(serverId);
+      expect(store.getClient(serverId)).toBe(fakeClient);
+
+      const hostListener = vi.fn();
+      const allListener = vi.fn();
+      const unsubscribeHost = store.subscribe(serverId, hostListener);
+      const unsubscribeAll = store.subscribeAll(allListener);
+      const before = store.getVersion();
+      fakeClient.setConnectionState({ status: "disconnected", reason: "network lost" });
+      expect(store.getVersion()).toBeGreaterThan(before);
+      expect(hostListener).toHaveBeenCalled();
+      expect(allListener).toHaveBeenCalled();
+      expect(store.getEarliestOnlineHostServerId()).toBeNull();
+
+      unsubscribeHost();
+      unsubscribeAll();
+      hostListener.mockClear();
+      allListener.mockClear();
+      const verifications = fakeClient.connectionVerifications;
+      store.retryConnection(serverId);
+      expect(fakeClient.connectionVerifications).toBe(verifications + 1);
+      expect(hostListener).not.toHaveBeenCalled();
+      expect(allListener).not.toHaveBeenCalled();
+
+      store.setAppVisible(false);
+      expect(fakeClient.connectionVerifications).toBe(verifications + 1);
+      store.setAppVisible(true);
+      expect(fakeClient.connectionVerifications).toBe(verifications + 2);
+      await expect(store.runProbeCycleNow()).resolves.toBeUndefined();
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
+  it("applies fetched timeline pages to the viewed owner and revalidates cached history", async () => {
+    const serverId = "srv_facade_timeline";
+    const { store, fakeClient } = await onlineStore(serverId);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const owner = {
+        flushStreamAgent: vi.fn(),
+        applyTimelineResponse: vi.fn(),
+        dispose: vi.fn(),
+      };
+      useSessionStore
+        .getState()
+        .setViewedTimelineSync(serverId, owner as unknown as ViewedTimelineOwner);
+      useSessionStore.getState().updateSessionServerInfo(serverId, {
+        serverId,
+        hostname: null,
+        version: "test",
+        features: { agentTimelineCachedReads: true },
+      });
+      const requests: unknown[] = [];
+      const revalidation = createDeferred<never>();
+      const cachedPage = { agentId: "agent-1", historyNeedsRefresh: true, entries: [] };
+      Object.assign(fakeClient, {
+        fetchAgentTimeline: async (_agentId: string, request: { allowCached?: boolean }) => {
+          requests.push(request);
+          if (request.allowCached === false) return revalidation.promise;
+          return cachedPage;
+        },
+      });
+
+      const page = await store.fetchAgentTimeline(serverId, "agent-1", { direction: "tail" });
+      expect(page).toBe(cachedPage);
+      expect(owner.flushStreamAgent).toHaveBeenCalledWith("agent-1");
+      expect(owner.applyTimelineResponse).toHaveBeenCalledWith(cachedPage);
+      expect(requests[0]).toEqual({ direction: "tail", allowCached: true });
+
+      await vi.waitFor(() => expect(requests).toHaveLength(2));
+      expect(requests[1]).toMatchObject({ direction: "tail", allowCached: false });
+      const failure = new Error("history unavailable");
+      revalidation.reject(failure);
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith("[Timeline] native history revalidation failed", {
+          serverId,
+          agentId: "agent-1",
+          error: failure,
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+      store.syncHosts([]);
+    }
+  });
+
+  it("creates a viewed timeline owner backed by the host directory", async () => {
+    const serverId = "srv_facade_owner";
+    const { store } = await onlineStore(serverId);
+    try {
+      const observe = vi.fn(() => ({ ready: new Promise(() => {}), release: async () => {} }));
+      const owner = store.createViewedTimelineOwner(serverId, {
+        observe,
+        readCursor: () => undefined,
+        fetchPage: async () => ({}) as never,
+        fetchLatestTail: async () => ({}) as never,
+        reportError: () => {},
+        schedule: () => () => {},
+      });
+      owner.setConnected(true);
+      owner.setActive(true);
+      owner.replaceVisibleAgentIds("chat", ["agent-1"]);
+      await vi.waitFor(() => expect(observe).toHaveBeenCalledWith(["agent-1"]));
+      expect(owner.getAgentTimelineStatus("agent-1")).toBe("pending");
+      owner.dispose();
+      await expect(store.prepareAgentTimeline(serverId, "agent-1")).resolves.toBeUndefined();
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+});
+
+describe("HostRuntimeController active connection", () => {
+  it.each([
+    {
+      connection: { id: "socket:/tmp/ait.sock", type: "directSocket", path: "/tmp/ait.sock" },
+      expected: { type: "directSocket", endpoint: "/tmp/ait.sock", display: "socket" },
+    },
+    {
+      connection: { id: "pipe:ait", type: "directPipe", path: "\\\\.\\pipe\\ait" },
+      expected: { type: "directPipe", endpoint: "\\\\.\\pipe\\ait", display: "pipe" },
+    },
+    {
+      connection: { id: "ssh:box", type: "remoteSsh", host: "box.local" },
+      expected: { type: "remoteSsh", endpoint: "box.local", display: "box.local" },
+    },
+    {
+      connection: { id: "direct:lan:6767", type: "directTcp", endpoint: "lan:6767" },
+      expected: { type: "directTcp", endpoint: "lan:6767", display: "lan:6767" },
+    },
+  ] satisfies { connection: HostConnection; expected: unknown }[])(
+    "describes an online $connection.type connection",
+    async ({ connection, expected }) => {
+      const clients: FakeDaemonClient[] = [];
+      const controller = new HostRuntimeController({
+        host: makeHost({ connections: [connection], preferredConnectionId: connection.id }),
+        deps: makeDeps({ [connection.id]: 5 }, clients),
+      });
+
+      await controller.start({ autoProbe: false });
+      try {
+        const snapshot = controller.getSnapshot();
+        expect(snapshot.connectionStatus).toBe("online");
+        expect(snapshot.activeConnectionId).toBe(connection.id);
+        expect(snapshot.activeConnection).toEqual(expected);
+      } finally {
+        await controller.stop();
+      }
+    },
+  );
 });

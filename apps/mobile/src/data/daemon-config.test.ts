@@ -1,4 +1,4 @@
-import { applyDaemonConfigPatch } from "@/data/daemon-config";
+import { applyDaemonConfigPatch, daemonConfigQueryKey } from "@/data/daemon-config";
 import type { MutableDaemonConfig } from "@ait/protocol/messages";
 import { describe, expect, it } from "vitest";
 
@@ -120,5 +120,37 @@ describe("applyDaemonConfigPatch", () => {
 
     expect(next).not.toHaveProperty("skills");
     expect(next).toEqual(base);
+  });
+});
+
+describe("applyDaemonConfigPatch scalar and section fields", () => {
+  it("scopes the cached config per host", () => {
+    expect(daemonConfigQueryKey("srv")).toEqual(["daemon-config", "srv"]);
+    expect(daemonConfigQueryKey(null)).toEqual(["daemon-config", null]);
+  });
+
+  it("merges sections and replaces the scalars the patch names", () => {
+    const next = applyDaemonConfigPatch(base, {
+      mcp: { injectIntoAgents: false },
+      metadataGeneration: { enabled: false } as never,
+      enableTerminalAgentHooks: true,
+      backgroundAgentNotifications: true,
+      promptSuggestions: false,
+      terminalProfiles: [],
+    });
+
+    expect(next.mcp).toEqual({ injectIntoAgents: false });
+    expect(next.metadataGeneration).toEqual({
+      enabled: false,
+      providers: [{ provider: "codex", enabled: true }],
+    });
+    expect(next).toMatchObject({
+      enableTerminalAgentHooks: true,
+      backgroundAgentNotifications: true,
+      promptSuggestions: false,
+      terminalProfiles: [],
+      autoArchiveAfterMerge: false,
+    });
+    expect(base.enableTerminalAgentHooks).toBe(false);
   });
 });

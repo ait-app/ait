@@ -422,3 +422,85 @@ describe("project sharing host selection", () => {
     expect(state.clients.get("guest")?.listShares).not.toHaveBeenCalled();
   });
 });
+
+describe("project sharing failures", () => {
+  it.each([
+    ["forbidden", "sharing.ownerOnly"],
+    ["not_implemented", "sharing.unsupported"],
+    [null, "sharing.loadError"],
+  ] as const)("explains a list the Host refused with code %s", async (code, message) => {
+    const remote = client();
+    remote.listShares.mockRejectedValue(
+      code ? Object.assign(new Error("refused"), { code }) : "offline",
+    );
+    state.clients.set("remote", remote);
+
+    const view = render(sheet());
+
+    expect(await view.findByText(i18n.t(message))).toBeTruthy();
+    expect(view.queryByRole("switch")).toBeNull();
+  });
+
+  it("shows a sharing change the Host rejected and keeps the switch as it was", async () => {
+    const remote = client();
+    remote.setShare.mockRejectedValue(new Error("Group is archived"));
+    state.clients.set("remote", remote);
+    const view = render(sheet());
+    const team = await view.findByRole("switch", { name: "Team" });
+
+    await act(async () => fireEvent.click(team));
+
+    expect(view.getByText("Group is archived")).toBeTruthy();
+    expect(team.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("drops a pending direct share the Host withdrew, after a failed check", async () => {
+    const remote = client();
+    const direct = {
+      ...share("remote-project"),
+      groupId: null,
+      audience: "people",
+      state: "pending",
+    } as const;
+    remote.listShares
+      .mockResolvedValueOnce({ requestId: "initial", groups: [], shares: [direct] })
+      .mockRejectedValueOnce(new Error("disconnected"))
+      .mockResolvedValue({ requestId: "gone", groups: [], shares: [] });
+    state.clients.set("remote", remote);
+
+    vi.useFakeTimers();
+    try {
+      const view = render(sheet());
+      await act(async () => vi.advanceTimersByTimeAsync(0)); // virtual time
+      expect(view.getByText(i18n.t("sharing.status.waiting"))).toBeTruthy();
+
+      await act(async () => vi.advanceTimersByTimeAsync(1500)); // virtual time
+      expect(view.getByText(i18n.t("sharing.status.waiting"))).toBeTruthy();
+      await act(async () => vi.advanceTimersByTimeAsync(1500)); // virtual time
+
+      expect(view.getByText(i18n.t("sharing.directHint"))).toBeTruthy();
+      expect(remote.listShares).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when the invitations page cannot be opened", async () => {
+    const remote = client();
+    const published = {
+      ...share("remote-project"),
+      groupId: null,
+      audience: "people",
+      state: "accepted",
+      shareId: "55555555-5555-4555-8555-555555555555",
+    } as const;
+    remote.listShares.mockResolvedValue({ requestId: "list", groups: [], shares: [published] });
+    state.clients.set("remote", remote);
+    state.openExternalUrl.mockRejectedValueOnce(new Error("blocked"));
+    const view = render(sheet());
+
+    fireEvent.click(await view.findByRole("button", { name: i18n.t("sharing.openInvitations") }));
+
+    expect(await view.findByText(i18n.t("sharing.openInvitationsError"))).toBeTruthy();
+  });
+});

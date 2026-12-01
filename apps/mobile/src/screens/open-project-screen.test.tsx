@@ -9,12 +9,16 @@ const mocks = vi.hoisted(() => ({
   openSidebar: vi.fn(),
   push: vi.fn(),
   accountRelay: true,
+  openPicker: vi.fn(async () => {}),
+  chooseHost: vi.fn(),
+  hosts: [] as Array<{ serverId: string; label: string }>,
+  lastErrors: {} as Record<string, string | null>,
 }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/runtime/account-state", () => ({ supportsAccountRelay: () => mocks.accountRelay }));
 vi.mock("@/runtime/host-runtime", () => ({
-  useHosts: () => [],
-  useHostRuntimeLastError: () => null,
+  useHosts: () => mocks.hosts,
+  useHostRuntimeLastError: (serverId: string) => mocks.lastErrors[serverId] ?? null,
 }));
 vi.mock("@/constants/layout", () => ({
   getIsElectronRuntime: () => true,
@@ -31,11 +35,11 @@ vi.mock("@/stores/panel-store", () => ({
   usePanelStore: (select: (state: { openDesktopAgentList: () => void }) => unknown) =>
     select({ openDesktopAgentList: mocks.openSidebar }),
 }));
-vi.mock("@/hooks/use-open-add-project", () => ({ useOpenAddProject: () => vi.fn() }));
+vi.mock("@/hooks/use-open-add-project", () => ({ useOpenAddProject: () => mocks.openPicker }));
 vi.mock("@/components/use-import-session", () => ({
   useImportSession: () => ({ open: vi.fn(), sheet: null }),
 }));
-vi.mock("@/hosts/host-chooser", () => ({ useHostChooser: () => vi.fn() }));
+vi.mock("@/hosts/host-chooser", () => ({ useHostChooser: () => mocks.chooseHost }));
 vi.mock("@/components/headers/menu-header", () => ({ MenuHeader: () => null }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("lucide-react-native", () => ({
@@ -50,6 +54,8 @@ vi.mock("lucide-react-native", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.accountRelay = true;
+  mocks.hosts = [];
+  mocks.lastErrors = {};
 });
 afterEach(cleanup);
 
@@ -81,4 +87,32 @@ it.each([
   expect([...dragRegions].some((region) => region.parentElement?.contains(button))).toBe(true);
   fireEvent.click(button);
   expect(mocks.openUrl).toHaveBeenCalledExactlyOnceWith(url);
+});
+
+it("opens the project picker from the add-project tile", () => {
+  const view = render(<OpenProjectScreen />);
+  fireEvent.click(view.getByTestId("open-project-submit"));
+  expect(mocks.openPicker).toHaveBeenCalledTimes(1);
+});
+
+it("opens the chosen host's provider settings", () => {
+  const view = render(<OpenProjectScreen />);
+  fireEvent.click(view.getByTestId("open-project-setup-providers"));
+  expect(mocks.chooseHost).toHaveBeenCalledTimes(1);
+  const [{ onChooseHost }] = mocks.chooseHost.mock.calls[0] as [
+    { onChooseHost: (serverId: string) => void },
+  ];
+  onChooseHost("host a");
+  expect(mocks.push).toHaveBeenCalledWith("/settings/hosts/host%20a/providers");
+});
+
+it("lists the last connection error of each host that has one", () => {
+  mocks.hosts = [
+    { serverId: "a", label: "Laptop" },
+    { serverId: "b", label: "Server" },
+  ];
+  mocks.lastErrors = { b: "connection refused" };
+  const view = render(<OpenProjectScreen />);
+  const alerts = view.getAllByRole("alert");
+  expect(alerts.map((alert) => alert.textContent)).toEqual(["Server: connection refused"]);
 });

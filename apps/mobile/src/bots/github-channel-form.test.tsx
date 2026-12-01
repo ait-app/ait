@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotChannel } from "@ait/protocol/bot/types";
 import { GithubChannelForm } from "./github-channel-form";
 
-const { botRequest, client, projects, uuid } = vi.hoisted(() => ({
+const { botRequest, client, projects, uuid, features, pickKey } = vi.hoisted(() => ({
   botRequest: vi.fn(),
   client: { connected: true },
   projects: { current: [] as unknown[] },
   uuid: { next: 0 },
+  features: { current: {} as Record<string, boolean> },
+  pickKey: vi.fn(),
 }));
+
+vi.mock("@/runtime/host-features", () => ({
+  useHostFeature: (_serverId: string, feature: string) => features.current[feature] ?? false,
+}));
+vi.mock("./github-private-key", () => ({ pickGithubPrivateKey: pickKey }));
 
 vi.mock("expo-crypto", () => ({
   randomUUID: () => {
@@ -25,7 +32,12 @@ vi.mock("@/runtime/host-runtime", () => ({
 vi.mock("@/hooks/use-projects", () => ({
   useProjects: () => ({ projects: projects.current }),
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options ? `${key} ${JSON.stringify(options)}` : key,
+  }),
+}));
 vi.mock("@/components/ui/select-field", () => ({
   SelectField: ({
     label,
@@ -192,6 +204,8 @@ function save() {
 
 beforeEach(() => {
   uuid.next = 0;
+  features.current = {};
+  pickKey.mockReset();
   client.connected = true;
   botRequest.mockReset();
   onDone.mockReset();
@@ -433,5 +447,162 @@ describe("GithubChannelForm", () => {
     expect(cancel.disabled).toBe(false);
     fireEvent.click(cancel);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
+const PEM =
+  "-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----";
+// The test input is a single-line <input>, which drops newlines; spaces still separate the PEM.
+const PASTED_PEM =
+  "-----BEGIN PRIVATE KEY----- MIIBVQIBADANBgkqhkiG9w0BAQEFAASC -----END PRIVATE KEY-----";
+
+describe("GithubChannelForm with GitHub App credential setup", () => {
+  beforeEach(() => {
+    features.current = { workspaceBotGithubCredentialSetup: true };
+  });
+
+  function fillAppDraft() {
+    type("github-client-id", "Iv1.abc123");
+    type("github-mention", "ait-review");
+    type(`github-repository-name-${FIRST_REPOSITORY_KEY}`, "acme/api");
+    fireEvent.change(allowedSendersInput(FIRST_REPOSITORY_KEY), { target: { value: "alice" } });
+  }
+
+  it("configures the app with an uploaded key and shows the issued webhook", async () => {
+    pickKey.mockResolvedValue({ name: "app.pem", pem: PEM });
+    botRequest.mockResolvedValue({
+      state: "created",
+      url: "https://hooks.example/github/app",
+      secret: "whsec-app",
+      channel: { config: { kind: "github", mention: "ait-app" } },
+    });
+    renderForm();
+    expect(screen.queryByTestId("github-installation-id")).toBeNull();
+    fillAppDraft();
+    fireEvent.click(screen.getByTestId("github-private-key-upload"));
+    expect(await screen.findByText("app.pem")).toBeTruthy();
+    save();
+
+    await screen.findByTestId("github-channel-issued");
+    expect(botRequest).toHaveBeenCalledWith(
+      "bot.channel.github.configure.request",
+      expect.objectContaining({
+        workspaceId: "workspace",
+        editing: false,
+        clientId: "Iv1.abc123",
+        privateKey: PEM,
+        mention: "ait-review",
+      }),
+    );
+    expect(screen.getByText("whsec-app")).toBeTruthy();
+    // The host's mention wins over the one typed into the form.
+    expect(
+      within(screen.getByTestId("github-channel-issued")).getByText(
+        'bots.githubChannel.triggerMention {"mention":"ait-app"}',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("falls back to the typed mention when the host returns no GitHub config", async () => {
+    botRequest.mockResolvedValue({ state: "created", url: "https://h/app", secret: "s" });
+    renderForm();
+    fillAppDraft();
+    fireEvent.click(screen.getByTestId("github-private-key-paste"));
+    type("github-private-key-pem", PASTED_PEM);
+    save();
+
+    await screen.findByTestId("github-channel-issued");
+    expect(botRequest.mock.calls[0]?.[1]).toMatchObject({ privateKey: PASTED_PEM });
+    expect(
+      within(screen.getByTestId("github-channel-issued")).getByText(
+        'bots.githubChannel.triggerMention {"mention":"ait-review"}',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("closes after updating an existing app channel", async () => {
+    botRequest.mockResolvedValue({ state: "updated" });
+    renderForm({ channel: existingChannel });
+    save();
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(botRequest).toHaveBeenCalledWith(
+      "bot.channel.github.configure.request",
+      expect.objectContaining({ editing: true, clientId: "42" }),
+    );
+  });
+
+  it("explains a failed setup with the host's reason or the disconnected message", async () => {
+    botRequest.mockResolvedValueOnce({ state: "rejected", reason: "installationMissing" });
+    renderForm({ channel: existingChannel });
+    save();
+    expect(
+      await screen.findByText("bots.githubChannel.setupErrors.installationMissing"),
+    ).toBeTruthy();
+
+    botRequest.mockResolvedValueOnce({ state: "created" });
+    save();
+    expect(await screen.findByText("bots.disconnected")).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["clientId", () => type("github-client-id", "not valid!")],
+    ["privateKey", () => undefined],
+  ])("shows the %s validation message for a new app", async (error, breakDraft) => {
+    renderForm();
+    fillAppDraft();
+    breakDraft();
+    save();
+
+    expect(await screen.findByText(`bots.githubChannel.validation.${error}`)).toBeTruthy();
+    expect(botRequest).not.toHaveBeenCalled();
+  });
+
+  it("reports an unreadable key file and lets the user clear an uploaded key", async () => {
+    pickKey.mockRejectedValueOnce(new Error("invalidPrivateKey"));
+    renderForm();
+    fireEvent.click(screen.getByTestId("github-private-key-upload"));
+    expect(await screen.findByText("bots.githubChannel.validation.privateKey")).toBeTruthy();
+
+    pickKey.mockResolvedValueOnce({ name: "app.pem", pem: PEM });
+    fireEvent.click(screen.getByTestId("github-private-key-upload"));
+    expect(await screen.findByText("app.pem")).toBeTruthy();
+    expect(screen.queryByText("bots.githubChannel.validation.privateKey")).toBeNull();
+
+    fireEvent.click(screen.getByText("bots.githubChannel.clearPrivateKey"));
+    expect(screen.queryByText("app.pem")).toBeNull();
+  });
+
+  it("keeps no key when the picker is cancelled", async () => {
+    pickKey.mockResolvedValueOnce(null);
+    renderForm();
+    fireEvent.click(screen.getByTestId("github-private-key-upload"));
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLButtonElement>("github-private-key-upload").disabled).toBe(
+        false,
+      ),
+    );
+    expect(screen.queryByText("bots.githubChannel.clearPrivateKey")).toBeNull();
+  });
+
+  it("clears a save error when the pasted key changes", async () => {
+    renderForm();
+    fillAppDraft();
+    fireEvent.click(screen.getByTestId("github-private-key-paste"));
+    save();
+    expect(await screen.findByText("bots.githubChannel.validation.privateKey")).toBeTruthy();
+
+    type("github-private-key-pem", PASTED_PEM);
+    expect(screen.queryByText("bots.githubChannel.validation.privateKey")).toBeNull();
+  });
+
+  it("hides the mention field when the host discovers the app slug", () => {
+    features.current = {
+      workspaceBotGithubCredentialSetup: true,
+      workspaceBotGithubSlugDiscovery: true,
+    };
+    renderForm();
+    expect(screen.queryByTestId("github-mention")).toBeNull();
   });
 });

@@ -1,20 +1,26 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotView } from "@ait/protocol/bot/types";
 import { BotSettings } from "./bot-settings";
 import { botKeys } from "./queries";
 
-const { botRequest, canManage, confirmDialog, supported, notifications } = vi.hoisted(() => ({
-  supported: { current: true },
-  notifications: { current: true },
-  botRequest: vi.fn(),
-  canManage: vi.fn(() => true),
-  confirmDialog: vi.fn(async (_options: unknown) => true),
+const { botRequest, canManage, confirmDialog, supported, notifications, client, closeTab } =
+  vi.hoisted(() => ({
+    client: { connected: true },
+    closeTab: vi.fn(),
+    supported: { current: true },
+    notifications: { current: true },
+    botRequest: vi.fn(),
+    canManage: vi.fn(() => true),
+    confirmDialog: vi.fn(async (_options: unknown) => true),
+  }));
+vi.mock("@/runtime/host-runtime", () => ({
+  useHostRuntimeClient: () => (client.connected ? { botRequest } : null),
 }));
-vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeClient: () => ({ botRequest }) }));
+vi.mock("./session-tab", () => ({ closeBotSessionTab: closeTab }));
 vi.mock("@/hosts/background-task-access", () => ({ canManageBackgroundTasks: canManage }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("./styles", () => ({ botStyles: {} }));
@@ -163,6 +169,8 @@ beforeEach(() => {
     throw new Error(`unexpected ${method}`);
   });
   canManage.mockReturnValue(true);
+  client.connected = true;
+  closeTab.mockClear();
   supported.current = true;
   notifications.current = true;
   confirmDialog.mockClear();
@@ -517,5 +525,87 @@ describe("BotSettings notifications", () => {
     renderSettings({ ...withWakeScope, wakeScope: "all" });
     expect(await screen.findByText("bots.notifications.empty")).toBeTruthy();
     expect(screen.getByTestId("bot-wake-scope")).toHaveProperty("disabled", true);
+  });
+});
+
+describe("BotSettings memory and removal edge cases", () => {
+  it("refuses memory larger than the host limit without sending it", async () => {
+    renderSettings();
+    fireEvent.change(await screen.findByTestId("bot-memory"), {
+      target: { value: "x".repeat(32 * 1024 + 1) },
+    });
+    fireEvent.click(screen.getByTestId("bot-memory-save"));
+    expect(await screen.findByText("bots.memoryTooLong")).toBeTruthy();
+    expect(botRequest).not.toHaveBeenCalledWith("bot.memory.update.request", expect.anything());
+  });
+
+  it("shows a memory save failure that is not a conflict as is", async () => {
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
+      if (method === "bot.memory.update.request") throw new Error("host unreachable");
+      throw new Error(`unexpected ${method}`);
+    });
+    renderSettings();
+    fireEvent.change(await screen.findByTestId("bot-memory"), { target: { value: "new" } });
+    fireEvent.click(screen.getByTestId("bot-memory-save"));
+    expect(await screen.findByText("host unreachable")).toBeTruthy();
+    expect(botRequest).not.toHaveBeenCalledWith("bot.get.request", expect.anything());
+  });
+
+  it("reloads memory from the host and replaces the draft", async () => {
+    let revision = 1;
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.memory.get.request") {
+        return { text: revision === 1 ? "memo" : "fresh", revision: `r${revision}` };
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+    renderSettings();
+    fireEvent.change(await screen.findByTestId("bot-memory"), { target: { value: "local edit" } });
+    revision = 2;
+    const memoryActions = screen.getByTestId("bot-memory-save").parentElement;
+    if (!memoryActions) throw new Error("memory actions not rendered");
+    fireEvent.click(within(memoryActions).getByText("bots.reload"));
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLTextAreaElement>("bot-memory").value).toBe("fresh"),
+    );
+    expect(screen.getByTestId("bot-memory-save")).toHaveProperty("disabled", true);
+  });
+
+  it("closes the tabs of the sessions a removed Bot published", async () => {
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
+      if (method === "bot.conversation.list.request") {
+        return {
+          conversations: [{ sessionAgentId: "session-1" }, { sessionAgentId: null }],
+        };
+      }
+      if (method === "bot.remove.request") return { bot: { ...bot, state: { kind: "retired" } } };
+      throw new Error(`unexpected ${method}`);
+    });
+    renderSettings();
+    fireEvent.click(screen.getByText("bots.remove"));
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledTimes(1));
+    expect(closeTab).toHaveBeenCalledTimes(1);
+    expect(closeTab).toHaveBeenCalledWith("host", "workspace", "session-1");
+  });
+
+  it("reports a disconnected host for every Bot action", async () => {
+    client.connected = false;
+    renderSettings(withPermissions);
+    expect(screen.queryByTestId("bot-memory")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("bot-provider"), { target: { value: "claude" } });
+    fireEvent.click(screen.getByTestId("bot-settings-save"));
+    fireEvent.click(screen.getByTestId("bot-group-schedules"));
+    fireEvent.click(screen.getByTestId("bot-permissions-save"));
+    fireEvent.click(screen.getByText("bots.pause"));
+    fireEvent.click(screen.getByText("bots.remove"));
+
+    await waitFor(() =>
+      expect(screen.getAllByText("bots.disconnected").length).toBeGreaterThanOrEqual(4),
+    );
+    expect(botRequest).not.toHaveBeenCalled();
+    expect(onRemoved).not.toHaveBeenCalled();
   });
 });

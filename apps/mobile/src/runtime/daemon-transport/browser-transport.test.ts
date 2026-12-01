@@ -139,3 +139,53 @@ describe("Rust browser transport", () => {
     transport.close();
   });
 });
+
+describe("Rust browser transport observers", () => {
+  it("forwards socket errors and stops notifying removed observers", async () => {
+    const fixture = setup();
+    const opened = vi.fn();
+    const closed = vi.fn();
+    const received = vi.fn();
+    const removedError = vi.fn();
+    const stops = [
+      fixture.transport.onError(removedError),
+      fixture.transport.onOpen(opened),
+      fixture.transport.onClose(closed),
+      fixture.transport.onMessage(received),
+    ];
+    await vi.waitFor(() => expect(fixture.connect).toHaveBeenCalledOnce());
+    const failure = new Error("socket reset");
+    fixture.events.get("error")!(failure);
+    expect(fixture.error).toHaveBeenCalledWith(failure);
+    expect(removedError).toHaveBeenCalledWith(failure);
+
+    for (const stop of stops) stop();
+    fixture.events.get("error")!(new Error("again"));
+    expect(removedError).toHaveBeenCalledTimes(1);
+    fixture.events.get("open")!();
+    fixture.events.get("close")!({ code: 1000 });
+    fixture.events.get("message")!("late", false);
+    expect(opened).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    expect(received).not.toHaveBeenCalled();
+  });
+
+  it("stays silent about a failed ticket exchange after it was closed", async () => {
+    let fail!: (error: Error) => void;
+    const fixture = setup(
+      vi.fn(
+        () =>
+          new Promise<Response>((_resolve, reject) => {
+            fail = reject;
+          }),
+      ),
+    );
+    await vi.waitFor(() => expect(fixture.fetcher).toHaveBeenCalledOnce());
+    fixture.transport.close();
+    fail(new Error("aborted"));
+    // Let the rejected exchange settle through start()'s catch.
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    expect(fixture.error).not.toHaveBeenCalled();
+    expect(fixture.connect).not.toHaveBeenCalled();
+  });
+});

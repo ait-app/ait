@@ -532,6 +532,77 @@ describe("server data push router", () => {
     unmount();
   });
 
+  it.each([
+    ["a non-boolean enabled flag", { domain: "workspaceTerminals", enabled: "yes", cwd: "/repo" }],
+    ["an unknown domain", { domain: "files", enabled: true, cwd: "/repo" }],
+    [
+      "a terminal route with a numeric workspace",
+      { domain: "workspaceTerminals", enabled: true, cwd: "/repo", workspaceId: 7 },
+    ],
+    [
+      "a diff route without a subscription id",
+      { domain: "checkoutDiff", enabled: true, cwd: "/repo", compare: { mode: "uncommitted" } },
+    ],
+    [
+      "a diff route without a comparison",
+      {
+        domain: "checkoutDiff",
+        enabled: true,
+        cwd: "/repo",
+        subscriptionId: "s",
+        compare: "uncommitted",
+      },
+    ],
+    [
+      "a diff route with an unknown mode",
+      {
+        domain: "checkoutDiff",
+        enabled: true,
+        cwd: "/repo",
+        subscriptionId: "s",
+        compare: { mode: "staged" },
+      },
+    ],
+    [
+      "a diff route with a numeric base ref",
+      {
+        domain: "checkoutDiff",
+        enabled: true,
+        cwd: "/repo",
+        subscriptionId: "s",
+        compare: { mode: "base", baseRef: 1 },
+      },
+    ],
+    [
+      "a diff route with a textual whitespace flag",
+      {
+        domain: "checkoutDiff",
+        enabled: true,
+        cwd: "/repo",
+        subscriptionId: "s",
+        compare: { mode: "uncommitted", ignoreWhitespace: "no" },
+      },
+    ],
+  ])("ignores query metadata with %s", (_label, route) => {
+    const queryClient = new QueryClient();
+    const fake = createFakeClient();
+    const serverId = "server-1";
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["malformed-route", serverId],
+      queryFn: skipToken,
+      enabled: true,
+      meta: { serverData: { serverId, ...route } },
+    });
+    const unsubscribeObserver = observer.subscribe(() => undefined);
+    const unmount = mountServerDataPushRouter({ client: fake.client, queryClient, serverId });
+
+    expect(fake.subscribeTerminalCalls).toEqual([]);
+    expect(fake.subscribeCheckoutDiffCalls).toEqual([]);
+
+    unsubscribeObserver();
+    unmount();
+  });
+
   it("keeps stable handles while invalidating caches after reconnect", () => {
     const queryClient = new QueryClient();
     const fake = createFakeClient();

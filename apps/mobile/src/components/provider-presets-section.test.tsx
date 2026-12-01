@@ -1058,3 +1058,164 @@ it("reports catalog and native store failures during an explicit settings refres
     refreshProviderPresetSettings(queryClient, { serverId: "host-a", provider: "omp" }),
   ).rejects.toThrow("Native store unavailable");
 });
+
+function ompFallbackFeatures() {
+  return {
+    features: [
+      {
+        type: "select",
+        id: "modelRole.default",
+        label: "Default model (default)",
+        value: "native",
+        options: [
+          { id: "native", label: "Use OMP setting", metadata: { supportsFallbacks: true } },
+          {
+            id: "openai-codex/gpt-6-astra",
+            label: "gpt-6-astra",
+            metadata: { provider: "openai-codex", modelId: "gpt-6-astra", efforts: ["high"] },
+          },
+          {
+            id: "tokencake-2/deepseek-v4",
+            label: "deepseek-v4",
+            metadata: { provider: "tokencake-2", modelId: "deepseek-v4", efforts: ["low"] },
+          },
+          {
+            id: "tokencake-2/glm-5",
+            label: "glm-5",
+            metadata: { provider: "tokencake-2", modelId: "glm-5", efforts: ["low"] },
+          },
+        ],
+      },
+      {
+        type: "select",
+        id: "modelRole.advisor",
+        label: "Advisor",
+        value: "native",
+        options: [
+          { id: "native", label: "Native", metadata: { supportsFallbacks: true } },
+          { id: "tokencake-2/deepseek-v4", label: "deepseek-v4" },
+        ],
+      },
+    ],
+  };
+}
+
+it("reorders, replaces and removes fallbacks, and drops a removed role's chain", async () => {
+  await ready(descriptor({ backend: "native" }), []);
+  client.listProviderFeatures.mockResolvedValue(ompFallbackFeatures());
+  client.saveProviderPreset.mockResolvedValue({ saved: "chain" });
+  renderSection(
+    <ProviderPresetsSection
+      provider="omp"
+      serverId="host-a"
+      models={[{ provider: "omp", id: "gpt-6-astra", label: "gpt-6-astra" }]}
+    />,
+  );
+  fireEvent.click(await screen.findByTestId("provider-presets-empty-create"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "chain" } });
+  fireEvent.change(screen.getByTestId("provider-preset-model-options"), {
+    target: { value: "gpt-6-astra" },
+  });
+  const addFallback = (value: string) =>
+    fireEvent.change(screen.getByTestId("preset-add-fallback-default"), { target: { value } });
+  addFallback("tokencake-2/deepseek-v4");
+  addFallback("openai-codex/gpt-6-astra");
+  addFallback("openai-codex/*");
+
+  // Move the first down, replace the (now) first model, then drop the last.
+  fireEvent.click(screen.getByTestId("preset-fallback-down-default-0"));
+  fireEvent.change(screen.getByTestId("preset-fallback-model-default-0"), {
+    target: { value: "tokencake-2/glm-5" },
+  });
+  fireEvent.click(screen.getByTestId("preset-fallback-remove-default-2"));
+  // The last row cannot move down, the first cannot move up.
+  fireEvent.click(screen.getByTestId("preset-fallback-down-default-1"));
+  fireEvent.click(screen.getByTestId("preset-fallback-up-default-0"));
+
+  // An advisor role with its own chain; removing the role removes the chain with it.
+  fireEvent.change(screen.getByTestId("provider-preset-add-role"), {
+    target: { value: "modelRole.advisor" },
+  });
+  fireEvent.change(screen.getByTestId("preset-add-fallback-advisor"), {
+    target: { value: "tokencake-2/deepseek-v4" },
+  });
+  fireEvent.click(screen.getByTestId(/^preset-role-remove-/));
+  expect(screen.queryByTestId("preset-fallbacks-advisor")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("provider-preset-save"));
+  await waitFor(() =>
+    expect(client.saveProviderPreset).toHaveBeenCalledWith(
+      "omp",
+      {
+        name: "chain",
+        model: "gpt-6-astra",
+        featureValues: {
+          "modelFallback.default": ["tokencake-2/glm-5", "tokencake-2/deepseek-v4"],
+        },
+      },
+      undefined,
+      {},
+    ),
+  );
+});
+
+it("forgets a role's chain once its last fallback is removed", async () => {
+  await ready(descriptor({ backend: "native" }), []);
+  client.listProviderFeatures.mockResolvedValue(ompFallbackFeatures());
+  client.saveProviderPreset.mockResolvedValue({ saved: "plain" });
+  renderSection(
+    <ProviderPresetsSection
+      provider="omp"
+      serverId="host-a"
+      models={[{ provider: "omp", id: "gpt-6-astra", label: "gpt-6-astra" }]}
+    />,
+  );
+  fireEvent.click(await screen.findByTestId("provider-presets-empty-create"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "plain" } });
+  fireEvent.change(screen.getByTestId("provider-preset-model-options"), {
+    target: { value: "gpt-6-astra" },
+  });
+  fireEvent.change(screen.getByTestId("preset-add-fallback-default"), {
+    target: { value: "openai-codex/*" },
+  });
+  expect(screen.queryByTestId("preset-fallback-up-default-0")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("preset-fallback-remove-default-0"));
+  fireEvent.click(screen.getByTestId("provider-preset-save"));
+
+  await waitFor(() =>
+    expect(client.saveProviderPreset).toHaveBeenCalledWith(
+      "omp",
+      { name: "plain", model: "gpt-6-astra", featureValues: {} },
+      undefined,
+      {},
+    ),
+  );
+});
+
+it("closes the editor without saving", async () => {
+  await ready(descriptor(), [preset("team")]);
+  renderSection(<ProviderPresetsSection provider="claude" serverId="host-a" />);
+  await screen.findByText("team");
+  fireEvent.click(screen.getByLabelText("settings.providers.presets.edit"));
+
+  fireEvent.click(screen.getByText("common.actions.cancel"));
+
+  expect(screen.queryByTestId("provider-preset-save")).toBeNull();
+  expect(client.saveProviderPreset).not.toHaveBeenCalled();
+});
+
+it("shows a delete the host threw, and lets the user try again", async () => {
+  await ready(descriptor(), [preset("team")]);
+  client.deleteProviderPreset.mockRejectedValueOnce(new Error("Host went away"));
+  renderSection(<ProviderPresetsSection provider="claude" serverId="host-a" />);
+  await screen.findByText("team");
+
+  fireEvent.click(screen.getByLabelText("settings.providers.presets.remove"));
+  fireEvent.click(screen.getByTestId("provider-preset-confirm-delete"));
+
+  await screen.findByText(/Host went away/);
+  expect((screen.getByTestId("provider-preset-confirm-delete") as HTMLButtonElement).disabled).toBe(
+    false,
+  );
+});

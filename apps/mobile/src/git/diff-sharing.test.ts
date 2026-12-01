@@ -146,3 +146,41 @@ describe("diff sharing", () => {
     expect(shareCommitFileDiff({ file: null }, previous)).toBe(previous);
   });
 });
+
+describe("diff file retention edges", () => {
+  const hunk = file.hunks[0]!;
+
+  it("keeps the previous list when given the same list or the same file objects", () => {
+    const previous = [file];
+
+    expect(retainDiffFiles(previous, previous)).toBe(previous);
+    expect(retainDiffFiles(previous, [file])).toBe(previous);
+  });
+
+  it("keeps the previous file when a copy shares its hunks or lines", () => {
+    const previous = [file];
+
+    expect(retainDiffFiles(previous, [{ ...file }])).toBe(previous);
+    expect(
+      retainDiffFiles(previous, [{ ...file, hunks: [{ ...hunk, lines: [...hunk.lines] }] }]),
+    ).toBe(previous);
+    expect(
+      retainDiffFiles(previous, [
+        { ...file, hunks: [{ ...hunk, lines: hunk.lines.map((line) => ({ ...line })) }] },
+      ]),
+    ).toBe(previous);
+  });
+
+  it("replaces a file whose line text changed", () => {
+    const previous = [file];
+    const changed: ParsedDiffFile = {
+      ...file,
+      hunks: [{ ...hunk, lines: [{ ...hunk.lines[0]!, content: "const b" }] }],
+    };
+
+    const retained = retainDiffFiles(previous, [changed]);
+
+    expect(retained).not.toBe(previous);
+    expect(retained[0]).toBe(changed);
+  });
+});

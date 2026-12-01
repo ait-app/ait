@@ -699,6 +699,25 @@ describe("creating entries", () => {
     );
   });
 
+  it("creates a folder inside the folder whose menu was used", async () => {
+    renderPane();
+    await settle();
+    fireEvent.click(menuItem("src", "new-folder"));
+    await waitFor(() => expect(rowNames()).toContain("index.ts"));
+    mocks.createEntry.mockResolvedValue({ success: true, path: "src/lib" } as EntryOpResult);
+
+    typeName("lib");
+    fireEvent.keyDown(nameInput(), { key: "Enter" });
+
+    await waitFor(() =>
+      expect(mocks.createEntry).toHaveBeenCalledWith({
+        parentPath: "src",
+        name: "lib",
+        kind: "directory",
+      }),
+    );
+  });
+
   it("cancels the draft on Escape or an empty name without calling the host", async () => {
     renderPane();
     await settle();

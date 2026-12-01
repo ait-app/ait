@@ -107,3 +107,37 @@ describe("formatCaughtValue", () => {
     expect(formatCaughtValue(value)).toBe('{\n  "label": "loop",\n  "self": "[Circular]"\n}');
   });
 });
+
+describe("formatCaughtValue edge cases", () => {
+  it("leaves out a missing stack and shows a non-text message as data", () => {
+    const error = new Error("boom");
+    Object.defineProperty(error, "stack", { value: undefined });
+    Object.defineProperty(error, "message", { value: { code: 7 } });
+
+    const details = formatCaughtValue(error);
+
+    expect(details).not.toContain("Stack:");
+    expect(details).toContain('"code": 7');
+  });
+
+  it("writes big integers inside a thrown object as digits", () => {
+    expect(formatCaughtValue({ size: 12n })).toContain('"size": "12"');
+  });
+
+  it("falls back to plain text for a value JSON cannot hold", () => {
+    expect(formatCaughtValue(() => 1)).toBe("() => 1");
+  });
+
+  it("shows only the value when the formatting failure itself cannot be printed", () => {
+    const error = new Error("boom");
+    Object.defineProperty(error, "name", {
+      get() {
+        // A thrown value with no prototype cannot even be turned into text.
+        throw Object.create(null);
+      },
+    });
+    error.toString = () => "odd error";
+
+    expect(formatCaughtValue(error)).toBe("odd error");
+  });
+});

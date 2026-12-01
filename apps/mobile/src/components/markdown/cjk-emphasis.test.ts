@@ -33,6 +33,22 @@ const FIXED = [
   ["说明\n| **名称：**说明 |\n| --- |", "说明\n| **名称**：说明 |\n| --- |"],
   ["[**链接。**文字](https://x.com/a。**b)", "[**链接**。文字](https://x.com/a。**b)"],
   ["见 `**代码。**中` 后，**说明。**内容", "见 `**代码。**中` 后，**说明**。内容"],
+  // An HTML block is left alone; the paragraph after it is adapted.
+  [
+    "<div>\n**价格。**中\n</div>\n\n**说明。**内容",
+    "<div>\n**价格。**中\n</div>\n\n**说明**。内容",
+  ],
+  // A link reference definition ends its block.
+  ["[a]: https://x.com\n**说明。**内容", "[a]: https://x.com\n**说明**。内容"],
+  [
+    "[**链接。**文字][ref]\n\n[ref]: https://x.com",
+    "[**链接**。文字][ref]\n\n[ref]: https://x.com",
+  ],
+  ["[**链接。**文字](https://x.com/a\\)b)后", "[**链接**。文字](https://x.com/a\\)b)后"],
+  ["[甲]**乙。**丙", "[甲]**乙**。丙"],
+  ["**甲 [乙]。**丙", "**甲 [乙]**。丙"],
+  // A Unicode space before the opener keeps it left-flanking.
+  ["价格\u2003**“固定”**只有", "价格\u2003**“固定**”只有"],
 ] as const;
 
 const UNCHANGED = [
@@ -72,6 +88,11 @@ const UNCHANGED = [
   "**",
   "流式**",
   "```\n未结束的 **代码。**中",
+  // A Unicode space after the closer already lets it close.
+  "**价格。**\u2003中",
+  // A link still streaming in leaves its brackets unresolved.
+  "[**链接。**文字][ref",
+  "[**链接。**文字](https://x.com",
 ];
 
 async function strongTexts(markdown: string): Promise<string[]> {

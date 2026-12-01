@@ -173,3 +173,52 @@ describe("opening beside", () => {
     expect(paneIdHolding(besideTabId)).toBe("main");
   });
 });
+
+describe("opening without a workspace or layout", () => {
+  const preview = {
+    serverId: "server-1",
+    workspaceId: "workspace-1",
+    explorerSidebarPaneId: null,
+    lastMainPaneId: null,
+    target: { kind: "file", path: "src/preview.ts" } as const,
+    source: "explorerFiles" as const,
+    preferences: DEFAULT_APP_SETTINGS.openInSidePane,
+  };
+
+  it("opens nothing without a workspace", () => {
+    const target = { kind: "file", path: "src/a.ts" } as const;
+
+    expect(openPreferredWorkspacePreview({ ...preview, workspaceKey: null })).toBeNull();
+    expect(
+      openPreferredWorkspaceTarget({
+        workspaceKey: null,
+        target,
+        source: "subagents",
+        preferences: DEFAULT_APP_SETTINGS.openInSidePane,
+      }),
+    ).toBeNull();
+    expect(openWorkspaceTargetBeside({ workspaceKey: null, target })).toBeNull();
+    expect(useWorkspaceLayoutStore.getState().layoutByWorkspace).toEqual({});
+  });
+
+  it("waits for a workspace layout before placing a preview", () => {
+    expect(openPreferredWorkspacePreview({ ...preview, workspaceKey: WORKSPACE_KEY })).toBeNull();
+  });
+
+  it("previews in the default pane when the last main pane is gone", () => {
+    useWorkspaceLayoutStore.getState().openTab({
+      workspaceKey: WORKSPACE_KEY,
+      target: { kind: "agent", agentId: "agent-1" },
+      intent: "reveal",
+    });
+
+    const tabId = openPreferredWorkspacePreview({
+      ...preview,
+      workspaceKey: WORKSPACE_KEY,
+      lastMainPaneId: "closed-pane",
+    });
+
+    const root = useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY].root;
+    expect(findPaneById(root, "main")?.tabIds).toContain(tabId);
+  });
+});

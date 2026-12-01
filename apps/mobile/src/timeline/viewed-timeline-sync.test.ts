@@ -1310,3 +1310,171 @@ test("disposing a view releases its pending observation before bootstrap complet
   await Promise.resolve();
   world.expectNoPendingFetch();
 });
+
+function createSyncWithPorts(overrides: Partial<ViewedTimelineSyncPorts>) {
+  const errors: unknown[] = [];
+  const fetches: string[] = [];
+  const sync = createViewedTimelineSync({
+    prepare: async () => undefined,
+    replaceDemandedAgentIds: () => undefined,
+    observe: () => ({ ready: Promise.resolve(), release: async () => undefined }),
+    readCursor: () => undefined,
+    fetchPage: async (agentId) => {
+      fetches.push(agentId);
+      return { hasNewer: false, endCursor: null };
+    },
+    fetchLatestTail: async () => ({ hasNewer: false, endCursor: null }),
+    onCatchUpEnded: () => undefined,
+    reportError: (error) => errors.push(error),
+    schedule: () => () => undefined,
+    ...overrides,
+  });
+  return { sync, errors, fetches };
+}
+
+test("notifies subscribers of status changes and exposes the error until they unsubscribe", async () => {
+  const world = new TimelineWorld();
+  const listener = vi.fn();
+  const unsubscribe = world.sync.subscribe(listener);
+  world.sync.setConnected(true);
+  world.sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+  expect(listener).toHaveBeenCalled();
+  (await world.nextMembership()).succeed();
+  (await world.nextFetch("agent-a")).fail("timeline unavailable");
+  await world.nextRetry();
+
+  expect(world.sync.getAgentTimelineError("agent-a")).toBe("timeline unavailable");
+  expect(world.sync.getAgentTimelineError("agent-b")).toBeNull();
+  unsubscribe();
+  listener.mockClear();
+  world.sync.retryVisibleAgentTimeline("agent-a");
+  expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("retrying");
+  expect(listener).not.toHaveBeenCalled();
+  (await world.nextFetch("agent-a")).respond({ hasNewer: false });
+  world.sync.dispose();
+});
+
+test("a catch-up retry timer from an earlier failure does nothing after a manual retry", async () => {
+  const world = new TimelineWorld();
+  world.sync.setConnected(true);
+  world.sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+  (await world.nextMembership()).succeed();
+  (await world.nextFetch("agent-a")).fail("timeline unavailable");
+  const staleRetry = await world.nextRetry();
+  world.sync.retryVisibleAgentTimeline("agent-a");
+  const manual = await world.nextFetch("agent-a");
+
+  staleRetry();
+
+  world.expectNoPendingFetch();
+  manual.respond({ hasNewer: false });
+  await vi.waitFor(() => expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("ready"));
+  world.sync.dispose();
+});
+
+test("manual retry ignores hidden chats and chats that have not failed", async () => {
+  const world = new TimelineWorld();
+  world.sync.setConnected(true);
+  world.sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+  (await world.nextMembership()).succeed();
+  const pending = await world.nextFetch("agent-a");
+
+  world.sync.retryVisibleAgentTimeline("agent-z");
+  world.sync.retryVisibleAgentTimeline("agent-a");
+
+  expect(world.sync.getAgentTimelineStatus("agent-z")).toBe("pending");
+  expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("pending");
+  world.expectNoPendingFetch();
+  pending.respond({ hasNewer: false });
+  world.sync.dispose();
+});
+
+test("a manual retry resubscribes at once after a membership failure and disconnect resets it", async () => {
+  const world = new TimelineWorld();
+  world.sync.setConnected(true);
+  world.sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+  (await world.nextMembership()).fail("subscription unavailable");
+  await world.nextRetry();
+  expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("error");
+
+  world.sync.retryVisibleAgentTimeline("agent-a");
+  expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("retrying");
+  const retried = await world.nextMembership();
+  expect(retried.agentIds).toEqual(["agent-a"]);
+
+  world.sync.setConnected(false);
+  expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("pending");
+  world.sync.dispose();
+});
+
+test("gap recovery ignores chats that are not open", async () => {
+  const world = new TimelineWorld();
+  world.sync.setConnected(true);
+
+  world.sync.recoverGap("agent-z", { epoch: "epoch-1", endSeq: 4 });
+
+  world.expectNoPendingMembership();
+  world.expectNoPendingFetch();
+  world.sync.dispose();
+});
+
+test("gap recovery requested while disconnected resumes after the gap on reconnect", async () => {
+  const world = new TimelineWorld();
+  world.sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+  await world.nextCacheRequest();
+
+  world.sync.recoverGap("agent-a", { epoch: "epoch-1", endSeq: 4 });
+  world.sync.setConnected(true);
+  (await world.nextMembership()).succeed();
+
+  const fetch = await world.nextFetch("agent-a");
+  expect(fetch.request).toMatchObject({ direction: "after", cursor: { epoch: "epoch-1", seq: 4 } });
+  fetch.respond({ hasNewer: false });
+  await vi.waitFor(() => expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("ready"));
+  world.sync.dispose();
+});
+
+test("gap recovery for a chat whose cache is still loading waits for the cache", async () => {
+  const world = new TimelineWorld();
+  world.cacheGate = deferred<void>();
+  world.sync.setConnected(true);
+  world.sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+  (await world.nextMembership()).succeed();
+  await world.nextCacheRequest();
+
+  world.sync.recoverGap("agent-a", { epoch: "epoch-1", endSeq: 9 });
+  expect(world.pendingFetchCount).toBe(0);
+  world.cacheGate.resolve();
+
+  const fetch = await world.nextFetch("agent-a");
+  expect(fetch.request).toMatchObject({ direction: "after", cursor: { epoch: "epoch-1", seq: 9 } });
+  fetch.respond({ hasNewer: false });
+  world.sync.dispose();
+});
+
+test("rejects a page that claims newer rows without an end cursor", async () => {
+  const { sync, errors } = createSyncWithPorts({
+    fetchPage: async () => ({ hasNewer: true, endCursor: null }),
+  });
+  sync.setConnected(true);
+  sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+
+  await vi.waitFor(() => expect(sync.getAgentTimelineStatus("agent-a")).toBe("error"));
+  expect(String(errors[0])).toContain("hasNewer without an end cursor");
+  sync.dispose();
+});
+
+test("reports a failed cache preparation and still catches up from the network", async () => {
+  const { sync, errors, fetches } = createSyncWithPorts({
+    prepare: async () => {
+      throw new Error("cache unreadable");
+    },
+  });
+  sync.setConnected(true);
+  sync.replaceVisibleAgentIds("workspace", ["agent-a"]);
+
+  await vi.waitFor(() => expect(sync.getAgentTimelineStatus("agent-a")).toBe("ready"));
+  expect(errors).toEqual([new Error("cache unreadable")]);
+  expect(fetches).toEqual(["agent-a"]);
+  sync.dispose();
+});

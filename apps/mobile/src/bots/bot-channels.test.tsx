@@ -16,6 +16,7 @@ const {
   scanSetup,
   imessageSetup,
   webhookSetup,
+  githubSetup,
   setClipboard,
   electron,
   openExternalUrl,
@@ -28,6 +29,7 @@ const {
   scanSetup: { current: false },
   imessageSetup: { current: false },
   webhookSetup: { current: false },
+  githubSetup: { current: false },
   setClipboard: vi.fn(async (_text: string) => true),
   electron: { current: false },
   botRequest: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock("@/stores/session-store", () => ({
               workspaceBotQqSetup: scanSetup.current,
               workspaceBotImessageSetup: imessageSetup.current,
               workspaceBotWebhookSetup: webhookSetup.current,
+              workspaceBotGithubSetup: githubSetup.current,
             },
           },
         },
@@ -72,6 +75,7 @@ vi.mock("./loading", () => ({ BotLoadingSpinner: () => null }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: setClipboard }));
 vi.mock("expo-crypto", () => ({ randomUUID }));
+vi.mock("@/hooks/use-projects", () => ({ useProjects: () => ({ projects: [] }) }));
 vi.mock("@/components/ui/select-field", () => ({
   SelectField: ({
     value,
@@ -219,6 +223,7 @@ beforeEach(() => {
   telegramSetup.current = false;
   imessageSetup.current = false;
   webhookSetup.current = false;
+  githubSetup.current = false;
   setClipboard.mockClear();
   electron.current = false;
   openExternalUrl.mockClear();
@@ -1317,4 +1322,140 @@ it("dims disabled reception dropdown triggers while the Bot is paused", async ()
   const trigger = await screen.findByTestId(`bot-chat-policy-${ID_C}-oc_paused-trigger`);
   expect(trigger.getAttribute("aria-disabled")).toBe("true");
   expect(getComputedStyle(trigger.firstElementChild!).opacity).toBe("0.5");
+});
+
+describe("BotChannels edge cases", () => {
+  function respondWith(overrides: (method: string, params: Record<string, unknown>) => unknown) {
+    const base = botRequest.getMockImplementation();
+    botRequest.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      const result = await overrides(method, params);
+      return result === undefined ? base?.(method, params) : result;
+    });
+  }
+
+  it("shows the connection error a channel reports", async () => {
+    respondWith((method, params) =>
+      method === "bot.channel.status.request" && params.channelId === ID_B
+        ? { connection: { error: "token revoked", state: "failed" } }
+        : undefined,
+    );
+    renderChannels();
+    expect(await screen.findByText("token revoked")).toBeTruthy();
+  });
+
+  it("keeps a channel when the delete confirmation is declined", async () => {
+    confirmDialog.mockResolvedValueOnce(false);
+    renderChannels();
+    fireEvent.click(await screen.findByTestId(`bot-channel-delete-${ID_B}`));
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
+    expect(botRequest).not.toHaveBeenCalledWith("bot.channel.delete.request", expect.anything());
+  });
+
+  it("reloads the channel list after a failed load", async () => {
+    let failures = 1;
+    respondWith((method) => {
+      if (method === "bot.channel.list.request" && failures > 0) {
+        failures -= 1;
+        throw new Error("list unavailable");
+      }
+      return undefined;
+    });
+    renderChannels();
+    expect(await screen.findByText("list unavailable")).toBeTruthy();
+    fireEvent.click(screen.getByText("bots.reload"));
+    expect(await screen.findByTestId(`bot-channel-${ID_B}`)).toBeTruthy();
+    expect(screen.queryByText("list unavailable")).toBeNull();
+  });
+
+  it("sends the group choice with a new Telegram channel", async () => {
+    renderChannels();
+    fireEvent.click(await screen.findByText("bots.addChannel"));
+    typeInto("bots.tokenRef", "env:AIT_SERVER_CREDENTIAL_TELEGRAM");
+    fireEvent.click(screen.getByTestId("bot-channel-allow-groups"));
+    fireEvent.click(submitButton());
+    await waitFor(() =>
+      expect(botRequest).toHaveBeenCalledWith(
+        "bot.channel.create.request",
+        expect.objectContaining({ config: expect.objectContaining({ allowGroups: true }) }),
+      ),
+    );
+  });
+
+  it("returns from manual QQ entry to scanning", async () => {
+    scanSetup.current = true;
+    try {
+      renderChannels();
+      fireEvent.click(await screen.findByText("bots.addChannel"));
+      fireEvent.change(await screen.findByTestId("bot-channel-type"), {
+        target: { value: "qq" },
+      });
+      fireEvent.click(await screen.findByTestId("bot-scan-manual"));
+      fireEvent.click(await screen.findByTestId("bot-qq-scan-instead"));
+      expect(await screen.findByTestId("bot-scan-start")).toBeTruthy();
+      expect(screen.queryByTestId("bot-qq-manual")).toBeNull();
+    } finally {
+      scanSetup.current = false;
+    }
+  });
+
+  it("returns from the manual Feishu guide to scanning", async () => {
+    feishuSetup.current = true;
+    renderChannels();
+    fireEvent.click(await screen.findByText("bots.addChannel"));
+    fireEvent.click(await screen.findByTestId("bot-feishu-manual"));
+    fireEvent.click(await screen.findByTestId("bot-feishu-scan-instead"));
+    expect(await screen.findByTestId("bot-feishu-scan-start")).toBeTruthy();
+    expect(screen.queryByTestId("bot-feishu-manual-guide")).toBeNull();
+  });
+
+  describe("GitHub channels", () => {
+    const GITHUB_ID = "88888888-8888-4888-8888-888888888888";
+    const githubChannel = {
+      id: GITHUB_ID,
+      enabled: true,
+      cursor: null,
+      deleted: false,
+      config: {
+        kind: "github",
+        appId: "42",
+        privateKeyRef: "env:AIT_SERVER_CREDENTIAL_KEY",
+        webhookSecretRef: "env:AIT_SERVER_CREDENTIAL_HOOK",
+        installationId: "77",
+        mention: "ait-review",
+        statusLanguage: "en",
+        repositories: [{ fullName: "acme/api", projectId: "p", allowedSenders: ["alice"] }],
+      },
+    };
+
+    beforeEach(() => {
+      githubSetup.current = true;
+    });
+
+    it("opens the GitHub form for an existing channel and closes it again", async () => {
+      respondWith((method) =>
+        method === "bot.channel.list.request" ? { channels: [githubChannel] } : undefined,
+      );
+      renderChannels();
+      fireEvent.click(await screen.findByTestId(`bot-github-manage-${GITHUB_ID}`));
+      expect(await screen.findByText("bots.githubChannel.edit")).toBeTruthy();
+      const listCalls = () =>
+        botRequest.mock.calls.filter(([method]) => method === "bot.channel.list.request").length;
+      const before = listCalls();
+
+      fireEvent.click(
+        within(screen.getByTestId("github-channel-form")).getByText("common.actions.cancel"),
+      );
+      await waitFor(() => expect(screen.queryByTestId("github-channel-form")).toBeNull());
+      await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+    });
+
+    it("offers GitHub as a new channel kind", async () => {
+      renderChannels();
+      fireEvent.click(await screen.findByText("bots.addChannel"));
+      fireEvent.change(await screen.findByTestId("bot-channel-type"), {
+        target: { value: "github" },
+      });
+      expect(await screen.findByText("bots.githubChannel.add")).toBeTruthy();
+    });
+  });
 });

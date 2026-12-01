@@ -366,3 +366,38 @@ it("saves an acknowledged open edit as a new version and keeps subsequent edits 
   expect(getReviewDraftComments("first")).toMatchObject([{ id: restored.id, body: "Saved again" }]);
   resetReviewDraftStore();
 });
+
+describe("review draft store edges", () => {
+  it("returns no attachment when no comment still lands on a diff line", () => {
+    expect(
+      buildReviewAttachmentSnapshot({
+        reviewDraftKey: "review:key",
+        cwd: "/repo",
+        mode: "uncommitted",
+        comments: [makeComment({ lineNumber: 999 }), makeComment({ side: "old", lineNumber: 7 })],
+        diffFiles: [makeFile()],
+      }),
+    ).toBeNull();
+  });
+
+  it("clears one review without touching another", () => {
+    resetReviewDraftStore();
+    addReviewDraftComment({ key: "first", comment: makeComment() });
+    const kept = addReviewDraftComment({ key: "second", comment: makeComment({ id: "kept" }) });
+
+    useReviewDraftStore.getState().clearReview({ key: "first" });
+
+    expect(getReviewDraftComments("first")).toBeUndefined();
+    expect(getReviewDraftComments("second")).toEqual([kept]);
+    resetReviewDraftStore();
+  });
+
+  it("leaves the store unchanged when acknowledging a review that has no drafts", () => {
+    resetReviewDraftStore();
+    const before = useReviewDraftStore.getState().drafts;
+
+    clearSentReviewDraftComments({ key: "missing", comments: [makeComment()] });
+
+    expect(useReviewDraftStore.getState().drafts).toBe(before);
+  });
+});

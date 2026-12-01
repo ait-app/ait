@@ -346,3 +346,67 @@ describe("RenameModal", () => {
     expect(querySubmit()?.disabled).toBe(false);
   });
 });
+
+describe("RenameModal edge cases", () => {
+  it("renders nothing while hidden", () => {
+    renderModal({ visible: false, initialValue: "main" });
+
+    expect(queryInput()).toBeNull();
+  });
+
+  it("explains instead of submitting when the name is blank", async () => {
+    const onSubmit = vi.fn();
+    renderModal({ initialValue: "main", onSubmit });
+
+    typeInto("   ");
+    expect(querySubmit()?.disabled).toBe(true);
+    pressEnter();
+    await flush();
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(queryError()?.textContent).toBeTruthy();
+
+    typeInto("main-2");
+    expect(queryError()).toBeNull();
+  });
+
+  it("ignores a second submit and a cancel while the rename is saving", async () => {
+    let resolve: () => void = () => {};
+    const onSubmit = vi.fn(
+      () =>
+        new Promise<void>((r) => {
+          resolve = r;
+        }),
+    );
+    const onClose = vi.fn();
+    renderModal({ initialValue: "main", onSubmit, onClose });
+
+    typeInto("main-renamed");
+    pressEnter();
+    await flush();
+    pressEnter();
+    click(document.querySelector('[data-testid="adaptive-modal-sheet-close"]'));
+    await flush();
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolve();
+      await Promise.resolve();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a generic error when the failure carries no message", async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error(""));
+    renderModal({ initialValue: "main", onSubmit });
+
+    typeInto("main-renamed");
+    click(querySubmit());
+    await flush();
+
+    expect(queryError()?.textContent).toBeTruthy();
+    expect(queryError()?.textContent).not.toBe("");
+  });
+});

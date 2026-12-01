@@ -88,3 +88,69 @@ describe("internal Hub notification metadata", () => {
     expect(hubAttentionNotification(attention, "server-b", agents)).not.toBeNull();
   });
 });
+
+describe("Hub notification payload guards", () => {
+  it("rejects a directory whose pagination does not advance", async () => {
+    const call = vi.fn(async () => ({ items: [], nextCursor: { hostId: "h", id: "stuck" } }));
+    await expect(
+      loadHubAgentSummaries({ call } as unknown as HubAccountConnection),
+    ).rejects.toThrow("Agent summary pagination did not advance.");
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["missing params", { ...attention, params: undefined }],
+    ["array params", { ...attention, params: [] }],
+    ["a missing timestamp", { ...attention, params: { agentId: "same-id", reason: "finished" } }],
+    [
+      "an unknown reason",
+      { ...attention, params: { ...(attention.params as object), reason: "x" } },
+    ],
+    [
+      "an incomplete terminal attention",
+      { ...attention, method: "terminal_attention_required", params: { terminalId: "t" } },
+    ],
+  ] as [string, HubAccountEvent][])("ignores an event with %s", (_label, event) => {
+    expect(hubAttentionNotification(event, "server-b", [item("host-b")])).toBeNull();
+  });
+
+  it("titles an attention for an agent the directory does not list yet", () => {
+    const notification = hubAttentionNotification(
+      { ...attention, params: { ...(attention.params as object), reason: "permission" } },
+      "server-b",
+      [],
+    );
+    expect(notification).toMatchObject({
+      title: "Agent needs permission",
+      body: "Agent needs permission",
+      agentId: "same-id",
+      terminalId: null,
+    });
+    expect(notification?.data).not.toHaveProperty("workspaceId");
+  });
+
+  it("routes a terminal attention to its terminal and workspace", () => {
+    const params = { terminalId: "term-1", title: "Build done", body: "exit 0", workspaceId: "ws" };
+    const notification = hubAttentionNotification(
+      { ...attention, method: "terminal_attention_required", params },
+      "server-b",
+      [],
+    );
+    const key = JSON.stringify(["server-b", "terminal", "term-1", "Build done", "exit 0"]);
+    expect(notification).toEqual({
+      title: "Build done",
+      body: "exit 0",
+      data: {
+        serverId: "server-b",
+        hostId: "host-b",
+        eventId: "event",
+        attentionKey: key,
+        terminalId: "term-1",
+        workspaceId: "ws",
+      },
+      key,
+      agentId: null,
+      terminalId: "term-1",
+    });
+  });
+});

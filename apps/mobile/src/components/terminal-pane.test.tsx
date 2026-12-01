@@ -30,6 +30,7 @@ interface FindProps {
 }
 
 const h = vi.hoisted(() => ({
+  native: false,
   connected: true,
   hasClient: true,
   features: {} as Record<string, boolean>,
@@ -50,7 +51,7 @@ const h = vi.hoisted(() => ({
     restoreOutput: vi.fn(),
     renderSnapshot: vi.fn(),
     paste: vi.fn(),
-    copySelection: vi.fn(async () => ""),
+    copySelection: vi.fn(async (_clipboard?: { writeText: (text: string) => Promise<void> }) => ""),
     clear: vi.fn(),
     claimSize: vi.fn(),
     showKeyboard: vi.fn(),
@@ -100,10 +101,15 @@ vi.mock("@/stores/panel-store", () => ({
   usePanelStore: <T,>(select: (state: unknown) => T) =>
     select({ mobilePanel: { target: h.mobileTarget }, showMobileAgentList: h.showMobileAgentList }),
 }));
-vi.mock("@/constants/platform", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/constants/platform")>()),
-  isNative: false,
-}));
+vi.mock("@/constants/platform", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/constants/platform")>();
+  return {
+    ...actual,
+    get isNative() {
+      return h.native;
+    },
+  };
+});
 vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => h.compact }));
 vi.mock("@/keyboard/shift", () => ({
   useKeyboardShiftStyle: () => ({ shift: { value: 0 }, style: {} }),
@@ -235,6 +241,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   cwdCounter += 1;
   cwd = `/repo-${cwdCounter}`;
+  h.native = false;
   h.connected = true;
   h.hasClient = true;
   h.features = { "terminal-input-mode-replay": true };
@@ -777,5 +784,92 @@ describe("terminal pane find and links", () => {
       disposition: "side",
       location: { path: `${cwd}/src/a.ts` },
     });
+  });
+});
+
+describe("terminal pane input before a terminal is chosen", () => {
+  function settle() {
+    act(() => controller().options.onStatusChange({ isAttaching: true, error: null }));
+    act(() => controller().options.onStatusChange({ isAttaching: false, error: null }));
+  }
+
+  it("holds what is typed while no terminal is chosen, and never sends it to the next one", async () => {
+    const pane = mountReady({ terminalId: "" });
+    // More than the 512 entries the hold keeps.
+    for (let index = 0; index < 514; index += 1) await input(`k${index}`);
+    act(() => {
+      void emulator().onTerminalKey?.({
+        key: "Enter",
+        ctrl: false,
+        shift: false,
+        alt: false,
+        meta: false,
+      });
+    });
+    settle();
+    expect(sentInputs()).toEqual([]);
+
+    pane.rerender({ terminalId: "term-1" });
+    rendererReady("term-1");
+    settle();
+    expect(sentInputs()).toEqual([]);
+
+    await input("pwd");
+    expect(sentInputs()).toEqual([["term-1", { type: "input", data: "pwd" }]]);
+  });
+});
+
+describe("terminal pane copy and links without a host", () => {
+  it("copies the native selection to the clipboard from the floating action", async () => {
+    h.native = true;
+    h.handle.copySelection.mockImplementation(async (clipboard) => {
+      await clipboard?.writeText("selected text");
+      return "selected text";
+    });
+    mountReady();
+    act(() => emulator().onSelectionChange?.(true));
+
+    await act(async () => {
+      screen.getByRole("button").click();
+    });
+
+    expect(h.clipboard.setStringAsync).toHaveBeenCalledWith("selected text");
+  });
+
+  it("does not request terminal focus while the host is unreachable", () => {
+    const pane = mountReady();
+    h.connected = false;
+    pane.rerender();
+    const token = emulator().focusRequestToken ?? 0;
+
+    act(() => h.find?.focusTerminal());
+
+    expect(emulator().focusRequestToken).toBe(token);
+  });
+
+  it("finds no link target for an ambiguous link without a host client", async () => {
+    h.hasClient = false;
+    h.classify.mockReturnValue({
+      kind: "needs-daemon",
+      ambiguousQuery: "a.ts",
+      token: "a.ts",
+      target: { path: "a.ts" },
+    });
+    mount();
+
+    await expect(
+      emulator().onResolveLocalFileLink?.({ text: "a.ts" } as never),
+    ).resolves.toBeNull();
+    expect(h.fetchResolution).not.toHaveBeenCalled();
+  });
+
+  it("ignores a link target without a path", () => {
+    const pane = mountReady();
+
+    act(() => {
+      void emulator().onOpenLocalFileLink?.({ path: "  " } as never, "main");
+    });
+
+    expect(pane.onOpenWorkspaceFile).not.toHaveBeenCalled();
   });
 });

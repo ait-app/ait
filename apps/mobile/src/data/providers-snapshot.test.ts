@@ -1126,3 +1126,199 @@ describe("legacy conditional catalog completion", () => {
     }
   });
 });
+
+describe("provider refresh on selector access", () => {
+  const refreshed = { requestId: "refresh", acknowledged: true };
+
+  it("loads a missing catalog instead of refreshing providers", async () => {
+    const queryClient = new QueryClient();
+    const refetch = vi.spyOn(queryClient, "refetchQueries");
+    const client = {
+      refreshProvidersSnapshot: vi.fn(async () => refreshed),
+      getProvidersSnapshot: vi.fn(async () => snapshot),
+    };
+    await refreshProvidersOnAccess({ client, serverId: "missing", cwd: "/repo", queryClient });
+    expect(refetch).toHaveBeenCalledWith({
+      queryKey: providersSnapshotQueryKey("missing", "/repo"),
+      exact: true,
+      type: "active",
+    });
+    expect(client.refreshProvidersSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("marks the refreshed providers as failed when the native refresh fails", async () => {
+    const queryClient = new QueryClient();
+    const serverId = "refresh-failure";
+    const key = providersSnapshotQueryKey(serverId, snapshot.cwd);
+    const other = { ...entries[0]!, provider: "other-provider" };
+    queryClient.setQueryData(key, { ...snapshot, entries: [entries[0]!, other] });
+    const client = {
+      refreshProvidersSnapshot: vi.fn(async () => {
+        throw new Error("CLI missing");
+      }),
+      getProvidersSnapshot: vi.fn(async () => snapshot),
+    };
+    try {
+      await expect(
+        refreshProvidersOnAccess({
+          client,
+          serverId,
+          cwd: snapshot.cwd,
+          queryClient,
+          providers: [entries[0]!.provider],
+        }),
+      ).rejects.toThrow("CLI missing");
+      const latest = queryClient.getQueryData<{ entries: ProviderSnapshotEntry[] }>(key);
+      expect(latest?.entries).toEqual([
+        { ...entries[0]!, status: "error", error: "CLI missing" },
+        other,
+      ]);
+    } finally {
+      queryClient.clear();
+    }
+  });
+
+  it("abandons a refresh whose host or directory is no longer current", async () => {
+    const queryClient = new QueryClient();
+    const serverId = "refresh-stale-owner";
+    const key = providersSnapshotQueryKey(serverId, snapshot.cwd);
+    queryClient.setQueryData(key, { ...snapshot, entries });
+    let current = true;
+    let notify = () => {};
+    const unsubscribe = vi.fn();
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+    const client = {
+      refreshProvidersSnapshot: vi.fn(async () => {
+        await gate;
+        return refreshed;
+      }),
+      getProvidersSnapshot: vi.fn(async () => snapshot),
+    };
+    try {
+      const refresh = refreshProvidersOnAccess({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient,
+        isCurrent: () => current,
+        isScopeCurrent: () => true,
+        subscribe: (callback) => {
+          notify = callback;
+          return unsubscribe;
+        },
+      });
+      await vi.waitFor(() => expect(client.refreshProvidersSnapshot).toHaveBeenCalled());
+      current = false;
+      notify();
+      release();
+      await expect(refresh).rejects.toBeInstanceOf(CancelledError);
+      expect(unsubscribe).toHaveBeenCalled();
+      expect(client.getProvidersSnapshot).not.toHaveBeenCalled();
+      expect(queryClient.getQueryData<{ entries: unknown }>(key)?.entries).toEqual(entries);
+    } finally {
+      release();
+      queryClient.clear();
+    }
+  });
+
+  it("polls until a home refresh settles and then invalidates every directory", async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const serverId = "refresh-home";
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const pending = { ...snapshot, cwd: undefined, refreshing: [entries[0]!.provider], entries };
+    const settled = { ...snapshot, cwd: undefined, snapshotHash: "settled", entries };
+    const responses = [pending, settled];
+    const client = {
+      refreshProvidersSnapshot: vi.fn(async () => refreshed),
+      getProvidersSnapshot: vi.fn(async () => responses.shift() ?? settled),
+    };
+    try {
+      const refresh = refreshAndApplyProvidersSnapshot({
+        client,
+        serverId,
+        cwd: null,
+        queryClient,
+        cache: createProviderSnapshotCache(createStorage()),
+      });
+      await vi.waitFor(() => expect(client.getProvidersSnapshot).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(200); // virtual time
+      await expect(refresh).resolves.toBe(refreshed);
+      expect(client.getProvidersSnapshot).toHaveBeenCalledTimes(2);
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: providersSnapshotQueryRoot(serverId),
+        exact: false,
+      });
+    } finally {
+      vi.useRealTimers();
+      queryClient.clear();
+      replaceProviderSnapshotIcons(serverId, []);
+    }
+  });
+
+  it("gives up on a refresh that never settles", async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const serverId = "refresh-timeout";
+    const pending = { ...snapshot, refreshing: [entries[0]!.provider], entries };
+    const client = {
+      refreshProvidersSnapshot: vi.fn(async () => refreshed),
+      getProvidersSnapshot: vi.fn(async () => pending),
+    };
+    try {
+      const refresh = refreshAndApplyProvidersSnapshot({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient,
+        providers: [entries[0]!.provider],
+        cache: createProviderSnapshotCache(createStorage()),
+      });
+      const outcome = expect(refresh).rejects.toThrow("Provider refresh timed out");
+      await vi.advanceTimersByTimeAsync(121_000); // virtual time
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+      queryClient.clear();
+      replaceProviderSnapshotIcons(serverId, []);
+    }
+  });
+
+  it("stops waiting for a refresh when its caller aborts", async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const serverId = "refresh-abort";
+    const controller = new AbortController();
+    const pending = { ...snapshot, refreshing: [entries[0]!.provider], entries };
+    const client = {
+      refreshProvidersSnapshot: vi.fn(async () => refreshed),
+      getProvidersSnapshot: vi.fn(async () => pending),
+    };
+    try {
+      const refresh = refreshAndApplyProvidersSnapshot({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient,
+        signal: controller.signal,
+        cache: createProviderSnapshotCache(createStorage()),
+      });
+      await vi.waitFor(() => expect(client.getProvidersSnapshot).toHaveBeenCalledTimes(1));
+      controller.abort();
+      await expect(refresh).rejects.toBeInstanceOf(CancelledError);
+      await expect(
+        refreshAndApplyProvidersSnapshot({
+          client,
+          serverId,
+          cwd: snapshot.cwd,
+          queryClient,
+          signal: controller.signal,
+        }),
+      ).rejects.toBeInstanceOf(CancelledError);
+    } finally {
+      vi.useRealTimers();
+      queryClient.clear();
+      replaceProviderSnapshotIcons(serverId, []);
+    }
+  });
+});

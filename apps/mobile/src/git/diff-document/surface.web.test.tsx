@@ -931,3 +931,120 @@ describe("web diff surface canvas window", () => {
     expect(mainCanvas().style.width).toBe("640px");
   });
 });
+
+describe("web diff surface edge paths", () => {
+  it("counts committed renders while the diff profiler listens", async () => {
+    const stats = { commits: 0 };
+    Object.assign(window, { __PASEO_DIFF_REACT_STATS__: stats });
+    try {
+      await mountSurface();
+      expect(stats.commits).toBeGreaterThan(0);
+    } finally {
+      Reflect.deleteProperty(window, "__PASEO_DIFF_REACT_STATS__");
+    }
+  });
+
+  it("lays out headers without painting when the browser has no 2D canvas", async () => {
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+
+    await mountSurface();
+
+    expect(screen.getByTestId("diff-file-0-header")).toBeTruthy();
+    expect(contexts.size).toBe(0);
+  });
+
+  it("ignores empty resize reports and pointer releases outside a resize", async () => {
+    await mountSurface();
+
+    act(() => {
+      for (const callback of resizeCallbacks) callback([], {} as unknown as ResizeObserver);
+    });
+    pointer("pointerup", window, { pointerId: 4 });
+    flushFrames();
+
+    expect(mainCanvas().style.width).toBe("800px");
+  });
+
+  it("shows a code font that already loaded without waiting for it again", async () => {
+    const { rerender, props } = await mountSurface();
+    // The new size starts loading and the document waits for it.
+    rerender({ displayPreferences: { ...props.displayPreferences, codeFontSize: 14 } });
+    expect(screen.queryByTestId("diff-file-0-header")).toBeNull();
+
+    rerender({ displayPreferences: props.displayPreferences });
+
+    expect(screen.getByTestId("diff-file-0-header")).toBeTruthy();
+  });
+
+  it("drops the active header highlight when the document scrolls", async () => {
+    await mountSurface();
+    const sticky = screen.getByTestId("git-diff-sticky-header-0") as HTMLCanvasElement;
+    pointer("pointermove", screen.getByTestId("diff-file-0-header"), {
+      pointerId: 1,
+      clientX: 100,
+      clientY: 10,
+    });
+    const hovered = contexts.get(sticky)?.texts.length ?? 0;
+
+    scroller().scrollTop = 5;
+    fireEvent.scroll(scroller());
+    flushFrames();
+
+    expect(contexts.get(sticky)?.texts.length).toBeGreaterThan(hovered);
+  });
+
+  it("does nothing with scrolls and presses that arrive before the fonts load", () => {
+    render(<Harness props={surfaceProps()} api={toastApi()} />);
+    resize(VIEWPORT);
+    flushFrames();
+
+    scroller().scrollTop = 40;
+    fireEvent.scroll(scroller());
+    drag({ x: columnX(0), y: ROW.context }, { x: columnX(5), y: ROW.added });
+    flushFrames();
+
+    expect(paintedText()).toEqual([]);
+    expect(copiedSelection()).toBeNull();
+  });
+
+  it("starts no selection from a press below the last line", async () => {
+    await mountSurface();
+
+    drag({ x: 300, y: 380 }, { x: columnX(4), y: ROW.context });
+
+    expect(copiedSelection()).toBeNull();
+  });
+
+  it("keeps a right-click on a file header from targeting the line behind it", async () => {
+    await mountSurface();
+
+    fireEvent.contextMenu(screen.getByTestId("diff-file-0-header"), {
+      clientX: columnX(3),
+      clientY: 10,
+    });
+
+    expect((screen.getByTestId("diff-source-copy-line") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("lays a split-diff thread only under the commented side", async () => {
+    const actions = reviewActions({
+      commentsByTarget: new Map([
+        ["src/a.ts:new:2", [{ id: "c1", body: "Why 3?" }]],
+      ]) as unknown as InlineReviewActions["commentsByTarget"],
+    });
+    await mountSurface({
+      displayPreferences: {
+        layout: "split",
+        wrapLines: false,
+        codeFontSize: 12,
+        monoFontFamily: "Test Mono",
+      },
+      mode: { kind: "working", reviewActions: actions },
+    });
+
+    const threads = screen.getAllByTestId("review-thread");
+    expect(threads).toHaveLength(1);
+    expect(threads[0]?.dataset.target).toBe("src/a.ts:new:2");
+    expect(Number(threads[0]?.dataset.width)).toBe(400);
+  });
+});

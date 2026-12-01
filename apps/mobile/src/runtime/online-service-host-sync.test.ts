@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   disconnect: vi.fn(),
   accountStatus: "online",
   syncBuiltInDaemon: true,
+  synchronizedHosts: undefined as string[] | undefined,
   daemonStatus: vi.fn(),
   connected: true,
   supported: true,
@@ -44,6 +45,7 @@ vi.mock("./account-state", () => ({
       selector({
         status: mocks.accountStatus,
         syncBuiltInDaemon: mocks.syncBuiltInDaemon,
+        synchronizedHosts: mocks.synchronizedHosts,
       }),
     {
       getState: () => ({ status: mocks.accountStatus, syncBuiltInDaemon: mocks.syncBuiltInDaemon }),
@@ -111,6 +113,8 @@ beforeEach(() => {
   mocks.syncBuiltInDaemon = true;
   mocks.connected = true;
   mocks.supported = true;
+  mocks.platform = "ios";
+  mocks.synchronizedHosts = undefined;
   mocks.daemonStatus.mockResolvedValue({ status: "running", serverId: "first" });
   reconcileOnlineServiceHostsAfterLogout([]);
   useOnlineServiceHostSync.setState({ hosts: {} });
@@ -351,5 +355,86 @@ describe("background refresh", () => {
     expect(mocks.status).toHaveBeenCalledTimes(3);
     expect(mocks.authorize).toHaveBeenCalledExactlyOnceWith(authorization, "explicit");
     expect(busy()).toBe(false);
+  });
+});
+
+describe("platform and host guards", () => {
+  const host = (serverId: string) => useOnlineServiceHostSync.getState().hosts[serverId];
+
+  it("refuses synchronization in a browser without the desktop or native app", async () => {
+    mocks.desktop = false;
+    mocks.platform = "web";
+    await synchronizeOnlineServiceHost("first", "SHLP", true);
+    expect(host("first")?.error).toBe(
+      "Online service synchronization requires the desktop or native mobile app.",
+    );
+    expect(mocks.authorize).not.toHaveBeenCalled();
+  });
+
+  it("disconnects from native mobile without an account command", async () => {
+    mocks.desktop = false;
+    await disconnectOnlineServiceHost("first");
+    expect(mocks.authorizeHost).not.toHaveBeenCalled();
+    expect(mocks.disconnect).toHaveBeenCalledOnce();
+    expect(host("first")).toMatchObject({ enabled: false, busy: false, error: null });
+  });
+
+  it("leaves a disconnected host alone", async () => {
+    mocks.connected = false;
+    await synchronizeOnlineServiceHost("first", "SHLP", true);
+    await disconnectOnlineServiceHost("first");
+    expect(mocks.status).not.toHaveBeenCalled();
+    expect(host("first")).toBeUndefined();
+  });
+
+  it("refuses to disconnect a changed identity or an old daemon", async () => {
+    mocks.status.mockResolvedValueOnce({ ...status(), serverId: "other" });
+    await disconnectOnlineServiceHost("first");
+    expect(host("first")?.error).toBe("The host identity has changed. Reconnect first.");
+    mocks.status.mockResolvedValueOnce({ ...status(), management: { mode: "managed" } });
+    await disconnectOnlineServiceHost("first");
+    expect(host("first")?.error).toBe("Update the host to control its server connection.");
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("requests a fresh approval once a retained device code expires", async () => {
+    const expired = { ...authorization, expires_at: new Date(Date.now() - 1_000).toISOString() };
+    mocks.invoke.mockResolvedValueOnce(expired);
+    mocks.authorize.mockRejectedValueOnce(new Error("Connection lost"));
+    await synchronizeOnlineServiceHost("first", "SHLP", true);
+
+    await synchronizeOnlineServiceHost("first", "SHLP", true);
+    expect(mocks.invoke).toHaveBeenLastCalledWith(
+      "account_host_sync",
+      expect.objectContaining({ needsAuthorization: true }),
+    );
+    expect(mocks.authorize).toHaveBeenLastCalledWith(authorization, "explicit");
+  });
+
+  it("does not publish the built-in daemon while it is stopped or unsupported", async () => {
+    mocks.daemonStatus.mockResolvedValueOnce({ status: "stopped", serverId: "first" });
+    await synchronizeDefaultDesktopHost();
+    mocks.supported = false;
+    await synchronizeDefaultDesktopHost();
+    expect(mocks.status).not.toHaveBeenCalled();
+  });
+
+  it("enables and refreshes the hosts an account synchronizes", async () => {
+    mocks.desktop = false;
+    mocks.synchronizedHosts = ["remote"];
+    mocks.status.mockResolvedValue({ ...status(), serverId: "remote" });
+    mocks.publication.mockResolvedValue({ ...publication("running"), serverId: "remote" });
+    render(React.createElement(OnlineServiceHostSyncLifecycle));
+
+    expect(host("remote")?.enabled).toBe(true);
+    await waitFor(() => expect(host("remote")?.publication?.serverId).toBe("remote"));
+    expect(mocks.status).toHaveBeenCalled();
+  });
+
+  it("re-enables the account's hosts after sign-out", () => {
+    mocks.accountStatus = "logged_out";
+    mocks.synchronizedHosts = ["remote"];
+    render(React.createElement(OnlineServiceHostSyncLifecycle));
+    expect(host("remote")?.enabled).toBe(true);
   });
 });

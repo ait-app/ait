@@ -2,13 +2,20 @@ import { describe, expect, it } from "vitest";
 import {
   buildAgentProfileCreateRoute,
   buildAgentProfileEditRoute,
+  buildBotsRoute,
   buildHostAgentDetailRoute,
   buildHostRootRoute,
   buildHostWorkspaceOpenRoute,
   buildHostWorkspaceRoute,
   buildNewWorkspaceRoute,
+  buildOpenProjectRoute,
+  buildSchedulesRoute,
   buildSessionsRoute,
   buildSettingsAddHostRoute,
+  buildSettingsHostRoute,
+  buildSettingsHostSectionRoute,
+  buildSettingsRoute,
+  buildTasksRoute,
   buildProjectSettingsRoute,
   buildProjectsSettingsRoute,
   decodeFilePathFromPathSegment,
@@ -21,6 +28,7 @@ import {
   normalizeProjectSettingsRouteId,
   getHostWorkspaceOpenParamFromPathname,
   parseHostWorkspaceRouteFromPathname,
+  parseServerIdFromPathname,
   parseWorkspaceOpenIntent,
   stripHostWorkspaceRouteEchoSearch,
 } from "./host-routes";
@@ -324,5 +332,86 @@ describe("route param values", () => {
 
   it("returns an empty string for a missing param", () => {
     expect(getParamValue(undefined)).toBe("");
+  });
+});
+
+describe("invalid route input", () => {
+  it.each([
+    ["agent:   ", "a blank payload"],
+    ["file:not base64!", "an undecodable file path"],
+    ["file:%20", "a blank file path"],
+    ["setup:b64_!!!", "an undecodable workspace id"],
+    ["unknown:value", "an unknown kind"],
+  ])("rejects the open intent %s (%s)", (value) => {
+    expect(parseWorkspaceOpenIntent(value)).toBeNull();
+  });
+
+  it("finds no open intent without a query or with an invalid one", () => {
+    expect(getHostWorkspaceOpenParamFromPathname("/h/local/workspace/164")).toBeNull();
+    expect(getHostWorkspaceOpenParamFromPathname("/h/local/workspace/164?open=bogus")).toBeNull();
+    expect(getHostWorkspaceOpenParamFromPathname("/h/local/workspace/164?open=draft%3Anew#x")).toBe(
+      "draft:new",
+    );
+  });
+
+  it("encodes and decodes blank ids as empty", () => {
+    expect(encodeWorkspaceIdForPathSegment("  ")).toBe("");
+    expect(decodeWorkspaceIdFromPathSegment("  ")).toBeNull();
+    expect(decodeWorkspaceIdFromPathSegment("%20")).toBeNull();
+    expect(decodeWorkspaceIdFromPathSegment("b64_")).toBeNull();
+    expect(encodeFilePathForPathSegment(" ")).toBe("");
+    expect(decodeFilePathFromPathSegment(" ")).toBeNull();
+  });
+
+  it("decodes a non-canonical legacy base64 path without the prefix", () => {
+    expect(decodeWorkspaceIdFromPathSegment("L3RtcC9yZR")).toBe("/tmp/re");
+  });
+
+  it("parses the host id from host routes only", () => {
+    expect(parseServerIdFromPathname("/h/my%20host/workspace/1?x=1")).toBe("my host");
+    expect(parseServerIdFromPathname("/h/local")).toBe("local");
+    expect(parseServerIdFromPathname("/settings")).toBeNull();
+  });
+
+  it("rejects workspace routes with a blank host or workspace", () => {
+    expect(parseHostWorkspaceRouteFromPathname("/h/%20/workspace/164")).toBeNull();
+    expect(parseHostWorkspaceRouteFromPathname("/h/local/workspace/%20")).toBeNull();
+  });
+
+  it("falls back to the root route for blank route parts", () => {
+    expect(buildHostWorkspaceRoute(" ", "164")).toBe("/");
+    expect(buildHostWorkspaceOpenRoute("local", "164", " ")).toBe("/h/local/workspace/164");
+    expect(buildHostWorkspaceOpenRoute(" ", "164", "draft:new")).toBe("/");
+    expect(buildHostAgentDetailRoute("local", " ", "164")).toBe("/");
+    expect(buildHostAgentDetailRoute(" ", "agent-1")).toBe("/");
+    expect(buildHostRootRoute(" ")).toBe("/");
+  });
+
+  it("links an agent without a workspace through the agent deep link", () => {
+    const route = buildHostAgentDetailRoute("local", "agent-1");
+    expect(route).not.toBe("/");
+    expect(route).toContain("agent-1");
+    expect(route).toContain("local");
+  });
+
+  it("requires a host for host settings routes", () => {
+    expect(buildSettingsHostRoute("my host")).toBe("/settings/hosts/my%20host");
+    expect(buildSettingsHostSectionRoute("local", "providers")).toBe(
+      "/settings/hosts/local/providers",
+    );
+    expect(() => buildSettingsHostRoute(" ")).toThrow("non-empty serverId");
+    expect(() => buildSettingsHostSectionRoute(" ", "providers")).toThrow("non-empty serverId");
+    expect(() => buildProjectsSettingsRoute(" ")).toThrow("non-empty serverId");
+    expect(() => buildProjectSettingsRoute("local", " ")).toThrow("serverId and projectId");
+  });
+});
+
+describe("fixed app routes", () => {
+  it("builds the app-level routes", () => {
+    expect(buildTasksRoute()).toBe("/tasks");
+    expect(buildSchedulesRoute()).toBe("/schedules");
+    expect(buildBotsRoute()).toBe("/bots");
+    expect(buildOpenProjectRoute()).toBe("/open-project");
+    expect(buildSettingsRoute()).toBe("/settings");
   });
 });

@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => ({
 // icon a row shows can be asserted.
 vi.mock("lucide-react-native", async (importOriginal) => {
   const icon = (name: string) => {
-    const Icon = () => <span data-icon={name} />;
+    const Icon = ({ color }: { color?: string }) => <span data-icon={name} data-color={color} />;
     Icon.displayName = name;
     return Icon;
   };
@@ -879,6 +879,39 @@ describe("ExpandableBadge", () => {
 
     fireEvent.pointerLeave(screen.getByTestId("badge"));
     expect(screen.queryByTestId("tool-call-open-file")).toBeNull();
+  });
+
+  it("brightens the open-file icon while the pointer is on it", () => {
+    render(
+      <ExpandableBadge
+        label="Edit"
+        secondaryLabel="src/a.ts"
+        isExpanded={false}
+        onToggle={vi.fn()}
+        onOpenFile={vi.fn()}
+        testID="badge"
+      />,
+    );
+    fireEvent.pointerEnter(screen.getByTestId("badge"));
+    const openFile = screen.getByTestId("tool-call-open-file");
+    const icon = () =>
+      openFile.querySelector('[data-icon="FileSymlink"]')!.getAttribute("data-color");
+    const resting = icon();
+    // react-native-web hovers on pointerenter/leave, or the mouse events without pointer events.
+    const mouse = (phase: "enter" | "leave") => {
+      for (const type of [`pointer${phase}`, `mouse${phase}`]) {
+        const event = new MouseEvent(type);
+        Object.defineProperty(event, "pointerType", { value: "mouse" });
+        act(() => {
+          openFile.dispatchEvent(event);
+        });
+      }
+    };
+
+    mouse("enter");
+    expect(icon()).not.toBe(resting);
+    mouse("leave");
+    expect(icon()).toBe(resting);
   });
 
   it("dims the header while it is pressed and restores it on release", () => {

@@ -1,10 +1,29 @@
 /** @vitest-environment jsdom */
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
-import { VibeTrack } from "./vibe";
+import { AgentVibeTrack, useAgentVibe, VibeTrack } from "./vibe";
+import { useSessionStore } from "@/stores/session-store";
 import { readVibe } from "./vibe-model";
+
+const runtime = vi.hoisted(() => ({
+  client: null as { sendMessage: ReturnType<typeof vi.fn> } | null,
+  connected: true,
+}));
+vi.mock("@/runtime/host-runtime", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useHostRuntimeClient: () => runtime.client,
+  useHostRuntimeIsConnected: () => runtime.connected,
+}));
 
 const vibe = readVibe({
   enabled: true,
@@ -23,7 +42,10 @@ beforeEach(async () => {
   vi.stubGlobal("React", React);
   await i18n.changeLanguage("zh-CN");
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useSessionStore.getState().clearSession("vibe-host");
+});
 
 it("shows actual tasks, model routes and changing states, with direct access to a worker", async () => {
   const openWorker = vi.fn();
@@ -114,4 +136,109 @@ it("does not submit duplicate exits while awaiting the command response", async 
   // Admission does not authorize optimistic mode or worker-state changes.
   expect(screen.getByTestId("agent-vibe-pill")).toBeTruthy();
   expect(screen.getByText("运行中")).toBeTruthy();
+});
+
+describe("AgentVibeTrack", () => {
+  const providerRow = {
+    kind: "provider",
+    serverId: "host",
+    parentAgentId: "agent-1",
+    id: "layout",
+    createdAt: new Date(0),
+  };
+  const paseoRow = {
+    kind: "paseo",
+    serverId: "host",
+    id: "child-agent",
+    createdAt: new Date(1),
+    observation: { rootAgentId: "agent-1", nativeId: "tests", health: "current", status: "failed" },
+  };
+
+  function renderTrack(overrides: Partial<React.ComponentProps<typeof AgentVibeTrack>> = {}) {
+    const handlers = {
+      onOpenSubagent: vi.fn(),
+      onOpenProviderSubagent: vi.fn(),
+      opensInSheet: vi.fn(() => false),
+    };
+    render(
+      <AgentVibeTrack
+        serverId="host"
+        agentId="agent-1"
+        vibe={vibe}
+        rows={[providerRow, paseoRow] as never}
+        {...handlers}
+        {...overrides}
+      />,
+    );
+    return handlers;
+  }
+
+  beforeEach(() => {
+    runtime.client = { sendMessage: vi.fn(async () => undefined) };
+    runtime.connected = true;
+  });
+
+  it("renders nothing while vibe mode is off", () => {
+    const { container } = render(
+      <AgentVibeTrack
+        serverId="host"
+        agentId="agent-1"
+        vibe={null}
+        rows={[]}
+        onOpenSubagent={vi.fn()}
+        onOpenProviderSubagent={vi.fn()}
+        opensInSheet={() => false}
+      />,
+    );
+
+    expect(container.textContent).toBe("");
+  });
+
+  it("opens the subagent behind each worker", async () => {
+    const handlers = renderTrack();
+    fireEvent.click(screen.getByTestId("agent-vibe-pill"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "修复窄屏布局" }));
+    expect(handlers.onOpenProviderSubagent).toHaveBeenCalledWith("agent-1", "layout");
+
+    fireEvent.click(screen.getByTestId("agent-vibe-pill"));
+    fireEvent.click(await screen.findByRole("button", { name: "验证退出行为" }));
+    expect(handlers.onOpenSubagent).toHaveBeenCalledWith("child-agent", "host");
+  });
+
+  it("leaves a worker without a subagent as plain text", async () => {
+    renderTrack({ rows: [] });
+    fireEvent.click(screen.getByTestId("agent-vibe-pill"));
+
+    expect(await screen.findByText("修复窄屏布局")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "修复窄屏布局" })).toBeNull();
+  });
+
+  it("exits vibe mode with a command to the agent", async () => {
+    renderTrack();
+    fireEvent.click(screen.getByTestId("agent-vibe-pill"));
+
+    fireEvent.click(await screen.findByText("停止任务并退出 Vibe"));
+
+    await waitFor(() =>
+      expect(runtime.client?.sendMessage).toHaveBeenCalledWith("agent-1", "/vibe off"),
+    );
+  });
+});
+
+it("reads an agent's vibe snapshot from its runtime info", () => {
+  const store = useSessionStore.getState();
+  store.initializeSession("vibe-host", null);
+  store.setAgents(
+    "vibe-host",
+    new Map([
+      ["agent-1", { runtimeInfo: { extra: { vibe: { enabled: true, workers: [] } } } } as never],
+    ]),
+  );
+
+  const { result } = renderHook(() => useAgentVibe("vibe-host", "agent-1"));
+  const missing = renderHook(() => useAgentVibe("vibe-host", "agent-2"));
+
+  expect(result.current).toEqual(readVibe({ enabled: true, workers: [] }));
+  expect(missing.result.current).toBeNull();
 });

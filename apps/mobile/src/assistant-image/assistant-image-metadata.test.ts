@@ -117,3 +117,43 @@ describe("assistant image metadata", () => {
     expect(getAssistantImageMetadata(image)).toBeNull();
   });
 });
+
+describe("assistant image metadata edges", () => {
+  beforeEach(() => {
+    clearAssistantImageMetadataCache();
+  });
+
+  it("estimates nothing for messages without images", () => {
+    expect(
+      estimateAssistantMessageHeightFromCache({ markdown: "Just text", contentMaxWidth: 608 }),
+    ).toBeNull();
+    expect(
+      estimateAssistantMessageHeightFromCache({ markdown: "![empty](<>)", contentMaxWidth: 608 }),
+    ).toBeNull();
+  });
+
+  it("reads image sources wrapped in angle brackets", () => {
+    setAssistantImageMetadata(
+      { source: "https://example.com/tall image.png" },
+      { width: 400, height: 1600 },
+    );
+
+    expect(
+      estimateAssistantMessageHeightFromCache({
+        markdown: "![Tall](<https://example.com/tall image.png>)",
+        contentMaxWidth: 608,
+      }),
+    ).toBe(40 + 2400 + 24);
+  });
+
+  it("does not cache a workspace image without knowing its host", () => {
+    const image = { source: "screenshot.png", workspaceRoot: "/workspace/one" };
+
+    expect(setAssistantImageMetadata(image, { width: 100, height: 50 })).toEqual({
+      width: 100,
+      height: 50,
+      aspectRatio: 2,
+    });
+    expect(getAssistantImageMetadata(image)).toBeNull();
+  });
+});

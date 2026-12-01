@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -20,6 +22,8 @@ import {
   openExplorerSidebarView,
   resolveExplorerSidebarPresentation,
   toggleExplorerSidebar,
+  useIsExplorerSidebarOpen,
+  usesCompactExplorerSidebar,
 } from "@/workspace-tabs/explorer-sidebar";
 
 const WORKSPACE_KEY = "server-1:ws-main";
@@ -115,5 +119,67 @@ describe("Explorer sidebar", () => {
 
     expect(isExplorerSidebarOpen(input)).toBe(true);
     expect(usePanelStore.getState().explorerTab).toBe("files");
+  });
+});
+
+describe("Explorer sidebar without a target", () => {
+  it("does nothing on compact layouts without a checkout", () => {
+    const input = { isCompact: true, workspaceKey: WORKSPACE_KEY, checkout: null };
+
+    openExplorerSidebarView({ ...input, view: "changes" });
+    toggleExplorerSidebar(input);
+
+    expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
+    expect(isExplorerSidebarOpen(input)).toBe(false);
+  });
+
+  it("does nothing on desktop without a workspace", () => {
+    const input = {
+      isCompact: false,
+      supportsPaneSplits: true,
+      workspaceKey: null,
+      checkout: CHECKOUT,
+    };
+
+    openExplorerSidebarView({ ...input, view: "files" });
+    toggleExplorerSidebar(input);
+
+    expect(useWorkspaceLayoutStore.getState().layoutByWorkspace).toEqual({});
+    expect(isExplorerSidebarOpen(input)).toBe(false);
+  });
+
+  it("treats a dock as compact when panes cannot split", () => {
+    expect(usesCompactExplorerSidebar({ isCompact: false, supportsPaneSplits: false })).toBe(true);
+    expect(usesCompactExplorerSidebar({ isCompact: false, supportsPaneSplits: true })).toBe(false);
+  });
+});
+
+describe("useIsExplorerSidebarOpen", () => {
+  it("follows the desktop pane for a workspace", () => {
+    const input = { isCompact: false, supportsPaneSplits: true, workspaceKey: WORKSPACE_KEY };
+    const { result } = renderHook(() => useIsExplorerSidebarOpen(input));
+    expect(result.current).toBe(false);
+
+    act(() => {
+      openExplorerSidebarView({ ...input, checkout: CHECKOUT, view: "files" });
+    });
+
+    expect(result.current).toBe(true);
+  });
+
+  it("follows the compact explorer and reports closed without a workspace", () => {
+    const compact = renderHook(() =>
+      useIsExplorerSidebarOpen({ isCompact: true, workspaceKey: null }),
+    );
+    const desktop = renderHook(() =>
+      useIsExplorerSidebarOpen({ isCompact: false, supportsPaneSplits: true, workspaceKey: null }),
+    );
+
+    act(() => {
+      usePanelStore.getState().openCompactFileExplorer(CHECKOUT);
+    });
+
+    expect(compact.result.current).toBe(true);
+    expect(desktop.result.current).toBe(false);
   });
 });

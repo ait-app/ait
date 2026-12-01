@@ -201,3 +201,225 @@ it("catches up during excess pure silence while preserving even quiet nonzero re
   expect(durations.filter((duration) => duration === 0)).toHaveLength(5);
   await f.engine.destroy();
 });
+
+function pcmSource(samples: Int16Array) {
+  return {
+    size: samples.byteLength,
+    type: "audio/pcm;rate=24000",
+    arrayBuffer: async () => samples.buffer as ArrayBuffer,
+  };
+}
+
+function scheduledBuffer(source: unknown): { getChannelData(channel: number): Float32Array } {
+  return (source as { buffer: { getChannelData(channel: number): Float32Array } }).buffer;
+}
+
+it("decodes signed little-endian PCM samples into the playback buffer", async () => {
+  const f = fixture();
+  const playing = f.engine.play(pcmSource(new Int16Array([-8192, 8192, -32768])));
+  await vi.waitFor(() => expect(f.sources).toHaveLength(1));
+
+  expect(Array.from(scheduledBuffer(f.sources[0]).getChannelData(0))).toEqual([-0.25, 0.25, -1]);
+  expect(f.engine.isPlaying()).toBe(true);
+  f.sources[0].ended?.();
+  await expect(playing).resolves.toBeCloseTo(3 / 24000);
+  expect(f.engine.isPlaying()).toBe(false);
+});
+
+it("decodes compressed audio through promise and callback decodeAudioData APIs", async () => {
+  const f = fixture();
+  await f.engine.initialize();
+  const decoded = { duration: 0.5, getChannelData: () => new Float32Array(4).fill(0.1) };
+  const decodeAudioData = vi
+    .fn()
+    .mockResolvedValueOnce(decoded)
+    .mockImplementationOnce(() => undefined)
+    .mockImplementationOnce((_buffer: ArrayBuffer, resolve: (buffer: typeof decoded) => void) => {
+      resolve(decoded);
+    });
+  Object.assign(f.contexts[0], { decodeAudioData });
+  const mp3 = { size: 4, type: "audio/mpeg", arrayBuffer: async () => new ArrayBuffer(4) };
+
+  const first = f.engine.play(mp3);
+  await vi.waitFor(() => expect(f.sources).toHaveLength(1));
+  f.sources[0].ended?.();
+  await expect(first).resolves.toBe(0.5);
+
+  const second = f.engine.play({ ...mp3, type: "" });
+  await vi.waitFor(() => expect(f.sources).toHaveLength(2));
+  f.sources[1].ended?.();
+  await expect(second).resolves.toBe(0.5);
+  expect(decodeAudioData).toHaveBeenCalledTimes(3);
+  expect(f.contexts).toHaveLength(1);
+});
+
+it("rejects a packet the audio clock refuses to schedule", async () => {
+  const f = fixture();
+  f.play.mockImplementationOnce(() => {
+    throw new Error("invalid start time");
+  });
+
+  await expect(f.engine.play(pcmSource(new Int16Array(4).fill(1)))).rejects.toThrow(
+    "invalid start time",
+  );
+  expect(f.sources[0].disconnect).toHaveBeenCalledOnce();
+  expect(f.engine.isPlaying()).toBe(false);
+});
+
+it("rejects packets still waiting in the queue when it is cleared", async () => {
+  const f = fixture();
+  let finish!: (bytes: ArrayBuffer) => void;
+  const first = f.engine.play({
+    size: 4,
+    type: "audio/pcm;rate=24000",
+    arrayBuffer: () =>
+      new Promise<ArrayBuffer>((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const queued = f.engine.play(pcmSource(new Int16Array(2)));
+  const queuedRejected = expect(queued).rejects.toThrow("Playback stopped");
+
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  f.engine.clearQueue();
+  await queuedRejected;
+
+  finish(new Int16Array([1, 1]).buffer);
+  await vi.waitFor(() => expect(f.sources).toHaveLength(1));
+  f.sources[0].ended?.();
+  await expect(first).resolves.toBeCloseTo(2 / 24000);
+});
+
+it("reports a missing AudioContext for playback and capture", async () => {
+  const f = fixture();
+  vi.stubGlobal("window", { isSecureContext: true });
+  await expect(f.engine.initialize()).rejects.toThrow("AudioContext unavailable");
+
+  const onError = vi.fn();
+  vi.stubGlobal("window", undefined);
+  const engine = createAudioEngine({ ...f.callbacks, onError });
+  await expect(engine.startCapture()).rejects.toThrow("AudioContext unavailable");
+  expect(onError).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "AudioContext unavailable" }),
+  );
+  expect(f.getUserMedia).not.toHaveBeenCalled();
+});
+
+it("resumes suspended audio contexts and tolerates resume and close failures", async () => {
+  const f = fixture();
+  const Base = (window as unknown as { AudioContext: new () => object }).AudioContext;
+  const resume = vi.fn().mockRejectedValue(new Error("not allowed"));
+  class SuspendedContext extends Base {
+    state = "suspended";
+    resume = resume;
+  }
+  vi.stubGlobal("window", { AudioContext: SuspendedContext, isSecureContext: true });
+  f.close.mockRejectedValue(new Error("already closing"));
+
+  await f.engine.initialize();
+  await f.engine.initialize();
+  await f.engine.startCapture();
+  expect(resume).toHaveBeenCalledTimes(3);
+  expect(f.getUserMedia).toHaveBeenCalledOnce();
+
+  await f.engine.destroy();
+  expect(f.close).toHaveBeenCalledTimes(2);
+  expect(f.track.stop).toHaveBeenCalledOnce();
+});
+
+it("abandons a capture start that was stopped while the context resumed", async () => {
+  const f = fixture();
+  const Base = (window as unknown as { AudioContext: new () => object }).AudioContext;
+  let resumed!: () => void;
+  class SuspendedContext extends Base {
+    state = "suspended";
+    resume = () =>
+      new Promise<void>((resolve) => {
+        resumed = resolve;
+      });
+  }
+  vi.stubGlobal("window", { AudioContext: SuspendedContext, isSecureContext: true });
+
+  const starting = f.engine.startCapture();
+  await vi.waitFor(() => expect(resumed).toBeDefined());
+  await f.engine.stopCapture();
+  resumed();
+  await starting;
+
+  expect(f.getUserMedia).not.toHaveBeenCalled();
+});
+
+it("starts capture only once and refuses unsupported or insecure environments", async () => {
+  const f = fixture();
+  await f.engine.startCapture();
+  await f.engine.startCapture();
+  expect(f.getUserMedia).toHaveBeenCalledOnce();
+  await f.engine.stopCapture();
+
+  vi.stubGlobal("navigator", {});
+  await expect(f.engine.startCapture()).rejects.toThrow(
+    "Microphone capture is not supported in this environment",
+  );
+
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: f.getUserMedia } });
+  vi.stubGlobal("window", {
+    AudioContext: (window as unknown as { AudioContext: unknown }).AudioContext,
+    isSecureContext: false,
+    location: { origin: "http://192.168.1.2:8081" },
+  });
+  await expect(f.engine.startCapture()).rejects.toThrow(
+    "Microphone access requires HTTPS or localhost. Current origin: http://192.168.1.2:8081",
+  );
+  expect(f.getUserMedia).toHaveBeenCalledOnce();
+});
+
+it("wraps a denied microphone and ignores a denial that arrives after stopping", async () => {
+  const f = fixture();
+  const onError = vi.fn();
+  const engine = createAudioEngine({ ...f.callbacks, onError });
+  f.getUserMedia.mockRejectedValueOnce("NotAllowedError");
+
+  await expect(engine.startCapture()).rejects.toThrow("NotAllowedError");
+  expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "NotAllowedError" }));
+  expect(f.callbacks.onVolumeLevel).toHaveBeenLastCalledWith(0);
+
+  let deny!: (error: Error) => void;
+  f.getUserMedia.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      deny = reject;
+    }),
+  );
+  const starting = engine.startCapture();
+  await vi.waitFor(() => expect(f.getUserMedia).toHaveBeenCalledTimes(2));
+  await engine.stopCapture();
+  deny(new Error("late denial"));
+
+  await expect(starting).resolves.toBeUndefined();
+  expect(onError).toHaveBeenCalledOnce();
+});
+
+it("ignores audio frames and device endings once capture has stopped", async () => {
+  const f = fixture();
+  await f.engine.startCapture();
+  f.processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(0) } });
+  expect(f.callbacks.onCaptureData).toHaveBeenCalledWith(new Uint8Array(0));
+  expect(f.callbacks.onVolumeLevel).toHaveBeenLastCalledWith(0);
+
+  f.engine.toggleMute();
+  expect(f.engine.isMuted()).toBe(true);
+  f.engine.toggleMute();
+  expect(f.engine.isMuted()).toBe(false);
+
+  const ended = f.track.onended;
+  await f.engine.stopCapture();
+  f.callbacks.onCaptureData.mockClear();
+  f.callbacks.onVolumeLevel.mockClear();
+  f.processor.onaudioprocess?.({
+    inputBuffer: { getChannelData: () => new Float32Array(16).fill(0.5) },
+  });
+  ended?.();
+
+  expect(f.callbacks.onCaptureData).not.toHaveBeenCalled();
+  expect(f.callbacks.onVolumeLevel).not.toHaveBeenCalled();
+  expect(f.callbacks.onInterruption).not.toHaveBeenCalled();
+});

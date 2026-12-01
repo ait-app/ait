@@ -72,3 +72,42 @@ describe("resolveFilePreviewReadTarget", () => {
     ).toBeNull();
   });
 });
+
+describe("resolveFilePreviewReadTarget edge paths", () => {
+  it("has nothing to read for a blank path", () => {
+    expect(resolveFilePreviewReadTarget({ path: "   ", workspaceRoot: "/repo" })).toBeNull();
+  });
+
+  it("treats the workspace directory itself as inside the workspace", () => {
+    expect(resolveFilePreviewReadTarget({ path: "/repo/", workspaceRoot: "/repo" })).toEqual({
+      cwd: "/repo",
+      path: "/repo/",
+    });
+  });
+
+  it("keeps every POSIX path under a filesystem-root workspace", () => {
+    expect(resolveFilePreviewReadTarget({ path: "/etc/hosts", workspaceRoot: "/" })).toEqual({
+      cwd: "/",
+      path: "/etc/hosts",
+    });
+  });
+
+  it("compares Windows drive letters without regard to case", () => {
+    expect(
+      resolveFilePreviewReadTarget({ path: "c:\\repo\\src\\app.ts", workspaceRoot: "C:/repo" }),
+    ).toEqual({ cwd: "C:/repo", path: "c:\\repo\\src\\app.ts" });
+  });
+
+  it("uses the share as the root of a UNC path outside the workspace", () => {
+    expect(
+      resolveFilePreviewReadTarget({
+        path: "\\\\server\\share\\notes.md",
+        workspaceRoot: "/repo",
+      }),
+    ).toEqual({ cwd: "\\\\server\\share", path: "\\\\server\\share\\notes.md" });
+  });
+
+  it("cannot root a UNC path without a share", () => {
+    expect(resolveFilePreviewReadTarget({ path: "\\\\server", workspaceRoot: "/repo" })).toBeNull();
+  });
+});

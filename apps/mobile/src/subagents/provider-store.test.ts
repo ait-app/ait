@@ -4,6 +4,7 @@ import type { ProviderSubagentDescriptorPayload } from "@ait/protocol/messages";
 import {
   observeProviderSubagentTimeline,
   providerSubagentKey,
+  providerSubagentLifecycleStatus,
   refreshProviderSubagents,
   resyncProviderSubagents,
   useProviderSubagentStore,
@@ -822,5 +823,91 @@ describe("resyncing after the update feed resubscribes", () => {
     await resyncProviderSubagents(daemon.client, SERVER_ID);
 
     expect(daemon.requested).toEqual([PARENT_ID]);
+  });
+});
+
+describe("provider subagent store edges", () => {
+  const key = providerSubagentKey(SERVER_ID, PARENT_ID, SUBAGENT_ID);
+
+  function descriptor(
+    status: ProviderSubagentDescriptorPayload["status"],
+  ): ProviderSubagentDescriptorPayload {
+    return {
+      id: SUBAGENT_ID,
+      parentAgentId: PARENT_ID,
+      provider: "codex",
+      title: "Explore",
+      description: "Inspect the repository",
+      status,
+      createdAt: "2026-07-12T10:00:00.000Z",
+      updatedAt: "2026-07-12T10:00:05.000Z",
+      toolCallId: "call-1",
+    };
+  }
+
+  function timeline(seq: number) {
+    useProviderSubagentStore.getState().applyUpdate(SERVER_ID, {
+      kind: "timeline",
+      parentAgentId: PARENT_ID,
+      subagentId: SUBAGENT_ID,
+      provider: "codex",
+      epoch: "epoch-1",
+      seq,
+      timestamp: "2026-07-12T10:00:01.000Z",
+      item: { type: "assistant_message", text: `output ${seq}` },
+    });
+  }
+
+  test("maps provider statuses to agent lifecycle states", () => {
+    expect(providerSubagentLifecycleStatus("running")).toBe("running");
+    expect(providerSubagentLifecycleStatus("failed")).toBe("error");
+    expect(providerSubagentLifecycleStatus("completed")).toBe("idle");
+    expect(providerSubagentLifecycleStatus("canceled")).toBe("idle");
+  });
+
+  test.each(["failed", "canceled"] as const)(
+    "settles a running timeline that ends %s",
+    (status) => {
+      const store = useProviderSubagentStore.getState();
+      store.applyUpdate(SERVER_ID, { kind: "upsert", subagent: descriptor("running") });
+      timeline(1);
+      const running = useProviderSubagentStore.getState().timelines.get(key);
+
+      store.applyUpdate(SERVER_ID, { kind: "upsert", subagent: descriptor(status) });
+
+      const settled = useProviderSubagentStore.getState().timelines.get(key);
+      expect(settled).not.toBe(running);
+      expect(settled?.head).toEqual([]);
+    },
+  );
+
+  test("ignores a timeline update it has already applied", () => {
+    timeline(1);
+    const before = useProviderSubagentStore.getState().timelines;
+
+    timeline(1);
+
+    expect(useProviderSubagentStore.getState().timelines).toBe(before);
+  });
+
+  test("ignores replayed history without a provider", () => {
+    useProviderSubagentStore.getState().replaceTimeline(SERVER_ID, {
+      projection: "projected",
+      requestId: "history-1",
+      parentAgentId: PARENT_ID,
+      subagentId: SUBAGENT_ID,
+      direction: "tail",
+      epoch: "epoch-1",
+      reset: false,
+      staleCursor: false,
+      gap: false,
+      window: { minSeq: 1, maxSeq: 1, nextSeq: 2 },
+      hasOlder: false,
+      hasNewer: false,
+      rows: [],
+      error: null,
+    } as never);
+
+    expect(useProviderSubagentStore.getState().timelines.has(key)).toBe(false);
   });
 });

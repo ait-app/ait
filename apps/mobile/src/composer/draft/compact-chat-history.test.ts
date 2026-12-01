@@ -132,3 +132,65 @@ describe("compactChatHistoryAttachments", () => {
     expect(compactAgentContext.mock.calls.length - callsBeforeRecompact).toBe(firstCallCount);
   });
 });
+
+describe("compactChatHistoryAttachments text boundaries", () => {
+  it("never splits a multi-byte character when cutting segments and the recent tail", async () => {
+    const compactAgentContext = vi.fn(async (input: AgentContextCompactOptions) => {
+      expect(input.context).not.toContain("�");
+      return "summary";
+    });
+
+    const result = await compactChatHistoryAttachments(
+      { compactAgentContext },
+      "draft-multibyte",
+      history("中".repeat(70_000)),
+      selection,
+    );
+    const text = result?.[0]?.type === "text" ? result[0].text : "";
+
+    expect(compactAgentContext.mock.calls.length).toBeGreaterThan(1);
+    expect(text).toContain("summary");
+    expect(text).not.toContain("�");
+    clearCompactedChatHistory("draft-multibyte");
+  });
+
+  it("leaves other attachments and malformed history untouched", async () => {
+    const compactAgentContext = vi.fn(async (_input: AgentContextCompactOptions) => "summary");
+    const note: AgentAttachment = {
+      type: "text",
+      mimeType: "text/plain",
+      title: "Note",
+      text: "keep me",
+    };
+    const malformed: AgentAttachment = {
+      type: "text",
+      mimeType: "text/plain",
+      contextKind: "chat_history",
+      title: "Chat history",
+      text: `no summary wrapper ${"x".repeat(60_000)}`,
+    };
+    const [large] = history(`${"older text\n".repeat(15_000)}LATEST REQUEST\n`);
+
+    const result = await compactChatHistoryAttachments(
+      { compactAgentContext },
+      "draft-mixed",
+      [note, malformed, large!],
+      selection,
+    );
+
+    expect(result?.[0]).toBe(note);
+    expect(result?.[1]).toBe(malformed);
+    expect(result?.[2]).not.toBe(large);
+    clearCompactedChatHistory("draft-mixed");
+
+    const onlyNotes = [note];
+    expect(
+      await compactChatHistoryAttachments(
+        { compactAgentContext },
+        "draft-notes",
+        onlyNotes,
+        selection,
+      ),
+    ).toBe(onlyNotes);
+  });
+});

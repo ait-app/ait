@@ -517,3 +517,82 @@ describe("fullscreen glyph rail", () => {
     ).toBeCloseTo(1 / 6);
   });
 });
+
+describe("composer state edges", () => {
+  it("keeps only the newest fifty prompts", () => {
+    const history = createPromptHistoryState();
+    for (let index = 0; index < 51; index += 1) rememberPrompt(history, `prompt ${index}`);
+
+    expect(history.entries).toHaveLength(50);
+    expect(history.entries[0]).toBe("prompt 1");
+    expect(history.entries.at(-1)).toBe("prompt 50");
+  });
+
+  it("ignores an empty dictation transcript", () => {
+    const replaceText = vi.fn();
+    const onSubmit = vi.fn();
+
+    applyDictationTranscript("", {
+      value: "typed",
+      defaultSendBehavior: "interrupt",
+      isAgentRunning: false,
+      onQueue: undefined,
+      onSubmit,
+      replaceText,
+      attachments: [],
+      cwd: "/repo",
+      autoSend: true,
+    });
+
+    expect(replaceText).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("does not handle keyboard actions it does not know", () => {
+    const toggleRealtimeVoiceMute = vi.fn();
+    const actions = {
+      focusInput: vi.fn(),
+      isDictationRecording: () => false,
+      markTranscriptForSend: vi.fn(),
+      startDictation: vi.fn(),
+      confirmDictation: vi.fn(),
+      cancelDictation: vi.fn(),
+      toggleRealtimeVoice: vi.fn(),
+      isRealtimeVoiceActive: false,
+      toggleRealtimeVoiceMute,
+    };
+
+    expect(runMessageInputKeyboardAction("unknown-action" as never, actions)).toBe(false);
+    expect(runMessageInputKeyboardAction("voice-mute-toggle", actions)).toBe(true);
+    expect(toggleRealtimeVoiceMute).not.toHaveBeenCalled();
+  });
+
+  it("stops nothing when realtime voice belongs to another agent", async () => {
+    const stopVoice = vi.fn(async () => undefined);
+
+    await stopRealtimeVoice({
+      voice: { stopVoice },
+      isRealtimeVoiceForCurrentAgent: false,
+      isAgentRunning: true,
+      client: null,
+      voiceAgentId: undefined,
+    });
+
+    expect(stopVoice).not.toHaveBeenCalled();
+  });
+
+  it("refuses to stop a running voice agent while the host is unavailable", async () => {
+    const stopVoice = vi.fn(async () => undefined);
+
+    await expect(
+      stopRealtimeVoice({
+        voice: { stopVoice },
+        isRealtimeVoiceForCurrentAgent: true,
+        isAgentRunning: true,
+        client: null,
+        voiceAgentId: "agent-1",
+      }),
+    ).rejects.toThrow("Cannot stop the running voice agent while the host is unavailable");
+    expect(stopVoice).not.toHaveBeenCalled();
+  });
+});

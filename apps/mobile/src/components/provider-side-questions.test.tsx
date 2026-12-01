@@ -607,3 +607,89 @@ it("keeps an unknown history closed when its first history and live reveal arriv
   await screen.findByText("First answer");
   expect(mocks.ask).not.toHaveBeenCalled();
 });
+
+const running: SideQuestionsState = {
+  records: [{ ...topic, status: "running" }],
+  runningId: "topic",
+  omitted: 0,
+};
+
+it("says the agent is busy instead of asking over a question still running", async () => {
+  mocks.live = running;
+  mocks.history.mockResolvedValue(running);
+  render(panel());
+  await screen.findByText("First answer");
+  fireEvent.click(screen.getByTestId("side-question-follow"));
+  fireEvent.change(screen.getByTestId("side-question-input"), { target: { value: "Another" } });
+
+  fireEvent.keyDown(screen.getByTestId("side-question-input"), { key: "Enter" });
+
+  expect(await screen.findByText("btw.busy")).toBeTruthy();
+  expect(mocks.ask).not.toHaveBeenCalled();
+});
+
+it("explains a question the host refused", async () => {
+  mocks.ask.mockResolvedValue({ receipt: "rejected", reason: "busy" });
+  render(panel({ question: "Side question", key: 1 }));
+
+  await waitFor(() => expect(mocks.ask).toHaveBeenCalledOnce());
+  expect(await screen.findByRole("alert")).toBeTruthy();
+});
+
+it("reports a stop the host did not confirm, and refreshes after one it did", async () => {
+  mocks.live = running;
+  mocks.history.mockResolvedValue(running);
+  mocks.cancel.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  render(panel());
+  await screen.findByText("First answer");
+  fireEvent.click(screen.getByTestId("side-question-follow"));
+
+  fireEvent.click(screen.getByTestId("side-question-cancel"));
+  expect(await screen.findByText("btw.cancelFailed")).toBeTruthy();
+  expect(onOpenedChange).not.toHaveBeenCalled();
+
+  const historyCalls = mocks.history.mock.calls.length;
+  fireEvent.click(screen.getByTestId("side-question-cancel"));
+  await waitFor(() => expect(mocks.history.mock.calls.length).toBeGreaterThan(historyCalls));
+  expect(mocks.cancel).toHaveBeenCalledTimes(2);
+  expect(onOpenedChange).not.toHaveBeenCalled();
+});
+
+it("ignores close while the host has not acknowledged the last question", async () => {
+  mocks.live = { records: [topic], omitted: 0, pendingAcceptance: true };
+  render(panel());
+  await screen.findByTestId("btw-window");
+
+  fireEvent.click(screen.getByTestId("side-question-end"));
+  await act(async () => {});
+
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  expect(onOpenedChange).not.toHaveBeenCalled();
+});
+
+it("keeps the window open with the reason when moving the conversation fails", async () => {
+  mocks.transfer.mockRejectedValue(new Error("Workspace is busy"));
+  render(panel());
+  await screen.findByText("First answer");
+
+  fireEvent.click(screen.getByTestId("side-question-expand"));
+
+  expect(await screen.findByText("Workspace is busy")).toBeTruthy();
+  expect(onOpenedChange).not.toHaveBeenCalled();
+});
+
+it("starts a new conversation and returns to an earlier one from the history", async () => {
+  const second: SideTopic = { ...topic, id: "second", question: "Second", answer: "Second answer" };
+  mocks.history.mockResolvedValue({ records: [second, topic], omitted: 0 });
+  render(panel());
+  await screen.findByText("Second answer");
+
+  fireEvent.click(screen.getByTestId("side-question-new"));
+  expect(screen.queryByText("Second answer")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("side-question-history"));
+  fireEvent.click(screen.getByTestId("side-question-topic-pick-topic"));
+
+  expect(screen.getByText("First answer")).toBeTruthy();
+  expect(screen.queryByTestId("side-question-topic-pick-second")).toBeNull();
+});

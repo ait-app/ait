@@ -22,9 +22,10 @@ const state = vi.hoisted(() => ({
     { serverId: "host-a", label: "Host A" },
     { serverId: "host-b", label: "Host B" },
   ],
-  agents: [],
+  focused: true,
+  agents: [] as Array<{ serverId: string; id: string; title: string; provider: string }>,
   projects: [],
-  workspaces: [],
+  workspaces: [] as Array<{ serverId: string; id: string; name: string }>,
   runtime: {
     subscribeAll: () => () => {},
     getVersion: () => 0,
@@ -32,7 +33,7 @@ const state = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
+vi.mock("@react-navigation/native", () => ({ useIsFocused: () => state.focused }));
 vi.mock("@/hooks/use-schedules", () => ({ useSchedules: () => state.result }));
 vi.mock("@/hooks/use-aggregated-agents", () => ({
   useAggregatedAgents: () => ({ agents: state.agents }),
@@ -46,7 +47,24 @@ vi.mock("@/runtime/host-runtime", () => ({
   getHostRuntimeStore: () => state.runtime,
 }));
 vi.mock("@/components/headers/menu-header", () => ({ MenuHeader: () => null }));
-vi.mock("@/components/schedules/schedule-form-sheet", () => ({ ScheduleFormSheet: () => null }));
+vi.mock("@/components/schedules/schedule-form-sheet", () => ({
+  ScheduleFormSheet: ({
+    visible,
+    mode,
+    serverId,
+    onClose,
+  }: {
+    visible: boolean;
+    mode: string;
+    serverId?: string;
+    onClose: () => void;
+  }) =>
+    visible ? (
+      <div data-testid="schedule-form" data-mode={mode} data-server={serverId ?? ""}>
+        <button onClick={onClose}>close form</button>
+      </div>
+    ) : null,
+}));
 vi.mock("@/components/provider-icons", () => ({ getProviderIcon: () => () => null }));
 vi.mock("@/hooks/use-schedule-mutations", () => ({ useScheduleMutations: () => ({}) }));
 vi.mock("@/components/hosts/host-filter", () => ({
@@ -96,6 +114,9 @@ function render(element: React.ReactElement) {
 }
 
 beforeEach(async () => {
+  state.focused = true;
+  state.agents = [];
+  state.workspaces = [];
   state.result.loadState = { status: "loaded", data: [] };
   state.result.hostErrors = [];
   state.result.isError = false;
@@ -205,5 +226,89 @@ describe("SchedulesScreen sections", () => {
     const view = render(<SchedulesScreen />);
     expect(view.getByTestId("schedule-row-ended-1")).toBeTruthy();
     expect(view.queryByTestId("schedules-host-errors")).toBeNull();
+  });
+});
+
+describe("SchedulesScreen interactions", () => {
+  it("renders only its container while the tab is not focused", () => {
+    state.focused = false;
+    const view = render(<SchedulesScreen />);
+    expect(view.queryByTestId("schedules-list")).toBeNull();
+  });
+
+  it("shows a spinner while schedules are still loading without an error", () => {
+    state.result.loadState = { status: "loading" };
+    const view = render(<SchedulesScreen />);
+    expect(view.queryByTestId("schedules-list")).toBeNull();
+    expect(view.queryByTestId("schedules-empty")).toBeNull();
+  });
+
+  it("opens the create form and closes it again", () => {
+    const view = render(<SchedulesScreen />);
+    fireEvent.click(view.getByTestId("schedules-empty-new"));
+    expect(view.getByTestId("schedule-form").dataset.mode).toBe("create");
+    fireEvent.click(view.getByText("close form"));
+    expect(view.queryByTestId("schedule-form")).toBeNull();
+  });
+
+  it("edits a schedule on its own host", () => {
+    state.result.loadState = { status: "loaded", data: [schedule(1)] };
+    const view = render(<SchedulesScreen />);
+    fireEvent.click(view.getByTestId("schedule-row-ended-1"));
+    const form = view.getByTestId("schedule-form");
+    expect(form.dataset.mode).toBe("edit");
+    expect(form.dataset.server).toBe("host-b");
+  });
+
+  it("does not edit a schedule on a host this client cannot manage", () => {
+    state.result.loadState = {
+      status: "loaded",
+      data: [schedule(1, { serverId: "shared:grant", serverName: "Shared" })],
+    };
+    const view = render(<SchedulesScreen />);
+    fireEvent.click(view.getByTestId("schedule-row-ended-1"));
+    expect(view.queryByTestId("schedule-form")).toBeNull();
+  });
+
+  it("labels agent and workspace targets from the loaded directories", () => {
+    state.agents = [
+      { serverId: "host-a", id: "agent-1", title: "Nightly reviewer", provider: "codex" },
+    ];
+    state.workspaces = [{ serverId: "host-a", id: "workspace", name: "Main workspace" }];
+    state.result.loadState = {
+      status: "loaded",
+      data: [
+        schedule(2, {
+          id: "agent-target",
+          status: "active",
+          nextRunAt: "2099-01-01T00:00:00.000Z",
+          target: { type: "agent", agentId: "agent-1" },
+        }),
+      ],
+    };
+    const view = render(<SchedulesScreen />);
+    expect(view.getByText("Main workspace · Nightly reviewer")).toBeTruthy();
+  });
+
+  it("falls back to all hosts when the selected host disappears", () => {
+    const view = render(<SchedulesScreen />);
+    const hostFilter = view.getByRole("combobox", { name: "Host" }) as HTMLSelectElement;
+    fireEvent.change(hostFilter, { target: { value: "host-b" } });
+    expect(hostFilter.value).toBe("host-b");
+
+    const previous = state.hosts;
+    state.hosts = [previous[0]!, { serverId: "host-c", label: "Host C" }];
+    try {
+      view.rerender(
+        <ToastApiProvider api={toast}>
+          <SchedulesScreen />
+        </ToastApiProvider>,
+      );
+      expect((view.getByRole("combobox", { name: "Host" }) as HTMLSelectElement).value).toBe(
+        ALL_HOSTS_OPTION_ID,
+      );
+    } finally {
+      state.hosts = previous;
+    }
   });
 });

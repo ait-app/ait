@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
   APP_SETTINGS_KEY,
@@ -11,8 +11,10 @@ import {
   defaultContentFontSize,
   loadAppSettingsFromStorage,
   parseClampedFontSize,
+  parseContentMaxWidth,
   parseTerminalScrollbackLines,
   resolveContentMaxWidth,
+  sanitizeFontFamily,
   saveAppSettings,
   type SettingsDeps,
 } from "./storage";
@@ -921,5 +923,68 @@ describe("content max width", () => {
     expect((await load(100_000)).contentMaxWidth).toBe(4000);
     expect((await load(10)).contentMaxWidth).toBe(600);
     expect((await load("wide")).contentMaxWidth).toBeNull();
+  });
+});
+
+describe("settings storage edge cases", () => {
+  it("drops a corrupt settings blob and loads defaults", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const deps = makeDeps({
+      storage: createInMemoryKeyValueStorage({ [APP_SETTINGS_KEY]: "{not json" }),
+    });
+    try {
+      const settings = await loadAppSettingsFromStorage(deps);
+      expect(settings.theme).toBe(DEFAULT_CLIENT_SETTINGS.theme);
+      expect(warn).toHaveBeenCalledWith(
+        `[AppSettings] Removing corrupt ${APP_SETTINGS_KEY}: invalid JSON.`,
+      );
+      expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "null")).not.toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("logs and rethrows when storage cannot be read", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failure = new Error("storage offline");
+    const deps: SettingsDeps = {
+      storage: {
+        getItem: async () => {
+          throw failure;
+        },
+        setItem: async () => undefined,
+        removeItem: async () => undefined,
+      },
+    };
+    try {
+      await expect(loadAppSettingsFromStorage(deps)).rejects.toBe(failure);
+      expect(error).toHaveBeenCalledWith("[AppSettings] Failed to load settings:", failure);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("reads the legacy concise tool-call level as overview", async () => {
+    const deps = makeDeps({
+      storage: createInMemoryKeyValueStorage({
+        [APP_SETTINGS_KEY]: JSON.stringify({ toolCallDetailLevel: "concise" }),
+      }),
+    });
+    expect((await loadAppSettingsFromStorage(deps)).toolCallDetailLevel).toBe("overview");
+  });
+
+  it("clamps a content width and rejects non-numbers", () => {
+    expect(parseContentMaxWidth("abc")).toBeNull();
+    expect(parseContentMaxWidth(1)).toBeGreaterThan(1);
+    expect(parseContentMaxWidth(Number.MAX_SAFE_INTEGER)).toBeLessThan(Number.MAX_SAFE_INTEGER);
+  });
+
+  it("accepts font stacks but rejects values that would break CSS", () => {
+    expect(sanitizeFontFamily(' "JetBrains Mono", monospace ')).toBe('"JetBrains Mono", monospace');
+    expect(sanitizeFontFamily("   ")).toBe("");
+    expect(sanitizeFontFamily(42)).toBeNull();
+    expect(sanitizeFontFamily("Mono; color: red")).toBeNull();
+    expect(sanitizeFontFamily("Mono\u0001")).toBeNull();
+    expect(sanitizeFontFamily("x".repeat(10_000))).toBeNull();
   });
 });

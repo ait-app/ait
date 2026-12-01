@@ -70,3 +70,16 @@ describe("containsUnsafeMermaidSource", () => {
     expect(containsUnsafeMermaidSource("flowchart TD\n  A@{ shape: rect }")).toBe(true);
   });
 });
+
+describe("containsUnsafeMermaidSource escape decoding", () => {
+  it("sees through escaped markup in a label", () => {
+    expect(containsUnsafeMermaidSource('graph TD\n A["\\u003cimg src=x>"]')).toBe(true);
+    expect(containsUnsafeMermaidSource('graph TD\n A["\\x3cimg src=x>"]')).toBe(true);
+    expect(containsUnsafeMermaidSource('graph TD\n A["\\u{3c}img src=x>"]')).toBe(true);
+  });
+
+  it("allows escapes that decode to harmless text, and refuses an impossible code point", () => {
+    expect(containsUnsafeMermaidSource('graph TD\n A["\\u0041 \\x42 \\u{43}"]')).toBe(false);
+    expect(containsUnsafeMermaidSource('graph TD\n A["\\u{110000}"]')).toBe(true);
+  });
+});

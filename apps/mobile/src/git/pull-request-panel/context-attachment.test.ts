@@ -387,3 +387,65 @@ describe("buildPullRequestThreadContextAttachment", () => {
     ).toBeNull();
   });
 });
+
+describe("pull request context edge formatting", () => {
+  it("notes an outdated, resolved thread", () => {
+    const attachment = buildPullRequestThreadContextAttachment({
+      ...baseInput,
+      thread: {
+        kind: "thread",
+        id: "thread:PRRT_2",
+        location: {
+          path: "src/b.ts",
+          line: 4,
+          threadId: "PRRT_2",
+          isResolved: true,
+          isOutdated: true,
+        },
+        comments: [comment({ id: "t3", body: "Old remark." })],
+      } as PrThreadEntry,
+    });
+
+    expect(attachment?.text).toContain("Thread state: resolved");
+    expect(attachment?.text).toContain(
+      "Note: this thread is outdated (the code it refers to has changed)",
+    );
+  });
+
+  it("formats single-line and line-less annotations and truncated job logs", () => {
+    const attachment = buildPullRequestCheckContextAttachment({
+      ...baseInput,
+      check: check(),
+      githubDetails: {
+        checkRunId: 7,
+        workflowRunId: 8,
+        name: "lint",
+        status: "completed",
+        conclusion: "failure",
+        url: "https://github.com/getpaseo/paseo/actions/runs/8/job/9",
+        detailsUrl: null,
+        output: null,
+        annotations: [
+          { path: "src/one.ts", startLine: 3, annotationLevel: "warning", message: "Unused" },
+          { path: "src/two.ts", message: "File-level problem" },
+        ],
+        failedJobs: [
+          {
+            jobId: 9,
+            name: "lint",
+            status: "completed",
+            conclusion: "failure",
+            url: null,
+            logTail: "error: lint",
+            logTruncated: true,
+          },
+        ],
+        truncated: false,
+      } as never,
+    });
+
+    expect(attachment.text).toContain("- src/one.ts:3 warning: Unused");
+    expect(attachment.text).toContain("- src/two.ts: File-level problem");
+    expect(attachment.text).toContain("  Log tail truncated to the latest capped lines.");
+  });
+});

@@ -286,3 +286,15 @@ describe("hasForgeWebUrls", () => {
     expect(hasForgeWebUrls("bitbucket")).toBe(false);
   });
 });
+
+describe("forge URLs from unusable input", () => {
+  it("builds no checks URL for a non-web change request link", () => {
+    expect(buildForgeChecksUrl("github", "ftp://github.com/acme/app/pull/1")).toBeNull();
+  });
+
+  it("builds no tree URL without a usable remote", () => {
+    for (const remoteUrl of [null, "not a remote", "https://github.com/"]) {
+      expect(buildForgeBranchTreeUrl("github", { remoteUrl, branch: "main" })).toBeNull();
+    }
+  });
+});

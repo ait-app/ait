@@ -4,9 +4,16 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { Text, View } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
-import { SidebarWorkspaceRowFrame } from "./sidebar-workspace-row-content";
+import {
+  resolveTrailingActionVisibility,
+  SidebarWorkspaceRowContent,
+  SidebarWorkspaceRowFrame,
+  SidebarWorkspaceTrailingActionBase,
+  SidebarWorkspaceTrailingActionOverlay,
+  SidebarWorkspaceTrailingActionSlot,
+} from "./sidebar-workspace-row-content";
 
-const layout = vi.hoisted(() => ({ compact: false }));
+const layout = vi.hoisted(() => ({ compact: false, trailing: false }));
 vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => layout.compact }));
 vi.mock("@/components/workspace-hover-card", () => ({
   WorkspaceHoverCard: ({ children }: React.PropsWithChildren) => children,
@@ -16,7 +23,7 @@ vi.mock("@/components/sidebar/project-leading-visual", () => ({
 }));
 vi.mock("@/components/sidebar/workspace-meta-row", () => ({ WorkspaceMetaRow: () => null }));
 vi.mock("@/components/sidebar/workspace-trailing", () => ({
-  hasSidebarWorkspaceTrailing: () => false,
+  hasSidebarWorkspaceTrailing: () => layout.trailing,
 }));
 vi.mock("@/components/status-ring", () => ({ StatusRing: () => null }));
 vi.mock("@/hooks/use-settings", () => ({ useAppSettings: () => ({ settings: {} }) }));
@@ -25,6 +32,7 @@ vi.mock("@/workspace-labels", () => ({ useWorkspaceLabelDefinitions: () => [] })
 afterEach(cleanup);
 beforeEach(() => {
   layout.compact = false;
+  layout.trailing = false;
 });
 
 const workspace: SidebarWorkspaceEntry = {
@@ -121,5 +129,148 @@ describe("sidebar workspace hover", () => {
     expect(view.getByTestId("row-state").textContent).toBe("idle");
     fireEvent.click(view.getByText("close menu"));
     expect(view.getByTestId("row-state").textContent).toBe("idle");
+  });
+});
+
+describe("sidebar workspace status indicator", () => {
+  function indicator(entry: Partial<SidebarWorkspaceEntry>, isLoading = false) {
+    const view = render(
+      <SidebarWorkspaceRowContent
+        workspace={{ ...workspace, ...entry }}
+        backdrop="surfaceSidebar"
+        isHovered={false}
+        isLoading={isLoading}
+      />,
+    );
+    const found = view.container.querySelector('[data-testid^="workspace-status-indicator-"]');
+    const testID = found?.getAttribute("data-testid");
+    view.unmount();
+    return testID;
+  }
+
+  it("shows one indicator per status, a loading ring first", () => {
+    expect(indicator({ statusBucket: "failed" }, true)).toBe("workspace-status-indicator-loading");
+    expect(indicator({ statusBucket: "running" })).toBe("workspace-status-indicator-running");
+    expect(indicator({ statusBucket: "needs_input" })).toBe(
+      "workspace-status-indicator-needs_input",
+    );
+    expect(indicator({ statusBucket: "attention" })).toBe("workspace-status-indicator-attention");
+    expect(indicator({ statusBucket: "done" })).toBe("workspace-status-indicator-done");
+  });
+
+  it("marks a failed workspace on its kind's icon, whatever the kind", () => {
+    for (const workspaceKind of ["local_checkout", "worktree", "directory"] as const) {
+      const view = render(
+        <SidebarWorkspaceRowContent
+          workspace={{ ...workspace, workspaceKind, statusBucket: "failed" }}
+          backdrop="surfaceSidebar"
+          isHovered
+          isLoading={false}
+        />,
+      );
+      const slot = view.getByTestId("workspace-status-indicator-failed");
+      // The red dot sits over the kind icon.
+      const dot = slot.lastElementChild as HTMLElement | null;
+      expect(dot?.style.backgroundColor).toBeTruthy();
+      expect(dot?.style.position).toBe("absolute");
+      view.unmount();
+    }
+  });
+
+  it("shows the row's shortcut number only when asked", () => {
+    const view = render(
+      <SidebarWorkspaceRowContent
+        workspace={workspace}
+        backdrop="surfaceSidebar"
+        isHovered={false}
+        isLoading={false}
+        shortcutNumber={3}
+        showShortcutBadge
+      />,
+    );
+    expect(view.getByText("3")).toBeTruthy();
+
+    view.rerender(
+      <SidebarWorkspaceRowContent
+        workspace={workspace}
+        backdrop="surfaceSidebar"
+        isHovered={false}
+        isLoading={false}
+        shortcutNumber={3}
+      />,
+    );
+    expect(view.queryByText("3")).toBeNull();
+  });
+});
+
+describe("sidebar workspace trailing actions", () => {
+  const visibility = (input: Partial<Parameters<typeof resolveTrailingActionVisibility>[0]>) =>
+    resolveTrailingActionVisibility({
+      workspace,
+      trailing: "diff" as Parameters<typeof resolveTrailingActionVisibility>[0]["trailing"],
+      isHovered: false,
+      isTouchPlatform: false,
+      showShortcut: false,
+      ...input,
+    });
+
+  it("keeps trailing content under the kebab and scrim on a hovered desktop row", () => {
+    layout.trailing = true;
+    expect(visibility({ isHovered: true })).toEqual({
+      trailingPresentation: "visible",
+      showKebab: true,
+      showScrim: true,
+      reserveSlotWidth: true,
+    });
+    expect(visibility({ isHovered: true, showShortcut: true })).toEqual({
+      trailingPresentation: "hidden",
+      showKebab: false,
+      showScrim: false,
+      reserveSlotWidth: true,
+    });
+  });
+
+  it("gives touch a permanent kebab without scrim or trailing content", () => {
+    layout.trailing = true;
+    expect(visibility({ isTouchPlatform: true })).toEqual({
+      trailingPresentation: "absent",
+      showKebab: true,
+      showScrim: false,
+      reserveSlotWidth: true,
+    });
+  });
+
+  it("returns the width to the title on a desktop row with nothing trailing", () => {
+    expect(visibility({})).toEqual({
+      trailingPresentation: "absent",
+      showKebab: false,
+      showScrim: false,
+      reserveSlotWidth: false,
+    });
+  });
+
+  it("renders trailing content and the overlay only when they have something to show", () => {
+    const view = render(
+      <SidebarWorkspaceTrailingActionSlot reserveWidth>
+        <SidebarWorkspaceTrailingActionBase presentation="absent">
+          <Text>absent</Text>
+        </SidebarWorkspaceTrailingActionBase>
+        <SidebarWorkspaceTrailingActionBase presentation="hidden">
+          <Text>hidden</Text>
+        </SidebarWorkspaceTrailingActionBase>
+        <SidebarWorkspaceTrailingActionOverlay visible={false}>
+          <Text>closed overlay</Text>
+        </SidebarWorkspaceTrailingActionOverlay>
+        <SidebarWorkspaceTrailingActionOverlay visible scrimBackdrop="surfaceSidebarHover">
+          <Text>kebab</Text>
+        </SidebarWorkspaceTrailingActionOverlay>
+      </SidebarWorkspaceTrailingActionSlot>,
+    );
+
+    expect(view.queryByText("absent")).toBeNull();
+    expect(view.getByText("hidden")).toBeTruthy();
+    expect(view.queryByText("closed overlay")).toBeNull();
+    expect(view.getByText("kebab")).toBeTruthy();
+    expect(view.getByTestId("sidebar-workspace-trailing-scrim")).toBeTruthy();
   });
 });

@@ -6,6 +6,7 @@ import {
   appendSubmittedUserMessage,
   applyStreamEvent,
   createUserMessage,
+  flushHeadToTail,
   handoffCreatedAgentUserMessageToStream,
   hydrateStreamState,
   mergeToolCallDetail,
@@ -2825,5 +2826,199 @@ describe("empty committed stream rows", () => {
     const streamed = streamLive(deltas);
 
     expect(reduceStreamUpdate(streamed.head, empty, at(3))).toBe(streamed.head);
+  });
+});
+
+describe("stream helper guards", () => {
+  const at = new Date("2026-11-01T00:00:00.000Z");
+
+  it("requires an identity for a user message", () => {
+    expect(() => createUserMessage({ text: "hi", timestamp: at })).toThrow(
+      "User message identity is required",
+    );
+  });
+
+  it("appends a submitted message to the streaming head and refuses duplicates", () => {
+    const streaming: StreamItem = { kind: "assistant_message", id: "a", text: "…", timestamp: at };
+    const submitted = createUserMessage({ clientMessageId: "c-1", text: "next", timestamp: at });
+    const appended = appendSubmittedUserMessage({
+      tail: [],
+      head: [streaming],
+      message: submitted,
+    });
+    expect(appended).toEqual({ tail: [], head: [streaming, submitted] });
+
+    expect(() =>
+      appendSubmittedUserMessage({ ...appended, message: { ...submitted, id: "other" } }),
+    ).toThrow("Submitted user message already exists: c-1");
+    expect(() =>
+      appendSubmittedUserMessage({
+        tail: [],
+        head: [],
+        message: createUserMessage({ messageId: "m-1", text: "x", timestamp: at }),
+      }),
+    ).toThrow("Submitted user message requires client identity");
+  });
+
+  it("flushes only new head items and marks streamed thoughts ready", () => {
+    const tail: StreamItem[] = [
+      { kind: "assistant_message", id: "a", text: "done", timestamp: at },
+    ];
+    expect(flushHeadToTail(tail, [])).toBe(tail);
+    expect(flushHeadToTail(tail, [...tail])).toBe(tail);
+
+    const thought: StreamItem = {
+      kind: "thought",
+      id: "t",
+      text: "hmm",
+      timestamp: at,
+      status: "loading",
+    };
+    expect(flushHeadToTail(tail, [thought])).toEqual([...tail, { ...thought, status: "ready" }]);
+  });
+
+  it.each([
+    ["running", "canceled", "canceled"],
+    ["canceled", "completed", "canceled"],
+    ["completed", "canceled", "completed"],
+    ["running", "completed", "completed"],
+    ["completed", "failed", "failed"],
+  ] as const)("merges a %s tool call updated to %s as %s", (first, second, expected) => {
+    const toolCall = (status: CanonicalToolStatus): AgentStreamEventPayload => ({
+      type: "timeline",
+      provider: "codex",
+      turnId: "turn-1",
+      item:
+        status === "failed"
+          ? {
+              type: "tool_call",
+              callId: "call-1",
+              name: "shell",
+              status,
+              error: { message: "exit 1" },
+              detail: { type: "shell", command: "ls", output: "" },
+            }
+          : {
+              type: "tool_call",
+              callId: "call-1",
+              name: "shell",
+              status,
+              error: null,
+              detail: { type: "shell", command: "ls", output: "" },
+            },
+    });
+    const started = reduceStreamUpdate([], toolCall(first), new Date(1));
+    const updated = reduceStreamUpdate(started, toolCall(second), new Date(2));
+    expect(updated).toHaveLength(1);
+    expect(updated[0]).toMatchObject({ payload: { data: { status: expected } } });
+  });
+
+  it("gives every resumed segment of one assistant message a distinct id", () => {
+    const assistant = {
+      type: "timeline",
+      provider: "codex",
+      item: { type: "assistant_message", text: "part", messageId: "m" },
+    } satisfies AgentStreamEventPayload;
+    const tool = (callId: string) =>
+      ({
+        type: "timeline",
+        provider: "codex",
+        item: {
+          type: "tool_call",
+          callId,
+          name: "shell",
+          status: "completed",
+          error: null,
+          detail: { type: "shell", command: "ls", output: "" },
+        },
+      }) satisfies AgentStreamEventPayload;
+    let state: StreamItem[] = [];
+    for (const event of [assistant, tool("1"), assistant, tool("2"), assistant]) {
+      state = reduceStreamUpdate(state, event, at);
+    }
+    const ids = state.filter((item) => item.kind === "assistant_message").map((item) => item.id);
+    const segment = `m:segment:${at.getTime().toString(36)}`;
+    expect(ids).toEqual(["m", segment, `${segment}:1`]);
+  });
+});
+
+describe("tool call detail merging", () => {
+  it.each([
+    {
+      label: "keeps known unknown-tool input when an update carries none",
+      existing: { type: "unknown", input: { path: "a" }, output: null },
+      incoming: { type: "unknown", input: {}, output: "done" },
+      expected: { type: "unknown", input: { path: "a" }, output: "done" },
+    },
+    {
+      label: "replaces the detail when the tool kind changes",
+      existing: { type: "shell", command: "ls", output: "" },
+      incoming: { type: "read", filePath: "a.ts" },
+      expected: { type: "read", filePath: "a.ts" },
+    },
+    {
+      label: "keeps a known detail over an unknown update",
+      existing: { type: "read", filePath: "a.ts" },
+      incoming: { type: "unknown", input: null, output: null },
+      expected: { type: "read", filePath: "a.ts" },
+    },
+  ] satisfies {
+    label: string;
+    existing: ToolCallDetail;
+    incoming: ToolCallDetail;
+    expected: ToolCallDetail;
+  }[])("$label", ({ existing, incoming, expected }) => {
+    expect(mergeToolCallDetail(existing, incoming)).toEqual(expected);
+  });
+
+  it("merges tool metadata from successive updates", () => {
+    const update = (metadata: Record<string, unknown>) =>
+      ({
+        type: "timeline",
+        provider: "codex",
+        item: {
+          type: "tool_call",
+          callId: "call-meta",
+          name: "shell",
+          status: "running",
+          error: null,
+          detail: { type: "shell", command: "ls", output: "" },
+          metadata,
+        },
+      }) satisfies AgentStreamEventPayload;
+    const first = reduceStreamUpdate([], update({ exitCode: null }), new Date(1));
+    const second = reduceStreamUpdate(first, update({ pid: 42 }), new Date(2));
+    expect(second[0]).toMatchObject({
+      payload: { data: { metadata: { exitCode: null, pid: 42 } } },
+    });
+  });
+});
+
+describe("streaming head flush by incoming lane", () => {
+  const at = new Date("2026-11-02T00:00:00.000Z");
+  const streaming: StreamItem = {
+    kind: "assistant_message",
+    id: "streaming",
+    text: "partial",
+    timestamp: at,
+  };
+
+  it.each([
+    ["an error notification", { type: "error", message: "boom" }, "notification"],
+    ["a notification", { type: "notification", message: "fyi", level: "info" }, "notification"],
+    [
+      "a plugin item",
+      { type: "plugin", id: "r/1", pluginId: "reports", kind: "report", version: 1, data: {} },
+      "plugin",
+    ],
+  ])("moves the streaming answer to the tail before %s", (_label, item, kind) => {
+    const result = applyStreamEvent({
+      tail: [],
+      head: [streaming],
+      event: { type: "timeline", provider: "codex", item } as AgentStreamEventPayload,
+      timestamp: at,
+    });
+    expect(result.tail.map((entry) => entry.id)).toContain("streaming");
+    expect([...result.tail, ...result.head].map((entry) => entry.kind)).toContain(kind);
   });
 });

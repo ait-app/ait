@@ -5,6 +5,7 @@ import {
   everyMsToParts,
   formatCadence,
   formatNextRun,
+  formatScheduleTimeAgo,
   scheduleProductName,
   partsToEveryMs,
   resolveScheduleTitle,
@@ -164,5 +165,51 @@ describe("formatNextRun", () => {
     expect(formatNextRun("2026-01-01T00:59:45.000Z")).toBe("in 1h");
     expect(formatNextRun("2026-01-01T23:20:00.000Z")).toBe("in 23h");
     expect(formatNextRun("2026-01-01T23:40:00.000Z")).toBe("in 1d");
+  });
+});
+
+describe("cadence edge cases", () => {
+  it("labels a one-off cadence with its run time", () => {
+    const t = vi.fn(
+      (key: string, options?: Record<string, unknown>) => `${key}:${String(options?.time ?? "")}`,
+    );
+    const label = formatCadence({ type: "once", at: "2026-03-01T09:00:00.000Z" }, t as never);
+    expect(t).toHaveBeenCalledWith("schedules.cadence.onceAt", { time: expect.any(String) });
+    expect(label.startsWith("schedules.cadence.onceAt:")).toBe(true);
+    expect(label.length).toBeGreaterThan("schedules.cadence.onceAt:".length);
+  });
+
+  it("does not humanize hourly crons limited to some days or hour ranges", () => {
+    expect(describeCron({ type: "cron", expression: "0 * * * 1" })).toBeNull();
+    expect(describeCron({ type: "cron", expression: "0 9-17 * * *" })).toBeNull();
+    expect(describeCron({ type: "cron", expression: "0 9 * * 1,3" })).toBeNull();
+  });
+
+  it("shows the raw expression for cron shapes it cannot describe", () => {
+    expect(formatCadence({ type: "cron", expression: "0 9 * * 1,3" })).toBe("0 9 * * 1,3");
+  });
+});
+
+describe("time labels", () => {
+  it("calls a next run in the past soon", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    expect(formatNextRun("2025-12-31T23:00:00.000Z")).toBe("soon");
+  });
+
+  it("describes how long ago a schedule event happened", () => {
+    vi.useFakeTimers();
+    // Local noon, so the dated case names the same day in every time zone.
+    vi.setSystemTime(new Date(2026, 0, 10, 12));
+    const t = (key: string, options?: { count?: number }) => `${key}|${options?.count ?? ""}`;
+    const ago = (ms: number) =>
+      formatScheduleTimeAgo(new Date(Date.now() - ms), t as never, "en-US");
+
+    expect(ago(5_000)).toBe("schedules.time.now|");
+    expect(ago(42_000)).toBe("schedules.time.secondsAgo|42");
+    expect(ago(5 * 60_000)).toBe("schedules.time.minutesAgo|5");
+    expect(ago(3 * 60 * 60_000)).toBe("schedules.time.hoursAgo|3");
+    expect(ago(2 * 24 * 60 * 60_000)).toBe("schedules.time.daysAgo|2");
+    expect(formatScheduleTimeAgo(new Date(2025, 11, 11, 12), t as never, "en-US")).toBe("Dec 11");
   });
 });

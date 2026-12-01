@@ -1,3 +1,4 @@
+import { Terminal as HeadlessTerminal } from "@xterm/headless";
 import type { IBufferCell, Terminal } from "@xterm/xterm";
 import { describe, expect, it, vi } from "vitest";
 import { createTerminalLocalFileLinkProvider } from "./terminal-local-link-provider";
@@ -76,6 +77,135 @@ describe("createTerminalLocalFileLinkProvider", () => {
 
     expect(resolveLink).toHaveBeenCalledTimes(2);
     expect(links).toHaveLength(1);
+  });
+});
+
+describe("createTerminalLocalFileLinkProvider over a real terminal buffer", () => {
+  async function terminalWith(text: string, cols = 20): Promise<Terminal> {
+    const terminal = new HeadlessTerminal({ cols, rows: 6, allowProposedApi: true });
+    await new Promise<void>((resolve) => terminal.write(text, resolve));
+    return terminal as unknown as Terminal;
+  }
+
+  function resolvingProvider(terminal: Terminal) {
+    const resolveLink = vi.fn(async (source: { path: string }) => ({
+      path: `/repo/${source.path}`,
+    }));
+    const openLink = vi.fn();
+    const provider = createTerminalLocalFileLinkProvider(terminal, { resolveLink, openLink });
+    return { provider, resolveLink, openLink };
+  }
+
+  it("joins soft-wrapped rows so a link split across them resolves on either row", async () => {
+    const terminal = await terminalWith("x".repeat(15) + " src/wrapped/file.ts:12:3 done");
+    const { provider, resolveLink } = resolvingProvider(terminal);
+
+    const fromFirstRow = await provideLinks(provider, 1);
+    const fromSecondRow = await provideLinks(provider, 2);
+
+    expect(resolveLink).toHaveBeenCalledWith({
+      text: "src/wrapped/file.ts:12:3",
+      path: "src/wrapped/file.ts",
+      lineStart: 12,
+    });
+    expect(fromFirstRow?.[0]?.range).toEqual({ start: { x: 17, y: 1 }, end: { x: 20, y: 2 } });
+    expect(fromSecondRow?.[0]?.range).toEqual(fromFirstRow?.[0]?.range);
+  });
+
+  it("maps link ranges past wide characters", async () => {
+    const terminal = await terminalWith("日本 src/a.ts:1");
+    const { provider } = resolvingProvider(terminal);
+
+    const [link] = (await provideLinks(provider, 1)) ?? [];
+
+    expect(link?.range).toEqual({ start: { x: 6, y: 1 }, end: { x: 15, y: 1 } });
+  });
+
+  it("keeps a wide character pushed to the next row from shifting the range", async () => {
+    // Nine columns, then a wide character that cannot fit in the last column and wraps.
+    const terminal = await terminalWith("abcdefghi日 lib/x.ts:2", 10);
+    const { provider } = resolvingProvider(terminal);
+
+    const [link] = (await provideLinks(provider, 2)) ?? [];
+
+    expect(link?.text).toBe("lib/x.ts:2");
+    expect(link?.range).toEqual({ start: { x: 4, y: 2 }, end: { x: 3, y: 3 } });
+  });
+
+  it("formats line ranges and columns into the resolved link text", async () => {
+    const terminal = await terminalWith("a.ts:3:4-5.6 b.ts line 7-9", 40);
+    const { provider, resolveLink } = resolvingProvider(terminal);
+
+    await provideLinks(provider, 1);
+
+    expect(resolveLink.mock.calls.map(([source]) => source)).toEqual([
+      { text: "a.ts:3:4-5:6", path: "a.ts", lineStart: 3, lineEnd: 5 },
+      { text: "b.ts:7-9", path: "b.ts", lineStart: 7, lineEnd: 9 },
+    ]);
+  });
+
+  it("opens with the main disposition for a plain click", async () => {
+    const terminal = await terminalWith("src/a.ts", 40);
+    const { provider, openLink } = resolvingProvider(terminal);
+    const [link] = (await provideLinks(provider, 1)) ?? [];
+    const event = { preventDefault: vi.fn() } as unknown as MouseEvent;
+
+    link?.activate(event, link.text);
+
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(openLink).toHaveBeenCalledWith({ path: "/repo/src/a.ts" }, "main", event);
+  });
+
+  it("skips paths with trailing punctuation and stops after ten resolved links", async () => {
+    const terminal = await terminalWith(
+      "see src/a.ts. " + Array.from({ length: 12 }, (_, i) => `d/f${i}.ts`).join(" "),
+      200,
+    );
+    const { provider, resolveLink } = resolvingProvider(terminal);
+
+    const links = await provideLinks(provider, 1);
+
+    expect(resolveLink.mock.calls.map(([source]) => source.path)).not.toContain("src/a.ts");
+    expect(links).toHaveLength(10);
+    expect(links?.at(-1)?.text).toBe("d/f9.ts");
+  });
+
+  it("returns no links for blank, missing, overlong or link-free lines", async () => {
+    const terminal = await terminalWith(`plain words\r\n\r\n${"a/".repeat(260)}`, 600);
+    const { provider, resolveLink } = resolvingProvider(terminal);
+
+    await expect(provideLinks(provider, 1)).resolves.toBeUndefined();
+    await expect(provideLinks(provider, 2)).resolves.toBeUndefined();
+    await expect(provideLinks(provider, 3)).resolves.toBeUndefined();
+    await expect(provideLinks(provider, 99)).resolves.toBeUndefined();
+    expect(resolveLink).not.toHaveBeenCalled();
+
+    const long = await terminalWith("x".repeat(2001), 2001);
+    await expect(provideLinks(resolvingProvider(long).provider, 1)).resolves.toBeUndefined();
+  });
+
+  it("shares one in-flight resolution between concurrent requests for a line", async () => {
+    const terminal = await terminalWith("src/a.ts", 40);
+    let finish!: (target: { path: string }) => void;
+    const resolveLink = vi.fn(
+      () =>
+        new Promise<{ path: string }>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const provider = createTerminalLocalFileLinkProvider(terminal, {
+      resolveLink,
+      openLink: vi.fn(),
+    });
+
+    const first = provideLinks(provider, 1);
+    const second = provideLinks(provider, 1);
+    await vi.waitFor(() => expect(resolveLink).toHaveBeenCalledOnce());
+    finish({ path: "/repo/src/a.ts" });
+
+    expect(await first).toHaveLength(1);
+    expect(await second).toHaveLength(1);
+    expect(resolveLink).toHaveBeenCalledOnce();
   });
 });
 

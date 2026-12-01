@@ -165,3 +165,65 @@ test("reports sandbox degradation and its reason even if daemon diagnostics fail
   );
   expect(result.status).toBe("failed");
 });
+
+describe("desktop diagnostic failures and missing files", () => {
+  test("marks the report failed and names each source that could not be read", async () => {
+    const sources: DesktopDiagnosticSources = {
+      ...makeSources(),
+      getSandboxDiagnostics: async () => {
+        throw new Error("sandbox probe failed");
+      },
+      getUpdaterDiagnostics: async () => {
+        throw new Error("updater unreadable");
+      },
+    };
+
+    const result = await collectDesktopDiagnosticSections(sources);
+
+    expect(result.status).toBe("failed");
+    const report = result.sections.join("\n");
+    expect(report).toContain("sandbox probe failed");
+    expect(report).toContain("updater unreadable");
+    expect(report).toContain("Desktop daemon log tail");
+  });
+
+  test("describes missing, unreadable and empty ShipIt files", async () => {
+    const base = await makeSources().getUpdaterDiagnostics();
+    const sources: DesktopDiagnosticSources = {
+      ...makeSources(),
+      getUpdaterDiagnostics: async () => ({
+        ...base,
+        targetVersion: null,
+        targetVersionError: "feed unreachable",
+        shipItDirectory: null,
+        state: null,
+        stdout: { path: "", exists: true, modifiedAt: null, contents: "", error: null },
+        stderr: {
+          path: "/x/err.log",
+          exists: true,
+          modifiedAt: null,
+          contents: "",
+          error: "EACCES",
+        },
+      }),
+    };
+
+    const report = (await collectDesktopDiagnosticSections(sources)).sections.join("\n");
+
+    expect(report).toContain("Target version error: feed unreachable");
+    expect(report).toMatch(/ShipItState\.plist[\s\S]*Status: unavailable/);
+    expect(report).toMatch(/ShipIt stdout log tail[\s\S]*Path: unknown[\s\S]*No contents found/);
+    expect(report).toMatch(/ShipIt stderr log tail[\s\S]*Error: EACCES/);
+  });
+
+  test("reports only the summary for updaters outside macOS", async () => {
+    const base = await makeSources().getUpdaterDiagnostics();
+    const sources: DesktopDiagnosticSources = {
+      ...makeSources(),
+      getUpdaterDiagnostics: async () => ({ ...base, platform: "win32" }),
+    };
+    const report = (await collectDesktopDiagnosticSections(sources)).sections.join("\n");
+    expect(report).toContain("Platform: win32");
+    expect(report).not.toContain("ShipItState.plist");
+  });
+});

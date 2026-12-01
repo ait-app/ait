@@ -203,3 +203,62 @@ describe("workspace change request number", () => {
     ).toBeNull();
   });
 });
+
+describe("buildProjects ordering and names", () => {
+  const key = "remote:github.com/acme/app";
+
+  test("orders hosts by name, then id, and adopts a later host's custom name", () => {
+    const named = { ...descriptor("prj_c", key, "/c/app"), projectCustomName: "Acme App" };
+    const result = buildProjects({
+      hosts: [
+        {
+          serverId: "host-b",
+          serverName: "Laptop",
+          isOnline: true,
+          projects: [descriptor("prj_b", key, "/b/app")],
+          workspaces: [],
+        },
+        {
+          serverId: "host-a",
+          serverName: "Laptop",
+          isOnline: true,
+          projects: [named],
+          workspaces: [],
+        },
+      ],
+    });
+
+    expect(result.projects).toHaveLength(1);
+    expect(result.projects[0]).toMatchObject({
+      projectName: "acme/app",
+      projectCustomName: "Acme App",
+    });
+    expect(result.projects[0]?.hosts.map((host) => host.serverId)).toEqual(["host-a", "host-b"]);
+  });
+
+  test("sorts projects by name and then by view key", () => {
+    const project = (id: string, projectKey: string, name: string) => ({
+      ...descriptor(id, projectKey, `/${id}`),
+      projectDisplayName: name,
+    });
+    const result = buildProjects({
+      hosts: [
+        {
+          serverId: "host",
+          serverName: "Host",
+          isOnline: true,
+          projects: [
+            project("prj_z", "remote:z", "zeta"),
+            project("prj_a2", "remote:a2", "alpha"),
+            project("prj_a1", "remote:a1", "alpha"),
+          ],
+          workspaces: [],
+        },
+      ],
+    });
+
+    expect(result.projects.map((entry) => entry.projectName)).toEqual(["alpha", "alpha", "zeta"]);
+    const [first, second] = result.projects;
+    expect(first!.viewKey.localeCompare(second!.viewKey)).toBeLessThan(0);
+  });
+});

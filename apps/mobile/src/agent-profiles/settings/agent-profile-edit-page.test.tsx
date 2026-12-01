@@ -375,3 +375,60 @@ describe("AgentProfileEditPage", () => {
     expect(saved[0].featureValues).toEqual({ "web-search": false, sandbox: "workspace" });
   });
 });
+
+describe("AgentProfileEditPage choices and failures", () => {
+  const CODEX: ProviderSnapshotEntry = {
+    provider: "codex",
+    status: "ready",
+    enabled: true,
+    label: "Codex",
+    models: [{ provider: "codex", id: "gpt-6", label: "GPT 6", isDefault: true }],
+  };
+
+  it("saves the mode and thinking level the user picks", async () => {
+    const { getByTestId } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-mode-trigger")).toBeTruthy());
+
+    fireEvent.click(getByTestId("agent-profile-mode-trigger"));
+    fireEvent.click(await waitFor(() => getByTestId("agent-profile-mode-option-plan")));
+    fireEvent.click(getByTestId("agent-profile-thinking-trigger"));
+    fireEvent.click(await waitFor(() => getByTestId("agent-profile-thinking-option-think")));
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+
+    await waitFor(() => expect(store.saveProfiles).toHaveBeenCalledTimes(1));
+    const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
+    expect(saved[0]).toMatchObject({ modeId: "plan", thinkingOptionId: "think" });
+  });
+
+  it("switches the provider and saves the new provider", async () => {
+    store.entries = [CLAUDE, CODEX];
+    const { getByTestId } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-provider-trigger")).toBeTruthy());
+
+    fireEvent.click(getByTestId("agent-profile-provider-trigger"));
+    fireEvent.click(await waitFor(() => getByTestId("agent-profile-provider-option-codex")));
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+
+    await waitFor(() => expect(store.saveProfiles).toHaveBeenCalledTimes(1));
+    const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
+    expect(saved[0].provider).toBe("codex");
+  });
+
+  it("shows a failed save and stays open, then closes on cancel", async () => {
+    store.saveProfiles.mockRejectedValueOnce(new Error("Host rejected the profile"));
+    const { getByTestId, onDone } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-edit-page")).toBeTruthy());
+
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+    await waitFor(() =>
+      expect(getByTestId("agent-profile-submit-error").textContent).toBe(
+        "Host rejected the profile",
+      ),
+    );
+    expect(onDone).not.toHaveBeenCalled();
+
+    fireEvent.click(getByTestId("agent-profile-cancel-button"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(store.saveProfiles).toHaveBeenCalledTimes(1);
+  });
+});

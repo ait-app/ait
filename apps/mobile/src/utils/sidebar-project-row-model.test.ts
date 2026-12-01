@@ -284,3 +284,33 @@ describe("buildSidebarProjectRowModel", () => {
     });
   });
 });
+
+describe("sidebar project icon and path targets", () => {
+  it("skips hosts without a usable working directory when picking the icon host", () => {
+    const entry = project({
+      hosts: [
+        { serverId: "blank", iconWorkingDir: "   ", worktreeSupport: "supported" },
+        { serverId: "srv", iconWorkingDir: " /repo ", worktreeSupport: "supported" },
+      ],
+    });
+    expect(resolveSidebarProjectIconTarget(entry)).toMatchObject({
+      serverId: "srv",
+      iconWorkingDir: "/repo",
+    });
+  });
+
+  it("has no icon target when no host has a working directory", () => {
+    const entry = project({
+      hosts: [{ serverId: "srv", iconWorkingDir: "", worktreeSupport: "supported" }],
+    });
+    expect(resolveSidebarProjectIconTarget(entry)).toBeNull();
+    expect(resolveSidebarProjectIconTargets([entry])).toEqual([]);
+  });
+
+  it("resolves the local path only for the local host", () => {
+    const entry = project();
+    expect(resolveSidebarProjectLocalPath(entry, null)).toBe("");
+    expect(resolveSidebarProjectLocalPath(entry, "other")).toBe("");
+    expect(resolveSidebarProjectLocalPath(entry, "srv")).toBe("/repo");
+  });
+});

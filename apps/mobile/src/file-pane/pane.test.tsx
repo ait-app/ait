@@ -718,6 +718,25 @@ describe("FilePane editing", () => {
     expect(editor().model.getSnapshot().content).toBe("one");
   });
 
+  it("reloads a recreated file without asking when there are no local edits", async () => {
+    connect(textFile("src/main.ts", "one"), true);
+    await open("src/main.ts");
+    await changeOnDisk(new Error("File not found"), {
+      status: "missing",
+      cwd: ROOT,
+      path: "src/main.ts",
+    });
+    await changeOnDisk(textFile("src/main.ts", "recreated", { revision: "rev-3" }));
+    expect(screen.getByTestId("file-conflict-alert")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("panels.file.editor.reload"));
+    await settle();
+
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(editor().model.getSnapshot()).toMatchObject({ content: "recreated", status: "clean" });
+    expect(screen.queryByTestId("file-conflict-alert")).toBeNull();
+  });
+
   it("offers a retry when the file can no longer be checked, and recovers through it", async () => {
     connect(textFile("src/main.ts", "one"), true);
     await open("src/main.ts");

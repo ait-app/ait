@@ -1,3 +1,4 @@
+import Module from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface MockNotificationOptions {
@@ -29,6 +30,8 @@ const originalGlobals: GlobalSnapshot = {
   focus: (globalThis as { focus?: unknown }).focus,
   location: (globalThis as { location?: unknown }).location,
 };
+const NOTIFICATION_ICON_URI =
+  "http://localhost:8081/packages/app/assets/images/notification-icon.png";
 const scheduleNativeNotification = vi.fn(async (_request: unknown) => "notification-id");
 
 async function loadModuleForPlatform(
@@ -63,9 +66,7 @@ async function loadModuleForPlatform(
   }));
   vi.doMock("expo-asset", () => ({
     Asset: {
-      fromModule: vi.fn(() => ({
-        uri: "http://localhost:8081/packages/app/assets/images/notification-icon.png",
-      })),
+      fromModule: vi.fn(() => ({ uri: NOTIFICATION_ICON_URI })),
     },
   }));
   return import("./os-notifications");
@@ -356,5 +357,171 @@ describe("sendOsNotification", () => {
       body: "If you can see this, desktop notifications work.",
       data: { serverId: "srv-1" },
     });
+  });
+});
+
+describe("notification permission and delivery edge cases", () => {
+  afterEach(() => {
+    vi.doUnmock("react-native");
+    vi.doUnmock("expo-notifications");
+    vi.doUnmock("@/push-notifications/internal/permissions");
+    vi.restoreAllMocks();
+    vi.resetModules();
+    restoreGlobals();
+    scheduleNativeNotification.mockReset();
+    scheduleNativeNotification.mockResolvedValue("notification-id");
+  });
+
+  function installNotification(permission: string, requestPermission?: () => Promise<string>) {
+    const created: Array<{
+      title: string;
+      options?: MockNotificationOptions;
+      listeners: Array<() => void>;
+    }> = [];
+    class MockNotification {
+      static permission = permission;
+      static requestPermission = requestPermission;
+      listeners: Array<() => void> = [];
+      constructor(
+        public title: string,
+        public options?: MockNotificationOptions,
+      ) {
+        created.push(this);
+      }
+      addEventListener(_type: string, listener: () => void): void {
+        this.listeners.push(listener);
+      }
+    }
+    (globalThis as { Notification?: unknown }).Notification = MockNotification;
+    return created;
+  }
+
+  it("reports web permission from the Notification API", async () => {
+    (globalThis as { Notification?: unknown }).Notification = undefined;
+    let module = await loadModuleForPlatform("web");
+    await expect(module.ensureOsNotificationPermission()).resolves.toBe(false);
+
+    installNotification("denied");
+    module = await loadModuleForPlatform("web");
+    await expect(module.ensureOsNotificationPermission()).resolves.toBe(false);
+
+    installNotification("granted");
+    module = await loadModuleForPlatform("web");
+    await expect(module.ensureOsNotificationPermission()).resolves.toBe(true);
+  });
+
+  it("asks the native permission module on native platforms", async () => {
+    const module = await loadModuleForPlatform("android", { nativePermission: false });
+    await expect(module.ensureOsNotificationPermission()).resolves.toBe(false);
+  });
+
+  it("shares one pending browser permission prompt between callers", async () => {
+    let answer!: (permission: string) => void;
+    const requestPermission = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    installNotification("default", requestPermission);
+    const module = await loadModuleForPlatform("web");
+
+    const first = module.ensureOsNotificationPermission();
+    await Promise.resolve();
+    const second = module.ensureOsNotificationPermission();
+    await vi.waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1));
+    answer("granted");
+
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(true);
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a browser without a permission prompt as denied", async () => {
+    installNotification("default");
+    const module = await loadModuleForPlatform("web");
+    await expect(module.ensureOsNotificationPermission()).resolves.toBe(false);
+  });
+
+  it("reuses the resolved notification icon", async () => {
+    // Metro turns the icon's `require` into an asset id; Node would parse the PNG as JavaScript.
+    const loaders = (Module as unknown as { _extensions: Record<string, unknown> })._extensions;
+    loaders[".png"] = (asset: { exports: unknown }) => {
+      asset.exports = 1;
+    };
+    try {
+      const created = installNotification("granted");
+      const module = await loadModuleForPlatform("web");
+      const { Asset } = await import("expo-asset");
+
+      await module.sendOsNotification({ title: "one" });
+      await module.sendOsNotification({ title: "two" });
+
+      // The icon is resolved on the first notification and reused afterwards.
+      expect(created.map((notification) => notification.options?.icon)).toEqual([
+        NOTIFICATION_ICON_URI,
+        NOTIFICATION_ICON_URI,
+      ]);
+      expect(Asset.fromModule).toHaveBeenCalledOnce();
+    } finally {
+      delete loaders[".png"];
+      // Drop the loaded icon too, so later cases take the unresolved-icon path again.
+      const requireFromHere = Module.createRequire(import.meta.url);
+      delete requireFromHere.cache[
+        requireFromHere.resolve("../../assets/images/notification-icon.png")
+      ];
+    }
+  });
+
+  it("navigates through location.href when the click cannot be dispatched", async () => {
+    const created = installNotification("granted");
+    (globalThis as { dispatchEvent?: unknown }).dispatchEvent = undefined;
+    const location = { href: "/" };
+    (globalThis as { location?: unknown }).location = location;
+    const module = await loadModuleForPlatform("web");
+
+    await module.sendOsNotification({ title: "Done", data: { serverId: "srv-1" } });
+    created[0]?.listeners[0]?.();
+
+    expect(location.href).not.toBe("/");
+    expect(location.href).toContain("srv-1");
+  });
+
+  it("ignores a click when there is no location to navigate", async () => {
+    const created = installNotification("granted");
+    (globalThis as { dispatchEvent?: unknown }).dispatchEvent = undefined;
+    (globalThis as { location?: unknown }).location = undefined;
+    const module = await loadModuleForPlatform("web");
+
+    await module.sendOsNotification({ title: "Done", data: { serverId: "srv-1" } });
+    expect(() => created[0]?.listeners[0]?.()).not.toThrow();
+  });
+
+  it("does not post a native notification when the app leaves the foreground meanwhile", async () => {
+    const appState = { currentState: "active" };
+    vi.resetModules();
+    vi.doMock("react-native", () => ({ Platform: { OS: "ios" }, AppState: appState }));
+    vi.doMock("expo-notifications", () => ({
+      scheduleNotificationAsync: scheduleNativeNotification,
+    }));
+    vi.doMock("@/push-notifications/internal/permissions", () => ({
+      ensureNativeNotificationPermission: async () => {
+        appState.currentState = "background";
+        return true;
+      },
+    }));
+    const module = await import("./os-notifications");
+
+    await expect(module.sendOsNotification({ title: "Done" })).resolves.toBe(false);
+    expect(scheduleNativeNotification).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed native notification as not delivered", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    scheduleNativeNotification.mockRejectedValueOnce(new Error("no channel"));
+    const module = await loadModuleForPlatform("android");
+
+    await expect(module.sendOsNotification({ title: "Done" })).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith("[Notifications] Local notification failed");
   });
 });

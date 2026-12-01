@@ -8,7 +8,7 @@ import {
   type ReplicaSqliteConnection,
   type SqliteValue,
 } from "@/runtime/replica-cache/row-store-sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentStreamEventPayload } from "@ait/protocol/messages";
 import type { CachedTimeline } from "@/runtime/replica-cache";
 import { selectAgentTimelineState, useSessionStore, type Agent } from "@/stores/session-store";
@@ -1090,5 +1090,147 @@ describe("SQLite baseline restoration", () => {
       await preparation;
       database.close();
     }
+  });
+});
+
+describe("timeline replica preparation edge cases", () => {
+  function paint(items: StreamItem[]): void {
+    useSessionStore.getState().applyAgentTimelineResponseState(SERVER_ID, AGENT_ID, {
+      items,
+      head: [],
+      range: null,
+      older: "none",
+      newer: false,
+      synchronized: false,
+      acknowledgedClientMessageIds: [],
+    });
+  }
+
+  function timelineState() {
+    return selectAgentTimelineState(useSessionStore.getState().sessions[SERVER_ID], AGENT_ID);
+  }
+
+  it("does not read the cache for an already synchronized chat or persist a cold one", async () => {
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    const reads: string[] = [];
+    const commits: string[] = [];
+    const replica = createTimelineReplica({
+      serverId: SERVER_ID,
+      storage: {
+        readTimeline: async (_serverId, agentId) => {
+          reads.push(agentId);
+          return undefined;
+        },
+        commitTimeline: (_serverId, agentId) => commits.push(agentId),
+      },
+      prepareAgent: async () => undefined,
+    });
+
+    replica.timelineUpdated("cold-agent");
+    applySynced(AGENT_ID, 3);
+    await replica.prepare(AGENT_ID);
+
+    expect(reads).toEqual([]);
+    expect(commits).toEqual([]);
+  });
+
+  it("keeps live rows that already cover a display-only cache of an unchanged painted chat", async () => {
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    paint([item("live", "live", 1)]);
+    const cached = {
+      agentId: AGENT_ID,
+      items: [item("cached", "cached", 1)],
+      range: null,
+      hasOlder: false,
+    };
+    const replica = createTimelineReplica({
+      serverId: SERVER_ID,
+      storage: { readTimeline: async () => cached, commitTimeline: () => undefined },
+      prepareAgent: async () => undefined,
+    });
+
+    await replica.prepare(AGENT_ID);
+
+    const state = timelineState();
+    expect(state.status).toBe("painted");
+    expect(state.status !== "cold" && state.items.map((entry) => entry.id)).toEqual(["live"]);
+    expect(replica.readRange(AGENT_ID)).toBeUndefined();
+  });
+
+  it.each([
+    ["the painted rows changed", true],
+    ["a cold chat was painted", false],
+  ])("drops display-only cached rows when %s during the read", async (_case, paintedBefore) => {
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    if (paintedBefore) paint([item("before", "before", 1)]);
+    const cached = {
+      agentId: AGENT_ID,
+      items: [item("cached", "cached", 1)],
+      range: null,
+      hasOlder: false,
+    };
+    const replica = createTimelineReplica({
+      serverId: SERVER_ID,
+      storage: {
+        readTimeline: async () => {
+          paint([item("during", "during", 2)]);
+          return cached;
+        },
+        commitTimeline: () => undefined,
+      },
+      prepareAgent: async () => undefined,
+    });
+
+    await replica.prepare(AGENT_ID);
+
+    const state = timelineState();
+    expect(state.status !== "cold" && state.items.map((entry) => entry.id)).toEqual(["during"]);
+  });
+});
+
+describe("scheduled live stream commits", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("commits queued live events on the next frame or timer, whichever comes first", async () => {
+    vi.useFakeTimers();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    applySynced(AGENT_ID, 8);
+    const commits: string[] = [];
+    const owner = createOwner({
+      readTimeline: async () => undefined,
+      commitTimeline: (_serverId, agentId) => commits.push(agentId),
+    });
+
+    owner.flushStreamAgent(AGENT_ID);
+    expect(commits).toEqual([]);
+    owner.enqueueStreamEvent(AGENT_ID, {
+      event: {
+        type: "timeline",
+        provider: "codex",
+        item: { type: "assistant_message", text: "scheduled", messageId: "scheduled" },
+      } as AgentStreamEventPayload,
+      seq: 9,
+      epoch: "epoch-1",
+      timestamp: new Date("2026-08-26T10:00:01.000Z"),
+    });
+    expect(commits).toEqual([]);
+
+    await vi.runOnlyPendingTimersAsync(); // virtual time
+    frames.forEach((frame) => frame(0));
+
+    expect(commits).toEqual([AGENT_ID]);
+    expect(
+      useSessionStore.getState().sessions[SERVER_ID]?.agentStreamHead.get(AGENT_ID) ??
+        useSessionStore.getState().sessions[SERVER_ID]?.agentStreamTail.get(AGENT_ID),
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ text: "scheduled" })]));
+    owner.dispose();
   });
 });

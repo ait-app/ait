@@ -4,10 +4,19 @@ import { openExternalUrl, openSmsUrl } from "./open-external-url";
 const openUrl = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 const linkingOpenUrl = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 vi.mock("expo-linking", () => ({ openURL: linkingOpenUrl }));
-vi.mock("@/constants/platform", () => ({ isWeb: true }));
-vi.mock("@/desktop/host", () => ({ getDesktopHost: () => ({ opener: { openUrl } }) }));
+const env = vi.hoisted(() => ({ web: true, desktop: true }));
+vi.mock("@/constants/platform", () => ({
+  get isWeb() {
+    return env.web;
+  },
+}));
+vi.mock("@/desktop/host", () => ({
+  getDesktopHost: () => (env.desktop ? { opener: { openUrl } } : null),
+}));
 
 beforeEach(() => {
+  env.web = true;
+  env.desktop = true;
   openUrl.mockClear();
   linkingOpenUrl.mockClear();
 });
@@ -41,6 +50,31 @@ describe("external URLs", () => {
     "invalid",
   ])("safely ignores %s for fire-and-forget callers", async (url) => {
     await expect(openExternalUrl(url)).resolves.toBeUndefined();
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe("external URLs outside the desktop app", () => {
+  it("opens a new browser tab on the web without the desktop host", async () => {
+    env.desktop = false;
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    try {
+      await openExternalUrl("https://example.test/docs");
+      expect(open).toHaveBeenCalledWith(
+        "https://example.test/docs",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("hands the URL to the system on native platforms", async () => {
+    env.web = false;
+    await openExternalUrl("https://example.test/docs");
+    expect(linkingOpenUrl).toHaveBeenCalledWith("https://example.test/docs");
     expect(openUrl).not.toHaveBeenCalled();
   });
 });

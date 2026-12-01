@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { Buffer } from "buffer";
 import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
 import { compactProviderSnapshot } from "@ait/protocol/provider-snapshot-codec";
-import { createProviderSnapshotCache, type ProviderSnapshotCache } from "./provider-snapshot-cache";
+import {
+  createProviderSnapshotCache,
+  ProviderSnapshotCacheMissError,
+  type ProviderSnapshotCache,
+} from "./provider-snapshot-cache";
 
 const SNAPSHOT_KEY_PREFIX = "@paseo/provider-snapshot/v2:";
 const SNAPSHOT_INDEX_KEY = "@paseo/provider-snapshot-index/v2";
@@ -785,4 +789,98 @@ it("coalesces missing bodies and keeps a newer pushed association when an older 
   } finally {
     queryClient.clear();
   }
+});
+
+describe("provider snapshot materialization edge cases", () => {
+  const bodyKey = (hash: string) =>
+    `${SNAPSHOT_KEY_PREFIX}${JSON.stringify(["server-1", "hash", hash])}`;
+  const response = (input: {
+    hash?: string;
+    compact?: boolean;
+    fetchedAt?: Record<string, string>;
+  }) => ({
+    requestId: "request",
+    cwd: "/repo",
+    generatedAt: "2026-09-07T00:00:00.000Z",
+    entries: [] as ProviderSnapshotEntry[],
+    ...(input.hash ? { snapshotHash: input.hash } : {}),
+    ...(input.compact ? { compactSnapshot: compactProviderSnapshot(snapshotEntries("live")) } : {}),
+    ...(input.fetchedAt ? { fetchedAt: input.fetchedAt } : {}),
+  });
+
+  it("passes an unhashed snapshot through, including providers still loading", async () => {
+    const cache = createProviderSnapshotCache(createStorage());
+    const loading: ProviderSnapshotEntry = { provider: "codex", status: "loading", enabled: true };
+    const result = await cache.materialize("server-1", { ...response({}), entries: [loading] });
+    expect(result.entries).toEqual([loading]);
+  });
+
+  it("rejects a hash reference whose body is neither cached nor included", async () => {
+    const cache = createProviderSnapshotCache(createStorage());
+    await expect(
+      cache.materialize("server-1", response({ hash: "unknown" })),
+    ).rejects.toBeInstanceOf(ProviderSnapshotCacheMissError);
+  });
+
+  it("expands an included body without storing it once the caller aborted", async () => {
+    const storage = createStorage();
+    const cache = createProviderSnapshotCache(storage);
+    const controller = new AbortController();
+    controller.abort();
+    const fetchedAt = { pi: "2026-09-07T00:00:01.000Z" };
+
+    const result = await cache.materialize(
+      "server-1",
+      response({ hash: "aborted", compact: true, fetchedAt }),
+      controller.signal,
+    );
+    expect(result.entries).toEqual([{ ...snapshotEntries("live")[0]!, fetchedAt: fetchedAt.pi }]);
+    expect(storage.values.has(bodyKey("aborted"))).toBe(false);
+
+    await cache.write({
+      serverId: "server-1",
+      cwd: "/repo",
+      hash: "aborted",
+      generatedAt: "2026-09-07T00:00:00.000Z",
+      compactSnapshot: compactProviderSnapshot(snapshotEntries("live")),
+      signal: controller.signal,
+    });
+    expect(await cache.read("server-1", "/repo")).toBeNull();
+  });
+
+  it("drops stored records that no longer match their schema or key", async () => {
+    const storage = createStorage();
+    const compactSnapshot = compactProviderSnapshot(snapshotEntries("stored"));
+    storage.values.set(bodyKey("wrong-version"), JSON.stringify({ version: 1, hash: "x" }));
+    storage.values.set(
+      bodyKey("mismatched"),
+      JSON.stringify({
+        version: 2,
+        hash: "other",
+        generatedAt: "2026-09-07T00:00:00.000Z",
+        compactSnapshot,
+      }),
+    );
+    const cache = createProviderSnapshotCache(storage);
+
+    expect(await cache.readHash("server-1", "mismatched")).toBeNull();
+    expect(storage.values.has(bodyKey("wrong-version"))).toBe(false);
+    expect(storage.values.has(bodyKey("mismatched"))).toBe(false);
+  });
+
+  it("forgets a body corrupted after the cache index was built", async () => {
+    const storage = createStorage();
+    const cache = createProviderSnapshotCache(storage);
+    await writeSnapshot(cache, {
+      cwd: "/repo",
+      label: "body",
+      generatedAt: "2026-09-07T00:00:00.000Z",
+    });
+    const reader = createProviderSnapshotCache(storage);
+    expect(await reader.readHash("server-1", "missing")).toBeNull();
+    storage.values.set(bodyKey("body"), "{ not json");
+
+    expect(await reader.readHash("server-1", "body")).toBeNull();
+    expect(storage.values.has(bodyKey("body"))).toBe(false);
+  });
 });

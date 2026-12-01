@@ -254,3 +254,30 @@ it("does not cancel the owner's editor when the compact sheet leaves the tree on
   expect(context.closeCount()).toBe(0);
   expect(context.backPress.press()).toBe(false);
 });
+
+describe("bottom sheet visibility tracker dismissals", () => {
+  it("reports a repeated dismiss of the same visible sheet only once", () => {
+    const { sheet, tracker, closeCount } = setup();
+    tracker.attachController(sheet);
+    tracker.syncDesired({ visible: true });
+
+    tracker.handleSheetDismiss();
+    tracker.handleSheetDismiss();
+
+    expect(closeCount()).toBe(1);
+  });
+
+  it("settles a sheet the owner hid without a close, ready to present again", () => {
+    const context = setup();
+    const { sheet, tracker, closeCount } = context;
+    openSheet(context);
+    tracker.syncDesired({ visible: false });
+    expect(sheet.events.at(-1)).toEqual({ type: "dismiss" });
+
+    tracker.handleSheetDismiss();
+    tracker.syncDesired({ visible: true });
+
+    expect(closeCount()).toBe(0);
+    expect(sheet.events.filter((event) => event.type === "present")).toHaveLength(2);
+  });
+});

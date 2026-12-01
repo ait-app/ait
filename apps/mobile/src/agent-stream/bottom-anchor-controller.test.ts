@@ -937,3 +937,165 @@ describe("controller helper predicates", () => {
     ).toBe(true);
   });
 });
+
+describe("bottom anchor controller driver edge cases", () => {
+  it("applies each route request key once and ignores a missing request", () => {
+    const harness = createDriverHarness();
+    const request = { agentId: "agent-1", reason: "resume" as const, requestKey: "route:1" };
+
+    harness.driver.applyRouteRequest(null);
+    harness.driver.applyRouteRequest(request);
+    harness.scheduler.flushAll();
+    harness.driver.applyRouteRequest({ ...request });
+    harness.scheduler.flushAll();
+
+    expect(harness.scrollAttempts).toEqual([false]);
+    expect(harness.driver.getSnapshot().pendingRequest).toBeNull();
+  });
+
+  it("holds verification while the content cannot be measured", () => {
+    const harness = createDriverHarness();
+    harness.driver.requestLocalAnchor({ agentId: "agent-1", reason: "jump-to-bottom" });
+    harness.scheduler.flushFrame();
+    expect(harness.scrollAttempts).toEqual([true]);
+
+    harness.context.measurementState.contentHeight = 0;
+    harness.scheduler.flushFrame();
+
+    expect(harness.driver.getSnapshot()).toMatchObject({
+      blockedReason: "waiting_for_measurable_content",
+      pendingRequest: { reason: "jump-to-bottom" },
+      pendingVerification: { retries: 0 },
+    });
+  });
+
+  it("gives up after the recheck budget and keeps the request blocked", () => {
+    const harness = createDriverHarness({
+      transportBehavior: { verificationDelayFrames: 0, verificationRetryMode: "recheck" },
+      isNearBottom: false,
+    });
+    harness.setScrollToBottomBehavior(() => undefined);
+
+    harness.driver.requestLocalAnchor({ agentId: "agent-1", reason: "message-sent" });
+    harness.scheduler.flushAll();
+
+    expect(harness.scrollAttempts).toEqual([false]);
+    expect(harness.driver.getSnapshot()).toMatchObject({
+      blockedReason: "waiting_for_post_layout_verification",
+      pendingRequest: { reason: "message-sent" },
+      pendingVerification: null,
+    });
+  });
+
+  it("drops a scheduled attempt when the user starts scrolling", () => {
+    const harness = createDriverHarness();
+    harness.driver.requestLocalAnchor({ agentId: "agent-1", reason: "message-sent" });
+    harness.driver.beginUserScroll();
+    harness.scheduler.flushAll();
+
+    expect(harness.scrollAttempts).toEqual([]);
+    expect(harness.driver.getSnapshot().pendingRequest).toMatchObject({ reason: "message-sent" });
+  });
+
+  it("re-sticks when a user scroll ends at the bottom after detaching", () => {
+    const harness = createDriverHarness();
+    harness.driver.detachByUser();
+    harness.driver.detachByUser();
+    expect(harness.modeChanges).toEqual(["detached"]);
+
+    harness.driver.beginUserScroll();
+    harness.driver.endUserScroll({ isNearBottom: true });
+    harness.scheduler.flushAll();
+
+    expect(harness.modeChanges).toEqual(["detached", "sticky-bottom"]);
+    expect(harness.scrollAttempts).toEqual([false]);
+    expect(harness.driver.getSnapshot().pendingVerification).toBeNull();
+  });
+
+  it("does not scroll when a user scroll ends at an already verified bottom", () => {
+    const harness = createDriverHarness();
+    harness.driver.beginUserScroll();
+    harness.driver.endUserScroll({ isNearBottom: true });
+    harness.scheduler.flushAll();
+
+    expect(harness.scrollAttempts).toEqual([]);
+    expect(harness.driver.getSnapshot()).toMatchObject({
+      mode: "sticky-bottom",
+      pendingVerification: null,
+    });
+  });
+
+  it("ignores viewport changes while the user scrolls", () => {
+    const harness = createDriverHarness();
+    harness.driver.beginUserScroll();
+    harness.driver.handleViewportMetricsChange({
+      previousViewportWidth: 800,
+      viewportWidth: 640,
+      previousViewportHeight: 480,
+      viewportHeight: 420,
+    });
+    harness.scheduler.flushAll();
+
+    expect(harness.scrollAttempts).toEqual([]);
+  });
+
+  it("scrolls at once for content growth even with an attempt already scheduled", () => {
+    const harness = createDriverHarness();
+    harness.driver.handleViewportMetricsChange({
+      previousViewportWidth: 800,
+      viewportWidth: 640,
+      previousViewportHeight: 480,
+      viewportHeight: 480,
+    });
+    harness.driver.handleContentSizeChange({ previousContentHeight: 1200, contentHeight: 1500 });
+    expect(harness.scrollAttempts).toEqual([false]);
+
+    harness.scheduler.flushAll();
+    expect(harness.scrollAttempts).toEqual([false]);
+    expect(harness.driver.getSnapshot().pendingVerification).toBeNull();
+  });
+
+  it("scrolls at once before a sticky content change even with an attempt scheduled", () => {
+    const harness = createDriverHarness();
+    harness.driver.handleViewportMetricsChange({
+      previousViewportWidth: 800,
+      viewportWidth: 800,
+      previousViewportHeight: 480,
+      viewportHeight: 400,
+    });
+    harness.driver.prepareForStickyContentChange();
+    expect(harness.scrollAttempts).toEqual([false]);
+
+    harness.scheduler.flushAll();
+    expect(harness.scrollAttempts).toEqual([false]);
+  });
+
+  it("ignores sticky change preparation while detached", () => {
+    const harness = createDriverHarness();
+    harness.driver.detachByUser();
+    harness.driver.prepareForStickyViewportChange();
+    harness.driver.prepareForStickyContentChange();
+    harness.driver.handleScrollNearBottomChange({ nextIsNearBottom: false, scrollDelta: 4 });
+    harness.scheduler.flushAll();
+
+    expect(harness.scrollAttempts).toEqual([]);
+    expect(harness.driver.getSnapshot().mode).toBe("detached");
+  });
+
+  it("retries a pending request once the list reports it is near the bottom", () => {
+    const harness = createDriverHarness({ authoritativeReady: false });
+    harness.driver.requestLocalAnchor({ agentId: "agent-1", reason: "rewind" });
+    harness.scheduler.flushAll();
+    expect(harness.driver.getSnapshot().blockedReason).toBe("waiting_for_history_readiness");
+
+    harness.context.authoritativeReady = true;
+    harness.driver.handleScrollNearBottomChange({ nextIsNearBottom: true, scrollDelta: 0 });
+    harness.scheduler.flushAll();
+
+    expect(harness.scrollAttempts).toEqual([false]);
+    expect(harness.driver.getSnapshot()).toMatchObject({
+      pendingRequest: null,
+      blockedReason: null,
+    });
+  });
+});

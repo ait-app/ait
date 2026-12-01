@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 import React, { type ReactNode } from "react";
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n/i18next";
 import type { ToastApi } from "@/components/toast-host";
 import { ToastApiProvider } from "@/contexts/toast-context";
+import { mergeMethodKey, useMergeMethodStore } from "@/git/merge-method-store";
 import { useSessionStore } from "@/stores/session-store";
-import { listGitControlActions, type GitControlAction } from "./control";
+import {
+  listGitControlActions,
+  type GitControl,
+  type GitControlAction,
+  type GitControlActionId,
+} from "./control";
 import { useGitActionRunner, useGitActions } from "./use-actions";
 
 const queries = vi.hoisted(() => ({
@@ -14,6 +20,10 @@ const queries = vi.hoisted(() => ({
   prStatus: null as unknown,
 }));
 const confirmDialog = vi.hoisted(() => vi.fn(async () => false));
+const harness = vi.hoisted(() => ({
+  activeSelection: null as { workspaceId: string } | null,
+  openExternalUrl: vi.fn(async () => undefined),
+}));
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
@@ -45,8 +55,9 @@ vi.mock("@/git/use-pr-status-query", () => ({
 }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog }));
 vi.mock("@/stores/navigation-active-workspace-store", () => ({
-  useActiveWorkspaceSelection: () => null,
+  useActiveWorkspaceSelection: () => harness.activeSelection,
 }));
+vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: harness.openExternalUrl }));
 
 const serverId = "server-1";
 const cwd = "/repo/worktrees/feature";
@@ -139,7 +150,10 @@ function resetAction(api: ToastApi): GitControlAction {
 
 beforeEach(() => {
   vi.stubGlobal("React", React);
-  confirmDialog.mockClear();
+  confirmDialog.mockReset();
+  confirmDialog.mockResolvedValue(false);
+  harness.activeSelection = null;
+  harness.openExternalUrl.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -147,6 +161,7 @@ afterEach(() => {
   useSessionStore.setState((state) => ({ ...state, sessions: {} }));
   queries.checkoutStatus = null;
   queries.prStatus = null;
+  useMergeMethodStore.setState({ methods: {} });
 });
 
 describe("useGitActionRunner", () => {
@@ -286,5 +301,336 @@ describe("useGitActions base branch", () => {
     result.current.gitControl.base?.onSelect("absent");
 
     await vi.waitFor(() => expect(api.error).toHaveBeenCalledWith(message));
+  });
+});
+
+describe("useGitActions labels", () => {
+  function render() {
+    return renderHook(() => useGitActions({ serverId, cwd }), {
+      wrapper: withToasts(toastApi()),
+    }).result.current;
+  }
+
+  it("names a directory that is not a repository", () => {
+    queries.checkoutStatus = { isGit: false, error: null };
+    const result = render();
+    expect(result.isGit).toBe(false);
+    expect(result.branchLabel).toBe("Not a git repository");
+    expect(result.baseRefLabel).toBe("base");
+  });
+
+  it("falls back to an unknown branch for a detached head and strips remote prefixes", () => {
+    seedDeliveredWorkspace();
+    queries.checkoutStatus = {
+      ...(queries.checkoutStatus as object),
+      currentBranch: "HEAD",
+      baseRef: "refs/remotes/origin/release",
+    };
+    const result = render();
+    expect(result.branchLabel).toBe("Unknown");
+    expect(result.baseRefLabel).toBe("release");
+  });
+});
+
+describe("useGitActions handlers", () => {
+  function seedClient() {
+    seedDeliveredWorkspace();
+    const ok = async () => ({ success: true, error: null });
+    const client = {
+      checkoutCommit: vi.fn(ok),
+      checkoutPull: vi.fn(ok),
+      checkoutPush: vi.fn(ok),
+      checkoutRebase: vi.fn(ok),
+      checkoutPrCreate: vi.fn(ok),
+      checkoutPrMerge: vi.fn(ok),
+      checkoutForgeSetAutoMerge: vi.fn(ok),
+      checkoutMerge: vi.fn(ok),
+      checkoutResetWorkspace: vi.fn(ok),
+    };
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        [serverId]: {
+          ...state.sessions[serverId],
+          client,
+          serverInfo: { features: { checkoutForgeSetAutoMerge: true, checkoutRebase: true } },
+        } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    return client;
+  }
+
+  function setCheckout(overrides: Record<string, unknown>) {
+    queries.checkoutStatus = { ...(queries.checkoutStatus as object), ...overrides };
+  }
+
+  /** Commits the branch has that its remote copy lacks (ahead), and the reverse (behind). */
+  function setRemoteCounts(ahead: number, behind: number) {
+    const { branchStatus } = queries.checkoutStatus as { branchStatus: object };
+    setCheckout({
+      aheadOfOrigin: ahead,
+      behindOfOrigin: behind,
+      branchStatus: { ...branchStatus, aheadBehind: { ahead, behind } },
+    });
+  }
+
+  /** An open GitHub PR for a branch one commit ahead of its base, pushed in full. */
+  function openPullRequest(github: Record<string, unknown>) {
+    setCheckout({ aheadBehind: { ahead: 1, behind: 0 } });
+    queries.prStatus = {
+      ...(queries.prStatus as object),
+      state: "open",
+      isMerged: false,
+      mergeable: "MERGEABLE",
+      forgeSpecific: {
+        forge: "github",
+        repository: {
+          autoMergeAllowed: true,
+          mergeCommitAllowed: true,
+          squashMergeAllowed: true,
+          rebaseMergeAllowed: true,
+        },
+        ...github,
+      },
+    };
+  }
+
+  function renderPanel(api: ToastApi) {
+    return renderHook(() => useGitActions({ serverId, cwd }), { wrapper: withToasts(api) });
+  }
+
+  /** The panel row for `id`, which must be offered and runnable in the seeded state. */
+  function offered(control: GitControl, id: GitControlActionId): GitControlAction {
+    const found = listGitControlActions(control).find((candidate) => candidate.id === id);
+    if (!found) throw new Error(`${id} is not in the panel`);
+    expect(found.unavailableReason).toBeUndefined();
+    expect(found.disabled).toBe(false);
+    return found;
+  }
+
+  function listed(control: GitControl, id: GitControlActionId): GitControlAction {
+    const found = listGitControlActions(control).find((candidate) => candidate.id === id);
+    if (!found) throw new Error(`${id} is not in the panel`);
+    return found;
+  }
+
+  async function runAndSettle(api: ToastApi, action: GitControlAction) {
+    const before = vi.mocked(api.show).mock.calls.length + vi.mocked(api.error).mock.calls.length;
+    action.handler();
+    await vi.waitFor(() =>
+      expect(
+        vi.mocked(api.show).mock.calls.length + vi.mocked(api.error).mock.calls.length,
+      ).toBeGreaterThan(before),
+    );
+  }
+
+  it("commits a dirty tree", async () => {
+    const client = seedClient();
+    setCheckout({ isDirty: true });
+    const api = toastApi();
+
+    await runAndSettle(api, offered(renderPanel(api).result.current.gitControl, "commit"));
+
+    expect(client.checkoutCommit).toHaveBeenCalledWith(cwd, { addAll: true });
+    expect(api.show).toHaveBeenCalledWith("Committed", { variant: "success" });
+    expect(api.error).not.toHaveBeenCalled();
+  });
+
+  it("pulls and rebases a branch that is behind its remote copy", async () => {
+    const client = seedClient();
+    setRemoteCounts(0, 2);
+    const api = toastApi();
+    const control = renderPanel(api).result.current.gitControl;
+
+    await runAndSettle(api, offered(control, "pull"));
+    await runAndSettle(api, offered(control, "rebase"));
+
+    expect(client.checkoutPull).toHaveBeenCalledWith(cwd);
+    expect(client.checkoutRebase).toHaveBeenCalledWith(cwd);
+    expect(api.error).not.toHaveBeenCalled();
+  });
+
+  it("pushes unpushed work, merges it into the base and opens a PR for it", async () => {
+    const client = seedClient();
+    queries.prStatus = null;
+    setCheckout({ aheadBehind: { ahead: 1, behind: 0 } });
+    setRemoteCounts(1, 0);
+    const api = toastApi();
+    const control = renderPanel(api).result.current.gitControl;
+
+    await runAndSettle(api, offered(control, "push"));
+    await runAndSettle(api, offered(control, "merge-branch"));
+    await runAndSettle(api, offered(control, "pr"));
+
+    expect(client.checkoutPush).toHaveBeenCalledWith(cwd);
+    expect(client.checkoutMerge).toHaveBeenCalledWith(cwd, {
+      baseRef: "main",
+      strategy: "merge",
+      requireCleanTarget: true,
+    });
+    expect(client.checkoutPrCreate).toHaveBeenCalledWith(cwd, {});
+    expect(api.error).not.toHaveBeenCalled();
+  });
+
+  it("merges an open PR with the method picked for it and links to the PR", async () => {
+    const client = seedClient();
+    openPullRequest({ mergeStateStatus: "CLEAN" });
+    const api = toastApi();
+    const { result } = renderPanel(api);
+
+    for (const method of ["squash", "merge", "rebase"] as const) {
+      act(() => {
+        result.current.gitControl.mergeMethod?.onSelect(method);
+      });
+      await runAndSettle(api, offered(result.current.gitControl, "merge-pr"));
+    }
+    offered(result.current.gitControl, "pr").handler();
+
+    expect(client.checkoutPrMerge.mock.calls).toEqual([
+      [cwd, { method: "squash" }],
+      [cwd, { method: "merge" }],
+      [cwd, { method: "rebase" }],
+    ]);
+    expect(api.show).toHaveBeenCalledWith("PR merged", { variant: "success" });
+    expect(harness.openExternalUrl).toHaveBeenCalledWith("https://github.com/acme/repo/pull/7");
+    expect(client.checkoutPrCreate).not.toHaveBeenCalled();
+  });
+
+  it("enables auto-merge with the picked method on a PR that cannot merge yet", async () => {
+    const client = seedClient();
+    openPullRequest({ mergeStateStatus: "BLOCKED", viewerCanEnableAutoMerge: true });
+    const api = toastApi();
+    const { result } = renderPanel(api);
+
+    for (const method of ["squash", "merge", "rebase"] as const) {
+      act(() => {
+        result.current.gitControl.mergeMethod?.onSelect(method);
+      });
+      await runAndSettle(api, offered(result.current.gitControl, "enable-pr-auto-merge"));
+    }
+
+    expect(client.checkoutForgeSetAutoMerge.mock.calls).toEqual([
+      [cwd, { enabled: true, method: "squash" }],
+      [cwd, { enabled: true, method: "merge" }],
+      [cwd, { enabled: true, method: "rebase" }],
+    ]);
+    expect(api.show).toHaveBeenCalledWith("Auto-merge enabled", { variant: "success" });
+  });
+
+  it("disables auto-merge that is already on", async () => {
+    const client = seedClient();
+    openPullRequest({
+      mergeStateStatus: "BLOCKED",
+      autoMergeRequest: { enabledAt: "2026-11-30T12:00:00Z", mergeMethod: "SQUASH" },
+      viewerCanDisableAutoMerge: true,
+    });
+    const api = toastApi();
+
+    await runAndSettle(
+      api,
+      offered(renderPanel(api).result.current.gitControl, "disable-pr-auto-merge"),
+    );
+
+    expect(client.checkoutForgeSetAutoMerge).toHaveBeenCalledWith(cwd, { enabled: false });
+    expect(api.show).toHaveBeenCalledWith("Auto-merge disabled", { variant: "success" });
+  });
+
+  it("shows the host error, or the action's fallback when the failure has no message", async () => {
+    const client = seedClient();
+    client.checkoutCommit.mockRejectedValueOnce(new Error("nothing to commit"));
+    client.checkoutPrMerge.mockRejectedValueOnce("socket closed");
+    const api = toastApi();
+
+    setCheckout({ isDirty: true });
+    await runAndSettle(api, offered(renderPanel(api).result.current.gitControl, "commit"));
+    setCheckout({ isDirty: false });
+    openPullRequest({ mergeStateStatus: "CLEAN" });
+    await runAndSettle(api, offered(renderPanel(api).result.current.gitControl, "merge-pr"));
+
+    expect(api.error).toHaveBeenNthCalledWith(1, "nothing to commit");
+    expect(api.error).toHaveBeenNthCalledWith(2, "Failed to merge PR");
+    expect(api.show).not.toHaveBeenCalled();
+  });
+
+  it("marks the base merge unavailable, and refuses it, when the base is unknown", () => {
+    const client = seedClient();
+    setCheckout({ baseRef: undefined, aheadBehind: { ahead: 1, behind: 0 } });
+    const api = toastApi();
+
+    const merge = listed(renderPanel(api).result.current.gitControl, "merge-branch");
+    expect(merge.unavailableReason).toBe("Base branch is unknown");
+    merge.handler();
+
+    expect(api.error).toHaveBeenCalledWith("Base ref unavailable");
+    expect(client.checkoutMerge).not.toHaveBeenCalled();
+  });
+
+  it("resets the workspace after confirmation and reports the outcome", async () => {
+    const client = seedClient();
+    confirmDialog.mockResolvedValue(true);
+    const api = toastApi();
+
+    await runAndSettle(api, resetAction(api));
+    expect(client.checkoutResetWorkspace).toHaveBeenCalledWith(cwd, "workspace-1", "feature");
+    expect(api.show).toHaveBeenCalledWith("Workspace reset", { variant: "success" });
+
+    client.checkoutResetWorkspace.mockRejectedValueOnce("offline");
+    await runAndSettle(api, resetAction(api));
+    expect(api.error).toHaveBeenCalledWith("Failed to reset workspace");
+  });
+
+  it("cannot reset a workspace whose initial branch is unknown", () => {
+    seedClient();
+    harness.activeSelection = { workspaceId: "missing" };
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        [serverId]: {
+          ...state.sessions[serverId],
+          workspaces: new Map([
+            ["other", { id: "other", projectId: "p", workspaceDirectory: "/elsewhere" }],
+          ]),
+        } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const api = toastApi();
+
+    const reset = resetAction(api);
+    expect(reset.unavailableReason).toBe("Initial branch is unknown");
+    reset.handler();
+
+    expect(api.error).toHaveBeenCalledWith("Initial branch is unknown");
+    expect(confirmDialog).not.toHaveBeenCalled();
+  });
+
+  it("resolves the reset target from the active workspace selection", async () => {
+    const client = seedClient();
+    harness.activeSelection = { workspaceId: "workspace-1" };
+    confirmDialog.mockResolvedValue(true);
+    const api = toastApi();
+
+    await runAndSettle(api, resetAction(api));
+
+    expect(client.checkoutResetWorkspace).toHaveBeenCalledWith(cwd, "workspace-1", "feature");
+  });
+});
+
+describe("useGitActions merge method", () => {
+  it("remembers the merge method picked for the workspace's project", () => {
+    seedDeliveredWorkspace();
+    queries.prStatus = { ...(queries.prStatus as object), state: "open", isMerged: false };
+    const { result, rerender } = renderHook(() => useGitActions({ serverId, cwd }), {
+      wrapper: withToasts(toastApi()),
+    });
+
+    act(() => {
+      result.current.gitControl.mergeMethod?.onSelect("rebase");
+    });
+    rerender();
+
+    expect(useMergeMethodStore.getState().methods[mergeMethodKey(serverId, "project-1")]).toBe(
+      "rebase",
+    );
+    expect(result.current.gitControl.mergeMethod?.selected).toBe("rebase");
   });
 });

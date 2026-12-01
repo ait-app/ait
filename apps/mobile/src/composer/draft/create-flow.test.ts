@@ -3,6 +3,7 @@
  */
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n } from "@/i18n/i18next";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
 import type { UserMessageImageAttachment } from "@/types/stream";
 import type { AgentAttachment } from "@ait/protocol/messages";
@@ -421,5 +422,181 @@ describe("useDraftAgentCreateFlow", () => {
       cwd: "/repo",
     });
     expect(onCreateSuccess).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useDraftAgentCreateFlow guards", () => {
+  beforeEach(() => {
+    useCreateFlowStore.setState({ pendingByDraftId: {} });
+  });
+
+  const attempt: DraftCreateAttempt = {
+    clientMessageId: "draft-guards:message",
+    text: "build this",
+    timestamp: new Date(0),
+  };
+
+  it("refuses a second creation while the first is still running", async () => {
+    let finish!: () => void;
+    const createRequest = vi.fn(
+      () =>
+        new Promise<{ agentId: string; result: string }>((resolve) => {
+          finish = () => resolve({ agentId: "agent-1", result: "agent-1" });
+        }),
+    );
+    const { result } = renderHook(() =>
+      useDraftAgentCreateFlow({
+        draftId: "draft-busy",
+        getPendingServerId: () => "host",
+        buildDraftAgent: () => ({}),
+        createRequest,
+        onCreateSuccess: vi.fn(),
+      }),
+    );
+
+    let first!: Promise<unknown>;
+    await act(async () => {
+      first = result.current.createEmptyAgent("/repo");
+    });
+    await act(async () => {
+      await expect(result.current.createEmptyAgent("/repo")).rejects.toThrow(
+        i18n.t("composer.errors.alreadyLoading"),
+      );
+    });
+    expect(createRequest).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      finish();
+      await first;
+    });
+    expect(useCreateFlowStore.getState().pendingByDraftId["draft-busy"]?.lifecycle).toBe("sent");
+  });
+
+  it("asks for a host before creating", async () => {
+    const createRequest = vi.fn();
+    const { result } = renderHook(() =>
+      useDraftAgentCreateFlow({
+        draftId: "draft-no-host",
+        getPendingServerId: () => null,
+        buildDraftAgent: () => ({}),
+        createRequest,
+        onCreateSuccess: vi.fn(),
+      }),
+    );
+
+    const noHost = i18n.t("composer.errors.noHostSelected");
+    await act(async () => {
+      await expect(result.current.createEmptyAgent("/repo")).rejects.toThrow(noHost);
+    });
+    expect(result.current.formErrorMessage).toBe(noHost);
+    expect(result.current.isSubmitting).toBe(false);
+
+    await act(async () => {
+      await expect(
+        result.current.continueCreateFromAttempt({ attempt, cwd: "/repo" }),
+      ).rejects.toThrow(noHost);
+    });
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it("reports a selection that cannot build a preview instead of submitting it", async () => {
+    const createRequest = vi.fn();
+    const { result } = renderHook(() =>
+      useDraftAgentCreateFlow({
+        draftId: "draft-unbuildable",
+        getPendingServerId: () => "host",
+        buildDraftAgent: () => {
+          throw new Error("Select a model");
+        },
+        createRequest,
+        onCreateSuccess: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await expect(result.current.createEmptyAgent("/repo")).rejects.toThrow("Select a model");
+    });
+    expect(result.current.formErrorMessage).toBe("Select a model");
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it("starts a stored attempt that was not already submitting", async () => {
+    const onCreateSuccess = vi.fn();
+    const { result } = renderHook(() =>
+      useDraftAgentCreateFlow({
+        draftId: "draft-continue",
+        getPendingServerId: () => "host",
+        buildDraftAgent: () => ({ provider: "codex" }),
+        createRequest: async () => ({ agentId: null, result: "no-agent" }),
+        onCreateSuccess,
+      }),
+    );
+    expect(result.current.isSubmitting).toBe(false);
+
+    await act(async () => {
+      await result.current.continueCreateFromAttempt({ attempt, cwd: "/repo" });
+    });
+
+    expect(result.current.draftAgent).toEqual({ provider: "codex" });
+    expect(onCreateSuccess).toHaveBeenCalledWith({ result: "no-agent", attempt });
+  });
+
+  it("rebuilds the preview of an active creation once its selection hydrates", () => {
+    useCreateFlowStore.getState().setPending({
+      draftId: "draft-hydrate",
+      serverId: "host",
+      agentId: null,
+      clientMessageId: attempt.clientMessageId,
+      text: attempt.text,
+      timestamp: 0,
+    });
+    const { result, rerender } = renderHook(
+      ({ provider }: { provider: string | null }) =>
+        useDraftAgentCreateFlow({
+          draftId: "draft-hydrate",
+          getPendingServerId: () => "host",
+          initialAttempt: attempt,
+          buildDraftAgent: () => {
+            if (!provider) throw new Error("Select a model");
+            return { provider };
+          },
+          createRequest: vi.fn(),
+          onCreateSuccess: vi.fn(),
+        }),
+      { initialProps: { provider: null } as { provider: string | null } },
+    );
+    expect(result.current.isSubmitting).toBe(false);
+
+    rerender({ provider: "codex" });
+
+    expect(result.current.isSubmitting).toBe(true);
+    expect(result.current.draftAgent).toEqual({ provider: "codex" });
+  });
+
+  it("shows the failure of a creation abandoned elsewhere", () => {
+    useCreateFlowStore.getState().setPending({
+      draftId: "draft-abandoned",
+      serverId: "host",
+      agentId: null,
+      clientMessageId: attempt.clientMessageId,
+      text: attempt.text,
+      timestamp: 0,
+    });
+    useCreateFlowStore
+      .getState()
+      .markLifecycle({ draftId: "draft-abandoned", lifecycle: "abandoned", errorMessage: "Lost" });
+    const { result } = renderHook(() =>
+      useDraftAgentCreateFlow({
+        draftId: "draft-abandoned",
+        getPendingServerId: () => "host",
+        initialAttempt: attempt,
+        buildDraftAgent: () => ({}),
+        createRequest: vi.fn(),
+        onCreateSuccess: vi.fn(),
+      }),
+    );
+
+    expect(result.current.isSubmitting).toBe(false);
+    expect(result.current.formErrorMessage).toBe("Lost");
   });
 });

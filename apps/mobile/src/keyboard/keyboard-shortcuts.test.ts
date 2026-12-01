@@ -6,6 +6,7 @@ import {
   getBindingIdForAction,
   getDefaultKeysForAction,
   getWorkspaceIndexJumpModifierKey,
+  matchesKeyboardShortcutContext,
   parseBindingChord,
   resolveKeyboardShortcut,
   resolveShortcutKeysForAction,
@@ -1212,5 +1213,147 @@ describe("direct new-tab target shortcuts", () => {
     expect(
       resolveShortcutKeysForAction("workspace-tab-target-agent", overrides, desktopNonMac),
     ).toEqual([["ctrl", "shift", "H"]]);
+  });
+});
+
+describe("matching edge cases", () => {
+  const WEB_CLOSE_TAB = "workspace-tab-close-current-alt-shift-w-web";
+  const WEB_INDEX = "workspace-navigate-index-alt-digit-web";
+
+  it("reads the index from the numpad and from the key when the code is not a digit", () => {
+    expect(
+      resolveShortcut({ event: { altKey: true, code: "Numpad3", key: "3" } }).match?.payload,
+    ).toEqual({ index: 3 });
+    expect(resolveShortcut({ event: { altKey: true, code: "", key: "4" } }).match?.payload).toEqual(
+      { index: 4 },
+    );
+    expect(
+      resolveShortcut({ event: { altKey: true, code: "Numpad0", key: "0" } }).match,
+    ).toBeNull();
+  });
+
+  it("keeps the shipped binding when a stored override cannot be parsed", () => {
+    const defaults = buildEffectiveBindings({});
+    const bindings = buildEffectiveBindings({ [WEB_CLOSE_TAB]: "Ctrl+Nonsense" });
+    const binding = bindings.find((candidate) => candidate.id === WEB_CLOSE_TAB);
+    expect(binding).toBe(defaults.find((candidate) => candidate.id === WEB_CLOSE_TAB));
+    expect(binding?.combo).toBe("Alt+Shift+W");
+  });
+
+  it("matches a Mod override with Cmd on Mac and Ctrl elsewhere", () => {
+    const bindings = buildEffectiveBindings({ [WEB_CLOSE_TAB]: "Mod+Shift+Y" });
+    const press = (event: Partial<KeyboardShortcutInput>, isMac: boolean) =>
+      resolveShortcut({
+        event: { key: "y", code: "KeyY", shiftKey: true, ...event },
+        context: { isMac },
+        bindings,
+      }).match?.action ?? null;
+
+    expect(press({ metaKey: true }, true)).toBe("workspace.tab.close.current");
+    expect(press({ metaKey: true, ctrlKey: true }, true)).toBeNull();
+    expect(press({ ctrlKey: true }, true)).toBeNull();
+    expect(press({ ctrlKey: true }, false)).toBe("workspace.tab.close.current");
+    expect(press({ ctrlKey: true, metaKey: true }, false)).toBeNull();
+    expect(press({ metaKey: true }, false)).toBeNull();
+  });
+
+  it("treats a binding without conditions as matching every context", () => {
+    expect(
+      matchesKeyboardShortcutContext(undefined, shortcutContext({ focusScope: "terminal" })),
+    ).toBe(true);
+  });
+
+  it("walks a three-step chord and resets on a key that continues no candidate", () => {
+    vi.useFakeTimers();
+    try {
+      const bindings = buildEffectiveBindings({ [WEB_CLOSE_TAB]: "Alt+K Alt+J Alt+L" });
+      const step = (event: Partial<KeyboardShortcutInput>, chordState: ChordState) =>
+        resolveShortcut({ event: { altKey: true, ...event }, chordState, bindings });
+
+      const first = step({ key: "k", code: "KeyK" }, initialChordState());
+      expect(first.preventDefault).toBe(true);
+      expect(first.nextChordState.step).toBe(1);
+
+      const second = step({ key: "j", code: "KeyJ" }, first.nextChordState);
+      expect(second.match).toBeNull();
+      expect(second.preventDefault).toBe(true);
+      expect(second.nextChordState.step).toBe(2);
+
+      const third = step({ key: "l", code: "KeyL" }, second.nextChordState);
+      expect(third.match?.action).toBe("workspace.tab.close.current");
+      expect(third.nextChordState).toEqual(initialChordState());
+
+      const restarted = step({ key: "k", code: "KeyK" }, initialChordState());
+      const wrong = step({ key: "x", code: "KeyX" }, restarted.nextChordState);
+      expect(wrong.match).toBeNull();
+      expect(wrong.preventDefault).toBe(false);
+      expect(wrong.nextChordState).toEqual(initialChordState());
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skips chord candidates that are gone, too short, or out of context", () => {
+    const bindings = buildEffectiveBindings({ [WEB_CLOSE_TAB]: "Alt+K Alt+J" });
+    const chordIndex = bindings.findIndex((candidate) => candidate.id === WEB_CLOSE_TAB);
+    const singleIndex = bindings.findIndex((candidate) => candidate.id === WEB_INDEX);
+    const chordState: ChordState = {
+      candidateIndices: [bindings.length + 5, singleIndex, chordIndex],
+      step: 1,
+      timeoutId: null,
+    };
+    const event = { altKey: true, key: "j", code: "KeyJ" };
+
+    expect(resolveShortcut({ event, chordState, bindings }).match?.action).toBe(
+      "workspace.tab.close.current",
+    );
+    expect(
+      resolveShortcut({ event, chordState, bindings, context: { commandCenterOpen: true } }).match,
+    ).toBeNull();
+  });
+});
+
+describe("shortcut lookups without a match", () => {
+  it("has no default keys for an unknown action", () => {
+    expect(getDefaultKeysForAction("no-such-action", { isMac: true, isDesktop: true })).toBeNull();
+  });
+
+  it("maps a Mod+Digit jump binding to the platform's command key", () => {
+    const bindings = buildEffectiveBindings({
+      "workspace-navigate-index-cmd-digit-mac": "Mod+Digit",
+      "workspace-navigate-index-ctrl-digit-non-mac": "Mod+Digit",
+    });
+    expect(getWorkspaceIndexJumpModifierKey({ isMac: true, isDesktop: true }, bindings)).toBe(
+      "Meta",
+    );
+    expect(getWorkspaceIndexJumpModifierKey({ isMac: false, isDesktop: true }, bindings)).toBe(
+      "Control",
+    );
+  });
+
+  it("shows no jump badges for a Shift-only digit binding", () => {
+    const bindings = buildEffectiveBindings({
+      "workspace-navigate-index-cmd-digit-mac": "Shift+Digit",
+    });
+    expect(getWorkspaceIndexJumpModifierKey({ isMac: true, isDesktop: true }, bindings)).toBeNull();
+  });
+
+  it("builds help only from bindings with a known section, dropping empty sections", () => {
+    const [first, ...rest] = buildEffectiveBindings({}).filter(
+      (binding) => binding.help?.section === "workspaces",
+    );
+    if (!first?.help) throw new Error("Expected a workspaces help binding");
+    const bindings: ParsedShortcutBinding[] = [
+      { ...first, help: undefined },
+      {
+        ...first,
+        help: { ...first.help, id: "orphan", section: "nowhere" as typeof first.help.section },
+      },
+      ...rest,
+    ];
+    const sections = buildKeyboardShortcutHelpSections({ isMac: true, isDesktop: true }, bindings);
+    expect(sections.map((section) => section.id)).toEqual(["workspaces"]);
+    expect(sections[0]?.rows.some((row) => row.id === "orphan")).toBe(false);
   });
 });

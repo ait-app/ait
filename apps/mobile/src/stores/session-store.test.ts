@@ -7,6 +7,7 @@ import {
   normalizeWorkspaceDescriptor,
   selectAgentTurnPresentation,
   selectAgentTimelineState,
+  selectTypedPrompts,
   useSessionStore,
   type Agent,
   type WorkspaceDescriptor,
@@ -940,5 +941,217 @@ describe("removeWorkspace", () => {
     expect(after.sessions).toBe(before.sessions);
     expect(after.session).toBe(before.session);
     expect(after.workspaces).toBe(before.workspaces);
+  });
+});
+
+describe("session store actions without a matching session", () => {
+  const missing = "missing-server";
+  const message = submittedMessage("client-x");
+  const timelineResponse = {
+    items: [],
+    head: [],
+    range: null,
+    older: "none" as const,
+    newer: false,
+    synchronized: true,
+    acknowledgedClientMessageIds: [],
+  };
+
+  it.each<[string, () => unknown]>([
+    [
+      "updating the client",
+      () =>
+        useSessionStore.getState().updateSessionClient(missing, null as unknown as DaemonClient),
+    ],
+    [
+      "updating server info",
+      () =>
+        useSessionStore
+          .getState()
+          .updateSessionServerInfo(missing, { serverId: missing, hostname: "h", version: "1" }),
+    ],
+    [
+      "setting stream state",
+      () => useSessionStore.getState().setAgentStreamState(missing, "a", { tail: [] }),
+    ],
+    [
+      "beginning a submission",
+      () => useSessionStore.getState().beginAgentMessageSubmission(missing, "a", message),
+    ],
+    [
+      "rejecting a submission",
+      () => useSessionStore.getState().rejectAgentMessageSubmission(missing, "a", "client-x"),
+    ],
+    ["clearing a stream head", () => useSessionStore.getState().clearAgentStreamHead(missing, "a")],
+    [
+      "bumping the history generation",
+      () => useSessionStore.getState().bumpHistorySyncGeneration(missing),
+    ],
+    [
+      "marking history synchronized",
+      () => useSessionStore.getState().markAgentHistorySynchronized(missing, "a"),
+    ],
+    [
+      "marking history authoritative",
+      () => useSessionStore.getState().setAgentAuthoritativeHistoryApplied(missing, "a", true),
+    ],
+    [
+      "applying a timeline response",
+      () =>
+        useSessionStore.getState().applyAgentTimelineResponseState(missing, "a", timelineResponse),
+    ],
+    ["setting agents", () => useSessionStore.getState().setAgents(missing, new Map())],
+    ["setting workspaces", () => useSessionStore.getState().setWorkspaces(missing, new Map())],
+    ["setting projects", () => useSessionStore.getState().setProjects(missing, [])],
+    ["merging no workspaces", () => useSessionStore.getState().mergeWorkspaces("test-server", [])],
+  ])("leaves the store unchanged when %s", (_case, act) => {
+    initializeTestSession();
+    const before = useSessionStore.getState();
+
+    act();
+
+    expect(useSessionStore.getState()).toBe(before);
+  });
+
+  it("reports an unknown rejection for a server without a session", () => {
+    expect(useSessionStore.getState().rejectAgentMessageSubmission(missing, "a", "client-x")).toBe(
+      "unknown",
+    );
+  });
+});
+
+describe("session store change detection", () => {
+  it("keeps the store when server info and agent activity are unchanged", () => {
+    initializeTestSession();
+    const store = useSessionStore.getState();
+    const info = { serverId: "test-server", hostname: " host ", version: "1.0.0" };
+    store.updateSessionServerInfo("test-server", info);
+    const afterFirst = useSessionStore.getState();
+
+    store.updateSessionServerInfo("test-server", { ...info, hostname: "host" });
+    store.setAgentLastActivityBatch(afterFirst.agentLastActivity);
+    store.setWorkspaces("test-server", (workspaces) => workspaces);
+
+    expect(useSessionStore.getState()).toBe(afterFirst);
+    expect(afterFirst.sessions["test-server"]?.serverInfo?.hostname).toBe("host");
+  });
+
+  it("has no typed prompts without a session", () => {
+    expect(selectTypedPrompts(undefined, "agent-1")).toEqual([]);
+  });
+
+  it("requires a client identity to begin a submission", () => {
+    initializeTestSession();
+    const { clientMessageId: _omitted, ...anonymous } = submittedMessage("client-1");
+
+    expect(() =>
+      useSessionStore
+        .getState()
+        .beginAgentMessageSubmission("test-server", "agent-1", anonymous as never),
+    ).toThrow("Beginning a message submission requires client identity");
+  });
+
+  it("does not hand off the same created-agent row twice", () => {
+    initializeTestSession();
+    const store = useSessionStore.getState();
+    const message = submittedMessage("client-1");
+    store.handoffCreatedAgentUserMessage("test-server", "agent-1", message);
+    const before = useSessionStore.getState();
+
+    expect(store.handoffCreatedAgentUserMessage("test-server", "agent-1", message)).toBe(false);
+    expect(useSessionStore.getState()).toBe(before);
+  });
+
+  it("clears a buffered stream head", () => {
+    initializeTestSession();
+    const store = useSessionStore.getState();
+    store.applyAgentTimelineResponseState("test-server", "agent-1", {
+      items: [],
+      head: [submittedMessage("client-1")],
+      range: null,
+      older: "none",
+      newer: false,
+      synchronized: false,
+      acknowledgedClientMessageIds: [],
+    });
+    expect(useSessionStore.getState().sessions["test-server"]?.agentStreamHead.has("agent-1")).toBe(
+      true,
+    );
+
+    store.clearAgentStreamHead("test-server", "agent-1");
+
+    expect(useSessionStore.getState().sessions["test-server"]?.agentStreamHead.has("agent-1")).toBe(
+      false,
+    );
+  });
+});
+
+describe("message submission rejection and canonical observation", () => {
+  const agentId = "agent-1";
+
+  function session() {
+    return useSessionStore.getState().sessions["test-server"]!;
+  }
+
+  it("removes the optimistic row of a rejected submission and keeps the others", () => {
+    initializeTestSession();
+    const store = useSessionStore.getState();
+    store.beginAgentMessageSubmission("test-server", agentId, submittedMessage("client-1"));
+    store.beginAgentMessageSubmission("test-server", agentId, submittedMessage("client-2"));
+
+    expect(store.rejectAgentMessageSubmission("test-server", agentId, "client-1")).toBe("rejected");
+
+    expect(hasSubmittedMessage(session().agentStreamTail.get(agentId), "client-1")).toBe(false);
+    expect(hasSubmittedMessage(session().agentStreamTail.get(agentId), "client-2")).toBe(true);
+    expect(
+      session()
+        .messageSubmissions.get(agentId)
+        ?.map((s) => s.clientMessageId),
+    ).toEqual(["client-2"]);
+  });
+
+  it("keeps the row of a submission the provider already acknowledged", () => {
+    initializeTestSession();
+    const store = useSessionStore.getState();
+    store.beginAgentMessageSubmission("test-server", agentId, submittedMessage("client-1"));
+    store.setAgentStreamState("test-server", agentId, {
+      acknowledgedClientMessageIds: ["client-1"],
+    });
+
+    expect(store.rejectAgentMessageSubmission("test-server", agentId, "client-1")).toBe("accepted");
+    const before = useSessionStore.getState();
+    expect(store.rejectAgentMessageSubmission("test-server", agentId, "client-1")).toBe("unknown");
+
+    expect(useSessionStore.getState()).toBe(before);
+    expect(hasSubmittedMessage(session().agentStreamTail.get(agentId), "client-1")).toBe(true);
+    expect(session().messageSubmissions.has(agentId)).toBe(false);
+  });
+
+  it.each([
+    [["client-1"], []],
+    [["client-1", "client-2"], ["client-2"]],
+  ])("settles submissions %j acknowledged by a canonical timeline response", (begun, remaining) => {
+    initializeTestSession();
+    const store = useSessionStore.getState();
+    for (const clientMessageId of begun) {
+      store.beginAgentMessageSubmission("test-server", agentId, submittedMessage(clientMessageId));
+      store.acceptAgentMessageSubmission("test-server", agentId, clientMessageId);
+    }
+
+    store.applyAgentTimelineResponseState("test-server", agentId, {
+      items: [submittedMessage("client-1")],
+      head: [],
+      range: null,
+      older: "none",
+      newer: false,
+      synchronized: true,
+      acknowledgedClientMessageIds: ["client-1"],
+    });
+
+    expect(
+      session()
+        .messageSubmissions.get(agentId)
+        ?.map((s) => s.clientMessageId) ?? [],
+    ).toEqual(remaining);
   });
 });
