@@ -1,4 +1,5 @@
 import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
+import { findModelByReference } from "@/provider-selection/model-catalog";
 import type { AgentProfile } from "@ait/protocol/messages";
 import { formatAgentModeLabel, formatThinkingOptionLabel } from "@/agent-controls/labels";
 
@@ -41,7 +42,7 @@ export function buildAgentProfileTags(input: {
 
   const modelId = input.profile.model?.trim();
   if (modelId) {
-    const model = entry?.models?.find((candidate) => candidate.id === modelId);
+    const model = findModelByReference(entry?.models ?? null, modelId);
     tags.push({
       id: "model",
       label: model?.label ?? modelId,
@@ -61,7 +62,7 @@ export function buildAgentProfileTags(input: {
 
   const thinkingOptionId = input.profile.thinkingOptionId?.trim();
   if (thinkingOptionId) {
-    const model = entry?.models?.find((candidate) => candidate.id === modelId);
+    const model = modelId ? findModelByReference(entry?.models ?? null, modelId) : null;
     const offered = model?.thinkingOptions?.some((option) => option.id === thinkingOptionId);
     tags.push({
       id: "thinking",

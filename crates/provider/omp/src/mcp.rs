@@ -61,6 +61,58 @@ fn connection(server: &Value) -> Result<(reqwest::Url, HeaderMap), AgentSessionE
     Ok((url, headers))
 }
 
+/// Why one request to the Ait MCP endpoint produced no result.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+enum RequestError {
+    /// The endpoint could not be reached or did not answer in time.
+    #[error("the Ait daemon did not answer")]
+    Unreachable,
+    /// The endpoint answered with a non-success HTTP status.
+    #[error("the Ait daemon answered HTTP {0}")]
+    Status(u16),
+    /// The answer was oversized, truncated or not JSON-RPC.
+    #[error("the Ait daemon's answer could not be read")]
+    Malformed,
+    /// The answer belongs to another request.
+    #[error("the Ait daemon answered another request")]
+    Mismatched,
+    /// The daemon refused the request with a JSON-RPC error; `message` is the daemon's own text,
+    /// which tells the caller how to correct the request.
+    #[error("{message} (JSON-RPC error {code})")]
+    Refused { code: i64, message: String },
+}
+
+impl RequestError {
+    /// The session error that fails opening when the catalog request ends in this error.
+    fn session_error(self) -> AgentSessionError {
+        match self {
+            Self::Unreachable => AgentSessionError::Unavailable,
+            Self::Malformed => AgentSessionError::Failed,
+            Self::Status(_) | Self::Mismatched | Self::Refused { .. } => {
+                AgentSessionError::Rejected
+            }
+        }
+    }
+}
+
+/// JSON-RPC code the daemon answers when a call it had admitted did not report a result.
+const INTERNAL_ERROR: i64 = -32_603;
+
+/// Tool result for a call that ended in `error`. A refusal carries the daemon's reason, so the
+/// model can correct the call; an internal error or any other failure may have left the call
+/// executed.
+fn failure(error: &RequestError) -> Value {
+    let text = match error {
+        RequestError::Refused { code, .. } if *code != INTERNAL_ERROR => {
+            format!("Ait refused the call: {error}")
+        }
+        _ => format!(
+            "Ait orchestration request failed ({error}); check the current state before retrying."
+        ),
+    };
+    json!({"content":[{"type":"text","text":text}],"isError":true})
+}
+
 #[derive(Debug, Clone)]
 struct Connection {
     client: reqwest::Client,
@@ -68,7 +120,7 @@ struct Connection {
 }
 
 impl Connection {
-    async fn request(&self, method: &str, params: Value) -> Result<Value, AgentSessionError> {
+    async fn request(&self, method: &str, params: Value) -> Result<Value, RequestError> {
         let id = uuid::Uuid::new_v4().to_string();
         let mut response = self
             .client
@@ -76,30 +128,39 @@ impl Connection {
             .json(&json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}))
             .send()
             .await
-            .map_err(|_| AgentSessionError::Unavailable)?;
+            .map_err(|_| RequestError::Unreachable)?;
         if !response.status().is_success() {
-            return Err(AgentSessionError::Rejected);
+            return Err(RequestError::Status(response.status().as_u16()));
         }
         let mut body = Vec::new();
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| AgentSessionError::Failed)?
+            .map_err(|_| RequestError::Malformed)?
         {
             if body.len() + chunk.len() > MAX_BYTES {
-                return Err(AgentSessionError::Failed);
+                return Err(RequestError::Malformed);
             }
             body.extend_from_slice(&chunk);
         }
-        let response: Value =
-            serde_json::from_slice(&body).map_err(|_| AgentSessionError::Failed)?;
-        if response["id"] != id || response.get("error").is_some() {
-            return Err(AgentSessionError::Rejected);
+        let mut response: Value =
+            serde_json::from_slice(&body).map_err(|_| RequestError::Malformed)?;
+        if response["id"] != id {
+            return Err(RequestError::Mismatched);
+        }
+        if let Some(error) = response.get("error") {
+            return Err(RequestError::Refused {
+                code: error["code"].as_i64().unwrap_or_default(),
+                message: error["message"]
+                    .as_str()
+                    .unwrap_or("no reason given")
+                    .to_owned(),
+            });
         }
         response
-            .get("result")
-            .cloned()
-            .ok_or(AgentSessionError::Failed)
+            .get_mut("result")
+            .map(Value::take)
+            .ok_or(RequestError::Malformed)
     }
 }
 
@@ -135,8 +196,11 @@ impl Mcp {
             .build()
             .map_err(|_| AgentSessionError::Failed)?;
         let connection = Connection { client, url };
-        connection.request("initialize", json!({"protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"ait-omp", "version":env!("CARGO_PKG_VERSION")}})).await?;
-        let catalog = connection.request("tools/list", json!({})).await?;
+        connection.request("initialize", json!({"protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"ait-omp", "version":env!("CARGO_PKG_VERSION")}})).await.map_err(RequestError::session_error)?;
+        let catalog = connection
+            .request("tools/list", json!({}))
+            .await
+            .map_err(RequestError::session_error)?;
         let tools = catalog["tools"]
             .as_array()
             .filter(|tools| tools.len() <= 512)
@@ -238,7 +302,7 @@ impl Mcp {
         let reply_id = id.clone();
         self.calls.insert(id, AbortOnDropHandle::new(tokio::spawn(async move {
             let result = connection.request("tools/call", json!({"name":name,"arguments":arguments})).await
-                .unwrap_or_else(|_| json!({"content":[{"type":"text","text":"Ait orchestration request failed; check the current state before retrying."}],"isError":true}));
+                .unwrap_or_else(|error| failure(&error));
             let _ = writer.send(&json!({"type":"host_tool_result", "id":reply_id, "isError":result["isError"] == true, "result":result})).await;
         })));
         Ok(true)

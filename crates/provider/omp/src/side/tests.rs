@@ -28,7 +28,7 @@ impl Fixture {
                 provider: "omp".into(),
                 cwd: root.path().to_str().unwrap().into(),
                 config: StoredAgentConfig {
-                    model: Some(r#"["test","model"]"#.into()),
+                    model: Some("test/model".into()),
                     ..StoredAgentConfig::default()
                 },
                 confinement: None,

@@ -91,10 +91,11 @@ impl Tool {
     pub(super) fn descriptor(&self, scope: Option<&Scope>) -> Value {
         let description = match (scope.is_some(), self.name.as_str()) {
             (true, "agent_create") => {
-                "Create and start an agent using a provider/model pair from provider_model_list. \
-                 workspaceId defaults to your allowed workspace. Omit cwd; Ait resolves the \
-                 directory. Omit settings.modeId to use the configured Bot mode. Returns after \
-                 initial prompt admission. Reuse idempotencyKey on retries."
+                "Create and start an agent. provider is a provider/model pair: copy a model's \
+                 providerModel from provider_model_list verbatim. workspaceId defaults to your \
+                 allowed workspace. Omit cwd; Ait resolves the directory. Omit settings.modeId \
+                 to use the configured Bot mode. Returns after initial prompt admission. Reuse \
+                 idempotencyKey on retries."
             }
             (true, "terminal_create") => {
                 "Create a managed PTY in an allowed workspace. workspaceId defaults to your \
@@ -106,7 +107,8 @@ impl Tool {
             }
             (true, "provider_model_list") => {
                 "Discover models for one provider in the Bot's root workspace. Omit cwd; \
-                 Ait resolves the directory."
+                 Ait resolves the directory. Each model's providerModel is the exact provider \
+                 argument that selects it in agent_create."
             }
             (true, "provider_get") => {
                 "Inspect provider modes and draft features in the Bot's root workspace. \

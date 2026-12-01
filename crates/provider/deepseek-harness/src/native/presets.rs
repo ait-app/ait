@@ -77,11 +77,14 @@ pub(crate) fn validate_selection(
     }) {
         return Err(AgentSessionError::Rejected);
     }
-    let model = details.models.iter().find(|model| {
-        config
-            .model
-            .as_ref()
-            .map_or(model["isDefault"] == true, |id| model["id"] == *id)
+    // A configuration stored before ADR-329 names its model as a JSON array.
+    let selected = config
+        .model
+        .as_deref()
+        .map(provider_native::model_route::canonical);
+    let model = details.models.iter().find(|model| match &selected {
+        Some(id) => id.as_ref().is_some_and(|id| model["id"] == *id),
+        None => model["isDefault"] == true,
     });
     if config.model.is_some() && model.is_none() {
         return Err(AgentSessionError::Rejected);

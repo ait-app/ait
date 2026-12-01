@@ -16,6 +16,7 @@ pub mod goal;
 pub mod images;
 pub mod json_lines;
 pub mod metadata_process;
+pub mod model_route;
 pub mod notes;
 pub mod process_group;
 pub mod prompt_blocks;

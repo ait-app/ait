@@ -157,7 +157,7 @@ async fn installed_omp_session_stats_queued_messages_and_model_changes_follow_pa
 
     // OMP announces a field-less model_changed for set_model; Ait reads and publishes it.
     let larger = StoredAgentConfig {
-        model: Some(json!(["ait-local-fixture", "fixture2"]).to_string()),
+        model: Some("ait-local-fixture/fixture2".to_owned()),
         ..config.clone()
     };
     session.start_turn("hello", &larger).await.unwrap();

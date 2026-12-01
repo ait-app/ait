@@ -71,10 +71,7 @@ async fn external_import_reads_full_history_without_writes_then_restores_the_nat
         imported.descriptor.first_prompt_preview.as_deref(),
         Some("External question")
     );
-    assert_eq!(
-        imported.config.model.as_deref(),
-        Some("[\"local\",\"test\"]")
-    );
+    assert_eq!(imported.config.model.as_deref(), Some("local/test"));
     assert_eq!(imported.config.mode_id.as_deref(), Some("workspace-write"));
     assert_ne!(fixture.requests("session/page"), [] as [Value; 0]);
     for method in [

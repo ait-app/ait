@@ -4,6 +4,7 @@ import type {
   AgentSelectOption,
 } from "@ait/protocol/agent-types";
 import type { ProviderPreset } from "@ait/protocol/messages";
+import { modelRouteId, parseModelRoute } from "@/provider-selection/model-catalog";
 
 export type RoleFeature = Extract<AgentFeature, { type: "select" }>;
 
@@ -66,24 +67,6 @@ function ensureCatalogIndex(
 export function splitRoleSelector(value: string): { model: string; thinking: string } {
   const match = THINKING_SUFFIX.exec(value);
   return match ? { model: match[1]!, thinking: match[2]! } : { model: value, thinking: "" };
-}
-
-/** A serialized OMP `[provider, model]` route, or null for ordinary aliases and qualified names. */
-export function parseModelRoute(model: string): [string, string] | null {
-  if (!model.startsWith("[")) return null;
-  try {
-    const route: unknown = JSON.parse(model);
-    if (
-      Array.isArray(route) &&
-      route.length === 2 &&
-      route.every((part) => typeof part === "string" && part.length > 0)
-    ) {
-      return [route[0]!, route[1]!];
-    }
-  } catch {
-    // Providers also use ordinary aliases and qualified model names.
-  }
-  return null;
 }
 
 /** Prefix `label` with upstream `vendor` unless empty or already prefixed. */
@@ -210,7 +193,7 @@ export function presetModelDisplay(
   modelsOrIndex: readonly AgentModelDefinition[] | ModelCatalogIndex,
 ): { label: string; description?: string; vendor: string | null } {
   const index = ensureCatalogIndex(modelsOrIndex);
-  const known = index.byId.get(model) ?? index.bySelector.get(model);
+  const known = index.byId.get(model) ?? index.bySelector.get(modelRouteId(model) ?? model);
   if (known) {
     return {
       label: known.qualifiedLabel,

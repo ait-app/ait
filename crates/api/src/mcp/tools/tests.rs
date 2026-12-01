@@ -234,3 +234,32 @@ fn a_read_counts_the_attention_its_snapshot_shows() {
         );
     }
 }
+
+#[test]
+fn listed_models_carry_the_pair_that_selects_them() {
+    let mut listed = json!({"provider":"omp","error":null,"models":[
+        {"provider":"omp","id":"mafia/MiniMax-M78"},
+        {"provider":"codex","id":"gpt-variant"},
+        {"id":"unowned"},
+    ]});
+
+    queries::pair_models(&mut listed);
+
+    assert_eq!(
+        listed["models"],
+        json!([
+            {"provider":"omp","id":"mafia/MiniMax-M78",
+                "providerModel":"omp/mafia/MiniMax-M78"},
+            {"provider":"codex","id":"gpt-variant","providerModel":"codex/gpt-variant"},
+            {"id":"unowned"},
+        ])
+    );
+    for model in listed["models"].as_array().unwrap().iter().take(2) {
+        let (provider, id) = creation::provider_model(&model["providerModel"], true).unwrap();
+        assert_eq!(provider, model["provider"]);
+        assert_eq!(id, model["id"].as_str());
+    }
+    let mut failed = json!({"error":"discovery failed","models":null});
+    queries::pair_models(&mut failed);
+    assert_eq!(failed, json!({"error":"discovery failed","models":null}));
+}

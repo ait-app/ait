@@ -2,7 +2,7 @@
 use super::{super::PROVIDER, http::Api, presets};
 use domain::agent_runtime::{StoredAgentConfig, StoredAgentRuntimeInfo};
 use provider_core::{ports::agent_session::AgentSessionError, protocol::provider::Details};
-use provider_native::acp_config::text;
+use provider_native::{acp_config::text, model_route};
 use serde_json::{Value, json};
 
 /// Validate Ait controls before launching a Host; exact choices are checked against native state.
@@ -87,7 +87,7 @@ impl Selection {
                 .as_array()
                 .ok_or(AgentSessionError::Failed)?
             {
-                let id = json!([provider, text(model, "id")?]).to_string();
+                let id = model_route::join(provider, text(model, "id")?);
                 let thinking = model["reasoning"]["efforts"]
                     .as_array()
                     .into_iter()
@@ -166,20 +166,20 @@ impl Selection {
         validate(config)?;
         let details = self.details()?;
         let permission = self.validate_controls(config)?;
-        let id = config
+        // A configuration stored before ADR-329 names its model as a JSON array.
+        let route = config
             .model
             .clone()
-            .unwrap_or_else(|| json!([self.model["provider"], self.model["model"]]).to_string());
+            .or_else(|| self.current_id())
+            .as_deref()
+            .and_then(model_route::split)
+            .ok_or(AgentSessionError::Rejected)?;
+        let id = model_route::join(&route[0], &route[1]);
         let selected = details
             .models
             .iter()
             .find(|model| model["id"] == id)
             .ok_or(AgentSessionError::Rejected)?;
-        let route: Vec<String> =
-            serde_json::from_str(&id).map_err(|_| AgentSessionError::Rejected)?;
-        if route.len() != 2 {
-            return Err(AgentSessionError::Rejected);
-        }
         let mut model = json!({"provider":route[0],"model":route[1]});
         if let Some(effort) = config
             .thinking_option_id
@@ -235,12 +235,18 @@ impl Selection {
         Ok(())
     }
 
+    /// The id of the model the native Host last acknowledged, if it named one.
+    fn current_id(&self) -> Option<String> {
+        let named = |key: &str| self.model[key].as_str().filter(|name| !name.is_empty());
+        Some(model_route::join(named("provider")?, named("model")?))
+    }
+
     /// Return the selections actually acknowledged by the native Host.
     pub(super) fn runtime(&self, session: &str) -> StoredAgentRuntimeInfo {
         StoredAgentRuntimeInfo {
             provider: PROVIDER.into(),
             session_id: Some(session.into()),
-            model: Some(json!([self.model["provider"], self.model["model"]]).to_string()),
+            model: self.current_id(),
             thinking_option_id: self.model["reasoningEffort"].as_str().map(str::to_owned),
             mode_id: self
                 .preset

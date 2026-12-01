@@ -35,7 +35,7 @@ test("native slash ownership keeps the agent and protects an unavailable session
       provider: "omp",
       cwd: workspace.repoPath,
       workspaceId: workspace.workspaceId,
-      model: JSON.stringify(["test", "model"]),
+      model: "test/model",
       title: "Native command ownership",
     });
     await openAgentRoute(page, { workspaceId: workspace.workspaceId, agentId: agent.id });

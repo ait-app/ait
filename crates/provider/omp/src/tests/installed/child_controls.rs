@@ -141,7 +141,7 @@ async fn installed_child_fixture() -> Fixture {
         provider: "omp".to_owned(),
         cwd: root.path().to_str().unwrap().to_owned(),
         config: StoredAgentConfig {
-            model: Some(json!(["ait-local-fixture", "fixture"]).to_string()),
+            model: Some("ait-local-fixture/fixture".to_owned()),
             ..StoredAgentConfig::default()
         },
         confinement: None,

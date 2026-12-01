@@ -9,7 +9,7 @@ not a replacement for the current catalog.
 
 | Profile value                              | `agent_create` argument                                    |
 | ------------------------------------------ | ---------------------------------------------------------- |
-| `provider` and discovered or saved `model` | `provider` as `provider/model`                             |
+| `provider` and discovered or saved `model` | `provider` as `provider/model` (a listed `providerModel`)  |
 | `modeId`                                   | `settings.modeId`                                          |
 | `thinkingOptionId`                         | `settings.thinkingOptionId`                                |
 | `featureValues`                            | `settings.features`                                        |

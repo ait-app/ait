@@ -28,7 +28,7 @@ async fn configuration_during_an_active_turn_applies_before_the_next_prompt() {
 
     let before = calls_after(root.path(), 0).len();
     let patch: ConfigPatch = serde_json::from_value(json!({
-        "modelId": "[\"test\",\"any-effort\"]",
+        "modelId": "test/any-effort",
         "thinkingOptionId": "high",
         "featureValues": {"fastMode": true}
     }))
@@ -37,7 +37,7 @@ async fn configuration_during_an_active_turn_applies_before_the_next_prompt() {
     manager.poll().await.unwrap();
     assert!(manager.active_turn("agent").is_some());
     let config = registry.get("agent").unwrap().unwrap().config.unwrap();
-    assert_eq!(config.model.as_deref(), Some("[\"test\",\"any-effort\"]"));
+    assert_eq!(config.model.as_deref(), Some("test/any-effort"));
     assert_eq!(config.thinking_option_id.as_deref(), Some("high"));
     assert_eq!(config.feature_values.unwrap()["fastMode"], true);
     let during = calls_after(root.path(), before);

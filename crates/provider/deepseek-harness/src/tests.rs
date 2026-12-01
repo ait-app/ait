@@ -10,8 +10,8 @@ use tempfile::TempDir;
 use super::*;
 use provider_core::ports::agent_session::AgentTurnEvent;
 
-const PRO: &str = "[\"deepseek-official\",\"deepseek-v4-pro\"]";
-const FLASH: &str = "[\"deepseek-official\",\"deepseek-v4-flash\"]";
+const PRO: &str = "deepseek-official/deepseek-v4-pro";
+const FLASH: &str = "deepseek-official/deepseek-v4-flash";
 
 #[cfg(unix)]
 fn fixture() -> (TempDir, DeepSeekHarnessClient, AgentSessionSpec) {
@@ -107,12 +107,12 @@ async fn missing_acp_program_is_unavailable() {
 fn summary_model_takes_flash_and_never_mistakes_gemini_for_mini() {
     let client = DeepSeekHarnessClient::new("dsh".into());
     let models = vec![
-        json!({"id":"[\"google\",\"gemini-2.5-pro\"]","label":"Gemini 2.5 Pro"}),
-        json!({"id":"[\"google\",\"gemini-2.5-flash\"]","label":"Gemini 2.5 Flash"}),
+        json!({"id":"google/gemini-2.5-pro","label":"Gemini 2.5 Pro"}),
+        json!({"id":"google/gemini-2.5-flash","label":"Gemini 2.5 Flash"}),
     ];
     assert_eq!(
         client.summary_model(&models).unwrap().model.as_deref(),
-        Some("[\"google\",\"gemini-2.5-flash\"]")
+        Some("google/gemini-2.5-flash")
     );
     assert!(client.summary_model(&models[..1]).is_none());
 }
@@ -160,7 +160,8 @@ async fn discovers_opaque_grouped_models_and_actual_reasoning_choices() {
 #[tokio::test]
 async fn streams_tools_approvals_text_and_usage_then_resumes_and_cancels() {
     let (directory, client, mut spec) = fixture();
-    spec.config.model = Some(FLASH.to_owned());
+    // A configuration stored before ADR-329 names the model as the Harness does.
+    spec.config.model = Some(r#"["deepseek-official","deepseek-v4-flash"]"#.to_owned());
     spec.config.thinking_option_id = Some("off".to_owned());
     let mut session = client.create_session(&spec).await.unwrap();
     let info = session.runtime_info().await.unwrap();

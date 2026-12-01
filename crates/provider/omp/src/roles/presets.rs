@@ -326,11 +326,7 @@ fn model_route<'a>(catalog: &Catalog, selector: &'a str) -> (String, Option<&'a 
             _ => (selector, None),
         },
     };
-    let model = route.split_once('/').map_or_else(
-        || route.to_owned(),
-        |(provider, id)| json!([provider, id]).to_string(),
-    );
-    (model, effort)
+    (route.to_owned(), effort)
 }
 
 fn resolve(catalog: &Catalog, roles: &Map<String, Value>, role: &str) -> Option<String> {
@@ -354,14 +350,12 @@ fn definition(
     original: Option<&Value>,
 ) -> Result<Value, PresetError> {
     let previous = original.and_then(|raw| record(catalog, &preset.name, raw).ok());
-    let same_model = previous
-        .as_ref()
-        .is_some_and(|old| old.model == preset.model);
     let route = config::model_argument(&preset.model).map_err(|_| {
-        PresetError::Rejected(
-            "OMP preset models must be native [provider, model] routes".to_owned(),
-        )
+        PresetError::Rejected("OMP preset models must be native provider/model ids".to_owned())
     });
+    // A client may still hold the model in the form stored before ADR-329.
+    let model = route.as_deref().unwrap_or(&preset.model);
+    let same_model = previous.as_ref().is_some_and(|old| old.model == model);
     let route = match route {
         Ok(route) => route,
         Err(_) if same_model => original

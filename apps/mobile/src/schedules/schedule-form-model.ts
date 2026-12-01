@@ -13,7 +13,11 @@ import {
   buildSelectableProviderSelectorProviders,
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
-import { filterSelectableModels, findModelByReference } from "@/provider-selection/model-catalog";
+import {
+  filterSelectableModels,
+  findModelByReference,
+  isModelReference,
+} from "@/provider-selection/model-catalog";
 import {
   buildProviderDefinitionMapForStatuses,
   INITIAL_USER_MODIFIED,
@@ -315,7 +319,7 @@ function resolveEffectiveModel(
     return null;
   }
   return (
-    models.find((model) => model.id === selectedModelId) ??
+    findModelByReference(models, selectedModelId) ??
     models.find((model) => model.isDefault) ??
     models[0] ??
     null
@@ -388,7 +392,7 @@ function isSelectedModelValidForProviders(input: {
   if (!selectedModel) {
     return true;
   }
-  return provider.modelSelection.rows.some((row) => row.modelId === selectedModel);
+  return provider.modelSelection.rows.some((row) => isModelReference(row.modelId, selectedModel));
 }
 
 function normalizeInitialValues(input: {

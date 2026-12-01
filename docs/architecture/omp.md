@@ -252,8 +252,10 @@ flowchart LR
   `always-ask-cached`；未选择时为 `yolo`。
 - 特性只有 Fast：仅当原生状态以布尔值报告 `fastModeEnabled` 与 `fastModeActive` 时出现；
   `set_fast_mode` 被拒绝时保留 OMP 的值。草稿不提供特性。
-- 模型目录最多 8192 项。模型 ID 为 `[provider, modelId]` JSON 字符串；标签取名称的最后一段，
-  描述为 `provider/id`，metadata 含 `provider`、`modelId`。非推理模型没有推理选项；未报告级别的
+- 模型目录最多 8192 项。模型 ID 为 `provider/id`，按第一个斜杠切分，与 OMP 自己的选择器相同；
+  [ADR-329](../decisions/providers/adr-329-provider-slash-model-ids.md) 之前保存的
+  `[provider, modelId]` JSON 字符串仍可读。标签取名称的最后一段，描述同为 `provider/id`，
+  metadata 含 `provider`、`modelId`。非推理模型没有推理选项；未报告级别的
   推理模型提供全部 8 个级别（默认 medium）；否则提供 `auto` 加其报告的级别，默认取 `thinking.defaultLevel`。
 - provider options 只接受 `smolModel`、`slowModel`、`planModel`（非空、≤1024 字节、无控制字符）
   与 `rpcTimeoutMs`（1 至 2147483647）。旧特性键 `autoCompaction`、`autoRetry`、`slowMode`
@@ -284,5 +286,7 @@ worker 的 `parentSession` 绑定父文件，恢复校验父身份；启动中�
 Ait MCP 从 runtime 注入配置连接，最多 512 个工具、16 个并行调用、单个响应 4 MiB，禁用 HTTP
 重定向。工具名前缀 `mcp__ait__`，实际调用保留 Agent scope，故 `agent_create` 可选择其他 Provider
 并由现有 Ait 子 Agent 管理器登记。Vibe 切换保留这些工具，worker 配置去掉父 MCP 凭据。
+daemon 以 JSON-RPC 错误拒绝调用时，工具结果带上它的原文与错误码，模型据此修正参数；
+无应答、非 2xx 状态或无法解析的响应说明原因，并提示先核对当前状态再重试。
 `/advisor on|off|toggle` 与无参数切换通过最新持久配置生成补丁；验证失败不改变开关。
 它更新下一轮配置，不强制重启正在运行的原生回合。

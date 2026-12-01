@@ -545,7 +545,7 @@ fn assert_request_usage_precedes_terminal(events: &[AgentTurnEvent]) {
 #[tokio::test]
 async fn rich_turns_replay_without_duplicate_items_and_resume_the_same_session() {
     let (_root, client, mut spec) = fixture();
-    spec.config.model = Some(json!(["test", "model"]).to_string());
+    spec.config.model = Some("test/model".to_owned());
     spec.config.thinking_option_id = Some("high".to_owned());
     let mut session = client.create_session(&spec).await.unwrap();
     assert_eq!(
@@ -756,7 +756,7 @@ async fn local_command_admission_does_not_pretend_native_history_was_persisted()
 #[tokio::test]
 async fn launch_passes_model_and_thinking_as_flags_in_paseos_order() {
     let (root, client, mut spec) = fixture();
-    spec.config.model = Some(json!(["other", "model"]).to_string());
+    spec.config.model = Some("other/model".to_owned());
     spec.config.thinking_option_id = Some("max".to_owned());
     spec.config.system_prompt = Some("Be brief.".to_owned());
 
@@ -793,7 +793,7 @@ async fn launch_passes_model_and_thinking_as_flags_in_paseos_order() {
     }
 
     spec.config.thinking_option_id = Some("vendor-defined-effort".to_owned());
-    spec.config.model = Some(json!(["missing", "model"]).to_string());
+    spec.config.model = Some("missing/model".to_owned());
     assert!(client.create_session(&spec).await.is_err());
     let launched = launches(&calls_after(root.path(), calls.len()));
     assert!(launched[0].contains(&"missing/model".to_owned()));
@@ -806,7 +806,7 @@ type ResumeCase<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a str, usize);
 #[tokio::test]
 async fn resume_keeps_omps_model_unless_the_requested_model_is_listed() {
     let (root, client, mut spec) = fixture();
-    spec.config.model = Some(json!(["other", "model"]).to_string());
+    spec.config.model = Some("other/model".to_owned());
     let mut session = client.create_session(&spec).await.unwrap();
     session.start_turn("hello", &spec.config).await.unwrap();
     complete(session.as_mut()).await;
@@ -816,20 +816,26 @@ async fn resume_keeps_omps_model_unless_the_requested_model_is_listed() {
         .as_str()
         .unwrap()
         .to_owned();
+    // The second case requests its model in the form stored before ADR-329.
     let cases: [ResumeCase<'_>; 4] = [
-        ("other", &[], "other", 0),
-        ("test", &[], "test", 1),
+        ("other/model", &[], "other", 0),
+        (r#"["test","model"]"#, &[], "test", 1),
         (
-            "other",
+            "other/model",
             &[("OMP_FIXTURE_REMOVED_MODEL", "other/model")],
             "test",
             0,
         ),
-        ("other", &[("OMP_FIXTURE_SET_MODEL_FAILS", "1")], "test", 1),
+        (
+            "other/model",
+            &[("OMP_FIXTURE_SET_MODEL_FAILS", "1")],
+            "test",
+            1,
+        ),
     ];
     for (requested, variables, expected, switches) in cases {
         let skip = calls_after(root.path(), 0).len();
-        spec.config.model = Some(json!([requested, "model"]).to_string());
+        spec.config.model = Some(requested.to_owned());
         let client = with_variables(&client, variables);
 
         let mut resumed = client
@@ -838,7 +844,7 @@ async fn resume_keeps_omps_model_unless_the_requested_model_is_listed() {
             .unwrap();
 
         let info = resumed.runtime_info().await.unwrap();
-        assert_eq!(info.model, Some(json!([expected, "model"]).to_string()));
+        assert_eq!(info.model, Some(format!("{expected}/model")));
         assert_eq!(info.session_id.as_deref(), Some(handle.session_id.as_str()));
         resumed.close().await.unwrap();
         let calls = calls_after(root.path(), skip);
@@ -853,7 +859,7 @@ async fn resume_keeps_omps_model_unless_the_requested_model_is_listed() {
         );
         assert_eq!(
             count(&calls, "get_available_models"),
-            usize::from(requested != "other" || !variables.is_empty()),
+            usize::from(requested != "other/model" || !variables.is_empty()),
             "{requested} {variables:?}"
         );
     }
@@ -870,13 +876,13 @@ async fn resume_keeps_omps_model_unless_the_requested_model_is_listed() {
 #[tokio::test]
 async fn resume_keeps_omps_model_when_omp_does_not_list_its_models_in_time() {
     let (root, mut client, mut spec) = fixture();
-    spec.config.model = Some(json!(["other", "model"]).to_string());
+    spec.config.model = Some("other/model".to_owned());
     let mut session = client.create_session(&spec).await.unwrap();
     session.start_turn("hello", &spec.config).await.unwrap();
     complete(session.as_mut()).await;
     let handle = session.persistence().unwrap();
     session.close().await.unwrap();
-    spec.config.model = Some(json!(["test", "model"]).to_string());
+    spec.config.model = Some("test/model".to_owned());
     client.timeouts.request = Duration::from_millis(500);
     let client = with_variables(
         &client,
@@ -893,7 +899,7 @@ async fn resume_keeps_omps_model_when_omp_does_not_list_its_models_in_time() {
     .unwrap();
 
     let info = resumed.runtime_info().await.unwrap();
-    assert_eq!(info.model, Some(json!(["other", "model"]).to_string()));
+    assert_eq!(info.model, Some("other/model".to_owned()));
     resumed.start_turn("hello", &spec.config).await.unwrap();
     assert!(matches!(
         complete(resumed.as_mut()).await.last(),

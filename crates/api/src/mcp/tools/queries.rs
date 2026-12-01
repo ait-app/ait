@@ -174,6 +174,28 @@ pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, 
     )
 }
 
+/// List the models `arguments` select in `state`, each with its `providerModel`.
+/// # Errors
+/// Propagates existing discovery failures.
+pub(super) async fn models(state: &Shared, arguments: Value) -> Result<Value, ErrorCode> {
+    let mut value = rpc::execute(state, "provider.models.list.request", arguments).await?;
+    pair_models(&mut value);
+    Ok(value)
+}
+
+/// Give every model of the model list `value` its `providerModel`: the `provider/model` pair
+/// that selects it wherever a tool takes `provider`. A model id may itself hold slashes
+/// (OMP's is `mafia/MiniMax-M78`), so callers copy the pair instead of composing it.
+pub(super) fn pair_models(value: &mut Value) {
+    let models = value.get_mut("models").and_then(Value::as_array_mut);
+    for model in models.into_iter().flatten() {
+        let (Some(provider), Some(id)) = (model["provider"].as_str(), model["id"].as_str()) else {
+            continue;
+        };
+        model["providerModel"] = Value::String(format!("{provider}/{id}"));
+    }
+}
+
 /// Inspect modes and draft features from `arguments`, with optional `caller` cwd in `state`.
 /// # Errors
 /// Returns invalid draft settings, missing cwd or existing discovery failures.

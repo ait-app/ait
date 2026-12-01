@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Agents that delegate through Ait's tools recover from a refused call. An Oh My Pi agent now
+  sees the daemon's own reason when it refuses a tool call, such as a missing model, instead of
+  a generic failure. The model list gives each model a `providerModel` value to pass as
+  `provider` when creating an agent.
+
+- Oh My Pi and DeepSeek Harness models are named `provider/model`, like every other provider's,
+  so an agent selects one as `omp/mafia/MiniMax-M78` instead of a quoted JSON array. Agents,
+  presets, schedules and profiles saved with the old names keep their model.
+
 - Follow-up prompt suggestions. After a turn in a Claude Code chat you started, the prompt Claude
   predicts you will send next appears as grey text in the empty message box. Press Tab on desktop,
   or tap "Use suggestion" on any device, to put it in the box and edit it; nothing is sent until

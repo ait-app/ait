@@ -104,3 +104,14 @@ fn omits_absent_optional_model_fields_and_preserves_descriptions() {
             .all(|model| model.get("defaultThinkingOptionId").is_none())
     );
 }
+
+#[test]
+fn harness_model_arrays_become_slash_ids_and_other_values_pass_through() {
+    assert_eq!(
+        model_id(r#"["deepseek-official","deepseek-v4-pro"]"#),
+        "deepseek-official/deepseek-v4-pro"
+    );
+    for value in ["deepseek-official/deepseek-v4-pro", "plain", r#"["one"]"#] {
+        assert_eq!(model_id(value), value);
+    }
+}

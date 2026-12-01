@@ -739,7 +739,7 @@ async fn activate(
         }
         models.insert(
             role.to_owned(),
-            serde_json::to_string(&route).map_err(|_| AgentSessionError::Failed)?,
+            provider_native::model_route::join(&route[0], &route[1]),
         );
     }
     Ok(models)

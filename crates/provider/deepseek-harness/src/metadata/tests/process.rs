@@ -21,7 +21,7 @@ fn fixture() -> (tempfile::TempDir, DeepSeekHarnessClient, AgentSessionSpec) {
         provider: super::super::super::PROVIDER.into(),
         cwd: root.path().to_str().unwrap().into(),
         config: domain::agent_runtime::StoredAgentConfig {
-            model: Some(json!(["deepseek-official", "fixture-model"]).to_string()),
+            model: Some("deepseek-official/fixture-model".to_owned()),
             ..Default::default()
         },
         confinement: None,
@@ -83,7 +83,7 @@ async fn invalid_metadata_models_fail_before_starting_the_native_process() {
             Err(AgentSessionError::Rejected)
         );
     }
-    spec.config.model = Some(json!(["other-provider", "m"]).to_string());
+    spec.config.model = Some("other-provider/m".to_owned());
     spec.config.thinking_option_id = Some("high".into());
     assert_eq!(
         client.generate_summary(&spec, "source", &json!({})).await,

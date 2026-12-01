@@ -1,18 +1,24 @@
 use super::*;
 
 #[test]
-fn validates_opaque_model_routes_and_rejects_unsupported_controls() {
-    assert_eq!(
-        model_route(r#"["provider","model/variant"]"#).unwrap(),
-        ["provider", "model/variant"]
-    );
+fn validates_model_ids_in_both_forms_and_rejects_unsupported_controls() {
+    // The stored JSON array of ADR-180 selects the same model as the current id (ADR-329).
+    for id in ["provider/model/variant", r#"["provider","model/variant"]"#] {
+        assert_eq!(model_route(id).unwrap(), ["provider", "model/variant"]);
+        assert_eq!(model_argument(id).unwrap(), "provider/model/variant");
+    }
+    let oversized = format!("provider/{}", "m".repeat(1025));
     for id in [
         "model",
+        "/model",
+        "provider/",
+        "provider/mo\ndel",
+        oversized.as_str(),
         r#"["one"]"#,
         r#"["","model"]"#,
         r#"["p","m","extra"]"#,
     ] {
-        assert!(model_route(id).is_err());
+        assert!(model_route(id).is_err(), "{id}");
     }
     assert!(validate(&StoredAgentConfig::default()).is_ok());
     assert!(
@@ -91,10 +97,7 @@ fn advisor_switch_accepts_only_boolean_values() {
 #[test]
 fn runtime_validates_native_facts() {
     let state = json!({"sessionId":"id","model":{"provider":"p","id":"m"},"thinkingLevel":"high"});
-    assert_eq!(
-        runtime(&state).unwrap().model,
-        Some(r#"["p","m"]"#.to_owned())
-    );
+    assert_eq!(runtime(&state).unwrap().model, Some("p/m".to_owned()));
     assert_eq!(state_model(&state).unwrap().as_deref(), Some("p/m"));
     assert_eq!(state_model(&json!({"model":null})).unwrap(), None);
     assert!(runtime(&json!({})).is_err());
@@ -107,7 +110,7 @@ fn launch_arguments_follow_paseo_order_and_default_to_full_access() {
         ..StoredAgentConfig::default()
     };
     let launch = Launch {
-        model: Some(model_argument(r#"["provider","model/variant"]"#).unwrap()),
+        model: Some(model_argument("provider/model/variant").unwrap()),
         thinking: thinking_level("high"),
         session: Some("/sessions/file.jsonl"),
         ..Launch::default()
@@ -246,7 +249,7 @@ fn model_labels_are_the_normalized_last_segment_with_the_route_described() {
         &json!({"provider":"p","id":"m/v"}),
     )
     .unwrap();
-    assert_eq!(entry["id"], r#"["p","m/v"]"#);
+    assert_eq!(entry["id"], "p/m/v");
     assert_eq!(entry["label"], "Large model");
     assert_eq!(entry["description"], "p/m/v");
     assert_eq!(entry["isDefault"], true);

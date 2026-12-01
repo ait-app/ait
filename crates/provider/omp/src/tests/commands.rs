@@ -372,7 +372,7 @@ async fn model_changes_publish_omps_runtime_facts() {
     let (_root, client, spec) = fixture();
     let mut session = client.create_session(&spec).await.unwrap();
     let config = StoredAgentConfig {
-        model: Some(json!(["other", "model"]).to_string()),
+        model: Some("other/model".to_owned()),
         ..spec.config.clone()
     };
     session.start_turn("hello", &config).await.unwrap();

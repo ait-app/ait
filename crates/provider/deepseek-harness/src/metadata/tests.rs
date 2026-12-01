@@ -159,7 +159,7 @@ async fn installed_dsh_metadata_has_no_tools_or_persisted_session() {
         provider: super::super::PROVIDER.into(),
         cwd: cwd.into(),
         config: domain::agent_runtime::StoredAgentConfig {
-            model: Some(json!(["deepseek-official", "deepseek-flash"]).to_string()),
+            model: Some("deepseek-official/deepseek-flash".to_owned()),
             ..Default::default()
         },
         confinement: None,

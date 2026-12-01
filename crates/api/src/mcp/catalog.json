@@ -8,7 +8,7 @@
       }
     ],
     "methods": ["agent.create.request"],
-    "description": "Create and start an agent using a provider/model pair. Supply cwd or workspaceId for an external caller. X-Ait-Agent-Id inherits the caller workspace and records parentage. Returns after initial prompt admission. Reuse idempotencyKey on retries.",
+    "description": "Create and start an agent. provider is a provider/model pair: copy a model's providerModel from provider_model_list verbatim. Supply cwd or workspaceId for an external caller. X-Ait-Agent-Id inherits the caller workspace and records parentage. Returns after initial prompt admission. Reuse idempotencyKey on retries.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1238,7 +1238,7 @@
       }
     ],
     "methods": ["provider.models.list.request"],
-    "description": "Discover models for one provider, optionally scoped to cwd.",
+    "description": "Discover models for one provider, optionally scoped to cwd. Each model's providerModel is the exact provider/model pair that selects it wherever a tool takes provider, such as agent_create; copy it verbatim. Its id alone is the value for a separate model argument.",
     "inputSchema": {
       "type": "object",
       "properties": {

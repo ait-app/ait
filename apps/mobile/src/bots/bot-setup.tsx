@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
+import { findModelByReference } from "@/provider-selection/model-catalog";
 import type { BotExecution, BotPermissions, BotView, BotWakeScope } from "@ait/protocol/bot/types";
 import { Button } from "@/components/ui/button";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
@@ -75,8 +76,8 @@ export function BotExecutionFields({
   const defaultOption = { id: "", label: t("bots.defaultOption") };
   const notes = botSessionNotes(entry?.botSession);
   const models = (entry?.models ?? []).filter((item) => item.isSelectable !== false);
-  const selectedModel =
-    models.find((item) => item.id === value.model) ?? models.find((item) => item.isDefault);
+  const chosenModel = findModelByReference(models, value.model);
+  const selectedModel = chosenModel ?? models.find((item) => item.isDefault);
   return (
     <>
       <BotSelect
@@ -92,7 +93,7 @@ export function BotExecutionFields({
       />
       <BotSelect
         label={t("bots.model")}
-        value={value.model}
+        value={chosenModel?.id ?? value.model}
         options={[defaultOption, ...models]}
         onChange={(model) => onChange({ ...value, model, thinking: "" })}
         disabled={disabled}

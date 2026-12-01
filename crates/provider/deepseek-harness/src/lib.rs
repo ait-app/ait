@@ -133,11 +133,8 @@ impl AgentClient for DeepSeekHarnessClient {
         )?;
         // The headless profile only exposes a reasoning override for the official
         // DeepSeek adapter. Other adapters retain their native defaults.
-        let model: Vec<String> = serde_json::from_str(selection.model.as_deref()?).ok()?;
-        if model
-            .first()
-            .is_none_or(|provider| provider != "deepseek-official")
-        {
+        let [provider, _] = provider_native::model_route::split(selection.model.as_deref()?)?;
+        if provider != "deepseek-official" {
             selection.thinking_option_id = None;
         }
         Some(selection)

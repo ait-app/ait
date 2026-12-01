@@ -22,6 +22,7 @@ it("preserves task and model facts without promoting an unrecognized state to ru
           status: "running",
         },
         { id: "native-2", model: "custom:model", status: "new-state" },
+        { id: "native-3", model: "openrouter/google/gemini-4-carbon", status: "completed" },
       ],
     }),
   ).toEqual({
@@ -33,6 +34,12 @@ it("preserves task and model facts without promoting an unrecognized state to ru
         status: "running",
       },
       { id: "native-2", description: "", model: "custom:model", status: "unknown" },
+      {
+        id: "native-3",
+        description: "",
+        model: "openrouter / google/gemini-4-carbon",
+        status: "completed",
+      },
     ],
   });
 });

@@ -343,7 +343,8 @@ fn replay_entry(stream: &mut Stream, entry: &Value, results: &HashSet<&str>, rep
                     if let (Some(provider), Some(model)) =
                         (message["provider"].as_str(), message["model"].as_str())
                     {
-                        replay.config.model = Some(json!([provider, model]).to_string());
+                        replay.config.model =
+                            Some(provider_native::model_route::join(provider, model));
                     }
                 }
                 _ => {}
@@ -369,7 +370,7 @@ fn replay_entry(stream: &mut Stream, entry: &Value, results: &HashSet<&str>, rep
                     .as_str()
                     .and_then(|model| model.split_once('/'))
             {
-                replay.config.model = Some(json!([provider, model]).to_string());
+                replay.config.model = Some(provider_native::model_route::join(provider, model));
             }
             Ok(())
         }

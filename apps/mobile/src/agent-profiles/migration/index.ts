@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { z } from "zod";
 import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
+import { findModelByReference } from "@/provider-selection/model-catalog";
 import type { AgentProfile } from "@ait/protocol/messages";
 import { FormPreferencesSchema } from "@/create-agent-preferences/preferences";
 import { readValidatedJson, readValidatedString } from "@/storage/validated-storage";
@@ -63,7 +64,7 @@ function findCatalogLabels(
   entries: readonly ProviderSnapshotEntry[],
 ): { model: string; provider: string } {
   const provider = entries.find((entry) => entry.provider === favorite.provider);
-  const model = provider?.models?.find((entry) => entry.id === favorite.modelId);
+  const model = findModelByReference(provider?.models ?? null, favorite.modelId);
   return {
     model: model?.label?.trim() || favorite.modelId,
     provider: provider?.label?.trim() || favorite.provider,

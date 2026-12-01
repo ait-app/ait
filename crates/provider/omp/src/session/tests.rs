@@ -875,7 +875,7 @@ async fn a_state_response_can_precede_the_correlated_prompt_result() {
 #[tokio::test]
 async fn a_restart_reopens_the_session_file_with_the_running_model_thinking_and_fast() {
     let (root, client, mut spec) = fixture();
-    spec.config.model = Some(json!(["test", "model"]).to_string());
+    spec.config.model = Some("test/model".to_owned());
     spec.config.thinking_option_id = Some("high".to_owned());
     let mut session = open(&client, &spec, None).await.unwrap();
     session.start_turn("hello", &spec.config).await.unwrap();

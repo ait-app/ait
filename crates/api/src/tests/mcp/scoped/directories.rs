@@ -99,7 +99,12 @@ async fn scoped_agent_creation_recovers_from_directory_and_model_argument_errors
             json!({"provider":"codex"}),
         )
         .await;
-    structured(&models);
+    let listed = &structured(&models)["models"][0];
+    assert_eq!(
+        listed["providerModel"],
+        format!("codex/{}", listed["id"].as_str().unwrap()),
+        "{models}"
+    );
     arguments["provider"] = json!("codex/offline-model");
     let created = scoped.call(&bot, None, "agent_create", arguments).await;
     assert!(structured(&created)["agent"]["id"].is_string(), "{created}");
