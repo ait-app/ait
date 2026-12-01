@@ -52,15 +52,16 @@ public final class AitStoreKitModule: Module {
         }
       }
       if includeHistory {
-        // The center reads Apple's signed history from one transaction, so restore sends the
-        // latest transaction of each subscription chain instead of every renewal.
-        var latest: [UInt64: Transaction] = [:]
+        // A customer can renew a chain from a different Ait account. Each binding needs
+        // its own proof so the center can verify the signed-in account's purchase.
+        var latest: [SubscriptionBinding: Transaction] = [:]
         for await result in Transaction.all {
           guard case .verified(let transaction) = result,
                 transaction.productID == self.productID else { continue }
-          if let current = latest[transaction.originalID],
+          let binding = SubscriptionBinding(originalID: transaction.originalID, token: transaction.appAccountToken)
+          if let current = latest[binding],
              current.purchaseDate >= transaction.purchaseDate { continue }
-          latest[transaction.originalID] = transaction
+          latest[binding] = transaction
         }
         for transaction in latest.values { transactions[transaction.id] = transaction }
       }
@@ -88,6 +89,11 @@ public final class AitStoreKitModule: Module {
     return ["id": String(transaction.id), "productId": transaction.productID,
             "environment": environment]
   }
+}
+
+private struct SubscriptionBinding: Hashable {
+  let originalID: UInt64
+  let token: UUID?
 }
 
 private enum BillingError: Error {

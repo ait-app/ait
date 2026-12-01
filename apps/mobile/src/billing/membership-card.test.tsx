@@ -116,7 +116,7 @@ it("keeps restoration available for expired members and hides repurchase for act
   expect(view.queryByTestId("subscribe-online-service")).toBeNull();
   expect(view.getByText("Active")).toBeTruthy();
 });
-it("disables buying before product loading completes or while a purchase is pending", () => {
+it("prevents concurrent purchases and allows retry when a deferred purchase has no callback", () => {
   mocks.state.price = null;
   const view = render(<OnlineServiceMembershipCard />);
   fireEvent.click(view.getByTestId("subscribe-online-service"));
@@ -128,6 +128,35 @@ it("disables buying before product loading completes or while a purchase is pend
   fireEvent.click(view.getByTestId("subscribe-online-service"));
   expect(mocks.purchase).not.toHaveBeenCalled();
   expect(view.getByText(/awaiting approval/)).toBeTruthy();
+  mocks.state.busy = false;
+  view.rerender(<OnlineServiceMembershipCard />);
+  fireEvent.click(view.getByTestId("subscribe-online-service"));
+  expect(mocks.purchase).toHaveBeenCalledOnce();
+});
+
+it("shows renewal and terms for the actual stores on desktop and web", () => {
+  mocks.native = false;
+  mocks.state.membership.status = "active";
+  const plan = { status: "active", expires_at: "2030-01-01T00:00:00Z", auto_renewing: true };
+  Object.assign(mocks.state.membership, { subscriptions: [{ ...plan, store: "google_play" }] });
+  const view = render(<OnlineServiceMembershipCard />);
+  expect(view.getByText(/Payment is charged through Google Play/)).toBeTruthy();
+  expect(view.queryByText(/Payment is charged to your Apple Account/)).toBeNull();
+  fireEvent.click(view.getByText("Terms of Use"));
+  expect(mocks.open).toHaveBeenCalledWith("https://play.google.com/intl/en_us/about/play-terms/");
+  Object.assign(mocks.state.membership, {
+    subscriptions: [
+      { ...plan, store: "app_store" },
+      { ...plan, store: "google_play" },
+    ],
+  });
+  view.rerender(<OnlineServiceMembershipCard />);
+  expect(view.getByText(/Payment is charged to your Apple Account/)).toBeTruthy();
+  expect(view.getByText(/Payment is charged through Google Play/)).toBeTruthy();
+  fireEvent.click(view.getByText("App Store subscription · Terms of Use"));
+  expect(mocks.open).toHaveBeenCalledWith(
+    "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+  );
 });
 
 it("allows the other store to add time while showing both subscriptions once purchased", () => {

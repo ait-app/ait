@@ -13,6 +13,17 @@ interface BillingAccount {
   updated(membership: OnlineServiceMembership): void;
 }
 
+class InvalidStoreTransaction extends Error {}
+
+function unboundPurchase(error: unknown): boolean {
+  if (!(error instanceof AccountError) || error.status !== 422) return false;
+  return (
+    error.code === "purchase_unbound" ||
+    (error.code === "invalid_request" &&
+      error.message === "Purchase has no valid Ait account binding")
+  );
+}
+
 /** Apple delivers at least once. Finish only after this account's server persisted the purchase. */
 export class PurchaseCoordinator {
   private inFlight = new Map<string, Promise<void>>();
@@ -39,8 +50,8 @@ export class PurchaseCoordinator {
   }
 
   /**
-   * Routine reconciliation submits only undelivered proofs; `restore` is the user's request and
-   * also reports proofs bound to another Ait account, which stay unfinished either way.
+   * Routine reconciliation submits undelivered proofs. A user restoring from a shared store
+   * account gets an ownership error only if none of its proofs belong to this Ait account.
    */
   async synchronize(restore = false): Promise<number> {
     const identity = this.requireAccount();
@@ -48,21 +59,28 @@ export class PurchaseCoordinator {
     this.assertAccount(identity);
     const transactions = await this.store.transactions(restore);
     this.assertAccount(identity);
+    let accepted = 0;
     let mismatch: unknown = null;
+    let invalid: unknown = null;
     // One at a time: the center reads each subscription's full history from a single proof.
     for (const transaction of transactions) {
       try {
         await this.accept(transaction, identity);
+        accepted++;
       } catch (error) {
-        if (!accountMismatch(error)) throw error;
-        mismatch ??= error;
+        this.assertAccount(identity);
+        if (accountMismatch(error)) mismatch ??= error;
+        else if (error instanceof InvalidStoreTransaction || unboundPurchase(error))
+          invalid ??= error;
+        else throw error;
       }
     }
     const membership = await this.account.membership();
     this.assertAccount(identity);
     this.account.updated(membership);
-    if (restore && mismatch) throw mismatch;
-    return transactions.length;
+    if (restore && invalid) throw invalid;
+    if (restore && !accepted && mismatch) throw mismatch;
+    return accepted;
   }
 
   accept(transaction: StoreTransaction, identity = this.requireAccount()): Promise<void> {
@@ -79,14 +97,14 @@ export class PurchaseCoordinator {
   private async verifyAndFinish(transaction: StoreTransaction, identity: string): Promise<void> {
     this.assertAccount(identity);
     if (transaction.productId !== this.store.productId)
-      throw new Error("Unsupported subscription product.");
+      throw new InvalidStoreTransaction("Unsupported subscription product.");
     if (transaction.store === "google_play") {
       if (
         this.store.provider !== "google_play" ||
         !transaction.purchaseToken ||
         transaction.purchaseToken.length > 4096
       )
-        throw new Error("Invalid Google Play purchase.");
+        throw new InvalidStoreTransaction("Invalid Google Play purchase.");
       const membership = await this.account.verifyPlay({
         purchase_token: transaction.purchaseToken,
       });
@@ -100,7 +118,9 @@ export class PurchaseCoordinator {
       !/^\d{1,64}$/.test(transaction.id) ||
       (transaction.environment !== "Production" && transaction.environment !== "Sandbox")
     )
-      throw new Error("Unsupported purchase. Use an App Store sandbox account for testing.");
+      throw new InvalidStoreTransaction(
+        "Unsupported purchase. Use an App Store sandbox account for testing.",
+      );
     const membership = await this.account.verify({
       transaction_id: transaction.id,
       environment: transaction.environment,
@@ -120,11 +140,14 @@ export class PurchaseCoordinator {
   }
 }
 
-/** The center refuses a store proof already bound to a different Ait account (409 or its code). */
+/** Older centers returned a generic conflict code for both ownership and retryable database errors. */
 export function accountMismatch(error: unknown): boolean {
   return (
     error instanceof AccountError &&
-    (error.status === 409 || error.code === "purchase_account_mismatch")
+    (error.code === "purchase_account_mismatch" ||
+      (error.status === 409 &&
+        error.code === "conflict" &&
+        /(?:belongs to|bound to|linked to) another (?:Ait )?account\b/.test(error.message)))
   );
 }
 

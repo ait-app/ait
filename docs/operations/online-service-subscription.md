@@ -23,8 +23,8 @@ App Store 生产 bundle 为 `com.necokeine.ait`（与 Xcode Cloud 发布包一�
 ## 客户端补验
 
 - 前台补验和定时刷新的失败不在会员卡显示，凭据保持未完成，下次前台或恢复购买重试；购买、恢复购买、手动刷新和商店更新事件的失败照常提示。
-- 前台补验只读取未交付凭据：iOS 只取 `Transaction.unfinished`，Android 只取未 acknowledge 的已付款购买（中心保存后才 acknowledge）。恢复购买读取全部未完成交易，另加每个 `originalID` 的最新交易；中心从一笔交易查询 Apple 完整签名历史，无需逐期提交。凭据逐个提交。
-- 中心以 `purchase_account_mismatch` 或 HTTP 409（`conflict`）拒绝已绑定其它 Ait 账号的凭据；客户端对两者一视同仁。前台补验和商店更新事件静默跳过，仍刷新会员状态，且不结束该交易；恢复购买和购买显示该提示。
+- 前台补验只读取未交付凭据：iOS 只取 `Transaction.unfinished`，Android 只取未 acknowledge 的已付款购买（中心保存后才 acknowledge）。恢复购买读取全部未完成交易，另加每个 `originalID` 与 `appAccountToken` 组合的最新交易；中心从一笔交易查询 Apple 完整签名历史，无需逐期提交。凭据逐个提交。
+- 中心以 `purchase_account_mismatch` 标记属于其他 Ait 账号的凭据，以 `422 purchase_unbound` 标记缺少账号绑定的凭据。补验继续处理其余订单，并保留未验证的交易。恢复时只有其他账号的订单才提示切换账号，遇到无效凭据则在处理完有效订单后报告。旧中心使用通用 409 或 422 时，按明确的归属错误消息兼容；数据库错误仍可重试。
 - 中心没有 `/v1/billing/membership`（HTTP 404，自建或未升级的中心）时，客户端视为不支持会员：不显示会员卡，该账号停止轮询，切换账号或重启 App 后再检查。中心始终提供该接口，但未配置商店时返回未启用（`required:false`、各商店 `available:false`、`inactive`、无订阅且无到期时间），此时同样不显示会员卡；有过付费时长或要求会员时仍显示。
 
 ## 部署次序
@@ -33,14 +33,14 @@ App Store 生产 bundle 为 `com.necokeine.ait`（与 Xcode Cloud 发布包一�
 2. 先部署迁移和代码，保持 `ONLINE_SERVICE_MEMBERSHIP_REQUIRED=false`。准备好新 App 与审核方案后再开启；旧客户端同样会被中心的连接校验拦截。关闭期间，只要中心已配置对应商店的验单，App 仍显示购买入口，用于内测、审核和提前订阅，已购时长照常累计。
 3. 独立测试中心可启用 `APP_STORE_ALLOW_SANDBOX=true`。生产应保持 false，只通过 `APP_STORE_SANDBOX_ACCOUNT_IDS` 允许专用 App Review 账号。不要让普通生产用户使用沙盒权益。
 4. App Store Connect 设置生产/沙盒通知为 V2；向对应环境发送 Test Notification 并检查 Apple 的通知历史。第一份订阅随包含购买界面的新版本提交。
-5. App 默认仅在 `https://aitapp.cn/api` 提供购买。使用独立测试中心时，构建时设置 `EXPO_PUBLIC_BILLING_CENTER`（兼容旧 `EXPO_PUBLIC_APP_STORE_CENTER`），并在登录时选择同一中心。购买页隐私政策为 <https://ait-app.com/privacy/>，iOS 条款使用 Apple Standard EULA，Android 使用 Google Play 条款。
+5. App 默认在共享账号的两个官方入口（`https://aitapp.cn/api`、`https://hub.ait-app.com/api`）提供购买和恢复。使用独立测试中心时，构建时设置 `EXPO_PUBLIC_BILLING_CENTER`（兼容旧 `EXPO_PUBLIC_APP_STORE_CENTER`），并在登录时选择同一中心。购买页隐私政策为 <https://ait-app.com/privacy/>，iOS 条款使用 Apple Standard EULA，Android 使用 Google Play 条款。
 
 ## 真机验收
 
 使用专用 Ait 账号和 Apple Sandbox tester，在生产 bundle 的设备构建/TestFlight 上依次检查：
 
 - 未订阅可登录、查看在线 Host、看到本地化月价格；Hub 业务连接被拒绝；本地连接可用。
-- 购买、取消、待批准、购买后立即断网/杀进程；重新打开后补验并获得在线连接，未保存前不结束交易。
+- 购买、取消、待批准、家长拒绝后重新发起购买、购买后立即断网/杀进程；重新打开后补验并获得在线连接，未保存前不结束交易。
 - 删除/重装 App 后恢复；切换另一 Ait 账号恢复应提示原账号，不能转移购买。
 - 加速续费、取消续费后剩余周期、到期、扣款宽限期/重试、退款；核对中心会员期限及已有连接的关闭。
 - 查看、取消订阅后返回 App 更新状态；删除 Ait 账号前能看到商店订阅需单独取消的提示。
@@ -61,4 +61,4 @@ Google Play 真机验证使用生产包名、从 Play 安装的测试版本和 l
 
 ## 累计规则
 
-每笔已验证付款增加一个 UTC 自然月，从付款时间和累计到期时间较晚者起算，月末夹取。两家同时付款累计两个月，双方每月续费再增加两个月。恢复和通知幂等；全额退款撤销该笔时长，部分退款按累计已成功退款金额/原实付金额缩减对应自然月跨度，重放时保留其他付款，精确到微秒。取消续费、暂停和商店到期均不清空已付余额。商店宽限期是临时访问，不作为付费加月基数。购买页分别显示商店订阅状态与累计期限，管理/取消仍需分别到各商店。
+每笔已验证付款增加一个 UTC 自然月，从付款时间和累计到期时间较晚者起算，月末夹取。Apple 付款取该自然月截止与 Apple 签名付费周期截止的较晚值，再按退款比例累计，后续付款从修正的累计期限起算。两家同时付款累计两个月，双方每月续费再增加两个月。恢复和通知幂等；全额退款撤销该笔时长，部分退款按累计已成功退款金额/原实付金额缩减对应自然月跨度，重放时保留其他付款，精确到微秒。取消续费、暂停和商店到期均不清空已付余额。商店宽限期是临时访问，不作为付费加月基数。购买页分别显示商店订阅状态与累计期限，管理/取消仍需分别到各商店。

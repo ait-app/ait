@@ -99,6 +99,35 @@ it("discards membership from a previous account and offers no purchase on an unt
   expect(mocks.store.purchase).not.toHaveBeenCalled();
   expect(useBillingState.getState().error).toContain("unavailable");
 });
+it("purchases, restores and reconciles across both official entry points", async () => {
+  mocks.account.center = "https://hub.ait-app.com/api";
+  await purchaseMembership();
+  expect(mocks.store.purchase).toHaveBeenCalledWith(inactive.app_account_token);
+  await restoreMembership();
+  expect(mocks.store.transactions).toHaveBeenCalledWith(true);
+  await reconcilePurchases();
+  expect(mocks.store.transactions).toHaveBeenCalledWith(false);
+});
+it("keeps a custom billing build scoped to its selected service", async () => {
+  vi.stubEnv("EXPO_PUBLIC_BILLING_CENTER", "https://billing.test/api/");
+  try {
+    await purchaseMembership();
+    expect(mocks.store.purchase).not.toHaveBeenCalled();
+    mocks.account.center = "https://billing.test/api";
+    await purchaseMembership();
+    expect(mocks.store.purchase).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it("lets a user dismiss an Ask to Buy notice on refresh when no approval arrives", async () => {
+  mocks.store.purchase.mockResolvedValueOnce({ status: "pending" });
+  await purchaseMembership();
+  await reconcilePurchases();
+  await refreshMembership();
+  expect(useBillingState.getState().message).toBeNull();
+  expect(mocks.verify).not.toHaveBeenCalled();
+});
 it("delivers a deferred approval outside the purchase screen and clears its pending notice", async () => {
   let receive!: (transaction: StoreTransaction) => void;
   const remove = vi.fn();

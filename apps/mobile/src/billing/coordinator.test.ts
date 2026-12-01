@@ -110,7 +110,7 @@ describe("account-bound StoreKit purchase delivery", () => {
     await expect(f.coordinator.synchronize(true)).rejects.toThrow("another Ait account");
     expect(f.store.finish).not.toHaveBeenCalled();
   });
-  it("refreshes membership past proofs owned by another account and reports them only on restore", async () => {
+  it("restores the account's proof even when the same Apple customer later purchased from another account", async () => {
     const f = fixture();
     const other: StoreTransaction = { ...transaction, id: "20000002" };
     f.store.transactions.mockResolvedValue([other, transaction]);
@@ -123,16 +123,43 @@ describe("account-bound StoreKit purchase delivery", () => {
         );
       return membership;
     });
-    expect(await f.coordinator.synchronize()).toBe(2);
+    expect(await f.coordinator.synchronize()).toBe(1);
     expect(f.store.transactions).toHaveBeenCalledWith(false);
     expect(f.store.finish).toHaveBeenCalledExactlyOnceWith(transaction.id);
     expect(f.account.membership).toHaveBeenCalledOnce();
     expect(f.account.updated).toHaveBeenLastCalledWith(membership);
     f.store.finish.mockClear();
-    await expect(f.coordinator.synchronize(true)).rejects.toThrow("original account");
+    expect(await f.coordinator.synchronize(true)).toBe(1);
     expect(f.store.transactions).toHaveBeenLastCalledWith(true);
     expect(f.store.finish).not.toHaveBeenCalledWith(other.id);
     expect(f.account.membership).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    new AccountError("Unbound purchase", 422, "purchase_unbound"),
+    new AccountError("Purchase has no valid Ait account binding", 422, "invalid_request"),
+  ])(
+    "checks the remaining proofs after an unbound purchase and reports the failure at the end",
+    async (unbound) => {
+      const f = fixture();
+      const other = { ...transaction, id: "20000002" };
+      f.store.transactions.mockResolvedValue([other, transaction]);
+      f.account.verify.mockRejectedValueOnce(unbound);
+      await expect(f.coordinator.synchronize(true)).rejects.toBe(unbound);
+      expect(f.store.finish).toHaveBeenCalledExactlyOnceWith(transaction.id);
+      expect(f.account.updated).toHaveBeenLastCalledWith(membership);
+    },
+  );
+  it("propagates an unrelated database or center rejection without treating the proof as invalid", async () => {
+    const f = fixture();
+    f.store.transactions.mockResolvedValue([transaction, { ...transaction, id: "20000002" }]);
+    const error = new AccountError(
+      "Database invariant rejected the change",
+      422,
+      "invalid_request",
+    );
+    f.account.verify.mockRejectedValueOnce(error);
+    await expect(f.coordinator.synchronize()).rejects.toBe(error);
+    expect(f.account.verify).toHaveBeenCalledOnce();
   });
   it("submits restored proofs one at a time", async () => {
     const f = fixture();
@@ -219,8 +246,19 @@ it("rejects Play product/base-plan drift and leaves failed Play verification ret
 });
 
 describe("accountMismatch", () => {
-  it("matches ownership conflicts by status or code only", () => {
-    expect(accountMismatch(new AccountError("Conflict", 409, "conflict"))).toBe(true);
+  it("recognizes stable ownership codes and legacy ownership messages but preserves retryable conflicts", () => {
+    expect(accountMismatch(new AccountError("Concurrent update; retry", 409, "conflict"))).toBe(
+      false,
+    );
+    expect(
+      accountMismatch(
+        new AccountError(
+          "This purchase belongs to another Ait account. Sign in to the original account.",
+          409,
+          "conflict",
+        ),
+      ),
+    ).toBe(true);
     expect(accountMismatch(new AccountError("Mismatch", 400, "purchase_account_mismatch"))).toBe(
       true,
     );

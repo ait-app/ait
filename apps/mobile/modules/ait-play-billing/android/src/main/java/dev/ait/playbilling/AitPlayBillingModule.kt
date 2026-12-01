@@ -89,16 +89,7 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
           when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> Unit
             BillingClient.BillingResponseCode.USER_CANCELED -> resolvePurchase(mapOf("status" to "cancelled"))
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> owned(billing, {
-              if (purchase === promise) rejectPurchase("E_RESTORE_FAILED", RESTORE_FAILED)
-            }) { current ->
-              if (purchase !== promise) return@owned
-              val existing = current.firstOrNull {
-                productId in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED
-              }
-              if (existing != null) resolvePurchase(mapOf("status" to "purchased", "transaction" to describe(existing)))
-              else rejectPurchase("E_ALREADY_OWNED", "Restore the existing subscription.")
-            }
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> recoverOwnedPurchase()
             else -> rejectPurchase("E_BILLING_${result.responseCode}", "Google Play could not start the purchase. Try again.")
           }
         }
@@ -179,6 +170,22 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
     } }
   }
 
+  private fun recoverOwnedPurchase() {
+    val promise = purchase ?: return
+    val productId = purchaseProduct ?: return
+    val billing = client ?: return rejectPurchase("E_RESTORE_FAILED", RESTORE_FAILED)
+    owned(billing, {
+      if (purchase === promise) rejectPurchase("E_RESTORE_FAILED", RESTORE_FAILED)
+    }) { current ->
+      if (purchase !== promise) return@owned
+      val existing = current.firstOrNull {
+        productId in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED
+      }
+      if (existing != null) resolvePurchase(mapOf("status" to "purchased", "transaction" to describe(existing)))
+      else rejectPurchase("E_ALREADY_OWNED", "Restore the existing subscription.")
+    }
+  }
+
   override fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
     main.post {
       when (result.responseCode) {
@@ -195,6 +202,7 @@ class AitPlayBillingModule : Module(), PurchasesUpdatedListener {
           rejectPurchase("E_PURCHASE_INTERRUPTED", "Purchase was interrupted. Restore purchases to retry.")
         }
         BillingClient.BillingResponseCode.USER_CANCELED -> resolvePurchase(mapOf("status" to "cancelled"))
+        BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> recoverOwnedPurchase()
         else -> rejectPurchase("E_BILLING_${result.responseCode}", "Google Play purchase failed. Try again or restore purchases.")
       }
     }

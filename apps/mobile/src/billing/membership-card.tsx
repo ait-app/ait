@@ -1,11 +1,11 @@
 import React from "react";
-import { Platform, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { applicationId } from "expo-application";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
-import { subscriptionStore } from "./store";
+import { subscriptionStore, type StoreProvider } from "./store";
 import { purchaseOption } from "./coordinator";
 import { openExternalUrl } from "@/utils/open-external-url";
 import {
@@ -37,9 +37,8 @@ export function OnlineServiceMembershipCard() {
   )
     return null;
   const active = membership?.status === "active" || membership?.status === "grace_period";
-  const provider =
-    subscriptionStore?.provider ?? (Platform.OS === "android" ? "google_play" : "app_store");
-  const option = membership ? purchaseOption(membership, { provider }) : null;
+  const provider = native ? subscriptionStore?.provider : undefined;
+  const option = membership && provider ? purchaseOption(membership, { provider }) : null;
   const currentSubscription = membership?.subscriptions?.find((item) => item.store === provider);
   // The store refuses a second purchase while its subscription is retrying, held or paused; use Manage.
   const subscribedHere = currentSubscription
@@ -51,7 +50,14 @@ export function OnlineServiceMembershipCard() {
     : !membership?.subscriptions && active;
   // Purchases follow store availability, not enforcement, so they can be tested and bought early.
   const purchasable = native && option?.available;
-  const termsURL = provider === "google_play" ? googleTermsURL : appleTermsURL;
+  const disclosures = new Set<StoreProvider>(
+    membership?.subscriptions
+      ?.filter((item) => !["expired", "revoked"].includes(item.status))
+      .map((item) => item.store),
+  );
+  // Older centers supported only Apple and did not return per-store subscriptions.
+  if (active && !membership?.subscriptions) disclosures.add("app_store");
+  if (provider && purchasable) disclosures.add(provider);
   const manageURL =
     provider === "google_play"
       ? `https://play.google.com/store/account/subscriptions?sku=${encodeURIComponent(option?.product_id ?? "monthly")}&package=${encodeURIComponent(applicationId ?? "dev.ait.mobile")}`
@@ -105,7 +111,7 @@ export function OnlineServiceMembershipCard() {
         <View style={styles.actions}>
           {purchasable && !subscribedHere ? (
             <Button
-              disabled={busy || message === "pending" || !price}
+              disabled={busy || !price}
               testID="subscribe-online-service"
               onPress={() => void purchaseMembership()}
             >
@@ -133,16 +139,26 @@ export function OnlineServiceMembershipCard() {
             </Button>
           ) : null}
         </View>
-        {purchasable || active ? (
-          <Text style={styles.note}>{t(`onlineService.billing.renewalByStore.${provider}`)}</Text>
-        ) : null}
+        {Array.from(disclosures, (store) => (
+          <Text key={store} style={styles.note}>
+            {t(`onlineService.billing.renewalByStore.${store}`)}
+          </Text>
+        ))}
         <View style={styles.actions}>
           <Button variant="ghost" size="sm" onPress={() => open(privacyURL)}>
             {t("onlineService.billing.privacy")}
           </Button>
-          <Button variant="ghost" size="sm" onPress={() => open(termsURL)}>
-            {t("onlineService.billing.terms")}
-          </Button>
+          {Array.from(disclosures, (store) => (
+            <Button
+              key={store}
+              variant="ghost"
+              size="sm"
+              onPress={() => open(store === "google_play" ? googleTermsURL : appleTermsURL)}
+            >
+              {disclosures.size > 1 ? `${t(`onlineService.billing.stores.${store}`)} · ` : ""}
+              {t("onlineService.billing.terms")}
+            </Button>
+          ))}
         </View>
         {message ? (
           <Text accessibilityLiveRegion="polite" style={styles.note}>

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
   AccountError,
   DEFAULT_ACCOUNT_CENTER,
+  sameAccountService,
   type OnlineServiceMembership,
 } from "@ait/client/internal/account-session";
 import {
@@ -38,10 +39,13 @@ export function supportsStorePurchases(): boolean {
     process.env.EXPO_PUBLIC_BILLING_CENTER ??
     process.env.EXPO_PUBLIC_APP_STORE_CENTER ??
     DEFAULT_ACCOUNT_CENTER;
-  return (
-    subscriptionStore !== null &&
-    useAccountState.getState().center.replace(/\/$/, "") === center.replace(/\/$/, "")
-  );
+  if (!subscriptionStore || !center.trim()) return false;
+  try {
+    return sameAccountService(useAccountState.getState().center, center);
+  } catch {
+    // A malformed build-time authority must never enable checkout.
+    return false;
+  }
 }
 export function billingIdentity(): string | null {
   const account = useAccountState.getState();
@@ -100,8 +104,15 @@ export async function refreshMembership({ background = false } = {}): Promise<vo
       loadOnlineServiceMembership(),
       supportsStorePurchases() ? subscriptionStore!.product().catch(() => null) : null,
     ]);
-    if (current())
-      useBillingState.setState({ membership, price: product?.displayPrice ?? null, error: null });
+    if (current()) {
+      useBillingState.setState((state) => ({
+        membership,
+        price: product?.displayPrice ?? null,
+        error: null,
+        // A declined Ask to Buy request produces no transaction. A manual refresh dismisses its notice.
+        message: !background && state.message === "pending" ? null : state.message,
+      }));
+    }
   } catch (error) {
     if (!current()) return;
     if (error instanceof AccountError && error.status === 404)
