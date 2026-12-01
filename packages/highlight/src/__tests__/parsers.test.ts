@@ -26,6 +26,30 @@ describe("isLanguageSupported", () => {
     expect(isLanguageSupported("Counter.svelte")).toBe(true);
     expect(isLanguageSupported("Page.astro")).toBe(true);
     expect(isLanguageSupported("App.vue")).toBe(true);
+    expect(isLanguageSupported("main.tf")).toBe(true);
+    expect(isLanguageSupported("prod.tfvars")).toBe(true);
+    expect(isLanguageSupported("terragrunt.hcl")).toBe(true);
+    expect(isLanguageSupported("Cargo.toml")).toBe(true);
+    expect(isLanguageSupported("deploy.sh")).toBe(true);
+    expect(isLanguageSupported("schema.sql")).toBe(true);
+    expect(isLanguageSupported("app.rb")).toBe(true);
+    expect(isLanguageSupported("init.lua")).toBe(true);
+    expect(isLanguageSupported("build.gradle.kts")).toBe(true);
+    expect(isLanguageSupported("setup.ini")).toBe(true);
+    expect(isLanguageSupported("api.proto")).toBe(true);
+  });
+
+  it("recognizes files by name when the name, not an extension, says what they hold", () => {
+    expect(isLanguageSupported("Dockerfile")).toBe(true);
+    expect(isLanguageSupported("deploy/Containerfile")).toBe(true);
+    expect(isLanguageSupported("apps/mobile/Gemfile")).toBe(true);
+    expect(isLanguageSupported("Rakefile")).toBe(true);
+  });
+
+  it("reads the extension from the file name, not from a dotted directory", () => {
+    expect(isLanguageSupported("docker.d/Dockerfile")).toBe(true);
+    expect(isLanguageSupported("C:\\repo\\docker.d\\Dockerfile")).toBe(true);
+    expect(isLanguageSupported("config.d/README")).toBe(false);
   });
 
   it("returns false for unsupported file extensions", () => {
@@ -69,6 +93,10 @@ describe("getSupportedExtensions", () => {
     expect(extensions).toContain("svelte");
     expect(extensions).toContain("astro");
     expect(extensions).toContain("vue");
+    expect(extensions).toContain("tf");
+    expect(extensions).toContain("tfvars");
+    expect(extensions).toContain("hcl");
+    expect(extensions).toContain("toml");
   });
 });
 
