@@ -133,7 +133,10 @@ impl Bridge {
         };
         let state = self.state.lock().expect("harness state lock poisoned");
         if state.connected
-            && state.children.contains_key(child)
+            && state.children.get(child).is_some_and(|child| {
+                child.descriptor["observationState"] != "unknown"
+                    && child.descriptor["observationStale"] != true
+            })
             && state
                 .calls
                 .get(child)
@@ -161,6 +164,7 @@ impl Bridge {
         let child = state.children.get(id).ok_or(AgentSessionError::Rejected)?;
         if child.descriptor["status"] != "running"
             || child.descriptor["observationState"] == "unknown"
+            || child.descriptor["observationStale"] == true
         {
             return Err(AgentSessionError::Rejected);
         }
