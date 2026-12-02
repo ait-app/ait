@@ -1,3 +1,4 @@
+import { isOrchestrationNotificationMetadata } from "@/agent-controls/orchestration";
 import type { StreamItem } from "@/types/stream";
 import { SPACING } from "@/styles/theme";
 
@@ -34,7 +35,10 @@ export function getAssistantBlockSpacing(params: {
 
 const isUserMessageItem = (item?: StreamItem | null) => item?.kind === "user_message";
 const isToolSequenceItem = (item?: StreamItem | null) =>
-  item?.kind === "tool_call" || item?.kind === "thought" || item?.kind === "todo_list";
+  item?.kind === "tool_call" ||
+  item?.kind === "thought" ||
+  item?.kind === "todo_list" ||
+  (item?.kind === "notification" && isOrchestrationNotificationMetadata(item.metadata));
 
 export function getGapBetweenStreamItems(
   item: StreamItem | null,

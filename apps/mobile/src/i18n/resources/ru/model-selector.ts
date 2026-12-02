@@ -25,5 +25,5 @@ export const modelSelector = {
   searchAllPlaceholder: "Поиск по всем моделям...",
   searchPlaceholder: "Поиск моделей...",
   openProviderSettings: "Открыть настройки {{provider}}",
-  orchestrationConfigHeading: "Оркестратор · Конфигурация AGY",
+  orchestrationConfigHeading: "Роли оркестратора",
 };

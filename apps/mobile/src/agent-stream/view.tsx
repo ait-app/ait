@@ -19,6 +19,7 @@ import {
   CompactionMarker,
   MessageOuterSpacingProvider,
   Notification,
+  OrchestrationHandoffGroupView,
   SpeakMessage,
   TodoListCard,
   ToolCall,
@@ -814,6 +815,35 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       ],
     );
 
+    const getHandoffGroup = useStableEvent((hostId: string) =>
+      presentation.handoffGroupsByHostId.get(hostId),
+    );
+    const renderNotificationItem = useCallback(
+      (layoutItem: StreamLayoutItem, item: Extract<StreamItem, { kind: "notification" }>) => {
+        const group = getHandoffGroup(item.id);
+        if (group) {
+          return (
+            <OrchestrationHandoffGroupView
+              groupId={group.id}
+              items={group.items}
+              expanded={expandedToolCallGroupIds.has(group.id)}
+              isLastInSequence={layoutItem.isLastInToolSequence}
+              onExpandedChange={setToolCallGroupExpanded}
+            />
+          );
+        }
+        return (
+          <Notification
+            level={item.level}
+            message={item.message}
+            metadata={item.metadata}
+            isLastInSequence={layoutItem.isLastInToolSequence}
+          />
+        );
+      },
+      [expandedToolCallGroupIds, getHandoffGroup, setToolCallGroupExpanded],
+    );
+
     const renderStreamItemContent = useCallback(
       (layoutItem: StreamLayoutItem) => {
         const item = layoutItem.item;
@@ -833,9 +863,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             return renderToolCallItem(layoutItem, item);
 
           case "notification":
-            return (
-              <Notification level={item.level} message={item.message} metadata={item.metadata} />
-            );
+            return renderNotificationItem(layoutItem, item);
 
           case "todo_list":
             return <TodoListCard items={item.items} activity={item.activity} />;
@@ -856,7 +884,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             return null;
         }
       },
-      [renderUserMessageItem, renderAssistantMessageItem, renderThoughtItem, renderToolCallItem],
+      [
+        renderUserMessageItem,
+        renderAssistantMessageItem,
+        renderThoughtItem,
+        renderToolCallItem,
+        renderNotificationItem,
+      ],
     );
 
     const bottomTurnFooterHost = streamLayout.auxiliaryTurnFooter;

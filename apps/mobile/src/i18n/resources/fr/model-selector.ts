@@ -26,5 +26,5 @@ export const modelSelector = {
   searchAllPlaceholder: "Rechercher dans tous les modèles...",
   searchPlaceholder: "Rechercher des modèles...",
   openProviderSettings: "Ouvrir les paramètres de {{provider}}",
-  orchestrationConfigHeading: "Orchestrateur · Config AGY",
+  orchestrationConfigHeading: "Rôles d'orchestration",
 };

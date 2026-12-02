@@ -1,12 +1,35 @@
+import { isOrchestrationNotificationMetadata } from "@/agent-controls/orchestration";
 import {
   prepareToolCallHistory,
   projectToolCallDetailLevel,
   type PreparedToolCallHistory,
   type ToolCallDetailLevel,
 } from "@/tool-calls/detail-level/projection";
-import type { AssistantMessageItem, StreamItem, UserMessageItem } from "@/types/stream";
+import type {
+  AssistantMessageItem,
+  NotificationItem,
+  StreamItem,
+  UserMessageItem,
+} from "@/types/stream";
 import { splitMarkdownBlocks } from "@/utils/split-markdown-blocks";
 import { createTurnThinkingProjection } from "./thinking-by-turn";
+
+export interface OrchestrationHandoffGroup {
+  id: string;
+  items: readonly NotificationItem[];
+  latest: NotificationItem;
+}
+
+function isOrchestrationHandoffItem(item: StreamItem): item is NotificationItem {
+  return item.kind === "notification" && isOrchestrationNotificationMetadata(item.metadata);
+}
+
+function sameHandoffItems(
+  left: readonly NotificationItem[],
+  right: readonly NotificationItem[],
+): boolean {
+  return left.length === right.length && left.every((item, index) => item === right[index]);
+}
 
 interface PresentationInput {
   tail: StreamItem[];
@@ -76,6 +99,133 @@ export function createStreamPresentation() {
   let preparedTail: StreamItem[] | undefined;
   let preparedLevel: ToolCallDetailLevel | undefined;
   let preparedHistory: PreparedToolCallHistory | null = null;
+  let previousHandoffGroups = new Map<string, OrchestrationHandoffGroup>();
+  let previousRawTail: StreamItem[] | undefined;
+  let cachedTailHandoffs: {
+    tail: StreamItem[];
+    groupsByHostId: Map<string, OrchestrationHandoffGroup>;
+    trailingPending: NotificationItem[];
+  } = {
+    tail: [],
+    groupsByHostId: new Map(),
+    trailingPending: [],
+  };
+  let previousProjectedHead: StreamItem[] = [];
+
+  function reuseOrCreateHandoffGroup(
+    items: readonly NotificationItem[],
+  ): OrchestrationHandoffGroup {
+    const first = items[0]!;
+    const latest = items[items.length - 1]!;
+    const previous = previousHandoffGroups.get(first.id);
+    if (previous && sameHandoffItems(previous.items, items)) {
+      return previous;
+    }
+    return { id: first.id, items, latest };
+  }
+
+  function prepareTailHandoffs(tail: StreamItem[]) {
+    if (tail === previousRawTail) {
+      return cachedTailHandoffs;
+    }
+    const nextTail: StreamItem[] = [];
+    const groupsByHostId = new Map<string, OrchestrationHandoffGroup>();
+    let pending: NotificationItem[] = [];
+
+    const flush = () => {
+      if (pending.length === 0) return;
+      const first = pending[0]!;
+      nextTail.push(first);
+      if (pending.length >= 2) {
+        const group = reuseOrCreateHandoffGroup(pending);
+        groupsByHostId.set(group.id, group);
+      }
+      pending = [];
+    };
+
+    for (const item of tail) {
+      if (isOrchestrationHandoffItem(item)) {
+        pending.push(item);
+        continue;
+      }
+      flush();
+      nextTail.push(item);
+    }
+
+    const trailingPending = pending;
+    if (trailingPending.length > 0) {
+      const first = trailingPending[0]!;
+      nextTail.push(first);
+      if (trailingPending.length >= 2) {
+        const group = reuseOrCreateHandoffGroup(trailingPending);
+        groupsByHostId.set(group.id, group);
+      }
+    }
+
+    previousRawTail = tail;
+    cachedTailHandoffs = {
+      tail: groupsByHostId.size > 0 ? retainItems(cachedTailHandoffs.tail, nextTail) : tail,
+      groupsByHostId,
+      trailingPending,
+    };
+    return cachedTailHandoffs;
+  }
+
+  function projectHandoffs(input: { tail: StreamItem[]; head: StreamItem[] }) {
+    const tailState = prepareTailHandoffs(input.tail);
+    if (!input.head.some(isOrchestrationHandoffItem)) {
+      previousHandoffGroups = tailState.groupsByHostId;
+      return {
+        tail: tailState.tail,
+        head: input.head,
+        handoffGroupsByHostId: tailState.groupsByHostId,
+        historyHandoffGroupsByHostId: tailState.groupsByHostId,
+      };
+    }
+
+    const nextHead: StreamItem[] = [];
+    const groupsByHostId = new Map(tailState.groupsByHostId);
+    const historyGroupsByHostId = new Map(tailState.groupsByHostId);
+    let pending = [...tailState.trailingPending];
+    let hostPlacement: "tail" | "head" | null = pending.length > 0 ? "tail" : null;
+
+    const flush = () => {
+      if (pending.length === 0) return;
+      const first = pending[0]!;
+      if (hostPlacement === "head") {
+        nextHead.push(first);
+      }
+      if (pending.length >= 2) {
+        const group = reuseOrCreateHandoffGroup(pending);
+        groupsByHostId.set(group.id, group);
+        if (hostPlacement === "tail") {
+          historyGroupsByHostId.set(group.id, group);
+        }
+      }
+      pending = [];
+      hostPlacement = null;
+    };
+
+    for (const item of input.head) {
+      if (isOrchestrationHandoffItem(item)) {
+        if (pending.length === 0) hostPlacement = "head";
+        pending.push(item);
+        continue;
+      }
+      flush();
+      nextHead.push(item);
+    }
+
+    flush();
+    previousHandoffGroups = groupsByHostId;
+    previousProjectedHead = retainItems(previousProjectedHead, nextHead);
+    return {
+      tail: tailState.tail,
+      head: previousProjectedHead,
+      handoffGroupsByHostId: groupsByHostId,
+      historyHandoffGroupsByHostId: historyGroupsByHostId,
+    };
+  }
 
   /**
    * One display row per Markdown block. Each block renders on its own, so a construct
@@ -141,7 +291,20 @@ export function createStreamPresentation() {
   }
 
   return (source: PresentationInput) => {
-    const input = { ...source, ...projectThinking(source) };
+    // Group consecutive handoffs against raw source items BEFORE thinking-by-turn merges
+    // thoughts or tool-call projection hides ExitPlanMode/plan_approval, so those items
+    // still break a handoff run as real substantive activity.
+    const handoffProjection = projectHandoffs({
+      tail: source.tail,
+      head: source.head,
+    });
+    const input = {
+      ...source,
+      ...projectThinking({
+        tail: handoffProjection.tail,
+        head: handoffProjection.head,
+      }),
+    };
     // Retained history is not reprojected or regrouped on each live text update.
     if (historySource !== input.tail) {
       historyRows = input.tail.flatMap<StreamItem>(nativeBlocks);
@@ -173,12 +336,40 @@ export function createStreamPresentation() {
       preparedTail = displayTail;
       preparedLevel = input.level;
     }
-    return projectToolCallDetailLevel({
+    const toolProjection = projectToolCallDetailLevel({
       level: input.level,
       tail: displayTail,
       head,
       preparedHistory,
       isTurnActive: input.isTurnActive,
     });
+    const historyGroupUpdatesByHostId =
+      handoffProjection.historyHandoffGroupsByHostId.size === 0
+        ? toolProjection.historyGroupUpdatesByHostId
+        : {
+            get size() {
+              return (
+                toolProjection.historyGroupUpdatesByHostId.size +
+                handoffProjection.historyHandoffGroupsByHostId.size
+              );
+            },
+            get(id: string) {
+              return (
+                toolProjection.historyGroupUpdatesByHostId.get(id) ??
+                handoffProjection.historyHandoffGroupsByHostId.get(id)
+              );
+            },
+            has(id: string) {
+              return (
+                toolProjection.historyGroupUpdatesByHostId.has(id) ||
+                handoffProjection.historyHandoffGroupsByHostId.has(id)
+              );
+            },
+          };
+    return {
+      ...toolProjection,
+      handoffGroupsByHostId: handoffProjection.handoffGroupsByHostId,
+      historyGroupUpdatesByHostId,
+    };
   };
 }

@@ -24,5 +24,5 @@ export const modelSelector = {
   searchAllPlaceholder: "搜索所有模型...",
   searchPlaceholder: "搜索模型...",
   openProviderSettings: "打开 {{provider}} 设置",
-  orchestrationConfigHeading: "编排配置 · AGY 配置",
+  orchestrationConfigHeading: "编排角色",
 };
