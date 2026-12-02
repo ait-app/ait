@@ -27,6 +27,10 @@ files:
   - "!node_modules/@ait/*/conversations/**"
   - "!node_modules/@ait/*/test-results/**"
 extraResources:
+  - from: assets/trayTemplate.png
+    to: trayTemplate.png
+  - from: assets/trayTemplate@2x.png
+    to: trayTemplate@2x.png
   - from: assets/icon.png
     to: icon.png
   - from: ../mobile/dist
@@ -39,6 +43,7 @@ publish:
   repo: ait
   channel: "${channel}"
 mac:
+  sign: ./scripts/sign-macos.cjs
   extraResources:
     - from: release-resources/daemon/aitd
       to: bin/aitd
@@ -56,6 +61,7 @@ mac:
   notarize: true
   binaries:
     - Contents/Resources/bin/aitd
+    - Contents/MacOS/ait-widget-bridge
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   target:

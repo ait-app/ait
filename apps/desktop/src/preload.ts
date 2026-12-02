@@ -32,6 +32,10 @@ interface AttachedBrowserRegistration {
 
 contextBridge.exposeInMainWorld("paseoDesktop", {
   platform: process.platform,
+  usageTray: {
+    isPublisher: () => ipcRenderer.invoke("ait:usage-tray:publisher") as Promise<boolean>,
+    publish: (snapshot: unknown) => ipcRenderer.invoke("ait:usage-tray:publish", snapshot),
+  },
   windowChromeMode: readWindowChromeMode(),
   invoke: (command: string, args?: Record<string, unknown>) =>
     ipcRenderer.invoke("ait:invoke", command, args),

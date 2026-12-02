@@ -9,6 +9,8 @@ paths:
 
 # ADR-223：桌面多窗口与 Workspace 状态归属
 
+后续修订：[ADR-333](adr-333-macos-usage-tray.md) 增加 macOS 最后窗口隐藏保活与状态栏采集窗口归属。
+
 ## 背景
 
 Desktop 已能创建多个 Electron 窗口，但 Workspace 菜单没有对应入口。现有项目打开接口只传目录，不能保留远端主机和 Workspace 身份。各窗口分别持有前端 store，却整体覆盖同一份本地存储，因而操作不同工作区也可能丢失另一窗口已保存的布局或草稿。附件清理原先也只考虑调用窗口的引用。

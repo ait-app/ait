@@ -47,6 +47,21 @@ uses the daemon's private persisted `local-api.token`. See [daemon publication](
 
 ## Local development
 
+### macOS 套餐额度与桌面 Widget
+
+打开 Ait 并登录在线账号后，点击菜单栏的 Ait 飞鸟图标，打开额度面板。菜单栏只显示图标，不显示单个套餐的百分比。
+设备下拉框首次打开时选择「所有在线设备」，按机器分组列出套餐。选一台机器后，面板显示它的全部套餐，并在下次打开或重启 Ait 时恢复选择。所选机器离线期间暂时显示全部，重新上线后恢复筛选。手动选回「所有在线设备」也会保存。点套餐旁的「固定」可让桌面 Widget 展示该套餐。
+主窗口关闭后继续后台更新，通过菜单栏或 `Cmd+Q` 显式退出。Widget 不会在 Ait 退出后独立联网刷新。
+
+macOS 14 或更新版本：安装签名版 Ait 到 Applications，至少打开一次，然后在桌面空白处右键 →
+「编辑小组件」→ 搜索 Ait → 添加小号或中号。点击 Widget 打开额度面板，也可用 `open 'ait://usage'`。
+右键菜单栏图标，选择「添加桌面小组件」可查看添加方法。面板高度随内容变化，超出屏幕时滚动。
+在 Ait「设置 → 通用 → 语言」切换语言后，面板和右键菜单立即更新。桌面 Widget 在系统下次刷新时使用同一语言，小组件图库的名称和说明跟随 macOS。
+数据过期时显示需要更新，不显示旧额度为当前值。
+
+`npm run dev:desktop` 可验证菜单栏面板，但不会注册 Widget 扩展；原生编译和签名入口见
+[Apple 构建说明](../../docs/operations/apple-builds.md)。
+
 From the repository root, run `npm ci` and `npm run dev:desktop`. The launcher builds
 shared packages, the daemon and Electron main process before starting the app.
 See the [root development guide](../../README.md#本地开发) for prerequisites.

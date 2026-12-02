@@ -5,8 +5,14 @@ interface Target {
   id: string;
 }
 
+interface FakeWindow extends OwnedDesktopWindow<Target> {
+  visible: boolean;
+  minimized: boolean;
+  calls: string[];
+}
+
 function harness() {
-  const windows: OwnedDesktopWindow<Target>[] = [];
+  const windows: FakeWindow[] = [];
   const launches: Array<{ initialRoute: string | null; restoreWindowState: boolean }> = [];
   const sent: Target[] = [];
   let nextId = 1;
@@ -20,14 +26,25 @@ function harness() {
       });
       const id = nextId++;
       closeWindow = input.onClosed;
-      const window: OwnedDesktopWindow<Target> = {
+      const window: FakeWindow = {
         webContentsId: id,
+        visible: true,
+        minimized: false,
+        calls: [],
         isDestroyed: () => false,
-        isVisible: () => true,
-        isMinimized: () => false,
-        restore: () => {},
-        show: () => {},
-        focus: () => {},
+        isVisible: () => window.visible,
+        isMinimized: () => window.minimized,
+        restore: () => {
+          window.calls.push("restore");
+          window.minimized = false;
+        },
+        show: () => {
+          window.calls.push("show");
+          window.visible = true;
+        },
+        focus: () => {
+          window.calls.push("focus");
+        },
         sendAgent: (target) => sent.push(target),
       };
       windows.push(window);
@@ -85,6 +102,55 @@ describe("desktop window owner", () => {
     ]);
     expect(h.owner.takePendingProject(2)).toBeNull();
     expect(h.owner.takePendingProject(3)).toBeNull();
+  });
+
+  it("opens the primary window on activation when no window exists", async () => {
+    const h = harness();
+    await h.owner.restoreWhenActivated();
+    expect(h.launches).toEqual([{ initialRoute: null, restoreWindowState: true }]);
+  });
+
+  it("shows and focuses a hidden last window on activation instead of opening another", async () => {
+    const h = harness();
+    await h.owner.openPrimary();
+    h.windows[0].visible = false;
+    await h.owner.restoreWhenActivated();
+    expect(h.launches).toHaveLength(1);
+    expect(h.windows[0].calls).toEqual(["show", "focus"]);
+  });
+
+  it("restores a minimized window on activation", async () => {
+    const h = harness();
+    await h.owner.openPrimary();
+    h.windows[0].minimized = true;
+    await h.owner.restoreWhenActivated();
+    expect(h.launches).toHaveLength(1);
+    expect(h.windows[0].calls).toEqual(["restore", "show", "focus"]);
+  });
+
+  it("leaves a visible window to the system on activation", async () => {
+    const h = harness();
+    await h.owner.openPrimary();
+    await h.owner.restoreWhenActivated();
+    expect(h.launches).toHaveLength(1);
+    expect(h.windows[0].calls).toEqual([]);
+  });
+
+  it("brings a visible background window to the front when opened from the tray", async () => {
+    const h = harness();
+    await h.owner.openPrimary();
+    await h.owner.openAdditional();
+    h.windows[0].visible = false;
+    await h.owner.focusOrOpen();
+    expect(h.launches).toHaveLength(2);
+    expect(h.windows[0].calls).toEqual([]);
+    expect(h.windows[1].calls).toEqual(["show", "focus"]);
+  });
+
+  it("opens the primary window from the tray when no window exists", async () => {
+    const h = harness();
+    await h.owner.focusOrOpen();
+    expect(h.launches).toEqual([{ initialRoute: null, restoreWindowState: true }]);
   });
 
   it("removes pending routing state when a window closes", async () => {

@@ -461,9 +461,14 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   `nextRefreshAt` 不限制强刷（[ADR-285](../decisions/providers/adr-285-account-usage-retry-delay.md)）。
 - Claude 用量 GET 使用原生客户端格式的 `User-Agent` 和 JSON 请求头，版本来自有界的
   `claude --version`，同时标明 Ait 调用者；版本读取失败时只发送 Ait 标识，不猜测 CLI 版本。
-- 客户端只在设置中每台 Host 的 Usage 页显示该 Host 的套餐用量、用量历史和本机显示偏好，不再有
-  用量弹窗或跨 Host 视图。侧栏不再有 Usage 导航项；侧栏底部的用量摘要只显示已固定的窗口，全部取消固定即隐藏，
+- 客户端设置中每台 Host 的 Usage 页显示该 Host 的套餐用量、用量历史和本机显示偏好。
+  侧栏不再有 Usage 导航项；侧栏底部的用量摘要只显示已固定的窗口，全部取消固定即隐藏，
   点击打开摘要所读 Host 的这一页。
+- macOS 状态栏面板按在线 Host 分别展示套餐额度，调用 `provider.usage.list`，不读取调用账本，
+  不跨设备相加额度，也不在账号身份未知时合并套餐。最多四路并发读取，每台设备独立回填。普通连接心跳保留进行中的读取。默认按设备分组展示，机器下拉框可筛选单台设备的全部提供方。每分钟读共享缓存，手动刷新强制更新。
+  菜单栏只显示 Ait 图标；供 Widget 展示的固定项按 Host 与 Provider 身份持久保存，设备离线时不静默切换到其他账号。未知、失败、重置后未更新的
+  额度不作为零或满额展示。快照五分钟未更新即失效，Widget 的实际重绘由系统调度；Widget 无网络或凭据。
+  签名与共享快照边界见 [ADR-333](../decisions/clients/adr-333-macos-usage-tray.md)。
 
 ## Harness 用量账本
 
@@ -477,7 +482,7 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   只存提供方报告的费用。
 - `calls` 与 `requests` 保留 90 天，`daily_usage`（UTC 日）无限期；不含文本、路径或凭据，不进入 Hub outbox。
   查询为 `provider.usage.ledger`，客户端按 `features.providerUsageLedger` 协商，在该 Host 的 Usage 页
-  按 24h、7d、30d 显示合计、每日 token 与按提供方、模型、日期的明细，不跨 Host 相加。
+  按 24h、7d、30d 显示合计、每日 token 与按提供方、模型、日期的明细。
 
 ## 测试归属
 
