@@ -242,15 +242,19 @@ class AudioEngine (context: Context) {
      * turns queued bytes into a premature played acknowledgement.
      */
     @SuppressLint("NewApi")
-    private fun acquireAudioSessionIfNeeded() {
+    private fun acquireAudioSessionIfNeeded(): Boolean {
         if (audioFocusRequest != null) {
-            return
+            return true
         }
         activateCommunicationRoute()
-        requestAudioFocus()
+        if (!requestAudioFocus()) {
+            handleAudioFocusBlocked()
+            return false
+        }
         if (::audioTrack.isInitialized) {
             audioTrack.play()
         }
+        return true
     }
 
     @SuppressLint("NewApi")
@@ -424,8 +428,11 @@ class AudioEngine (context: Context) {
     @SuppressLint("NewApi")
     @Synchronized
     fun playPCMData(data: ByteArray, id: String? = null): Boolean {
-        if (destroyed || !playbackQueue.enqueue(data, id)) return false
-        acquireAudioSessionIfNeeded()
+        if (destroyed || !acquireAudioSessionIfNeeded()) return false
+        if (!playbackQueue.enqueue(data, id)) {
+            if (!isRecording && !isPlaying) releaseAudioSession()
+            return false
+        }
         playbackEvents += 1
         playbackQueuedBytes += data.size
         flushBridgeStats("queue")
@@ -527,7 +534,7 @@ class AudioEngine (context: Context) {
 
     @SuppressLint("NewApi")
     fun resumePlayback() {
-        acquireAudioSessionIfNeeded()
+        if (!acquireAudioSessionIfNeeded()) return
         audioTrack.play()
         Log.d("AudioEngine", "Playback resumed")
     }

@@ -93,7 +93,7 @@ fn unavailable_recovery_explains_missing_placement_and_does_not_unarchive_record
     }
 }
 #[derive(Debug, Clone, Default)]
-struct Workspaces(Arc<Mutex<Vec<PersistedWorkspaceRecord>>>);
+struct Workspaces(Arc<Mutex<Vec<PersistedWorkspaceRecord>>>, Arc<Mutex<bool>>);
 
 impl WorkspaceRegistry for Workspaces {
     fn initialize(&self) -> Result<(), RegistryError> {
@@ -135,6 +135,9 @@ impl WorkspaceRegistry for Workspaces {
         id: &str,
         update: &dyn Fn(&PersistedWorkspaceRecord) -> PersistedWorkspaceRecord,
     ) -> Result<Option<PersistedWorkspaceRecord>, RegistryError> {
+        if *self.1.lock().expect("workspace failure") {
+            return Err(RegistryError::Io);
+        }
         let mut records = self.0.lock().expect("workspaces");
         let Some(record) = records.iter_mut().find(|record| record.workspace_id == id) else {
             return Ok(None);
@@ -368,11 +371,44 @@ fn restore_recreates_saved_placement_and_unarchives_workspace_and_project() {
     );
 }
 
+#[test]
+fn failed_workspace_unarchive_rolls_project_back_to_archived_state() {
+    let (service, workspaces, projects, recovery) = service();
+    recovery
+        .directories
+        .lock()
+        .expect("directories")
+        .insert("/repo".to_owned());
+    *workspaces.1.lock().expect("workspace failure") = true;
+
+    assert_eq!(
+        service.restore("archived", "2026-09-22T12:00:00.000Z"),
+        Err(WorkspaceRecoveryError::WorkspaceRegistry)
+    );
+    assert!(
+        workspaces
+            .get("archived")
+            .expect("get")
+            .expect("workspace")
+            .is_archived()
+    );
+    assert!(
+        projects
+            .get("project")
+            .expect("get")
+            .expect("project")
+            .is_archived()
+    );
+}
+
 fn service() -> (WorkspaceRecovery, Workspaces, Projects, Recovery) {
-    let workspaces = Workspaces(Arc::new(Mutex::new(vec![
-        workspace("wks-one", true),
-        workspace("archived", false),
-    ])));
+    let workspaces = Workspaces(
+        Arc::new(Mutex::new(vec![
+            workspace("wks-one", true),
+            workspace("archived", false),
+        ])),
+        Arc::new(Mutex::new(false)),
+    );
     let projects = Projects(Arc::new(Mutex::new(vec![project()])));
     let recovery = Recovery::default();
     let service = WorkspaceRecovery::new(
