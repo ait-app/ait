@@ -21,19 +21,21 @@ const t = (key: string, values?: Record<string, unknown>) => {
     case "agentControls.orchestration.phaseWithModel":
       return `${values?.phase} · ${values?.model}`;
     case "agentControls.orchestration.handoffToExecution":
-      return "Switched to execution phase";
+      return "Switched to execution";
     case "agentControls.orchestration.handoffToExecutionWithModel":
-      return `Switched to execution phase · ${values?.model}`;
+      return `Switched to execution · ${values?.model}`;
     case "agentControls.orchestration.handoffToPlanning":
-      return "Returned to planning phase";
+      return "Returned to planning";
     case "agentControls.orchestration.handoffToPlanningWithModel":
-      return `Returned to planning phase · ${values?.model}`;
+      return `Returned to planning · ${values?.model}`;
+    case "agentControls.orchestration.handoffGroupSummary":
+      return `Phase handoffs (${values?.count}) · ${values?.latest}`;
     case "agentControls.orchestration.plannerModel":
       return "Planning model";
     case "agentControls.orchestration.executorModel":
       return "Execution model";
     case "agentControls.orchestration.configuredInProvider":
-      return "AGY config";
+      return "Set by AGY";
     case "agentControls.orchestration.modelIdDetail":
       return `Model ID: ${values?.id}`;
     case "agentControls.orchestration.roleModelDetail":
@@ -193,7 +195,7 @@ describe("orchestration presentation helpers", () => {
       ),
     ).toEqual([
       { role: "planner", label: "Planning model", value: "Orchestrator (Neon)" },
-      { role: "executor", label: "Execution model", value: "AGY config" },
+      { role: "executor", label: "Execution model", value: "Set by AGY" },
     ]);
   });
 
@@ -208,7 +210,7 @@ describe("orchestration presentation helpers", () => {
         },
         t,
       ),
-    ).toBe("Switched to execution phase · Gemini 4 Hydrogen (Orchestrator)");
+    ).toBe("Switched to execution · Gemini 4 Hydrogen (Orchestrator)");
     expect(
       formatOrchestrationNotificationMessage(
         "raw fallback",
@@ -219,7 +221,7 @@ describe("orchestration presentation helpers", () => {
         },
         t,
       ),
-    ).toBe("Returned to planning phase");
+    ).toBe("Returned to planning");
     // Ordinary notification carrying a role without orchestrationExecutionId stays untouched.
     expect(isOrchestrationNotificationMetadata({ role: "planner" })).toBe(false);
     expect(formatOrchestrationNotificationMessage("Regular notice", { role: "planner" }, t)).toBe(

@@ -24,5 +24,5 @@ export const modelSelector = {
   searchAllPlaceholder: "모든 모델 검색...",
   searchPlaceholder: "모델 검색...",
   openProviderSettings: "{{provider}} 설정 열기",
-  orchestrationConfigHeading: "오케스트레이터 · AGY 설정",
+  orchestrationConfigHeading: "오케스트레이션 역할",
 };

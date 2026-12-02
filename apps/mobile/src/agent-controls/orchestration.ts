@@ -205,8 +205,8 @@ export function buildOrchestrationDetailLines(
 
 /**
  * Format an orchestration handoff notification using verified `orchestrationExecutionId` + `role`
- * metadata, preserving the handoff semantics ("Switched to execution phase" / "Returned to
- * planning phase"). Ordinary notifications without `orchestrationExecutionId` stay untouched.
+ * metadata, preserving the concise handoff semantics ("Switched to execution" / "Returned to
+ * planning"). Ordinary notifications without `orchestrationExecutionId` stay untouched.
  */
 export function formatOrchestrationNotificationMessage(
   message: string,
@@ -225,4 +225,19 @@ export function formatOrchestrationNotificationMessage(
   return modelLabel
     ? t("agentControls.orchestration.handoffToPlanningWithModel", { model: modelLabel })
     : t("agentControls.orchestration.handoffToPlanning");
+}
+
+/**
+ * Format the single-line summary for a collapsed group of >= 2 consecutive handoffs.
+ */
+export function formatOrchestrationHandoffGroupSummary(
+  count: number,
+  latest: { message: string; metadata?: AgentNotificationMetadata },
+  t: TranslateFn,
+): string {
+  const latestLabel = formatOrchestrationNotificationMessage(latest.message, latest.metadata, t);
+  return t("agentControls.orchestration.handoffGroupSummary", {
+    count,
+    latest: latestLabel,
+  });
 }

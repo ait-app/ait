@@ -3,6 +3,7 @@
 use serde_json::json;
 
 use crate::testing::request;
+use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::protocol::prompt::AgentPrompt;
 
 mod fixture;
@@ -223,6 +224,32 @@ async fn command_ownership_uses_live_session_and_draft_uses_probe() {
     assert_eq!(draft["ownershipComplete"], true);
     assert_eq!(draft["commands"][0]["name"], "probe");
     assert_eq!(harness.state.lock().unwrap().command_probes, 1);
+    harness.execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn unsupported_command_catalog_preserves_legacy_gui_routing_without_hiding_real_errors() {
+    let harness = Harness::new().await;
+    harness.state.lock().unwrap().command_error = Some(AgentSessionError::Unavailable);
+    let legacy = request(
+        &harness.execution,
+        "agent.commands.list.v2.request",
+        json!({"agentId":harness.id}),
+    )
+    .await;
+    assert_eq!(legacy["ownershipApplicable"], false);
+    assert_eq!(legacy["ownershipComplete"], false);
+    assert_eq!(legacy["commands"], json!([]));
+    assert!(legacy["error"].is_null());
+    harness.state.lock().unwrap().command_error = Some(AgentSessionError::Failed);
+    let failure = harness
+        .execution
+        .execute(
+            "agent.commands.list.v2.request",
+            json!({"agentId":harness.id}),
+        )
+        .await;
+    assert_eq!(failure.unwrap_err(), crate::rpc::ErrorCode::AgentIo);
     harness.execution.shutdown().await.unwrap();
 }
 

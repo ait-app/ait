@@ -956,7 +956,7 @@ function OrchestrationConfigSection({
   if (rows.length === 0) return null;
   return (
     <View style={styles.orchestrationSection} testID="model-selector-orchestration-config">
-      <View style={styles.separator} />
+      <View style={styles.orchestrationDivider} />
       <View style={styles.sectionHeading}>
         <Text style={styles.sectionHeadingText}>
           {t("modelSelector.orchestrationConfigHeading")}
@@ -1476,15 +1476,23 @@ const styles = StyleSheet.create((theme) => ({
   },
   orchestrationSection: {
     paddingTop: theme.spacing[1],
+    paddingBottom: theme.spacing[1],
+    backgroundColor: "transparent",
+  },
+  orchestrationDivider: {
+    height: 1,
+    marginHorizontal: isWeb ? theme.spacing[3] : theme.spacing[6],
+    backgroundColor: theme.colors.border,
   },
   orchestrationRow: {
-    minHeight: 36,
+    minHeight: 28,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: theme.spacing[2],
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[1.5],
+    gap: theme.spacing[3],
+    paddingHorizontal: isWeb ? theme.spacing[3] : theme.spacing[6],
+    paddingVertical: theme.spacing[1],
+    backgroundColor: "transparent",
   },
   orchestrationRoleLabel: {
     fontSize: theme.fontSize.sm,

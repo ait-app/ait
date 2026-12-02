@@ -383,7 +383,15 @@ impl ExecutionState {
                 None => (Vec::new(), false, Some("Command catalog is unavailable")),
             }
         } else {
-            let commands = self.manager.commands(&spec).await?;
+            let commands = match self.manager.commands(&spec).await {
+                Ok(commands) => commands,
+                Err(model::ErrorCode::UnsupportedCapability)
+                    if method == Operation::CommandsV2 && !applicable =>
+                {
+                    Vec::new()
+                }
+                Err(error) => return Err(error.into()),
+            };
             (commands, draft && applicable, None)
         };
         let mut result = json!({"agentId":id,"commands":commands,"error":error});
