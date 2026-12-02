@@ -165,10 +165,9 @@ async fn composed_host_publishes_current_attention_and_three_directories_over_se
         "Agent finished"
     );
     assert_eq!(published["agent"]["items"][0]["id"], "pending-agent");
-    assert_eq!(
-        published["agent"]["items"][0]["data"]["model"],
-        "active-model"
-    );
+    let agent_data = &published["agent"]["items"][0]["data"];
+    assert_eq!(agent_data["provider"], "test");
+    assert!(agent_data.get("model").is_none());
     assert_eq!(published["project"]["items"], json!([]));
     assert_eq!(published["workspace"]["items"], json!([]));
     assert!(
