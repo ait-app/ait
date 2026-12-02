@@ -235,6 +235,31 @@ it("negotiates business ping only on the liveness connection while retaining rel
   }
 });
 
+it.each([
+  ["ws://127.0.0.1:7316/v1/ws", 4],
+  ["ait+desktop://account-relay/00000000-0000-4000-8000-000000000001", 0],
+] as const)(
+  "keeps desktop offers and cancellation on the same connection for %s",
+  (url, channel) => {
+    const h = harness(undefined, url);
+    try {
+      h.ready();
+      const sessionId = crypto.randomUUID();
+      for (const message of [
+        { type: "desktop.config.request" },
+        { type: "desktop.offer.request", sessionId, offer: "offer", control: true },
+        { type: "desktop.close.request", sessionId },
+      ]) {
+        const requestId = crypto.randomUUID();
+        h.send({ ...message, requestId });
+        expect(h.last(channel)).toMatchObject({ method: message.type, request_id: requestId });
+      }
+    } finally {
+      h.transport.close();
+    }
+  },
+);
+
 it("routes preset selection and context on their negotiated split connections", () => {
   const h = harness();
   try {

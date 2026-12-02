@@ -93,23 +93,25 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 1,
     response: "workspace.get.response",
   },
+  // All desktop requests share the fifth split socket so a close reaches the connection
+  // that owns the offer. The four original sockets are at their v1 capability limit.
   "desktop.config.request": {
     method: "desktop.config.request",
     kind: "request",
-    channel: 1,
+    channel: 4,
     response: "desktop.config.response",
   },
   "desktop.offer.request": {
     method: "desktop.offer.request",
     kind: "request",
-    channel: 1,
+    channel: 4,
     response: "desktop.offer.response",
     retryAdmission: false,
   },
   "desktop.close.request": {
     method: "desktop.close.request",
     kind: "request",
-    channel: 1,
+    channel: 4,
     response: "desktop.close.response",
   },
   "daemon.host_stats.request": {
