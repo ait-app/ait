@@ -21,19 +21,20 @@ async function endpoint() {
   return path.join(dir, "host.sock");
 }
 const config = () => ({ control: true, iceServers: [] });
+const unixTest = it.skipIf(process.platform === "win32");
 
-it("uses a stable short private endpoint per daemon across app restarts", () => {
+unixTest("uses a stable short private endpoint per daemon across app restarts", () => {
   const name = "a".repeat(256);
   expect(desktopSocketPath(name)).toBe(desktopSocketPath(name));
   expect(desktopSocketPath(name).length).toBeLessThan(100);
   expect(desktopSocketPath("b")).not.toBe(desktopSocketPath(name));
 });
-it("gates host requests on a private directory", async () => {
+unixTest("gates host requests on a private directory", async () => {
   const file = await endpoint();
   await chmod(path.dirname(file), 0o755);
   await expect(listenDesktopHost(file, { config, offer: vi.fn() })).rejects.toThrow("private");
 });
-it("handles fragmented offers and rejects stacked requests on the same stream", async () => {
+unixTest("handles fragmented offers and rejects stacked requests on the same stream", async () => {
   const file = await endpoint();
   const offer = vi.fn((_req, sock) => sock.end("accepted\n"));
   const server = await listenDesktopHost(file, { config, offer });
@@ -61,7 +62,7 @@ it("handles fragmented offers and rejects stacked requests on the same stream", 
     iceServers: [],
   });
 });
-it("preserves an active socket when another desktop tries to claim it", async () => {
+unixTest("preserves an active socket when another desktop tries to claim it", async () => {
   const file = await endpoint();
   const server = await listenDesktopHost(file, { config, offer: vi.fn() });
   cleanup.push(() => server.close());
