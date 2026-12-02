@@ -8,15 +8,20 @@ use futures_util::StreamExt;
 use host_link::{
     Binding, Center, Credential, Error, HubTicket, Machine, Session, Tokens, VERIFICATION_URI,
 };
+use reqwest::header::HeaderValue;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::OnceCell;
 use uuid::Uuid;
+
+const REGISTER_PATH: &str = "/v1/nodes/register";
 
 #[derive(Debug, Clone)]
 pub(crate) struct HttpCenter {
     client: reqwest::Client,
     entry: entry::Entry,
+    os_version: OnceCell<Option<HeaderValue>>,
     pub(super) hostname: Option<String>,
 }
 
@@ -53,6 +58,7 @@ impl HttpCenter {
             client,
             entry: entry::Entry::official(host_link::center_override()),
             hostname: super::system_hostname(),
+            os_version: OnceCell::new(),
         })
     }
 
@@ -95,6 +101,22 @@ impl HttpCenter {
             .json(&body);
         if let Some(token) = bearer {
             request = request.bearer_auth(token.expose_secret());
+        }
+        if path == REGISTER_PATH
+            && let Some(version) = self
+                .os_version
+                .get_or_init(|| async {
+                    tokio::task::spawn_blocking(|| {
+                        os_version_header(&metadata::daemon::local::operating_system_version()?)
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                })
+                .await
+        {
+            // Older centers validate the registration JSON strictly and ignore this header.
+            request = request.header("x-ait-os-version", version.clone());
         }
         let response = request.send().await.map_err(|_| Error::Unavailable)?;
         let status = response.status();
@@ -186,6 +208,17 @@ impl HttpCenter {
             interval,
         })
     }
+}
+
+fn os_version_header(version: &str) -> Option<HeaderValue> {
+    let version = version.trim();
+    if version.is_empty()
+        || version.len() > 100
+        || !version.bytes().all(|b| (b' '..=b'~').contains(&b))
+    {
+        return None;
+    }
+    HeaderValue::from_str(version).ok()
 }
 
 /// Extract a one-use 64-hex ticket from a center response field.
@@ -322,7 +355,7 @@ impl Center for HttpCenter {
         instance: Uuid,
         registration: Uuid,
     ) -> Result<Session, Error> {
-        let value = self.request(reqwest::Method::POST, "/v1/nodes/register", Some(&tokens.access_token), json!({
+        let value = self.request(reqwest::Method::POST, REGISTER_PATH, Some(&tokens.access_token), json!({
             "registration_id":registration, "installation_id":machine.server_id,
             "hostname":self.hostname, "display_name":machine.display_name, "platform":machine.platform, "app_version":machine.app_version,
             "runtime":{"server_id":machine.server_id,"instance_id":instance,"relay_modes":["ait-rust-single-v1"]}

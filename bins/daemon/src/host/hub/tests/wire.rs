@@ -33,7 +33,9 @@ fn seed_attention(directory: &std::path::Path) {
                 "createdAt":"now","updatedAt":"now",
                 "workspaceId":"workspace","title":"Completed task","requiresAttention":true,
                 "attentionReason":"finished","attentionTimestamp":chrono::Utc::now().to_rfc3339(),
-                "config":{"systemPrompt":"must-stay-local"}
+                "config":{"systemPrompt":"must-stay-local","model":"desired-model"},
+                "runtimeInfo":{"provider":"test","model":"active-model",
+                               "extra":{"account":"must-stay-local"}}
             }))
             .unwrap(),
         )
@@ -163,6 +165,10 @@ async fn composed_host_publishes_current_attention_and_three_directories_over_se
         "Agent finished"
     );
     assert_eq!(published["agent"]["items"][0]["id"], "pending-agent");
+    assert_eq!(
+        published["agent"]["items"][0]["data"]["model"],
+        "active-model"
+    );
     assert_eq!(published["project"]["items"], json!([]));
     assert_eq!(published["workspace"]["items"], json!([]));
     assert!(

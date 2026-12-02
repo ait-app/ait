@@ -69,6 +69,7 @@ impl Sources {
                         "title": record.title,
                         "workspaceId": record.workspace_id,
                         "provider": record.provider,
+                        "model": record.runtime_info.as_ref().and_then(|info| info.model.as_deref()),
                         "status": record.last_status,
                         "requiresAttention": record.requires_attention,
                         "attentionReason": record.attention_reason,

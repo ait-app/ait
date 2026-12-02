@@ -9,6 +9,24 @@ use crate::daemon::ports::host_monitor::{
     HostDisk, HostMonitorError, HostSample, HostSampler, HostSnapshot,
 };
 
+/// Returns the installed product or distribution release, when the OS exposes one.
+#[must_use]
+pub fn operating_system_version() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        System::long_os_version().ok()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let version = System::os_version().ok().filter(|v| !v.trim().is_empty())?;
+        #[cfg(target_os = "linux")]
+        if let Ok(distribution) = System::name() {
+            return Some(format!("{distribution} {version}"));
+        }
+        Some(version)
+    }
+}
+
 /// Lazily initialized CPU, memory, network and local-disk sampler.
 #[derive(Debug, Default)]
 pub struct LocalHostSampler {

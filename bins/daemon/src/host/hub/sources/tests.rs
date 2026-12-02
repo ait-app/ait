@@ -11,7 +11,7 @@ fn lightweight_agent_projection_hides_internal_archived_and_provider_configurati
         "id":"agent","provider":"test","cwd":"/private/path","createdAt":"now","updatedAt":"now",
         "workspaceId":"workspace","title":"Task","requiresAttention":true,
         "attentionReason":"finished","attentionTimestamp":"now",
-        "config":{"systemPrompt":"secret"},
+        "config":{"systemPrompt":"secret","model":"desired-only"},
         "runtimeInfo":{"provider":"test","sessionId":"private-native-session"}
     }))
     .unwrap();
@@ -20,6 +20,8 @@ fn lightweight_agent_projection_hides_internal_archived_and_provider_configurati
     let snapshots = sources.snapshots().unwrap();
     assert_eq!(snapshots[2].1[0]["id"], "agent");
     assert_eq!(snapshots[2].1[0]["data"]["title"], "Task");
+    assert_eq!(snapshots[2].1[0]["data"]["model"], Value::Null);
+    assert!(!snapshots[2].1.to_string().contains("desired-only"));
     assert!(!snapshots[2].1.to_string().contains("secret"));
     assert!(!snapshots[2].1.to_string().contains("private"));
     assert_eq!(
