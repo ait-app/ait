@@ -4,7 +4,8 @@ import path from "node:path";
 import { app } from "electron";
 import { UUID } from "builder-util-runtime";
 import log from "electron-log/main";
-import { autoUpdater } from "electron-updater";
+import { autoUpdater as platformUpdater, type AppUpdater } from "electron-updater";
+import { createCosFallbackMacUpdater } from "./app-update-mirror.js";
 import {
   createAppUpdateService,
   type AppUpdateCheckResult,
@@ -29,6 +30,15 @@ export {
 };
 
 let cachedStagingUserIdPromise: Promise<string> | null = null;
+let selectedUpdater: AppUpdater | null = null;
+
+// electron-updater builds its own updater on first access. macOS never reads it, so only the
+// updater that can fall back to the COS mirror listens to Electron's native updater.
+function appUpdater(): AppUpdater {
+  selectedUpdater ??=
+    process.platform === "darwin" ? createCosFallbackMacUpdater() : platformUpdater;
+  return selectedUpdater;
+}
 
 const UPDATE_CHANNEL_NOT_PUBLISHED_CODE = "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND";
 
@@ -129,6 +139,7 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
   private configured = false;
 
   configure(input: AppUpdateRuntimeConfiguration): void {
+    const autoUpdater = appUpdater();
     autoUpdater.autoDownload = true;
     autoUpdater.autoRunAppAfterInstall = true;
     // Paseo revalidates the current manifest before explicitly installing on quit.
@@ -179,7 +190,7 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
 
   async checkForUpdates(): Promise<RuntimeUpdateCheckResult | null> {
     try {
-      const result = await autoUpdater.checkForUpdates();
+      const result = await appUpdater().checkForUpdates();
       if (!result) return null;
       return {
         isUpdateAvailable: result.isUpdateAvailable,
@@ -193,10 +204,11 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
 
   downloadUpdate(targetVersion: string): Promise<unknown> {
     updateLifecycleLog.downloadRequested(targetVersion);
-    return autoUpdater.downloadUpdate();
+    return appUpdater().downloadUpdate();
   }
 
   quitAndInstall({ targetVersion, isSilent, isForceRunAfter }: AppUpdateInstallRequest): void {
+    const autoUpdater = appUpdater();
     autoUpdater.autoRunAppAfterInstall = isForceRunAfter;
     updateLifecycleLog.quitAndInstallRequested({
       targetVersion,

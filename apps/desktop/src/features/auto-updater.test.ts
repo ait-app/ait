@@ -40,6 +40,11 @@ vi.mock("electron-log/main", () => ({
   default: autoUpdaterMock.logger,
 }));
 
+// macOS selects its own updater; these tests cover the shared runtime on every platform.
+vi.mock("./app-update-mirror", () => ({
+  createCosFallbackMacUpdater: () => autoUpdaterMock,
+}));
+
 import {
   bucketFromStagingUserId,
   rolloutManifestSchema,

@@ -228,3 +228,97 @@ test("a freshly built APK is published instead of the previous one", (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert(!calls.some((args) => args[1] === "download"));
 });
+
+const cos = workflow.jobs["cos-beta"];
+const cosStep = (name) => cos.steps.find((step) => step.name === name);
+
+test("COS beta delivery is the last stable-tag step and cannot fail the run", () => {
+  assert.deepEqual(cos.needs, ["release", "android-apk"]);
+  for (const [name, job] of Object.entries(workflow.jobs))
+    assert(![job.needs ?? []].flat().includes("cos-beta"), name);
+  // android-apk is skipped or fails without blocking; only a verified Release is required.
+  assert.equal(
+    cos.if,
+    "${{ !cancelled() && needs.release.result == 'success' && !contains(inputs.tag || github.ref_name, '-') }}",
+  );
+  assert.equal(cos["continue-on-error"], true);
+  assert.deepEqual(cos.concurrency, {
+    group: "release-cos-manifest",
+    "cancel-in-progress": false,
+    queue: "max",
+  });
+});
+
+test("COS beta delivery runs workflow-commit tooling and keeps the key to the upload step", () => {
+  const checkouts = cos.steps.filter((step) => step.uses?.startsWith("actions/checkout"));
+  assert.deepEqual(
+    checkouts.map((step) => step.with),
+    [{ ref: "${{ github.workflow_sha }}", "persist-credentials": false }],
+  );
+  assert(cos.steps.some((step) => step.run === "npm ci --ignore-scripts"));
+  assert(!cos.steps.some((step) => step.run === "npm ci"));
+  const upload = cosStep("Upload to COS and publish beta channel");
+  assert.deepEqual(
+    cos.steps.filter((step) => JSON.stringify(step).includes("secrets.")),
+    [upload],
+  );
+  assert.match(upload.run, /node scripts\/cos-release\.mjs "\$\{RELEASE_TAG#v\}" cos-assets/);
+  for (const [id, key] of [
+    ["", "key"],
+    ["id", ""],
+  ]) {
+    const result = spawnSync("bash", ["-e", "-c", upload.run.replace(/^node .*$/m, "exit 7")], {
+      env: {
+        PATH: process.env.PATH,
+        COS_SECRET_ID: id,
+        COS_SECRET_KEY: key,
+        RELEASE_TAG: "v0.1.1",
+      },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout, /::error::COS_SECRET_ID and COS_SECRET_KEY are required/);
+  }
+});
+
+test("COS beta delivery downloads the mirrored files from the Release itself", (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), "ait-release-workflow-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const log = path.join(directory, "gh.json");
+  writeFileSync(
+    path.join(directory, "gh"),
+    `#!/usr/bin/env node\nrequire("node:fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));\n`,
+  );
+  chmodSync(path.join(directory, "gh"), 0o755);
+  const result = spawnSync("bash", ["-e", "-c", cosStep("Download Release files").run], {
+    cwd: directory,
+    encoding: "utf8",
+    env: {
+      PATH: `${directory}${path.delimiter}${process.env.PATH}`,
+      RELEASE_TAG: "v0.1.1",
+      GITHUB_REPOSITORY: "ait-app/ait",
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const args = JSON.parse(readFileSync(log, "utf8"));
+  assert.deepEqual(args.slice(0, 7), [
+    "release",
+    "download",
+    "v0.1.1",
+    "--repo",
+    "ait-app/ait",
+    "--dir",
+    "cos-assets",
+  ]);
+  assert.deepEqual(
+    args.slice(7).filter((arg) => arg !== "--pattern"),
+    [
+      "SHA256SUMS",
+      "latest-mac.yml",
+      "Ait-0.1.1-macos-arm64.*",
+      "Ait-0.1.1-daemon-*.tar.gz",
+      "Ait-0.1.1-android.apk",
+    ],
+  );
+  assert.equal(cos.permissions.contents, "write");
+});

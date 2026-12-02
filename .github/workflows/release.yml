@@ -762,3 +762,56 @@ jobs:
               "${release_flags[@]}" \
               --repo "$GITHUB_REPOSITORY"
           fi
+
+  # ADR-332: mirror the verified Release to COS, then point the COS beta channel at it. It waits
+  # for android-apk so the mirror includes the APK. Like the mobile jobs it cannot fail the run:
+  # ait-release stops on an unsuccessful run and can repeat this delivery itself.
+  cos-beta:
+    name: Mirror Release to COS and update beta channel
+    needs: [release, android-apk]
+    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(inputs.tag || github.ref_name, '-') }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      # GitHub only shows a draft Release to tokens with write access.
+      contents: write
+    # latest-macos.json is read, changed and written back, so two tags must not interleave.
+    concurrency:
+      group: release-cos-manifest
+      cancel-in-progress: false
+      queue: max
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out release tooling
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - *setup-node
+
+      # Only the YAML parser is needed; no package script runs in the job that holds the COS key.
+      - run: npm ci --ignore-scripts
+
+      - name: Download Release files
+        run: |
+          set -euo pipefail
+          version=${RELEASE_TAG#v}
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir cos-assets \
+            --pattern SHA256SUMS --pattern latest-mac.yml \
+            --pattern "Ait-$version-macos-arm64.*" \
+            --pattern "Ait-$version-daemon-*.tar.gz" \
+            --pattern "Ait-$version-android.apk"
+
+      - name: Upload to COS and publish beta channel
+        env:
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+        run: |
+          if [ -z "$COS_SECRET_ID" ] || [ -z "$COS_SECRET_KEY" ]; then
+            echo "::error::COS_SECRET_ID and COS_SECRET_KEY are required to mirror the Release to COS"
+            exit 1
+          fi
+          node scripts/cos-release.mjs "${RELEASE_TAG#v}" cos-assets

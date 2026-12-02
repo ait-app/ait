@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- macOS updates no longer depend on GitHub being reachable. When an update download fails, Ait
+  downloads the same verified files from the mirror at `download.aitapp.cn` before reporting an
+  error.
+
 ## 0.3.3 - 2026-12-01
 
 - Antigravity runs its own orchestration inside Ait. AGY's native child agents appear in the same
