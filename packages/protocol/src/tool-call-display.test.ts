@@ -226,4 +226,17 @@ describe("shared tool-call display mapping", () => {
       summary: "Which release option should be applied?",
     });
   });
+
+  it("names the Antigravity ask_question tool like other question tools", () => {
+    for (const name of ["ask_question", "default_api:ask_question"]) {
+      const display = buildToolCallDisplayModel({
+        name,
+        status: "running",
+        error: null,
+        detail: { type: "unknown", input: null, output: null },
+      });
+
+      expect(display.displayName).toBe("Ask user");
+    }
+  });
 });
