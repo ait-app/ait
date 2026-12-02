@@ -1480,13 +1480,6 @@ function taskStatus(task: TodoEntry): NonNullable<TodoEntry["status"]> {
   return task.status === "in_progress" ? "in_progress" : "pending";
 }
 
-function taskKey(task: TodoEntry): string {
-  // Identity is the native id when present. Position-based keys break on every
-  // insertion or reorder of id-less lists (ACP plans, reminders), reporting each
-  // shifted task as newly added; text keys keep per-task identity stable.
-  return task.id ?? task.text;
-}
-
 function deriveTaskActivities(
   previous: readonly TodoEntry[],
   current: readonly TodoEntry[],
@@ -1494,6 +1487,14 @@ function deriveTaskActivities(
   if (previous.length === 0) {
     return current.length > 0 ? [{ type: "created", count: current.length }] : [];
   }
+
+  // An id is an identity only when both lists carry one for every task. One list reaches the
+  // client twice: as a task tool call, keyed by synthetic position ids, and as the daemon's
+  // snapshot, which has ids for Claude but none for ACP plans and the shared TodoWrite
+  // projection. Text is the identity those two share. Position-based keys would break on every
+  // insertion or reorder of an id-less list, reporting each shifted task as newly added.
+  const byId = [...previous, ...current].every((task) => task.id !== undefined);
+  const taskKey = (task: TodoEntry) => (byId ? task.id : task.text);
 
   const previousByKey = new Map(previous.map((task) => [taskKey(task), task]));
   const activities: TaskActivity[] = [];
