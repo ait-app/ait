@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 bot.workspace = true
+desktop.workspace = true
 host-link.workspace = true
 base64.workspace = true
 async-trait.workspace = true
@@ -49,6 +50,9 @@ toml.workspace = true
 # No-clobber publication of the stable server identity.
 tempfile.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+desktop-input = { path = "../../crates/desktop-input" }
 
 [lints]
 workspace = true

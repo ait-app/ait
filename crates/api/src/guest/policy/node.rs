@@ -12,9 +12,16 @@ use crate::Shared;
 /// Admit registered methods while reserving sharing and account authority for the owner.
 pub(super) fn allows(method: &str, kind: InboundKind) -> bool {
     static METHODS: OnceLock<HashMap<&'static str, InboundKind>> = OnceLock::new();
-    if ["share.", "publication.", "relay.", "hub.", "push."]
-        .iter()
-        .any(|prefix| method.starts_with(prefix))
+    if [
+        "share.",
+        "publication.",
+        "relay.",
+        "hub.",
+        "push.",
+        "desktop.",
+    ]
+    .iter()
+    .any(|prefix| method.starts_with(prefix))
         || matches!(method, "session.heartbeat" | "provider.usage.get.request")
     {
         return false;

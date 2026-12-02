@@ -42,6 +42,7 @@ pub(super) struct ConnectionSubscriptions {
     terminals: terminal::connection::TerminalConnection,
     provider: provider::connection::Connection,
     voice: voice::connection::Connection,
+    desktop: desktop::Connection,
     browser: browser::connection::Connection,
 }
 
@@ -53,6 +54,7 @@ impl ConnectionSubscriptions {
             .saturating_add(self.terminals.len())
             .saturating_add(self.provider.len())
             .saturating_add(self.browser.len())
+            .saturating_add(usize::from(self.desktop.active()))
     }
 
     fn release(&mut self, id: &str) {
@@ -61,6 +63,7 @@ impl ConnectionSubscriptions {
         self.terminals.release(id);
         self.provider.release(id);
         self.browser.release(id);
+        self.desktop.release(id);
     }
 }
 

@@ -95,6 +95,7 @@ struct Shared {
     terminal: Arc<terminal::dispatch::State>,
     voice: Arc<voice::dispatch::State>,
     schedule: schedule::dispatch::State,
+    desktop: Option<desktop::Service>,
     bot: bot::dispatch::State,
     browser: browser::dispatch::State,
     workspace_names: Option<metadata::directory::service::workspace_names::WorkspaceNames>,
@@ -118,6 +119,8 @@ impl std::ops::Deref for Shared {
 /// Each present service supplies every method owned by its crate; API connection methods are built in.
 #[derive(Debug, Default)]
 pub struct Services {
+    /// Remote desktop signaling through a trusted local graphical session.
+    pub desktop: Option<desktop::Service>,
     /// Workspace Bots, owned channels and private conversations.
     pub bot: Option<bot::service::Bots>,
     /// Project and Workspace metadata, configuration, labels, and automation.
@@ -206,7 +209,7 @@ fn runtime_info(
     services: &Services,
 ) -> Arc<Runtime> {
     let implemented_capabilities = installed_capabilities(services);
-    let capabilities = registered_capabilities();
+    let capabilities = registered_capabilities(services.desktop.is_some());
     Arc::new(Runtime::new(ServerInfo {
         server_id,
         version: Some(model::BUILD_VERSION.to_owned()),
@@ -457,6 +460,7 @@ impl Api {
                 schedule: schedule::dispatch::State {
                     schedules: services.schedules,
                 },
+                desktop: services.desktop,
                 bot: services.bots,
                 browser: browser::dispatch::State {
                     broker: services.browser,
@@ -611,8 +615,9 @@ impl Api {
     }
 }
 
-fn registered_capabilities() -> Vec<String> {
+fn registered_capabilities(graphical_host: bool) -> Vec<String> {
     capabilities::implemented_methods()
+        .filter(|method| graphical_host || !desktop::METHODS.contains(method))
         .map(|method| method.name.to_owned())
         .chain(std::iter::once(
             model::server::single::CAPABILITY.to_owned(),

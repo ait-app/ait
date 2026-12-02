@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 bot.workspace = true
+desktop.workspace = true
 domain.workspace = true
 host-link.workspace = true
 async-trait.workspace = true

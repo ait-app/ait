@@ -1,3 +1,5 @@
+import { startDesktopHost } from "../features/remote-desktop/host.js";
+import { desktopSocketPath } from "../features/remote-desktop/host-socket.js";
 import { displayAppVersion } from "../app-version.js";
 import { app, ipcMain, powerMonitor } from "electron";
 import log from "electron-log/main";
@@ -37,23 +39,35 @@ import { isRunningUnderARM64Translation } from "../system/arm64-translation.js";
 
 const DAEMON_LOG_FILENAME = "daemon.log";
 let manager: RustDaemonManager | null = null;
+let desktopHostSocket: string | undefined;
+
+function daemonBinary(): string {
+  return (
+    process.env.AITD_BIN ||
+    // COMPAT(daemonBinEnv): AIT_SERVER_BIN renamed to AITD_BIN in v0.2.12; remove after 2027-05-14.
+    process.env.AIT_SERVER_BIN ||
+    (app.isPackaged
+      ? path.join(process.resourcesPath, "bin", process.platform === "win32" ? "aitd.exe" : "aitd")
+      : path.resolve(
+          __dirname,
+          "../../../../target/debug",
+          process.platform === "win32" ? "daemon.exe" : "daemon",
+        ))
+  );
+}
+
+export async function registerDesktopHost(): Promise<void> {
+  if (process.platform !== "darwin" && process.platform !== "linux") return;
+  const endpoint = desktopSocketPath(getDaemonHome());
+  const close = await startDesktopHost(endpoint, daemonBinary());
+  desktopHostSocket = endpoint;
+  app.once("will-quit", close);
+}
+
 function getRustDaemon(): RustDaemonManager {
   manager ??= new RustDaemonManager({
-    binary:
-      process.env.AITD_BIN ||
-      // COMPAT(daemonBinEnv): AIT_SERVER_BIN renamed to AITD_BIN in v0.2.12; remove after 2027-05-14.
-      process.env.AIT_SERVER_BIN ||
-      (app.isPackaged
-        ? path.join(
-            process.resourcesPath,
-            "bin",
-            process.platform === "win32" ? "aitd.exe" : "aitd",
-          )
-        : path.resolve(
-            __dirname,
-            "../../../../target/debug",
-            process.platform === "win32" ? "daemon.exe" : "daemon",
-          )),
+    binary: daemonBinary(),
+    desktopHostSocket,
     home: getDaemonHome(),
     listen: process.env.AIT_SERVER_LISTEN,
     getListen: async () => (await getDesktopSettingsStore().get()).daemon.listen,

@@ -3,6 +3,75 @@ use crate::device::test_support::{Fixture, binding, declaration, response};
 use axum::http::StatusCode;
 
 #[tokio::test]
+async fn desktop_ice_validates_expiry_and_sends_only_the_scoped_device_token() {
+    let session = Uuid::new_v4();
+    let tokens = decode_tokens(response(&declaration())).unwrap();
+    let urls = [
+        "turns:relay.test:3478?transport=tcp",
+        "turn:[::1]:3478?transport=udp",
+    ];
+    let server = json!({"urls":urls,"username":"temporary-user","credential":"temporary-password"});
+    let expiry = Utc::now().timestamp() + 3600;
+    let fixture = Fixture::new(vec![
+        (
+            StatusCode::OK,
+            json!({"iceServers":[server],"expiresAt":expiry}),
+        ),
+        (StatusCode::OK, json!({"iceServers":[server],"expiresAt":1})),
+        (
+            StatusCode::OK,
+            json!({"iceServers":[{"urls":["https://wrong.test"]}],"expiresAt":expiry}),
+        ),
+        (
+            StatusCode::OK,
+            json!({"iceServers":[{"urls":urls}],"expiresAt":expiry}),
+        ),
+        (StatusCode::OK, json!({"iceServers":[],"expiresAt":0})),
+        (StatusCode::FORBIDDEN, json!({"error":{"code":"forbidden"}})),
+    ])
+    .await;
+    let valid = fixture.center.desktop_ice(&tokens, session).await.unwrap();
+    assert_eq!(serde_json::to_value(&valid).unwrap(), json!([server]));
+    assert!(!format!("{valid:?}").contains("temporary-"));
+    for _ in 0..3 {
+        assert_eq!(
+            fixture
+                .center
+                .desktop_ice(&tokens, session)
+                .await
+                .unwrap_err(),
+            Error::Protocol
+        );
+    }
+    assert!(
+        fixture
+            .center
+            .desktop_ice(&tokens, session)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        fixture
+            .center
+            .desktop_ice(&tokens, session)
+            .await
+            .unwrap_err(),
+        Error::Unauthorized
+    );
+    let seen = fixture.seen.lock().unwrap();
+    let expected_path = format!("/v1/node-sessions/{session}/desktop-ice");
+    let expected_bearer = format!("Bearer {}", tokens.access_token.expose_secret());
+    assert!(
+        seen.calls
+            .iter()
+            .all(|(path, body, bearer)| path == &expected_path
+                && *body == json!({})
+                && bearer.as_ref() == Some(&expected_bearer))
+    );
+}
+
+#[tokio::test]
 async fn exchanges_poll_enrollment_and_refresh_without_user_api_access() {
     let machine = declaration();
     let wire = response(&machine);

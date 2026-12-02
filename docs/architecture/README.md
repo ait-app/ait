@@ -205,6 +205,7 @@ Desktop/移动客户端批准 device authorization 后把待领取授权交给 d
 Electron 的 `rust-daemon.ts` 继续只负责本机进程管理。见
 [ADR-211](../decisions/clients/adr-211-sdk-native-daemon-protocol.md)。
 
+远程桌面的 `desktop` 组件持有主机级会话，`desktop-input` 提供 macOS 与 Linux 的输入适配。内置 daemon 与图形主机使用私有 Unix 套接字，WebRTC 通过直连或 TURN 传输桌面。见[连接规格](connection.md#远程桌面)。
 在线业务只使用 Hub，无传统 Relay/Yamux 回退，见
 [ADR-204](../decisions/clients/adr-204-hub-only-online-business-transport.md)。
 Hub feature 协商与旧版本兼容见

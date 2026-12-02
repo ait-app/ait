@@ -93,6 +93,25 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 1,
     response: "workspace.get.response",
   },
+  "desktop.config.request": {
+    method: "desktop.config.request",
+    kind: "request",
+    channel: 1,
+    response: "desktop.config.response",
+  },
+  "desktop.offer.request": {
+    method: "desktop.offer.request",
+    kind: "request",
+    channel: 1,
+    response: "desktop.offer.response",
+    retryAdmission: false,
+  },
+  "desktop.close.request": {
+    method: "desktop.close.request",
+    kind: "request",
+    channel: 1,
+    response: "desktop.close.response",
+  },
   "daemon.host_stats.request": {
     method: "daemon.host_stats.request",
     kind: "request",

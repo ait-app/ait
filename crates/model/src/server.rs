@@ -114,6 +114,10 @@ pub enum ErrorCode {
     ScheduleRequestFailed,
     /// Schedule target changes are blocked until the current occurrence finishes.
     ScheduleRunning,
+    /// The graphical host could not establish the requested desktop session.
+    DesktopUnavailable,
+    /// The graphical host declined to share its screen or accept input.
+    DesktopDenied,
     /// Speech backend configuration, processing or I/O failed.
     SpeechIo,
     /// Terminal native process or screen I/O failed.
@@ -192,6 +196,8 @@ impl ErrorCode {
             Self::ScheduleRunning => {
                 "This schedule is running. Wait for the current run to finish before editing it."
             }
+            Self::DesktopUnavailable => "Remote desktop host is unavailable or approval timed out",
+            Self::DesktopDenied => "The desktop sharing request was declined on the host",
             Self::SpeechIo => "Speech processing failed",
             Self::TerminalIo => "Terminal I/O failed",
             Self::TerminalNotFound => "Terminal not found",

@@ -14,6 +14,7 @@ pub(super) fn implemented_methods() -> impl Iterator<Item = model::methods::Meth
     schedule::implemented_methods()
         .chain(bot::implemented_methods())
         .chain(browser::implemented_methods())
+        .chain(desktop::METHODS.iter().copied())
         .chain(voice::implemented_methods())
         .chain(metadata::connection_methods())
         .chain(metadata::implemented_methods())
@@ -36,6 +37,12 @@ pub(super) fn installed_capabilities(services: &Services) -> Vec<String> {
         .chain(schedule::installed_methods(services.schedule.is_some()))
         .chain(bot::installed_methods(services.bot.is_some()))
         .chain(browser::installed_methods(services.browser.is_some()))
+        .chain(
+            desktop::METHODS
+                .iter()
+                .copied()
+                .filter(|_| services.desktop.is_some()),
+        )
         .chain(relay::rpc::METHODS.iter().copied())
         .chain(crate::publication::METHODS.iter().copied())
         .chain(crate::shares::rpc::METHODS.iter().copied())

@@ -6,6 +6,14 @@ import {
   PublicationAuthorizeResponseSchema,
   PublicationStopResponseSchema,
 } from "./publication.js";
+import {
+  DesktopCloseRequest,
+  DesktopCloseResponse,
+  DesktopConfigRequest,
+  DesktopConfigResponse,
+  DesktopOfferRequest,
+  DesktopOfferResponse,
+} from "./remote-desktop.js";
 import { HostStatsRequestSchema, HostStatsResponseSchema } from "./host-monitor.js";
 import {
   WorkspaceNotepadGetRequestSchema,
@@ -3532,6 +3540,9 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   SendAgentMessageRequestSchema,
   WaitForFinishRequestSchema,
   HostStatsRequestSchema,
+  DesktopConfigRequest,
+  DesktopOfferRequest,
+  DesktopCloseRequest,
   WorkspaceNotepadGetRequestSchema,
   WorkspaceNotepadWriteRequestSchema,
   DaemonGetStatusRequestSchema,
@@ -3948,6 +3959,7 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(daemonStatusRpc): added in v0.1.76, remove gate after 2026-11-18.
         daemonStatusRpc: z.boolean().optional(),
         hostStats: z.boolean().optional(),
+        remoteDesktop: z.boolean().optional(),
         onlineServiceSync: z.boolean().optional(),
         // COMPAT(daemonConfigReload): added in v0.4.0, remove gate after 2027-02-14.
         daemonConfigReload: z.boolean().optional(),
@@ -7297,6 +7309,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SendAgentMessageResponseMessageSchema,
   SetVoiceModeResponseMessageSchema,
   HostStatsResponseSchema,
+  DesktopConfigResponse,
+  DesktopOfferResponse,
+  DesktopCloseResponse,
   WorkspaceNotepadGetResponseSchema,
   WorkspaceNotepadWriteResponseSchema,
   DaemonGetStatusResponseSchema,

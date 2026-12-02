@@ -3,10 +3,11 @@
 use chrono::{DateTime, Utc};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use crate::{Binding, Credential, Error, Pending, State};
+use crate::{controller::desktop::Requests, desktop::IceServer};
 
 /// A write-only authorization handoff. No API response returns these secrets.
 #[derive(Debug, Deserialize)]
@@ -164,12 +165,43 @@ pub(crate) enum Command {
 pub struct Handle {
     server: Uuid,
     sender: mpsc::Sender<Command>,
+    desktop: watch::Receiver<Option<Requests>>,
 }
 
 impl Handle {
-    pub(crate) fn channel(server: Uuid) -> (Self, mpsc::Receiver<Command>) {
+    pub(crate) fn channel(
+        server: Uuid,
+        desktop: watch::Receiver<Option<Requests>>,
+    ) -> (Self, mpsc::Receiver<Command>) {
         let (sender, receiver) = mpsc::channel(8);
-        (Self { server, sender }, receiver)
+        (
+            Self {
+                server,
+                sender,
+                desktop,
+            },
+            receiver,
+        )
+    }
+
+    /// Request temporary ICE credentials for the locally published daemon.
+    /// # Errors
+    /// Returns unavailable without an active lease, on overload or if authorization changes.
+    pub async fn desktop_ice(&self) -> Result<Vec<IceServer>, Error> {
+        let requests = self.desktop.borrow().clone().ok_or(Error::Unavailable)?;
+        let (reply, result) = oneshot::channel();
+        requests.try_send(reply).map_err(|_| Error::Unavailable)?;
+        let servers = result.await.map_err(|_| Error::Unavailable)??;
+        if requests.is_closed()
+            || !self
+                .desktop
+                .borrow()
+                .as_ref()
+                .is_some_and(|active| active.same_channel(&requests))
+        {
+            return Err(Error::Unavailable);
+        }
+        Ok(servers)
     }
 
     /// Persist authorization before allowing the autonomous controller to consume it.

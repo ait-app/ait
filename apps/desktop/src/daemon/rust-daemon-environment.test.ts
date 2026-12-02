@@ -41,6 +41,9 @@ const FORBIDDEN_SERVER_ENVIRONMENT: Record<string, string> = {
   AIT_SERVER_OMP_PROFILE: "unrelated-profile",
   AIT_SERVER_DEEPSEEK_HARNESS_BIN_BACKUP: "/native/dsh-backup",
   AIT_SERVER_CUSTOM_SECRET: "unrelated-secret",
+  AIT_DESKTOP_TURN_SECRET: "self-hosted-turn-test-secret",
+  AIT_DESKTOP_TURN_URLS: "turn:relay.test",
+  AIT_DESKTOP_HOST_SOCKET: "/tmp/unrelated-desktop.sock",
 };
 
 it("passes every allowed provider setting through to the daemon unchanged", async () => {

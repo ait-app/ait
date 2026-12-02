@@ -30,6 +30,78 @@ fn credential(mock: &Mock, request_id: Uuid) -> Authorization {
 }
 
 #[tokio::test(start_paused = true)]
+async fn desktop_ice_uses_the_current_serve_grant_and_discards_pending_results_on_disconnect() {
+    let (service, mock) = service(true);
+    let handle = service.handle();
+    assert_eq!(handle.desktop_ice().await.unwrap_err(), Error::Unavailable);
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(service.run(cancel.clone()));
+    tick().await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    mock.0.lock().unwrap().ice_wait = Some(gate.clone());
+    let request = || {
+        let handle = handle.clone();
+        tokio::spawn(async move { handle.desktop_ice().await })
+    };
+    let first = request();
+    let other = request();
+    tick().await;
+    {
+        let seen = mock.0.lock().unwrap();
+        assert_eq!(
+            seen.ice_requests,
+            [("device-access-secret-1".to_owned(), seen.hub_grants[0].1)]
+        );
+    }
+    gate.notify_one();
+    assert!(first.await.unwrap().unwrap().is_empty());
+    assert!(other.await.unwrap().unwrap().is_empty());
+    let late = request();
+    tick().await;
+    assert_eq!(mock.0.lock().unwrap().ice_requests.len(), 2);
+    handle.disconnect().await.unwrap();
+    assert_eq!(late.await.unwrap().unwrap_err(), Error::Unavailable);
+    assert_eq!(handle.desktop_ice().await.unwrap_err(), Error::Unavailable);
+    cancel.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn desktop_ice_times_out_and_retries_with_fresh_authorization() {
+    let (service, mock) = service(true);
+    let handle = service.handle();
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(service.run(cancel.clone()));
+    tick().await;
+    mock.0.lock().unwrap().ice_wait = Some(Arc::new(tokio::sync::Notify::new()));
+    assert_eq!(handle.desktop_ice().await.unwrap_err(), Error::Unavailable);
+    mock.0.lock().unwrap().ice_wait = None;
+    assert!(handle.desktop_ice().await.unwrap().is_empty());
+    assert_eq!(mock.0.lock().unwrap().ice_requests.len(), 2);
+    cancel.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn desktop_ice_stops_when_the_unattached_lease_expires_during_an_outage() {
+    let (service, mock) = service(true);
+    mock.0.lock().unwrap().lease_seconds = Some(4);
+    let handle = service.handle();
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(service.run(cancel.clone()));
+    tick().await;
+    assert!(handle.desktop_ice().await.unwrap().is_empty());
+    mock.0.lock().unwrap().renew_errors = [Error::Unavailable; 16].into();
+    for _ in 0..6 {
+        tick().await;
+    }
+    assert_eq!(handle.desktop_ice().await.unwrap_err(), Error::Unavailable);
+    assert_eq!(mock.0.lock().unwrap().ice_requests.len(), 1);
+    cancel.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn starts_without_credentials_and_persists_handoff_before_consumption() {
     let (service, mock) = service(false);
     let control = service.handle();

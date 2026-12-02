@@ -107,6 +107,12 @@ With the development server running, `npm run test:e2e:server-listen --workspace
 checks the form, persisted configuration and connection recovery across three desktop launches.
 See [the implementation report](../../docs/archive/reports/clients/desktop-server-listen.md) for validation.
 
+### Remote desktop
+
+Open **Settings → Hosts → Connections → Remote desktop** for an owned macOS or Linux host. The user at the host approves each view or control request. See [permissions and account TURN setup](../../docs/operations/remote-desktop.md).
+
+For Linux end-to-end testing, build the SDK, Electron main and the daemon. Set `AIT_TEST_XVFB_DISPLAY` to a disposable Xvfb display and run `electron e2e/remote-desktop.e2e.mjs` from this directory. To test Hub discovery and TURN issuance, set `AIT_TEST_DESKTOP_ACCOUNT_CENTER` to an isolated loopback center with machine enrollment and a test TURN server enabled. Pass its disposable account access token on stdin and set `AIT_TEST_DESKTOP_TURN=1` to verify media selects a relay. Set it to `tls` to verify TURN over TLS specifically.
+
 ### Remote Workspace browser
 
 The built-in browser connects directly for the local daemon's Workspaces. For all other

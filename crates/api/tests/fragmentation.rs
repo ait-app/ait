@@ -6,6 +6,7 @@ use host_link as _;
 use bot as _;
 use browser as _;
 use chrono as _;
+use desktop as _;
 use domain as _;
 use filesystem as _;
 use metadata as _;

@@ -469,25 +469,25 @@ fn compose_services(
         worktrees,
         workspace_recovery,
     });
-    Ok((
-        Services {
-            bot: Some(bots),
-            metadata: Some(metadata),
-            filesystem: Some(filesystem),
-            provider: Some(provider::Service::new(provider::Dependencies {
-                execution: agent_execution.clone(),
-                summary_generator,
-                agents,
-                skills,
-            })),
-            schedule: Some(schedules),
-            browser: Some(Broker::default()),
-            voice: Some(voice::compose(agent_execution, &config.data_dir)?),
-            terminal: Some(terminals),
-        },
-        publication_sources,
-        storage.agents,
-    ))
+    let services = Services {
+        desktop: desktop::Service::from_socket(
+            std::env::var_os("AIT_DESKTOP_HOST_SOCKET").map(std::path::PathBuf::from),
+        ),
+        bot: Some(bots),
+        metadata: Some(metadata),
+        filesystem: Some(filesystem),
+        provider: Some(provider::Service::new(provider::Dependencies {
+            execution: agent_execution.clone(),
+            summary_generator,
+            agents,
+            skills,
+        })),
+        schedule: Some(schedules),
+        browser: Some(Broker::default()),
+        voice: Some(voice::compose(agent_execution, &config.data_dir)?),
+        terminal: Some(terminals),
+    };
+    Ok((services, publication_sources, storage.agents))
 }
 
 /// Rebuild input activity that deferred `agents.json` writes lost in a crash, then persist it.

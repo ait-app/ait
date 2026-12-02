@@ -19,6 +19,8 @@ struct Observed {
     hub: HubObserved,
     registrations: Vec<Uuid>,
     renewals: usize,
+    ice_requests: Vec<(String, Uuid)>,
+    ice_wait: Option<Arc<tokio::sync::Notify>>,
     renewal_tokens: Vec<String>,
     closes: usize,
     revocations: Vec<String>,
@@ -264,6 +266,22 @@ impl Center for Mock {
             "bulk-ticket-secret".into(),
             seen.hub_features.clone(),
         ))
+    }
+    async fn desktop_ice(
+        &self,
+        tokens: &Tokens,
+        session: Uuid,
+    ) -> Result<Vec<crate::desktop::IceServer>, Error> {
+        let wait = {
+            let mut seen = self.0.lock().unwrap();
+            seen.ice_requests
+                .push((tokens.access_token.expose_secret().to_owned(), session));
+            seen.ice_wait.clone()
+        };
+        if let Some(wait) = wait {
+            wait.notified().await;
+        }
+        Ok(Vec::new())
     }
     async fn close(&self, _: &Tokens, _: Uuid) -> Result<(), Error> {
         self.0.lock().unwrap().closes += 1;

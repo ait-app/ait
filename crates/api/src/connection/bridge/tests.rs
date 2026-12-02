@@ -231,6 +231,7 @@ async fn with_bot(online_center: bool) -> (tempfile::TempDir, crate::Api, ::bot:
         crate::test_support::TOKEN.into(),
         crate::Services {
             bot: Some(bots.clone()),
+            desktop: desktop::Service::from_socket(Some(root.path().join("desktop.sock"))),
             ..crate::Services::default()
         },
     )
@@ -313,7 +314,10 @@ fn center_hello() -> Value {
             "bot.webhook.delivery.ack.request",
             "bot.webhook.conversation.close.request",
             "bot.message.send.request",
-            "share.list.request"
+            "share.list.request",
+            "desktop.config.request",
+            "desktop.offer.request",
+            "desktop.close.request"
         ]),
         true,
     )
@@ -433,6 +437,12 @@ async fn automation_sessions_reach_nothing_else_and_end_when_the_webhook_channel
     ] {
         let refused = request(&mut connection, method, params).await;
         assert_eq!(refused["code"], "forbidden", "{method}: {refused}");
+    }
+    if api.shared.desktop.is_some() {
+        for method in desktop::METHODS {
+            let refused = request(&mut connection, method.name, json!({})).await;
+            assert_eq!(refused["code"], "forbidden", "{}", method.name);
+        }
     }
     send(
         &connection,

@@ -3,6 +3,8 @@ import { canManageHost, daemonManagementServerId } from "./host-management";
 import { supportsBrowserAccount } from "@/runtime/browser-account";
 import { AgentProfilesSection } from "@/agent-profiles";
 import { AgentSkillsSection } from "@/agent-skills";
+import { DesktopEntry } from "@/remote-desktop/entry";
+import { useRouter } from "expo-router";
 import { OnlineServiceHostSection } from "./online-service-host-section";
 import { supportsAccountRelay } from "@/runtime/account-state";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
@@ -240,6 +242,7 @@ export function HostConnectionsPage({
   onHostRemoved?: () => void;
 }) {
   const host = useHostProfile(serverId);
+  const router = useRouter();
 
   if (!host) {
     return <HostNotFound />;
@@ -249,6 +252,9 @@ export function HostConnectionsPage({
     <View>
       <HostConnectionError serverId={serverId} />
       <ConnectionsSection host={host} onHostRemoved={onHostRemoved} />
+      {!isSharedResourceHost(host) ? (
+        <DesktopEntry host={host} onOpen={(route) => router.push(route)} />
+      ) : null}
       {supportsAccountRelay() && !supportsBrowserAccount() && !isSharedResourceHost(host) ? (
         <OnlineServiceHostSection host={host} />
       ) : null}

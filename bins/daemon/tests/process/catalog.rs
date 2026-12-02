@@ -51,7 +51,7 @@ async fn production_installs_every_in_scope_method_without_placeholders() {
     assert!(implemented.contains("workspace.get.request"));
     assert!(implemented.is_subset(&published));
     assert!(!published.iter().any(|name| {
-        ["hub.", "chat.", "loop.", "plugin."]
+        ["desktop.", "hub.", "chat.", "loop.", "plugin."]
             .iter()
             .any(|prefix| name.starts_with(prefix))
     }));

@@ -43,6 +43,7 @@ import {
   isDesktopManagedDaemonRunningSync,
   prestartDesktopDaemon,
   registerDaemonManager,
+  registerDesktopHost,
   retainDesktopDaemonForNextSession,
   stopDesktopDaemon,
 } from "./daemon/daemon-manager.js";
@@ -1016,7 +1017,10 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
     },
   });
   ensureNotificationCenterRegistration();
-  registerDaemonManager(isAccountAppWindow, environmentReady);
+  const daemonReady = environmentReady.then(() =>
+    registerDesktopHost().catch(() => log.warn("[desktop] remote desktop host unavailable")),
+  );
+  registerDaemonManager(isAccountAppWindow, daemonReady);
   registerUsageTray({
     isAppWindow: isAccountAppWindow,
     open: () => desktopWindowOwner.focusOrOpen(),
@@ -1051,7 +1055,7 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
   });
 
   // Boot the built-in daemon while the first window loads instead of after the renderer asks.
-  void environmentReady.then(() => prestartDesktopDaemon());
+  void daemonReady.then(() => prestartDesktopDaemon());
 
   // The first window of the session restores and persists saved geometry.
   const initialAgentNavigation = pendingAgentNavigation;

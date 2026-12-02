@@ -21,9 +21,13 @@ impl<C: Center, S: CredentialStore, R: ManagedRelay> Service<C, S, R> {
     /// Own `state` and its exclusive `store`; publish this runtime's `instance` through `relay`.
     #[must_use]
     pub fn new(center: C, store: S, relay: R, state: State, instance: Uuid) -> Self {
-        let (handle, commands) = Handle::channel(state.machine.server_id);
+        let controller = Controller::new(center, store, relay, state, instance);
+        let (handle, commands) = Handle::channel(
+            controller.state.machine.server_id,
+            controller.desktop.subscribe(),
+        );
         Self {
-            controller: Controller::new(center, store, relay, state, instance),
+            controller,
             handle,
             commands,
         }

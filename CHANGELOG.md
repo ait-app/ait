@@ -2,6 +2,10 @@
 
 ## 0.3.4 - 2026-12-03
 
+- From Ait Desktop or Web, open **Settings → Hosts → Connections → Remote desktop** to view or
+  control your macOS or Linux host. Someone at the host approves each request. When a direct
+  connection is unavailable, an account center configured for TURN can provide a relay.
+
 - A question Antigravity asks with its `ask_question` tool now opens the same question card as
   Claude Code and Codex instead of arriving as chat text: pick one or several of AGY's options
   or type your own answer, and the turn continues with it. Several questions get one tab each.

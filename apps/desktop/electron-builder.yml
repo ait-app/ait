@@ -16,6 +16,7 @@ directories:
   output: release
 files:
   - dist/**/*
+  - assets/remote-desktop/**/*
   - "!**/*.map"
   - "!node_modules/@ait/*/src/**"
   - "!node_modules/@ait/**/*.test.*"

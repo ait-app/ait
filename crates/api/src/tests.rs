@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod desktop;
+
 mod bot;
 mod browser_auth;
 mod child_controls;
@@ -213,6 +216,7 @@ fn assert_default_capabilities(info: &ServerInfo) {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(info.capabilities.len(), advertised.len());
     let registered = capabilities::implemented_methods()
+        .filter(|method| !::desktop::METHODS.contains(method))
         .map(|method| method.name)
         .chain(std::iter::once(model::server::single::CAPABILITY))
         .collect::<std::collections::BTreeSet<_>>();

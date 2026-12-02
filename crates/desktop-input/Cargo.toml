@@ -1,0 +1,25 @@
+[package]
+name = "desktop-input"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# W3C physical KeyboardEvent.code to evdev and macOS virtual key codes.
+keycode = "1.0.0"
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Linux native, user-session-only desktop input APIs.
+ashpd = { version = "0.13.13", features = ["remote_desktop", "screencast"] }
+x11rb = { version = "0.13.2", features = ["xtest"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = { version = "0.24.0", features = ["highsierra"] }
+macos-accessibility-client = "0.0.2"
+
+[lints]
+workspace = true

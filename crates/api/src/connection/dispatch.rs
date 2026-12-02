@@ -4,6 +4,15 @@ use model::{Context, DispatchError, ErrorCode};
 use super::ConnectionSubscriptions;
 use crate::Shared;
 
+/// Obtain short-lived ICE servers for this Host's current publication, falling back to LAN discovery.
+async fn desktop_ice(control: Option<host_link::control::Handle>) -> serde_json::Value {
+    let Some(handle) = control else {
+        return serde_json::json!([]);
+    };
+    let servers = handle.desktop_ice().await.unwrap_or_default();
+    serde_json::json!(servers)
+}
+
 pub(super) async fn request(
     context: Context<'_>,
     state: &Shared,
@@ -28,6 +37,17 @@ pub(super) async fn request(
         Err(DispatchError::NotImplemented) => {
             Context::assert_unhandled(&context, "api::workspace_archive");
         }
+        Err(DispatchError::Delivery(error)) => return Err(error),
+    }
+    match subscriptions
+        .desktop
+        .dispatch(&mut context, state.desktop.as_ref(), || {
+            desktop_ice(state.publication_control.clone())
+        })
+        .await
+    {
+        Ok(()) => return Ok(()),
+        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "desktop"),
         Err(DispatchError::Delivery(error)) => return Err(error),
     }
     match transport(&mut context, state).await {

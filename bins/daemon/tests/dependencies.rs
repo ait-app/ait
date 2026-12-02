@@ -14,6 +14,9 @@ use bot as _;
 use browser as _;
 use chrono as _;
 use clap as _;
+use desktop as _;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use desktop_input as _;
 use domain as _;
 use filesystem as _;
 use futures_util as _;
@@ -138,6 +141,8 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
     let allowed: &[&str] = match name {
         "daemon" => &[
             "bot",
+            "desktop",
+            "desktop-input",
             "persistence",
             "host-link",
             "voice",
@@ -154,6 +159,7 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         ],
         "api" => &[
             "bot",
+            "desktop",
             "persistence",
             "host-link",
             "relay",
@@ -215,9 +221,9 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         ],
         "metadata" | "schedule" | "filesystem" => &["domain", "model", "persistence"],
         "provider-core" | "terminal" => &["domain", "model"],
-        "voice" | "browser" | "relay" => &["model"],
+        "voice" | "desktop" | "browser" | "relay" => &["model"],
         "model" => &["domain"],
-        "domain" | "host-link" => &[],
+        "domain" | "desktop-input" | "host-link" => &[],
         _ => return None,
     };
     Some(allowed)

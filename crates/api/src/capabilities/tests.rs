@@ -49,7 +49,7 @@ fn empty_host_keeps_only_builtin_api_methods() {
             "share.groups.list.request",
         ]
     );
-    let registered = crate::registered_capabilities();
+    let registered = crate::registered_capabilities(false);
     assert!(methods.iter().all(|method| registered.contains(method)));
     for method in SIDE_QUESTION_METHODS
         .into_iter()
@@ -93,7 +93,7 @@ fn merged_components_have_one_owner_per_method_and_keep_placeholders_separate() 
     assert!(unique.contains("schedule.list.request"));
     assert!(unique.contains("provider.presets.list.request"));
     assert!(!unique.contains("server.status.unsubscribe"));
-    let registered = crate::registered_capabilities();
+    let registered = crate::registered_capabilities(true);
     let registered_names: BTreeSet<_> = registered.iter().map(String::as_str).collect();
     assert_eq!(registered.len(), registered_names.len());
     let expected_registered = unique
@@ -269,7 +269,7 @@ fn metadata_connection_methods_remain_available_without_its_business_service() {
 fn advertised_catalogue_keeps_headroom_under_the_single_connection_budget() {
     // Clients echo the whole catalogue in one hello, so the budget must exceed it. Shrinking this
     // margin means the next added method fails in negotiation instead of here.
-    let advertised = crate::registered_capabilities();
+    let advertised = crate::registered_capabilities(true);
     let budget = model::server::single::MAX_CAPABILITIES;
     assert!(
         advertised.len() < budget,

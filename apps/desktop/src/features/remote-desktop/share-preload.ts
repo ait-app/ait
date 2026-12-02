@@ -1,0 +1,107 @@
+// This sandboxed preload runs only in the bundled, script-free consent window.
+// Never expose Electron IPC to the page or to a browser guest.
+import { ipcRenderer } from "electron";
+
+interface Details {
+  sessionId: string;
+  control: boolean;
+  iceServers: RTCIceServer[];
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+  const stop = document.querySelector<HTMLButtonElement>("#stop")!;
+  const allow = document.querySelector<HTMLButtonElement>("#allow")!;
+  const status = document.querySelector<HTMLElement>("#status")!;
+  const zh = navigator.language.toLowerCase().startsWith("zh");
+  const label = (english: string, chinese: string) => (zh ? chinese : english);
+  const end = () => ipcRenderer.send("desktop-share:stop");
+  stop.onclick = end;
+  const details: Details = await ipcRenderer.invoke("desktop-share:details");
+  document.title = label("Ait · Remote desktop", "Ait · 远程桌面");
+  document.querySelector("#title")!.textContent = label("Remote desktop request", "远程桌面请求");
+  document.querySelector("#code")!.textContent =
+    label("Request code ", "请求码 ") + details.sessionId.slice(0, 8);
+  status.textContent = details.control
+    ? label(
+        "An Ait client wants to see your screen and use your keyboard and mouse.",
+        "一个 Ait 客户端请求查看屏幕并操作你的键盘和鼠标。",
+      )
+    : label("An Ait client wants to view your screen.", "一个 Ait 客户端请求查看你的屏幕。");
+  allow.textContent = details.control
+    ? label("Allow control", "允许控制")
+    : label("Share screen", "共享屏幕");
+  stop.textContent = label("Decline", "拒绝");
+  allow.hidden = false;
+  allow.onclick = async (event) => {
+    if (!event.isTrusted || allow.hidden) return;
+    allow.hidden = true;
+    stop.textContent = label("Stop sharing", "停止共享");
+    status.textContent = label("Connecting…", "正在连接…");
+    try {
+      // Request from the local click, while Chromium's user activation is valid.
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { max: 30 } },
+        audio: false,
+      });
+      const track = stream.getVideoTracks()[0];
+      if (!track || track.readyState !== "live") throw new Error("No active display");
+      track.contentHint = "detail";
+      track.onended = end;
+      const pc = new RTCPeerConnection({ iceServers: details.iceServers });
+      let input: RTCDataChannel | undefined;
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") {
+          document.querySelector("#title")!.textContent = label(
+            "Screen sharing is active",
+            "正在共享屏幕",
+          );
+          status.textContent = details.control
+            ? label("The client can control this screen.", "对方可以操作此屏幕。")
+            : label("The client can view this screen.", "对方可以查看此屏幕。");
+        } else if (["disconnected", "closed", "failed"].includes(pc.connectionState)) end();
+      };
+      pc.ondatachannel = ({ channel }) => {
+        if (input || channel.label !== "input") {
+          channel.close();
+          return;
+        }
+        input = channel;
+        channel.onclose = end;
+        channel.onerror = end;
+        channel.onmessage = ({ data }) => {
+          if (!details.control) return;
+          if (typeof data !== "string" || data.length > 256) {
+            end();
+            return;
+          }
+          ipcRenderer.send("desktop-share:input", data);
+        };
+      };
+      const { offer } = await ipcRenderer.invoke("desktop-share:captured");
+      await pc.setRemoteDescription({ type: "offer", sdp: offer });
+      pc.addTrack(track, stream);
+      // Gather candidates before sending the single SDP answer over Ait's authenticated connection.
+      const gathering = new Promise<void>((resolve) => {
+        const timer = setTimeout(done, 8_000);
+        function done() {
+          clearTimeout(timer);
+          pc.removeEventListener("icegatheringstatechange", check);
+          resolve();
+        }
+        function check() {
+          if (pc.iceGatheringState === "complete") done();
+        }
+        pc.addEventListener("icegatheringstatechange", check);
+      });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await gathering;
+      await ipcRenderer.invoke("desktop-share:answer", pc.localDescription?.sdp);
+      setTimeout(() => {
+        if (pc.connectionState !== "connected") end();
+      }, 30_000);
+    } catch (error) {
+      console.warn("Desktop sharing failed", error instanceof Error ? error.name : "Error");
+      ipcRenderer.send("desktop-share:failure");
+    }
+  };
+});
