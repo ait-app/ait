@@ -11,6 +11,7 @@ async fn every_catalog_placeholder_uses_its_canonical_envelope_and_explicit_erro
         .map(|spec| (spec.name, spec.kind))
         .collect::<BTreeMap<_, _>>();
     let catalog_names = catalog.keys().copied().collect::<BTreeSet<_>>();
+    let graphical_only: BTreeSet<_> = ::desktop::METHODS.iter().map(|spec| spec.name).collect();
     let installed_names = implemented
         .iter()
         .map(String::as_str)
@@ -23,6 +24,7 @@ async fn every_catalog_placeholder_uses_its_canonical_envelope_and_explicit_erro
         .iter()
         .map(|(method, _)| *method)
         .collect::<BTreeSet<_>>();
+    assert!(graphical_only.is_subset(&placeholder_names));
     assert!(placeholder_names.is_disjoint(&installed_names));
     assert_eq!(
         catalog_names,
@@ -52,14 +54,7 @@ async fn every_catalog_placeholder_uses_its_canonical_envelope_and_explicit_erro
         let mut offer = hello();
         offer["capabilities"] = json!(batch.iter().map(|(method, _)| method).collect::<Vec<_>>());
         send(&mut socket, offer).await;
-        let negotiated = receive(&mut socket).await;
-        assert_eq!(
-            negotiated["negotiated_capabilities"]
-                .as_array()
-                .unwrap()
-                .len(),
-            batch.len()
-        );
+        assert_headless_negotiation(&receive(&mut socket).await, batch, &graphical_only);
         for (method, kind) in batch {
             let result = match kind {
                 InboundKind::Request => request(&mut socket, method, Value::Null).await,
@@ -85,7 +80,12 @@ async fn every_catalog_placeholder_uses_its_canonical_envelope_and_explicit_erro
                     receive(&mut socket).await
                 }
             };
-            assert_eq!(result["code"], "not_implemented", "{method}");
+            let expected = if graphical_only.contains(method) {
+                "unsupported_capability"
+            } else {
+                "not_implemented"
+            };
+            assert_eq!(result["code"], expected, "{method}");
             assert_eq!(result["retryable"], false, "{method}");
             assert_eq!(
                 result["request_id"],
@@ -99,6 +99,22 @@ async fn every_catalog_placeholder_uses_its_canonical_envelope_and_explicit_erro
         }
     }
     fixture.stop().await;
+}
+
+fn assert_headless_negotiation(
+    response: &Value,
+    offered: &[(&str, InboundKind)],
+    graphical_only: &BTreeSet<&str>,
+) {
+    let expected: Vec<_> = offered
+        .iter()
+        .map(|(method, _)| *method)
+        .filter(|method| !graphical_only.contains(method))
+        .collect();
+    let mut negotiated: Vec<String> =
+        serde_json::from_value(response["negotiated_capabilities"].clone()).unwrap();
+    negotiated.sort_unstable();
+    assert_eq!(negotiated, expected);
 }
 
 #[tokio::test]
