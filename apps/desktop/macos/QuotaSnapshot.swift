@@ -50,6 +50,7 @@ struct QuotaSnapshot: Codable {
   let reports: [QuotaReport]
   let hostCount: Int
   var locale: String?
+  var pinNotice: String?
 
   static let empty = QuotaSnapshot(updatedAt: 0, pinnedId: nil, reports: [], hostCount: 0)
 
@@ -61,6 +62,12 @@ struct QuotaSnapshot: Codable {
 
   func isStale(at date: Date) -> Bool {
     date.timeIntervalSince1970 * 1000 - updatedAt >= 300_000
+  }
+
+  func emptyMessage(at date: Date) -> String {
+    guard pinnedId != nil else { return "openQuota" }
+    if updatedAt > 0 && isStale(at: date) { return "stale" }
+    return pinNotice ?? "unavailable"
   }
 
   func expiry(of report: QuotaReport) -> Date {

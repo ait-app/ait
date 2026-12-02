@@ -52,6 +52,36 @@ function setup(read: CollectorOptions["read"], isPublisher = async () => true) {
 }
 
 describe("online device quotas", () => {
+  it("sends only quota display fields across the renderer bridge", async () => {
+    const window = { ...answer.providers[0].windows[0], usedPct: 26, resetsAt: answer.fetchedAt };
+    const balance = { id: "wallet", label: "Wallet", unit: "usd" as const, remaining: 12 };
+    const source = {
+      ...answer.providers[0],
+      fetchedAt: answer.fetchedAt,
+      accountLabel: "user@example.test",
+      error: "upstream diagnostics",
+      details: [{ id: "account", label: "Account", value: "private" }],
+      lastSuccessful: {
+        fetchedAt: answer.fetchedAt,
+        report: { status: "available" as const, windows: [window] },
+      },
+      windows: [{ ...window, runsOutAt: answer.fetchedAt }],
+      balances: [{ ...balance, tone: "ok" as const }],
+    };
+    const collector = setup(async () => ({ ...answer, providers: [source] }));
+    collector.setHosts([host]);
+    const rows = await collector.until((entries) => entries[0]?.status === "ready");
+    expect(rows[0].providers).toEqual([
+      {
+        ...answer.providers[0],
+        fetchedAt: answer.fetchedAt,
+        windows: [window],
+        balances: [balance],
+      },
+    ]);
+    collector.dispose();
+  });
+
   it("deduplicates online hosts and never queries offline or unsupported ones", async () => {
     const read = vi.fn().mockResolvedValue(answer);
     const collector = setup(read);

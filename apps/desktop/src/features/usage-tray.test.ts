@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   icon: vi.fn(),
   template: vi.fn(),
   publish: vi.fn(),
+  popoverContents: { mainFrame: {}, setWindowOpenHandler: vi.fn(), on: vi.fn() },
 }));
 
 vi.mock("electron", async () => {
@@ -22,7 +23,11 @@ vi.mock("electron", async () => {
       getPath: () => "/nonexistent/ait-usage-tests",
     }),
     autoUpdater: new EventEmitter(),
-    BrowserWindow: { getAllWindows: () => state.windows },
+    BrowserWindow: class extends EventEmitter {
+      static getAllWindows = () => state.windows;
+      webContents = state.popoverContents;
+      loadURL = vi.fn().mockResolvedValue(undefined);
+    },
     ipcMain: {
       handle: (name: string, handler: (...args: unknown[]) => unknown) =>
         state.handlers.set(name, handler),
@@ -31,7 +36,11 @@ vi.mock("electron", async () => {
     nativeImage: {
       createFromPath: state.icon.mockReturnValue({ setTemplateImage: state.template }),
     },
+    screen: {
+      getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
+    },
     Tray: class {
+      getBounds = () => ({ x: 240, y: 0, width: 20, height: 24 });
       on = vi.fn();
       setTitle = state.title;
       setToolTip = state.tooltip;
@@ -46,7 +55,7 @@ vi.mock("./usage-widget.js", () => ({
 }));
 
 import { app, autoUpdater } from "electron";
-import { registerUsageTray } from "./usage-tray.js";
+import { openUsageTray, registerUsageTray } from "./usage-tray.js";
 
 class FakeWindow extends EventEmitter {
   hide = vi.fn();
@@ -181,6 +190,33 @@ describe("macOS usage tray lifecycle", () => {
     window.emit("close", event);
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(window.hide).not.toHaveBeenCalled();
+  });
+
+  it("polls the elected hidden workspace, hands off after close, and forces only manual refresh", async () => {
+    const first = new FakeWindow(1);
+    const second = new FakeWindow(2);
+    state.windows = [first];
+    app.emit("browser-window-created", {}, first);
+    first.emit("close", { preventDefault: vi.fn() });
+    expect(first.hide).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(60_000); // virtual time
+    const channel = "paseo:event:usage-tray-refresh";
+    expect(first.webContents.send).toHaveBeenCalledExactlyOnceWith(channel, false);
+
+    state.windows = [second];
+    vi.advanceTimersByTime(60_000); // virtual time
+    expect(second.webContents.send).toHaveBeenCalledExactlyOnceWith(channel, false);
+    expect(first.webContents.send).toHaveBeenCalledOnce();
+
+    openUsageTray();
+    await state.handlers.get("ait:quota:action")!(
+      { sender: state.popoverContents, senderFrame: state.popoverContents.mainFrame },
+      "refresh",
+    );
+    expect(second.webContents.send).toHaveBeenLastCalledWith(channel, true);
+    app.emit("will-quit");
+    vi.advanceTimersByTime(60_000); // virtual time
+    expect(second.webContents.send).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the icon text-free after refresh and expiry and destroys it on exit", () => {

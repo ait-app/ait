@@ -61,7 +61,8 @@ export function registerUsageTray(options: {
     BrowserWindow.getAllWindows()
       .filter((window) => options.isAppWindow(window.webContents))
       .sort((left, right) => left.webContents.id - right.webContents.id)[0];
-  const refresh = () => publisher()?.webContents.send("paseo:event:usage-tray-refresh", {});
+  const refresh = (force: boolean) =>
+    publisher()?.webContents.send("paseo:event:usage-tray-refresh", force);
   const render = () => {
     popover?.webContents.send("ait:quota:changed");
   };
@@ -117,6 +118,7 @@ export function registerUsageTray(options: {
     layoutPopover();
     popover.show();
     popover.focus();
+    render();
   };
   openQuotaPanel = show;
   tray.on("click", () => {
@@ -178,14 +180,14 @@ export function registerUsageTray(options: {
         )
           throw new Error("Invalid quota selection");
         pinnedId = value || null;
-        snapshot = { ...snapshot, pinnedId };
+        snapshot = { ...snapshot, pinnedId, pinNotice: null };
         render();
         widget.publish(snapshot);
         await preferences.write("pin", pinnedId);
         return;
       }
       case "refresh":
-        refresh();
+        refresh(true);
         return;
       default:
         throw new Error("Unknown quota action");
@@ -243,7 +245,8 @@ export function registerUsageTray(options: {
   app.on("before-quit", allowQuit);
   // quitAndInstall closes windows before before-quit; electron-updater forwards this event first.
   autoUpdater.on("before-quit-for-update", allowQuit);
-  const timer = setInterval(render, 30_000);
+  // Keep polling when the publisher is hidden without changing its page visibility.
+  const timer = setInterval(() => refresh(false), 60_000);
   timer.unref();
   app.once("will-quit", () => {
     clearInterval(timer);

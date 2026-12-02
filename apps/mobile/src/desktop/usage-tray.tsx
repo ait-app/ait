@@ -30,14 +30,12 @@ export function UsageTrayPublisher() {
       onPublishError: () => console.warn("[usage-tray] Could not publish quota readings"),
     });
     collector.current = owner;
-    const timer = setInterval(() => owner.refresh(), 60_000);
     const subscription = Promise.resolve(
-      desktop.events?.on?.("usage-tray-refresh", () => owner.refresh(true)),
+      desktop.events?.on?.("usage-tray-refresh", (force) => owner.refresh(force === true)),
     ).catch(() => undefined);
     return () => {
       owner.dispose();
       collector.current = null;
-      clearInterval(timer);
       void subscription.then((unsubscribe) => unsubscribe?.());
     };
   }, [i18n]);

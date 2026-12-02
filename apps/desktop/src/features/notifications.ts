@@ -50,17 +50,21 @@ function getNotificationIcon(): Electron.NativeImage | null {
   return null;
 }
 
-function focusSenderWindow(sender: Electron.WebContents): BrowserWindow | null {
+function focusSenderWindow(
+  sender: Electron.WebContents,
+  isAppWindow: (window: BrowserWindow) => boolean,
+): BrowserWindow | null {
   // The originating window may have closed since the notification was shown.
   const ownWindow = sender.isDestroyed() ? null : BrowserWindow.fromWebContents(sender);
-  const win = ownWindow ?? BrowserWindow.getAllWindows()[0] ?? null;
-  if (!win || win.isDestroyed()) {
-    return null;
-  }
-  win.show();
+  const win =
+    ownWindow && isAppWindow(ownWindow)
+      ? ownWindow
+      : BrowserWindow.getAllWindows().find(isAppWindow);
+  if (!win) return null;
   if (win.isMinimized()) {
     win.restore();
   }
+  win.show();
   win.focus();
   return win;
 }
@@ -81,7 +85,9 @@ export function ensureNotificationCenterRegistration(): void {
   probe.show();
 }
 
-export function registerNotificationHandlers(): void {
+export function registerNotificationHandlers(
+  isAppWindow: (window: BrowserWindow) => boolean,
+): void {
   ipcMain.handle("paseo:notification:isSupported", () => {
     return Notification.isSupported();
   });
@@ -111,7 +117,7 @@ export function registerNotificationHandlers(): void {
     activeNotifications.add(notification);
 
     notification.on("click", () => {
-      const win = focusSenderWindow(event.sender);
+      const win = focusSenderWindow(event.sender, isAppWindow);
       if (win && data && Object.keys(data).length > 0) {
         const payload: NotificationClickPayload = { data };
         win.webContents.send("paseo:event:notification-click", payload);

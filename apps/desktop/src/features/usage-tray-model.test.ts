@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { UsageTraySnapshotSchema, quotaSnapshot } from "./usage-tray-model.js";
+import {
+  UsageTraySnapshotSchema,
+  UsageTrayUpdateSchema,
+  quotaSnapshot,
+} from "./usage-tray-model.js";
 
 const provider = {
   providerId: "codex",
@@ -66,6 +70,39 @@ describe("quota snapshots", () => {
       ],
     });
     expect(JSON.stringify(quotaSnapshot(parsed, null, 1000))).not.toContain("private");
+  });
+  it("accepts every native Antigravity bucket and isolates malformed providers on the same host", () => {
+    const windows = Array.from({ length: 512 }, (_, i) => ({
+      id: String(i),
+      label: i === 0 ? "g".repeat(256) + " · " + "w".repeat(256) : "5 hours",
+      remainingPct: 75,
+    }));
+    const antigravity = {
+      ...provider,
+      providerId: "antigravity",
+      displayName: "Antigravity",
+      windows,
+    };
+    const oversized = { ...provider, providerId: "bad", windows: [...windows, windows[0]] };
+    const update = UsageTrayUpdateSchema.parse({
+      hosts: [{ ...host, providers: [provider, antigravity, oversized, null] }],
+    });
+    expect("hosts" in update && update.hosts[0].providers).toEqual([
+      provider,
+      antigravity,
+      { providerId: "bad", displayName: provider.displayName, status: "error", windows: [] },
+    ]);
+    expect(UsageTrayUpdateSchema.parse({ hosts: [{ ...host, providers: [null] }] })).toEqual({
+      hosts: [
+        {
+          serverId: host.serverId,
+          label: host.label,
+          status: "error",
+          failure: "invalid",
+          providers: [],
+        },
+      ],
+    });
   });
   it("rejects invalid numeric and oversized inputs", () => {
     expect(

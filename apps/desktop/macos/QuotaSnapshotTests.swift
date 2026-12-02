@@ -23,9 +23,15 @@ struct QuotaSnapshotTests {
     precondition(!snapshot.isStale(at: now))
     precondition(snapshot.isStale(at: now.addingTimeInterval(300)))
     precondition(snapshot.selectedReports.count == 1)
-    let offline = QuotaSnapshot(
+    var offline = QuotaSnapshot(
       updatedAt: snapshot.updatedAt, pinnedId: "offline", reports: [report], hostCount: 1)
     precondition(offline.selectedReports.isEmpty)
+    precondition(offline.emptyMessage(at: now) == "unavailable")
+    offline.pinNotice = "timeout"
+    precondition(offline.emptyMessage(at: now) == "timeout")
+    offline.pinNotice = "pinnedOffline"
+    precondition(offline.emptyMessage(at: now) == "pinnedOffline")
+    precondition(offline.emptyMessage(at: now.addingTimeInterval(300)) == "stale")
     let restored = try JSONDecoder().decode(
       QuotaSnapshot.self, from: JSONEncoder().encode(snapshot))
     precondition(restored.selectedReports.first?.windows.first?.remaining(at: now) == 74)

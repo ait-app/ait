@@ -5,7 +5,8 @@ const label = z.string().max(512);
 const optionalNumber = z.number().finite().nullable().optional();
 const windowSchema = z.object({
   id: label,
-  label,
+  // Antigravity joins two native labels of up to 256 bytes with " · ".
+  label: z.string().max(515),
   shortLabel: label.optional(),
   usedPct: optionalNumber,
   remainingPct: optionalNumber,
@@ -20,6 +21,15 @@ const balanceSchema = z.object({
   unit: z.enum(["usd", "cny", "credits", "requests", "tokens"]),
   resetsAt: label.nullable().optional(),
 });
+const providerIdentity = z.object({ providerId: label.min(1), displayName: label });
+const providerSchema = providerIdentity.extend({
+  status: z.enum(["available", "unavailable", "error"]),
+  planLabel: label.nullish(),
+  fetchedAt: label.nullish(),
+  // The Antigravity adapter can return 512 quota buckets across its model groups.
+  windows: z.array(windowSchema).max(512),
+  balances: z.array(balanceSchema).max(50).optional(),
+});
 const hostIdentity = z.object({ serverId: label.min(1), label });
 const hostSchema = hostIdentity.extend({
   failure: z
@@ -27,19 +37,7 @@ const hostSchema = hostIdentity.extend({
     .optional(),
   status: z.enum(["ready", "loading", "error", "unsupported"]),
   observedAt: z.number().nonnegative().finite().optional(),
-  providers: z
-    .array(
-      z.object({
-        providerId: label.min(1),
-        displayName: label,
-        status: z.enum(["available", "unavailable", "error"]),
-        planLabel: label.nullish(),
-        fetchedAt: label.nullish(),
-        windows: z.array(windowSchema).max(50),
-        balances: z.array(balanceSchema).max(50).optional(),
-      }),
-    )
-    .max(100),
+  providers: z.array(providerSchema).max(100),
 });
 export const UsageTraySnapshotSchema = z.object({
   locale: QuotaLocaleSchema.optional(),
@@ -51,8 +49,23 @@ const failedHost = hostIdentity.transform((host) => ({
   status: "error" as const,
   providers: [],
 }));
+const failedProvider = providerIdentity.transform((provider) => ({
+  ...provider,
+  status: "error" as const,
+  windows: [],
+}));
+const providerUpdate = z.union([providerSchema, failedProvider]).nullable().catch(null);
+const hostUpdate = hostSchema.extend({
+  providers: z
+    .array(providerUpdate)
+    .max(100)
+    .refine(
+      (providers) => providers.length === 0 || providers.some((provider) => provider !== null),
+    )
+    .transform((providers) => providers.filter((provider) => provider !== null)),
+});
 export const UsageTrayUpdateSchema = z.union([
-  UsageTraySnapshotSchema.extend({ hosts: z.array(z.union([hostSchema, failedHost])).max(1000) }),
+  UsageTraySnapshotSchema.extend({ hosts: z.array(z.union([hostUpdate, failedHost])).max(1000) }),
   z.strictObject({ locale: QuotaLocaleSchema }),
 ]);
 export type UsageTraySnapshot = z.infer<typeof UsageTraySnapshotSchema>;
@@ -74,8 +87,28 @@ export interface QuotaSnapshot {
   locale: string;
   updatedAt: number;
   pinnedId: string | null;
+  pinNotice: string | null;
   reports: QuotaReport[];
   hostCount: number;
+}
+
+function missingPinNotice(
+  pinnedId: string,
+  hosts: UsageTraySnapshot["hosts"],
+  updatedAt: number,
+): string {
+  if (!updatedAt) return "connecting";
+  // Preferences store the same [host, provider] tuple used for report IDs.
+  let identity: unknown;
+  try {
+    identity = JSON.parse(pinnedId);
+  } catch {
+    return "unavailable";
+  }
+  if (!Array.isArray(identity) || typeof identity[0] !== "string") return "unavailable";
+  const host = hosts.find((candidate) => candidate.serverId === identity[0]);
+  if (!host) return "pinnedOffline";
+  return host.status === "ready" ? "unavailable" : (host.failure ?? host.status);
 }
 
 export function quotaSnapshot(
@@ -130,5 +163,9 @@ export function quotaSnapshot(
           : [],
     }));
   });
-  return { locale, updatedAt: now, pinnedId, reports, hostCount: hosts.length };
+  const pinNotice =
+    pinnedId && !reports.some((report) => report.id === pinnedId)
+      ? missingPinNotice(pinnedId, hosts, now)
+      : null;
+  return { locale, updatedAt: now, pinnedId, pinNotice, reports, hostCount: hosts.length };
 }

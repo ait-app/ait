@@ -743,7 +743,6 @@ async function createWindow(
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
-      backgroundThrottling: process.platform !== "darwin",
       plugins: true,
     },
   });
@@ -1025,7 +1024,7 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
   });
   registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });
   registerDialogHandlers();
-  registerNotificationHandlers();
+  registerNotificationHandlers(isAppBrowserWindow);
   afterLoginShellEnv.handle("paseo:opener:openDirectory", (_event, value: unknown) =>
     openDirectoryLink(value),
   );

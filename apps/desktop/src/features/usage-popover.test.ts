@@ -83,6 +83,27 @@ describe("quota panel", () => {
     expect(document.querySelector('[role="meter"]')).toBeNull();
     expect(document.querySelector("#reports")?.textContent).toContain("数据已过期");
   });
+  it("keeps a missing pin and distinguishes an offline host from an online host awaiting quota", async () => {
+    const { document, action, snapshot, update } = await preview("en");
+    const pinnedId = snapshot.reports[0]!.id;
+    const host = { serverId: "mac", label: "Mac", providers: [] };
+    const now = Date.now();
+    const copy = quotaCopy("en");
+    for (const [hosts, updatedAt, message] of [
+      [[], 0, copy.connecting],
+      [[{ ...host, status: "loading" }], now, copy.loading],
+      [[{ ...host, status: "error", failure: "timeout" }], now, copy.timeout],
+      [[{ ...host, status: "ready" }], now, copy.unavailable],
+      [[], now, copy.pinnedOffline],
+    ] as const) {
+      Object.assign(snapshot, quotaSnapshot({ hosts: [...hosts] }, pinnedId, updatedAt));
+      await update();
+      const unpin = document.querySelector<HTMLButtonElement>("#reports .empty button")!;
+      expect(unpin.parentElement?.textContent).toBe(message + copy.unpin);
+    }
+    document.querySelector<HTMLButtonElement>("#reports .empty button")!.click();
+    expect(action).toHaveBeenCalledWith("pin", "");
+  });
   it("does not treat unknown or reset quota windows as a current percentage", async () => {
     const { document, snapshot, update } = await preview();
     const window = snapshot.reports[0]!.windows[0]!;

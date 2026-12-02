@@ -41,15 +41,17 @@ function buildWidgets({ appPath, arch, version, bundleId, teamId = process.env.A
     path.join(metadata, "config.json"),
     JSON.stringify({ ...config, signed: false }),
   );
-  if (!/^[0-9]+(?:\.[0-9]+){0,2}$/.test(version))
-    throw new Error("Widget version must be a numeric bundle version");
   const appInfo = path.join(appPath, "Contents", "Info.plist");
-  const bundleVersion = (key) =>
-    fs.existsSync(appInfo)
-      ? execFileSync("plutil", ["-extract", key, "raw", "-o", "-", appInfo], {
-          encoding: "utf8",
-        }).trim()
-      : version;
+  const bundleVersion = (key) => {
+    if (fs.existsSync(appInfo)) {
+      return execFileSync("plutil", ["-extract", key, "raw", "-o", "-", appInfo], {
+        encoding: "utf8",
+      }).trim();
+    }
+    const fallback = /^([0-9]+(?:\.[0-9]+){0,2})(?:-beta\.[0-9]+)?$/.exec(version);
+    if (!fallback) throw new Error("Widget version must provide a numeric bundle version");
+    return fallback[1];
+  };
   const xmlEscape = (value) =>
     value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   fs.writeFileSync(

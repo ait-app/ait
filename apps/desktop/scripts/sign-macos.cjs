@@ -3,10 +3,12 @@ const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
 const { signAsync } = require("@electron/osx-sign");
 
-exports.default = async function signMacos(options) {
+exports.default = async function signMacos(options, packager) {
+  const identity = options.identity || "-";
+  if (identity === "-" && packager?.forceCodeSigning)
+    throw new Error("A signing identity is required when forceCodeSigning is enabled");
   const metadata = path.join(options.app, "Contents", "Resources", "quota-widget");
   const config = JSON.parse(fs.readFileSync(path.join(metadata, "config.json"), "utf8"));
-  const identity = options.identity || "-";
   if (identity !== "-" && config.appGroup.startsWith("UNSIGNED00."))
     throw new Error("Set APPLE_TEAM_ID when signing WidgetKit builds");
   const extension = path.join(options.app, "Contents", "PlugIns", "AitQuota.appex");
@@ -37,20 +39,46 @@ exports.default = async function signMacos(options) {
     JSON.stringify({ ...config, signed: identity !== "-" }),
   );
   const originalOptions = options.optionsForFile;
-  // The extension keeps its sandbox entitlements; a delegated `--force` pass would replace them.
   const extensionRoot = path.resolve(extension);
-  const insideExtension = (file) => {
-    const resolved = path.resolve(file);
-    return resolved === extensionRoot || resolved.startsWith(extensionRoot + path.sep);
-  };
+  const bridge = path.resolve(options.app, "Contents", "MacOS", "ait-widget-bridge");
+  const ignoreRules = [options.ignore ?? []].flat();
   await signAsync({
     ...options,
-    ignore: [...(options.ignore === undefined ? [] : [options.ignore].flat()), insideExtension],
+    identity,
+    // osx-sign 1.3.3 drops an array of ignore rules while validating its options.
+    ignore(file) {
+      const resolved = path.resolve(file);
+      if (resolved === extensionRoot || resolved.startsWith(extensionRoot + path.sep)) return true;
+      return ignoreRules.some((rule) =>
+        typeof rule === "function" ? rule(file) : file.match(rule),
+      );
+    },
     optionsForFile(file) {
       const original = originalOptions ? originalOptions(file) : {};
-      if (file.endsWith("/MacOS/ait-widget-bridge"))
+      if (path.resolve(file) === bridge)
         return { ...original, entitlements: path.join(metadata, "bridge.entitlements") };
       return original;
     },
   });
+  const signedEntitlements = execFileSync("codesign", [
+    "--display",
+    "--entitlements",
+    "-",
+    "--xml",
+    extension,
+  ]);
+  const entitlements = JSON.parse(
+    execFileSync("plutil", ["-convert", "json", "-o", "-", "--", "-"], {
+      input: signedEntitlements,
+      encoding: "utf8",
+    }),
+  );
+  const groups = entitlements["com.apple.security.application-groups"];
+  if (
+    entitlements["com.apple.security.app-sandbox"] !== true ||
+    !Array.isArray(groups) ||
+    !groups.includes(config.appGroup)
+  ) {
+    throw new Error("Signed widget extension is missing its sandbox or App Group entitlement");
+  }
 };

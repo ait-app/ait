@@ -86,8 +86,8 @@ function paint() {
   deviceSelect.value = selected;
   reportsElement.replaceChildren();
   if (!current.reports.length) reportsElement.append(element('div','empty',current.updatedAt ? copy.empty : copy.loading));
-  if (current.pinnedId && !current.reports.some(report => report.id === current.pinnedId)) {
-    const notice = element('div','empty',copy.pinnedOffline);
+  if (current.pinNotice) {
+    const notice = element('div','empty',copy[stale && current.updatedAt ? 'staleDetail' : current.pinNotice]);
     const clear = element('button','',copy.unpin);
     clear.onclick = () => window.aitQuota.action('pin','');
     notice.append(clear);

@@ -8,13 +8,40 @@ export interface UsageTrayHost {
 }
 
 type ProviderUsage = ProviderUsageListResponseMessage["payload"];
+
+/** Only presentation fields leave the renderer through the quota IPC. */
+function trayProvider(provider: ProviderUsage["providers"][number]) {
+  return {
+    providerId: provider.providerId,
+    displayName: provider.displayName,
+    status: provider.status,
+    planLabel: provider.planLabel,
+    fetchedAt: provider.fetchedAt,
+    windows: provider.windows.map(({ id, label, shortLabel, usedPct, remainingPct, resetsAt }) => ({
+      id,
+      label,
+      shortLabel,
+      usedPct,
+      remainingPct,
+      resetsAt,
+    })),
+    balances: provider.balances?.map(({ id, label, remaining, unit, resetsAt }) => ({
+      id,
+      label,
+      remaining,
+      unit,
+      resetsAt,
+    })),
+  };
+}
+
 interface HostReading {
   serverId: string;
   label: string;
   status: "ready" | "loading" | "error" | "unsupported";
   observedAt?: number;
   failure?: "timeout" | "disconnected" | "denied" | "invalid" | "requestFailed" | "unsupported";
-  providers: ProviderUsage["providers"];
+  providers: ReturnType<typeof trayProvider>[];
 }
 
 interface HostSlot {
@@ -57,7 +84,7 @@ export function createUsageTrayCollector(options: {
       slot.reading = {
         ...slot.reading,
         status: "ready",
-        providers,
+        providers: providers.map(trayProvider),
         observedAt: Date.now(),
         failure: undefined,
       };

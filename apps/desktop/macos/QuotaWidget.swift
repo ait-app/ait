@@ -160,7 +160,7 @@ struct QuotaWidgetView: View {
       let reports = Array(entry.snapshot.selectedReports.prefix(family == .systemSmall ? 1 : 2))
       if reports.isEmpty {
         Spacer()
-        Text(strings.text(entry.snapshot.pinnedId == nil ? "openQuota" : "pinnedOffline"))
+        Text(strings.text(entry.snapshot.emptyMessage(at: entry.date)))
           .font(.headline)
         Text(strings.text("openPanel")).font(.caption).foregroundStyle(palette.secondary)
         Spacer()
