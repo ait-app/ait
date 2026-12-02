@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { isWeb } from "@/constants/platform";
+import { useAppSettings } from "@/hooks/use-settings";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { useHostFeature } from "@/runtime/host-features";
 import type { HostProfile } from "@/types/host-connection";
@@ -14,9 +15,10 @@ export function DesktopEntry({
   onOpen: (route: `/h/${string}/desktop`) => void;
 }) {
   const { t } = useTranslation();
+  const { settings } = useAppSettings();
   const connected = useHostRuntimeIsConnected(host.serverId);
   const supported = useHostFeature(host.serverId, "remoteDesktop");
-  if (!isWeb) return null;
+  if (!isWeb || !settings.experimentalFeatures) return null;
   return (
     <SettingsSection title={t("remoteDesktop.title")}>
       <SettingsCard>

@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  disabled:
+    "Activa las funciones experimentales en Ajustes → Acerca de para usar el escritorio remoto.",
   restricted: "Solo el propietario de este equipo puede usar el escritorio remoto.",
   declined: "El host rechazó la solicitud.",
   timeout: "El host no está disponible o se agotó el tiempo de aprobación.",

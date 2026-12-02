@@ -4,11 +4,25 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
-import { DesktopViewer } from "./viewer.web";
 import { DesktopEntry } from "./entry";
+import { DesktopScreen } from "./screen";
+import type { DesktopViewerProps } from "./session";
 
-const state = vi.hoisted(() => ({ push: vi.fn(), connected: true, supported: true }));
-vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeIsConnected: () => state.connected }));
+const state = vi.hoisted(() => ({
+  push: vi.fn(),
+  connected: true,
+  supported: true,
+  experimentalFeatures: false,
+  client: null as DesktopViewerProps["client"] | null,
+}));
+vi.mock("@/hooks/use-settings", () => ({ useAppSettings: () => ({ settings: state }) }));
+vi.mock("@/runtime/host-runtime", () => ({
+  useHosts: () => [{ serverId: "host", label: "Workstation" }],
+  useHostRuntimeIsConnected: () => state.connected,
+  useHostRuntimeClient: () => state.client,
+  isSharedResourceHost: () => false,
+}));
+vi.mock("@/components/headers/menu-header", () => ({ MenuHeader: () => null }));
 vi.mock("@/runtime/host-features", () => ({ useHostFeature: () => state.supported }));
 vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => false }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
@@ -33,6 +47,9 @@ it("opens the selected host by stable ID and explains offline or incompatible ho
   };
   try {
     await i18n.changeLanguage("en");
+    state.experimentalFeatures = false;
+    expect(show("Workstation")).toBeNull();
+    state.experimentalFeatures = true;
     state.connected = false;
     show("Workstation").click();
     expect(container.textContent).toContain("Host is offline");
@@ -84,13 +101,21 @@ it.each(["credentials", "approval", "declined"] as const)(
     let mounted = true;
     try {
       await i18n.changeLanguage("en");
-      flushSync(() =>
-        root.render(
-          <QueryClientProvider client={query}>
-            <DesktopViewer serverId="host" client={client} />
-          </QueryClientProvider>,
-        ),
-      );
+      state.client = client;
+      const renderScreen = () =>
+        flushSync(() =>
+          root.render(
+            <QueryClientProvider client={query}>
+              <DesktopScreen serverId="host" />
+            </QueryClientProvider>,
+          ),
+        );
+      state.experimentalFeatures = false;
+      renderScreen();
+      expect(node.textContent).toContain(i18n.t("remoteDesktop.disabled"));
+      expect(client.getDesktopConfig).not.toHaveBeenCalled();
+      state.experimentalFeatures = true;
+      renderScreen();
       await vi.waitFor(() => expect(node.textContent).toContain("approve the session"));
       expect(node.textContent).not.toContain("Request control");
       const watch = Array.from(node.querySelectorAll<HTMLElement>('[role="button"],button')).find(
@@ -111,9 +136,10 @@ it.each(["credentials", "approval", "declined"] as const)(
         await vi.waitFor(() => expect(node.textContent).toContain("Waiting for approval"));
         const id = client.requestDesktopSession.mock.calls[0][2];
         expect(node.textContent).toContain(id.slice(0, 8));
-        flushSync(() => root.unmount());
-        mounted = false;
+        state.experimentalFeatures = false;
+        renderScreen();
         expect(client.closeDesktopSession).toHaveBeenCalledWith(id);
+        expect(node.textContent).toContain(i18n.t("remoteDesktop.disabled"));
         return;
       }
       const cache = query.getQueryCache();

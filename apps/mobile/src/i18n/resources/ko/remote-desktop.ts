@@ -1,4 +1,5 @@
 export const remoteDesktop = {
+  disabled: "원격 데스크톱을 사용하려면 설정 → 정보에서 실험적 기능을 켜세요.",
   restricted: "이 호스트의 소유자만 원격 데스크톱을 사용할 수 있습니다.",
   declined: "호스트에서 요청을 거부했습니다.",
   timeout: "호스트를 사용할 수 없거나 승인 시간이 초과되었습니다.",

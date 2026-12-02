@@ -2,7 +2,9 @@
 
 在被控的 macOS 或 Linux 电脑上打开 Ait Desktop，启动内置 daemon。使用在线账号时，把这台主机同步到自己的账号。局域网也可以直接连接已配对的 daemon。
 
-在另一台电脑的 Ait Desktop 或 Ait Web 打开「设置 → 主机 → 目标主机 → 连接 → 远程桌面」，选择查看或请求控制。浏览器需要 HTTPS 或 localhost。两端核对八位请求码，被控端点击共享后开始传输。共享期间被控端可以点击停止，控制端可以结束会话。使用键鼠控制时，Shift+Escape 将焦点交还本地界面。
+在控制端的 Ait Desktop 或 Ait Web 中，先打开「设置 → 关于 → 测试功能」。这个开关默认关闭。开启后，在「设置 → 主机 → 目标主机 → 连接 → 远程桌面」选择查看或请求控制。浏览器需要 HTTPS 或 localhost。
+
+两端核对八位请求码，被控端点击共享后开始传输。共享期间被控端可以点击停止，控制端可以结束会话。使用键鼠控制时，Shift+Escape 将焦点交还本地界面。
 
 macOS 需要系统屏幕录制授权，控制还需要辅助功能授权。首次授权后按系统提示重新启动 Ait。Linux X11 使用 XTEST。Wayland 需要 PipeWire 和支持 ScreenCast、RemoteDesktop 的 portal。请求控制时在系统选择器中选择同一块显示器。
 

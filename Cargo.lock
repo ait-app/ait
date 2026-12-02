@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "model",
  "nix 0.31.3",
@@ -944,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-input"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "ashpd",

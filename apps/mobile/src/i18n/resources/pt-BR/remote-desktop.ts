@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  disabled:
+    "Ative os recursos experimentais em Configurações → Sobre para usar a área de trabalho remota.",
   restricted: "A área de trabalho remota está disponível apenas para o proprietário deste host.",
   declined: "O host recusou a solicitação.",
   timeout: "O host está indisponível ou o prazo de aprovação expirou.",

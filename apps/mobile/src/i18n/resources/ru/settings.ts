@@ -194,7 +194,7 @@ export const settings = {
     versionDiffers: "Версия отличается от версии на этом устройстве",
     experimentalFeatures: {
       label: "Экспериментальные функции",
-      description: "Включите тестируемые функции, включая Bot.",
+      description: "Включите тестируемые функции, в том числе ботов и удалённый рабочий стол.",
     },
     releaseChannel: {
       label: "Канал выпуска",

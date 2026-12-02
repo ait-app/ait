@@ -290,6 +290,9 @@ vi.mock("@/hooks/use-is-local-daemon", () => ({
 vi.mock("@/runtime/daemon-start-service", () => ({
   upsertDesktopDaemonConnection: mocks.upsertDesktopDaemonConnection,
 }));
+vi.mock("@/hooks/use-settings", () => ({
+  useAppSettings: () => ({ settings: { experimentalFeatures: true } }),
+}));
 vi.mock("@/runtime/host-runtime", () => ({
   getHostRuntimeStore: () => mocks.runtimeStore,
   isHostRuntimeConnected: (snapshot: { connectionStatus?: string } | null) =>

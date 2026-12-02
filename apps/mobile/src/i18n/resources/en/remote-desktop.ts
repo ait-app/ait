@@ -1,4 +1,5 @@
 export const remoteDesktop = {
+  disabled: "Enable Experimental features in Settings → About to use remote desktop.",
   restricted: "Remote desktop is available to the owner of this host.",
   declined: "The host declined the request.",
   timeout: "The host is unavailable or approval timed out.",

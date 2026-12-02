@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  disabled:
+    "Activez les fonctionnalités expérimentales dans Réglages → À propos pour utiliser le bureau à distance.",
   restricted: "Seul le propriétaire de cet hôte peut utiliser le bureau à distance.",
   declined: "L’hôte a refusé la demande.",
   timeout: "L’hôte est indisponible ou le délai d’approbation a expiré.",

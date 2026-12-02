@@ -1,10 +1,13 @@
 # Ait changelog
 
-## 0.3.4 - 2026-12-03
+## Unreleased
 
-- From Ait Desktop or Web, open **Settings → Hosts → Connections → Remote desktop** to view or
-  control your macOS or Linux host. Someone at the host approves each request. When a direct
+- To view or control your macOS or Linux host, enable **Settings → About → Experimental features**
+  in Ait Desktop or Web, then open **Settings → Hosts → Connections → Remote desktop**.
+  Experimental features are off by default. Someone at the host approves each request. When a direct
   connection is unavailable, an account center configured for TURN can provide a relay.
+
+## 0.3.4 - 2026-12-03
 
 - A question Antigravity asks with its `ask_question` tool now opens the same question card as
   Claude Code and Codex instead of arriving as chat text: pick one or several of AGY's options

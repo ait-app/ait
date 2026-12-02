@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { isWeb } from "@/constants/platform";
+import { useAppSettings } from "@/hooks/use-settings";
 import {
   isSharedResourceHost,
   useHostRuntimeClient,
@@ -14,6 +15,7 @@ import { DesktopViewer } from "./viewer";
 
 export function DesktopScreen({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
+  const { settings } = useAppSettings();
   const host = useHosts().find((host) => host.serverId === serverId);
   const client = useHostRuntimeClient(serverId);
   const connected = useHostRuntimeIsConnected(serverId);
@@ -22,7 +24,9 @@ export function DesktopScreen({ serverId }: { serverId: string }) {
   return (
     <View style={styles.screen}>
       <MenuHeader title={`${t("remoteDesktop.title")} · ${host?.label ?? serverId}`} />
-      {isWeb && eligible && client && connected && supported ? (
+      {!settings.experimentalFeatures ? (
+        <Text style={styles.notice}>{t("remoteDesktop.disabled")}</Text>
+      ) : isWeb && eligible && client && connected && supported ? (
         <DesktopViewer serverId={serverId} client={client} />
       ) : (
         <Text style={styles.notice}>

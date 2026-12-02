@@ -192,7 +192,7 @@ export const settings = {
     versionDiffers: "A versão é diferente da deste dispositivo",
     experimentalFeatures: {
       label: "Recursos experimentais",
-      description: "Ative recursos em teste, incluindo o Bot.",
+      description: "Ative recursos em teste, como os Bots e a área de trabalho remota.",
     },
     releaseChannel: {
       label: "Canal de lançamento",

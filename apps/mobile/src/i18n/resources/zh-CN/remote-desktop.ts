@@ -1,4 +1,5 @@
 export const remoteDesktop = {
+  disabled: "请在设置 → 关于中启用“测试功能”，以使用远程桌面。",
   restricted: "仅此主机的所有者可以使用远程桌面。",
   declined: "主机拒绝了这次请求。",
   timeout: "主机暂时不可用或等待批准已超时。",

@@ -218,7 +218,10 @@ export const settings = {
     connectedHosts: "已连接的主机",
     offline: "离线",
     versionDiffers: "版本与此设备不同",
-    experimentalFeatures: { label: "测试功能", description: "启用正在测试的新功能，例如 Bot。" },
+    experimentalFeatures: {
+      label: "测试功能",
+      description: "启用正在测试的新功能，例如 Bot 和远程桌面。",
+    },
     releaseChannel: {
       label: "发布通道",
       description: "切换到 Beta 可更早获取更新并参与改进",

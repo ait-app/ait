@@ -19,6 +19,7 @@ paths:
 
 ## 决策
 
+- 控制端的远程桌面入口沿用 [ADR-141](adr-141-experimental-workspace-bots.md) 的客户端测试功能开关，默认关闭。
 - 控制端在已认证的 daemon 业务连接上协商 `desktop.config.request`、`desktop.offer.request` 和 `desktop.close.request`。账号连接沿用 Hub 的 owner 会话。每个主机最多有一个待审批或正在共享的桌面，会话跟随发起它的业务连接。Guest 和 Automation 连接无权发起桌面共享。
 - 内置 daemon 通过当前系统用户的私有 Unix 套接字向 Electron 提交请求。被控端每次核对请求码并在本机确认查看或控制。沙箱窗口通过 Electron 和 Chromium 获取显示器视频。查看端收到 WebRTC 视频流，主机只在用户授权控制后把有序 DataChannel 的键鼠事件交给 Rust 输入助手。macOS 使用 Quartz，Linux X11 使用 XTEST，Wayland 使用桌面 portal。
 - 已发布的机器使用账号中心的 Host 租约换取短期 TURN 凭据，两端由 ICE 协商直连或中继。临时凭据可以通过现有认证信令交给查看端。账号凭据与 coturn 签名密钥均不进入信令。自托管主机可显式覆盖 ICE 配置。
