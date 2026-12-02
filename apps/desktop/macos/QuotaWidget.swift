@@ -33,39 +33,78 @@ struct QuotaTimeline: TimelineProvider {
   }
 }
 
-struct QuotaColumn: View {
+// The menu-bar renderer in usage-popover.ts uses the same sRGB palette.
+private struct QuotaPalette {
+  let scheme: ColorScheme
+  var foreground: Color { color(light: 0x252628, dark: 0xeff0f2) }
+  var secondary: Color { color(light: 0x72767d, dark: 0xa4a7af) }
+  var background: Color { color(light: 0xfafafa, dark: 0x26272b) }
+  var track: Color { color(light: 0xeeeff1, dark: 0x34353b) }
+  var green: Color { color(light: 0x368463, dark: 0x76c9a3) }
+  var warning: Color { color(light: 0xb36721, dark: 0xe9b47d) }
+
+  private func color(light: UInt32, dark: UInt32) -> Color {
+    let rgb = scheme == .dark ? dark : light
+    return Color(
+      .sRGB, red: Double((rgb >> 16) & 0xff) / 255, green: Double((rgb >> 8) & 0xff) / 255,
+      blue: Double(rgb & 0xff) / 255)
+  }
+}
+
+private struct QuotaMeterStyle: ProgressViewStyle {
+  let palette: QuotaPalette
+
+  func makeBody(configuration: Configuration) -> some View {
+    let fraction = configuration.fractionCompleted ?? 0
+    GeometryReader { geometry in
+      Rectangle()
+        .fill(fraction < 0.2 ? palette.warning : palette.green)
+        .frame(width: geometry.size.width * fraction)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .background(palette.track)
+    .clipShape(Capsule())
+    .frame(height: 5)
+  }
+}
+
+private struct QuotaColumn: View {
   let report: QuotaReport
   let date: Date
   let stale: Bool
   let compact: Bool
   let strings: QuotaWidgetStrings
+  let palette: QuotaPalette
 
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack(spacing: 5) {
         Text(report.providerName).font(.headline).lineLimit(1)
         if let plan = report.plan {
-          Text(plan).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+          Text(plan).font(.caption2).foregroundStyle(palette.secondary).lineLimit(1)
         }
       }
-      Text(report.hostName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+      Text(report.hostName).font(.caption2).foregroundStyle(palette.secondary).lineLimit(1)
       if stale {
         Text("—").font(.largeTitle)
-        Text(strings.text("stale")).font(.caption).foregroundStyle(.secondary)
+        Text(strings.text("stale")).font(.caption).foregroundStyle(palette.secondary)
       } else if report.status != "available" {
-        Text(strings.text("unavailable")).font(.caption).foregroundStyle(.secondary)
+        Text(strings.text("unavailable")).font(.caption).foregroundStyle(palette.secondary)
       } else if let window = report.windows.first {
         if let remaining = window.remaining(at: date) {
           Text(strings.percent(remaining))
             .font(.system(size: compact ? 26 : 30, weight: .medium, design: .rounded))
             .monospacedDigit()
           Text(strings.text("sourceRemaining", window.label)).font(.caption2).foregroundStyle(
-            .secondary
+            palette.secondary
           ).lineLimit(1)
-          ProgressView(value: remaining, total: 100).tint(remaining < 20 ? .orange : .green)
+          ProgressView(value: remaining, total: 100)
+            .progressViewStyle(QuotaMeterStyle(palette: palette))
+            .accessibilityLabel(strings.text("sourceRemaining", window.label))
+            .accessibilityValue(strings.percent(remaining))
         } else {
           Text("—").font(.largeTitle)
-          Text(strings.text("remainingUnknown")).font(.caption2).foregroundStyle(.secondary)
+          Text(strings.text("remainingUnknown")).font(.caption2).foregroundStyle(palette.secondary)
         }
         if let reset = window.resetDate, reset > date {
           Text(
@@ -74,15 +113,15 @@ struct QuotaColumn: View {
               reset.formatted(
                 .dateTime.month(.abbreviated).day().hour().minute().locale(strings.locale)))
           )
-          .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+          .font(.caption2).foregroundStyle(palette.secondary).lineLimit(1)
         } else {
-          Text(strings.text("waiting")).font(.caption2).foregroundStyle(.secondary)
+          Text(strings.text("waiting")).font(.caption2).foregroundStyle(palette.secondary)
         }
         if let secondary = report.windows.dropFirst().first,
           let remaining = secondary.remaining(at: date)
         {
           Text(strings.text("sourceAmount", secondary.label, strings.percent(remaining)))
-            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            .font(.caption2).foregroundStyle(palette.secondary).lineLimit(1)
         }
       } else if let balance = report.balances.first {
         Text(balance.label).font(.caption)
@@ -91,12 +130,12 @@ struct QuotaColumn: View {
           Text(
             balance.unit == "usd" || balance.unit == "cny"
               ? balance.unit.uppercased() : strings.text(balance.unit)
-          ).font(.caption2).foregroundStyle(.secondary)
+          ).font(.caption2).foregroundStyle(palette.secondary)
         } else {
           Text(strings.text("balanceUnknown")).font(.caption)
         }
       } else {
-        Text(strings.text("noQuota")).font(.caption2).foregroundStyle(.secondary)
+        Text(strings.text("noQuota")).font(.caption2).foregroundStyle(palette.secondary)
       }
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -104,16 +143,18 @@ struct QuotaColumn: View {
 
 struct QuotaWidgetView: View {
   @Environment(\.widgetFamily) private var family
+  @Environment(\.colorScheme) private var colorScheme
   let entry: QuotaEntry
 
   var body: some View {
+    let palette = QuotaPalette(scheme: colorScheme)
     let strings = QuotaWidgetStrings(language: entry.snapshot.locale)
     VStack(alignment: .leading, spacing: 6) {
       if family == .systemMedium {
         HStack {
           Label("AIT", systemImage: "command").font(.caption).fontWeight(.medium)
           Spacer()
-          Text(strings.text("title")).font(.caption2).foregroundStyle(.secondary)
+          Text(strings.text("title")).font(.caption2).foregroundStyle(palette.secondary)
         }
       }
       let reports = Array(entry.snapshot.selectedReports.prefix(family == .systemSmall ? 1 : 2))
@@ -121,7 +162,7 @@ struct QuotaWidgetView: View {
         Spacer()
         Text(strings.text(entry.snapshot.pinnedId == nil ? "openQuota" : "pinnedOffline"))
           .font(.headline)
-        Text(strings.text("openPanel")).font(.caption).foregroundStyle(.secondary)
+        Text(strings.text("openPanel")).font(.caption).foregroundStyle(palette.secondary)
         Spacer()
       } else {
         HStack(alignment: .top, spacing: 16) {
@@ -129,18 +170,19 @@ struct QuotaWidgetView: View {
             QuotaColumn(
               report: report, date: entry.date,
               stale: entry.snapshot.expiry(of: report) <= entry.date,
-              compact: family == .systemMedium, strings: strings)
+              compact: family == .systemMedium, strings: strings, palette: palette)
           }
         }
       }
     }
     .padding(12)
+    .foregroundStyle(palette.foreground)
     .environment(\.locale, strings.locale)
     .environment(
       \.layoutDirection,
       strings.locale.language.characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
     )
-    .containerBackground(.background, for: .widget)
+    .containerBackground(for: .widget) { palette.background }
     .widgetURL(URL(string: "ait://usage"))
   }
 }
