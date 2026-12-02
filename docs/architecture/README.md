@@ -236,6 +236,10 @@ macOS/Linux Desktop 管理自己启动或验证接管的 daemon，Windows Deskto
 一个桌面主进程管理多个窗口，Workspace 以主机与工作区身份在新窗口直接打开。
 窗口导航和当前布局独立，保存时按记录合并；聊天草稿在本地输入未变化时同步，附件由主进程聚合所有窗口引用后回收。
 见 [ADR-223](../decisions/clients/adr-223-desktop-workspace-windows.md)。
+macOS 状态栏复用最早存活应用窗口的 Host 连接读取套餐额度；最后窗口关闭时隐藏保活，显式退出仍释放应用。
+主进程校验展示快照，通过原生桥写入 App Group；WidgetKit 扩展只读快照，不持有凭据。
+原生 Swift 仅承担 WidgetKit 展示与系统桥接，业务接口继续由现有客户端和 Rust daemon 提供。见
+[ADR-333](../decisions/clients/adr-333-macos-usage-tray.md)。
 桌面内置浏览器对本地 Workspace 直接联网，对远端 Workspace 的所有目标经对应 daemon 出站并解析 DNS，
 见 [ADR-186](../decisions/clients/adr-186-workspace-browser-egress.md)。
 浏览器页面由渲染进程的 `<webview>` 承载，与其他 DOM 元素共用层叠顺序，菜单和浮层可以覆盖页面；profile、导航、弹窗、权限、键盘与上下文菜单策略由主进程在 guest attach 时统一安装，见 [ADR-317](../decisions/clients/adr-317-browser-webview-tag.md)。

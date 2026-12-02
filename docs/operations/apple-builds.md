@@ -29,6 +29,7 @@ notarytool profile：
 
 ```sh
 export CSC_NAME='YOUR NAME (TEAMID)'
+export APPLE_TEAM_ID='YOURTEAMID'
 export APPLE_KEYCHAIN_PROFILE='your-notary-profile'
 npm run build:dmg:release
 ```
@@ -39,6 +40,26 @@ App Store Connect API key 公证环境变量。正式命令会提交给 Apple �
 它使用 `electron-builder.yml` 的发布配置，更新源已指向 `necokeine/ait`。
 Rust 可执行文件也列入签名范围。本机钥匙串 profile 不会自动同步到 GitHub；CI 的签名与
 公证 Secrets 见 [发布操作指南](releasing.md)。
+
+### 桌面 Widget
+
+macOS 打包阶段编译 `apps/desktop/macos` 的 WidgetKit 扩展与快照桥，分别放入
+`Contents/PlugIns/AitQuota.appex` 与 `Contents/MacOS/ait-widget-bridge`。
+签名构建必须设置与证书一致的 `APPLE_TEAM_ID`；两者声明同一
+`<TEAMID>.dev.ait.desktop.quota` App Group，扩展额外启用 App Sandbox。
+桥只写入经主进程校验的额度快照，Widget 只读共享文件；账号、供应商凭据不进入 App Group。
+签名 hook 先签扩展，再沿 Electron 的签名流程签桥和主程序，不让继承的 Electron 权限覆盖扩展沙箱权限。
+
+Widget 需要 macOS 14+。安装到 Applications 并首次启动后，从桌面「编辑小组件」添加 Ait。
+只有 Developer ID 或有效开发签名的安装才能作为 Widget 注册的验收；ad-hoc 构建仅用于编译检查，
+不保证出现在小组件图库。Swift 原生目标可独立编译检查：
+
+```sh
+node apps/desktop/scripts/build-widgets.cjs .tmp/AitWidgetCheck.app arm64
+```
+
+签名版验收包括：从图库添加两种尺寸，关闭最后窗口后更新，切换固定套餐，离线设备移除，
+退出 Ait 后显示过期，以及点击 Widget 经 `ait://usage` 打开额度面板。
 
 ## iOS 模拟器 App
 

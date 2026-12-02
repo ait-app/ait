@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- macOS now shows online devices' plan quotas in a menu-bar panel, with remaining percentages,
+  reset times and a pinned plan. Signed builds include small and medium desktop widgets for
+  macOS 14+. Closing the last window keeps quotas updating; choose Quit Ait to exit.
+
 - macOS updates no longer depend on GitHub being reachable. When an update download fails, Ait
   downloads the same verified files from the mirror at `download.aitapp.cn` before reporting an
   error.

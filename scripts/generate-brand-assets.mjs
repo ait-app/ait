@@ -162,6 +162,10 @@ for (const [filename, size] of Object.entries({
   add(`apps/desktop/assets/${filename}`, await png(size <= 32 ? favicon("light") : tile, size));
 add("apps/desktop/assets/icon.ico", await ico());
 add("apps/desktop/assets/icon.icns", await icns());
+const tray = svg(bird("translate(1 5) scale(0.04545)", "#000000", true), "0 0 32 32", 32);
+add("apps/desktop/assets/trayTemplate.svg", tray);
+add("apps/desktop/assets/trayTemplate.png", await png(tray, 18));
+add("apps/desktop/assets/trayTemplate@2x.png", await png(tray, 36));
 
 const images = "apps/mobile/assets/images";
 add(`${images}/icon.png`, await png(mobile, 1024, true));

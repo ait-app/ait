@@ -181,6 +181,10 @@ export interface DesktopInvokeBridge {
 }
 
 export interface DesktopHostBridge {
+  usageTray?: {
+    isPublisher: () => Promise<boolean>;
+    publish: (snapshot: unknown) => Promise<unknown>;
+  };
   platform?: string;
   windowChromeMode?: string;
   invoke?: DesktopInvokeBridge["invoke"];

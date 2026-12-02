@@ -6,6 +6,7 @@ const { verifyPackagedResources } = require("./verify-packaged-resources.cjs");
 const { editWindowsExecutable } = require("./edit-windows-executable.cjs");
 
 const { installLinuxLauncher } = require("./linux-sandbox");
+const { buildWidgets } = require("./build-widgets.cjs");
 
 const EXECUTABLE_NAME = "Ait";
 
@@ -116,6 +117,14 @@ function fmtMB(bytes) {
 exports.default = async function afterPack(context) {
   const platform = context.electronPlatformName;
   const arch = ARCH_MAP[context.arch] || process.arch;
+  if (platform === "darwin") {
+    buildWidgets({
+      appPath: path.join(context.appOutDir, `${EXECUTABLE_NAME}.app`),
+      arch,
+      version: require("../package.json").version,
+      bundleId: context.packager.appInfo.id,
+    });
+  }
 
   // Cross builds cannot rely on Wine. Keep the application identity and icon
   // even when electron-builder's native resource editor is disabled.

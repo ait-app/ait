@@ -9,6 +9,7 @@ log.initialize({ spyRendererConsole: true });
 import { configureDesktopProfile, desktopProfileOptions } from "./branding.js";
 import { inheritLoginShellEnv } from "./login-shell-env.js";
 import { afterEnvironment, runDesktopStartup } from "./desktop-startup.js";
+import { openUsageTray, registerUsageTray } from "./features/usage-tray.js";
 import {
   APP_SCHEME,
   buildAgentDeepLinkRoute,
@@ -742,6 +743,7 @@ async function createWindow(
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      backgroundThrottling: process.platform !== "darwin",
       plugins: true,
     },
   });
@@ -891,6 +893,10 @@ desktopWindowOwner = createDesktopWindowOwner<AgentDeepLinkTarget>({
 // ---------------------------------------------------------------------------
 
 function receiveAgentDeepLink(input: string): void {
+  if (input === "ait://usage" || input === "ait://usage/") {
+    void bootstrapComplete.then(() => openUsageTray());
+    return;
+  }
   const target = parseAgentDeepLink(input);
   if (!target) {
     return;
@@ -1012,6 +1018,11 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
   });
   ensureNotificationCenterRegistration();
   registerDaemonManager(isAccountAppWindow, environmentReady);
+  registerUsageTray({
+    isAppWindow: isAccountAppWindow,
+    open: () => desktopWindowOwner.restoreWhenActivated(),
+    onError: (error) => log.error("[usage-tray] failed to open window", error),
+  });
   registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });
   registerDialogHandlers();
   registerNotificationHandlers();

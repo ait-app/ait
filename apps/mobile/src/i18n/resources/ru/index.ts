@@ -33,6 +33,7 @@ export * from "./provider-catalog";
 export * from "./provider-control";
 export * from "./provider-selection";
 export * from "./provider-usage";
+export * from "./quota-tray";
 export * from "./realtime-voice";
 export * from "./rename-modal";
 export * from "./review";
