@@ -1,4 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, Tray } from "electron";
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  screen,
+  Tray,
+} from "electron";
 import path from "node:path";
 import { usagePopoverHtml } from "./usage-popover.js";
 import { usagePopoverBounds } from "./usage-popover-layout.js";
@@ -227,9 +237,12 @@ export function registerUsageTray(options: {
       }
     });
   });
-  app.on("before-quit", () => {
+  const allowQuit = () => {
     quitting = true;
-  });
+  };
+  app.on("before-quit", allowQuit);
+  // quitAndInstall closes windows before before-quit; electron-updater forwards this event first.
+  autoUpdater.on("before-quit-for-update", allowQuit);
   const timer = setInterval(render, 30_000);
   timer.unref();
   app.once("will-quit", () => {

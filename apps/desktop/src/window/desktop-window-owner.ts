@@ -34,8 +34,21 @@ export interface DesktopWindowOwner<TAgentTarget> {
     pendingProjectPath?: string | null;
   }): Promise<void>;
   openOrFocusAgent(target: TAgentTarget): Promise<void>;
+  /** Brings an existing window to the front, opening the primary window only when none exists. */
+  focusOrOpen(): Promise<void>;
+  /** Dock activation: reveals a hidden or minimized window; visible windows are left to macOS. */
   restoreWhenActivated(): Promise<void>;
   takePendingProject(webContentsId: number): string | null;
+}
+
+function present<TAgentTarget>(window: OwnedDesktopWindow<TAgentTarget>): void {
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+function isOnScreen<TAgentTarget>(window: OwnedDesktopWindow<TAgentTarget>): boolean {
+  return window.isVisible() && !window.isMinimized();
 }
 
 export function createDesktopWindowOwner<TAgentTarget>(
@@ -88,14 +101,27 @@ export function createDesktopWindowOwner<TAgentTarget>(
         await owner.openOrFocusAgent(target);
         return;
       }
-      if (window.isMinimized()) window.restore();
-      window.show();
-      window.focus();
+      present(window);
       const deliverable = port.deliverAgent(window.webContentsId, target);
       if (deliverable) window.sendAgent(deliverable);
     },
+    async focusOrOpen() {
+      const windows = port.windows().filter((candidate) => !candidate.isDestroyed());
+      const focused = port.focusedWindow();
+      const window =
+        (focused && !focused.isDestroyed() ? focused : null) ??
+        windows.find(isOnScreen) ??
+        windows[0];
+      if (!window) {
+        await owner.openPrimary();
+        return;
+      }
+      present(window);
+    },
     async restoreWhenActivated() {
-      if (port.windows().length === 0) await owner.openPrimary();
+      const windows = port.windows().filter((candidate) => !candidate.isDestroyed());
+      if (windows.some(isOnScreen)) return;
+      await owner.focusOrOpen();
     },
     takePendingProject: (webContentsId) => pendingProjects.take(webContentsId),
   };

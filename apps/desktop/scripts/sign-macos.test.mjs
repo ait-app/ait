@@ -48,6 +48,36 @@ test("signs sandboxed extension first and preserves Electron entitlements except
   );
 });
 
+function ignored(options, file) {
+  return options.ignore.some((ignore) =>
+    typeof ignore === "function" ? ignore(file) : file.match(ignore),
+  );
+}
+
+test("keeps the separately signed extension out of the delegated Electron pass", async () => {
+  const { sign, calls } = harness();
+  await sign({ app: "/Ait.app", identity: "developer" });
+  const options = calls[2][1];
+  const extension = "/Ait.app/Contents/PlugIns/AitQuota.appex";
+  assert.ok(ignored(options, extension));
+  assert.ok(ignored(options, `${extension}/Contents/MacOS/AitQuota`));
+  assert.ok(!ignored(options, "/Ait.app/Contents/MacOS/Ait"));
+  assert.ok(!ignored(options, "/Ait.app/Contents/MacOS/ait-widget-bridge"));
+  assert.ok(!ignored(options, `${extension}.backup/Contents/MacOS/AitQuota`));
+  assert.ok(!ignored(options, "/Ait.app"));
+});
+
+test("preserves ignore rules electron-builder passes in", async () => {
+  for (const ignore of [/\.kext$/, "\\.kext$", (file) => file.endsWith(".kext"), [/\.kext$/]]) {
+    const { sign, calls } = harness();
+    await sign({ app: "/Ait.app", identity: "developer", ignore });
+    const options = calls[2][1];
+    assert.ok(ignored(options, "/Ait.app/Contents/Library/Driver.kext"));
+    assert.ok(ignored(options, "/Ait.app/Contents/PlugIns/AitQuota.appex/Contents/MacOS/AitQuota"));
+    assert.ok(!ignored(options, "/Ait.app/Contents/MacOS/Ait"));
+  }
+});
+
 test("rejects a signature from a different team and disables App Group writes for ad-hoc builds", async () => {
   await assert.rejects(
     harness(undefined, "DIFFERENT0").sign({ app: "/Ait.app", identity: "developer" }),

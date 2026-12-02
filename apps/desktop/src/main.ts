@@ -1020,7 +1020,7 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
   registerDaemonManager(isAccountAppWindow, environmentReady);
   registerUsageTray({
     isAppWindow: isAccountAppWindow,
-    open: () => desktopWindowOwner.restoreWhenActivated(),
+    open: () => desktopWindowOwner.focusOrOpen(),
     onError: (error) => log.error("[usage-tray] failed to open window", error),
   });
   registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });

@@ -37,8 +37,15 @@ exports.default = async function signMacos(options) {
     JSON.stringify({ ...config, signed: identity !== "-" }),
   );
   const originalOptions = options.optionsForFile;
+  // The extension keeps its sandbox entitlements; a delegated `--force` pass would replace them.
+  const extensionRoot = path.resolve(extension);
+  const insideExtension = (file) => {
+    const resolved = path.resolve(file);
+    return resolved === extensionRoot || resolved.startsWith(extensionRoot + path.sep);
+  };
   await signAsync({
     ...options,
+    ignore: [...(options.ignore === undefined ? [] : [options.ignore].flat()), insideExtension],
     optionsForFile(file) {
       const original = originalOptions ? originalOptions(file) : {};
       if (file.endsWith("/MacOS/ait-widget-bridge"))

@@ -21,6 +21,7 @@ vi.mock("electron", async () => {
       getPreferredSystemLanguages: () => ["en-US"],
       getPath: () => "/nonexistent/ait-usage-tests",
     }),
+    autoUpdater: new EventEmitter(),
     BrowserWindow: { getAllWindows: () => state.windows },
     ipcMain: {
       handle: (name: string, handler: (...args: unknown[]) => unknown) =>
@@ -44,7 +45,7 @@ vi.mock("./usage-widget.js", () => ({
   createUsageWidgetWriter: () => ({ available: false, publish: state.publish }),
 }));
 
-import { app } from "electron";
+import { app, autoUpdater } from "electron";
 import { registerUsageTray } from "./usage-tray.js";
 
 class FakeWindow extends EventEmitter {
@@ -85,6 +86,7 @@ beforeEach(() => {
   state.windows = [];
   state.handlers.clear();
   app.removeAllListeners();
+  autoUpdater.removeAllListeners();
   registerUsageTray({
     isAppWindow: (contents) =>
       state.windows.some((window) => window.webContents.id === contents.id),
@@ -168,6 +170,17 @@ describe("macOS usage tray lifecycle", () => {
     app.emit("before-quit");
     first.emit("close", event);
     expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("lets an update install close the last window", () => {
+    const window = new FakeWindow(1);
+    state.windows = [window];
+    app.emit("browser-window-created", {}, window);
+    autoUpdater.emit("before-quit-for-update");
+    const event = { preventDefault: vi.fn() };
+    window.emit("close", event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(window.hide).not.toHaveBeenCalled();
   });
 
   it("keeps the icon text-free after refresh and expiry and destroys it on exit", () => {
