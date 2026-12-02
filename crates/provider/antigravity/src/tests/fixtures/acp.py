@@ -52,6 +52,27 @@ def update(value):
 def text(value):
     update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': value}})
 
+def ask(content):
+    """Send `ask_question` as AGY 1.5.22 does to a client that declares form elicitation."""
+    database = [{'const': 'opt-pg', 'title': 'Postgres'}, {'const': 'opt-lite', 'title': 'SQLite'}]
+    tools = [{'const': 'opt-rust', 'title': 'Rust'}, {'const': 'opt-nix', 'title': 'Nix'}]
+    properties = {
+        'q1': {'type': 'string', 'title': 'Which database?', 'oneOf': database},
+        'q1_other': {'type': 'string', 'title': 'Other',
+                     'description': 'Optional free-form answer to: Which database?'},
+        'q2': {'type': 'array', 'title': 'Which tools?', 'items': {'anyOf': tools}},
+        'q2_other': {'type': 'string', 'title': 'Other',
+                     'description': 'Optional free-form answer to: Which tools?'},
+        'q3_other': {'type': 'string', 'title': 'What should it be called?'},
+    }
+    update({'sessionUpdate': 'tool_call', 'toolCallId': 'ask', 'name': 'ask_question',
+            'title': 'Ask question', 'kind': 'other', 'status': 'in_progress'})
+    emit({'id': 41, 'method': 'elicitation/create', 'params': {
+        'sessionId': session, 'toolCallId': 'ask',
+        'mode': 'url' if content == 'question-unsupported' else 'form',
+        'message': 'The agent has 3 questions.',
+        'requestedSchema': {'type': 'object', 'properties': properties}}})
+
 def done(reason='end_turn'):
     emit({'id': prompt_id, 'result': {'stopReason': reason, 'usage': {
         'inputTokens': 10, 'outputTokens': 3, 'cachedReadTokens': 5, 'cachedWriteTokens': 0,
@@ -146,6 +167,10 @@ for line in sys.stdin:
         if content in ['wait', 'race', 'no-cancel']:
             scenario = content
             continue
+        if content.startswith('question'):
+            scenario = content
+            ask(content)
+            continue
         if approval:
             scenario = content
             callback = {'id': 'permission', 'method': 'session/request_permission', 'params': {
@@ -185,6 +210,22 @@ for line in sys.stdin:
             done('end_turn' if scenario == 'race' else 'cancelled')
     elif method == 'session/close':
         reply(request, {})
+    elif request.get('id') == 41:
+        if 'error' in request:
+            # AGY asks in chat when the client refuses the form.
+            update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'ask', 'status': 'completed'})
+            text('Which database?')
+            done()
+            continue
+        answer = request['result']
+        if answer['action'] == 'cancel':
+            update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'ask', 'status': 'failed'})
+            continue
+        update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'ask', 'status': 'completed'})
+        chosen = [f'{key}={"+".join(value) if isinstance(value, list) else value}'
+                  for key, value in sorted(answer.get('content', {}).items())]
+        text(' '.join(['question', answer['action'], *chosen]))
+        done()
     elif request.get('id') in ['permission', 'permission-two']:
         if scenario == 'approval-finish':
             continue

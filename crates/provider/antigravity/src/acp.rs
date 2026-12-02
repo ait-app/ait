@@ -1,8 +1,10 @@
-//! Official ACP sessions. One owned asynchronous reader also answers permission callbacks.
+//! Official ACP sessions. One owned asynchronous reader also answers permission and question
+//! callbacks.
 
 mod child_events;
 mod config;
 mod projection;
+mod questions;
 pub(super) mod side;
 mod turn;
 mod usage;
@@ -148,8 +150,10 @@ async fn open_with_selection(
     let initialized = config::request(
         &mut transport,
         "initialize",
+        // AGY sends its questions as forms only to a client that declares form elicitation.
         json!({"protocolVersion":1,
-        "clientInfo":{"name":"ait","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{}}),
+        "clientInfo":{"name":"ait","version":env!("CARGO_PKG_VERSION")},
+        "clientCapabilities":{"elicitation":{"form":{}}}}),
     )
     .await?;
     if initialized["protocolVersion"] != 1 {

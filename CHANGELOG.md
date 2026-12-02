@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A question Antigravity asks with its `ask_question` tool now opens the same question card as
+  Claude Code and Codex instead of arriving as chat text: pick one or several of AGY's options
+  or type your own answer, and the turn continues with it. Several questions get one tab each.
+  Dismissing the card skips the questions, and a form the card cannot show is still asked in
+  chat. The tool row reads "Ask user". The Host daemon must be upgraded.
+
 - macOS now shows online devices' plan quotas in a menu-bar panel, with remaining percentages,
   reset times and a pinned plan. Signed builds include small and medium desktop widgets for
   macOS 14+. Closing the last window keeps quotas updating; choose Quit Ait to exit.

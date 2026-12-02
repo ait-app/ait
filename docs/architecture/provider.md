@@ -131,6 +131,12 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   未经选择不回复、不执行。取消时回传 ACP `cancelled`，关闭、故障和轮次结束清空未决请求，过期选择拒绝。
   用户拒绝展示普通信息卡片，不将原生正常结束升级为 Provider 故障；无人值守 Bot 保持 runtime 的自动拒绝策略
   （[ADR-325](../decisions/providers/adr-325-antigravity-interactive-permissions.md)）。
+  原生 `ask_question` 只对声明 `elicitation.form` 的客户端以 `elicitation/create` 表单发出，否则在聊天中
+  以文字提问；主会话初始化时声明该能力，BTW 辅助进程不声明。表单与审批共用未决请求和
+  `PermissionRequested`（`kind: "question"`）链路：`q<n>` 选项与 `q<n>_other` 自由回答折叠为一个问题，
+  按原生顺序排列，回答由 `provider_native::acp_questions` 转回原生字段。关闭提问回传 `decline` 且不显示
+  权限拒绝卡片，取消回传 `cancel`；提问界面无法展示的表单以 JSON-RPC 错误拒绝，由 AGY 改为文字提问
+  （[Antigravity 操作手册](../operations/antigravity.md#提问)）。
   会话配置中的 MCP 只接受 HTTP 项，随 ACP `session/new` 与 `session/resume` 的 `mcpServers` 交付，
   不以 AGY 声明 `mcpCapabilities.http` 为前提
   （[ADR-320](../decisions/providers/adr-320-antigravity-agent-mcp-over-acp.md)）。
@@ -175,6 +181,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   原生模型目录按推理变体（`m:<厂商>:<模型>:v:<变体>`）重复列出同一模型；adapter 只向 AIT 列出模型，
   把变体与原生思考等级合并为该模型的思考选项（`off`、`thinking`、`thinking:<等级>`），旧配置中的
   完整原生值仍按原值应用（[MiniMax Code 操作手册](../operations/minimax-code.md)）。
+  `ask_user` 问卷按步骤折叠为提问，回答与 Antigravity 一样由 `provider_native::acp_questions` 转回原生字段。
 - Oh My Pi 的 adapter 在 `crates/provider/omp`，生产依赖为 `provider-core`、`provider-native` 与 `domain`
   （`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `OmpClient` 与
   `installed_program`；`provider` 与 daemon 都不依赖它，它也不依赖 daemon。`provider-builtin` 用

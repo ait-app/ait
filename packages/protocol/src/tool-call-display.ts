@@ -154,13 +154,19 @@ function buildUnknownDetailOverride(input: ToolCallDisplayInput): DetailDisplay 
   return {};
 }
 
+// MiniMax Code and DeepSeek Harness call the tool `ask_user`, Antigravity `ask_question`.
+const QUESTION_TOOL_NAMES = ["ask_user", "ask_question"];
+
 function isQuestionnaireToolName(name: string): boolean {
   const normalized = name.replace(/[\s-]+/g, "_");
   return (
-    normalized === "ask_user" ||
-    normalized.endsWith(".ask_user") ||
-    normalized.endsWith(":ask_user") ||
-    normalized.endsWith("__ask_user") ||
+    QUESTION_TOOL_NAMES.some(
+      (tool) =>
+        normalized === tool ||
+        normalized.endsWith(`.${tool}`) ||
+        normalized.endsWith(`:${tool}`) ||
+        normalized.endsWith(`__${tool}`),
+    ) ||
     normalized === "questionnaire" ||
     normalized.endsWith(".questionnaire")
   );

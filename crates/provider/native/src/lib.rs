@@ -2,6 +2,7 @@
 
 pub mod acp_config;
 pub mod acp_permissions;
+pub mod acp_questions;
 pub mod acp_session;
 /// ACP session notifications projected into bounded timeline and progress events.
 pub mod acp_streaming;

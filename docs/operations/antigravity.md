@@ -137,6 +137,20 @@ agy --conversation <conversation-id>
 原生错误、协议错误和进程崩溃同样会回收连接，避免重复结束事件；发送失败的消息不会自动重发。
 Windows ACP 的真实取消行为尚未验证。关闭仍会回收拥有的原生进程。
 
+## 提问
+
+AGY 调用 `ask_question` 时，Ait 弹出与 Claude Code、Codex 相同的提问卡片，等待用户回答后本轮继续。
+每个原生问题对应一个问题：单选和多选沿用 AGY 给出的选项文字，带选项的问题可以改填自由回答，
+没有选项的问题只有输入框。AGY 不为问题提供标题，多个问题的标签依次为 Q1、Q2……。
+回答按 AGY 的选项标识和自由回答字段回传；关闭卡片表示跳过全部问题，AGY 继续本轮且不显示权限拒绝卡片。
+取消、关闭会话或轮次结束会撤回未回答的提问。提问卡片无法展示的表单会被拒绝，AGY 改为在聊天中以文字提问。
+
+AGY 只对声明支持表单的 ACP 客户端发送提问表单，Ait 在主会话初始化时声明；`/btw` 侧问答禁用工具，不声明。
+表单格式取自 AGY 1.5.22；不发送表单的旧版仍在聊天中以文字提问。无人值守 Bot 由 runtime 拒绝交互请求，
+提问按全部跳过处理。离线测试使用同一格式的合成帧，浏览器回归为
+`apps/mobile/e2e/browser/acp-provider-questions.spec.ts`；真实 CLI 的验收使用默认跳过的
+`native_question_reaches_acp`（需要已登录的 AGY 与 `AIT_AGY_TEST_BIN`、`AIT_AGY_TEST_MODEL`）。
+
 ## 账号额度
 
 Ait 使用同一个 AGY 安装的 `agy --print /usage --output-format json` 读取原生账号额度。
