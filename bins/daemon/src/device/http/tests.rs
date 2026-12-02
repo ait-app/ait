@@ -53,6 +53,11 @@ async fn validates_runtime_binding_and_uses_latest_access_token_for_lease_and_cl
         (StatusCode::OK, json!({"lease_until":Utc::now()+chrono::Duration::seconds(60),"renew_after_seconds":20})),
         (StatusCode::NO_CONTENT, Value::Null),
     ]).await;
+    fixture
+        .center
+        .os_version
+        .set(os_version_header("Ubuntu 24.04"))
+        .unwrap();
     let instance = Uuid::new_v4();
     assert_eq!(
         fixture
@@ -80,6 +85,11 @@ async fn validates_runtime_binding_and_uses_latest_access_token_for_lease_and_cl
             .all(|(_, _, auth)| auth.as_deref() == Some("Bearer jwt.device.secret"))
     );
     assert_eq!(seen.calls[0].1["hostname"], json!(fixture.center.hostname));
+    assert!(seen.calls[0].1.get("os_version").is_none());
+    assert_eq!(
+        seen.os_version_headers,
+        [(REGISTER_PATH.to_owned(), "Ubuntu 24.04".to_owned())]
+    );
     assert_eq!(tokens.credential.binding, binding(&wire));
 }
 
@@ -515,5 +525,20 @@ async fn approval_links_remain_pinned_to_the_official_sites() {
     ] {
         let center = HttpCenter::test_center(api.to_owned());
         assert_eq!(center.approval_uri().await.unwrap(), page);
+    }
+}
+
+#[test]
+fn os_version_header_omits_missing_or_unrepresentable_versions() {
+    assert_eq!(os_version_header(" 27.1 ").unwrap(), "27.1");
+    for invalid in [
+        "",
+        "   ",
+        "12\t3",
+        "12\r\nInjected: value",
+        "版",
+        &"x".repeat(101),
+    ] {
+        assert!(os_version_header(invalid).is_none());
     }
 }
