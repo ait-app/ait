@@ -237,6 +237,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 客户端、连接与品牌
 
+- [ADR-332：Release 工作流镜像 COS 并更新 beta 通道](clients/adr-332-cos-beta-in-release-workflow.md)
 - [ADR-326：在线下载只走 Hub 会话](clients/adr-326-hub-only-account-downloads.md)
 - [ADR-318：官方服务的入口推荐与账号身份](clients/adr-318-official-service-entry.md)（经 [ADR-319](daemon/adr-319-daemon-official-entry.md) 修订）
 - [ADR-317：Workspace 浏览器回到渲染进程 `<webview>`](clients/adr-317-browser-webview-tag.md)
@@ -244,7 +245,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-314：Hub 跨数据面路由——`redirect` 与到其它 DP 的链路](clients/adr-314-hub-cross-dp-routing.md)（经 [ADR-318](clients/adr-318-official-service-entry.md) 修订）
 - [ADR-284：Workspace 浏览器由主进程 WebContentsView 托管](clients/adr-284-browser-webcontents-view.md)（已由 [ADR-317](clients/adr-317-browser-webview-tag.md) 取代）
 - [ADR-281：可分享的 Workspace 记事本标签页](clients/adr-281-workspace-notebook-tab.md)（经 [ADR-297](workspace/adr-297-notepad-file-in-data-directory.md) 修订）
-- [ADR-236：GitHub Release 附带 Google 签名的 Android APK](clients/adr-236-google-signed-apk-release-asset.md)
+- [ADR-236：GitHub Release 附带 Google 签名的 Android APK](clients/adr-236-google-signed-apk-release-asset.md)（经 [ADR-332](clients/adr-332-cos-beta-in-release-workflow.md) 修订）
 - [ADR-235：稳定版 Release 通过 API 启动 iOS 内部 TestFlight 构建](clients/adr-235-ios-testflight-in-release-workflow.md)
 - [ADR-234：稳定版 Release 自动提交 Google Play 内部测试](clients/adr-234-play-internal-in-release-workflow.md)（经 [ADR-236](clients/adr-236-google-signed-apk-release-asset.md) 修订）
 - [ADR-223：桌面多窗口与 Workspace 状态归属](clients/adr-223-desktop-workspace-windows.md)
@@ -269,7 +270,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-170：完整回滚 PR #381](clients/adr-170-revert-error-diagnostics-and-recovery.md)（经 [ADR-175](providers/adr-175-restore-provider-recovery.md) 修订）
 - [ADR-169：统一 Markdown 渲染与移动面板编辑生命周期](clients/adr-169-shared-markdown-and-composer-lifetimes.md)
 - [ADR-166：后台错误只记录、不弹错误提示](clients/adr-166-background-errors-without-toasts.md)（已由 [ADR-170](clients/adr-170-revert-error-diagnostics-and-recovery.md) 取代）
-- [ADR-165：macOS 通过 AIT Server 检查与下载更新](clients/adr-165-macos-ait-server-updates.md)
+- [ADR-165：macOS 通过 AIT Server 检查与下载更新](clients/adr-165-macos-ait-server-updates.md)（经 [ADR-332](clients/adr-332-cos-beta-in-release-workflow.md) 修订）
 - [ADR-164：移除 Workspace 服务代理 URL 字段](clients/adr-164-remove-workspace-service-proxy-urls.md)
 - [ADR-163：nightly 附带独立 daemon 归档](clients/adr-163-nightly-standalone-daemon.md)（经 [ADR-212](clients/adr-212-packaged-daemon-name-aitd.md) 修订）
 - [ADR-160：清理旧公钥中继协议与测试残留](clients/adr-160-remove-legacy-relay-protocol.md)（经 [ADR-164](clients/adr-164-remove-workspace-service-proxy-urls.md) 修订）
