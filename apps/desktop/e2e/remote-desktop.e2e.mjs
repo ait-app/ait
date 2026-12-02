@@ -2,10 +2,10 @@
 // Ait tests its actual consent window, desktop capture, peer connection and input worker.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { DaemonClient } from "@ait/client/internal/daemon-client";
 import { HubLink } from "@ait/client/internal/hub";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { WebSocket } from "ws";
 import { AccountSessionManager } from "../dist/daemon/account-session.js";
 import { RustDaemonManager } from "../dist/daemon/rust-daemon.js";
@@ -23,6 +23,32 @@ if (
 ) {
   throw new Error("Run this fixture in a dedicated Xvfb session");
 }
+const testBus = process.env.AIT_TEST_DESKTOP_BUS;
+if (
+  !testBus ||
+  process.env.DBUS_SYSTEM_BUS_ADDRESS !== testBus ||
+  process.env.DBUS_SESSION_BUS_ADDRESS !== testBus
+) {
+  throw new Error("Launch through remote-desktop-logind.py to use its private test bus");
+}
+function testSession(method, ...args) {
+  execFileSync(
+    "gdbus",
+    [
+      "call",
+      "--address",
+      testBus,
+      "--dest",
+      "org.freedesktop.login1",
+      "--object-path",
+      "/org/freedesktop/login1/session/ait",
+      "--method",
+      `org.ait.TestSession.${method}`,
+      ...args,
+    ],
+    { timeout: 5_000 },
+  );
+}
 const temp = mkdtempSync(path.join(tmpdir(), "ait-remote-e2e-"));
 const tlsOnly = process.env.AIT_TEST_DESKTOP_TURN === "tls";
 const requireTurn = tlsOnly || process.env.AIT_TEST_DESKTOP_TURN === "1";
@@ -36,6 +62,17 @@ async function poll(f) {
   }
   throw new Error("Timed out waiting for desktop");
 }
+function inputWorker() {
+  const children = readFileSync(`/proc/self/task/${process.pid}/children`, "utf8");
+  return (children.match(/\d+/g) ?? []).find((pid) => {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[1] === "--desktop-input";
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return false;
+    }
+  });
+}
 const socketName = path.join(temp, "host.sock");
 const binary =
   process.env.AITD_BIN ??
@@ -44,8 +81,8 @@ const binary =
 const timeout = setTimeout(() => {
   console.error("Remote desktop fixture timed out");
   app.exit(1);
-}, 120_000);
-let close, account, hub, client, hostId, cleanupHost;
+}, 180_000);
+let close, account, hub, client, revokedClient, hostId, cleanupHost;
 const daemon = new RustDaemonManager({
   binary,
   home: path.join(temp, "daemon"),
@@ -131,7 +168,7 @@ app.whenReady().then(async () => {
       "data:text/html,<video autoplay muted style='width:200px;height:120px'></video><input id='typing'/>",
     );
     const run = (code) => viewer.webContents.executeJavaScript(code);
-    for (const mode of ["decline", "view", "control"]) {
+    for (const mode of ["decline", "pending-lock", "view", "control-lock", "control"]) {
       console.log("Negotiating", mode);
       client = new DaemonClient({
         clientId: "remote-desktop-e2e",
@@ -166,7 +203,7 @@ app.whenReady().then(async () => {
         );
       }
       const sessionId = randomUUID();
-      const control = mode === "control";
+      const control = mode === "control" || mode === "control-lock" || mode === "pending-lock";
       const offer = await run(`(async () => {
       window.pc = new RTCPeerConnection(${JSON.stringify({
         iceServers,
@@ -175,6 +212,10 @@ app.whenReady().then(async () => {
       pc.addTransceiver("video",{direction:"recvonly"});
       window.ch=pc.createDataChannel("input");
       document.querySelector("video").srcObject=null;
+      if (!window.revokedPeer) {
+        document.querySelector("#typing").value="";
+        document.querySelector("#typing").blur();
+      }
       pc.ontrack=({track})=>document.querySelector("video").srcObject=new MediaStream([track]);
       await pc.setLocalDescription(await pc.createOffer());
       await new Promise(resolve=>{if(pc.iceGatheringState==="complete") resolve();
@@ -202,16 +243,37 @@ app.whenReady().then(async () => {
     })()`)
           .catch(() => null),
       );
-      win.webContents.sendInputEvent({
-        type: "mouseDown",
-        button: "left",
-        clickCount: 1,
-        ...point,
-      });
-      win.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...point });
+      assert.equal(await run('ch.readyState === "open"'), false);
+      if (mode === "control") {
+        assert.equal(inputWorker(), undefined);
+        assert.equal(await run('document.querySelector("#typing").value'), "a");
+      }
+      if (mode === "pending-lock") {
+        testSession("SetLocked", "true");
+      } else {
+        win.webContents.sendInputEvent({
+          type: "mouseDown",
+          button: "left",
+          clickCount: 1,
+          ...point,
+        });
+        win.webContents.sendInputEvent({
+          type: "mouseUp",
+          button: "left",
+          clickCount: 1,
+          ...point,
+        });
+      }
       const answer = await reply;
       if (mode === "decline") {
         assert.equal(answer.code, "desktop_denied");
+      } else if (mode === "pending-lock") {
+        assert.equal(answer.code, "desktop_unavailable");
+        await poll(() => win.isDestroyed());
+        await assert.rejects(client.requestDesktopSession(offer, control, randomUUID()), {
+          code: "desktop_unavailable",
+        });
+        testSession("SetLocked", "false");
       } else {
         assert.equal(answer.result?.sessionId, sessionId, answer.code);
         await run(
@@ -258,10 +320,29 @@ app.whenReady().then(async () => {
             await run(`ch.send(${JSON.stringify(JSON.stringify(value))})`);
           }
           await poll(() => run('document.activeElement?.id === "typing"'));
+          const key = mode === "control" ? "KeyC" : "KeyA";
           await run(
-            'ch.send(JSON.stringify({type:"key",code:"KeyA",down:true}));ch.send(JSON.stringify({type:"key",code:"KeyA",down:false}));',
+            `for (const down of [true, false]) ch.send(JSON.stringify({type:"key",code:"${key}",down}));`,
           );
-          await poll(() => run('document.querySelector("#typing").value === "a"'));
+          const expected = mode === "control" ? "ac" : "a";
+          await poll(() => run(`document.querySelector("#typing").value === "${expected}"`));
+          if (mode === "control-lock") {
+            const worker = await poll(inputWorker);
+            testSession("SetLocked", "true");
+            await poll(() => win.isDestroyed());
+            await poll(() => !existsSync(`/proc/${worker}`));
+            testSession("SetLocked", "false");
+            // Retain the old peer and authenticated transport through the next approval.
+            // Chromium may still accept sends while its remote ICE transport times out.
+            await run(`window.revokedPeer=pc;
+              if (ch.readyState === "open") for (const down of [true,false])
+                ch.send(JSON.stringify({type:"key",code:"KeyZ",down}));`);
+            revokedClient = client;
+            client = undefined;
+            assert.equal(inputWorker(), undefined);
+            console.log("PASS", mode);
+            continue;
+          }
         }
       }
       if (mode === "view")
@@ -270,6 +351,14 @@ app.whenReady().then(async () => {
       await poll(() => win.isDestroyed());
       await run("pc.close()");
       console.log("PASS", mode);
+      if (mode === "control") {
+        testSession("RemoveLogind");
+        await assert.rejects(revokedClient.requestDesktopSession(offer, true, randomUUID()), {
+          code: "desktop_unavailable",
+        });
+        assert.equal(inputWorker(), undefined);
+        console.log("PASS missing lock monitor");
+      }
     }
   } catch (error) {
     console.error(error);
@@ -278,6 +367,7 @@ app.whenReady().then(async () => {
     clearTimeout(timeout);
     close?.();
     await client?.close();
+    await revokedClient?.close();
     hub?.stop();
     await account?.shutdown();
     await cleanupHost?.();

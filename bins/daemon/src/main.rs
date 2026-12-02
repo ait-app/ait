@@ -20,6 +20,17 @@ use tokio_tungstenite as _;
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--desktop-lock-monitor")
+    {
+        return if desktop_input::lock::monitor().await.is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if std::env::args_os()
         .nth(1)

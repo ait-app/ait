@@ -12,6 +12,13 @@ import { type Socket } from "node:net";
 import { desktopIceServers } from "./ice.js";
 import { listenDesktopHost, type DesktopOffer } from "./host-socket.js";
 import { screenArea, startInputWorker, type ScreenArea } from "./input-worker.js";
+import {
+  displayForCapture,
+  displayForSource,
+  sourceDisplayId,
+  type CaptureFrame,
+} from "./monitor.js";
+import { watchLinuxSession } from "./session-lock.js";
 
 function wayland(): boolean {
   return (
@@ -24,6 +31,7 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
   const partition = session.fromPartition("ait-remote-desktop-host", { cache: false });
   const win = new BrowserWindow({
     title: "Ait · Remote desktop",
+    show: false,
     width: 480,
     height: 265,
     resizable: false,
@@ -51,12 +59,14 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
   let usedPicker = false;
   let bounds: ScreenArea | undefined;
   let worker: ReturnType<typeof startInputWorker> | undefined;
+  let stopWatching: (() => void) | undefined;
   let result: "reject" | "unavailable" = "unavailable";
   const deadline = setTimeout(stop, 70_000);
   function stop() {
     if (stopped) return;
     stopped = true;
     clearTimeout(deadline);
+    stopWatching?.();
     worker?.stop();
     partition.setDisplayMediaRequestHandler(null);
     partition.setPermissionRequestHandler(null);
@@ -146,21 +156,33 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
       }
       const displays = screen.getAllDisplays();
       const primary = screen.getPrimaryDisplay();
-      const source =
-        sources.find((item) => item.display_id === String(primary.id)) ??
+      let source =
+        sources.find((item) => sourceDisplayId(item, process.platform) === String(primary.id)) ??
         (sources.length === 1 ? sources[0] : undefined);
+      if (!source && sources.length > 1 && sources.every((item) => item.id.startsWith("screen:"))) {
+        const zh = app.getLocale().startsWith("zh");
+        const cancel = sources.length;
+        const choice = await dialog.showMessageBox(win, {
+          message: zh ? "选择要共享的屏幕" : "Choose the screen to share",
+          buttons: [...sources.map((item) => item.name), zh ? "取消" : "Cancel"],
+          defaultId: cancel,
+          cancelId: cancel,
+          noLink: true,
+        });
+        if (!stopped) source = sources[choice.response];
+      }
       if (!source || !source.id.startsWith("screen:")) {
         callback({});
         return;
       }
-      const display =
-        displays.find((item) => String(item.id) === source.display_id) ??
-        (displays.length === 1 ? displays[0] : undefined);
+      const display = displayForSource(source, sources.length, displays, process.platform);
       if (request.control && !display) {
         callback({});
         return;
       }
-      if (display) bounds = screenArea(display, process.platform === "linux" && !wayland());
+      if (display && display !== "needs-frame") {
+        bounds = screenArea(display, process.platform === "linux" && !wayland());
+      }
       granted = true;
       callback({ video: source });
     } catch {
@@ -172,9 +194,17 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
     sessionId: request.sessionId,
     iceServers: desktopIceServers(process.env, request.iceServers),
   }));
-  contents.ipc.handleOnce("desktop-share:captured", async () => {
+  contents.ipc.handleOnce(
+    "desktop-share:needs-display-frame",
+    () => granted && request.control && !bounds,
+  );
+  contents.ipc.handleOnce("desktop-share:captured", async (_event, frame?: CaptureFrame) => {
     if (!granted || stopped) throw new Error("Screen sharing has ended");
     if (request.control) {
+      if (!bounds) {
+        const display = displayForCapture(screen.getAllDisplays(), frame);
+        if (display) bounds = screenArea(display, process.platform === "linux" && !wayland());
+      }
       if (!bounds) throw new Error("Unknown display");
       worker = startInputWorker(binary, bounds, () => {
         if (answered) stop();
@@ -208,9 +238,17 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
     stop();
   });
   contents.ipc.once("desktop-share:failure", permissionFailure);
-  void win
-    .loadFile(path.resolve(__dirname, "../../../assets/remote-desktop/share.html"))
-    .catch(stop);
+  function showApproval() {
+    if (stopped) return;
+    void win
+      .loadFile(path.resolve(__dirname, "../../../assets/remote-desktop/share.html"))
+      .then(() => {
+        if (!stopped) win.show();
+      })
+      .catch(stop);
+  }
+  if (process.platform === "linux") stopWatching = watchLinuxSession(binary, showApproval, stop);
+  else showApproval();
   return stop;
 }
 

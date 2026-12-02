@@ -949,12 +949,14 @@ dependencies = [
  "anyhow",
  "ashpd",
  "core-graphics",
+ "futures-util",
  "keycode",
  "macos-accessibility-client",
  "serde",
  "serde_json",
  "tokio",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

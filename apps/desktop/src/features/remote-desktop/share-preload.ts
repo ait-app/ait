@@ -1,11 +1,43 @@
 // This sandboxed preload runs only in the bundled, script-free consent window.
 // Never expose Electron IPC to the page or to a browser guest.
 import { ipcRenderer } from "electron";
+import type { CaptureFrame } from "./monitor.js";
 
 interface Details {
   sessionId: string;
   control: boolean;
   iceServers: RTCIceServer[];
+}
+
+async function captureFrame(stream: MediaStream, track: MediaStreamTrack): Promise<CaptureFrame> {
+  const constraints = { frameRate: { max: 30 }, resizeMode: { exact: "none" } };
+  await track.applyConstraints(constraints);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.srcObject = stream;
+  try {
+    const frame = new Promise<VideoFrameCallbackMetadata>((resolve) => {
+      video.requestVideoFrameCallback((_time, metadata) => resolve(metadata));
+    });
+    await video.play();
+    const { width: frameWidth, height: frameHeight } = await frame;
+    const { displaySurface, resizeMode, width, height, screenPixelRatio } =
+      track.getSettings() as MediaTrackSettings & {
+        resizeMode?: string;
+        screenPixelRatio?: number;
+      };
+    // Chromium exposes the capture device's physical frame size as the maximum
+    // capability on platforms implementing captured surface resolution.
+    if (screenPixelRatio !== undefined) {
+      const caps = track.getCapabilities();
+      if (caps.width?.max !== width || caps.height?.max !== height)
+        throw new Error("Scaled capture");
+    }
+    return { displaySurface, resizeMode, width, height, frameWidth, frameHeight };
+  } finally {
+    video.pause();
+    video.srcObject = null;
+  }
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
@@ -77,7 +109,11 @@ window.addEventListener("DOMContentLoaded", async () => {
           ipcRenderer.send("desktop-share:input", data);
         };
       };
-      const { offer } = await ipcRenderer.invoke("desktop-share:captured");
+      const frame =
+        details.control && (await ipcRenderer.invoke("desktop-share:needs-display-frame"))
+          ? await captureFrame(stream, track)
+          : undefined;
+      const { offer } = await ipcRenderer.invoke("desktop-share:captured", frame);
       await pc.setRemoteDescription({ type: "offer", sdp: offer });
       pc.addTrack(track, stream);
       // Gather candidates before sending the single SDP answer over Ait's authenticated connection.

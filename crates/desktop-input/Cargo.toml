@@ -15,7 +15,10 @@ tokio = { workspace = true, features = ["io-std"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 # Linux native, user-session-only desktop input APIs.
 ashpd = { version = "0.13.13", features = ["remote_desktop", "screencast"] }
+futures-util.workspace = true
 x11rb = { version = "0.13.2", features = ["xtest"] }
+# Observe the current graphical login session on the system bus.
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.24.0", features = ["highsierra"] }

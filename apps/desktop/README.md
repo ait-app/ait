@@ -111,7 +111,25 @@ See [the implementation report](../../docs/archive/reports/clients/desktop-serve
 
 Open **Settings → Hosts → Connections → Remote desktop** for an owned macOS or Linux host. The user at the host approves each view or control request. See [permissions and account TURN setup](../../docs/operations/remote-desktop.md).
 
-For Linux end-to-end testing, build the SDK, Electron main and the daemon. Set `AIT_TEST_XVFB_DISPLAY` to a disposable Xvfb display and run `electron e2e/remote-desktop.e2e.mjs` from this directory. To test Hub discovery and TURN issuance, set `AIT_TEST_DESKTOP_ACCOUNT_CENTER` to an isolated loopback center with machine enrollment and a test TURN server enabled. Pass its disposable account access token on stdin and set `AIT_TEST_DESKTOP_TURN=1` to verify media selects a relay. Set it to `tls` to verify TURN over TLS specifically.
+For the Linux end-to-end test, build the SDK, Electron main and daemon. Install Xvfb,
+`xvfb-run`, `xauth`, `dbus-daemon`, `gdbus` and Python 3 with the `dbus` and `gi` modules.
+Run from this directory with Electron on `PATH`.
+
+```sh
+xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' sh -c '
+  export AIT_TEST_XVFB_DISPLAY="$DISPLAY"
+  unset WAYLAND_DISPLAY
+  exec python3 e2e/remote-desktop-logind.py electron --ozone-platform=x11 e2e/remote-desktop.e2e.mjs
+'
+```
+
+The fixture starts a private D-Bus and a test logind session. It exercises view and control,
+locks the session during approval and active control, then checks that a new request needs
+fresh consent after unlocking. It also verifies that the host declines requests when logind is
+unavailable. To test Hub discovery and TURN issuance, set
+`AIT_TEST_DESKTOP_ACCOUNT_CENTER` to an isolated loopback center with machine enrollment and
+a test TURN server enabled. Pass its disposable account access token on stdin and set
+`AIT_TEST_DESKTOP_TURN=1` to verify media selects a relay. Set it to `tls` to verify TURN over TLS.
 
 ### Remote Workspace browser
 
