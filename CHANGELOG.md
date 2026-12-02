@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.4 - 2026-12-03
 
 - A question Antigravity asks with its `ask_question` tool now opens the same question card as
   Claude Code and Codex instead of arriving as chat text: pick one or several of AGY's options
