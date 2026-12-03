@@ -9,6 +9,8 @@ paths:
 
 # ADR-047：移除 Plugin 接口并独立实现 Schedule 与 Browser
 
+- 后续修订：[ADR-335](adr-335-agent-browser-tools.md) 规定 Agent 的浏览器工具名称、工作区边界及多窗口选择。
+
 - 延续：ADR-037、ADR-044、ADR-045；遵循 ADR-001 v4
 - 用户范围：删除 Plugin；补齐 Schedule 和 Browser，独立于旧 daemon/Ait 能力
 

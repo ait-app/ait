@@ -373,6 +373,7 @@ const TOOLS = {
   },
 
   // Browser
+  browser_list_hosts: browser("List browser windows"),
   browser_list_tabs: browser("List browser tabs"),
   browser_new_tab: browser("Open browser tab", field("url")),
   browser_close_tab: browser("Close browser tab", field("browserId")),

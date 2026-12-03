@@ -485,6 +485,7 @@ impl Scoped {
             "instance".to_owned(),
             TOKEN.into(),
             Services {
+                browser: Some(::browser::broker::Broker::default()),
                 bot: Some(bots.clone()),
                 filesystem: Some(chunks::filesystem_service::service(&data)),
                 metadata: Some(metadata(&data, &registries, directory)),

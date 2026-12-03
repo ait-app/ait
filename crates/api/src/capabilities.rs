@@ -49,6 +49,9 @@ pub(super) fn features(services: &Services) -> Vec<String> {
         model::server::single::FEATURE.to_owned(),
         "client-message-chunks-v1".to_owned(),
     ];
+    if services.browser.is_some() {
+        features.push("workspace-browser-tools-v1".to_owned());
+    }
     if services.bot.is_some() {
         features.push("workspace-bots-v2".to_owned());
         features.push("github-app-slug-discovery-v1".to_owned());

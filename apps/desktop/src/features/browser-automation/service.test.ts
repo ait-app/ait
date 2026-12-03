@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { resolve as resolvePath } from "node:path";
 
 import { describe, expect, test, vi } from "vitest";
@@ -1855,13 +1858,13 @@ describe("executeAutomationCommand", () => {
         ref: "@e1",
       },
     ];
-    const workspaceRoot = resolvePath("/workspace/project");
+    const workspaceRoot = fileURLToPath(new URL(".", import.meta.url));
 
     await browser.snapshot();
     const result = await browser.execute(
       {
         command: "upload",
-        args: { browserId: BROWSER_A, ref: "@e1", filePaths: ["uploads/a.txt"] },
+        args: { browserId: BROWSER_A, ref: "@e1", filePaths: ["service.test.ts"] },
       },
       { cwd: workspaceRoot },
     );
@@ -1873,7 +1876,7 @@ describe("executeAutomationCommand", () => {
         command: "upload",
         browserId: BROWSER_A,
         ref: "@e1",
-        filePaths: [resolvePath(workspaceRoot, "uploads/a.txt")],
+        filePaths: [resolvePath(workspaceRoot, "service.test.ts")],
       },
     });
     expect(browser.tab.debugCommands).toEqual([
@@ -1888,7 +1891,7 @@ describe("executeAutomationCommand", () => {
       { command: "DOM.describeNode", params: { objectId: "object-1" } },
       {
         command: "DOM.setFileInputFiles",
-        params: { backendNodeId: 2, files: [resolvePath(workspaceRoot, "uploads/a.txt")] },
+        params: { backendNodeId: 2, files: [resolvePath(workspaceRoot, "service.test.ts")] },
       },
     ]);
   });
@@ -1934,6 +1937,36 @@ describe("executeAutomationCommand", () => {
       },
       { command: "DOM.describeNode", params: { objectId: "object-1" } },
     ]);
+  });
+
+  test("upload rejects a workspace directory link to an external file", async () => {
+    const root = await mkdtemp(resolvePath(tmpdir(), "ait-upload-"));
+    try {
+      const workspace = resolvePath(root, "workspace");
+      const external = resolvePath(root, "outside");
+      await mkdir(workspace);
+      await mkdir(external);
+      await writeFile(resolvePath(external, "file.txt"), "outside");
+      await symlink(external, resolvePath(workspace, "linked"), "junction");
+      const browser = new BrowserAutomationHarness();
+      browser.tab.snapshotNodes = [
+        { role: "textbox", tagName: "input", name: "Upload", ref: "@e1" },
+      ];
+      await browser.snapshot();
+      const result = await browser.execute(
+        {
+          command: "upload",
+          args: { browserId: BROWSER_A, ref: "@e1", filePaths: ["linked/file.txt"] },
+        },
+        { cwd: workspace },
+      );
+      expect(result).toMatchObject({ ok: false, error: { code: "browser_unsupported" } });
+      expect(browser.tab.debugCommands.map((entry) => entry.command)).not.toContain(
+        "DOM.setFileInputFiles",
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   test("upload reports missing cwd before setting files on the file input", async () => {

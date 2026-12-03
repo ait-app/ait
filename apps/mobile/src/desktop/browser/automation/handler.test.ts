@@ -511,6 +511,31 @@ describe("mountBrowserAutomationHandler", () => {
     });
   });
 
+  test("a second Host with the same workspace ID cannot list or operate the first Host's tab", async () => {
+    const owner = new BrowserAutomationHandlerHarness();
+    owner.mount({ serverId: "first" });
+    owner.receive(browserNewTabRequest());
+    await flushAsyncWork();
+    const { browserId } = newTabResultFrom(owner.client.payloadAt(0));
+    const foreign = new BrowserAutomationHandlerHarness();
+    foreign.mount({ serverId: "second" });
+    foreign.browser.response = currentListTabsPayload();
+    foreign.receive({ ...browserAutomationRequest(), workspaceId: "wks_workspace_a" });
+    await flushAsyncWork();
+    expect(foreign.client.payloadAt(0)).toMatchObject({ ok: true, result: { tabs: [] } });
+    foreign.receive({
+      ...browserAutomationRequest(),
+      workspaceId: "wks_workspace_a",
+      command: { command: "snapshot", args: { browserId } },
+    });
+    await flushAsyncWork();
+    expect(foreign.client.payloadAt(1)).toMatchObject({
+      ok: false,
+      error: { code: "browser_tab_not_found" },
+    });
+    expect(foreign.browser.executedRequests).toHaveLength(1);
+  });
+
   test("non-new-tab requests send the desktop bridge response", async () => {
     const browser = new BrowserAutomationHandlerHarness();
     browser.browser.response = {

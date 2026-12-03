@@ -34,6 +34,9 @@ pub(crate) const COMMANDS: &[&str] = &[
 pub(crate) struct Register {
     /// Client implementation kind, used for diagnostics only.
     pub(crate) host_kind: String,
+    /// Enforces originating Host and workspace identity and confines uploads to local files.
+    #[serde(default)]
+    pub(crate) workspace_scoped: bool,
     /// Commands implemented by this host.
     pub(crate) supported_commands: Vec<String>,
 }

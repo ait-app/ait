@@ -129,7 +129,7 @@ impl Tool {
             "name":self.name,"title":self.title,"description":description,
             "inputSchema":self.schema(scope),
             "annotations":{"title":self.title,"readOnlyHint":self.read_only,
-                "destructiveHint":self.destructive,"openWorldHint":false}
+                "destructiveHint":self.destructive,"openWorldHint":self.name.starts_with("browser_")}
         })
     }
 
@@ -198,8 +198,12 @@ pub(super) fn resolve(name: &str) -> Option<(&'static Tool, Option<&'static Alia
 pub(super) fn granted<'a>(
     state: &'a Shared,
     scope: Option<&'a Scope>,
+    browser_enabled: bool,
 ) -> impl Iterator<Item = &'static Tool> + 'a {
     installed(state).filter(move |tool| {
+        if !browser_enabled && tool.name.starts_with("browser_") {
+            return false;
+        }
         scope.map_or_else(
             || {
                 !matches!(
