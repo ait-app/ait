@@ -5,6 +5,7 @@ use tokio::sync::watch;
 use super::{AgentExecution, Duration, ErrorCode, Value, json};
 use crate::protocol::agent_execution::WaitRequest;
 use crate::rpc::agent_execution::{ExecutionState, only};
+use crate::service::agent_execution::waiters::Registration;
 
 /// What the blocking registry read decided before any waiting.
 enum Observation {
@@ -93,9 +94,16 @@ impl AgentExecution {
     }
 }
 
-/// Resolve the target and, for a waiter that can be woken, answer without blocking.
+/// Resolve the wait's target and, for a waiter that can be woken, decide without blocking.
+///
+/// A waiter is registered on a target whose turn runs or waits for approval and is answered
+/// `waiting` at once; a stopped target is answered with its snapshot. A target that is only
+/// marked busy, by an admission fence or a closing turn, is left to the blocking path.
+///
 /// # Errors
-/// Returns `InvalidMessage` when the waiter is the target, resolution and registry errors.
+///
+/// Returns `InvalidMessage` when the waiter is the target itself, and resolution, observation
+/// or registry errors.
 fn observe(state: &ExecutionState, request: &WaitRequest) -> Result<Observation, ErrorCode> {
     let id = state.resolve(&request.agent_id)?;
     state
@@ -111,9 +119,9 @@ fn observe(state: &ExecutionState, request: &WaitRequest) -> Result<Observation,
     let Some(waiter) = waiter else {
         return Ok(Observation::Watch(observed));
     };
-    let current = observed.borrow().clone();
-    if mid_turn(&current) {
-        if !state.add_waiter(&id, waiter)? {
+    if mid_turn(&observed.borrow()) {
+        let registration = state.add_waiter(&id, waiter)?;
+        if !registration.registered() {
             // Full waiters leave nobody to wake this caller, so it keeps blocking.
             return Ok(Observation::Watch(observed));
         }
@@ -126,8 +134,15 @@ fn observe(state: &ExecutionState, request: &WaitRequest) -> Result<Observation,
             result["error"] = Value::Null;
             return Ok(Observation::Settled(result));
         }
-        // The turn ended while registering: answer with its outcome instead.
-        state.release_waiter(&id, waiter)?;
+        // The turn ended while registering: answer with its outcome instead. A registration
+        // that an earlier call made belongs to that call's notification.
+        if registration == Registration::Added {
+            state.release_waiter(&id, waiter)?;
+        }
+    }
+    if running(&observed.borrow()) {
+        // Busy without a turn in progress: block until the fence or the closing turn settles.
+        return Ok(Observation::Watch(observed));
     }
     let retain_text = observed.borrow()["live"] == true;
     let mut result = finish(observed.borrow().clone(), retain_text);
@@ -135,15 +150,16 @@ fn observe(state: &ExecutionState, request: &WaitRequest) -> Result<Observation,
     Ok(Observation::Settled(result))
 }
 
-/// Whether the observed target still has a turn in progress.
+/// Whether the observed target has not settled: a turn runs, or it is marked busy.
 fn running(result: &Value) -> bool {
     result["status"] == "running" || result["busy"] == true
 }
 
-/// Whether the observed target's turn has not ended: it runs or waits for approval. A blocking
+/// Whether the observed target's turn is in progress by its status: it runs or waits for
+/// approval. `busy` alone is not a turn: an admission fence sets it on an idle Agent. A blocking
 /// wait still answers `permission`, so only a registered waiter treats approval as mid-turn.
 fn mid_turn(result: &Value) -> bool {
-    running(result) || result["status"] == "permission"
+    result["status"] == "running" || result["status"] == "permission"
 }
 
 fn finish(mut result: Value, retain_text: bool) -> Value {

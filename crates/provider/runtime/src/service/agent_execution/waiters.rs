@@ -15,6 +15,24 @@ use crate::service::agent_manager::attention::turned_off;
 /// Daemon configuration field that turns waiter notifications off; absent means on.
 const SETTING: &str = "agentWaitNotifications";
 
+/// What registering a waiter on a target did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Registration {
+    /// Not registered: the waiter cannot be woken, the target is gone or its waiters are full.
+    Refused,
+    /// An earlier call had already registered the waiter.
+    Earlier,
+    /// This call registered the waiter.
+    Added,
+}
+
+impl Registration {
+    /// Whether the waiter is registered after the call.
+    pub(crate) const fn registered(self) -> bool {
+        !matches!(self, Self::Refused)
+    }
+}
+
 /// Whether `waiter` can be woken when Agent `target` ends its turn.
 ///
 /// # Arguments
@@ -67,35 +85,54 @@ impl ExecutionState {
     ///
     /// # Returns
     ///
-    /// Whether `waiter` is registered: `false` when it cannot be woken, the target is gone or
-    /// its waiters are full.
+    /// What the call did; [`Registration::Refused`] when `waiter` cannot be woken, the target
+    /// is gone or its waiters are full.
     ///
     /// # Errors
     ///
     /// Returns `AgentIo` when the registry cannot be read or written.
-    pub(crate) fn register_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
-        Ok(self.notifiable_waiter(waiter, target)? && self.add_waiter(target, waiter)?)
+    pub(crate) fn register_waiter(
+        &self,
+        target: &str,
+        waiter: &str,
+    ) -> Result<Registration, ErrorCode> {
+        if !self.notifiable_waiter(waiter, target)? {
+            return Ok(Registration::Refused);
+        }
+        self.add_waiter(target, waiter)
     }
 
     /// Add `waiter`, already known to be notifiable, to the waiters of Agent `target`.
     ///
     /// # Returns
     ///
-    /// Whether `waiter` is registered: `false` when the target is gone or its waiters are full.
+    /// What the call did, decided inside the same registry update that writes the label;
+    /// [`Registration::Refused`] when the target is gone or its waiters are full.
     ///
     /// # Errors
     ///
     /// Returns `AgentIo` when the registry cannot be written.
-    pub(crate) fn add_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+    pub(crate) fn add_waiter(&self, target: &str, waiter: &str) -> Result<Registration, ErrorCode> {
+        let outcome = Cell::new(Registration::Refused);
         let updated = self
             .registry
             .update(target, &|record| {
                 let mut next = record.clone();
-                labels::add_waiter(&mut next.labels, waiter);
+                outcome.set(if registered(record, waiter) {
+                    Registration::Earlier
+                } else if labels::add_waiter(&mut next.labels, waiter) {
+                    Registration::Added
+                } else {
+                    Registration::Refused
+                });
                 next
             })
             .map_err(|_| ErrorCode::AgentIo)?;
-        Ok(updated.is_some_and(|record| registered(&record, waiter)))
+        Ok(if updated.is_some() {
+            outcome.get()
+        } else {
+            Registration::Refused
+        })
     }
 
     /// Remove `waiter` from the waiters of Agent `target`.

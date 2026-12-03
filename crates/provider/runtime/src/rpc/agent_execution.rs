@@ -29,6 +29,7 @@ use crate::protocol::agent_execution::{
 use crate::protocol::agent_lifecycle::AgentIdRequest;
 use crate::rpc::ErrorCode;
 use crate::service::agent_execution::operation::Operation;
+use crate::service::agent_execution::waiters::Registration;
 use crate::service::agent_manager::ownership::RUNTIME_OVERLAY_FIELDS;
 use crate::service::agent_manager::{AgentManager, AgentManagerError, AgentRegistration};
 use crate::service::agent_runtime::{AgentRuntimeDirectory, PARENT_AGENT_ID_LABEL};
@@ -490,6 +491,8 @@ impl ExecutionState {
                 return Err(ErrorCode::AgentNotFound);
             }
             let mut replayed = json!({"agentId":admission.snapshot.agent_id,"agent":admission.snapshot.agent,"error":admission.snapshot.error,"creation":admission.snapshot});
+            // A replay reports the caller's registration as it is now, which is `false` once
+            // the daemon has delivered the notice and released it.
             if request.notify_caller.is_some() {
                 replayed["notifies"] = json!(match (
                     &admission.snapshot.agent_id,
@@ -899,20 +902,22 @@ impl ExecutionState {
         // A registration that an earlier call made survives this input's rejection.
         let registration = waiter
             .as_deref()
-            .map(|waiter| {
-                let earlier = self.is_waiting(&id, waiter)?;
-                Ok::<_, ErrorCode>((earlier, self.register_waiter(&id, waiter)?))
-            })
+            .map(|waiter| self.register_waiter(&id, waiter))
             .transpose()?;
         let prompt = request.into_prompt();
         let result = self.manager.deliver(&id, &prompt, behavior).await;
         let accepted = result.is_ok();
         let mut response = json!({"agentId":id,"accepted":accepted,"error":result.err().map(model::ErrorCode::message)});
-        if let (Some(waiter), Some((earlier, registered))) = (&waiter, registration) {
-            if registered && !accepted && !earlier {
-                self.release_waiter(&id, waiter)?;
-            }
-            response["notifies"] = json!(registered && (accepted || earlier));
+        if let (Some(waiter), Some(registration)) = (&waiter, registration) {
+            let notifies = match registration {
+                Registration::Added if !accepted => {
+                    self.release_waiter(&id, waiter)?;
+                    false
+                }
+                Registration::Added | Registration::Earlier => true,
+                Registration::Refused => false,
+            };
+            response["notifies"] = json!(notifies);
         }
         Ok(response)
     }

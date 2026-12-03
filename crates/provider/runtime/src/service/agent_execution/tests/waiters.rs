@@ -203,6 +203,63 @@ async fn wait_registers_on_a_target_that_waits_for_approval() {
 }
 
 #[tokio::test]
+async fn an_admission_fence_on_an_idle_target_keeps_the_waiter_blocking() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    let idle = execution
+        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .await
+        .unwrap();
+    assert_eq!(idle["status"], "idle");
+    // A lane admitting a request for an Agent it owns marks it busy without starting a turn.
+    execution
+        .0
+        .template
+        .lock()
+        .unwrap()
+        .owners
+        .pending(std::slice::from_ref(&target))
+        .unwrap();
+    let waited = execution
+        .execute(
+            "agent.finish.wait.request",
+            json!({"agentId":target,"waiterAgentId":caller,"timeoutMs":1}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(waited["status"], "timeout", "{waited}");
+    assert_eq!(waited["notifies"], false);
+    assert!(registered(&registry, &target).is_empty());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn release_waiter_removes_a_registration_once() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    let sent = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"hang","waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sent["notifies"], true);
+    assert_eq!(execution.release_waiter(&target, &caller).await, Ok(true));
+    assert_eq!(execution.release_waiter(&target, &caller).await, Ok(false));
+    assert!(registered(&registry, &target).is_empty());
+    assert_eq!(
+        execution.release_waiter("missing-agent", &caller).await,
+        Ok(false)
+    );
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn wait_returns_the_snapshot_when_the_target_is_idle() {
     let fixture = Fixture::new();
     let (execution, registry) = worker(&fixture);
