@@ -7,7 +7,6 @@ export const composer = {
   },
   promptSuggestion: {
     use: "제안 사용",
-    tabHint: "Tab으로 제안 사용",
   },
   input: {
     accessibilityLabel: "에이전트에게 메시지...",

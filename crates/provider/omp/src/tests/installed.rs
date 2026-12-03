@@ -334,7 +334,7 @@ struct Installed {
     _server: tokio_util::task::AbortOnDropHandle<()>,
 }
 
-/// OMP 18.18.8's `ask` takes one HTML form: a radio group and an optional checkbox group.
+/// OMP's `ask` takes one HTML form: a radio group and an optional checkbox group.
 const ASK_FORM: &str = "<form><fieldset><legend>Which database?</legend>\
     <label><input type=\"radio\" name=\"db\" value=\"A,B\"> A,B</label>\
     <label><input type=\"radio\" name=\"db\" value=\"C\"> C</label></fieldset>\
@@ -344,7 +344,7 @@ const ASK_FORM: &str = "<form><fieldset><legend>Which database?</legend>\
     </fieldset></form>";
 
 #[tokio::test]
-#[ignore = "requires official AIT_TEST_OMP_BIN; answers native ask using a local mock model"]
+#[ignore = "requires official AIT_TEST_OMP_BIN 19.1+; answers native ask using a local mock model"]
 async fn installed_omp_structured_ask_reaches_the_host_and_returns_answers_to_the_model() {
     let fixture = installed_with_plugins().await;
     let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();
@@ -353,41 +353,38 @@ async fn installed_omp_structured_ask_reaches_the_host_and_returns_answers_to_th
         .await
         .unwrap();
 
-    // OMP asks one field at a time; each choice field is one card.
-    let mut answered = Vec::new();
-    for (title, multi, answer) in [
-        ("Which database?", false, json!("A,B")),
-        (
-            "Which features?",
-            true,
-            json!(["Auth", "Search", "Custom feature"]),
-        ),
-    ] {
-        let request = loop {
-            let event = next(session.as_mut()).await.unwrap();
-            if let AgentTurnEvent::PermissionRequested(request) = event {
-                break request;
-            }
-            assert!(
-                !matches!(event, AgentTurnEvent::Failed | AgentTurnEvent::Completed(_)),
-                "native ask ended without a question: {event:?}"
-            );
-        };
-        let question = &request["input"]["questions"][0];
-        assert_eq!(request["kind"], "question");
+    // OMP 19.1+ sends the whole form as one request; every field is a question of one card.
+    let request = loop {
+        let event = next(session.as_mut()).await.unwrap();
+        if let AgentTurnEvent::PermissionRequested(request) = event {
+            break request;
+        }
+        assert!(
+            !matches!(event, AgentTurnEvent::Failed | AgentTurnEvent::Completed(_)),
+            "native ask ended without a question: {event:?}"
+        );
+    };
+    assert_eq!(request["kind"], "question");
+    assert_eq!(request["metadata"]["extensionUiMethod"], "form");
+    let questions = request["input"]["questions"].as_array().unwrap();
+    for (question, (title, multi)) in questions
+        .iter()
+        .zip([("Which database?", false), ("Which features?", true)])
+    {
         assert_eq!(question["question"], title);
         assert_eq!(question["multiSelect"], multi);
         assert_eq!(question["allowOther"], true);
-        assert_eq!(session.pending_permissions(), vec![request.clone()]);
-        session
-            .respond_permission(
-                request["id"].as_str().unwrap(),
-                &json!({"behavior":"allow","updatedInput":{"answers":{"value":answer}}}),
-            )
-            .await
-            .unwrap();
-        answered.push(request);
     }
+    assert_eq!(questions.len(), 2);
+    assert_eq!(session.pending_permissions(), vec![request.clone()]);
+    session
+        .respond_permission(
+            request["id"].as_str().unwrap(),
+            &json!({"behavior":"allow","updatedInput":{"answers":{
+                "db":["A,B"],"features":["Auth","Search","Custom feature"]}}}),
+        )
+        .await
+        .unwrap();
 
     let events = complete(session.as_mut()).await;
     assert_eq!(session.pending_permissions(), Vec::<Value>::new());

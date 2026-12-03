@@ -22,8 +22,8 @@ Linux 和 Windows 使用 GitHub 更新源；Windows 对应 `latest.yml` / `beta.
 见 [ADR-165](../decisions/clients/adr-165-macos-ait-server-updates.md)。
 
 GitHub Release 仍需上传 builder 生成的 DMG、ZIP、对应 blockmap 和更新 YAML；
-工作流的 `cos-beta` job 核对 `SHA256SUMS`，将相同文件上传至 COS 的 `v{version}/`，
-验证可读后最后更新 `latest-macos.json` 的 `channels.beta`，见
+[cos-upload.yml](../../.github/workflows/cos-upload.yml) 工作流核对 `SHA256SUMS`，将相同文件上传至
+COS 的 `v{version}/`，验证可读后最后更新 `latest-macos.json` 的 `channels.beta`，见
 [COS 镜像与 beta 通道](#cos-镜像与-beta-通道)。清单中保留完整 UpdateInfo 元数据，只在发布时
 把 `files[].url` 及兼容字段 `path` 转为 `files/v{version}/{filename}`。
 旧版本 ZIP 与 blockmap 也需保留，以支持差分更新。稳定通道 `channels.latest` 和手动下载入口
@@ -335,19 +335,31 @@ Windows 使用独立工作流，不构建 daemon。Linux/macOS 流程为：
 
 ### COS 镜像与 beta 通道
 
-稳定标签的最后一个 job `cos-beta` 在 Release job 成功、`android-apk` 结束后运行
-（[ADR-332](../decisions/clients/adr-332-cos-beta-in-release-workflow.md)）。它从本次 Release
-下载 DMG、ZIP、两份 blockmap、两个独立 daemon 归档和已附带的 Android APK，按 `SHA256SUMS`
-校验后上传到 COS 的 `v{version}/`，逐个验证匿名下载，最后把 `latest-macos.json` 的
-`channels.beta` 指向本版。预发布标签跳过；稳定通道与手动下载入口不变。
+COS 分发由独立工作流 [Upload Release to COS](../../.github/workflows/cos-upload.yml) 完成
+（[ADR-332](../decisions/clients/adr-332-cos-beta-in-release-workflow.md)、
+[ADR-334](../decisions/clients/adr-334-cos-upload-workflow.md)）。稳定标签的 `release.yml` 在 Release job
+成功、`android-apk` 结束后，由最后一个 job `cos-upload` 用同一 ref 启动它；发布运行不等待上传结束，
+启动失败也不改变发布运行的结论。预发布标签不启动。
+
+上传运行从该标签的 Release 下载 DMG、ZIP、两份 blockmap、两个独立 daemon 归档和已附带的
+Android APK，按 `SHA256SUMS` 校验后上传到 COS 的 `v{version}/`，逐个验证匿名下载，最后把
+`latest-macos.json` 的 `channels.beta` 指向本版。稳定通道与手动下载入口不变。
 
 需要 GitHub Secrets `COS_SECRET_ID` 和 `COS_SECRET_KEY`，对应只能上传版本目录、读写
-`latest-macos.json` 的 CAM 子用户密钥。该 job 失败不改变整次运行的结论，需要主动查看：
+`latest-macos.json` 的 CAM 子用户密钥。分发结果在上传运行里，运行名为 `Upload vX.Y.Z to COS`，
+失败时该运行失败：
 
-- 密钥缺失、网络或权限故障：修复后只重跑 `cos-beta`，已上传且内容一致的对象会被复用；
-  也可以用 ait-realease 的 `run` 补做同一分发。
+- 密钥缺失、网络或权限故障：修复后重跑失败的上传运行，或对已有 Release 重新启动一次。
+  已上传且内容一致的对象会被复用，不会重建桌面或再次提交移动端。
+
+  ```bash
+  gh workflow run cos-upload.yml --ref main -f tag=vX.Y.Z
+  ```
+
+  `--ref` 决定所用的工作流文件和 `cos-release.mjs`，修复尚在 PR 分支时可以指定该分支。
+
 - `COS already holds a different …`：COS 上已有同名但内容不同的文件，通常来自同版本重建。
-  版本目录不可覆盖，job 保留原对象；按 ait-realease 的重建流程处理。
+  版本目录不可覆盖，上传运行保留原对象；按 ait-realease 的重建流程处理。
 - `already points at the newer …`：beta 通道已指向更新的版本，本版文件仍会镜像，指针不回退。
 
 beta 指针更新时 Release 通常还是草稿，境外 beta 用户的下载会跳转到尚未公开的 GitHub 附件。
@@ -383,7 +395,7 @@ Release Note 由 `.github/release.yml` 根据合并 PR 分组生成。
 
 手动重跑：Actions → Release Ait → Run workflow，输入已存在的标签。工作流不会创建标签。
 重跑会构建桌面，稳定标签还会再次提交 Google Play 内部测试并启动新的 iOS 内部测试构建；Release job 验证并保留已有的 Android APK，草稿状态下新的 APK 会替换它。
-重跑生成的安装包字节不同，`cos-beta` 不会用它们替换 COS 上已有的同版本文件。
+重跑生成的安装包字节不同，随后启动的 COS 上传不会用它们替换 COS 上已有的同版本文件。
 已有 Release 保留说明，覆盖同名资产；不要移动已经公开使用的标签。
 
 默认应用源码从输入的发布标签检出；资产收集、校验和相关测试从工作流自身的提交检出到

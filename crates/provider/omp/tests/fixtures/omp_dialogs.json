@@ -555,5 +555,117 @@
         }
       ]
     }
+  },
+  {
+    "name": "ask form",
+    "native": {
+      "type": "extension_ui_request",
+      "id": "form-1",
+      "method": "form",
+      "html": "<form>\n<p>Set up the demo project.</p>\n<fieldset>\n<legend>Which colour do you prefer?</legend>\n<label><input type=\"radio\" name=\"colour\" value=\"red\" checked> Red</label>\n<label><input type=\"radio\" name=\"colour\" value=\"blue\"> Blue</label>\n</fieldset>\n<fieldset>\n<legend>Which features?</legend>\n<label><input type=\"checkbox\" name=\"features\" value=\"auth\" checked> Auth</label>\n<label><input type=\"checkbox\" name=\"features\" value=\"search\"> Search</label>\n</fieldset>\n<label>Project name <input name=\"project\" placeholder=\"demo\"></label>\n<input type=\"hidden\" name=\"flow\" value=\"setup\">\n</form>"
+    },
+    "request": {
+      "id": "form-1",
+      "provider": "omp",
+      "name": "ask",
+      "kind": "question",
+      "title": "Answer 3 questions",
+      "input": {
+        "questions": [
+          {
+            "answerKey": "colour",
+            "header": "Colour",
+            "question": "Which colour do you prefer?",
+            "description": "Set up the demo project.",
+            "options": [
+              {
+                "label": "Red",
+                "description": "Recommended"
+              },
+              {
+                "label": "Blue"
+              }
+            ],
+            "multiSelect": false,
+            "allowOther": true,
+            "answerFormat": "array",
+            "allowEmpty": true
+          },
+          {
+            "answerKey": "features",
+            "header": "Features",
+            "question": "Which features?",
+            "options": [
+              {
+                "label": "Auth",
+                "description": "Recommended"
+              },
+              {
+                "label": "Search"
+              }
+            ],
+            "multiSelect": true,
+            "allowOther": true,
+            "answerFormat": "array",
+            "allowEmpty": true
+          },
+          {
+            "answerKey": "project",
+            "header": "Project",
+            "question": "Project name",
+            "options": [],
+            "multiSelect": false,
+            "allowOther": false,
+            "answerFormat": "array",
+            "placeholder": "demo",
+            "allowEmpty": true
+          }
+        ]
+      },
+      "actions": [
+        {
+          "id": "allow",
+          "label": "Submit",
+          "behavior": "allow"
+        },
+        {
+          "id": "deny",
+          "label": "Cancel",
+          "behavior": "deny"
+        }
+      ],
+      "metadata": {
+        "extensionUiMethod": "form"
+      }
+    },
+    "response": {
+      "behavior": "allow",
+      "updatedInput": {
+        "answers": {
+          "colour": [
+            "Blue"
+          ],
+          "features": [
+            "Auth",
+            "Search"
+          ],
+          "project": [
+            "Ada"
+          ]
+        }
+      }
+    },
+    "nativeResponse": {
+      "type": "extension_ui_response",
+      "id": "form-1",
+      "data": {
+        "colour": "blue",
+        "features": [
+          "auth",
+          "search"
+        ],
+        "project": "Ada"
+      }
+    }
   }
 ]

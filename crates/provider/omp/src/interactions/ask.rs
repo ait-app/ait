@@ -2,7 +2,8 @@
 //! `select` offering `Other (type your own)` (a multi-choice field re-prompts `(n selected)`
 //! until `… Done selecting`), and typed text follows as an `input`. Ait shows each choice
 //! field as one question card and replays the answer through OMP's follow-up requests, as
-//! Paseo's `question-ui.ts` does.
+//! Paseo's `question-ui.ts` does. OMP 19.1+ sends the whole form as one `form` request instead,
+//! which [`super::form`] answers.
 
 use std::collections::VecDeque;
 

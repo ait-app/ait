@@ -7,7 +7,6 @@ export const composer = {
   },
   promptSuggestion: {
     use: "使用建议",
-    tabHint: "按 Tab 使用建议",
   },
   input: {
     accessibilityLabel: "给 Agent 发消息...",

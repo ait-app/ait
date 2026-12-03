@@ -13,6 +13,8 @@ paths:
 
 # ADR-332：Release 工作流镜像 COS 并更新 beta 通道
 
+- 后续修订：[ADR-334](adr-334-cos-upload-workflow.md) 把 `cos-beta` job 移到独立的 `cos-upload.yml` 工作流，由 `release.yml` 启动。
+
 ## 背景
 
 [ADR-165](adr-165-macos-ait-server-updates.md) 把 COS 镜像与 `latest-macos.json` 交给 ait-realease
