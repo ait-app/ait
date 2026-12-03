@@ -162,6 +162,9 @@ Workspace Bot 的隐藏会话，以及 Bot 通过 `agent_create` 启动的 Agent
 - `agent_create`、`agent_mode_set`、`agent_update`、`schedule_create`、`schedule_update` 的 Provider 与模式须在 Bot 的模式上限内；
   `schedule_update` 只能编辑带 `botScope` 的定时任务。
 - 任何调用者都不能写入 `ait.bot.` 前缀的标签，作用域调用者不能写入任何 `ait.` 前缀的标签。作用域调用者不能使用 `workspace_create`。
+- `ait.agent.` 与 `ait.schedule-` 前缀对所有 MCP 调用者保留，由 daemon 写入：`agent_create`、`agent_update` 写这两个前缀时，主机凭据调用者得到 `-32602`，作用域调用者与对端得到 `Forbidden`。
+  客户端 RPC 与主机凭据调用者输入中的旧 `paseo.` 写法（如 `paseo.parent-agent-id`）仍被接受并改写为新名；作用域调用者按改写后的名字判定，同样拒绝；对端照旧不能写任何 `paseo.` 前缀。
+  客户端仍收到 `paseo.parent-agent-id`，移除不早于 2027-03-01。
 - 没有非退役 Bot 时子树凭据降为只读观察。
 - 工单（[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)）：Bot 会话的每次 `agent_create` 打开一个工单，或以可选参数 `ticketId`
   （只在 Bot 会话看到的输入 schema 中，其他调用者传入时 `-32602`）加入已有工单；Agent 带 daemon 写入的标签 `ait.bot.ticket`，结果带 `ticketId`，
@@ -313,7 +316,7 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
 ### 远程父 Agent
 
 经 `agent_create` 在目标主机上创建的 Agent，带两个由目标主机 daemon 写入的标签：`ait.parent.server-id`（调用方主机的 `serverId`）与 `ait.parent.agent-id`（调用方 Agent）。
-它们不是 `paseo.parent-agent-id`：在目标主机上该 Agent 是顶层 Agent，提醒、未读、原生推送与自动归档都按顶层处理，不触发归档级联。
+它们不是 `ait.agent.parent-id`：在目标主机上该 Agent 是顶层 Agent，提醒、未读、原生推送与自动归档都按顶层处理，不触发归档级联。
 前缀 `ait.parent.` 对所有 MCP 调用者保留：主机凭据、Bot 作用域、对端与访客会话都不能写。
 客户端同时连着两台主机时，按 `(serverId, agentId)` 把它显示为调用方 Agent 的子 Agent；没有连着目标主机时不显示。
 
