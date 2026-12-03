@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
-use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
+use domain::agent_runtime::{AgentRuntimeStatus, PersistedAgentRuntimeRecord, labels};
 use model::storage::daemon_config::DaemonConfigStore;
 
 use super::{AgentExecution, ErrorCode};
@@ -31,6 +31,18 @@ impl Registration {
     pub(crate) const fn registered(self) -> bool {
         !matches!(self, Self::Refused)
     }
+}
+
+/// What delivering an input to a target did, as far as its waiters are concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    /// The input was refused.
+    Refused,
+    /// The input was accepted but neither runs nor waits as a turn: an out-of-band command,
+    /// or a replayed input whose turn already ended.
+    Settled,
+    /// The input runs, or waits to run, as a turn of the target.
+    Turn,
 }
 
 /// Whether `waiter` can be woken when Agent `target` ends its turn.
@@ -138,6 +150,48 @@ impl ExecutionState {
         })
     }
 
+    /// Settle the registration of `waiter` that delivering an input to Agent `target` made.
+    ///
+    /// An input that runs as a turn keeps the waiter registered, registering it again when a
+    /// read released it between registration and admission; one that starts no turn withdraws
+    /// the registration this call added, and the waiter is not told to expect a notice.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - The Agent the input was delivered to
+    /// * `waiter` - The Agent registered before admission
+    /// * `registration` - What registering before admission did
+    /// * `delivery` - What the delivery did
+    ///
+    /// # Returns
+    ///
+    /// Whether `waiter` will be notified, the `notifies` of the send result.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be written.
+    pub(crate) fn confirm_waiter(
+        &self,
+        target: &str,
+        waiter: &str,
+        registration: Registration,
+        delivery: Delivery,
+    ) -> Result<bool, ErrorCode> {
+        match (registration, delivery) {
+            (Registration::Refused, _) | (Registration::Earlier, Delivery::Settled) => Ok(false),
+            // A registration that an earlier call made survives this input's rejection.
+            (Registration::Earlier, Delivery::Refused) => Ok(true),
+            (Registration::Added, Delivery::Refused | Delivery::Settled) => {
+                self.release_waiter(target, waiter)?;
+                Ok(false)
+            }
+            // A stale terminal read may have released the registration before admission.
+            (Registration::Added | Registration::Earlier, Delivery::Turn) => {
+                Ok(self.add_waiter(target, waiter)?.registered())
+            }
+        }
+    }
+
     /// Remove `waiter` from the waiters of Agent `target`.
     ///
     /// # Returns
@@ -183,6 +237,31 @@ impl AgentExecution {
             .await
             .map_err(|_| ErrorCode::AgentIo)?
     }
+
+    /// Remove `waiter` from the waiters of Agent `target` after `waiter` read the target
+    /// settled, unless the target's record shows a turn starting or running: a read that
+    /// reports late must not withdraw the registration of a turn begun after it.
+    ///
+    /// # Returns
+    ///
+    /// Whether `waiter` was removed; `false` also when `target` does not exist or is in a turn.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be written.
+    pub async fn release_settled_waiter(
+        &self,
+        target: &str,
+        waiter: &str,
+    ) -> Result<bool, ErrorCode> {
+        let registry = self.0.registry.clone();
+        let (target, waiter) = (target.to_owned(), waiter.to_owned());
+        tokio::task::spawn_blocking(move || {
+            release_if(registry.as_ref(), &target, &waiter, settled)
+        })
+        .await
+        .map_err(|_| ErrorCode::AgentIo)?
+    }
 }
 
 /// Whether the changes of `record` never notify its waiters: it is an observed native subagent
@@ -200,16 +279,35 @@ fn registered(record: &PersistedAgentRuntimeRecord, waiter: &str) -> bool {
         .any(|id| id == waiter)
 }
 
+/// Whether `record` shows no turn starting or running.
+const fn settled(record: &PersistedAgentRuntimeRecord) -> bool {
+    match record.last_status {
+        AgentRuntimeStatus::Idle | AgentRuntimeStatus::Closed | AgentRuntimeStatus::Error => true,
+        AgentRuntimeStatus::Initializing | AgentRuntimeStatus::Running => false,
+    }
+}
+
 fn release(
     registry: &dyn AgentRuntimeRegistry,
     target: &str,
     waiter: &str,
 ) -> Result<bool, ErrorCode> {
+    release_if(registry, target, waiter, |_| true)
+}
+
+/// Remove `waiter` from the waiters of `target` when `allowed` holds for the record, decided
+/// inside the registry update that writes it; whether `waiter` was removed.
+fn release_if(
+    registry: &dyn AgentRuntimeRegistry,
+    target: &str,
+    waiter: &str,
+    allowed: fn(&PersistedAgentRuntimeRecord) -> bool,
+) -> Result<bool, ErrorCode> {
     let removed = Cell::new(false);
     registry
         .update(target, &|record| {
             let mut next = record.clone();
-            removed.set(labels::remove_waiter(&mut next.labels, waiter));
+            removed.set(allowed(record) && labels::remove_waiter(&mut next.labels, waiter));
             next
         })
         .map_err(|_| ErrorCode::AgentIo)?;

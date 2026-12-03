@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 
 use super::*;
-use crate::service::agent_execution::waiters::{Registration, notifiable};
+use crate::service::agent_execution::waiters::{Delivery, Registration, notifiable};
 use crate::service::agent_mcp::tests::Policy;
 
 fn registered(registry: &FileBackedAgentRuntimeRegistry, target: &str) -> Vec<String> {
@@ -566,6 +566,109 @@ async fn a_waiter_on_a_running_schedule_run_keeps_blocking() {
     assert_eq!(waited["status"], "timeout", "{waited}");
     assert_eq!(waited["notifies"], false);
     assert_eq!(sent["notifies"], false, "{sent}");
+    assert!(registered(&registry, &target).is_empty());
+    execution.shutdown().await.unwrap();
+}
+
+/// End the hanging turn of `target` and wait until it settles.
+async fn finish_turn(execution: &AgentExecution, target: &str) {
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"final answer","activeTurnBehavior":"steer"}),
+        )
+        .await
+        .unwrap();
+    execution
+        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_terminal_read_keeps_the_registration_of_a_turn_in_progress() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    // The caller prompts the target, then a read of it that saw it idle reports late.
+    let sent = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"hang","waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sent["notifies"], true);
+
+    let stale = execution.release_settled_waiter(&target, &caller).await;
+
+    assert_eq!(stale, Ok(false));
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    finish_turn(&execution, &target).await;
+    assert_eq!(
+        execution.release_settled_waiter(&target, &caller).await,
+        Ok(true)
+    );
+    assert!(registered(&registry, &target).is_empty());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn admission_reasserts_a_released_registration_and_drops_one_without_a_turn() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    let state = execution.0.template.lock().unwrap().fork(None);
+
+    // A stale read released the registration between registering and admission.
+    let reasserted = state.confirm_waiter(&target, &caller, Registration::Added, Delivery::Turn);
+    assert_eq!(reasserted, Ok(true));
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    // An accepted input that started no turn keeps an earlier call's registration.
+    let earlier = state.confirm_waiter(&target, &caller, Registration::Earlier, Delivery::Settled);
+    assert_eq!(earlier, Ok(false));
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    // ... and drops the one it added itself.
+    let added = state.confirm_waiter(&target, &caller, Registration::Added, Delivery::Settled);
+    assert_eq!(added, Ok(false));
+    assert!(registered(&registry, &target).is_empty());
+    drop(state);
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_replayed_input_whose_turn_ended_does_not_notify() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    let input = json!({"agentId":target,"text":"hang","messageId":"first",
+        "waiterAgentId":caller});
+    let first = execution
+        .execute("agent.message.send.request", input.clone())
+        .await
+        .unwrap();
+    assert_eq!(first["notifies"], true);
+    finish_turn(&execution, &target).await;
+
+    let replayed = execution
+        .execute("agent.message.send.request", input.clone())
+        .await
+        .unwrap();
+    assert_eq!(replayed["accepted"], true);
+    assert_eq!(replayed["notifies"], false, "{replayed}");
+    // The first call's registration belongs to the turn it started.
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    assert_eq!(execution.release_waiter(&target, &caller).await, Ok(true));
+    let unregistered = execution
+        .execute("agent.message.send.request", input)
+        .await
+        .unwrap();
+
+    assert_eq!(unregistered["accepted"], true);
+    assert_eq!(unregistered["notifies"], false, "{unregistered}");
     assert!(registered(&registry, &target).is_empty());
     execution.shutdown().await.unwrap();
 }

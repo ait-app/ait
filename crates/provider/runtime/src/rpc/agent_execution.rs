@@ -29,7 +29,7 @@ use crate::protocol::agent_execution::{
 use crate::protocol::agent_lifecycle::AgentIdRequest;
 use crate::rpc::ErrorCode;
 use crate::service::agent_execution::operation::Operation;
-use crate::service::agent_execution::waiters::Registration;
+use crate::service::agent_execution::waiters::Delivery;
 use crate::service::agent_manager::ownership::RUNTIME_OVERLAY_FIELDS;
 use crate::service::agent_manager::{AgentManager, AgentManagerError, AgentRegistration};
 use crate::service::agent_runtime::{AgentRuntimeDirectory, PARENT_AGENT_ID_LABEL};
@@ -913,15 +913,17 @@ impl ExecutionState {
             && result == Err(model::ErrorCode::CatalogBusy);
         let mut response = json!({"agentId":id,"accepted":accepted,"error":result.err().map(model::ErrorCode::message)});
         if let (Some(waiter), Some(registration)) = (&waiter, registration) {
-            let notifies = match registration {
-                Registration::Added if !accepted => {
-                    self.release_waiter(&id, waiter)?;
-                    false
-                }
-                Registration::Added | Registration::Earlier => true,
-                Registration::Refused => false,
+            let delivery = if !accepted {
+                Delivery::Refused
+            } else if self.manager.active_turn(&id).is_some()
+                || self.manager.has_pending_input(&id)?
+            {
+                Delivery::Turn
+            } else {
+                Delivery::Settled
             };
-            response["notifies"] = json!(notifies);
+            response["notifies"] =
+                json!(self.confirm_waiter(&id, waiter, registration, delivery)?);
         }
         if busy {
             return Err(ErrorCode::CatalogBusy);
