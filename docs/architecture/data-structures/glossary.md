@@ -5,21 +5,24 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
 
 ## 运行环境
 
-| 术语       | 含义                                                                                                      |
-| ---------- | --------------------------------------------------------------------------------------------------------- |
-| Host       | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者。见 [Host](host.md)。                        |
-| daemon     | Host 上的 Rust 服务进程。Cargo 包名与可执行文件为 `daemon`，安装包与发布归档中叫 `aitd`。                 |
-| 数据目录   | 一台 Host 的全部持久状态所在的目录，同一时刻只由一个 daemon 进程独占。                                    |
-| Client     | 连到 Host 的一方：Desktop、移动端、Web 或基于 SDK 的程序。Host 不保存客户端记录。见 [Client](client.md)。 |
-| Desktop    | Electron 桌面应用。它既是一个 Client，也负责管理随应用内置的本机 daemon 进程。                            |
-| 中心       | 账号服务：登录、Host 与节点的登记、分享授权，以及 Hub。源码在另一个仓库。                                 |
-| Hub        | 中心提供的在线通道。在线业务只走 Hub access → 中心 → Hub serve → daemon，没有其他回退路径。               |
-| 节点       | 一方在 Hub 上的身份。Client 持有 access 节点，Host 持有 serve 节点。                                      |
-| 机器授权   | 让一台 Host 归属某个账号并可以在线发布的授权，与用户的登录会话相互独立。                                  |
-| 发布       | Host 凭机器授权注册节点、续租并维持 Hub serve 链路的状态。                                                |
-| Relay      | 旧的在线通道，已不承载业务。相关方法和名字（例如 `accountRelay`）只为兼容保留。                           |
-| Peer       | 同账号下的另一台 Host。两台 daemon 可以经 Hub 的 peer 会话互相调用部分 MCP 工具。                         |
-| 分享、访客 | Host 把一个 Workspace、一个 Project 或整台 Host 开放给其他账号；经分享连进来的连接是访客连接。            |
+| 术语           | 含义                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------- |
+| Host           | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者。见 [Host](host.md)。                            |
+| daemon         | Host 上的 Rust 服务进程。Cargo 包名与可执行文件为 `daemon`，安装包与发布归档中叫 `aitd`。                     |
+| 数据目录       | 一台 Host 的全部持久状态所在的目录，同一时刻只由一个 daemon 进程独占。                                        |
+| Client         | 连到 Host 的一方：Desktop、移动端、Web 或基于 SDK 的程序。Host 不保存客户端记录。见 [Client](client.md)。     |
+| Desktop        | Electron 桌面应用。它既是一个 Client，也负责管理随应用内置的本机 daemon 进程。                                |
+| 中心           | 账号服务：登录、Host 与节点的登记、分享授权，以及 Hub。源码在另一个仓库。                                     |
+| Hub            | 中心提供的在线通道。在线业务只走 Hub access → 中心 → Hub serve → daemon，没有其他回退路径。见 [Hub](hub.md)。 |
+| 链路、Hub 会话 | 链路是端点与中心之间可续传的逻辑连接；Hub 会话是链路上复用的一条端到端通道，承载一条业务连接。                |
+| main、bulk     | Hub 链路的两种 lane：main 承载一切，bulk 只承载文件下载会话。                                                 |
+| 票据           | 开一条新 Hub 链路所需的一次性凭据，由中心签发。                                                               |
+| 节点           | 一方在 Hub 上的身份。Client 持有 access 节点，Host 持有 serve 节点。                                          |
+| 机器授权       | 让一台 Host 归属某个账号并可以在线发布的授权，与用户的登录会话相互独立。                                      |
+| 发布           | Host 凭机器授权注册节点、续租并维持 Hub serve 链路的状态。                                                    |
+| Relay          | 旧的在线通道，已不承载业务。相关方法和名字（例如 `accountRelay`）只为兼容保留。                               |
+| Peer           | 同账号下的另一台 Host。两台 daemon 可以经 Hub 的 peer 会话互相调用部分 MCP 工具。                             |
+| 分享、访客     | Host 把一个 Workspace、一个 Project 或整台 Host 开放给其他账号；经分享连进来的连接是访客连接。                |
 
 ## 工作的组织
 
@@ -45,7 +48,7 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
 | 原生会话     | Provider 自己的会话，认证、工具和权威历史都归它所有。一个 Session 对应一个可恢复的原生会话。                    |
 | 受管、观测   | Session 的两种管理方式：Ait 持有 writer 的可交互 Session，与只读观测到的原生子执行。                            |
 | 轮次（turn） | 从一条输入开始到 Provider 结束这次响应为止的一段执行。同一 Session 同时只有一个前台轮次。                       |
-| lane         | 运行时为每个 Session 标识保留的串行执行通道，保证同一 Session 的修改按顺序发生。                                |
+| lane         | 运行时为每个 Session 标识保留的串行执行通道，保证同一 Session 的修改按顺序发生。Hub 的 lane 是另一回事。        |
 | Timeline     | 一个 Session 的对话在 Ait 一侧的持久展示记录。见 [Timeline](timeline.md)。                                      |
 | attention    | Session 需要用户注意的标记，原因为完成、出错或等待权限。它驱动通知和 Workspace 的活动状态。                     |
 | 权限请求     | Provider 在执行中向用户发起的审批或结构化提问，回答之前该轮次停在原地。                                         |
@@ -91,4 +94,5 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
   但有自己的状态和投递回执。
 - **Run**：Schedule 的一次触发。它通常引起某个 Session 的一个轮次，但两者分别记录。
 - **预设**：Agent 本身就是配置预设；“模型预设”则是 Provider 之下的模型选择，两者无关。
+- **lane**：运行时里每个 Session 的串行执行通道，或 Hub 链路的 `main`／`bulk`，或本机单连接模式下的出站队列。
 - **hostId**：中心分配的 Host 标识，或某些接口里填的 `server_id`，见 [Host](host.md#三个标识)。

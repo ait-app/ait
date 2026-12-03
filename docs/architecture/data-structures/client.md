@@ -12,7 +12,7 @@ Host 持有全部业务数据，Client 只持有连接、订阅和一份可以�
   也不能用来把同一个客户端的多条连接关联起来。
 - `connection_id`：daemon 为每条握手成功的连接新分配的标识，随连接结束而失效。
 - 认证身份来自别处：本地 API 的 Bearer 令牌、浏览器的一次性票据，或者经账号在线连接时由中心断言的账号。
-  在线连接时，Client 在 Hub 上有自己的 access 节点，与 Host 的 serve 节点相对。
+  在线连接时，Client 在 [Hub](hub.md) 上有自己的 access 节点，与 Host 的 serve 节点相对。
 
 ## 层次
 

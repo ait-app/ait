@@ -54,6 +54,9 @@ Host 要能被账号下的客户端在线访问，需要机器授权。这部分
 - `Session`（`host_link` 里的）：一次运行期间的**租约**，有到期时间并需要续租，与长期授权是两回事。
   它不是本目录所说的 [Session](session.md)。
 
+Host 凭这份租约向中心取票并维持 serve 链路，客户端的在线连接由此到达 daemon。帧、鉴权和链路的细节见
+[Hub](hub.md)。
+
 ## 分享
 
 Host 可以把自己的一部分资源分享给其他账号。分享的范围 `ShareScope` 有三档：一个 Workspace、一个 Project，
@@ -66,7 +69,7 @@ Host 可以把自己的一部分资源分享给其他账号。分享的范围 `S
 `connections`，以及首选的那一个。同一台 Host 可以同时有多种连接方式：
 
 - `accountRelay`：经账号在线连接，携带中心地址和 `hostId`；访客访问时另带 `shareId`。
-  名字沿用旧称，实际只走 Hub。
+  名字沿用旧称，实际只走 [Hub](hub.md)。
 - `directTcp`、`directSocket`、`directPipe`：直接连到 daemon 的 TCP 端口、Unix socket 或命名管道。
 - `remoteSsh`：经 SSH 连到远端 daemon。
 

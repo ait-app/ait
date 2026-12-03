@@ -9,6 +9,7 @@
 | --------------------------- | --------------------------------------------------------------- | --------------------------------- |
 | [Host](host.md)             | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录        |
 | [Client](client.md)         | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                |
+| [Hub](hub.md)               | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）      |
 | [Project](project.md)       | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`          |
 | [Workspace](workspace.md)   | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`        |
 | [Agent](agent.md)           | 一份带版本的、不含密钥的执行配置预设                            | `catalog.sqlite3`                 |
@@ -23,7 +24,7 @@
 ## 关系
 
 ```text
-Client ──连接──> Host（一个 daemon 数据目录）
+Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
                  ├── Project ──1:N──> Workspace
                  │                       ├──1:N──> Session ──1:1──> Timeline
                  │                       │            └──父子──> Session
@@ -34,6 +35,8 @@ Client ──连接──> Host（一个 daemon 数据目录）
 ```
 
 - 所有标识都只在一台 Host 内有意义，客户端引用任何记录时都要带上 Host 的 `serverId`。
+- Client 可以直连 Host，也可以经 [Hub](hub.md) 在线连接。两种方式到达 daemon 后走同一套准入与分发，
+  下面这些记录不区分连接是怎么来的。
 - Workspace 通过 `projectId` 属于且只属于一个 Project；多个 Workspace 可以共享同一个 Project。
 - Session 通过可空的 `workspaceId` 归属 Workspace，另外自带 `cwd`。目录相同不代表归属相同：
   Workspace 的活动状态只按 `workspaceId` 汇总。
