@@ -273,9 +273,10 @@ Agent "旧任务" (0be771…) was stopped at 2026-12-04T08:00:07Z before finishi
 - **`stopped` 与 `archived`**：`stopped` 是新事件 `AgentStopped`，只在一轮被取消、没有排队的输入、也没有待处理审批时发布；
   `archived` 不由归档路径发布，而由 daemon 每秒一次的注册表扫描发现（第 4 节）。
 - **送达**：新的 `activeTurnBehavior: "idle"` 只在等待者没有进行中的一轮、独占操作或待处理输入时准入，从不 steer（第 5 节允许并入那一轮）。
-  忙时重试不计次数，其他失败用新 `messageId` 重试、5 次后丢弃并记 `warn`。空闲检查之后、输入发出之前开始的原生一轮 daemon 看不到，不打断，由适配器处理。
+  忙时请求以错误码 `CatalogBusy` 失败，重试不计次数，其他失败用新 `messageId` 重试、5 次后丢弃并记 `warn`。空闲检查之后、输入发出之前开始的原生一轮 daemon 看不到，不打断，由适配器处理。
 - **已读到**：端口是 `model::agent_wait::WaitObserver`；`agent_wait` 的读取同样报告，`agent_activity_read` 的结果因此带 `attentionTimestamp`；
-  审批按 attention 时间戳去重（第 6 节写“快照时间”）。终态读取不带快照时间，与同一调用者的新登记并发时可能撤回新登记。
+  审批按 attention 时间戳去重（第 6 节写“快照时间”）。终态读取不带快照时间，所以读取引起的撤回在目标记录为 `Initializing` 或 `Running` 时不做，
+  `agent_prompt` 准入后再补回被撤回的登记；已准入的输入仍在排队、记录仍为空闲时到达的读取仍可能撤回新登记。
 - **通知文本**：写完整的 Agent id 而不是缩写，等待者要把它传给 `agent_get`／`agent_activity_read`（第 7 节示例）。
 - **客户端**：旧客户端不是降级为通用显示，而是由投影对未协商 ADR-287 能力的连接去掉 `agent_notice` 来源，条目显示为普通消息（第 10 节）。
 - **配置**：`agentWaitNotifications` 只能在 `config.json` 中设置，不在配置修改 RPC 的字段表中。

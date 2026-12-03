@@ -13,6 +13,9 @@ paths:
   - crates/domain/src/input_envelope.rs
   - crates/model/src/agent_wait.rs
   - crates/provider/runtime/src/service/agent_execution/waiters.rs
+  - crates/provider/runtime/src/service/agent_execution/waits.rs
+  - crates/provider/runtime/src/rpc/agent_execution.rs
+  - crates/provider/runtime/src/rpc/agent_execution/placement.rs
   - crates/provider/runtime/src/service/agent_manager/delivery.rs
   - crates/provider/runtime/src/timeline_projection.rs
   - crates/api/src/mcp
@@ -60,10 +63,13 @@ Agent 用 `agent_create` 交办工作后，只能用 `agent_wait`（至多 45 �
 ### 2. 等待者标签
 
 目标 Agent 的 `ait.agent.waiters` 是“通知谁”的唯一登记处：JSON 字符串数组，每项一个等待者的完整 Agent id，去重，至多 16 项，空时删除。
-登记与移除各在一次注册表 `update` 中完成，随 Agent 记录持久化。MCP 紧凑视图显示它（只读）。
+创建时随创建标签写入，之后的登记与移除各在一次注册表 `update` 中完成，随 Agent 记录持久化。MCP 紧凑视图显示它（只读）。
 
-- `agent_create`（带 `initialPrompt`）在创建时把调用者写入；`agent_prompt` 在准入前加入、输入被拒绝时移除；
+- `agent_create`（带 `initialPrompt`）在创建时把调用者写入创建标签；`agent_prompt` 在准入前加入、输入被拒绝时移除；
   `agent_wait` 只在目标正处于一轮中（状态 `running`，或等待审批）时加入。
+- `agent_prompt` 的输入准入后，目标有进行中的一轮或待处理输入时，调用者若已不在数组中（准入前被迟到的读取撤回）就重新加入，
+  结果 `notifies: true`；两者都没有时（带外命令、一轮已结束的重放 `messageId`）移除本次调用加入的登记（更早的调用加入的不动），
+  结果 `notifies: false`。
 - 一次登记只覆盖调用者发起或等待的那一轮；用户直接在目标里发起的一轮不通知未登记的 Agent。
 - 客户端 RPC 的对应参数是 `agent.create.request` 的 `notifyCaller` 与 `agent.message.send.request`、`agent.finish.wait.request` 的
   `waiterAgentId`，只由 MCP 层填写。访客策略拒绝这两个参数，也拒绝写入 `ait.agent.waiters`。
@@ -99,7 +105,8 @@ Agent 用 `agent_create` 交办工作后，只能用 `agent_wait`（至多 45 �
 ### 6. 送达：只在空闲时准入，绝不打断
 
 通知以 `<ait-input kind="agent_notice">` 输入送达，经 `agent.message.send.request` 的新取值 `activeTurnBehavior: "idle"`：
-只在等待者没有进行中的一轮、独占操作或待处理输入时准入；从不打断、不 steer、不排队。忙时（`CatalogBusy`）保留并重试，不计次数；
+只在等待者没有进行中的一轮、独占操作或待处理输入时准入；从不打断、不 steer、不排队。忙时请求以错误码 `CatalogBusy` 失败
+（其他 `activeTurnBehavior` 的拒绝仍是 `accepted: false` 的结果），daemon 保留通知并重试，不计次数；
 其他失败用新的 `messageId` 重试（输入回执不允许以同一 id 重试被拒绝或不确定的输入），连续 5 次后丢弃并记 `warn`。
 准入成功即视为送达，随即从目标的数组中移除该等待者（`permission` 除外）。
 
@@ -120,11 +127,13 @@ Agent 用 `agent_create` 交办工作后，只能用 `agent_wait`（至多 45 �
 
 ### 8. 已读到的结果不再通知
 
-能被登记的调用者用 `agent_get`、`agent_activity_read`（结果因此带 `attentionTimestamp`）或 `agent_wait` 读到目标不在一轮中时，
-`crates/api` 经端口 `model::agent_wait::WaitObserver`（daemon 实现，依赖方向不变）报告：读到终态则撤回该调用者的登记与待送达条目；
+本机的非 Bot 调用者 Agent 用 `agent_get`、`agent_activity_read`（结果因此带 `attentionTimestamp`）或 `agent_wait` 读到目标不在一轮中时，
+`crates/api` 经端口 `model::agent_wait::WaitObserver`（daemon 实现，依赖方向不变）报告：读到终态则撤回该调用者的待送达条目与登记；
 读到等待审批则按其 attention 时间戳去重。不要求读取的那一轮先结束，结果已经在调用者的上下文里。
 
-已知限制：终态读取不带快照时间。同一调用者的一次读取与它对同一目标的新登记并发时，旧读取可能撤回新登记，那一轮的通知因此丢失。
+终态读取不带快照时间，可能在调用者对同一目标的新登记之后才报告，因此读取引起的撤回在注册表 `update` 内判定：目标记录为
+`Initializing` 或 `Running` 时不撤回（送达通知后的撤回不受此限）。读取在登记与准入之间撤回的登记由第 2 节的准入后重新登记补回。
+剩余的窗口：已准入的输入仍在排队（例如等待预设）、记录还是空闲状态时到达的终态读取仍会撤回登记，那一轮的通知因此丢失。
 
 ### 9. 通知文本
 
@@ -136,6 +145,8 @@ Agent 用 `agent_create` 交办工作后，只能用 `agent_wait`（至多 45 �
 
 `agent_notice` 是新的输入来源：协议 schema 增加该种类，客户端显示为“Agent 通知”而不是用户消息。早于 ADR-287 能力协商的客户端的来源 union 是封闭的，
 遇到未知种类会拒绝整页时间线，所以对它们去掉该来源（与 `ticket_pull`、`ticket_answer` 相同），条目显示为普通消息。
+实时的时间线流事件没有按连接投影，仍带 `agent_notice` 来源：这样的客户端只单独丢弃这一条流事件（与 ADR-287 对其种类的说明相同），
+分页读取不受影响。
 
 降级到早于本变更的 daemon：记录加载后已只带新键，旧 daemon 不认 `ait.agent.parent-id` 与 `ait.schedule-*`。
 它把子 Agent 当作没有父 Agent：不随父 Agent 级联归档，完成时按顶层 Agent 提醒（后台静音不适用），只读旧键的客户端也看不到父子关系；
@@ -167,3 +178,6 @@ Agent 用 `agent_create` 交办工作后，只能用 `agent_wait`（至多 45 �
 - 无人值守时会多出模型调用：每个等待者每小时至多 12 轮由通知发起；合并、复核与“已读到”去重限制正常情况下的轮次数。
 - `agentWaitNotifications` 目前只能在 `config.json` 中设置，配置修改 RPC 的字段表不含它。关闭后已登记的标签保留，但不再入队通知。
 - 外部 MCP 客户端、Bot 会话、跨主机调用与会被归档的调用者的行为不变。
+- 已知限制：被删除的目标不通知它的等待者，删除连同登记一起移除。
+- 已知限制：调用者自己停止或归档它等待的目标后，仍会收到该目标 `stopped` 或 `archived` 的通知。
+- 已知限制：已停下却仍带等待者的目标（例如一批通知连续失败 5 次被丢弃之后）只在启动扫描或事件落后后的重扫时补发通知。
