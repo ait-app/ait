@@ -65,4 +65,4 @@ Agent 目录存在数据目录下的 `catalog.sqlite3`，由 daemon 打开并在
   这组方法已由 daemon 安装并对外声明，仓库内的调用方只有测试。
 
 另外不要把 Agent 与 **Provider 模型预设**混淆。后者是某个 Provider 之下的一组模型角色与思考等级的组合，
-由 Session 记录中的 `modelPreset` 引用，规则见 [Provider 规格](../provider.md#模型预设)。
+由 Session 记录中的 `modelPreset` 引用，见[模型预设](model-preset.md)。

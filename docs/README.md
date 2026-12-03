@@ -39,8 +39,8 @@
 ## 架构与工程规范
 
 - [当前架构](architecture/README.md)：组件职责、依赖、存储和生命周期。
-- [关键数据结构](architecture/data-structures/README.md)：Project、Workspace、Agent、Session 的标识、层次与存储位置，
-  以及与源码命名的对应关系。
+- [关键数据结构](architecture/data-structures/README.md)：Host、Client、Project、Workspace、Agent、Session、Timeline、
+  模型预设、Bot、Schedule 的标识、层次与存储位置，以及与源码命名的对应关系；[术语](architecture/data-structures/glossary.md)。
 - 现行规格：[Provider](architecture/provider.md)、[Workspace](architecture/workspace.md)、
   [Bot](architecture/bot.md)、[连接与传输](architecture/connection.md)、[Oh My Pi](architecture/omp.md)，
   逐条写明生效的约束及其 ADR。

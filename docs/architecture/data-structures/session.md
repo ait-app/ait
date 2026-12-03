@@ -40,7 +40,7 @@ Session 是某个 Provider 在某个目录中的一次可恢复的运行实例�
   当前轮次、待处理的事件和许可等运行期状态。同时存活的数量有上限。
 - **`AgentSession`** 是各 Provider adapter 实现的 trait 对象，代表一个活动的原生会话。关闭它只释放资源，
   不删除原生历史。
-- **Timeline** 保存对话的展示投影。它是追加式的索引，权威历史仍在原生 Provider 手里。
+- **[Timeline](timeline.md)** 保存对话的展示投影。它是追加式的索引，权威历史仍在原生 Provider 手里。
 - **线路投影**从记录出发，补上只有活动时才知道的事实（当前轮次、可用模式、待处理权限、能力标志），
   并去掉不该外泄的内容。
 
@@ -59,7 +59,7 @@ Session 是某个 Provider 在某个目录中的一次可恢复的运行实例�
     例如用户未指定模型时只有 `runtimeInfo` 里有模型。
   - `persistence`（`AgentPersistenceHandle`）：恢复原生会话所需的句柄，包含原生会话标识和
     Provider 私有的元数据。
-- 模型预设：`modelPreset` 记录所选 Provider 模型预设的身份，以及离开预设时要恢复的原有设置；
+- 模型预设：`modelPreset` 记录所选 Provider [模型预设](model-preset.md#session-如何引用预设)的身份，以及离开预设时要恢复的原有设置；
   `configRevision` 是期望配置的单调修订号，用来拒绝过期的预设读取。
 - 展示：`title`、`titleOrigin`（标题来自提示词还是来自生成；手动或原生标题没有这个字段，以保护手动修改）、
   `labels`（任意字符串键值，也承载委派关系等元数据）。

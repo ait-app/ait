@@ -5,29 +5,42 @@
 
 每页只写标识、层次、关键字段分组和不变量。完整字段、默认值与序列化细节以所链接的源码为准，本目录不逐字段复制。
 
-| 概念                      | 一句话定义                                                      | 持久位置（daemon 数据目录下）                   |
-| ------------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
-| [Project](project.md)     | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`                        |
-| [Workspace](workspace.md) | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`                      |
-| [Agent](agent.md)         | 一份带版本的、不含密钥的执行配置预设                            | `catalog.sqlite3`                               |
-| [Session](session.md)     | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`、`agents/timeline.sqlite3` |
+| 概念                        | 一句话定义                                                      | 持久位置（daemon 数据目录下）     |
+| --------------------------- | --------------------------------------------------------------- | --------------------------------- |
+| [Host](host.md)             | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录        |
+| [Client](client.md)         | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                |
+| [Project](project.md)       | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`          |
+| [Workspace](workspace.md)   | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`        |
+| [Agent](agent.md)           | 一份带版本的、不含密钥的执行配置预设                            | `catalog.sqlite3`                 |
+| [Session](session.md)       | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`              |
+| [Timeline](timeline.md)     | 一个 Session 的对话在 Ait 一侧的持久展示记录与输入收据          | `agents/timeline.sqlite3`         |
+| [模型预设](model-preset.md) | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库 |
+| [Bot](bot.md)               | 挂在一个 Workspace 上的常驻助手及其 Channel、对话、工单         | `workspace-bots/`                 |
+| [Schedule](schedule.md)     | 属于一个 Workspace 的定时任务及其运行历史                       | `schedules/schedules.json`        |
+
+其余名词的一句话定义和一词多义的情况见[术语](glossary.md)。
 
 ## 关系
 
 ```text
-Host（一个 daemon 数据目录）
-├── Project ──1:N──> Workspace ──1:N──> Session ──父子──> Session
-│                        ^                 │
-│                        └── workspaceId ──┘（可为空）
-└── Agent 目录（预设及其修订，另有一个全局默认项）
+Client ──连接──> Host（一个 daemon 数据目录）
+                 ├── Project ──1:N──> Workspace
+                 │                       ├──1:N──> Session ──1:1──> Timeline
+                 │                       │            └──父子──> Session
+                 │                       ├──0..1──> Bot ──> 隐藏 Session、工单 ──> Session
+                 │                       └──1:N──> Schedule ──每次触发──> Session
+                 ├── Agent 目录（预设及其修订，另有一个全局默认项）
+                 └── 模型预设（按 Provider；由 Session 按身份引用）
 ```
 
+- 所有标识都只在一台 Host 内有意义，客户端引用任何记录时都要带上 Host 的 `serverId`。
 - Workspace 通过 `projectId` 属于且只属于一个 Project；多个 Workspace 可以共享同一个 Project。
 - Session 通过可空的 `workspaceId` 归属 Workspace，另外自带 `cwd`。目录相同不代表归属相同：
   Workspace 的活动状态只按 `workspaceId` 汇总。
 - Session 之间有父子关系：一类是经编排接口创建的受管子 Session，一类是从原生 Provider 观测到的只读子 Session。
+- Bot 和 Schedule 都不是 Session，它们是独立的记录，通过引用 Session 来完成执行。
 - Agent 目录目前是独立的：Session 不保存 Agent 的标识或修订，它直接保存 Provider 名称和一份
-  会话配置。两者的对应关系见 [Agent](agent.md#与-session-的关系)。
+  会话配置。两者的对应关系见 [Agent](agent.md#与-session-的关系)。Session 真正引用的是模型预设。
 
 ## 命名约定
 
