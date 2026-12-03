@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  unattendedAccessSessionActive:
+    "Disconnect the current remote desktop session, then enable unattended access on this computer.",
   unattendedAccess: "Allow unattended access",
   unattendedAccessHint:
     "Authenticated owners can view and control this computer without approval for each connection. The operating system may still ask for screen or input permissions.",

@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  unattendedAccessSessionActive:
+    "Desconecta la sesión de escritorio remoto actual y activa el acceso desatendido desde este equipo.",
   unattendedAccess: "Permitir el acceso desatendido",
   unattendedAccessHint:
     "Los propietarios autenticados pueden ver y controlar este equipo sin aprobación en cada conexión. El sistema operativo puede seguir solicitando permisos de captura de pantalla o de entrada.",

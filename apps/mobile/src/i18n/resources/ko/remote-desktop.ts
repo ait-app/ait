@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  unattendedAccessSessionActive:
+    "현재 원격 데스크톱 세션의 연결을 끊은 다음 이 컴퓨터에서 무인 액세스를 켜세요.",
   unattendedAccess: "무인 액세스 허용",
   unattendedAccessHint:
     "인증된 호스트 소유자는 연결할 때마다 승인받지 않고 이 컴퓨터의 화면을 보거나 제어할 수 있습니다. 운영체제에서 화면 녹화 또는 입력 권한을 요청할 수 있습니다.",

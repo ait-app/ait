@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  unattendedAccessSessionActive:
+    "Desconecte a sessão atual de área de trabalho remota e ative o acesso sem supervisão neste computador.",
   unattendedAccess: "Permitir acesso sem supervisão",
   unattendedAccessHint:
     "Os proprietários autenticados podem visualizar e controlar este computador sem aprovação a cada conexão. O sistema operacional ainda pode solicitar permissões de captura de tela ou de entrada.",

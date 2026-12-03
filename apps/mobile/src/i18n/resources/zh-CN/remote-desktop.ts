@@ -1,4 +1,5 @@
 export const remoteDesktop = {
+  unattendedAccessSessionActive: "请先断开当前远程桌面会话，再在本机开启无人值守访问。",
   unattendedAccess: "允许无人值守访问",
   unattendedAccessHint:
     "已通过身份验证的主机所有者可以查看并控制这台电脑，无需逐次批准。操作系统仍可能要求授予屏幕录制或输入权限。",

@@ -58,9 +58,8 @@ async function patchDesktopSettings(patch: unknown) {
   const enabled = unattendedPatch(patch);
   const store = getDesktopSettingsStore();
   if (enabled === undefined) return store.patch(patch);
-  if (enabled && (!desktopHost || desktopHost.isSharing())) {
-    throw new Error("Enable unattended access locally while remote desktop is idle");
-  }
+  if (enabled && !desktopHost) throw new Error("Remote desktop host is not ready");
+  if (enabled && desktopHost?.isSharing()) throw new Error("desktop_session_active");
   const revision = ++policyRevision;
   // Revoke immediately, including queued native input. Enabling waits for durable storage.
   if (!enabled) desktopHost?.setUnattendedAccess(false);

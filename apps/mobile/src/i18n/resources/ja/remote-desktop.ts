@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  unattendedAccessSessionActive:
+    "現在のリモートデスクトップ接続を切断してから、このコンピューターで無人アクセスを有効にしてください。",
   unattendedAccess: "無人アクセスを許可",
   unattendedAccessHint:
     "認証済みのホスト所有者は、接続ごとの承認なしでこのコンピューターの画面を表示し、操作できます。OS が画面収録や入力操作の許可を求める場合があります。",

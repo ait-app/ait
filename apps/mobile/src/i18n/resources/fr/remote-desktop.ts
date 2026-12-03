@@ -1,4 +1,6 @@
 export const remoteDesktop = {
+  unattendedAccessSessionActive:
+    "Déconnectez la session de bureau à distance en cours, puis activez l’accès sans surveillance depuis cet ordinateur.",
   unattendedAccess: "Autoriser l’accès sans surveillance",
   unattendedAccessHint:
     "Les propriétaires authentifiés peuvent voir et contrôler cet ordinateur sans approbation à chaque connexion. Le système peut encore demander des autorisations de capture d’écran ou de contrôle de la saisie.",

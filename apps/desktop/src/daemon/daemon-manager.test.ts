@@ -5,7 +5,11 @@ import { ipcMain } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_DESKTOP_SETTINGS } from "../settings/desktop-settings";
-import { createDaemonCommandHandlers, registerDaemonManager } from "./daemon-manager";
+import {
+  createDaemonCommandHandlers,
+  registerDaemonManager,
+  registerDesktopHost,
+} from "./daemon-manager";
 
 const mocks = vi.hoisted(() => ({
   paseoHome: "",
@@ -28,10 +32,12 @@ const mocks = vi.hoisted(() => ({
   appLogPath: "",
   getElectronLogFile: vi.fn(),
   accountCommand: vi.fn(),
+  desktopHost: { isSharing: vi.fn(), setUnattendedAccess: vi.fn(), close: vi.fn() },
 }));
 
 vi.mock("electron", () => ({
   app: {
+    once: vi.fn(),
     getPath: vi.fn(() => mocks.paseoHome),
     getVersion: vi.fn(() => "1.2.3"),
     isPackaged: false,
@@ -70,6 +76,10 @@ vi.mock("./local-transport.js", () => ({
 
 vi.mock("./account-ipc.js", () => ({
   createAccountIpc: () => mocks.accountCommand,
+}));
+
+vi.mock("../features/remote-desktop/host.js", () => ({
+  startDesktopHost: async () => mocks.desktopHost,
 }));
 
 vi.mock("../settings/desktop-settings-electron.js", () => ({
@@ -133,9 +143,22 @@ describe("daemon-manager commands", () => {
       invoke({ ...event, senderFrame: null }, "patch_desktop_settings", args),
     ).rejects.toThrow("local Ait settings");
     await expect(invoke(event, "patch_desktop_settings", args)).rejects.toThrow(
-      "while remote desktop is idle",
+      "Remote desktop host is not ready",
     );
   });
+
+  it.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+    "rejects enabling unattended access in a local window while a remote desktop session is active",
+    async () => {
+      await registerDesktopHost();
+      mocks.desktopHost.isSharing.mockReturnValue(true);
+      const patch = createDaemonCommandHandlers().patch_desktop_settings;
+      await expect(patch({ remoteDesktop: { unattendedAccess: true } })).rejects.toThrow(
+        "desktop_session_active",
+      );
+      expect(mocks.desktopHost.setUnattendedAccess).not.toHaveBeenCalled();
+    },
+  );
 
   it("binds local transport sessions to the requesting window", async () => {
     registerDaemonManager(() => true);

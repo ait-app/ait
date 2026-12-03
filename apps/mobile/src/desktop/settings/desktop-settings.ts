@@ -104,13 +104,21 @@ export function useDesktopSettings({ watchChanges = false } = {}): {
     onSuccess: (persisted) => {
       queryClient.setQueryData<DesktopSettings>(DESKTOP_SETTINGS_QUERY_KEY, persisted);
     },
-    onError: (saveError, _updates, context) => {
+    onError: (saveError, updates, context) => {
       if (context) {
         queryClient.setQueryData<DesktopSettings>(DESKTOP_SETTINGS_QUERY_KEY, context.previous);
       }
+      // Electron prepends the IPC method and error type to the main process's message.
+      const sessionActive =
+        updates.remoteDesktop?.unattendedAccess &&
+        saveError.message?.split(": ").at(-1) === "desktop_session_active";
       reportError({
         error: saveError,
-        message: i18n.t("desktop.settings.saveFailed"),
+        message: i18n.t(
+          sessionActive
+            ? "remoteDesktop.unattendedAccessSessionActive"
+            : "desktop.settings.saveFailed",
+        ),
         logLabel: "[DesktopSettings] Failed to save settings",
       });
     },
