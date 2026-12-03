@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::Context;
 use bot::mcp::Scopes;
+use domain::agent_runtime::labels as agent_labels;
 use domain::bot::permissions::Holder;
 use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
 use domain::input_envelope;
@@ -23,7 +24,7 @@ use schedule::service::Schedules;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::notifications::{Notifier, SCHEDULE_RUN_ENDED_LABEL, schedule_notification};
+use super::notifications::{Notifier, schedule_notification};
 
 /// Upper bound for one completion wait; pending permissions are re-checked after each wait.
 const FINISH_WAIT_MS: u64 = 1_000;
@@ -186,7 +187,7 @@ async fn mark_run_ended(
     ended_at: chrono::DateTime<chrono::Utc>,
 ) {
     let ended = ended_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let labels = json!({ SCHEDULE_RUN_ENDED_LABEL: ended });
+    let labels = json!({ agent_labels::SCHEDULE_RUN_ENDED: ended });
     match execution
         .execute(
             "agent.update.request",
@@ -472,8 +473,7 @@ impl AgentRunner {
         object.remove("archiveOnFinish");
         object.remove("isolation");
         config["cwd"] = json!(workspace.cwd);
-        let mut labels =
-            json!({"paseo.schedule-id":schedule.id,"paseo.schedule-run":occurrence.run_id});
+        let mut labels = json!({agent_labels::SCHEDULE_ID:schedule.id,agent_labels::SCHEDULE_RUN:occurrence.run_id});
         // Bot-scoped Agents receive derived credentials instead of the host token.
         if let Some(root) = &schedule.bot_scope {
             labels[BOT_SCOPE_LABEL] = json!(root);

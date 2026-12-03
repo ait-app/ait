@@ -16,8 +16,8 @@ mod worktrees;
 #[cfg(test)]
 mod tests;
 
-use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 use domain::creation::protocol::Phase;
 use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
 use serde_json::{Value, json};
@@ -1119,6 +1119,7 @@ fn parse_creation(
         }
     }
     let mut request: CreateRequest = decode(params)?;
+    labels::migrate(&mut request.labels);
     worktrees::intent(&request)?;
     // Worktree setup still reads the initial text; the remaining input moves into the prompt.
     let prompt = (request.initial_prompt.is_some()

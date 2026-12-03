@@ -8,7 +8,7 @@ use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
 use super::support::{forbidden, structured};
 use super::*;
 
-const PARENT_LABEL: &str = "paseo.parent-agent-id";
+const PARENT_LABEL: &str = "ait.agent.parent-id";
 
 fn permissions(groups: &[&str], modes: &[&str]) -> Value {
     json!({"groups":groups,"modes":{"codex":modes}})

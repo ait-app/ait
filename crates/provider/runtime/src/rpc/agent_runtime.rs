@@ -22,6 +22,7 @@ pub(crate) mod listing;
 use chrono::{SecondsFormat, Utc};
 use domain::agent_runtime::{
     AgentAttentionReason as DomainAttentionReason, AgentRuntimeStatus, PersistedAgentRuntimeRecord,
+    labels,
 };
 use domain::workspace::protocol::workspace::ProjectCheckoutLitePayload;
 use domain::workspace::protocol::workspace::ProjectPlacementPayload;
@@ -219,8 +220,11 @@ fn get(directory: &AgentRuntimeDirectory, request: &AgentGetRequest) -> Result<V
 
 fn update(
     directory: &AgentRuntimeDirectory,
-    request: AgentUpdateRequest,
+    mut request: AgentUpdateRequest,
 ) -> Result<Value, ErrorCode> {
+    if let Some(labels) = &mut request.labels {
+        labels::migrate(labels);
+    }
     let agent_id = request.agent_id;
     let result = match directory.update(
         &agent_id,
@@ -363,6 +367,8 @@ fn query(
     }) {
         return Err(ErrorCode::InvalidMessage);
     }
+    let mut label_filter = filter.labels.unwrap_or_default();
+    labels::migrate(&mut label_filter);
     let (cursor, limit) = match page {
         Some(page) if (1..=200).contains(&page.limit) => (page.cursor, page.limit),
         Some(_) => return Err(ErrorCode::InvalidMessage),
@@ -374,7 +380,7 @@ fn query(
         include_archived: filter
             .include_archived
             .unwrap_or(matches!(scope, QueryScope::History)),
-        labels: filter.labels.unwrap_or_default(),
+        labels: label_filter,
         project_keys: filter.project_keys.and_then(|keys| {
             let keys = keys
                 .into_iter()

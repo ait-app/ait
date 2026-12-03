@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Agent label keys and the rewrite of their legacy spellings.
+pub mod labels;
 /// Provider-owned execution observed through a registered root Agent.
 pub mod observation;
 /// Blocking storage contract for the persisted runtime record.

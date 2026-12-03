@@ -250,7 +250,7 @@ async fn exercise_child(client: &Client, id: &str, status: &Value) {
         .tool("agent_get", json!({"agentId":child_id}), None)
         .await;
     assert_eq!(
-        child_status["snapshot"]["labels"]["paseo.parent-agent-id"],
+        child_status["snapshot"]["labels"]["ait.agent.parent-id"],
         id
     );
     client

@@ -251,3 +251,22 @@ fn record() -> PersistedAgentRuntimeRecord {
         observation: None,
     }
 }
+
+#[test]
+fn legacy_label_filter_matches_migrated_records() {
+    let request: AgentListRequest =
+        serde_json::from_value(json!({"filter":{"labels":{"paseo.parent-agent-id":"parent"}}}))
+            .expect("list request");
+    let query = query(
+        request.filter,
+        request.sort,
+        request.page,
+        QueryScope::All,
+        None,
+    )
+    .expect("list query");
+    assert_eq!(
+        query.labels,
+        BTreeMap::from([("ait.agent.parent-id".to_owned(), "parent".to_owned())])
+    );
+}

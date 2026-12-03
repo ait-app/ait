@@ -10,7 +10,7 @@ use crate::connection::bridge::InProcess;
 use crate::mcp::peer::{PARENT_AGENT_LABEL, PARENT_SERVER_LABEL, serve};
 
 /// The local parent label a remote parent must never be recorded under.
-const LOCAL_PARENT_LABEL: &str = "paseo.parent-agent-id";
+const LOCAL_PARENT_LABEL: &str = "ait.agent.parent-id";
 
 fn caller_host() -> Identity {
     Identity {

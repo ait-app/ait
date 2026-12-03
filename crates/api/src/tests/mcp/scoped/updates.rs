@@ -52,7 +52,7 @@ async fn parent_updates_ait_child_without_losing_the_next_turn_receipt() {
         .rpc("agent.get.request", json!({"agentId":child}))
         .await;
     assert_eq!(snapshot["agent"]["title"], "Updated child");
-    assert_eq!(snapshot["agent"]["labels"]["paseo.parent-agent-id"], parent);
+    assert_eq!(snapshot["agent"]["labels"]["ait.agent.parent-id"], parent);
 
     let metadata = scoped
         .call(

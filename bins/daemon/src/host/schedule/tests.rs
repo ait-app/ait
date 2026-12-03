@@ -23,7 +23,8 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 
 use super::{AgentRpc, AgentRunner, REVOKED, available_agent, recover_interrupted, settle};
-use crate::host::notifications::{Notifier, SCHEDULE_RUN_ENDED_LABEL};
+use crate::host::notifications::Notifier;
+use domain::agent_runtime::labels::SCHEDULE_RUN_ENDED as SCHEDULE_RUN_ENDED_LABEL;
 
 const AGENT: &str = "11111111-1111-4111-8111-111111111111";
 
@@ -303,7 +304,7 @@ async fn bot_schedule_agents_receive_derived_scope_and_mode_cap() {
         fixture.workspace.as_str(),
         "{labels}"
     );
-    assert_eq!(labels["paseo.schedule-id"], scoped.as_str());
+    assert_eq!(labels["ait.schedule-id"], scoped.as_str());
     assert_eq!(created[0]["config"]["modeId"], "read-only");
 
     // A Bot task whose stored mode was cleared runs in the configured mode.
@@ -321,7 +322,7 @@ async fn bot_schedule_agents_receive_derived_scope_and_mode_cap() {
     let created = fixture.agents.calls("agent.create.request");
     let labels = &created[2]["labels"];
     assert!(labels.get(BOT_SCOPE_LABEL).is_none(), "{labels}");
-    assert_eq!(labels["paseo.schedule-id"], user.as_str());
+    assert_eq!(labels["ait.schedule-id"], user.as_str());
     assert!(created[2]["config"].get("modeId").is_none());
     fixture.stop().await;
 }

@@ -7,7 +7,7 @@ use super::*;
 use crate::service::agent_manager::tests::stored_record;
 use crate::service::agent_mcp::tests::Policy;
 
-const CHILD: &str = "paseo.parent-agent-id";
+const CHILD: &str = "ait.agent.parent-id";
 
 fn subject(internal: bool, labels: &BTreeMap<String, String>) -> McpSubject<'_> {
     McpSubject {

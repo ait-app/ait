@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use domain::agent_runtime::PersistedAgentRuntimeRecord;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 use domain::bot::{BOT_SCOPE_LABEL, BOT_TICKET_LABEL};
 use domain::input_envelope::{self, Origin};
 use model::storage::daemon_config::DaemonConfigStore;
@@ -21,7 +21,7 @@ const SETTING: &str = "backgroundAgentNotifications";
 const BACKGROUND_LABELS: [&str; 5] = [
     PARENT_AGENT_ID_LABEL,
     "ait.parent.agent-id",
-    "paseo.schedule-run",
+    labels::SCHEDULE_RUN,
     BOT_SCOPE_LABEL,
     BOT_TICKET_LABEL,
 ];

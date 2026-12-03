@@ -64,7 +64,7 @@ async fn worktree_auto_archive_closes_all_workspace_writers_and_retries_cleanup(
     other.workspace_id = Some("other".into());
     other
         .labels
-        .insert("paseo.parent-agent-id".into(), "agent-1".into());
+        .insert("ait.agent.parent-id".into(), "agent-1".into());
     registry.upsert(&other).unwrap();
     let cleanup = Arc::new(WorktreeCleanup {
         client: client.clone(),
@@ -90,7 +90,7 @@ async fn worktree_auto_archive_closes_all_workspace_writers_and_retries_cleanup(
     );
     let other = registry.get("other-workspace").unwrap().unwrap();
     assert!(other.archived_at.is_none());
-    assert!(!other.labels.contains_key("paseo.parent-agent-id"));
+    assert!(!other.labels.contains_key("ait.agent.parent-id"));
     manager.poll().await.unwrap();
     manager.poll().await.unwrap();
     assert_eq!(*cleanup.attempts.lock().unwrap(), 2);
