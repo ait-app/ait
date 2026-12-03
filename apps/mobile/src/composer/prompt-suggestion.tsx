@@ -49,18 +49,15 @@ export function usePromptSuggestion(
   return useMemo(() => readPromptSuggestion(raw), [raw]);
 }
 
-/** While the draft is empty, the way to put the ghost text into it: Tab, or pressing this. */
+/** A touch action for accepting ghost text while the draft is empty; desktop uses Tab. */
 export function PromptSuggestionHint({
   text,
   suggestion,
-  showsKey,
   onAccept,
 }: {
   text: ComposerTextSource;
   /** What accepting inserts; named in the label, since a placeholder is not always announced. */
   suggestion: string;
-  /** Whether a keyboard is expected, so the hint names the key instead of the action. */
-  showsKey: boolean;
   onAccept: () => void;
 }) {
   const { t } = useTranslation();
@@ -78,9 +75,7 @@ export function PromptSuggestionHint({
       style={styles.hint}
       testID="composer-prompt-suggestion-hint"
     >
-      <Text style={styles.label}>
-        {showsKey ? t("composer.promptSuggestion.tabHint") : t("composer.promptSuggestion.use")}
-      </Text>
+      <Text style={styles.label}>{t("composer.promptSuggestion.use")}</Text>
     </Pressable>
   );
 }
