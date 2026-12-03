@@ -237,7 +237,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 客户端、连接与品牌
 
-- [ADR-334：通过 Hub 与 WebRTC 共享主机桌面](clients/adr-334-remote-desktop.md)
+- [ADR-335：通过 Hub 与 WebRTC 共享主机桌面](clients/adr-335-remote-desktop.md)
 - [ADR-333：macOS 套餐状态栏与 WidgetKit 快照](clients/adr-333-macos-usage-tray.md)
 - [ADR-332：Release 工作流镜像 COS 并更新 beta 通道](clients/adr-332-cos-beta-in-release-workflow.md)
 - [ADR-326：在线下载只走 Hub 会话](clients/adr-326-hub-only-account-downloads.md)

@@ -1,17 +1,16 @@
 ---
-id: ADR-334
+id: ADR-335
 status: accepted
-date: 2026-12-02
+date: 2026-12-03
 paths:
   - crates/desktop
-  - crates/desktop-input
   - crates/host-link
   - apps/desktop/src/features/remote-desktop
   - apps/mobile/src/remote-desktop
   - packages/protocol/src/remote-desktop.ts
 ---
 
-# ADR-334：通过 Hub 与 WebRTC 共享主机桌面
+# ADR-335：通过 Hub 与 WebRTC 共享主机桌面
 
 ## 背景
 
@@ -20,9 +19,9 @@ paths:
 ## 决策
 
 - 控制端的远程桌面入口沿用 [ADR-141](adr-141-experimental-workspace-bots.md) 的客户端测试功能开关，默认关闭。
-- 控制端在已认证的 daemon 业务连接上协商 `desktop.config.request`、`desktop.offer.request` 和 `desktop.close.request`。账号连接沿用 Hub 的 owner 会话。每个主机最多有一个待审批或正在共享的桌面，会话跟随发起它的业务连接。Guest 和 Automation 连接无权发起桌面共享。
-- 内置 daemon 通过当前系统用户的私有 Unix 套接字向 Electron 提交请求。被控端每次核对请求码并在本机确认查看或控制。沙箱窗口通过 Electron 和 Chromium 获取显示器视频。查看端收到 WebRTC 视频流，主机只在用户授权控制后把有序 DataChannel 的键鼠事件交给 Rust 输入助手。macOS 使用 Quartz，Linux X11 使用 XTEST，Wayland 使用桌面 portal。
-- 锁屏撤销当前请求和共享，解锁后重新征得本机同意。Linux 主机在显示审批窗口前，通过系统 D-Bus 确认当前图形登录会话可用，并在共享期间持续监听。键鼠控制还要求主机能够将捕获画面唯一对应到输入目标显示器。
+- Rust daemon 在主机所有者已认证的连接上转发桌面信令。账号连接沿用 Hub 的 owner 会话，Guest 和 Automation 连接无权发起共享。daemon 用当前系统用户的私有 Unix 套接字把协商绑定到 Electron。发起请求的业务连接结束时，daemon 关闭对应的套接字，Electron 随之结束共享。
+- 被控端 Electron 负责整台主机的共享准入，同一时间只接受一个待审批或正在共享的会话。被控端用户每次核对请求码，选择批准查看或批准控制。Electron 的沙箱窗口采集视频并建立 WebRTC 连接。只有获得控制批准后，Electron 主进程才接收该会话的键鼠事件并调用系统输入接口。
+- 显示器选择、系统权限和锁屏监听归 Electron 所在的图形会话。macOS 使用 Quartz，X11 使用 XTEST，Wayland 使用桌面 portal。控制要求能够确认输入目标就是捕获的显示器。Linux 通过系统 D-Bus 确认图形登录会话可用，再显示审批窗口。锁屏撤销当前请求和共享，解锁后重新征得本机同意。
 - 已发布的机器使用账号中心的 Host 租约换取短期 TURN 凭据，两端由 ICE 协商直连或中继。临时凭据可以通过现有认证信令交给查看端。账号凭据与 coturn 签名密钥均不进入信令。自托管主机可显式覆盖 ICE 配置。
 
 ## 后果

@@ -15,8 +15,6 @@ use browser as _;
 use chrono as _;
 use clap as _;
 use desktop as _;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use desktop_input as _;
 use domain as _;
 use filesystem as _;
 use futures_util as _;
@@ -142,7 +140,6 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         "daemon" => &[
             "bot",
             "desktop",
-            "desktop-input",
             "persistence",
             "host-link",
             "voice",
@@ -223,7 +220,7 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         "provider-core" | "terminal" => &["domain", "model"],
         "voice" | "desktop" | "browser" | "relay" => &["model"],
         "model" => &["domain"],
-        "domain" | "desktop-input" | "host-link" => &[],
+        "domain" | "host-link" => &[],
         _ => return None,
     };
     Some(allowed)

@@ -1,16 +1,12 @@
-//! One user-approved remote desktop session per graphical host, scoped to its viewer connection.
+//! Forward signaling to the local graphical host for the lifetime of its viewer connection.
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
 
 use model::methods::MethodSpec;
 use model::outbound::QueueError;
 use model::{Context, DispatchError, ErrorCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::Semaphore;
-use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -23,14 +19,12 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("desktop.close.request"),
 ];
 
-const APPROVAL_TIMEOUT: Duration = Duration::from_secs(75);
 const MAX_SDP: usize = 128 * 1024;
 
 /// Local graphical host endpoint selected by the daemon's composition root.
 #[derive(Clone, Debug)]
 pub struct Service {
     path: PathBuf,
-    admission: Arc<Semaphore>,
 }
 
 impl Service {
@@ -39,10 +33,7 @@ impl Service {
     #[must_use]
     pub fn from_socket(socket: Option<PathBuf>) -> Option<Self> {
         let path = socket.filter(|path| path.is_absolute())?;
-        cfg!(any(target_os = "linux", target_os = "macos")).then(|| Self {
-            path,
-            admission: Arc::new(Semaphore::new(1)),
-        })
+        cfg!(any(target_os = "linux", target_os = "macos")).then_some(Self { path })
     }
 }
 
@@ -77,7 +68,7 @@ struct Offer {
 impl Offer {
     fn parse(params: Value) -> Result<(Uuid, Self), ErrorCode> {
         let offer: Self = serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
-        if !valid_sdp(&offer.sdp) {
+        if offer.sdp.is_empty() || offer.sdp.len() > MAX_SDP {
             return Err(ErrorCode::InvalidMessage);
         }
         let id = offer
@@ -111,7 +102,7 @@ impl Connection {
         if let Some(session) = &self.session
             && Uuid::try_parse(id) == Ok(session.id)
         {
-            self.session.take();
+            session.stop.cancel();
         }
     }
 
@@ -184,9 +175,6 @@ impl Connection {
         if self.active() || context.available_subscriptions == 0 {
             return context.respond(Err(ErrorCode::ResourceExhausted));
         }
-        let Ok(permit) = service.admission.clone().try_acquire_owned() else {
-            return context.respond(Err(ErrorCode::ResourceExhausted));
-        };
         let stop = CancellationToken::new();
         let ended = CancellationToken::new();
         self.session = Some(Lease {
@@ -199,7 +187,6 @@ impl Connection {
         let shutdown = context.runtime.cancellation.clone();
         context.runtime.tasks.spawn(async move {
             let _finished = ended.drop_guard();
-            let _permit = permit;
             let failed = outbound.failure();
             let cancelled = async {
                 tokio::select! {
@@ -212,9 +199,7 @@ impl Connection {
             let answer = tokio::select! {
                 biased;
                 () = &mut cancelled => Err(ErrorCode::SubscriptionNotFound),
-                result = timeout(APPROVAL_TIMEOUT, ipc::offer(&host, id, &offer.sdp, offer.control, ice)) => {
-                    result.unwrap_or(Err(ErrorCode::DesktopUnavailable))
-                }
+                result = ipc::offer(&host, id, &offer.sdp, offer.control, ice) => result,
             };
             let request_id = context.request.id;
             let (answer, mut socket) = match answer {
@@ -236,8 +221,4 @@ impl Connection {
 
 fn parse_id(raw: &str) -> Result<Uuid, ErrorCode> {
     Uuid::try_parse(raw).map_err(|_| ErrorCode::InvalidMessage)
-}
-
-fn valid_sdp(sdp: &str) -> bool {
-    sdp.len() <= MAX_SDP && sdp.lines().next() == Some("v=0") && !sdp.contains('\0')
 }

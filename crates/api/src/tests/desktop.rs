@@ -8,8 +8,8 @@ use tokio::net::{UnixListener, UnixStream};
 
 use super::*;
 
-const OFFER: &str = "v=0\r\ns=offer\r\n";
-const ANSWER: &str = "v=0\r\ns=answer\r\n";
+const OFFER: &str = "opaque offer from the viewer";
+const ANSWER: &str = "opaque answer from the graphical host";
 
 struct GraphicalHost {
     _directory: tempfile::TempDir,
@@ -145,20 +145,22 @@ async fn desktop_advertises_only_a_graphical_host_and_requires_a_private_endpoin
         response["result"],
         json!({"available":true,"control":true,"iceServers":ice})
     );
-    assert_eq!(
-        request(
-            &mut viewer,
-            "desktop.offer.request",
-            json!({"offer":"invalid", "control":true})
-        )
-        .await["code"],
-        "invalid_message"
-    );
+    for offer in [String::new(), "x".repeat(128 * 1024 + 1)] {
+        assert_eq!(
+            request(
+                &mut viewer,
+                "desktop.offer.request",
+                json!({"offer":offer, "control":true})
+            )
+            .await["code"],
+            "invalid_message"
+        );
+    }
     host.fixture.stop().await;
 }
 
 #[tokio::test]
-async fn desktop_signaling_is_exclusive_and_closing_the_viewer_revokes_the_host() {
+async fn desktop_host_decides_busy_and_closing_the_viewer_revokes_its_socket() {
     let host = GraphicalHost::start().await;
     let mut viewer = host.viewer().await;
     let mut stranger = host.viewer().await;
@@ -175,6 +177,15 @@ async fn desktop_signaling_is_exclusive_and_closing_the_viewer_revokes_the_host(
     );
     assert_eq!(
         request(
+            &mut viewer,
+            "desktop.offer.request",
+            json!({"offer":OFFER,"control":false})
+        )
+        .await["code"],
+        "resource_exhausted"
+    );
+    assert_eq!(
+        request(
             &mut stranger,
             "desktop.close.request",
             json!({"sessionId":id.to_string()})
@@ -182,15 +193,11 @@ async fn desktop_signaling_is_exclusive_and_closing_the_viewer_revokes_the_host(
         .await["code"],
         "subscription_not_found"
     );
-    assert_eq!(
-        request(
-            &mut stranger,
-            "desktop.offer.request",
-            json!({"offer":OFFER,"control":false})
-        )
-        .await["code"],
-        "resource_exhausted"
-    );
+    start_offer(&mut stranger, uuid::Uuid::new_v4()).await;
+    let (mut second, _) = host.accept().await;
+    host_reply(&mut second, json!({"type":"busy"})).await;
+    assert_eq!(receive(&mut stranger).await["code"], "resource_exhausted");
+    eof(&mut second).await;
     host_reply(&mut stream, json!({"type":"answer","answer":ANSWER})).await;
     assert_eq!(
         receive(&mut viewer).await["result"],

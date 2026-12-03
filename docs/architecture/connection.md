@@ -6,7 +6,9 @@
 
 ## 远程桌面
 
-主机所有者通过 Hub 或已配对的直连业务连接协商 WebRTC。daemon 在机器授权下取得临时 ICE 配置，桌面进程负责现场同意、采集与输入。视频与控制由 WebRTC 传输。会话准入及断开语义见 [ADR-334](../decisions/clients/adr-334-remote-desktop.md)。
+主机所有者通过 Hub 或已配对的直连业务连接协商 WebRTC。daemon 用已发布主机的机器凭据领取临时 ICE 配置，通过同一系统用户的私有 Unix 套接字转发信令。每条业务连接只可关闭自己发起的共享，业务连接断开时 daemon 同时关闭对应套接字。
+
+被控端 Electron 在所有请求间只接受一个待审批或正在共享的会话。查看和控制均须现场批准，只有获准控制的会话可向已确认的显示器发送键鼠输入。视频和键鼠事件经 WebRTC 传输。被控端锁屏或信令套接字关闭时，Electron 停止采集、释放按键并结束会话。见 [ADR-335](../decisions/clients/adr-335-remote-desktop.md)。
 
 ## 协议与握手
 

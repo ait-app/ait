@@ -5,9 +5,9 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { desktopSocketPath, listenDesktopHost } from "./host-socket";
+import { desktopSocketPath, listenDesktopHost, validDescription } from "./host-socket";
 import { desktopIceServers } from "./ice";
-import { screenArea } from "./input-worker";
+import { screenArea } from "./input";
 
 const dirs: string[] = [];
 const cleanup: (() => void)[] = [];
@@ -33,6 +33,12 @@ unixTest("gates host requests on a private directory", async () => {
   const file = await endpoint();
   await chmod(path.dirname(file), 0o755);
   await expect(listenDesktopHost(file, { config, offer: vi.fn() })).rejects.toThrow("private");
+});
+it("bounds SDP by byte length and leaves negotiation to Chromium", () => {
+  expect(validDescription("v=0\r\na=ice-options:trickle\r\n")).toBe(true);
+  expect(validDescription("garbage\nv=0\n")).toBe(false);
+  expect(validDescription("v=0\n\0")).toBe(false);
+  expect(validDescription("v=0\n" + "桌".repeat(44_000))).toBe(false);
 });
 unixTest("handles fragmented offers and rejects stacked requests on the same stream", async () => {
   const file = await endpoint();

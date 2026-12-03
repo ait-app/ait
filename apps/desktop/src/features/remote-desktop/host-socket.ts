@@ -24,7 +24,16 @@ export function desktopSocketPath(daemonHome: string): string {
 }
 
 const MAX_REQUEST_BYTES = 160 * 1024;
-export function readHostRequest(socket: Socket, hooks: HostHooks): void {
+export function validDescription(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    Buffer.byteLength(value) <= 128 * 1024 &&
+    /^v=0(?:\r?\n|$)/.test(value) &&
+    !value.includes("\0")
+  );
+}
+
+function readHostRequest(socket: Socket, hooks: HostHooks): void {
   let bytes = 0;
   const chunks: Buffer[] = [];
   const timeout = setTimeout(() => socket.destroy(), 5_000);
@@ -58,9 +67,7 @@ export function readHostRequest(socket: Socket, hooks: HostHooks): void {
         typeof request.control === "boolean" &&
         typeof request.sessionId === "string" &&
         /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(request.sessionId) &&
-        typeof request.offer === "string" &&
-        request.offer.length > 0 &&
-        request.offer.length <= 128 * 1024
+        validDescription(request.offer)
       ) {
         hooks.offer(request, socket);
       } else {

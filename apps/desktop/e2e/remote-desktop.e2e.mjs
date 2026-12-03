@@ -1,11 +1,11 @@
 // Launch only on a disposable Xvfb display with a locally owned Xauthority cookie.
-// Ait tests its actual consent window, desktop capture, peer connection and input worker.
+// Ait tests its actual consent window, desktop capture, peer connection and native keyboard and pointer input.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DaemonClient } from "@ait/client/internal/daemon-client";
 import { HubLink } from "@ait/client/internal/hub";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { WebSocket } from "ws";
 import { AccountSessionManager } from "../dist/daemon/account-session.js";
 import { RustDaemonManager } from "../dist/daemon/rust-daemon.js";
@@ -61,17 +61,6 @@ async function poll(f) {
     await wait(100);
   }
   throw new Error("Timed out waiting for desktop");
-}
-function inputWorker() {
-  const children = readFileSync(`/proc/self/task/${process.pid}/children`, "utf8");
-  return (children.match(/\d+/g) ?? []).find((pid) => {
-    try {
-      return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[1] === "--desktop-input";
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      return false;
-    }
-  });
 }
 const socketName = path.join(temp, "host.sock");
 const binary =
@@ -151,7 +140,7 @@ app.whenReady().then(async () => {
     console.log("Starting host on disposable screen", process.env.DISPLAY);
     const center = process.env.AIT_TEST_DESKTOP_ACCOUNT_CENTER;
     if (center) await enrollTestHost(center);
-    close = await startDesktopHost(socketName, binary);
+    close = await startDesktopHost(socketName);
     const { connectAddress, status, error } = await daemon.start();
     assert.equal(status, "running", error);
     const url = `ws://${connectAddress}/v1/ws`;
@@ -245,7 +234,6 @@ app.whenReady().then(async () => {
       );
       assert.equal(await run('ch.readyState === "open"'), false);
       if (mode === "control") {
-        assert.equal(inputWorker(), undefined);
         assert.equal(await run('document.querySelector("#typing").value'), "a");
       }
       if (mode === "pending-lock") {
@@ -327,10 +315,8 @@ app.whenReady().then(async () => {
           const expected = mode === "control" ? "ac" : "a";
           await poll(() => run(`document.querySelector("#typing").value === "${expected}"`));
           if (mode === "control-lock") {
-            const worker = await poll(inputWorker);
             testSession("SetLocked", "true");
             await poll(() => win.isDestroyed());
-            await poll(() => !existsSync(`/proc/${worker}`));
             testSession("SetLocked", "false");
             // Retain the old peer and authenticated transport through the next approval.
             // Chromium may still accept sends while its remote ICE transport times out.
@@ -339,7 +325,6 @@ app.whenReady().then(async () => {
                 ch.send(JSON.stringify({type:"key",code:"KeyZ",down}));`);
             revokedClient = client;
             client = undefined;
-            assert.equal(inputWorker(), undefined);
             console.log("PASS", mode);
             continue;
           }
@@ -356,7 +341,6 @@ app.whenReady().then(async () => {
         await assert.rejects(revokedClient.requestDesktopSession(offer, true, randomUUID()), {
           code: "desktop_unavailable",
         });
-        assert.equal(inputWorker(), undefined);
         console.log("PASS missing lock monitor");
       }
     }

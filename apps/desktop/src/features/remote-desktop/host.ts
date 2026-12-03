@@ -10,24 +10,18 @@ import {
 import path from "node:path";
 import { type Socket } from "node:net";
 import { desktopIceServers } from "./ice.js";
-import { listenDesktopHost, type DesktopOffer } from "./host-socket.js";
-import { screenArea, startInputWorker, type ScreenArea } from "./input-worker.js";
+import { listenDesktopHost, validDescription, type DesktopOffer } from "./host-socket.js";
+import { isWayland, screenArea, startNativeInput } from "./input.js";
+import type { ScreenArea } from "./native/types.js";
 import {
   displayForCapture,
   displayForSource,
   sourceDisplayId,
   type CaptureFrame,
 } from "./monitor.js";
-import { watchLinuxSession } from "./session-lock.js";
+import { watchLinuxSession } from "./native/linux-session.js";
 
-function wayland(): boolean {
-  return (
-    process.platform === "linux" &&
-    (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY)
-  );
-}
-
-function presentOffer(request: DesktopOffer, socket: Socket, binary: string, finished: () => void) {
+function presentOffer(request: DesktopOffer, socket: Socket, finished: () => void) {
   const partition = session.fromPartition("ait-remote-desktop-host", { cache: false });
   const win = new BrowserWindow({
     title: "Ait · Remote desktop",
@@ -58,7 +52,7 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
   let answered = false;
   let usedPicker = false;
   let bounds: ScreenArea | undefined;
-  let worker: ReturnType<typeof startInputWorker> | undefined;
+  let input: ReturnType<typeof startNativeInput> | undefined;
   let stopWatching: (() => void) | undefined;
   let result: "reject" | "unavailable" = "unavailable";
   const deadline = setTimeout(stop, 70_000);
@@ -67,7 +61,7 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
     stopped = true;
     clearTimeout(deadline);
     stopWatching?.();
-    worker?.stop();
+    const released = input?.stop();
     partition.setDisplayMediaRequestHandler(null);
     partition.setPermissionRequestHandler(null);
     partition.setPermissionCheckHandler(null);
@@ -79,7 +73,8 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
     if (!socket.destroyed && !answered) socket.end(JSON.stringify({ type: result }) + "\n");
     else socket.destroy();
     if (!win.isDestroyed()) win.destroy();
-    finished();
+    if (released) void released.then(finished, finished);
+    else finished();
   }
   function permissionFailure() {
     if (stopped) return;
@@ -181,7 +176,7 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
         return;
       }
       if (display && display !== "needs-frame") {
-        bounds = screenArea(display, process.platform === "linux" && !wayland());
+        bounds = screenArea(display, process.platform === "linux" && !isWayland());
       }
       granted = true;
       callback({ video: source });
@@ -203,26 +198,20 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
     if (request.control) {
       if (!bounds) {
         const display = displayForCapture(screen.getAllDisplays(), frame);
-        if (display) bounds = screenArea(display, process.platform === "linux" && !wayland());
+        if (display) bounds = screenArea(display, process.platform === "linux" && !isWayland());
       }
       if (!bounds) throw new Error("Unknown display");
-      worker = startInputWorker(binary, bounds, () => {
+      input = startNativeInput(bounds, () => {
         if (answered) stop();
         else permissionFailure();
       });
-      await worker.started;
+      await input.started;
     }
     if (stopped) throw new Error("Screen sharing has ended");
     return { offer: request.offer };
   });
   contents.ipc.handleOnce("desktop-share:answer", (_event, answer: unknown) => {
-    if (
-      !granted ||
-      stopped ||
-      typeof answer !== "string" ||
-      !answer.length ||
-      answer.length > 128 * 1024
-    ) {
+    if (!granted || stopped || !validDescription(answer)) {
       stop();
       return;
     }
@@ -230,8 +219,8 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
     clearTimeout(deadline);
     socket.write(JSON.stringify({ type: "answer", answer }) + "\n");
   });
-  contents.ipc.on("desktop-share:input", (_event, input: unknown) => {
-    if (answered && !stopped && request.control) worker?.write(input);
+  contents.ipc.on("desktop-share:input", (_event, message: unknown) => {
+    if (answered && !stopped && request.control) input?.write(message);
   });
   contents.ipc.once("desktop-share:stop", () => {
     result = "reject";
@@ -247,12 +236,12 @@ function presentOffer(request: DesktopOffer, socket: Socket, binary: string, fin
       })
       .catch(stop);
   }
-  if (process.platform === "linux") stopWatching = watchLinuxSession(binary, showApproval, stop);
+  if (process.platform === "linux") stopWatching = watchLinuxSession(showApproval, stop);
   else showApproval();
   return stop;
 }
 
-export async function startDesktopHost(endpoint: string, binary: string): Promise<() => void> {
+export async function startDesktopHost(endpoint: string): Promise<() => void> {
   let stopSharing: (() => void) | undefined;
   const server = await listenDesktopHost(endpoint, {
     config: (published) => ({
@@ -261,10 +250,10 @@ export async function startDesktopHost(endpoint: string, binary: string): Promis
     }),
     offer: (offer, socket) => {
       if (stopSharing) {
-        socket.end('{"type":"unavailable"}\n');
+        socket.end('{"type":"busy"}\n');
         return;
       }
-      stopSharing = presentOffer(offer, socket, binary, () => {
+      stopSharing = presentOffer(offer, socket, () => {
         stopSharing = undefined;
       });
     },

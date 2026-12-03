@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{MAX_SDP, valid_sdp};
+use super::MAX_SDP;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -24,6 +24,7 @@ enum Reply {
         answer: String,
     },
     Reject,
+    Busy,
     Unavailable,
 }
 
@@ -101,8 +102,11 @@ pub(super) async fn offer(
     let request = with_ice(request, resolve).await;
     let (reply, session) = exchange(path, &request, (MAX_SDP * 2 + 1024) as u64).await?;
     match reply {
-        Reply::Answer { answer } if valid_sdp(&answer) => Ok((answer, session)),
+        Reply::Answer { answer } if !answer.is_empty() && answer.len() <= MAX_SDP => {
+            Ok((answer, session))
+        }
         Reply::Reject => Err(ErrorCode::DesktopDenied),
+        Reply::Busy => Err(ErrorCode::ResourceExhausted),
         Reply::Unavailable | Reply::Config { .. } | Reply::Answer { .. } => {
             Err(ErrorCode::DesktopUnavailable)
         }

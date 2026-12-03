@@ -59,7 +59,7 @@ function daemonBinary(): string {
 export async function registerDesktopHost(): Promise<void> {
   if (process.platform !== "darwin" && process.platform !== "linux") return;
   const endpoint = desktopSocketPath(getDaemonHome());
-  const close = await startDesktopHost(endpoint, daemonBinary());
+  const close = await startDesktopHost(endpoint);
   desktopHostSocket = endpoint;
   app.once("will-quit", close);
 }

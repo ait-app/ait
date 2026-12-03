@@ -51,9 +51,6 @@ toml.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
-desktop-input = { path = "../../crates/desktop-input" }
-
 [lints]
 workspace = true
 

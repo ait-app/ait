@@ -6,9 +6,9 @@
 
 两端核对八位请求码，被控端点击共享后开始传输。共享期间被控端可以点击停止，控制端可以结束会话。使用键鼠控制时，Shift+Escape 将焦点交还本地界面。被控端锁屏会取消等待批准的请求，并结束正在进行的共享。解锁后需要重新请求并批准。
 
-macOS 需要系统屏幕录制授权，控制还需要辅助功能授权。首次授权后按系统提示重新启动 Ait。
+在 macOS 的系统设置中，给 Ait 授予屏幕录制权限。要接受键鼠控制，还需给 Ait 授予辅助功能权限。首次授权后按系统提示重新启动 Ait。
 
-Linux 通过系统 D-Bus 监听当前图形登录会话。自动结束共享依赖锁屏程序向 logind 上报状态，GNOME 和 KDE Plasma 都支持。如果使用不向 logind 上报的自定义锁屏程序，请在锁屏前点击「停止共享」。X11 使用 XTEST，Wayland 需要 PipeWire 和支持 ScreenCast、RemoteDesktop 的 portal。请求控制时在系统选择器中选择同一块显示器。多屏主机上，如果 Ait 无法确认视频来自哪块屏幕，可以改为「查看屏幕」。
+Linux 通过系统 D-Bus 监听当前图形登录会话。自动结束共享依赖锁屏程序向 logind 上报状态，GNOME 和 KDE Plasma 都支持。如果使用不向 logind 上报的自定义锁屏程序，请在锁屏前点击「停止共享」。X11 控制需要 XTEST 扩展和 `libxcb-xtest.so.0` 运行库。Wayland 需要 PipeWire 和支持 ScreenCast、RemoteDesktop 的 portal。请求控制时在系统选择器中选择同一块显示器。多屏主机上，如果 Ait 无法确认视频来自哪块屏幕，可以改为「查看屏幕」。
 
 ## 公网中继
 
