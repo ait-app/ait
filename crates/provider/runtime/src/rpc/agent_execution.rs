@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::protocol::agent_execution::{
-    CreateRequest, ResumeRequest, SESSION_CONFIG_FIELDS, SendRequest,
+    ActiveTurnBehavior, CreateRequest, ResumeRequest, SESSION_CONFIG_FIELDS, SendRequest,
 };
 use crate::protocol::agent_lifecycle::AgentIdRequest;
 use crate::rpc::ErrorCode;
@@ -907,6 +907,10 @@ impl ExecutionState {
         let prompt = request.into_prompt();
         let result = self.manager.deliver(&id, &prompt, behavior).await;
         let accepted = result.is_ok();
+        // Machine-readable for the daemon's notice delivery, which retries a busy waiter
+        // without counting the attempt; other behaviours keep the accepted-false result.
+        let busy = matches!(behavior, ActiveTurnBehavior::Idle)
+            && result == Err(model::ErrorCode::CatalogBusy);
         let mut response = json!({"agentId":id,"accepted":accepted,"error":result.err().map(model::ErrorCode::message)});
         if let (Some(waiter), Some(registration)) = (&waiter, registration) {
             let notifies = match registration {
@@ -918,6 +922,9 @@ impl ExecutionState {
                 Registration::Refused => false,
             };
             response["notifies"] = json!(notifies);
+        }
+        if busy {
+            return Err(ErrorCode::CatalogBusy);
         }
         Ok(response)
     }
