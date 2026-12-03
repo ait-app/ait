@@ -154,3 +154,30 @@ async fn a_marked_tool_whose_methods_are_not_installed_is_not_offered_to_peers()
 
     assert!(super::for_peers(&api.shared, "agent_create").is_none());
 }
+
+#[test]
+fn catalog_describes_notification_instead_of_polling() {
+    for name in ["agent_create", "agent_prompt", "agent_wait"] {
+        let (tool, _) = resolve(name).unwrap();
+        let description = &tool.description;
+        for phrase in ["notifies", "agent_notice", "do not poll"] {
+            assert!(description.contains(phrase), "{name}: {description}");
+        }
+        assert!(
+            !description.contains("poll status"),
+            "{name}: {description}"
+        );
+    }
+    let (wait, _) = resolve("agent_wait").unwrap();
+    assert!(
+        wait.description
+            .contains("After waiting, do not call agent_wait again"),
+        "{}",
+        wait.description
+    );
+    let instructions = crate::mcp::INSTRUCTIONS;
+    for phrase in ["notifies", "agent_notice", "do not call agent_wait again"] {
+        assert!(instructions.contains(phrase), "{instructions}");
+    }
+    assert!(!instructions.contains("poll agent_get"), "{instructions}");
+}

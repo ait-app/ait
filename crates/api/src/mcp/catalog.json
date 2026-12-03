@@ -8,7 +8,7 @@
       }
     ],
     "methods": ["agent.create.request"],
-    "description": "Create and start an agent. provider is a provider/model pair: copy a model's providerModel from provider_model_list verbatim. Before delegating, call provider_usage_get for the target provider and exact model; unknown health is not healthy, and do not automatically switch models. Supply cwd or workspaceId for an external caller. X-Ait-Agent-Id inherits the caller workspace and records parentage. Returns after initial prompt admission. Reuse idempotencyKey on retries.",
+    "description": "Create and start an agent. provider is a provider/model pair: copy a model's providerModel from provider_model_list verbatim. Before delegating, call provider_usage_get for the target provider and exact model; unknown health is not healthy, and do not automatically switch models. Supply cwd or workspaceId for an external caller. X-Ait-Agent-Id inherits the caller workspace and records parentage. Returns after initial prompt admission; notifies reports whether you will be told about the new agent. When notifies is true, an agent_notice input tells you when it finishes, fails, is stopped or waits for approval: do not poll, do not call agent_wait and do not predict the result; continue other work or end your turn. Reuse idempotencyKey on retries.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -84,7 +84,7 @@
       }
     ],
     "methods": ["agent.message.send.request"],
-    "description": "Admit a prompt for an agent; poll status or agent_wait for completion. activeTurnBehavior selects interrupt or steer.",
+    "description": "Admit a prompt for an agent. activeTurnBehavior selects interrupt or steer. notifies reports whether you will be told about the turn: when true, an agent_notice input tells you when the agent finishes, fails, is stopped or waits for approval; do not poll, do not call agent_wait and do not predict the result; continue other work or end your turn. When notifies is absent or false, use agent_wait for completion.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -216,7 +216,7 @@
       }
     ],
     "methods": ["agent.finish.wait.request"],
-    "description": "Wait up to timeoutMs (default 30000, maximum 45000) for an agent run to finish. A timeout does not cancel the run. final is the same compact snapshot agent_get returns.",
+    "description": "Wait for an agent run to finish. An agent caller that can be notified is answered at once: status waiting with notifies true means an agent_notice input will tell you when the agent finishes, fails, is stopped or waits for approval. After waiting, do not call agent_wait again; do not poll and do not predict the result; continue other work or end your turn. An agent that already stopped is reported as before, with notifies false. Other callers wait up to timeoutMs (default 30000, maximum 45000); a timeout does not cancel the run. final is the same compact snapshot agent_get returns.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -285,7 +285,8 @@ pub(super) async fn profiles(state: &Shared) -> Result<Value, ErrorCode> {
 }
 
 /// Read the Agent's bounded recent timeline selected by `arguments` in `state`, with the
-/// Agent's status and last change read just before it.
+/// Agent's status, last change and attention timestamp read just before it; a waiting Agent's
+/// read of a permission request is matched to its notice by that timestamp.
 /// # Errors
 /// Returns missing Agent, invalid page or native history failures.
 pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, ErrorCode> {
@@ -304,8 +305,8 @@ pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, 
         .join("\n");
     Ok(
         json!({"agentId":agent["id"],"status":agent["status"],"updatedAt":agent["updatedAt"],
-        "updateCount":items.len(),"currentModeId":agent["currentModeId"],"content":content,
-        "items":items}),
+        "attentionTimestamp":agent["attentionTimestamp"],"updateCount":items.len(),
+        "currentModeId":agent["currentModeId"],"content":content,"items":items}),
     )
 }
 

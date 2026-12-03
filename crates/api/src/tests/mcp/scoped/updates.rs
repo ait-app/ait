@@ -16,8 +16,9 @@ async fn parent_updates_ait_child_without_losing_the_next_turn_receipt() {
         )
         .await;
     let child = structured(&created)["agent"]["id"].clone();
+    // The parent would be answered `waiting` at once; a caller without an Agent blocks.
     let finished = scoped
-        .call(TOKEN, Some(&parent), "agent_wait", json!({"agentId":child}))
+        .call(TOKEN, None, "agent_wait", json!({"agentId":child}))
         .await;
     assert_eq!(structured(&finished)["status"], "idle", "{finished}");
 

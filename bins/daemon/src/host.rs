@@ -390,7 +390,6 @@ fn compose_services(
     usage_ledger: Option<&Arc<SqliteUsageLedger>>,
 ) -> anyhow::Result<ComposedServices> {
     let storage = open_directory_registries(config)?;
-    let publication_sources = storage.publication_sources();
     let skills = compose_skills(&config.data_dir)?;
     let agents = compose_agents(&config.data_dir, instance)?;
     let server_id = instance.server_id.to_string();
@@ -447,7 +446,7 @@ fn compose_services(
             provider_presets,
         ),
     )?;
-    let (schedules, bots, _wait_observer) = compose_background(
+    let (schedules, bots, wait_observer) = compose_background(
         config,
         &agent_execution,
         (&storage.workspaces, &storage.projects, &storage.agents),
@@ -485,8 +484,9 @@ fn compose_services(
             browser: Some(Broker::default()),
             voice: Some(voice::compose(agent_execution, &config.data_dir)?),
             terminal: Some(terminals),
+            wait_observer,
         },
-        publication_sources,
+        storage.publication_sources(),
         storage.agents,
     ))
 }

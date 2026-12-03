@@ -68,6 +68,8 @@ pub(super) struct Parts {
     pub(super) workspace_state: Option<WorkspaceState>,
     /// Managed Git worktree lifecycle use cases.
     pub(super) worktrees: Option<Arc<Mutex<Worktrees>>>,
+    /// Receives what waiting Agents read of the Agents they wait on.
+    pub(super) wait_observer: Option<Arc<dyn model::agent_wait::WaitObserver>>,
 }
 
 impl From<Services> for Parts {
@@ -78,6 +80,7 @@ impl From<Services> for Parts {
             browser: services.browser,
             speech: services.voice,
             terminals: services.terminal,
+            wait_observer: services.wait_observer,
             ..Self::default()
         };
         if let Some(metadata) = services.metadata {
