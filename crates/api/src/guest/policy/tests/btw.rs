@@ -37,7 +37,6 @@ async fn guest_with_agent_directory() -> (Guest, AgentExecution) {
     let previous = &state.provider;
     state.provider = Arc::new(provider::dispatch::State {
         runtime: previous.runtime.clone(),
-        agents: previous.agents.clone(),
         skills: previous.skills.clone(),
         agent_runtime: previous.agent_runtime.clone(),
         agent_execution: Some(execution.clone()),

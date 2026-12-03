@@ -86,7 +86,6 @@ Host 可以把自己的一部分资源分享给其他账号。分享的范围 `S
 | `config.toml`、`config.json` | 启动配置；可在运行中修改的 daemon 配置（含 Ait 模型预设）             |
 | `projects/`                  | [Project](project.md) 与 [Workspace](workspace.md) 的登记、项目图标   |
 | `agents/`                    | [Session](session.md) 记录、[Timeline](timeline.md)、侧会话、用量账本 |
-| `catalog.sqlite3`            | [Agent](agent.md) 目录                                                |
 | `schedules/`                 | [Schedule](schedule.md)                                               |
 | `workspace-bots/`            | [Bot](bot.md) 的全部记录                                              |
 | `creations/`                 | 创建操作的幂等回执                                                    |

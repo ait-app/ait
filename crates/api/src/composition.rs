@@ -13,7 +13,7 @@ use metadata::directory::service::{
 use metadata::labels::service::WorkspaceLabels;
 use metadata::notepad::service::WorkspaceNotepads;
 use metadata::worktrees::service::{workspace_recovery::WorkspaceRecovery, worktrees::Worktrees};
-use provider::service::{agent_execution::AgentExecution, agents::Agents};
+use provider::service::agent_execution::AgentExecution;
 
 use crate::Services;
 
@@ -44,8 +44,6 @@ pub(super) struct Parts {
     pub(super) workspace_recovery: Option<WorkspaceRecovery>,
     /// GitHub repository discovery and Project cloning.
     pub(super) github_projects: Option<GithubProjects>,
-    /// Versioned Agent presets and explicit default selection.
-    pub(super) agents: Option<Agents>,
     /// Git checkout status, diff, refresh, and history use cases.
     pub(super) checkout: Option<Checkout>,
     /// Background origin fetches for actively observed workspace repositories.
@@ -105,7 +103,6 @@ impl From<Services> for Parts {
             let provider = provider.into_dependencies();
             parts.summary_source = Some(summary_source(provider.summary_generator));
             parts.agent_execution = Some(provider.execution);
-            parts.agents = Some(provider.agents);
             parts.skills = Some(provider.skills);
         }
         parts

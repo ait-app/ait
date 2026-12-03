@@ -100,11 +100,6 @@ impl From<model::ErrorCode> for ErrorCode {
             | model::ErrorCode::UnsupportedFormat
             | model::ErrorCode::ProjectIo
             | model::ErrorCode::AgentNotFound
-            | model::ErrorCode::AgentRevisionNotFound
-            | model::ErrorCode::AgentRevisionConflict
-            | model::ErrorCode::AgentDefaultConflict
-            | model::ErrorCode::AgentDisabled
-            | model::ErrorCode::AgentIsDefault
             | model::ErrorCode::CatalogBusy
             | model::ErrorCode::AgentIo
             | model::ErrorCode::Forbidden => Self::RegistryIo,

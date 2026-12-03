@@ -17,11 +17,11 @@ use std::thread::JoinHandle;
 use rusqlite::{Connection, Row, Transaction, TransactionBehavior, params};
 use tokio::sync::oneshot;
 
-use crate::ports::agent::AgentError;
 use crate::ports::usage_ledger::{
     CallBegin, CallFinish, CallOutcome, CallSource, RequestRecord, UsageGroup, UsageKey,
     UsageLedger, UsageLedgerError, UsageQuery, UsageRow, UsageStatus, UsageSummary,
 };
+use crate::storage::StoreError;
 use crate::storage::{open, sql};
 
 /// Storage family of the ledger file (`AUSL`).
@@ -216,7 +216,7 @@ impl SqliteUsageLedger {
     ///
     /// # Errors
     /// Rejects foreign, newer or corrupt files and unsafe paths; returns storage failures.
-    pub fn open_at_startup(data_dir: &Path) -> Result<Self, AgentError> {
+    pub fn open_at_startup(data_dir: &Path) -> Result<Self, StoreError> {
         let ledger = Self::open(data_dir)?;
         ledger.recover_interrupted(chrono::Utc::now().timestamp_millis());
         Ok(ledger)
@@ -226,7 +226,7 @@ impl SqliteUsageLedger {
     ///
     /// # Errors
     /// Rejects foreign, newer or corrupt files and unsafe paths; returns storage failures.
-    pub(crate) fn open(data_dir: &Path) -> Result<Self, AgentError> {
+    pub(crate) fn open(data_dir: &Path) -> Result<Self, StoreError> {
         Self::open_with_clock(data_dir, || chrono::Utc::now().timestamp_millis())
     }
 
@@ -237,10 +237,10 @@ impl SqliteUsageLedger {
     pub(crate) fn open_with_clock(
         data_dir: &Path,
         clock: impl Fn() -> i64 + Send + 'static,
-    ) -> Result<Self, AgentError> {
+    ) -> Result<Self, StoreError> {
         let path = data_dir.join(FILE);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|_| AgentError::Io)?;
+            std::fs::create_dir_all(parent).map_err(|_| StoreError::Io)?;
         }
         let connection = open(&path, FAMILY, SCHEMA, 1)?;
         let now = clock();
@@ -268,7 +268,7 @@ impl SqliteUsageLedger {
         let thread = std::thread::Builder::new()
             .name("usage-ledger".to_owned())
             .spawn(move || writer.run(&receiver))
-            .map_err(|_| AgentError::Io)?;
+            .map_err(|_| StoreError::Io)?;
         Ok(Self {
             sender,
             writer: Mutex::new(Some(thread)),

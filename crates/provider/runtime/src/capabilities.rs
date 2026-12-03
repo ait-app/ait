@@ -7,7 +7,6 @@ use model::methods::MethodSpec;
 /// Static names and message directions, independent of host installation or backend availability.
 pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
     [
-        crate::rpc::agents::METHODS,
         crate::skills::service::METHODS,
         crate::rpc::agent_runtime::METHODS,
         crate::dispatch::agent_execution::METHODS,

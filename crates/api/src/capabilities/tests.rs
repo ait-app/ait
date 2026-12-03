@@ -80,7 +80,6 @@ fn empty_host_keeps_only_builtin_api_methods() {
             .iter()
             .any(|method| method == "checkout.reset_workspace.request")
     );
-    assert!(registered.iter().any(|method| method == "agent.configure"));
 }
 
 #[test]

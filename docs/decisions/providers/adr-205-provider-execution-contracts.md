@@ -10,6 +10,7 @@ paths:
 # ADR-205：Provider 执行归属与公共端口契约
 
 - 延续：[ADR-179](adr-179-provider-owned-tests.md) 的 Provider 自有行为测试。
+- 后续修订：[ADR-337](adr-337-remove-agent-preset-catalog.md) 删除 Agent 预设目录，`AgentCatalog` 端口不再存在。
 
 执行器原先通过方法字符串和 `agentId` 字段推断请求归属，漏掉了以
 `parentAgentId` 寻址的原生子会话。独立读取分支没有实时会话，可能用滞后的原生历史

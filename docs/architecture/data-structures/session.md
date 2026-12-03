@@ -5,7 +5,7 @@ Session 是某个 Provider 在某个目录中的一次可恢复的运行实例�
 
 > 源码、线路协议和其他文档把它叫作 Agent：记录类型是 `PersistedAgentRuntimeRecord`，标识字段是
 > `agentId`，方法是 `agent.*.request`，客户端类型是 `Agent`。本目录统一称 Session，
-> 把 Agent 一词留给[配置预设](agent.md)，见[命名约定](README.md#命名约定)。
+> 见[命名约定](README.md#命名约定)。
 
 执行、所有权和恢复的生效规则见 [Provider 规格](../provider.md#执行与会话所有权)；本页只说明结构。
 
@@ -107,7 +107,6 @@ Session 分两种，线路投影用 `management` 字段区分：
 - 每个 Session 标识同一时刻只有一个交互式 writer；同一 Session 的修改按顺序执行，
   不同 Session 之间互不阻塞。
 - 环境变量形式的启动凭据只保存在内存中，不写入记录。
-- Session 不引用 [Agent](agent.md) 预设，见 [Agent 与 Session 的关系](agent.md#与-session-的关系)。
 
 ## 容易混淆的名称
 

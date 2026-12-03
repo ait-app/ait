@@ -8,13 +8,6 @@ use provider::testing::clients;
 
 use super::configured;
 
-/// Production literals that may still name a built-in provider, with why each stays.
-const ALLOWED: [(&str, &str); 1] = [
-    // The legacy agent catalog's schema admits only the Codex driver. Changing the CHECK is a
-    // storage migration of persisted rows, not a provider branch in runtime logic.
-    ("storage/agents.rs", "'codex'"),
-];
-
 /// Module names that hold only test code: `#[cfg(test)]` children and `test-support` entry points.
 const TEST_MODULES: [&str; 4] = ["tests", "test_support", "testing", "test_config"];
 
@@ -72,23 +65,10 @@ fn runtime_production_code_names_no_built_in_provider() {
 
     let found = provider_literals(&runtime, &ids);
 
-    let allowed: Vec<_> = ALLOWED
-        .iter()
-        .map(|(file, literal)| ((*file).to_owned(), (*literal).to_owned()))
-        .collect();
-    let unexpected: Vec<_> = found.iter().filter(|hit| !allowed.contains(hit)).collect();
     assert!(
-        unexpected.is_empty(),
+        found.is_empty(),
         "runtime branches on provider ids; declare the behavior on the AgentClient port \
-         instead: {unexpected:?}"
-    );
-    let stale: Vec<_> = allowed
-        .iter()
-        .filter(|entry| !found.contains(entry))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "remove stale allow-list entries: {stale:?}"
+         instead: {found:?}"
     );
 }
 

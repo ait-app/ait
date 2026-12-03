@@ -12,7 +12,6 @@
 | [Hub](hub.md)               | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）      |
 | [Project](project.md)       | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`          |
 | [Workspace](workspace.md)   | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`        |
-| [Agent](agent.md)           | 一份带版本的、不含密钥的执行配置预设                            | `catalog.sqlite3`                 |
 | [Session](session.md)       | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`              |
 | [Timeline](timeline.md)     | 一个 Session 的对话在 Ait 一侧的持久展示记录与输入收据          | `agents/timeline.sqlite3`         |
 | [模型预设](model-preset.md) | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库 |
@@ -30,7 +29,6 @@ Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
                  │                       │            └──父子──> Session
                  │                       ├──0..1──> Bot ──> 隐藏 Session、工单 ──> Session
                  │                       └──1:N──> Schedule ──每次触发──> Session
-                 ├── Agent 目录（预设及其修订，另有一个全局默认项）
                  └── 模型预设（按 Provider；由 Session 按身份引用）
 ```
 
@@ -42,20 +40,20 @@ Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
   Workspace 的活动状态只按 `workspaceId` 汇总。
 - Session 之间有父子关系：一类是经编排接口创建的受管子 Session，一类是从原生 Provider 观测到的只读子 Session。
 - Bot 和 Schedule 都不是 Session，它们是独立的记录，通过引用 Session 来完成执行。
-- Agent 目录目前是独立的：Session 不保存 Agent 的标识或修订，它直接保存 Provider 名称和一份
-  会话配置。两者的对应关系见 [Agent](agent.md#与-session-的关系)。Session 真正引用的是模型预设。
+- Session 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
+  它按身份引用的只有[模型预设](model-preset.md)。
 
 ## 命名约定
 
-本目录的用词与源码中的类型名不完全一致，原因是源码沿用了 Paseo 的命名：
+本目录把运行实例叫作 Session，而源码沿用了 Paseo 的命名，把它叫作 Agent：
 
-| 本目录的用词 | 源码与协议中的名字                                                                      |
-| ------------ | --------------------------------------------------------------------------------------- |
-| Agent        | 目录预设：`domain::agent`、`AgentId`、`agent.configure`、`agent.get`、`agent.list`      |
-| Session      | 运行实例：`PersistedAgentRuntimeRecord`、`agentId`、`agent.*.request`、客户端的 `Agent` |
+| 本目录的用词 | 源码与协议中的名字                                                            |
+| ------------ | ----------------------------------------------------------------------------- |
+| Session      | `PersistedAgentRuntimeRecord`、`agentId`、`agent.*.request`、客户端的 `Agent` |
 
-也就是说，源码、线路协议、其他文档和界面里凡是说到“一个正在运行的 Agent”，在本目录都叫 Session。
-两组 RPC 方法只差一个 `.request` 后缀（`agent.get` 读预设，`agent.get.request` 读 Session），不要按前缀归类。
+也就是说，源码、线路协议、其他文档和界面里凡是说到“一个 Agent”，在本目录都叫 Session。
+本目录不单独使用 Agent 一词；早期的 Agent 预设目录已经删除
+（[ADR-337](../../decisions/providers/adr-337-remove-agent-preset-catalog.md)）。
 
 源码中还有若干名字里带 Session、但不是本目录所说 Session 的类型，见 [Session](session.md#容易混淆的名称)。
 

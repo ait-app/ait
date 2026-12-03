@@ -25,7 +25,6 @@ use provider::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
 use provider::service::agent_execution::ExecutionDependencies;
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_runtime::AgentRuntimeDirectory;
-use provider::service::agents::Agents;
 use provider::service::bot_execution::Action;
 use provider::skills::local::LocalSkills;
 use provider::skills::service::Skills;
@@ -402,9 +401,6 @@ fn provider(base: &std::path::Path, registries: &Registries) -> provider::Servic
     let skills = base.join("skills");
     let targets = ["a", "b", "c"].map(|name| skills.join(name));
     provider::Service::new(provider::Dependencies {
-        agents: Agents::new(Box::new(
-            provider::storage::SqliteCatalog::open(&data).unwrap(),
-        )),
         skills: Skills::new(Box::new(
             LocalSkills::new(&skills.join("source"), &targets, &skills.join("state")).unwrap(),
         )),
