@@ -1727,7 +1727,7 @@
     "name": "browser_list_tabs",
     "title": "List browser tabs",
     "methods": ["browser.host.register.request", "agent.get.request"],
-    "description": "List open tabs in your workspace. Use the returned browserId with tab tools.",
+    "description": "List open tabs in your workspace. Use the returned browserId with tab tools. Desktop windows that did not answer are listed under unavailableHosts.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -1740,7 +1740,7 @@
     "name": "browser_new_tab",
     "title": "Open browser tab",
     "methods": ["browser.host.register.request", "agent.get.request"],
-    "description": "Open a background tab in your workspace. Use an HTTP(S) URL. Choose a browserHostId from browser_list_hosts if multiple windows can open tabs.",
+    "description": "Open a background tab in your workspace. Use an HTTP(S) URL. Choose a browserHostId from browser_list_hosts if multiple windows can open tabs. If it times out, call browser_list_tabs before opening another tab.",
     "inputSchema": {
       "type": "object",
       "properties": {

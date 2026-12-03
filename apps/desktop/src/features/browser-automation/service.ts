@@ -1255,14 +1255,11 @@ async function executeUpload(
     if (!workspaceRoot) {
       return fail(requestId, "browser_unsupported", "browser_upload requires request cwd");
     }
-    const filePaths = await resolveWorkspaceFilePaths(input.filePaths, workspaceRoot);
-    if (!filePaths) {
-      return fail(
-        requestId,
-        "browser_unsupported",
-        "browser_upload only accepts files inside the agent workspace.",
-      );
+    const resolved = await resolveWorkspaceFilePaths(input.filePaths, workspaceRoot);
+    if ("error" in resolved) {
+      return fail(requestId, "browser_unsupported", resolved.error);
     }
+    const filePaths = resolved.files;
 
     await target.contents.sendDebugCommand("DOM.setFileInputFiles", {
       backendNodeId,
@@ -1285,30 +1282,70 @@ function resolveUploadWorkspaceRoot(cwd: string | undefined): string | null {
   return cwd ? resolvePath(cwd) : null;
 }
 
+type WorkspaceFileResolution = { files: string[] } | { error: string };
+
+/**
+ * Resolve upload paths to real regular files inside the workspace. A path is checked as written
+ * before the file system is read, and again after links are resolved.
+ */
 async function resolveWorkspaceFilePaths(
   filePaths: string[],
   workspaceRoot: string,
-): Promise<string[] | null> {
-  try {
-    const root = await realpath(workspaceRoot);
-    const files: string[] = [];
-    for (const file of filePaths) {
-      const path = await realpath(resolvePath(workspaceRoot, file));
-      const fromRoot = relative(root, path);
-      if (
-        !fromRoot ||
-        fromRoot === ".." ||
-        fromRoot.startsWith(`..${sep}`) ||
-        isAbsolute(fromRoot) ||
-        !(await stat(path)).isFile()
-      )
-        return null;
-      files.push(path);
-    }
-    return files;
-  } catch {
-    return null;
+): Promise<WorkspaceFileResolution> {
+  const outside = filePaths.find((file) =>
+    isOutsideRoot(workspaceRoot, resolvePath(workspaceRoot, file)),
+  );
+  if (outside !== undefined) {
+    return { error: outsideWorkspaceMessage(outside) };
   }
+  let root: string;
+  try {
+    root = await realpath(workspaceRoot);
+  } catch (error) {
+    return { error: `browser_upload cannot open the agent workspace: ${describeFsError(error)}` };
+  }
+  const files: string[] = [];
+  for (const file of filePaths) {
+    let path: string;
+    try {
+      path = await realpath(resolvePath(workspaceRoot, file));
+    } catch (error) {
+      return { error: missingOrUnreadableMessage(file, error) };
+    }
+    if (isOutsideRoot(root, path)) {
+      return { error: outsideWorkspaceMessage(file) };
+    }
+    try {
+      if (!(await stat(path)).isFile()) {
+        return { error: `browser_upload only accepts regular files: ${file}` };
+      }
+    } catch (error) {
+      return { error: missingOrUnreadableMessage(file, error) };
+    }
+    files.push(path);
+  }
+  return { files };
+}
+
+function isOutsideRoot(root: string, path: string): boolean {
+  const fromRoot = relative(root, path);
+  return fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+}
+
+function outsideWorkspaceMessage(file: string): string {
+  return `browser_upload only accepts files inside the agent workspace: ${file}`;
+}
+
+function missingOrUnreadableMessage(file: string, error: unknown): string {
+  const reason = describeFsError(error);
+  return reason === "ENOENT" || reason === "ENOTDIR"
+    ? `browser_upload file not found: ${file}`
+    : `browser_upload cannot read ${file}: ${reason}`;
+}
+
+function describeFsError(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code ?? (error instanceof Error ? error.message : String(error));
 }
 
 function delay(ms: number): Promise<void> {
