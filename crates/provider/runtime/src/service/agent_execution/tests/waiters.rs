@@ -161,6 +161,48 @@ async fn wait_registers_and_returns_at_once_while_the_target_runs() {
 }
 
 #[tokio::test]
+async fn wait_registers_on_a_target_that_waits_for_approval() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"permit-command"}),
+        )
+        .await
+        .unwrap();
+    let permission = controls::pending(&execution, &target).await;
+    let plain = execution
+        .execute(
+            "agent.finish.wait.request",
+            json!({"agentId":target,"timeoutMs":60_000}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plain["status"], "permission", "{plain}");
+    assert!(plain.get("notifies").is_none());
+    let waited = execution
+        .execute(
+            "agent.finish.wait.request",
+            json!({"agentId":target,"waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(waited["status"], "waiting", "{waited}");
+    assert_eq!(waited["notifies"], true);
+    assert_eq!(
+        waited["final"]["pendingPermissions"][0]["id"],
+        permission["id"]
+    );
+    assert!(waited["lastMessage"].is_null());
+    assert!(waited["error"].is_null());
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn wait_returns_the_snapshot_when_the_target_is_idle() {
     let fixture = Fixture::new();
     let (execution, registry) = worker(&fixture);

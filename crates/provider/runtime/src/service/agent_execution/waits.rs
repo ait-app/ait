@@ -112,13 +112,13 @@ fn observe(state: &ExecutionState, request: &WaitRequest) -> Result<Observation,
         return Ok(Observation::Watch(observed));
     };
     let current = observed.borrow().clone();
-    if running(&current) {
+    if mid_turn(&current) {
         if !state.add_waiter(&id, waiter)? {
             // Full waiters leave nobody to wake this caller, so it keeps blocking.
             return Ok(Observation::Watch(observed));
         }
         let current = observed.borrow().clone();
-        if running(&current) {
+        if mid_turn(&current) {
             let mut result = finish(current, false);
             result["status"] = json!("waiting");
             result["notifies"] = json!(true);
@@ -138,6 +138,12 @@ fn observe(state: &ExecutionState, request: &WaitRequest) -> Result<Observation,
 /// Whether the observed target still has a turn in progress.
 fn running(result: &Value) -> bool {
     result["status"] == "running" || result["busy"] == true
+}
+
+/// Whether the observed target's turn has not ended: it runs or waits for approval. A blocking
+/// wait still answers `permission`, so only a registered waiter treats approval as mid-turn.
+fn mid_turn(result: &Value) -> bool {
+    running(result) || result["status"] == "permission"
 }
 
 fn finish(mut result: Value, retain_text: bool) -> Value {
