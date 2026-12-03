@@ -112,7 +112,6 @@ dependencies = [
  "bot",
  "browser",
  "chrono",
- "desktop",
  "domain",
  "filesystem",
  "futures-util",
@@ -772,7 +771,6 @@ dependencies = [
  "browser",
  "chrono",
  "clap",
- "desktop",
  "domain",
  "filesystem",
  "futures-util",
@@ -859,20 +857,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "desktop"
-version = "0.3.4"
-dependencies = [
- "model",
- "nix 0.31.3",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "uuid",
 ]
 
 [[package]]

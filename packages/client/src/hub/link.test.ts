@@ -97,6 +97,23 @@ describe("hub link handshake", () => {
 });
 
 describe("hub link sequencing", () => {
+  it("delivers each private Desktop signal once and keeps it off account subscriptions", async () => {
+    const h = hubFixture();
+    const socket = await h.online();
+    const desktop = vi.fn();
+    const account = vi.fn();
+    const off = h.link.onDesktopSignal(desktop);
+    h.link.onEvent(account);
+    const signal = { type: "answer", sessionId: "one", answer: "private" };
+    for (let copy = 0; copy < 2; copy++)
+      socket.receive({ t: "desktop", seq: 2 }, JSON.stringify(signal));
+    off();
+    socket.receive({ t: "desktop", seq: 3 }, JSON.stringify(signal));
+    expect(desktop.mock.calls).toEqual([[signal]]);
+    expect(account).not.toHaveBeenCalled();
+    h.link.stop();
+  });
+
   it("numbers outbound frames and coalesces acknowledgements", async () => {
     const h = hubFixture();
     const socket = await h.online();

@@ -8,7 +8,6 @@ use uuid::Uuid;
 use crate::{Center, CredentialStore, Error, ManagedRelay, Session, State, Tokens};
 
 mod authority;
-pub(crate) mod desktop;
 mod links;
 
 /// Serializes refresh rotation and maintains runtime leases independently of a GUI.
@@ -19,7 +18,6 @@ pub(crate) struct Controller<C, S, R> {
     pub(crate) state: State,
     instance: Uuid,
     pub(crate) active_session: Option<(Tokens, Uuid)>,
-    pub(crate) desktop: tokio::sync::watch::Sender<Option<desktop::Requests>>,
 }
 
 #[derive(Debug)]
@@ -54,7 +52,6 @@ impl<C: Center, S: CredentialStore, R: ManagedRelay> Controller<C, S, R> {
             state,
             instance,
             active_session: None,
-            desktop: tokio::sync::watch::Sender::new(None),
         }
     }
 
@@ -156,9 +153,8 @@ impl<C: Center, S: CredentialStore, R: ManagedRelay> Controller<C, S, R> {
             bulk,
         };
         let bulk = links::serve_bulk(&self.center, receiver.clone(), bulk_requests);
-        let desktop = desktop::serve(&self.center, receiver.clone(), &self.desktop);
         let hub = links::maintain(&self.center, &self.relay, receiver, errors);
-        // Workers are scoped to this manager. On exit they are dropped before stop(),
+        // All three futures are scoped to this manager. On exit they are dropped before stop(),
         // so an outstanding ticket can never restart transport after shutdown.
         tokio::select! {
             // Revoke expired authority before polling a ticket that becomes ready at the deadline.
@@ -167,7 +163,6 @@ impl<C: Center, S: CredentialStore, R: ManagedRelay> Controller<C, S, R> {
             () = hub => Err(Error::Protocol),
             // The authority holds a request sender, so this never ends first.
             () = bulk => Err(Error::Protocol),
-            () = desktop => Err(Error::Protocol),
         }
     }
 }

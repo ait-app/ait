@@ -1,5 +1,4 @@
 import { startDesktopHost } from "../features/remote-desktop/host.js";
-import { desktopSocketPath } from "../features/remote-desktop/host-socket.js";
 import { displayAppVersion } from "../app-version.js";
 import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
 import { isRecord } from "../is-record.js";
@@ -40,7 +39,6 @@ import { isRunningUnderARM64Translation } from "../system/arm64-translation.js";
 
 const DAEMON_LOG_FILENAME = "daemon.log";
 let manager: RustDaemonManager | null = null;
-let desktopHostSocket: string | undefined;
 let desktopHost: Awaited<ReturnType<typeof startDesktopHost>> | undefined;
 let policyRevision = 0;
 
@@ -90,22 +88,19 @@ function daemonBinary(): string {
 
 export async function registerDesktopHost(): Promise<void> {
   if (process.platform !== "darwin" && process.platform !== "linux") return;
-  const endpoint = desktopSocketPath(getDaemonHome());
   const settings = await getDesktopSettingsStore().get();
-  desktopHost = await startDesktopHost(endpoint, {
+  desktopHost = startDesktopHost({
     unattendedAccess: settings.remoteDesktop.unattendedAccess,
     disableUnattendedAccess: async () => {
       await patchDesktopSettings({ remoteDesktop: { unattendedAccess: false } });
     },
   });
-  desktopHostSocket = endpoint;
   app.once("will-quit", desktopHost.close);
 }
 
 function getRustDaemon(): RustDaemonManager {
   manager ??= new RustDaemonManager({
     binary: daemonBinary(),
-    desktopHostSocket,
     home: getDaemonHome(),
     listen: process.env.AIT_SERVER_LISTEN,
     getListen: async () => (await getDesktopSettingsStore().get()).daemon.listen,
@@ -394,7 +389,7 @@ export function registerDaemonManager(
   environmentReady: Promise<void> = Promise.resolve(),
 ): void {
   const handlers = createDaemonCommandHandlers();
-  const account = createAccountIpc(getRustDaemon, isAccountAppWindow);
+  const account = createAccountIpc(getRustDaemon, isAccountAppWindow, () => desktopHost);
 
   ipcMain.handle("ait:invoke", async (_event, command: string, args?: Record<string, unknown>) => {
     // Daemon spawns, transports and data paths depend on the login shell environment.

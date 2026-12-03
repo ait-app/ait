@@ -45,9 +45,6 @@ async fn management_requires_a_whole_node_grant() {
             }
         }
         for method in [
-            "desktop.config.request",
-            "desktop.offer.request",
-            "desktop.close.request",
             "share.list.request",
             "share.set.request",
             "share.remove.request",

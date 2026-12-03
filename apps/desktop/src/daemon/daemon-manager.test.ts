@@ -79,7 +79,7 @@ vi.mock("./account-ipc.js", () => ({
 }));
 
 vi.mock("../features/remote-desktop/host.js", () => ({
-  startDesktopHost: async () => mocks.desktopHost,
+  startDesktopHost: () => mocks.desktopHost,
 }));
 
 vi.mock("../settings/desktop-settings-electron.js", () => ({

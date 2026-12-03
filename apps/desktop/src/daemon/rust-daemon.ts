@@ -199,7 +199,6 @@ export class RustDaemonManager {
   constructor(
     private readonly options: {
       binary: string;
-      desktopHostSocket?: string;
       home: string;
       listen?: string;
       getListen?: () => Promise<string>;
@@ -568,8 +567,6 @@ export class RustDaemonManager {
       Object.entries(process.env).filter(
         ([key]) =>
           key !== "AITD_BIN" &&
-          !key.startsWith("AIT_DESKTOP_TURN_") &&
-          key !== "AIT_DESKTOP_HOST_SOCKET" &&
           (!key.startsWith("AIT_SERVER_") || PROVIDER_ENVIRONMENT_KEYS[key] === true),
       ),
     );
@@ -585,13 +582,7 @@ export class RustDaemonManager {
         this.options.binary,
         ["--data-dir", this.options.home, "--listen", listenAddress, "--log-level", "info"],
         {
-          env: {
-            ...env,
-            ...(this.token === null ? {} : { AIT_SERVER_TOKEN: this.token }),
-            ...(this.options.desktopHostSocket
-              ? { AIT_DESKTOP_HOST_SOCKET: this.options.desktopHostSocket }
-              : {}),
-          },
+          env: { ...env, ...(this.token === null ? {} : { AIT_SERVER_TOKEN: this.token }) },
           stdio: ["ignore", "ignore", log],
           detached: true,
           windowsHide: true,

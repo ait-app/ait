@@ -14,7 +14,6 @@ use bot as _;
 use browser as _;
 use chrono as _;
 use clap as _;
-use desktop as _;
 use domain as _;
 use filesystem as _;
 use futures_util as _;
@@ -139,7 +138,6 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
     let allowed: &[&str] = match name {
         "daemon" => &[
             "bot",
-            "desktop",
             "persistence",
             "host-link",
             "voice",
@@ -156,7 +154,6 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         ],
         "api" => &[
             "bot",
-            "desktop",
             "persistence",
             "host-link",
             "relay",
@@ -218,7 +215,7 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         ],
         "metadata" | "schedule" | "filesystem" => &["domain", "model", "persistence"],
         "provider-core" | "terminal" => &["domain", "model"],
-        "voice" | "desktop" | "browser" | "relay" => &["model"],
+        "voice" | "browser" | "relay" => &["model"],
         "model" => &["domain"],
         "domain" | "host-link" => &[],
         _ => return None,

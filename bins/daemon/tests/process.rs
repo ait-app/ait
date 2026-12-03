@@ -15,7 +15,6 @@ use api as _;
 use bot as _;
 use browser as _;
 use clap as _;
-use desktop as _;
 use jsonwebtoken as _;
 use model as _;
 use persistence as _;

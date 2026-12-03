@@ -9,9 +9,7 @@ import {
   systemPreferences,
 } from "electron";
 import path from "node:path";
-import { type Socket } from "node:net";
-import { desktopIceServers } from "./ice.js";
-import { listenDesktopHost, validDescription, type DesktopOffer } from "./host-socket.js";
+import { validDescription, type DesktopOffer, type DesktopHostReply } from "./signaling.js";
 import { isWayland, screenArea, startNativeInput } from "./input.js";
 import type { ScreenArea } from "./native/types.js";
 import {
@@ -28,7 +26,7 @@ function getScreenSources() {
 
 function presentOffer(
   request: DesktopOffer,
-  socket: Socket,
+  reply: DesktopHostReply,
   finished: () => void,
   automatic?: { disable: () => void; macUnlocked: () => boolean },
 ) {
@@ -64,7 +62,7 @@ function presentOffer(
   let bounds: ScreenArea | undefined;
   let input: ReturnType<typeof startNativeInput> | undefined;
   let stopWatching: (() => void) | undefined;
-  let result: "reject" | "unavailable" = "unavailable";
+  let declined = false;
   const deadline = setTimeout(stop, 70_000);
   function stop() {
     if (stopped) return;
@@ -81,8 +79,7 @@ function presentOffer(
     screen.off("display-added", stop);
     screen.off("display-removed", stop);
     screen.off("display-metrics-changed", onDisplayMetricsChanged);
-    if (!socket.destroyed && !answered) socket.end(JSON.stringify({ type: result }) + "\n");
-    else socket.destroy();
+    reply.close(answered ? "closed" : declined ? "desktop_denied" : "desktop_unavailable");
     if (!win.isDestroyed()) win.destroy();
     if (released) void released.then(finished, finished);
     else finished();
@@ -115,10 +112,8 @@ function presentOffer(
       detail,
     });
   }
-  socket.once("close", stop);
-  socket.once("end", stop);
   win.once("closed", () => {
-    result = "reject";
+    declined = true;
     stop();
   });
   contents.once("render-process-gone", stop);
@@ -210,7 +205,7 @@ function presentOffer(
     const details = {
       control: request.control,
       sessionId: request.sessionId,
-      iceServers: desktopIceServers(process.env, request.iceServers),
+      iceServers: request.iceServers,
     };
     if (!automatic) return details;
     let captureSourceId: string | undefined;
@@ -284,13 +279,13 @@ function presentOffer(
     }
     answered = true;
     clearTimeout(deadline);
-    socket.write(JSON.stringify({ type: "answer", answer }) + "\n");
+    void reply.answer(answer).catch(stop);
   });
   contents.ipc.on("desktop-share:input", (_event, message: unknown) => {
     if (answered && !stopped && request.control) input?.write(message);
   });
   contents.ipc.once("desktop-share:stop", () => {
-    result = "reject";
+    declined = true;
     stop();
   });
   contents.ipc.once("desktop-share:disable-unattended", () => {
@@ -316,7 +311,7 @@ interface DesktopHostOptions {
   disableUnattendedAccess?: () => Promise<void>;
 }
 
-export async function startDesktopHost(endpoint: string, options: DesktopHostOptions = {}) {
+export function startDesktopHost(options: DesktopHostOptions = {}) {
   let unattended = options.unattendedAccess === true;
   let automaticSession = false;
   // On macOS an app launched behind an existing lock has missed the lock notification.
@@ -345,28 +340,23 @@ export async function startDesktopHost(endpoint: string, options: DesktopHostOpt
       );
     });
   }
-  const server = await listenDesktopHost(endpoint, {
-    config: (published) => ({
-      control: true,
-      iceServers: desktopIceServers(process.env, published),
-    }),
-    offer: (offer, socket) => {
-      if (stopSharing) {
-        socket.end('{"type":"busy"}\n');
-        return;
-      }
-      automaticSession = unattended;
-      stopSharing = presentOffer(
-        offer,
-        socket,
-        () => {
-          stopSharing = undefined;
-          automaticSession = false;
-        },
-        unattended ? { disable: disableUnattended, macUnlocked: () => macUnlocked } : undefined,
-      );
-    },
-  });
+  function offer(request: DesktopOffer, reply: DesktopHostReply): () => void {
+    if (stopSharing) {
+      reply.close("resource_exhausted");
+      return () => {};
+    }
+    automaticSession = unattended;
+    stopSharing = presentOffer(
+      request,
+      reply,
+      () => {
+        stopSharing = undefined;
+        automaticSession = false;
+      },
+      unattended ? { disable: disableUnattended, macUnlocked: () => macUnlocked } : undefined,
+    );
+    return stopSharing;
+  }
   if (process.platform === "darwin") {
     powerMonitor.on("unlock-screen", unlocked);
     powerMonitor.on("lock-screen", locked);
@@ -381,9 +371,9 @@ export async function startDesktopHost(endpoint: string, options: DesktopHostOpt
         powerMonitor.off("suspend", locked);
         powerMonitor.off("user-did-resign-active", locked);
       }
-      server.close();
       stopSharing?.();
     },
+    offer,
     setUnattendedAccess,
     isSharing: () => stopSharing !== undefined,
   };

@@ -5,7 +5,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
-use host_link::desktop::{IceGrant, IceServer};
 use host_link::{
     Binding, Center, Credential, Error, HubTicket, Machine, Session, Tokens, VERIFICATION_URI,
 };
@@ -406,20 +405,6 @@ impl Center for HttpCenter {
         }
         Ok(until)
     }
-    async fn desktop_ice(&self, tokens: &Tokens, session: Uuid) -> Result<Vec<IceServer>, Error> {
-        let response = self
-            .request(
-                reqwest::Method::POST,
-                &format!("/v1/node-sessions/{session}/desktop-ice"),
-                Some(&tokens.access_token),
-                json!({}),
-            )
-            .await?;
-        serde_json::from_value::<IceGrant>(response)
-            .map_err(|_| Error::Protocol)?
-            .into_servers(Utc::now().timestamp())
-    }
-
     async fn hub_ticket(&self, tokens: &Tokens, session: Uuid) -> Result<HubTicket, Error> {
         self.serve_ticket(tokens, session, json!({"ep":"serve"}))
             .await

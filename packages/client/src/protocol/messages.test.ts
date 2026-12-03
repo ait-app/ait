@@ -26,9 +26,7 @@ it("retains full directory capabilities for whole-node shares", () => {
     features: ["directory-sync-v1", "directory-subscriptions-v1"],
   };
   const methods = new Set(Object.values(METHODS).map((spec) => spec.method));
-  const owner = object(serverInfo(info, methods).payload);
-  const guest = object(serverInfo(info, methods, "node").payload);
-  expect(guest.features).toEqual({ ...object(owner.features), remoteDesktop: false });
+  expect(serverInfo(info, methods, "node")).toEqual(serverInfo(info, methods));
 });
 it.each(["workspace", "project"] as const)(
   "uses scoped snapshots for a %s guest even when the host advertises full directories",
@@ -632,16 +630,6 @@ it("turns a notepad result into the response the client validates", () => {
     payload: { ...result, requestId: "r1" },
   });
   expect(validateWSOutboundMessage({ type: "session", message }).success).toBe(true);
-});
-
-it("offers remote desktop only with the complete signaling capability", () => {
-  const methods = ["desktop.config.request", "desktop.offer.request", "desktop.close.request"];
-  expect(info(methods)?.features?.remoteDesktop).toBe(true);
-  for (const required of methods) {
-    expect(info(methods.filter((method) => method !== required))?.features?.remoteDesktop).toBe(
-      false,
-    );
-  }
 });
 
 it("advertises host monitoring only when the daemon declares its method", () => {

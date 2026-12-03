@@ -55,14 +55,6 @@ pub trait Center: Send + Sync {
     /// # Errors
     /// Rejects expired or unauthorized sessions, and responses without `hub_features`.
     async fn hub_bulk_ticket(&self, tokens: &Tokens, session: Uuid) -> Result<HubTicket, Error>;
-    /// Obtain short-lived desktop ICE configuration using this serve session's device token.
-    /// # Errors
-    /// Returns unavailable when the center cannot issue credentials for this publication.
-    async fn desktop_ice(
-        &self,
-        tokens: &Tokens,
-        session: Uuid,
-    ) -> Result<Vec<crate::desktop::IceServer>, Error>;
     /// Revoke the shared machine authorization on explicit disconnect.
     /// # Errors
     /// May fail offline; local credential removal must still complete without retaining a retry secret.

@@ -8182,47 +8182,6 @@ test("workspace notepad reads and writes correlate their typed results", async (
   await expect(writing).resolves.toMatchObject({ accepted: false, revision: "r2" });
 });
 
-test("remote desktop config, offer and close use correlated daemon requests", async () => {
-  const mock = createMockTransport();
-  const client = new DaemonClient({
-    url: "ws://test",
-    clientId: "viewer",
-    logger: createMockLogger(),
-    reconnect: { enabled: false },
-    transportFactory: () => mock.transport,
-  });
-  clients.push(client);
-  const connected = client.connect();
-  mock.triggerOpen({ features: { remoteDesktop: true } });
-  await connected;
-  const sessionId = "5800e4aa-97b0-49b6-aade-9accf4143d32";
-  const offer = "v=0\r\n";
-  const config = client.getDesktopConfig();
-  const answer = client.requestDesktopSession(offer, false, sessionId);
-  const close = client.closeDesktopSession(sessionId);
-  const requests = mock.sent.map(parseSentFrame);
-  expect(requests).toMatchObject([
-    { type: "desktop.config.request" },
-    { type: "desktop.offer.request", offer, control: false, sessionId },
-    { type: "desktop.close.request", sessionId },
-  ]);
-  const results = [
-    { available: true, control: true, iceServers: [] },
-    { answer: offer, sessionId },
-    { sessionId },
-  ];
-  // A cancellation response can arrive before the pending offer settles.
-  for (const i of [0, 2, 1]) {
-    mock.triggerMessage(
-      wrapSessionMessage({
-        type: String(requests[i].type).replace(".request", ".response"),
-        payload: { requestId: requests[i].requestId, ...results[i] },
-      }),
-    );
-  }
-  await expect(Promise.all([config, answer, close])).resolves.toMatchObject(results);
-});
-
 test("host resource statistics gate old hosts and correlate a typed snapshot", async () => {
   for (const supported of [false, true]) {
     const mock = createMockTransport();

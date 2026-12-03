@@ -160,9 +160,6 @@ export function serverInfo(
     forgeCheckDetails: has("checkout.forge.get_check_details.request"),
     forgeSearch: has("forge.search.request"),
     daemonStatusRpc: has("daemon.get_status.request"),
-    remoteDesktop:
-      !guestScope &&
-      ["desktop.config.request", "desktop.offer.request", "desktop.close.request"].every(has),
     hostStats: !scopedGuest && has("daemon.host_stats.request"),
     onlineServiceSync: supports([
       "relay.status.request",

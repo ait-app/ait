@@ -5606,31 +5606,6 @@ export class DaemonClient {
     });
   }
 
-  async getDesktopConfig() {
-    if (this.lastServerInfoMessage?.features?.remoteDesktop !== true) {
-      throw new Error("This host does not offer remote desktop.");
-    }
-    return this.sendCorrelatedSessionRequest({
-      message: { type: "desktop.config.request" },
-      responseType: "desktop.config.response",
-    });
-  }
-
-  async requestDesktopSession(offer: string, control: boolean, sessionId?: string) {
-    return this.sendCorrelatedSessionRequest({
-      message: { type: "desktop.offer.request", offer, control, sessionId },
-      responseType: "desktop.offer.response",
-      timeout: 90_000,
-    });
-  }
-
-  async closeDesktopSession(sessionId: string) {
-    return this.sendCorrelatedSessionRequest({
-      message: { type: "desktop.close.request", sessionId },
-      responseType: "desktop.close.response",
-    });
-  }
-
   /** Read this daemon host's shared resource snapshot. History is opt-in. */
   async getHostStats(
     includeHistory = false,

@@ -89,8 +89,6 @@ impl From<model::ErrorCode> for ErrorCode {
             | model::ErrorCode::RelayManaged
             | model::ErrorCode::ScheduleRequestFailed
             | model::ErrorCode::ScheduleRunning
-            | model::ErrorCode::DesktopUnavailable
-            | model::ErrorCode::DesktopDenied
             | model::ErrorCode::SpeechIo
             | model::ErrorCode::TerminalIo
             | model::ErrorCode::TerminalNotFound

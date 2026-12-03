@@ -2,7 +2,6 @@
 pub mod authorization;
 pub mod control;
 mod controller;
-pub mod desktop;
 mod ports;
 mod types;
 

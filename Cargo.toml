@@ -33,7 +33,6 @@ host-link = { path = "crates/host-link" }
 api = { path = "crates/api" }
 bot = { path = "crates/bot" }
 browser = { path = "crates/browser" }
-desktop = { path = "crates/desktop" }
 domain = { path = "crates/domain" }
 filesystem = { path = "crates/filesystem" }
 flate2 = "1.1.10"
