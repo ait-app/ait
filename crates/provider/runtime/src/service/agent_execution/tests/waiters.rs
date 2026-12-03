@@ -586,6 +586,56 @@ async fn finish_turn(execution: &AgentExecution, target: &str) {
 }
 
 #[tokio::test]
+async fn a_full_waiter_list_keeps_the_waiter_blocking() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target =
+        agent_id(&create_with(&execution, &fixture, json!({"initialPrompt":"hang"})).await);
+    mark(&registry, &target, &|record| {
+        for index in 0..labels::MAX_WAITERS {
+            assert!(labels::add_waiter(
+                &mut record.labels,
+                &format!("other-waiter-{index}")
+            ));
+        }
+    });
+
+    let waited = wait_as(&execution, &target, &caller).await;
+
+    assert_eq!(waited["status"], "timeout", "{waited}");
+    assert_eq!(waited["notifies"], false);
+    assert!(!registered(&registry, &target).contains(&caller));
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn notifications_turned_off_keep_the_waiter_blocking() {
+    let fixture = Fixture::new();
+    let (execution, registry) = crate::testing::spawn(
+        fixture.root.path(),
+        &fixture.cwd,
+        model::creation::Creations::default(),
+        Box::new(fixture.client()),
+        |manager| {
+            manager.with_daemon_config(Arc::new(Policy(Mutex::new(
+                json!({"agentWaitNotifications":false}),
+            ))))
+        },
+    );
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target =
+        agent_id(&create_with(&execution, &fixture, json!({"initialPrompt":"hang"})).await);
+
+    let waited = wait_as(&execution, &target, &caller).await;
+
+    assert_eq!(waited["status"], "timeout", "{waited}");
+    assert_eq!(waited["notifies"], false);
+    assert!(registered(&registry, &target).is_empty());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_terminal_read_keeps_the_registration_of_a_turn_in_progress() {
     let fixture = Fixture::new();
     let (execution, registry) = worker(&fixture);
