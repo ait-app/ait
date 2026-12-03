@@ -869,3 +869,44 @@ async fn preset_creation_is_denied_for_scoped_guests_and_allowed_for_node() {
         assert_eq!(guest.forwarded(method, params.clone()).await, params);
     }
 }
+
+/// The waiter list decides which Agents get woken, so only the daemon registers waiters or
+/// writes the list; a guest of any share is refused.
+#[tokio::test]
+async fn guests_cannot_register_waiters_or_write_the_waiter_label() {
+    for kind in [ResourceKind::Workspace, ResourceKind::Node] {
+        let guest = Guest::with(kind).await;
+        let config = json!({"provider": "codex", "cwd": guest.root()});
+        for (method, params) in [
+            (
+                "agent.create.request",
+                json!({"config": config, "initialPrompt": "hi", "notifyCaller": true}),
+            ),
+            (
+                "agent.create.request",
+                json!({"config": config, "labels": {domain::agent_runtime::labels::WAITERS: "[]"}}),
+            ),
+            (
+                "agent.message.send.request",
+                json!({"agentId": "a", "text": "hi", "waiterAgentId": "w"}),
+            ),
+            (
+                "agent.finish.wait.request",
+                json!({"agentId": "a", "waiterAgentId": "w"}),
+            ),
+            (
+                "agent.update.request",
+                json!({"agentId": "a", "labels": {domain::agent_runtime::labels::WAITERS: "[]"}}),
+            ),
+        ] {
+            assert_eq!(
+                guest.refused(method, params).await,
+                ErrorCode::Forbidden,
+                "{kind:?} {method}"
+            );
+        }
+        guest
+            .creation_params("agent.create.request", json!({"config": config}))
+            .await;
+    }
+}

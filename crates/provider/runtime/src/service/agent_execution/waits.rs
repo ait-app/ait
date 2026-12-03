@@ -1,12 +1,23 @@
 //! Completion waits observe committed state rather than consuming session commands.
 
+use tokio::sync::watch;
+
 use super::{AgentExecution, Duration, ErrorCode, Value, json};
 use crate::protocol::agent_execution::WaitRequest;
-use crate::rpc::agent_execution::only;
+use crate::rpc::agent_execution::{ExecutionState, only};
+
+/// What the blocking registry read decided before any waiting.
+enum Observation {
+    /// The answer is known at once: the target is gone, or a waiter that can be woken was
+    /// registered or found the target stopped.
+    Settled(Value),
+    /// Block on the target's committed snapshots.
+    Watch(watch::Receiver<Value>),
+}
 
 impl AgentExecution {
     pub(super) async fn wait(&self, params: Value) -> Result<Value, ErrorCode> {
-        only(&params, &["agentId", "timeoutMs"])?;
+        only(&params, &["agentId", "timeoutMs", "waiterAgentId"])?;
         let request: WaitRequest =
             serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
         if request
@@ -26,30 +37,38 @@ impl AgentExecution {
         if self.0.cancellation.is_cancelled() {
             return Err(ErrorCode::AgentIo);
         }
+        let waiting = request.waiter_agent_id.is_some();
         let template = self.0.template.clone();
-        let observed = tokio::task::spawn_blocking(move || {
+        let observation = tokio::task::spawn_blocking(move || {
             let state = template.lock().map_err(|_| ErrorCode::AgentIo)?.fork(None);
-            let id = state.resolve(&request.agent_id)?;
-            state
-                .manager
-                .require_managed(&id)
-                .map_err(|_| ErrorCode::UnsupportedCapability)?;
-            state.owners.observe(&id, state.wait_result(&id)?)
+            observe(&state, &request)
         })
         .await
         .map_err(|_| ErrorCode::AgentIo)?;
-        let mut observed = match observed {
-            Ok(observed) => observed,
+        let mut result = match observation {
+            Ok(Observation::Settled(result)) => return Ok(result),
+            Ok(Observation::Watch(observed)) => self.block(observed, deadline).await?,
             Err(ErrorCode::AgentNotFound) => {
-                return Ok(json!({"status":"error","final":null,
-                "error":"Agent not found","lastMessage":null}));
+                json!({"status":"error","final":null,"error":"Agent not found","lastMessage":null})
             }
             Err(error) => return Err(error),
         };
+        if waiting {
+            result["notifies"] = json!(false);
+        }
+        Ok(result)
+    }
+
+    /// Wait until the observed target stops, the deadline passes or the worker shuts down.
+    async fn block(
+        &self,
+        mut observed: watch::Receiver<Value>,
+        deadline: Option<tokio::time::Instant>,
+    ) -> Result<Value, ErrorCode> {
         let retain_text = observed.borrow()["live"] == true;
         loop {
             let result = observed.borrow_and_update().clone();
-            if result["status"] != "running" && result["busy"] != true {
+            if !running(&result) {
                 return Ok(finish(result, retain_text));
             }
             let expire = async {
@@ -72,6 +91,53 @@ impl AgentExecution {
             }
         }
     }
+}
+
+/// Resolve the target and, for a waiter that can be woken, answer without blocking.
+/// # Errors
+/// Returns `InvalidMessage` when the waiter is the target, resolution and registry errors.
+fn observe(state: &ExecutionState, request: &WaitRequest) -> Result<Observation, ErrorCode> {
+    let id = state.resolve(&request.agent_id)?;
+    state
+        .manager
+        .require_managed(&id)
+        .map_err(|_| ErrorCode::UnsupportedCapability)?;
+    let waiter = match request.waiter_agent_id.as_deref() {
+        Some(waiter) if waiter == id => return Err(ErrorCode::InvalidMessage),
+        Some(waiter) if state.notifiable_waiter(waiter, &id)? => Some(waiter),
+        Some(_) | None => None,
+    };
+    let observed = state.owners.observe(&id, state.wait_result(&id)?)?;
+    let Some(waiter) = waiter else {
+        return Ok(Observation::Watch(observed));
+    };
+    let current = observed.borrow().clone();
+    if running(&current) {
+        if !state.add_waiter(&id, waiter)? {
+            // Full waiters leave nobody to wake this caller, so it keeps blocking.
+            return Ok(Observation::Watch(observed));
+        }
+        let current = observed.borrow().clone();
+        if running(&current) {
+            let mut result = finish(current, false);
+            result["status"] = json!("waiting");
+            result["notifies"] = json!(true);
+            result["lastMessage"] = Value::Null;
+            result["error"] = Value::Null;
+            return Ok(Observation::Settled(result));
+        }
+        // The turn ended while registering: answer with its outcome instead.
+        state.release_waiter(&id, waiter)?;
+    }
+    let retain_text = observed.borrow()["live"] == true;
+    let mut result = finish(observed.borrow().clone(), retain_text);
+    result["notifies"] = json!(false);
+    Ok(Observation::Settled(result))
+}
+
+/// Whether the observed target still has a turn in progress.
+fn running(result: &Value) -> bool {
+    result["status"] == "running" || result["busy"] == true
 }
 
 fn finish(mut result: Value, retain_text: bool) -> Value {

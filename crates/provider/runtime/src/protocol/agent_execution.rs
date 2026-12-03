@@ -80,6 +80,9 @@ pub(crate) struct CreateRequest {
     pub(crate) workspace_id: Option<String>,
     /// Parent Agent used for inherited Workspace placement and parentage labeling.
     pub(crate) caller_agent_id: Option<String>,
+    /// Register the caller as a waiter on the new Agent's initial turn. Absent for clients;
+    /// after placement, whether the caller was registered.
+    pub(crate) notify_caller: Option<bool>,
     /// Archive this Agent after its first native completed, failed, or cancelled turn.
     #[serde(default)]
     pub(crate) auto_archive: bool,
@@ -135,6 +138,8 @@ pub(crate) struct SendRequest {
     attachments: Vec<serde_json::Value>,
     /// Optional structured output constraint.
     output_schema: Option<serde_json::Value>,
+    /// The calling Agent, registered as a waiter on the turn this input starts.
+    pub(crate) waiter_agent_id: Option<String>,
 }
 
 impl SendRequest {
@@ -159,4 +164,6 @@ pub(crate) struct WaitRequest {
     pub(crate) agent_id: String,
     /// Positive timeout in milliseconds; omission waits until completion or caller cancellation.
     pub(crate) timeout_ms: Option<u64>,
+    /// The calling Agent: registered as a waiter instead of blocking when it can be woken.
+    pub(crate) waiter_agent_id: Option<String>,
 }

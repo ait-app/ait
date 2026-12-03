@@ -51,7 +51,7 @@ pub(super) fn allows(method: &str, kind: InboundKind) -> bool {
 
 /// Preserve attribution and private download/terminal accounting for a whole-node request.
 pub(super) async fn request(session: &Session, state: &Shared, mut request: Request) -> Decision {
-    if !allows(&request.method, InboundKind::Request) {
+    if !allows(&request.method, InboundKind::Request) || agents::touches_waiters(&request.params) {
         return Decision::Refuse(request, ErrorCode::Forbidden);
     }
     match request.method.as_str() {

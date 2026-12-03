@@ -1,0 +1,353 @@
+//! Registering the calling Agent as a waiter on the Agent it creates, prompts or waits for.
+
+use std::sync::Mutex;
+
+use domain::agent_runtime::labels;
+
+use super::*;
+use crate::service::agent_execution::waiters::notifiable;
+use crate::service::agent_mcp::tests::Policy;
+
+fn registered(registry: &FileBackedAgentRuntimeRegistry, target: &str) -> Vec<String> {
+    labels::waiters(&registry.get(target).unwrap().unwrap().labels)
+}
+
+async fn create_with(execution: &AgentExecution, fixture: &Fixture, extra: Value) -> Value {
+    let mut params = json!({"config":{"provider":"codex","cwd":fixture.cwd}});
+    for (key, value) in extra.as_object().unwrap() {
+        params[key] = value.clone();
+    }
+    execution
+        .execute("agent.create.request", params)
+        .await
+        .unwrap()
+}
+
+fn agent_id(value: &Value) -> String {
+    value["agentId"].as_str().unwrap().to_owned()
+}
+
+fn auto_archiving(execution: &AgentExecution, id: &str) -> bool {
+    execution
+        .0
+        .template
+        .lock()
+        .unwrap()
+        .owners
+        .auto_archiving(id)
+}
+
+#[tokio::test]
+async fn create_registers_the_caller_as_waiter() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let request = json!({"callerAgentId":caller,"notifyCaller":true,"initialPrompt":"hang",
+        "idempotencyKey":"create-with-waiter"});
+    let child = create_with(&execution, &fixture, request.clone()).await;
+    assert_eq!(child["status"], "agent_created");
+    assert_eq!(child["notifies"], true);
+    assert_eq!(registered(&registry, &agent_id(&child)), [caller.as_str()]);
+    let replayed = create_with(&execution, &fixture, request).await;
+    assert_eq!(replayed["agentId"], child["agentId"]);
+    assert_eq!(replayed["notifies"], true);
+    let silent = create_with(
+        &execution,
+        &fixture,
+        json!({"callerAgentId":caller,"notifyCaller":true}),
+    )
+    .await;
+    assert_eq!(silent["notifies"], false);
+    let record = registry.get(&agent_id(&silent)).unwrap().unwrap();
+    assert!(!record.labels.contains_key(labels::WAITERS));
+    let plain = create_with(&execution, &fixture, json!({"callerAgentId":caller})).await;
+    assert!(plain.get("notifies").is_none());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn send_registers_before_admission_and_releases_on_rejection() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let other = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    let rejected = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"","waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rejected["accepted"], false);
+    assert_eq!(rejected["notifies"], false);
+    assert!(registered(&registry, &target).is_empty());
+    let accepted = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"hang","waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accepted["accepted"], true);
+    assert_eq!(accepted["notifies"], true);
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    let repeated = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"","activeTurnBehavior":"steer",
+                "waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(repeated["accepted"], false);
+    assert_eq!(repeated["notifies"], true);
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    let steered = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"","activeTurnBehavior":"steer",
+                "waiterAgentId":other}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(steered["accepted"], false);
+    assert_eq!(steered["notifies"], false);
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    let unknown = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"more","activeTurnBehavior":"steer",
+                "waiterAgentId":"missing-agent"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unknown["notifies"], false);
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    let plain = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"again","activeTurnBehavior":"steer"}),
+        )
+        .await
+        .unwrap();
+    assert!(plain.get("notifies").is_none());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn wait_registers_and_returns_at_once_while_the_target_runs() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target =
+        agent_id(&create_with(&execution, &fixture, json!({"initialPrompt":"hang"})).await);
+    for _ in 0..2 {
+        let waited = execution
+            .execute(
+                "agent.finish.wait.request",
+                json!({"agentId":target,"waiterAgentId":caller,"timeoutMs":60_000}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(waited["status"], "waiting", "{waited}");
+        assert_eq!(waited["notifies"], true);
+        assert_eq!(waited["final"]["id"], target.as_str());
+        assert!(waited["lastMessage"].is_null());
+        assert!(waited["error"].is_null());
+        assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    }
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn wait_returns_the_snapshot_when_the_target_is_idle() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    let waited = execution
+        .execute(
+            "agent.finish.wait.request",
+            json!({"agentId":target,"waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(waited["status"], "idle");
+    assert_eq!(waited["notifies"], false);
+    assert_eq!(waited["final"]["id"], target.as_str());
+    assert!(registered(&registry, &target).is_empty());
+    let missing = execution
+        .execute(
+            "agent.finish.wait.request",
+            json!({"agentId":"does-not-exist","waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing["status"], "error");
+    assert_eq!(missing["notifies"], false);
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn scheduled_run_and_auto_archived_callers_keep_blocking() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let scheduled = agent_id(&create(&execution, &fixture).await);
+    registry
+        .update(&scheduled, &|record| {
+            let mut next = record.clone();
+            next.labels
+                .insert(labels::SCHEDULE_RUN.to_owned(), "run-1".to_owned());
+            next
+        })
+        .unwrap();
+    let archiving = agent_id(&create_with(&execution, &fixture, json!({"autoArchive":true})).await);
+    assert!(auto_archiving(&execution, &archiving));
+    let target =
+        agent_id(&create_with(&execution, &fixture, json!({"initialPrompt":"hang"})).await);
+    for caller in [&scheduled, &archiving] {
+        let waited = execution
+            .execute(
+                "agent.finish.wait.request",
+                json!({"agentId":target,"waiterAgentId":caller,"timeoutMs":1}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(waited["status"], "timeout", "{waited}");
+        assert_eq!(waited["notifies"], false);
+    }
+    let waiter = execution.clone();
+    let (watched, caller) = (target.clone(), scheduled.clone());
+    let waiting = tokio::spawn(async move {
+        waiter
+            .execute(
+                "agent.finish.wait.request",
+                json!({"agentId":watched,"waiterAgentId":caller}),
+            )
+            .await
+    });
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"final answer","activeTurnBehavior":"steer"}),
+        )
+        .await
+        .unwrap();
+    let finished = waiting.await.unwrap().unwrap();
+    assert_eq!(finished["status"], "idle");
+    assert_eq!(finished["notifies"], false);
+    assert!(registered(&registry, &target).is_empty());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_armed_waiter_is_released_from_auto_archive_once_its_retirement_ran() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let armed = agent_id(
+        &create_with(
+            &execution,
+            &fixture,
+            json!({"autoArchive":true,"initialPrompt":"hang"}),
+        )
+        .await,
+    );
+    assert!(auto_archiving(&execution, &armed));
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":armed,"text":"final answer","activeTurnBehavior":"steer"}),
+        )
+        .await
+        .unwrap();
+    execution
+        .execute("agent.finish.wait.request", json!({"agentId":armed}))
+        .await
+        .unwrap();
+    assert!(registry.get(&armed).unwrap().unwrap().archived_at.is_some());
+    assert!(!auto_archiving(&execution, &armed));
+    execution.shutdown().await.unwrap();
+}
+
+#[test]
+fn retirement_failures_keep_an_agent_armed_and_success_releases_it() {
+    let owners = crate::service::agent_manager::ownership::Owners::default();
+    owners.arm_auto_archive("agent-1");
+    assert!(owners.auto_archiving("agent-1"));
+    owners.finish_retirement("agent-1", false);
+    assert!(owners.auto_archiving("agent-1"));
+    owners.finish_retirement("agent-1", true);
+    assert!(!owners.auto_archiving("agent-1"));
+}
+
+#[tokio::test]
+async fn wait_without_a_waiter_is_unchanged() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let target = agent_id(&create(&execution, &fixture).await);
+    let waited = execution
+        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .await
+        .unwrap();
+    let keys: Vec<_> = waited.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(keys, ["error", "final", "lastMessage", "status"]);
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn waiting_on_itself_is_invalid() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let target = agent_id(&create(&execution, &fixture).await);
+    assert_eq!(
+        execution
+            .execute(
+                "agent.finish.wait.request",
+                json!({"agentId":target,"waiterAgentId":target}),
+            )
+            .await,
+        Err(ErrorCode::InvalidMessage)
+    );
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn notifiable_rejects_callers_that_cannot_be_woken() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let id = agent_id(&create(&execution, &fixture).await);
+    let waiter = registry.get(&id).unwrap().unwrap();
+    assert!(notifiable(&waiter, "target", false, None));
+    assert!(!notifiable(&waiter, &id, false, None));
+    assert!(!notifiable(&waiter, "target", true, None));
+    let changed = |change: &dyn Fn(&mut domain::agent_runtime::PersistedAgentRuntimeRecord)| {
+        let mut record = waiter.clone();
+        change(&mut record);
+        record
+    };
+    let internal = changed(&|record| record.internal = true);
+    assert!(!notifiable(&internal, "target", false, None));
+    let archived = changed(&|record| record.archived_at = Some("2026-12-04T00:00:00Z".into()));
+    assert!(!notifiable(&archived, "target", false, None));
+    let running = changed(&|record| {
+        record
+            .labels
+            .insert(labels::SCHEDULE_RUN.to_owned(), "run-1".to_owned());
+    });
+    assert!(!notifiable(&running, "target", false, None));
+    let ended = changed(&|record| {
+        record
+            .labels
+            .insert(labels::SCHEDULE_RUN.to_owned(), "run-1".to_owned());
+        record
+            .labels
+            .insert(labels::SCHEDULE_RUN_ENDED.to_owned(), "true".to_owned());
+    });
+    assert!(notifiable(&ended, "target", false, None));
+    let off = Policy(Mutex::new(json!({"agentWaitNotifications":false})));
+    assert!(!notifiable(&waiter, "target", false, Some(&off)));
+    let on = Policy(Mutex::new(json!({"agentWaitNotifications":true})));
+    assert!(notifiable(&waiter, "target", false, Some(&on)));
+    execution.shutdown().await.unwrap();
+}

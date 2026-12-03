@@ -1,6 +1,6 @@
 //! Provider session registration and recovery for the independent server.
 
-mod attention;
+pub(crate) mod attention;
 pub(crate) mod auto_archive;
 mod child_controls;
 mod child_permissions;
@@ -291,6 +291,13 @@ impl AgentManager {
     ) -> Self {
         self.daemon_config = Some(config);
         self
+    }
+
+    /// The daemon configuration installed with [`Self::with_daemon_config`], if any.
+    pub(crate) fn daemon_config(
+        &self,
+    ) -> Option<&dyn model::storage::daemon_config::DaemonConfigStore> {
+        self.daemon_config.as_deref()
     }
 
     /// Install the host's private MCP connection policy before spawning execution lanes.

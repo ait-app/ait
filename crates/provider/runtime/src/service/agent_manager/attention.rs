@@ -74,7 +74,7 @@ pub(super) fn disabled(config: Option<&dyn DaemonConfigStore>) -> bool {
 /// Whether `config` turns off `setting`, a daemon configuration field that is on by default.
 ///
 /// An absent store, an unreadable configuration and an absent field all keep it on.
-pub(super) fn turned_off(config: Option<&dyn DaemonConfigStore>, setting: &str) -> bool {
+pub(crate) fn turned_off(config: Option<&dyn DaemonConfigStore>, setting: &str) -> bool {
     config
         .and_then(|config| config.get().ok())
         .is_some_and(|config| config[setting] == false)

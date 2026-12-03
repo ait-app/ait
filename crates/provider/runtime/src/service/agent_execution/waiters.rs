@@ -1,0 +1,168 @@
+//! Waiters: the Agents registered on a target Agent, under its `ait.agent.waiters` label, to be
+//! woken when the target's turn ends. A caller registers when it creates, prompts or waits for
+//! the target, and only when it can be woken at all.
+
+use std::cell::Cell;
+
+use domain::agent_runtime::registry::AgentRuntimeRegistry;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
+use model::storage::daemon_config::DaemonConfigStore;
+
+use super::{AgentExecution, ErrorCode};
+use crate::rpc::agent_execution::ExecutionState;
+use crate::service::agent_manager::attention::turned_off;
+
+/// Daemon configuration field that turns waiter notifications off; absent means on.
+const SETTING: &str = "agentWaitNotifications";
+
+/// Whether `waiter` can be woken when Agent `target` ends its turn.
+///
+/// # Arguments
+///
+/// * `waiter` - The calling Agent's durable record
+/// * `target` - The full ID of the Agent it creates, prompts or waits for
+/// * `auto_archives` - Whether the caller will be archived when its own turn ends
+/// * `config` - Daemon configuration, which may turn waiter notifications off
+///
+/// # Returns
+///
+/// `false` for an internal or archived caller, the target itself, a caller that an unfinished
+/// schedule run created, an automatically archived caller, or when the configuration turns
+/// `agentWaitNotifications` off; `true` otherwise.
+pub(crate) fn notifiable(
+    waiter: &PersistedAgentRuntimeRecord,
+    target: &str,
+    auto_archives: bool,
+    config: Option<&dyn DaemonConfigStore>,
+) -> bool {
+    let scheduled_run = waiter.labels.contains_key(labels::SCHEDULE_RUN)
+        && !waiter.labels.contains_key(labels::SCHEDULE_RUN_ENDED);
+    !waiter.internal
+        && waiter.archived_at.is_none()
+        && waiter.id != target
+        && !scheduled_run
+        && !auto_archives
+        && !turned_off(config, SETTING)
+}
+
+impl ExecutionState {
+    /// Whether `waiter` names an existing Agent that can be woken when `target` ends its turn.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be read.
+    pub(crate) fn notifiable_waiter(&self, waiter: &str, target: &str) -> Result<bool, ErrorCode> {
+        let Some(record) = self.registry.get(waiter).map_err(|_| ErrorCode::AgentIo)? else {
+            return Ok(false);
+        };
+        Ok(notifiable(
+            &record,
+            target,
+            self.owners.auto_archiving(waiter),
+            self.manager.daemon_config(),
+        ))
+    }
+
+    /// Register `waiter` on Agent `target` when it can be woken.
+    ///
+    /// # Returns
+    ///
+    /// Whether `waiter` is registered: `false` when it cannot be woken, the target is gone or
+    /// its waiters are full.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be read or written.
+    pub(crate) fn register_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+        Ok(self.notifiable_waiter(waiter, target)? && self.add_waiter(target, waiter)?)
+    }
+
+    /// Add `waiter`, already known to be notifiable, to the waiters of Agent `target`.
+    ///
+    /// # Returns
+    ///
+    /// Whether `waiter` is registered: `false` when the target is gone or its waiters are full.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be written.
+    pub(crate) fn add_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+        let updated = self
+            .registry
+            .update(target, &|record| {
+                let mut next = record.clone();
+                labels::add_waiter(&mut next.labels, waiter);
+                next
+            })
+            .map_err(|_| ErrorCode::AgentIo)?;
+        Ok(updated.is_some_and(|record| registered(&record, waiter)))
+    }
+
+    /// Remove `waiter` from the waiters of Agent `target`.
+    ///
+    /// # Returns
+    ///
+    /// Whether `waiter` was registered.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be written.
+    pub(crate) fn release_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+        release(self.registry.as_ref(), target, waiter)
+    }
+
+    /// Whether `waiter` is registered on Agent `target`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be read.
+    pub(crate) fn is_waiting(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+        Ok(self
+            .registry
+            .get(target)
+            .map_err(|_| ErrorCode::AgentIo)?
+            .is_some_and(|record| registered(&record, waiter)))
+    }
+}
+
+impl AgentExecution {
+    /// Remove `waiter` from the waiters of Agent `target`, after its notification was admitted
+    /// or when it can no longer be woken.
+    ///
+    /// # Returns
+    ///
+    /// Whether `waiter` was registered; `false` also when `target` does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be written.
+    pub async fn release_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+        let registry = self.0.registry.clone();
+        let (target, waiter) = (target.to_owned(), waiter.to_owned());
+        tokio::task::spawn_blocking(move || release(registry.as_ref(), &target, &waiter))
+            .await
+            .map_err(|_| ErrorCode::AgentIo)?
+    }
+}
+
+fn registered(record: &PersistedAgentRuntimeRecord, waiter: &str) -> bool {
+    labels::waiters(&record.labels)
+        .iter()
+        .any(|id| id == waiter)
+}
+
+fn release(
+    registry: &dyn AgentRuntimeRegistry,
+    target: &str,
+    waiter: &str,
+) -> Result<bool, ErrorCode> {
+    let removed = Cell::new(false);
+    registry
+        .update(target, &|record| {
+            let mut next = record.clone();
+            removed.set(labels::remove_waiter(&mut next.labels, waiter));
+            next
+        })
+        .map_err(|_| ErrorCode::AgentIo)?;
+    Ok(removed.get())
+}

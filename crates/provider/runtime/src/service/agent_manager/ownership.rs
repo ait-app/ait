@@ -90,6 +90,9 @@ pub(crate) struct Owners {
     barriers: Arc<Mutex<BTreeMap<String, Vec<CancellationToken>>>>,
     retirements: Arc<Mutex<BTreeMap<String, PendingRetirement>>>,
     retired: Arc<Notify>,
+    /// Agents of this process that will be archived when their current turn ends: a readable
+    /// mirror of each lane's own automatic archive registrations.
+    auto_archiving: Arc<Mutex<BTreeSet<String>>>,
     changes: Option<model::changes::Changes>,
 }
 
@@ -262,6 +265,27 @@ impl Owners {
         self.retired.notified().await;
     }
 
+    /// Record that Agent `id` will be archived when its current turn ends.
+    pub(crate) fn arm_auto_archive(&self, id: &str) {
+        if let Ok(mut armed) = self.auto_archiving.lock() {
+            armed.insert(id.to_owned());
+        }
+    }
+
+    /// Whether Agent `id` will be archived when its current turn ends.
+    pub(crate) fn auto_archiving(&self, id: &str) -> bool {
+        self.auto_archiving
+            .lock()
+            .is_ok_and(|armed| armed.contains(id))
+    }
+
+    /// Forget the automatic archive of Agent `id`, once it ran or the Agent is already gone.
+    fn disarm_auto_archive(&self, id: &str) {
+        if let Ok(mut armed) = self.auto_archiving.lock() {
+            armed.remove(id);
+        }
+    }
+
     /// Complete a retirement or make its close/cleanup failure eligible for retry.
     pub(crate) fn finish_retirement(&self, id: &str, success: bool) {
         if let Ok(mut retirements) = self.retirements.lock() {
@@ -270,6 +294,9 @@ impl Owners {
             } else if let Some(pending) = retirements.get_mut(id) {
                 pending.running = false;
             }
+        }
+        if success {
+            self.disarm_auto_archive(id);
         }
         if success
             && let Ok(observations) = self.observations.lock()
@@ -565,6 +592,11 @@ impl Owner {
         if let Some(changes) = &self.shared.changes {
             changes.notify();
         }
+    }
+
+    /// Forget the automatic archive of Agent `id`, found already archived or removed.
+    pub(super) fn disarm_auto_archive(&self, id: &str) {
+        self.shared.disarm_auto_archive(id);
     }
 
     /// Queue automatic retirement without closing another owner's native resources.
