@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { DaemonClient } from "@ait/client/internal/daemon-client";
 import { HubLink } from "@ait/client/internal/hub";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -157,7 +158,14 @@ app.whenReady().then(async () => {
       "data:text/html,<video autoplay muted style='width:200px;height:120px'></video><input id='typing'/>",
     );
     const run = (code) => viewer.webContents.executeJavaScript(code);
-    for (const mode of ["decline", "pending-lock", "view", "control-lock", "control"]) {
+    for (const mode of [
+      "decline",
+      "pending-lock",
+      "view",
+      "view-input",
+      "control-lock",
+      "control",
+    ]) {
       console.log("Negotiating", mode);
       client = new DaemonClient({
         clientId: "remote-desktop-e2e",
@@ -284,6 +292,28 @@ app.whenReady().then(async () => {
           assert.equal(pair.viewer, "relay", "Viewer media must traverse the TURN server");
           if (tlsOnly) assert.equal(pair.relayProtocol, "tls");
           console.log("Selected ICE candidates", pair);
+        }
+        if (mode === "view-input") {
+          viewer.setAlwaysOnTop(true);
+          viewer.focus();
+          await run('document.querySelector("#typing").focus()');
+          assert.equal(
+            await run('document.hasFocus() && document.activeElement.id === "typing"'),
+            true,
+          );
+          let forwarded = 0;
+          win.webContents.ipc.on("desktop-share:input", () => forwarded++);
+          const stopped = once(win.webContents.ipc, "desktop-share:stop");
+          await run(`(async () => {
+            if (ch.readyState !== "open")
+              await new Promise(resolve => ch.addEventListener("open", resolve, {once:true}));
+            for (const down of [true, false]) ch.send(JSON.stringify({type:"key",code:"KeyV",down}));
+            ch.close();
+          })()`);
+          // The host handles the ordered channel's queued messages before its close event.
+          await stopped;
+          assert.equal(forwarded, 0, "View-only input reached the host's native input handler");
+          assert.equal(await run('document.querySelector("#typing").value'), "");
         }
         if (control) {
           await poll(() => run('ch.readyState === "open"'));
