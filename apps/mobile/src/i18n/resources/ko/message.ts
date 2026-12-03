@@ -6,6 +6,7 @@ export const message = {
     botInstructions: "Ait에서 보냄",
     ticketPull: "풀 리퀘스트 #{{pull}} · Ait",
     ticketAnswer: "질문에 대한 답변 · Ait",
+    agentNotice: "Agent 알림 · Ait",
   },
   diagram: {
     diagram: "다이어그램",

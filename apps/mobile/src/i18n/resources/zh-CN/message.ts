@@ -6,6 +6,7 @@ export const message = {
     botInstructions: "由 Ait 发送",
     ticketPull: "拉取请求 #{{pull}} · Ait",
     ticketAnswer: "对你的问题的回答 · Ait",
+    agentNotice: "Agent 通知 · Ait",
   },
   diagram: {
     diagram: "图表",
