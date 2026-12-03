@@ -237,8 +237,9 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 客户端、连接与品牌
 
+- [ADR-334：COS 上传拆分为独立工作流](clients/adr-334-cos-upload-workflow.md)
 - [ADR-333：macOS 套餐状态栏与 WidgetKit 快照](clients/adr-333-macos-usage-tray.md)
-- [ADR-332：Release 工作流镜像 COS 并更新 beta 通道](clients/adr-332-cos-beta-in-release-workflow.md)
+- [ADR-332：Release 工作流镜像 COS 并更新 beta 通道](clients/adr-332-cos-beta-in-release-workflow.md)（经 [ADR-334](clients/adr-334-cos-upload-workflow.md) 修订）
 - [ADR-326：在线下载只走 Hub 会话](clients/adr-326-hub-only-account-downloads.md)
 - [ADR-318：官方服务的入口推荐与账号身份](clients/adr-318-official-service-entry.md)（经 [ADR-319](daemon/adr-319-daemon-official-entry.md) 修订）
 - [ADR-317：Workspace 浏览器回到渲染进程 `<webview>`](clients/adr-317-browser-webview-tag.md)
