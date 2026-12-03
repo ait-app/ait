@@ -238,7 +238,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 客户端、连接与品牌
 
-- [ADR-335：同一账号的 Ait Desktop 通过 Hub 协商远程桌面](clients/adr-335-remote-desktop.md)
+- [ADR-336：同一账号的 Ait Desktop 通过 Hub 协商远程桌面](clients/adr-336-remote-desktop.md)
 - [ADR-334：COS 上传拆分为独立工作流](clients/adr-334-cos-upload-workflow.md)
 - [ADR-333：macOS 套餐状态栏与 WidgetKit 快照](clients/adr-333-macos-usage-tray.md)
 - [ADR-332：Release 工作流镜像 COS 并更新 beta 通道](clients/adr-332-cos-beta-in-release-workflow.md)（经 [ADR-334](clients/adr-334-cos-upload-workflow.md) 修订）

@@ -1,5 +1,5 @@
 ---
-id: ADR-335
+id: ADR-336
 status: accepted
 date: 2026-12-03
 paths:
@@ -11,7 +11,7 @@ paths:
   - packages/client/src/hub
 ---
 
-# ADR-335：同一账号的 Ait Desktop 通过 Hub 协商远程桌面
+# ADR-336：同一账号的 Ait Desktop 通过 Hub 协商远程桌面
 
 ## 背景
 
