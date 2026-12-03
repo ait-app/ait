@@ -24,7 +24,7 @@ fn targets(notices: &[Notice]) -> Vec<&str> {
         .collect()
 }
 
-fn is_due(inbox: &Inbox, now: Instant) -> bool {
+fn is_due(inbox: &mut Inbox, now: Instant) -> bool {
     inbox.due(now).iter().any(|waiter| waiter == WAITER)
 }
 
@@ -42,10 +42,10 @@ fn notices_coalesce_after_the_quiet_window() {
     inbox.offer(WAITER, finished("b", 2), start);
     inbox.offer(WAITER, finished("a", 1), start + SECOND);
 
-    assert!(!is_due(&inbox, start + 3 * SECOND));
-    assert!(is_due(&inbox, start + 4 * SECOND));
+    assert!(!is_due(&mut inbox, start + 3 * SECOND));
+    assert!(is_due(&mut inbox, start + 4 * SECOND));
     assert_eq!(targets(&inbox.take(WAITER)), ["a", "b"]);
-    assert!(!is_due(&inbox, start + 4 * SECOND));
+    assert!(!is_due(&mut inbox, start + 4 * SECOND));
 }
 
 #[test]
@@ -55,10 +55,10 @@ fn the_oldest_notice_forces_delivery_after_max_delay() {
     for step in 0..15 {
         let now = start + 2 * step * SECOND;
         inbox.offer(WAITER, finished(&format!("t{step}"), step), now);
-        assert!(!is_due(&inbox, now + SECOND));
+        assert!(!is_due(&mut inbox, now + SECOND));
     }
 
-    assert!(is_due(&inbox, start + 30 * SECOND));
+    assert!(is_due(&mut inbox, start + 30 * SECOND));
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_newer_notice_replaces_the_one_for_the_same_target() {
     inbox.offer(WAITER, notice("a", Kind::Error, 2), start + 28 * SECOND);
 
     // The replacement keeps the older arrival, so MAX_DELAY still counts from it.
-    assert!(is_due(&inbox, start + 30 * SECOND));
+    assert!(is_due(&mut inbox, start + 30 * SECOND));
     assert_eq!(inbox.take(WAITER), [notice("a", Kind::Error, 2)]);
     assert!(inbox.take(WAITER).is_empty());
 }
@@ -87,7 +87,7 @@ fn a_batch_holds_at_most_eight_and_the_rest_stay_pending() {
     }
 
     assert_eq!(inbox.take(WAITER).len(), BATCH);
-    assert!(is_due(&inbox, start + 4 * SECOND));
+    assert!(is_due(&mut inbox, start + 4 * SECOND));
     assert_eq!(targets(&inbox.take(WAITER)), ["t8", "t9"]);
 }
 
@@ -151,8 +151,8 @@ fn the_thirteenth_notice_turn_within_an_hour_waits_for_the_window() {
     inbox.offer(WAITER, finished("a", 13), start + 720 * SECOND);
 
     assert!(inbox.due(start + 800 * SECOND).is_empty());
-    assert!(!is_due(&inbox, start + Duration::from_secs(3599)));
-    assert!(is_due(&inbox, start + WINDOW));
+    assert!(!is_due(&mut inbox, start + Duration::from_secs(3599)));
+    assert!(is_due(&mut inbox, start + WINDOW));
     assert_eq!(inbox.take(WAITER), [finished("a", 13)]);
 }
 
@@ -187,11 +187,11 @@ fn a_failed_notice_turn_pauses_until_another_turn_ends() {
     inbox.turn_ended(WAITER, true, true);
     inbox.offer(WAITER, finished("a", 1), start);
 
-    assert!(!is_due(&inbox, later));
+    assert!(!is_due(&mut inbox, later));
     inbox.turn_ended(WAITER, false, true);
-    assert!(!is_due(&inbox, later));
+    assert!(!is_due(&mut inbox, later));
     inbox.turn_ended(WAITER, true, false);
-    assert!(is_due(&inbox, later));
+    assert!(is_due(&mut inbox, later));
 }
 
 #[test]
@@ -203,13 +203,13 @@ fn five_consecutive_failures_drop_the_entries() {
     for _ in 0..4 {
         let batch = inbox.take(WAITER);
         assert!(!inbox.failed(WAITER, batch));
-        assert!(is_due(&inbox, later));
+        assert!(is_due(&mut inbox, later));
     }
 
     let batch = inbox.take(WAITER);
 
     assert!(inbox.failed(WAITER, batch));
-    assert!(!is_due(&inbox, later));
+    assert!(!is_due(&mut inbox, later));
     assert!(inbox.take(WAITER).is_empty());
 }
 
@@ -240,7 +240,7 @@ fn a_failed_batch_does_not_overwrite_a_newer_notice() {
     inbox.offer(WAITER, notice("a", Kind::Archived, 2), start + 29 * SECOND);
     inbox.failed(WAITER, batch);
 
-    assert!(is_due(&inbox, start + 30 * SECOND));
+    assert!(is_due(&mut inbox, start + 30 * SECOND));
     assert_eq!(inbox.take(WAITER), [notice("a", Kind::Archived, 2)]);
 }
 
@@ -252,36 +252,48 @@ fn a_permission_notice_is_delivered_once_per_attention() {
     deliver_one(&mut inbox, notice("a", Kind::Permission, 1), start);
 
     inbox.offer(WAITER, notice("a", Kind::Permission, 1), start);
-    assert!(!is_due(&inbox, later));
+    assert!(!is_due(&mut inbox, later));
 
     inbox.offer(WAITER, notice("a", Kind::Permission, 2), start);
-    assert!(is_due(&inbox, later));
+    assert!(is_due(&mut inbox, later));
 }
 
 #[test]
-fn an_observed_permission_is_not_delivered() {
+fn an_approval_read_at_the_same_time_is_not_delivered() {
     let start = Instant::now();
     let later = start + 60 * SECOND;
     let mut inbox = Inbox::default();
     inbox.offer(WAITER, notice("pending", Kind::Permission, 1), start);
-    inbox.observed(WAITER, "pending", false);
-    inbox.offer(WAITER, notice("pending", Kind::Permission, 1), start);
-    inbox.observed(WAITER, "unseen", false);
+    inbox.observed_permission(
+        WAITER,
+        "pending",
+        &notice("pending", Kind::Permission, 1).at,
+    );
+    inbox.observed_permission(WAITER, "unseen", &notice("unseen", Kind::Permission, 2).at);
     inbox.offer(WAITER, notice("unseen", Kind::Permission, 2), start);
 
-    assert!(!is_due(&inbox, later));
-    inbox.offer(WAITER, notice("unseen", Kind::Permission, 3), start);
-    assert_eq!(inbox.take(WAITER), [notice("unseen", Kind::Permission, 3)]);
+    assert!(!is_due(&mut inbox, later));
+    assert!(inbox.take(WAITER).is_empty());
 }
 
 #[test]
-fn reading_a_delivered_permission_does_not_hide_the_next_one() {
+fn an_approval_read_while_nothing_is_pending_does_not_hide_a_later_one() {
     let start = Instant::now();
     let mut inbox = Inbox::default();
-    deliver_one(&mut inbox, notice("a", Kind::Permission, 1), start);
+    inbox.observed_permission(WAITER, "a", &notice("a", Kind::Permission, 1).at);
 
-    inbox.observed(WAITER, "a", false);
     inbox.offer(WAITER, notice("a", Kind::Permission, 2), start);
+
+    assert_eq!(inbox.take(WAITER), [notice("a", Kind::Permission, 2)]);
+}
+
+#[test]
+fn reading_an_older_approval_keeps_the_pending_newer_one() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, notice("a", Kind::Permission, 2), start);
+
+    inbox.observed_permission(WAITER, "a", &notice("a", Kind::Permission, 1).at);
 
     assert_eq!(inbox.take(WAITER), [notice("a", Kind::Permission, 2)]);
 }
@@ -292,7 +304,7 @@ fn a_permission_observed_while_in_flight_is_not_retried() {
     let mut inbox = Inbox::default();
     inbox.offer(WAITER, notice("a", Kind::Permission, 1), start);
     let batch = inbox.take(WAITER);
-    inbox.observed(WAITER, "a", false);
+    inbox.observed_permission(WAITER, "a", &batch[0].at);
     inbox.failed(WAITER, batch);
 
     assert!(inbox.take(WAITER).is_empty());
@@ -305,24 +317,107 @@ fn an_observed_terminal_state_drops_the_pending_notice() {
     inbox.offer(WAITER, finished("a", 1), start);
     inbox.offer(WAITER, notice("b", Kind::Stopped, 2), start);
 
-    inbox.observed(WAITER, "a", true);
+    inbox.observed_terminal(WAITER, "a");
 
     assert_eq!(targets(&inbox.take(WAITER)), ["b"]);
 }
 
 #[test]
-fn a_terminal_state_ends_the_observed_permission_mark() {
+fn a_terminal_read_or_notice_forgets_the_remembered_approval() {
     let start = Instant::now();
     let mut inbox = Inbox::default();
-    inbox.observed(WAITER, "a", false);
-    inbox.observed(WAITER, "a", true);
-    inbox.observed(WAITER, "b", false);
-    inbox.offer(WAITER, finished("b", 1), start);
-    inbox.offer(WAITER, notice("a", Kind::Permission, 2), start);
-    assert_eq!(targets(&inbox.take(WAITER)), ["b", "a"]);
+    let at = notice("a", Kind::Permission, 1).at;
+    inbox.observed_permission(WAITER, "read", &at);
+    inbox.observed_permission(WAITER, "told", &at);
 
-    inbox.offer(WAITER, notice("b", Kind::Permission, 3), start);
-    assert_eq!(targets(&inbox.take(WAITER)), ["b"]);
+    inbox.observed_terminal(WAITER, "read");
+    deliver_one(&mut inbox, finished("told", 2), start);
+
+    assert!(inbox.waiters[WAITER].known_permissions.is_empty());
+}
+
+#[test]
+fn six_deferrals_drop_nothing_and_do_not_count_as_failures() {
+    let start = Instant::now();
+    let later = start + 60 * SECOND;
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, finished("a", 1), start);
+    for _ in 0..4 {
+        let batch = inbox.take(WAITER);
+        assert!(!inbox.failed(WAITER, batch));
+    }
+    for _ in 0..6 {
+        let batch = inbox.take(WAITER);
+        inbox.deferred(WAITER, batch);
+        assert!(is_due(&mut inbox, later));
+    }
+
+    let batch = inbox.take(WAITER);
+
+    assert_eq!(batch, [finished("a", 1)]);
+    assert!(inbox.failed(WAITER, batch));
+}
+
+#[test]
+fn a_deferred_batch_keeps_its_arrival_and_yields_to_a_newer_notice() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, finished("a", 1), start);
+    let batch = inbox.take(WAITER);
+    inbox.offer(WAITER, notice("a", Kind::Error, 2), start + 29 * SECOND);
+
+    inbox.deferred(WAITER, batch);
+
+    assert!(is_due(&mut inbox, start + 30 * SECOND));
+    assert_eq!(inbox.take(WAITER), [notice("a", Kind::Error, 2)]);
+}
+
+#[test]
+fn a_budget_hold_is_reported_once_per_hold() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    for turn in 0..12 {
+        deliver_one(&mut inbox, finished("a", turn), start + turn * SECOND);
+    }
+    assert!(inbox.newly_held(start + 20 * SECOND).is_empty());
+    inbox.offer(WAITER, finished("a", 20), start + 20 * SECOND);
+
+    assert_eq!(inbox.newly_held(start + 21 * SECOND), [WAITER]);
+    assert!(inbox.newly_held(start + 22 * SECOND).is_empty());
+
+    // The oldest turn leaves the window, and its replacement exhausts the budget again.
+    let freed = start + WINDOW;
+    assert!(inbox.newly_held(freed).is_empty());
+    let batch = inbox.take(WAITER);
+    inbox.delivered(WAITER, &batch, freed);
+    inbox.offer(WAITER, finished("a", 21), freed);
+    assert_eq!(inbox.newly_held(freed), [WAITER]);
+}
+
+#[test]
+fn reads_and_ordinary_turns_create_no_state() {
+    let mut inbox = Inbox::default();
+
+    inbox.observed_terminal(WAITER, "a");
+    inbox.turn_ended(WAITER, true, false);
+    inbox.turn_ended(WAITER, false, true);
+
+    assert!(inbox.waiters.is_empty());
+}
+
+#[test]
+fn an_empty_waiter_is_released_once_its_turns_leave_the_window() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    deliver_one(&mut inbox, finished("a", 1), start);
+    inbox.offer("stale", finished("a", 1), start);
+    inbox.take("stale");
+    inbox.deferred("stale", Vec::new());
+
+    inbox.due(start + SECOND);
+    assert_eq!(inbox.waiters.len(), 1);
+    inbox.due(start + WINDOW);
+    assert!(inbox.waiters.is_empty());
 }
 
 #[test]
@@ -333,6 +428,6 @@ fn a_forgotten_waiter_has_nothing_pending() {
 
     inbox.forget(WAITER);
 
-    assert!(!is_due(&inbox, start + 60 * SECOND));
+    assert!(!is_due(&mut inbox, start + 60 * SECOND));
     assert!(inbox.take(WAITER).is_empty());
 }

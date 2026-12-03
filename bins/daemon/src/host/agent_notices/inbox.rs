@@ -2,7 +2,7 @@
 //! after a failed notice turn, the retry cap and the dedupe of approval notices. It performs no
 //! I/O and reads no clock; callers pass the current instant.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 /// Silence after the last notice before a waiter becomes due.
@@ -65,10 +65,10 @@ struct Waiter {
     turns: VecDeque<Instant>,
     paused: bool,
     failures: u32,
-    /// Latest approval notice per target that the waiter already knows about.
+    /// Whether the current budget hold was already reported.
+    hold_reported: bool,
+    /// Event time of the latest approval per target that the waiter already knows about.
     known_permissions: HashMap<String, String>,
-    /// Targets whose next approval notice the waiter has already read.
-    read_ahead: HashSet<String>,
 }
 
 impl Waiter {
@@ -78,26 +78,59 @@ impl Waiter {
             .position(|entry| entry.notice.target == target)
     }
 
-    /// Whether this approval notice must not be sent, remembering one that was read ahead.
-    fn suppresses(&mut self, notice: &Notice) -> bool {
-        if self.read_ahead.remove(&notice.target) {
-            self.known_permissions
-                .insert(notice.target.clone(), notice.at.clone());
+    /// Whether this is an approval the waiter already knows about.
+    fn knows(&self, notice: &Notice) -> bool {
+        notice.kind == Kind::Permission
+            && self.known_permissions.get(&notice.target) == Some(&notice.at)
+    }
+
+    /// Drops the notice turns that left the budget window.
+    fn expire_turns(&mut self, now: Instant) {
+        while self
+            .turns
+            .front()
+            .is_some_and(|&turn| now.saturating_duration_since(turn) >= WINDOW)
+        {
+            self.turns.pop_front();
         }
-        self.known_permissions.get(&notice.target) == Some(&notice.at)
+    }
+
+    /// Whether nothing about this waiter needs to be kept.
+    fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+            && self.taken.is_empty()
+            && self.turns.is_empty()
+            && !self.paused
+            && self.known_permissions.is_empty()
+    }
+
+    /// Puts handed-back notices among the pending ones with their arrival times.
+    fn restore(&mut self, notices: Vec<Notice>) {
+        let mut taken = std::mem::take(&mut self.taken);
+        for notice in notices {
+            let Some(index) = taken
+                .iter()
+                .position(|entry| entry.notice.target == notice.target)
+            else {
+                continue;
+            };
+            let mut entry = taken.swap_remove(index);
+            if let Some(newer) = self.position(&notice.target) {
+                let newer = &mut self.pending[newer];
+                newer.first = newer.first.min(entry.first);
+            } else if !self.knows(&notice) {
+                entry.notice = notice;
+                self.pending.push(entry);
+            }
+        }
     }
 
     fn is_due(&self, now: Instant) -> bool {
         let Some(latest) = self.pending.iter().map(|entry| entry.last).max() else {
             return false;
         };
-        let recent_turns = self
-            .turns
-            .iter()
-            .filter(|&&turn| now.saturating_duration_since(turn) < WINDOW)
-            .count();
         !self.paused
-            && recent_turns < BUDGET
+            && self.turns.len() < BUDGET
             && (now.saturating_duration_since(latest) >= QUIET
                 || self
                     .pending
@@ -136,12 +169,11 @@ impl Inbox {
     /// notices dropped to keep the waiter within its pending cap, for the caller to log.
     pub(super) fn offer(&mut self, waiter: &str, notice: Notice, now: Instant) -> Vec<Notice> {
         let state = self.waiter(waiter);
-        if notice.kind == Kind::Permission {
-            if state.suppresses(&notice) {
-                return Vec::new();
-            }
-        } else {
-            state.read_ahead.remove(&notice.target);
+        if state.knows(&notice) {
+            return Vec::new();
+        }
+        if notice.kind != Kind::Permission {
+            state.known_permissions.remove(&notice.target);
         }
         if let Some(index) = state.position(&notice.target) {
             let entry = &mut state.pending[index];
@@ -158,7 +190,13 @@ impl Inbox {
     }
 
     /// Waiters whose notices are quiet or old enough, that are not paused and have budget left.
-    pub(super) fn due(&self, now: Instant) -> Vec<String> {
+    ///
+    /// Also releases the state of waiters with nothing left to keep.
+    pub(super) fn due(&mut self, now: Instant) -> Vec<String> {
+        self.waiters.retain(|_, state| {
+            state.expire_turns(now);
+            !state.is_empty()
+        });
         self.waiters
             .iter()
             .filter(|(_, state)| state.is_due(now))
@@ -166,10 +204,25 @@ impl Inbox {
             .collect()
     }
 
+    /// Waiters with pending notices whose budget is used up, each named once per hold, for the
+    /// caller to log.
+    pub(super) fn newly_held(&mut self, now: Instant) -> Vec<String> {
+        let mut held = Vec::new();
+        for (waiter, state) in &mut self.waiters {
+            state.expire_turns(now);
+            if !state.hold_reported && !state.pending.is_empty() && state.turns.len() >= BUDGET {
+                state.hold_reported = true;
+                held.push(waiter.clone());
+            }
+        }
+        held
+    }
+
     /// Takes the `BATCH` longest-waiting notices of `waiter`, ordered by their event time.
     ///
-    /// The caller revalidates them and reports the outcome with [`Self::delivered`] or
-    /// [`Self::failed`]; notices reported to neither are gone.
+    /// The caller revalidates them and reports the outcome with [`Self::delivered`],
+    /// [`Self::failed`] or [`Self::deferred`]; notices not reported back are gone. When all of
+    /// them are stale, `deferred` with an empty list releases them.
     pub(super) fn take(&mut self, waiter: &str) -> Vec<Notice> {
         let Some(state) = self.waiters.get_mut(waiter) else {
             return Vec::new();
@@ -191,17 +244,11 @@ impl Inbox {
         let state = self.waiter(waiter);
         state.taken.clear();
         state.failures = 0;
-        while state
-            .turns
-            .front()
-            .is_some_and(|&turn| now.saturating_duration_since(turn) >= WINDOW)
-        {
-            state.turns.pop_front();
-        }
+        state.hold_reported = false;
+        state.expire_turns(now);
         state.turns.push_back(now);
         for notice in notices {
             if notice.kind == Kind::Permission {
-                state.read_ahead.remove(&notice.target);
                 state
                     .known_permissions
                     .insert(notice.target.clone(), notice.at.clone());
@@ -217,29 +264,22 @@ impl Inbox {
         let Some(state) = self.waiters.get_mut(waiter) else {
             return false;
         };
-        let mut taken = std::mem::take(&mut state.taken);
         state.failures += 1;
         if state.failures >= MAX_ATTEMPTS {
             state.failures = 0;
+            state.taken.clear();
             return true;
         }
-        for notice in notices {
-            let Some(index) = taken
-                .iter()
-                .position(|entry| entry.notice.target == notice.target)
-            else {
-                continue;
-            };
-            let mut entry = taken.swap_remove(index);
-            if let Some(newer) = state.position(&notice.target) {
-                let newer = &mut state.pending[newer];
-                newer.first = newer.first.min(entry.first);
-            } else if notice.kind != Kind::Permission || !state.suppresses(&notice) {
-                entry.notice = notice;
-                state.pending.push(entry);
-            }
-        }
+        state.restore(notices);
         false
+    }
+
+    /// Puts back the notices of a delivery that has to wait because the waiter is busy. Like
+    /// [`Self::failed`], but it does not count as a failure.
+    pub(super) fn deferred(&mut self, waiter: &str, notices: Vec<Notice>) {
+        if let Some(state) = self.waiters.get_mut(waiter) {
+            state.restore(notices);
+        }
     }
 
     /// Notes the end of one of the waiter's turns: a failed notice turn pauses delivery, and
@@ -254,30 +294,29 @@ impl Inbox {
         }
     }
 
-    /// Notes that the waiter itself read that `target` is not running.
-    ///
-    /// A terminal state drops the pending notice. Otherwise the target waits for an approval:
-    /// the pending approval notice, or else the next one, counts as delivered. When an earlier
-    /// approval of the target is already known, nothing is marked ahead, because the read
-    /// cannot be told apart from that one and the next approval must not be lost.
-    pub(super) fn observed(&mut self, waiter: &str, target: &str, terminal: bool) {
+    /// Notes that the waiter itself read a terminal state of `target`: its pending notice is
+    /// dropped.
+    pub(super) fn observed_terminal(&mut self, waiter: &str, target: &str) {
+        let Some(state) = self.waiters.get_mut(waiter) else {
+            return;
+        };
+        if let Some(index) = state.position(target) {
+            state.pending.swap_remove(index);
+        }
+        state.known_permissions.remove(target);
+    }
+
+    /// Notes that the waiter itself read that `target` waits for the approval of time `at`:
+    /// the notice of that approval, pending or offered later, is not delivered.
+    pub(super) fn observed_permission(&mut self, waiter: &str, target: &str, at: &str) {
         let state = self.waiter(waiter);
-        let pending = state.position(target);
-        if terminal {
-            if let Some(index) = pending {
-                state.pending.swap_remove(index);
-            }
-            state.read_ahead.remove(target);
-            state.known_permissions.remove(target);
-        } else if let Some(index) =
-            pending.filter(|&index| state.pending[index].notice.kind == Kind::Permission)
+        state
+            .known_permissions
+            .insert(target.to_owned(), at.to_owned());
+        if let Some(index) = state.position(target)
+            && state.knows(&state.pending[index].notice)
         {
-            let entry = state.pending.swap_remove(index);
-            state
-                .known_permissions
-                .insert(entry.notice.target, entry.notice.at);
-        } else if !state.known_permissions.contains_key(target) {
-            state.read_ahead.insert(target.to_owned());
+            state.pending.swap_remove(index);
         }
     }
 
