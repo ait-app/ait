@@ -15,6 +15,7 @@ const CHILD: &str = "44444444-4444-4444-8444-444444444444";
 const OTHER: &str = "55555555-5555-4555-8555-555555555555";
 const AT: &str = "2026-12-04T08:00:00.000Z";
 const LATER: &str = "2026-12-04T08:00:05.000Z";
+const RESUMED: &str = "2026-12-04T08:05:00.000Z";
 /// Longer than any coalescing delay, so a notice that was going to be sent has been.
 const SETTLE: Duration = Duration::from_secs(40);
 
@@ -58,6 +59,8 @@ struct Fake {
     inputs: mpsc::UnboundedSender<Value>,
     releases: mpsc::UnboundedSender<(String, String)>,
     replies: Mutex<VecDeque<Result<Value, ErrorCode>>>,
+    /// `lastMessage` of every completion wait.
+    last_message: Mutex<Option<String>>,
 }
 
 #[async_trait::async_trait]
@@ -72,7 +75,9 @@ impl Execution for Fake {
                     .pop_front()
                     .unwrap_or_else(|| Ok(json!({"accepted":true})))
             }
-            "agent.finish.wait.request" => Ok(json!({"status":"idle","lastMessage":null})),
+            "agent.finish.wait.request" => {
+                Ok(json!({"status":"idle","lastMessage":*self.last_message.lock().unwrap()}))
+            }
             "agent.timeline.get.request" => Ok(json!({"entries":[
                 {"item":{"type":"assistant_message","text":"All done: the login works."}},
                 {"item":{"type":"tool_call","detail":{"type":"shell"}}}
@@ -127,6 +132,7 @@ impl Harness {
             inputs: input_sender,
             releases: release_sender,
             replies: Mutex::default(),
+            last_message: Mutex::default(),
         });
         Self {
             _root: root,
@@ -530,6 +536,183 @@ async fn nothing_is_produced_while_notifications_are_turned_off() {
 
     harness.assert_quiet().await;
     assert_eq!(harness.waiters(TARGET), [WAITER]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_archived_or_missing_waiter_gets_nothing_and_is_released() {
+    // `OTHER` names no Agent at all; `WAITER` is archived while its notice waits.
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        record(
+            TARGET,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER, OTHER])}),
+        ),
+    ]);
+    let _observer = harness.start();
+    harness.events.publish_agent_stopped(TARGET, AT);
+    harness.set(TARGET, &json!({"labels":waited_by(&[WAITER, OTHER])}));
+    harness.set(WAITER, &json!({"archivedAt":AT}));
+
+    let mut released = vec![harness.release().await, harness.release().await];
+    released.sort();
+
+    assert_eq!(
+        released,
+        [
+            (TARGET.to_owned(), WAITER.to_owned()),
+            (TARGET.to_owned(), OTHER.to_owned())
+        ]
+    );
+    assert!(harness.waiters(TARGET).is_empty());
+    harness.assert_quiet().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_notice_turn_pauses_delivery_until_an_ordinary_turn_ends() {
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        record(
+            TARGET,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+        record(
+            OTHER,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+    ]);
+    let _observer = harness.start();
+    harness.events.publish_agent_stopped(TARGET, AT);
+    harness.set(TARGET, &json!({"labels":waited_by(&[WAITER])}));
+    assert!(text(&harness.input().await).contains(TARGET));
+    // The turn the notice started fails, for example on an exhausted quota.
+    harness.set(
+        WAITER,
+        &json!({"lastStatus":"error","requiresAttention":true,"attentionReason":"error",
+            "attentionTimestamp":LATER}),
+    );
+    harness.attention(WAITER, "error", LATER);
+
+    harness.events.publish_agent_stopped(OTHER, LATER);
+    harness.set(OTHER, &json!({"labels":waited_by(&[WAITER])}));
+    harness.assert_quiet().await;
+
+    // A turn the user started ends: delivery resumes.
+    harness.set(
+        WAITER,
+        &json!({"requiresAttention":true,"attentionReason":"finished",
+            "attentionTimestamp":RESUMED}),
+    );
+    harness.attention(WAITER, "finished", RESUMED);
+    let input = harness.input().await;
+    assert!(
+        text(&input).contains(&format!("({OTHER}) was stopped at {LATER}")),
+        "{}",
+        text(&input)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_newer_turn_end_on_the_record_replaces_the_notice_and_an_older_one_does_not() {
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        record(
+            TARGET,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+        record(
+            OTHER,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+    ]);
+    let _observer = harness.start();
+    // `TARGET` stopped, then a newer turn failed without its event reaching the notices.
+    harness.events.publish_agent_stopped(TARGET, AT);
+    harness.set(
+        TARGET,
+        &json!({"labels":waited_by(&[WAITER]),"lastStatus":"error","lastError":"quota",
+            "requiresAttention":true,"attentionReason":"error","attentionTimestamp":LATER}),
+    );
+    // `OTHER` stopped after the finished turn its record still shows.
+    harness.events.publish_agent_stopped(OTHER, LATER);
+    harness.set(
+        OTHER,
+        &json!({"title":"Old task","labels":waited_by(&[WAITER]),"requiresAttention":true,
+            "attentionReason":"finished","attentionTimestamp":AT}),
+    );
+
+    let input = harness.input().await;
+    let text = text(&input);
+
+    assert!(
+        text.contains(&format!("({TARGET}) failed at {LATER}: quota")),
+        "{text}"
+    );
+    assert!(!text.contains(&format!("({TARGET}) was stopped")), "{text}");
+    assert!(
+        text.contains(&format!(
+            "({OTHER}) was stopped at {LATER} before finishing."
+        )),
+        "{text}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_approval_the_waiter_read_is_not_delivered_and_a_later_one_is() {
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        record(
+            TARGET,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+    ]);
+    let observer = harness.start();
+    let approval = |at: &str| {
+        json!({"lastStatus":"running","labels":waited_by(&[WAITER]),"requiresAttention":true,
+            "attentionReason":"permission","attentionTimestamp":at})
+    };
+    harness.set(TARGET, &approval(AT));
+    harness.attention(TARGET, "permission", AT);
+
+    observer.observed(WAITER, TARGET, Observed::Permission { at: AT.to_owned() });
+    harness.assert_quiet().await;
+
+    harness.set(TARGET, &approval(LATER));
+    harness.attention(TARGET, "permission", LATER);
+    let input = harness.input().await;
+    assert!(
+        text(&input).contains(&format!("is waiting for approval since {LATER}")),
+        "{}",
+        text(&input)
+    );
+    assert_eq!(harness.waiters(TARGET), [WAITER]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_final_message_comes_from_the_completion_before_the_timeline() {
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        record(
+            TARGET,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+    ]);
+    *harness.fake.last_message.lock().unwrap() = Some("From the completion.".to_owned());
+    let _observer = harness.start();
+    harness.set(
+        TARGET,
+        &json!({"labels":waited_by(&[WAITER]),"requiresAttention":true,
+            "attentionReason":"finished","attentionTimestamp":AT}),
+    );
+    harness.attention(TARGET, "finished", AT);
+
+    let input = harness.input().await;
+
+    assert!(
+        text(&input).contains("Final message:\nFrom the completion.\n"),
+        "{}",
+        text(&input)
+    );
+    assert!(!text(&input).contains("All done"));
 }
 
 fn finished(target: &PersistedAgentRuntimeRecord, message: &str) -> text::Detailed {
