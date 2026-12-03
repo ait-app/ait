@@ -31,6 +31,14 @@ pub(super) trait Execution: Send + Sync + std::fmt::Debug {
     ///
     /// Returns `AgentIo` when the registry cannot be written.
     async fn release_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode>;
+
+    /// Remove `waiter` from the waiters of Agent `target`, which it read settled, unless the
+    /// target's record shows a turn starting or running; whether it was removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the registry cannot be written.
+    async fn release_settled_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode>;
 }
 
 #[async_trait::async_trait]
@@ -41,6 +49,10 @@ impl Execution for AgentExecution {
 
     async fn release_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
         Self::release_waiter(self, target, waiter).await
+    }
+
+    async fn release_settled_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+        Self::release_settled_waiter(self, target, waiter).await
     }
 }
 

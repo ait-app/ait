@@ -359,6 +359,15 @@ impl Notices {
             tracing::warn!(?error, target, waiter, "cannot remove an Agent waiter");
         }
     }
+
+    /// Remove `waiter`, which read `target` settled, from the waiters of `target` unless the
+    /// target is in a turn again, logging a failure. The read may report after `waiter`
+    /// prompted `target` and registered for the turn that started.
+    async fn release_settled(&self, target: &str, waiter: &str) {
+        if let Err(error) = self.execution.release_settled_waiter(target, waiter).await {
+            tracing::warn!(?error, target, waiter, "cannot remove an Agent waiter");
+        }
+    }
 }
 
 /// The notice a scan offers about `record`: its archiving, and with [`Scan::Full`] the approval
@@ -405,7 +414,7 @@ impl WaitObserver for Observer {
                 let notices = self.notices.clone();
                 let (target, waiter) = (target.to_owned(), waiter.to_owned());
                 self.runtime
-                    .spawn(async move { notices.release(&target, &waiter).await });
+                    .spawn(async move { notices.release_settled(&target, &waiter).await });
             }
             Observed::Permission { at } => {
                 self.notices

@@ -103,6 +103,24 @@ impl Execution for Fake {
             .unwrap();
         Ok(removed.get())
     }
+
+    /// Like the runtime, keeps the registration while the target's record shows a turn.
+    async fn release_settled_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
+        let removed = std::cell::Cell::new(false);
+        self.agents
+            .update(target, &|record| {
+                let mut next = record.clone();
+                removed.set(
+                    idle(record.last_status) && labels::remove_waiter(&mut next.labels, waiter),
+                );
+                next
+            })
+            .map_err(|_| ErrorCode::AgentIo)?;
+        self.releases
+            .send((target.to_owned(), waiter.to_owned()))
+            .unwrap();
+        Ok(removed.get())
+    }
 }
 
 struct Harness {
@@ -515,6 +533,27 @@ async fn a_terminal_read_drops_the_pending_notice_and_releases_the_waiter() {
         (TARGET.to_owned(), WAITER.to_owned())
     );
     harness.assert_quiet().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_terminal_read_keeps_the_registration_of_a_running_target() {
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        record(
+            TARGET,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+    ]);
+    let observer = harness.start();
+
+    // The read saw the target idle; the waiter's prompt started a new turn before it reported.
+    observer.observed(WAITER, TARGET, Observed::Terminal);
+
+    assert_eq!(
+        harness.release().await,
+        (TARGET.to_owned(), WAITER.to_owned())
+    );
+    assert_eq!(harness.waiters(TARGET), [WAITER]);
 }
 
 #[tokio::test(start_paused = true)]
