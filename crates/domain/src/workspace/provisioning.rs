@@ -4,6 +4,7 @@
 pub const PROJECT_CONFIG_FILE_NAME: &str = "ait.json";
 
 /// Read-only fallback for projects created before the Ait filename migration.
+// TODO(0.4.0): remove this fallback and every use of it; see docs/plans/README.md.
 pub const LEGACY_PROJECT_CONFIG_FILE_NAME: &str = "paseo.json";
 
 /// A normalized directory and its lightweight Git placement.
