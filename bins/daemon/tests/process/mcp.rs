@@ -3,6 +3,9 @@ use serde_json::{Value, json};
 #[path = "mcp/injection.rs"]
 mod injection;
 
+#[path = "mcp/notices.rs"]
+mod notices;
+
 use super::native::NativeFixture;
 use super::{TOKEN, ready, start_with_path, terminate};
 
