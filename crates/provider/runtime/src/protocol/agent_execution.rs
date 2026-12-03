@@ -116,6 +116,10 @@ pub(crate) enum ActiveTurnBehavior {
     Interrupt,
     /// Ask the provider to admit text into the current turn, without interrupting it.
     Steer,
+    /// Admit text only when no turn is active or pending; otherwise refuse as busy.
+    ///
+    /// Never interrupts, steers or queues, and a refusal leaves no input receipt behind.
+    Idle,
 }
 
 /// Submit text, optionally steering the active native turn.

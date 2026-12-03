@@ -105,9 +105,18 @@ impl AgentManager {
             .get(agent)
             .map_err(|_| ErrorCode::AgentIo)?
             .ok_or(ErrorCode::AgentNotFound)?;
+        // Refuse before any receipt exists, so a busy attempt leaves no trace in the inbox.
+        if matches!(behavior, ActiveTurnBehavior::Idle)
+            && (self.active_turn(agent).is_some()
+                || self.live.get(agent).is_some_and(|live| live.exclusive)
+                || self.has_pending_input(agent)?)
+        {
+            return Err(ErrorCode::CatalogBusy);
+        }
         let behavior_policy = match behavior {
             ActiveTurnBehavior::Interrupt => "interrupt",
             ActiveTurnBehavior::Steer => "steer",
+            ActiveTurnBehavior::Idle => "idle",
         };
         let Some(out_of_band) = self
             .command_input_route(agent, prompt, &record, behavior_policy)

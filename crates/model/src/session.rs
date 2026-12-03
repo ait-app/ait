@@ -42,7 +42,20 @@ struct State {
     listeners: Vec<Weak<Listener>>,
     attention: Option<broadcast::Sender<(SessionEventKind, Value)>>,
     committed_attention: Option<broadcast::Sender<(SessionEventKind, Value)>>,
+    agent_stopped: Option<broadcast::Sender<AgentStopped>>,
     publisher: Option<Arc<dyn crate::hub::EventPublisher>>,
+}
+
+/// A managed Agent's turn ended by cancellation and the Agent is now at rest.
+///
+/// Published after the owning service commits the turn's end; a turn cancelled so that newer
+/// input can start the next one is not a stop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentStopped {
+    /// The stopped Agent.
+    pub agent_id: String,
+    /// Commit timestamp of the turn's end.
+    pub at: String,
 }
 
 /// Shared in-memory events and presence. Durable business state stays with its owning capability.
@@ -149,6 +162,40 @@ impl SessionEvents {
             .committed_attention
             .get_or_insert_with(|| broadcast::channel(64).0)
             .subscribe()
+    }
+
+    /// Observe Agents whose turn ended by cancellation, independently of client connections.
+    ///
+    /// The bounded channel retains at most 64 events; lagging consumers must recover from
+    /// durable state.
+    #[must_use]
+    pub fn subscribe_agent_stopped(&self) -> broadcast::Receiver<AgentStopped> {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .agent_stopped
+            .get_or_insert_with(|| broadcast::channel(64).0)
+            .subscribe()
+    }
+
+    /// Announce that `agent_id`'s turn ended by cancellation at the committed time `at`.
+    ///
+    /// Does nothing until someone subscribes with [`Self::subscribe_agent_stopped`].
+    pub fn publish_agent_stopped(&self, agent_id: &str, at: &str) {
+        let stopped = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .agent_stopped
+            .clone();
+        if let Some(stopped) = stopped {
+            let _ = stopped.send(AgentStopped {
+                agent_id: agent_id.to_owned(),
+                at: at.to_owned(),
+            });
+        }
     }
 
     /// Return tokens whose fresh visible connections handle notifications locally.
