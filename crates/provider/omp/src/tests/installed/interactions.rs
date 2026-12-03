@@ -207,6 +207,45 @@ async fn installed_omp_structured_ask_dialog_answers_every_question_at_once() {
     session.close().await.unwrap();
 }
 
+#[tokio::test]
+#[ignore = "requires official AIT_TEST_OMP_BIN 19.1+; uses isolated plugins without paid inference"]
+async fn installed_omp_form_dialog_is_one_card_and_omp_accepts_its_data() {
+    let fixture = installed_with_plugins().await;
+    let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();
+    commands_ready(session.as_mut()).await;
+    session
+        .start_turn("/compat-form-dialog", &fixture.spec.config)
+        .await
+        .unwrap();
+    let request = question(session.as_mut()).await;
+    let keys: Vec<_> = request["input"]["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|question| question["answerKey"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["colour", "features", "project"]);
+
+    let answers = json!({"behavior":"allow","updatedInput":{"answers":{
+        "colour":["Blue"],"features":["Search","Billing"],"project":["Ada"]}}});
+    session
+        .respond_permission(request["id"].as_str().unwrap(), &answers)
+        .await
+        .unwrap();
+    let events = complete(session.as_mut()).await;
+
+    let expected =
+        r#"form: {"flow":"setup","colour":"blue","features":["search","Billing"],"project":"Ada"}"#;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentTurnEvent::Timeline(entry)
+            if entry.item["detail"]["text"] == expected)),
+        "{events:?}"
+    );
+    session.close().await.unwrap();
+}
+
 async fn question(session: &mut dyn AgentSession) -> Value {
     loop {
         match next(session).await.unwrap() {

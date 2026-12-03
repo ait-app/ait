@@ -172,7 +172,15 @@ flowchart LR
   `Command:`、`File:`，或 `Path:` 加 `Content:`；write 内容去掉 OMP 附加的目录列表。
   范围选项作为额外的允许动作；未选动作时，允许选一次性批准，拒绝选 `Deny`。不满足条件的
   `select` 是通用问答（`interactions/approval`）。
-- **`ask` 工具**：从助手的 toolCall 或 `tool_execution_start` 起，到 `tool_execution_end` 止，
+- **`ask` 表单（OMP 19.1+）**：`ask` 工具发一个 `method: "form"` 请求，`html` 是整张 `<form>`，
+  与 `set_ask_dialog` 无关。按 OMP `html-form/parse.ts` 的规则读出有名字段：同名 radio/checkbox
+  成组，`select` 默认首个可用选项，hidden 与按钮不是字段，两项以上的 radio/checkbox 组可填 Other
+  （已有以 Other 开头的选项时除外）。每个字段是同一张卡上的一个问题，答案格式为数组、以字段名为键
+  （重名依次加 `#2`、`#3`）；问题取字段标签，否则取本节内紧邻的文字、fieldset 图例、唯一选项标签、
+  字段名，其余文字作说明。卡片不能预选，预选项标为 `Recommended`；单选或文本留空时提交 OMP 的预设值。
+  回答为 `{data}`：选项标签换回 `value`，checkbox 组与多选 `select` 为数组；hidden 字段由 OMP 补回。
+  没有有名字段的表单直接回 `{data: {}}`；图片与 SVG 不显示，64 KiB 上限按卡片计算（`interactions/form`）。
+- **`ask` 字段（OMP 18）**：从助手的 toolCall 或 `tool_execution_start` 起，到 `tool_execution_end` 止，
   带 `Other (type your own)` 或 `Done selecting` 的 `select` 显示为一张问题卡；多选卡的答案格式为数组。
   用户作答后，回放状态机自动回应 OMP 的后续请求：逐个选择、`Done selecting`、Other 之后的
   `input`/`editor`。需要至少选一项的多选字段在出现 Done 前就显示为多选（`interactions/ask`）。
@@ -270,7 +278,8 @@ flowchart LR
 - 已知限制：
   - 同一回合中先 `/follow-up` 后 `/steer` 时，客户端 ID 按写入顺序分配，而 OMP 先投递 steer。
   - 空闲时运行 `/compact` 期间发送的 prompt 不受保护。
-  - HTML `ask` 中预先勾选的复选项无法回放：OMP 的 `select` 不带勾选状态。
+  - OMP 18 的 HTML `ask` 中预先勾选的复选项无法回放：OMP 的 `select` 不带勾选状态。
+  - OMP 19 的 `ask` 表单不能清空预设的文本，单选题留空即采用预设选项。
   - 子 Agent 的实时用户消息使用锚点键作为 ID，历史中则使用原生 ID。
 
 ## Vibe 与宿主编排

@@ -1,9 +1,11 @@
-//! OMP `extension_ui_request` dialogs: tool approvals (`approval`), `ask` choice fields
-//! (`ask`), structured `ask` questions, and generic `select`, `confirm`, `input` and
-//! `editor` questions (D13). Every card keeps the ADR-198 client contract.
+//! OMP `extension_ui_request` dialogs: tool approvals (`approval`), OMP 19.1+ `ask` forms
+//! (`form`), OMP 18 `ask` choice fields (`ask`), structured `ask` questions, and generic
+//! `select`, `confirm`, `input` and `editor` questions (D13). Every card keeps the ADR-198
+//! client contract.
 
 mod approval;
 mod ask;
+mod form;
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -24,6 +26,7 @@ enum Kind {
     Approval,
     Ask,
     Structured,
+    Form,
 }
 
 #[derive(Debug)]
@@ -41,7 +44,8 @@ pub(super) enum Captured {
     Ignored,
     /// Host events: a published request, or a resolution after OMP cancelled one.
     Events(Vec<AgentTurnEvent>),
-    /// A follow-up of an answered `ask` card, answered without the host.
+    /// A request answered without the host: a follow-up of an answered `ask` card, or a
+    /// `form` without named fields.
     Reply(Value),
     /// A question too large to publish, cancelled with this reply; the turn continues.
     Declined(Value),
@@ -81,8 +85,9 @@ impl Dialogs {
     /// # Errors
     ///
     /// Returns `AgentSessionError::Failed` for a dialog without a method or a valid identity,
-    /// beyond 32 open dialogs, for a repeated identity or malformed options or questions. A
-    /// question over 64 KiB is declined; a tool approval shows bounded detail instead.
+    /// beyond 32 open dialogs, for a repeated identity, malformed options or questions, or a
+    /// form without HTML. A question over 64 KiB is declined, and so is a form whose card is;
+    /// a tool approval shows bounded detail instead.
     pub(super) fn capture(&mut self, native: &Value) -> Result<Captured, AgentSessionError> {
         if native["method"] == "cancel" {
             return Ok(Captured::Events(
@@ -98,7 +103,10 @@ impl Dialogs {
             ));
         }
         let method = native["method"].as_str().ok_or(AgentSessionError::Failed)?;
-        if !matches!(method, "select" | "confirm" | "input" | "editor" | "ask") {
+        if !matches!(
+            method,
+            "select" | "confirm" | "input" | "editor" | "ask" | "form"
+        ) {
             return Ok(Captured::Ignored);
         }
         if let Some(reply) = self.ask.replay(native) {
@@ -114,15 +122,19 @@ impl Dialogs {
             .flatten();
         let (kind, request) = match approval {
             Some(request) => (Kind::Approval, request),
-            None if native.to_string().len() > MAX_REQUEST => {
-                tracing::debug!(
-                    provider = super::LABEL,
-                    "Cancelling an oversized OMP question"
-                );
-                return Ok(Captured::Declined(
-                    json!({"type":"extension_ui_response","id":id,"cancelled":true}),
-                ));
-            }
+            // A form's images and markup are not shown, so its card is what is bounded.
+            None if method == "form" => match form::request(native, &id)? {
+                None => {
+                    return Ok(Captured::Reply(
+                        json!({"type":"extension_ui_response","id":id,"data":{}}),
+                    ));
+                }
+                Some(request) if request.to_string().len() > MAX_REQUEST => {
+                    return Ok(declined(&id));
+                }
+                Some(request) => (Kind::Form, request),
+            },
+            None if native.to_string().len() > MAX_REQUEST => return Ok(declined(&id)),
             None => match method {
                 "ask" => (Kind::Structured, structured(native, &id)?),
                 "select" => self.select(native, &id)?,
@@ -212,6 +224,7 @@ impl Dialogs {
                 &dialog.native,
                 answers,
             )?)),
+            Kind::Form => Ok(Answer::reply(form::answer(id, &dialog.native, answers)?)),
             Kind::Ask => {
                 let (native, replay) = ask::answer(id, &dialog.native, &dialog.request, answers)?;
                 Ok(Answer { native, replay })
@@ -241,6 +254,15 @@ impl Dialogs {
             .map(AgentTurnEvent::PermissionResolved)
             .collect()
     }
+}
+
+/// Cancel a question too large to publish; the turn continues.
+fn declined(id: &str) -> Captured {
+    tracing::debug!(
+        provider = super::LABEL,
+        "Cancelling an oversized OMP question"
+    );
+    Captured::Declined(json!({"type":"extension_ui_response","id":id,"cancelled":true}))
 }
 
 /// Host actions of every question card, as ADR-198 publishes them.
