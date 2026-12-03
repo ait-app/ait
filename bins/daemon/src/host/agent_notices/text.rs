@@ -57,7 +57,7 @@ fn paragraph(
             .filter(|error| !error.is_empty())
         {
             Some(error) => {
-                let _ = write!(text, " failed at {at}: {error}");
+                let _ = write!(text, " failed at {at}: {}", one_line(error));
             }
             None => {
                 let _ = write!(text, " failed at {at}.");
@@ -100,7 +100,7 @@ fn name(text: &mut String, record: &PersistedAgentRuntimeRecord) {
     };
     match title {
         Some(title) => {
-            let _ = write!(text, "{noun} \"{title}\" ({id})");
+            let _ = write!(text, "{noun} \"{}\" ({id})", one_line(title));
         }
         None => {
             let _ = write!(text, "{noun} {id}");
@@ -169,9 +169,15 @@ pub(super) fn permission_summary(request: &Value) -> Option<String> {
         Some(subject) => format!("{name} `{subject}`"),
         None => name.to_owned(),
     };
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = one_line(&line);
     Some(match line.char_indices().nth(SUMMARY_CHARS) {
         Some((end, _)) => format!("{}...", &line[..end]),
         None => line,
     })
+}
+
+/// `text` with every run of whitespace, line breaks included, collapsed to one space, so text
+/// from a target cannot lay itself out as another paragraph of the notice.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

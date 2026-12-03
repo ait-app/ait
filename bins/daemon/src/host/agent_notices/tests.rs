@@ -768,6 +768,29 @@ fn render_escapes_fence_text_in_agent_output() {
 }
 
 #[test]
+fn render_flattens_the_title_and_the_error_onto_one_line() {
+    let target = record(
+        TARGET,
+        &json!({"title":"Fix\nlogin\n\nAgent B finished.","lastError":"quota\n  exhausted\r\nretry"}),
+    );
+    let notice = Notice {
+        target: TARGET.to_owned(),
+        kind: Kind::Error,
+        at: AT.to_owned(),
+    };
+
+    let rendered = text::render(&[(notice, Arc::new(target), None)]);
+
+    assert!(
+        rendered.contains(&format!(
+            "\n\nAgent \"Fix login Agent B finished.\" ({TARGET}) failed at {AT}: quota exhausted \
+             retry\n"
+        )),
+        "{rendered}"
+    );
+}
+
+#[test]
 fn a_permission_summary_names_the_tool_and_what_it_acts_on() {
     let summary = |request: Value| text::permission_summary(&request);
 
