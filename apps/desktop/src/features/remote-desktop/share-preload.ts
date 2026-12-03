@@ -7,6 +7,22 @@ interface Details {
   sessionId: string;
   control: boolean;
   iceServers: RTCIceServer[];
+  captureSourceId?: string;
+  unattended?: boolean;
+}
+
+async function captureConfiguredDisplay(sourceId: string) {
+  if (!/^screen:\d+:0$/.test(sourceId)) throw new Error("Invalid screen source");
+  // Electron's DesktopCapturerSource.id can be used as a chromeMediaSourceId.
+  // Only the host main process resolves the configured display to a current source.
+  const video: MediaTrackConstraints & { mandatory: Record<string, string> } = {
+    mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId },
+  };
+  const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+  const [track] = stream.getVideoTracks();
+  if (track?.readyState === "live" && track.getSettings().deviceId === sourceId) return stream;
+  for (const item of stream.getTracks()) item.stop();
+  throw new Error("Could not confirm the approved display");
 }
 
 async function captureFrame(stream: MediaStream, track: MediaStreamTrack): Promise<CaptureFrame> {
@@ -43,38 +59,40 @@ async function captureFrame(stream: MediaStream, track: MediaStreamTrack): Promi
 window.addEventListener("DOMContentLoaded", async () => {
   const stop = document.querySelector<HTMLButtonElement>("#stop")!;
   const allow = document.querySelector<HTMLButtonElement>("#allow")!;
+  const disableUnattended = document.querySelector<HTMLButtonElement>("#disable-unattended")!;
+  const title = document.querySelector<HTMLElement>("#title")!;
   const status = document.querySelector<HTMLElement>("#status")!;
   const zh = navigator.language.toLowerCase().startsWith("zh");
   const label = (english: string, chinese: string) => (zh ? chinese : english);
   const end = () => ipcRenderer.send("desktop-share:stop");
   stop.onclick = end;
   const details: Details = await ipcRenderer.invoke("desktop-share:details");
+  document.documentElement.lang = zh ? "zh-CN" : "en";
   document.title = label("Ait · Remote desktop", "Ait · 远程桌面");
-  document.querySelector("#title")!.textContent = label("Remote desktop request", "远程桌面请求");
   document.querySelector("#code")!.textContent =
     label("Request code ", "请求码 ") + details.sessionId.slice(0, 8);
-  status.textContent = details.control
-    ? label(
-        "An Ait client wants to see your screen and use your keyboard and mouse.",
-        "一个 Ait 客户端请求查看屏幕并操作你的键盘和鼠标。",
-      )
-    : label("An Ait client wants to view your screen.", "一个 Ait 客户端请求查看你的屏幕。");
-  allow.textContent = details.control
-    ? label("Allow control", "允许控制")
-    : label("Share screen", "共享屏幕");
-  stop.textContent = label("Decline", "拒绝");
-  allow.hidden = false;
-  allow.onclick = async (event) => {
-    if (!event.isTrusted || allow.hidden) return;
+  disableUnattended.textContent = label(
+    "Turn off unattended access and stop",
+    "关闭无人值守访问并停止共享",
+  );
+  disableUnattended.hidden = details.unattended !== true;
+  disableUnattended.onclick = (event) => {
+    if (event.isTrusted && !disableUnattended.hidden)
+      ipcRenderer.send("desktop-share:disable-unattended");
+  };
+
+  function connecting() {
     allow.hidden = true;
+    title.textContent = label("Starting screen sharing", "正在启动屏幕共享");
     stop.textContent = label("Stop sharing", "停止共享");
     status.textContent = label("Connecting…", "正在连接…");
+  }
+  function failed(error: unknown) {
+    console.warn("Desktop sharing failed", error instanceof Error ? error.name : "Error");
+    ipcRenderer.send("desktop-share:failure");
+  }
+  async function connect(stream: MediaStream) {
     try {
-      // Request from the local click, while Chromium's user activation is valid.
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { max: 30 } },
-        audio: false,
-      });
       const track = stream.getVideoTracks()[0];
       if (!track || track.readyState !== "live") throw new Error("No active display");
       track.contentHint = "detail";
@@ -83,10 +101,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       let input: RTCDataChannel | undefined;
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "connected") {
-          document.querySelector("#title")!.textContent = label(
-            "Screen sharing is active",
-            "正在共享屏幕",
-          );
+          title.textContent = label("Screen sharing is active", "正在共享屏幕");
           status.textContent = details.control
             ? label("The client can control this screen.", "对方可以操作此屏幕。")
             : label("The client can view this screen.", "对方可以查看此屏幕。");
@@ -136,8 +151,45 @@ window.addEventListener("DOMContentLoaded", async () => {
         if (pc.connectionState !== "connected") end();
       }, 30_000);
     } catch (error) {
-      console.warn("Desktop sharing failed", error instanceof Error ? error.name : "Error");
-      ipcRenderer.send("desktop-share:failure");
+      for (const item of stream.getTracks()) item.stop();
+      failed(error);
+    }
+  }
+  if (details.unattended === true) {
+    connecting();
+    try {
+      if (!details.captureSourceId) throw new Error("No configured display");
+      const stream = await captureConfiguredDisplay(details.captureSourceId);
+      await connect(stream);
+    } catch (error) {
+      failed(error);
+    }
+    return;
+  }
+  title.textContent = label("Remote desktop request", "远程桌面请求");
+  status.textContent = details.control
+    ? label(
+        "An Ait client wants to see your screen and use your keyboard and mouse.",
+        "一个 Ait 客户端请求查看屏幕并操作你的键盘和鼠标。",
+      )
+    : label("An Ait client wants to view your screen.", "一个 Ait 客户端请求查看你的屏幕。");
+  allow.textContent = details.control
+    ? label("Allow control", "允许控制")
+    : label("Share screen", "共享屏幕");
+  stop.textContent = label("Decline", "拒绝");
+  allow.hidden = false;
+  allow.onclick = async (event) => {
+    if (!event.isTrusted || allow.hidden) return;
+    connecting();
+    try {
+      // Request from the local click, while Chromium's user activation is valid.
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { max: 30 } },
+        audio: false,
+      });
+      await connect(stream);
+    } catch (error) {
+      failed(error);
     }
   };
 });

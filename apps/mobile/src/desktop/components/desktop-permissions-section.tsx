@@ -8,11 +8,40 @@ import { DesktopPermissionRow } from "@/desktop/components/desktop-permission-ro
 import { useDesktopPermissions } from "@/desktop/permissions/use-desktop-permissions";
 import { settingsStyles } from "@/styles/settings";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
+import { SettingsCard, SettingsRow } from "@/components/settings";
+import { Switch } from "@/components/ui/switch";
+import { getDesktopHost } from "@/desktop/host";
+import { useDesktopSettings } from "@/desktop/settings/desktop-settings";
 
 const ThemedRotateCw = withUnistyles(RotateCw, (theme) => ({
   size: theme.iconSize.md,
   color: theme.colors.foregroundMuted,
 }));
+
+function RemoteDesktopAccessSection() {
+  const { t } = useTranslation();
+  const { settings, updateSettings, isLoading, isSaving, error } = useDesktopSettings({
+    watchChanges: true,
+  });
+  const label = t("remoteDesktop.unattendedAccess");
+  return (
+    <SettingsSection title={t("remoteDesktop.title")}>
+      <SettingsCard>
+        <SettingsRow label={label} hint={t("remoteDesktop.unattendedAccessHint")}>
+          <Switch
+            accessibilityLabel={label}
+            testID="desktop-unattended-access"
+            value={settings.remoteDesktop.unattendedAccess}
+            disabled={isLoading || isSaving || Boolean(error)}
+            onValueChange={(unattendedAccess) =>
+              void updateSettings({ remoteDesktop: { unattendedAccess } }).catch(() => {})
+            }
+          />
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
 
 export function DesktopPermissionsSection() {
   const { t } = useTranslation();
@@ -66,17 +95,21 @@ export function DesktopPermissionsSection() {
     return null;
   }
 
+  const platform = getDesktopHost()?.platform;
   return (
-    <SettingsSection title={t("settings.permissions.title")} trailing={refreshButton}>
-      <View style={settingsStyles.card}>
-        <DesktopPermissionRow
-          title={t("settings.permissions.microphone")}
-          status={snapshot?.microphone ?? null}
-          isRequesting={requestingPermission === "microphone"}
-          onRequest={handleRequestMicrophone}
-          labels={permissionLabels}
-        />
-      </View>
-    </SettingsSection>
+    <>
+      <SettingsSection title={t("settings.permissions.title")} trailing={refreshButton}>
+        <View style={settingsStyles.card}>
+          <DesktopPermissionRow
+            title={t("settings.permissions.microphone")}
+            status={snapshot?.microphone ?? null}
+            isRequesting={requestingPermission === "microphone"}
+            onRequest={handleRequestMicrophone}
+            labels={permissionLabels}
+          />
+        </View>
+      </SettingsSection>
+      {platform === "darwin" || platform === "linux" ? <RemoteDesktopAccessSection /> : null}
+    </>
   );
 }

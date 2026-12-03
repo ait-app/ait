@@ -1,4 +1,7 @@
 export const remoteDesktop = {
+  unattendedAccess: "Allow unattended access",
+  unattendedAccessHint:
+    "Authenticated owners can view and control this computer without approval for each connection. The operating system may still ask for screen or input permissions.",
   disabled: "Enable Experimental features in Settings → About to use remote desktop.",
   restricted: "Remote desktop is available to the owner of this host.",
   declined: "The host declined the request.",
@@ -8,12 +11,12 @@ export const remoteDesktop = {
   open: "Open desktop",
   offline: "Host is offline.",
   unsupported: "Start an updated Ait Desktop in a signed-in graphical session on this host.",
-  consent: "Someone at the host will be asked to approve the session.",
+  consent: "Host settings determine whether approval is needed.",
   browser: "Open this host in Ait Desktop or a WebRTC-enabled browser.",
   unavailable: "Desktop sharing is unavailable in this host session.",
   loading: "Checking desktop availability…",
   gathering: "Preparing the connection…",
-  approval: "Waiting for approval on the host. Match code {{code}}.",
+  approval: "Waiting for the host. Request code {{code}}.",
   connecting: "Connecting to the screen…",
   connected: "Connected",
   disconnect: "Disconnect",

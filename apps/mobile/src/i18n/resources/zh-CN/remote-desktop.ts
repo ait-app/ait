@@ -1,4 +1,7 @@
 export const remoteDesktop = {
+  unattendedAccess: "允许无人值守访问",
+  unattendedAccessHint:
+    "已通过身份验证的主机所有者可以查看并控制这台电脑，无需逐次批准。操作系统仍可能要求授予屏幕录制或输入权限。",
   disabled: "请在设置 → 关于中启用“测试功能”，以使用远程桌面。",
   restricted: "仅此主机的所有者可以使用远程桌面。",
   declined: "主机拒绝了这次请求。",
@@ -8,12 +11,12 @@ export const remoteDesktop = {
   open: "打开桌面",
   offline: "主机已离线。",
   unsupported: "请在主机上登录图形桌面，并启动新版 Ait Desktop。",
-  consent: "此次连接需要主机上的用户同意。",
+  consent: "是否需要批准取决于主机设置。",
   browser: "请使用 Ait Desktop 或支持 WebRTC 的浏览器打开此主机。",
   unavailable: "当前主机会话无法共享桌面。",
   loading: "正在检查桌面状态…",
   gathering: "正在准备连接…",
-  approval: "等待主机批准。请核对请求码 {{code}}。",
+  approval: "正在等待主机响应。请求码 {{code}}。",
   connecting: "正在连接屏幕…",
   connected: "已连接",
   disconnect: "断开连接",

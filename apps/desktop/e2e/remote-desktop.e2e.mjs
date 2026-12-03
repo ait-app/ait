@@ -72,7 +72,7 @@ const timeout = setTimeout(() => {
   console.error("Remote desktop fixture timed out");
   app.exit(1);
 }, 180_000);
-let close, account, hub, client, revokedClient, hostId, cleanupHost;
+let host, account, hub, client, revokedClient, hostId, cleanupHost;
 const daemon = new RustDaemonManager({
   binary,
   home: path.join(temp, "daemon"),
@@ -141,7 +141,7 @@ app.whenReady().then(async () => {
     console.log("Starting host on disposable screen", process.env.DISPLAY);
     const center = process.env.AIT_TEST_DESKTOP_ACCOUNT_CENTER;
     if (center) await enrollTestHost(center);
-    close = await startDesktopHost(socketName);
+    host = await startDesktopHost(socketName);
     const { connectAddress, status, error } = await daemon.start();
     assert.equal(status, "running", error);
     const url = `ws://${connectAddress}/v1/ws`;
@@ -163,12 +163,16 @@ app.whenReady().then(async () => {
       "pending-lock",
       "view",
       "view-input",
+      "unattended-view",
+      "unattended-control",
       "control-lock",
       "control",
     ]) {
       console.log("Negotiating", mode);
+      if (mode === "unattended-view") host.setUnattendedAccess(true);
+      const unattended = mode === "unattended-view" || mode === "unattended-control";
       client = new DaemonClient({
-        clientId: "remote-desktop-e2e",
+        clientId: `remote-desktop-e2e-${mode}`,
         reconnect: { enabled: false },
         ...(node
           ? {
@@ -200,7 +204,9 @@ app.whenReady().then(async () => {
         );
       }
       const sessionId = randomUUID();
-      const control = mode === "control" || mode === "control-lock" || mode === "pending-lock";
+      const control = ["control", "control-lock", "pending-lock", "unattended-control"].includes(
+        mode,
+      );
       const offer = await run(`(async () => {
       window.pc = new RTCPeerConnection(${JSON.stringify({
         iceServers,
@@ -230,35 +236,27 @@ app.whenReady().then(async () => {
       );
       const win = await poll(() => BrowserWindow.getAllWindows().find((w) => w.id !== viewer.id));
       win.webContents.on("console-message", (event) => console.log("Host renderer", event.message));
-      const button = mode === "decline" ? "stop" : "allow";
-      const point = await poll(() =>
-        win.webContents
-          .executeJavaScript(`(() => {
+      if (!unattended) {
+        const button = mode === "decline" ? "stop" : "allow";
+        const point = await poll(() =>
+          win.webContents
+            .executeJavaScript(`(() => {
       const b=document.querySelector("#${button}");
       if(!b || document.querySelector("#allow").hidden) return null;
       const r=b.getBoundingClientRect();return {x: Math.round(r.x+r.width/2),y: Math.round(r.y+r.height/2)};
     })()`)
-          .catch(() => null),
-      );
-      assert.equal(await run('ch.readyState === "open"'), false);
-      if (mode === "control") {
-        assert.equal(await run('document.querySelector("#typing").value'), "a");
-      }
-      if (mode === "pending-lock") {
-        testSession("SetLocked", "true");
-      } else {
-        win.webContents.sendInputEvent({
-          type: "mouseDown",
-          button: "left",
-          clickCount: 1,
-          ...point,
-        });
-        win.webContents.sendInputEvent({
-          type: "mouseUp",
-          button: "left",
-          clickCount: 1,
-          ...point,
-        });
+            .catch(() => null),
+        );
+        assert.equal(await run('ch.readyState === "open"'), false);
+        if (mode === "control") {
+          assert.equal(await run('document.querySelector("#typing").value'), "a");
+        }
+        if (mode === "pending-lock") {
+          testSession("SetLocked", "true");
+        } else {
+          for (const type of ["mouseDown", "mouseUp"])
+            win.webContents.sendInputEvent({ type, button: "left", clickCount: 1, ...point });
+        }
       }
       const answer = await reply;
       if (mode === "decline") {
@@ -276,6 +274,14 @@ app.whenReady().then(async () => {
           `pc.setRemoteDescription({type:"answer",sdp:${JSON.stringify(answer.result.answer)}})`,
         );
         await poll(() => run('document.querySelector("video").videoWidth > 0'));
+        if (unattended) {
+          assert.ok(host.isSharing());
+          assert.ok(win.isVisible());
+          assert.ok(
+            await win.webContents.executeJavaScript(`document.querySelector("#allow").hidden
+            && !document.querySelector("#stop").hidden && !document.querySelector("#disable-unattended").hidden`),
+          );
+        }
         if (requireTurn) {
           const pair = await poll(() =>
             run(`(async () => {
@@ -315,6 +321,14 @@ app.whenReady().then(async () => {
           assert.equal(forwarded, 0, "View-only input reached the host's native input handler");
           assert.equal(await run('document.querySelector("#typing").value'), "");
         }
+        if (mode === "unattended-view") {
+          testSession("SetLocked", "true");
+          await poll(() => win.isDestroyed());
+          await assert.rejects(client.requestDesktopSession(offer, false, randomUUID()), {
+            code: "desktop_unavailable",
+          });
+          testSession("SetLocked", "false");
+        }
         if (control) {
           await poll(() => run('ch.readyState === "open"'));
           // Send a click and a physical key through WebRTC into a real textbox.
@@ -344,6 +358,12 @@ app.whenReady().then(async () => {
           );
           const expected = mode === "control" ? "ac" : "a";
           await poll(() => run(`document.querySelector("#typing").value === "${expected}"`));
+          if (mode === "unattended-control") {
+            host.setUnattendedAccess(false);
+            assert.ok(win.isDestroyed(), "Turning the setting off must end capture immediately");
+            // The native input backend releases held keys before the next offer may start.
+            await poll(() => !host.isSharing());
+          }
           if (mode === "control-lock") {
             testSession("SetLocked", "true");
             await poll(() => win.isDestroyed());
@@ -367,6 +387,7 @@ app.whenReady().then(async () => {
       await run("pc.close()");
       console.log("PASS", mode);
       if (mode === "control") {
+        host.setUnattendedAccess(true);
         testSession("RemoveLogind");
         await assert.rejects(revokedClient.requestDesktopSession(offer, true, randomUUID()), {
           code: "desktop_unavailable",
@@ -379,7 +400,7 @@ app.whenReady().then(async () => {
     process.exitCode = 1;
   } finally {
     clearTimeout(timeout);
-    close?.();
+    host?.close();
     await client?.close();
     await revokedClient?.close();
     hub?.stop();

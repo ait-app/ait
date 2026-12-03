@@ -1,4 +1,7 @@
 export const remoteDesktop = {
+  unattendedAccess: "Permitir el acceso desatendido",
+  unattendedAccessHint:
+    "Los propietarios autenticados pueden ver y controlar este equipo sin aprobación en cada conexión. El sistema operativo puede seguir solicitando permisos de captura de pantalla o de entrada.",
   disabled:
     "Activa las funciones experimentales en Ajustes → Acerca de para usar el escritorio remoto.",
   restricted: "Solo el propietario de este equipo puede usar el escritorio remoto.",
@@ -10,12 +13,12 @@ export const remoteDesktop = {
   offline: "El host está desconectado.",
   unsupported:
     "Abre una sesión gráfica en este host e inicia una versión actualizada de Ait Desktop.",
-  consent: "Una persona en el host deberá aprobar la sesión.",
+  consent: "La configuración del host determina si se requiere aprobación.",
   browser: "Abre este host en Ait Desktop o en un navegador compatible con WebRTC.",
   unavailable: "No se puede compartir el escritorio en esta sesión.",
   loading: "Comprobando el escritorio…",
   gathering: "Preparando la conexión…",
-  approval: "Esperando la aprobación del host. Comprueba el código {{code}}.",
+  approval: "Esperando al host. Código de solicitud {{code}}.",
   connecting: "Conectando a la pantalla…",
   connected: "Conectado",
   disconnect: "Desconectar",

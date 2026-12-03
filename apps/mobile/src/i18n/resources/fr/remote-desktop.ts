@@ -1,4 +1,7 @@
 export const remoteDesktop = {
+  unattendedAccess: "Autoriser l’accès sans surveillance",
+  unattendedAccessHint:
+    "Les propriétaires authentifiés peuvent voir et contrôler cet ordinateur sans approbation à chaque connexion. Le système peut encore demander des autorisations de capture d’écran ou de contrôle de la saisie.",
   disabled:
     "Activez les fonctionnalités expérimentales dans Réglages → À propos pour utiliser le bureau à distance.",
   restricted: "Seul le propriétaire de cet hôte peut utiliser le bureau à distance.",
@@ -10,12 +13,12 @@ export const remoteDesktop = {
   offline: "Hôte hors ligne.",
   unsupported:
     "Ouvrez une session graphique sur cet hôte et démarrez une version à jour d’Ait Desktop.",
-  consent: "Une personne sur l’hôte devra approuver cette session.",
+  consent: "Les paramètres de l’hôte déterminent si une approbation est nécessaire.",
   browser: "Ouvrez cet hôte dans Ait Desktop ou un navigateur compatible WebRTC.",
   unavailable: "Le partage de bureau est indisponible dans cette session.",
   loading: "Vérification du bureau…",
   gathering: "Préparation de la connexion…",
-  approval: "En attente de l’accord de l’hôte. Vérifiez le code {{code}}.",
+  approval: "En attente de l’hôte. Code de demande {{code}}.",
   connecting: "Connexion à l’écran…",
   connected: "Connecté",
   disconnect: "Déconnecter",

@@ -1,4 +1,7 @@
 export const remoteDesktop = {
+  unattendedAccess: "무인 액세스 허용",
+  unattendedAccessHint:
+    "인증된 호스트 소유자는 연결할 때마다 승인받지 않고 이 컴퓨터의 화면을 보거나 제어할 수 있습니다. 운영체제에서 화면 녹화 또는 입력 권한을 요청할 수 있습니다.",
   disabled: "원격 데스크톱을 사용하려면 설정 → 정보에서 실험적 기능을 켜세요.",
   restricted: "이 호스트의 소유자만 원격 데스크톱을 사용할 수 있습니다.",
   declined: "호스트에서 요청을 거부했습니다.",
@@ -8,12 +11,12 @@ export const remoteDesktop = {
   open: "데스크톱 열기",
   offline: "호스트가 오프라인입니다.",
   unsupported: "호스트의 그래픽 데스크톱에 로그인하고 최신 Ait Desktop을 실행하세요.",
-  consent: "세션을 시작하려면 호스트 사용자의 승인이 필요합니다.",
+  consent: "승인이 필요한지는 호스트 설정에 따라 결정됩니다.",
   browser: "Ait Desktop 또는 WebRTC 지원 브라우저에서 이 호스트를 여세요.",
   unavailable: "현재 호스트 세션에서 화면을 공유할 수 없습니다.",
   loading: "데스크톱 상태 확인 중…",
   gathering: "연결 준비 중…",
-  approval: "호스트 승인 대기 중입니다. 코드 {{code}}를 확인하세요.",
+  approval: "호스트의 응답을 기다리는 중입니다. 요청 코드 {{code}}.",
   connecting: "화면에 연결 중…",
   connected: "연결됨",
   disconnect: "연결 끊기",

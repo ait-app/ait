@@ -1,8 +1,37 @@
 /** @vitest-environment jsdom */
-import React from "react";
+import React, { type ComponentProps } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
+import type { Switch } from "@/components/ui/switch";
+
+vi.mock("@/components/ui/switch", () => ({
+  Switch: ({
+    value,
+    onValueChange,
+    disabled,
+    accessibilityLabel,
+  }: ComponentProps<typeof Switch>) => (
+    <button
+      role="switch"
+      aria-label={accessibilityLabel}
+      aria-checked={value}
+      disabled={disabled}
+      onClick={() => onValueChange?.(!value)}
+    />
+  ),
+}));
+
+const remoteAccess = vi.hoisted(() => ({
+  unattendedAccess: false,
+  updateSettings: vi.fn(async () => {}),
+}));
+vi.mock("@/desktop/settings/desktop-settings", () => ({
+  useDesktopSettings: () => ({
+    settings: { remoteDesktop: { unattendedAccess: remoteAccess.unattendedAccess } },
+    updateSettings: remoteAccess.updateSettings,
+  }),
+}));
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -18,6 +47,8 @@ let stopTrack: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   window.paseoDesktop = { platform: "darwin" };
+  remoteAccess.unattendedAccess = false;
+  remoteAccess.updateSettings.mockClear();
   microphoneState = "prompt";
   stopTrack = vi.fn();
   query = vi.fn(async () => ({ state: microphoneState }));
@@ -39,6 +70,35 @@ afterEach(() => {
 });
 
 describe("DesktopPermissionsSection", () => {
+  it.each(["darwin", "linux"])(
+    "changes unattended access on the local %s desktop",
+    async (platform) => {
+      window.paseoDesktop = { platform };
+      const view = render(<DesktopPermissionsSection />);
+      const toggle = screen.getByRole("switch", { name: "remoteDesktop.unattendedAccess" });
+      expect(toggle.getAttribute("aria-checked")).toBe("false");
+      fireEvent.click(toggle);
+      expect(remoteAccess.updateSettings).toHaveBeenLastCalledWith({
+        remoteDesktop: { unattendedAccess: true },
+      });
+      remoteAccess.unattendedAccess = true;
+      view.rerender(<DesktopPermissionsSection />);
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(toggle);
+      expect(remoteAccess.updateSettings).toHaveBeenLastCalledWith({
+        remoteDesktop: { unattendedAccess: false },
+      });
+      await screen.findByText("settings.permissions.refresh");
+    },
+  );
+
+  it("omits unattended access on unsupported desktop platforms", async () => {
+    window.paseoDesktop = { platform: "win32" };
+    render(<DesktopPermissionsSection />);
+    expect(screen.queryByRole("switch", { name: "remoteDesktop.unattendedAccess" })).toBeNull();
+    await screen.findByText("settings.permissions.refresh");
+  });
+
   it("is hidden outside the desktop app", () => {
     delete window.paseoDesktop;
 

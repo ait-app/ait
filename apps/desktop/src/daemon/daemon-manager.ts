@@ -1,7 +1,8 @@
 import { startDesktopHost } from "../features/remote-desktop/host.js";
 import { desktopSocketPath } from "../features/remote-desktop/host-socket.js";
 import { displayAppVersion } from "../app-version.js";
-import { app, ipcMain, powerMonitor } from "electron";
+import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
+import { isRecord } from "../is-record.js";
 import log from "electron-log/main";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -40,6 +41,38 @@ import { isRunningUnderARM64Translation } from "../system/arm64-translation.js";
 const DAEMON_LOG_FILENAME = "daemon.log";
 let manager: RustDaemonManager | null = null;
 let desktopHostSocket: string | undefined;
+let desktopHost: Awaited<ReturnType<typeof startDesktopHost>> | undefined;
+let policyRevision = 0;
+
+function unattendedPatch(patch: unknown) {
+  if (
+    isRecord(patch) &&
+    isRecord(patch.remoteDesktop) &&
+    typeof patch.remoteDesktop.unattendedAccess === "boolean"
+  )
+    return patch.remoteDesktop.unattendedAccess;
+  return undefined;
+}
+
+async function patchDesktopSettings(patch: unknown) {
+  const enabled = unattendedPatch(patch);
+  const store = getDesktopSettingsStore();
+  if (enabled === undefined) return store.patch(patch);
+  if (enabled && (!desktopHost || desktopHost.isSharing())) {
+    throw new Error("Enable unattended access locally while remote desktop is idle");
+  }
+  const revision = ++policyRevision;
+  // Revoke immediately, including queued native input. Enabling waits for durable storage.
+  if (!enabled) desktopHost?.setUnattendedAccess(false);
+  const settings = await store.patch(patch);
+  if (revision === policyRevision) {
+    desktopHost?.setUnattendedAccess(settings.remoteDesktop.unattendedAccess);
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("paseo:event:desktop-settings-changed", {});
+    }
+  }
+  return settings;
+}
 
 function daemonBinary(): string {
   return (
@@ -59,9 +92,15 @@ function daemonBinary(): string {
 export async function registerDesktopHost(): Promise<void> {
   if (process.platform !== "darwin" && process.platform !== "linux") return;
   const endpoint = desktopSocketPath(getDaemonHome());
-  const close = await startDesktopHost(endpoint);
+  const settings = await getDesktopSettingsStore().get();
+  desktopHost = await startDesktopHost(endpoint, {
+    unattendedAccess: settings.remoteDesktop.unattendedAccess,
+    disableUnattendedAccess: async () => {
+      await patchDesktopSettings({ remoteDesktop: { unattendedAccess: false } });
+    },
+  });
   desktopHostSocket = endpoint;
-  app.once("will-quit", close);
+  app.once("will-quit", desktopHost.close);
 }
 
 function getRustDaemon(): RustDaemonManager {
@@ -259,7 +298,12 @@ async function resolveRequestedReleaseChannel(
 export function createDaemonCommandHandlers(): Record<string, DesktopCommandHandler> {
   const attachments = createManagedAttachmentFileCoordinator();
   return {
-    ...createDesktopSettingsCommandHandlers({ settingsStore: getDesktopSettingsStore() }),
+    ...createDesktopSettingsCommandHandlers({
+      settingsStore: {
+        get: () => getDesktopSettingsStore().get(),
+        patch: patchDesktopSettings,
+      },
+    }),
     desktop_get_runtime_info: () => ({
       appVersion: resolveDesktopAppVersion(),
       runningUnderARM64Translation: isRunningUnderARM64Translation(),
@@ -356,6 +400,13 @@ export function registerDaemonManager(
   ipcMain.handle("ait:invoke", async (_event, command: string, args?: Record<string, unknown>) => {
     // Daemon spawns, transports and data paths depend on the login shell environment.
     await environmentReady;
+    if (
+      command === "patch_desktop_settings" &&
+      unattendedPatch(args) !== undefined &&
+      (_event.senderFrame !== _event.sender.mainFrame || !isAccountAppWindow(_event.sender))
+    ) {
+      throw new Error("Only the local Ait settings window can change unattended access");
+    }
     if (command.startsWith("account_")) return account(_event, command, args);
     const handler = Object.hasOwn(handlers, command) ? handlers[command] : undefined;
     if (!handler) {

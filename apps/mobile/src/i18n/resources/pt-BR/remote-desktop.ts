@@ -1,4 +1,7 @@
 export const remoteDesktop = {
+  unattendedAccess: "Permitir acesso sem supervisão",
+  unattendedAccessHint:
+    "Os proprietários autenticados podem visualizar e controlar este computador sem aprovação a cada conexão. O sistema operacional ainda pode solicitar permissões de captura de tela ou de entrada.",
   disabled:
     "Ative os recursos experimentais em Configurações → Sobre para usar a área de trabalho remota.",
   restricted: "A área de trabalho remota está disponível apenas para o proprietário deste host.",
@@ -9,12 +12,12 @@ export const remoteDesktop = {
   open: "Abrir área de trabalho",
   offline: "O host está offline.",
   unsupported: "Inicie uma sessão gráfica neste host e abra uma versão atualizada do Ait Desktop.",
-  consent: "Uma pessoa no host precisará aprovar a sessão.",
+  consent: "As configurações do host determinam se é necessária aprovação.",
   browser: "Abra este host no Ait Desktop ou em um navegador compatível com WebRTC.",
   unavailable: "O compartilhamento de tela está indisponível nesta sessão.",
   loading: "Verificando a área de trabalho…",
   gathering: "Preparando a conexão…",
-  approval: "Aguardando a aprovação do host. Confira o código {{code}}.",
+  approval: "Aguardando o host. Código da solicitação {{code}}.",
   connecting: "Conectando à tela…",
   connected: "Conectado",
   disconnect: "Desconectar",

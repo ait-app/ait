@@ -116,7 +116,7 @@ it.each(["credentials", "approval", "declined"] as const)(
       expect(client.getDesktopConfig).not.toHaveBeenCalled();
       state.experimentalFeatures = true;
       renderScreen();
-      await vi.waitFor(() => expect(node.textContent).toContain("approve the session"));
+      await vi.waitFor(() => expect(node.textContent).toContain(i18n.t("remoteDesktop.consent")));
       expect(node.textContent).not.toContain("Request control");
       const watch = Array.from(node.querySelectorAll<HTMLElement>('[role="button"],button')).find(
         (button) => button.textContent === "View screen",
@@ -133,9 +133,13 @@ it.each(["credentials", "approval", "declined"] as const)(
         return;
       }
       if (phase === "approval") {
-        await vi.waitFor(() => expect(node.textContent).toContain("Waiting for approval"));
+        await vi.waitFor(() => expect(client.requestDesktopSession).toHaveBeenCalledOnce());
         const id = client.requestDesktopSession.mock.calls[0][2];
-        expect(node.textContent).toContain(id.slice(0, 8));
+        await vi.waitFor(() =>
+          expect(node.textContent).toContain(
+            i18n.t("remoteDesktop.approval", { code: id.slice(0, 8) }),
+          ),
+        );
         state.experimentalFeatures = false;
         renderScreen();
         expect(client.closeDesktopSession).toHaveBeenCalledWith(id);

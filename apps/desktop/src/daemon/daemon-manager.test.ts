@@ -116,6 +116,27 @@ describe("daemon-manager commands", () => {
     expect(mocks.accountCommand).toHaveBeenCalledExactlyOnceWith(event, "account_host_sync", args);
   });
 
+  it("only lets the main frame of a local Ait app window change unattended access", async () => {
+    const sender = { mainFrame: {} } as Electron.WebContents;
+    const isLocal = vi.fn(() => false);
+    registerDaemonManager(isLocal);
+    const invoke = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "ait:invoke")![1];
+    const args = { remoteDesktop: { unattendedAccess: true } };
+    const event = { sender, senderFrame: sender.mainFrame } as Electron.IpcMainInvokeEvent;
+    await expect(invoke(event, "patch_desktop_settings", args)).rejects.toThrow(
+      "local Ait settings",
+    );
+    isLocal.mockReturnValue(true);
+    await expect(
+      invoke({ ...event, senderFrame: null }, "patch_desktop_settings", args),
+    ).rejects.toThrow("local Ait settings");
+    await expect(invoke(event, "patch_desktop_settings", args)).rejects.toThrow(
+      "while remote desktop is idle",
+    );
+  });
+
   it("binds local transport sessions to the requesting window", async () => {
     registerDaemonManager(() => true);
     const registration = vi

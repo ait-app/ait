@@ -1,4 +1,7 @@
 export const remoteDesktop = {
+  unattendedAccess: "無人アクセスを許可",
+  unattendedAccessHint:
+    "認証済みのホスト所有者は、接続ごとの承認なしでこのコンピューターの画面を表示し、操作できます。OS が画面収録や入力操作の許可を求める場合があります。",
   disabled:
     "リモートデスクトップを使うには、設定 → アプリ情報で「実験的な機能」を有効にしてください。",
   restricted: "このホストの所有者だけがリモートデスクトップを利用できます。",
@@ -9,12 +12,12 @@ export const remoteDesktop = {
   open: "デスクトップを開く",
   offline: "ホストはオフラインです。",
   unsupported: "ホストのデスクトップにログインし、最新版の Ait Desktop を起動してください。",
-  consent: "接続にはホスト側での承認が必要です。",
+  consent: "承認が必要かどうかはホストの設定によって決まります。",
   browser: "Ait Desktop または WebRTC 対応ブラウザーでこのホストを開いてください。",
   unavailable: "現在のホストセッションでは画面を共有できません。",
   loading: "画面の状態を確認中…",
   gathering: "接続を準備中…",
-  approval: "ホストの承認を待っています。コード {{code}} を確認してください。",
+  approval: "ホストの応答を待っています。リクエストコード {{code}}。",
   connecting: "画面に接続中…",
   connected: "接続済み",
   disconnect: "切断",
