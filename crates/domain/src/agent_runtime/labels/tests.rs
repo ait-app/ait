@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{migrate, with_legacy_mirror};
+use super::{MAX_WAITERS, add_waiter, migrate, remove_waiter, waiters, with_legacy_mirror};
 
 #[test]
 fn migrate_rewrites_every_legacy_key() {
@@ -55,4 +55,31 @@ fn legacy_mirror_repeats_only_the_parent_label() {
     assert_eq!(mirrored.len(), labels.len() + 1);
     let orphan = BTreeMap::from([("team".to_owned(), "web".to_owned())]);
     assert_eq!(with_legacy_mirror(&orphan), orphan);
+}
+
+#[test]
+fn waiters_are_deduplicated_capped_and_removed_when_empty() {
+    let mut labels = BTreeMap::new();
+    assert!(add_waiter(&mut labels, "a"));
+    assert!(add_waiter(&mut labels, "a"));
+    assert_eq!(labels["ait.agent.waiters"], r#"["a"]"#);
+    for index in 1..MAX_WAITERS {
+        assert!(add_waiter(&mut labels, &format!("w{index}")));
+    }
+    assert!(!add_waiter(&mut labels, "overflow"));
+    assert_eq!(waiters(&labels).len(), MAX_WAITERS);
+    assert!(remove_waiter(&mut labels, "a"));
+    assert!(!remove_waiter(&mut labels, "a"));
+    for index in 1..MAX_WAITERS {
+        remove_waiter(&mut labels, &format!("w{index}"));
+    }
+    assert!(!labels.contains_key("ait.agent.waiters"));
+}
+
+#[test]
+fn malformed_waiters_read_as_empty_and_are_replaced() {
+    let mut labels = BTreeMap::from([("ait.agent.waiters".to_owned(), "not json".to_owned())]);
+    assert!(waiters(&labels).is_empty());
+    assert!(add_waiter(&mut labels, "a"));
+    assert_eq!(waiters(&labels), ["a"]);
 }

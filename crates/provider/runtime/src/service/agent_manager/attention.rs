@@ -45,7 +45,8 @@ impl TurnOrigin {
                 Origin::BotInstructions
                 | Origin::BotWake
                 | Origin::TicketPull { .. }
-                | Origin::TicketAnswer { .. },
+                | Origin::TicketAnswer { .. }
+                | Origin::AgentNotice,
             )
             | None => Self::Direct,
         }

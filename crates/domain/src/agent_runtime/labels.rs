@@ -15,6 +15,9 @@ pub const SCHEDULE_RUN_ENDED: &str = "ait.schedule-run-ended";
 /// Legacy spelling of [`PARENT_AGENT_ID`].
 pub const LEGACY_PARENT_AGENT_ID: &str = "paseo.parent-agent-id";
 
+/// Most Agents that [`WAITERS`] can hold.
+pub const MAX_WAITERS: usize = 16;
+
 /// Each legacy key with the key that replaces it.
 const RENAMED: [(&str, &str); 4] = [
     (LEGACY_PARENT_AGENT_ID, PARENT_AGENT_ID),
@@ -53,6 +56,63 @@ pub fn with_legacy_mirror(labels: &BTreeMap<String, String>) -> BTreeMap<String,
         mirrored.insert(LEGACY_PARENT_AGENT_ID.to_owned(), parent.clone());
     }
     mirrored
+}
+
+/// Read the Agents registered under [`WAITERS`] in `labels`.
+///
+/// # Returns
+///
+/// The waiter ids; empty when the label is absent or is not a JSON array of strings.
+#[must_use]
+pub fn waiters(labels: &BTreeMap<String, String>) -> Vec<String> {
+    labels
+        .get(WAITERS)
+        .and_then(|value| serde_json::from_str(value).ok())
+        .unwrap_or_default()
+}
+
+/// Register `waiter` under [`WAITERS`] in `labels`, replacing a malformed value.
+///
+/// # Returns
+///
+/// `true` when `waiter` is registered, already or now; `false`, leaving `labels` unchanged, when
+/// the label already holds [`MAX_WAITERS`] other Agents.
+pub fn add_waiter(labels: &mut BTreeMap<String, String>, waiter: &str) -> bool {
+    let mut registered = waiters(labels);
+    if registered.iter().any(|id| id == waiter) {
+        return true;
+    }
+    if registered.len() >= MAX_WAITERS {
+        return false;
+    }
+    registered.push(waiter.to_owned());
+    store_waiters(labels, &registered);
+    true
+}
+
+/// Remove `waiter` from [`WAITERS`] in `labels`, dropping the label when no waiter is left.
+///
+/// # Returns
+///
+/// `true` when `labels` changed.
+pub fn remove_waiter(labels: &mut BTreeMap<String, String>, waiter: &str) -> bool {
+    let mut registered = waiters(labels);
+    let before = registered.len();
+    registered.retain(|id| id != waiter);
+    if registered.len() == before {
+        return false;
+    }
+    if registered.is_empty() {
+        labels.remove(WAITERS);
+    } else {
+        store_waiters(labels, &registered);
+    }
+    true
+}
+
+fn store_waiters(labels: &mut BTreeMap<String, String>, registered: &[String]) {
+    let value = serde_json::to_string(registered).expect("a string array always serializes");
+    labels.insert(WAITERS.to_owned(), value);
 }
 
 #[cfg(test)]
