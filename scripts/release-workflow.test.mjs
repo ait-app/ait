@@ -6,9 +6,10 @@ import path from "node:path";
 import test from "node:test";
 import { parse } from "yaml";
 
-const workflow = parse(
-  readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"),
-);
+const readWorkflow = (name) =>
+  parse(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8"));
+const workflow = readWorkflow("release.yml");
+const cosWorkflow = readWorkflow("cos-upload.yml");
 
 test("every release job builds the requested source with validated rebuild input", () => {
   assert.equal(workflow.env.SOURCE_REF, "${{ inputs.source_commit || inputs.tag || github.ref }}");
@@ -61,10 +62,10 @@ test("release builds check translations before building or publishing artifacts"
 // GitHub rejects the whole workflow file when workflow or job env reads a context that only
 // exists once a runner is assigned.
 test("workflow and job env only read contexts available before a runner is assigned", () => {
-  const scopes = [
-    ["workflow", workflow.env],
-    ...Object.entries(workflow.jobs).map(([name, job]) => [name, job.env]),
-  ];
+  const scopes = [workflow, cosWorkflow].flatMap((file) => [
+    ["workflow", file.env],
+    ...Object.entries(file.jobs).map(([name, job]) => [name, job.env]),
+  ]);
   for (const [scope, env] of scopes) {
     for (const [name, value] of Object.entries(env ?? {})) {
       for (const [expression] of String(value).matchAll(/\$\{\{.*?\}\}/g))
@@ -229,24 +230,87 @@ test("a freshly built APK is published instead of the previous one", (t) => {
   assert(!calls.some((args) => args[1] === "download"));
 });
 
-const cos = workflow.jobs["cos-beta"];
+const cos = cosWorkflow.jobs["cos-beta"];
 const cosStep = (name) => cos.steps.find((step) => step.name === name);
 
-test("COS beta delivery is the last stable-tag step and cannot fail the run", () => {
-  assert.deepEqual(cos.needs, ["release", "android-apk"]);
+test("the last stable-tag job starts the COS upload workflow and cannot fail the run", (t) => {
+  const start = workflow.jobs["cos-upload"];
+  assert.deepEqual(start.needs, ["release", "android-apk"]);
   for (const [name, job] of Object.entries(workflow.jobs))
-    assert(![job.needs ?? []].flat().includes("cos-beta"), name);
+    assert(![job.needs ?? []].flat().includes("cos-upload"), name);
   // android-apk is skipped or fails without blocking; only a verified Release is required.
   assert.equal(
-    cos.if,
+    start.if,
     "${{ !cancelled() && needs.release.result == 'success' && !contains(inputs.tag || github.ref_name, '-') }}",
   );
-  assert.equal(cos["continue-on-error"], true);
+  assert.equal(start["continue-on-error"], true);
+  assert.deepEqual(start.permissions, { actions: "write" });
+  // The COS key and its tooling live only in the upload workflow.
+  assert(!JSON.stringify(workflow).includes("COS_SECRET"));
+  assert(!JSON.stringify(start).includes("secrets."));
+  assert.equal(start.steps.length, 1);
+
+  const directory = mkdtempSync(path.join(tmpdir(), "ait-release-workflow-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const log = path.join(directory, "gh.json");
+  writeFileSync(
+    path.join(directory, "gh"),
+    `#!/usr/bin/env node\nrequire("node:fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));\n`,
+  );
+  chmodSync(path.join(directory, "gh"), 0o755);
+  const result = spawnSync("bash", ["-e", "-c", start.steps[0].run], {
+    encoding: "utf8",
+    env: {
+      PATH: `${directory}${path.delimiter}${process.env.PATH}`,
+      RELEASE_TAG: "v0.1.1",
+      GITHUB_REPOSITORY: "ait-app/ait",
+      GITHUB_REF: "refs/tags/v0.1.1",
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  // The run's own ref, so a rerun from a fix branch also takes that branch's COS tooling.
+  assert.deepEqual(JSON.parse(readFileSync(log, "utf8")), [
+    "workflow",
+    "run",
+    "cos-upload.yml",
+    "--repo",
+    "ait-app/ait",
+    "--ref",
+    "refs/tags/v0.1.1",
+    "-f",
+    "tag=v0.1.1",
+  ]);
+});
+
+test("the COS upload workflow only starts on request for one stable tag", () => {
+  assert.deepEqual(Object.keys(cosWorkflow.on), ["workflow_dispatch"]);
+  assert.equal(cosWorkflow.on.workflow_dispatch.inputs.tag.required, true);
+  assert.equal(cosWorkflow.env.RELEASE_TAG, "${{ inputs.tag }}");
+  assert.equal(cosWorkflow.permissions.contents, "read");
+  assert.deepEqual(Object.keys(cosWorkflow.jobs), ["cos-beta"]);
+  // A failed delivery fails its own run instead of hiding behind a successful release run.
+  assert.equal(cos["continue-on-error"], undefined);
+  assert.equal(cos.if, undefined);
   assert.deepEqual(cos.concurrency, {
     group: "release-cos-manifest",
     "cancel-in-progress": false,
     queue: "max",
   });
+  const validate = cos.steps[0];
+  assert.equal(validate.name, "Validate release tag");
+  for (const [tag, status] of [
+    ["v0.1.1", 0],
+    ["v0.1.1-beta.1", 1],
+    ["0.1.1", 1],
+    ["main", 1],
+    ["v0.1.1\nv0.1.2", 1],
+  ]) {
+    const result = spawnSync("bash", ["-e", "-c", validate.run], {
+      env: { PATH: process.env.PATH, RELEASE_TAG: tag },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, status, tag);
+  }
 });
 
 test("COS beta delivery runs workflow-commit tooling and keeps the key to the upload step", () => {
