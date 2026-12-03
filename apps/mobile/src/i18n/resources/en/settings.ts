@@ -222,7 +222,7 @@ export const settings = {
     versionDiffers: "Version differs from this device",
     experimentalFeatures: {
       label: "Experimental features",
-      description: "Enable features under testing, including Bot.",
+      description: "Enable features under testing, including Bots and remote desktop.",
     },
     releaseChannel: {
       label: "Release channel",

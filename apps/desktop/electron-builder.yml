@@ -16,6 +16,7 @@ directories:
   output: release
 files:
   - dist/**/*
+  - assets/remote-desktop/**/*
   - "!**/*.map"
   - "!node_modules/@ait/*/src/**"
   - "!node_modules/@ait/**/*.test.*"
@@ -107,6 +108,7 @@ deb:
     - libnss3
     - libxss1
     - libxtst6
+    - libxcb-xtest0
     - xdg-utils
     - libatspi2.0-0
     - libuuid1
@@ -126,6 +128,7 @@ rpm:
     - nss
     - libXScrnSaver
     - (libXtst or libXtst6)
+    - libxcb-xtest.so.0()(64bit)
     - xdg-utils
     - at-spi2-core
     - (libuuid or libuuid1)

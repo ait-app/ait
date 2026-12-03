@@ -97,6 +97,39 @@ describe("hub link handshake", () => {
 });
 
 describe("hub link sequencing", () => {
+  it("delivers each private Desktop signal once and keeps it off account subscriptions", async () => {
+    const h = hubFixture();
+    const socket = await h.online();
+    const desktop = vi.fn();
+    const account = vi.fn();
+    const off = h.link.onDesktopSignal(desktop);
+    h.link.onEvent(account);
+    const signal = { type: "answer", sessionId: "one", answer: "private" };
+    for (let copy = 0; copy < 2; copy++)
+      socket.receive({ t: "desktop", seq: 2 }, JSON.stringify(signal));
+    off();
+    socket.receive({ t: "desktop", seq: 3 }, JSON.stringify(signal));
+    expect(desktop.mock.calls).toEqual([[signal]]);
+    expect(account).not.toHaveBeenCalled();
+    h.link.stop();
+  });
+
+  it("keeps the link open and informs the other listeners when a Desktop listener throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = hubFixture();
+    const socket = await h.online();
+    const other = vi.fn();
+    h.link.onDesktopSignal(() => {
+      throw new Error("window destroyed");
+    });
+    h.link.onDesktopSignal(other);
+    socket.receive({ t: "desktop", seq: 2 }, JSON.stringify({ type: "close" }));
+    expect(other).toHaveBeenCalledOnce();
+    expect(h.link.snapshot().state).toBe("online");
+    warn.mockRestore();
+    h.link.stop();
+  });
+
   it("numbers outbound frames and coalesces acknowledgements", async () => {
     const h = hubFixture();
     const socket = await h.online();

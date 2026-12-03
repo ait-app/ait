@@ -172,6 +172,8 @@ vi.mock("@/runtime/host-runtime", () => ({
   }),
   hasConfiguredLocalDaemonOverride: () => h.localOverride.current,
   useHostRegistryLoaded: () => h.registryLoaded.current,
+  useHostRuntimeConnectionStatuses: (ids: readonly string[]) =>
+    new Map(ids.map((id) => [id, h.connected.has(id) ? "connected" : "offline"])),
   useHostRuntimeClient: (serverId: string) => h.clients.get(serverId) ?? null,
   useHostRuntimeIsConnected: (serverId: string) => h.connected.has(serverId),
   useHosts: () => h.hosts,
@@ -640,6 +642,7 @@ describe("RootLayout startup", () => {
     ).map((entry) => entry.textContent);
     expect(guarded).toContain("settings/[section]");
     expect(guarded).toContain("bots");
+    expect(guarded).toContain("desktop/[nodeId]");
     expect(guarded).not.toContain("index");
     expect(guarded).not.toContain("h/[serverId]");
     expect(view.getByTestId("protected-screens").dataset.guard).toBe("true");

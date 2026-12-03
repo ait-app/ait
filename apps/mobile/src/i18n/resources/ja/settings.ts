@@ -189,7 +189,7 @@ export const settings = {
     versionDiffers: "このデバイスとバージョンが異なります",
     experimentalFeatures: {
       label: "実験的な機能",
-      description: "Bot を含むテスト中の機能を有効にします。",
+      description: "Bot やリモートデスクトップなど、テスト中の機能を有効にします。",
     },
     releaseChannel: {
       label: "リリースチャンネル",

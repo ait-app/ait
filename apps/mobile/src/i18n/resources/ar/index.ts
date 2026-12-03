@@ -35,6 +35,7 @@ export * from "./provider-selection";
 export * from "./provider-usage";
 export * from "./quota-tray";
 export * from "./realtime-voice";
+export * from "./remote-desktop";
 export * from "./rename-modal";
 export * from "./review";
 export * from "./rewind";

@@ -191,7 +191,7 @@ export const settings = {
     versionDiffers: "이 기기와 버전이 다릅니다",
     experimentalFeatures: {
       label: "실험적 기능",
-      description: "Bot을 포함한 테스트 중인 기능을 활성화합니다.",
+      description: "Bot과 원격 데스크톱 등 테스트 중인 기능을 활성화합니다.",
     },
     releaseChannel: {
       label: "릴리스 채널",

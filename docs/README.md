@@ -13,6 +13,7 @@
 | 独立 daemon 安装、选路与运行      | [无人值守 daemon](operations/headless-daemon.md)                                     |
 | daemon 配置、数据、鉴权和连接协议 | [daemon 手册](operations/daemon.md)                                                  |
 | 服务入口、账号登录与主机上线      | [统一登录](operations/authing-client-login.md)                                       |
+| 连接 macOS 或 Linux 图形桌面      | [远程桌面与 TURN 配置](operations/remote-desktop.md)                                 |
 | 导出故障证据、排查远程连接        | [诊断](operations/diagnostics.md)、[Hub 连接](operations/relay-diagnostics.md)       |
 | SDK 和协议开发                    | [客户端 SDK](../packages/client/README.md)、[协议包](../packages/protocol/README.md) |
 

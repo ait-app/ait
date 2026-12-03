@@ -107,6 +107,36 @@ With the development server running, `npm run test:e2e:server-listen --workspace
 checks the form, persisted configuration and connection recovery across three desktop launches.
 See [the implementation report](../../docs/archive/reports/clients/desktop-server-listen.md) for validation.
 
+### Remote desktop
+
+Sign in to the same account in Ait Desktop on two macOS or Linux computers. Enable **Settings →
+About → Experimental features** on the controlling computer. Open **Settings → Online Service →
+Remote desktop**, select the other computer, and request to view or control its screen.
+Someone at the target approves the request unless unattended access is enabled in its permission
+settings. See [system permissions and account TURN setup](../../docs/operations/remote-desktop.md).
+
+The Linux end-to-end test starts two independent Electron processes on separate Xvfb screens with separate
+profiles and connects them to a real account center. Build the client SDK and Electron main. Install Xvfb,
+`xvfb-run`, `xauth`, `dbus-daemon`, `gdbus` and Python 3 with the `dbus` and `gi` modules. From
+this directory, point `AIT_TEST_DESKTOP_ACCOUNT_CENTER` at an isolated loopback center supporting
+desktop access connections. Supply an access token for a disposable account with no other online
+devices on standard input.
+
+```sh
+export AIT_TEST_DESKTOP_ACCOUNT_CENTER=http://127.0.0.1:3000
+xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' sh -c '
+  export AIT_TEST_XVFB_DISPLAY="$DISPLAY"
+  unset WAYLAND_DISPLAY
+  exec python3 e2e/remote-desktop-logind.py node e2e/remote-desktop.e2e.mjs
+' < /path/to/test-account-token
+```
+
+Both processes discover each other and send keyboard and pointer input in opposite directions.
+The fixture uses a private D-Bus and logind session to exercise approval, rejection, unattended
+access, view-only input, screen changes, session locking and loss of the lock monitor.
+With TURN enabled at the account center, set `AIT_TEST_DESKTOP_TURN=1` to require a relay, or
+`AIT_TEST_DESKTOP_TURN=tls` to require a TURN-over-TLS relay candidate.
+
 ### Remote Workspace browser
 
 The built-in browser connects directly for the local daemon's Workspaces. For all other

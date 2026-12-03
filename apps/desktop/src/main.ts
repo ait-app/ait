@@ -43,6 +43,7 @@ import {
   isDesktopManagedDaemonRunningSync,
   prestartDesktopDaemon,
   registerDaemonManager,
+  registerDesktopHost,
   retainDesktopDaemonForNextSession,
   stopDesktopDaemon,
 } from "./daemon/daemon-manager.js";
@@ -1016,6 +1017,7 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
     },
   });
   ensureNotificationCenterRegistration();
+  await registerDesktopHost().catch(() => log.warn("[desktop] remote desktop host unavailable"));
   registerDaemonManager(isAccountAppWindow, environmentReady);
   registerUsageTray({
     isAppWindow: isAccountAppWindow,

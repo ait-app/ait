@@ -1,8 +1,9 @@
 import { DEFAULT_DESKTOP_SERVER_LISTEN, ServerListenSchema } from "@ait/protocol/server-listen";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getIsElectron } from "@/constants/platform";
 import { invokeDesktopCommand } from "@/desktop/electron/invoke";
+import { listenToDesktopEvent } from "@/desktop/electron/events";
 import {
   useDesktopIpcErrorReporter,
   useDesktopIpcQueryErrorToast,
@@ -15,6 +16,7 @@ const DESKTOP_SETTINGS_QUERY_KEY = ["desktop-settings"] as const;
 
 export interface DesktopSettings {
   releaseChannel: ReleaseChannel;
+  remoteDesktop: { unattendedAccess: boolean };
   notifications: {
     playSound: boolean;
   };
@@ -27,12 +29,14 @@ export interface DesktopSettings {
 
 export interface DesktopSettingsPatch {
   releaseChannel?: ReleaseChannel;
+  remoteDesktop?: DesktopSettings["remoteDesktop"];
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
 }
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   releaseChannel: "stable",
+  remoteDesktop: { unattendedAccess: false },
   notifications: {
     playSound: true,
   },
@@ -43,7 +47,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   },
 };
 
-export function useDesktopSettings(): {
+export function useDesktopSettings({ watchChanges = false } = {}): {
   settings: DesktopSettings;
   isLoading: boolean;
   isSaving: boolean;
@@ -61,8 +65,19 @@ export function useDesktopSettings(): {
     queryFn: loadDesktopSettings,
     staleTime: Infinity,
     gcTime: Infinity,
+    refetchOnMount: watchChanges ? "always" : true,
+    refetchOnWindowFocus: watchChanges ? "always" : true,
     retry: false,
   });
+  useEffect(() => {
+    if (!watchChanges) return;
+    const unsubscribe = listenToDesktopEvent("desktop-settings-changed", () => {
+      void queryClient.invalidateQueries({ queryKey: DESKTOP_SETTINGS_QUERY_KEY });
+    }).catch(() => undefined);
+    return () => {
+      void unsubscribe.then((stop) => stop?.());
+    };
+  }, [queryClient, watchChanges]);
   useDesktopIpcQueryErrorToast({
     error: loadError,
     message: i18n.t("desktop.settings.loadFailed"),
@@ -89,13 +104,21 @@ export function useDesktopSettings(): {
     onSuccess: (persisted) => {
       queryClient.setQueryData<DesktopSettings>(DESKTOP_SETTINGS_QUERY_KEY, persisted);
     },
-    onError: (saveError, _updates, context) => {
+    onError: (saveError, updates, context) => {
       if (context) {
         queryClient.setQueryData<DesktopSettings>(DESKTOP_SETTINGS_QUERY_KEY, context.previous);
       }
+      // Electron prepends the IPC method and error type to the main process's message.
+      const sessionActive =
+        updates.remoteDesktop?.unattendedAccess &&
+        saveError.message?.split(": ").at(-1) === "desktop_session_active";
       reportError({
         error: saveError,
-        message: i18n.t("desktop.settings.saveFailed"),
+        message: i18n.t(
+          sessionActive
+            ? "remoteDesktop.unattendedAccessSessionActive"
+            : "desktop.settings.saveFailed",
+        ),
         logLabel: "[DesktopSettings] Failed to save settings",
       });
     },
@@ -150,9 +173,11 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
   const record = isRecord(raw) ? raw : {};
   const notifications = isRecord(record.notifications) ? record.notifications : {};
   const daemon = isRecord(record.daemon) ? record.daemon : {};
+  const remoteDesktop = isRecord(record.remoteDesktop) ? record.remoteDesktop : {};
 
   return {
     releaseChannel: record.releaseChannel === "beta" ? "beta" : "stable",
+    remoteDesktop: { unattendedAccess: remoteDesktop.unattendedAccess === true },
     notifications: {
       playSound:
         typeof notifications.playSound === "boolean"
@@ -179,6 +204,7 @@ function mergeDesktopSettings(
 ): DesktopSettings {
   return {
     releaseChannel: updates.releaseChannel ?? current.releaseChannel,
+    remoteDesktop: updates.remoteDesktop ?? current.remoteDesktop,
     notifications: {
       ...current.notifications,
       ...updates.notifications,
@@ -193,6 +219,7 @@ function mergeDesktopSettings(
 function normalizePatch(updates: DesktopSettingsPatch): Record<string, unknown> {
   return {
     ...(updates.releaseChannel ? { releaseChannel: updates.releaseChannel } : {}),
+    ...(updates.remoteDesktop ? { remoteDesktop: updates.remoteDesktop } : {}),
     ...(updates.notifications ? { notifications: updates.notifications } : {}),
     ...(updates.daemon ? { daemon: updates.daemon } : {}),
   };

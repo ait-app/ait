@@ -18,6 +18,7 @@ import {
   type SavedAccount,
 } from "./account-session.js";
 import { AccountTransportManager } from "./account-transport.js";
+import { DesktopHubSessions, type DesktopHost } from "../features/remote-desktop/hub.js";
 import { AccountHubBridge } from "./account-hub.js";
 import { AccountDownloadManager } from "./account-download.js";
 import type { RustDaemonManager } from "./rust-daemon.js";
@@ -48,6 +49,7 @@ export async function stopAccountForExit(): Promise<void> {
 export function createAccountIpc(
   getRuntime: () => RustDaemonManager,
   isAppWindow: (contents: Electron.WebContents) => boolean,
+  getDesktopHost: () => DesktopHost | undefined = () => undefined,
 ) {
   const file = path.join(app.getPath("userData"), "account-node.json");
   let installationId: string = randomUUID();
@@ -184,6 +186,7 @@ export function createAccountIpc(
     randomUUID,
   });
   accountHub = hub;
+  const desktops = new DesktopHubSessions(hub, getDesktopHost);
   manager.attachHub(hub);
   const broadcast = (channel: string, payload: unknown) => {
     for (const window of BrowserWindow.getAllWindows())
@@ -204,13 +207,18 @@ export function createAccountIpc(
     command: string,
     args: Record<string, unknown> = {},
   ): Promise<unknown> => {
+    await ready;
     if (event.senderFrame !== event.sender.mainFrame || !isAppWindow(event.sender)) {
       throw new Error("Account access requires an AIT application window");
     }
-    await ready;
     const id = typeof args.sessionId === "string" ? args.sessionId : "";
     const operation = async (): Promise<unknown> => {
       switch (command) {
+        case "account_desktop_list":
+        case "account_desktop_ice":
+        case "account_desktop_offer":
+        case "account_desktop_close":
+          return desktops.invoke(event.sender, command, args);
         case "account_status":
           return snapshot();
         case "account_info":
