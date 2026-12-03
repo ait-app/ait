@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
+mod agent_notices;
 mod bot;
 mod catalog;
 mod follow;
