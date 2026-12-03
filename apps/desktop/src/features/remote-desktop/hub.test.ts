@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
-import type { HubLink } from "@ait/client/internal/hub";
+import { HubCallError, type HubLink } from "@ait/client/internal/hub";
 import { DesktopHubSessions } from "./hub.js";
 import { readIceGrant, type DesktopHostReply } from "./signaling.js";
 
@@ -16,10 +16,12 @@ const grant = { iceServers: [], expiresAt: 0 };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function windowOwner() {
@@ -78,6 +80,8 @@ function fixture() {
     present,
     stop,
     receive,
+    refuse: () => registration.reject(new HubCallError("forbidden", "no")),
+    notify: () => sync(),
     registered: () => registration.resolve({ nodeId: "self" }),
     offline: () => {
       online = false;
@@ -123,6 +127,15 @@ it("revokes the receiving host on link loss and discards its late answer", async
   expect(h.stop).toHaveBeenCalledOnce();
   await expect(reply.answer(sdp)).rejects.toThrow("desktop_unavailable");
   expect(h.call).not.toHaveBeenCalledWith("desktop.answer", expect.anything());
+});
+
+it("does not register again on the same link after a non-retryable refusal", async () => {
+  const h = fixture();
+  h.refuse();
+  await Promise.resolve();
+  await Promise.resolve();
+  for (let i = 0; i < 3; i++) h.notify();
+  expect(h.call.mock.calls.filter(([method]) => method === "desktop.register")).toHaveLength(1);
 });
 
 it("propagates refusal and cleans up an unanswered offer after the approval deadline", async () => {

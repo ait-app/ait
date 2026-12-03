@@ -114,6 +114,22 @@ describe("hub link sequencing", () => {
     h.link.stop();
   });
 
+  it("keeps the link open and informs the other listeners when a Desktop listener throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = hubFixture();
+    const socket = await h.online();
+    const other = vi.fn();
+    h.link.onDesktopSignal(() => {
+      throw new Error("window destroyed");
+    });
+    h.link.onDesktopSignal(other);
+    socket.receive({ t: "desktop", seq: 2 }, JSON.stringify({ type: "close" }));
+    expect(other).toHaveBeenCalledOnce();
+    expect(h.link.snapshot().state).toBe("online");
+    warn.mockRestore();
+    h.link.stop();
+  });
+
   it("numbers outbound frames and coalesces acknowledgements", async () => {
     const h = hubFixture();
     const socket = await h.online();

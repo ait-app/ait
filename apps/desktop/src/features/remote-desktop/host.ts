@@ -59,6 +59,8 @@ function presentOffer(
   let granted = false;
   let answered = false;
   let usedPicker = false;
+  // Set when the picker refused a request for a reason other than the host user's choice.
+  let pickerRefused = false;
   let bounds: ScreenArea | undefined;
   let input: ReturnType<typeof startNativeInput> | undefined;
   let stopWatching: (() => void) | undefined;
@@ -169,6 +171,7 @@ function presentOffer(
       media.audioRequested ||
       !media.videoRequested
     ) {
+      pickerRefused = true;
       callback({});
       return;
     }
@@ -196,8 +199,15 @@ function presentOffer(
         });
         if (!stopped) source = sources[choice.response];
       }
-      callback(source && grantSource(source, sources, displays) ? { video: source } : {});
+      if (source && grantSource(source, sources, displays)) {
+        callback({ video: source });
+        return;
+      }
+      // No source means the host user cancelled the system or Ait screen picker.
+      if (source) pickerRefused = true;
+      callback({});
     } catch {
+      // Cancelling a system picker such as the Wayland portal rejects getSources.
       callback({});
     }
   });
@@ -284,9 +294,17 @@ function presentOffer(
   contents.ipc.on("desktop-share:input", (_event, message: unknown) => {
     if (answered && !stopped && request.control) input?.write(message);
   });
-  contents.ipc.once("desktop-share:stop", () => {
+  function decline() {
     declined = true;
     stop();
+  }
+  contents.ipc.once("desktop-share:stop", decline);
+  // Capture or the peer connection ended; only the local Stop or Decline button declines.
+  contents.ipc.once("desktop-share:ended", stop);
+  // getDisplayMedia was refused without a granted source: the host user cancelled the picker.
+  contents.ipc.once("desktop-share:cancelled", () => {
+    if (granted || pickerRefused) permissionFailure();
+    else decline();
   });
   contents.ipc.once("desktop-share:disable-unattended", () => {
     if (!stopped) automatic?.disable();

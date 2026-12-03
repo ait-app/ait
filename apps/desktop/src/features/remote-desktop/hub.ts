@@ -37,6 +37,8 @@ function closeCode(value: unknown): DesktopCloseCode {
 export class DesktopHubSessions {
   private registration?: { linkId: string; ready: Promise<unknown>; confirmed: boolean };
   private retry?: ReturnType<typeof setTimeout>;
+  /** Link whose registration the center refused for good; not retried until the link changes. */
+  private refusedLinkId?: string;
   private viewer?: ViewerSession;
   private incoming?: HostSession;
 
@@ -52,7 +54,7 @@ export class DesktopHubSessions {
   private sync() {
     const { state, linkId, methods } = this.hub.snapshot();
     if (state === "online" && linkId && methods.includes("desktop.register")) {
-      if (this.registration?.linkId !== linkId) {
+      if (this.registration?.linkId !== linkId && this.refusedLinkId !== linkId) {
         this.disconnect();
         const ready = this.hub.call("desktop.register", {
           enabled: true,
@@ -74,11 +76,14 @@ export class DesktopHubSessions {
               )
             ) {
               this.retry = setTimeout(() => this.sync(), 30_000);
-            }
+            } else this.refusedLinkId = linkId;
           },
         );
       }
-    } else this.disconnect();
+    } else {
+      if (linkId !== this.refusedLinkId) this.refusedLinkId = undefined;
+      this.disconnect();
+    }
   }
 
   private disconnect() {

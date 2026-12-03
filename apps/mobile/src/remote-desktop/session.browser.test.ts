@@ -139,3 +139,45 @@ it.each(["viewer", "host"])(
     }
   },
 );
+
+it("keeps the session through a recoverable disconnect and ends when ICE fails", async () => {
+  const peers: RTCPeerConnection[] = [];
+  const Peer = RTCPeerConnection;
+  vi.stubGlobal(
+    "RTCPeerConnection",
+    class extends Peer {
+      constructor(config?: RTCConfiguration) {
+        super(config);
+        peers.push(this);
+      }
+    },
+  );
+  const end = vi.fn();
+  const viewer = openDesktopSession({
+    control: false,
+    iceServers: [],
+    onStage: () => {},
+    onVideo: () => {},
+    onEnd: end,
+    client: {
+      requestDesktopSession: () => new Promise(() => {}),
+      closeDesktopSession: async (sessionId) => ({ requestId: "close", sessionId }),
+      onSessionEnded: async () => () => {},
+    },
+  });
+  try {
+    const [peer] = peers;
+    const report = (state: RTCPeerConnectionState) => {
+      Object.defineProperty(peer, "connectionState", { value: state, configurable: true });
+      peer.dispatchEvent(new Event("connectionstatechange"));
+    };
+    report("disconnected");
+    report("connected");
+    expect(end).not.toHaveBeenCalled();
+    report("failed");
+    expect(end).toHaveBeenCalledExactlyOnceWith(new Error("desktopConnectionLost"));
+  } finally {
+    viewer.close();
+    vi.unstubAllGlobals();
+  }
+});

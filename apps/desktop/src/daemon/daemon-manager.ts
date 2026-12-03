@@ -61,12 +61,22 @@ async function patchDesktopSettings(patch: unknown) {
   const revision = ++policyRevision;
   // Revoke immediately, including queued native input. Enabling waits for durable storage.
   if (!enabled) desktopHost?.setUnattendedAccess(false);
-  const settings = await store.patch(patch);
-  if (revision === policyRevision) {
-    desktopHost?.setUnattendedAccess(settings.remoteDesktop.unattendedAccess);
+  const notify = () => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send("paseo:event:desktop-settings-changed", {});
     }
+  };
+  let settings;
+  try {
+    settings = await store.patch(patch);
+  } catch (error) {
+    // Keep the safe runtime state (revoked) and let every window re-read what is in effect.
+    if (!enabled && revision === policyRevision) notify();
+    throw error;
+  }
+  if (revision === policyRevision) {
+    desktopHost?.setUnattendedAccess(settings.remoteDesktop.unattendedAccess);
+    notify();
   }
   return settings;
 }

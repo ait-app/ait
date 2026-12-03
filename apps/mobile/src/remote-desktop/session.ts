@@ -67,12 +67,13 @@ export function openDesktopSession(options: {
     if (sessionId && notifyHost) void client.closeDesktopSession(sessionId).catch(() => {});
     onEnd(reason);
   }
+  // "disconnected" can recover after a network change; ICE reports "failed" when it cannot.
   peer.onconnectionstatechange = () => {
     if (abort.signal.aborted) return;
     if (peer.connectionState === "connected") {
       clearTimeout(connectionTimer);
       onStage("connected");
-    } else if (["failed", "closed", "disconnected"].includes(peer.connectionState)) {
+    } else if (peer.connectionState === "failed" || peer.connectionState === "closed") {
       end(new Error("desktopConnectionLost"));
     }
   };

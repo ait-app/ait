@@ -130,8 +130,46 @@ it("revokes a session when the native device cannot keep up with the input chann
   void send(pointer);
   await moving.promise;
   for (let i = 0; i < 128; i++) void send(shift);
+  void send(pointer);
+  expect(failed).not.toHaveBeenCalled();
+  void send(shift);
   expect(failed).toHaveBeenCalledTimes(1);
   complete.resolve();
   await session.stop();
   expect(events).toEqual([["close"]]);
+});
+
+it("keeps only the newest queued move during a pointer burst without reordering clicks", async () => {
+  const { backend, session, send, failed, events } = fixture();
+  await session.started;
+  const moving = Promise.withResolvers<void>();
+  const complete = Promise.withResolvers<void>();
+  backend.move = (x, y) => {
+    events.push(["move", x, y]);
+    moving.resolve();
+    return complete.promise;
+  };
+  void send(pointer);
+  await moving.promise;
+  for (let i = 0; i < 150; i++) void send({ ...pointer, x: (i % 100) / 100 });
+  void send({ ...pointer, x: 0.25 });
+  void send(button);
+  for (let i = 0; i < 150; i++) void send({ ...pointer, x: (i % 100) / 100 });
+  void send({ ...pointer, x: 0.75 });
+  const delivered = send({ ...button, down: false });
+  expect(failed).not.toHaveBeenCalled();
+  complete.resolve();
+  await delivered;
+  await session.stop();
+  expect(failed).not.toHaveBeenCalled();
+  expect(events).toEqual([
+    ["move", 50, 50],
+    ["move", 25, 50],
+    ["move", 25, 50],
+    ["button", 0, true],
+    ["move", 75, 50],
+    ["move", 75, 50],
+    ["button", 0, false],
+    ["close"],
+  ]);
 });

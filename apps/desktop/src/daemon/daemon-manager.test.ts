@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => ({
   appLogPath: "",
   getElectronLogFile: vi.fn(),
   accountCommand: vi.fn(),
+  storePatch: vi.fn(),
+  windows: [] as { isDestroyed: () => boolean; webContents: { send: ReturnType<typeof vi.fn> } }[],
   desktopHost: { isSharing: vi.fn(), setUnattendedAccess: vi.fn(), close: vi.fn() },
 }));
 
@@ -42,6 +44,7 @@ vi.mock("electron", () => ({
     getVersion: vi.fn(() => "1.2.3"),
     isPackaged: false,
   },
+  BrowserWindow: { getAllWindows: () => mocks.windows },
   ipcMain: { handle: vi.fn() },
   powerMonitor: { getSystemIdleTime: vi.fn(() => 0) },
 }));
@@ -85,7 +88,7 @@ vi.mock("../features/remote-desktop/host.js", () => ({
 vi.mock("../settings/desktop-settings-electron.js", () => ({
   getDesktopSettingsStore: () => ({
     get: async () => mocks.settings,
-    patch: vi.fn(),
+    patch: mocks.storePatch,
   }),
 }));
 
@@ -157,6 +160,30 @@ describe("daemon-manager commands", () => {
         "desktop_session_active",
       );
       expect(mocks.desktopHost.setUnattendedAccess).not.toHaveBeenCalled();
+    },
+  );
+
+  it.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+    "keeps unattended access revoked and tells windows when disabling cannot be persisted",
+    async () => {
+      await registerDesktopHost();
+      const send = vi.fn();
+      mocks.windows = [{ isDestroyed: () => false, webContents: { send } }];
+      mocks.desktopHost.isSharing.mockReturnValue(false);
+      mocks.desktopHost.setUnattendedAccess.mockReset();
+      mocks.storePatch.mockRejectedValue(new Error("disk full"));
+      const patch = createDaemonCommandHandlers().patch_desktop_settings;
+      await expect(patch({ remoteDesktop: { unattendedAccess: false } })).rejects.toThrow(
+        "disk full",
+      );
+      expect(mocks.desktopHost.setUnattendedAccess).toHaveBeenCalledExactlyOnceWith(false);
+      expect(send).toHaveBeenCalledWith("paseo:event:desktop-settings-changed", {});
+      send.mockClear();
+      await expect(patch({ remoteDesktop: { unattendedAccess: true } })).rejects.toThrow(
+        "disk full",
+      );
+      expect(mocks.desktopHost.setUnattendedAccess).toHaveBeenCalledExactlyOnceWith(false);
+      expect(send).not.toHaveBeenCalled();
     },
   );
 

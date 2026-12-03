@@ -54,6 +54,7 @@ const eventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("wheel"), dx: z.number(), dy: z.number() }),
   z.strictObject({ type: z.literal("reset") }),
 ]);
+type DesktopEvent = z.infer<typeof eventSchema>;
 
 // One session owns the pressed keys and buttons. A pending portal round trip may outlive
 // the viewer, so stop accepting input synchronously and release held inputs in order.
@@ -68,6 +69,7 @@ export function startNativeInput(
   const held = new Set<string | number>();
   let cursor: { x: number; y: number } | undefined;
   let pending = 0;
+  let move: { event: DesktopEvent } | undefined;
   let closing: Promise<void> | undefined;
   const started = open(area, signal, revoke).then((input) => {
     backend = input;
@@ -90,13 +92,10 @@ export function startNativeInput(
     }
     if (failure) throw failure;
   }
-  async function apply(value: unknown) {
+  async function apply(event: DesktopEvent) {
     if (signal.aborted || !backend) return;
-    if (typeof value !== "string" || value.length > 256) throw new Error("Invalid desktop input");
-    const event = eventSchema.parse(JSON.parse(value));
     if (event.type === "reset") return release();
     if (event.type === "pointer") {
-      if (event.x < 0 || event.x > 1 || event.y < 0 || event.y > 1) return;
       cursor = { x: event.x * (area.width - 1), y: event.y * (area.height - 1) };
       return backend.move(cursor.x, cursor.y);
     }
@@ -137,18 +136,40 @@ export function startNativeInput(
     void stop().catch(() => {});
     failed();
   }
+  // Portal input waits for a D-Bus round trip per event, so a queued move that has not
+  // started yet takes the newest position; only events that cannot coalesce count to the cap.
   function write(value: unknown) {
     if (signal.aborted || !backend) return;
-    if (pending >= 128) {
+    let event: DesktopEvent;
+    try {
+      if (typeof value !== "string" || value.length > 256) throw new Error("Invalid desktop input");
+      event = eventSchema.parse(JSON.parse(value));
+    } catch {
       revoke();
       return;
     }
-    pending++;
+    if (event.type === "pointer") {
+      if (event.x < 0 || event.x > 1 || event.y < 0 || event.y > 1) return queue;
+      if (move) {
+        move.event = event;
+        return queue;
+      }
+    } else if (pending >= 128) {
+      revoke();
+      return;
+    }
+    const task = { event };
+    const counted = event.type !== "pointer";
+    if (counted) pending++;
+    move = counted ? undefined : task;
     queue = queue
-      .then(() => apply(value))
+      .then(() => {
+        if (move === task) move = undefined;
+        return apply(task.event);
+      })
       .catch(revoke)
       .finally(() => {
-        pending--;
+        if (counted) pending--;
       });
     return queue;
   }

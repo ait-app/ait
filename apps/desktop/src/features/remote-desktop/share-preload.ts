@@ -65,8 +65,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   const status = document.querySelector<HTMLElement>("#status")!;
   const zh = navigator.language.toLowerCase().startsWith("zh");
   const label = (english: string, chinese: string) => (zh ? chinese : english);
-  const end = () => ipcRenderer.send("desktop-share:stop");
-  stop.onclick = end;
+  // Only the local Stop or Decline button declines; a capture or connection that ends is not a refusal.
+  stop.onclick = () => ipcRenderer.send("desktop-share:stop");
+  const end = () => ipcRenderer.send("desktop-share:ended");
   const details: Details = await ipcRenderer.invoke("desktop-share:details");
   document.documentElement.lang = zh ? "zh-CN" : "en";
   document.title = label("Ait · Remote desktop", "Ait · 远程桌面");
@@ -100,13 +101,16 @@ window.addEventListener("DOMContentLoaded", async () => {
       track.onended = end;
       const pc = new RTCPeerConnection({ iceServers: details.iceServers });
       let input: RTCDataChannel | undefined;
+      let connected = false;
+      // "disconnected" can recover after a network change; ICE reports "failed" when it cannot.
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "connected") {
+          connected = true;
           title.textContent = label("Screen sharing is active", "正在共享屏幕");
           status.textContent = details.control
             ? label("The client can control this screen.", "对方可以操作此屏幕。")
             : label("The client can view this screen.", "对方可以查看此屏幕。");
-        } else if (["disconnected", "closed", "failed"].includes(pc.connectionState)) end();
+        } else if (pc.connectionState === "failed" || pc.connectionState === "closed") end();
       };
       pc.ondatachannel = ({ channel }) => {
         if (input || channel.label !== "input") {
@@ -149,7 +153,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       await gathering;
       await ipcRenderer.invoke("desktop-share:answer", pc.localDescription?.sdp);
       setTimeout(() => {
-        if (pc.connectionState !== "connected") end();
+        if (!connected) end();
       }, 30_000);
     } catch (error) {
       for (const item of stream.getTracks()) item.stop();
@@ -182,15 +186,20 @@ window.addEventListener("DOMContentLoaded", async () => {
   allow.onclick = async (event) => {
     if (!event.isTrusted || allow.hidden) return;
     connecting();
+    let stream: MediaStream;
     try {
       // Request from the local click, while Chromium's user activation is valid.
-      const stream = await navigator.mediaDevices.getDisplayMedia({
+      stream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { max: 30 } },
         audio: false,
       });
-      await connect(stream);
     } catch (error) {
-      failed(error);
+      // The main process decides whether the picker was cancelled or capture was refused.
+      if (error instanceof DOMException && ["NotAllowedError", "AbortError"].includes(error.name))
+        ipcRenderer.send("desktop-share:cancelled");
+      else failed(error);
+      return;
     }
+    await connect(stream);
   };
 });

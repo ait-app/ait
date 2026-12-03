@@ -988,11 +988,20 @@ export class HubLink implements HubAccountConnection {
       return;
     }
     if (header.t === "desktop") {
+      let signal: unknown;
       try {
-        const signal: unknown = JSON.parse(new TextDecoder().decode(payload));
-        for (const listener of this.desktopListeners) listener(signal);
+        signal = JSON.parse(new TextDecoder().decode(payload));
       } catch {
         this.drop(generation, "invalid_desktop");
+        return;
+      }
+      // A failing consumer is not a malformed frame: it must not close the shared account link.
+      for (const listener of this.desktopListeners) {
+        try {
+          listener(signal);
+        } catch (error) {
+          consoleLogger.warn({ error: String(error) }, "desktop signal listener failed");
+        }
       }
       return;
     }
