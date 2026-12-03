@@ -155,7 +155,7 @@ impl Workers for AgentWorkers {
 }
 
 /// Whether an Agent in `status` has no turn running, so an input starts a new one.
-const fn idle(status: AgentRuntimeStatus) -> bool {
+pub(super) const fn idle(status: AgentRuntimeStatus) -> bool {
     match status {
         AgentRuntimeStatus::Idle | AgentRuntimeStatus::Closed | AgentRuntimeStatus::Error => true,
         AgentRuntimeStatus::Initializing | AgentRuntimeStatus::Running => false,

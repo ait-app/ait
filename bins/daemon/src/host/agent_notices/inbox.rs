@@ -320,6 +320,11 @@ impl Inbox {
         }
     }
 
+    /// The waiters the inbox keeps state for.
+    pub(super) fn waiters(&self) -> impl Iterator<Item = &str> {
+        self.waiters.keys().map(String::as_str)
+    }
+
     /// Discards everything about a waiter that is archived or gone.
     pub(super) fn forget(&mut self, waiter: &str) {
         self.waiters.remove(waiter);

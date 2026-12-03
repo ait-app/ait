@@ -431,3 +431,18 @@ fn a_forgotten_waiter_has_nothing_pending() {
     assert!(!is_due(&mut inbox, start + 60 * SECOND));
     assert!(inbox.take(WAITER).is_empty());
 }
+
+#[test]
+fn waiters_names_each_waiter_with_state_until_it_is_forgotten() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, finished("a", 1), start);
+    inbox.observed_permission("reader", "b", "2026-12-04T10:00:00Z");
+
+    let mut waiters: Vec<&str> = inbox.waiters().collect();
+    waiters.sort_unstable();
+    assert_eq!(waiters, ["reader", WAITER]);
+
+    inbox.forget(WAITER);
+    assert_eq!(inbox.waiters().collect::<Vec<_>>(), ["reader"]);
+}
