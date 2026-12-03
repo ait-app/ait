@@ -66,7 +66,9 @@ fn waiters_are_deduplicated_capped_and_removed_when_empty() {
     for index in 1..MAX_WAITERS {
         assert!(add_waiter(&mut labels, &format!("w{index}")));
     }
+    let full = labels.clone();
     assert!(!add_waiter(&mut labels, "overflow"));
+    assert_eq!(labels, full);
     assert_eq!(waiters(&labels).len(), MAX_WAITERS);
     assert!(remove_waiter(&mut labels, "a"));
     assert!(!remove_waiter(&mut labels, "a"));
@@ -80,6 +82,8 @@ fn waiters_are_deduplicated_capped_and_removed_when_empty() {
 fn malformed_waiters_read_as_empty_and_are_replaced() {
     let mut labels = BTreeMap::from([("ait.agent.waiters".to_owned(), "not json".to_owned())]);
     assert!(waiters(&labels).is_empty());
+    assert!(!remove_waiter(&mut labels, "a"));
+    assert_eq!(labels["ait.agent.waiters"], "not json");
     assert!(add_waiter(&mut labels, "a"));
     assert_eq!(waiters(&labels), ["a"]);
 }

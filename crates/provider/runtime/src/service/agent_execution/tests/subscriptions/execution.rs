@@ -11,7 +11,7 @@ impl Drop for ResumeGate {
 }
 
 impl Peer {
-    async fn dispatch(&mut self, id: &str, method: &str, params: Value) {
+    pub(super) async fn dispatch(&mut self, id: &str, method: &str, params: Value) {
         let mut context = Some(Context {
             request: Request {
                 id: id.to_owned(),
@@ -32,7 +32,7 @@ impl Peer {
         assert!(context.is_none());
     }
 
-    async fn response(&mut self, id: &str) -> Value {
+    pub(super) async fn response(&mut self, id: &str) -> Value {
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
                 let queued = self.receiver.recv().await.unwrap();
