@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { screen } from "electron";
 import { sessionBus, Variant } from "@particle/dbus-next";
 import { DesktopBus, type Properties } from "./dbus.js";
 import { evdevKey } from "./keys.js";
@@ -15,6 +16,27 @@ function handleToken() {
   return "ait_" + randomUUID().replaceAll("-", "");
 }
 
+function matchesPosition(info: Properties, area: ScreenArea): boolean {
+  if (info.position !== undefined) {
+    const position = info.position.value;
+    return Array.isArray(position) && position[0] === area.x && position[1] === area.y;
+  }
+  // The portal's position is optional. KDE reports only type and size for an output.
+  // Without a position, only the sole physical display can be identified.
+  if (info.source_type?.value !== monitor) return false;
+  const displays = screen.getAllDisplays();
+  if (displays.length !== 1) return false;
+  const { id, bounds } = displays[0];
+  return (
+    id !== -1 &&
+    id !== -10 &&
+    bounds.x === area.x &&
+    bounds.y === area.y &&
+    bounds.width === area.width &&
+    bounds.height === area.height
+  );
+}
+
 function selectedStream(result: Properties, area: ScreenArea): number {
   const streams = result.streams?.value;
   const granted = result.devices?.value;
@@ -28,7 +50,6 @@ function selectedStream(result: Properties, area: ScreenArea): number {
     throw new Error("Desktop control requires keyboard, pointer and one monitor");
   }
   const [id, info] = streams[0] as [number, Properties];
-  const position = info?.position?.value;
   const size = info?.size?.value;
   // Older portals omit source_type; SelectSources only requested physical monitors.
   if (
@@ -36,12 +57,10 @@ function selectedStream(result: Properties, area: ScreenArea): number {
     id <= 0 ||
     id >= 0xffffffff ||
     (info?.source_type !== undefined && info.source_type.value !== monitor) ||
-    !Array.isArray(position) ||
-    position[0] !== area.x ||
-    position[1] !== area.y ||
     !Array.isArray(size) ||
     size[0] !== area.width ||
-    size[1] !== area.height
+    size[1] !== area.height ||
+    !matchesPosition(info, area)
   ) {
     throw new Error("Portal selection differs from the captured monitor");
   }

@@ -80,12 +80,20 @@ function presentOffer(
     powerMonitor.off("user-did-resign-active", stop);
     screen.off("display-added", stop);
     screen.off("display-removed", stop);
-    screen.off("display-metrics-changed", stop);
+    screen.off("display-metrics-changed", onDisplayMetricsChanged);
     if (!socket.destroyed && !answered) socket.end(JSON.stringify({ type: result }) + "\n");
     else socket.destroy();
     if (!win.isDestroyed()) win.destroy();
     if (released) void released.then(finished, finished);
     else finished();
+  }
+  function onDisplayMetricsChanged(
+    _event: Electron.Event,
+    _display: Electron.Display,
+    changed: string[],
+  ) {
+    // Panels can change the work area without changing the captured screen's coordinate space.
+    if (changed.some((metric) => metric !== "workArea")) stop();
   }
   function permissionFailure() {
     if (stopped) return;
@@ -119,7 +127,7 @@ function presentOffer(
   powerMonitor.once("user-did-resign-active", stop);
   screen.once("display-added", stop);
   screen.once("display-removed", stop);
-  screen.on("display-metrics-changed", stop);
+  screen.on("display-metrics-changed", onDisplayMetricsChanged);
 
   // This session is private to one bundled, script-free top-level approval window.
   // Chromium reports getDisplayMedia as "media" before selecting a display source.

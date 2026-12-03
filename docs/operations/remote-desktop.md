@@ -18,7 +18,9 @@
 
 在 macOS 的系统设置中，给 Ait 授予屏幕录制权限。要接受键鼠控制，还需给 Ait 授予辅助功能权限。首次授权后按系统提示重新启动 Ait。如果重启前已开启无人值守访问，请在本机锁定并解锁屏幕一次，或在 Ait 权限设置中关闭并重新开启该开关。Ait 需要确认当前登录的用户正在使用已解锁的控制台。
 
-Linux 通过系统 D-Bus 监听当前图形登录会话。自动结束共享依赖锁屏程序向 logind 上报状态，GNOME 和 KDE Plasma 都支持。如果使用不向 logind 上报的自定义锁屏程序，请在锁屏前点击「停止共享」。X11 控制需要 XTEST 扩展和 `libxcb-xtest.so.0` 运行库。Wayland 需要 PipeWire 和支持 ScreenCast、RemoteDesktop 的 portal。请求控制时在系统选择器中选择同一块显示器。多屏主机上，如果 Ait 无法确认视频来自哪块屏幕，可以改为「查看屏幕」。
+Linux 通过系统 D-Bus 监听当前图形登录会话。自动结束共享依赖锁屏程序向 logind 上报状态，GNOME 和 KDE Plasma 都支持。如果使用不向 logind 上报的自定义锁屏程序，请在锁屏前点击「停止共享」。X11 控制需要 XTEST 扩展和 `libxcb-xtest.so.0` 运行库。Wayland 需要 PipeWire 和支持 ScreenCast、RemoteDesktop 的 portal。如果系统分别要求选择采集与控制目标，请两次选择同一块显示器。多屏主机上，如果 Ait 无法确认视频来自哪块屏幕，可以改为「查看屏幕」。
+
+在 KDE Plasma Wayland（KWin 6.3.6、KDE portal 6.3.5）上，即使开启 Ait 的无人值守访问，也要有人在被控端的系统窗口选择要共享的显示器。请求控制时，KDE 还会弹出「Remote control requested」，列出屏幕和输入设备，需要点击「Share」。实测在同一次 Ait 运行中连续连接两次，屏幕选择器两次都已勾选「Allow restoring on future sessions」，第二次仍需重新选屏并批准控制。控制授权窗口只提供「Share」和「Cancel」。
 
 ## 公网中继
 

@@ -162,6 +162,7 @@ app.whenReady().then(async () => {
       "decline",
       "pending-lock",
       "view",
+      "display-change",
       "view-input",
       "unattended-view",
       "unattended-control",
@@ -236,6 +237,13 @@ app.whenReady().then(async () => {
       );
       const win = await poll(() => BrowserWindow.getAllWindows().find((w) => w.id !== viewer.id));
       win.webContents.on("console-message", (event) => console.log("Host renderer", event.message));
+      if (mode === "display-change") {
+        const display = screen.getPrimaryDisplay();
+        for (const metrics of [[], ["workArea"]]) {
+          screen.emit("display-metrics-changed", {}, display, metrics);
+          assert.ok(!win.isDestroyed(), "A panel notification must leave the pending offer open");
+        }
+      }
       if (!unattended) {
         const button = mode === "decline" ? "stop" : "allow";
         const point = await poll(() =>
@@ -274,6 +282,13 @@ app.whenReady().then(async () => {
           `pc.setRemoteDescription({type:"answer",sdp:${JSON.stringify(answer.result.answer)}})`,
         );
         await poll(() => run('document.querySelector("video").videoWidth > 0'));
+        if (mode === "display-change") {
+          screen.emit("display-metrics-changed", {}, screen.getPrimaryDisplay(), [
+            "workArea",
+            "scaleFactor",
+          ]);
+          assert.ok(win.isDestroyed(), "A scale change must stop capture immediately");
+        }
         if (unattended) {
           assert.ok(host.isSharing());
           assert.ok(win.isVisible());

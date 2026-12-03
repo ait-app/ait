@@ -3,6 +3,8 @@ import { expect, it, vi } from "vitest";
 import { fakeBus } from "./tests/dbus.js";
 import { openWaylandInput } from "./wayland.js";
 
+const displays = vi.hoisted(() => vi.fn());
+vi.mock("electron", () => ({ screen: { getAllDisplays: displays } }));
 vi.mock("@particle/dbus-next", async (original) => ({
   ...(await original<typeof import("@particle/dbus-next")>()),
   sessionBus: vi.fn(),
@@ -99,6 +101,28 @@ it.each([
   const offer = setup([...streams], devices);
   await expect(offer.input).rejects.toThrow();
   expect(offer.bus.disconnect).toHaveBeenCalledOnce();
+});
+
+it("accepts a monitor without portal position only when it matches the sole physical display", async () => {
+  const single = { id: 4, bounds: area };
+  const output = { source_type: monitor.source_type, size: monitor.size };
+  displays.mockReturnValueOnce([single]);
+  const input = await setup([[42, output]]).input;
+  input.close();
+
+  for (const inventory of [
+    [],
+    [single, { ...single, id: 5 }],
+    [{ ...single, id: -1 }],
+    [{ ...single, bounds: { ...area, x: 0 } }],
+  ]) {
+    displays.mockReturnValueOnce(inventory);
+    await expect(setup([[42, output]]).input).rejects.toThrow(/selection/);
+  }
+  await expect(setup([[42, { size: monitor.size }]]).input).rejects.toThrow(/selection/);
+  await expect(
+    setup([[42, { ...output, size: new Variant("(ii)", [200, 80]) }]]).input,
+  ).rejects.toThrow(/selection/);
 });
 
 it("releases a still-open portal picker when its local offer ends", async () => {

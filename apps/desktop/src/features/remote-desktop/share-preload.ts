@@ -12,7 +12,8 @@ interface Details {
 }
 
 async function captureConfiguredDisplay(sourceId: string) {
-  if (!/^screen:\d+:0$/.test(sourceId)) throw new Error("Invalid screen source");
+  // Chromium appends ":s" to a source selected by a delegated picker such as KDE's portal.
+  if (!/^screen:\d+:0(?::s)?$/.test(sourceId)) throw new Error("Invalid screen source");
   // Electron's DesktopCapturerSource.id can be used as a chromeMediaSourceId.
   // Only the host main process resolves the configured display to a current source.
   const video: MediaTrackConstraints & { mandatory: Record<string, string> } = {
