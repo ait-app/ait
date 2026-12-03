@@ -341,26 +341,23 @@ async fn call(
     let header = auth::single_header(headers, "x-ait-agent-id")
         .map_err(|_| (-32602, "Invalid caller header"))?;
     let caller = claimed(scope.as_ref(), header)?.map(str::to_owned);
-    // Only this Host writes remote parent labels, for calls from sibling Hosts; scoped callers
-    // already may write no `ait.` label. The other label namespace closed to host callers,
-    // `ait.bot.`, is refused in `tools::execute`; this one cannot be, because calls from sibling
-    // Hosts run unscoped through it after their parent labels are written.
-    if scope.is_none()
-        && matches!(tool.name.as_str(), "agent_create" | "agent_update")
-        && let Err(error) = scope::reserved_labels(&arguments, peer::PARENT_LABEL_PREFIX)
-    {
-        return Ok(tool_result(Err(error.into())));
-    }
-    if scope.is_none()
-        && matches!(tool.name.as_str(), "agent_create" | "agent_update")
-        && HOST_RESERVED_LABEL_PREFIXES
+    // Host callers may not write the label namespaces this Host writes itself; scoped callers
+    // already may write no `ait.` label. They are refused here and not in `tools::execute`,
+    // where `ait.bot.` is, because calls from sibling Hosts run unscoped through it after
+    // this Host wrote their remote parent labels.
+    if scope.is_none() && matches!(tool.name.as_str(), "agent_create" | "agent_update") {
+        if let Err(error) = scope::reserved_labels(&arguments, peer::PARENT_LABEL_PREFIX) {
+            return Ok(tool_result(Err(error.into())));
+        }
+        if HOST_RESERVED_LABEL_PREFIXES
             .iter()
             .any(|prefix| scope::reserved_labels(&arguments, prefix).is_err())
-    {
-        return Err((
-            -32602,
-            "Labels starting with ait.agent. or ait.schedule- are written by Ait only",
-        ));
+        {
+            return Err((
+                -32602,
+                "Labels starting with ait.agent. or ait.schedule- are written by Ait only",
+            ));
+        }
     }
     // Only host callers' calls of tools marked for peers are routed, the only schemas that offer
     // `hostId`; naming this Host is the same as naming none.
