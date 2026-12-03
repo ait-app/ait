@@ -282,8 +282,8 @@ impl Notices {
     }
 
     /// Scan the registry: forget waiters that are archived or gone and release their
-    /// registrations, offer archived targets once, and with [`Scan::Full`] requeue the current
-    /// state of settled and approval-waiting targets.
+    /// registrations, offer archived targets once, and with [`Scan::Full`] forget which turns
+    /// were notice turns and requeue the current state of settled and approval-waiting targets.
     async fn scan(&self, scope: Scan) {
         let registry = self.agents.clone();
         let Ok(Ok(records)) = tokio::task::spawn_blocking(move || registry.snapshot()).await else {
@@ -299,6 +299,10 @@ impl Notices {
         let mut offers = Vec::new();
         {
             let mut state = self.lock();
+            if scope == Scan::Full {
+                // A notice turn whose end was in the lost events would judge a later turn.
+                state.notice_turns.clear();
+            }
             let gone: Vec<String> = state
                 .inbox
                 .waiters()

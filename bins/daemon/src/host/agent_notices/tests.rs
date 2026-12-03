@@ -518,6 +518,47 @@ async fn a_terminal_read_drops_the_pending_notice_and_releases_the_waiter() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lag_forgets_notice_turns_whose_end_was_lost() {
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        record(
+            TARGET,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+        record(
+            OTHER,
+            &json!({"lastStatus":"running","labels":waited_by(&[WAITER])}),
+        ),
+    ]);
+    let _observer = harness.start();
+    harness.events.publish_agent_stopped(TARGET, AT);
+    harness.set(TARGET, &json!({"labels":waited_by(&[WAITER])}));
+    assert!(text(&harness.input().await).contains(TARGET));
+    // The notice turn ends unseen, cancelled for newer input, and then the stop feed lags.
+    for _ in 0..80 {
+        harness.events.publish_agent_stopped(CHILD, LATER);
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await; // virtual time
+
+    // The next turn, which the user started, fails: it is not a notice turn.
+    harness.set(
+        WAITER,
+        &json!({"lastStatus":"error","requiresAttention":true,"attentionReason":"error",
+            "attentionTimestamp":LATER}),
+    );
+    harness.attention(WAITER, "error", LATER);
+    harness.events.publish_agent_stopped(OTHER, RESUMED);
+    harness.set(OTHER, &json!({"labels":waited_by(&[WAITER])}));
+
+    let input = harness.input().await;
+    assert!(
+        text(&input).contains(&format!("({OTHER}) was stopped at {RESUMED}")),
+        "{}",
+        text(&input)
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn nothing_is_produced_while_notifications_are_turned_off() {
     let mut harness = Harness::new(&[
         record(WAITER, &json!({})),
