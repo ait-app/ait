@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.5 - 2026-12-04
 
 - View or control another macOS or Linux computer signed in to the same account in Ait Desktop.
   Enable **Settings → About → Experimental features**, then open **Settings → Online Service →
