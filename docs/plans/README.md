@@ -4,6 +4,7 @@
 计划不代表已交付功能，历史测试结果也不代表当前版本已验证。
 
 - [AGY 编排工具、原生子代理与 Orchestrator](agy-orchestration.md)：核对运行版本与真实工具调用，补齐原生执行事实与兼容边界；前端美学、设计和 UI/UX 规范由 agy 设计拍板并验收。
+- [Agent 等待登记与通知](agent-wait-notifications.md)：被调用的 Agent 结束、出错或等待审批时通知调用者，并把 `paseo.` 父子与定时任务标签改名；设计已定，[实施计划](agent-wait-notifications-plan.md)已写，尚未实施。
 
 各行状态的核对日期不同；2026-11-27 只重新核对了“PR #612 未交付的能力”和“审查遗留事项”两行。
 
