@@ -2422,9 +2422,7 @@ describe("Composer surface", () => {
     };
 
     expect(harness.input().placeholder).toBe("run the tests…");
-    expect(screen.getByTestId("composer-prompt-suggestion-hint").textContent).toBe(
-      "Tab to use the suggestion",
-    );
+    expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
     // Shift+Tab still moves focus, and other keys type.
     expect(press("Tab", true)).toEqual({ handled: false, prevented: false });
     expect(press("a")).toEqual({ handled: false, prevented: false });

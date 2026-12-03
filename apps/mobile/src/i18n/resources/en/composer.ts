@@ -7,7 +7,6 @@ export const composer = {
   },
   promptSuggestion: {
     use: "Use suggestion",
-    tabHint: "Tab to use the suggestion",
   },
   input: {
     accessibilityLabel: "Message agent...",

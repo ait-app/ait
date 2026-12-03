@@ -2600,11 +2600,10 @@ function ComposerContentImpl({
             agentId={agentId}
             draftConfig={commandDraftConfig}
           />
-          {promptSuggestion ? (
+          {promptSuggestion && !isDesktopLayout ? (
             <PromptSuggestionHint
               text={textSource}
               suggestion={promptSuggestion}
-              showsKey={isDesktopLayout}
               onAccept={acceptPromptSuggestion}
             />
           ) : null}
