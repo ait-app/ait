@@ -57,6 +57,7 @@ it.each([false, true])(
           return { requestId: "open", sessionId: sessionId!, answer: host.localDescription!.sdp };
         },
         closeDesktopSession: close,
+        onSessionEnded: async () => () => {},
       },
       onStage: () => {},
       onVideo: (stream) => {
@@ -88,35 +89,53 @@ it.each([false, true])(
   15_000,
 );
 
-it("cancels the same pending approval ID before an answer exists", async () => {
-  let resolveAnswer!: (answer: { requestId: string; sessionId: string; answer: string }) => void;
-  let id = "";
-  const close = vi.fn(async (sessionId: string) => ({ requestId: "close", sessionId }));
-  const end = vi.fn();
-  const viewer = openDesktopSession({
-    control: false,
-    iceServers: [],
-    onStage: () => {},
-    onVideo: () => {},
-    onEnd: end,
-    client: {
-      requestDesktopSession: async (_sdp, _control, sessionId) => {
-        id = sessionId!;
-        return new Promise((resolve) => {
-          resolveAnswer = resolve;
-        });
+it.each(["viewer", "host"])(
+  "cancels a pending approval from the %s before an answer exists",
+  async (closer) => {
+    let resolveAnswer!: (answer: { requestId: string; sessionId: string; answer: string }) => void;
+    let id = "";
+    let notify!: (event: { sessionId: string; code?: string }) => void;
+    const unsubscribe = vi.fn();
+    const close = vi.fn(async (sessionId: string) => ({ requestId: "close", sessionId }));
+    const end = vi.fn();
+    const viewer = openDesktopSession({
+      control: false,
+      iceServers: [],
+      onStage: () => {},
+      onVideo: () => {},
+      onEnd: end,
+      client: {
+        requestDesktopSession: async (_sdp, _control, sessionId) => {
+          id = sessionId!;
+          return new Promise((resolve) => {
+            resolveAnswer = resolve;
+          });
+        },
+        closeDesktopSession: close,
+        onSessionEnded: async (handler) => {
+          notify = handler;
+          return unsubscribe;
+        },
       },
-      closeDesktopSession: close,
-    },
-  });
-  try {
-    await vi.waitFor(() => expect(id).toBeTruthy(), { timeout: 5_000 });
-    viewer.close();
-    expect(close).toHaveBeenCalledWith(id);
-    resolveAnswer({ requestId: "open", sessionId: id, answer: "late answer" });
-    await Promise.resolve();
-    expect(end).toHaveBeenCalledOnce();
-  } finally {
-    viewer.close();
-  }
-});
+    });
+    try {
+      await vi.waitFor(() => expect(id).toBeTruthy(), { timeout: 5_000 });
+      notify({ sessionId: "unrelated", code: "closed" });
+      expect(end).not.toHaveBeenCalled();
+      if (closer === "viewer") {
+        viewer.close();
+        expect(close).toHaveBeenCalledWith(id);
+      } else {
+        notify({ sessionId: id, code: "desktop_denied" });
+        expect(close).not.toHaveBeenCalled();
+        expect(end).toHaveBeenCalledWith(new Error("desktop_denied"));
+      }
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      resolveAnswer({ requestId: "open", sessionId: id, answer: "late answer" });
+      await Promise.resolve();
+      expect(end).toHaveBeenCalledOnce();
+    } finally {
+      viewer.close();
+    }
+  },
+);

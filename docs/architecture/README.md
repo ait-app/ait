@@ -205,8 +205,8 @@ Desktop/移动客户端批准 device authorization 后把待领取授权交给 d
 Electron 的 `rust-daemon.ts` 继续只负责本机进程管理。见
 [ADR-211](../decisions/clients/adr-211-sdk-native-daemon-protocol.md)。
 
-远程桌面的 Rust `desktop` 组件在所有者的业务连接与 Electron 的私有 Unix 套接字之间转发信令。
-被控端 Electron 保存本机的无人值守访问设置，默认逐次征求本机批准。Electron 在图形会话中管理屏幕采集与键鼠权限，并在本机停止共享、锁屏或休眠时结束会话。见[连接规格](connection.md#远程桌面)。
+远程桌面由同一账号下的两台 Ait Desktop 通过各自的 Hub 账号连接协商，按在线 Desktop 的节点标识选取目标。被控端 Electron 保存本机的无人值守访问设置，管理图形会话的录屏与键鼠权限，并在本机停止共享、锁屏或休眠时结束会话。见[连接规格](connection.md#远程桌面)。
+
 在线业务只使用 Hub，无传统 Relay/Yamux 回退，见
 [ADR-204](../decisions/clients/adr-204-hub-only-online-business-transport.md)。
 Hub feature 协商与旧版本兼容见

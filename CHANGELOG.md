@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- To view or control your macOS or Linux host, enable **Settings → About → Experimental features**
-  in Ait Desktop or Web, then open **Settings → Hosts → Connections → Remote desktop**.
-  Experimental features are off by default. Someone at the host approves each request. When a direct
-  connection is unavailable, an account center configured for TURN can provide a relay.
+- View or control another macOS or Linux computer signed in to the same account in Ait Desktop.
+  Enable **Settings → About → Experimental features**, then open **Settings → Online Service →
+  Remote desktop**. Each request needs approval on the target computer unless you enable unattended
+  access in its permission settings.
 
 ## 0.3.4 - 2026-12-03
 

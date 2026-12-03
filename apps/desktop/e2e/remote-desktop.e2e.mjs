@@ -1,44 +1,55 @@
-// Launch only on a disposable Xvfb display with a locally owned Xauthority cookie.
-// Ait tests its actual consent window, desktop capture, peer connection and native keyboard and pointer input.
+// Two desktop processes each have a private Xvfb screen; a test logind bus controls locking.
+// The account Hub carries every discovery, offer, answer and stop in both directions.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { DaemonClient } from "@ait/client/internal/daemon-client";
-import { HubLink } from "@ait/client/internal/hub";
+import { createInterface } from "node:readline";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { WebSocket } from "ws";
-import { AccountSessionManager } from "../dist/daemon/account-session.js";
-import { RustDaemonManager } from "../dist/daemon/rust-daemon.js";
-import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, screen } from "electron";
-import { startDesktopHost } from "../dist/features/remote-desktop/host.js";
+import { expect } from "@playwright/test";
+import { _electron as electron } from "playwright";
 
-if (
-  !process.env.AIT_TEST_XVFB_DISPLAY ||
-  process.env.DISPLAY !== process.env.AIT_TEST_XVFB_DISPLAY ||
-  process.platform !== "linux" ||
-  process.env.WAYLAND_DISPLAY
-) {
-  throw new Error("Run this fixture in a dedicated Xvfb session");
+const center = process.env.AIT_TEST_DESKTOP_ACCOUNT_CENTER;
+assert.ok(
+  center && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(center).hostname),
+  "Set AIT_TEST_DESKTOP_ACCOUNT_CENTER to a disposable loopback account center",
+);
+const bus = process.env.AIT_TEST_DESKTOP_BUS;
+assert.ok(
+  bus &&
+    process.env.DBUS_SYSTEM_BUS_ADDRESS === bus &&
+    process.env.DBUS_SESSION_BUS_ADDRESS === bus,
+  "Use remote-desktop-logind.py to supply a private test session",
+);
+assert.ok(
+  process.platform === "linux" &&
+    !process.env.WAYLAND_DISPLAY &&
+    process.env.DISPLAY &&
+    process.env.AIT_TEST_XVFB_DISPLAY === process.env.DISPLAY,
+  "Use a disposable Xvfb session",
+);
+const token = readFileSync(0, "utf8").trim();
+assert.ok(token, "Supply a disposable account access token on stdin");
+const temp = mkdtempSync(path.join(os.tmpdir(), "ait-desktop-e2e-"));
+const tlsOnly = process.env.AIT_TEST_DESKTOP_TURN === "tls";
+const relay = tlsOnly || process.env.AIT_TEST_DESKTOP_TURN === "1";
+const peers = [];
+const evidence = process.env.AIT_TEST_DESKTOP_SCREENSHOTS;
+async function screenshot(page, name) {
+  if (evidence) await page.screenshot({ path: path.join(evidence, name + ".png") });
 }
-const testBus = process.env.AIT_TEST_DESKTOP_BUS;
-if (
-  !testBus ||
-  process.env.DBUS_SYSTEM_BUS_ADDRESS !== testBus ||
-  process.env.DBUS_SESSION_BUS_ADDRESS !== testBus
-) {
-  throw new Error("Launch through remote-desktop-logind.py to use its private test bus");
-}
-function testSession(method, ...args) {
+
+function session(method, ...args) {
   execFileSync(
     "gdbus",
     [
       "call",
       "--address",
-      testBus,
+      bus,
       "--dest",
       "org.freedesktop.login1",
       "--object-path",
@@ -47,383 +58,337 @@ function testSession(method, ...args) {
       `org.ait.TestSession.${method}`,
       ...args,
     ],
-    { timeout: 5_000 },
+    { timeout: 5000 },
   );
 }
-const temp = mkdtempSync(path.join(tmpdir(), "ait-remote-e2e-"));
-const tlsOnly = process.env.AIT_TEST_DESKTOP_TURN === "tls";
-const requireTurn = tlsOnly || process.env.AIT_TEST_DESKTOP_TURN === "1";
-app.setPath("userData", temp);
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-async function poll(f) {
-  for (let i = 0; i < 120; i++) {
-    const result = await f();
-    if (result) return result;
-    await wait(100);
-  }
-  throw new Error("Timed out waiting for desktop");
-}
-const socketName = path.join(temp, "host.sock");
-const binary =
-  process.env.AITD_BIN ??
-  process.env.AIT_SERVER_BIN ??
-  fileURLToPath(new URL("../../../target/debug/daemon", import.meta.url));
-const timeout = setTimeout(() => {
-  console.error("Remote desktop fixture timed out");
-  app.exit(1);
-}, 180_000);
-let host, account, hub, client, revokedClient, hostId, cleanupHost;
-const daemon = new RustDaemonManager({
-  binary,
-  home: path.join(temp, "daemon"),
-  desktopHostSocket: socketName,
-});
-const webSocketFactory = (url, options) =>
-  new WebSocket(url, options?.protocols, { headers: options?.headers, perMessageDeflate: false });
-
-async function enrollTestHost(center) {
-  const origin = new URL(center);
-  assert.ok(
-    ["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname),
-    "Use a disposable loopback account center",
+// xvfb-run owns the second X server and its private cookie for the lifetime of this child.
+async function secondDisplay() {
+  const child = spawn(
+    "xvfb-run",
+    [
+      "-a",
+      "-s",
+      "-screen 0 1280x720x24 -nolisten tcp",
+      process.execPath,
+      "-e",
+      "console.log(JSON.stringify([process.env.DISPLAY, process.env.XAUTHORITY])); process.stdin.resume()",
+    ],
+    { stdio: ["pipe", "pipe", "inherit"] },
   );
-  for (const key of ["AIT_DESKTOP_STUN_URL", "AIT_DESKTOP_TURN_URLS", "AIT_DESKTOP_TURN_SECRET"]) {
-    assert.equal(
-      process.env[key],
-      undefined,
-      "Account discovery must run without local ICE overrides",
-    );
-  }
-  const token = readFileSync(0, "utf8").trim();
-  assert.ok(token, "Supply a disposable account access token on stdin");
-  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  async function post(route, body) {
-    const response = await fetch(center + route, {
-      method: "POST",
-      redirect: "error",
-      headers,
-      body: JSON.stringify(body),
-    });
-    assert.ok(response.ok, `Test account request ${route} failed (${response.status})`);
-    return response.json();
-  }
-  ({ id: hostId } = await post("/v1/hosts", { name: "Ait desktop E2E " + randomUUID() }));
-  cleanupHost = () =>
-    fetch(center + "/v1/hosts/" + hostId, { method: "DELETE", headers, redirect: "error" });
-  const enrollment = await post(`/v1/hosts/${hostId}/enrollment`, {});
-  process.env.AIT_CENTER_URL = center;
-  const login = spawnSync(
-    binary,
-    ["--data-dir", path.join(temp, "daemon"), "login", "--token-stdin", "--name", "Desktop test"],
-    { input: enrollment.token, timeout: 15000 },
-  );
-  assert.equal(login.status, 0, "Test daemon could not enroll the machine");
-  account = new AccountSessionManager({
-    installationId: randomUUID(),
-    appVersion: app.getVersion(),
-    save: async () => {},
-    notify: () => {},
-    closeTransports: () => {},
-  });
-  hub = new HubLink({
-    ticket: () => account.openHubTicket(),
-    webSocketFactory,
-    authentication: "bearer",
-    randomUUID,
-  });
-  account.attachHub(hub);
-  await account.restore({ center, token, name: "Test viewer", expiresAt: Date.now() + 300000 });
-  hub.start();
-}
-
-app.whenReady().then(async () => {
+  const exited = once(child, "exit");
+  const reader = createInterface({ input: child.stdout });
   try {
-    console.log("Starting host on disposable screen", process.env.DISPLAY);
-    const center = process.env.AIT_TEST_DESKTOP_ACCOUNT_CENTER;
-    if (center) await enrollTestHost(center);
-    host = await startDesktopHost(socketName);
-    const { connectAddress, status, error } = await daemon.start();
-    assert.equal(status, "running", error);
-    const url = `ws://${connectAddress}/v1/ws`;
-    const node = hub ? await poll(() => hub.serveFor(hostId)) : null;
-    if (node) console.log("Discovered test desktop on the account Hub");
-    const viewer = new BrowserWindow({
-      width: 370,
-      height: 250,
-      x: 0,
-      y: 0,
-      webPreferences: { backgroundThrottling: false },
-    });
-    await viewer.loadURL(
-      "data:text/html,<video autoplay muted style='width:200px;height:120px'></video><input id='typing'/>",
-    );
-    const run = (code) => viewer.webContents.executeJavaScript(code);
-    for (const mode of [
-      "decline",
-      "pending-lock",
-      "view",
-      "display-change",
-      "view-input",
-      "unattended-view",
-      "unattended-control",
-      "control-lock",
-      "control",
-    ]) {
-      console.log("Negotiating", mode);
-      if (mode === "unattended-view") host.setUnattendedAccess(true);
-      const unattended = mode === "unattended-view" || mode === "unattended-control";
-      client = new DaemonClient({
-        clientId: `remote-desktop-e2e-${mode}`,
-        reconnect: { enabled: false },
-        ...(node
-          ? {
-              url: "ait+desktop://account-relay",
-              transportFactory: () => hub.openSession(node.node_id),
-            }
-          : { url, authHeader: `Bearer ${daemon.authorization(url)}`, webSocketFactory }),
-      });
-      await client.connect();
-      const config = await client.getDesktopConfig();
-      assert.equal(config.available, true);
-      const iceServers = tlsOnly
-        ? config.iceServers
-            .map((server) => ({
-              ...server,
-              urls: [server.urls].flat().filter((url) => url.startsWith("turns:")),
-            }))
-            .filter((server) => server.urls.length > 0)
-        : config.iceServers;
-      if (requireTurn) {
-        assert.ok(
-          iceServers.some(
-            ({ urls, username, credential }) =>
-              urls.some((url) => url.startsWith("turn:") || url.startsWith("turns:")) &&
-              username &&
-              credential,
-          ),
-          "Host must supply temporary TURN credentials",
-        );
-      }
-      const sessionId = randomUUID();
-      const control = ["control", "control-lock", "pending-lock", "unattended-control"].includes(
-        mode,
-      );
-      const offer = await run(`(async () => {
-      window.pc = new RTCPeerConnection(${JSON.stringify({
-        iceServers,
-        iceTransportPolicy: requireTurn ? "relay" : "all",
-      })});
-      pc.addTransceiver("video",{direction:"recvonly"});
-      window.ch=pc.createDataChannel("input");
-      document.querySelector("video").srcObject=null;
-      if (!window.revokedPeer) {
-        document.querySelector("#typing").value="";
-        document.querySelector("#typing").blur();
-      }
-      pc.ontrack=({track})=>document.querySelector("video").srcObject=new MediaStream([track]);
-      await pc.setLocalDescription(await pc.createOffer());
-      await new Promise(resolve=>{if(pc.iceGatheringState==="complete") resolve();
-        else pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete")resolve()};});
-      return pc.localDescription.sdp;
-    })()`);
-      if (requireTurn)
-        assert.ok(
-          /^a=candidate:.* typ relay(?: |$)/m.test(offer),
-          "TURN allocation returned no relay candidates",
-        );
-      const reply = client.requestDesktopSession(offer, control, sessionId).then(
-        (result) => ({ result }),
-        (error) => ({ code: error.code }),
-      );
-      const win = await poll(() => BrowserWindow.getAllWindows().find((w) => w.id !== viewer.id));
-      win.webContents.on("console-message", (event) => console.log("Host renderer", event.message));
-      if (mode === "display-change") {
-        const display = screen.getPrimaryDisplay();
-        for (const metrics of [[], ["workArea"]]) {
-          screen.emit("display-metrics-changed", {}, display, metrics);
-          assert.ok(!win.isDestroyed(), "A panel notification must leave the pending offer open");
-        }
-      }
-      if (!unattended) {
-        const button = mode === "decline" ? "stop" : "allow";
-        const point = await poll(() =>
-          win.webContents
-            .executeJavaScript(`(() => {
-      const b=document.querySelector("#${button}");
-      if(!b || document.querySelector("#allow").hidden) return null;
-      const r=b.getBoundingClientRect();return {x: Math.round(r.x+r.width/2),y: Math.round(r.y+r.height/2)};
-    })()`)
-            .catch(() => null),
-        );
-        assert.equal(await run('ch.readyState === "open"'), false);
-        if (mode === "control") {
-          assert.equal(await run('document.querySelector("#typing").value'), "a");
-        }
-        if (mode === "pending-lock") {
-          testSession("SetLocked", "true");
-        } else {
-          for (const type of ["mouseDown", "mouseUp"])
-            win.webContents.sendInputEvent({ type, button: "left", clickCount: 1, ...point });
-        }
-      }
-      const answer = await reply;
-      if (mode === "decline") {
-        assert.equal(answer.code, "desktop_denied");
-      } else if (mode === "pending-lock") {
-        assert.equal(answer.code, "desktop_unavailable");
-        await poll(() => win.isDestroyed());
-        await assert.rejects(client.requestDesktopSession(offer, control, randomUUID()), {
-          code: "desktop_unavailable",
-        });
-        testSession("SetLocked", "false");
-      } else {
-        assert.equal(answer.result?.sessionId, sessionId, answer.code);
-        await run(
-          `pc.setRemoteDescription({type:"answer",sdp:${JSON.stringify(answer.result.answer)}})`,
-        );
-        await poll(() => run('document.querySelector("video").videoWidth > 0'));
-        if (mode === "display-change") {
-          screen.emit("display-metrics-changed", {}, screen.getPrimaryDisplay(), [
-            "workArea",
-            "scaleFactor",
-          ]);
-          assert.ok(win.isDestroyed(), "A scale change must stop capture immediately");
-        }
-        if (unattended) {
-          assert.ok(host.isSharing());
-          assert.ok(win.isVisible());
-          assert.ok(
-            await win.webContents.executeJavaScript(`document.querySelector("#allow").hidden
-            && !document.querySelector("#stop").hidden && !document.querySelector("#disable-unattended").hidden`),
-          );
-        }
-        if (requireTurn) {
-          const pair = await poll(() =>
-            run(`(async () => {
-            const stats = await pc.getStats();
-            const transport = [...stats.values()].find(s => s.type === "transport" && s.selectedCandidatePairId);
-            const pair = transport && stats.get(transport.selectedCandidatePairId);
-            return pair && {
-              viewer: stats.get(pair.localCandidateId)?.candidateType,
-              relayProtocol: stats.get(pair.localCandidateId)?.relayProtocol,
-              host: stats.get(pair.remoteCandidateId)?.candidateType,
-            };
-          })()`),
-          );
-          assert.equal(pair.viewer, "relay", "Viewer media must traverse the TURN server");
-          if (tlsOnly) assert.equal(pair.relayProtocol, "tls");
-          console.log("Selected ICE candidates", pair);
-        }
-        if (mode === "view-input") {
-          viewer.setAlwaysOnTop(true);
-          viewer.focus();
-          await run('document.querySelector("#typing").focus()');
-          assert.equal(
-            await run('document.hasFocus() && document.activeElement.id === "typing"'),
-            true,
-          );
-          let forwarded = 0;
-          win.webContents.ipc.on("desktop-share:input", () => forwarded++);
-          const stopped = once(win.webContents.ipc, "desktop-share:stop");
-          await run(`(async () => {
-            if (ch.readyState !== "open")
-              await new Promise(resolve => ch.addEventListener("open", resolve, {once:true}));
-            for (const down of [true, false]) ch.send(JSON.stringify({type:"key",code:"KeyV",down}));
-            ch.close();
-          })()`);
-          // The host handles the ordered channel's queued messages before its close event.
-          await stopped;
-          assert.equal(forwarded, 0, "View-only input reached the host's native input handler");
-          assert.equal(await run('document.querySelector("#typing").value'), "");
-        }
-        if (mode === "unattended-view") {
-          testSession("SetLocked", "true");
-          await poll(() => win.isDestroyed());
-          await assert.rejects(client.requestDesktopSession(offer, false, randomUUID()), {
-            code: "desktop_unavailable",
-          });
-          testSession("SetLocked", "false");
-        }
-        if (control) {
-          await poll(() => run('ch.readyState === "open"'));
-          // Send a click and a physical key through WebRTC into a real textbox.
-          viewer.setAlwaysOnTop(true);
-          viewer.focus();
-          const offset = await run(
-            '(() => {const r=document.querySelector("#typing").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()',
-          );
-          const windowBounds = viewer.getContentBounds();
-          const display = screen.getPrimaryDisplay().bounds;
-          const pointer = {
-            type: "pointer",
-            x: (windowBounds.x + offset.x - display.x) / (display.width - 1),
-            y: (windowBounds.y + offset.y - display.y) / (display.height - 1),
-          };
-          for (const value of [
-            pointer,
-            { type: "button", button: 0, down: true },
-            { type: "button", button: 0, down: false },
-          ]) {
-            await run(`ch.send(${JSON.stringify(JSON.stringify(value))})`);
-          }
-          await poll(() => run('document.activeElement?.id === "typing"'));
-          const key = mode === "control" ? "KeyC" : "KeyA";
-          await run(
-            `for (const down of [true, false]) ch.send(JSON.stringify({type:"key",code:"${key}",down}));`,
-          );
-          const expected = mode === "control" ? "ac" : "a";
-          await poll(() => run(`document.querySelector("#typing").value === "${expected}"`));
-          if (mode === "unattended-control") {
-            host.setUnattendedAccess(false);
-            assert.ok(win.isDestroyed(), "Turning the setting off must end capture immediately");
-            // The native input backend releases held keys before the next offer may start.
-            await poll(() => !host.isSharing());
-          }
-          if (mode === "control-lock") {
-            testSession("SetLocked", "true");
-            await poll(() => win.isDestroyed());
-            testSession("SetLocked", "false");
-            // Retain the old peer and authenticated transport through the next approval.
-            // Chromium may still accept sends while its remote ICE transport times out.
-            await run(`window.revokedPeer=pc;
-              if (ch.readyState === "open") for (const down of [true,false])
-                ch.send(JSON.stringify({type:"key",code:"KeyZ",down}));`);
-            revokedClient = client;
-            client = undefined;
-            console.log("PASS", mode);
-            continue;
-          }
-        }
-      }
-      if (mode === "view")
-        assert.equal((await client.closeDesktopSession(sessionId)).sessionId, sessionId);
-      await client.close();
-      await poll(() => win.isDestroyed());
-      await run("pc.close()");
-      console.log("PASS", mode);
-      if (mode === "control") {
-        host.setUnattendedAccess(true);
-        testSession("RemoveLogind");
-        await assert.rejects(revokedClient.requestDesktopSession(offer, true, randomUUID()), {
-          code: "desktop_unavailable",
-        });
-        console.log("PASS missing lock monitor");
-      }
-    }
+    const line = await Promise.race([
+      once(reader, "line").then(([line]) => line),
+      exited.then(() => {
+        throw new Error("Second Xvfb exited before it was ready");
+      }),
+    ]);
+    const [DISPLAY, XAUTHORITY] = JSON.parse(line);
+    assert.notEqual(DISPLAY, process.env.DISPLAY);
+    assert.ok(XAUTHORITY);
+    return {
+      env: { DISPLAY, XAUTHORITY },
+      close: async () => {
+        child.stdin.end();
+        await exited;
+      },
+    };
   } catch (error) {
-    console.error(error);
-    process.exitCode = 1;
+    child.stdin.end();
+    throw error;
   } finally {
-    clearTimeout(timeout);
-    host?.close();
-    await client?.close();
-    await revokedClient?.close();
-    hub?.stop();
-    await account?.shutdown();
-    await cleanupHost?.();
-    await daemon.stop();
-    for (const win of BrowserWindow.getAllWindows()) win.destroy();
-    rmSync(temp, { recursive: true, force: true });
-    app.exit(process.exitCode ?? 0);
+    reader.close();
   }
-});
+}
+async function launch(label, display = {}) {
+  const env = { ...process.env, ...display, AIT_TEST_DESKTOP_LABEL: label };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const app = await electron.launch({
+    executablePath: createRequire(import.meta.url)("electron"),
+    args: [
+      "--ozone-platform=x11",
+      "--disable-gpu",
+      `--user-data-dir=${path.join(temp, label)}`,
+      fileURLToPath(new URL("./remote-desktop-peer.mjs", import.meta.url)),
+    ],
+    env,
+    chromiumSandbox: false,
+    timeout: 20000,
+  });
+  peers.push(app);
+  const page = await app.firstWindow();
+  await page.waitForSelector("#typing");
+  await expect.poll(() => app.evaluate(() => Boolean(globalThis.testDesktop))).toBe(true);
+  await app.evaluate((_, auth) => globalThis.testDesktop.signIn(auth.center, auth.token), {
+    center,
+    token,
+  });
+  return { app, page, label };
+}
+const invoke = ({ app }, command, args = {}) =>
+  app.evaluate((_, call) => globalThis.testDesktop.invoke(call.command, call.args), {
+    command,
+    args,
+  });
+async function target(peer) {
+  const list = () => invoke(peer, "account_desktop_list");
+  await expect.poll(async () => (await list()).devices.length, { timeout: 15000 }).toBe(1);
+  const [device] = (await list()).devices;
+  assert.ok(device.nodeId && device.displayName);
+  const { iceServers } = await invoke(peer, "account_desktop_ice", { nodeId: device.nodeId });
+  return { nodeId: device.nodeId, iceServers };
+}
+async function createOffer({ page }, iceServers) {
+  return page.evaluate(
+    async ({ iceServers, relay }) => {
+      const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: relay ? "relay" : "all" });
+      globalThis.peer = pc;
+      globalThis.channel = pc.createDataChannel("input");
+      pc.addTransceiver("video", { direction: "recvonly" });
+      const video = document.querySelector("video");
+      video.srcObject = null;
+      pc.ontrack = ({ track }) => {
+        video.srcObject = new MediaStream([track]);
+      };
+      await pc.setLocalDescription(await pc.createOffer());
+      if (pc.iceGatheringState !== "complete")
+        await new Promise((resolve) => {
+          pc.addEventListener("icegatheringstatechange", () => {
+            if (pc.iceGatheringState === "complete") resolve();
+          });
+        });
+      return pc.localDescription.sdp;
+    },
+    { iceServers, relay },
+  );
+}
+async function sendKeys(viewer, code) {
+  await viewer.page.evaluate((code) => {
+    for (const down of [true, false])
+      globalThis.channel.send(JSON.stringify({ type: "key", code, down }));
+  }, code);
+}
+async function inputTarget(host) {
+  const origin = await host.app.evaluate(({ screen }) => {
+    const { window } = globalThis.testDesktop;
+    window.setAlwaysOnTop(true, "screen-saver");
+    window.focus();
+    const bounds = window.getContentBounds();
+    return { x: bounds.x, y: bounds.y, display: screen.getPrimaryDisplay().bounds };
+  });
+  const point = await host.page.locator("#typing").boundingBox();
+  return {
+    type: "pointer",
+    x: (origin.x + point.x + point.width / 2 - origin.display.x) / (origin.display.width - 1),
+    y: (origin.y + point.y + point.height / 2 - origin.display.y) / (origin.display.height - 1),
+  };
+}
+async function typeOnHost(viewer, host) {
+  const pointer = await inputTarget(host);
+  await host.page.locator("#typing").evaluate((field) => {
+    field.value = "";
+    field.blur();
+  });
+  await viewer.page.evaluate((pointer) => {
+    for (const item of [
+      pointer,
+      { type: "button", button: 0, down: true },
+      { type: "button", button: 0, down: false },
+    ])
+      globalThis.channel.send(JSON.stringify(item));
+  }, pointer);
+  await expect(host.page.locator("#typing")).toBeFocused();
+  await sendKeys(viewer, "KeyA");
+  await expect(host.page.locator("#typing")).toHaveValue("a");
+}
+async function metrics(host, changed) {
+  return host.app.evaluate(({ screen }, changed) => {
+    screen.emit("display-metrics-changed", {}, screen.getPrimaryDisplay(), changed);
+  }, changed);
+}
+async function unattended(host, enabled) {
+  return host.app.evaluate(
+    (_, enabled) => globalThis.testDesktop.host.setUnattendedAccess(enabled),
+    enabled,
+  );
+}
+async function run(viewer, host, target, mode) {
+  const control = [
+    "control",
+    "control-lock",
+    "unattended-control",
+    "pending-lock",
+    "locked",
+  ].includes(mode);
+  const automatic = mode.startsWith("unattended");
+  if (automatic) await unattended(host, true);
+  const { nodeId } = target;
+  const iceServers = tlsOnly
+    ? target.iceServers
+        .map((server) => ({
+          ...server,
+          urls: [server.urls].flat().filter((url) => url.startsWith("turns:")),
+        }))
+        .filter((server) => server.urls.length)
+    : target.iceServers;
+  if (relay)
+    assert.ok(
+      iceServers.some(
+        (server) =>
+          server.username &&
+          server.credential &&
+          [server.urls].flat().some((url) => /^turns?:/.test(url)),
+      ),
+      "Account center did not issue TURN credentials",
+    );
+  const offer = await createOffer(viewer, iceServers);
+  if (relay)
+    assert.ok(
+      /^a=candidate:.* typ relay(?: |$)/m.test(offer),
+      "Viewer ICE gathering returned no relay candidates",
+    );
+  const sessionId = randomUUID();
+  const request = (id) =>
+    invoke(viewer, "account_desktop_offer", { nodeId, sessionId: id, offer, control });
+  const incoming = mode === "locked" ? null : host.app.waitForEvent("window", { timeout: 20000 });
+  const response = request(sessionId).then(
+    (result) => ({ result }),
+    (error) => ({ error: error.message }),
+  );
+  if (mode === "locked") {
+    assert.match((await response).error ?? "", /desktop_unavailable/);
+    await viewer.page.evaluate(() => globalThis.peer.close());
+    return;
+  }
+  const consent = await Promise.race([
+    incoming,
+    response.then(async (result) => {
+      if (result.error)
+        throw new Error("Host could not receive " + mode + " request: " + result.error);
+      return incoming;
+    }),
+  ]);
+  const closed = consent.waitForEvent("close", { timeout: 30000 });
+  if (!automatic) {
+    await expect(consent.locator("#allow")).toBeVisible();
+    await expect(consent.locator("#code")).toContainText(sessionId.slice(0, 8));
+    assert.notEqual(await viewer.page.evaluate(() => globalThis.channel.readyState), "open");
+    if (mode === "display-change") {
+      await metrics(host, []);
+      await metrics(host, ["workArea"]);
+      await expect(consent.locator("#allow")).toBeVisible();
+    }
+    if (mode === "control")
+      await screenshot(consent, viewer.label + "-to-" + host.label + "-approval");
+    if (mode === "pending-lock") session("SetLocked", "true");
+    else await consent.locator(mode === "decline" ? "#stop" : "#allow").click();
+  }
+  const answer = await response;
+  if (mode === "decline" || mode === "pending-lock") {
+    assert.match(answer.error ?? "", mode === "decline" ? /desktop_denied/ : /desktop_unavailable/);
+  } else {
+    assert.ok(answer.result, answer.error);
+    assert.equal(answer.result.sessionId, sessionId);
+    await viewer.page.evaluate(
+      (sdp) => globalThis.peer.setRemoteDescription({ type: "answer", sdp }),
+      answer.result.answer,
+    );
+    await viewer.page.waitForFunction(
+      () =>
+        document.querySelector("video").videoWidth > 0 && globalThis.channel.readyState === "open",
+    );
+    const pair = await viewer.page.evaluate(async () => {
+      const stats = await globalThis.peer.getStats();
+      const transport = [...stats.values()].find(
+        (s) => s.type === "transport" && s.selectedCandidatePairId,
+      );
+      const selected = stats.get(transport.selectedCandidatePairId);
+      const local = stats.get(selected.localCandidateId);
+      const remote = stats.get(selected.remoteCandidateId);
+      const video = document.querySelector("video");
+      return {
+        local: local.candidateType,
+        remote: remote.candidateType,
+        protocol: local.relayProtocol,
+        width: video.videoWidth,
+        height: video.videoHeight,
+      };
+    });
+    if (relay) assert.equal(pair.local, "relay");
+    if (tlsOnly) assert.equal(pair.protocol, "tls");
+    if (mode === "control") console.log(viewer.label, "→", host.label, pair);
+    if (automatic) {
+      await expect(consent.locator("#allow")).toBeHidden();
+      await expect(consent.locator("#stop")).toBeVisible();
+      await expect(consent.locator("#disable-unattended")).toBeVisible();
+    }
+    if (control) {
+      await typeOnHost(viewer, host);
+      if (mode === "control")
+        await screenshot(viewer.page, viewer.label + "-to-" + host.label + "-video");
+    }
+    if (mode === "display-change") await metrics(host, ["scaleFactor"]);
+    else if (mode === "view-input") {
+      await inputTarget(host);
+      await host.page.locator("#typing").fill("");
+      await sendKeys(viewer, "KeyV");
+      // An ordered channel delivers queued inputs before it closes.
+      await viewer.page.evaluate(() => globalThis.channel.close());
+      await closed;
+      await expect(host.page.locator("#typing")).toHaveValue("");
+    } else if (mode === "control-lock" || mode === "unattended-view") session("SetLocked", "true");
+    else if (mode === "unattended-control") await unattended(host, false);
+    else await invoke(viewer, "account_desktop_close", { sessionId });
+  }
+  await closed;
+  if (["pending-lock", "control-lock", "unattended-view"].includes(mode)) {
+    await assert.rejects(request(randomUUID()), /desktop_unavailable/);
+    if (mode === "control-lock") {
+      await viewer.page.evaluate(() => {
+        if (globalThis.channel.readyState === "open") {
+          for (const down of [true, false])
+            globalThis.channel.send(JSON.stringify({ type: "key", code: "KeyZ", down }));
+        }
+      });
+      await expect(host.page.locator("#typing")).toHaveValue("a");
+    }
+    session("SetLocked", "false");
+  }
+  if (automatic) await unattended(host, false);
+  await viewer.page.evaluate(() => globalThis.peer.close());
+  console.log("PASS", viewer.label, "→", host.label, mode);
+}
+const extraDisplay = await secondDisplay();
+try {
+  const first = await launch("A");
+  const second = await launch("B", extraDisplay.env);
+  const targetB = await target(first),
+    targetA = await target(second);
+  assert.notEqual(targetA.nodeId, targetB.nodeId);
+  console.log("PASS both account Desktops discovered each other");
+  for (const mode of [
+    "decline",
+    "pending-lock",
+    "view",
+    "display-change",
+    "view-input",
+    "unattended-view",
+    "unattended-control",
+    "control-lock",
+    "control",
+  ])
+    await run(first, second, targetB, mode);
+  await run(second, first, targetA, "control");
+  await unattended(second, true);
+  session("RemoveLogind");
+  await run(first, second, targetB, "locked");
+  console.log("PASS missing lock monitor");
+} finally {
+  for (const peer of peers.reverse()) {
+    await peer.evaluate(() => globalThis.testDesktop?.stop()).catch(() => undefined);
+    await peer.close();
+  }
+  await extraDisplay.close();
+  rmSync(temp, { recursive: true, force: true });
+}

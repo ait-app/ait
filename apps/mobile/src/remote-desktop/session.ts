@@ -1,4 +1,4 @@
-import type { DaemonClient } from "@ait/client/internal/daemon-client";
+import type { AccountDesktopClient } from "./account";
 
 export type DesktopInput =
   | { type: "pointer"; x: number; y: number }
@@ -9,14 +9,14 @@ export type DesktopInput =
 
 export type DesktopStage = "gathering" | "approval" | "connecting" | "connected";
 
-type DesktopClient = Pick<DaemonClient, "requestDesktopSession" | "closeDesktopSession">;
+type DesktopClient = Omit<AccountDesktopClient, "getDesktopConfig">;
 
 export interface DesktopViewerProps {
-  serverId: string;
-  client: DesktopClient & Pick<DaemonClient, "getDesktopConfig">;
+  nodeId: string;
+  client: AccountDesktopClient;
 }
 
-// The daemon exchanges complete SDP over a correlated RPC. Finish with the available
+// The account Hub exchanges complete SDP. Finish with the available
 // candidates after the deadline if an ICE server is slow to respond.
 function gatherIce(peer: RTCPeerConnection, signal: AbortSignal): Promise<void> {
   if (signal.aborted || peer.iceGatheringState === "complete") return Promise.resolve();
@@ -50,13 +50,11 @@ export function openDesktopSession(options: {
   let sessionId: string | undefined;
   let connectionTimer: ReturnType<typeof setTimeout> | undefined;
   let channel: RTCDataChannel | undefined;
-  function releaseSession(id: string) {
-    // The daemon also releases the session on loss of its owning RPC connection.
-    void client.closeDesktopSession(id).catch(() => {});
-  }
-  function end(reason?: Error) {
+  let unsubscribe: (() => void) | undefined;
+  function end(reason?: Error, notifyHost = true) {
     if (abort.signal.aborted) return;
     abort.abort();
+    unsubscribe?.();
     clearTimeout(connectionTimer);
     if (channel?.readyState === "open" && control) {
       try {
@@ -66,7 +64,7 @@ export function openDesktopSession(options: {
       }
     }
     peer.close();
-    if (sessionId) releaseSession(sessionId);
+    if (sessionId && notifyHost) void client.closeDesktopSession(sessionId).catch(() => {});
     onEnd(reason);
   }
   peer.onconnectionstatechange = () => {
@@ -97,6 +95,15 @@ export function openDesktopSession(options: {
     if (abort.signal.aborted) return;
     const sdp = peer.localDescription?.sdp;
     if (!sdp || !/^a=candidate:/m.test(sdp)) throw new Error("desktopNoNetwork");
+    const remove = await client.onSessionEnded((event) => {
+      if (sessionId && event.sessionId === sessionId)
+        end(event.code ? new Error(event.code) : undefined, false);
+    });
+    if (abort.signal.aborted) {
+      remove();
+      return;
+    }
+    unsubscribe = remove;
     sessionId = crypto.randomUUID();
     onStage("approval", sessionId.slice(0, 8));
     const result = await client.requestDesktopSession(sdp, control, sessionId);

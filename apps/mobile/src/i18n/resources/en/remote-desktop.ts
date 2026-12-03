@@ -3,18 +3,18 @@ export const remoteDesktop = {
     "Disconnect the current remote desktop session, then enable unattended access on this computer.",
   unattendedAccess: "Allow unattended access",
   unattendedAccessHint:
-    "Authenticated owners can view and control this computer without approval for each connection. The operating system may still ask for screen or input permissions.",
+    "Other desktops signed in to this Ait account can view and control this computer without approval for each connection. The operating system may still ask for screen or input permissions.",
   disabled: "Enable Experimental features in Settings → About to use remote desktop.",
-  restricted: "Remote desktop is available to the owner of this host.",
+  restricted: "Sign in to the same account in Ait Desktop on both computers.",
   declined: "The host declined the request.",
   timeout: "The host is unavailable or approval timed out.",
   busy: "The host is busy. Try again after the current session ends.",
   title: "Remote desktop",
+  noDevices:
+    "No other desktops are online. Open Ait Desktop on the other computer and sign in to this account.",
   open: "Open desktop",
-  offline: "Host is offline.",
-  unsupported: "Start an updated Ait Desktop in a signed-in graphical session on this host.",
   consent: "Host settings determine whether approval is needed.",
-  browser: "Open this host in Ait Desktop or a WebRTC-enabled browser.",
+  desktopRequired: "Remote desktop requires Ait Desktop.",
   unavailable: "Desktop sharing is unavailable in this host session.",
   loading: "Checking desktop availability…",
   gathering: "Preparing the connection…",
@@ -28,5 +28,5 @@ export const remoteDesktop = {
   keys: "Click the screen to send keyboard input. Press Shift + Esc to release the keyboard.",
   lost: "The host connection ended.",
   network:
-    "Could not reach the desktop. Check network connectivity and the host’s TURN configuration.",
+    "Could not connect to the desktop. Check the network on both computers and the online service’s TURN configuration.",
 } as const;

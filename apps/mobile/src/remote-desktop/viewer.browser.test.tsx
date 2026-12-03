@@ -6,24 +6,27 @@ import { expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
 import { DesktopEntry } from "./entry";
 import { DesktopScreen } from "./screen";
-import type { DesktopViewerProps } from "./session";
-
 const state = vi.hoisted(() => ({
   push: vi.fn(),
-  connected: true,
-  supported: true,
   experimentalFeatures: false,
-  client: null as DesktopViewerProps["client"] | null,
+  electron: false,
+  account: { status: "online", center: "center", accountId: "same-account" },
+  invoke: vi.fn(),
+  listen: vi.fn(),
 }));
+vi.mock("expo-router", () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock("@/hooks/use-settings", () => ({ useAppSettings: () => ({ settings: state }) }));
-vi.mock("@/runtime/host-runtime", () => ({
-  useHosts: () => [{ serverId: "host", label: "Workstation" }],
-  useHostRuntimeIsConnected: () => state.connected,
-  useHostRuntimeClient: () => state.client,
-  isSharedResourceHost: () => false,
+vi.mock("@/constants/platform", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  getIsElectron: () => state.electron,
 }));
+vi.mock("@/runtime/account-state", () => ({
+  useAccountState: (select?: (account: typeof state.account) => unknown) =>
+    select ? select(state.account) : state.account,
+}));
+vi.mock("@/desktop/electron/invoke", () => ({ invokeDesktopCommand: state.invoke }));
+vi.mock("@/desktop/electron/events", () => ({ listenToDesktopEvent: state.listen }));
 vi.mock("@/components/headers/menu-header", () => ({ MenuHeader: () => null }));
-vi.mock("@/runtime/host-features", () => ({ useHostFeature: () => state.supported }));
 vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => false }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: () => null,
@@ -34,36 +37,97 @@ vi.mock("@/components/ui/dropdown-trigger", () => ({ DropdownTrigger: () => null
 vi.mock("@/components/ui/form-field", () => ({ FormTextInput: () => null }));
 vi.mock("@/components/ui/switch", () => ({ Switch: () => null }));
 
-it("opens the selected host by stable ID and explains offline or incompatible hosts", async () => {
+it("discovers other account desktops only in signed-in Electron and refreshes their presence", async () => {
   vi.stubGlobal("React", React);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const show = (label: string) => {
+  const query = new QueryClient();
+  state.invoke
+    .mockReset()
+    .mockResolvedValueOnce({ devices: [{ nodeId: "desk/a", displayName: "Studio" }] })
+    .mockResolvedValue({ devices: [] });
+  const render = () =>
     flushSync(() =>
-      root.render(<DesktopEntry host={{ serverId: "work/alpha", label }} onOpen={state.push} />),
+      root.render(
+        <QueryClientProvider client={query}>
+          <DesktopEntry />
+        </QueryClientProvider>,
+      ),
     );
-    return container.querySelector<HTMLElement>('[data-testid="open-host-desktop"]')!;
-  };
   try {
     await i18n.changeLanguage("en");
-    state.experimentalFeatures = false;
-    expect(show("Workstation")).toBeNull();
     state.experimentalFeatures = true;
-    state.connected = false;
-    show("Workstation").click();
-    expect(container.textContent).toContain("Host is offline");
-    state.connected = true;
-    state.supported = false;
-    show("Workstation").click();
-    expect(container.textContent).toContain("Start an updated Ait Desktop");
-    expect(state.push).not.toHaveBeenCalled();
-    state.supported = true;
-    show("Renamed computer").click();
-    expect(container.textContent).toContain("Renamed computer");
-    expect(state.push).toHaveBeenCalledWith("/h/work%2Falpha/desktop");
+    state.electron = false;
+    state.account.status = "online";
+    render();
+    expect(container.textContent).toBe("");
+    state.electron = true;
+    state.account.status = "logged_out";
+    render();
+    expect(container.textContent).toBe("");
+    state.experimentalFeatures = false;
+    state.account.status = "online";
+    render();
+    expect(state.invoke).not.toHaveBeenCalled();
+    state.experimentalFeatures = true;
+    render();
+    await vi.waitFor(() => expect(container.textContent).toContain("Studio"));
+    expect(state.invoke).toHaveBeenCalledWith("account_desktop_list");
+    const button = (label: string) =>
+      Array.from(container.querySelectorAll<HTMLElement>('[role="button"],button')).find(
+        (b) => b.textContent === label,
+      )!;
+    button("Open desktop").click();
+    expect(state.push).toHaveBeenCalledWith("/desktop/desk%2Fa");
+    button("Refresh").click();
+    await vi.waitFor(() => expect(container.textContent).toContain("No other desktops"));
+    expect(container.textContent).not.toContain("Studio");
   } finally {
     root.unmount();
+    query.clear();
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+it("rejects direct routes outside signed-in Desktop and requires an online device from that account", async () => {
+  vi.stubGlobal("React", React);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const query = new QueryClient();
+  const render = () =>
+    flushSync(() =>
+      root.render(
+        <QueryClientProvider client={query}>
+          <DesktopScreen nodeId="daemon-or-other-account" />
+        </QueryClientProvider>,
+      ),
+    );
+  state.invoke
+    .mockReset()
+    .mockResolvedValue({ devices: [{ nodeId: "actual-desktop", displayName: "Studio" }] });
+  try {
+    await i18n.changeLanguage("en");
+    state.experimentalFeatures = true;
+    state.electron = false;
+    state.account.status = "online";
+    render();
+    expect(container.textContent).toContain(i18n.t("remoteDesktop.desktopRequired"));
+    state.electron = true;
+    state.account.status = "logged_out";
+    render();
+    expect(container.textContent).toContain(i18n.t("remoteDesktop.restricted"));
+    expect(state.invoke).not.toHaveBeenCalled();
+    state.account.status = "online";
+    render();
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(i18n.t("remoteDesktop.unavailable")),
+    );
+    expect(state.invoke.mock.calls).toEqual([["account_desktop_list"]]);
+  } finally {
+    root.unmount();
+    query.clear();
     container.remove();
     vi.unstubAllGlobals();
   }
@@ -77,7 +141,7 @@ it.each(["credentials", "approval", "declined"] as const)(
     document.body.append(node);
     const root = createRoot(node);
     const query = new QueryClient();
-    const config = { requestId: "config", available: true, control: false, iceServers: [] };
+    const config = { iceServers: [] };
     let finish!: (result: typeof config) => void;
     const client = {
       getDesktopConfig: vi
@@ -95,18 +159,38 @@ it.each(["credentials", "approval", "declined"] as const)(
     };
     if (phase === "declined") {
       client.requestDesktopSession.mockRejectedValue(
-        Object.assign(new Error("host denied"), { code: "desktop_denied" }),
+        new Error("Error invoking remote method 'ait:invoke': Error: desktop_denied"),
       );
     }
     let mounted = true;
     try {
       await i18n.changeLanguage("en");
-      state.client = client;
+      state.electron = true;
+      state.account.status = "online";
+      state.listen.mockReset().mockResolvedValue(() => {});
+      state.invoke
+        .mockReset()
+        .mockImplementation((command: string, args?: Record<string, string>) => {
+          switch (command) {
+            case "account_desktop_list":
+              return Promise.resolve({ devices: [{ nodeId: "host", displayName: "Studio" }] });
+            case "account_desktop_ice":
+              expect(args).toEqual({ nodeId: "host" });
+              return client.getDesktopConfig();
+            case "account_desktop_close":
+              return client.closeDesktopSession(args!.sessionId);
+            case "account_desktop_offer":
+              expect(args?.nodeId).toBe("host");
+              return client.requestDesktopSession(args!.offer, args!.control, args!.sessionId);
+            default:
+              throw Error("Unexpected IPC");
+          }
+        });
       const renderScreen = () =>
         flushSync(() =>
           root.render(
             <QueryClientProvider client={query}>
-              <DesktopScreen serverId="host" />
+              <DesktopScreen nodeId="host" />
             </QueryClientProvider>,
           ),
         );
@@ -117,7 +201,6 @@ it.each(["credentials", "approval", "declined"] as const)(
       state.experimentalFeatures = true;
       renderScreen();
       await vi.waitFor(() => expect(node.textContent).toContain(i18n.t("remoteDesktop.consent")));
-      expect(node.textContent).not.toContain("Request control");
       const watch = Array.from(node.querySelectorAll<HTMLElement>('[role="button"],button')).find(
         (button) => button.textContent === "View screen",
       );
@@ -140,10 +223,10 @@ it.each(["credentials", "approval", "declined"] as const)(
             i18n.t("remoteDesktop.approval", { code: id.slice(0, 8) }),
           ),
         );
-        state.experimentalFeatures = false;
+        state.account.status = "logged_out";
         renderScreen();
         expect(client.closeDesktopSession).toHaveBeenCalledWith(id);
-        expect(node.textContent).toContain(i18n.t("remoteDesktop.disabled"));
+        expect(node.textContent).toContain(i18n.t("remoteDesktop.restricted"));
         return;
       }
       const cache = query.getQueryCache();

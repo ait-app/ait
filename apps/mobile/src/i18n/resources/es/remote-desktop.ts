@@ -3,20 +3,19 @@ export const remoteDesktop = {
     "Desconecta la sesión de escritorio remoto actual y activa el acceso desatendido desde este equipo.",
   unattendedAccess: "Permitir el acceso desatendido",
   unattendedAccessHint:
-    "Los propietarios autenticados pueden ver y controlar este equipo sin aprobación en cada conexión. El sistema operativo puede seguir solicitando permisos de captura de pantalla o de entrada.",
+    "Otros equipos conectados a esta cuenta de Ait pueden ver y controlar este equipo sin aprobación para cada conexión. El sistema operativo aún puede pedir permisos de pantalla o entrada.",
   disabled:
     "Activa las funciones experimentales en Ajustes → Acerca de para usar el escritorio remoto.",
-  restricted: "Solo el propietario de este equipo puede usar el escritorio remoto.",
+  restricted: "Inicia sesión con la misma cuenta en Ait Desktop en ambos equipos.",
   declined: "El host rechazó la solicitud.",
   timeout: "El host no está disponible o se agotó el tiempo de aprobación.",
   busy: "El host está ocupado. Inténtalo al finalizar la sesión actual.",
   title: "Escritorio remoto",
+  noDevices:
+    "No hay otros equipos en línea. Abre Ait Desktop en el otro equipo e inicia sesión con esta cuenta.",
   open: "Abrir escritorio",
-  offline: "El host está desconectado.",
-  unsupported:
-    "Abre una sesión gráfica en este host e inicia una versión actualizada de Ait Desktop.",
   consent: "La configuración del host determina si se requiere aprobación.",
-  browser: "Abre este host en Ait Desktop o en un navegador compatible con WebRTC.",
+  desktopRequired: "El escritorio remoto requiere Ait Desktop.",
   unavailable: "No se puede compartir el escritorio en esta sesión.",
   loading: "Comprobando el escritorio…",
   gathering: "Preparando la conexión…",
@@ -29,5 +28,6 @@ export const remoteDesktop = {
   retry: "Reintentar",
   keys: "Haz clic en la pantalla para enviar pulsaciones. Pulsa Mayús + Esc para liberar el teclado.",
   lost: "La conexión con el host ha finalizado.",
-  network: "No se pudo conectar al escritorio. Comprueba la red y la configuración TURN del host.",
+  network:
+    "No se pudo conectar al escritorio. Comprueba la red de ambos equipos y la configuración TURN del servicio en línea.",
 } as const;

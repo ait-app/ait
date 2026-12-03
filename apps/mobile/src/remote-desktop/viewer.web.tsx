@@ -11,8 +11,14 @@ type ActiveSession = ReturnType<typeof openDesktopSession>;
 
 function errorKey(error: unknown) {
   if (!(error instanceof Error)) return undefined;
-  const code = "code" in error ? error.code : error.message;
+  const value = "code" in error && typeof error.code === "string" ? error.code : error.message;
+  // Electron wraps errors thrown by the main IPC handler, preserving the final code.
+  const code = value
+    .trim()
+    .split(/[:\s]+/)
+    .at(-1);
   switch (code) {
+    case "closed":
     case "desktopConnectionLost":
       return "remoteDesktop.lost" as const;
     case "desktopNoNetwork":
@@ -28,7 +34,7 @@ function errorKey(error: unknown) {
   }
 }
 
-export function DesktopViewer({ serverId, client }: DesktopViewerProps) {
+export function DesktopViewer({ nodeId, client }: DesktopViewerProps) {
   const { t } = useTranslation();
   const [stage, setStage] = useState<DesktopStage | null>(null);
   const [control, setControl] = useState(false);
@@ -40,7 +46,7 @@ export function DesktopViewer({ serverId, client }: DesktopViewerProps) {
   const starting = useRef<AbortController | null>(null);
   const runnable = typeof RTCPeerConnection !== "undefined";
   const config = useFetchQuery({
-    queryKey: ["remote-desktop-config", serverId],
+    queryKey: ["remote-desktop-config", nodeId],
     queryFn: () => client.getDesktopConfig(),
     enabled: runnable,
     dataShape: "value",
@@ -83,7 +89,7 @@ export function DesktopViewer({ serverId, client }: DesktopViewerProps) {
     const { data, error: configError } = await config.refetch();
     if (attempt.signal.aborted) return;
     starting.current = null;
-    if (configError || !data?.available || (withControl && !data.control)) return;
+    if (configError || !data) return;
     if (active.current) return;
     setControl(withControl);
     try {
@@ -109,14 +115,14 @@ export function DesktopViewer({ serverId, client }: DesktopViewerProps) {
   };
   const finePointer =
     typeof window !== "undefined" && window.matchMedia("(any-pointer: fine)").matches;
-  const canStart = runnable && config.data?.available && !config.isFetching;
+  const canStart = runnable && Boolean(config.data) && !config.isFetching;
   const notice = !runnable
-    ? t("remoteDesktop.browser")
+    ? t("remoteDesktop.desktopRequired")
     : stage
       ? t(`remoteDesktop.${stage}`, { code })
       : config.isFetching
         ? t("remoteDesktop.loading")
-        : !config.data?.available
+        : !config.data
           ? t("remoteDesktop.unavailable")
           : t("remoteDesktop.consent");
   const failure = error ?? config.error;
@@ -137,7 +143,7 @@ export function DesktopViewer({ serverId, client }: DesktopViewerProps) {
             <Button size="sm" disabled={!canStart} onPress={() => void start(false)}>
               {t("remoteDesktop.watch")}
             </Button>
-            {finePointer && config.data?.control ? (
+            {finePointer ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -147,7 +153,7 @@ export function DesktopViewer({ serverId, client }: DesktopViewerProps) {
                 {t("remoteDesktop.control")}
               </Button>
             ) : null}
-            {runnable && !config.data?.available && !config.isFetching ? (
+            {runnable && !config.data && !config.isFetching ? (
               <Button variant="outline" size="sm" onPress={() => void config.refetch()}>
                 {t("remoteDesktop.retry")}
               </Button>

@@ -290,9 +290,6 @@ vi.mock("@/hooks/use-is-local-daemon", () => ({
 vi.mock("@/runtime/daemon-start-service", () => ({
   upsertDesktopDaemonConnection: mocks.upsertDesktopDaemonConnection,
 }));
-vi.mock("@/hooks/use-settings", () => ({
-  useAppSettings: () => ({ settings: { experimentalFeatures: true } }),
-}));
 vi.mock("@/runtime/host-runtime", () => ({
   getHostRuntimeStore: () => mocks.runtimeStore,
   isHostRuntimeConnected: (snapshot: { connectionStatus?: string } | null) =>
@@ -441,16 +438,6 @@ describe("HostConnectionsPage", () => {
     ]);
   });
 
-  it.each(["workspace", "project", "node"])(
-    "excludes desktop access from %s shares",
-    (resourceKind) => {
-      hostWith([SHARED_RELAY]);
-      mocks.shares = [{ shareId: "share-1", resourceKind }];
-      const view = render(<HostConnectionsPage serverId="remote" />);
-      expect(view.queryByTestId("open-host-desktop")).toBeNull();
-    },
-  );
-
   it("shows the runtime's last connection error, trimmed", () => {
     hostWith([TCP]);
     mocks.snapshot = { lastError: "  handshake refused \n" };
@@ -463,8 +450,7 @@ describe("HostConnectionsPage", () => {
     mocks.snapshot = { lastError: "   " };
     const view = render(<HostConnectionsPage serverId="remote" />);
     expect(view.container.textContent).toBe(
-      "ConnectionsTCP (10.0.0.2:6767)...RemoveRemote desktopRemote workstation" +
-        "Start an updated Ait Desktop in a signed-in graphical session on this host.Open desktopSharing" +
+      "ConnectionsTCP (10.0.0.2:6767)...RemoveSharing" +
         "Share this nodeGive people or groups access to every project and workspace on this Host.Manage",
     );
   });

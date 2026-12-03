@@ -1,48 +1,63 @@
+import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
-import { isWeb } from "@/constants/platform";
+import { getIsElectron } from "@/constants/platform";
 import { useAppSettings } from "@/hooks/use-settings";
-import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
-import { useHostFeature } from "@/runtime/host-features";
-import type { HostProfile } from "@/types/host-connection";
+import { useAccountState } from "@/runtime/account-state";
+import { useAccountDesktops } from "./account";
 
-export function DesktopEntry({
-  host,
-  onOpen,
-}: {
-  host: Pick<HostProfile, "label" | "serverId">;
-  onOpen: (route: `/h/${string}/desktop`) => void;
-}) {
+function DeviceList() {
   const { t } = useTranslation();
-  const { settings } = useAppSettings();
-  const connected = useHostRuntimeIsConnected(host.serverId);
-  const supported = useHostFeature(host.serverId, "remoteDesktop");
-  if (!isWeb || !settings.experimentalFeatures) return null;
+  const router = useRouter();
+  const list = useAccountDesktops();
+  const devices = list.data?.devices ?? [];
   return (
-    <SettingsSection title={t("remoteDesktop.title")}>
-      <SettingsCard>
-        <SettingsRow
-          label={host.label}
-          hint={t(
-            !connected
-              ? "remoteDesktop.offline"
-              : supported
-                ? "remoteDesktop.consent"
-                : "remoteDesktop.unsupported",
-          )}
+    <SettingsSection
+      title={t("remoteDesktop.title")}
+      trailing={
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={list.isFetching}
+          onPress={() => void list.refetch()}
         >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!connected || !supported}
-            onPress={() => onOpen(`/h/${encodeURIComponent(host.serverId)}/desktop`)}
-            testID="open-host-desktop"
-          >
-            {t("remoteDesktop.open")}
-          </Button>
-        </SettingsRow>
+          {t("onlineService.refresh")}
+        </Button>
+      }
+    >
+      <SettingsCard>
+        {devices.map(({ nodeId, displayName }) => (
+          <SettingsRow key={nodeId} label={displayName}>
+            <Button
+              variant="outline"
+              size="sm"
+              onPress={() => router.push(`/desktop/${encodeURIComponent(nodeId)}`)}
+            >
+              {t("remoteDesktop.open")}
+            </Button>
+          </SettingsRow>
+        ))}
+        {devices.length === 0 ? (
+          <SettingsRow
+            label={t(
+              list.isLoading
+                ? "remoteDesktop.loading"
+                : list.isError
+                  ? "remoteDesktop.unavailable"
+                  : "remoteDesktop.noDevices",
+            )}
+          />
+        ) : null}
       </SettingsCard>
     </SettingsSection>
   );
+}
+
+export function DesktopEntry() {
+  const { settings } = useAppSettings();
+  const status = useAccountState((state) => state.status);
+  return getIsElectron() && settings.experimentalFeatures && status === "online" ? (
+    <DeviceList />
+  ) : null;
 }
