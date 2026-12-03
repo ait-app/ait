@@ -242,6 +242,7 @@ macOS 状态栏复用最早存活应用窗口的 Host 连接读取套餐额度�
 [ADR-333](../decisions/clients/adr-333-macos-usage-tray.md)。
 桌面内置浏览器对本地 Workspace 直接联网，对远端 Workspace 的所有目标经对应 daemon 出站并解析 DNS，
 见 [ADR-186](../decisions/clients/adr-186-workspace-browser-egress.md)。
+Agent 经本机 MCP 调用桌面工作区标签，daemon 按窗口与标签归属转发，见[连接规格](connection.md#准入与分发)。
 浏览器页面由渲染进程的 `<webview>` 承载，与其他 DOM 元素共用层叠顺序，菜单和浮层可以覆盖页面；profile、导航、弹窗、权限、键盘与上下文菜单策略由主进程在 guest attach 时统一安装，见 [ADR-317](../decisions/clients/adr-317-browser-webview-tag.md)。
 浏览器直连先换取一次性 WebSocket 票据；连接所属订阅在关闭时释放。
 Hub 会话支持物理链路续传，超出恢复窗口后仍需重新建立会话和订阅。

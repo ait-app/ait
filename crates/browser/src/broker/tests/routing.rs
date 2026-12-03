@@ -54,7 +54,7 @@ async fn snapshot_for_unknown_tab_routes_to_the_only_host_and_forwards_context()
         }),
     );
     assert_eq!(run.await.unwrap()["ok"], true);
-    assert_eq!(broker.0.lock().unwrap().affinity[TAB], lease.id());
+    assert_eq!(broker.0.lock().unwrap().affinity[TAB].host, lease.id());
 }
 
 #[tokio::test]
@@ -227,4 +227,67 @@ async fn dropping_one_lease_settles_only_its_own_requests() {
         &json!({"command":"list_tabs","tabs":[]}),
     );
     assert_eq!(followup.await.unwrap()["ok"], true);
+}
+
+#[tokio::test]
+async fn agent_calls_skip_legacy_hosts_and_keep_other_workspaces_tab_routes() {
+    let broker = Broker::default();
+    let (outbound, mut legacy) = Outbound::new();
+    let _legacy = broker
+        .register(
+            Register {
+                host_kind: "legacy".into(),
+                workspace_scoped: false,
+                supported_commands: vec!["list_tabs".into()],
+            },
+            outbound,
+        )
+        .unwrap();
+    assert!(broker.hosts().is_empty());
+    let context = json!({"agentId":"agent","workspaceId":"first"});
+    let no_host = broker
+        .execute(
+            json!({"command":"list_tabs"}),
+            context.clone(),
+            Duration::from_secs(1),
+        )
+        .await;
+    assert_eq!(no_host["error"]["code"], "browser_no_host");
+    let (owner, mut receiver) = host(&broker, protocol::COMMANDS);
+    let command = json!({"command":"new_tab","args":{"url":"localhost:3000"}});
+    let (created, ()) = tokio::join!(
+        broker.execute(command, context, Duration::from_secs(1)),
+        async {
+            let req = request(&mut receiver).await;
+            assert_eq!(req["command"]["args"]["url"], "http://localhost:3000");
+            answer(
+                &broker,
+                &owner,
+                &req,
+                &json!({"command":"new_tab","browserId":TAB,"workspaceId":"first","url":"http://localhost:3000"}),
+            );
+        }
+    );
+    assert_eq!(
+        created["result"]["browserHost"]["browserHostId"],
+        owner.id()
+    );
+    let (_, ()) = tokio::join!(
+        broker.execute(
+            json!({"command":"list_tabs"}),
+            json!({"agentId":"another","workspaceId":"second"}),
+            Duration::from_secs(1)
+        ),
+        async {
+            let req = request(&mut receiver).await;
+            answer(
+                &broker,
+                &owner,
+                &req,
+                &json!({"command":"list_tabs","tabs":[]}),
+            );
+        }
+    );
+    assert_eq!(broker.0.lock().unwrap().affinity[TAB].host, owner.id());
+    assert!(legacy.try_recv().is_err());
 }

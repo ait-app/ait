@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { ipcMain, session } from "electron";
 import { BrowserAutomationExecuteRequestSchema } from "@ait/protocol/browser-automation/rpc-schemas";
 import type {
   BrowserAutomationConsoleLogEntry,
@@ -16,6 +16,7 @@ import {
   promptShimRestoreScript,
 } from "./dialog-handling.js";
 import { BrowserTabClosedError, executeAutomationCommand } from "./service.js";
+import { PASEO_BROWSER_PROFILE_PARTITION } from "../browser-profile.js";
 import { BrowserSnapshotEngine } from "./snapshot-engine.js";
 import {
   listRegisteredPaseoBrowserIds,
@@ -478,6 +479,23 @@ export function registerBrowserAutomationIpc(options?: { ipc?: IpcHandlerRegistr
           retryable: false,
         },
       };
+    }
+    const command = parsed.data.command;
+    if (command.command === "upload") {
+      const guest = getPaseoBrowserWebContentsForHostWindow(
+        command.args.browserId,
+        hostWebContentsId,
+      );
+      if (!guest || guest.session !== session.fromPartition(PASEO_BROWSER_PROFILE_PARTITION)) {
+        return {
+          requestId: parsed.data.requestId,
+          ok: false,
+          error: {
+            code: "browser_denied",
+            message: "File upload requires a workspace on this desktop machine.",
+          },
+        };
+      }
     }
     return executeAutomationCommand(parsed.data, registry, {
       snapshotEngine: hostSnapshotEngines.get(hostContents),

@@ -6,6 +6,7 @@ use domain::bot::permissions::{BotPermissions, Holder, ToolGroup};
 
 use super::*;
 
+mod browser;
 mod confinement;
 mod directories;
 mod follow;

@@ -10,6 +10,14 @@ daemon 在现有监听地址提供 Streamable HTTP MCP：`http://127.0.0.1:7316/
 服务端边界见 [ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)，自动注入见
 [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)，同账号其他主机的调用见[跨主机调用](#跨主机调用)。
 
+## 工作区浏览器
+
+在桌面端连接目标 Host，在「设置 → Host → 智能体」打开工具注入和「浏览器工具」，然后新建 Agent 或让客户端重新发现工具。标签使用该工作区浏览器的登录状态。
+
+例如让 Agent 打开本地开发服务器，填写表单、点击保存并返回截图。Agent 用 `browser_new_tab` 取得标签 ID，用 `browser_snapshot` 读取元素引用，再调用 `browser_fill`、`browser_click`、`browser_wait` 和 `browser_screenshot`。页面变化后可重新读取引用。多个桌面窗口在线时，先用 `browser_list_hosts` 选择目标窗口。文件上传支持桌面本机工作区内的文件。
+
+普通 Agent 自动携带调用者身份。Host 关闭浏览器工具后，后续调用立即失效。遇到 `browser_no_host` 时请确认桌面端和 daemon 均已升级，且桌面端仍连接到该 Host。
+
 ## Provider 自动注入
 
 daemon 为 Codex、Claude、DSH（ACP 与原生 Host）、MiniMax Code、OpenCode、Pi、OMP 和 Antigravity 自动添加名为 `ait` 的 HTTP MCP 配置，使用本机实际

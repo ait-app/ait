@@ -153,7 +153,7 @@ fn every_catalog_tool_has_an_explicit_access_class() {
 
 #[test]
 fn names_lead_with_a_known_domain_and_end_with_a_known_verb() {
-    const DOMAINS: [&str; 13] = [
+    const DOMAINS: [&str; 14] = [
         "agent",
         "host",
         "workspace",
@@ -167,6 +167,7 @@ fn names_lead_with_a_known_domain_and_end_with_a_known_verb() {
         "notepad",
         "bot",
         "ticket",
+        "browser",
     ];
     const VERBS: [&str; 23] = [
         "create", "list", "get", "update", "delete", "read", "write", "wait", "start", "stop",
@@ -179,7 +180,7 @@ fn names_lead_with_a_known_domain_and_end_with_a_known_verb() {
         let verb = rest.rsplit('_').next().unwrap();
         // `bot_overview` is the one tool named for what it returns.
         assert!(
-            VERBS.contains(&verb) || tool.name == "bot_overview",
+            VERBS.contains(&verb) || domain == "browser" || tool.name == "bot_overview",
             "{}",
             tool.name
         );
@@ -203,7 +204,8 @@ fn only_archiving_killing_and_deleting_tools_are_destructive() {
             "workspace_archive",
             "terminal_kill",
             "schedule_delete",
-            "heartbeat_delete"
+            "heartbeat_delete",
+            "browser_close_tab"
         ]
     );
     for tool in catalog::all() {

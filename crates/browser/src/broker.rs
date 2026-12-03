@@ -12,6 +12,8 @@ use tokio::sync::oneshot;
 #[derive(Debug, Clone)]
 struct Host {
     order: u64,
+    label: String,
+    workspace_scoped: bool,
     commands: BTreeSet<String>,
     outbound: Outbound,
 }
@@ -20,15 +22,21 @@ struct Pending {
     host: String,
     command: String,
     browser_id: Option<String>,
+    workspace: Option<String>,
     remember: bool,
     reply: oneshot::Sender<Value>,
+}
+#[derive(Debug)]
+struct TabOwner {
+    host: String,
+    workspace: Option<String>,
 }
 #[derive(Debug, Default)]
 struct State {
     sequence: u64,
     hosts: BTreeMap<String, Host>,
     pending: BTreeMap<String, Pending>,
-    affinity: BTreeMap<String, String>,
+    affinity: BTreeMap<String, TabOwner>,
     stranded: BTreeMap<String, String>,
 }
 /// Shared broker; host lifetimes are owned by physical WebSocket registrations.
@@ -61,6 +69,11 @@ impl Drop for PendingGuard {
         if let Ok(mut state) = self.broker.0.lock() {
             state.pending.remove(&self.id);
         }
+    }
+}
+impl Host {
+    fn descriptor(&self, id: &str) -> Value {
+        json!({"browserHostId":id,"label":self.label,"canOpenTabs":self.commands.contains("new_tab")})
     }
 }
 impl Broker {
@@ -97,6 +110,8 @@ impl Broker {
             id.clone(),
             Host {
                 order,
+                workspace_scoped: request.workspace_scoped,
+                label: format!("{} · {order}", request.host_kind),
                 commands: request.supported_commands.into_iter().collect(),
                 outbound,
             },
@@ -116,7 +131,7 @@ impl Broker {
         let tabs: Vec<_> = state
             .affinity
             .iter()
-            .filter(|(_, owner)| *owner == id)
+            .filter(|(_, owner)| owner.host == id)
             .map(|(tab, _)| tab.clone())
             .collect();
         for tab in tabs {
@@ -137,12 +152,49 @@ impl Broker {
             }
         }
     }
-    /// Execute an automation command with the same host routing and list aggregation as Paseo.
+    /// Return currently connected windows with their connection-scoped discovery IDs.
+    #[must_use]
+    pub fn hosts(&self) -> Vec<Value> {
+        let state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut hosts: Vec<_> = state
+            .hosts
+            .iter()
+            .filter(|(_, host)| host.workspace_scoped)
+            .collect();
+        hosts.sort_by_key(|(_, host)| host.order);
+        hosts
+            .into_iter()
+            .map(|(id, host)| host.descriptor(id))
+            .collect()
+    }
+
+    /// Route a validated command and return the desktop reply or a structured browser error.
     /// The host context may contain agentId, cwd and workspaceId; it cannot select a connection.
-    pub async fn execute(&self, command: Value, context: Value, timeout: Duration) -> Value {
+    pub async fn execute(&self, mut command: Value, context: Value, timeout: Duration) -> Value {
         let id = format!("browser_{}", uuid::Uuid::new_v4());
+        // Destination selection belongs to the broker. Older desktop hosts receive the same
+        // new_tab wire command as before.
+        let destination = if command["command"] == "new_tab" {
+            command
+                .get_mut("args")
+                .and_then(Value::as_object_mut)
+                .and_then(|args| args.remove("browserHostId"))
+        } else {
+            None
+        };
+        if matches!(command["command"].as_str(), Some("new_tab" | "navigate"))
+            && let Some(url) = command["args"]["url"].as_str()
+        {
+            let url = url.trim();
+            if !url.contains("://") && !url.is_empty() && !url.chars().any(char::is_whitespace) {
+                command["args"]["url"] = json!(format!("http://{url}"));
+            }
+        }
         let Ok(command) = protocol::command(command) else {
-            return failure(&id, "browser_unknown_error", false);
+            return failure(&id, "browser_invalid_arguments", false);
         };
         if !context.as_object().is_some_and(|map| {
             map.iter().all(|(key, value)| {
@@ -154,8 +206,17 @@ impl Broker {
         {
             return failure(&id, "browser_unknown_error", false);
         }
-        let hosts = match self.select(&command) {
+        let hosts = match self.select(
+            &command,
+            destination.as_ref(),
+            context["agentId"].is_string(),
+        ) {
             Ok(hosts) => hosts,
+            Err("browser_host_ambiguous") => {
+                let mut reply = failure(&id, "browser_host_ambiguous", true);
+                reply["error"]["browserHosts"] = json!(self.hosts());
+                return reply;
+            }
             Err(code) => return failure(&id, code, code == "browser_no_host"),
         };
         if hosts.iter().any(|(_, host)| {
@@ -166,9 +227,11 @@ impl Broker {
             return failure(&id, "browser_unsupported", false);
         }
         if hosts.len() == 1 {
-            return self
+            let mut reply = self
                 .send(&hosts[0], &id, &command, &context, timeout, true)
                 .await;
+            annotate_host(&mut reply, &hosts[0]);
+            return reply;
         }
         let futures = hosts.iter().enumerate().map(|(index, host)| {
             let child_id = format!("{id}:{index}");
@@ -196,26 +259,52 @@ impl Broker {
         }
         let mut tabs = Vec::new();
         if let Ok(mut state) = self.0.lock() {
-            for ((host, _), reply) in hosts.iter().zip(&replies) {
-                remember(&mut state, host, reply);
-                if let Some(values) = reply["result"]["tabs"].as_array() {
-                    tabs.extend(values.iter().cloned());
+            for (host, mut reply) in hosts.iter().zip(replies) {
+                if state.hosts.contains_key(&host.0) {
+                    remember(&mut state, &host.0, &reply, context["workspaceId"].as_str());
+                }
+                annotate_host(&mut reply, host);
+                if let Some(values) = reply["result"]["tabs"].as_array_mut() {
+                    tabs.append(values);
                 }
             }
         }
         json!({"requestId":id,"ok":true,"result":{"command":"list_tabs","tabs":tabs}})
     }
-    fn select(&self, command: &Value) -> Result<Vec<(String, Host)>, &'static str> {
+    fn select(
+        &self,
+        command: &Value,
+        destination: Option<&Value>,
+        agent: bool,
+    ) -> Result<Vec<(String, Host)>, &'static str> {
         let state = self.0.lock().map_err(|_| "browser_unknown_error")?;
-        if state.hosts.is_empty() {
-            return Err("browser_no_host");
-        }
-        if command["command"] == "list_tabs" {
-            let mut hosts: Vec<_> = state
+        let hosts = || {
+            state
                 .hosts
                 .iter()
-                .map(|(id, h)| (id.clone(), h.clone()))
-                .collect();
+                .filter(|(_, host)| !agent || host.workspace_scoped)
+        };
+        if hosts().next().is_none() {
+            return Err("browser_no_host");
+        }
+        if command["command"] == "new_tab" {
+            if let Some(destination) = destination {
+                let (id, host) = destination
+                    .as_str()
+                    .and_then(|id| state.hosts.get_key_value(id))
+                    .filter(|(_, host)| !agent || host.workspace_scoped)
+                    .ok_or("browser_no_host")?;
+                return Ok(vec![(id.clone(), host.clone())]);
+            }
+            let mut eligible = hosts().filter(|(_, host)| host.commands.contains("new_tab"));
+            let (id, host) = eligible.next().ok_or("browser_unsupported")?;
+            if eligible.next().is_some() {
+                return Err("browser_host_ambiguous");
+            }
+            return Ok(vec![(id.clone(), host.clone())]);
+        }
+        if command["command"] == "list_tabs" {
+            let mut hosts: Vec<_> = hosts().map(|(id, h)| (id.clone(), h.clone())).collect();
             hosts.sort_by_key(|(_, h)| h.order);
             return Ok(hosts);
         }
@@ -223,20 +312,19 @@ impl Broker {
             if let Some(owner) = state.affinity.get(tab) {
                 return state
                     .hosts
-                    .get(owner)
-                    .map(|h| vec![(owner.clone(), h.clone())])
+                    .get(&owner.host)
+                    .filter(|host| !agent || host.workspace_scoped)
+                    .map(|h| vec![(owner.host.clone(), h.clone())])
                     .ok_or("browser_no_host");
             }
             if state.stranded.contains_key(tab) {
                 return Err("browser_no_host");
             }
-            if state.hosts.len() != 1 {
+            if hosts().count() != 1 {
                 return Err("browser_tab_not_found");
             }
         }
-        state
-            .hosts
-            .iter()
+        hosts()
             .max_by_key(|(_, host)| host.order)
             .map(|(id, h)| vec![(id.clone(), h.clone())])
             .ok_or("browser_no_host")
@@ -268,6 +356,7 @@ impl Broker {
                     command: command["command"].as_str().unwrap_or_default().to_owned(),
                     browser_id: command["args"]["browserId"].as_str().map(str::to_owned),
                     remember,
+                    workspace: context["workspaceId"].as_str().map(str::to_owned),
                     reply,
                 },
             );
@@ -328,13 +417,31 @@ impl Broker {
         protocol::defaults(&mut reply);
         reply["requestId"] = json!(id);
         if pending.remember {
-            remember(&mut state, &pending.host, &reply);
+            remember(
+                &mut state,
+                &pending.host,
+                &reply,
+                pending.workspace.as_deref(),
+            );
         }
         let _ = pending.reply.send(reply);
         true
     }
 }
-fn remember(state: &mut State, host: &str, reply: &Value) {
+fn annotate_host(reply: &mut Value, (id, host): &(String, Host)) {
+    if reply["ok"] != true {
+        return;
+    }
+    let result = &mut reply["result"];
+    if result["command"] == "new_tab" {
+        result["browserHost"] = host.descriptor(id);
+    } else if let Some(tabs) = result["tabs"].as_array_mut() {
+        for tab in tabs {
+            tab["browserHost"] = host.descriptor(id);
+        }
+    }
+}
+fn remember(state: &mut State, host: &str, reply: &Value, workspace: Option<&str>) {
     if reply["ok"] != true {
         return;
     }
@@ -353,23 +460,44 @@ fn remember(state: &mut State, host: &str, reply: &Value) {
             .flatten()
             .filter_map(|tab| tab["browserId"].as_str())
             .collect();
-        // A listing is the host's complete tab set; forget its tabs that have since vanished.
-        state
-            .affinity
-            .retain(|tab, owner| owner != host || tabs.contains(tab.as_str()));
+        // A workspace listing is authoritative only for that workspace on this host.
+        state.affinity.retain(|tab, owner| {
+            owner.host != host
+                || (workspace.is_some() && workspace != owner.workspace.as_deref())
+                || tabs.contains(tab.as_str())
+        });
         tabs.into_iter().collect()
     } else {
         result["browserId"].as_str().into_iter().collect()
     };
     for tab in tabs {
         if state.affinity.len() < 4096 || state.affinity.contains_key(tab) {
-            state.affinity.insert(tab.to_owned(), host.to_owned());
+            state.affinity.insert(
+                tab.to_owned(),
+                TabOwner {
+                    host: host.to_owned(),
+                    workspace: workspace.map(str::to_owned),
+                },
+            );
             state.stranded.remove(tab);
         }
     }
 }
 fn failure(id: &str, code: &str, retryable: bool) -> Value {
-    json!({"requestId":id,"ok":false,"error":{"code":code,"message":match code{"browser_no_host"=>"No connected browser host owns this request","browser_tab_not_found"=>"List tabs to select a connected browser tab","browser_unsupported"=>"Browser host does not support this command","browser_timeout"=>"Browser automation timed out",_=>"Browser automation failed"},"retryable":retryable}})
+    let message = match code {
+        "browser_host_ambiguous" => "Choose a browserHostId from browser_list_hosts",
+        "browser_no_host" => {
+            "Connect an updated Ait Desktop window to this Host, then list browser hosts again"
+        }
+        "browser_tab_not_found" => "List tabs to select a connected browser tab",
+        "browser_unsupported" => "Browser host does not support this command",
+        "browser_invalid_arguments" => {
+            "Invalid browser arguments. Use a tab ID from browser_list_tabs, references from the latest snapshot, and an HTTP(S) URL for navigation."
+        }
+        "browser_timeout" => "Browser automation timed out",
+        _ => "Browser automation failed",
+    };
+    json!({"requestId":id,"ok":false,"error":{"code":code,"message":message,"retryable":retryable}})
 }
 #[cfg(test)]
 mod tests;

@@ -1,4 +1,5 @@
-import { isAbsolute, relative, resolve as resolvePath } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
 
 import type {
   BrowserAutomationCommand,
@@ -1254,7 +1255,7 @@ async function executeUpload(
     if (!workspaceRoot) {
       return fail(requestId, "browser_unsupported", "browser_upload requires request cwd");
     }
-    const filePaths = resolveWorkspaceFilePaths(input.filePaths, workspaceRoot);
+    const filePaths = await resolveWorkspaceFilePaths(input.filePaths, workspaceRoot);
     if (!filePaths) {
       return fail(
         requestId,
@@ -1284,19 +1285,30 @@ function resolveUploadWorkspaceRoot(cwd: string | undefined): string | null {
   return cwd ? resolvePath(cwd) : null;
 }
 
-function resolveWorkspaceFilePaths(filePaths: string[], workspaceRoot: string): string[] | null {
-  const resolvedPaths = filePaths.map((filePath) =>
-    isAbsolute(filePath) ? resolvePath(filePath) : resolvePath(workspaceRoot, filePath),
-  );
-  if (resolvedPaths.some((filePath) => !isPathInsideDirectory(filePath, workspaceRoot))) {
+async function resolveWorkspaceFilePaths(
+  filePaths: string[],
+  workspaceRoot: string,
+): Promise<string[] | null> {
+  try {
+    const root = await realpath(workspaceRoot);
+    const files: string[] = [];
+    for (const file of filePaths) {
+      const path = await realpath(resolvePath(workspaceRoot, file));
+      const fromRoot = relative(root, path);
+      if (
+        !fromRoot ||
+        fromRoot === ".." ||
+        fromRoot.startsWith(`..${sep}`) ||
+        isAbsolute(fromRoot) ||
+        !(await stat(path)).isFile()
+      )
+        return null;
+      files.push(path);
+    }
+    return files;
+  } catch {
     return null;
   }
-  return resolvedPaths;
-}
-
-function isPathInsideDirectory(filePath: string, directory: string): boolean {
-  const relativePath = relative(directory, filePath);
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
 }
 
 function delay(ms: number): Promise<void> {

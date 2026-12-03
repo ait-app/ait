@@ -79,6 +79,7 @@ export function mountBrowserAutomationDaemonClientHandler(
 ): () => void {
   const observation = client.registerBrowserHost({
     hostKind: "desktop app",
+    workspaceScoped: true,
     supportedCommands: [...BROWSER_AUTOMATION_COMMAND_NAMES],
   });
   const unmount = mountBrowserAutomationHandler({
@@ -136,6 +137,36 @@ async function handleBrowserAutomationRequest(params: {
     }
   };
 
+  if (serverId && !request.workspaceId) {
+    send(
+      browserAutomationFailure({
+        requestId: request.requestId,
+        code: "browser_denied",
+        message: "Browser automation requires a workspace.",
+      }),
+    );
+    return;
+  }
+  const args = request.command.args;
+  if (
+    serverId &&
+    "browserId" in args &&
+    !findWorkspaceBrowserTab({
+      serverId,
+      workspaceId: request.workspaceId,
+      browserId: args.browserId,
+    })
+  ) {
+    send(
+      browserAutomationFailure({
+        requestId: request.requestId,
+        code: "browser_tab_not_found",
+        message: `No browser tab found for ID: ${args.browserId}`,
+      }),
+    );
+    return;
+  }
+
   if (request.command.command === "new_tab") {
     await respond(() =>
       openBrowserTabForRequest({
@@ -151,7 +182,7 @@ async function handleBrowserAutomationRequest(params: {
   }
 
   if (request.command.command === "resize") {
-    send(resizeBrowserTabForRequest({ request, serverId }));
+    send(resizeBrowserTabForRequest(request));
     return;
   }
 
@@ -171,31 +202,30 @@ async function handleBrowserAutomationRequest(params: {
     return;
   }
 
-  await respond(async () =>
-    normalizeBridgePayload(request.requestId, await executeAutomationCommand(request)),
-  );
+  await respond(async () => {
+    const payload = normalizeBridgePayload(
+      request.requestId,
+      await executeAutomationCommand(request),
+    );
+    if (serverId && request.workspaceId && payload.ok && payload.result.command === "list_tabs") {
+      const visible = new Set(
+        workspaceBrowserTabs(serverId, request.workspaceId).map((tab) => tab.browserId),
+      );
+      payload.result.tabs = payload.result.tabs.filter((tab) => visible.has(tab.browserId));
+    }
+    return payload;
+  });
 }
 
-function resizeBrowserTabForRequest(params: {
-  request: BrowserAutomationExecuteRequest;
-  serverId?: string;
-}): BrowserAutomationResponsePayload {
-  const { request, serverId } = params;
+function resizeBrowserTabForRequest(
+  request: BrowserAutomationExecuteRequest,
+): BrowserAutomationResponsePayload {
   const command = request.command as Extract<
     BrowserAutomationExecuteRequest["command"],
     { command: "resize" }
   >;
   const browserId = command.args.browserId;
   if (!getBrowserRecord(browserId)) {
-    return browserAutomationFailure({
-      requestId: request.requestId,
-      code: "browser_tab_not_found",
-      message: `No browser tab found for ID: ${browserId}`,
-    });
-  }
-
-  const workspaceId = request.workspaceId;
-  if (serverId && workspaceId && !findWorkspaceBrowserTab({ serverId, workspaceId, browserId })) {
     return browserAutomationFailure({
       requestId: request.requestId,
       code: "browser_tab_not_found",
@@ -273,30 +303,25 @@ async function closeBrowserTabForRequest(params: {
   };
 }
 
+function workspaceBrowserTabs(serverId: string, workspaceId: string) {
+  const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
+  const layout = workspaceKey && useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+  if (!layout || !workspaceKey) return [];
+  return collectAllTabs(layout.root).flatMap(({ tabId, target }) =>
+    target.kind === "browser" ? [{ workspaceKey, tabId, browserId: target.browserId }] : [],
+  );
+}
+
 function findWorkspaceBrowserTab(input: {
   serverId: string;
   workspaceId: string | undefined;
   browserId: string;
-}): { workspaceKey: string; tabId: string } | null {
-  if (!input.workspaceId) {
-    return null;
-  }
-  const workspaceKey = buildWorkspaceTabPersistenceKey({
-    serverId: input.serverId,
-    workspaceId: input.workspaceId,
-  });
-  if (!workspaceKey) {
-    return null;
-  }
-  const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-  const tab = layout
-    ? collectAllTabs(layout.root).find((candidate) => {
-        return (
-          candidate.target.kind === "browser" && candidate.target.browserId === input.browserId
-        );
-      })
-    : null;
-  return tab ? { workspaceKey, tabId: tab.tabId } : null;
+}) {
+  return input.workspaceId
+    ? workspaceBrowserTabs(input.serverId, input.workspaceId).find(
+        (tab) => tab.browserId === input.browserId,
+      )
+    : undefined;
 }
 
 async function openBrowserTabForRequest(params: {

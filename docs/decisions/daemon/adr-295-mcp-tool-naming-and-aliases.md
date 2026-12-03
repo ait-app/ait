@@ -15,6 +15,8 @@ paths:
 
 # ADR-295：MCP 工具按“域在前”命名，旧名字作为别名保留
 
+- 后续修订：[ADR-335](adr-335-agent-browser-tools.md) 规定 Agent 的浏览器工具名称、工作区边界及多窗口选择。
+
 - 后续修订：[ADR-305](adr-305-cross-host-mcp-peer-sessions.md) 在域列表中增加 `host`（`host_list`，只对主机凭据的调用者）。
 
 ## 背景

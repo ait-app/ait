@@ -11,6 +11,7 @@ fn host_capacity_is_reusable_after_a_registration_is_released() {
             .register(
                 Register {
                     host_kind: "desktop".into(),
+                    workspace_scoped: true,
                     supported_commands: vec!["list_tabs".into()]
                 },
                 outbound
@@ -109,13 +110,21 @@ async fn listing_prunes_vanished_tabs_so_full_affinity_can_learn_new_ones() {
     {
         let mut state = broker.0.lock().unwrap();
         for index in 0..4095 {
-            state
-                .affinity
-                .insert(format!("1700000000000-{index:x}"), first.id().to_owned());
+            state.affinity.insert(
+                format!("1700000000000-{index:x}"),
+                TabOwner {
+                    host: first.id().to_owned(),
+                    workspace: None,
+                },
+            );
         }
-        state
-            .affinity
-            .insert("1800000000000-1".into(), second.id().to_owned());
+        state.affinity.insert(
+            "1800000000000-1".into(),
+            TabOwner {
+                host: second.id().to_owned(),
+                workspace: None,
+            },
+        );
     }
     let run = spawn(&broker, json!({"command":"list_tabs"}));
     let first_call = request(&mut first_rx).await;
@@ -138,11 +147,14 @@ async fn listing_prunes_vanished_tabs_so_full_affinity_can_learn_new_ones() {
     let state = broker.0.lock().unwrap();
     assert_eq!(state.affinity.len(), 2);
     assert_eq!(
-        state.affinity.get(TAB).map(String::as_str),
+        state.affinity.get(TAB).map(|owner| owner.host.as_str()),
         Some(first.id())
     );
     assert_eq!(
-        state.affinity.get("1800000000000-1").map(String::as_str),
+        state
+            .affinity
+            .get("1800000000000-1")
+            .map(|owner| owner.host.as_str()),
         Some(second.id())
     );
 }
@@ -207,7 +219,7 @@ async fn disappearing_selected_host_never_receives_a_stale_request() {
     let broker = Broker::default();
     let (lease, mut receive) = host(&broker, &["list_tabs"]);
     let command = protocol::command(json!({"command":"list_tabs"})).unwrap();
-    let selected = broker.select(&command).unwrap();
+    let selected = broker.select(&command, None, false).unwrap();
     drop(lease);
     let result = broker
         .send(
