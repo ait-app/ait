@@ -202,33 +202,70 @@ async fn wait_registers_on_a_target_that_waits_for_approval() {
     execution.shutdown().await.unwrap();
 }
 
-#[tokio::test]
-async fn an_admission_fence_on_an_idle_target_keeps_the_waiter_blocking() {
-    let fixture = Fixture::new();
-    let (execution, registry) = worker(&fixture);
-    let caller = agent_id(&create(&execution, &fixture).await);
-    let target = agent_id(&create(&execution, &fixture).await);
-    let idle = execution
-        .execute("agent.finish.wait.request", json!({"agentId":target}))
-        .await
-        .unwrap();
-    assert_eq!(idle["status"], "idle");
-    // A lane admitting a request for an Agent it owns marks it busy without starting a turn.
+/// Restart the worker over `fixture`'s registry with a caller and an idle target that no lane
+/// owns, so nothing republishes the target's observation while a test fences it.
+async fn restarted_without_lanes(
+    fixture: &Fixture,
+) -> (
+    AgentExecution,
+    FileBackedAgentRuntimeRegistry,
+    String,
+    String,
+) {
+    let (execution, _) = worker(fixture);
+    let caller = agent_id(&create(&execution, fixture).await);
+    let target = agent_id(&create(&execution, fixture).await);
+    execution.shutdown().await.unwrap();
+    let (restarted, registry) = worker(fixture);
+    (restarted, registry, caller, target)
+}
+
+/// Mark `target` busy the way a lane admitting a request for an Agent it owns does.
+fn fence(execution: &AgentExecution, target: &str) {
     execution
         .0
         .template
         .lock()
         .unwrap()
         .owners
-        .pending(std::slice::from_ref(&target))
+        .pending(&[target.to_owned()])
         .unwrap();
-    let waited = execution
+}
+
+async fn wait_as(execution: &AgentExecution, target: &str, caller: &str) -> Value {
+    execution
         .execute(
             "agent.finish.wait.request",
             json!({"agentId":target,"waiterAgentId":caller,"timeoutMs":1}),
         )
         .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_admission_fence_on_an_idle_target_keeps_the_waiter_blocking() {
+    let fixture = Fixture::new();
+    let (execution, registry, caller, target) = restarted_without_lanes(&fixture).await;
+    let idle = execution
+        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .await
         .unwrap();
+    assert_eq!(idle["status"], "idle");
+    fence(&execution, &target);
+    let waited = wait_as(&execution, &target, &caller).await;
+    assert_eq!(waited["status"], "timeout", "{waited}");
+    assert_eq!(waited["notifies"], false);
+    assert!(registered(&registry, &target).is_empty());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_fence_placeholder_is_not_a_turn_in_progress() {
+    let fixture = Fixture::new();
+    let (execution, registry, caller, target) = restarted_without_lanes(&fixture).await;
+    // Without an observation entry the fence inserts a `running` placeholder with no snapshot.
+    fence(&execution, &target);
+    let waited = wait_as(&execution, &target, &caller).await;
     assert_eq!(waited["status"], "timeout", "{waited}");
     assert_eq!(waited["notifies"], false);
     assert!(registered(&registry, &target).is_empty());

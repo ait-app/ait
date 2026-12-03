@@ -98,7 +98,8 @@ impl AgentExecution {
 ///
 /// A waiter is registered on a target whose turn runs or waits for approval and is answered
 /// `waiting` at once; a stopped target is answered with its snapshot. A target that is only
-/// marked busy, by an admission fence or a closing turn, is left to the blocking path.
+/// marked busy, by an admission fence, its placeholder or a closing turn, is left to the
+/// blocking path.
 ///
 /// # Errors
 ///
@@ -155,11 +156,14 @@ fn running(result: &Value) -> bool {
     result["status"] == "running" || result["busy"] == true
 }
 
-/// Whether the observed target's turn is in progress by its status: it runs or waits for
-/// approval. `busy` alone is not a turn: an admission fence sets it on an idle Agent. A blocking
-/// wait still answers `permission`, so only a registered waiter treats approval as mid-turn.
+/// Whether the observed target's turn is in progress by its committed status: it runs or waits
+/// for approval. `busy` alone is not a turn: an admission fence sets it on an idle Agent, and
+/// marks an Agent nobody observed yet with a `running` placeholder that has no snapshot in
+/// `final`. A blocking wait still answers `permission`, so only a registered waiter treats
+/// approval as mid-turn.
 fn mid_turn(result: &Value) -> bool {
-    result["status"] == "running" || result["status"] == "permission"
+    (result["status"] == "running" || result["status"] == "permission")
+        && !result["final"].is_null()
 }
 
 fn finish(mut result: Value, retain_text: bool) -> Value {
