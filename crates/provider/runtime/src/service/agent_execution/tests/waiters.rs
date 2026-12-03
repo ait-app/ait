@@ -2,10 +2,10 @@
 
 use std::sync::Mutex;
 
-use domain::agent_runtime::labels;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 
 use super::*;
-use crate::service::agent_execution::waiters::notifiable;
+use crate::service::agent_execution::waiters::{Registration, notifiable};
 use crate::service::agent_mcp::tests::Policy;
 
 fn registered(registry: &FileBackedAgentRuntimeRegistry, target: &str) -> Vec<String> {
@@ -457,7 +457,7 @@ async fn notifiable_rejects_callers_that_cannot_be_woken() {
     assert!(notifiable(&waiter, "target", false, None));
     assert!(!notifiable(&waiter, &id, false, None));
     assert!(!notifiable(&waiter, "target", true, None));
-    let changed = |change: &dyn Fn(&mut domain::agent_runtime::PersistedAgentRuntimeRecord)| {
+    let changed = |change: &dyn Fn(&mut PersistedAgentRuntimeRecord)| {
         let mut record = waiter.clone();
         change(&mut record);
         record
@@ -485,5 +485,87 @@ async fn notifiable_rejects_callers_that_cannot_be_woken() {
     assert!(!notifiable(&waiter, "target", false, Some(&off)));
     let on = Policy(Mutex::new(json!({"agentWaitNotifications":true})));
     assert!(notifiable(&waiter, "target", false, Some(&on)));
+    execution.shutdown().await.unwrap();
+}
+
+/// Mark `id` in `registry` with `change`, the way an observed child or a schedule run is
+/// recorded.
+fn mark(
+    registry: &FileBackedAgentRuntimeRegistry,
+    id: &str,
+    change: &dyn Fn(&mut PersistedAgentRuntimeRecord),
+) {
+    registry
+        .update(id, &|record| {
+            let mut next = record.clone();
+            change(&mut next);
+            next
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn targets_that_never_notify_refuse_registration() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let observed = agent_id(&create(&execution, &fixture).await);
+    let scheduled = agent_id(&create(&execution, &fixture).await);
+    let owner = caller.clone();
+    mark(&registry, &observed, &|record| {
+        // An observed native subagent has no native handle of its own and names its parent.
+        record.persistence = None;
+        record
+            .labels
+            .insert(labels::PARENT_AGENT_ID.to_owned(), owner.clone());
+        record.observation = Some(
+            serde_json::from_value(json!({"rootAgentId":owner,"rootSessionId":"native-root",
+                "parentAgentId":owner,"nativeId":"native-child","parentNativeId":"native-root",
+                "ready":true,"status":"running","health":"current",
+                "observedAt":"2026-12-04T08:00:00.000Z"}))
+            .unwrap(),
+        );
+    });
+    mark(&registry, &scheduled, &|record| {
+        record
+            .labels
+            .insert(labels::SCHEDULE_RUN.to_owned(), "run-1".to_owned());
+    });
+
+    for target in [&observed, &scheduled] {
+        let state = execution.0.template.lock().unwrap().fork(None);
+        assert_eq!(state.add_waiter(target, &caller), Ok(Registration::Refused));
+        assert!(registered(&registry, target).is_empty(), "{target}");
+    }
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_waiter_on_a_running_schedule_run_keeps_blocking() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target =
+        agent_id(&create_with(&execution, &fixture, json!({"initialPrompt":"hang"})).await);
+    mark(&registry, &target, &|record| {
+        record
+            .labels
+            .insert(labels::SCHEDULE_RUN.to_owned(), "run-1".to_owned());
+    });
+
+    let waited = wait_as(&execution, &target, &caller).await;
+    let sent = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"more","activeTurnBehavior":"steer",
+                "waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(waited["status"], "timeout", "{waited}");
+    assert_eq!(waited["notifies"], false);
+    assert_eq!(sent["notifies"], false, "{sent}");
+    assert!(registered(&registry, &target).is_empty());
     execution.shutdown().await.unwrap();
 }

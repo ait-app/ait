@@ -107,7 +107,8 @@ impl ExecutionState {
     /// # Returns
     ///
     /// What the call did, decided inside the same registry update that writes the label;
-    /// [`Registration::Refused`] when the target is gone or its waiters are full.
+    /// [`Registration::Refused`] when the target is gone, can never notify (see
+    /// [`never_notifies`]) or its waiters are full.
     ///
     /// # Errors
     ///
@@ -118,7 +119,9 @@ impl ExecutionState {
             .registry
             .update(target, &|record| {
                 let mut next = record.clone();
-                outcome.set(if registered(record, waiter) {
+                outcome.set(if never_notifies(record) {
+                    Registration::Refused
+                } else if registered(record, waiter) {
                     Registration::Earlier
                 } else if labels::add_waiter(&mut next.labels, waiter) {
                     Registration::Added
@@ -180,6 +183,15 @@ impl AgentExecution {
             .await
             .map_err(|_| ErrorCode::AgentIo)?
     }
+}
+
+/// Whether the changes of `record` never notify its waiters: it is an observed native subagent
+/// or a schedule run's Agent, whose results the schedule runner reports.
+///
+/// Keep in step with `enqueue` in the daemon's `host/agent_notices.rs`, which ignores the
+/// events of the same records.
+fn never_notifies(record: &PersistedAgentRuntimeRecord) -> bool {
+    record.observation.is_some() || record.labels.contains_key(labels::SCHEDULE_RUN)
 }
 
 fn registered(record: &PersistedAgentRuntimeRecord, waiter: &str) -> bool {

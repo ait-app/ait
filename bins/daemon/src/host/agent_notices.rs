@@ -218,7 +218,9 @@ impl Notices {
     /// Offer a `kind` notice of time `at` about `record` to each of its waiters.
     ///
     /// Records of schedule runs are skipped; of a native subagent only an approval request
-    /// notifies, the waiters of the nearest managed Agent above it.
+    /// notifies, the waiters of the nearest managed Agent above it. Keep in step with
+    /// `never_notifies` in the provider runtime's `agent_execution/waiters.rs`, which refuses to
+    /// register waiters on the same records.
     async fn enqueue(&self, record: &Arc<PersistedAgentRuntimeRecord>, kind: Kind, at: &str) {
         if self.turned_off() || record.labels.contains_key(labels::SCHEDULE_RUN) {
             return;
