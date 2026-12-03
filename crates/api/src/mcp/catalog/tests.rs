@@ -171,7 +171,7 @@ fn catalog_describes_notification_instead_of_polling() {
     let (wait, _) = resolve("agent_wait").unwrap();
     assert!(
         wait.description
-            .contains("After waiting, do not call agent_wait again"),
+            .contains("After status waiting, do not call agent_wait again for that agent"),
         "{}",
         wait.description
     );

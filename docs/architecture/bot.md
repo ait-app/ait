@@ -101,6 +101,8 @@ Bot 对 `crates/provider` 的使用、`crates/api` 与 `bins/daemon` 的作用�
   该轮次 `completed` 后才生效，以其他方式结束则丢弃；生效后关于该 Agent、目标为该对话且不晚于该时间的 `agent_*` 待唤醒条目记为
   `skipped/observed`。观察只在内存中保留，有界
   （[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 14 节）。
+- Bot 会话不登记为等待者：它的 `agent_wait` 仍阻塞等待，结果由收件箱唤醒而不是 `agent_notice` 输入；
+  Bot 启动的 Agent 用子树凭据调用时照常登记（[ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)）。
 - 唤醒轮次带 `wake.notifications`，`messageId` 为 `notification:<turnId>`，保留来源会话的有效回复锚点，输入是 `<ait-input kind="bot_wake">` 围栏；
   Bot 指令前缀的围栏同样是 `<ait-input kind="bot_instructions">`，时间线投影拆出来源与用户正文
   （[ADR-276](../decisions/providers/adr-276-ait-input-envelope-and-origin.md)）。
@@ -326,7 +328,8 @@ Bot 对 `crates/provider` 的使用、`crates/api` 与 `bins/daemon` 的作用�
   Agent 都不能写入 `ait.bot.` 前缀的标签，作用域调用者不能写入任何 `ait.` 前缀的标签
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 第 3 节）。
   另外，`ait.agent.` 与 `ait.schedule-` 前缀对所有 MCP 调用者保留，由 daemon 写入。客户端 RPC 与主机凭据调用者输入中的旧 `paseo.` 写法仍被接受并改写为新名，
-  作用域调用者按改写后的名字判定、同样拒绝；客户端仍收到 `paseo.parent-agent-id`，移除不早于 2027-03-01。
+  作用域调用者按改写后的名字判定、同样拒绝；发给客户端的快照同时带 `ait.agent.parent-id` 与由它派生的旧键 `paseo.parent-agent-id`
+  （不落盘，移除不早于 2027-03-01），MCP 的视图只带新键（[ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)）。
 - 作用域调用者创建的定时任务与心跳记录 `botScope`。每次运行前按当前授权复核 `schedules` 分组与模式，不满足时以
   `REVOKED` 失败、任务保持启用；`schedule_update` 只接受带 `botScope` 的任务，运行与恢复要求任务当前模式在上限内
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 第 5 节、

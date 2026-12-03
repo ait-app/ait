@@ -164,7 +164,7 @@ Workspace Bot 的隐藏会话，以及 Bot 通过 `agent_create` 启动的 Agent
 - 任何调用者都不能写入 `ait.bot.` 前缀的标签，作用域调用者不能写入任何 `ait.` 前缀的标签。作用域调用者不能使用 `workspace_create`。
 - `ait.agent.` 与 `ait.schedule-` 前缀对所有 MCP 调用者保留，由 daemon 写入：`agent_create`、`agent_update` 写这两个前缀时，主机凭据调用者得到 `-32602`，作用域调用者与对端得到 `Forbidden`。
   客户端 RPC 与主机凭据调用者输入中的旧 `paseo.` 写法（如 `paseo.parent-agent-id`）仍被接受并改写为新名；作用域调用者按改写后的名字判定，同样拒绝；对端照旧不能写任何 `paseo.` 前缀。
-  客户端仍收到 `paseo.parent-agent-id`，移除不早于 2027-03-01。
+  发给客户端的快照同时带 `ait.agent.parent-id` 与由它派生的旧键 `paseo.parent-agent-id`（不落盘，移除不早于 2027-03-01），MCP 的视图只带新键。
 - 没有非退役 Bot 时子树凭据降为只读观察。
 - 工单（[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)）：Bot 会话的每次 `agent_create` 打开一个工单，或以可选参数 `ticketId`
   （只在 Bot 会话看到的输入 schema 中，其他调用者传入时 `-32602`）加入已有工单；Agent 带 daemon 写入的标签 `ait.bot.ticket`，结果带 `ticketId`，
@@ -383,9 +383,31 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 没有调用者 Agent 或它不在 Workspace 中时默认为 `host`，显式的 `workspace` 或 `project` 返回 `InvalidMessage`；
 跨主机调用在目标主机上没有调用者 Agent，因此按 `host` 列出。作用域凭据仍只列其可达的 Workspace 与 Agent。
 
-创建和 prompt 在输入接纳后返回。用 `agent_get` / `agent_activity_read` 检查进展，
-或用 `agent_wait` 等待，默认 30 秒、最多 45 秒。超时返回 `status: "timeout"`，
+创建和 prompt 在输入接纳后返回。结果带 `notifies: true` 时，调用者会收到通知，见下节；
+否则用 `agent_get` / `agent_activity_read` 检查进展，或用 `agent_wait` 等待，默认 30 秒、最多 45 秒。超时返回 `status: "timeout"`，
 不会取消执行；通过 `agent_cancel` 显式取消。重试创建复用原 `idempotencyKey`，prompt 重试复用 `messageId`。
+
+### 等待与通知
+
+带 `X-Ait-Agent-Id`（或子树凭据）的本机 Agent 调用 `agent_create`（带 `initialPrompt`）、`agent_prompt`，或在目标正执行一轮时调用 `agent_wait`，
+即登记为目标的等待者，结果带 `notifies: true`。目标这一轮结束、失败、被停止、被归档或等待审批时，调用者在空闲时收到一条
+`<ait-input kind="agent_notice">` 输入并开始新的一轮；正在执行的一轮不会被打断，通知等它结束。已登记时 `agent_wait` 立即返回
+`status: "waiting"`，不要再对同一个 Agent 调用它或轮询。通知写明目标的标题、完整 id、状态与时间，引用最后一条回复的前 2000 个字符或错误；
+客户端把它显示为“Agent 通知”。
+
+- 不登记、照旧阻塞等待的调用者：没有调用者 Agent 的外部客户端、Bot 会话、跨主机调用、本轮结束时会被归档的 Agent
+  （未结束的定时任务运行创建的、或设置了自动归档的），目标已有 16 个等待者，目标是原生子 Agent 或定时任务运行的 Agent。
+- 登记只覆盖调用者发起或等待的那一轮；之后用户在目标里直接发起的一轮不通知它。要继续关注，再用 `agent_prompt` 或 `agent_wait`。
+- 调用者自己用 `agent_get`、`agent_activity_read` 或 `agent_wait` 读到目标已经停下时，不再收到那条通知。
+- 通知在等待者的收件箱合并：最后一条到达后静默 3 秒或最早一条已等 30 秒时送达，每个等待者每小时至多 12 轮由通知发起；
+  通知发起的一轮以错误结束（额度、登录失效等）时暂停送达，直到它有一轮普通轮次结束。收件箱只在内存中，重启后按带等待者的 Agent 重建，
+  终态通知不会因重启丢失，可能重复一次。
+- 由通知唤醒的顶层 Agent 结束这一轮时照常提醒用户，见[移动端通知](mobile-notifications.md#后台-agent-的完成通知)。
+- 关闭：在 daemon 数据目录的 `config.json` 顶层写入 `"agentWaitNotifications": false` 并重启 daemon。配置修改 RPC 与客户端设置不含此键。
+  关闭后不再登记，已有的登记标签保留但不再通知。
+- `ait.agent.waiters` 出现在 MCP 视图的标签中，只读；MCP 调用者不能写入它。
+
+规则与取舍见 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
 
 Agent 调用可发送 `X-Ait-Agent-Id: <agent-id>`，继承调用者 cwd 和 Workspace 并记录父子关系。
 传入另一个 `workspaceId` 可以将子 Agent 放在另一个 Workspace。需要隔离时先

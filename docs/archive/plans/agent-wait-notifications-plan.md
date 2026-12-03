@@ -1,5 +1,8 @@
 # Agent 等待登记与通知：实施计划
 
+> **归档说明（2026-12-04）：** 十个任务均已实施，步骤勾选框不代表未完成。设计与实现的差别见[设计文档的“实施中的修订”](agent-wait-notifications.md#实施中的修订)；
+> 现行说明见 [ADR-338](../../decisions/daemon/adr-338-agent-wait-notifications.md) 与 [MCP 手册](../../operations/mcp.md#等待与通知)。正文保留计划时的表述。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把父子与定时任务标签从 `paseo.` 改名为 `ait.`，并让调用者登记在目标 Agent 的等待者标签里，目标结束、出错、被停止、被归档或等待审批时由 daemon 通知每个等待者。
@@ -9,11 +12,11 @@ daemon 的新模块订阅事件、合并通知，并把它作为 `<ait-input kin
 
 **Tech Stack:** Rust（`domain`、`model`、`persistence`、`provider`、`api`、`daemon`），TypeScript（`packages/protocol`、`apps/mobile`），Markdown 文档。
 
-**Spec:** [docs/plans/agent-wait-notifications.md](agent-wait-notifications.md)。每个任务的实现者都要读它；本计划只补充规格没有定下的文件、名字、签名与测试。
+**Spec:** [docs/archive/plans/agent-wait-notifications.md](agent-wait-notifications.md)。每个任务的实现者都要读它；本计划只补充规格没有定下的文件、名字、签名与测试。
 
 ## Global Constraints
 
-- 改 Rust 之前阅读并遵守 [Rust 规范](../policy/rust.md)；改文件之前运行 `node scripts/adr.mjs governs <path>` 查看约束它的 ADR。
+- 改 Rust 之前阅读并遵守 [Rust 规范](../../policy/rust.md)；改文件之前运行 `node scripts/adr.mjs governs <path>` 查看约束它的 ADR。
 - 只运行改动代码及直接相关行为的测试，不运行整个工作区的测试或覆盖率。每个任务结束前运行 `npm run verify`（并行执行时由协调者统一运行）。
 - 测试等待事件、消息或进程退出，不等待时间；不新增 `sleep`、timer promise 或 `waitForTimeout`。状态机以参数接收时间，不读时钟。
 - Markdown 与 TypeScript 用 `npx oxfmt <file>` 格式化，不用 prettier。

@@ -4,7 +4,6 @@
 计划不代表已交付功能，历史测试结果也不代表当前版本已验证。
 
 - [AGY 编排工具、原生子代理与 Orchestrator](agy-orchestration.md)：核对运行版本与真实工具调用，补齐原生执行事实与兼容边界；前端美学、设计和 UI/UX 规范由 agy 设计拍板并验收。
-- [Agent 等待登记与通知](agent-wait-notifications.md)：被调用的 Agent 结束、出错或等待审批时通知调用者，并把 `paseo.` 父子与定时任务标签改名；设计已定，[实施计划](agent-wait-notifications-plan.md)已写，尚未实施。
 
 各行状态的核对日期不同；2026-11-27 只重新核对了“PR #612 未交付的能力”和“审查遗留事项”两行。
 
@@ -21,6 +20,10 @@
 | [Workspace Bot 管理者重设计](workspace-bot-manager.md)          | 阶段 1–3 已实现，实施计划已[归档](../archive/README.md)；阶段 4 通知与唤醒已实现（ADR-271）；计划外的任务、指派与汇报已实现（ADR-274）。计划外的按 id 回读与在 Ait 中只读查看外部对话已实现（ADR-280）。计划外的任务跟随拉取请求、直接投递给工作者与结构化提问已实现（ADR-287），剩余真实 Forge 验收与 Webhook 来源见计划“任务跟随拉取请求与提问”。剩余真实平台验收、重启后的观察与降级，见计划“阶段 4 剩余工作”；任务的真实会话验收、Bot 忘记关闭的任务与关闭时是否停止 Agent，见计划“任务、指派与汇报”；共享的读取面（记忆进入每个对话的指令）与外部对话显示名，见计划“按 id 回读”                                                                                                                                                                                        |
 | Bot 后续能力                                                    | [内置、Telegram、飞书、微信、QQ、iMessage 已接入](../operations/bots.md)；Telegram、飞书、Lark、QQ 已支持出站 Markdown 图片；`docs/reports` 中没有任何 Channel 的真实平台验收记录；Email、流式事件订阅、uncertain 投递的自动恢复、微信/iMessage/Webhook 的富媒体与 Lark 国际区域实网验收仍未完成                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 让 daemon 令牌不在 Agent 可达范围内                             | [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 已接受风险的后续：允许运行命令的 Agent 仍可读取 `local-api.token` 与 Claude 的临时 MCP 配置文件，从而绕过 Bot 的 Ait 限制；沙箱化 Worktree 只限制写入，不隔离凭据（[ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+Agent 等待登记与通知已实施（[ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)、[MCP 手册](../operations/mcp.md#等待与通知)），
+[设计](../archive/plans/agent-wait-notifications.md)与[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档；
+客户端快照中的旧父标签 `paseo.parent-agent-id` 不早于 2027-03-01、且不再支持早于该变更的客户端时移除；跨主机通知不做。
 
 Harness 用量账本已完成并[归档](../archive/plans/harness-call-usage.md)（[ADR-246](../decisions/providers/adr-246-harness-usage-ledger.md)）；
 延后的价格表费用估算尚无计划。

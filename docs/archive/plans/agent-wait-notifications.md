@@ -1,5 +1,9 @@
 # Agent 等待登记与通知：被调用的 Agent 结束、出错或等待审批时通知调用者
 
+**归档说明（2026-12-04）：** 本设计已按[实施计划](agent-wait-notifications-plan.md)实施。实现与下文有出入之处见文末“实施中的修订”。
+现行说明见 [ADR-338](../../decisions/daemon/adr-338-agent-wait-notifications.md)、[Provider 规格](../../architecture/provider.md#等待者与通知)
+与 [MCP 手册](../../operations/mcp.md#等待与通知)。正文保留设计时的表述（包括“尚未实施”）。
+
 状态：设计稿第二版（2026-12-04）。用户已确定：标签改名（`ait.agent.parent-id`、`ait.schedule-run`）、
 以目标 Agent 上的等待者标签数组为唯一登记处、`agent_create`／`agent_prompt` 自动登记调用者、`agent_wait` 改为登记后立即返回。
 标为“我的选择”的条目是设计时替用户做的决定。尚未实施。
@@ -42,14 +46,14 @@ Agent 用 `agent_create` 交办工作后，只能用 `agent_wait`（一次至多
   （`agent_manager.rs`），并经 `SessionEvents::subscribe_committed_attention()` 广播，不受焦点与静音设置过滤。
   被取消的一轮与归档不产生 attention；等待审批时 `last_status` 仍是 `Running`，批准或拒绝会清除该 attention。
 - 已有两处同类机制，本设计复用它们的做法：
-  - Bot 收件箱（[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md)，
+  - Bot 收件箱（[ADR-271](../../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md)，
     `bins/daemon/src/host/notifications.rs`）：3 秒静默／30 秒上限的合并、每小时 12 轮的预算、“已观察的 Agent 不重复唤醒”。
-  - 工单的 PR 跟随（[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md)，
+  - 工单的 PR 跟随（[ADR-287](../../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md)，
     `bins/daemon/src/host/follow.rs`）：只在目标 Agent 空闲时送入一条 Ait 写的输入。
 - Ait 写的输入统一用 `<ait-input kind="…">` 围栏（`crates/domain/src/input_envelope.rs`），时间线投影与客户端按 `kind` 显示。
 - MCP 入口无状态、没有 SSE 流；`INSTRUCTIONS`、`catalog.json` 与 `skills/ait-orchestration/SKILL.md` 现在都要求调用者轮询。
 - 跨主机的子 Agent 用 `ait.parent.server-id`、`ait.parent.agent-id`，
-  [ADR-305](../decisions/daemon/adr-305-cross-host-mcp-peer-sessions.md) 明确不做完成通知。
+  [ADR-305](../../decisions/daemon/adr-305-cross-host-mcp-peer-sessions.md) 明确不做完成通知。
 
 ## 目标、非目标与反目标
 
@@ -242,9 +246,9 @@ Agent "旧任务" (0be771…) was stopped at 2026-12-04T08:00:07Z before finishi
 
 ## 留给实施者
 
-- 新 ADR（编号在实施时扫描所有分支后选取），并更新 [MCP 手册](../operations/mcp.md#编排流程)、
-  [Provider 规格](../architecture/provider.md)、[Bot 规格](../architecture/bot.md)（定时任务标签）、
-  [移动端通知](../operations/mobile-notifications.md)与 `CHANGELOG.md`；现行文档中的旧标签名一并改为新名，归档文档不改。
+- 新 ADR（编号在实施时扫描所有分支后选取），并更新 [MCP 手册](../../operations/mcp.md#编排流程)、
+  [Provider 规格](../../architecture/provider.md)、[Bot 规格](../../architecture/bot.md)（定时任务标签）、
+  [移动端通知](../../operations/mobile-notifications.md)与 `CHANGELOG.md`；现行文档中的旧标签名一并改为新名，归档文档不改。
 - 审批请求一行摘要的取法、`stopped`／`archived` 事件的通道形状、状态机所在的 crate。
 - “开启了自动归档的 Agent 结束本轮会级联归档子 Agent”只核对了定时任务路径，实施前需读一遍 `agent_runtime/archive.rs`。
 - 测试：标签改写（加载、准入、快照出口、客户端两种键）；登记与移除的各分支；`agent_wait` 的两种行为；围栏转义；
@@ -256,3 +260,22 @@ Agent "旧任务" (0be771…) was stopped at 2026-12-04T08:00:07Z before finishi
 第一版设计经一名未参与设计的审阅 Agent 对照源码检查，其结论已并入上文：等待审批时状态仍为 `Running`（第 5 节按种类复核）、
 原生子 Agent 的审批写在 observed 记录上（第 4 节）、输入回执不允许同 id 重试（第 5 节）、steer 被拒后会打断（第 5 节要求不打断的准入入口）、
 一轮结束即归档的调用者（第 3 节）、失败的通知轮次反复唤醒（第 5 节暂停规则）、静音按标签判断（第 4 节）。
+
+## 实施中的修订
+
+以下各处实现与上文设计不同；权威描述是 [ADR-338](../../decisions/daemon/adr-338-agent-wait-notifications.md)
+与 [Provider 规格](../../architecture/provider.md#等待者与通知)。
+
+- **`agent_wait` 的登记条件**：目标状态为 `running` 或等待审批时登记（第 2 节写的是 `Initializing`、`Running`）。
+- **`timeoutMs`**：MCP 对所有调用者保留缺省的 `timeoutMs`，因为登记可能被拒绝，阻塞路径只受它约束（第 3 节写“不起作用”）。
+- **谁能被通知**：另加一条，目标不是 observed 记录、也不带 `ait.schedule-run`；这两类目标从不产生通知，登记它们只会让调用者白等。
+  会自动归档的调用者由进程内的集合判断，不落盘。
+- **`stopped` 与 `archived`**：`stopped` 是新事件 `AgentStopped`，只在一轮被取消、没有排队的输入、也没有待处理审批时发布；
+  `archived` 不由归档路径发布，而由 daemon 每秒一次的注册表扫描发现（第 4 节）。
+- **送达**：新的 `activeTurnBehavior: "idle"` 只在等待者没有进行中的一轮、独占操作或待处理输入时准入，从不 steer（第 5 节允许并入那一轮）。
+  忙时重试不计次数，其他失败用新 `messageId` 重试、5 次后丢弃并记 `warn`。空闲检查之后、输入发出之前开始的原生一轮 daemon 看不到，不打断，由适配器处理。
+- **已读到**：端口是 `model::agent_wait::WaitObserver`；`agent_wait` 的读取同样报告，`agent_activity_read` 的结果因此带 `attentionTimestamp`；
+  审批按 attention 时间戳去重（第 6 节写“快照时间”）。终态读取不带快照时间，与同一调用者的新登记并发时可能撤回新登记。
+- **通知文本**：写完整的 Agent id 而不是缩写，等待者要把它传给 `agent_get`／`agent_activity_read`（第 7 节示例）。
+- **客户端**：旧客户端不是降级为通用显示，而是由投影对未协商 ADR-287 能力的连接去掉 `agent_notice` 来源，条目显示为普通消息（第 10 节）。
+- **配置**：`agentWaitNotifications` 只能在 `config.json` 中设置，不在配置修改 RPC 的字段表中。
