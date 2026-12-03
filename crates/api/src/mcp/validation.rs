@@ -23,6 +23,7 @@ fn matches_type(kind: Option<&str>, value: &Value) -> bool {
         Some("object") => value.is_object(),
         Some("array") => value.is_array(),
         Some("string") => value.is_string(),
+        Some("number") => value.is_number(),
         Some("integer") => value.as_i64().is_some() || value.as_u64().is_some(),
         Some("boolean") => value.is_boolean(),
         Some("null") => value.is_null(),

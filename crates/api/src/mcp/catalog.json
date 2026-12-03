@@ -1709,5 +1709,535 @@
       "additionalProperties": false
     },
     "readOnly": true
+  },
+  {
+    "name": "browser_list_hosts",
+    "title": "List browser windows",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "List connected desktop browser hosts. Use a browserHostId to choose where to open a tab.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "browser_list_tabs",
+    "title": "List browser tabs",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "List open tabs in your workspace. Use the returned browserId with tab tools.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "browser_new_tab",
+    "title": "Open browser tab",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Open a background tab in your workspace. Use an HTTP(S) URL. Choose a browserHostId from browser_list_hosts if multiple windows can open tabs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "browserHostId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_close_tab",
+    "title": "Close browser tab",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Close the workspace tab, discarding its page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": true
+  },
+  {
+    "name": "browser_snapshot",
+    "title": "Read page structure",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Read the accessibility tree. Use its @e references with interaction tools. Take a new snapshot after navigation or a stale reference.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "browser_screenshot",
+    "title": "Capture page image",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Capture a PNG of the viewport, or the full page with fullPage.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fullPage": {
+          "type": "boolean"
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "browser_navigate",
+    "title": "Navigate to a page",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Load an HTTP(S) URL in the tab.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId", "url"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_back",
+    "title": "Go back",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Go to the previous page in the tab history.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_forward",
+    "title": "Go forward",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Go to the next page in the tab history.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_reload",
+    "title": "Reload page",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Reload the current page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_click",
+    "title": "Click an element",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Click an element from the latest snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "button": {
+          "type": "string",
+          "enum": ["left", "right", "middle"]
+        },
+        "doubleClick": {
+          "type": "boolean"
+        },
+        "modifiers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["Alt", "Control", "Meta", "Shift"]
+          }
+        }
+      },
+      "required": ["browserId", "ref"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_fill",
+    "title": "Fill a field",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Set a field from the latest snapshot to value. Use an empty string to clear it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": ["browserId", "ref", "value"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_type",
+    "title": "Type text",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Type text into the referenced or currently focused element.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId", "text"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_keypress",
+    "title": "Press a key",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Press a key such as Enter or Tab on the referenced or focused element.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId", "key"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_hover",
+    "title": "Hover over an element",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Move the pointer over an element from the latest snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId", "ref"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_select",
+    "title": "Choose an option",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Set a select element to the option with this value.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": ["browserId", "ref", "value"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_drag",
+    "title": "Drag an element",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Drag between two references from the same snapshot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targetRef": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId", "sourceRef", "targetRef"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_upload",
+    "title": "Upload workspace files",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Set a file input to files inside the agent workspace on the desktop host.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "filePaths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": ["browserId", "ref", "filePaths"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_scroll",
+    "title": "Scroll the page",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Scroll by deltaX and deltaY CSS pixels, optionally over a referenced element.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deltaX": {
+          "type": "number"
+        },
+        "deltaY": {
+          "type": "number"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId", "deltaX", "deltaY"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_resize",
+    "title": "Resize viewport",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Set the tab viewport width and height in CSS pixels.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["browserId", "width", "height"],
+      "additionalProperties": false
+    },
+    "readOnly": false
+  },
+  {
+    "name": "browser_wait",
+    "title": "Wait for a page condition",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Wait for exactly one of text on the page or a URL substring. timeoutMs is at most 30000.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30000
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "browser_logs",
+    "title": "Read page logs",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Read recent console and network entries, up to maxEntries (default 50).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maxEntries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": ["browserId"],
+      "additionalProperties": false
+    },
+    "readOnly": true
+  },
+  {
+    "name": "browser_evaluate",
+    "title": "Run page JavaScript",
+    "methods": ["browser.host.register.request", "agent.get.request"],
+    "description": "Evaluate a JavaScript function in the page. A referenced element is passed as its first argument. Returns bounded JSON.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "browserId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "function": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["browserId", "function"],
+      "additionalProperties": false
+    },
+    "readOnly": false
   }
 ]

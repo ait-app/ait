@@ -1915,6 +1915,28 @@ describe("Rust v1 connection", () => {
   });
 });
 describe("Browser host bridge", () => {
+  it.each([false, true])(
+    "sends workspaceScoped only to daemons that advertised it (%s)",
+    (enabled) => {
+      const h = harness();
+      try {
+        h.ready(undefined, enabled ? ["workspace-browser-tools-v1"] : []);
+        h.send({
+          type: "browser.host.register.request",
+          requestId: "register",
+          hostKind: "desktop",
+          supportedCommands: ["snapshot"],
+          workspaceScoped: true,
+        });
+        expect(
+          h.last(METHODS["browser.host.register.request"].channel).params.workspaceScoped,
+        ).toBe(enabled ? true : undefined);
+      } finally {
+        h.transport.close();
+      }
+    },
+  );
+
   it("preserves server request fields and uses the payload requestId for callbacks", () => {
     const h = harness();
     try {

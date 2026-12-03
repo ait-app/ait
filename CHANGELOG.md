@@ -7,6 +7,8 @@
   Remote desktop**. Each request needs approval on the target computer unless you enable unattended
   access in its permission settings.
 
+- Agents can use the workspace browser in Ait Desktop. Enable Browser tools in Host settings to let an agent navigate, inspect a page, interact with it, and return screenshots.
+
 ## 0.3.4 - 2026-12-03
 
 - A question Antigravity asks with its `ask_question` tool now opens the same question card as

@@ -17,6 +17,7 @@ use tower_http::timeout::TimeoutLayer;
 use crate::connection::rpc;
 use crate::{ApiError, Shared, auth};
 
+mod browser;
 mod catalog;
 mod hosts;
 pub(crate) mod peer;
@@ -109,17 +110,20 @@ pub(super) fn router() -> Router<Arc<Shared>> {
         ))
 }
 
-async fn enabled(state: &Shared) -> Result<(), ApiError> {
+async fn enabled_config(state: &Shared) -> Result<Option<Value>, ApiError> {
     if state.cancellation.is_cancelled() {
         return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE));
     }
     let config = daemon_config(state)
         .await
         .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE))?;
-    if config.is_some_and(|config| config["mcp"]["enabled"] == false) {
+    if config
+        .as_ref()
+        .is_some_and(|config| config["mcp"]["enabled"] == false)
+    {
         return Err(ApiError(StatusCode::NOT_FOUND));
     }
-    Ok(())
+    Ok(config)
 }
 
 /// Read the current daemon configuration; `None` when the daemon service is not installed.
@@ -139,7 +143,7 @@ async fn daemon_config(state: &Shared) -> Result<Option<Value>, model::ErrorCode
 }
 
 async fn method_not_allowed(State(state): State<Arc<Shared>>) -> Result<Response, ApiError> {
-    enabled(&state).await?;
+    enabled_config(&state).await?;
     Ok((
         StatusCode::METHOD_NOT_ALLOWED,
         [("allow", "POST")],
@@ -154,7 +158,9 @@ async fn handle(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    enabled(&state).await?;
+    let browser_enabled = enabled_config(&state)
+        .await?
+        .is_some_and(|config| config["browserTools"]["enabled"] == true);
     validate_headers(&headers)?;
     let scope = scope(&state, principal)?;
     let message: Value = match serde_json::from_slice(&body) {
@@ -199,10 +205,10 @@ async fn handle(
         "initialize" => initialize(&params, scope.as_ref()),
         "ping" => Ok(json!({})),
         "tools/list" if params.get("cursor").is_none() => Ok(
-            json!({"tools":catalog::granted(&state, scope.as_ref()).map(|tool| tool.descriptor(scope.as_ref())).collect::<Vec<_>>()}),
+            json!({"tools":catalog::granted(&state, scope.as_ref(), browser_enabled).map(|tool| tool.descriptor(scope.as_ref())).collect::<Vec<_>>()}),
         ),
         "tools/list" => Err((-32602, "This catalog has no continuation cursor")),
-        "tools/call" => call(state, scope, &headers, params).await,
+        "tools/call" => call(state, scope, &headers, params, browser_enabled).await,
         _ => Err((-32601, "Method not found")),
     };
     Ok(Json(match result {
@@ -289,6 +295,7 @@ async fn call(
     scope: Option<Scope>,
     headers: &HeaderMap,
     params: Value,
+    browser_enabled: bool,
 ) -> Result<Value, (i32, &'static str)> {
     let name = params["name"]
         .as_str()
@@ -297,7 +304,8 @@ async fn call(
     // knows current names only (ADR-295).
     let (tool, alias) = catalog::resolve(name)
         .filter(|(resolved, _)| {
-            catalog::granted(&state, scope.as_ref()).any(|tool| tool.name == resolved.name)
+            catalog::granted(&state, scope.as_ref(), browser_enabled)
+                .any(|tool| tool.name == resolved.name)
         })
         .ok_or((-32602, "Unknown or unavailable tool"))?;
     let mut arguments = params
@@ -479,6 +487,9 @@ async fn invoke(
         Err(error) => return Ok(tool_result(Err(error.into()))),
     };
     own_credential(scope, context.as_ref())?;
+    if let Some(command) = tool.name.strip_prefix("browser_") {
+        return Ok(browser::execute(state, command, arguments, context.as_ref()).await);
+    }
     let result = tools::execute(state, tool, arguments, scope, context.as_ref()).await;
     Ok(tool_result(result))
 }

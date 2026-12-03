@@ -8,6 +8,7 @@ fn host(broker: &Broker, commands: &[&str]) -> (Registration, tokio::sync::mpsc:
             .register(
                 Register {
                     host_kind: "desktop".into(),
+                    workspace_scoped: true,
                     supported_commands: commands.iter().map(|s| (*s).into()).collect(),
                 },
                 outbound,
@@ -39,11 +40,17 @@ fn answer(broker: &Broker, host: &Registration, request: &Value, result: &Value)
     ));
 }
 #[tokio::test]
-async fn newest_host_then_tab_affinity_and_stranded_owner() {
+async fn explicit_window_then_tab_affinity_and_stranded_owner() {
     let broker = Broker::default();
     let (first, mut rx1) = host(&broker, protocol::COMMANDS);
     let (second, mut rx2) = host(&broker, protocol::COMMANDS);
-    let run = spawn(&broker, json!({"command":"new_tab"}));
+    let ambiguous = spawn(&broker, json!({"command":"new_tab"})).await.unwrap();
+    assert_eq!(ambiguous["error"]["code"], "browser_host_ambiguous");
+    assert_eq!(ambiguous["error"]["browserHosts"], json!(broker.hosts()));
+    let run = spawn(
+        &broker,
+        json!({"command":"new_tab","args":{"browserHostId":second.id()}}),
+    );
     let call = request(&mut rx2).await;
     assert_eq!(call["subscriptionId"], second.id());
     answer(
@@ -214,6 +221,7 @@ fn registration_rejects_unknown_commands() {
             .register(
                 Register {
                     host_kind: "desktop".into(),
+                    workspace_scoped: true,
                     supported_commands: vec!["unknown".into()]
                 },
                 outbound

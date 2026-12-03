@@ -222,6 +222,7 @@
   [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)、
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、[MCP 手册](../operations/mcp.md)）。
   第三类调用者是经 Hub peer 会话到达的同账号其他主机，只能调用带跨主机标记的 13 个工具，不经 HTTP 入口。
+- 浏览器工具按 Host 显式启用。daemon 从调用者 Agent 记录取得工作区，桌面窗口以来源 Host 和工作区限定标签。多窗口建标签需要明确选择，详见 [ADR-335](../decisions/daemon/adr-335-agent-browser-tools.md)。
 - 可选 MCP Unix socket 只暴露 `/mcp/agents`，HTTP authority 固定为 `localhost`，鉴权与 TCP 的 MCP
   路由相同。父目录须为当前用户所有的 0700 非符号链接目录，socket 为 0600；只回收无监听者的旧
   socket，停止时只删除本次绑定的 device/inode

@@ -41,11 +41,12 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## Daemon 与协议
 
+- [ADR-335：Agent 通过 MCP 操作桌面工作区浏览器](daemon/adr-335-agent-browser-tools.md)
 - [ADR-319：daemon 自主选择官方入口](daemon/adr-319-daemon-official-entry.md)
 - [ADR-315：中心授权直接分享的接收人](daemon/adr-315-direct-share-recipients.md)（经 [ADR-316](clients/adr-316-ait-share-invitations.md) 修订）
 - [ADR-313：连接清理独立准入、采样隔离与有界恢复](daemon/adr-313-connection-cleanup-and-sampling.md)
 - [ADR-305：跨主机 MCP——peer 会话与对端调用者](daemon/adr-305-cross-host-mcp-peer-sessions.md)
-- [ADR-295：MCP 工具按“域在前”命名，旧名字作为别名保留](daemon/adr-295-mcp-tool-naming-and-aliases.md)（经 [ADR-305](daemon/adr-305-cross-host-mcp-peer-sessions.md) 修订）
+- [ADR-295：MCP 工具按“域在前”命名，旧名字作为别名保留](daemon/adr-295-mcp-tool-naming-and-aliases.md)（经 [ADR-305](daemon/adr-305-cross-host-mcp-peer-sessions.md)、[ADR-335](daemon/adr-335-agent-browser-tools.md) 修订）
 - [ADR-294：创建回执按键存入 SQLite](daemon/adr-294-sqlite-creation-receipts.md)
 - [ADR-291：单连接的活动心跳允许过载丢弃](daemon/adr-291-best-effort-activity-heartbeats.md)
 - [ADR-288：Agent 状态延迟写入 `agents.json`，启动时由 Timeline 补齐](daemon/adr-288-deferred-agent-status-writes.md)
@@ -79,7 +80,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-093：以可消费 Context 逐级处理请求](daemon/adr-093-consumable-request-context.md)
 - [ADR-072：Workspace 名称与当前文档边界](daemon/adr-072-workspace-names-and-documentation.md)（经 [ADR-111](daemon/adr-111-domain-values-and-server-protocol.md)、[ADR-112](daemon/adr-112-persistence-crate.md)、[ADR-273](providers/adr-273-provider-crate-directory.md) 修订）
 - [ADR-064：默认离线语音与模型准备](daemon/adr-064-offline-speech.md)（经 [ADR-191](providers/adr-191-codex-native-realtime-voice.md) 修订）
-- [ADR-047：移除 Plugin 接口并独立实现 Schedule 与 Browser](daemon/adr-047-daemon-schedule-browser.md)（经 [ADR-138](workspace/adr-138-workspace-owned-schedules.md) 修订）
+- [ADR-047：移除 Plugin 接口并独立实现 Schedule 与 Browser](daemon/adr-047-daemon-schedule-browser.md)（经 [ADR-138](workspace/adr-138-workspace-owned-schedules.md)、[ADR-335](daemon/adr-335-agent-browser-tools.md) 修订）
 - [ADR-045：移除 Hub、Chat 与 Loop 接口](daemon/adr-045-remove-hub-chat-loop.md)（经 [ADR-233](bot/adr-233-webhook-channel-center-endpoints.md) 修订）
 - [ADR-042：连接级语音、听写与双后端](daemon/adr-042-daemon-voice.md)（经 [ADR-191](providers/adr-191-codex-native-realtime-voice.md) 修订）
 - [ADR-038：protocol 仅依赖公共 model](daemon/adr-038-daemon-protocol-dependencies.md)（已由 [ADR-111](daemon/adr-111-domain-values-and-server-protocol.md) 取代）
