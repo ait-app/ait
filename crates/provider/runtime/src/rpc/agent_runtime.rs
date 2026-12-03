@@ -513,7 +513,7 @@ pub(crate) fn snapshot(record: &PersistedAgentRuntimeRecord) -> AgentSnapshotPay
             .title
             .clone()
             .or_else(|| record.internal.then(|| "Bot session".to_owned())),
-        labels: record.labels.clone(),
+        labels: labels::with_legacy_mirror(&record.labels),
         // A hidden session is inspected, never tracked: clients focus Agents that report attention.
         requires_attention: record.requires_attention && !record.internal,
         attention_reason: record

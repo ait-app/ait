@@ -40,5 +40,20 @@ pub fn migrate(labels: &mut BTreeMap<String, String>) -> bool {
     changed
 }
 
+/// Add the legacy spelling of the parent label for clients that still read it.
+///
+/// # Returns
+///
+/// A copy of `labels` that also holds [`LEGACY_PARENT_AGENT_ID`], with the same value, when
+/// [`PARENT_AGENT_ID`] is present.
+#[must_use]
+pub fn with_legacy_mirror(labels: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut mirrored = labels.clone();
+    if let Some(parent) = labels.get(PARENT_AGENT_ID) {
+        mirrored.insert(LEGACY_PARENT_AGENT_ID.to_owned(), parent.clone());
+    }
+    mirrored
+}
+
 #[cfg(test)]
 mod tests;

@@ -270,3 +270,18 @@ fn legacy_label_filter_matches_migrated_records() {
         BTreeMap::from([("ait.agent.parent-id".to_owned(), "parent".to_owned())])
     );
 }
+
+#[test]
+fn snapshot_mirrors_the_legacy_parent_label() {
+    let mut child = record();
+    child
+        .labels
+        .insert("ait.agent.parent-id".to_owned(), "parent".to_owned());
+
+    let labels = snapshot(&child).labels;
+
+    assert_eq!(labels["ait.agent.parent-id"], "parent");
+    assert_eq!(labels["paseo.parent-agent-id"], "parent");
+    assert!(!child.labels.contains_key("paseo.parent-agent-id"));
+    assert!(snapshot(&record()).labels.is_empty());
+}

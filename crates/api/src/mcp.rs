@@ -43,6 +43,9 @@ const BUDGET_EXHAUSTED: &str = "MCP request budget exhausted";
 /// Longest a detached call (a scoped `agent_create`) may run in all once its caller stopped
 /// waiting; it holds its call permit until then.
 const DETACHED_TIMEOUT: Duration = Duration::from_secs(300);
+/// Label namespaces only Ait writes; host callers may not name them. Scoped callers and sibling
+/// Hosts may write no `ait.` label at all.
+const HOST_RESERVED_LABEL_PREFIXES: [&str; 2] = ["ait.agent.", "ait.schedule-"];
 
 /// Authenticated identity of one MCP request, inserted into its extensions by the guard.
 #[derive(Debug, Clone)]
@@ -347,6 +350,17 @@ async fn call(
         && let Err(error) = scope::reserved_labels(&arguments, peer::PARENT_LABEL_PREFIX)
     {
         return Ok(tool_result(Err(error.into())));
+    }
+    if scope.is_none()
+        && matches!(tool.name.as_str(), "agent_create" | "agent_update")
+        && HOST_RESERVED_LABEL_PREFIXES
+            .iter()
+            .any(|prefix| scope::reserved_labels(&arguments, prefix).is_err())
+    {
+        return Err((
+            -32602,
+            "Labels starting with ait.agent. or ait.schedule- are written by Ait only",
+        ));
     }
     // Only host callers' calls of tools marked for peers are routed, the only schemas that offer
     // `hostId`; naming this Host is the same as naming none.

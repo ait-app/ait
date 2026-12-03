@@ -490,6 +490,10 @@ fn scoped_callers_cannot_write_any_ait_label() {
         "ait.guest.owner",
         "ait.botany",
         "ait.x",
+        "paseo.parent-agent-id",
+        "paseo.schedule-id",
+        "paseo.schedule-run",
+        "paseo.schedule-run-ended",
         BOT_CONVERSATION_LABEL,
     ] {
         let labels = json!({ label: "y" });

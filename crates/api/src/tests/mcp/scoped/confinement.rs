@@ -344,3 +344,43 @@ async fn bots_and_their_agents_cannot_create_workspaces() {
     assert_eq!(scoped.workspace_count().await, before + 1, "{created}");
     scoped.stop().await;
 }
+
+#[tokio::test]
+async fn host_caller_cannot_write_reserved_agent_labels() {
+    let scoped = Scoped::start().await;
+    scoped.setup(codex_modes(&["auto"])).await;
+    let agent = scoped.agent(json!({})).await;
+    let reserved = [
+        json!({"ait.agent.waiters":"[]"}),
+        json!({"ait.schedule-run":"x"}),
+    ];
+    for labels in reserved {
+        let mut arguments = create("Forged");
+        arguments["workspaceId"] = json!(scoped.workspace);
+        arguments["labels"] = labels.clone();
+        let update = json!({"agentId":agent,"labels":labels});
+        for (tool, arguments) in [("agent_create", arguments), ("agent_update", update)] {
+            let response = scoped.call(TOKEN, None, tool, arguments).await;
+            assert_eq!(response["error"]["code"], -32602, "{response}");
+        }
+    }
+
+    let mut arguments = create("Child");
+    arguments["workspaceId"] = json!(scoped.workspace);
+    arguments["labels"] = json!({"paseo.parent-agent-id":agent});
+    let child = id(
+        &scoped.call(TOKEN, None, "agent_create", arguments).await,
+        "/agentId",
+    );
+    // Clients still read the legacy parent label; MCP callers read only the current one.
+    let labels = scoped.labels(&child).await;
+    assert_eq!(labels[PARENT_LABEL], agent, "{labels}");
+    assert_eq!(labels["paseo.parent-agent-id"], agent, "{labels}");
+    let read = scoped
+        .call(TOKEN, None, "agent_get", json!({"agentId":child}))
+        .await;
+    let compact = &structured(&read)["snapshot"]["labels"];
+    assert_eq!(compact[PARENT_LABEL], agent, "{compact}");
+    assert!(compact.get("paseo.parent-agent-id").is_none(), "{compact}");
+    scoped.stop().await;
+}

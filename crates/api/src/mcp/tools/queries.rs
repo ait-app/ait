@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 
 use bot::recall::Sight;
+use domain::agent_runtime::labels::{LEGACY_PARENT_AGENT_ID, PARENT_AGENT_ID};
 use model::ErrorCode;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::Shared;
 use crate::connection::rpc;
@@ -164,13 +165,18 @@ const DETAIL: [&str; 9] = [
     "lastUserMessageAt",
 ];
 
-/// Return `fields` of Agent snapshot `agent`, absent ones as null.
+/// Return `fields` of Agent snapshot `agent`, absent ones as null, without the legacy parent
+/// label the snapshot mirrors for clients.
 fn project<'a>(agent: &Value, fields: impl Iterator<Item = &'a str>) -> Value {
-    Value::Object(
-        fields
-            .map(|field| (field.to_owned(), agent[field].clone()))
-            .collect(),
-    )
+    let mut view: Map<String, Value> = fields
+        .map(|field| (field.to_owned(), agent[field].clone()))
+        .collect();
+    if let Some(labels) = view.get_mut("labels").and_then(Value::as_object_mut)
+        && labels.contains_key(PARENT_AGENT_ID)
+    {
+        labels.remove(LEGACY_PARENT_AGENT_ID);
+    }
+    Value::Object(view)
 }
 
 /// Return the compact directory entry of Agent snapshot `agent`, without its option catalogs,
