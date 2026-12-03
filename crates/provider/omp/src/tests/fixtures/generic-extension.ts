@@ -64,6 +64,28 @@ export default function (pi: ExtensionAPI) {
       });
     },
   });
+  pi.registerCommand("compat-form-dialog", {
+    description: "HTML form dialog, as OMP 19.1+ sends the ask tool",
+    handler: async (_args, ctx) => {
+      const result = await ctx.ui.formDialog?.(
+        [
+          "<form><fieldset><legend>Which colour?</legend>",
+          '<label><input type="radio" name="colour" value="red" checked> Red</label>',
+          '<label><input type="radio" name="colour" value="blue"> Blue</label></fieldset>',
+          '<fieldset><legend>Which features?</legend><label><input type="checkbox"',
+          ' name="features" value="auth"> Auth</label><label><input type="checkbox"',
+          ' name="features" value="search"> Search</label></fieldset>',
+          '<label>Name <input name="project"></label>',
+          '<input type="hidden" name="flow" value="setup"></form>',
+        ].join(""),
+      );
+      await pi.sendMessage({
+        customType: "compat-form-dialog-result",
+        content: `form: ${JSON.stringify(result?.data ?? null)}`,
+        display: true,
+      });
+    },
+  });
   pi.registerTool({
     name: "compat_dynamic_tool",
     label: "Generic fixture tool",
