@@ -1922,7 +1922,7 @@ describe("executeAutomationCommand", () => {
       ok: false,
       error: {
         code: "browser_unsupported",
-        message: "browser_upload only accepts files inside the agent workspace.",
+        message: "browser_upload only accepts files inside the agent workspace: ../secret.txt",
         retryable: false,
       },
     });
@@ -1960,12 +1960,55 @@ describe("executeAutomationCommand", () => {
         },
         { cwd: workspace },
       );
-      expect(result).toMatchObject({ ok: false, error: { code: "browser_unsupported" } });
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "browser_unsupported",
+          message: "browser_upload only accepts files inside the agent workspace: linked/file.txt",
+        },
+      });
       expect(browser.tab.debugCommands.map((entry) => entry.command)).not.toContain(
         "DOM.setFileInputFiles",
       );
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("upload names a missing file or a directory instead of blaming the workspace", async () => {
+    const workspace = await mkdtemp(resolvePath(tmpdir(), "ait-upload-"));
+    try {
+      await mkdir(resolvePath(workspace, "folder"));
+      const browser = new BrowserAutomationHarness();
+      browser.tab.snapshotNodes = [
+        { role: "textbox", tagName: "input", name: "Upload", ref: "@e1" },
+      ];
+      await browser.snapshot();
+      const upload = (filePaths: string[]) =>
+        browser.execute(
+          { command: "upload", args: { browserId: BROWSER_A, ref: "@e1", filePaths } },
+          { cwd: workspace },
+        );
+
+      expect(await upload(["missing.txt"])).toMatchObject({
+        ok: false,
+        error: {
+          code: "browser_unsupported",
+          message: "browser_upload file not found: missing.txt",
+        },
+      });
+      expect(await upload(["folder"])).toMatchObject({
+        ok: false,
+        error: {
+          code: "browser_unsupported",
+          message: "browser_upload only accepts regular files: folder",
+        },
+      });
+      expect(browser.tab.debugCommands.map((entry) => entry.command)).not.toContain(
+        "DOM.setFileInputFiles",
+      );
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
     }
   });
 

@@ -42,3 +42,27 @@ fn browser_results_preserve_images_trees_dialogs_and_errors() {
         "browser_no_host"
     );
 }
+
+#[test]
+fn page_loading_commands_get_a_longer_deadline_than_the_desktop_waits() {
+    assert_eq!(
+        reply_deadline("new_tab", &json!({})),
+        Duration::from_secs(35)
+    );
+    assert_eq!(
+        reply_deadline("navigate", &json!({"url":"https://example.com"})),
+        Duration::from_secs(35)
+    );
+    assert_eq!(
+        reply_deadline("snapshot", &json!({})),
+        Duration::from_secs(15)
+    );
+    assert_eq!(
+        reply_deadline("wait", &json!({"timeoutMs":30_000})),
+        Duration::from_secs(35)
+    );
+    assert_eq!(
+        reply_deadline("wait", &json!({"timeoutMs":u64::MAX})),
+        Duration::from_millis(u64::MAX)
+    );
+}

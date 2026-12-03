@@ -38,15 +38,40 @@ pub(super) async fn execute(
             Err(error) => return tool_result(Err(error.into())),
         }
     }
-    let timeout = Duration::from_millis(arguments["timeoutMs"].as_u64().unwrap_or(10_000) + 5_000);
+    let deadline = reply_deadline(command, &arguments);
     let response = broker
         .execute(
             json!({"command":command,"args":arguments}),
             context,
-            timeout,
+            deadline,
         )
         .await;
     result(response)
+}
+
+/// Reply deadline for one browser command: the command's own wait plus delivery slack.
+///
+/// # Arguments
+///
+/// * `command` - Catalogued command name without the `browser_` prefix
+/// * `arguments` - Tool arguments; only `wait` accepts `timeoutMs` (at most 30 seconds)
+///
+/// # Returns
+///
+/// `timeoutMs` for `wait`, 30 seconds for `new_tab` and `navigate`, which may prepare a
+/// remote profile, wait for the tab to register or load a slow page, and 10 seconds
+/// otherwise, plus 5 seconds of slack.
+fn reply_deadline(command: &str, arguments: &Value) -> Duration {
+    let base = match command {
+        "new_tab" | "navigate" => 30_000,
+        _ => 10_000,
+    };
+    Duration::from_millis(
+        arguments["timeoutMs"]
+            .as_u64()
+            .unwrap_or(base)
+            .saturating_add(5_000),
+    )
 }
 
 /// Preserve the desktop's structured result and dialogs. Deliver screenshot bytes once as an

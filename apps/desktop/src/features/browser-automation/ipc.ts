@@ -486,7 +486,17 @@ export function registerBrowserAutomationIpc(options?: { ipc?: IpcHandlerRegistr
         command.args.browserId,
         hostWebContentsId,
       );
-      if (!guest || guest.session !== session.fromPartition(PASEO_BROWSER_PROFILE_PARTITION)) {
+      if (!guest) {
+        return {
+          requestId: parsed.data.requestId,
+          ok: false,
+          error: {
+            code: "browser_tab_not_found",
+            message: `No browser tab found for ID: ${command.args.browserId}`,
+          },
+        };
+      }
+      if (guest.session !== session.fromPartition(PASEO_BROWSER_PROFILE_PARTITION)) {
         return {
           requestId: parsed.data.requestId,
           ok: false,

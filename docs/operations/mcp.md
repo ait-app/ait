@@ -16,7 +16,9 @@ daemon 在现有监听地址提供 Streamable HTTP MCP：`http://127.0.0.1:7316/
 
 例如让 Agent 打开本地开发服务器，填写表单、点击保存并返回截图。Agent 用 `browser_new_tab` 取得标签 ID，用 `browser_snapshot` 读取元素引用，再调用 `browser_fill`、`browser_click`、`browser_wait` 和 `browser_screenshot`。页面变化后可重新读取引用。多个桌面窗口在线时，先用 `browser_list_hosts` 选择目标窗口。文件上传支持桌面本机工作区内的文件。
 
-普通 Agent 自动携带调用者身份。Host 关闭浏览器工具后，后续调用立即失效。遇到 `browser_no_host` 时请确认桌面端和 daemon 均已升级，且桌面端仍连接到该 Host。
+普通 Agent 自动携带调用者身份。Host 关闭浏览器工具后，后续调用立即失效。遇到 `browser_no_host` 时请确认桌面端和 daemon 均已升级，且桌面端仍连接到该 Host；如果错误提示标签所在窗口已断开，桌面端重连后调用 `browser_list_tabs` 即可重新取得该标签。
+
+`browser_list_tabs` 汇总所有已应答窗口的标签，未应答或出错的窗口列在 `unavailableHosts` 中，只有全部窗口失败时才返回错误。`browser_new_tab` 超时后标签可能仍已打开，错误不可直接重试，应先调用 `browser_list_tabs` 确认。
 
 ## Provider 自动注入
 
