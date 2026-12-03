@@ -473,7 +473,8 @@ impl AgentRunner {
         object.remove("archiveOnFinish");
         object.remove("isolation");
         config["cwd"] = json!(workspace.cwd);
-        let mut labels = json!({agent_labels::SCHEDULE_ID:schedule.id,agent_labels::SCHEDULE_RUN:occurrence.run_id});
+        let mut labels = json!({agent_labels::SCHEDULE_ID:schedule.id,
+            agent_labels::SCHEDULE_RUN:occurrence.run_id});
         // Bot-scoped Agents receive derived credentials instead of the host token.
         if let Some(root) = &schedule.bot_scope {
             labels[BOT_SCOPE_LABEL] = json!(root);

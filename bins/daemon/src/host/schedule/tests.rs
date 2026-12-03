@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::{AgentRpc, AgentRunner, REVOKED, available_agent, recover_interrupted, settle};
 use crate::host::notifications::Notifier;
-use domain::agent_runtime::labels::SCHEDULE_RUN_ENDED as SCHEDULE_RUN_ENDED_LABEL;
+use domain::agent_runtime::labels::SCHEDULE_RUN_ENDED;
 
 const AGENT: &str = "11111111-1111-4111-8111-111111111111";
 
@@ -474,7 +474,7 @@ async fn a_kept_schedule_agent_is_marked_with_the_time_its_run_ended() {
     let updates = fixture.agents.calls("agent.update.request");
     assert_eq!(updates.len(), 1, "{updates:?}");
     assert_eq!(updates[0]["agentId"], AGENT);
-    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED_LABEL]
+    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED]
         .as_str()
         .unwrap()
         .parse()
@@ -545,7 +545,7 @@ fn recovery_marks_the_kept_agent_of_an_interrupted_run_as_ended() {
     let updates = agents.calls("agent.update.request");
     assert_eq!(updates.len(), 1, "{updates:?}");
     assert_eq!(updates[0]["agentId"], AGENT);
-    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED_LABEL]
+    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED]
         .as_str()
         .unwrap()
         .parse()

@@ -125,7 +125,8 @@ async fn notice_turn(client: &Client, observer: &mut Socket, id: &str) -> Value 
 }
 
 /// Read Agent `child` until its waiters label is gone; the notices component removes it just
-/// after the waiter admitted the notice.
+/// after the waiter admitted the notice. Removing the label pushes no event to wait for, so
+/// this is a bounded spin of at most 1000 reads.
 async fn released(client: &Client, child: &str) {
     for _ in 0..1000 {
         let read = client
@@ -183,6 +184,10 @@ async fn a_notice_survives_a_daemon_restart() {
     );
     // Stop within the notice's quiet period: the notice exists only in memory, the
     // registration only on the child's record.
+    let read = client
+        .tool("agent_get", json!({"agentId":child}), None)
+        .await;
+    assert!(read["snapshot"]["labels"].get(WAITERS).is_some(), "{read}");
     terminate(&mut process).await;
 
     let mut process = start_with_path(&state, &log, Some(&path));
