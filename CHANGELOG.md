@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.6 - 2026-12-05
 
 - New workspaces can be **Read-only**: the workspace uses the existing directory, and on macOS and
   Linux hosts the operating system keeps every agent process in it from modifying the project or
