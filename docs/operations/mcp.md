@@ -424,7 +424,7 @@ Workspace 中受支持 Agent 进程无法修改项目，以及 Provider 状态�
 `workspace_create`、Schedule 等工具返回拒绝说明，也不能调用其他主机；`provider_get`、
 `provider_model_list`、`provider_usage_get` 不能带 `cwd`，只在调用者自己的目录运行。浏览器工具不受影响。
 这些限制按 `X-Ait-Agent-Id` 判断，是尽力而为，不是权限边界。
-详见 [ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)。
+详见 [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)。
 
 脚本位于 Workspace 的 `ait.json`，按 `scriptName` 启停。每次启动记录一次运行并返回 `script.runId`；
 声明了 `acceptsArgs` 的脚本可以传入字符串数组 `args`，每项作为一个位置参数传给脚本，不经 shell 解析。

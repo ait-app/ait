@@ -1,5 +1,5 @@
 ---
-id: ADR-339
+id: ADR-340
 status: accepted
 date: 2026-12-04
 amends:
@@ -20,7 +20,7 @@ paths:
   - apps/mobile/src/screens/new-workspace
 ---
 
-# ADR-339：只读 Workspace 隔离级别
+# ADR-340：只读 Workspace 隔离级别
 
 - 关系：在 [ADR-215](adr-215-sandboxed-worktree-isolation.md) 的写入沙箱和
   [ADR-223](adr-223-linux-worktree-sandbox.md) 的 Linux 后端上增加第二个隔离级别；记录与描述符的
