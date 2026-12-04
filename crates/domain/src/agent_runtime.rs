@@ -1,7 +1,6 @@
 //! Persisted Paseo Agent runtime records.
 //!
-//! The shape follows `StoredAgentRecord` from the pinned Paseo server. It is separate from the
-//! independent server's versioned Agent preset catalog in [`crate::agent`].
+//! The shape follows `StoredAgentRecord` from the pinned Paseo server.
 
 use std::collections::BTreeMap;
 
