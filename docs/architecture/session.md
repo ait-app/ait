@@ -4,10 +4,10 @@ Session 是某个 Provider 在某个目录中的一次可恢复的运行实例�
 任务看板上的一个任务、Bot 背后的隐藏会话，都是一个 Session。
 
 > 源码、线路协议和其他文档把它叫作 Agent：记录类型是 `PersistedAgentRuntimeRecord`，标识字段是
-> `agentId`，方法是 `agent.*.request`，客户端类型是 `Agent`。本目录统一称 Session，
+> `agentId`，方法是 `agent.*.request`，客户端类型是 `Agent`。概念页统一称 Session，
 > 见[命名约定](README.md#命名约定)。
 
-执行、所有权和恢复的生效规则见 [Provider 规格](../provider.md#执行与会话所有权)；本页只说明结构。
+执行、所有权和恢复的生效规则见 [Provider 规格](provider.md#执行与会话所有权)；本页只说明结构。
 
 ## 标识
 
@@ -21,16 +21,16 @@ Session 是某个 Provider 在某个目录中的一次可恢复的运行实例�
 
 ## 层次
 
-| 层             | 类型                                  | 位置                                                                                                      |
-| -------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 持久记录       | `PersistedAgentRuntimeRecord`         | [`domain::agent_runtime`](../../../crates/domain/src/agent_runtime.rs)                                    |
-| 登记端口       | `AgentRuntimeRegistry`                | [`domain::agent_runtime::registry`](../../../crates/domain/src/agent_runtime/registry.rs)                 |
-| 文件实现       | `FileBackedAgentRuntimeRegistry`      | [`persistence`](../../../crates/persistence/src/storage/agent_runtime.rs)                                 |
-| 进程内活动状态 | `LiveAgent`（由 `AgentManager` 持有） | [`provider::service::agent_manager`](../../../crates/provider/runtime/src/service/agent_manager.rs)       |
-| 原生会话句柄   | `AgentSession`、`AgentSessionSpec`    | [`provider_core::ports::agent_session`](../../../crates/provider/core/src/ports/agent_session.rs)         |
-| 对话内容       | `Timeline` 的行                       | [`provider::storage::timeline`](../../../crates/provider/runtime/src/storage/timeline.rs)                 |
-| 线路投影       | `AgentSnapshotPayload`                | [`provider::protocol::agent_lifecycle`](../../../crates/provider/runtime/src/protocol/agent_lifecycle.rs) |
-| 客户端模型     | `Agent`                               | [`session-store.ts`](../../../apps/mobile/src/stores/session-store.ts)                                    |
+| 层             | 类型                                  | 位置                                                                                                   |
+| -------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 持久记录       | `PersistedAgentRuntimeRecord`         | [`domain::agent_runtime`](../../crates/domain/src/agent_runtime.rs)                                    |
+| 登记端口       | `AgentRuntimeRegistry`                | [`domain::agent_runtime::registry`](../../crates/domain/src/agent_runtime/registry.rs)                 |
+| 文件实现       | `FileBackedAgentRuntimeRegistry`      | [`persistence`](../../crates/persistence/src/storage/agent_runtime.rs)                                 |
+| 进程内活动状态 | `LiveAgent`（由 `AgentManager` 持有） | [`provider::service::agent_manager`](../../crates/provider/runtime/src/service/agent_manager.rs)       |
+| 原生会话句柄   | `AgentSession`、`AgentSessionSpec`    | [`provider_core::ports::agent_session`](../../crates/provider/core/src/ports/agent_session.rs)         |
+| 对话内容       | `Timeline` 的行                       | [`provider::storage::timeline`](../../crates/provider/runtime/src/storage/timeline.rs)                 |
+| 线路投影       | `AgentSnapshotPayload`                | [`provider::protocol::agent_lifecycle`](../../crates/provider/runtime/src/protocol/agent_lifecycle.rs) |
+| 客户端模型     | `Agent`                               | [`session-store.ts`](../../apps/mobile/src/stores/session-store.ts)                                    |
 
 这些层回答的问题不同：
 

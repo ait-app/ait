@@ -4,7 +4,7 @@ Timeline 是一个 [Session](session.md) 的对话在 Ait 这一侧的持久展�
 工具调用、TODO、通知等条目，按提交顺序编号。客户端看到的对话就是它的投影。
 
 Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline 的条目可以从原生历史重建；
-它独自持有的只有输入收据。生效规则见 [Provider 规格](../provider.md#时间线与历史投影)。
+它独自持有的只有输入收据。生效规则见 [Provider 规格](provider.md#时间线与历史投影)。
 
 ## 标识
 
@@ -17,12 +17,12 @@ Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline �
 
 ## 层次
 
-| 层             | 类型                        | 位置                                                                                          |
-| -------------- | --------------------------- | --------------------------------------------------------------------------------------------- |
-| adapter 产出   | `NativeItem`                | [`provider_core::protocol::timeline`](../../../crates/provider/core/src/protocol/timeline.rs) |
-| 存储与已提交行 | `Timeline`、`Row`           | [`provider::storage::timeline`](../../../crates/provider/runtime/src/storage/timeline.rs)     |
-| 查询与游标     | `Cursor`、`FetchRequest` 等 | [`provider::protocol::timeline`](../../../crates/provider/runtime/src/protocol/timeline.rs)   |
-| 条目内容的形状 | `AgentTimelineItem`         | [`agent-types.ts`](../../../packages/protocol/src/agent-types.ts)                             |
+| 层             | 类型                        | 位置                                                                                       |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------------ |
+| adapter 产出   | `NativeItem`                | [`provider_core::protocol::timeline`](../../crates/provider/core/src/protocol/timeline.rs) |
+| 存储与已提交行 | `Timeline`、`Row`           | [`provider::storage::timeline`](../../crates/provider/runtime/src/storage/timeline.rs)     |
+| 查询与游标     | `Cursor`、`FetchRequest` 等 | [`provider::protocol::timeline`](../../crates/provider/runtime/src/protocol/timeline.rs)   |
+| 条目内容的形状 | `AgentTimelineItem`         | [`agent-types.ts`](../../packages/protocol/src/agent-types.ts)                             |
 
 各 adapter 把原生事件翻译成 `NativeItem`，运行时给它分配序号后落盘。`NativeItem` 只有四项：`key`、
 可选的原生 `turnId`、`timestamp`，以及 `item`。`item` 在 Rust 一侧是不解释的 JSON，

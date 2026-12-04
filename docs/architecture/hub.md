@@ -5,7 +5,7 @@ WebSocket，中心在两者之间转发。在线业务只有这一条路：Hub a
 
 本页只写这个仓库看得到的那一半：daemon 的 serve 端点和客户端的 access 端点各自收发什么、怎么鉴权、
 什么时候多开一条专用链路。中心内部如何路由不在本仓库，见 `ait-server` 仓库的 `docs/hub-protocol.md`。
-生效规则见[连接规格](../connection.md#在线连接hub)。
+生效规则见[连接规格](connection.md#在线连接hub)。
 
 ## 端点、链路、会话
 
@@ -21,17 +21,17 @@ WebSocket，中心在两者之间转发。在线业务只有这一条路：Hub a
 
 ## 层次
 
-| 层                    | 类型                                                | 位置                                                                                                                      |
-| --------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| serve 帧              | `Outbound`、`Inbound`、`SessionKind`、`PayloadKind` | [`relay::hub::wire`](../../../crates/relay/src/hub/wire.rs)                                                               |
-| serve 链路            | `Grant`、`Status`，以及重放与续传状态               | [`relay::hub`](../../../crates/relay/src/hub/mod.rs)、[`link`](../../../crates/relay/src/hub/link.rs)                     |
-| serve 会话            | 桥接到本机 API、下载、peer 调用                     | [`relay::hub::session`](../../../crates/relay/src/hub/session.rs)                                                         |
-| serve 专用链路        | `Lane`、`Tickets`                                   | [`relay::hub::bulk`](../../../crates/relay/src/hub/bulk.rs)                                                               |
-| 中心调用端口          | `Center`、`LinkState`、`Scope`                      | [`model::hub`](../../../crates/model/src/hub.rs)                                                                          |
-| serve 票据            | `HubTicket`、`BulkTickets`                          | [`host_link::types`](../../../crates/host-link/src/types.rs)、[`device/http.rs`](../../../bins/daemon/src/device/http.rs) |
-| access 帧             | `HubOutboundHeader`、`HubInboundHeader`、`HubHost`  | [`hub/frame.ts`](../../../packages/client/src/hub/frame.ts)                                                               |
-| access 链路           | `HubLink`、`HubTicket`、`HubLinkState`              | [`hub/link.ts`](../../../packages/client/src/hub/link.ts)                                                                 |
-| access 票据与链路编排 | `AccountSession`                                    | [`account-session.ts`](../../../packages/client/src/account-session.ts)                                                   |
+| 层                    | 类型                                                | 位置                                                                                                                |
+| --------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| serve 帧              | `Outbound`、`Inbound`、`SessionKind`、`PayloadKind` | [`relay::hub::wire`](../../crates/relay/src/hub/wire.rs)                                                            |
+| serve 链路            | `Grant`、`Status`，以及重放与续传状态               | [`relay::hub`](../../crates/relay/src/hub/mod.rs)、[`link`](../../crates/relay/src/hub/link.rs)                     |
+| serve 会话            | 桥接到本机 API、下载、peer 调用                     | [`relay::hub::session`](../../crates/relay/src/hub/session.rs)                                                      |
+| serve 专用链路        | `Lane`、`Tickets`                                   | [`relay::hub::bulk`](../../crates/relay/src/hub/bulk.rs)                                                            |
+| 中心调用端口          | `Center`、`LinkState`、`Scope`                      | [`model::hub`](../../crates/model/src/hub.rs)                                                                       |
+| serve 票据            | `HubTicket`、`BulkTickets`                          | [`host_link::types`](../../crates/host-link/src/types.rs)、[`device/http.rs`](../../bins/daemon/src/device/http.rs) |
+| access 帧             | `HubOutboundHeader`、`HubInboundHeader`、`HubHost`  | [`hub/frame.ts`](../../packages/client/src/hub/frame.ts)                                                            |
+| access 链路           | `HubLink`、`HubTicket`、`HubLinkState`              | [`hub/link.ts`](../../packages/client/src/hub/link.ts)                                                              |
+| access 票据与链路编排 | `AccountSession`                                    | [`account-session.ts`](../../packages/client/src/account-session.ts)                                                |
 
 serve 端点的实现放在 `relay` crate 里，这个名字是历史遗留：旧的 Relay 通道已经不承载业务。
 
@@ -42,7 +42,7 @@ header_len: u16 大端 | header: JSON | payload: 原始字节
 ```
 
 - header 最大 4 KiB，payload 最大 1 MiB。更大的业务消息由业务协议自己分块，见
-  [分块与背压](../connection.md#分块与背压)。
+  [分块与背压](connection.md#分块与背压)。
 - header 的 `t` 字段决定帧的种类，其余字段因种类而异。未知字段被忽略；access 端点连未知种类也忽略。
 - payload 的含义由帧种类决定：会话帧里是被搬运的业务消息，中心调用里是参数或结果，推送里是一份快照。
 
@@ -81,7 +81,7 @@ header_len: u16 大端 | header: JSON | payload: 原始字节
 - serve 端点用它**发布**：分享设置、事件、目录摘要、可被 peer 调用的状态、自动化配置
   （`hub.shares.publish`、`hub.events.publish`、`hub.directory.publish`、`hub.peers.publish` 等）。
 - access 端点用它**订阅和查询**账号级数据：推送注册、跨 Host 的事件订阅、Project／Workspace／Session
-  的目录列表、分享与群组（方法清单见 [`hub/account.ts`](../../../packages/client/src/hub/account.ts) 的
+  的目录列表、分享与群组（方法清单见 [`hub/account.ts`](../../packages/client/src/hub/account.ts) 的
   `HUB_ACCESS_METHODS`）。
 - 只有中心在 `welcome.center_methods` 里声明过的方法才会被调用。调用以业务回复为完成，传输层的 `ack` 不算。
 
@@ -114,7 +114,7 @@ header_len: u16 大端 | header: JSON | payload: 原始字节
 | ---------- | -------------------- | ------------------ | ------------------------------------------------------------------------------ |
 | `rpc`      | access               | 业务握手的 hello   | `accept` 带回 daemon 的握手应答，此后原样搬运业务 WebSocket 的文本与二进制消息 |
 | `download` | access               | 一次性的下载 token | daemon 发响应头、二进制分块和结束标记，接收方写完文件后回一条完成确认          |
-| `peer`     | 另一台 Host 的 serve | 版本声明 `{"v":1}` | JSON 请求与回复，见 [peer 会话](../connection.md#跨主机-peer-会话)             |
+| `peer`     | 另一台 Host 的 serve | 版本声明 `{"v":1}` | JSON 请求与回复，见 [peer 会话](connection.md#跨主机-peer-会话)                |
 
 也就是说，Hub 并不理解业务。`rpc` 会话里跑的就是与本机 WebSocket 完全相同的协议，握手、能力协商、
 订阅都在会话内部照常进行；Hub 只负责把消息按顺序送到。
@@ -218,7 +218,7 @@ main 链路上；这种链路不上报 `state`、不订阅分享，空闲 60 秒
 ## 容易混淆的名称
 
 - **会话**：Hub 会话是链路上的一条通道；节点会话（`host_link::Session`）是租约；
-  本目录的 [Session](session.md) 是 Provider 的运行实例。三者无关。
+  [Session](session.md) 页的 Session 是 Provider 的运行实例。三者无关。
 - **lane**：Hub 的 lane 指 `main` 或 `bulk` 链路；运行时的 lane 是每个 Session 的串行执行通道；
   本机连接的“四条 lane”是单连接模式下的出站队列。
 - **链路与连接**：链路是逻辑的，物理 WebSocket 可以换；“新链路”意味着会话全部作废，“续传”不是。

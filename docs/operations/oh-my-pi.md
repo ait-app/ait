@@ -3,7 +3,7 @@
 Oh My Pi 是独立 Provider `omp`。Ait 为每个 Agent 启动一个官方 `omp --mode rpc-ui` 进程，
 通过 OMP 原生 JSONL RPC 通信，并把原生事件直接映射为 Ait 的会话事件。设计与 Paseo 的 OMP Provider
 相同，不经过 ACP。安装、认证、模型、工具、扩展、MCP 和会话文件都由 OMP 管理，与 Ait 的 Pi 适配器无关。
-本页说明配置和限制；完整行为规则见 [Oh My Pi 现行规格](../architecture/omp.md)。
+本页说明配置和限制；完整行为规则见 [Oh My Pi 现行规格](../architecture/providers/omp.md)。
 
 ## 安装与版本
 
