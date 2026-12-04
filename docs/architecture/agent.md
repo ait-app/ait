@@ -4,7 +4,7 @@ Agent 是某个 Provider 在某个目录中的一次可恢复的运行实例，�
 任务看板上的一个任务、Bot 背后的隐藏会话，都是一个 Agent。
 
 源码中的记录类型是 `PersistedAgentRuntimeRecord`，标识字段是 `agentId`，方法是 `agent.*.request`，
-客户端类型是 `Agent`。名字里带 Session 的类型指的是别的东西，见[容易混淆的名称](#容易混淆的名称)。
+客户端类型是 `Agent`。Agent 存活时持有一个 Session，即活动的原生会话，见 [Agent 与 Session](#agent-与-session)。
 
 执行、所有权和恢复的生效规则见 [Provider 规格](provider.md#执行与会话所有权)；本页只说明结构。
 
@@ -18,6 +18,43 @@ Agent 是某个 Provider 在某个目录中的一次可恢复的运行实例，�
 - **原生会话标识**（`persistence.sessionId`）：Provider 自己的会话 ID，用于恢复。它在原生会话建立后才出现，
   而且可能变化（例如原生会话回退之后），不能用来寻址 Agent。
 
+## Agent 与 Session
+
+**Session** 是一个 Agent 当前持有的活动原生会话，对应源码里的 `AgentSession`。Agent 是持久的身份和记录，
+Session 是它正在运行的那一段：
+
+```text
+客户端、Bot、Schedule、MCP
+        │  都按 Agent 标识寻址；Bot 用的是它的隐藏 Agent
+        ▼
+Agent（持久记录，agents/agents.json）
+        │  存活时持有 0..1 个，由 AgentManager 创建或恢复
+        ▼
+Session（AgentSession，只在 daemon 进程内）
+        │  由各 Provider adapter 实现
+        ▼
+原生会话（Provider 自己的进程与持久历史，由 persistence.sessionId 指向）
+```
+
+- **只有 `AgentManager` 创建 Session。** 它调用 adapter 的 `AgentClient::create_session` 或 `resume_session`，
+  把得到的 `AgentSession` 放进 `LiveAgent`。Bot 和 Schedule 不直接接触 Session：Bot 的每个执行操作都带着
+  隐藏 Agent 的标识并校验属主，Schedule 把输入发给一个 Agent。
+- **一个 Agent 同一时刻有 0 或 1 个 Session，一生中可以先后有多个。** 状态为 `closed` 的 Agent 只剩持久记录；
+  再次使用时凭 `persistence` 恢复出一个新的 Session。观测到的子 Agent 没有自己的交互式 Session，
+  Ait 只读取它的历史。
+- **Session 不等于原生会话。** Session 是进程内的句柄，关闭它只释放资源；原生会话是 Provider 一侧可恢复的
+  持久会话，认证、工具和权威历史都归它所有，它的标识还可能在恢复或回退后变化。
+- **同时存活的 Session 数量有上限**，每个 Session 占用一个许可。
+
+adapter 的入口 `AgentClient` 上还有几类调用不经过 Session，也不登记 Agent：
+
+| 调用                    | 用途                                                       |
+| ----------------------- | ---------------------------------------------------------- |
+| `discover`              | 发现 Provider 是否可用，以及它的模型和模式                 |
+| `list_sessions`         | 列出可导入的原生会话                                       |
+| `create_side_questions` | BTW 侧问答的独立 runner，不创建也不恢复主 writer           |
+| `generate_summary`      | 标题、分支名、提交信息等的一次性结构化生成，隔离且禁用工具 |
+
 ## 层次
 
 | 层             | 类型                                  | 位置                                                                                                   |
@@ -26,7 +63,7 @@ Agent 是某个 Provider 在某个目录中的一次可恢复的运行实例，�
 | 登记端口       | `AgentRuntimeRegistry`                | [`domain::agent_runtime::registry`](../../crates/domain/src/agent_runtime/registry.rs)                 |
 | 文件实现       | `FileBackedAgentRuntimeRegistry`      | [`persistence`](../../crates/persistence/src/storage/agent_runtime.rs)                                 |
 | 进程内活动状态 | `LiveAgent`（由 `AgentManager` 持有） | [`provider::service::agent_manager`](../../crates/provider/runtime/src/service/agent_manager.rs)       |
-| 原生会话句柄   | `AgentSession`、`AgentSessionSpec`    | [`provider_core::ports::agent_session`](../../crates/provider/core/src/ports/agent_session.rs)         |
+| Session        | `AgentSession`、`AgentSessionSpec`    | [`provider_core::ports::agent_session`](../../crates/provider/core/src/ports/agent_session.rs)         |
 | 对话内容       | `Timeline` 的行                       | [`provider::storage::timeline`](../../crates/provider/runtime/src/storage/timeline.rs)                 |
 | 线路投影       | `AgentSnapshotPayload`                | [`provider::protocol::agent_lifecycle`](../../crates/provider/runtime/src/protocol/agent_lifecycle.rs) |
 | 客户端模型     | `Agent`                               | [`session-store.ts`](../../apps/mobile/src/stores/session-store.ts)                                    |
@@ -35,9 +72,9 @@ Agent 是某个 Provider 在某个目录中的一次可恢复的运行实例，�
 
 - **持久记录**是 Agent 的全部长期事实，进程重启后只剩它。没有活动进程的 Agent 仍然有完整的记录，
   状态为 `closed`。
-- **`LiveAgent`** 只在 daemon 持有该 Agent 的原生进程时存在。它包着一份记录的副本，加上原生会话句柄、
+- **`LiveAgent`** 只在 daemon 持有该 Agent 的原生进程时存在。它包着一份记录的副本，加上 Session、
   当前轮次、待处理的事件和许可等运行期状态。同时存活的数量有上限。
-- **`AgentSession`** 是各 Provider adapter 实现的 trait 对象，代表一个活动的原生会话。关闭它只释放资源，
+- **Session（`AgentSession`）** 是各 Provider adapter 实现的 trait 对象，代表一个活动的原生会话。关闭它只释放资源，
   不删除原生历史。
 - **[Timeline](timeline.md)** 保存对话的展示投影。它是追加式的索引，权威历史仍在原生 Provider 手里。
 - **线路投影**从记录出发，补上只有活动时才知道的事实（当前轮次、可用模式、待处理权限、能力标志），
@@ -69,7 +106,7 @@ Agent 是某个 Provider 在某个目录中的一次可恢复的运行实例，�
   Bot 的隐藏会话即 `internal` 且有 `owner`。
 - 观测：`observation`（`ObservedAgent`）只在观测到的子 Agent 上出现，见下节。
 
-启动原生会话时用的 `AgentSessionSpec` 由 `provider`、`cwd`、`config` 加两项**从不持久化**的值组成：
+启动 Session 时用的 `AgentSessionSpec` 由 `provider`、`cwd`、`config` 加两项**从不持久化**的值组成：
 由 Workspace 记录推导的写入限制，以及是否向 Provider 索取下一条提示词的预测。
 
 ## 受管与观测
@@ -109,11 +146,10 @@ Agent 分两种，线路投影用 `management` 字段区分：
 
 ## 容易混淆的名称
 
-源码中名字带 Session 的类型很多，它们都**不是** Agent：
+Session 专指 `AgentSession`。源码中其他名字带 Session 的类型都**不是**它，也不是 Agent：
 
 | 名称                                                                            | 实际含义                                             |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `AgentSession`（`provider-core`）及各 adapter 内的 `Session`                    | 一个活动的原生 Provider 会话，是 Agent 的运行期句柄  |
 | `persistence.sessionId`、`runtimeInfo.sessionId`                                | 原生 Provider 的会话 ID                              |
 | `SessionEvents`、`SessionConnection`、`SessionSubscription`（`model::session`） | 客户端连接的在线状态与事件订阅                       |
 | `SessionState`（客户端 `session-store.ts`）                                     | 客户端针对一台主机保存的全部状态，按 `serverId` 索引 |

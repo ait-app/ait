@@ -38,22 +38,23 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
 
 ## 执行
 
-| 术语         | 含义                                                                                                            |
-| ------------ | --------------------------------------------------------------------------------------------------------------- |
-| Provider     | 一种可以被 Ait 驱动的原生编码程序，例如 Codex、Claude Code、OpenCode。                                          |
-| adapter      | 把一个 Provider 接入运行时的实现，每个 Provider 一个 crate。运行时不按 Provider 名称分支，只读 adapter 的声明。 |
-| Agent        | 一个 Provider 在某个目录中的可恢复运行实例及其对话，源码、协议与界面都用这个名字。见 [Agent](agent.md)。        |
-| 原生会话     | Provider 自己的会话，认证、工具和权威历史都归它所有。一个 Agent 对应一个可恢复的原生会话。                      |
-| 受管、观测   | Agent 的两种管理方式：Ait 持有 writer 的可交互 Agent，与只读观测到的原生子执行。                                |
-| 轮次（turn） | 从一条输入开始到 Provider 结束这次响应为止的一段执行。同一 Agent 同时只有一个前台轮次。                         |
-| lane         | 运行时为每个 Agent 标识保留的串行执行通道，保证同一 Agent 的修改按顺序发生。Hub 的 lane 是另一回事。            |
-| Timeline     | 一个 Agent 的对话在 Ait 一侧的持久展示记录。见 [Timeline](timeline.md)。                                        |
-| attention    | Agent 需要用户注意的标记，原因为完成、出错或等待权限。它驱动通知和 Workspace 的活动状态。                       |
-| 权限请求     | Provider 在执行中向用户发起的审批或结构化提问，回答之前该轮次停在原地。                                         |
-| 模型预设     | 某个 Provider 之下一组命名的模型、思考等级与角色选择。见 [模型预设](model-preset.md)。                          |
-| BTW 侧会话   | 附着在一个 Agent 上的辅助问答，不写入主 Timeline，不是独立的 Agent。                                            |
-| 用量         | Provider 上报的 token 与额度消耗。Agent 上保存最近一次快照，用量账本累计每次模型请求。                          |
-| MCP          | daemon 向 Agent 中的模型暴露的工具接口，用来读写 Workspace、创建 Agent、操作记事本等。                          |
+| 术语         | 含义                                                                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider     | 一种可以被 Ait 驱动的原生编码程序，例如 Codex、Claude Code、OpenCode。                                                                       |
+| adapter      | 把一个 Provider 接入运行时的实现，每个 Provider 一个 crate。运行时不按 Provider 名称分支，只读 adapter 的声明。                              |
+| Agent        | 一个 Provider 在某个目录中的可恢复运行实例及其对话，源码、协议与界面都用这个名字。见 [Agent](agent.md)。                                     |
+| Session      | 一个 Agent 当前持有的活动原生会话，即源码里的 `AgentSession`。Agent 同一时刻有 0 或 1 个。见 [Agent 与 Session](agent.md#agent-与-session)。 |
+| 原生会话     | Provider 自己的可恢复会话，认证、工具和权威历史都归它所有。Session 关闭后它仍然存在，可以再恢复。                                            |
+| 受管、观测   | Agent 的两种管理方式：Ait 持有 writer 的可交互 Agent，与只读观测到的原生子执行。                                                             |
+| 轮次（turn） | 从一条输入开始到 Provider 结束这次响应为止的一段执行。同一 Agent 同时只有一个前台轮次。                                                      |
+| lane         | 运行时为每个 Agent 标识保留的串行执行通道，保证同一 Agent 的修改按顺序发生。Hub 的 lane 是另一回事。                                         |
+| Timeline     | 一个 Agent 的对话在 Ait 一侧的持久展示记录。见 [Timeline](timeline.md)。                                                                     |
+| attention    | Agent 需要用户注意的标记，原因为完成、出错或等待权限。它驱动通知和 Workspace 的活动状态。                                                    |
+| 权限请求     | Provider 在执行中向用户发起的审批或结构化提问，回答之前该轮次停在原地。                                                                      |
+| 模型预设     | 某个 Provider 之下一组命名的模型、思考等级与角色选择。见 [模型预设](model-preset.md)。                                                       |
+| BTW 侧会话   | 附着在一个 Agent 上的辅助问答，不写入主 Timeline，不是独立的 Agent。                                                                         |
+| 用量         | Provider 上报的 token 与额度消耗。Agent 上保存最近一次快照，用量账本累计每次模型请求。                                                       |
+| MCP          | daemon 向 Agent 中的模型暴露的工具接口，用来读写 Workspace、创建 Agent、操作记事本等。                                                       |
 
 ## 自动化
 
@@ -83,8 +84,9 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
 
 下面这些词在不同位置指不同的东西，读代码时要看所在的 crate：
 
-- **Session、会话**：原生会话（`AgentSession`），或一条客户端连接（`model::session`），或 Host 的运行租约
-  （`host_link::Session`），或 Hub 会话。它们都不是 Agent，完整列表见 [Agent](agent.md#容易混淆的名称)。
+- **Session、会话**：文档里的 Session 专指 `AgentSession`。源码中同名的还有一条客户端连接（`model::session`）、
+  Host 的运行租约（`host_link::Session`）和 Hub 会话，文档分别称它们为连接、租约和 Hub 会话。
+  完整列表见 [Agent](agent.md#容易混淆的名称)。
 - **目录（Catalog）**：Provider 目录（运行时发现的 Provider、模型与模式），或 Bot 的配置目录
   （`domain::bot::Catalog`）；“Agent 目录”指 Agent 的登记表。
 - **Turn**：Provider 的一个前台轮次，或 Bot 的一条已接纳输入（`domain::bot::Turn`）。后者可能对应前者，

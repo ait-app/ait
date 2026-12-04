@@ -77,7 +77,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 归档是软删除：记录保留并写入 `archivedAt`，之后才清理托管 worktree 的 checkout。
   `worktreeRoot`、`baseBranch` 等字段在归档后保留，供恢复时使用。
 - 移除 Project 会归档它名下所有未归档的 Workspace。
-- Workspace 的写入限制等级存在记录里，但真正允许写哪些路径是在每次启动 Agent 时由记录推导的
+- Workspace 的写入限制等级存在记录里，但真正允许写哪些路径是在每次启动 Session 时由记录推导的
   （[`domain::workspace::sandbox`](../../crates/domain/src/workspace/sandbox.rs)），不随 Agent 持久化。
 
 ## 归属与依赖

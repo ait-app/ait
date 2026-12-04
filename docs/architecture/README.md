@@ -17,18 +17,19 @@ Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端�
 这些页面只写标识、层次、按用途分组的关键字段和不变量；完整字段、默认值与序列化细节以所链接的源码为准。
 Workspace 与 Bot 的结构写在各自规格的“结构”一节。
 
-| 概念                           | 一句话定义                                                      | 持久位置（daemon 数据目录下）     |
-| ------------------------------ | --------------------------------------------------------------- | --------------------------------- |
-| [Host](host.md)                | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录        |
-| [Client](client.md)            | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                |
-| [Hub](hub.md)                  | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）      |
-| [Project](project.md)          | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`          |
-| [Workspace](workspace.md#结构) | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`        |
-| [Agent](agent.md)              | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`              |
-| [Timeline](timeline.md)        | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`         |
-| [模型预设](model-preset.md)    | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库 |
-| [Bot](bot.md#结构)             | 挂在一个 Workspace 上的常驻助手及其 Channel、对话、工单         | `workspace-bots/`                 |
-| [Schedule](schedule.md)        | 属于一个 Workspace 的定时任务及其运行历史                       | `schedules/schedules.json`        |
+| 概念                                 | 一句话定义                                                      | 持久位置（daemon 数据目录下）     |
+| ------------------------------------ | --------------------------------------------------------------- | --------------------------------- |
+| [Host](host.md)                      | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录        |
+| [Client](client.md)                  | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                |
+| [Hub](hub.md)                        | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）      |
+| [Project](project.md)                | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`          |
+| [Workspace](workspace.md#结构)       | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`        |
+| [Agent](agent.md)                    | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`              |
+| [Session](agent.md#agent-与-session) | 一个 Agent 当前持有的活动原生会话，即 `AgentSession`            | 无（只在 daemon 进程内）          |
+| [Timeline](timeline.md)              | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`         |
+| [模型预设](model-preset.md)          | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库 |
+| [Bot](bot.md#结构)                   | 挂在一个 Workspace 上的常驻助手及其 Channel、对话、工单         | `workspace-bots/`                 |
+| [Schedule](schedule.md)              | 属于一个 Workspace 的定时任务及其运行历史                       | `schedules/schedules.json`        |
 
 其余名词的一句话定义和一词多义的情况见[术语](glossary.md)。
 
@@ -38,6 +39,7 @@ Workspace 与 Bot 的结构写在各自规格的“结构”一节。
 Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
                  ├── Project ──1:N──> Workspace
                  │                       ├──1:N──> Agent ──1:1──> Timeline
+                 │                       │            ├──0..1──> Session ──> 原生会话
                  │                       │            └──父子──> Agent
                  │                       ├──0..1──> Bot ──> 隐藏 Agent、工单 ──> Agent
                  │                       └──1:N──> Schedule ──每次触发──> Agent
@@ -54,8 +56,11 @@ Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
 - Bot 和 Schedule 都不是 Agent，它们是独立的记录，通过引用 Agent 来完成执行。
 - Agent 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
   它按身份引用的只有[模型预设](model-preset.md)。
-- Agent 这个名字沿用自 Paseo，源码、线路协议和界面都这样称呼运行实例。源码中名字带 Session 的类型
-  （原生会话句柄、客户端连接、Host 的运行租约、Hub 会话等）都不是 Agent，见 [Agent](agent.md#容易混淆的名称)。
+- 执行分三层：Agent 是持久的身份和记录，Session 是它存活时持有的活动原生会话（`AgentSession`），
+  原生会话是 Provider 一侧可恢复的持久会话。客户端、Bot 和 Schedule 都按 Agent 寻址，只有运行时创建 Session，
+  见 [Agent 与 Session](agent.md#agent-与-session)。
+- Agent 这个名字沿用自 Paseo，源码、线路协议和界面都这样称呼运行实例。Session 专指 `AgentSession`；
+  源码中其他名字带 Session 的类型（客户端连接、Host 的运行租约、Hub 会话等）见 [Agent](agent.md#容易混淆的名称)。
 
 ## Rust 能力边界
 
