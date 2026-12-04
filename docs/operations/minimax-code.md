@@ -13,7 +13,7 @@ mcode --version
 mcode login
 ```
 
-当前验证版本为 **0.7.7**（2026-11-18 本机安装版本）。如果 npm 阻止安装脚本，
+当前验证版本为 **0.8.2**（2026-12-05 本机安装版本）。如果 npm 阻止安装脚本，
 MiniMax Code 的 SQLite 组件需要显式允许；支持 `--allow-scripts` 的 npm 可执行：
 
 ```sh

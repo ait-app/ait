@@ -26,8 +26,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::notifications::{Notifier, schedule_notification};
 
-/// Upper bound for one completion wait; pending permissions are re-checked after each wait.
+/// Upper bound for one completion wait; pending requests are re-checked after each wait.
 const FINISH_WAIT_MS: u64 = 1_000;
+/// Pause between completion waits while a question of the scheduled turn is unanswered.
+const QUESTION_POLL: Duration = Duration::from_millis(FINISH_WAIT_MS);
 /// Longest wait for a kept Agent's turn to end after an occurrence failed, before the Agent is
 /// marked ended anyway (ADR-271 section 13).
 const SETTLE_LIMIT: Duration = Duration::from_secs(20);
@@ -598,34 +600,90 @@ impl AgentRunner {
         if sent["accepted"] != true {
             return Err("Scheduled agent is busy or rejected the prompt");
         }
-        loop {
-            let waited = tokio::select! {
-                ()=cancel.cancelled()=>{let _=self.execution.execute("agent.cancel.request",json!({"agentId":id})).await;return Err("Scheduled run canceled");},
-                result=self.execution.execute("agent.finish.wait.request",json!({"agentId":id,"timeoutMs":FINISH_WAIT_MS}))=>result.map_err(|_|"Scheduled agent wait failed")?,
-            };
-            if waited["final"]["pendingPermissions"]
-                .as_array()
-                .is_some_and(|a| !a.is_empty())
-                || waited["final"]["pendingPermissionRequests"]
-                    .as_array()
-                    .is_some_and(|a| !a.is_empty())
-            {
-                let _ = self
-                    .execution
+        outcome.output = finish_turn(self.execution.as_ref(), id, cancel).await?;
+        Ok(())
+    }
+}
+
+/// What the requests an Agent holds open mean for the scheduled occurrence that started its turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    /// Nothing waits for a reply.
+    None,
+    /// Only questions the Agent asked, which the user answers on the Agent.
+    Question,
+    /// At least one request to approve, which nobody attends a scheduled run to grant.
+    Approval,
+}
+
+impl Pending {
+    /// Classify the requests listed in Agent `snapshot`, under either name of the list.
+    fn of(snapshot: &Value) -> Self {
+        let mut requests = ["pendingPermissions", "pendingPermissionRequests"]
+            .into_iter()
+            .filter_map(|list| snapshot[list].as_array())
+            .flatten()
+            .peekable();
+        if requests.peek().is_none() {
+            Self::None
+        } else if requests.all(|request| request["kind"] == "question") {
+            Self::Question
+        } else {
+            Self::Approval
+        }
+    }
+}
+
+/// Wait until the turn an occurrence started on Agent `id` ends.
+///
+/// A question the Agent asks stays open, and the wait goes on, until the user answers it on the
+/// Agent: cancelling the turn would withdraw the question before anyone could see it.
+///
+/// # Returns
+///
+/// The Agent's final message, when it wrote one.
+///
+/// # Errors
+///
+/// Returns the failure to record on the run: `cancel` fired, a wait failed, the Agent waits for
+/// an approval (its turn is then cancelled), or the turn failed.
+async fn finish_turn(
+    execution: &dyn AgentRpc,
+    id: &str,
+    cancel: &CancellationToken,
+) -> Result<Option<String>, &'static str> {
+    loop {
+        let waited = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                let _ = execution.execute("agent.cancel.request", json!({"agentId":id})).await;
+                return Err("Scheduled run canceled");
+            }
+            result = execution.execute(
+                "agent.finish.wait.request",
+                json!({"agentId":id,"timeoutMs":FINISH_WAIT_MS}),
+            ) => result.map_err(|_| "Scheduled agent wait failed")?,
+        };
+        match Pending::of(&waited["final"]) {
+            Pending::None => {}
+            // The turn resumes when the user answers; a wait on such an Agent returns at once.
+            Pending::Question => {
+                tokio::time::sleep(QUESTION_POLL).await;
+                continue;
+            }
+            Pending::Approval => {
+                let _ = execution
                     .execute("agent.cancel.request", json!({"agentId":id}))
                     .await;
                 return Err("Scheduled agent is waiting for permission");
             }
-            match waited["status"].as_str() {
-                // A timed-out wait already blocked for the full interval; only re-check permissions.
-                Some("timeout") => {}
-                Some("running") => tokio::time::sleep(Duration::from_millis(25)).await,
-                Some("idle") => {
-                    outcome.output = waited["lastMessage"].as_str().map(str::to_owned);
-                    return Ok(());
-                }
-                _ => return Err("Scheduled agent execution failed"),
-            }
+        }
+        match waited["status"].as_str() {
+            // A timed-out wait already blocked for the full interval; only re-check requests.
+            Some("timeout") => {}
+            Some("running") => tokio::time::sleep(Duration::from_millis(25)).await,
+            Some("idle") => return Ok(waited["lastMessage"].as_str().map(str::to_owned)),
+            _ => return Err("Scheduled agent execution failed"),
         }
     }
 }

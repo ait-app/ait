@@ -1,5 +1,13 @@
 # Ait changelog
 
+## Unreleased
+
+- A scheduled run no longer cancels an agent that asks you a question. The question card now
+  appears in the agent's conversation and the run continues once you answer it; until
+  then the run stays in progress and the schedule does not start another one. Requests to approve
+  a tool still fail the run, as before. Affects every provider that asks questions, including
+  MiniMax Code's `ask_user`. The Host daemon must be upgraded.
+
 ## 0.3.6 - 2026-12-05
 
 - New workspaces can be **Read-only**: the workspace uses the existing directory, and on macOS and

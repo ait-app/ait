@@ -21,8 +21,12 @@ use provider::service::bot_execution::Action;
 use schedule::service::Schedules;
 use secrecy::SecretString;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
-use super::{AgentRpc, AgentRunner, REVOKED, available_agent, recover_interrupted, settle};
+use super::{
+    AgentRpc, AgentRunner, Pending, REVOKED, available_agent, finish_turn, recover_interrupted,
+    settle,
+};
 use crate::host::notifications::Notifier;
 use domain::agent_runtime::labels::SCHEDULE_RUN_ENDED;
 
@@ -36,6 +40,8 @@ struct Recorded {
     workspace: String,
     /// Whether every prompt stops at a permission request instead of finishing.
     asks_permission: AtomicBool,
+    /// Completion waits that still report a question of the turn unanswered.
+    question_waits: AtomicUsize,
     /// Whether a turn was cancelled; its end is then reported after `turn_end_delay` waits.
     cancelled: AtomicBool,
     /// Completion waits after a cancellation that still report the cancelled turn running, as
@@ -70,6 +76,17 @@ impl AgentRpc for Recorded {
                         .is_ok() =>
             {
                 json!({"status":"running","final":{"status":"running"}})
+            }
+            "agent.finish.wait.request"
+                if self
+                    .question_waits
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                        left.checked_sub(1)
+                    })
+                    .is_ok() =>
+            {
+                json!({"status":"permission","final":{"pendingPermissions":[
+                    {"id":"q","kind":"question"}]}})
             }
             "agent.finish.wait.request" if self.asks_permission.load(Ordering::Relaxed) => {
                 json!({"status":"permission","final":{"pendingPermissions":[{"id":"p"}]}})
@@ -609,4 +626,84 @@ async fn waiting_for_a_cancelled_turn_gives_up_at_its_limit() {
     assert!(!agents.calls("agent.finish.wait.request").is_empty());
     agents.turn_end_delay.store(0, Ordering::Relaxed);
     assert!(settle(&agents, AGENT, std::time::Duration::from_millis(100)).await);
+}
+
+#[test]
+fn only_questions_leave_a_scheduled_turn_waiting() {
+    let question = json!({"id":"q","kind":"question"});
+    let approval = json!({"id":"p","kind":"tool"});
+
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[]})),
+        Pending::None
+    );
+    assert_eq!(Pending::of(&Value::Null), Pending::None);
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[question, question]})),
+        Pending::Question
+    );
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[approval]})),
+        Pending::Approval
+    );
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[{"id":"p"}]})),
+        Pending::Approval
+    );
+    // An approval beside a question still has nobody to grant it.
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[question],
+            "pendingPermissionRequests":[approval]})),
+        Pending::Approval
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scheduled_turn_waits_for_the_answer_to_its_question() {
+    let agents = Recorded {
+        question_waits: AtomicUsize::new(2),
+        ..Recorded::default()
+    };
+
+    let output = finish_turn(&agents, AGENT, &CancellationToken::new()).await;
+
+    assert_eq!(output, Ok(Some("done".to_owned())));
+    assert_eq!(agents.calls("agent.finish.wait.request").len(), 3);
+    assert!(agents.calls("agent.cancel.request").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scheduled_turn_asking_a_question_is_cancelled_with_its_run() {
+    let agents = Recorded {
+        question_waits: AtomicUsize::new(usize::MAX),
+        ..Recorded::default()
+    };
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await; // virtual time
+        stop.cancel();
+    });
+
+    let output = finish_turn(&agents, AGENT, &cancel).await;
+
+    assert_eq!(output, Err("Scheduled run canceled"));
+    assert!(agents.calls("agent.finish.wait.request").len() > 1);
+    assert_eq!(
+        agents.calls("agent.cancel.request"),
+        [json!({"agentId":AGENT})]
+    );
+}
+
+#[tokio::test]
+async fn a_scheduled_turn_waiting_for_an_approval_is_cancelled() {
+    let agents = Recorded {
+        asks_permission: AtomicBool::new(true),
+        ..Recorded::default()
+    };
+
+    let output = finish_turn(&agents, AGENT, &CancellationToken::new()).await;
+
+    assert_eq!(output, Err("Scheduled agent is waiting for permission"));
+    assert_eq!(agents.calls("agent.cancel.request").len(), 1);
 }
