@@ -7,14 +7,14 @@
 ## 结构
 
 Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout、一个 linked worktree，或一个普通目录。
-它是 Session、终端、定时任务、Bot 和记事本的归属单位，也是侧边栏里的一行。
+它是 Agent、终端、定时任务、Bot 和记事本的归属单位，也是侧边栏里的一行。
 
 ### 标识
 
 - `workspaceId`：不透明字符串，新分配的形如 `wks_` 加 16 位十六进制（8 个随机字节），由
   [`generate_workspace_id`](../../crates/domain/src/workspace/registry.rs) 生成。读取时也接受历史 ID。
 - `workspaceId` 与目录不是一一对应的：同一目录可以登记多个 Workspace。凡是按归属做的事（活动状态、
-  attention、Session 归属）都以 `workspaceId` 为准，不按路径相等推断。
+  attention、Agent 归属）都以 `workspaceId` 为准，不按路径相等推断。
 
 ### 层次
 
@@ -65,9 +65,9 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 每个活动来源实现 `WorkspaceActivitySource`，报告若干“某个 `workspaceId` 当前处于某个桶”的贡献；
 目录服务对每个 Workspace 取优先级最高的一个，并记住进入该桶的时间。
 
-当前的来源是 Session（Provider 运行时）和终端。Session 一侧只看未归档、非内部、非观测的 Session：
-根 Session 按自己的状态和 attention 贡献一个桶，子 Session 只在运行时向根 Session 所在的 Workspace 贡献
-`running`。所以 Bot 的隐藏会话不影响 Workspace 状态，子 Session 的完成或失败也不会单独把 Workspace 标成
+当前的来源是 Agent（Provider 运行时）和终端。Agent 一侧只看未归档、非内部、非观测的 Agent：
+根 Agent 按自己的状态和 attention 贡献一个桶，子 Agent 只在运行时向根 Agent 所在的 Workspace 贡献
+`running`。所以 Bot 的隐藏会话不影响 Workspace 状态，子 Agent 的完成或失败也不会单独把 Workspace 标成
 `done` 或 `failed`。
 
 ### 不变量与生命周期
@@ -77,8 +77,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 归档是软删除：记录保留并写入 `archivedAt`，之后才清理托管 worktree 的 checkout。
   `worktreeRoot`、`baseBranch` 等字段在归档后保留，供恢复时使用。
 - 移除 Project 会归档它名下所有未归档的 Workspace。
-- Workspace 的写入限制等级存在记录里，但真正允许写哪些路径是在每次启动 Session 时由记录推导的
-  （[`domain::workspace::sandbox`](../../crates/domain/src/workspace/sandbox.rs)），不随 Session 持久化。
+- Workspace 的写入限制等级存在记录里，但真正允许写哪些路径是在每次启动 Agent 时由记录推导的
+  （[`domain::workspace::sandbox`](../../crates/domain/src/workspace/sandbox.rs)），不随 Agent 持久化。
 
 ## 归属与依赖
 

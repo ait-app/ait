@@ -53,7 +53,7 @@ Project 很少单独出现在线路上，更多是被别的结构携带：
 
 - `WorkspaceDescriptorPayload` 直接内嵌 Project 的名称、根路径和类型字段，客户端不需要再查一次 Project。
 - `ProjectPlacementPayload` 是“这个东西放在哪个 Project 和 Workspace 里”的摘要（`projectKey`、
-  `projectName`、`workspaceName` 和一份精简的 checkout 事实），Workspace 和 Session 的目录条目都带它。
+  `projectName`、`workspaceName` 和一份精简的 checkout 事实），Workspace 和 Agent 的目录条目都带它。
 
 ## 不变量与生命周期
 

@@ -3,7 +3,7 @@
 本页描述当前组件关系；决策背景和历史取舍见 [ADR 索引](../decisions/README.md)。
 各能力当前生效的约束及其 ADR 见现行规格：[Provider](provider.md)、[Workspace](workspace.md)、
 [Bot](bot.md)、[连接与传输](connection.md)，单个 Provider 的规格在 [`providers/`](providers/README.md)。ADR 被接受后，结论并入对应规格。
-Host、Project、Workspace、Session、Bot 等概念对应哪些类型、存在哪里，见[关键概念](#关键概念)；名词释义见[术语](glossary.md)。
+Host、Project、Workspace、Agent、Bot 等概念对应哪些类型、存在哪里，见[关键概念](#关键概念)；名词释义见[术语](glossary.md)。
 Rust 服务入口是 `bins/daemon`，Cargo package 和可执行文件均为 `daemon`；桌面安装包与独立发布归档将它命名为 `aitd`。
 Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端共享界面；SDK 与协议在 `packages/`。
 
@@ -24,8 +24,8 @@ Workspace 与 Bot 的结构写在各自规格的“结构”一节。
 | [Hub](hub.md)                  | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）      |
 | [Project](project.md)          | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`          |
 | [Workspace](workspace.md#结构) | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`        |
-| [Session](session.md)          | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`              |
-| [Timeline](timeline.md)        | 一个 Session 的对话在 Ait 一侧的持久展示记录与输入收据          | `agents/timeline.sqlite3`         |
+| [Agent](agent.md)              | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`              |
+| [Timeline](timeline.md)        | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`         |
 | [模型预设](model-preset.md)    | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库 |
 | [Bot](bot.md#结构)             | 挂在一个 Workspace 上的常驻助手及其 Channel、对话、工单         | `workspace-bots/`                 |
 | [Schedule](schedule.md)        | 属于一个 Workspace 的定时任务及其运行历史                       | `schedules/schedules.json`        |
@@ -37,34 +37,25 @@ Workspace 与 Bot 的结构写在各自规格的“结构”一节。
 ```text
 Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
                  ├── Project ──1:N──> Workspace
-                 │                       ├──1:N──> Session ──1:1──> Timeline
-                 │                       │            └──父子──> Session
-                 │                       ├──0..1──> Bot ──> 隐藏 Session、工单 ──> Session
-                 │                       └──1:N──> Schedule ──每次触发──> Session
-                 └── 模型预设（按 Provider；由 Session 按身份引用）
+                 │                       ├──1:N──> Agent ──1:1──> Timeline
+                 │                       │            └──父子──> Agent
+                 │                       ├──0..1──> Bot ──> 隐藏 Agent、工单 ──> Agent
+                 │                       └──1:N──> Schedule ──每次触发──> Agent
+                 └── 模型预设（按 Provider；由 Agent 按身份引用）
 ```
 
 - 所有标识都只在一台 Host 内有意义，客户端引用任何记录时都要带上 Host 的 `serverId`。
 - Client 可以直连 Host，也可以经 [Hub](hub.md) 在线连接。两种方式到达 daemon 后走同一套准入与分发，
   下面这些记录不区分连接是怎么来的。
 - Workspace 通过 `projectId` 属于且只属于一个 Project；多个 Workspace 可以共享同一个 Project。
-- Session 通过可空的 `workspaceId` 归属 Workspace，另外自带 `cwd`。目录相同不代表归属相同：
+- Agent 通过可空的 `workspaceId` 归属 Workspace，另外自带 `cwd`。目录相同不代表归属相同：
   Workspace 的活动状态只按 `workspaceId` 汇总。
-- Session 之间有父子关系：一类是经编排接口创建的受管子 Session，一类是从原生 Provider 观测到的只读子 Session。
-- Bot 和 Schedule 都不是 Session，它们是独立的记录，通过引用 Session 来完成执行。
-- Session 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
+- Agent 之间有父子关系：一类是经编排接口创建的受管子 Agent，一类是从原生 Provider 观测到的只读子 Agent。
+- Bot 和 Schedule 都不是 Agent，它们是独立的记录，通过引用 Agent 来完成执行。
+- Agent 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
   它按身份引用的只有[模型预设](model-preset.md)。
-
-### 命名约定
-
-上表的概念页把运行实例叫作 Session。源码、线路协议、界面以及本页其余部分和各规格的正文沿用 Paseo 的命名，把它叫作 Agent：
-
-| 概念页的用词 | 源码与协议中的名字                                                            |
-| ------------ | ----------------------------------------------------------------------------- |
-| Session      | `PersistedAgentRuntimeRecord`、`agentId`、`agent.*.request`、客户端的 `Agent` |
-
-也就是说，别处说到“一个 Agent”，在概念页里都叫 Session。源码中还有若干名字里带 Session、但不是这个 Session 的类型，
-见 [Session](session.md#容易混淆的名称)。
+- Agent 这个名字沿用自 Paseo，源码、线路协议和界面都这样称呼运行实例。源码中名字带 Session 的类型
+  （原生会话句柄、客户端连接、Host 的运行租约、Hub 会话等）都不是 Agent，见 [Agent](agent.md#容易混淆的名称)。
 
 ## Rust 能力边界
 

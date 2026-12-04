@@ -1,7 +1,7 @@
 # Schedule
 
 Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个节奏，把一段固定的提示词发给一个已有的
-[Session](session.md)，或每次新建一个 Session 来执行。每次触发产生一条 Run，记录在任务自己的历史里。
+[Agent](agent.md)，或每次新建一个 Agent 来执行。每次触发产生一条 Run，记录在任务自己的历史里。
 
 归属规则见 [Workspace 规格](workspace.md#定时任务归属)，使用方式见[任务手册](../operations/schedules.md)。
 
@@ -19,7 +19,7 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
 | 执行端口 | `Runner`                               | [`schedule::ports`](../../crates/schedule/src/ports.rs)           |
 | 文件存储 | 带版本号的 `schedules/schedules.json`  | [`persistence`](../../crates/persistence/src/storage/schedule.rs) |
 
-`schedule` crate 只依赖 `domain` 与 `model`，不认识 Provider。“在某个 Workspace 里对某个 Session 执行一次”
+`schedule` crate 只依赖 `domain` 与 `model`，不认识 Provider。“在某个 Workspace 里对某个 Agent 执行一次”
 由 daemon 实现的 `Runner` 端口完成，所以 Schedule 记录里的执行目标是自描述的数据，而不是对运行时对象的引用。
 
 ## 关键字段
@@ -32,17 +32,17 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
   - `every`：固定毫秒间隔，按真实经过时间滚动，不换算成 Cron。
   - `cron`：五字段表达式加可选的 IANA 时区（缺省为 UTC）；日期字段与星期字段必须同时匹配。
 - 目标 `target`，两种形态：
-  - `agent`：发给一个已登记的 Session（`agentId`）。旧写法 `self` 读入时归一成它。
-  - `new-agent`：每次触发在所属 Workspace 里新建一个 Session，`config` 是交给宿主的创建配置。
+  - `agent`：发给一个已登记的 Agent（`agentId`）。旧写法 `self` 读入时归一成它。
+  - `new-agent`：每次触发在所属 Workspace 里新建一个 Agent，`config` 是交给宿主的创建配置。
 - 准入状态 `status`：`active`（自动触发）、`paused`（只接受手动运行）、`completed`（终态，不能恢复也不能手动运行）。
 - 时间与限制：`startAt`（周期任务最早的自动触发时间）、`nextRunAt`、`lastRunAt`、`pausedAt`、
   `expiresAt`（到期后不再接纳）、`maxRuns`（运行次数上限）。
 - Bot 归属：`botScope` 与 `botConversation` 只在创建时写入，表示这个任务由某个 Bot 的作用域调用方创建。
-  每次触发都重新核对该 Bot 当前的授权，新建的 Session 落在它的作用域内，运行结果通知到对应的对话。
+  每次触发都重新核对该 Bot 当前的授权，新建的 Agent 落在它的作用域内，运行结果通知到对应的对话。
 - 历史：`runs`，内嵌在任务记录里。
 
 `Run`：`scheduledFor`（计划触发时间）与 `startedAt`（实际接纳时间）分开记录，`endedAt` 在结算时写入。
-`status` 为 `running`、`succeeded` 或 `failed`。`agentId` 与 `workspaceId` 记录这次实际用到的 Session
+`status` 为 `running`、`succeeded` 或 `failed`。`agentId` 与 `workspaceId` 记录这次实际用到的 Agent
 和 Workspace，`output` 与 `error` 是最终文本输出和可以展示的失败原因。
 
 ## 不变量与生命周期
@@ -54,7 +54,7 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
   或者执行目标已经不存在。成功、失败和手动运行都计入次数。
 - **手动运行不推进节奏。** 只有自动触发在结算后计算下一次 `nextRunAt`。
 - **目标变更要过宿主校验。** 修改任务时由 `Runner::resolve` 核对 Workspace 归属和目标是否属于该 Workspace；
-  新建 Session 的位置被固定为该 Workspace 当前的实际目录。
+  新建 Agent 的位置被固定为该 Workspace 当前的实际目录。
 - **结算之后才通知。** Run 的结算落盘后才调用 `Runner::settled`；worker 启动时会对不久前结束的 Run
   再报告一次以弥补崩溃前丢失的报告，观察者按 Run 的 `id` 去重。daemon 重启时仍在 `running` 的 Run
   记为失败。
@@ -62,5 +62,5 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
 ## 与其他结构的关系
 
 - Workspace：任务属于 Workspace。`new-agent` 目标直接使用该 Workspace 的目录，不另建 Workspace 或 worktree。
-- Session：由任务发起的输入在 [Timeline](timeline.md) 中带有 `origin`，展示时与人输入的消息区分开。
+- Agent：由任务发起的输入在 [Timeline](timeline.md) 中带有 `origin`，展示时与人输入的消息区分开。
 - [Bot](bot.md)：Run 结算后，daemon 向 Workspace 的 Bot 提交一条运行结果通知。
