@@ -4,7 +4,7 @@ use std::time::Duration;
 use bot::ports::{Credentials, Executor};
 use bot::service::Dependencies;
 use domain::ConversationId;
-use domain::bot::SessionOwner;
+use domain::bot::AgentOwner;
 use domain::workspace::registry::WorkspaceMutationContext;
 use domain::workspace::worktrees::{
     CreatedWorktreeWorkspace, DirectoryGit, WorktreeCreation, WorktreeCreationError,
@@ -270,13 +270,13 @@ fn each_settled_schedule_run_maps_to_one_notification() {
     assert!(schedule_notification(&schedule, &run).is_none());
 }
 
-/// Bot sessions that end every wake turn quietly.
+/// Hidden Agents that end every wake turn quietly.
 #[derive(Debug)]
 struct Quiet;
 
 #[async_trait::async_trait]
 impl Executor for Quiet {
-    async fn execute(&self, _: SessionOwner, action: Action) -> Result<Value, ErrorCode> {
+    async fn execute(&self, _: AgentOwner, action: Action) -> Result<Value, ErrorCode> {
         Ok(match action {
             Action::Create { .. } => json!({"created":true,"instructionDelivery":"system_prompt"}),
             Action::Send { .. } => json!({"accepted":true}),

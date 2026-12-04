@@ -460,7 +460,7 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
-    /// How a Bot's own hidden session is configured on this adapter.
+    /// How a Bot's own hidden Agent is configured on this adapter.
     ///
     /// The default delivers instructions as a turn prefix, uses the provider's default mode
     /// and preapproves nothing, so approval-gated `ait` tools are denied automatically.

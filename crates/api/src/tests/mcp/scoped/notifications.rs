@@ -451,7 +451,7 @@ async fn reading_a_settled_agent_reports_the_observation_once() {
             "{tool}"
         );
     }
-    // Neither a running target, a read without a caller Agent nor a Bot session's read counts.
+    // Neither a running target, a read without a caller Agent nor a hidden Agent's read counts.
     let busy = scoped
         .call(TOKEN, Some(&caller), "agent_get", json!({"agentId":target}))
         .await;

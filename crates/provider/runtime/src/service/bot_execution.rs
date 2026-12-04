@@ -1,19 +1,20 @@
 //! Trusted Bot execution facade; these operations are never advertised as client Agent RPCs.
 
-use domain::bot::{ExecutionConfig, SessionOwner};
+use domain::bot::{AgentOwner, ExecutionConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::agent_execution::AgentExecution;
 use provider_core::ports::bot_session::InstructionDelivery;
 
-/// An owner-checked operation on a hidden provider session.
+/// An owner-checked operation on a hidden Agent.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    /// Create once, or reuse an existing session with the exact same owner; returns [`Created`].
+    /// Create the hidden Agent once, or reuse the existing one with the exact same owner; returns
+    /// [`Created`].
     ///
-    /// The session's mode, tool preapprovals and system prompt follow the provider's
+    /// Its mode, tool preapprovals and system prompt follow the provider's
     /// [`BotSessionSupport`](provider_core::ports::bot_session::BotSessionSupport); `config.mode_id`
     /// is ignored.
     Create {
@@ -56,7 +57,7 @@ pub enum Action {
         /// Owner's hidden runtime.
         agent_id: String,
     },
-    /// Archive and close the owned session when resetting or archiving its Bot.
+    /// Archive and close the owned Agent when resetting or archiving its Bot.
     Close {
         /// Owner's hidden runtime.
         agent_id: String,
@@ -91,12 +92,12 @@ pub struct TimelineCursor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Created {
-    /// Whether the native session and its record were created by this request.
+    /// Whether the hidden Agent and its native session were created by this request.
     pub created: bool,
     /// How the caller must deliver the Bot's instructions to this session.
     pub instruction_delivery: InstructionDelivery,
-    /// The existing session cannot reach the Bot's safe profile and was left unchanged;
-    /// the caller must rotate to a new session.
+    /// The existing Agent cannot reach the Bot's safe profile and was left unchanged;
+    /// the caller must rotate to a new Agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset_required: bool,
 }
@@ -107,11 +108,7 @@ impl AgentExecution {
     /// `owner` identifies the Bot conversation; `action` contains no credentials.
     /// # Errors
     /// Returns validation, owner mismatch, inactive workspace, storage or native execution errors.
-    pub async fn bot(
-        &self,
-        owner: &SessionOwner,
-        action: Action,
-    ) -> Result<Value, model::ErrorCode> {
+    pub async fn bot(&self, owner: &AgentOwner, action: Action) -> Result<Value, model::ErrorCode> {
         let action = serde_json::to_value(action).map_err(|_| model::ErrorCode::InvalidMessage)?;
         self.execute("internal.bot", json!({"owner":owner,"operation":action}))
             .await

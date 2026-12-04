@@ -1,7 +1,7 @@
 # Host
 
 Host 是一台运行着 Ait daemon 的机器，更准确地说是一个 daemon 数据目录：本机的 [Project](project.md)、
-[Workspace](workspace.md)、[Session](session.md)、文件和原生 Provider 会话都归它所有。
+[Workspace](workspace.md)、[Agent](agent.md)、文件和原生 Provider 会话都归它所有。
 所有业务记录都以 Host 为边界，标识只在一台 Host 内有意义。
 
 进程、锁和启动配置见 [daemon 手册](../operations/daemon.md)，连接与发布规则见[连接规格](connection.md)。
@@ -52,7 +52,7 @@ Host 要能被账号下的客户端在线访问，需要机器授权。这部分
 - `State`：可以从崩溃中恢复的整份凭据快照，包含 `disconnected` 标记和尚未完成的操作 `pending`。
   显式断开后只留下 `disconnected`，重启也不会自动恢复发布。
 - `Session`（`host_link` 里的）：一次运行期间的**租约**，有到期时间并需要续租，与长期授权是两回事。
-  它不是 [Session](session.md) 页所说的 Session。
+  它不是 [Agent](agent.md) 页所说的 Agent。
 
 Host 凭这份租约向中心取票并维持 serve 链路，客户端的在线连接由此到达 daemon。帧、鉴权和链路的细节见
 [Hub](hub.md)。
@@ -80,24 +80,24 @@ Host 可以把自己的一部分资源分享给其他账号。分享的范围 `S
 一个数据目录就是一台 Host 的全部持久状态。`instance.lock` 保证同一时刻只有一个 daemon 进程持有它；
 各存储在使用期间都依赖这把锁。与各概念页相关的内容：
 
-| 路径                         | 内容                                                                  |
-| ---------------------------- | --------------------------------------------------------------------- |
-| `server-id`、`instance.lock` | Host 身份与独占锁                                                     |
-| `config.toml`、`config.json` | 启动配置；可在运行中修改的 daemon 配置（含 Ait 模型预设）             |
-| `projects/`                  | [Project](project.md) 与 [Workspace](workspace.md) 的登记、项目图标   |
-| `agents/`                    | [Session](session.md) 记录、[Timeline](timeline.md)、侧会话、用量账本 |
-| `schedules/`                 | [Schedule](schedule.md)                                               |
-| `workspace-bots/`            | [Bot](bot.md) 的全部记录                                              |
-| `creations/`                 | 创建操作的幂等回执                                                    |
-| `notepads/`                  | Workspace 记事本                                                      |
-| `worktrees/`                 | 托管 worktree 的 checkout                                             |
-| `device/`、`hub/`            | 机器授权凭据；分享与发布记录                                          |
+| 路径                         | 内容                                                                |
+| ---------------------------- | ------------------------------------------------------------------- |
+| `server-id`、`instance.lock` | Host 身份与独占锁                                                   |
+| `config.toml`、`config.json` | 启动配置；可在运行中修改的 daemon 配置（含 Ait 模型预设）           |
+| `projects/`                  | [Project](project.md) 与 [Workspace](workspace.md) 的登记、项目图标 |
+| `agents/`                    | [Agent](agent.md) 记录、[Timeline](timeline.md)、侧会话、用量账本   |
+| `schedules/`                 | [Schedule](schedule.md)                                             |
+| `workspace-bots/`            | [Bot](bot.md) 的全部记录                                            |
+| `creations/`                 | 创建操作的幂等回执                                                  |
+| `notepads/`                  | Workspace 记事本                                                    |
+| `worktrees/`                 | 托管 worktree 的 checkout                                           |
+| `device/`、`hub/`            | 机器授权凭据；分享与发布记录                                        |
 
 完整的路径、环境变量和恢复方式以 [daemon 手册](../operations/daemon.md)为准。
 
 ## 不变量
 
-- 业务标识不跨 Host。`projectId`、`workspaceId`、Session 标识只在分配它的 Host 上有意义；
+- 业务标识不跨 Host。`projectId`、`workspaceId`、Agent 标识只在分配它的 Host 上有意义；
   跨 Host 识别同一个仓库靠的是 `projectKey`，不是这些标识。
 - 一个数据目录同一时刻只有一个 daemon。`server_id` 跟着数据目录走：复制数据目录会得到两个相同身份的 Host。
 - 在线发布是可选的附加状态。清除机器凭据不影响任何业务记录。

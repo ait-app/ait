@@ -3,7 +3,7 @@
 模型预设是某个 Provider 之下一组命名的模型选择：主模型、思考等级，以及各模型角色和备选模型链。
 应用一个预设等于一次替换这一整组选择，但不改变模式、权限等无关配置。
 
-模型预设从属于某个 Provider，没有版本，按名字识别，由 [Session](session.md) 按身份引用。生效规则见
+模型预设从属于某个 Provider，没有版本，按名字识别，由 [Agent](agent.md) 按身份引用。生效规则见
 [Provider 规格](provider.md#模型预设)。
 
 ## 标识
@@ -15,16 +15,16 @@
 - **名字 `name`**：在一个 Provider 的一个来源层内唯一。
 
 同名预设可以同时存在于不同来源层，所以只凭名字不能确定是哪一个。对于项目级来源，
-解析哪一层生效还取决于目录，Session 因此连同目录一起记录所选预设。
+解析哪一层生效还取决于目录，Agent 因此连同目录一起记录所选预设。
 
 ## 层次
 
-| 层               | 类型                                                               | 位置                                                                                 |
-| ---------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| 内容与限额       | `ProviderPreset`                                                   | [`domain::preset`](../../crates/domain/src/preset.rs)                                |
-| 存储能力与来源   | `PresetBackend`、`PresetDescriptor`、`PresetSource`、`PresetEntry` | [`provider_core::ports::preset`](../../crates/provider/core/src/ports/preset.rs)     |
-| 运行时服务       | `PresetService`                                                    | [`provider::service::presets`](../../crates/provider/runtime/src/service/presets.rs) |
-| Session 中的选择 | `ModelPresetState`、`ModelPresetReference`                         | [`domain::agent_runtime`](../../crates/domain/src/agent_runtime.rs)                  |
+| 层             | 类型                                                               | 位置                                                                                 |
+| -------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 内容与限额     | `ProviderPreset`                                                   | [`domain::preset`](../../crates/domain/src/preset.rs)                                |
+| 存储能力与来源 | `PresetBackend`、`PresetDescriptor`、`PresetSource`、`PresetEntry` | [`provider_core::ports::preset`](../../crates/provider/core/src/ports/preset.rs)     |
+| 运行时服务     | `PresetService`                                                    | [`provider::service::presets`](../../crates/provider/runtime/src/service/presets.rs) |
+| Agent 中的选择 | `ModelPresetState`、`ModelPresetReference`                         | [`domain::agent_runtime`](../../crates/domain/src/agent_runtime.rs)                  |
 
 ## 两种存储归属
 
@@ -54,12 +54,12 @@
 读取列表时返回的 `PresetEntry` 在预设内容之外带上 `source` 和 `editable`。这两项只是读取投影，
 说明这条定义归哪一层、能否通过所属库的编辑入口修改，不会写回预设内容。
 
-## Session 如何引用预设
+## Agent 如何引用预设
 
-Session 记录的 `modelPreset`（`ModelPresetState`）保存的是**身份和恢复信息**，不是预设内容的副本：
+Agent 记录的 `modelPreset`（`ModelPresetState`）保存的是**身份和恢复信息**，不是预设内容的副本：
 
 - `selected`（`ModelPresetReference`）：所选预设的 `name`、`source`，解析生效层所用的目录 `cwd`，
-  以及绑定这次选择的 Session 目录 `agentCwd`（新建 worktree 时两者不同）。
+  以及绑定这次选择的 Agent 目录 `agentCwd`（新建 worktree 时两者不同）。
   用户手动改了某个角色之后，选择变成自定义，这一项清空。
 - `baseline` 与 `baselineThinking`：第一次选中预设之前，用户原本的角色、备选链和思考等级。
   切回普通模型时用它们恢复。
@@ -70,9 +70,9 @@ Session 记录的 `modelPreset`（`ModelPresetState`）保存的是**身份和�
 ## 不变量
 
 - **按身份引用，不按值猜测。** 宿主持久化的是预设的身份。后续回合读取所选预设的**当前**内容，
-  所以编辑预设会影响已经选中它的 Session。
+  所以编辑预设会影响已经选中它的 Agent。
 - **缺失时明确报错。** 来源变化或预设不存在时报错，不静默换成另一层的同名预设。
-- **普通模型与预设互斥。** 一个 Session 要么使用独立的模型设置，要么选中一个预设；
+- **普通模型与预设互斥。** 一个 Agent 要么使用独立的模型设置，要么选中一个预设；
   后者期间独立设置被保存在 `baseline` 中等待恢复。
 - **写入前校验。** 名字、模型路由、功能值的数量与大小都有上限，重复名字被拒绝；
   同一 daemon 上对 Ait 库的读改写共用一把串行锁。

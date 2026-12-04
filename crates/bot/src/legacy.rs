@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use domain::bot::SessionOwner;
+use domain::bot::AgentOwner;
 use domain::{BotId, ConversationId};
 use provider::service::bot_execution::Action;
 use serde_json::Value;
@@ -18,12 +18,12 @@ fn field<T: serde::de::DeserializeOwned>(record: &Value, name: &str) -> Option<T
     serde_json::from_value(record.get(name)?.clone()).ok()
 }
 
-/// Leniently list the hidden sessions recorded under a legacy store root.
+/// Leniently list the hidden Agents recorded under a legacy store root.
 ///
 /// Reads only `botId`, `workspaceId`, conversation `id` and `sessionId`; files that cannot be
 /// parsed, and conversations whose Bot or Workspace cannot be resolved, are skipped.
 #[must_use]
-pub fn sessions(root: &Path) -> Vec<(SessionOwner, String)> {
+pub fn sessions(root: &Path) -> Vec<(AgentOwner, String)> {
     let workspaces: BTreeMap<BotId, String> = read_json(&root.join("catalog.json"))
         .and_then(|catalog| catalog.get("bots")?.as_array().cloned())
         .into_iter()
@@ -47,7 +47,7 @@ pub fn sessions(root: &Path) -> Vec<(SessionOwner, String)> {
             let session_id: String = field(&record, "sessionId")?;
             let workspace_id = workspaces.get(&bot_id)?.clone();
             Some((
-                SessionOwner {
+                AgentOwner {
                     bot_id,
                     conversation_id,
                     workspace_id,
@@ -58,10 +58,10 @@ pub fn sessions(root: &Path) -> Vec<(SessionOwner, String)> {
         .collect()
 }
 
-/// Close every session recorded in the legacy store, then delete the store directory.
+/// Close every hidden Agent recorded in the legacy store, then delete the store directory.
 ///
 /// Filesystem reads and the removal run on the blocking pool. If the store cannot be listed,
-/// it is kept so its sessions are not orphaned. Failures are logged by count and error kind
+/// it is kept so its Agents are not orphaned. Failures are logged by count and error kind
 /// only, never with conversation content.
 pub async fn discard(root: &Path, executor: &dyn Executor) {
     let root = root.to_path_buf();

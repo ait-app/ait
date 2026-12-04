@@ -979,7 +979,7 @@ impl ExecutionState {
             .map_err(|error| map_resolve_error(&error))
     }
 
-    /// Resolve the target of `method`, admitting a Bot's hidden session only for inspection.
+    /// Resolve the target of `method`, admitting a Bot's hidden Agent only for inspection.
     pub(crate) fn resolve_for(
         &self,
         method: Operation,

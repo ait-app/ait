@@ -521,7 +521,7 @@ fn recover_agent_status(
 
 /// Compose the injected Agent MCP and the scoped-credential registry it issues from.
 ///
-/// The returned registry must be the one Bots and the scheduler use, so Bot sessions and
+/// The returned registry must be the one Bots and the scheduler use, so Bots' hidden Agents and
 /// Bot-scoped Agents receive credentials that the MCP route resolves.
 fn compose_agent_mcp(
     address: SocketAddr,

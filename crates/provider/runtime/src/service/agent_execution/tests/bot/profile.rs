@@ -68,8 +68,8 @@ fn degraded(
     (execution, registry, specs)
 }
 
-fn owner() -> SessionOwner {
-    SessionOwner {
+fn owner() -> AgentOwner {
+    AgentOwner {
         bot_id: BotId::generate(),
         conversation_id: ConversationId::generate(),
         workspace_id: "wks_0123456789abcdef".into(),

@@ -102,7 +102,7 @@ pub(super) fn load(
 }
 
 impl State {
-    /// Open a ticket for the first Agent a Bot session starts for a task, or return the one an
+    /// Open a ticket for the first Agent a Bot starts for a task, or return the one an
     /// earlier attempt with the same key opened.
     pub(crate) fn open_ticket(
         &mut self,

@@ -126,7 +126,7 @@ pub struct Services {
     pub metadata: Option<metadata::Service>,
     /// File, Git, Forge, worktree, recovery, and skill operations.
     pub filesystem: Option<filesystem::Service>,
-    /// Agent presets, runtime metadata, native execution, and history.
+    /// Agent runtime metadata, native execution, and history.
     pub provider: Option<provider::Service>,
     /// Persistent timed Agent executions.
     pub schedule: Option<Schedules>,

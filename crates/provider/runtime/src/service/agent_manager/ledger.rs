@@ -205,7 +205,7 @@ fn call_begin(
 /// Source of host input to the Agent of `record`.
 ///
 /// # Returns
-/// `Bot` for a Bot's internal session, `Schedule` for an Agent a schedule created, else `User`.
+/// `Bot` for a Bot's internal Agent, `Schedule` for an Agent a schedule created, else `User`.
 /// A heartbeat prompts an existing Agent and leaves no mark on its record, so its input takes
 /// that Agent's source.
 pub(super) fn source(record: &PersistedAgentRuntimeRecord) -> CallSource {

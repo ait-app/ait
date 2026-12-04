@@ -1,4 +1,7 @@
-//! Shared bounded structured generation; auxiliary sessions never enter the Agent registry.
+//! Shared bounded structured generation through `AgentClient::generate_summary`.
+//!
+//! Each call is a one-shot auxiliary launch: it opens no `AgentSession` and never enters the
+//! Agent registry.
 
 mod candidates;
 mod prompts;
@@ -20,7 +23,7 @@ use crate::support::time::now_unix_ms;
 use model::summary::{SummaryConfiguration, SummaryGenerator};
 use provider_core::ports::agent_session::{AgentClient, AgentSessionSpec};
 
-/// Model-backed summary generator shared by all four wording use cases.
+/// Model-backed summary generator shared by every [`domain::summary::SummaryKind`].
 #[derive(Debug)]
 pub(crate) struct Generation {
     config: Arc<dyn SummaryConfiguration>,
@@ -148,7 +151,7 @@ struct SummaryCall<'a> {
 }
 
 impl<'a> SummaryCall<'a> {
-    /// Begin a `summary` call in `ledger` for the auxiliary session `spec`.
+    /// Begin a `summary` call in `ledger` for the auxiliary launch `spec`.
     fn begin(ledger: &'a dyn UsageLedger, spec: &AgentSessionSpec) -> Self {
         let call_id = format!("summary:{}", uuid::Uuid::new_v4());
         ledger.begin_call(CallBegin {

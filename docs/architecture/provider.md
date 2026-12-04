@@ -207,7 +207,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   worker、`AgentManager`、Timeline、Provider 目录或 Agent MCP 注入辅助的场景使用 `provider::testing`
   （[ADR-156](../decisions/providers/adr-156-pi-native-rpc-provider.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
-- 摘要生成器只收录实现结构化辅助生成的 adapter，辅助会话不进入前台 Agent registry；生成接口
+- 摘要生成器只收录实现结构化辅助生成的 adapter；每次生成是 `AgentClient::generate_summary` 的一次性隔离调用，
+  不创建 Session，也不进入 Agent registry。生成接口
   `SummaryGenerator` 的共享契约在 `model::summary`
   （[ADR-101](../decisions/providers/adr-101-provider-summary-generator.md)、
   [ADR-099](../decisions/providers/adr-099-provider-owned-auxiliary-models.md)）。
@@ -265,8 +266,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   同一 live owner，拒绝跨树、孤儿、环和陈旧身份；活动会话能力优先于 catalog，失去 owner 后撤回控制
   （[ADR-300](../decisions/providers/adr-300-parent-owned-subagent-controls.md)、
   [ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)）。
-- Bot 隐藏会话（`internal` 且有 `owner`）的权限请求在发布前直接回复原生 deny；请求缺少 ID 或
-  拒绝失败时该轮按失败结算。只有 get、timeline、时间线搜索和 prompts 可以按完整 ID 寻址隐藏会话
+- Bot 的隐藏 Agent（`internal` 且有 `owner`）的权限请求在发布前直接回复原生 deny；请求缺少 ID 或
+  拒绝失败时该轮按失败结算。只有 get、timeline、时间线搜索和 prompts 可以按完整 ID 寻址隐藏 Agent
   （[ADR-145](../decisions/bot/adr-145-bot-permission-denial.md)，第 3、4 条已由
   [ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)、
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 修订；

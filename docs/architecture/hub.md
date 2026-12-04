@@ -80,7 +80,7 @@ header_len: u16 大端 | header: JSON | payload: 原始字节
 
 - serve 端点用它**发布**：分享设置、事件、目录摘要、可被 peer 调用的状态、自动化配置
   （`hub.shares.publish`、`hub.events.publish`、`hub.directory.publish`、`hub.peers.publish` 等）。
-- access 端点用它**订阅和查询**账号级数据：推送注册、跨 Host 的事件订阅、Project／Workspace／Session
+- access 端点用它**订阅和查询**账号级数据：推送注册、跨 Host 的事件订阅、Project／Workspace／Agent
   的目录列表、分享与群组（方法清单见 [`hub/account.ts`](../../packages/client/src/hub/account.ts) 的
   `HUB_ACCESS_METHODS`）。
 - 只有中心在 `welcome.center_methods` 里声明过的方法才会被调用。调用以业务回复为完成，传输层的 `ack` 不算。
@@ -89,7 +89,7 @@ header_len: u16 大端 | header: JSON | payload: 原始字节
 
 | 帧                         | 方向          | 用途                                                              |
 | -------------------------- | ------------- | ----------------------------------------------------------------- |
-| `state`                    | access → 中心 | 上报本端是否可见，以及当前聚焦的 Host、Session 或终端             |
+| `state`                    | access → 中心 | 上报本端是否可见，以及当前聚焦的 Host、Agent 或终端               |
 | `hosts`                    | 中心 → access | 账号下的 Host 列表与在线状态，全量快照或按版本号 `ver` 递增的增量 |
 | `groups`、`share_presence` | 中心 → access | 账号所在的群组，以及别人分享给本账号的资源                        |
 | `event`                    | 中心 → access | 某台 Host 发布的一条事件，带订阅标识 `sub` 和业务游标 `cursor`    |
@@ -218,8 +218,8 @@ main 链路上；这种链路不上报 `state`、不订阅分享，空闲 60 秒
 ## 容易混淆的名称
 
 - **会话**：Hub 会话是链路上的一条通道；节点会话（`host_link::Session`）是租约；
-  [Session](session.md) 页的 Session 是 Provider 的运行实例。三者无关。
-- **lane**：Hub 的 lane 指 `main` 或 `bulk` 链路；运行时的 lane 是每个 Session 的串行执行通道；
+  原生会话属于 Provider，由 [Agent](agent.md) 持有。三者无关。
+- **lane**：Hub 的 lane 指 `main` 或 `bulk` 链路；运行时的 lane 是每个 Agent 的串行执行通道；
   本机连接的“四条 lane”是单连接模式下的出站队列。
 - **链路与连接**：链路是逻辑的，物理 WebSocket 可以换；“新链路”意味着会话全部作废，“续传”不是。
 - **调用**：`call`／`reply` 是端点对中心的调用；业务 RPC 是 `rpc` 会话内部搬运的消息，中心不解释。

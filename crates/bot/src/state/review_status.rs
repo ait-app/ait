@@ -196,7 +196,7 @@ impl State {
         Ok(())
     }
 
-    /// Whether a review of this pull request is still preparing or releases its native session.
+    /// Whether a review of this pull request is still preparing or releases its hidden Agent.
     pub(super) fn review_busy(&self, conversation: &Conversation) -> bool {
         self.running
             .keys()

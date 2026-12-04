@@ -95,7 +95,7 @@ pub(crate) struct AgentSnapshotPayload {
     pub(crate) observation: Option<Value>,
     /// Provider identifier.
     pub(crate) provider: String,
-    /// Session working directory.
+    /// Agent working directory.
     pub(crate) cwd: String,
     /// Owning workspace.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -319,7 +319,7 @@ pub(crate) struct AgentDirectoryResult {
 pub(crate) struct AgentGetRequest {
     /// Agent identifier accepted by Paseo resolution rules.
     pub(crate) agent_id: String,
-    /// Exclude a Bot's hidden session, for callers establishing an Agent's identity.
+    /// Exclude a Bot's hidden Agent, for callers establishing an Agent's identity.
     #[serde(default)]
     pub(crate) public_only: bool,
 }

@@ -23,7 +23,7 @@ use domain::bot::ChannelConfig;
 use domain::bot::notification::NotificationLog;
 use domain::bot::ticket::Ticket;
 use domain::bot::{
-    Bot, BotState, Catalog, Channel, Conversation, DeliveryStatus, SessionOwner, Turn, TurnStatus,
+    AgentOwner, Bot, BotState, Catalog, Channel, Conversation, DeliveryStatus, Turn, TurnStatus,
 };
 use domain::{BotId, BotTurnId, ChannelId, ConversationId, TicketId};
 use model::ErrorCode;
@@ -82,7 +82,7 @@ pub(crate) struct State {
     pub(crate) running: BTreeMap<ConversationId, CancellationToken>,
     pub(crate) channel_status: BTreeMap<ChannelId, Value>,
     pub(crate) frozen: bool,
-    pub(crate) session_actions: Vec<(SessionOwner, provider::service::bot_execution::Action)>,
+    pub(crate) session_actions: Vec<(AgentOwner, provider::service::bot_execution::Action)>,
     /// Deleted channels whose stored secrets the runtime has yet to remove.
     pub(crate) released_credentials: Vec<ChannelId>,
     /// Deleted webhook channels whose center endpoints the runtime has yet to remove.
@@ -543,12 +543,12 @@ impl State {
             .filter(|conversation| conversation.bot_id == bot)
             .ok_or(ErrorCode::BotNotFound)
     }
-    pub(crate) fn owner(&self, conversation: &Conversation) -> Result<SessionOwner, ErrorCode> {
+    pub(crate) fn owner(&self, conversation: &Conversation) -> Result<AgentOwner, ErrorCode> {
         let workspace_id = match &conversation.execution_workspace_id {
             Some(workspace_id) => workspace_id.clone(),
             None => self.bot(conversation.bot_id)?.workspace_id.clone(),
         };
-        Ok(SessionOwner {
+        Ok(AgentOwner {
             bot_id: conversation.bot_id,
             conversation_id: conversation.id,
             workspace_id,
@@ -568,7 +568,7 @@ impl State {
         let config = serde_json::to_value(&channel.config).ok()?;
         config["kind"].as_str().map(str::to_owned)
     }
-    /// Client projection of a conversation without the owning Bot or native session identity,
+    /// Client projection of a conversation without the owning Bot or hidden Agent identity,
     /// with its channel kind and last activity (ADR-280).
     pub(super) fn project_conversation(&self, conversation: &Conversation) -> Value {
         json!({"id":conversation.id,"channelId":conversation.channel_id,

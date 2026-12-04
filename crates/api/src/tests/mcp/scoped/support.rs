@@ -9,7 +9,7 @@ use ::bot::mcp::Scopes;
 use ::bot::ports::{Credentials, Executor};
 use ::bot::service::{Bots, Dependencies};
 use domain::ConversationId;
-use domain::bot::{BOT_SCOPE_LABEL, BotState, SessionOwner};
+use domain::bot::{AgentOwner, BOT_SCOPE_LABEL, BotState};
 use domain::schedule::{Schedule, Target};
 use filesystem::git::local::provisioning::LocalDirectorySource;
 use metadata::directory::service::directory::{Directory, DirectoryDependencies};
@@ -35,7 +35,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::connection::rpc;
 
-/// Hidden native session identity the simulated Bot conversation was opened with.
+/// Hidden Agent identity the simulated Bot conversation was opened with.
 pub(super) const BOT_SESSION: &str = "bot-hidden-session";
 
 /// Every read the API reported to the notices component: waiter, target and what it saw.
@@ -84,7 +84,7 @@ impl Turns {
 
 #[async_trait::async_trait]
 impl Executor for Turns {
-    async fn execute(&self, _: SessionOwner, action: Action) -> Result<Value, model::ErrorCode> {
+    async fn execute(&self, _: AgentOwner, action: Action) -> Result<Value, model::ErrorCode> {
         if !self.run.load(Ordering::SeqCst) {
             return Ok(json!({"status":"idle","lastMessage":null}));
         }
@@ -566,13 +566,13 @@ impl Scoped {
             .await;
     }
 
-    /// Simulate opening the current Bot's hidden session of a conversation it does not have,
+    /// Simulate opening the current Bot's hidden Agent of a conversation it does not have,
     /// which reads and reaches only what it started, like an external conversation (ADR-280).
     pub(super) fn bot_credential(&self) -> String {
         self.bot_credential_in(ConversationId::generate())
     }
 
-    /// Open the owner's conversation and simulate opening its hidden session, which reaches
+    /// Open the owner's conversation and simulate opening its hidden Agent, which reaches
     /// every Agent in scope.
     pub(super) async fn owner_credential(&self) -> String {
         self.bot_credential_in(self.conversation().await)
@@ -589,7 +589,7 @@ impl Scoped {
         serde_json::from_value(opened["conversation"]["id"].clone()).unwrap()
     }
 
-    /// Simulate opening the current Bot's hidden session of `conversation`.
+    /// Simulate opening the current Bot's hidden Agent of `conversation`.
     pub(super) fn bot_credential_in(&self, conversation: ConversationId) -> String {
         let bot = self
             .store
@@ -601,7 +601,7 @@ impl Scoped {
                 bot.workspace_id == self.workspace && !matches!(bot.state, BotState::Retired { .. })
             })
             .unwrap();
-        let owner = serde_json::to_value(SessionOwner {
+        let owner = serde_json::to_value(AgentOwner {
             bot_id: bot.id,
             conversation_id: conversation,
             workspace_id: self.workspace.clone(),

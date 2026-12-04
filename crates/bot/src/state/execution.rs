@@ -22,7 +22,7 @@ pub(crate) struct ReviewPreparation {
 }
 
 impl State {
-    /// Cancel the Bot's running and queued turns and close or release its native sessions.
+    /// Cancel the Bot's running and queued turns and close or release its hidden Agents.
     ///
     /// `cancellation` becomes the error text of every queued turn cancelled here.
     pub(crate) fn stop_bot(
@@ -164,7 +164,7 @@ impl State {
                 continue;
             }
             let bot = self.bot(conversation.bot_id)?.clone();
-            // A review runs in its own session, so it neither waits for nor holds the Bot's
+            // A review runs in its own Agent, so it neither waits for nor holds the Bot's
             // shared context.
             let isolated = conversation.execution_workspace_id.is_some();
             if !isolated && (selected_bots.contains(&bot.id) || self.bot_blocked(bot.id)) {
@@ -238,7 +238,7 @@ impl State {
         Ok(())
     }
     /// The run of `turn`. A conversation with its own execution Workspace (a GitHub review) keeps
-    /// its own session there; every other conversation runs in the Bot's shared context (ADR-306).
+    /// its own Agent there; every other conversation runs in the Bot's shared context (ADR-306).
     fn run(
         &self,
         mut turn: Turn,
@@ -521,7 +521,7 @@ impl State {
             .and_then(|outbox| {
                 outbox.iter().find(|(key, id)| {
                     // Publishing also archives the review checkout, so let its worker
-                    // finish closing the native session before delivery can take it.
+                    // finish closing the hidden Agent before delivery can take it.
                     let wait_for_worker = matches!(configured.config, ChannelConfig::Github { .. })
                         || self
                             .receipts

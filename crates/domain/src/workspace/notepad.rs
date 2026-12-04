@@ -16,7 +16,7 @@ const MAX_AUTHOR_CHARS: usize = 128;
 pub enum AuthorKind {
     /// A public Agent.
     Agent,
-    /// The Workspace Bot's own session.
+    /// The Workspace Bot's hidden Agent.
     Bot,
     /// A person using a client.
     User,

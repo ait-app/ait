@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::bot::{
-    Conversation, ExecutionConfig, SessionOwner, Turn, TurnMessage, TurnMessageStatus, TurnStatus,
+    AgentOwner, Conversation, ExecutionConfig, Turn, TurnMessage, TurnMessageStatus, TurnStatus,
 };
 use provider::service::bot_execution::{Action, Created, TimelineCursor};
 use provider_core::ports::bot_session::InstructionDelivery;
@@ -14,14 +14,14 @@ use crate::service::Bots;
 pub(crate) struct Run {
     pub(crate) turn: Turn,
     pub(crate) conversation: Conversation,
-    pub(crate) owner: SessionOwner,
+    pub(crate) owner: AgentOwner,
     pub(crate) config: ExecutionConfig,
     pub(crate) instructions: String,
     pub(crate) cancel: CancellationToken,
     pub(crate) output_cursor: Option<TimelineCursor>,
 }
 
-/// Failure of a turn whose session could not reach the Bot's safe profile even after rotation.
+/// Failure of a turn whose hidden Agent could not reach the Bot's safe profile even after rotation.
 const UNSAFE_SESSION: &str =
     "Bot session could not be switched to its safe mode; reset this conversation";
 
@@ -58,8 +58,8 @@ pub(crate) async fn run(bots: Bots, executor: Arc<dyn Executor>, mut run: Run) {
     let _ = bots.finished(conversation).await;
 }
 
-// Keep the PR's running slot until the provider confirms the isolated session is closed.
-async fn close_review(bots: &Bots, executor: &dyn Executor, owner: &SessionOwner, agent: &str) {
+// Keep the PR's running slot until the provider confirms the isolated Agent is closed.
+async fn close_review(bots: &Bots, executor: &dyn Executor, owner: &AgentOwner, agent: &str) {
     let mut delay = Duration::from_millis(250);
     loop {
         let result = executor
@@ -329,7 +329,7 @@ fn completed_messages(
     messages
 }
 
-/// Open the turn's native session, rotating the conversation once when the existing session
+/// Open the turn's hidden Agent, rotating the conversation once when the existing one
 /// cannot reach the Bot's safe profile. `None` when the turn was settled instead.
 async fn prepare(
     bots: &Bots,
@@ -360,7 +360,7 @@ async fn prepare(
     Ok(Some(retried))
 }
 
-/// Create or reuse the conversation's native session; `None` when the turn was cancelled.
+/// Create or reuse the conversation's hidden Agent; `None` when the turn was cancelled.
 async fn open(
     executor: &Arc<dyn Executor>,
     run: &Run,

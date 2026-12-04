@@ -454,7 +454,7 @@ impl State {
         Ok(json!({"bot":super::view(self.bot(id)?)}))
     }
     /// Persist `reason` as the Bot's pause cause, then cancel its queued work and release
-    /// its native sessions.
+    /// its hidden Agents.
     pub(super) fn pause_bot(&mut self, id: BotId, reason: PauseReason) -> Result<Value, ErrorCode> {
         let cancellation = match reason {
             PauseReason::DirectoryMissing => Some("Workspace directory missing; Bot paused"),
@@ -466,7 +466,7 @@ impl State {
         Ok(view)
     }
     /// Save `catalog` with `bots` retired and their external channel accounts released, then
-    /// close their native sessions. Builtin channels stay so retired history keeps its routing.
+    /// close their hidden Agents. Builtin channels stay so retired history keeps its routing.
     pub(super) fn retire_bots(
         &mut self,
         mut catalog: Catalog,

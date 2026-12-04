@@ -86,7 +86,7 @@ async fn bot_denies_acp_permissions_and_completes_without_interactive_approval()
         .create_internal(
             "bot-agent",
             &spec,
-            json!(domain::bot::SessionOwner {
+            json!(domain::bot::AgentOwner {
                 bot_id: domain::BotId::generate(),
                 conversation_id: domain::ConversationId::generate(),
                 workspace_id: "workspace-1".into(),

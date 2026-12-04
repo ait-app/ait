@@ -25,7 +25,7 @@ Host 持有全部业务数据，Client 只持有连接、订阅和一份可以�
 | 客户端 SDK         | `DaemonClient`                                              | [`daemon-client.ts`](../../packages/client/src/daemon-client.ts)           |
 | 客户端的每主机状态 | `SessionState`                                              | [`session-store.ts`](../../apps/mobile/src/stores/session-store.ts)        |
 
-这里的 `Session*` 类型说的都是“一条客户端连接”，与 [Session](session.md) 无关。
+这里的 `Session*` 类型说的都是“一条客户端连接”，与 [Agent](agent.md) 无关。
 
 ## 连接上的状态
 
@@ -36,16 +36,16 @@ Host 持有全部业务数据，Client 只持有连接、订阅和一份可以�
 结果按**每条物理连接**分别计算，同一客户端的两条连接可以协商出不同的能力集。
 
 **在线状态。** 客户端周期性发送 `Heartbeat`，报告设备类型、应用是否可见、最近活动时间，
-以及当前聚焦的 Session 和终端。daemon 据此判断某个客户端是否“正在看着”，
+以及当前聚焦的 Agent 和终端。daemon 据此判断某个客户端是否“正在看着”，
 从而决定一次提醒要不要变成推送通知。心跳是可以丢弃的快照：没有确认，队列满时允许丢掉，
 超过三分钟没有心跳的连接不再算在线。连接还可以登记一个推送令牌。
 
 **订阅。** 订阅归物理连接所有，重连后必须重新订阅。每个订阅选择若干事件种类（`SessionEventKind`，
-例如 Project 更新、Session 的 attention、权限请求、checkout 状态），其中 Workspace setup 的订阅限定到一个 Workspace。
+例如 Project 更新、Agent 的 attention、权限请求、checkout 状态），其中 Workspace setup 的订阅限定到一个 Workspace。
 订阅建立时先处于暂停状态，对应的 RPC 响应进入发送队列之后才激活，保证客户端先收到响应再收到事件。
 每个订阅的待发队列有条数和字节上限，超出即关闭这个订阅。
 
-持久的业务状态（Session 是否需要提醒、Workspace 状态）都留在各自的记录里，不放在连接上。
+持久的业务状态（Agent 是否需要提醒、Workspace 状态）都留在各自的记录里，不放在连接上。
 
 ## 访客
 
@@ -64,11 +64,11 @@ Workspace，或整台 Host。此后这条连接上的每个请求都受这个范
 界面层为每台已连接的 Host 保存一份 `SessionState`，以 `serverId` 为键。它是 Host 数据的本地副本，包括：
 
 - 握手得到的 `serverInfo`。
-- 目录：`projects`、`workspaces`、`agents`（即这台 Host 上的 [Session](session.md)）。
-- 每个 Session 的对话窗口、[Timeline](timeline.md) 游标和待处理的权限请求。
-- 当前聚焦的 Session 与终端，也就是心跳里上报的那两项。
+- 目录：`projects`、`workspaces`、`agents`（即这台 Host 上的 [Agent](agent.md)）。
+- 每个 Agent 的对话窗口、[Timeline](timeline.md) 游标和待处理的权限请求。
+- 当前聚焦的 Agent 与终端，也就是心跳里上报的那两项。
 
-因为各 Host 的标识互不相通，客户端里任何引用 Session、Workspace 或 Project 的地方都要同时带上 `serverId`。
+因为各 Host 的标识互不相通，客户端里任何引用 Agent、Workspace 或 Project 的地方都要同时带上 `serverId`。
 
 客户端另外长期保存的只有 Host 列表（见 [Host](host.md#客户端眼中的-host)）、账号会话和界面偏好。
 
@@ -76,7 +76,7 @@ Workspace，或整台 Host。此后这条连接上的每个请求都受这个范
 
 以下几类也会调用 Host，但不是上面说的 Client，走的入口和授权方式各不相同：
 
-- **MCP 调用方**：Session 里的模型经 daemon 的 MCP 接口调用工具，凭的是注入该 Session 的凭据；
+- **MCP 调用方**：Agent 里的模型经 daemon 的 MCP 接口调用工具，凭的是注入该 Agent 的凭据；
   Bot 作用域内的调用方还受 Bot 权限限制。
 - **Peer**：同账号下另一台 Host 的 daemon，经 Hub 的 peer 会话调用本机的部分 MCP 工具，接收方默认不接受。
 - **外部平台**：消息经 [Bot](bot.md) 的 Channel 进入，从不直接成为连接。
@@ -86,4 +86,4 @@ Workspace，或整台 Host。此后这条连接上的每个请求都受这个范
 - Host 上没有需要清理的客户端记录。客户端消失后，留下的只有它创建的业务记录。
 - 请求的 `request_id` 只在一条连接内关联响应，不是持久的幂等键。需要幂等的操作各自定义幂等键，
   并把回执写进所属的业务存储。
-- 断线不取消已经接纳的操作。例如创建 Session 的请求被接纳后，客户端掉线，创建照常完成并结算回执。
+- 断线不取消已经接纳的操作。例如创建 Agent 的请求被接纳后，客户端掉线，创建照常完成并结算回执。
