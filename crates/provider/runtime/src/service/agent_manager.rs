@@ -96,7 +96,7 @@ pub enum AgentManagerError {
     CommandCatalogChanged,
     /// The provider cannot confine its native process inside a sandboxed Workspace.
     #[error(
-        "provider {0} cannot run in a sandboxed worktree: it does not support OS write confinement"
+        "provider {0} cannot run in a sandboxed or read-only workspace: it does not support OS write confinement"
     )]
     ConfinementUnsupported(String),
 }

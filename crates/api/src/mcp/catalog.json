@@ -380,13 +380,13 @@
       }
     ],
     "methods": ["workspace.create.request"],
-    "description": "Create an Ait workspace from an existing directory or an isolated managed worktree. Select branch-off, checkout-branch or checkout-pr. sandboxed-worktree also confines every Agent process to writing inside the worktree (macOS only). Reuse idempotencyKey on retries.",
+    "description": "Create an Ait workspace from an existing directory or an isolated managed worktree. Select branch-off, checkout-branch or checkout-pr. sandboxed-worktree also confines every Agent process to writing inside the worktree; readonly uses the existing directory and lets no Agent process modify it or other user files outside provider state and temporary directories (both macOS and Linux only). Reuse idempotencyKey on retries.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "isolation": {
           "type": "string",
-          "enum": ["local", "worktree", "sandboxed-worktree"]
+          "enum": ["local", "worktree", "sandboxed-worktree", "readonly"]
         },
         "path": {
           "type": "string",

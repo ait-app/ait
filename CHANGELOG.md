@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New workspaces can be **Read-only**: the workspace uses the existing directory, and on macOS and
+  Linux hosts the operating system keeps every agent process in it from modifying the project or
+  your other files. Agents keep reading everything; the agent tool's own state directory (such as
+  `~/.claude` or `~/.codex`) and the system temporary directories stay writable, so files you keep
+  there are not protected. Use it for review, investigation and questions. Pick it in the isolation
+  menu of the new-workspace screen, or pass `isolation: "readonly"` to the `workspace_create` MCP
+  tool. An agent in a read-only workspace also cannot use Ait's MCP tools to open terminals, run
+  scripts, create workspaces or schedules, or direct agents in other workspaces; that rule stops an agent from working around a refused
+  write, not a program that calls the daemon on its own. The Host daemon
+  must be upgraded; older clients show such a workspace as an ordinary local one.
+
 - An agent that creates, prompts or waits for another agent through Ait's MCP tools no longer has
   to poll: when that agent finishes, fails, is stopped, is archived or waits for approval, Ait
   sends the caller an "Agent notice" once the caller is idle, and the caller starts a new turn to

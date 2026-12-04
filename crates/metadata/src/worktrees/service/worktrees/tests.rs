@@ -782,7 +782,7 @@ fn sandboxed_creation_persists_and_projects_the_isolation_level() {
     let managed = Managed::default();
     let service = service(&projects, &workspaces, &managed);
     let mut input = create_input(None);
-    input.sandbox = Some(domain::workspace::sandbox::WorkspaceSandbox::WorktreeWrites);
+    input.sandbox = Some(WorkspaceSandbox::WorktreeWrites);
 
     let created = service
         .create(&input, "2026-01-02T00:00:00.000Z")
@@ -804,6 +804,34 @@ fn sandboxed_creation_persists_and_projects_the_isolation_level() {
     );
 }
 
+#[test]
+fn read_only_level_is_rejected_before_git_work_on_a_new_worktree() {
+    let projects = Projects::default();
+    let workspaces = Workspaces::default();
+    let managed = Managed::default();
+    let service = service(&projects, &workspaces, &managed);
+    let mut input = create_input(None);
+    input.sandbox = Some(WorkspaceSandbox::ReadOnly);
+
+    let error = service
+        .create(&input, "2026-01-02T00:00:00.000Z")
+        .expect_err("directory-only level");
+
+    assert_eq!(
+        error,
+        WorktreeError::Invalid(READ_ONLY_NEEDS_DIRECTORY.to_owned()).into()
+    );
+    assert!(
+        managed
+            .state
+            .lock()
+            .expect("managed")
+            .created_inputs
+            .is_empty()
+    );
+    assert!(workspaces.records.lock().expect("workspaces").is_empty());
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[test]
 fn sandboxed_creation_is_rejected_before_git_work_without_an_os_sandbox() {
@@ -812,7 +840,7 @@ fn sandboxed_creation_is_rejected_before_git_work_without_an_os_sandbox() {
     let managed = Managed::default();
     let service = service(&projects, &workspaces, &managed);
     let mut input = create_input(None);
-    input.sandbox = Some(domain::workspace::sandbox::WorkspaceSandbox::WorktreeWrites);
+    input.sandbox = Some(WorkspaceSandbox::WorktreeWrites);
 
     let error = service
         .create(&input, "2026-01-02T00:00:00.000Z")

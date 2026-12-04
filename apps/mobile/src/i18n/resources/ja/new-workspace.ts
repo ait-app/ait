@@ -5,6 +5,7 @@ export const newWorkspace = {
     local: "ローカル",
     worktree: "新しいワークツリー",
     sandboxedWorktree: "サンドボックス化ワークツリー",
+    readOnly: "読み取り専用",
     label: "分離方法",
     accessibilityLabel: "ワークスペースの分離方法",
   },

@@ -16,6 +16,7 @@ mod notepad;
 mod notifications;
 mod peer;
 mod peer_acceptance;
+mod readonly;
 mod recall;
 mod schedules;
 mod support;

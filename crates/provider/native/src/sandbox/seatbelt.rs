@@ -3,8 +3,13 @@
 //! The profile allows everything by default and denies only file writes, so dyld, Mach
 //! services, TTYs and network keep working. Writable locations follow the macOS profile of
 //! `@anthropic-ai/sandbox-runtime`; protected paths are denied after the allowances,
-//! reopened trees are allowed after the protections and their own protected entries are
-//! denied last, because Seatbelt applies the last matching rule.
+//! reopened trees and prefixes are allowed after the protections and their own protected
+//! entries are denied last, because Seatbelt applies the last matching rule.
+//!
+//! Seatbelt matches the path a write names, not what lies below a renamed directory. The
+//! ancestors of a read-only Workspace root are therefore denied too, each as a `literal`:
+//! otherwise an Agent could rename one that sits in a writable location, edit the project
+//! at its new path and rename it back. A `literal` leaves creating entries in it allowed.
 
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -88,33 +93,53 @@ pub(super) fn profile(policy: &WritePolicy) -> Result<String, ProfileError> {
         rule(&mut profile, "prefix", &escape(prefix)?);
     }
     profile.push_str(")\n");
+    let ancestors = policy
+        .sealed()
+        .into_iter()
+        .flat_map(|root| root.ancestors().skip(1))
+        .filter(|ancestor| ancestor.parent().is_some())
+        .map(|ancestor| ("literal", ancestor));
     block(
         &mut profile,
         "deny",
-        policy.protected().iter().map(PathBuf::as_path),
+        subpaths(policy.protected()).chain(ancestors),
     )?;
     block(
         &mut profile,
         "allow",
-        policy.reopened().iter().map(PathBuf::as_path),
+        subpaths(policy.reopened()).chain(
+            policy
+                .reopened_prefixes()
+                .iter()
+                .map(|path| ("prefix", path.as_path())),
+        ),
     )?;
-    block(&mut profile, "deny", policy.reprotected())?;
+    block(
+        &mut profile,
+        "deny",
+        policy.reprotected().map(|path| ("subpath", path)),
+    )?;
     Ok(profile)
 }
 
-/// Append one `file-write*` rule of `action` over `paths` as subpaths, unless it is empty.
+/// Pair each of `paths` with the filter matching it and everything below it.
+fn subpaths(paths: &[PathBuf]) -> impl Iterator<Item = (&'static str, &Path)> {
+    paths.iter().map(|path| ("subpath", path.as_path()))
+}
+
+/// Append one `file-write*` rule of `action` over `(filter, path)` `rules`, unless it is empty.
 fn block<'a>(
     profile: &mut String,
     action: &str,
-    paths: impl Iterator<Item = &'a Path>,
+    rules: impl Iterator<Item = (&'static str, &'a Path)>,
 ) -> Result<(), ProfileError> {
-    let mut paths = paths.peekable();
-    if paths.peek().is_none() {
+    let mut rules = rules.peekable();
+    if rules.peek().is_none() {
         return Ok(());
     }
     let _ = write!(profile, "({action} file-write*");
-    for path in paths {
-        rule(profile, "subpath", &escape(path)?);
+    for (filter, path) in rules {
+        rule(profile, filter, &escape(path)?);
     }
     profile.push_str(")\n");
     Ok(())

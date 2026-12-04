@@ -104,8 +104,9 @@ Other hosts of the user's account can run Agents for you, but only when the live
    - `host_unknown`, `host_offline`, `host_unsupported`, `hub_unavailable`: the call did not run.
      Call `host_list` again, then pick another host or tell the user; do not loop.
    - `host_not_accepting`: the call did not run; the user must turn accepting on at that host.
-     Tell the user, do not retry. `caller_not_allowed`: this Agent runs in a sandboxed worktree or
-     was created by a guest session and may never call other hosts, though it still sees `host_list`.
+     Tell the user, do not retry. `caller_not_allowed`: this Agent runs in a sandboxed worktree or a
+     read-only workspace, or was created by a guest session, and may never call other hosts, though
+     it still sees `host_list`.
    - `capacity`: the text says which case. "Retry later": busy, the call did not run; back off.
      "The request exceeds": not sent; send less, unchanged it fails again. "The call ran": its
      reply was too large; ask for less (a lower `limit`), do not repeat a call that changes things.

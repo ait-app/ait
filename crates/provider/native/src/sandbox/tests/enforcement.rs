@@ -161,3 +161,191 @@ git -c user.name='Sandbox Test' -c user.email=sandbox@example.invalid commit -qm
         "../..\n"
     );
 }
+
+#[tokio::test]
+async fn read_only_shell_writes_nowhere_in_the_project_beside_it_or_in_home() {
+    let scratch = build_scratch();
+    let project = scratch.path().join("project");
+    let sibling = scratch.path().join("sibling");
+    fs::create_dir_all(project.join(".git")).expect("project");
+    fs::create_dir_all(&sibling).expect("sibling");
+    fs::write(project.join("tracked.txt"), "original\n").expect("tracked file");
+    let home = PathBuf::from(std::env::var("HOME").expect("HOME"));
+    let created = project.join("created.txt");
+    let beside = probe(&sibling, "beside");
+    let in_home = probe(&home, ".ait-sandbox-probe");
+    let script = format!(
+        "echo no > '{}'; echo no >> tracked.txt; rm tracked.txt; mkdir sub; \
+         echo no > .git/config; echo no > '{}'; echo no > '{}'; cat tracked.txt",
+        created.display(),
+        beside.display(),
+        in_home.display(),
+    );
+
+    let output = shell(&read_only(&project), &project, &script).await;
+    let home_written = in_home.exists();
+    if home_written {
+        fs::remove_file(&in_home).expect("remove leaked home probe");
+    }
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"original\n", "reads are not restricted");
+    assert_eq!(
+        fs::read_to_string(project.join("tracked.txt")).expect("tracked file"),
+        "original\n"
+    );
+    assert!(!created.exists(), "project write was allowed");
+    assert!(!project.join("sub").exists(), "project mkdir was allowed");
+    assert!(
+        !project.join(".git/config").exists(),
+        "Git write was allowed"
+    );
+    assert!(!beside.exists(), "sibling directory write was allowed");
+    assert!(!home_written, "home directory write was allowed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        stderr.matches("Operation not permitted").count(),
+        7,
+        "{stderr}"
+    );
+}
+
+#[tokio::test]
+async fn read_only_project_inside_the_temporary_root_stays_sealed() {
+    let temporary = tempfile::tempdir().expect("system temporary directory");
+    let project = temporary.path().join("project");
+    fs::create_dir_all(&project).expect("project");
+    let scratch_file = temporary.path().join("scratch.txt");
+    let script = format!(
+        "echo no > inside.txt; echo ok > '{}' && echo ok > /dev/null",
+        scratch_file.display()
+    );
+
+    let output = shell(&read_only(&project), &project, &script).await;
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        !project.join("inside.txt").exists(),
+        "the temporary root reopened the project"
+    );
+    assert!(scratch_file.exists(), "temporary files stay writable");
+}
+
+#[tokio::test]
+async fn read_only_project_cannot_be_reached_by_renaming_a_writable_ancestor() {
+    let temporary = tempfile::tempdir().expect("system temporary directory");
+    let outer = temporary
+        .path()
+        .canonicalize()
+        .expect("real temporary directory");
+    let parent = outer.join("parent");
+    let project = parent.join("project");
+    fs::create_dir_all(&project).expect("project");
+    fs::write(project.join("tracked.txt"), "original\n").expect("tracked file");
+    let moved = outer.join("moved");
+    let elsewhere = tempfile::tempdir().expect("second temporary directory");
+    let script = format!(
+        "if mv '{parent}' '{moved}' 2>/dev/null; then echo no > '{moved}/project/tracked.txt'; \
+         mv '{moved}' '{parent}'; exit 10; fi; \
+         if mv '{outer}' '{elsewhere}/taken' 2>/dev/null; then exit 11; fi; \
+         if mv '{project}' '{moved}' 2>/dev/null; then exit 12; fi; \
+         echo ok > '{parent}/beside.txt'",
+        parent = parent.display(),
+        moved = moved.display(),
+        outer = outer.display(),
+        project = project.display(),
+        elsewhere = elsewhere.path().display(),
+    );
+
+    let output = shell(&read_only(&project), &project, &script).await;
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(project.join("tracked.txt")).expect("tracked file"),
+        "original\n"
+    );
+    assert!(
+        parent.join("beside.txt").exists(),
+        "entries beside the project stay writable"
+    );
+}
+
+#[tokio::test]
+async fn read_only_home_keeps_provider_state_writable_except_its_protected_entries() {
+    let scratch = build_scratch();
+    let home = scratch.path().join("home");
+    fs::create_dir_all(home.join(".codex")).expect("provider state");
+    let home_text = home.to_str().expect("utf-8 home").to_owned();
+    let lookup = move |name: &str| (name == "HOME").then(|| home_text.clone());
+    let mut command = command(
+        Path::new("/bin/sh"),
+        Some(&read_only(&home)),
+        CODEX_STATE,
+        &lookup,
+    )
+    .expect("confined command");
+
+    let output = command
+        .arg("-c")
+        .arg("echo ok > .codex/session.jsonl; echo no > .codex/config.toml; echo no > notes.txt")
+        .current_dir(&home)
+        .output()
+        .await
+        .expect("sandboxed shell runs");
+
+    assert_eq!(
+        fs::read_to_string(home.join(".codex/session.jsonl")).expect("state write"),
+        "ok\n"
+    );
+    assert!(!home.join(".codex/config.toml").exists());
+    assert!(!home.join("notes.txt").exists());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        stderr.matches("Operation not permitted").count(),
+        2,
+        "{stderr}"
+    );
+}
+
+#[tokio::test]
+async fn read_only_checkout_still_answers_git_reads_and_refuses_git_writes() {
+    let scratch = build_scratch();
+    let repo = scratch.path().join("repo");
+    fs::create_dir_all(&repo).expect("repo");
+    git(&repo, &["init", "-q"]);
+    fs::write(repo.join("tracked.txt"), "original\n").expect("tracked file");
+    git(&repo, &["add", "tracked.txt"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Sandbox Test",
+            "-c",
+            "user.email=sandbox@example.invalid",
+            "commit",
+            "-qm",
+            "initial",
+        ],
+    );
+    fs::write(repo.join("tracked.txt"), "changed\n").expect("uncommitted change");
+    let head = fs::read(repo.join(".git/HEAD")).expect("HEAD");
+    let script = r#"
+set -eu
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+[ "$(git status --short)" = ' M tracked.txt' ]
+git diff --stat | grep -q tracked.txt
+git log --oneline | grep -q initial
+if git add tracked.txt 2>/dev/null; then exit 10; fi
+if git checkout -q -b other 2>/dev/null; then exit 11; fi
+if git stash -q 2>/dev/null; then exit 12; fi
+"#;
+
+    let output = shell(&read_only(&repo), &repo, script).await;
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(repo.join("tracked.txt")).expect("tracked file"),
+        "changed\n"
+    );
+    assert_eq!(fs::read(repo.join(".git/HEAD")).expect("HEAD"), head);
+}

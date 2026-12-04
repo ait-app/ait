@@ -82,6 +82,9 @@ pub enum WorkspaceCreateSource {
         /// Optional active project to own the new workspace.
         #[serde(default, rename = "projectId")]
         project_id: Option<String>,
+        /// Optional OS-enforced Agent write confinement; a directory takes only `read_only`.
+        #[serde(default)]
+        sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
     },
     /// New linked worktree with Paseo's branch and project selection fields.
     Worktree(WorkspaceWorktreeSource),
@@ -111,7 +114,7 @@ pub struct WorkspaceWorktreeSource {
     pub checkout_source: Option<super::worktree_source::ChangeRequestCheckoutSource>,
     /// Legacy positive GitHub pull request number.
     pub github_pr_number: Option<std::num::NonZeroU64>,
-    /// Optional OS-enforced Agent write confinement for the new worktree.
+    /// Optional OS-enforced Agent write confinement; a worktree takes only `worktree_writes`.
     #[serde(default)]
     pub sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
 }

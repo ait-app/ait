@@ -49,7 +49,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   `autoName` 表示这个 Workspace 还有资格按首条提示词自动命名，手动改标题后清除。
 - 整理：`pinnedAt`、`labels`。`labels` 区分“字段缺省”和“空数组”，null 不合法。
 - 信任与隔离：`untrustedSource` 记录需要显式信任决定的来源（目前是来自变更请求的 checkout）；
-  `sandbox` 记录操作系统级的写入限制等级，未沙箱化和历史记录都没有这个字段。
+  操作系统级的写入限制等级记在 `sandbox`（沙箱化 worktree）或 `readOnly`（只读 Workspace）上，
+  未沙箱化和历史记录两个字段都没有。
 - 时间：`createdAt`、`updatedAt`、`archivedAt`；`autoArchivedChangeRequestUrl` 记录已经触发过自动归档的变更请求。
 
 线路投影 `WorkspaceDescriptorPayload` 在此之上增加：
@@ -224,16 +225,26 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 
 ## 沙箱
 
-- 隔离级别是 Workspace 记录、描述符和 worktree source 上的可选字段 `sandbox: worktree_writes`，
-  不新增 Workspace kind；缺省时不序列化
-  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)）。
-- 只有 macOS/Linux 且装有 metadata 的 daemon 声明 `workspace-sandbox-v1`。其他平台上，带 sandbox 的
-  worktree 创建在任何 Git 操作前就被 metadata 拒绝
+- 隔离级别有两个，都不新增 Workspace kind：`worktree_writes` 只用于新建的 worktree，`read_only` 只用于
+  已有目录；错配由 metadata 以业务错误拒绝。创建请求在对应 source 的 `sandbox` 字段上携带级别
   （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
-  [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
-- MCP `workspace_create` 的 `isolation` 只接受 `local`、`worktree`、`sandboxed-worktree`；
-  未知值，或 `local` 搭配 worktree 参数，返回 `InvalidMessage`
-  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)）。
+  [ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)）。
+- 记录与描述符把 `worktree_writes` 写在 `sandbox`，把 `read_only` 写成 `readOnly: true`，缺省时都不
+  序列化。已发布的 daemon 和客户端把 `sandbox` 解析为封闭枚举，新取值会让整份 Registry 或 Workspace
+  列表解析失败，所以不能给 `sandbox` 增加取值；新增级别沿用 `domain::workspace::sandbox::split`
+  的做法（[ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)）。
+- 只有 macOS/Linux 且装有 metadata 的 daemon 声明 `workspace-sandbox-v1` 和 `workspace-readonly-v1`。
+  其他平台上，带 sandbox 的创建在任何 Git 操作和记录写入前就被 metadata 拒绝
+  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
+  [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)、
+  [ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)）。
+- MCP `workspace_create` 的 `isolation` 只接受 `local`、`worktree`、`sandboxed-worktree`、`readonly`；
+  未知值，或 `local`、`readonly` 搭配 worktree 参数，返回 `InvalidMessage`
+  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
+  [ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)）。
+- 只读 Workspace 与同一目录上的普通 Workspace 共用 `cwd`，只能按 id 进入：`workspace.open`
+  按目录复用或恢复 Workspace 时跳过它
+  （[ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)）。
 - 每次创建、恢复或 rewind 原生进程前，`provider::service::agent_manager::confinement` 从 Registry
   重新推导 confinement（优先 `worktreeRoot`），不随 Agent 持久化。Registry 读取失败或适配器未声明
   `supports_write_confinement` 时拒绝启动；目前声明支持的有 Claude Code、Codex、Pi、Oh My Pi、
@@ -249,6 +260,16 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   自身私有 Git 目录在其中重新开放，后端按“保护、重新开放、再保护其中条目”的顺序生效。Provider 配置文件
   另行保护（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
+- `WritePolicy::read_only` 不开放任何项目位置，并保护 Workspace 根，使它在共享临时目录或 Provider
+  状态目录内时仍然只读；严格位于根之内的 Provider 状态目录、`TMPDIR` 和前缀重新开放，与根相等的
+  位置保持只读。后端还要阻止重命名根的祖先目录（macOS 以 `literal` 拒绝，Linux 绑定为挂载点）。
+  Provider 状态目录和临时目录的可写范围与沙箱化 worktree 相同
+  （[ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)）。
+- 只读 Workspace 中的 MCP 调用者只能使用只读工具、写 daemon 协作记录的工具，以及作用于自身
+  Workspace 内 Agent 的工具；终端、脚本、Workspace 与 Schedule 的创建和修改被拒绝，Provider 查询工具
+  不能指定 `cwd`。沙箱化 worktree 和
+  只读 Workspace 的调用者都不能调用其他主机。两者都按 `X-Ait-Agent-Id` 判断，不是权限边界
+  （[ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)）。
 - 受限会话中 Codex sandbox 固定为 `danger-full-access`，Claude Code 合并 `sandbox.enabled: false`，
   Antigravity 传入 `--settings {"enableTerminalSandbox":false}`，以避免嵌套沙箱失败；写入边界由外层沙箱提供
   （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、

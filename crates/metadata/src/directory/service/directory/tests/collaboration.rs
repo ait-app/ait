@@ -16,6 +16,7 @@ fn directory_port_shares_registration_restoration_and_observer_resources() {
             workspace_id: Some("wks_port".to_owned()),
             expects_initial_agent: true,
             timestamp: "created",
+            sandbox: None,
         })
         .unwrap();
     assert_eq!(created.title.as_deref(), Some("Created through port"));
@@ -48,6 +49,7 @@ fn directory_port_preserves_safe_business_failures() {
             workspace_id: None,
             expects_initial_agent: false,
             timestamp: "now",
+            sandbox: None,
         })
         .unwrap_err();
     assert_eq!(error.message, "unknown project");

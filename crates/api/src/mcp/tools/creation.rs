@@ -1,5 +1,6 @@
 //! Workspace placement and native launch translation without persistent MCP credentials.
 
+use domain::workspace::sandbox::WorkspaceSandbox;
 use model::ErrorCode;
 use serde_json::{Value, json};
 
@@ -143,22 +144,25 @@ pub(in crate::mcp) fn provider_model(
 
 /// Return a Workspace source from `arguments`, inheriting `caller`'s directory when omitted.
 ///
-/// `isolation` is `local`, `worktree`, or `sandboxed-worktree`, which accepts every worktree
-/// argument and additionally records OS write confinement for the Workspace's Agents.
+/// `isolation` is `local`, `worktree`, `sandboxed-worktree`, which accepts every worktree
+/// argument and additionally records OS write confinement for the Workspace's Agents, or
+/// `readonly`, a `local` Workspace whose Agents can write no project or user file.
 /// # Errors
-/// Rejects unknown isolation, missing directories and conflicting branch or change-request
-/// selections.
+/// Rejects unknown isolation, missing directories, worktree arguments without a worktree and
+/// conflicting branch or change-request selections.
 pub(super) fn workspace(mut arguments: Value, caller: Option<&Value>) -> Result<Value, ErrorCode> {
     let path = take(&mut arguments, "path")?
         .or_else(|| caller.and_then(|caller| caller.get("cwd")).cloned());
     let project = take(&mut arguments, "projectId")?;
     let isolation = take(&mut arguments, "isolation")?.ok_or(ErrorCode::InvalidMessage)?;
-    let sandboxed = match isolation.as_str() {
-        Some("local" | "worktree") => false,
-        Some("sandboxed-worktree") => true,
+    let (directory, sandbox) = match isolation.as_str() {
+        Some("local") => (true, None),
+        Some("readonly") => (true, Some(WorkspaceSandbox::ReadOnly)),
+        Some("worktree") => (false, None),
+        Some("sandboxed-worktree") => (false, Some(WorkspaceSandbox::WorktreeWrites)),
         _ => return Err(ErrorCode::InvalidMessage),
     };
-    let mut source = if isolation == "local" {
+    let mut source = if directory {
         if [
             "mode",
             "worktreeSlug",
@@ -177,8 +181,8 @@ pub(super) fn workspace(mut arguments: Value, caller: Option<&Value>) -> Result<
     } else {
         worktree(&mut arguments, path)?
     };
-    if sandboxed {
-        source["sandbox"] = json!(domain::workspace::sandbox::WorkspaceSandbox::WorktreeWrites);
+    if let Some(level) = sandbox {
+        source["sandbox"] = json!(level);
     }
     if let Some(project) = project {
         source["projectId"] = project;

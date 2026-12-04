@@ -2,8 +2,9 @@
 //!
 //! Reads and networking retain the host view. Writable bind mounts are followed by
 //! read-only mounts for protected entries, then writable mounts for reopened trees and
-//! read-only mounts for the protected entries inside them. No command is retried outside
-//! the sandbox.
+//! read-only mounts for the protected entries inside them. Reopened prefixes need no mount:
+//! every prefix already lies inside a writable tree. No command is retried outside the
+//! sandbox.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -68,9 +69,34 @@ pub(super) fn command(program: &OsStr, policy: &WritePolicy) -> Result<Command, 
     ]);
     let mut trees: Vec<&Path> = policy.trees().iter().map(PathBuf::as_path).collect();
     trees.extend([Path::new("/tmp"), Path::new("/var/tmp")]);
-    // Pin writable ancestors too: otherwise renaming an ancestor could move its protected
-    // mount away and let the Agent recreate an unprotected entry at the original name.
-    for protected in policy.protected() {
+    for path in pinned(trees, policy.protected().iter().map(PathBuf::as_path)) {
+        mount(&mut command, "--bind", path);
+    }
+    for path in policy.protected() {
+        mount(&mut command, "--ro-bind", path);
+    }
+    // Later mounts cover earlier ones, pins included: reopen trees inside protections, then
+    // protect again the entries inside the reopened trees.
+    let reopened = policy.reopened().iter().map(PathBuf::as_path).collect();
+    for path in pinned(reopened, policy.reprotected()) {
+        mount(&mut command, "--bind", path);
+    }
+    for path in policy.reprotected() {
+        mount(&mut command, "--ro-bind", path);
+    }
+    command.arg("--").arg(program);
+    Ok(command)
+}
+
+/// Return `trees` with the ancestors of `protected` entries inside them, parents first.
+///
+/// The ancestors become mount points too: otherwise renaming one could move its protected
+/// mount away and let the Agent recreate an unprotected entry at the original name.
+fn pinned<'a>(
+    mut trees: Vec<&'a Path>,
+    protected: impl Iterator<Item = &'a Path>,
+) -> Vec<&'a Path> {
+    for protected in protected {
         for parent in protected.ancestors().skip(1) {
             if trees.contains(&parent) || !trees.iter().any(|tree| parent.starts_with(tree)) {
                 break;
@@ -80,22 +106,7 @@ pub(super) fn command(program: &OsStr, policy: &WritePolicy) -> Result<Command, 
     }
     trees.sort_unstable();
     trees.dedup();
-    for path in trees {
-        mount(&mut command, "--bind", path);
-    }
-    for path in policy.protected() {
-        mount(&mut command, "--ro-bind", path);
-    }
-    // Later mounts cover earlier ones: reopen trees inside protections, then protect again
-    // the entries inside the reopened trees.
-    for path in policy.reopened() {
-        mount(&mut command, "--bind", path);
-    }
-    for path in policy.reprotected() {
-        mount(&mut command, "--ro-bind", path);
-    }
-    command.arg("--").arg(program);
-    Ok(command)
+    trees
 }
 
 fn mount(command: &mut Command, option: &str, path: &Path) {

@@ -5,6 +5,7 @@ export const newWorkspace = {
     local: "محلي",
     worktree: "شجرة عمل جديدة",
     sandboxedWorktree: "شجرة عمل معزولة",
+    readOnly: "للقراءة فقط",
     label: "العزل",
     accessibilityLabel: "عزل مساحة العمل",
   },

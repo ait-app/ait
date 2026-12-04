@@ -439,8 +439,9 @@ pub struct WorkspaceDescriptorPayload {
     pub(crate) project_kind: ProjectKind,
     /// Paseo `workspaceKind` field; see the pinned source schema.
     pub(crate) workspace_kind: WorkspaceKind,
-    /// OS-enforced Agent write confinement layered on the worktree, when enabled.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// OS-enforced Agent write confinement, when enabled: the `sandbox` or `readOnly` key
+    /// (see `sandbox::split`).
+    #[serde(flatten, with = "crate::workspace::sandbox::split")]
     pub sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
     /// Paseo `name` field; see the pinned source schema.
     pub name: String,
@@ -531,8 +532,8 @@ struct WorkspaceDescriptorInput {
     project_kind: ProjectKind,
     /// Paseo `workspaceKind` field; see the pinned source schema.
     workspace_kind: WorkspaceKind,
-    /// OS-enforced Agent write confinement layered on the worktree, when enabled.
-    #[serde(default)]
+    /// OS-enforced Agent write confinement, when enabled.
+    #[serde(flatten, with = "crate::workspace::sandbox::split")]
     sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
     /// Paseo `name` field; see the pinned source schema.
     name: String,

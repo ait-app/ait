@@ -15,6 +15,8 @@ pub struct WorkspaceCreation<'a> {
     pub expects_initial_agent: bool,
     /// Creation and update timestamp.
     pub timestamp: &'a str,
+    /// Optional OS-enforced Agent write confinement; a directory takes only `ReadOnly`.
+    pub sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
 }
 
 /// Safe failure returned by a Workspace collaboration adapter.

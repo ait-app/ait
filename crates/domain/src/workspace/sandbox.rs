@@ -1,4 +1,4 @@
-//! OS-enforced write confinement for Agent processes in a sandboxed worktree Workspace.
+//! OS-enforced write confinement for Agent processes in a sandboxed Workspace.
 //!
 //! The Workspace record carries the isolation level; this module states which paths a
 //! confined Agent process tree may write. Platform adapters resolve and enforce the policy.
@@ -9,40 +9,122 @@ use serde::{Deserialize, Serialize};
 
 use crate::workspace::records::PersistedWorkspaceRecord;
 
-/// Isolation layered on a Paseo-owned linked worktree, persisted with the Workspace.
+/// OS write confinement of a Workspace's Agent processes, persisted with the Workspace.
+///
+/// Creation requests carry the level under these names. Records and descriptors use
+/// [`split`], because readers released before `read_only` reject it as a `sandbox` value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceSandbox {
-    /// Agent processes may write only the worktree, its Git metadata and provider state.
+    /// On a Paseo-owned linked worktree: Agent processes may write only the worktree, its
+    /// Git metadata and provider state.
     WorktreeWrites,
+    /// On an existing directory: Agent processes may write no project or user file, only
+    /// provider state and temporary directories.
+    ReadOnly,
 }
 
 /// Confinement requested for one Agent launch in a sandboxed Workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteConfinement {
-    worktree_root: PathBuf,
+    level: WorkspaceSandbox,
+    root: PathBuf,
 }
 
 impl WriteConfinement {
     /// Return the confinement required by `workspace`, or none for an unsandboxed Workspace.
     ///
-    /// The recorded worktree root is preferred over the selected directory, which may be a
+    /// The recorded checkout root is preferred over the selected directory, which may be a
     /// subdirectory of the checkout.
     #[must_use]
     pub fn for_workspace(workspace: &PersistedWorkspaceRecord) -> Option<Self> {
-        workspace.sandbox.map(|level| match level {
-            WorkspaceSandbox::WorktreeWrites => Self {
-                worktree_root: PathBuf::from(
-                    workspace.worktree_root.as_deref().unwrap_or(&workspace.cwd),
-                ),
-            },
+        workspace.sandbox.map(|level| Self {
+            level,
+            root: PathBuf::from(workspace.worktree_root.as_deref().unwrap_or(&workspace.cwd)),
         })
     }
 
-    /// Recorded worktree root, before platform path resolution.
+    /// Isolation level recorded with the Workspace.
     #[must_use]
-    pub fn worktree_root(&self) -> &Path {
-        &self.worktree_root
+    pub fn level(&self) -> WorkspaceSandbox {
+        self.level
+    }
+
+    /// Recorded Workspace root, before platform path resolution: the only project tree
+    /// `WorktreeWrites` opens, and the tree `ReadOnly` seals.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+/// Record and descriptor encoding of an optional [`WorkspaceSandbox`], for a flattened field.
+///
+/// `worktree_writes` stays under `sandbox`, the only value readers released before
+/// `read_only` accept there; `read_only` is the separate flag `readOnly: true`. Those readers
+/// ignore the flag instead of failing to load every Workspace, at the cost of treating the
+/// Workspace as unsandboxed. Both keys are absent for an unsandboxed Workspace.
+pub mod split {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::WorkspaceSandbox;
+
+    /// The one level older readers accept under `sandbox`.
+    #[derive(Clone, Copy, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Legacy {
+        WorktreeWrites,
+    }
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Fields {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sandbox: Option<Legacy>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        read_only: bool,
+    }
+
+    /// Write `level` as its `sandbox` or `readOnly` key, or as neither when it is absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns the serializer's own failure.
+    pub fn serialize<S: Serializer>(
+        level: &Option<WorkspaceSandbox>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match level {
+            None => Fields::default(),
+            Some(WorkspaceSandbox::WorktreeWrites) => Fields {
+                sandbox: Some(Legacy::WorktreeWrites),
+                read_only: false,
+            },
+            Some(WorkspaceSandbox::ReadOnly) => Fields {
+                sandbox: None,
+                read_only: true,
+            },
+        }
+        .serialize(serializer)
+    }
+
+    /// Read the level from the `sandbox` and `readOnly` keys; when both are set, the stricter
+    /// `read_only` wins.
+    ///
+    /// # Errors
+    ///
+    /// Returns the deserializer's failure, including an unknown `sandbox` value.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<WorkspaceSandbox>, D::Error> {
+        let fields = Fields::deserialize(deserializer)?;
+        Ok(if fields.read_only {
+            Some(WorkspaceSandbox::ReadOnly)
+        } else {
+            fields
+                .sandbox
+                .map(|Legacy::WorktreeWrites| WorkspaceSandbox::WorktreeWrites)
+        })
     }
 }
 
@@ -50,14 +132,17 @@ impl WriteConfinement {
 ///
 /// Paths are absolute and already resolved to their real locations. Protected paths stay
 /// read-only even inside an allowed tree, because unconfined processes execute them later.
-/// Reopened trees are writable again inside a protected path, and protected paths inside a
-/// reopened tree stay read-only.
+/// Reopened trees and prefixes are writable again inside a protected path, and protected
+/// paths inside a reopened tree stay read-only.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WritePolicy {
     trees: Vec<PathBuf>,
     prefixes: Vec<PathBuf>,
     protected: Vec<PathBuf>,
     reopened: Vec<PathBuf>,
+    reopened_prefixes: Vec<PathBuf>,
+    /// Root of a read-only Workspace: protected, with later allowances inside it reopened.
+    sealed: Option<PathBuf>,
 }
 
 /// Shared Git directory entries that unconfined Git or the daemon would execute or obey: the
@@ -105,21 +190,58 @@ impl WritePolicy {
             .collect();
         Self {
             trees,
-            prefixes: Vec::new(),
             protected,
             reopened,
+            ..Self::default()
+        }
+    }
+
+    /// Allow no project location and keep the Workspace at real path `root` read-only.
+    ///
+    /// `root` is protected, so it stays read-only inside a location that is writable for
+    /// another reason, such as a shared temporary directory. Locations allowed afterwards
+    /// strictly inside `root`, such as provider state below a Workspace opened on the home
+    /// directory, are reopened; one equal to `root` stays read-only.
+    #[must_use]
+    pub fn read_only(root: &Path) -> Self {
+        Self {
+            protected: vec![root.to_path_buf()],
+            sealed: Some(root.to_path_buf()),
+            ..Self::default()
         }
     }
 
     /// Allow writes anywhere below `path`, including creating `path` itself.
     pub fn allow_tree(&mut self, path: PathBuf) {
+        if self.seals(&path) {
+            self.reopened.push(path.clone());
+        }
         self.trees.push(path);
     }
 
     /// Allow writes to every path whose spelling starts with `path`, such as atomic-rename
     /// siblings of a state file.
     pub fn allow_prefix(&mut self, path: PathBuf) {
+        if self.seals(&path) {
+            self.reopened_prefixes.push(path.clone());
+        }
         self.prefixes.push(path);
+    }
+
+    /// Root of a read-only Workspace, when this policy seals one.
+    ///
+    /// Backends must also keep its ancestors from being renamed: inside a writable location
+    /// that would move the root to a path no protection names.
+    #[must_use]
+    pub fn sealed(&self) -> Option<&Path> {
+        self.sealed.as_deref()
+    }
+
+    /// Whether `path` lies strictly inside the root of a read-only Workspace.
+    fn seals(&self, path: &Path) -> bool {
+        self.sealed
+            .as_deref()
+            .is_some_and(|root| path != root && path.starts_with(root))
     }
 
     /// Keep `path` and everything below it read-only, even inside an allowed tree.
@@ -150,6 +272,13 @@ impl WritePolicy {
     #[must_use]
     pub fn reopened(&self) -> &[PathBuf] {
         &self.reopened
+    }
+
+    /// Path-spelling prefixes writable again inside a protected path, applied with
+    /// [`Self::reopened`].
+    #[must_use]
+    pub fn reopened_prefixes(&self) -> &[PathBuf] {
+        &self.reopened_prefixes
     }
 
     /// Protected paths inside a reopened tree, which backends protect again after reopening.

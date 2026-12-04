@@ -45,8 +45,8 @@ const REPLY_TOO_LARGE: &str = "The call ran on the other host, but its reply exc
     message limit. Do not repeat a call that changes something; ask for less (for example a \
     lower `limit`).";
 /// Text of a refused caller Agent.
-const CALLER_NOT_ALLOWED: &str = "Agents in a sandboxed worktree and Agents a guest created \
-    cannot call other hosts.";
+const CALLER_NOT_ALLOWED: &str = "Agents in a sandboxed worktree or a read-only workspace and \
+    Agents a guest created cannot call other hosts.";
 /// Note of a `host_list` without the account's other Hosts.
 const UNLISTED: &str = "Only this host is listed: the account hub is not reachable or cannot \
     list the other hosts of this account.";
@@ -287,11 +287,12 @@ async fn forward(
     )
 }
 
-/// Whether the caller Agent `agent` must stay on this Host. A sandboxed worktree confines what
-/// its Agents write to this Host, which a call to another Host would escape, and a guest's
-/// Agents never get this Host's MCP. Best effort: `X-Ait-Agent-Id` is not a permission boundary
-/// (ADR-215). A Workspace `workspace.get` does not describe counts as sandboxed: one that cannot
-/// be read, and one that is archived or missing, for which it answers without a `workspace`.
+/// Whether the caller Agent `agent` must stay on this Host. A sandboxed worktree or read-only
+/// Workspace confines what its Agents write to this Host, which a call to another Host would
+/// escape, and a guest's Agents never get this Host's MCP. Best effort: `X-Ait-Agent-Id` is not
+/// a permission boundary (ADR-215). A Workspace `workspace.get` does not describe counts as
+/// sandboxed: one that cannot be read, and one that is archived or missing, for which it
+/// answers without a `workspace`.
 async fn confined(state: &Shared, agent: &Value) -> bool {
     if agent["labels"].get(GUEST_SHARE_LABEL).is_some() {
         return true;
@@ -307,9 +308,10 @@ async fn confined(state: &Shared, agent: &Value) -> bool {
     .await
     {
         Ok(found) => found["workspace"].as_object().is_none_or(|workspace| {
-            workspace
-                .get("sandbox")
-                .is_some_and(|level| !level.is_null())
+            workspace.get("readOnly") == Some(&Value::Bool(true))
+                || workspace
+                    .get("sandbox")
+                    .is_some_and(|level| !level.is_null())
         }),
         Err(error) => {
             tracing::warn!(

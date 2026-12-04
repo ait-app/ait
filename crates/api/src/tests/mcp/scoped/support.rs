@@ -591,6 +591,15 @@ impl Scoped {
 
     /// Simulate opening the current Bot's hidden Agent of `conversation`.
     pub(super) fn bot_credential_in(&self, conversation: ConversationId) -> String {
+        self.bot_credential_of(&self.workspace, conversation)
+    }
+
+    /// Simulate opening the hidden session of `conversation` for the Bot of `workspace`.
+    pub(super) fn bot_credential_of(
+        &self,
+        workspace: &str,
+        conversation: ConversationId,
+    ) -> String {
         let bot = self
             .store
             .catalog()
@@ -598,13 +607,13 @@ impl Scoped {
             .bots
             .into_iter()
             .find(|bot| {
-                bot.workspace_id == self.workspace && !matches!(bot.state, BotState::Retired { .. })
+                bot.workspace_id == workspace && !matches!(bot.state, BotState::Retired { .. })
             })
             .unwrap();
         let owner = serde_json::to_value(AgentOwner {
             bot_id: bot.id,
             conversation_id: conversation,
-            workspace_id: self.workspace.clone(),
+            workspace_id: workspace.to_owned(),
         })
         .unwrap();
         self.issue(BOT_SESSION, true, Some(&owner), &BTreeMap::new())

@@ -26,6 +26,23 @@ pub(super) fn confinement(root: &Path) -> WriteConfinement {
     WriteConfinement::for_workspace(&record).expect("sandboxed workspace")
 }
 
+/// Confinement of a read-only Workspace on the existing directory `root`.
+pub(super) fn read_only(root: &Path) -> WriteConfinement {
+    let record: PersistedWorkspaceRecord = serde_json::from_value(serde_json::json!({
+        "workspaceId": "wks_0123456789abcdef",
+        "projectId": "prj_1",
+        "cwd": root,
+        "kind": "directory",
+        "displayName": "project",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z",
+        "archivedAt": null,
+        "readOnly": true,
+    }))
+    .expect("valid workspace record");
+    WriteConfinement::for_workspace(&record).expect("read-only workspace")
+}
+
 /// A main checkout at `repo` and a linked worktree at `wt`, as `git worktree add` lays out.
 struct LinkedWorktree {
     _root: tempfile::TempDir,
@@ -317,4 +334,68 @@ fn pi_state_protects_executable_configuration_but_not_credentials() {
         assert!(policy.protected().contains(&agent.join(entry)), "{entry}");
     }
     assert!(!policy.protected().contains(&agent.join("auth.json")));
+}
+
+#[test]
+fn read_only_policy_needs_no_git_and_opens_only_state_and_tmpdir() {
+    let project = tempfile::tempdir().expect("project without Git");
+    let home = tempfile::tempdir().expect("home");
+    let temporary = tempfile::tempdir().expect("temporary");
+    let real_project = project.path().canonicalize().expect("real project");
+    let real_home = home.path().canonicalize().expect("real home");
+    let real_temporary = temporary.path().canonicalize().expect("real temporary");
+
+    let policy = policy(
+        &read_only(project.path()),
+        CODEX_STATE,
+        &lookup(&[
+            ("HOME", home.path().to_str().expect("utf-8 home")),
+            ("TMPDIR", temporary.path().to_str().expect("utf-8 tmp")),
+        ]),
+    )
+    .expect("resolvable policy");
+
+    assert_eq!(policy.trees(), [real_home.join(".codex"), real_temporary]);
+    assert_eq!(
+        policy.protected(),
+        [real_project, real_home.join(".codex/config.toml")]
+    );
+    assert!(policy.reopened().is_empty());
+    assert!(policy.prefixes().is_empty());
+}
+
+#[test]
+fn read_only_policy_reopens_provider_state_inside_the_workspace() {
+    let home = tempfile::tempdir().expect("home opened as the workspace");
+    let real_home = home.path().canonicalize().expect("real home");
+
+    let policy = policy(
+        &read_only(home.path()),
+        CLAUDE_STATE,
+        &lookup(&[("HOME", home.path().to_str().expect("utf-8 home"))]),
+    )
+    .expect("resolvable policy");
+
+    assert!(policy.protected().contains(&real_home));
+    assert!(policy.reopened().contains(&real_home.join(".claude")));
+    assert_eq!(policy.reopened_prefixes(), [real_home.join(".claude.json")]);
+    assert!(
+        policy
+            .reprotected()
+            .any(|path| path == real_home.join(".claude/settings.json"))
+    );
+}
+
+#[test]
+fn unresolvable_read_only_workspace_fails_the_launch() {
+    let missing = tempfile::tempdir().expect("parent").path().join("gone");
+
+    let result = command(
+        Path::new("/bin/sh"),
+        Some(&read_only(&missing)),
+        CODEX_STATE,
+        &lookup(&[("HOME", "/home")]),
+    );
+
+    assert_eq!(result.err(), Some(AgentSessionError::Failed));
 }

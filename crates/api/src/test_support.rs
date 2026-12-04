@@ -71,6 +71,7 @@ impl Workspaces {
                 workspace_id: None,
                 expects_initial_agent: false,
                 timestamp: "2026-10-30T00:00:00Z",
+                sandbox: None,
             })
             .unwrap();
         let mut api = Api::new(

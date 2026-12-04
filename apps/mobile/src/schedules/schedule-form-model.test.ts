@@ -865,6 +865,28 @@ describe("schedule form model", () => {
     expect(late.getState().isolation).toBe("worktree");
   });
 
+  it("starts schedules on a local workspace when the remembered choice is read-only", () => {
+    const initial = open({
+      mode: "create",
+      defaults: {
+        serverId: "host-a",
+        projectTargets: PROJECT_TARGETS,
+        preferences: { isolation: "readonly" },
+      },
+    });
+    expect(initial.getState().isolation).toBe("local");
+
+    const late = open({
+      mode: "create",
+      defaults: { serverId: "host-a", projectTargets: PROJECT_TARGETS, preferences: {} },
+    });
+    late.applyProviderSnapshot("host-a", providerSnapshot(ALL_MODELS));
+    applyPreferences(late, { isolation: "worktree" });
+    expect(late.getState().isolation).toBe("worktree");
+    applyPreferences(late, { isolation: "readonly" });
+    expect(late.getState().isolation).toBe("local");
+  });
+
   it("lists provider features for a new agent and submits the chosen permission", () => {
     const form = open({
       mode: "create",

@@ -416,6 +416,16 @@ Agent 调用可发送 `X-Ait-Agent-Id: <agent-id>`，继承调用者 cwd 和 Wor
 接受同样的参数，并在 macOS/Linux 上限制该 Workspace 中受支持 Agent 进程的写入范围，
 详见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)；Linux 要求安装 bubblewrap 并允许非特权 user namespace，详见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)；macOS/Linux 以外的平台会拒绝创建。
 
+`isolation: "readonly"` 与 `local` 一样使用已有目录、不接受 worktree 参数，并在同样的平台要求下让该
+Workspace 中受支持 Agent 进程无法修改项目，以及 Provider 状态目录和临时目录之外的用户文件；Provider
+自身的状态目录（如 `~/.claude`、`~/.codex`）和系统临时目录仍可写，其中的文件不受保护。这类 Workspace 中的 Agent 调用 MCP 时只能使用只读工具、`notepad_write`、Bot 的记忆与任务单
+工具，以及作用于本 Workspace 内 Agent 的 `agent_create`、`agent_prompt`、`agent_cancel`、
+`agent_archive`、`agent_update`、`agent_mode_set`、`permission_respond`；终端、脚本、
+`workspace_create`、Schedule 等工具返回拒绝说明，也不能调用其他主机；`provider_get`、
+`provider_model_list`、`provider_usage_get` 不能带 `cwd`，只在调用者自己的目录运行。浏览器工具不受影响。
+这些限制按 `X-Ait-Agent-Id` 判断，是尽力而为，不是权限边界。
+详见 [ADR-339](../decisions/workspace/adr-339-read-only-workspace-isolation.md)。
+
 脚本位于 Workspace 的 `ait.json`，按 `scriptName` 启停。每次启动记录一次运行并返回 `script.runId`；
 声明了 `acceptsArgs` 的脚本可以传入字符串数组 `args`，每项作为一个位置参数传给脚本，不经 shell 解析。
 `script_run_wait` 等待运行结束（默认 30 秒、最多 45 秒，超时不停止运行），
