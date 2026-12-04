@@ -1,11 +1,11 @@
 # Oh My Pi 现行规格
 
 本页列出 `crates/provider/omp` 当前生效的行为规则，供修改 OMP adapter 前核对。规则只陈述现状；
-决策过程见 [ADR-248](../decisions/providers/adr-248-omp-paseo-native-rpc.md) 及其修订的
-[ADR-180](../decisions/providers/adr-180-omp-native-rpc-provider.md)、
-[ADR-194](../decisions/providers/adr-194-omp-settlement-reconciliation.md)、
-[ADR-198](../decisions/providers/adr-198-omp-interaction-progress.md)，crate 边界见
-[Provider 规格](provider.md#边界与装配)，安装和配置见[运维文档](../operations/oh-my-pi.md)。
+决策过程见 [ADR-248](../../decisions/providers/adr-248-omp-paseo-native-rpc.md) 及其修订的
+[ADR-180](../../decisions/providers/adr-180-omp-native-rpc-provider.md)、
+[ADR-194](../../decisions/providers/adr-194-omp-settlement-reconciliation.md)、
+[ADR-198](../../decisions/providers/adr-198-omp-interaction-progress.md)，crate 边界见
+[Provider 规格](../provider.md#边界与装配)，安装和配置见[运维文档](../../operations/oh-my-pi.md)。
 行为以 Paseo 的 OMP Provider 为基线，并按真实 OMP 18.18.8 校正；最低支持版本为 18.12.6。
 
 ```mermaid
@@ -61,8 +61,8 @@ flowchart LR
 - 预设切换复用私有 `--config` overlay，按需生成 `modelRoles` 与 `retry.fallbackChains`：遗漏角色与备选链回继承
   `native`（不写入 overlay），显式 `unset` 写 `null`，默认模型与思考等级随预设一起应用；原生 `model_changed`
   同步更新会话已选模型快照，确保切回原预设默认模型时仍触发切换；会话仍用 `rpc-ui`
-  （[ADR-279](../decisions/providers/adr-279-provider-model-presets.md)，已由
-  [ADR-286](../decisions/providers/adr-286-provider-preset-fallbacks-and-picker-priority.md) 修订）。
+  （[ADR-279](../../decisions/providers/adr-279-provider-model-presets.md)，已由
+  [ADR-286](../../decisions/providers/adr-286-provider-preset-fallbacks-and-picker-priority.md) 修订）。
 - 显式分配 advisor 模型时，同一会话 overlay 同时设置 `advisor.enabled: true`；显式 `unset`
   同时关闭 advisor，`native` 不覆盖原生开关。仅保存预设不改变开关，应用预设或角色选择才生效，
   不改写全局或项目设置；活动轮次沿用当前配置，下一轮按已有重启路径应用。原生目录确认支持开关且
@@ -96,7 +96,7 @@ flowchart LR
 - 回合只在收到当前 prompt 的关联 `prompt_result` 和 `session_settled` 后完成；`prompt_result`
   带 `sessionSettled: true` 时直接完成。上一轮迟到的 `session_settled` 不能结束下一轮，
   中间的 `agent_end` 不结束回合。
-- 结算通知缺失时，按 [ADR-194](../decisions/providers/adr-194-omp-settlement-reconciliation.md)
+- 结算通知缺失时，按 [ADR-194](../../decisions/providers/adr-194-omp-settlement-reconciliation.md)
   在事件排空后每 2 秒至多发一次后台 `get_state`；只有 `isSettled: true` 且没有矛盾事实时才收尾。
   已收到关联结果时保留其结果；两次相隔至少 2 秒的空闲确认后仍无结果，按协议失败结束。
   请求超时内没有回答的核对被放弃并重新发出。
@@ -154,7 +154,7 @@ flowchart LR
   不存在其他声明者时，Ait 才能把对应内置命令交给自己的控件或带外处理；扩展命令继续交给
   原生会话，来源不明或冲突无法判定时拒绝并保留输入。排队输入在真正发送前重新检查归属，
   进程替换会使旧目录失效。目录不可用时不得使用另一个探测进程的结果冒充活动会话
-  （[ADR-302](../decisions/providers/adr-302-omp-command-ownership.md)）。
+  （[ADR-302](../../decisions/providers/adr-302-omp-command-ownership.md)）。
 - 原生进程不提供原子的目录版本检查与执行；即使在写入前核对，原生扩展仍可能在核对后自主变化。
   界面会刷新和失效旧目录，并在清空或归档前重新查询，但不能消除原生接口中的最后竞态窗口。
 
@@ -261,7 +261,7 @@ flowchart LR
 - 特性只有 Fast：仅当原生状态以布尔值报告 `fastModeEnabled` 与 `fastModeActive` 时出现；
   `set_fast_mode` 被拒绝时保留 OMP 的值。草稿不提供特性。
 - 模型目录最多 8192 项。模型 ID 为 `provider/id`，按第一个斜杠切分，与 OMP 自己的选择器相同；
-  [ADR-329](../decisions/providers/adr-329-provider-slash-model-ids.md) 之前保存的
+  [ADR-329](../../decisions/providers/adr-329-provider-slash-model-ids.md) 之前保存的
   `[provider, modelId]` JSON 字符串仍可读。标签取名称的最后一段，描述同为 `provider/id`，
   metadata 含 `provider`、`modelId`。非推理模型没有推理选项；未报告级别的
   推理模型提供全部 8 个级别（默认 medium）；否则提供 `auto` 加其报告的级别，默认取 `thinking.defaultLevel`。
@@ -284,7 +284,7 @@ flowchart LR
 
 ## Vibe 与宿主编排
 
-[ADR-308](../decisions/providers/adr-308-omp-host-orchestration.md) 修订宿主工具限制。
+[ADR-308](../../decisions/providers/adr-308-omp-host-orchestration.md) 修订宿主工具限制。
 `/vibe on` 与 `/vibe off` 是确认后完成的带外模式控制；`/vibe <任务>` 先启用再送原生前台回合。
 完整命令目录不存在或私有扩展缺失时拒绝，不退化为普通聊天。同名扩展保留原生所有权。
 主会话只保留 read/todo、Ait MCP 与五个 Vibe 工具；模型使用 `@smol`/`@task` 对应角色及其思考设置。

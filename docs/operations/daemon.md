@@ -75,9 +75,9 @@ project / workspace / agent 轻量目录。重试记录保存在数据目录的 
 同一数据目录由 `instance.lock` 的 OS 文件锁排他管理。`server-id` 是原子保存的稳定身份，
 `instance_id` 每次启动变化；身份损坏会拒绝启动。Unix 新建目录使用 0700 权限。
 
-当前 Project/Workspace 位于 `projects/`，Agent runtime 与时间线位于 `agents/`，Agent preset
-catalog 使用 `catalog.sqlite3`。具体数据归属由能力包维护，不把目录记录和原生 Provider
-历史视为同一个存储。旧实现的 Project 数据格式不由当前 daemon 自动转换。
+当前 Project/Workspace 位于 `projects/`，Agent runtime 与时间线位于 `agents/`。
+具体数据归属由能力包维护，不把目录记录和原生 Provider 历史视为同一个存储。
+旧版本留下的 `catalog.sqlite3` 与 `catalog-v1-backup-*.sqlite3` 不再被读取，可以删除。旧实现的 Project 数据格式不由当前 daemon 自动转换。
 
 SIGINT、SIGTERM 和关闭 RPC 会停止接纳新连接、释放订阅、回收所属 Provider/终端资源，
 再释放实例锁。重启 RPC 在同一进程中重新组装服务。桌面只停止自己创建的 daemon 子进程。

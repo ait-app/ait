@@ -20,6 +20,7 @@ paths:
 - 授权：按 [当前架构](../../architecture/README.md)实施拆分。
 - 范围：独立 server；不修改旧 daemon 或 `ait-*`。
 - 更新：ADR-022/024/027/029/030 中受影响的模块位置和 crate 依赖；保留既有协议与持久化语义。
+- 后续修订：[ADR-337](adr-337-remove-agent-preset-catalog.md) 删除 Agent 预设目录，provider 各层不再包含 Agent preset 的协议、端口、服务与 SQLite catalog。
 
 ## Agent 能力归属
 

@@ -80,7 +80,6 @@ impl Peer {
                     features: Vec::new(),
                     limits: Limits::default(),
                 })),
-                agents: None,
                 skills: None,
                 agent_runtime: None,
                 agent_execution: Some(execution.clone()),

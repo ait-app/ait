@@ -146,16 +146,6 @@ pub enum ErrorCode {
     ProjectIo,
     /// No Agent has this ID.
     AgentNotFound,
-    /// No immutable Agent revision has this number.
-    AgentRevisionNotFound,
-    /// The current Agent revision differs from the expected revision.
-    AgentRevisionConflict,
-    /// The explicit default changed since the caller read it.
-    AgentDefaultConflict,
-    /// A disabled Agent cannot be selected.
-    AgentDisabled,
-    /// A default must be deselected before it is disabled.
-    AgentIsDefault,
     /// A transient catalog transaction lock is held.
     CatalogBusy,
     /// Agent storage failed.
@@ -211,11 +201,6 @@ impl ErrorCode {
             Self::IdempotencyConflict => "Key was already used with different parameters",
             Self::ProjectIo => "Project I/O failed; retry with the same key",
             Self::AgentNotFound => "Agent was not found",
-            Self::AgentRevisionNotFound => "Agent revision does not exist",
-            Self::AgentRevisionConflict => "Agent revision has changed",
-            Self::AgentDefaultConflict => "Default Agent selection has changed",
-            Self::AgentDisabled => "Agent is disabled",
-            Self::AgentIsDefault => "Deselect the default Agent before disabling it",
             Self::CatalogBusy => "Catalog is busy",
             Self::AgentIo => "Agent operation failed; check the current state before retrying",
             Self::WorkspaceNotFound => "Workspace is not registered",

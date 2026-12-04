@@ -2,7 +2,6 @@
 
 pub mod agent_execution;
 pub mod agent_runtime;
-pub mod agents;
 
 /// Stable Agent failures mapped by the transport protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -28,21 +27,6 @@ pub enum ErrorCode {
     /// No Agent has this identity.
     #[error("AgentNotFound")]
     AgentNotFound,
-    /// No such immutable revision.
-    #[error("AgentRevisionNotFound")]
-    AgentRevisionNotFound,
-    /// The observed Agent revision has changed.
-    #[error("AgentRevisionConflict")]
-    AgentRevisionConflict,
-    /// The default selection has changed.
-    #[error("AgentDefaultConflict")]
-    AgentDefaultConflict,
-    /// The selected Agent is disabled.
-    #[error("AgentDisabled")]
-    AgentDisabled,
-    /// The Agent is still the default.
-    #[error("AgentIsDefault")]
-    AgentIsDefault,
     /// The retry key was reused with different arguments.
     #[error("IdempotencyConflict")]
     IdempotencyConflict,
@@ -67,11 +51,6 @@ impl From<ErrorCode> for model::ErrorCode {
             ErrorCode::MethodNotFound => Self::MethodNotFound,
             ErrorCode::AgentIo => Self::AgentIo,
             ErrorCode::AgentNotFound => Self::AgentNotFound,
-            ErrorCode::AgentRevisionNotFound => Self::AgentRevisionNotFound,
-            ErrorCode::AgentRevisionConflict => Self::AgentRevisionConflict,
-            ErrorCode::AgentDefaultConflict => Self::AgentDefaultConflict,
-            ErrorCode::AgentDisabled => Self::AgentDisabled,
-            ErrorCode::AgentIsDefault => Self::AgentIsDefault,
             ErrorCode::IdempotencyConflict => Self::IdempotencyConflict,
             ErrorCode::CatalogBusy => Self::CatalogBusy,
             ErrorCode::UnsupportedFormat => Self::UnsupportedFormat,

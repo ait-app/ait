@@ -15,6 +15,7 @@ paths:
 - 授权：废除独立 server 早期 Project，全部使用新的 Project/Workspace，并开始完整拆分。
 - 范围：独立 server；旧 daemon 与 `ait-*` crate 不变。
 - 替代：ADR-023 的 Project 租约切片、ADR-025 对该切片的过渡保留，以及 ADR-022 中受此拆分影响的 crate 依赖表。
+- 后续修订：[ADR-337](../providers/adr-337-remove-agent-preset-catalog.md) 删除 Agent 预设目录，daemon 不再使用 `catalog.sqlite3`。
 
 > 后续边界更新：GitHub provisioning、Worktree/recovery DTO 和二进制文件 framing 已按
 > [ADR-030](adr-030-daemon-filesystem.md) 迁入 filesystem；Workspace 自动化和 state 按
