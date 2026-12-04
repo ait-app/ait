@@ -12,6 +12,7 @@ paths:
 # ADR-091：会话独立执行与 Provider 后台发现
 
 - 修订：[ADR-088](adr-088-provider-catalog-startup-isolation.md)的串行 Catalog 与执行队列；保留其物理连接响应接纳和客户端连接就绪规则。[ADR-032](adr-032-daemon-native-provider-execution.md)的全局串行范围和阻塞存储执行位置；保留其原生会话、单 writer、持久化合并与进程租约边界。
+- 后续修订：[ADR-339](adr-339-provider-catalog-without-cold-waits.md) daemon 启动即发现 home 目录，新目录的首个快照借用已发现的条目，不再一律从 loading 开始。
 - 参考：Paseo `0.9.0-beta.2`，提交 `2c8e8a826810337492cc5a38bb0bbd705b6fb632`，来源见[实施清单](../../archive/plans/paseo-agent-concurrency.md)。
 
 ## 背景

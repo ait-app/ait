@@ -283,3 +283,40 @@ async fn catalog_response_slots_remain_bounded_until_their_owners_are_dropped() 
     assert_eq!(discovery_count(&fixture), 1);
     execution.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn warming_discovers_the_home_catalog_before_any_client_asks() {
+    let fixture = Fixture::new();
+    // Home discovery runs outside the fixture directory; keep its behavior and logs there.
+    std::fs::write(
+        fixture.root.path().join("codex.cwd"),
+        fixture.cwd.to_str().unwrap(),
+    )
+    .unwrap();
+    let (execution, _) = worker(&fixture);
+    let gate = DiscoveryGate::new(&fixture);
+    let connection = execution.events().connect();
+    let (sender, mut pushes) = mpsc::unbounded_channel();
+    let events = connection
+        .subscribe(
+            serde_json::from_value(json!({"events":["providers_snapshot_update"]})).unwrap(),
+            Arc::new(move |_, value| {
+                let _ = sender.send(value);
+                Ok(())
+            }),
+        )
+        .unwrap();
+    events.activate().unwrap();
+
+    execution.warm_providers().unwrap();
+
+    gate.entered().await;
+    gate.release();
+    let push = tokio::time::timeout(Duration::from_secs(5), pushes.recv())
+        .await
+        .expect("warm discovery publishes its completion")
+        .unwrap();
+    assert!(push.get("cwd").is_none());
+    assert_eq!(push["entries"][0]["status"], "ready");
+    execution.shutdown().await.unwrap();
+}

@@ -113,18 +113,54 @@ fn prepare(
             oldest.cancellation.cancel();
         }
     }
-    let epoch = cache.epoch.clone();
-    let revision = cache.generation;
-    cache.snapshots.entry(key).or_insert_with(|| Snapshot {
-        entries: clients
-            .iter()
-            .map(|(provider, client)| (provider.clone(), initial(provider, client.as_ref())))
-            .collect(),
+    if cache.snapshots.contains_key(&key) {
+        return;
+    }
+    let entries = clients
+        .iter()
+        .map(|(provider, client)| {
+            let entry = seed(&cache.snapshots, provider)
+                .unwrap_or_else(|| initial(provider, client.as_ref()));
+            (provider.clone(), entry)
+        })
+        .collect();
+    let snapshot = Snapshot {
+        entries,
         fetched: Instant::now(),
         cancellation: cancellation.child_token(),
-        epoch,
-        revision,
-    });
+        epoch: cache.epoch.clone(),
+        revision: cache.generation,
+    };
+    cache.snapshots.insert(key, snapshot);
+}
+
+/// Borrow the home scope's discovered entry for `provider`, else the freshest one another
+/// scope discovered, so a new scope answers with known models while it discovers its own.
+/// The copy is never marked fetched: the caller always starts that scope's own discovery.
+fn seed(snapshots: &BTreeMap<Option<String>, Snapshot>, provider: &str) -> Option<Entry> {
+    let (_, source) = snapshots
+        .get(&None)
+        .and_then(|home| discovered(home, provider))
+        .or_else(|| {
+            snapshots
+                .values()
+                .filter_map(|snapshot| discovered(snapshot, provider))
+                .max_by_key(|(at, _)| *at)
+        })?;
+    Some(Entry {
+        value: source.value.clone(),
+        features: Vec::new(),
+        fetched: None,
+        generation: 0,
+        loading: None,
+        refresh_again: false,
+    })
+}
+
+/// The entry `snapshot` discovered for `provider`, with the time it was discovered.
+fn discovered<'a>(snapshot: &'a Snapshot, provider: &str) -> Option<(Instant, &'a Entry)> {
+    let entry = snapshot.entries.get(provider)?;
+    entry.fetched.map(|at| (at, entry))
 }
 
 fn initial(provider: &str, client: &dyn AgentClient) -> Entry {

@@ -12,6 +12,13 @@
   schedule labels are now `ait.agent.parent-id` and `ait.schedule-*`; existing agents are migrated
   and clients still receive `paseo.parent-agent-id`. The Host daemon must be upgraded.
 
+- Model pickers no longer sit empty while providers load. The Host discovers its providers as
+  soon as it starts. A workspace opened for the first time shows the models already known and then
+  updates them for that folder in the background. While a restarted Host rediscovers, the app keeps
+  showing the models it had before. Opening a picker re-checks a provider only if it was last
+  checked more than a minute ago; **Retry** always re-checks. Upgrade the Host daemon for startup
+  discovery and per-folder reuse.
+
 ## 0.3.5 - 2026-12-04
 
 - View or control another macOS or Linux computer signed in to the same account in Ait Desktop.

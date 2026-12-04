@@ -18,6 +18,7 @@ paths:
 
 # ADR-275：共享模型目录刷新与选择保值
 
+- 后续修订：[ADR-339](adr-339-provider-catalog-without-cold-waits.md) 打开入口只刷新发现时间超过 60 秒的 Provider，显式重试仍总是刷新；loading 期间同样保留最近可用候选。
 - 复用主线已有的 provider snapshot 作用域、内容哈希缓存与 generation/revision 单调保护；
   本 ADR 只约束客户端共享刷新的入口、失败保留与身份归属，不新增 daemon 协议字段。
 

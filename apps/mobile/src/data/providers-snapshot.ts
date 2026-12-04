@@ -190,10 +190,9 @@ export async function fetchProvidersSnapshot(input: {
   if (isNewerSnapshot(current, snapshot)) return current;
   const previous = (current as Snapshot | undefined)?.entries ?? [];
   let retained = false;
+  const rediscovering = new Set(snapshot.refreshing);
   const entries = snapshot.entries.map((entry) => {
-    if ((entry.status !== "error" && entry.status !== "unavailable") || entry.models?.length) {
-      return entry;
-    }
+    if (entry.models?.length || entry.status === "ready") return entry;
     const lastGood =
       previous.find(
         (candidate) => candidate.provider === entry.provider && candidate.models?.length,
@@ -203,7 +202,13 @@ export async function fetchProvidersSnapshot(input: {
       );
     if (!lastGood) return entry;
     retained = true;
-    return { ...entry, models: lastGood.models, modes: lastGood.modes };
+    if (entry.status !== "loading") {
+      return { ...entry, models: lastGood.models, modes: lastGood.modes };
+    }
+    // A restarted or newly scoped host starts empty; keep offering the last good catalog
+    // and let the rediscovery replace it, so no selector waits on a cold probe.
+    rediscovering.add(entry.provider);
+    return lastGood;
   });
   // Do not associate a synthesized body with a host content hash or replace
   // the last successful disk body with a failed discovery.
@@ -222,7 +227,7 @@ export async function fetchProvidersSnapshot(input: {
   const latest = queryClient.getQueryData<Snapshot>(queryKey);
   if (isNewerSnapshot(latest, snapshot)) return latest;
   replaceProviderSnapshotIcons(input.serverId, entries);
-  const result = retained ? { ...snapshot, entries } : snapshot;
+  const result = retained ? { ...snapshot, entries, refreshing: [...rediscovering] } : snapshot;
   invalidateReadyPresetFeatures({
     queryClient,
     serverId: input.serverId,
@@ -289,6 +294,8 @@ export async function refreshProvidersOnAccess(input: {
   isCurrent?: () => boolean;
   isScopeCurrent?: () => boolean;
   subscribe?: (callback: () => void) => () => void;
+  /** Skip providers whose discovery is younger than this; an explicit retry omits it. */
+  maxAgeMs?: number;
 }) {
   const queryKey = providersSnapshotQueryKey(input.serverId, input.cwd);
   const snapshot = input.queryClient.getQueryData<Snapshot>(queryKey);
@@ -296,9 +303,16 @@ export async function refreshProvidersOnAccess(input: {
     await input.queryClient.refetchQueries({ queryKey, exact: true, type: "active" });
     return;
   }
+  const receivedAt = input.queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
   const requested = new Set(
-    input.providers ??
-      snapshot.entries.filter((entry) => entry.enabled).map((entry) => entry.provider),
+    (
+      input.providers ??
+      snapshot.entries.filter((entry) => entry.enabled).map((entry) => entry.provider)
+    ).filter(
+      (provider) =>
+        input.maxAgeMs === undefined ||
+        !(discoveryAgeMs(snapshot, provider, receivedAt) < input.maxAgeMs),
+    ),
   );
   const refreshKey = ["providersSnapshotRefresh", input.serverId, input.cwd] as const;
   while (requested.size) {
@@ -367,6 +381,19 @@ export async function refreshProvidersOnAccess(input: {
     });
     for (const provider of completed) requested.delete(provider);
   }
+}
+
+/**
+ * How long ago `provider` was discovered, measured on this client's clock: the host's own
+ * timestamps give the age at reply time, so a skewed host clock cannot make data look fresh.
+ * Unknown ages are `NaN`, which never counts as fresh.
+ */
+export function discoveryAgeMs(snapshot: Snapshot, provider: string, receivedAt: number): number {
+  const fetchedAt =
+    snapshot.fetchedAt?.[provider] ??
+    snapshot.entries.find((entry) => entry.provider === provider)?.fetchedAt;
+  if (!fetchedAt) return Number.NaN;
+  return Date.parse(snapshot.generatedAt) - Date.parse(fetchedAt) + Date.now() - receivedAt;
 }
 
 function isNewerSnapshot(current: Snapshot | undefined, incoming: Snapshot): current is Snapshot {
