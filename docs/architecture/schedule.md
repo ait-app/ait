@@ -62,5 +62,11 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
 ## 与其他结构的关系
 
 - Workspace：任务属于 Workspace。`new-agent` 目标直接使用该 Workspace 的目录，不另建 Workspace 或 worktree。
-- Agent：由任务发起的输入在 [Timeline](timeline.md) 中带有 `origin`，展示时与人输入的消息区分开。
+- Agent：由任务发起的输入在 [Timeline](timeline.md) 中带有 `origin`，展示时与人输入的消息区分开；
+  它引起的是后台轮次，见[轮次与输入](turn.md#ait-写的输入)。任务新建的 Agent 带有记录任务和运行的
+  [标签](agent.md#标签)。
+- heartbeat：MCP 的 heartbeat 不是另一种记录，而是目标为调用方自己的 Schedule（`agent` 目标）；
+  MCP 的 `schedule_create` 建的则是 `new-agent` 目标。两者在这一层之下是同一种任务，
+  受同样的不变量约束；客户端读到的任务列表里两者都在，MCP 的 `schedule_list` 只列 `new-agent` 任务，
+  `heartbeat_list` 只列调用方自己的。
 - [Bot](bot.md)：Run 结算后，daemon 向 Workspace 的 Bot 提交一条运行结果通知。

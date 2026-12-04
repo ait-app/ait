@@ -7,7 +7,8 @@
 ## 结构
 
 Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout、一个 linked worktree，或一个普通目录。
-它是 Agent、终端、定时任务、Bot 和记事本的归属单位，也是侧边栏里的一行。
+它是 [Agent](agent.md)、[终端](terminal.md)、[定时任务](schedule.md)、[Bot](bot.md) 和记事本的归属单位，
+也是侧边栏里的一行。
 
 ### 标识
 
@@ -66,10 +67,11 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 每个活动来源实现 `WorkspaceActivitySource`，报告若干“某个 `workspaceId` 当前处于某个桶”的贡献；
 目录服务对每个 Workspace 取优先级最高的一个，并记住进入该桶的时间。
 
-当前的来源是 Agent（Provider 运行时）和终端。Agent 一侧只看未归档、非内部、非观测的 Agent：
+当前的来源是 Agent（Provider 运行时）和[终端](terminal.md#活动与-attention)。Agent 一侧只看未归档、非内部、非观测的 Agent：
 根 Agent 按自己的状态和 attention 贡献一个桶，子 Agent 只在运行时向根 Agent 所在的 Workspace 贡献
 `running`。所以 Bot 的隐藏 Agent 不影响 Workspace 状态，子 Agent 的完成或失败也不会单独把 Workspace 标成
-`done` 或 `failed`。
+`done` 或 `failed`。活动状态与 Agent 记录上的 attention 字段的关系见
+[attention 与通知](attention.md#workspace-活动状态)。
 
 ### 不变量与生命周期
 
@@ -80,6 +82,21 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 移除 Project 会归档它名下所有未归档的 Workspace。
 - Workspace 的写入限制等级存在记录里，但真正允许写哪些路径是在每次启动 Session 时由记录推导的
   （[`domain::workspace::sandbox`](../../crates/domain/src/workspace/sandbox.rs)），不随 Agent 持久化。
+
+### 容易混淆的名称
+
+- **`kind: worktree` 与 `isPaseoOwnedWorktree`**：前者只说这个目录是一个 linked worktree；后者才说它由本 daemon
+  创建和管理。用户自己建好再登记进来的 worktree 是前者而不是后者，归档时不会被清理。
+- **`cwd` 与 `worktreeRoot`**：用户选中的目录和 checkout 的根。选中的是仓库子目录时两者不同。
+- **`baseBranch` 与 `baseRefName`**：记录上的 `baseBranch` 是创建时定下的比较基准；checkout 快照里变更请求的
+  `baseRefName` 是那个变更请求的目标分支。两者可以不同。
+- **`PullSnapshot` 与 `WorkspacePullRequestSnapshot`**：前者是 Forge 适配器对一个变更请求的一次读取，
+  后者是 checkout 快照里“这个 Workspace 当前的变更请求”。
+- **Workspace 标签与 Agent 标签**：Workspace 的 `labels` 是一组标签名，名字和颜色的目录在整台 Host 上共用，
+  存在 `projects/workspace-labels.json`；[Agent 的标签](agent.md#标签)是记录上的键值表，两者没有关系。
+- **脚本的 `terminalId`**：Workspace 脚本运行的逻辑标识，不是[终端](terminal.md#容易混淆的名称)。
+- **活动状态里的 `attention`**：五个桶之一，由 Agent 和终端的提醒汇总而来；它不是 Agent 记录上的
+  attention 字段本身。
 
 ## 归属与依赖
 

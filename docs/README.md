@@ -39,8 +39,9 @@
 ## 架构与工程规范
 
 - [当前架构](architecture/README.md)：组件职责、依赖、存储和生命周期。
-- [关键概念](architecture/README.md#关键概念)：Host、Client、Hub、Project、Workspace、Agent、Session、Timeline、
-  模型预设、Bot、Schedule 的标识、层次与存储位置，以及与源码命名的对应关系；[术语](architecture/glossary.md)。
+- [关键概念](architecture/README.md#关键概念)：Host、Client、Hub、分享、目录同步、Project、Workspace、终端、Agent、Session、
+  Provider、轮次与输入、Timeline、attention 与通知、用量、模型预设、MCP 接口、Bot、Schedule 的标识、层次与存储位置，
+  以及与源码命名的对应关系；[术语](architecture/glossary.md)。
 - 现行规格：[Provider](architecture/provider.md)、[Workspace](architecture/workspace.md)、
   [Bot](architecture/bot.md)、[连接与传输](architecture/connection.md)，以及[各 Provider](architecture/providers/README.md)（含 [Oh My Pi](architecture/providers/omp.md)），
   逐条写明生效的约束及其 ADR。
