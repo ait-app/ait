@@ -4,6 +4,7 @@ use std::sync::Arc;
 use domain::agent_runtime::StoredAgentConfig;
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
 use domain::workspace::registry::WorkspaceMutationContext;
+use domain::workspace::sandbox::WorkspaceSandbox;
 use model::workspace::registry::WorkspaceRegistry;
 use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
 use persistence::storage::registry::FileBackedWorkspaceRegistry;
@@ -105,6 +106,7 @@ fn spec() -> AgentSessionSpec {
 }
 
 const SANDBOXED: &str = "wks_00000000000000a1";
+const READ_ONLY: &str = "wks_00000000000000c3";
 const PLAIN: &str = "wks_00000000000000b2";
 
 #[test]
@@ -135,10 +137,44 @@ fn sandboxed_workspace_attaches_its_worktree_root() {
         .expect("confined launch");
 
     let confinement = launch.confinement.as_ref().expect("confinement");
-    assert_eq!(confinement.worktree_root(), Path::new("/repo/wt"));
+    assert_eq!(confinement.level(), WorkspaceSandbox::WorktreeWrites);
+    assert_eq!(confinement.root(), Path::new("/repo/wt"));
     assert_eq!(
         spec.confinement, None,
         "the caller's settings are not changed"
+    );
+}
+
+#[test]
+fn read_only_workspace_attaches_its_level_and_fails_closed_without_support() {
+    let fixture = Fixture::new();
+    fixture.workspace(READ_ONLY, None);
+    fixture
+        .workspaces
+        .update(READ_ONLY, &|current| {
+            let mut sealed = current.clone();
+            sealed.sandbox = Some(WorkspaceSandbox::ReadOnly);
+            sealed
+        })
+        .expect("stored level");
+    let spec = spec();
+
+    let manager = fixture.manager(true);
+    let launch = manager
+        .confine(Cow::Borrowed(&spec), Some(READ_ONLY))
+        .expect("confined launch");
+
+    let confinement = launch.confinement.as_ref().expect("confinement");
+    assert_eq!(confinement.level(), WorkspaceSandbox::ReadOnly);
+    assert_eq!(confinement.root(), Path::new("/repo/wt"));
+    assert_eq!(
+        fixture
+            .manager(false)
+            .confine(Cow::Borrowed(&spec), Some(READ_ONLY))
+            .err(),
+        Some(AgentManagerError::ConfinementUnsupported(
+            "codex".to_owned()
+        ))
     );
 }
 

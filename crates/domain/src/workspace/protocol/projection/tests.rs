@@ -102,6 +102,20 @@ fn descriptors_expose_the_sandbox_level_only_when_enabled() {
 
     let wire = serde_json::to_value(&sandboxed).unwrap();
     assert_eq!(wire["sandbox"], "worktree_writes");
+    assert!(wire.get("readOnly").is_none());
+    let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
+    assert_eq!(decoded.sandbox, record.sandbox);
+}
+
+#[test]
+fn descriptors_flag_read_only_without_a_sandbox_value_older_clients_reject() {
+    let mut record = workspace(PersistedWorkspaceKind::LocalCheckout);
+    record.sandbox = Some(crate::workspace::sandbox::WorkspaceSandbox::ReadOnly);
+
+    let wire = serde_json::to_value(workspace_descriptor(&record, None)).unwrap();
+
+    assert_eq!(wire["readOnly"], true);
+    assert!(wire.get("sandbox").is_none());
     let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
     assert_eq!(decoded.sandbox, record.sandbox);
 }

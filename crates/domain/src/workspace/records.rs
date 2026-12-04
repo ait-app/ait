@@ -157,7 +157,8 @@ pub struct PersistedWorkspaceRecord {
     )]
     pub untrusted_source: Option<UntrustedWorkspaceSource>,
     /// OS-enforced Agent write confinement; absent for every unsandboxed or legacy record.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Stored as the `sandbox` or `readOnly` key (see `sandbox::split`).
+    #[serde(flatten, with = "crate::workspace::sandbox::split")]
     pub sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
 }
 

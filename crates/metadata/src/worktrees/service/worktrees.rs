@@ -9,6 +9,7 @@ use domain::workspace::registry::generate_workspace_id;
 use domain::workspace::registry::{
     ActiveProjectInput, RegistryError, WorkspaceArchiveContext, WorkspaceMutationContext,
 };
+use domain::workspace::sandbox::WorkspaceSandbox;
 use domain::workspace::worktrees::{
     CreatedManagedWorktree, ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree,
     WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
@@ -25,6 +26,9 @@ pub mod provisioning;
 /// Business rejection for sandboxed worktrees on platforms without an OS write sandbox.
 const SANDBOX_UNSUPPORTED: &str =
     "Sandboxed worktree isolation requires macOS or Linux; this host cannot confine Agent writes";
+/// Business rejection for the directory-only read-only level requested on a new worktree.
+const READ_ONLY_NEEDS_DIRECTORY: &str =
+    "Read-only isolation applies to an existing directory, not a new worktree";
 
 /// Create action independent of the transport schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +67,7 @@ pub struct CreateWorktree {
     /// Whether the caller supplied any first-Agent context.
     pub expects_initial_agent: bool,
     /// Optional OS-enforced Agent write confinement recorded with the Workspace.
-    pub sandbox: Option<domain::workspace::sandbox::WorkspaceSandbox>,
+    pub sandbox: Option<WorkspaceSandbox>,
 }
 
 /// Registered worktree creation result.
@@ -252,6 +256,9 @@ impl Worktrees {
         input: &CreateWorktree,
         timestamp: &str,
     ) -> Result<CreatedWorkspace, WorktreesError> {
+        if input.sandbox == Some(WorkspaceSandbox::ReadOnly) {
+            return Err(WorktreeError::Invalid(READ_ONLY_NEEDS_DIRECTORY.to_owned()).into());
+        }
         if input.sandbox.is_some() && !cfg!(any(target_os = "macos", target_os = "linux")) {
             return Err(WorktreeError::Invalid(SANDBOX_UNSUPPORTED.to_owned()).into());
         }

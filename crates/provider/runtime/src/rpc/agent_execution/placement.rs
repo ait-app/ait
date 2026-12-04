@@ -92,6 +92,7 @@ impl ExecutionState {
                         workspace_id: None,
                         expects_initial_agent: true,
                         timestamp: &chrono::Utc::now().to_rfc3339(),
+                        sandbox: None,
                     })
                     .map_err(|_| ErrorCode::RegistryIo)?
                     .workspace_id

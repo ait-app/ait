@@ -107,6 +107,7 @@ fn explicit_parent_project_preserves_exact_child_workspace_placement() {
             workspace_id: Some("wks_child".to_owned()),
             expects_initial_agent: false,
             timestamp: "now",
+            sandbox: None,
         })
         .unwrap();
     assert_eq!(child.project_id, "prj_a");
@@ -247,6 +248,7 @@ fn explicit_archived_project_rejects_new_workspace_without_creating_a_record() {
         workspace_id: Some("wks_rejected".to_owned()),
         expects_initial_agent: false,
         timestamp: "now",
+        sandbox: None,
     });
     assert_eq!(result, Err(DirectoryError::ArchivedProject));
     assert!(directory.workspaces.get("wks_rejected").unwrap().is_none());

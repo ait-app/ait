@@ -39,6 +39,14 @@ Use `workspace_create` for isolation:
 | New branch from a base          | `isolation: "worktree"`, `mode: "branch-off"`; optional `baseBranch`, `branchName`, `worktreeSlug` |
 | Existing branch                 | `isolation: "worktree"`, `mode: "checkout-branch"`, `branch`                                       |
 | Pull/merge request checkout     | `isolation: "worktree"`, `mode: "checkout-pr"`, `prNumber`; optional `forge`                       |
+| Read without changing anything  | `isolation: "readonly"`, with `path` or trusted caller cwd; no worktree arguments                  |
+
+Read-only isolation also adopts an existing directory, and its Agent processes cannot modify that
+directory or the user's other files (macOS and Linux hosts only); provider state directories and
+temporary directories stay writable. Use it for review, investigation and questions; an Agent
+there can call only read tools, `notepad_write`, and the Agent tools on Agents of its own
+workspace, and must omit `cwd` on provider tools, so give it work that ends in a report, not a
+change.
 
 Local isolation adopts an existing directory. Inspect `workspace_list` and the returned descriptor
 for the actual workspace ID and path. Ait MCP does not expose background-workspace flags or an Agent

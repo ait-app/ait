@@ -93,6 +93,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 工作区、文件与 Git
 
+- [ADR-339：只读 Workspace 隔离级别](workspace/adr-339-read-only-workspace-isolation.md)
 - [ADR-330：Workspace 的基础分支记录在 worktree 的 Git 目录中](workspace/adr-330-workspace-base-branch-record.md)
 - [ADR-324：Workspace 运行时缓存的变化触发 checkout 状态推送，并携带 PR 状态](workspace/adr-324-checkout-status-push-from-runtime-cache.md)（经 [ADR-330](workspace/adr-330-workspace-base-branch-record.md) 修订）
 - [ADR-304：Git 控制合并为一个始终可按的主按钮与分组面板，分叉用 rebase 修复](workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)
@@ -102,9 +103,9 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-283：RPC JSON 编解码统一归 model](workspace/adr-283-shared-rpc-codecs.md)
 - [ADR-230：归档 Worktree 时运行 teardown](workspace/adr-230-worktree-teardown.md)
 - [ADR-229：Workspace 脚本运行记录、输出与参数](workspace/adr-229-workspace-script-runs.md)
-- [ADR-223：Linux 沙箱化 Worktree](workspace/adr-223-linux-worktree-sandbox.md)（经 [ADR-248](providers/adr-248-omp-paseo-native-rpc.md)、[ADR-311](providers/adr-311-antigravity-worktree-sandbox.md) 修订）
+- [ADR-223：Linux 沙箱化 Worktree](workspace/adr-223-linux-worktree-sandbox.md)（经 [ADR-248](providers/adr-248-omp-paseo-native-rpc.md)、[ADR-311](providers/adr-311-antigravity-worktree-sandbox.md)、[ADR-339](workspace/adr-339-read-only-workspace-isolation.md) 修订）
 - [ADR-217：事件驱动的 Workspace 运行时事实与低能耗 Git 读取](workspace/adr-217-event-driven-workspace-runtime.md)（经 [ADR-324](workspace/adr-324-checkout-status-push-from-runtime-cache.md) 修订）
-- [ADR-215：沙箱化 Worktree 隔离级别](workspace/adr-215-sandboxed-worktree-isolation.md)（经 [ADR-223](workspace/adr-223-linux-worktree-sandbox.md)、[ADR-248](providers/adr-248-omp-paseo-native-rpc.md)、[ADR-311](providers/adr-311-antigravity-worktree-sandbox.md) 修订）
+- [ADR-215：沙箱化 Worktree 隔离级别](workspace/adr-215-sandboxed-worktree-isolation.md)（经 [ADR-223](workspace/adr-223-linux-worktree-sandbox.md)、[ADR-248](providers/adr-248-omp-paseo-native-rpc.md)、[ADR-311](providers/adr-311-antigravity-worktree-sandbox.md)、[ADR-339](workspace/adr-339-read-only-workspace-isolation.md) 修订）
 - [ADR-168：Setup 全局摘要与面板日志订阅分离](workspace/adr-168-scoped-setup-observation.md)
 - [ADR-146：Workspace 重置清除变更请求关联](workspace/adr-146-reset-workspace-change-request-association.md)
 - [ADR-138：定时任务固定归属于 Workspace](workspace/adr-138-workspace-owned-schedules.md)（经 [ADR-271](bot/adr-271-bot-notification-inbox-and-wake-turns.md) 修订）

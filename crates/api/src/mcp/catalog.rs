@@ -136,6 +136,11 @@ impl Tool {
         })
     }
 
+    /// Whether the tool changes nothing: no record, process or Agent.
+    pub(super) const fn read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// Whether `scope`'s caller may run this tool on another Host: only host callers, and only
     /// for tools marked for peers.
     pub(super) const fn routable(&self, scope: Option<&Scope>) -> bool {

@@ -49,10 +49,18 @@ describe("buildWorkspaceCreationRequestKey", () => {
     );
   });
 
-  it("ignores the base selection for local workspaces", () => {
-    const local = { ...base, isolation: "local" as const };
-    expect(buildWorkspaceCreationRequestKey({ ...local, selectedItem: null })).toBe(
-      buildWorkspaceCreationRequestKey(local),
+  it("ignores the base selection for local and read-only workspaces", () => {
+    for (const isolation of ["local", "readonly"] as const) {
+      const directory = { ...base, isolation };
+      expect(buildWorkspaceCreationRequestKey({ ...directory, selectedItem: null })).toBe(
+        buildWorkspaceCreationRequestKey(directory),
+      );
+    }
+  });
+
+  it("distinguishes a read-only workspace from a local one in the same directory", () => {
+    expect(buildWorkspaceCreationRequestKey({ ...base, isolation: "readonly" })).not.toBe(
+      buildWorkspaceCreationRequestKey({ ...base, isolation: "local" }),
     );
   });
 });

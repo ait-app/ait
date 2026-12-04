@@ -1366,4 +1366,54 @@ describe("workspace message schemas", () => {
     expect(newDirectory.type).toBe("workspace.create.request");
     expect(newDirectory.source.kind).toBe("directory");
   });
+
+  test("workspace.create.request carries read-only confinement only on a directory source", () => {
+    const readOnly = WorkspaceCreateRequestSchema.parse({
+      type: "workspace.create.request",
+      requestId: "req-readonly",
+      source: { kind: "directory", path: "/tmp/repo", sandbox: "read_only" },
+    });
+    expect(readOnly.source).toEqual({ kind: "directory", path: "/tmp/repo", sandbox: "read_only" });
+
+    const sandboxedWorktree = WorkspaceCreateRequestSchema.parse({
+      type: "workspace.create.request",
+      requestId: "req-sandboxed",
+      source: { kind: "worktree", cwd: "/tmp/repo", sandbox: "worktree_writes" },
+    });
+    expect(sandboxedWorktree.source).toMatchObject({ sandbox: "worktree_writes" });
+
+    const parse = (source: Record<string, unknown>) =>
+      WorkspaceCreateRequestSchema.safeParse({
+        type: "workspace.create.request",
+        requestId: "req-invalid",
+        source,
+      }).success;
+    expect(parse({ kind: "worktree", cwd: "/tmp/repo", sandbox: "read_only" })).toBe(false);
+    expect(parse({ kind: "directory", path: "/tmp/repo", sandbox: "worktree_writes" })).toBe(false);
+  });
+
+  test("marks read-only workspaces with readOnly and keeps sandbox closed", () => {
+    const baseWorkspace = {
+      id: "ws-readonly",
+      projectId: "proj-readonly",
+      projectDisplayName: "repo",
+      projectRootPath: "/repo",
+      workspaceDirectory: "/repo",
+      projectKind: "git",
+      workspaceKind: "local_checkout",
+      name: "repo",
+      status: "done",
+      activityAt: null,
+      scripts: [],
+    } as const;
+
+    expect(WorkspaceDescriptorPayloadSchema.parse(baseWorkspace).readOnly).toBeUndefined();
+    const readOnly = WorkspaceDescriptorPayloadSchema.parse({ ...baseWorkspace, readOnly: true });
+    expect(readOnly.readOnly).toBe(true);
+    expect(readOnly.sandbox).toBeUndefined();
+    expect(
+      WorkspaceDescriptorPayloadSchema.safeParse({ ...baseWorkspace, sandbox: "read_only" })
+        .success,
+    ).toBe(false);
+  });
 });

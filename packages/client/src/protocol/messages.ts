@@ -216,6 +216,8 @@ export function serverInfo(
     importSessionPreview: has("provider.sessions.preview.get.request"),
     forgeProviders: serverFeatures.has("forge-gitlab-v1"),
     workspaceSandbox: serverFeatures.has("workspace-sandbox-v1") && has("workspace.create.request"),
+    workspaceReadOnly:
+      serverFeatures.has("workspace-readonly-v1") && has("workspace.create.request"),
     selectiveAgentTimeline: has("agent.timeline.set_subscription.request"),
     agentTimelineCachedReads:
       has("agent.timeline.get.request") && serverFeatures.has("agent-timeline-cached-reads-v1"),

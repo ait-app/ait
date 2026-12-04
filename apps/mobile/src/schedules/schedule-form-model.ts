@@ -511,12 +511,14 @@ function resolveInitialIsolation(input: {
   return scheduleIsolation(input.preferences?.isolation) ?? "local";
 }
 
-// Schedules cannot request write confinement yet, so a remembered sandboxed choice
-// starts the form on the nearest placement it does support; the form shows that value.
+// Schedules cannot request confinement yet, so a remembered sandboxed or read-only choice
+// starts the form on the placement it confines; the form shows that value.
 function scheduleIsolation(
   isolation: FormPreferences["isolation"],
 ): "local" | "worktree" | undefined {
-  return isolation === "sandboxed-worktree" ? "worktree" : isolation;
+  if (isolation === "sandboxed-worktree") return "worktree";
+  if (isolation === "readonly") return "local";
+  return isolation;
 }
 
 function resolveSelectedProjectOptionId(target: ScheduleProjectTarget | null): string {

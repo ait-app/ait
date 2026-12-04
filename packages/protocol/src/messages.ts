@@ -3016,6 +3016,12 @@ export const ArchiveWorkspaceRequestSchema = z.object({
 // metadata, provider state and temporary directories.
 export const WorkspaceSandboxSchema = z.enum(["worktree_writes"]);
 
+// OS-enforced read-only confinement layered on an existing local directory.
+// `read_only` runs every Agent process tree with the project directory and the
+// rest of the user's files read-only. Kept apart from WorkspaceSandboxSchema,
+// which shipped clients parse as a closed enum.
+export const WorkspaceDirectorySandboxSchema = z.enum(["read_only"]);
+
 // Create a new workspace record. Unlike open_project, this never deduplicates by
 // directory: it always produces a fresh workspace. The source discriminates
 // between an existing local directory and a newly created paseo worktree.
@@ -3039,6 +3045,9 @@ export const WorkspaceCreateRequestSchema = z.object({
       // Path of the existing checkout/directory to back the workspace.
       path: z.string(),
       projectId: z.string().optional(),
+      // Send only when the host advertises `workspaceReadOnly`; older daemons
+      // ignore the field and would create an unconfined local workspace.
+      sandbox: WorkspaceDirectorySandboxSchema.optional(),
     }),
     z.object({
       kind: z.literal("worktree"),
@@ -4045,6 +4054,8 @@ export const ServerInfoStatusPayloadSchema = z
         forgeProviders: z.boolean().optional(),
         // Host can create sandboxed worktrees (macOS daemons from v0.2.1).
         workspaceSandbox: z.boolean().optional(),
+        // Host can create read-only workspaces (`workspace-readonly-v1`).
+        workspaceReadOnly: z.boolean().optional(),
         // COMPAT(selectiveAgentTimeline): added in v0.1.106, remove after 2027-01-12.
         selectiveAgentTimeline: z.boolean().optional(),
         agentTimelineCachedReads: z.boolean().optional(),
@@ -4357,6 +4368,9 @@ export const WorkspaceDescriptorPayloadSchema = z
     workspaceKind: z.enum(["directory", "local_checkout", "checkout", "worktree"]),
     // Present only for sandboxed worktrees; absent means Agents write unconfined.
     sandbox: WorkspaceSandboxSchema.optional(),
+    // Present (true) only for read-only workspaces, whose Agents cannot write
+    // the project directory or the rest of the user's files.
+    readOnly: z.boolean().optional(),
     name: z.string(),
     // COMPAT(workspaceTitles): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
     // When the user has titled a workspace, `name` carries the resolved value

@@ -5,6 +5,7 @@ export const newWorkspace = {
     local: "로컬",
     worktree: "새 워크트리",
     sandboxedWorktree: "샌드박스 워크트리",
+    readOnly: "읽기 전용",
     label: "격리",
     accessibilityLabel: "워크스페이스 격리",
   },

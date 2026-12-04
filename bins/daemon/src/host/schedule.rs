@@ -451,6 +451,7 @@ impl AgentRunner {
                             workspace_id: None,
                             expects_initial_agent: true,
                             timestamp: &now,
+                            sandbox: None,
                         })
                         .map_err(|_| "Scheduled workspace creation failed")
                 }

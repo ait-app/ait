@@ -245,6 +245,10 @@ describe("create agent preferences", () => {
     expect(parseFormPreferences({ provider: "codex" }).isolation).toBeUndefined();
   });
 
+  it("keeps a remembered read-only choice", () => {
+    expect(parseFormPreferences({ isolation: "readonly" }).isolation).toBe("readonly");
+  });
+
   it("keeps a remembered sandboxed worktree choice", () => {
     expect(parseFormPreferences({ isolation: "sandboxed-worktree" }).isolation).toBe(
       "sandboxed-worktree",

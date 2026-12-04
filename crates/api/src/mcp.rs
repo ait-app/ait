@@ -21,6 +21,7 @@ mod browser;
 mod catalog;
 mod hosts;
 pub(crate) mod peer;
+mod readonly;
 mod scope;
 #[cfg(unix)]
 mod socket;
@@ -500,6 +501,9 @@ async fn invoke(
     own_credential(scope, context.as_ref())?;
     if let Some(command) = tool.name.strip_prefix("browser_") {
         return Ok(browser::execute(state, command, arguments, context.as_ref()).await);
+    }
+    if let Err(refusal) = readonly::admit(state, tool, &arguments, scope, context.as_ref()).await {
+        return Ok(tool_result(Err(refusal)));
     }
     let result = tools::execute(state, tool, arguments, scope, context.as_ref()).await;
     Ok(tool_result(result))

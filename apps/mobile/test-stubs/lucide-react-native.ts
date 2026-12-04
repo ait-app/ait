@@ -92,6 +92,7 @@ export const Layers = StubIcon;
 export const LayoutGrid = StubIcon;
 export const Link = StubIcon;
 export const Link2 = StubIcon;
+export const Lock = StubIcon;
 export const Cloud = StubIcon;
 export const MemoryStick = StubIcon;
 export const MessageSquare = StubIcon;

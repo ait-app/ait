@@ -102,3 +102,29 @@ fn sandbox_level_is_optional_for_legacy_records_and_round_trips_when_present() {
     unknown["sandbox"] = json!("network_off");
     assert!(serde_json::from_value::<PersistedWorkspaceRecord>(unknown).is_err());
 }
+
+#[test]
+fn read_only_level_is_stored_outside_the_sandbox_key_older_daemons_reject() {
+    let mut stored = json!({"workspaceId":"wks_1","projectId":"prj_1","cwd":"/repo",
+        "kind":"local_checkout","displayName":"main","createdAt":"c","updatedAt":"u",
+        "archivedAt":null,"readOnly":true});
+
+    let record: PersistedWorkspaceRecord = serde_json::from_value(stored.clone()).unwrap();
+    assert_eq!(
+        record.sandbox,
+        Some(crate::workspace::sandbox::WorkspaceSandbox::ReadOnly)
+    );
+    let wire = serde_json::to_value(&record).unwrap();
+    assert_eq!(wire["readOnly"], true);
+    assert!(wire.get("sandbox").is_none());
+
+    stored["readOnly"] = json!(false);
+    let record: PersistedWorkspaceRecord = serde_json::from_value(stored).unwrap();
+    assert_eq!(record.sandbox, None);
+    assert!(
+        serde_json::to_value(&record)
+            .unwrap()
+            .get("readOnly")
+            .is_none()
+    );
+}

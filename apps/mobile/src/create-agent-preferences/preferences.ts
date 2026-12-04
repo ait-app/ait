@@ -16,8 +16,11 @@ export interface ProviderPreferences {
   featureValues?: Record<string, unknown>;
 }
 
-/** New workspace isolation levels; `sandboxed-worktree` adds OS write confinement (ADR-215). */
-const WORKSPACE_ISOLATIONS = ["local", "worktree", "sandboxed-worktree"] as const;
+/**
+ * New workspace isolation levels; `sandboxed-worktree` adds OS write confinement (ADR-215) and
+ * `readonly` keeps the local directory but makes it and the user's other files read-only.
+ */
+const WORKSPACE_ISOLATIONS = ["local", "worktree", "sandboxed-worktree", "readonly"] as const;
 
 export type WorkspaceIsolation = (typeof WORKSPACE_ISOLATIONS)[number];
 

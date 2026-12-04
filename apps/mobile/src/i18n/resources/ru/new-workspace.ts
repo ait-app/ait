@@ -5,6 +5,7 @@ export const newWorkspace = {
     local: "Локально",
     worktree: "Новый worktree",
     sandboxedWorktree: "Изолированный worktree",
+    readOnly: "Только чтение",
     label: "Изоляция",
     accessibilityLabel: "Изоляция рабочего пространства",
   },

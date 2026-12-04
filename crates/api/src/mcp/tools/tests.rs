@@ -166,6 +166,32 @@ fn sandboxed_worktree_reuses_worktree_arguments_and_records_confinement() {
 }
 
 #[test]
+fn readonly_uses_the_existing_directory_and_records_read_only_confinement() {
+    let caller = json!({"cwd":"/caller"});
+    let value = creation::workspace(
+        json!({"isolation":"readonly","projectId":"project","title":"Review"}),
+        Some(&caller),
+    )
+    .unwrap();
+
+    assert_eq!(
+        value["source"],
+        json!({"kind":"directory","path":"/caller","projectId":"project","sandbox":"read_only"})
+    );
+    let source = serde_json::from_value::<
+        domain::workspace::protocol::directory::WorkspaceCreateSource,
+    >(value["source"].clone())
+    .unwrap();
+    assert!(matches!(
+        source,
+        domain::workspace::protocol::directory::WorkspaceCreateSource::Directory {
+            sandbox: Some(domain::workspace::sandbox::WorkspaceSandbox::ReadOnly),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn only_sandboxed_isolation_records_confinement() {
     let caller = json!({"cwd":"/repo"});
     for isolation in ["local", "worktree"] {
@@ -181,6 +207,10 @@ fn unknown_or_conflicting_isolation_is_an_invalid_message() {
         json!({"isolation":"sandboxed-local","path":"/repo"}),
         json!({"isolation":true,"path":"/repo"}),
         json!({"isolation":"local","path":"/repo","mode":"branch-off"}),
+        json!({"isolation":"read-only","path":"/repo"}),
+        json!({"isolation":"readonly"}),
+        json!({"isolation":"readonly","path":"/repo","mode":"branch-off"}),
+        json!({"isolation":"readonly","path":"/repo","branchName":"task"}),
         json!({"isolation":"sandboxed-worktree","mode":"checkout-branch"}),
         json!({"isolation":"sandboxed-worktree","path":"/repo","mode":"checkout-pr",
             "branch":"bad","prNumber":12}),
