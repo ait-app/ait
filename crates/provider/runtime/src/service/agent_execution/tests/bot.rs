@@ -1,6 +1,6 @@
 use super::*;
 use crate::service::bot_execution::Action;
-use domain::bot::{ExecutionConfig, SessionOwner};
+use domain::bot::{AgentOwner, ExecutionConfig};
 use domain::{BotId, ConversationId};
 
 mod profile;
@@ -45,8 +45,8 @@ async fn create_permission_bot(
     execution: &AgentExecution,
     provider: &str,
     mode: Option<&str>,
-) -> (SessionOwner, String) {
-    let owner = SessionOwner {
+) -> (AgentOwner, String) {
+    let owner = AgentOwner {
         bot_id: BotId::generate(),
         conversation_id: ConversationId::generate(),
         workspace_id: "wks_0123456789abcdef".into(),
@@ -74,7 +74,7 @@ async fn create_permission_bot(
 
 async fn assert_bot_reply(
     execution: &AgentExecution,
-    owner: &SessionOwner,
+    owner: &AgentOwner,
     id: &str,
     prompt: &str,
     reply: &str,
@@ -119,7 +119,7 @@ async fn assert_bot_reply(
 async fn bot_session_is_hidden_from_birth_owner_checked_and_idempotent() {
     let fixture = Fixture::new();
     let (execution, registry) = worker(&fixture);
-    let owner = SessionOwner {
+    let owner = AgentOwner {
         bot_id: BotId::generate(),
         conversation_id: ConversationId::generate(),
         workspace_id: "wks_0123456789abcdef".into(),
@@ -252,7 +252,7 @@ async fn assert_public_operations_hide(
 async fn assert_execution_and_close(
     execution: &AgentExecution,
     fixture: &Fixture,
-    owner: &SessionOwner,
+    owner: &AgentOwner,
     id: &str,
     registry: &FileBackedAgentRuntimeRegistry,
 ) {
@@ -325,7 +325,7 @@ async fn assert_execution_and_close(
 
 async fn assert_release_and_resume(
     execution: &AgentExecution,
-    owner: &SessionOwner,
+    owner: &AgentOwner,
     id: &str,
     registry: &FileBackedAgentRuntimeRegistry,
 ) {

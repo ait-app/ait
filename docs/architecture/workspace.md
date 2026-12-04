@@ -67,7 +67,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 
 当前的来源是 Agent（Provider 运行时）和终端。Agent 一侧只看未归档、非内部、非观测的 Agent：
 根 Agent 按自己的状态和 attention 贡献一个桶，子 Agent 只在运行时向根 Agent 所在的 Workspace 贡献
-`running`。所以 Bot 的隐藏会话不影响 Workspace 状态，子 Agent 的完成或失败也不会单独把 Workspace 标成
+`running`。所以 Bot 的隐藏 Agent 不影响 Workspace 状态，子 Agent 的完成或失败也不会单独把 Workspace 标成
 `done` 或 `failed`。
 
 ### 不变量与生命周期

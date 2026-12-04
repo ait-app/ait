@@ -89,7 +89,7 @@ impl Manager {
             .await
     }
 
-    /// Create `agent_id` from `spec` as an internal session owned by `owner`, the registration a
+    /// Create `agent_id` from `spec` as an internal Agent owned by `owner`, the registration a
     /// bot session receives.
     ///
     /// # Errors

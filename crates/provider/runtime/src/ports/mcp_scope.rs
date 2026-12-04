@@ -8,14 +8,14 @@ use std::collections::BTreeMap;
 use secrecy::SecretString;
 use serde_json::Value;
 
-/// Session facts read from a registration or persisted record when opening a native session.
+/// Agent facts read from a registration or persisted record when opening its native session.
 #[derive(Debug, Clone, Copy)]
 pub struct McpSubject<'a> {
-    /// Host Agent identity of the session being opened.
+    /// Identity of the Agent whose session is being opened.
     pub agent_id: &'a str,
-    /// Whether the session is a hidden internal session.
+    /// Whether the Agent is a hidden internal Agent.
     pub internal: bool,
-    /// Opaque internal owner, such as a Bot `SessionOwner`.
+    /// Opaque internal owner, such as a Bot `AgentOwner`.
     pub owner: Option<&'a Value>,
     /// Agent labels, including the reserved Bot scope label.
     pub labels: &'a BTreeMap<String, String>,
@@ -30,7 +30,7 @@ pub enum McpAccess {
     Scoped {
         /// Bearer credential, valid only in daemon memory until released or superseded.
         token: SecretString,
-        /// Whether the credential belongs to a Bot's own hidden session.
+        /// Whether the credential belongs to a Bot's own hidden Agent.
         bot_session: bool,
         /// Whether the credential belongs to an Agent working on a Bot ticket, whose report
         /// tool adapters with additive pre-approval run without asking.

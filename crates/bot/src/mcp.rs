@@ -9,7 +9,7 @@ use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use domain::bot::permissions::{BotPermissions, Holder};
-use domain::bot::{BOT_SCOPE_LABEL, BOT_TICKET_LABEL, BotState, Catalog, SessionOwner};
+use domain::bot::{AgentOwner, BOT_SCOPE_LABEL, BOT_TICKET_LABEL, BotState, Catalog};
 use domain::{BotId, ConversationId, TicketId};
 use provider::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
 use secrecy::SecretString;
@@ -26,13 +26,13 @@ type Fingerprint = [u8; 32];
 /// Who presented a scoped credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallerKind {
-    /// A Bot's own hidden conversation session.
+    /// A Bot's own hidden conversation Agent.
     Bot {
         /// Bot generation the credential was issued to.
         bot_id: BotId,
-        /// Conversation the hidden session belongs to; work it starts reports back here.
+        /// Conversation the hidden Agent belongs to; work it starts reports back here.
         conversation_id: ConversationId,
-        /// Hidden native session identity.
+        /// Hidden Agent identity.
         session_id: String,
     },
     /// An Agent started inside a Bot's scope, or one of its descendants.
@@ -53,7 +53,7 @@ impl CallerKind {
         }
     }
 
-    /// The tool access this credential has: a Bot session, a subtree Agent, or a subtree Agent
+    /// The tool access this credential has: a Bot's hidden Agent, a subtree Agent, or a subtree Agent
     /// working on a ticket.
     #[must_use]
     pub const fn holder(&self) -> Holder {
@@ -72,7 +72,7 @@ impl CallerKind {
 pub struct Caller {
     /// Root Workspace whose Bot defines the caller's authorization.
     pub root: String,
-    /// Bot session or subtree Agent.
+    /// Bot's hidden Agent or subtree Agent.
     pub kind: CallerKind,
 }
 
@@ -203,7 +203,7 @@ impl Scopes {
         }
     }
 
-    /// Bind a shared hidden session's credential to the currently executing input route.
+    /// Bind a shared hidden Agent's credential to the currently executing input route.
     pub(crate) fn origin(&self, session: &str, conversation: ConversationId) {
         let mut inner = self.write();
         inner.revoke(session);
@@ -286,15 +286,15 @@ impl Scopes {
 }
 
 impl McpScopes for Scopes {
-    /// Issue a Bot credential for an active Bot's hidden session, a subtree credential for
+    /// Issue a Bot credential for an active Bot's hidden Agent, a subtree credential for
     /// an Agent carrying the Bot scope label (recording its ticket label, if any, and marking
     /// the credential as a worker's), and leave
-    /// every other session on the shared token. Any previous credential of the same Agent is revoked first.
+    /// every other Agent on the shared token. Any previous credential of the same Agent is revoked first.
     fn access(&self, subject: &McpSubject<'_>) -> McpAccess {
         let owner = subject
             .owner
             .filter(|_| subject.internal)
-            .and_then(|owner| SessionOwner::deserialize(owner).ok());
+            .and_then(|owner| AgentOwner::deserialize(owner).ok());
         let mut inner = self.write();
         inner.revoke(subject.agent_id);
         if let Some(owner) = owner {

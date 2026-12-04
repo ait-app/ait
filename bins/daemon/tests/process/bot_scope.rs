@@ -294,7 +294,7 @@ async fn bot_manages_agents_within_permissions_and_child_inherits_scope() {
     let bot_id = bot["agentId"].as_str().unwrap();
     let bot_authorization = bot["authorization"].as_str().unwrap();
 
-    // The Bot's own hidden session: read-only sandbox and a Bot credential.
+    // The Bot's own hidden Agent: read-only sandbox and a Bot credential.
     let bot_launches = launches(&deployment.fixture.cwd, bot_id);
     let start = bot_launches
         .iter()

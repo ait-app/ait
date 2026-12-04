@@ -502,13 +502,13 @@ pub(crate) fn snapshot(record: &PersistedAgentRuntimeRecord) -> AgentSnapshotPay
             })
             .filter(provider_core::protocol::usage::AgentUsage::is_valid),
         last_error: None,
-        // A hidden session never gets a generated title; its tab still needs a name.
+        // A hidden Agent never gets a generated title; its tab still needs a name.
         title: record
             .title
             .clone()
             .or_else(|| record.internal.then(|| "Bot session".to_owned())),
         labels: record.labels.clone(),
-        // A hidden session is inspected, never tracked: clients focus Agents that report attention.
+        // A hidden Agent is inspected, never tracked: clients focus Agents that report attention.
         requires_attention: record.requires_attention && !record.internal,
         attention_reason: record
             .attention_reason
@@ -543,7 +543,7 @@ fn project(placement: &AgentPlacement) -> ProjectPlacementPayload {
     }
 }
 
-/// Controls withheld from a hidden session opened for inspection.
+/// Controls withheld from a hidden Agent opened for inspection.
 pub(crate) const READ_ONLY_SESSION_FLAGS: [&str; 5] = [
     "supportsMessageSend",
     "supportsCancel",

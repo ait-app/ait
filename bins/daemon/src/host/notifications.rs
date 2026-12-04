@@ -167,7 +167,7 @@ fn recent_attention(
 
 /// The notification for `record`'s attention `reason` raised at `timestamp`.
 ///
-/// Returns `None` for internal sessions (the Bot's own), archived Agents, attention superseded
+/// Returns `None` for internal Agents (the Bot's own), archived Agents, attention superseded
 /// by a newer one, Agents without a Workspace, an unparsable timestamp, and attention a
 /// schedule run raised (see [`raised_by_schedule_run`]).
 /// Attention a client already cleared still notifies: the Bot needs it regardless.

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use domain::bot::permissions::{BotPermissions, ToolGroup};
 use domain::bot::{
-    BOT_SCOPE_LABEL, Bot, BotState, Catalog, ExecutionConfig, PauseReason, SessionOwner,
+    AgentOwner, BOT_SCOPE_LABEL, Bot, BotState, Catalog, ExecutionConfig, PauseReason,
 };
 use domain::{BotId, ChannelId, ConversationId};
 use model::bot::Store;
@@ -74,7 +74,7 @@ fn bot_token(access: McpAccess) -> SecretString {
 }
 
 fn owner_of(bot: &Bot) -> Value {
-    serde_json::to_value(SessionOwner {
+    serde_json::to_value(AgentOwner {
         bot_id: bot.id,
         conversation_id: ConversationId::generate(),
         workspace_id: bot.workspace_id.clone(),

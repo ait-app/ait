@@ -1,7 +1,7 @@
 # Agent
 
 Agent 是某个 Provider 在某个目录中的一次可恢复的运行实例，连同它的对话。界面上的一个 Agent 标签页、
-任务看板上的一个任务、Bot 背后的隐藏会话，都是一个 Agent。
+任务看板上的一个任务、Bot 背后的隐藏 Agent，都是一个 Agent。
 
 源码中的记录类型是 `PersistedAgentRuntimeRecord`，标识字段是 `agentId`，方法是 `agent.*.request`，
 客户端类型是 `Agent`。Agent 存活时持有一个 Session，即活动的原生会话，见 [Agent 与 Session](#agent-与-session)。
@@ -103,7 +103,7 @@ adapter 的入口 `AgentClient` 上还有几类调用不经过 Session，也不�
   `mutedAttention` 记下一次不应触发通知的提醒的时间戳，只有与当前 `attentionTimestamp` 相等时才生效。
 - 时间：`createdAt`、`updatedAt`、`lastActivityAt`、`lastUserMessageAt`，都是字符串。
 - 可见性与归属：`internal` 为真的记录不出现在公开目录中；`owner` 是内部 Agent 的持久属主，
-  Bot 的隐藏会话即 `internal` 且有 `owner`。
+  Bot 的隐藏 Agent 即 `internal` 且有 `owner`。
 - 观测：`observation`（`ObservedAgent`）只在观测到的子 Agent 上出现，见下节。
 
 启动 Session 时用的 `AgentSessionSpec` 由 `provider`、`cwd`、`config` 加两项**从不持久化**的值组成：

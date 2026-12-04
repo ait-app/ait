@@ -67,7 +67,7 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 ### 与 Agent 的三种关系
 
 1. **隐藏 Agent**：Bot 自己执行用的 Agent，记录上 `internal` 为真且 `owner` 指向 Bot
-   （`SessionOwner`：`botId`、`conversationId`、`workspaceId`）。Provider 在每次私有执行操作前校验这个属主。
+   （`AgentOwner`：`botId`、`conversationId`、`workspaceId`）。Provider 在每次私有执行操作前校验这个属主。
    它不出现在公开目录中，只能按完整标识只读查看。
 2. **作用域内的 Agent**：Bot 创建的工作 Agent 带保留标签 `ait.bot.scope`，由 Bot 发起的还带
    `ait.bot.conversation`，处理工单的带 `ait.bot.ticket`。`ait.bot.` 前缀下的标签不能由 MCP 调用方或访客写入。
@@ -100,7 +100,7 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - `bot` 的生产依赖只有 `domain`、`model`、`provider`，`persistence` 仅用于测试；Provider 不依赖 Bot。
   daemon 注入文件存储、Workspace registry 与凭据解析
   （[ADR-139](../decisions/bot/adr-139-workspace-bots-and-owned-channels.md)）。
-- 每个 Workspace 至多一个非 `retired` Bot，目录校验拒绝第二个；未设置时不产生记录、隐藏会话、轮询或模型调用。
+- 每个 Workspace 至多一个非 `retired` Bot，目录校验拒绝第二个；未设置时不产生记录、隐藏 Agent、轮询或模型调用。
   客户端 JSON 以 `workspaceId` 寻址，投影不暴露内部 Bot 身份
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)，取代
   [ADR-139](../decisions/bot/adr-139-workspace-bots-and-owned-channels.md) 的多 Bot 与 `botId`）。
@@ -116,12 +116,12 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   `bot.update`、权限更新与 Channel 删除在暂停时仍可用
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)、
   [ADR-214](../decisions/clients/adr-214-workspace-bot-tab-v2.md)）。
-- `bot.remove` 与 Workspace 归档都使 Bot 进入 `retired`：所有外部 Channel 停用并软删除，隐藏会话关闭，内置 Channel 保留。
+- `bot.remove` 与 Workspace 归档都使 Bot 进入 `retired`：所有外部 Channel 停用并软删除，隐藏 Agent 关闭，内置 Channel 保留。
   移除保留记忆；归档删除该 Workspace 的记忆，并从所有 Bot 的 `workspaces` 记录中移除它
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)、
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。
 - 退役 Bot 的对话与轮次留在磁盘，但所有 `bot.*` 读取只解析当前非 `retired` Bot；重新设置得到新 Bot 与空历史。
-  旧 `<data>/bots/` 不迁移，daemon 启动时关闭其中记录的隐藏会话后删除该目录
+  旧 `<data>/bots/` 不迁移，daemon 启动时关闭其中记录的隐藏 Agent 后删除该目录
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)）。
 
 ## GitHub App Channel
@@ -476,10 +476,10 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 ## 内部会话可见性
 
 - Conversation 投影返回 `sessionAgentId`。只有 `agent.get`、时间线读取、时间线搜索与提示列表能按完整 ID
-  解析未归档的 Bot 隐藏会话；前缀与标题解析、列表和写操作仍找不到它，MCP 调用者解析使用 `publicOnly`
+  解析未归档的 Bot 的隐藏 Agent；前缀与标题解析、列表和写操作仍找不到它，MCP 调用者解析使用 `publicOnly`
   （[ADR-221](../decisions/bot/adr-221-read-only-bot-session-inspection.md)，修订
   [ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)）。
-- 隐藏会话的 `requiresAttention` 始终为 `false`，快照中 `supportsMessageSend`、`supportsCancel`、
+- 隐藏 Agent 的 `requiresAttention` 始终为 `false`，快照中 `supportsMessageSend`、`supportsCancel`、
   `supportsConfiguration`、`supportsDetach`、`supportsArchive` 为 `false`
   （[ADR-221](../decisions/bot/adr-221-read-only-bot-session-inspection.md)）。
 

@@ -112,7 +112,7 @@ pub(crate) struct AgentRegistration {
     pub(crate) labels: BTreeMap<String, String>,
     /// Whether this is an internal runtime Agent.
     pub(crate) internal: bool,
-    /// Durable owner of an internal session; set before registration is published.
+    /// Durable owner of an internal Agent; set before registration is published.
     pub(crate) owner: Option<serde_json::Value>,
     /// Explicit preset and the independent settings it temporarily replaces.
     pub(crate) model_preset: Option<domain::agent_runtime::ModelPresetState>,
@@ -1467,7 +1467,7 @@ fn name_workspace(
     );
 }
 
-/// Session facts for MCP credential decisions, read from a durable record.
+/// Agent facts for MCP credential decisions, read from a durable record.
 fn mcp_subject(record: &PersistedAgentRuntimeRecord) -> McpSubject<'_> {
     McpSubject {
         agent_id: &record.id,

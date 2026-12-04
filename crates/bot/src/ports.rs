@@ -1,7 +1,7 @@
 //! Host-supplied secrets and native-execution ports.
 
 use domain::ChannelId;
-use domain::bot::SessionOwner;
+use domain::bot::AgentOwner;
 use model::ErrorCode;
 use provider::service::agent_execution::AgentExecution;
 use provider::service::bot_execution::Action;
@@ -111,15 +111,15 @@ pub fn valid_credential_reference(reference: &str) -> bool {
 /// Owner-checked native execution, injectable for offline Bot tests.
 #[async_trait::async_trait]
 pub trait Executor: std::fmt::Debug + Send + Sync {
-    /// Execute one operation without moving session ownership to a client connection.
+    /// Execute one operation without moving ownership of the hidden Agent to a client connection.
     /// # Errors
     /// Returns validation, inactive workspace, native or persistence failures.
-    async fn execute(&self, owner: SessionOwner, action: Action) -> Result<Value, ErrorCode>;
+    async fn execute(&self, owner: AgentOwner, action: Action) -> Result<Value, ErrorCode>;
 }
 
 #[async_trait::async_trait]
 impl Executor for AgentExecution {
-    async fn execute(&self, owner: SessionOwner, action: Action) -> Result<Value, ErrorCode> {
+    async fn execute(&self, owner: AgentOwner, action: Action) -> Result<Value, ErrorCode> {
         self.bot(&owner, action).await
     }
 }

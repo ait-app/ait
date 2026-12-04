@@ -62,7 +62,7 @@ pub enum Notified {
     Admitted,
     /// Every active Bot concerned had already logged this notification id.
     Duplicate,
-    /// No active Bot is concerned; nothing was stored and no session or model was touched.
+    /// No active Bot is concerned; nothing was stored and no Agent or model was touched.
     Ignored,
 }
 
@@ -712,7 +712,7 @@ impl Bots {
             .map(|_| ())
     }
 
-    /// Open a ticket for the first Agent a Bot session starts for a task, before the Agent is
+    /// Open a ticket for the first Agent a Bot starts for a task, before the Agent is
     /// created; an earlier attempt with the same key returns its ticket with `created: false`.
     /// # Errors
     /// Returns `ResourceExhausted` at the open ticket limit (report
@@ -1125,7 +1125,7 @@ impl Bots {
         .await
         .map(|_| ())
     }
-    /// Move `turn`'s conversation to a new native session and generation; see `State::rotate`.
+    /// Move `turn`'s conversation to a new hidden Agent and generation; see `State::rotate`.
     pub(crate) async fn rotate(
         &self,
         conversation: ConversationId,

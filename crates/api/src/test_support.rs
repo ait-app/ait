@@ -183,7 +183,7 @@ pub(crate) mod bots {
 
     use ::bot::ports::{Credentials, Executor};
     use ::bot::service::{Bots, Dependencies};
-    use domain::bot::SessionOwner;
+    use domain::bot::AgentOwner;
     use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
     use model::workspace::worktrees::WorktreeProvisioning;
     use persistence::storage::bot::FileStore;
@@ -199,11 +199,7 @@ pub(crate) mod bots {
     struct Native;
     #[async_trait::async_trait]
     impl Executor for Native {
-        async fn execute(
-            &self,
-            _: SessionOwner,
-            action: Action,
-        ) -> Result<Value, model::ErrorCode> {
+        async fn execute(&self, _: AgentOwner, action: Action) -> Result<Value, model::ErrorCode> {
             Ok(match action {
                 Action::Create { .. } => {
                     json!({"created":true,"instructionDelivery":"system_prompt"})

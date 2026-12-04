@@ -41,7 +41,7 @@ pub enum AgentAttentionReason {
     Permission,
 }
 
-/// Serializable subset of one provider session configuration.
+/// Serializable subset of one Agent's provider configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredAgentConfig {
@@ -159,7 +159,7 @@ pub struct PersistedAgentRuntimeRecord {
     pub id: String,
     /// Provider identifier.
     pub provider: String,
-    /// Session working directory.
+    /// Agent working directory.
     pub cwd: String,
     /// Owning workspace, when the Agent has placement.
     #[serde(default)]
@@ -232,7 +232,7 @@ pub struct PersistedAgentRuntimeRecord {
     /// Optional daemon execution ownership metadata.
     #[serde(default)]
     pub owner: Option<Value>,
-    /// Read-only native child binding; absent for sessions managed by Ait.
+    /// Read-only native child binding; absent for Agents managed by Ait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation: Option<observation::ObservedAgent>,
 }

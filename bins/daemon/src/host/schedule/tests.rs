@@ -6,7 +6,7 @@ use bot::ports::{Credentials, Executor};
 use bot::service::{Bots, Dependencies};
 use chrono::{DateTime, Utc};
 use domain::ConversationId;
-use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL, SessionOwner};
+use domain::bot::{AgentOwner, BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
 use domain::schedule::Schedule;
 use filesystem::forge::local::forge::LocalForge;
 use filesystem::git::local::provisioning::LocalDirectorySource;
@@ -98,7 +98,7 @@ struct Idle;
 
 #[async_trait::async_trait]
 impl Executor for Idle {
-    async fn execute(&self, _: SessionOwner, _: Action) -> Result<Value, model::ErrorCode> {
+    async fn execute(&self, _: AgentOwner, _: Action) -> Result<Value, model::ErrorCode> {
         Ok(json!({"status":"idle","lastMessage":null}))
     }
 }

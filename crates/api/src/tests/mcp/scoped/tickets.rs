@@ -446,7 +446,7 @@ async fn bot_ticket_tools_list_close_and_guide() {
 async fn overview_lists_open_tickets_with_live_agent_status() {
     let (scoped, conversation, bot) = Scoped::ticketed().await;
     let (agent, ticket) = scoped.started(&bot, create("Fix login")).await;
-    // A session of another conversation; reissuing replaces the hidden session's credential.
+    // A session of another conversation; reissuing replaces the hidden Agent's credential.
     let (_, foreign) = scoped
         .started(&scoped.bot_credential(), create("Other task"))
         .await;

@@ -285,7 +285,7 @@ pub struct Channel {
 /// Scope verified by Provider before every private execution operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SessionOwner {
+pub struct AgentOwner {
     /// Owning Bot.
     pub bot_id: BotId,
     /// Conversation isolated from other peers and channels.
@@ -294,7 +294,7 @@ pub struct SessionOwner {
     pub workspace_id: String,
 }
 
-/// Durable routing and private native-session identity.
+/// Durable routing and hidden Agent identity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Conversation {

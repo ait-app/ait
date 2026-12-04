@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use domain::bot::SessionOwner;
+use domain::bot::AgentOwner;
 use model::ErrorCode;
 use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
 use model::workspace::worktrees::WorktreeProvisioning;
@@ -19,18 +19,18 @@ use crate::state::State;
 
 #[derive(Debug, Default)]
 pub(crate) struct Native {
-    pub(crate) calls: Mutex<Vec<(SessionOwner, Action)>>,
+    pub(crate) calls: Mutex<Vec<(AgentOwner, Action)>>,
     messages: Mutex<BTreeMap<String, String>>,
     pub(crate) hold: AtomicBool,
     pub(crate) approval: AtomicBool,
     pub(crate) fail_denial: AtomicBool,
     pub(crate) status: Mutex<Option<Value>>,
-    /// Scripted `Action::Create` results, in order; a new system-prompt session once exhausted.
+    /// Scripted `Action::Create` results, in order; a new system-prompt Agent once exhausted.
     pub(crate) creates: Mutex<VecDeque<Value>>,
 }
 #[async_trait::async_trait]
 impl Executor for Native {
-    async fn execute(&self, owner: SessionOwner, action: Action) -> Result<Value, ErrorCode> {
+    async fn execute(&self, owner: AgentOwner, action: Action) -> Result<Value, ErrorCode> {
         self.calls.lock().unwrap().push((owner, action.clone()));
         Ok(match action {
             Action::Create { .. } => {

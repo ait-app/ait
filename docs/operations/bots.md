@@ -496,7 +496,7 @@ Bot 自身通过 `bot_memory_read`／`bot_memory_update` 读写记忆（携带 r
 
 ## 从旧版升级
 
-旧版多 Bot 数据不迁移：daemon 启动时关闭 `<data>/bots/` 中记录的隐藏会话并删除该目录，之后用 `bot.setup` 重新设置。
+旧版多 Bot 数据不迁移：daemon 启动时关闭 `<data>/bots/` 中记录的隐藏 Agent 并删除该目录，之后用 `bot.setup` 重新设置。
 旧版写在 `<workspace>/.ait/bots/` 的记忆文件不再读取，可手动删除。
 
 旧设计、完整 RPC 示例与历史验证见[归档](../archive/plans/bot-backend.md)，未实现能力见[计划索引](../plans/README.md)。
