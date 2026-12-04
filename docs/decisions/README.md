@@ -134,6 +134,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## Provider、Agent 与会话
 
+- [ADR-339：Provider 目录不让用户等待冷发现](providers/adr-339-provider-catalog-without-cold-waits.md)
 - [ADR-337：删除 Agent 预设目录](providers/adr-337-remove-agent-preset-catalog.md)
 - [ADR-331：AGY 同进程观测与经过验证的后代控制](providers/adr-331-agy-owned-harness-observation.md)
 - [ADR-329：OMP 与 DeepSeek Harness 的模型 ID 改为 `provider/model`](providers/adr-329-provider-slash-model-ids.md)
@@ -156,7 +157,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-278：共享 BTW 侧会话与完整会话交接](providers/adr-278-shared-btw-sessions.md)
 - [ADR-277：Provider 原生 TODO 统一为完整快照](providers/adr-277-provider-todo-snapshots.md)
 - [ADR-276：Ait 生成的输入使用统一信封并在投影中拆出 origin](providers/adr-276-ait-input-envelope-and-origin.md)（经 [ADR-287](bot/adr-287-ticket-pull-request-follow-and-answers.md)、[ADR-338](daemon/adr-338-agent-wait-notifications.md) 修订）
-- [ADR-275：共享模型目录刷新与选择保值](providers/adr-275-shared-model-catalog-refresh.md)（提议中）
+- [ADR-275：共享模型目录刷新与选择保值](providers/adr-275-shared-model-catalog-refresh.md)（提议中；经 [ADR-339](providers/adr-339-provider-catalog-without-cold-waits.md) 修订）
 - [ADR-273：Provider crate 家族收拢到 `crates/provider/`](providers/adr-273-provider-crate-directory.md)
 - [ADR-270：Provider 拆为契约、共享工具、逐 adapter、运行时与装配 crate](providers/adr-270-provider-crate-family.md)（经 [ADR-273](providers/adr-273-provider-crate-directory.md)、[ADR-299](providers/adr-299-runtime-reads-adapter-capabilities.md) 修订）
 - [ADR-249：OMP 适配器独立为 `provider-omp` crate](providers/adr-249-omp-adapter-crate.md)（经 [ADR-248](providers/adr-248-omp-paseo-native-rpc.md)、[ADR-270](providers/adr-270-provider-crate-family.md) 修订）
@@ -218,7 +219,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-102：共享协作契约归 model，Provider 不依赖 metadata](providers/adr-102-provider-metadata-independence.md)（经 [ADR-105](daemon/adr-105-file-tools-and-startup-config.md)、[ADR-106](daemon/adr-106-concrete-file-persistence.md)、[ADR-107](daemon/adr-107-direct-imports-from-owning-crates.md)、[ADR-111](daemon/adr-111-domain-values-and-server-protocol.md) 修订）
 - [ADR-101：Provider 拥有摘要生成能力](providers/adr-101-provider-summary-generator.md)（经 [ADR-102](providers/adr-102-provider-metadata-independence.md)、[ADR-107](daemon/adr-107-direct-imports-from-owning-crates.md)、[ADR-118](daemon/adr-118-summary-contracts-and-persistence-configuration.md) 修订）
 - [ADR-099：Provider 自选辅助小模型](providers/adr-099-provider-owned-auxiliary-models.md)
-- [ADR-091：会话独立执行与 Provider 后台发现](providers/adr-091-independent-session-execution.md)（经 [ADR-239](providers/adr-239-persisted-timeline-export-downloads.md)、[ADR-278](providers/adr-278-shared-btw-sessions.md) 修订）
+- [ADR-091：会话独立执行与 Provider 后台发现](providers/adr-091-independent-session-execution.md)（经 [ADR-239](providers/adr-239-persisted-timeline-export-downloads.md)、[ADR-278](providers/adr-278-shared-btw-sessions.md)、[ADR-339](providers/adr-339-provider-catalog-without-cold-waits.md) 修订）
 - [ADR-090：Timeline 单项 768 KiB 与按字节分页](providers/adr-090-timeline-entry-and-page-budgets.md)（经 [ADR-140](providers/adr-140-codex-mcp-display-previews.md) 修订）
 - [ADR-089：内置 Provider 装配归 provider crate](providers/adr-089-provider-owned-composition.md)（经 [ADR-099](providers/adr-099-provider-owned-auxiliary-models.md)、[ADR-101](providers/adr-101-provider-summary-generator.md)、[ADR-102](providers/adr-102-provider-metadata-independence.md)、[ADR-179](providers/adr-179-provider-owned-tests.md)、[ADR-249](providers/adr-249-omp-adapter-crate.md)、[ADR-270](providers/adr-270-provider-crate-family.md) 修订）
 - [ADR-088：Provider 发现与启动历史同步隔离](providers/adr-088-provider-catalog-startup-isolation.md)（经 [ADR-091](providers/adr-091-independent-session-execution.md) 修订）

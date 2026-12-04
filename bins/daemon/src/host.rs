@@ -963,7 +963,7 @@ fn compose_provider(
         manager = manager.with_usage_ledger(ledger.clone());
     }
     providers.register(&mut manager)?;
-    AgentExecution::spawn(ExecutionDependencies {
+    let execution = AgentExecution::spawn(ExecutionDependencies {
         manager,
         directory: AgentRuntimeDirectory::new(
             Box::new(agent_runtime_registry.clone()),
@@ -980,7 +980,12 @@ fn compose_provider(
         )),
         projects: Box::new(project_registry.clone()),
     })
-    .context("start Provider worker")
+    .context("start Provider worker")?;
+    // No client should wait for a cold Provider probe; a failure leaves discovery on demand.
+    if let Err(error) = execution.warm_providers() {
+        tracing::warn!(?error, "provider.catalog.warm_failed");
+    }
+    Ok(execution)
 }
 
 #[cfg(test)]

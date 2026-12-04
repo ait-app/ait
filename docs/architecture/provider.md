@@ -247,6 +247,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   查询 16；Catalog 每 Provider 并发 4、总并发 16、待发现 64，60 秒内的条目直接复用，进行中的发现
   合并重复刷新。执行与 Catalog 的响应槽分别保留到响应投递，防止后台等待任务无界增长
   （[ADR-091](../decisions/providers/adr-091-independent-session-execution.md)）。
+- daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目复制 home（其次是最近发现的其他 scope）
+  已发现的条目，标为 `refreshing` 并立即发现本目录；单个 Provider 的模型、模式、功能查询仍等待本目录的发现
+  （[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)）。
 - 独立读取只在 Provider、原生持久句柄、配置和 runtime 信息完全一致时复用会话所有者发布的
   动态模式与功能；比较用的配置只存在内存中，不进入响应或事件
   （[ADR-205](../decisions/providers/adr-205-provider-execution-contracts.md)）。

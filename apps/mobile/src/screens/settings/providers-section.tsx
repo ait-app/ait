@@ -337,8 +337,13 @@ export function ProvidersSection({ serverId }: ProvidersSectionProps) {
   const canConfigure = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.providerConfiguration !== false,
   );
-  const { entries, isLoading, error, refresh, refetchIfStale } = useProvidersSnapshot(serverId);
-  const handleRetry = useCallback(() => refetchIfStale(), [refetchIfStale]);
+  const { entries, isLoading, error, refresh } = useProvidersSnapshot(serverId);
+  // A retry always re-discovers, however recently the failed catalog was read.
+  const handleRetry = useCallback(() => {
+    void refresh().catch(() => {
+      // The snapshot keeps the last good catalog and shows the failure.
+    });
+  }, [refresh]);
   const { patchConfig } = useDaemonConfig(serverId);
   const openProviderSettings = useProviderSettingsStore((state) => state.open);
   const [pendingProviderId, setPendingProviderId] = useState<string | null>(null);

@@ -471,7 +471,7 @@ describe("ProvidersSection", () => {
     const error = container?.querySelector('[data-testid="providers-load-error"]');
     expect(error?.textContent).toContain("Catalog unavailable");
     act(() => error?.querySelector("button")?.click());
-    expect(snapshotState.retry).toHaveBeenCalledOnce();
+    expect(snapshotState.refresh).toHaveBeenCalledOnce();
   });
 
   it("renders the disabled provider with its server-provided label in snapshot order", () => {

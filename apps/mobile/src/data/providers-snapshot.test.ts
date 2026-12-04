@@ -20,6 +20,7 @@ import {
   providersSnapshotRequestOptions,
   refreshAndApplyProvidersSnapshot,
   refreshProvidersOnAccess,
+  discoveryAgeMs,
 } from "@/data/providers-snapshot";
 
 describe("providers snapshot query scope", () => {
@@ -1317,6 +1318,112 @@ describe("provider refresh on selector access", () => {
       ).rejects.toBeInstanceOf(CancelledError);
     } finally {
       vi.useRealTimers();
+      queryClient.clear();
+      replaceProviderSnapshotIcons(serverId, []);
+    }
+  });
+});
+
+describe("catalog shown without waiting for discovery", () => {
+  it("keeps offering the last good catalog while a restarted host rediscovers it", async () => {
+    const cache = createProviderSnapshotCache(createStorage());
+    const serverId = "catalog-restart";
+    const warm = new QueryClient();
+    const loading = { ...entries[0]!, status: "loading" as const, models: [] };
+    const restarted = {
+      ...snapshot,
+      snapshotHash: "restarted",
+      compactSnapshot: compactProviderSnapshot([loading]),
+      refreshing: [],
+    };
+    const responses = [snapshot, restarted];
+    const client = { getProvidersSnapshot: vi.fn(async () => responses.shift()!) };
+    // A new app session has only the disk cache from the previous one.
+    const cold = new QueryClient();
+    try {
+      await fetchProvidersSnapshot({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient: warm,
+        cache,
+      });
+
+      const result = await fetchProvidersSnapshot({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient: cold,
+        cache,
+      });
+
+      expect(result.entries[0]).toMatchObject({ status: "ready", models: entries[0]!.models });
+      expect(result.refreshing).toEqual([entries[0]!.provider]);
+      expect((await cache.read(serverId, snapshot.cwd))?.hash).toBe(snapshot.snapshotHash);
+    } finally {
+      warm.clear();
+      cold.clear();
+      replaceProviderSnapshotIcons(serverId, []);
+    }
+  });
+
+  it("measures discovery age on the client clock whatever the host clock says", () => {
+    const now = Date.parse("2026-01-01T00:00:00.000Z");
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const read = (fetchedAt?: string) => ({
+      ...snapshot,
+      // The host clock runs a year ahead of the client.
+      generatedAt: "2027-01-01T00:00:10.000Z",
+      entries: [{ ...entries[0]!, fetchedAt }],
+    });
+    try {
+      expect(discoveryAgeMs(read("2027-01-01T00:00:00.000Z"), "test-provider", now - 5_000)).toBe(
+        15_000,
+      );
+      expect(discoveryAgeMs(read(), "test-provider", now)).toBeNaN();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("selector access re-discovers only catalogs older than the allowed age", async () => {
+    const queryClient = new QueryClient();
+    const serverId = "catalog-fresh";
+    const key = providersSnapshotQueryKey(serverId, snapshot.cwd);
+    const at = (fetchedAt: string) => ({
+      ...snapshot,
+      generatedAt: "2026-09-07T00:01:00.000Z",
+      entries: [{ ...entries[0]!, fetchedAt }],
+    });
+    const refreshProvidersSnapshot = vi.fn(async () => ({
+      requestId: "refresh",
+      acknowledged: true,
+    }));
+    const client = {
+      refreshProvidersSnapshot,
+      getProvidersSnapshot: vi.fn(async () => at("2026-09-07T00:01:00.000Z")),
+    };
+    try {
+      queryClient.setQueryData(key, at("2026-09-07T00:00:30.000Z"));
+      await refreshProvidersOnAccess({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient,
+        maxAgeMs: 60_000,
+      });
+      expect(refreshProvidersSnapshot).not.toHaveBeenCalled();
+
+      queryClient.setQueryData(key, at("2026-09-06T23:59:00.000Z"));
+      await refreshProvidersOnAccess({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient,
+        maxAgeMs: 60_000,
+      });
+      expect(refreshProvidersSnapshot).toHaveBeenCalledTimes(1);
+    } finally {
       queryClient.clear();
       replaceProviderSnapshotIcons(serverId, []);
     }

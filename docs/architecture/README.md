@@ -306,11 +306,12 @@ Agent 经本机 MCP 调用桌面工作区标签，daemon 按窗口与标签归�
 Hub 会话支持物理链路续传，超出恢复窗口后仍需重新建立会话和订阅。
 
 Provider 模型目录在客户端共享一份按 Host+目录键控的快照缓存：选择器、Profile 编辑、定时任务与
-设置入口打开时经同一单飞刷新触发原生重新发现，正在发现的不追加刷新；失败保留最近可用候选并可见
-重试，未知持久模型/mode/thinking 值保持原样。连接更换、同 client 的 epoch/generation 变化和
-cwd 切换中止旧刷新；generation/revision 单调保护不变。公开 SDK/daemon 接口未变，但打开入口、
-共享刷新和组件回调的内部契约有变化，明确迁移说明见
-[ADR-275](../decisions/providers/adr-275-shared-model-catalog-refresh.md)。
+设置入口打开时经同一单飞刷新，对发现时间超过 60 秒的 Provider 触发原生重新发现（年龄按 Host 时间戳
+换算到客户端时钟），正在发现的不追加刷新，显式重试总是刷新；发现失败或仍在 loading 时保留最近可用
+候选，未知持久模型/mode/thinking 值保持原样。连接更换、同 client 的 epoch/generation 变化和
+cwd 切换中止旧刷新；generation/revision 单调保护不变
+（[ADR-275](../decisions/providers/adr-275-shared-model-catalog-refresh.md)、
+[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)）。
 
 资源分享的范围由 Host 保存。AIT 用当前账号会话签发邀请，接收人的授权由中心保存
 （[ADR-316](../decisions/clients/adr-316-ait-share-invitations.md)）。Hub 访客由 daemon 按分享范围准入。workspace/project 限制访问范围，

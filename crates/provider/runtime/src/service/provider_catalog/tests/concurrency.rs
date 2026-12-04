@@ -284,3 +284,40 @@ async fn one_provider_has_at_most_four_concurrent_scopes() {
     assert_eq!(gate.calls.load(Ordering::SeqCst), 5);
     catalog.close().await;
 }
+
+#[tokio::test]
+async fn new_scope_answers_with_home_entries_while_it_discovers_its_own() {
+    let gate = Gate::new();
+    gate.release.add_permits(1);
+    let clients = clients(&[("codex", gate.clone())]);
+    let catalog = Catalog::default();
+    let events = SessionEvents::default();
+    catalog
+        .execute(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({}),
+        )
+        .await
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+
+    let seeded = catalog
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({"cwd":root.path()}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(seeded["entries"][0]["status"], "ready");
+    assert_eq!(seeded["entries"][0]["models"][0]["provider"], "codex");
+    assert_eq!(seeded["refreshing"], json!(["codex"]));
+    gate.entered(2).await;
+    assert_eq!(gate.calls.load(Ordering::SeqCst), 2);
+    gate.release.add_permits(1);
+    catalog.close().await;
+}
