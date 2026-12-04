@@ -29,7 +29,7 @@
 - [BTW 侧会话](operations/btw.md)：浮窗问答、连续追问、关闭恢复与展开为完整会话。
 - [Provider TODO](architecture/provider.md#原生-todo)：原生任务完整快照、支持范围与输入区 TODO 胶囊。
 - [后续提示词建议](architecture/provider.md#后续提示词建议)：Provider 预测的下一条提示词、启用条件与输入框中的采纳方式。
-- [OpenCode 子会话终态核对](architecture/provider.md#各原生适配器的特有约束)：已验证的原生子项通过只读持久记录纠正遗漏的完成通知。
+- [OpenCode 子会话终态核对](architecture/providers/README.md#opencode)：已验证的原生子项通过只读持久记录纠正遗漏的完成通知。
 - [Workspace 定时任务](operations/schedules.md)、[Workspace Bot](operations/bots.md)、
   [GitHub Bot PR Review](operations/github-bot-review.md)。
 - [主机资源监控](architecture/connection.md#主机资源监控)：侧栏读数、历史与采样生命周期。
@@ -39,10 +39,10 @@
 ## 架构与工程规范
 
 - [当前架构](architecture/README.md)：组件职责、依赖、存储和生命周期。
-- [关键数据结构](architecture/data-structures/README.md)：Host、Client、Hub、Project、Workspace、Session、Timeline、
-  模型预设、Bot、Schedule 的标识、层次与存储位置，以及与源码命名的对应关系；[术语](architecture/data-structures/glossary.md)。
+- [关键概念](architecture/README.md#关键概念)：Host、Client、Hub、Project、Workspace、Session、Timeline、
+  模型预设、Bot、Schedule 的标识、层次与存储位置，以及与源码命名的对应关系；[术语](architecture/glossary.md)。
 - 现行规格：[Provider](architecture/provider.md)、[Workspace](architecture/workspace.md)、
-  [Bot](architecture/bot.md)、[连接与传输](architecture/connection.md)、[Oh My Pi](architecture/omp.md)，
+  [Bot](architecture/bot.md)、[连接与传输](architecture/connection.md)，以及[各 Provider](architecture/providers/README.md)（含 [Oh My Pi](architecture/providers/omp.md)），
   逐条写明生效的约束及其 ADR。
 - [连接队列与过载处理](architecture/connection.md#准入与分发)。
 - [ADR 分类索引](decisions/README.md)：决策及修订关系，完整清单只在此维护；

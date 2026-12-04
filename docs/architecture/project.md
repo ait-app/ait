@@ -3,7 +3,7 @@
 Project 是主机上登记的一个根目录：一个 Git 仓库或一个普通目录。它本身不承载执行，只做两件事：
 把指向同一仓库的 Workspace 归成一组，以及承载这一组共享的名称、图标和项目配置。
 
-生命周期规则见 [Workspace 规格](../workspace.md#登记与生命周期)。
+生命周期规则见 [Workspace 规格](workspace.md#登记与生命周期)。
 
 ## 标识
 
@@ -11,23 +11,23 @@ Project 是主机上登记的一个根目录：一个 Git 仓库或一个普通�
   因此不能靠前缀判断合法性。
 - `projectKey`：分组键，和 `projectId` 是两回事。有可解析的 Git remote 时为 `remote:<host>/<path>`，
   否则为 `host:<serverId>:<目录>`；所选目录在仓库子目录中时追加 `#subdir:<相对路径>`。
-  它由 [`derive_project_key`](../../../crates/domain/src/workspace/identity.rs) 从 checkout 事实推导，
+  它由 [`derive_project_key`](../../crates/domain/src/workspace/identity.rs) 从 checkout 事实推导，
   用于跨 Workspace、跨主机识别“同一个仓库”，可以为空。
 
 ## 层次
 
-| 层         | 类型                                | 位置                                                                                        |
-| ---------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| 持久记录   | `PersistedProjectRecord`            | [`domain::workspace::records`](../../../crates/domain/src/workspace/records.rs)             |
-| 登记端口   | `ProjectRegistry`                   | [`model::workspace::registry`](../../../crates/model/src/workspace/registry.rs)             |
-| 文件实现   | `FileBackedProjectRegistry`         | [`persistence`](../../../crates/persistence/src/storage/registry/projects.rs)               |
-| 变更事件   | `ProjectMutation`                   | [`domain::workspace::registry`](../../../crates/domain/src/workspace/registry.rs)           |
-| 线路投影   | `WorkspaceProjectDescriptorPayload` | [`domain::workspace::protocol`](../../../crates/domain/src/workspace/protocol/workspace.rs) |
-| 客户端模型 | `ProjectDescriptor`                 | [`session-store.ts`](../../../apps/mobile/src/stores/session-store.ts)                      |
+| 层         | 类型                                | 位置                                                                                     |
+| ---------- | ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| 持久记录   | `PersistedProjectRecord`            | [`domain::workspace::records`](../../crates/domain/src/workspace/records.rs)             |
+| 登记端口   | `ProjectRegistry`                   | [`model::workspace::registry`](../../crates/model/src/workspace/registry.rs)             |
+| 文件实现   | `FileBackedProjectRegistry`         | [`persistence`](../../crates/persistence/src/storage/registry/projects.rs)               |
+| 变更事件   | `ProjectMutation`                   | [`domain::workspace::registry`](../../crates/domain/src/workspace/registry.rs)           |
+| 线路投影   | `WorkspaceProjectDescriptorPayload` | [`domain::workspace::protocol`](../../crates/domain/src/workspace/protocol/workspace.rs) |
+| 客户端模型 | `ProjectDescriptor`                 | [`session-store.ts`](../../apps/mobile/src/stores/session-store.ts)                      |
 
 持久记录存为 `projects/projects.json` 中的一个 JSON 数组，形状与 Paseo 的 registry 文件兼容；
 文件在第一次成功变更前不会被创建。持久记录到线路投影的转换是
-[`projection.rs`](../../../crates/domain/src/workspace/protocol/projection.rs) 中的纯函数。
+[`projection.rs`](../../crates/domain/src/workspace/protocol/projection.rs) 中的纯函数。
 
 ## 关键字段
 
@@ -44,7 +44,7 @@ Project 是主机上登记的一个根目录：一个 Git 仓库或一个普通�
 另有两份数据挂在 Project 上，但不在这条记录里：
 
 - 项目配置：项目根目录下的 `ait.json`，随仓库走而不在 daemon 数据目录中。读写用文件的修改时间和大小
-  作为乐观并发的修订号（[`domain::storage::project`](../../../crates/domain/src/storage/project.rs)）。
+  作为乐观并发的修订号（[`domain::storage::project`](../../crates/domain/src/storage/project.rs)）。
 - 自定义图标：图片字节由 `persistence` 的图标存储保存，记录里只留 `customIconRevision`。
 
 ## 嵌入其他结构时的形状

@@ -3,7 +3,7 @@
 Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个节奏，把一段固定的提示词发给一个已有的
 [Session](session.md)，或每次新建一个 Session 来执行。每次触发产生一条 Run，记录在任务自己的历史里。
 
-归属规则见 [Workspace 规格](../workspace.md#定时任务归属)，使用方式见[任务手册](../../operations/schedules.md)。
+归属规则见 [Workspace 规格](workspace.md#定时任务归属)，使用方式见[任务手册](../operations/schedules.md)。
 
 ## 标识
 
@@ -12,12 +12,12 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
 
 ## 层次
 
-| 层       | 类型                                   | 位置                                                                 |
-| -------- | -------------------------------------- | -------------------------------------------------------------------- |
-| 领域记录 | `Schedule`、`Run`、`Cadence`、`Target` | [`domain::schedule`](../../../crates/domain/src/schedule.rs)         |
-| 引擎     | 接纳、结算与推进下一次触发             | [`schedule::engine`](../../../crates/schedule/src/engine.rs)         |
-| 执行端口 | `Runner`                               | [`schedule::ports`](../../../crates/schedule/src/ports.rs)           |
-| 文件存储 | 带版本号的 `schedules/schedules.json`  | [`persistence`](../../../crates/persistence/src/storage/schedule.rs) |
+| 层       | 类型                                   | 位置                                                              |
+| -------- | -------------------------------------- | ----------------------------------------------------------------- |
+| 领域记录 | `Schedule`、`Run`、`Cadence`、`Target` | [`domain::schedule`](../../crates/domain/src/schedule.rs)         |
+| 引擎     | 接纳、结算与推进下一次触发             | [`schedule::engine`](../../crates/schedule/src/engine.rs)         |
+| 执行端口 | `Runner`                               | [`schedule::ports`](../../crates/schedule/src/ports.rs)           |
+| 文件存储 | 带版本号的 `schedules/schedules.json`  | [`persistence`](../../crates/persistence/src/storage/schedule.rs) |
 
 `schedule` crate 只依赖 `domain` 与 `model`，不认识 Provider。“在某个 Workspace 里对某个 Session 执行一次”
 由 daemon 实现的 `Runner` 端口完成，所以 Schedule 记录里的执行目标是自描述的数据，而不是对运行时对象的引用。

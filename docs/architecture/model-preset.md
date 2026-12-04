@@ -4,7 +4,7 @@
 应用一个预设等于一次替换这一整组选择，但不改变模式、权限等无关配置。
 
 模型预设从属于某个 Provider，没有版本，按名字识别，由 [Session](session.md) 按身份引用。生效规则见
-[Provider 规格](../provider.md#模型预设)。
+[Provider 规格](provider.md#模型预设)。
 
 ## 标识
 
@@ -19,12 +19,12 @@
 
 ## 层次
 
-| 层               | 类型                                                               | 位置                                                                                    |
-| ---------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| 内容与限额       | `ProviderPreset`                                                   | [`domain::preset`](../../../crates/domain/src/preset.rs)                                |
-| 存储能力与来源   | `PresetBackend`、`PresetDescriptor`、`PresetSource`、`PresetEntry` | [`provider_core::ports::preset`](../../../crates/provider/core/src/ports/preset.rs)     |
-| 运行时服务       | `PresetService`                                                    | [`provider::service::presets`](../../../crates/provider/runtime/src/service/presets.rs) |
-| Session 中的选择 | `ModelPresetState`、`ModelPresetReference`                         | [`domain::agent_runtime`](../../../crates/domain/src/agent_runtime.rs)                  |
+| 层               | 类型                                                               | 位置                                                                                 |
+| ---------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 内容与限额       | `ProviderPreset`                                                   | [`domain::preset`](../../crates/domain/src/preset.rs)                                |
+| 存储能力与来源   | `PresetBackend`、`PresetDescriptor`、`PresetSource`、`PresetEntry` | [`provider_core::ports::preset`](../../crates/provider/core/src/ports/preset.rs)     |
+| 运行时服务       | `PresetService`                                                    | [`provider::service::presets`](../../crates/provider/runtime/src/service/presets.rs) |
+| Session 中的选择 | `ModelPresetState`、`ModelPresetReference`                         | [`domain::agent_runtime`](../../crates/domain/src/agent_runtime.rs)                  |
 
 ## 两种存储归属
 

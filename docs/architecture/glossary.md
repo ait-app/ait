@@ -1,7 +1,7 @@
 # 术语
 
 Ait 文档与源码中反复出现的名词。每条只给一句定义和进一步阅读的入口；有专页的概念以专页为准。
-本目录把源码中的 Agent 称为 Session，见[命名约定](README.md#命名约定)。
+概念页把源码中的 Agent 称为 Session，见[命名约定](README.md#命名约定)。
 
 ## 运行环境
 
@@ -43,7 +43,7 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
 | ------------ | --------------------------------------------------------------------------------------------------------------- |
 | Provider     | 一种可以被 Ait 驱动的原生编码程序，例如 Codex、Claude Code、OpenCode。                                          |
 | adapter      | 把一个 Provider 接入运行时的实现，每个 Provider 一个 crate。运行时不按 Provider 名称分支，只读 adapter 的声明。 |
-| Agent        | 源码、协议与界面中对运行实例的称呼，本目录统一称 Session。                                                      |
+| Agent        | 源码、协议与界面中对运行实例的称呼，概念页统一称 Session。                                                      |
 | Session      | 一个 Provider 在某个目录中的可恢复运行实例及其对话。见 [Session](session.md)。                                  |
 | 原生会话     | Provider 自己的会话，认证、工具和权威历史都归它所有。一个 Session 对应一个可恢复的原生会话。                    |
 | 受管、观测   | Session 的两种管理方式：Ait 持有 writer 的可交互 Session，与只读观测到的原生子执行。                            |
@@ -85,7 +85,7 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
 
 下面这些词在不同位置指不同的东西，读代码时要看所在的 crate：
 
-- **Session**：本目录的 Session，或原生会话（`AgentSession`），或一条客户端连接（`model::session`），
+- **Session**：概念页的 Session，或原生会话（`AgentSession`），或一条客户端连接（`model::session`），
   或 Host 的运行租约（`host_link::Session`）。完整列表见 [Session](session.md#容易混淆的名称)。
 - **目录（Catalog）**：Provider 目录（运行时发现的 Provider、模型与模式），或 Bot 的配置目录
   （`domain::bot::Catalog`）；“Agent 目录”在其他文档里指 Session 的登记表。

@@ -3,8 +3,8 @@
 Client 是连到 [Host](host.md) 上的一方：Ait Desktop、移动端和 Web 界面，以及基于 SDK 的其他程序。
 Host 持有全部业务数据，Client 只持有连接、订阅和一份可以随时重建的本地副本。
 
-和本目录的其他概念不同，**daemon 一侧没有持久的 Client 记录**。Host 不登记“有哪些客户端”，
-它只认识一条条已认证的连接。协议与准入规则见[连接规格](../connection.md)。
+和其他概念不同，**daemon 一侧没有持久的 Client 记录**。Host 不登记“有哪些客户端”，
+它只认识一条条已认证的连接。协议与准入规则见[连接规格](connection.md)。
 
 ## 标识
 
@@ -16,16 +16,16 @@ Host 持有全部业务数据，Client 只持有连接、订阅和一份可以�
 
 ## 层次
 
-| 层                 | 类型                                                        | 位置                                                                          |
-| ------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| 握手               | `Hello`、`ServerInfo`                                       | [`model::server`](../../../crates/model/src/server.rs)                        |
-| 在线状态与订阅     | `SessionConnection`、`SessionSubscription`、`SessionEvents` | [`model::session`](../../../crates/model/src/session.rs)                      |
-| 心跳与事件种类     | `Heartbeat`、`SessionEventKind`                             | [`domain::session::protocol`](../../../crates/domain/src/session/protocol.rs) |
-| 访客               | `Visitor`                                                   | [`model::share`](../../../crates/model/src/share.rs)                          |
-| 客户端 SDK         | `DaemonClient`                                              | [`daemon-client.ts`](../../../packages/client/src/daemon-client.ts)           |
-| 客户端的每主机状态 | `SessionState`                                              | [`session-store.ts`](../../../apps/mobile/src/stores/session-store.ts)        |
+| 层                 | 类型                                                        | 位置                                                                       |
+| ------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 握手               | `Hello`、`ServerInfo`                                       | [`model::server`](../../crates/model/src/server.rs)                        |
+| 在线状态与订阅     | `SessionConnection`、`SessionSubscription`、`SessionEvents` | [`model::session`](../../crates/model/src/session.rs)                      |
+| 心跳与事件种类     | `Heartbeat`、`SessionEventKind`                             | [`domain::session::protocol`](../../crates/domain/src/session/protocol.rs) |
+| 访客               | `Visitor`                                                   | [`model::share`](../../crates/model/src/share.rs)                          |
+| 客户端 SDK         | `DaemonClient`                                              | [`daemon-client.ts`](../../packages/client/src/daemon-client.ts)           |
+| 客户端的每主机状态 | `SessionState`                                              | [`session-store.ts`](../../apps/mobile/src/stores/session-store.ts)        |
 
-这里的 `Session*` 类型说的都是“一条客户端连接”，与本目录的 [Session](session.md) 无关。
+这里的 `Session*` 类型说的都是“一条客户端连接”，与 [Session](session.md) 无关。
 
 ## 连接上的状态
 

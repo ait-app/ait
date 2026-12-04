@@ -4,7 +4,7 @@ Host 是一台运行着 Ait daemon 的机器，更准确地说是一个 daemon �
 [Workspace](workspace.md)、[Session](session.md)、文件和原生 Provider 会话都归它所有。
 所有业务记录都以 Host 为边界，标识只在一台 Host 内有意义。
 
-进程、锁和启动配置见 [daemon 手册](../../operations/daemon.md)，连接与发布规则见[连接规格](../connection.md)。
+进程、锁和启动配置见 [daemon 手册](../operations/daemon.md)，连接与发布规则见[连接规格](connection.md)。
 
 ## 三个标识
 
@@ -17,7 +17,7 @@ Host 是一台运行着 Ait daemon 的机器，更准确地说是一个 daemon �
 | `host_id`、`node_id` | 账号中心，机器授权时分配    | 随授权绑定稳定     | 在线发布：中心据此路由到这台 Host 的 serve 节点 |
 
 - `server_id` 保存在数据目录的 `server-id` 文件里，是一个非全零的 UUID。文件已存在或内容无效时 daemon 不会覆盖它
-  （[`identity.rs`](../../../bins/daemon/src/instance/identity.rs)）。
+  （[`identity.rs`](../../bins/daemon/src/instance/identity.rs)）。
 - 没有机器授权的 Host 只有前两个标识，本地 API 照常可用，只是不能经账号在线访问。
 - 名称只是标签，从不作为身份键。
 - 字段名不能说明用的是哪一个：跨主机 MCP 调用里的 `hostId` 填的是对方的 `server_id`，
@@ -25,12 +25,12 @@ Host 是一台运行着 Ait daemon 的机器，更准确地说是一个 daemon �
 
 ## 层次
 
-| 层                | 类型                                                   | 位置                                                                      |
-| ----------------- | ------------------------------------------------------ | ------------------------------------------------------------------------- |
-| 握手公布的身份    | `ServerInfo`                                           | [`model::server`](../../../crates/model/src/server.rs)                    |
-| 在线发布状态      | `Machine`、`Binding`、`Credential`、`State`、`Session` | [`host_link::types`](../../../crates/host-link/src/types.rs)              |
-| 分享              | `ShareScope`、`Published`、`Visitor`                   | [`model::share`](../../../crates/model/src/share.rs)                      |
-| 客户端保存的 Host | `HostProfile`、`HostConnection`                        | [`host-connection.ts`](../../../apps/mobile/src/types/host-connection.ts) |
+| 层                | 类型                                                   | 位置                                                                   |
+| ----------------- | ------------------------------------------------------ | ---------------------------------------------------------------------- |
+| 握手公布的身份    | `ServerInfo`                                           | [`model::server`](../../crates/model/src/server.rs)                    |
+| 在线发布状态      | `Machine`、`Binding`、`Credential`、`State`、`Session` | [`host_link::types`](../../crates/host-link/src/types.rs)              |
+| 分享              | `ShareScope`、`Published`、`Visitor`                   | [`model::share`](../../crates/model/src/share.rs)                      |
+| 客户端保存的 Host | `HostProfile`、`HostConnection`                        | [`host-connection.ts`](../../apps/mobile/src/types/host-connection.ts) |
 
 ## 握手公布的身份：`ServerInfo`
 
@@ -52,7 +52,7 @@ Host 要能被账号下的客户端在线访问，需要机器授权。这部分
 - `State`：可以从崩溃中恢复的整份凭据快照，包含 `disconnected` 标记和尚未完成的操作 `pending`。
   显式断开后只留下 `disconnected`，重启也不会自动恢复发布。
 - `Session`（`host_link` 里的）：一次运行期间的**租约**，有到期时间并需要续租，与长期授权是两回事。
-  它不是本目录所说的 [Session](session.md)。
+  它不是 [Session](session.md) 页所说的 Session。
 
 Host 凭这份租约向中心取票并维持 serve 链路，客户端的在线连接由此到达 daemon。帧、鉴权和链路的细节见
 [Hub](hub.md)。
@@ -78,7 +78,7 @@ Host 可以把自己的一部分资源分享给其他账号。分享的范围 `S
 ## 数据目录
 
 一个数据目录就是一台 Host 的全部持久状态。`instance.lock` 保证同一时刻只有一个 daemon 进程持有它；
-各存储在使用期间都依赖这把锁。与本目录各页相关的内容：
+各存储在使用期间都依赖这把锁。与各概念页相关的内容：
 
 | 路径                         | 内容                                                                  |
 | ---------------------------- | --------------------------------------------------------------------- |
@@ -93,7 +93,7 @@ Host 可以把自己的一部分资源分享给其他账号。分享的范围 `S
 | `worktrees/`                 | 托管 worktree 的 checkout                                             |
 | `device/`、`hub/`            | 机器授权凭据；分享与发布记录                                          |
 
-完整的路径、环境变量和恢复方式以 [daemon 手册](../../operations/daemon.md)为准。
+完整的路径、环境变量和恢复方式以 [daemon 手册](../operations/daemon.md)为准。
 
 ## 不变量
 
