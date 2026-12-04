@@ -127,12 +127,13 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-060：统一 Workspace 创建入口支持 Worktree](workspace/adr-060-workspace-create-worktree.md)
 - [ADR-043：独立 server 的 Skills 选择与文件安装](workspace/adr-043-daemon-skills.md)（经 [ADR-056](clients/adr-056-paseo-coexistence.md)、[ADR-129](providers/adr-129-provider-owned-skills.md)、[ADR-199](providers/adr-199-bundled-skill-distribution.md) 修订）
 - [ADR-030：纵向拆出 filesystem](workspace/adr-030-daemon-filesystem.md)（经 [ADR-031](providers/adr-031-daemon-provider.md)、[ADR-035](daemon/adr-035-daemon-capability-groups.md)、[ADR-037](daemon/adr-037-daemon-model-context.md)、[ADR-113](workspace/adr-113-filesystem-capability-groups.md) 修订）
-- [ADR-029：统一 Paseo Project 并纵向拆出 metadata](workspace/adr-029-daemon-metadata.md)（经 [ADR-030](workspace/adr-030-daemon-filesystem.md)、[ADR-031](providers/adr-031-daemon-provider.md)、[ADR-034](providers/adr-034-agent-config-session-events.md)、[ADR-035](daemon/adr-035-daemon-capability-groups.md)、[ADR-037](daemon/adr-037-daemon-model-context.md) 修订）
+- [ADR-029：统一 Paseo Project 并纵向拆出 metadata](workspace/adr-029-daemon-metadata.md)（经 [ADR-030](workspace/adr-030-daemon-filesystem.md)、[ADR-031](providers/adr-031-daemon-provider.md)、[ADR-034](providers/adr-034-agent-config-session-events.md)、[ADR-035](daemon/adr-035-daemon-capability-groups.md)、[ADR-037](daemon/adr-037-daemon-model-context.md)、[ADR-337](providers/adr-337-remove-agent-preset-catalog.md) 修订）
 - [ADR-028：GitHub 仓库发现与独立 Project 克隆注册](workspace/adr-028-github-project-provisioning.md)（经 [ADR-130](workspace/adr-130-workspace-methods-owned-by-metadata.md) 修订）
 - [ADR-025：先移植 Paseo Project / Workspace 模型与 registry](workspace/adr-025-paseo-registry.md)（经 [ADR-029](workspace/adr-029-daemon-metadata.md) 修订）
 
 ## Provider、Agent 与会话
 
+- [ADR-337：删除 Agent 预设目录](providers/adr-337-remove-agent-preset-catalog.md)
 - [ADR-331：AGY 同进程观测与经过验证的后代控制](providers/adr-331-agy-owned-harness-observation.md)
 - [ADR-329：OMP 与 DeepSeek Harness 的模型 ID 改为 `provider/model`](providers/adr-329-provider-slash-model-ids.md)
 - [ADR-327：Provider 预测的后续提示词作为宿主持有的输入建议](providers/adr-327-provider-prompt-suggestions.md)
@@ -146,7 +147,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-302：OMP 命令归属由活动会话裁决](providers/adr-302-omp-command-ownership.md)（经 [ADR-308](providers/adr-308-omp-host-orchestration.md) 修订）
 - [ADR-301：模型预设与普通模型的选择身份](providers/adr-301-preset-selection-identity.md)
 - [ADR-300：由父会话控制原生子 Agent](providers/adr-300-parent-owned-subagent-controls.md)（提议中；经 [ADR-331](providers/adr-331-agy-owned-harness-observation.md) 修订）
-- [ADR-299：运行时按 adapter 声明的能力决策，不比较 provider id](providers/adr-299-runtime-reads-adapter-capabilities.md)
+- [ADR-299：运行时按 adapter 声明的能力决策，不比较 provider id](providers/adr-299-runtime-reads-adapter-capabilities.md)（经 [ADR-337](providers/adr-337-remove-agent-preset-catalog.md) 修订）
 - [ADR-298：Provider 测试回放真实 CLI 的 stdio 录制](providers/adr-298-provider-stdio-replay-transcripts.md)
 - [ADR-286：模型预设的备选链、供应商展示与选择器优先级](providers/adr-286-provider-preset-fallbacks-and-picker-priority.md)（经 [ADR-301](providers/adr-301-preset-selection-identity.md) 修订）
 - [ADR-285：账号用量查询遵守上游重试时间](providers/adr-285-account-usage-retry-delay.md)（经 [ADR-310](providers/adr-310-activity-driven-account-usage.md) 修订）
@@ -171,7 +172,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-210：Agent 目录共享已提交的不可变记录](providers/adr-210-committed-runtime-read-snapshots.md)（经 [ADR-288](daemon/adr-288-deferred-agent-status-writes.md) 修订）
 - [ADR-209：通过只读登记统一子 Agent 展示](providers/adr-209-observed-subagent-normalization.md)（经 [ADR-300](providers/adr-300-parent-owned-subagent-controls.md) 修订）
 - [ADR-206：OpenCode 的 ACP 子 Agent 观测与历史归属](providers/adr-206-opencode-acp-subagents.md)（经 [ADR-237](providers/adr-237-opencode-child-terminal-readback.md) 修订）
-- [ADR-205：Provider 执行归属与公共端口契约](providers/adr-205-provider-execution-contracts.md)
+- [ADR-205：Provider 执行归属与公共端口契约](providers/adr-205-provider-execution-contracts.md)（经 [ADR-337](providers/adr-337-remove-agent-preset-catalog.md) 修订）
 - [ADR-202：Agent MCP 运行时自动注入](providers/adr-202-agent-mcp-injection.md)（经 [ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-232](providers/adr-232-agent-mcp-session-delivery.md)、[ADR-274](bot/adr-274-bot-tickets-assignments-and-reports.md) 修订）
 - [ADR-199：内置 Skill 随 daemon 启动分发](providers/adr-199-bundled-skill-distribution.md)
 - [ADR-198：OMP 交互等待期间持续发布事件](providers/adr-198-omp-interaction-progress.md)（经 [ADR-248](providers/adr-248-omp-paseo-native-rpc.md) 修订）
@@ -233,7 +234,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-039：Agent Timeline、Provider 发现与创建过程订阅](providers/adr-039-agent-timeline-provider-creation.md)（经 [ADR-088](providers/adr-088-provider-catalog-startup-isolation.md)、[ADR-090](providers/adr-090-timeline-entry-and-page-budgets.md) 修订）
 - [ADR-034：Agent 后续 turn 配置与 Session 事件/心跳](providers/adr-034-agent-config-session-events.md)（经 [ADR-035](daemon/adr-035-daemon-capability-groups.md) 修订）
 - [ADR-032：独立 server 接通 Codex 原生文本执行](providers/adr-032-daemon-native-provider-execution.md)（经 [ADR-034](providers/adr-034-agent-config-session-events.md)、[ADR-088](providers/adr-088-provider-catalog-startup-isolation.md)、[ADR-091](providers/adr-091-independent-session-execution.md) 修订）
-- [ADR-031：拆出 provider 并统一 Workspace 自动化与 state 入口](providers/adr-031-daemon-provider.md)（经 [ADR-032](providers/adr-032-daemon-native-provider-execution.md)、[ADR-035](daemon/adr-035-daemon-capability-groups.md)、[ADR-037](daemon/adr-037-daemon-model-context.md)、[ADR-089](providers/adr-089-provider-owned-composition.md) 修订）
+- [ADR-031：拆出 provider 并统一 Workspace 自动化与 state 入口](providers/adr-031-daemon-provider.md)（经 [ADR-032](providers/adr-032-daemon-native-provider-execution.md)、[ADR-035](daemon/adr-035-daemon-capability-groups.md)、[ADR-037](daemon/adr-037-daemon-model-context.md)、[ADR-089](providers/adr-089-provider-owned-composition.md)、[ADR-337](providers/adr-337-remove-agent-preset-catalog.md) 修订）
 - [ADR-027：独立 AgentSession 与 AgentManager 生命周期边界](providers/adr-027-independent-agent-session-manager.md)（经 [ADR-031](providers/adr-031-daemon-provider.md)、[ADR-032](providers/adr-032-daemon-native-provider-execution.md)、[ADR-041](providers/adr-041-agent-controls-provider-inspection.md) 修订）
 
 ## 客户端、连接与品牌

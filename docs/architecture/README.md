@@ -3,6 +3,7 @@
 本页描述当前组件关系；决策背景和历史取舍见 [ADR 索引](../decisions/README.md)。
 各能力当前生效的约束及其 ADR 见现行规格：[Provider](provider.md)、[Workspace](workspace.md)、
 [Bot](bot.md)、[连接与传输](connection.md)，以及 [Oh My Pi](omp.md)。ADR 被接受后，结论并入对应规格。
+Host、Project、Workspace、Session、Bot 等概念对应哪些类型、存在哪里，见[关键数据结构](data-structures/README.md)；名词释义见[术语](data-structures/glossary.md)。
 Rust 服务入口是 `bins/daemon`，Cargo package 和可执行文件均为 `daemon`；桌面安装包与独立发布归档将它命名为 `aitd`。
 Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端共享界面；SDK 与协议在 `packages/`。
 

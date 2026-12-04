@@ -1,6 +1,5 @@
 //! Pure business identities, records, values and validation shared across server capabilities.
 
-pub mod agent;
 pub mod agent_runtime;
 pub mod bot;
 pub mod creation;
@@ -66,8 +65,6 @@ macro_rules! identity {
     };
 }
 
-identity!(OperationId, "Identity of a durable operation receipt.");
-identity!(AgentId, "Stable identity of a catalog Agent preset.");
 identity!(BotId, "Stable identity of a workspace Bot.");
 identity!(ChannelId, "Identity of a Bot-owned channel instance.");
 identity!(ConversationId, "Identity of an isolated Bot conversation.");

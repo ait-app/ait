@@ -87,8 +87,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   `continues_interrupted_turns`（Codex）决定重启后是否排入继续指令；`live_subagents_are_complete`（OpenCode）
   允许活动会话已报告子会话时跳过原生子会话发现；`imported_session_mode`（Claude 为 `default`，默认 `read-only`）
   是导入会话缺少模式时记录的模式。`provider-builtin` 的 `runtime_provider_ids` 测试从注册的 adapter 取得 id，
-  扫描 `crates/provider/runtime/src` 的非测试源码，引用内置 id 即失败；唯一允许的是 `storage/agents.rs` 旧 Agent 目录
-  schema 的 `CHECK(driver='codex')`。`runtime_decisions` 测试断言各 adapter 的声明等于迁移前运行时写死的值
+  扫描 `crates/provider/runtime/src` 的非测试源码，引用内置 id 即失败，没有例外。`runtime_decisions` 测试断言各 adapter 的声明等于迁移前运行时写死的值
   （[ADR-299](../decisions/providers/adr-299-runtime-reads-adapter-capabilities.md)）。
   构造与注册不启动原生进程，也不创建存储
   （[ADR-089](../decisions/providers/adr-089-provider-owned-composition.md)、

@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use anyhow::Context;
 mod bot;
-mod catalog;
 mod follow;
 mod hub;
 #[cfg(unix)]
@@ -54,9 +53,7 @@ use provider::service::agent_execution::{AgentExecution, ExecutionDependencies};
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_mcp::AgentMcp;
 use provider::service::agent_runtime::AgentRuntimeDirectory;
-use provider::service::agents::Agents;
 use provider::service::workspace_attention::AgentWorkspaceAttention;
-use provider::storage::SqliteCatalog;
 use provider::storage::usage_ledger::SqliteUsageLedger;
 use tokio::net::TcpListener;
 
@@ -391,7 +388,6 @@ fn compose_services(
     let storage = open_directory_registries(config)?;
     let publication_sources = storage.publication_sources();
     let skills = compose_skills(&config.data_dir)?;
-    let agents = compose_agents(&config.data_dir, instance)?;
     let server_id = instance.server_id.to_string();
     let providers = compose_providers(&config.data_dir, usage_ledger);
     let MetadataServices {
@@ -477,7 +473,6 @@ fn compose_services(
             provider: Some(provider::Service::new(provider::Dependencies {
                 execution: agent_execution.clone(),
                 summary_generator,
-                agents,
                 skills,
             })),
             schedule: Some(schedules),
@@ -521,15 +516,6 @@ fn recover_agent_status(
         }
         Err(error) => tracing::warn!(?error, "Agent status recovery failed"),
     }
-}
-
-/// Open the Agent catalog while retaining the host's instance lease for its consumers.
-/// Returns SQLite open failures without releasing the host's lease.
-fn compose_agents(data: &std::path::Path, instance: &Arc<InstanceLease>) -> anyhow::Result<Agents> {
-    Ok(Agents::new(Box::new(catalog::OwnedCatalog {
-        catalog: SqliteCatalog::open(data)?,
-        _instance: instance.clone(),
-    })))
 }
 
 /// Compose the injected Agent MCP and the scoped-credential registry it issues from.

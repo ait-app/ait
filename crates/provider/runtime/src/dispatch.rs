@@ -12,8 +12,6 @@ mod requests;
 pub struct State {
     /// Shared Tokio admission, cancellation and task tracking.
     pub runtime: Arc<Runtime>,
-    /// Installed agents service.
-    pub agents: Option<Arc<Mutex<crate::service::agents::Agents>>>,
     /// Installed host-wide skills service, synchronized independently of native execution.
     pub skills: Option<Arc<Mutex<crate::skills::service::Skills>>>,
     /// Installed agent runtime service.
@@ -162,13 +160,6 @@ pub async fn dispatch(
         Ok(()) => return Ok(None),
         Err(DispatchError::NotImplemented) => {
             Context::assert_unhandled(context, "provider::skills");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::agents(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "provider::agents");
         }
         Err(error) => return Err(error),
     }

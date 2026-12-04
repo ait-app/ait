@@ -27,6 +27,7 @@ paths:
   [ADR-177](adr-177-codex-restart-continuation.md) 第 1 条的“Codex running 记录”改为
   “声明继续中断轮次的 adapter 的 running 记录”，目前仍只有 Codex；
   [ADR-109](../daemon/adr-109-local-incident-evidence.md) 的 Harness 来源改由 adapter 声明。
+- 后续修订：[ADR-337](adr-337-remove-agent-preset-catalog.md) 删除 Agent 预设目录，决策 2 中为其 schema 保留的例外随之取消。
 
 ## 背景
 

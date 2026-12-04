@@ -7,7 +7,6 @@ use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorksp
 use provider::service::agent_execution::{AgentExecution, ExecutionDependencies};
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_runtime::AgentRuntimeDirectory;
-use provider::service::agents::Agents;
 use provider::skills::local::LocalSkills;
 use provider::skills::service::Skills;
 use provider::testing::child_controls::Fixture as ChildFixture;
@@ -71,9 +70,6 @@ fn services(root: &std::path::Path, child_fixture: &ChildFixture) -> Services {
     let targets = ["a", "b", "c"].map(|name| skills.join(name));
     Services {
         provider: Some(provider::Service::new(provider::Dependencies {
-            agents: Agents::new(Box::new(
-                provider::storage::SqliteCatalog::open(root).unwrap(),
-            )),
             skills: Skills::new(Box::new(
                 LocalSkills::new(&skills.join("source"), &targets, &skills.join("state")).unwrap(),
             )),
