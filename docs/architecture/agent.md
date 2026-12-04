@@ -118,7 +118,8 @@ Agent 分两种，线路投影用 `management` 字段区分：
   根 Agent、直接父 Agent、原生子 ID、观测到的执行状态和观测通道的健康度。这份绑定只用来读历史，
   不授予独立恢复或修改子执行的权力。
 
-父子关系有两个来源：受管子 Agent 的父标识写在 `paseo.parent-agent-id` 标签里；观测子 Agent 的父标识
+父子关系有两个来源：受管子 Agent 的父标识写在 `ait.agent.parent-id` 标签里（旧名 `paseo.parent-agent-id`
+在加载与请求入口改写）；观测子 Agent 的父标识
 来自经过校验的 `observation`。线路投影的 `parentAgentId` 优先取 `observation` 中的父标识，没有时才取标签，
 所以观测子 Agent 的父子关系不受用户可编辑的标签影响。
 

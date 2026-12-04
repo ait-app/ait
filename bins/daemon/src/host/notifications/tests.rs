@@ -106,13 +106,13 @@ fn internal_archived_stale_and_scheduled_attention_is_skipped() {
         ),
         (json!({"workspaceId":null}), finished),
         (
-            json!({"labels":{"paseo.schedule-run":"run"}}),
+            json!({"labels":{"ait.schedule-run":"run"}}),
             AgentAttentionReason::Error,
         ),
-        (json!({"labels":{"paseo.schedule-run":"run"}}), finished),
+        (json!({"labels":{"ait.schedule-run":"run"}}), finished),
         // The runner fails the run and archives the Agent; its run result says why.
         (
-            json!({"labels":{"paseo.schedule-run":"run"}}),
+            json!({"labels":{"ait.schedule-run":"run"}}),
             AgentAttentionReason::Permission,
         ),
     ] {
@@ -130,8 +130,8 @@ fn internal_archived_stale_and_scheduled_attention_is_skipped() {
 fn a_kept_schedule_agent_notifies_only_for_attention_after_its_run_ended() {
     const ENDED: &str = "2026-11-12T08:00:00.500Z";
     const LATER: &str = "2026-11-12T08:00:00.501Z";
-    let kept = record(&json!({"labels":{SCHEDULE_RUN_LABEL:"run",
-        SCHEDULE_RUN_ENDED_LABEL:ENDED}}));
+    let kept = record(&json!({"labels":{labels::SCHEDULE_RUN:"run",
+        labels::SCHEDULE_RUN_ENDED:ENDED}}));
     for reason in [
         AgentAttentionReason::Finished,
         AgentAttentionReason::Error,
@@ -150,8 +150,8 @@ fn a_kept_schedule_agent_notifies_only_for_attention_after_its_run_ended() {
         let later = agent_notification(&kept, reason, LATER).expect("a later turn notifies");
         assert_eq!(later.id, format!("agent:{AGENT}:{LATER}"));
     }
-    let unreadable = record(&json!({"labels":{SCHEDULE_RUN_LABEL:"run",
-        SCHEDULE_RUN_ENDED_LABEL:"never"}}));
+    let unreadable = record(&json!({"labels":{labels::SCHEDULE_RUN:"run",
+        labels::SCHEDULE_RUN_ENDED:"never"}}));
     assert!(agent_notification(&unreadable, AgentAttentionReason::Finished, LATER).is_none());
 }
 
@@ -162,10 +162,10 @@ fn the_rescan_does_not_replay_the_attention_of_a_kept_schedule_agents_run() {
     let records: Vec<_> = [
         json!({"id":"run","requiresAttention":true,"attentionReason":"permission",
             "attentionTimestamp":"2026-11-12T08:04:59Z",
-            "labels":{SCHEDULE_RUN_LABEL:"run",SCHEDULE_RUN_ENDED_LABEL:ended}}),
+            "labels":{labels::SCHEDULE_RUN:"run",labels::SCHEDULE_RUN_ENDED:ended}}),
         json!({"id":"later","requiresAttention":true,"attentionReason":"finished",
             "attentionTimestamp":"2026-11-12T08:09:00Z",
-            "labels":{SCHEDULE_RUN_LABEL:"run",SCHEDULE_RUN_ENDED_LABEL:ended}}),
+            "labels":{labels::SCHEDULE_RUN:"run",labels::SCHEDULE_RUN_ENDED:ended}}),
     ]
     .iter()
     .map(|fields| Arc::new(record(fields)))

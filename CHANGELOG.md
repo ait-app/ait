@@ -1,5 +1,17 @@
 # Ait changelog
 
+## Unreleased
+
+- An agent that creates, prompts or waits for another agent through Ait's MCP tools no longer has
+  to poll: when that agent finishes, fails, is stopped, is archived or waits for approval, Ait
+  sends the caller an "Agent notice" once the caller is idle, and the caller starts a new turn to
+  follow up. A notice never interrupts a running turn. `agent_wait` from such a caller returns at
+  once with `status: "waiting"`. Notices are batched and limited to 12 turns per agent per hour;
+  set `"agentWaitNotifications": false` in the daemon's `config.json` to turn them off. External
+  MCP clients, Bot sessions and calls to other hosts keep waiting as before. The parent and
+  schedule labels are now `ait.agent.parent-id` and `ait.schedule-*`; existing agents are migrated
+  and clients still receive `paseo.parent-agent-id`. The Host daemon must be upgraded.
+
 ## 0.3.5 - 2026-12-04
 
 - View or control another macOS or Linux computer signed in to the same account in Ait Desktop.

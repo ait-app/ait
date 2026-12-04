@@ -12,7 +12,7 @@ use super::native::{NativeFixture, launches};
 use super::transport::{Socket, connect, request};
 use super::{Process, ready, start_with_path, terminate};
 
-const PARENT_LABEL: &str = "paseo.parent-agent-id";
+const PARENT_LABEL: &str = "ait.agent.parent-id";
 
 /// Calls written by one `ait-bot-probe` turn, after its `self` line.
 const BOT_PROBE_CALLS: usize = 4;

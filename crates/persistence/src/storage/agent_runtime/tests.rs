@@ -79,7 +79,7 @@ fn observed_bindings_remain_private_read_only_and_validate_their_parent() {
     let mut child = record("child");
     child
         .labels
-        .insert("paseo.parent-agent-id".to_owned(), "parent".to_owned());
+        .insert("ait.agent.parent-id".to_owned(), "parent".to_owned());
     child.observation = Some(ObservedAgent {
         revision: 0,
         root_agent_id: "parent".to_owned(),
@@ -319,4 +319,28 @@ fn status_updates_reject_invalid_records_and_identity_changes() {
 
     assert_eq!(renamed, Err(AgentRuntimeRegistryError::InvalidRecord));
     assert_eq!(registry.update_status("missing", &Clone::clone), Ok(None));
+}
+
+#[test]
+fn legacy_labels_are_rewritten_on_load() {
+    let temp = tempfile::tempdir().expect("temporary directory");
+    let path = temp.path().join("agents.json");
+    let mut legacy = record("agent");
+    legacy
+        .labels
+        .insert("paseo.parent-agent-id".to_owned(), "parent".to_owned());
+    std::fs::write(&path, serde_json::to_vec(&[legacy]).expect("encode")).expect("write");
+    let current = BTreeMap::from([("ait.agent.parent-id".to_owned(), "parent".to_owned())]);
+
+    let registry = FileBackedAgentRuntimeRegistry::new(path.clone());
+    registry.initialize().expect("initialize");
+    assert_eq!(registry.get("agent").unwrap().unwrap().labels, current);
+    drop(registry);
+
+    let document: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("decode");
+    assert_eq!(
+        document["agents"][0]["labels"],
+        serde_json::json!({"ait.agent.parent-id": "parent"})
+    );
 }

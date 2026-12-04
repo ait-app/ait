@@ -41,7 +41,7 @@ fn managed_native_identity_is_reused_without_forwarding_a_second_stream() {
         .expect("managed");
     assert!(saved.observation.is_none());
     assert_eq!(saved.persistence, managed.persistence);
-    assert_eq!(saved.labels["paseo.parent-agent-id"], root.id);
+    assert_eq!(saved.labels["ait.agent.parent-id"], root.id);
     assert_eq!(registry.list().expect("records").len(), 2);
     let (outbound, mut receiver) = model::outbound::Outbound::new();
     let subscription = timeline.events().subscribe(

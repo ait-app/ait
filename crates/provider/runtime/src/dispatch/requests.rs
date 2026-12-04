@@ -138,7 +138,7 @@ pub(super) async fn timeline(
     super::agent_execution::request_projected(
         context,
         state,
-        crate::timeline_projection::hide_ticket_origins,
+        crate::timeline_projection::hide_newer_origins,
     )
     .map_err(Into::into)
 }

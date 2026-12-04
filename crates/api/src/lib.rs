@@ -104,6 +104,8 @@ struct Shared {
     /// The account's sibling Hosts, for `host_list` and MCP calls routed with `hostId`: the Hub
     /// serve link (`relay.hub()`) unless a test replaces it.
     peers: Arc<dyn model::peer::Peers>,
+    /// Receives what an Agent read through MCP of an Agent that no longer runs a turn.
+    wait_observer: Option<Arc<dyn model::agent_wait::WaitObserver>>,
 }
 
 impl std::ops::Deref for Shared {
@@ -134,6 +136,9 @@ pub struct Services {
     pub terminal: Option<Terminals>,
     /// Voice conversations and dictation.
     pub voice: Option<Speech>,
+    /// Receives what waiting Agents read of the Agents they wait on, so a notice about a state
+    /// the waiter already read is not delivered.
+    pub wait_observer: Option<Arc<dyn model::agent_wait::WaitObserver>>,
 }
 
 /// Resources one admitted business connection holds until it ends.
@@ -457,6 +462,7 @@ impl Api {
                     schedules: services.schedules,
                 },
                 bot: services.bots,
+                wait_observer: services.wait_observer,
                 browser: browser::dispatch::State {
                     broker: services.browser,
                 },

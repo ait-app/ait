@@ -22,6 +22,10 @@
 | 0.4.0 移除 `paseo.json` 兼容                                    | `ait.json` 不存在时 daemon 仍读取旧文件名 `paseo.json`（[读取规则](../operations/workspace-automation.md#文件位置与读取规则)、[ADR-062](../decisions/clients/adr-062-ait-runtime-paths.md)）。0.4.0 起只认 `ait.json`：删除 `LEGACY_PROJECT_CONFIG_FILE_NAME` 及其全部使用处（配置读取回退、新 Worktree 的配置复制、访客写保护）和对应测试；同步操作手册，给 ADR-062 等记录该回退的 ADR 加修订说明；CHANGELOG 写明迁移方式（在项目设置中保存一次即写入 `ait.json`，或直接重命名文件）                                                                                                                                                                                                                                                                                       |
 | 让 daemon 令牌不在 Agent 可达范围内                             | [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 已接受风险的后续：允许运行命令的 Agent 仍可读取 `local-api.token` 与 Claude 的临时 MCP 配置文件，从而绕过 Bot 的 Ait 限制；沙箱化 Worktree 只限制写入，不隔离凭据（[ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
+Agent 等待登记与通知已实施（[ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)、[MCP 手册](../operations/mcp.md#等待与通知)），
+[设计](../archive/plans/agent-wait-notifications.md)与[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档；
+客户端快照中的旧父标签 `paseo.parent-agent-id` 不早于 2027-03-01、且不再支持早于该变更的客户端时移除；跨主机通知不做。
+
 Harness 用量账本已完成并[归档](../archive/plans/harness-call-usage.md)（[ADR-246](../decisions/providers/adr-246-harness-usage-ledger.md)）；
 延后的价格表费用估算尚无计划。
 

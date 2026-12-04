@@ -1,6 +1,6 @@
 //! Provider session registration and recovery for the independent server.
 
-mod attention;
+pub(crate) mod attention;
 pub(crate) mod auto_archive;
 mod child_controls;
 mod child_permissions;
@@ -291,6 +291,13 @@ impl AgentManager {
     ) -> Self {
         self.daemon_config = Some(config);
         self
+    }
+
+    /// The daemon configuration installed with [`Self::with_daemon_config`], if any.
+    pub(crate) fn daemon_config(
+        &self,
+    ) -> Option<&dyn model::storage::daemon_config::DaemonConfigStore> {
+        self.daemon_config.as_deref()
     }
 
     /// Install the host's private MCP connection policy before spawning execution lanes.
@@ -1239,17 +1246,17 @@ impl AgentManager {
             let completed = committed.as_ref().filter(|_| ended && !failed);
             let config = self.daemon_config.as_deref();
             agent.end_turn(suggestions::after_turn(config, origin, completed));
-            if let Some(record) = committed
-                .as_ref()
-                .filter(|record| ended && record.archived_at.is_none() && !record.internal)
-            {
-                publish_terminal_attention(&self.events, record, &now, failed);
-            }
-            if let Some(record) = committed
-                .as_ref()
-                .filter(|record| failed && !record.internal)
-            {
-                publish_failure_activity(&self.events, &id, &now, record);
+            if let Some(record) = committed.as_ref().filter(|record| !record.internal) {
+                if ended && record.archived_at.is_none() {
+                    publish_terminal_attention(&self.events, record, &now, failed);
+                }
+                // Cancelled for newer input is not a stop: the queued input starts the next turn.
+                if cancelled && !queued && !permission {
+                    self.events.publish_agent_stopped(&record.id, &now);
+                }
+                if failed {
+                    publish_failure_activity(&self.events, &id, &now, record);
+                }
             }
             if failed {
                 self.drop_live(&id);

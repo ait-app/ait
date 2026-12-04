@@ -23,7 +23,7 @@ mod search;
 pub mod status_recovery;
 
 /// Agent label naming the Agent that created or observed this child Agent.
-pub(crate) const PARENT_AGENT_ID_LABEL: &str = "paseo.parent-agent-id";
+pub(crate) use domain::agent_runtime::labels::PARENT_AGENT_ID as PARENT_AGENT_ID_LABEL;
 const OPEN_AGENT_TAB_LABEL_PREFIX: &str = "paseo.open-agent-tab.";
 const DEFAULT_PAGE_LIMIT: usize = 200;
 

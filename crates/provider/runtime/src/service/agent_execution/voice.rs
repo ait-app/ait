@@ -190,12 +190,14 @@ pub(super) async fn settle_preparations(state: &mut ExecutionState) {
 }
 
 pub(crate) struct PendingCreation {
-    id: String,
+    pub(crate) id: String,
     message: String,
     progress: domain::creation::protocol::Snapshot,
     reply: Option<Reply>,
     cancel: Option<CancellationToken>,
     started: std::time::Instant,
+    /// Whether the caller was registered as a waiter, for a request that asked to be.
+    pub(crate) notifies: Option<bool>,
 }
 
 impl PendingCreation {
@@ -211,6 +213,7 @@ impl PendingCreation {
             reply: None,
             cancel: None,
             started: std::time::Instant::now(),
+            notifies: None,
         }
     }
 }
@@ -266,9 +269,11 @@ pub(super) fn settle_creations(state: &mut ExecutionState) {
                     Some(json!({"agent":snapshot})),
                     None,
                 )?;
-                Ok(
-                    json!({"status":"agent_created","agentId":item.id,"agent":snapshot,"error":null,"creation":progress}),
-                )
+                let mut created = json!({"status":"agent_created","agentId":item.id,"agent":snapshot,"error":null,"creation":progress});
+                if let Some(notifies) = item.notifies {
+                    created["notifies"] = json!(notifies);
+                }
+                Ok(created)
             })(),
             Err(error) => {
                 let _ =

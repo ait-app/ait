@@ -13,6 +13,7 @@ use domain::bot::{AgentOwner, BOT_SCOPE_LABEL, BotState};
 use domain::schedule::{Schedule, Target};
 use filesystem::git::local::provisioning::LocalDirectorySource;
 use metadata::directory::service::directory::{Directory, DirectoryDependencies};
+use model::agent_wait::{Observed, WaitObserver};
 use model::bot::Store;
 use model::peer::Peers;
 use model::workspace::worktrees::WorktreeProvisioning;
@@ -36,6 +37,26 @@ use crate::connection::rpc;
 
 /// Hidden Agent identity the simulated Bot conversation was opened with.
 pub(super) const BOT_SESSION: &str = "bot-hidden-session";
+
+/// Every read the API reported to the notices component: waiter, target and what it saw.
+#[derive(Debug, Default)]
+pub(super) struct Reads(Mutex<Vec<(String, String, Observed)>>);
+
+impl Reads {
+    /// The reads reported so far, oldest first.
+    pub(super) fn taken(&self) -> Vec<(String, String, Observed)> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+impl WaitObserver for Reads {
+    fn observed(&self, waiter: &str, target: &str, seen: Observed) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((waiter.to_owned(), target.to_owned(), seen));
+    }
+}
 
 /// Schedules never run in these tests, and Bot conversations only once a test lets them.
 #[derive(Debug)]
@@ -228,6 +249,8 @@ pub(super) struct Scoped {
     pub(super) bots: Bots,
     /// The Bot service's native sessions.
     pub(super) turns: Arc<Turns>,
+    /// What the API reported that waiting Agents read.
+    pub(super) reads: Arc<Reads>,
     /// Mark fixture terminal processes naturally exited without closing their retained screens.
     pub(super) terminal_exited: Arc<AtomicBool>,
     store: Arc<FileStore>,
@@ -469,6 +492,7 @@ impl Scoped {
         )
         .unwrap();
         let terminal_exited = Arc::new(AtomicBool::new(false));
+        let reads = Arc::new(Reads::default());
         let terminals = Terminals::new(
             Box::new(registries.workspaces.clone()),
             Box::new(registries.projects.clone()),
@@ -488,6 +512,7 @@ impl Scoped {
                 provider: Some(provider(&base, &registries)),
                 schedule: Some(schedules),
                 terminal: Some(terminals),
+                wait_observer: Some(reads.clone()),
                 ..Services::default()
             },
         )
@@ -502,6 +527,7 @@ impl Scoped {
             scopes,
             bots,
             turns,
+            reads,
             terminal_exited,
             store,
             workspace,

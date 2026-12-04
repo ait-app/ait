@@ -27,12 +27,28 @@ const RESERVED_LABEL_PREFIXES: [&str; 3] = [
 /// Most Agents or terminals one guest request may name.
 const MAX_IDS: usize = 64;
 
+/// Request fields that register the calling Agent as a waiter; only the daemon sets them.
+const WAITER_FIELDS: [&str; 2] = ["notifyCaller", "waiterAgentId"];
+
+/// Whether `params` would register a waiter or write an Agent's waiter list. The list decides
+/// which Agents get woken, so only the daemon writes it and a guest request touching it is
+/// refused.
+pub(super) fn touches_waiters(params: &Value) -> bool {
+    WAITER_FIELDS.iter().any(|key| params.get(*key).is_some())
+        || params["labels"]
+            .get(domain::agent_runtime::labels::WAITERS)
+            .is_some()
+}
+
 pub(super) async fn confine(
     session: &Session,
     state: &Shared,
     rule: Rule,
     params: &mut Value,
 ) -> Result<(), ErrorCode> {
+    if touches_waiters(params) {
+        return Err(ErrorCode::Forbidden);
+    }
     match rule {
         Rule::AgentCreate => create(session, state, params).await,
         Rule::Agent(key) => scoped(session, state, params, key).await,
@@ -232,6 +248,9 @@ pub(super) async fn create(
     state: &Shared,
     params: &mut Value,
 ) -> Result<(), ErrorCode> {
+    if touches_waiters(params) {
+        return Err(ErrorCode::Forbidden);
+    }
     let request = object(params)?;
     if !matches!(&session.reach, Reach::Node) && present(request.get("modelPreset")) {
         return Err(ErrorCode::Forbidden);

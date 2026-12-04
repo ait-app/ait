@@ -349,3 +349,74 @@ fn listed_models_carry_the_pair_that_selects_them() {
     queries::pair_models(&mut failed);
     assert_eq!(failed, json!({"error":"discovery failed","models":null}));
 }
+
+#[test]
+fn a_waiter_read_reports_terminal_or_the_permission_it_saw() {
+    let at = "2026-11-12T08:05:00.000Z";
+    let snapshot = json!({"id":"agent-1","updatedAt":"2026-11-12T08:00:00.000Z",
+        "attentionTimestamp":at});
+    let terminal = Some(("agent-1".to_owned(), Observed::Terminal));
+    assert_eq!(
+        observation("agent_get", &json!({"status":"idle","snapshot":snapshot})),
+        terminal
+    );
+    assert_eq!(
+        observation(
+            "agent_activity_read",
+            &json!({"agentId":"agent-1","status":"error","updatedAt":at})
+        ),
+        terminal
+    );
+    // The permission is reported with the attention timestamp exactly as the read returned it.
+    assert_eq!(
+        observation(
+            "agent_wait",
+            &json!({"status":"permission","final":snapshot})
+        ),
+        Some((
+            "agent-1".to_owned(),
+            Observed::Permission { at: at.to_owned() }
+        ))
+    );
+    assert_eq!(
+        observation(
+            "agent_activity_read",
+            &json!({"agentId":"agent-1","status":"permission","updatedAt":at,
+                "attentionTimestamp":at})
+        ),
+        Some((
+            "agent-1".to_owned(),
+            Observed::Permission { at: at.to_owned() }
+        ))
+    );
+    let mut unmarked = snapshot.clone();
+    unmarked["attentionTimestamp"] = Value::Null;
+    for (tool, result) in [
+        (
+            "agent_get",
+            json!({"status":"permission","snapshot":unmarked}),
+        ),
+        ("agent_wait", json!({"status":"waiting","final":snapshot})),
+        ("agent_get", json!({"status":"running","snapshot":snapshot})),
+        ("agent_list", json!({"status":"idle","snapshot":snapshot})),
+    ] {
+        assert_eq!(observation(tool, &result), None, "{tool} {result}");
+    }
+}
+
+#[test]
+fn agent_wait_keeps_its_bound_and_names_only_a_registrable_caller() {
+    // A refused registration blocks like any other wait, so the default bound stays.
+    assert_eq!(
+        wait_arguments(json!({"agentId":"target"}), None),
+        json!({"agentId":"target","timeoutMs":30_000})
+    );
+    assert_eq!(
+        wait_arguments(json!({"agentId":"target"}), Some("caller")),
+        json!({"agentId":"target","timeoutMs":30_000,"waiterAgentId":"caller"})
+    );
+    assert_eq!(
+        wait_arguments(json!({"agentId":"target","timeoutMs":5}), Some("caller")),
+        json!({"agentId":"target","timeoutMs":5,"waiterAgentId":"caller"})
+    );
+}

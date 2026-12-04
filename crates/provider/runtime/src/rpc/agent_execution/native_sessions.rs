@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use domain::agent_runtime::{
-    AgentPersistenceHandle, AgentRuntimeStatus, PersistedAgentRuntimeRecord,
+    AgentPersistenceHandle, AgentRuntimeStatus, PersistedAgentRuntimeRecord, labels,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -61,7 +61,8 @@ impl ExecutionState {
     }
 
     pub(super) async fn import(&mut self, params: Value) -> Result<Value, ErrorCode> {
-        let request: ImportRequest = decode(params)?;
+        let mut request: ImportRequest = decode(params)?;
+        labels::migrate(&mut request.labels);
         let handle = import_handle(&request)?;
         let cwd = canonical(&request.cwd)?;
         let lookup = self.manager.cwd_lookup(&handle.provider);

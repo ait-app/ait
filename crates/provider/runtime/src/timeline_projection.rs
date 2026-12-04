@@ -118,27 +118,28 @@ pub(crate) fn ait_input(item: &Value) -> Option<Value> {
     Some(Value::Object(projected))
 }
 
-/// Origin kinds of inputs to Bot ticket workers (ADR-287), which clients older than that stage
-/// reject: their closed origin schema fails the whole page or message that carries one.
-const TICKET_ORIGINS: [&str; 2] = ["ticket_pull", "ticket_answer"];
+/// Origin kinds added with or after the inputs to Bot ticket workers (ADR-287): the ticket ones and
+/// `agent_notice`. Clients older than that stage reject them: their closed origin schema fails the
+/// whole page or message that carries one.
+const NEWER_ORIGINS: [&str; 3] = ["ticket_pull", "ticket_answer", "agent_notice"];
 
-/// Remove the origin of every `user_message` in `value` that a Bot ticket wrote, at any depth,
-/// for a client that did not negotiate those origins; the item then shows as a plain message.
-pub(crate) fn hide_ticket_origins(value: &mut Value) {
+/// Remove the origin of every `user_message` in `value` whose kind is one of [`NEWER_ORIGINS`], at
+/// any depth, for a client that did not negotiate them; the item then shows as a plain message.
+pub(crate) fn hide_newer_origins(value: &mut Value) {
     match value {
         Value::Object(fields) => {
-            let ticket = fields.get("type").and_then(Value::as_str) == Some("user_message")
+            let newer = fields.get("type").and_then(Value::as_str) == Some("user_message")
                 && fields
                     .get("origin")
                     .and_then(|origin| origin.get("kind"))
                     .and_then(Value::as_str)
-                    .is_some_and(|kind| TICKET_ORIGINS.contains(&kind));
-            if ticket {
+                    .is_some_and(|kind| NEWER_ORIGINS.contains(&kind));
+            if newer {
                 fields.remove("origin");
             }
-            fields.values_mut().for_each(hide_ticket_origins);
+            fields.values_mut().for_each(hide_newer_origins);
         }
-        Value::Array(values) => values.iter_mut().for_each(hide_ticket_origins),
+        Value::Array(values) => values.iter_mut().for_each(hide_newer_origins),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
 }

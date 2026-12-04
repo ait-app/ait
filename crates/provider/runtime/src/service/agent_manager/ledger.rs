@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use domain::agent_runtime::{
-    PersistedAgentRuntimeRecord, StoredAgentConfig, StoredAgentRuntimeInfo,
+    PersistedAgentRuntimeRecord, StoredAgentConfig, StoredAgentRuntimeInfo, labels,
 };
 
 use super::usage::Activity;
@@ -16,9 +16,6 @@ use crate::ports::usage_ledger::{
 use crate::support::time::now_unix_ms;
 use provider_core::ports::agent_session::AgentTurnEvent;
 use provider_core::ports::usage_ledger::RequestUsage;
-
-/// Label that a schedule puts on every Agent it creates.
-const SCHEDULE_LABEL: &str = "paseo.schedule-id";
 
 impl super::AgentManager {
     /// Summarize this host's ledger for `query`.
@@ -214,7 +211,7 @@ fn call_begin(
 pub(super) fn source(record: &PersistedAgentRuntimeRecord) -> CallSource {
     if record.internal && record.owner.is_some() {
         CallSource::Bot
-    } else if record.labels.contains_key(SCHEDULE_LABEL) {
+    } else if record.labels.contains_key(labels::SCHEDULE_ID) {
         CallSource::Schedule
     } else {
         CallSource::User

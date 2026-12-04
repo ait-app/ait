@@ -402,6 +402,8 @@ export type UserMessageOrigin =
   | { kind: "bot_wake" }
   | { kind: "ticket_pull"; ticketId: string; pull: number }
   | { kind: "ticket_answer"; ticketId: string }
+  /** Status changes of agents this agent waits on (ADR-338). */
+  | { kind: "agent_notice" }
   /** An origin kind a newer daemon wrote that this client does not know. */
   | { kind: "other"; other: string };
 

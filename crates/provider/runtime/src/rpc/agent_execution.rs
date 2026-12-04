@@ -16,19 +16,20 @@ mod worktrees;
 #[cfg(test)]
 mod tests;
 
-use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 use domain::creation::protocol::Phase;
 use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::protocol::agent_execution::{
-    CreateRequest, ResumeRequest, SESSION_CONFIG_FIELDS, SendRequest,
+    ActiveTurnBehavior, CreateRequest, ResumeRequest, SESSION_CONFIG_FIELDS, SendRequest,
 };
 use crate::protocol::agent_lifecycle::AgentIdRequest;
 use crate::rpc::ErrorCode;
 use crate::service::agent_execution::operation::Operation;
+use crate::service::agent_execution::waiters::Delivery;
 use crate::service::agent_manager::ownership::RUNTIME_OVERLAY_FIELDS;
 use crate::service::agent_manager::{AgentManager, AgentManagerError, AgentRegistration};
 use crate::service::agent_runtime::{AgentRuntimeDirectory, PARENT_AGENT_ID_LABEL};
@@ -489,9 +490,19 @@ impl ExecutionState {
             {
                 return Err(ErrorCode::AgentNotFound);
             }
-            return Ok(
-                json!({"agentId":admission.snapshot.agent_id,"agent":admission.snapshot.agent,"error":admission.snapshot.error,"creation":admission.snapshot}),
-            );
+            let mut replayed = json!({"agentId":admission.snapshot.agent_id,"agent":admission.snapshot.agent,"error":admission.snapshot.error,"creation":admission.snapshot});
+            // A replay reports the caller's registration as it is now, which is `false` once
+            // the daemon has delivered the notice and released it.
+            if request.notify_caller.is_some() {
+                replayed["notifies"] = json!(match (
+                    &admission.snapshot.agent_id,
+                    &request.caller_agent_id
+                ) {
+                    (Some(id), Some(caller)) => self.is_waiting(id, caller)?,
+                    _ => false,
+                });
+            }
+            return Ok(replayed);
         }
         if let Some(id) = &admission.snapshot.agent_id
             && self
@@ -679,6 +690,7 @@ impl ExecutionState {
         let (workspace_id, created_worktree) = placement;
         let creations = self.manager.creations();
         let has_preset = model_preset.is_some();
+        let notifies = request.notify_caller;
         self.manager.place_workspace(&workspace_id)?;
         let created = self
             .manager
@@ -745,8 +757,29 @@ impl ExecutionState {
         if request.auto_archive {
             self.arm_auto_archive(&id, &workspace_id, created_worktree)?;
         }
-        self.finish_creation_checked(&id, admission, prompt, has_preset)
-            .await
+        let result = self
+            .finish_creation_checked(&id, admission, prompt, has_preset)
+            .await;
+        match notifies {
+            Some(notifies) => result.map(|value| self.creation_notifies(value, notifies)),
+            None => result,
+        }
+    }
+
+    /// Add `notifies` to a creation result, or to the pending creation that answers later.
+    fn creation_notifies(&mut self, mut value: Value, notifies: bool) -> Value {
+        if let Some(id) = value["_aitPendingCreation"].as_str() {
+            if let Some(pending) = self
+                .pending_creations
+                .iter_mut()
+                .find(|pending| pending.id == id)
+            {
+                pending.notifies = Some(notifies);
+            }
+        } else {
+            value["notifies"] = json!(notifies);
+        }
+        value
     }
 
     pub(crate) async fn finish_creation_checked(
@@ -857,17 +890,45 @@ impl ExecutionState {
                 "images",
                 "attachments",
                 "outputSchema",
+                "waiterAgentId",
             ],
         )?;
-        let request: SendRequest = decode(params)?;
+        let mut request: SendRequest = decode(params)?;
         let id = self.resolve(&request.agent_id)?;
         self.active_workspace(&id)?;
         let behavior = request.active_turn_behavior.unwrap_or_default();
+        let waiter = request.waiter_agent_id.take();
+        // Register before admission, so the turn this input starts can never end unobserved.
+        // A registration that an earlier call made survives this input's rejection.
+        let registration = waiter
+            .as_deref()
+            .map(|waiter| self.register_waiter(&id, waiter))
+            .transpose()?;
         let prompt = request.into_prompt();
         let result = self.manager.deliver(&id, &prompt, behavior).await;
-        Ok(
-            json!({"agentId":id,"accepted":result.is_ok(),"error":result.err().map(model::ErrorCode::message)}),
-        )
+        let accepted = result.is_ok();
+        // Machine-readable for the daemon's notice delivery, which retries a busy waiter
+        // without counting the attempt; other behaviours keep the accepted-false result.
+        let busy = matches!(behavior, ActiveTurnBehavior::Idle)
+            && result == Err(model::ErrorCode::CatalogBusy);
+        let mut response = json!({"agentId":id,"accepted":accepted,"error":result.err().map(model::ErrorCode::message)});
+        if let (Some(waiter), Some(registration)) = (&waiter, registration) {
+            let delivery = if !accepted {
+                Delivery::Refused
+            } else if self.manager.active_turn(&id).is_some()
+                || self.manager.has_pending_input(&id)?
+            {
+                Delivery::Turn
+            } else {
+                Delivery::Settled
+            };
+            response["notifies"] =
+                json!(self.confirm_waiter(&id, waiter, registration, delivery)?);
+        }
+        if busy {
+            return Err(ErrorCode::CatalogBusy);
+        }
+        Ok(response)
     }
 
     pub(crate) fn workspace(&self, selected: Option<&str>, cwd: &str) -> Result<String, ErrorCode> {
@@ -1092,6 +1153,7 @@ fn parse_creation(
             "modelPreset",
             "workspaceId",
             "callerAgentId",
+            "notifyCaller",
             "autoArchive",
             "env",
             "worktree",
@@ -1119,6 +1181,7 @@ fn parse_creation(
         }
     }
     let mut request: CreateRequest = decode(params)?;
+    labels::migrate(&mut request.labels);
     worktrees::intent(&request)?;
     // Worktree setup still reads the initial text; the remaining input moves into the prompt.
     let prompt = (request.initial_prompt.is_some()
@@ -1133,6 +1196,10 @@ fn parse_creation(
     });
     if let Some(prompt) = &prompt {
         prompt.validate().map_err(|_| ErrorCode::InvalidMessage)?;
+    }
+    if prompt.is_none() && request.notify_caller.is_some() {
+        // Without initial input no turn starts, so there is nothing to wait for.
+        request.notify_caller = Some(false);
     }
     if request
         .config
