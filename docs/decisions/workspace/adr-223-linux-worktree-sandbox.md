@@ -15,7 +15,7 @@ paths:
 # ADR-223：Linux 沙箱化 Worktree
 
 - 关系：扩展 [ADR-215](adr-215-sandboxed-worktree-isolation.md)，复用 Workspace 记录、写入策略及 Provider 启动接口。
-- 后续修订：[ADR-339](adr-339-read-only-workspace-isolation.md) 增加只读 Workspace；重新开放的目录树之后，
+- 后续修订：[ADR-340](adr-340-read-only-workspace-isolation.md) 增加只读 Workspace；重新开放的目录树之后，
   受保护条目的祖先会再绑定一次。
 - OMP 修订：[ADR-248](../providers/adr-248-omp-paseo-native-rpc.md) 第 11 条把 `extensions`、`tools`、
   `natives`、`python-env`、`profiles` 加入初始化为空目录的条目，`.yml` 与其他 YAML 一样初始化为 `{}`，

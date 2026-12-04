@@ -3,7 +3,7 @@
 //! The OS sandbox confines what the Agent's own process tree writes. Tools that run commands
 //! outside it, or that steer work placed in another Workspace, would undo that, so they are
 //! refused. Like every caller rule, this is best effort: `X-Ait-Agent-Id` is not a permission
-//! boundary (ADR-339).
+//! boundary (ADR-340).
 
 use serde_json::{Value, json};
 

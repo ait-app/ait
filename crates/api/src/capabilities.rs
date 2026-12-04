@@ -58,7 +58,7 @@ pub(super) fn features(services: &Services) -> Vec<String> {
     }
     if services.metadata.is_some() {
         features.push("workspace-setup-events-v1".to_owned());
-        // macOS and Linux can confine Agent writes (ADR-215, ADR-339); other hosts reject
+        // macOS and Linux can confine Agent writes (ADR-215, ADR-340); other hosts reject
         // sandboxed and read-only creation.
         if cfg!(any(target_os = "macos", target_os = "linux")) {
             features.push("workspace-sandbox-v1".to_owned());

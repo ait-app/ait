@@ -1,5 +1,5 @@
 //! Callers placed in a read-only Workspace keep to tools that cannot change this Host
-//! (ADR-339).
+//! (ADR-340).
 
 use domain::ConversationId;
 

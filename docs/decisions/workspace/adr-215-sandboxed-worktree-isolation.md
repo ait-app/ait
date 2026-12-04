@@ -28,7 +28,7 @@ paths:
 - 修订说明（2026-11-29）：公共 Git 目录的 `config.worktree`、`worktrees` 与 `modules` 也只读，
   自身私有 Git 目录在 `worktrees` 中重新开放；Pi 另外保护 `bin`、`extensions`、`mcp.json`、`models.json`、
   `trust.json`。现状见 [Workspace 规格](../../architecture/workspace.md)与 `crates/provider/native/src/sandbox.rs`。
-- 后续修订：[ADR-339](adr-339-read-only-workspace-isolation.md) 增加只读级别 `read_only`（用于已有目录，
+- 后续修订：[ADR-340](adr-340-read-only-workspace-isolation.md) 增加只读级别 `read_only`（用于已有目录，
   记录与描述符中写作 `readOnly: true`）和 MCP `isolation: "readonly"`，`WriteConfinement` 改为携带级别与
   Workspace 根，跨主机调用的拒绝范围扩展到只读 Workspace；下文“只有一个取值”的表述以该 ADR 为准。
 - 关系：在 [ADR-060](adr-060-workspace-create-worktree.md) 的 Paseo 自有 worktree 之上增加隔离级别；
