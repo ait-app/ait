@@ -37,6 +37,7 @@ paths:
 
 后续修订：[ADR-306](adr-306-shared-bot-context-and-chat-reception.md)。
 后续修订：[ADR-307](adr-307-bot-restart-recovery-and-delivery-drain.md) 使启动后已换代的来源仍能接收唤醒，并在关闭时有限排空回执。
+后续修订：[ADR-338](../daemon/adr-338-agent-wait-notifications.md) 把 `paseo.schedule-run`、`paseo.schedule-run-ended` 与 `paseo.schedule-id` 改名为 `ait.schedule-run`、`ait.schedule-run-ended` 与 `ait.schedule-id`，第 13 节的规则不变。
 
 ## 背景
 

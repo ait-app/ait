@@ -192,6 +192,10 @@ Completion 把匿名 artifact 交给 API/Files 既有一次性下载管线，不
 Provider 拥有摘要生成、主机级技能安装与原生会话 MCP 注入。daemon 注入配置、资源和端点；
 API 的 `/mcp/agents` 适配到已有 Rust RPC，不另建业务服务或存储。工具名为 `<域>[_<子对象>]_<动作>`，旧名字作为别名继续接受
 （[ADR-295](../decisions/daemon/adr-295-mcp-tool-naming-and-aliases.md)）。
+经 MCP 创建、提示或等待另一个 Agent 的本机 Agent 登记在目标的 `ait.agent.waiters` 标签上；目标结束、失败、被停止、被归档或等待审批时，
+daemon 的通知组件（`bins/daemon/src/host/agent_notices`）在等待者空闲时送入一条 `agent_notice` 输入，不打断进行中的一轮。
+`crates/api` 经 `model::agent_wait::WaitObserver` 端口报告调用者已读到的结果，依赖方向不变。见
+[Provider 规格](provider.md#等待者与通知)与 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
 
 账号用量的上游限流由 adapter 投影安全错误和重试时间，`provider` 按已验证账号在内存中遵守
 等待期限，手动强刷也不能提前轮询；同账号成功快照继续保留

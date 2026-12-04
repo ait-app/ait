@@ -631,3 +631,53 @@ async fn failed_history_admission_preserves_diagnostics_and_never_replays_uncert
         1
     );
 }
+
+/// The daemon's notice delivery defers a busy waiter, without counting an attempt, on exactly
+/// `Err(CatalogBusy)` (ADR-338 §6); a refusal leaves no input receipt behind.
+#[tokio::test]
+async fn idle_input_to_a_running_agent_is_refused_as_busy_without_a_receipt() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let created = create(&execution, &fixture).await;
+    let id = created["agentId"].as_str().unwrap();
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":id,"text":"hang"}),
+        )
+        .await
+        .unwrap();
+    let notice = json!({"agentId":id,"text":"notice","messageId":"notice-1",
+        "activeTurnBehavior":"idle"});
+
+    let refused = execution
+        .execute("agent.message.send.request", notice.clone())
+        .await;
+    let repeated = execution
+        .execute("agent.message.send.request", notice)
+        .await;
+
+    assert_eq!(refused, Err(ErrorCode::CatalogBusy));
+    assert_eq!(repeated, Err(ErrorCode::CatalogBusy));
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":id,"text":"final answer","activeTurnBehavior":"steer"}),
+        )
+        .await
+        .unwrap();
+    execution
+        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    let admitted = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":id,"text":"notice","messageId":"notice-2",
+                "activeTurnBehavior":"idle"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(admitted["accepted"], true, "{admitted}");
+    execution.shutdown().await.unwrap();
+}

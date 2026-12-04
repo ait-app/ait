@@ -17,6 +17,7 @@ mod export;
 mod lane;
 mod routing;
 pub(crate) mod voice;
+pub(crate) mod waiters;
 pub(crate) mod waits;
 
 use domain::agent_runtime::registry::AgentRuntimeRegistry;

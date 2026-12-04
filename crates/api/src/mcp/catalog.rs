@@ -96,8 +96,11 @@ impl Tool {
                  provider_usage_get for the target provider and exact model; unknown health \
                  is not healthy, and do not automatically switch models. workspaceId defaults to your \
                  allowed workspace. Omit cwd; Ait resolves the directory. Omit settings.modeId \
-                 to use the configured Bot mode. Returns after initial prompt admission. Reuse \
-                 idempotencyKey on retries."
+                 to use the configured Bot mode. Returns after initial prompt admission. When \
+                 the result has notifies true, an agent_notice input tells you when the agent \
+                 finishes, fails, is stopped or waits for approval: do not poll, do not call \
+                 agent_wait and do not predict the result; continue other work or end your \
+                 turn. Reuse idempotencyKey on retries."
             }
             (true, "terminal_create") => {
                 "Create a managed PTY in an allowed workspace. workspaceId defaults to your \

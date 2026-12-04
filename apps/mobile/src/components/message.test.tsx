@@ -470,6 +470,7 @@ describe("UserMessage", () => {
     [{ kind: "bot_instructions" } as const, "Sent by Ait"],
     [{ kind: "ticket_pull", ticketId: "ticket-1", pull: 42 } as const, "Pull request #42 · Ait"],
     [{ kind: "ticket_answer", ticketId: "ticket-1" } as const, "Answer to your question · Ait"],
+    [{ kind: "agent_notice" } as const, "Agent notice · Ait"],
   ])("names the Ait component that wrote the input: %o", (origin, label) => {
     render(<UserMessage message="generated" origin={origin} timestamp={TIMESTAMP} />);
     expect(screen.getByTestId("user-message-origin").textContent).toBe(label);

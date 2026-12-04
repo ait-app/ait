@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 
 use bot::recall::Sight;
+use domain::agent_runtime::labels::{LEGACY_PARENT_AGENT_ID, PARENT_AGENT_ID};
 use model::ErrorCode;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::Shared;
 use crate::connection::rpc;
@@ -164,13 +165,18 @@ const DETAIL: [&str; 9] = [
     "lastUserMessageAt",
 ];
 
-/// Return `fields` of Agent snapshot `agent`, absent ones as null.
+/// Return `fields` of Agent snapshot `agent`, absent ones as null, without the legacy parent
+/// label the snapshot mirrors for clients.
 fn project<'a>(agent: &Value, fields: impl Iterator<Item = &'a str>) -> Value {
-    Value::Object(
-        fields
-            .map(|field| (field.to_owned(), agent[field].clone()))
-            .collect(),
-    )
+    let mut view: Map<String, Value> = fields
+        .map(|field| (field.to_owned(), agent[field].clone()))
+        .collect();
+    if let Some(labels) = view.get_mut("labels").and_then(Value::as_object_mut)
+        && labels.contains_key(PARENT_AGENT_ID)
+    {
+        labels.remove(LEGACY_PARENT_AGENT_ID);
+    }
+    Value::Object(view)
 }
 
 /// Return the compact directory entry of Agent snapshot `agent`, without its option catalogs,
@@ -279,7 +285,8 @@ pub(super) async fn profiles(state: &Shared) -> Result<Value, ErrorCode> {
 }
 
 /// Read the Agent's bounded recent timeline selected by `arguments` in `state`, with the
-/// Agent's status and last change read just before it.
+/// Agent's status, last change and attention timestamp read just before it; a waiting Agent's
+/// read of a permission request is matched to its notice by that timestamp.
 /// # Errors
 /// Returns missing Agent, invalid page or native history failures.
 pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, ErrorCode> {
@@ -298,8 +305,8 @@ pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, 
         .join("\n");
     Ok(
         json!({"agentId":agent["id"],"status":agent["status"],"updatedAt":agent["updatedAt"],
-        "updateCount":items.len(),"currentModeId":agent["currentModeId"],"content":content,
-        "items":items}),
+        "attentionTimestamp":agent["attentionTimestamp"],"updateCount":items.len(),
+        "currentModeId":agent["currentModeId"],"content":content,"items":items}),
     )
 }
 

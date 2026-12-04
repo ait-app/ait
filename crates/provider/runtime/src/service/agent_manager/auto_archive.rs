@@ -92,6 +92,9 @@ impl AgentManager {
             {
                 self.auto_archives.states.remove(&id);
                 self.auto_archives.worktrees.remove(&id);
+                if let Some(owner) = &self.owner {
+                    owner.disarm_auto_archive(&id);
+                }
             }
         }
         let ready: Vec<_> = self

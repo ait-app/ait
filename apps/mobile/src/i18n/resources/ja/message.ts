@@ -6,6 +6,7 @@ export const message = {
     botInstructions: "Ait から送信",
     ticketPull: "プルリクエスト #{{pull}} · Ait",
     ticketAnswer: "あなたの質問への回答 · Ait",
+    agentNotice: "Agent の通知 · Ait",
   },
   diagram: {
     diagram: "図",

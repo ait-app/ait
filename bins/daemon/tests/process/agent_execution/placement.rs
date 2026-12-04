@@ -45,7 +45,7 @@ async fn websocket_agent_creation_resolves_fresh_explicit_and_caller_workspaces(
             }
         );
         assert_eq!(
-            &child["result"]["agent"]["labels"]["paseo.parent-agent-id"],
+            &child["result"]["agent"]["labels"]["ait.agent.parent-id"],
             parent
         );
     }

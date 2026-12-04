@@ -251,7 +251,7 @@ fn ait_inputs_display_their_message_text_and_origin() {
 }
 
 #[test]
-fn ticket_origins_are_hidden_from_clients_that_do_not_know_them() {
+fn newer_origins_are_hidden_from_clients_that_do_not_know_them() {
     let mut page = json!({"entries":[
         {"item":{"type":"user_message","text":"Review","origin":{"kind":"ticket_pull",
             "ticketId":"t","pull":12}}},
@@ -259,10 +259,11 @@ fn ticket_origins_are_hidden_from_clients_that_do_not_know_them() {
             "ticketId":"t"}}},
         {"item":{"type":"user_message","text":"Nightly","origin":{"kind":"schedule",
             "scheduleId":"s","runId":"r"}}},
-        {"item":{"type":"assistant_message","text":"Done"}}
+        {"item":{"type":"assistant_message","text":"Done"}},
+        {"item":{"type":"user_message","text":"Finished","origin":{"kind":"agent_notice"}}}
     ]});
 
-    hide_ticket_origins(&mut page);
+    hide_newer_origins(&mut page);
 
     let origins: Vec<_> = page["entries"]
         .as_array()
@@ -276,6 +277,7 @@ fn ticket_origins_are_hidden_from_clients_that_do_not_know_them() {
             None,
             None,
             Some(json!({"kind":"schedule","scheduleId":"s","runId":"r"})),
+            None,
             None
         ]
     );

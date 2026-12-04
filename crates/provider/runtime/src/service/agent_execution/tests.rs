@@ -13,6 +13,7 @@ mod reasoning;
 mod resume;
 mod side_questions;
 mod usage;
+mod waiters;
 mod waits;
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
 use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;

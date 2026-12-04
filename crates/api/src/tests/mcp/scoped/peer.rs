@@ -10,9 +10,9 @@ use crate::connection::bridge::InProcess;
 use crate::mcp::peer::{PARENT_AGENT_LABEL, PARENT_SERVER_LABEL, serve};
 
 /// The local parent label a remote parent must never be recorded under.
-const LOCAL_PARENT_LABEL: &str = "paseo.parent-agent-id";
+const LOCAL_PARENT_LABEL: &str = "ait.agent.parent-id";
 
-fn caller_host() -> Identity {
+pub(super) fn caller_host() -> Identity {
     Identity {
         host_id: Uuid::new_v4(),
         server_id: Uuid::new_v4(),
@@ -20,7 +20,7 @@ fn caller_host() -> Identity {
     }
 }
 
-fn request(tool: &str, arguments: Value, caller: Option<&str>) -> Request {
+pub(super) fn request(tool: &str, arguments: Value, caller: Option<&str>) -> Request {
     Request {
         tool: tool.to_owned(),
         arguments,
@@ -76,11 +76,15 @@ impl Scoped {
             .await;
     }
 
-    async fn accept_peers(&self) {
+    pub(super) async fn accept_peers(&self) {
         self.configure(json!({"acceptPeers":true})).await;
     }
 
-    async fn peer(&self, from: &Identity, request: Request) -> Result<Value, PeerRefusal> {
+    pub(super) async fn peer(
+        &self,
+        from: &Identity,
+        request: Request,
+    ) -> Result<Value, PeerRefusal> {
         serve(&self.fixture.api.shared, from, request).await
     }
 
@@ -92,7 +96,7 @@ impl Scoped {
             .len()
     }
 
-    async fn agent_labels(&self, agent: &str) -> Value {
+    pub(super) async fn agent_labels(&self, agent: &str) -> Value {
         self.rpc("agent.get.request", json!({"agentId":agent}))
             .await["agent"]["labels"]
             .clone()

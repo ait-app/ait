@@ -21,7 +21,7 @@ pub struct Connection {
     directories: BTreeMap<String, model::polling::Subscription>,
     subscriptions: BTreeMap<String, Subscription>,
     plugin: Option<String>,
-    /// Whether the client knows the origins of Bot ticket inputs (ADR-287).
+    /// Whether the client knows the origins of Bot ticket inputs (ADR-287) and later ones.
     ticket_origins: bool,
 }
 
@@ -47,7 +47,7 @@ impl Connection {
     }
 
     /// Whether the client negotiated the capability that came with the origins of Bot ticket
-    /// inputs (ADR-287); timeline pages for a client that did not omit those origins.
+    /// inputs (ADR-287); timeline pages for a client that did not omit those and later origins.
     #[must_use]
     pub const fn with_ticket_origins(mut self, known: bool) -> Self {
         self.ticket_origins = known;

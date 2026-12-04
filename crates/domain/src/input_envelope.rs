@@ -55,6 +55,8 @@ pub enum Origin {
         /// Ticket the question was asked on.
         ticket_id: String,
     },
+    /// Status changes of agents the recipient is waiting on.
+    AgentNotice,
 }
 
 /// An Ait-generated input split into its origin and the text a person reads as the message.
@@ -127,6 +129,18 @@ pub fn ticket_answer(ticket_id: &str, text: &str) -> String {
     )
 }
 
+/// Fences `text` about status changes of agents the recipient is waiting on.
+///
+/// Every `</` and `<ait-` in `text`, which quotes untrusted agent output, is escaped so it can
+/// neither close the fence nor open another.
+#[must_use]
+pub fn agent_notice(text: &str) -> String {
+    format!(
+        "{OPEN} kind=\"agent_notice\">\n{}\n{CLOSE}",
+        escape_body(text)
+    )
+}
+
 /// Prefixes Bot `instructions` to the user's `text`.
 ///
 /// `instructions` are composed by Ait and must already escape every `</` in untrusted parts, so
@@ -171,6 +185,7 @@ fn parse_current(rest: &str) -> Option<Envelope<'_>> {
         "ticket_answer" => Origin::TicketAnswer {
             ticket_id: unescape_attribute(attribute(attributes, "ticket-id")?),
         },
+        "agent_notice" => Origin::AgentNotice,
         "bot_instructions" => {
             return Some(Envelope {
                 origin: Origin::BotInstructions,

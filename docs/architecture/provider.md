@@ -285,6 +285,31 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   [ADR-311](../decisions/providers/adr-311-antigravity-worktree-sandbox.md)）。共享的 slash 命令发现路径
   不传入写入限制（[ADR-219](../decisions/providers/adr-219-pi-slash-command-discovery.md)）。
 
+## 等待者与通知
+
+- 登记处是目标 Agent 的 `ait.agent.waiters`（JSON 数组，完整 Agent id，去重，至多 16 项，空时删除），随记录持久化；
+  创建时写在创建标签里，之后的登记与移除各是一次注册表 `update`。`agent.create.request` 的 `notifyCaller`（需有首条输入）与 `agent.message.send.request`、
+  `agent.finish.wait.request` 的 `waiterAgentId` 由 MCP 层填写；等待只在目标处于一轮中（`running` 或等待审批）时登记。
+  一次登记只覆盖调用者发起或等待的那一轮；`permission` 通知不移除登记。`agent.message.send.request` 准入后，目标有一轮或待处理输入时
+  补回缺失的登记（`notifies: true`），都没有时（带外命令、已结束的重放）移除本次加入的登记（`notifies: false`）。
+- `service/agent_execution/waiters.rs` 判定调用者能否被通知：非内部、未归档、不是目标本身、不是未结束的定时任务运行创建的 Agent、
+  没有设置自动归档（进程内镜像，不落盘）、`agentWaitNotifications` 不为 `false`；目标不是 observed 记录、不带 `ait.schedule-run`
+  （这两类从不产生通知，与 daemon 侧的入队规则保持一致）。不能登记时调用者得到 `notifies: false`，`agent_wait` 照旧有界阻塞。
+- 一轮被取消、没有排队的输入、也没有待处理审批时，运行时发布 `AgentStopped`；`finished`、`error`、`permission` 取自已提交的 attention，
+  归档由 daemon 每秒扫描注册表发现。原生子 Agent 只有审批会通知，发给持有该会话的受管 Agent 的等待者。
+- `activeTurnBehavior: "idle"` 只在 Agent 没有进行中的一轮、独占操作或待处理输入时准入，先排空已到的事件，否则请求以错误码 `CatalogBusy` 失败
+  （其他取值的拒绝仍是 `accepted: false` 的结果）；
+  它从不打断、steer 或排队。空闲检查与输入发出之间开始的原生一轮 daemon 看不到，此时不打断，由适配器处理该输入。
+- daemon 的收件箱只在内存中：每个目标保留最新一条，静默 3 秒或最早一条等待 30 秒时送达，一次至多 8 条，每个等待者至多 64 条，
+  每小时至多 12 轮由通知发起；通知轮次以 `error` 结束后暂停，直到一轮普通轮次结束。送达前按目标当前记录复核；
+  忙时重试不计次，其他失败换新的 `messageId` 重试，5 次后丢弃。启动与事件落后时按带等待者的记录重建，终态通知不因重启丢失，
+  可能重复一次。
+- 本机非 Bot 调用者用 `agent_get`、`agent_activity_read` 或 `agent_wait` 读到目标不在一轮中时，经 `WaitObserver` 撤回终态通知、按 attention 时间戳去掉已读的审批通知。
+  读取引起的撤回（`AgentExecution::release_settled_waiter`）在目标记录为 `Initializing` 或 `Running` 时不做，迟到的读取不撤回新一轮的登记；
+  仍会丢失的只有已准入的输入还在排队、记录仍为空闲时到达的终态读取。
+- 通知的轮次来源为 `Direct`，结束时按 Agent 自身的标签决定是否静音；`agent_notice` 对未协商 ADR-287 能力的连接隐藏来源。
+  决策与降级后果见 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
+
 ## 时间线与历史投影
 
 - 原生会话、认证与历史由原生程序持有；provider 的 Timeline SQLite 包含可重建的展示索引，
@@ -319,7 +344,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   只保存尚未流出的后缀（通常为空），未收到提交行或旧客户端跳过空事件后持有的 cursor 会停在条目末尾之前；Paseo 拒绝这类 cursor。
 - 定位后只投影该序号及之前的源行：边界之后仍在更新的工具生命周期按边界时的状态导出，不再像 Paseo 那样拒绝。
   Codex 的长时命令会在 assistant 评论之后继续输出，拒绝会让同一轮内多数位置无法分叉。
-- Ait 自己写入的输入（定时任务与心跳运行、Bot 指令前缀与唤醒通知）统一为 `<ait-input kind=…>` 信封。
+- Ait 自己写入的输入（定时任务与心跳运行、Bot 指令前缀与唤醒通知、工单的 PR 输入与回答、等待的 Agent 的通知）统一为 `<ait-input kind=…>` 信封。
   runtime 在发布、读取投影与会话标题处调用 `domain::input_envelope`，把信封内的正文与 `origin`
   一并输出；存储行保留发送时的原文，重放与原生历史导入得到同样投影
   （[ADR-276](../decisions/providers/adr-276-ait-input-envelope-and-origin.md)）。

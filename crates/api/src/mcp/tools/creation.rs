@@ -57,13 +57,15 @@ pub(in crate::mcp) async fn workspace_directory(
     }
 }
 
-/// Translate `arguments` into an Agent creation, inheriting `caller` context in `state`.
+/// Translate `arguments` into an Agent creation, inheriting `caller` context in `state` and,
+/// with `notify`, registering `caller` as a waiter on the new Agent.
 /// # Errors
 /// Returns malformed provider/model, missing placement or native creation failures.
 pub(super) async fn agent(
     state: &Shared,
     mut arguments: Value,
     caller: Option<&Value>,
+    notify: bool,
 ) -> Result<Value, ErrorCode> {
     let (provider, model) = provider_model(&arguments["provider"], true)?;
     let provider = provider.to_owned();
@@ -82,6 +84,9 @@ pub(super) async fn agent(
     arguments["config"] = config;
     if let Some(caller) = caller {
         arguments["callerAgentId"] = caller["id"].clone();
+        if notify {
+            arguments["notifyCaller"] = json!(true);
+        }
     }
     let reply = rpc::execute(state, "agent.create.request", arguments).await?;
     Ok(created(reply))
@@ -90,7 +95,8 @@ pub(super) async fn agent(
 /// Return the MCP view of an `agent.create` `reply`: the Agent's `agent_list` entry in place of
 /// its full snapshot, and the creation phase in place of the creation record, which repeats the
 /// snapshot. An idempotent replay has no `status` and no Agent before it is ready, and keeps the
-/// record's `outcomeUnknown` warning that a failed attempt may have left an Agent behind.
+/// record's `outcomeUnknown` warning that a failed attempt may have left an Agent behind. A
+/// creation that tried to register its caller keeps `notifies`.
 fn created(mut reply: Value) -> Value {
     let agent = match &reply["agent"] {
         agent @ Value::Object(_) => queries::entry(agent),
@@ -103,8 +109,10 @@ fn created(mut reply: Value) -> Value {
         "error": reply["error"].take(),
         "phase": phase,
     });
-    if let Some(status) = reply.get_mut("status") {
-        view["status"] = status.take();
+    for field in ["status", "notifies"] {
+        if let Some(value) = reply.get_mut(field) {
+            view[field] = value.take();
+        }
     }
     if let Some(unknown) = reply.pointer_mut("/creation/outcomeUnknown") {
         view["outcomeUnknown"] = unknown.take();

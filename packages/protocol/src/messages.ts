@@ -797,11 +797,13 @@ const KnownUserMessageOriginSchema = z.discriminatedUnion("kind", [
   // Activity on a pull request a Bot ticket follows, and an answer to a worker's question (ADR-287).
   z.object({ kind: z.literal("ticket_pull"), ticketId: z.string(), pull: z.number().int() }),
   z.object({ kind: z.literal("ticket_answer"), ticketId: z.string() }),
+  // A status change of an agent the agent waits on (ADR-338).
+  z.object({ kind: z.literal("agent_notice") }),
 ]);
 
 /** Origin kinds this client knows; a malformed origin of one of them is still rejected. */
 const KNOWN_USER_MESSAGE_ORIGIN_KIND =
-  /^(?!(?:schedule|bot_instructions|bot_wake|ticket_pull|ticket_answer|other)$)/;
+  /^(?!(?:schedule|bot_instructions|bot_wake|ticket_pull|ticket_answer|agent_notice|other)$)/;
 
 // An origin kind a newer daemon added: kept as `other`, so one such row degrades to an unlabelled
 // item instead of failing the timeline page or stream message that carries it.

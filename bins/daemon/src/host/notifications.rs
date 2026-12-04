@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bot::service::Bots;
 use chrono::{DateTime, TimeDelta, Utc};
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
-use domain::agent_runtime::{AgentAttentionReason, PersistedAgentRuntimeRecord};
+use domain::agent_runtime::{AgentAttentionReason, PersistedAgentRuntimeRecord, labels};
 use domain::bot::notification::{Notification, NotificationKind};
 use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL, BOT_TICKET_LABEL};
 use domain::schedule::{Run, RunStatus, Schedule, Target};
@@ -25,12 +25,6 @@ use tokio::sync::broadcast;
 /// Attention older than this is never replayed, so an Agent left waiting for days does not wake
 /// the Bot again after every daemon restart; the Bot's own dedupe covers the window.
 const RESCAN_WINDOW: TimeDelta = TimeDelta::minutes(15);
-/// Label on Agents created by a schedule run; the run result is the notification for the
-/// attention the run raised, including a permission request, which fails the run.
-const SCHEDULE_RUN_LABEL: &str = "paseo.schedule-run";
-/// Label the runner writes on an Agent its schedule run keeps (`archiveOnFinish: false`) when
-/// the run ends: the RFC 3339 end time. Attention raised after it belongs to later turns.
-pub(super) const SCHEDULE_RUN_ENDED_LABEL: &str = "paseo.schedule-run-ended";
 /// Largest schedule output or error copied into a notification; the Bot keeps no more.
 const SUMMARY_BYTES: usize = 1024;
 
@@ -239,16 +233,16 @@ fn agent_notification(
 /// whose run result notifies instead.
 ///
 /// That is all attention of an Agent with the run label until the runner marks the run ended
-/// with [`SCHEDULE_RUN_ENDED_LABEL`]; an Agent the run keeps then notifies again for attention
+/// with [`labels::SCHEDULE_RUN_ENDED`]; an Agent the run keeps then notifies again for attention
 /// raised after that time, in turns the user or the Bot started later. The runner marks the
 /// Agent only after the run's turn ended or was cancelled, so the run's own attention is never
 /// later than the marker, whichever of the two this forwarder reads first. An unreadable
 /// marker counts as absent.
 fn raised_by_schedule_run(record: &PersistedAgentRuntimeRecord, at: DateTime<Utc>) -> bool {
-    record.labels.contains_key(SCHEDULE_RUN_LABEL)
+    record.labels.contains_key(labels::SCHEDULE_RUN)
         && record
             .labels
-            .get(SCHEDULE_RUN_ENDED_LABEL)
+            .get(labels::SCHEDULE_RUN_ENDED)
             .and_then(|ended| DateTime::parse_from_rfc3339(ended).ok())
             .is_none_or(|ended| at <= ended)
 }

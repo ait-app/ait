@@ -10,6 +10,7 @@ const origins: UserMessageOrigin[] = [
   { kind: "bot_instructions" },
   { kind: "ticket_pull", ticketId: "t1", pull: 12 },
   { kind: "ticket_answer", ticketId: "t1" },
+  { kind: "agent_notice" },
 ];
 
 it.each(origins)("preserves the Ait origin through compiled stream validation: %j", (origin) => {

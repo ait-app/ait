@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
+mod agent_notices;
 mod bot;
 mod follow;
 mod hub;
@@ -386,7 +387,6 @@ fn compose_services(
     usage_ledger: Option<&Arc<SqliteUsageLedger>>,
 ) -> anyhow::Result<ComposedServices> {
     let storage = open_directory_registries(config)?;
-    let publication_sources = storage.publication_sources();
     let skills = compose_skills(&config.data_dir)?;
     let server_id = instance.server_id.to_string();
     let providers = compose_providers(&config.data_dir, usage_ledger);
@@ -411,7 +411,7 @@ fn compose_services(
         &storage.agents,
     );
     let (agent_mcp, scopes) = compose_agent_mcp(address, mcp_token, &config_store);
-    let daemon = compose_daemon(config_store, address, &server_id)?;
+    let daemon = compose_daemon(config_store.clone(), address, &server_id)?;
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&storage.workspaces, &storage.projects, &storage.changes);
@@ -442,11 +442,11 @@ fn compose_services(
             provider_presets,
         ),
     )?;
-    let (schedules, bots) = compose_background(
+    let (schedules, bots, wait_observer) = compose_background(
         config,
         &agent_execution,
         (&storage.workspaces, &storage.projects, &storage.agents),
-        (&directory, &worktrees, scopes),
+        (&directory, &worktrees, scopes, &config_store),
     )?;
     let filesystem = compose_filesystem(config, &storage);
     let metadata = metadata::Service::new(metadata::Dependencies {
@@ -479,8 +479,9 @@ fn compose_services(
             browser: Some(Broker::default()),
             voice: Some(voice::compose(agent_execution, &config.data_dir)?),
             terminal: Some(terminals),
+            wait_observer,
         },
-        publication_sources,
+        storage.publication_sources(),
         storage.agents,
     ))
 }
@@ -550,8 +551,16 @@ fn compose_workspace_notepads(
     WorkspaceNotepads::new(Arc::new(store), Box::new(workspaces.clone()))
 }
 
-/// Compose the Bot and schedule services and feed Agent attention, terminal attention and
-/// schedule run results into the Bots' notification inbox.
+/// Background services and the port through which Agent reads report what a waiter has seen;
+/// the port is for the API state.
+type Background = (
+    ::schedule::service::Schedules,
+    ::bot::service::Bots,
+    Option<Arc<dyn model::agent_wait::WaitObserver>>,
+);
+
+/// Compose the Bot and schedule services, feed Agent attention, terminal attention and
+/// schedule run results into the Bots' notification inbox, and notify waiting Agents.
 fn compose_background(
     config: &Config,
     execution: &AgentExecution,
@@ -560,8 +569,13 @@ fn compose_background(
         &FileBackedProjectRegistry,
         &FileBackedAgentRuntimeRegistry,
     ),
-    (directory, worktrees, scopes): (&Directory, &Arc<Mutex<Worktrees>>, Arc<::bot::mcp::Scopes>),
-) -> anyhow::Result<(::schedule::service::Schedules, ::bot::service::Bots)> {
+    (directory, worktrees, scopes, daemon_config): (
+        &Directory,
+        &Arc<Mutex<Worktrees>>,
+        Arc<::bot::mcp::Scopes>,
+        &FileDaemonConfigStore,
+    ),
+) -> anyhow::Result<Background> {
     let bots = bot::compose(
         &config.data_dir,
         workspaces,
@@ -598,7 +612,27 @@ fn compose_background(
         worktrees.clone(),
         (scopes, notifier),
     )?;
-    Ok((schedules, bots))
+    let observer = compose_agent_notices(execution, agents, daemon_config);
+    Ok((schedules, bots, observer))
+}
+
+/// Start turning the status changes of waited-for Agents into notices for their waiters;
+/// `None`, with a warning, outside an async runtime.
+fn compose_agent_notices(
+    execution: &AgentExecution,
+    agents: &FileBackedAgentRuntimeRegistry,
+    config: &FileDaemonConfigStore,
+) -> Option<Arc<dyn model::agent_wait::WaitObserver>> {
+    if tokio::runtime::Handle::try_current().is_err() {
+        tracing::warn!("no async runtime; waiting Agents are not notified");
+        return None;
+    }
+    Some(agent_notices::spawn(
+        &execution.events(),
+        Arc::new(agents.clone()),
+        execution.clone(),
+        Arc::new(config.clone()),
+    ))
 }
 
 fn compose_filesystem(config: &Config, storage: &Registries) -> filesystem::Service {

@@ -431,6 +431,8 @@ function useUserMessageOriginLabel(origin?: UserMessageOrigin): string | null {
         return t("message.origin.ticketPull", { pull: origin.pull });
       case "ticket_answer":
         return t("message.origin.ticketAnswer");
+      case "agent_notice":
+        return t("message.origin.agentNotice");
       case "other":
         return null;
     }

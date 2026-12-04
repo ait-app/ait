@@ -1,4 +1,6 @@
-export const PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
+export const PARENT_AGENT_ID_LABEL = "ait.agent.parent-id";
+/** What daemons that predate the rename write; still read so those connections keep their tree. */
+export const LEGACY_PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
 /** Written by a daemon that was called from another host: that host's `serverId` and the caller agent. */
 export const PARENT_SERVER_ID_LABEL = "ait.parent.server-id";
 export const REMOTE_PARENT_AGENT_ID_LABEL = "ait.parent.agent-id";
@@ -13,10 +15,10 @@ export function isOpenAgentTabLabel(label: string): boolean {
 }
 
 export function getParentAgentIdFromLabels(labels: Record<string, unknown> | null | undefined) {
-  const parentAgentId = labels?.[PARENT_AGENT_ID_LABEL];
-  return typeof parentAgentId === "string" && parentAgentId.trim().length > 0
-    ? parentAgentId.trim()
-    : null;
+  return (
+    readNonEmptyLabel(labels, PARENT_AGENT_ID_LABEL) ??
+    readNonEmptyLabel(labels, LEGACY_PARENT_AGENT_ID_LABEL)
+  );
 }
 
 function readNonEmptyLabel(labels: Record<string, unknown> | null | undefined, key: string) {

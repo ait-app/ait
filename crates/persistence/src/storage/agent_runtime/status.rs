@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
-use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use domain::agent_runtime::registry::AgentRuntimeRegistryError as Error;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -423,14 +423,16 @@ fn spawn_flusher(status: Weak<AgentsStatus>, interval: Duration) -> Option<Sende
 fn load(state: &mut State, bytes: &[u8]) -> Result<(), Error> {
     let legacy = bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[');
     let (records, last_changed_at, closed) = if legacy {
-        let records = serde_json::from_slice(bytes).map_err(|_| Error::InvalidFile)?;
+        let records: Vec<Record> = serde_json::from_slice(bytes).map_err(|_| Error::InvalidFile)?;
         (records, None, true)
     } else {
         let document: StoredDocument =
             serde_json::from_slice(bytes).map_err(|_| Error::InvalidFile)?;
         (document.agents, document.last_changed_at, document.closed)
     };
-    for record in records {
+    for mut record in records {
+        // Rewritten records reach the disk with the next write.
+        state.dirty |= labels::migrate(&mut record.labels);
         let bytes = serialized_len(&record).map_err(|_| Error::InvalidFile)?;
         state.bytes += bytes;
         let stored = Stored {

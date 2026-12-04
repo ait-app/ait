@@ -12,6 +12,7 @@ use super::*;
 mod catalog;
 mod creation;
 mod execution;
+mod origins;
 
 #[derive(Debug, Default)]
 struct HostPublisher(Mutex<Vec<(String, Value)>>);

@@ -22,6 +22,7 @@ paths:
 
 - 关系：修订 [ADR-271](../bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 11 节描述的
   Bot 指令与唤醒输入的文本形式；定时任务运行提示词的包装随之统一，调度语义不变。
+- 后续修订：[ADR-338](../daemon/adr-338-agent-wait-notifications.md) 增加 `agent_notice`（等待的 Agent 的状态通知）。
 
 ## 背景
 

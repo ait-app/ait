@@ -203,14 +203,16 @@ async fn restore_archived(client: &mut Socket, cwd: &Path, id: &str) {
     let restored = success(
         client,
         "agent.import.request",
-        json!({"provider":"codex","sessionId":"native","cwd":cwd,"labels":{"new":"yes"}}),
+        json!({"provider":"codex","sessionId":"native","cwd":cwd,"labels":{"new":"yes","paseo.schedule-id":"legacy"}}),
     )
     .await;
     assert_eq!(restored["agentId"], id);
     assert_eq!(restored["agent"]["title"], "User title");
     assert_eq!(restored["agent"]["labels"]["keep"], "yes");
     assert_eq!(restored["agent"]["labels"]["new"], "yes");
-    assert!(restored["agent"]["labels"]["paseo.parent-agent-id"].is_null());
+    assert_eq!(restored["agent"]["labels"]["ait.schedule-id"], "legacy");
+    assert!(restored["agent"]["labels"]["paseo.schedule-id"].is_null());
+    assert!(restored["agent"]["labels"]["ait.agent.parent-id"].is_null());
 }
 
 #[tokio::test]

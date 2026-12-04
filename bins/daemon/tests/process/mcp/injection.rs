@@ -14,7 +14,7 @@ async fn assert_child(client: &Client, cwd: &std::path::Path, id: &str, workspac
     assert_eq!(
         client
             .tool("agent_get", json!({"agentId":child_id}), None)
-            .await["snapshot"]["labels"]["paseo.parent-agent-id"],
+            .await["snapshot"]["labels"]["ait.agent.parent-id"],
         id
     );
     assert_eq!(launches(cwd, child_id).len(), 1);

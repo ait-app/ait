@@ -11,6 +11,7 @@ paths:
 # ADR-040：原生 Session 发现、导入、刷新与上下文导出
 
 - 范围：独立 server，延续 ADR-032/039；不连接旧 daemon 的领域 Message 存储。
+- 后续修订：[ADR-338](../daemon/adr-338-agent-wait-notifications.md) 把父标签 `paseo.parent-agent-id` 改名为 `ait.agent.parent-id`，导入清除的是新键。
 - 对照：Paseo `2c8e8a826810337492cc5a38bb0bbd705b6fb632` 的 import-sessions、
   Session handlers 和 activity-curator；本机 Codex 0.153.4 app-server schema。
 - 修订说明（2026-11-23）：“上下文附件”的边界语义已偏离 Paseo：边界之后仍更新的工具生命周期按边界时的状态导出，

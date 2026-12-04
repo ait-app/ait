@@ -1,7 +1,7 @@
 use model::ErrorCode;
 use serde_json::json;
 
-use super::{Level, detail, level, permission_entry, waited};
+use super::{Level, detail, entry, level, permission_entry, waited};
 
 #[test]
 fn permission_listing_routes_observed_requesters_through_the_verified_owner() {
@@ -123,4 +123,14 @@ fn a_wait_without_a_final_snapshot_is_unchanged() {
         json!({"status":"error","final":null,"error":"Agent not found","lastMessage":null});
 
     assert_eq!(waited(result.clone()), result);
+}
+
+#[test]
+fn compact_views_drop_the_mirrored_parent_label() {
+    let snapshot = json!({"id":"child","labels":{
+        "ait.agent.parent-id":"parent","paseo.parent-agent-id":"parent","team":"web"}});
+    let expected = json!({"ait.agent.parent-id":"parent","team":"web"});
+
+    assert_eq!(entry(&snapshot)["labels"], expected);
+    assert_eq!(detail(&snapshot)["labels"], expected);
 }
