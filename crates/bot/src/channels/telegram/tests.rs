@@ -101,9 +101,38 @@ fn connected_status_warns_only_when_group_privacy_hides_accepted_mentions() {
 
     assert_eq!(
         warned,
-        json!({"state":"connected","accountId":"2","error":GROUP_PRIVACY_WARNING})
+        json!({"state":"connected","accountId":"2","error":GROUP_PRIVACY_WARNING,
+            "hasTopicsEnabled":false,"allowsUsersToCreateTopics":false})
     );
     for status in silent {
-        assert_eq!(status, json!({"state":"connected","accountId":"2"}));
+        assert_eq!(
+            status,
+            json!({"state":"connected","accountId":"2",
+            "hasTopicsEnabled":false,"allowsUsersToCreateTopics":false})
+        );
     }
+}
+
+#[test]
+fn channel_status_reports_private_topic_mode_and_creation_permission() {
+    for (me, enabled, creation) in [
+        (json!({}), false, false),
+        (json!({"has_topics_enabled":true}), true, false),
+        (
+            json!({"has_topics_enabled":true,"allows_users_to_create_topics":true}),
+            true,
+            true,
+        ),
+    ] {
+        let status = connected_status(&channel(), &me, 2);
+        assert_eq!(status["hasTopicsEnabled"], enabled);
+        assert_eq!(status["allowsUsersToCreateTopics"], creation);
+    }
+}
+
+#[test]
+fn topic_names_use_the_first_line_and_fit_telegram_limits() {
+    assert_eq!(topic_name("  A topic\nmore detail"), "A topic");
+    assert_eq!(topic_name("\u{0007}"), "Conversation");
+    assert_eq!(topic_name(&"🎵".repeat(100)), "🎵".repeat(64));
 }
