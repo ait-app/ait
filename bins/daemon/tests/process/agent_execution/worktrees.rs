@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::super::worktrees::{branch, create_repository, run};
+use super::super::worktrees::{branch, create_repository, ignore_fixture_output, run};
 use super::*;
 
 #[path = "worktrees/pr_checkout.rs"]
@@ -19,6 +19,7 @@ async fn agent_worktree_creation_is_idempotent_and_auto_archive_removes_its_chec
         r#"{"worktree":{"setup":["printf x >> setup-count.txt"]}}"#,
     )
     .unwrap();
+    ignore_fixture_output(&cwd);
     let state = root.path().join("state");
     let log = root.path().join("server.log");
     let mut process = start_with_path(&state, &log, Some(&path));

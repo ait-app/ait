@@ -2848,15 +2848,21 @@ export class DaemonClient {
     });
   }
 
+  /**
+   * Archive one Workspace. The daemon keeps a managed checkout that holds uncommitted changes or
+   * unpushed commits, and says so in `retainedCheckout`, unless `discardUnsaved` confirms the loss.
+   */
   async archiveWorkspace(
     workspaceId: string,
     requestId?: string,
+    options?: { discardUnsaved?: boolean },
   ): Promise<ArchiveWorkspacePayload> {
     return this.sendCorrelatedSessionRequest({
       requestId,
       message: {
         type: "workspace.archive.request",
         workspaceId,
+        ...(options?.discardUnsaved ? { discardUnsaved: true } : {}),
       },
       responseType: "workspace.archive.response",
     });
@@ -4970,6 +4976,8 @@ export class DaemonClient {
       branchName?: string;
       workspaceId?: string;
       scope?: "workspace" | "worktree";
+      /** Remove the checkout even when it holds uncommitted changes or unpushed commits. */
+      discardUnsaved?: boolean;
     },
     requestId?: string,
   ): Promise<PaseoWorktreeArchivePayload> {
@@ -4982,6 +4990,7 @@ export class DaemonClient {
         branchName: input.branchName,
         ...(input.workspaceId !== undefined ? { workspaceId: input.workspaceId } : {}),
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.discardUnsaved ? { discardUnsaved: true } : {}),
       },
       responseType: "workspace.worktree.archive.response",
     });

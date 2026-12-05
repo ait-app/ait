@@ -1,10 +1,11 @@
 //! Resource closure between metadata archive and owned checkout removal.
 
+use metadata::worktrees::rpc::worktrees::{archive_result, retained_checkout};
 use metadata::worktrees::service::worktrees::{
-    ArchiveScope, ArchiveWorktree, PendingArchive, WorktreesError,
+    ArchiveScope, ArchiveWorktree, ArchivedWorktree, PendingArchive, WorktreesError,
 };
 use model::{Context, DispatchError, ErrorCode};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::Shared;
 
@@ -36,8 +37,16 @@ pub(super) async fn request(
 async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, ErrorCode> {
     let method = context.request.method.clone();
     let removes_project = method == "project.remove.request";
-    let params = std::mem::take(&mut context.request.params);
-    let (value, workspace_ids) = state
+    let mut params = std::mem::take(&mut context.request.params);
+    // Only a person archiving one Workspace can confirm losing its unsaved work; the directory
+    // request type does not know the field.
+    let discard_unsaved = params
+        .as_object_mut()
+        .and_then(|params| params.remove("discardUnsaved"))
+        .and_then(|discard| discard.as_bool())
+        .unwrap_or(false)
+        && !removes_project;
+    let (mut value, workspace_ids) = state
         .runtime
         .run_queued(
             state.metadata.directory.clone(),
@@ -65,6 +74,7 @@ async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, Er
                 repo_root: None,
                 worktree_slug: None,
                 branch_name: None,
+                discard_unsaved,
             };
             plans.push(
                 begin(state, input)
@@ -76,9 +86,12 @@ async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, Er
     retire(state, workspace_ids).await?;
     for plan in plans {
         let plan = teardown(state, plan).await?;
-        finish(state, plan)
+        let archived = finish(state, plan)
             .await?
             .map_err(|_| ErrorCode::RegistryIo)?;
+        if !removes_project && let Some(retained) = archived.retained_checkout() {
+            value["retainedCheckout"] = retained_checkout(retained)?;
+        }
     }
     Ok(value)
 }
@@ -122,14 +135,11 @@ async fn worktree(state: &Shared, params: Value) -> Result<Value, ErrorCode> {
     .await?
     {
         Ok(plan) => plan,
-        Err(error) => return Ok(failure(&error)),
+        Err(error) => return archive_result(Err(&error), Vec::new()),
     };
     let agents = retire(state, plan.workspace_ids.clone()).await?;
     let plan = teardown(state, plan).await?;
-    match finish(state, plan).await? {
-        Ok(()) => Ok(json!({"success":true,"removedAgents":agents,"error":null})),
-        Err(error) => Ok(failure(&error)),
-    }
+    archive_result(finish(state, plan).await?.as_ref(), agents)
 }
 
 async fn begin(
@@ -149,13 +159,13 @@ async fn begin(
 async fn finish(
     state: &Shared,
     plan: PendingArchive,
-) -> Result<Result<(), WorktreesError>, ErrorCode> {
+) -> Result<Result<ArchivedWorktree, WorktreesError>, ErrorCode> {
     state
         .runtime
         .run_queued(
             state.metadata.worktrees.clone(),
             ErrorCode::RegistryIo,
-            move |worktrees| Ok(worktrees.finish_archive(plan).map(|_| ())),
+            move |worktrees| Ok(worktrees.finish_archive(plan)),
         )
         .await
 }
@@ -244,10 +254,6 @@ async fn retire(state: &Shared, workspace_ids: Vec<String>) -> Result<Vec<String
             .await?;
     }
     Ok(agents)
-}
-
-fn failure(error: &WorktreesError) -> Value {
-    json!({"success":false,"removedAgents":[],"error":metadata::worktrees::rpc::worktrees::checkout_error(error)})
 }
 
 #[cfg(test)]

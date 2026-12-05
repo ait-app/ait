@@ -113,20 +113,29 @@ export function buildWorktreeArchiveConfirmationMessage(
   return reasons.join("\n");
 }
 
+/** What the person decided about archiving a worktree that may hold unsaved work. */
+export type WorktreeArchiveDecision =
+  /** Nothing looked unsaved, so nobody was asked; the daemon still keeps a checkout it finds unsaved. */
+  | "clean"
+  /** The person saw the unsaved work and confirmed losing it. */
+  | "discard"
+  | "cancelled";
+
 export async function confirmRiskyWorktreeArchive(
   input: WorktreeArchiveConfirmationInput,
   labels: WorktreeArchiveWarningLabels = DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
-): Promise<boolean> {
+): Promise<WorktreeArchiveDecision> {
   const message = buildWorktreeArchiveConfirmationMessage(input, labels);
   if (!message) {
-    return true;
+    return "clean";
   }
 
-  return await confirmDialog({
+  const confirmed = await confirmDialog({
     title: labels.title(input.workspaceName),
     message,
     confirmLabel: labels.confirm,
     cancelLabel: labels.cancel,
     destructive: true,
   });
+  return confirmed ? "discard" : "cancelled";
 }

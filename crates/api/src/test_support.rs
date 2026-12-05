@@ -226,6 +226,7 @@ pub(crate) mod bots {
             &self,
             _: &str,
             _: &str,
+            _: bool,
         ) -> Result<(), domain::workspace::worktrees::WorktreeCreationError> {
             Err(worktree_unavailable())
         }

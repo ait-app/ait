@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree, DirectoryGit,
-    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree, WorkspaceRecoveryRuntimeError,
-    WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
+    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree, UnsavedChanges,
+    WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
 };
 use model::workspace::worktrees::{
     ChangeRequestResolver, ManagedWorktrees, WorkspaceRecoveryRuntime,
@@ -280,6 +280,27 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         candidate == root || candidate.starts_with(root)
     }
 
+    fn unsaved_changes(&self, worktree: &OwnedWorktree) -> Result<UnsavedChanges, WorktreeError> {
+        let owned = self.normalize_owned(&worktree.path)?;
+        let path = Path::new(&owned.path);
+        if !path
+            .try_exists()
+            .map_err(|error| WorktreeError::Io(error.to_string()))?
+        {
+            return Ok(UnsavedChanges::default());
+        }
+        let status = git(
+            path,
+            &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+            READ_TIMEOUT,
+            &[0],
+        )?;
+        Ok(UnsavedChanges {
+            uncommitted_files: porcelain_entries(&status.stdout),
+            unpushed_commits: unpushed_commits(path)?,
+        })
+    }
+
     fn remove(&self, worktree: &OwnedWorktree) -> Result<(), WorktreeError> {
         let owned = self.normalize_owned(&worktree.path)?;
         let path = PathBuf::from(&owned.path);
@@ -426,6 +447,67 @@ fn linked_git_dir(root: &Path) -> Option<PathBuf> {
     let back = checkout_base::regular_file_text(&git_dir.join("gitdir"), OUTPUT_LIMIT).ok()??;
     let back = git_dir.join(back.trim()).canonicalize().ok()?;
     (back == pointer_path.canonicalize().ok()?).then_some(git_dir)
+}
+
+/// Number of paths in NUL-separated `git status --porcelain=v1 -z` output.
+///
+/// A rename or copy carries its source path as one more field, which is not another path. An
+/// untracked project configuration is the copy creation seeded from the source checkout, so it
+/// does not count.
+fn porcelain_entries(status: &str) -> u32 {
+    let mut fields = status.split('\0').filter(|field| !field.is_empty());
+    let mut entries = 0_u32;
+    while let Some(field) = fields.next() {
+        let (code, path) = field.split_at_checked(3).unwrap_or((field, ""));
+        if matches!(code.as_bytes().first(), Some(b'R' | b'C')) {
+            fields.next();
+        }
+        let seeded_config =
+            code == "?? " && Path::new(path).file_name() == Some(PROJECT_CONFIG_FILE_NAME.as_ref());
+        if !seeded_config {
+            entries = entries.saturating_add(1);
+        }
+    }
+    entries
+}
+
+/// Commits on `HEAD` of the checkout at `cwd` that a remote-tracking branch does not contain.
+///
+/// Without any remote, the count is of commits no local branch contains, which is nonzero only
+/// on a detached `HEAD`. An unborn `HEAD` has no commits.
+fn unpushed_commits(cwd: &Path) -> Result<u32, WorktreeError> {
+    if git(
+        cwd,
+        &["rev-parse", "--quiet", "--verify", "HEAD"],
+        READ_TIMEOUT,
+        &[0, 1],
+    )?
+    .status
+    .code()
+        != Some(0)
+    {
+        return Ok(0);
+    }
+    let has_remote = !git(cwd, &["remote"], READ_TIMEOUT, &[0])?
+        .stdout
+        .trim()
+        .is_empty();
+    let published = if has_remote {
+        "--remotes"
+    } else {
+        "--branches"
+    };
+    let count = git(
+        cwd,
+        &["rev-list", "--count", "HEAD", "--not", published],
+        READ_TIMEOUT,
+        &[0],
+    )?;
+    count
+        .stdout
+        .trim()
+        .parse()
+        .map_err(|_| WorktreeError::Io("Git returned an invalid commit count".to_owned()))
 }
 
 /// Whether `name` is a local branch or an `origin` branch of the repository at `cwd`.

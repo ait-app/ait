@@ -28,7 +28,13 @@ impl WorktreeProvisioning for WorktreeCleanup {
         panic!("cleanup must not provision another checkout");
     }
 
-    fn archive(&self, workspace: &str, _: &str) -> Result<(), WorktreeCreationError> {
+    fn archive(
+        &self,
+        workspace: &str,
+        _: &str,
+        discard: bool,
+    ) -> Result<(), WorktreeCreationError> {
+        assert!(!discard, "an auto-archive must keep unsaved work");
         assert_eq!(workspace, "workspace");
         assert_eq!(self.client.0.lock().unwrap().close_calls, 2);
         let mut attempts = self.attempts.lock().unwrap();

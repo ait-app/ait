@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   archiveOptimistically: vi.fn(),
   confirmDialog: vi.fn(),
   toastError: vi.fn(),
+  toastShow: vi.fn(),
+  waitForUndo: vi.fn(),
   purgeWorkspace: vi.fn(),
   routerReplace: vi.fn(),
 }));
@@ -78,9 +80,12 @@ vi.mock("@/runtime/host-runtime", () => ({
 vi.mock("@/workspace/workspace-archive", () => ({
   archiveWorkspaceOptimistically: mocks.archiveOptimistically,
 }));
+vi.mock("@/workspace/workspace-archive-undo", () => ({
+  waitForArchiveUndo: mocks.waitForUndo,
+}));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: mocks.confirmDialog }));
 vi.mock("@/contexts/toast-context", () => ({
-  useToast: () => ({ error: mocks.toastError }),
+  useToast: () => ({ error: mocks.toastError, show: mocks.toastShow }),
 }));
 
 const worktree: TestWorkspace = {
@@ -105,7 +110,11 @@ beforeEach(() => {
   mocks.checkoutStatus.current = null;
   mocks.activeSelection.current = null;
   mocks.client.current = { archiveWorkspace: vi.fn() };
-  mocks.archiveOptimistically.mockReset().mockResolvedValue(undefined);
+  mocks.archiveOptimistically
+    .mockReset()
+    .mockResolvedValue({ kind: "archived", retainedCheckout: null });
+  mocks.waitForUndo.mockReset().mockResolvedValue(false);
+  mocks.toastShow.mockReset();
   mocks.confirmDialog.mockReset().mockResolvedValue(true);
   mocks.toastError.mockReset();
   mocks.purgeWorkspace.mockReset();
@@ -133,6 +142,8 @@ describe("useWorkspaceScreenArchive", () => {
     expect(mocks.archiveOptimistically).toHaveBeenCalledWith({
       client: mocks.client.current,
       workspace: { serverId: "host", workspaceId: "ws-1" },
+      discardUnsaved: false,
+      waitForUndo: expect.any(Function),
     });
     expect(mocks.routerReplace).toHaveBeenCalledWith(
       buildNewWorkspaceRoute({
@@ -216,6 +227,7 @@ describe("useWorkspaceScreenArchive", () => {
     });
 
     await waitFor(() => expect(mocks.archiveOptimistically).toHaveBeenCalledTimes(1));
+    expect(mocks.archiveOptimistically.mock.calls[0]?.[0].discardUnsaved).toBe(true);
     const prefix = "workspace.git.actions.archiveWarning";
     const diffStat = `${prefix}.addedLines {"count":4}, ${prefix}.deletedLine {"count":1}`;
     expect(mocks.confirmDialog.mock.calls[0]?.[0].message).toBe(
@@ -224,6 +236,47 @@ describe("useWorkspaceScreenArchive", () => {
         `${prefix}.unpushedCommit {"count":1}`,
       ].join("\n"),
     );
+  });
+
+  it("offers an undo toast before the archive is sent and keeps the layout when undone", async () => {
+    mocks.archiveOptimistically.mockImplementation(
+      async (input: { waitForUndo: () => Promise<boolean> }) =>
+        (await input.waitForUndo()) ? { kind: "undone" } : { kind: "archived" },
+    );
+    mocks.waitForUndo.mockResolvedValue(true);
+    const { result } = renderArchive();
+
+    act(() => {
+      result.current.archive();
+    });
+
+    await waitFor(() => expect(result.current.isArchiving).toBe(false));
+    expect(mocks.waitForUndo).toHaveBeenCalledWith({
+      toast: expect.objectContaining({ show: mocks.toastShow }),
+      message: 'sidebar.workspace.toasts.archived {"name":"feature-login"}',
+      undoLabel: "sidebar.workspace.toasts.undoArchive",
+    });
+    expect(mocks.purgeWorkspace).not.toHaveBeenCalled();
+    expect(mocks.toastShow).not.toHaveBeenCalled();
+  });
+
+  it("tells the user when the daemon kept a checkout that holds unsaved work", async () => {
+    mocks.archiveOptimistically.mockResolvedValue({
+      kind: "archived",
+      retainedCheckout: { uncommittedFiles: 3, unpushedCommits: 1, inspectionError: null },
+    });
+    const { result } = renderArchive();
+
+    act(() => {
+      result.current.archive();
+    });
+
+    await waitFor(() => expect(mocks.toastShow).toHaveBeenCalledTimes(1));
+    expect(mocks.toastShow).toHaveBeenCalledWith(
+      'sidebar.workspace.toasts.checkoutKept {"files":3,"commits":1}',
+      { variant: "warning", durationMs: 8000 },
+    );
+    expect(mocks.purgeWorkspace).toHaveBeenCalledWith("host:ws-1");
   });
 
   it("cannot archive a worktree until its archive risk is known", () => {

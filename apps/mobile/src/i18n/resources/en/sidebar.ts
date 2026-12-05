@@ -153,6 +153,10 @@ export const sidebar = {
       branchNameCopied: "Branch name copied",
       hostDisconnected: "Host is not connected",
       archiveFailed: "Failed to archive workspace",
+      archived: "Archived {{name}}",
+      undoArchive: "Undo",
+      checkoutKept:
+        "Kept the worktree folder because it has unsaved work (uncommitted files: {{files}}, unpushed commits: {{commits}}). Restore the workspace to get back to it.",
       markAsReadFailed: "Failed to mark workspace as read",
       markAsUnreadFailed: "Failed to mark workspace as unread",
     },

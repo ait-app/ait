@@ -155,6 +155,10 @@ export const sidebar = {
       branchNameCopied: "Nombre de la rama copiado",
       hostDisconnected: "El host no está conectado",
       archiveFailed: "No se pudo archivar el espacio de trabajo",
+      archived: "{{name}} archivado",
+      undoArchive: "Deshacer",
+      checkoutKept:
+        "Se conservó la carpeta del worktree porque tiene trabajo sin guardar (archivos sin confirmar: {{files}}, commits sin enviar: {{commits}}). Restaura el espacio de trabajo para recuperarlo.",
       markAsReadFailed: "No se pudo marcar el espacio de trabajo como leído",
       markAsUnreadFailed: "No se pudo marcar el espacio de trabajo como no leído",
     },

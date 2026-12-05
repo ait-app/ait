@@ -504,7 +504,7 @@
       }
     ],
     "methods": ["workspace.archive.request"],
-    "description": "Archive a workspace and retire its agents, scripts and terminals before removing an owned worktree.",
+    "description": "Archive a workspace and retire its agents, scripts and terminals before removing an owned worktree. A worktree with uncommitted changes or unpushed commits is kept on disk and reported as retainedCheckout; only the user can confirm deleting it.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Archiving a worktree workspace no longer deletes work you have not saved. If the worktree folder
+  has uncommitted changes, untracked files or commits that are not on any remote, Ait archives the
+  workspace but keeps the folder, and tells you why; restore the workspace to get back to it. The
+  folder is removed only when you confirmed the warning about unsaved work. This also covers
+  archives that agents start, such as archive-on-finish and the `workspace_archive` MCP tool.
+  After you archive from the app you have 6 seconds to undo before anything happens. The Host
+  daemon must be upgraded for the folder check; the undo works with any daemon.
+
 - A scheduled run no longer cancels an agent that asks you a question. The question card now
   appears in the agent's conversation and the run continues once you answer it; until
   then the run stays in progress and the schedule does not start another one. Requests to approve

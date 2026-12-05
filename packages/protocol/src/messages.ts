@@ -2890,6 +2890,10 @@ export const PaseoWorktreeArchiveRequestSchema = z.object({
   // (disk removal derived from scope + last-reference + ownership); field
   // retained for wire parse-compat, drop when floor >= v0.1.97.
   deleteWorktreeFromDisk: z.boolean().optional().default(false),
+  // COMPAT(archiveDiscardUnsaved): added in v0.3.7. Daemons before it ignore the field and
+  // always remove the checkout. Newer daemons keep a checkout with uncommitted changes or
+  // unpushed commits unless the person confirmed the loss and the client sends true (ADR-346).
+  discardUnsaved: z.boolean().optional(),
   requestId: z.string(),
 });
 
@@ -3008,7 +3012,18 @@ export const ProjectGithubCloneRequestSchema = z.object({
 export const ArchiveWorkspaceRequestSchema = z.object({
   type: z.literal("workspace.archive.request"),
   workspaceId: z.string(),
+  // COMPAT(archiveDiscardUnsaved): see PaseoWorktreeArchiveRequestSchema.
+  discardUnsaved: z.boolean().optional(),
   requestId: z.string(),
+});
+
+// A managed checkout the archive kept on disk because removing it would lose work (ADR-346).
+// The Workspace record is archived either way; restoring it reopens the kept checkout.
+export const RetainedCheckoutSchema = z.object({
+  uncommittedFiles: z.number().int().nonnegative(),
+  unpushedCommits: z.number().int().nonnegative(),
+  // Set when the checkout could not be inspected; the counts are then zero.
+  inspectionError: z.string().nullable(),
 });
 
 // OS-enforced Agent write confinement layered on a Paseo-owned worktree (ADR-215).
@@ -5021,6 +5036,8 @@ export const ArchiveWorkspaceResponseMessageSchema = z.object({
     workspaceId: z.string(),
     archivedAt: z.string().nullable(),
     error: z.string().nullable(),
+    // COMPAT(archiveDiscardUnsaved): absent from daemons before v0.3.7.
+    retainedCheckout: RetainedCheckoutSchema.optional(),
   }),
 });
 
@@ -6462,6 +6479,8 @@ export const PaseoWorktreeArchiveResponseSchema = z.object({
     success: z.boolean(),
     removedAgents: z.array(z.string()).optional(),
     error: CheckoutErrorSchema.nullable(),
+    // COMPAT(archiveDiscardUnsaved): absent from daemons before v0.3.7.
+    retainedCheckout: RetainedCheckoutSchema.optional(),
     requestId: z.string(),
   }),
 });
@@ -7482,6 +7501,7 @@ export type WorkspaceGithubSearchRepositoriesResponse = z.infer<
 >;
 export type ProjectGithubCloneResponse = z.infer<typeof ProjectGithubCloneResponseSchema>;
 export type ArchiveWorkspaceResponseMessage = z.infer<typeof ArchiveWorkspaceResponseMessageSchema>;
+export type RetainedCheckout = z.infer<typeof RetainedCheckoutSchema>;
 export type FetchAgentTimelineResponseMessage = z.infer<
   typeof FetchAgentTimelineResponseMessageSchema
 >;

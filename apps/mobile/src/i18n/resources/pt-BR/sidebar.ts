@@ -155,6 +155,10 @@ export const sidebar = {
       branchNameCopied: "Nome da branch copiado",
       hostDisconnected: "Host não está conectado",
       archiveFailed: "Falha ao arquivar workspace",
+      archived: "{{name}} arquivado",
+      undoArchive: "Desfazer",
+      checkoutKept:
+        "A pasta do worktree foi mantida porque tem trabalho não salvo (arquivos sem commit: {{files}}, commits não enviados: {{commits}}). Restaure o workspace para voltar a ele.",
       markAsReadFailed: "Falha ao marcar workspace como lido",
       markAsUnreadFailed: "Falha ao marcar workspace como não lido",
     },

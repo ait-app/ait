@@ -67,6 +67,7 @@ fn archive_resolves_legacy_selectors_and_rejects_incomplete_or_missing_targets()
             repo_root: root.map(str::to_owned),
             workspace_id: workspace_id.map(str::to_owned),
             scope: ArchiveScope::Worktree,
+            discard_unsaved: false,
         };
         assert!(service.archive(&input, "archived").is_err());
         assert!(managed.state.lock().unwrap().removed.is_empty());

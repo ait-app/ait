@@ -61,6 +61,18 @@ pub(crate) struct WorktreeListResult {
     pub(crate) error: Option<CheckoutError>,
 }
 
+/// A managed checkout an archive kept on disk because removing it would lose work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RetainedCheckoutPayload {
+    /// Changed, staged, deleted, or untracked paths.
+    pub(crate) uncommitted_files: u32,
+    /// Commits that no remote-tracking branch contains.
+    pub(crate) unpushed_commits: u32,
+    /// Why the checkout could not be inspected; the counts are then zero.
+    pub(crate) inspection_error: Option<String>,
+}
+
 /// Archive granularity.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -94,6 +106,9 @@ pub struct WorktreeArchiveRequest {
     /// Legacy compatibility field. Removal is derived from scope and active references.
     #[serde(default)]
     delete_worktree_from_disk: bool,
+    /// Remove the checkout even when it holds uncommitted changes or unpushed commits.
+    #[serde(default)]
+    pub(crate) discard_unsaved: bool,
 }
 
 /// Worktree archive outcome.
@@ -107,6 +122,9 @@ pub(crate) struct WorktreeArchiveResult {
     pub(crate) removed_agents: Option<Vec<String>>,
     /// Inline Paseo checkout error.
     pub(crate) error: Option<CheckoutError>,
+    /// Present when the archive kept the checkout on disk to protect unsaved work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) retained_checkout: Option<RetainedCheckoutPayload>,
 }
 
 /// Worktree creation action.

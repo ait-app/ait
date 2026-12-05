@@ -8,6 +8,7 @@ mod change_request;
 mod directory;
 mod failures;
 mod paseo;
+mod unsaved;
 
 struct Fixture {
     root: tempfile::TempDir,

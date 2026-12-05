@@ -1221,7 +1221,7 @@ impl Bots {
     pub(crate) async fn archive_review(&self, workspace_id: String) -> Result<(), ErrorCode> {
         let worktrees = self.0.worktrees.clone();
         tokio::task::spawn_blocking(move || {
-            worktrees.archive(&workspace_id, &chrono::Utc::now().to_rfc3339())
+            worktrees.archive(&workspace_id, &chrono::Utc::now().to_rfc3339(), false)
         })
         .await
         .map_err(|_| ErrorCode::BotIo)?

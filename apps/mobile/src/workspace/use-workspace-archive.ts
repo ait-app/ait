@@ -11,6 +11,10 @@ import type { WorkspaceDescriptor } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { archiveWorkspaceOptimistically } from "@/workspace/workspace-archive";
+import { waitForArchiveUndo } from "@/workspace/workspace-archive-undo";
+
+// A kept checkout is news the person may need to act on, so it stays up longer than a toast.
+const RETAINED_CHECKOUT_TOAST_MS = 8000;
 
 function purgeArchivedWorkspaceState(input: { serverId: string; workspaceId: string }): void {
   const workspaceKey = buildWorkspaceTabPersistenceKey(input);
@@ -52,49 +56,73 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
   const { t } = useTranslation();
   const toast = useToast();
 
-  const archiveWorkspaceRecord = useCallback(async () => {
-    const client = getHostRuntimeStore().getClient(serverId);
-    if (!client) {
-      toast.error(t("sidebar.workspace.toasts.hostDisconnected"));
-      return;
-    }
-    onSetHiding?.(true);
-    try {
-      onArchiveStarted();
-      await archiveWorkspaceOptimistically({
-        client,
-        workspace: {
-          serverId,
-          workspaceId,
-        },
-      });
-      purgeArchivedWorkspaceState({ serverId, workspaceId });
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("sidebar.workspace.toasts.archiveFailed"),
-      );
-    } finally {
-      onSetHiding?.(false);
-    }
-  }, [onArchiveStarted, onSetHiding, serverId, t, toast, workspaceId]);
+  const archiveWorkspaceRecord = useCallback(
+    async (discardUnsaved: boolean) => {
+      const client = getHostRuntimeStore().getClient(serverId);
+      if (!client) {
+        toast.error(t("sidebar.workspace.toasts.hostDisconnected"));
+        return;
+      }
+      onSetHiding?.(true);
+      try {
+        onArchiveStarted();
+        const outcome = await archiveWorkspaceOptimistically({
+          client,
+          workspace: {
+            serverId,
+            workspaceId,
+          },
+          discardUnsaved,
+          waitForUndo: () =>
+            waitForArchiveUndo({
+              toast,
+              message: t("sidebar.workspace.toasts.archived", { name }),
+              undoLabel: t("sidebar.workspace.toasts.undoArchive"),
+            }),
+        });
+        if (outcome.kind === "undone") {
+          return;
+        }
+        purgeArchivedWorkspaceState({ serverId, workspaceId });
+        if (outcome.retainedCheckout) {
+          toast.show(
+            t("sidebar.workspace.toasts.checkoutKept", {
+              files: outcome.retainedCheckout.uncommittedFiles,
+              commits: outcome.retainedCheckout.unpushedCommits,
+            }),
+            { variant: "warning", durationMs: RETAINED_CHECKOUT_TOAST_MS },
+          );
+        }
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : t("sidebar.workspace.toasts.archiveFailed"),
+        );
+      } finally {
+        onSetHiding?.(false);
+      }
+    },
+    [name, onArchiveStarted, onSetHiding, serverId, t, toast, workspaceId],
+  );
 
   const archive = useCallback(() => {
     void (async () => {
-      if (workspaceKind === "worktree") {
-        const confirmed = await confirmRiskyWorktreeArchive(
-          {
-            workspaceName: name,
-            isDirty,
-            aheadOfOrigin,
-            diffStat,
-          },
-          warningLabels,
-        );
-        if (!confirmed) {
-          return;
-        }
+      if (workspaceKind !== "worktree") {
+        await archiveWorkspaceRecord(false);
+        return;
       }
-      await archiveWorkspaceRecord();
+      const decision = await confirmRiskyWorktreeArchive(
+        {
+          workspaceName: name,
+          isDirty,
+          aheadOfOrigin,
+          diffStat,
+        },
+        warningLabels,
+      );
+      if (decision === "cancelled") {
+        return;
+      }
+      await archiveWorkspaceRecord(decision === "discard");
     })();
   }, [
     aheadOfOrigin,

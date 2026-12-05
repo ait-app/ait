@@ -161,6 +161,10 @@ export const sidebar = {
       branchNameCopied: "تم نسخ اسم الفرع",
       hostDisconnected: "المضيف غير متصل",
       archiveFailed: "فشل في أرشفة مساحة العمل",
+      archived: "تمت أرشفة {{name}}",
+      undoArchive: "تراجع",
+      checkoutKept:
+        "تم الاحتفاظ بمجلد شجرة العمل لأنه يحتوي على عمل غير محفوظ (ملفات غير مُودعة: {{files}}، إيداعات غير مدفوعة: {{commits}}). استعد مساحة العمل للعودة إليه.",
       markAsReadFailed: "فشل في تعليم مساحة العمل كمقروءة",
       markAsUnreadFailed: "فشل في تعليم مساحة العمل كغير مقروءة",
     },

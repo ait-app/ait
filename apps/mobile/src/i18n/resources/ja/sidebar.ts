@@ -154,6 +154,10 @@ export const sidebar = {
       branchNameCopied: "ブランチ名をコピーしました",
       hostDisconnected: "ホストが接続されていません",
       archiveFailed: "ワークスペースのアーカイブに失敗しました",
+      archived: "{{name}} をアーカイブしました",
+      undoArchive: "元に戻す",
+      checkoutKept:
+        "未保存の作業（未コミットのファイル: {{files}}、未プッシュのコミット: {{commits}}）があるため、ワークツリーのフォルダーを残しました。ワークスペースを復元すると戻れます。",
       markAsReadFailed: "ワークスペースを既読にできませんでした",
       markAsUnreadFailed: "ワークスペースを未読にできませんでした",
     },

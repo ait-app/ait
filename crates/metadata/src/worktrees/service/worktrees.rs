@@ -12,7 +12,7 @@ use domain::workspace::registry::{
 use domain::workspace::sandbox::WorkspaceSandbox;
 use domain::workspace::worktrees::{
     CreatedManagedWorktree, ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree,
-    WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
+    UnsavedChanges, WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
 };
 use model::workspace::lifecycle::WorkspaceNaming;
 use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
@@ -103,6 +103,18 @@ pub struct ArchiveWorktree {
     pub workspace_id: Option<String>,
     /// Archive granularity.
     pub scope: ArchiveScope,
+    /// Remove the managed checkout even when it holds uncommitted changes or unpushed commits.
+    /// Only a person who confirmed the loss sets it; otherwise such a checkout stays on disk.
+    pub discard_unsaved: bool,
+}
+
+/// Why an archive kept a managed checkout on disk instead of removing it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RetainedCheckout {
+    /// The checkout holds work that removing it would lose.
+    Unsaved(UnsavedChanges),
+    /// The checkout could not be inspected, so it may hold such work.
+    Uninspected(String),
 }
 
 /// Completed archive effects.
@@ -110,6 +122,16 @@ pub struct ArchiveWorktree {
 pub struct ArchivedWorktree {
     /// Workspace identities archived by this operation.
     workspace_ids: Vec<String>,
+    /// Set when the checkout would have been removed but was kept to protect unsaved work.
+    retained: Option<RetainedCheckout>,
+}
+
+impl ArchivedWorktree {
+    /// Why the managed checkout stayed on disk, when the archive kept it to protect work.
+    #[must_use]
+    pub const fn retained_checkout(&self) -> Option<&RetainedCheckout> {
+        self.retained.as_ref()
+    }
 }
 
 /// An archive marked in the registry, awaiting resource closure before disk removal.
@@ -121,6 +143,7 @@ pub struct PendingArchive {
     archived: ArchivedWorktree,
     ownership: Option<OwnedWorktree>,
     scope: ArchiveScope,
+    discard_unsaved: bool,
 }
 
 /// Worktree lifecycle failure.
@@ -435,9 +458,11 @@ impl Worktrees {
             workspace_ids,
             archived: ArchivedWorktree {
                 workspace_ids: archived,
+                retained: None,
             },
             ownership,
             scope: input.scope,
+            discard_unsaved: input.discard_unsaved,
         })
     }
 
@@ -445,6 +470,7 @@ impl Worktrees {
     ///
     /// New active references retain the checkout. Worktree-wide callers receive an error and
     /// must prepare again, preventing a concurrent Workspace creation from being deleted.
+    /// Unsaved work also retains it unless the archive discards it; the result says so.
     /// # Errors
     /// Returns registry, concurrent-reference, or owned checkout removal failures.
     pub fn finish_archive(
@@ -454,6 +480,7 @@ impl Worktrees {
         if let Some(cleanup) = &self.archive_cleanup {
             cleanup.close_workspaces(&pending.workspace_ids)?;
         }
+        let mut archived = pending.archived;
         if let Some(owned) = pending.ownership {
             let remaining_reference = self.actively_referenced(&owned.path)?;
             if remaining_reference && pending.scope == ArchiveScope::Worktree {
@@ -463,17 +490,33 @@ impl Worktrees {
                 .into());
             }
             if !remaining_reference {
-                self.managed.remove(&owned)?;
+                archived.retained = self.retention(&owned, pending.discard_unsaved);
+                if archived.retained.is_none() {
+                    self.managed.remove(&owned)?;
+                }
             }
         }
-        Ok(pending.archived)
+        Ok(archived)
+    }
+
+    /// Why `owned` must stay on disk, or `None` when removing it loses nothing or is confirmed.
+    fn retention(&self, owned: &OwnedWorktree, discard_unsaved: bool) -> Option<RetainedCheckout> {
+        if discard_unsaved {
+            return None;
+        }
+        match self.managed.unsaved_changes(owned) {
+            Ok(changes) if changes.is_empty() => None,
+            Ok(changes) => Some(RetainedCheckout::Unsaved(changes)),
+            Err(error) => Some(RetainedCheckout::Uninspected(error.to_string())),
+        }
     }
 
     /// Workspace whose checkout `pending` is expected to remove, so its teardown can run first.
     ///
     /// Prefers the Workspace that created the worktree, then the oldest selected one. Returns
-    /// none when the archive keeps the checkout: it is not Ait-owned or another active Workspace
-    /// still references it. [`Self::finish_archive`] repeats the reference check before removal.
+    /// none when the archive keeps the checkout: it is not Ait-owned, another active Workspace
+    /// still references it, or it holds unsaved work the archive does not discard.
+    /// [`Self::finish_archive`] repeats both checks before removal.
     /// # Errors
     /// Returns registry failures.
     pub fn teardown_workspace(
@@ -483,7 +526,9 @@ impl Worktrees {
         let Some(owned) = &pending.ownership else {
             return Ok(None);
         };
-        if self.actively_referenced(&owned.path)? {
+        if self.actively_referenced(&owned.path)?
+            || self.retention(owned, pending.discard_unsaved).is_some()
+        {
             return Ok(None);
         }
         let mut selected = self

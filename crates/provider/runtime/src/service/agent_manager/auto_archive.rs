@@ -37,7 +37,7 @@ impl Retirement {
         if let Some(worktree) = &self.worktree {
             worktree
                 .provisioning
-                .archive(&worktree.workspace, &now_timestamp())
+                .archive(&worktree.workspace, &now_timestamp(), false)
                 .map_err(|_| crate::rpc::ErrorCode::AgentIo)?;
         }
         Ok(())
@@ -143,7 +143,7 @@ impl AgentManager {
                 let provisioning = worktree.provisioning.clone();
                 let workspace = worktree.workspace.clone();
                 tokio::task::spawn_blocking(move || {
-                    provisioning.archive(&workspace, &now_timestamp())
+                    provisioning.archive(&workspace, &now_timestamp(), false)
                 })
                 .await
                 .map_err(|_| AgentManagerError::Registry)?

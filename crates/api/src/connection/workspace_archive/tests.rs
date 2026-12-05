@@ -7,6 +7,8 @@ use persistence::storage::project_config::LocalProjectConfigStore;
 use persistence::storage::project_icon::LocalProjectIconStore;
 use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorkspaceRegistry};
 
+use serde_json::json;
+
 use super::*;
 use crate::{Api, Services};
 

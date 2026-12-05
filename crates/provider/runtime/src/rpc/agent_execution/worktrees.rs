@@ -220,7 +220,8 @@ impl ExecutionState {
         id: &str,
         workspace: &str,
     ) -> Result<(), ErrorCode> {
-        // A failed registration may retain a native writer when its first close failed.
+        // A failed registration may retain a native writer when its first close failed. No turn
+        // ran in the new checkout, so whatever setup left there is not anyone's work.
         self.manager
             .close(id)
             .await
@@ -228,7 +229,7 @@ impl ExecutionState {
         let provisioning = self.shared_worktrees()?;
         let workspace = workspace.to_owned();
         tokio::task::spawn_blocking(move || {
-            provisioning.archive(&workspace, &chrono::Utc::now().to_rfc3339())
+            provisioning.archive(&workspace, &chrono::Utc::now().to_rfc3339(), true)
         })
         .await
         .map_err(|_| ErrorCode::RegistryIo)?

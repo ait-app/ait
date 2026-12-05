@@ -156,6 +156,10 @@ export const sidebar = {
       branchNameCopied: "Nom de la branche copié",
       hostDisconnected: "L'hôte n'est pas connecté",
       archiveFailed: "Échec de l'archivage de l'espace de travail",
+      archived: "{{name}} archivé",
+      undoArchive: "Annuler",
+      checkoutKept:
+        "Le dossier du worktree a été conservé car il contient du travail non enregistré (fichiers non validés : {{files}}, commits non poussés : {{commits}}). Restaurez l’espace de travail pour le retrouver.",
       markAsReadFailed: "Échec du marquage de l'espace de travail comme lu",
       markAsUnreadFailed: "Échec du marquage de l'espace de travail comme non lu",
     },

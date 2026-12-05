@@ -80,7 +80,7 @@ fn shared_provisioning_archive_removes_only_the_registered_owned_worktree() {
     ))));
     let created = adapter.create(&intent(), "created").unwrap();
     adapter
-        .archive(&created.workspace.workspace_id, "archived")
+        .archive(&created.workspace.workspace_id, "archived", false)
         .unwrap();
     assert_eq!(
         workspaces
@@ -92,7 +92,7 @@ fn shared_provisioning_archive_removes_only_the_registered_owned_worktree() {
         Some("archived")
     );
     assert_eq!(managed.state.lock().unwrap().removed.len(), 1);
-    assert!(adapter.archive("unknown", "later").is_err());
+    assert!(adapter.archive("unknown", "later", false).is_err());
     assert_eq!(managed.state.lock().unwrap().removed.len(), 1);
 }
 

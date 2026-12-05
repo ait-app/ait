@@ -8,6 +8,7 @@ use super::*;
 
 mod archive;
 mod provisioning;
+mod unsaved;
 
 #[test]
 fn rollback_failures_preserve_the_original_transport_error_category() {
@@ -318,6 +319,7 @@ struct ManagedState {
     created_inputs: Vec<ManagedWorktreeCreate>,
     removed: Vec<String>,
     create_result: CreatedManagedWorktree,
+    unsaved: Result<UnsavedChanges, WorktreeError>,
 }
 
 impl Default for Managed {
@@ -344,6 +346,7 @@ impl Default for Managed {
                     base_branch: None,
                     remote_url: Some("git@github.com:Acme/Repo.git".to_owned()),
                 },
+                unsaved: Ok(UnsavedChanges::default()),
             })),
         }
     }
@@ -393,6 +396,10 @@ impl ManagedWorktrees for Managed {
 
     fn contains(&self, root: &str, candidate: &str) -> bool {
         Path::new(candidate) == Path::new(root) || Path::new(candidate).starts_with(root)
+    }
+
+    fn unsaved_changes(&self, _worktree: &OwnedWorktree) -> Result<UnsavedChanges, WorktreeError> {
+        self.state.lock().expect("managed").unsaved.clone()
     }
 
     fn remove(&self, worktree: &OwnedWorktree) -> Result<(), WorktreeError> {
@@ -560,6 +567,7 @@ fn workspace_scope_keeps_worktree_until_last_active_reference() {
                 branch_name: None,
                 workspace_id: Some("one".to_owned()),
                 scope: ArchiveScope::Workspace,
+                discard_unsaved: false,
             },
             "2026-01-03T00:00:00.000Z",
         )
@@ -895,6 +903,7 @@ fn archive_input(scope: ArchiveScope) -> ArchiveWorktree {
         branch_name: None,
         workspace_id: None,
         scope,
+        discard_unsaved: false,
     }
 }
 

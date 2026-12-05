@@ -14,13 +14,13 @@ use serde_json::Value;
 use crate::support::error::ErrorCode;
 use crate::support::time::now_timestamp;
 use crate::worktrees::protocol::worktrees::{
-    CheckoutError, CheckoutErrorCode, WorktreeArchiveRequest, WorktreeArchiveResult,
-    WorktreeArchiveScope, WorktreeCreateAction, WorktreeCreateRequest, WorktreeCreateResult,
-    WorktreeListEntry, WorktreeListRequest, WorktreeListResult,
+    CheckoutError, CheckoutErrorCode, RetainedCheckoutPayload, WorktreeArchiveRequest,
+    WorktreeArchiveResult, WorktreeArchiveScope, WorktreeCreateAction, WorktreeCreateRequest,
+    WorktreeCreateResult, WorktreeListEntry, WorktreeListRequest, WorktreeListResult,
 };
 use crate::worktrees::service::worktrees::{
-    ArchiveScope, ArchiveWorktree, CreateAction, CreateWorktree, WorktreeFailureKind, Worktrees,
-    WorktreesError,
+    ArchiveScope, ArchiveWorktree, ArchivedWorktree, CreateAction, CreateWorktree,
+    RetainedCheckout, WorktreeFailureKind, Worktrees, WorktreesError,
 };
 use model::rpc::{decode, encode};
 
@@ -163,17 +163,74 @@ fn archive(
     request: WorktreeArchiveRequest,
 ) -> Result<Dispatched, ErrorCode> {
     let input = archive_input(request);
-    match worktrees.archive(&input, &now_timestamp()) {
-        Ok(_) => value(WorktreeArchiveResult {
+    let outcome = worktrees.archive(&input, &now_timestamp());
+    value(archive_payload(outcome.as_ref(), Vec::new()))
+}
+
+/// Encode a `workspace.worktree.archive` result for `outcome`.
+///
+/// # Arguments
+///
+/// * `outcome` - The finished archive, or the failure that stopped it
+/// * `removed_agents` - Agent identities the host retired for the archive
+///
+/// # Errors
+///
+/// Returns `RegistryIo` when the result cannot be encoded.
+pub fn archive_result(
+    outcome: Result<&ArchivedWorktree, &WorktreesError>,
+    removed_agents: Vec<String>,
+) -> Result<Value, model::ErrorCode> {
+    encode(
+        archive_payload(outcome, removed_agents),
+        model::ErrorCode::RegistryIo,
+    )
+}
+
+fn archive_payload(
+    outcome: Result<&ArchivedWorktree, &WorktreesError>,
+    removed_agents: Vec<String>,
+) -> WorktreeArchiveResult {
+    match outcome {
+        Ok(archived) => WorktreeArchiveResult {
             success: true,
-            removed_agents: Some(Vec::new()),
+            removed_agents: Some(removed_agents),
             error: None,
-        }),
-        Err(error) => value(WorktreeArchiveResult {
+            retained_checkout: archived.retained_checkout().map(retained_checkout_payload),
+        },
+        Err(error) => WorktreeArchiveResult {
             success: false,
             removed_agents: Some(Vec::new()),
-            error: Some(checkout_error(&error)),
-        }),
+            error: Some(checkout_error(error)),
+            retained_checkout: None,
+        },
+    }
+}
+
+/// Encode why an archive kept its checkout, for results that report it next to their own fields.
+///
+/// # Errors
+///
+/// Returns `RegistryIo` when the payload cannot be encoded.
+pub fn retained_checkout(retained: &RetainedCheckout) -> Result<Value, model::ErrorCode> {
+    encode(
+        retained_checkout_payload(retained),
+        model::ErrorCode::RegistryIo,
+    )
+}
+
+fn retained_checkout_payload(retained: &RetainedCheckout) -> RetainedCheckoutPayload {
+    match retained {
+        RetainedCheckout::Unsaved(changes) => RetainedCheckoutPayload {
+            uncommitted_files: changes.uncommitted_files,
+            unpushed_commits: changes.unpushed_commits,
+            inspection_error: None,
+        },
+        RetainedCheckout::Uninspected(error) => RetainedCheckoutPayload {
+            uncommitted_files: 0,
+            unpushed_commits: 0,
+            inspection_error: Some(error.clone()),
+        },
     }
 }
 
@@ -186,6 +243,7 @@ pub fn archive_input(request: WorktreeArchiveRequest) -> ArchiveWorktree {
         worktree_slug: None,
         branch_name: request.branch_name,
         workspace_id: request.workspace_id,
+        discard_unsaved: request.discard_unsaved,
         scope: match request.scope {
             WorktreeArchiveScope::Workspace => ArchiveScope::Workspace,
             WorktreeArchiveScope::Worktree => ArchiveScope::Worktree,

@@ -9,6 +9,8 @@ use super::{ready, start, terminate};
 
 #[path = "worktrees/creation.rs"]
 mod creation;
+#[path = "worktrees/unsaved.rs"]
+mod unsaved;
 
 #[tokio::test]
 async fn binary_creates_lists_and_archives_canonical_worktrees() {
@@ -179,6 +181,17 @@ async fn assert_worktree_scope_rejects_external_path(client: &mut Socket, reposi
     .await;
     assert_eq!(rejected["result"]["success"], false);
     assert_eq!(rejected["result"]["error"]["code"], "NOT_ALLOWED");
+}
+
+/// Ignore the files the offline provider, setup and process fixtures write into a checkout, as a
+/// project ignores build output. Untracked, they would be unsaved work that keeps an archived
+/// checkout on disk (ADR-346).
+pub(super) fn ignore_fixture_output(repository: &Path) {
+    std::fs::write(
+        repository.join(".git/info/exclude"),
+        "native-*\n*.pid\nsetup-count.txt\n",
+    )
+    .unwrap();
 }
 
 pub(super) fn create_repository(repository: &Path) {

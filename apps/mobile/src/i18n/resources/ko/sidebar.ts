@@ -153,6 +153,10 @@ export const sidebar = {
       branchNameCopied: "브랜치 이름이 복사되었습니다",
       hostDisconnected: "호스트가 연결되어 있지 않습니다",
       archiveFailed: "워크스페이스를 보관하지 못했습니다.",
+      archived: "{{name}}을(를) 보관했습니다",
+      undoArchive: "실행 취소",
+      checkoutKept:
+        "저장되지 않은 작업(커밋되지 않은 파일: {{files}}, 푸시되지 않은 커밋: {{commits}})이 있어 워크트리 폴더를 남겨 두었습니다. 워크스페이스를 복원하면 다시 열 수 있습니다.",
       markAsReadFailed: "워크스페이스를 읽음으로 표시하지 못했습니다.",
       markAsUnreadFailed: "워크스페이스를 읽지 않음으로 표시하지 못했습니다.",
     },

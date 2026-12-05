@@ -102,7 +102,12 @@ impl model::workspace::worktrees::WorktreeProvisioning for ParkedProvisioning {
         Ok(())
     }
 
-    fn archive(&self, _workspace_id: &str, _timestamp: &str) -> Result<(), WorktreeCreationError> {
+    fn archive(
+        &self,
+        _workspace_id: &str,
+        _timestamp: &str,
+        _discard_unsaved: bool,
+    ) -> Result<(), WorktreeCreationError> {
         Ok(())
     }
 

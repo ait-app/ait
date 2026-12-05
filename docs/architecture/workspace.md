@@ -78,7 +78,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 创建有两种来源：登记一个已有目录，或新建一个 linked worktree。worktree 先执行 Git 再登记记录，
   登记失败时移除刚建的 worktree。
 - 归档是软删除：记录保留并写入 `archivedAt`，之后才清理托管 worktree 的 checkout。
-  `worktreeRoot`、`baseBranch` 等字段在归档后保留，供恢复时使用。
+  `worktreeRoot`、`baseBranch` 等字段在归档后保留，供恢复时使用。checkout 有未提交或未推送的工作时保留在磁盘上，
+  恢复时直接取消归档（[ADR-346](../decisions/workspace/adr-346-archive-keeps-unsaved-worktree.md)）。
 - 移除 Project 会归档它名下所有未归档的 Workspace。
 - Workspace 的写入限制等级存在记录里，但真正允许写哪些路径是在每次启动 Session 时由记录推导的
   （[`domain::workspace::sandbox`](../../crates/domain/src/workspace/sandbox.rs)），不随 Agent 持久化。
@@ -139,6 +140,12 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 归档托管 worktree 时先把 Workspace 记录标记为已归档，再由宿主实现的 `WorktreeArchiveCleanup` 关闭
   相关资源；清理失败保留 checkout，仍有未归档 Workspace 引用时也不删除 checkout
   （[ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
+- 资源关闭后、teardown 之前，daemon 检查 checkout 的未提交路径（不含被忽略文件和创建时复制的未跟踪 `ait.json`）
+  与未推送提交（没有远端时只算不在任何分支上的提交），检查失败也按有工作处理。有工作时保留 checkout、跳过 teardown，
+  结果带 `retainedCheckout`；只有 `workspace.archive.request` 与 `workspace.worktree.archive.request` 的
+  `discardUnsaved: true` 能跳过检查，它表示用户在确认框里同意了损失。移除 Project、Agent 自动归档、Bot 评审收尾和
+  MCP 工具从不跳过，只有 Agent 创建失败的回滚会跳过。客户端发出归档前先隐藏 Workspace 并给 6 秒撤销窗口
+  （[ADR-346](../decisions/workspace/adr-346-archive-keeps-unsaved-worktree.md)）。
 
 ## Git 操作与重置
 

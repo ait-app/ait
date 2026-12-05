@@ -13,6 +13,8 @@ paths:
 
 - 关联：ADR-083、ADR-084
 - 后续修订：[ADR-304](adr-304-workspace-git-control-grouped-panel-and-rebase.md) 将无主按钮时的菜单入口改为带文字的按钮，并缩短已交付状态下的重置确认。
+- 后续修订：[ADR-346](adr-346-archive-keeps-unsaved-worktree.md) 让风险确认的结果随请求发送（`discardUnsaved`），
+  由 daemon 用实时状态复查，并在发出归档前给 6 秒撤销窗口。
 
 ## 背景
 

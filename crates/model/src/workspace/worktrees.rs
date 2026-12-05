@@ -6,8 +6,8 @@ use std::fmt::Debug;
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree,
     CreatedWorktreeWorkspace, DirectoryGit, ManagedWorktreeCreate, ManagedWorktreeInfo,
-    OwnedWorktree, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation,
-    WorktreeCreationError, WorktreeError,
+    OwnedWorktree, UnsavedChanges, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest,
+    WorktreeCreation, WorktreeCreationError, WorktreeError,
 };
 
 /// Blocking adapter that creates Git placement and registers it atomically with rollback.
@@ -24,10 +24,17 @@ pub trait WorktreeProvisioning: Debug + Send + Sync {
 
     /// Archive an owned worktree Workspace and remove its unreferenced managed checkout.
     ///
-    /// Only the filesystem owner resolves and validates the managed path.
+    /// Only the filesystem owner resolves and validates the managed path. A checkout with
+    /// uncommitted changes or unpushed commits stays on disk unless `discard_unsaved` is set,
+    /// which only a rollback of a checkout nobody has worked in may do.
     /// # Errors
     /// Returns ownership, Git cleanup, or persistence failures without removing unrelated paths.
-    fn archive(&self, workspace_id: &str, timestamp: &str) -> Result<(), WorktreeCreationError>;
+    fn archive(
+        &self,
+        workspace_id: &str,
+        timestamp: &str,
+        discard_unsaved: bool,
+    ) -> Result<(), WorktreeCreationError>;
 
     /// Create the requested workspace using the reserved identity and timestamp.
     ///
@@ -104,6 +111,13 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
 
     /// Return whether `candidate` is the root or a descendant of `root` after normalization.
     fn contains(&self, root: &str, candidate: &str) -> bool;
+
+    /// Count the work that removing a proven managed worktree would lose.
+    ///
+    /// A checkout directory that no longer exists has nothing to lose.
+    /// # Errors
+    /// Returns a categorized Git or filesystem error when the checkout cannot be inspected.
+    fn unsaved_changes(&self, worktree: &OwnedWorktree) -> Result<UnsavedChanges, WorktreeError>;
 
     /// Delete a proven managed worktree and prune stale Git administration state.
     ///

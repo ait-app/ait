@@ -210,6 +210,27 @@ pub struct OwnedWorktree {
     pub repo_root: Option<String>,
 }
 
+/// Work in a managed checkout that removing the checkout would lose.
+///
+/// Ignored files are not counted: build output and dependency folders would make every checkout
+/// look unsaved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UnsavedChanges {
+    /// Changed, staged, deleted, or untracked paths, as `git status` lists them.
+    pub uncommitted_files: u32,
+    /// Commits on `HEAD` that no remote-tracking branch contains; without a remote, commits that
+    /// no local branch contains.
+    pub unpushed_commits: u32,
+}
+
+impl UnsavedChanges {
+    /// Whether removing the checkout would lose nothing.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.uncommitted_files == 0 && self.unpushed_commits == 0
+    }
+}
+
 /// Stable worktree adapter failure categories.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WorktreeError {

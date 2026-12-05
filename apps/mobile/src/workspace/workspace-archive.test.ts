@@ -20,12 +20,14 @@ type ArchiveWorkspacePayload = Awaited<ReturnType<DaemonClient["archiveWorkspace
 function archivePayload(input: {
   workspaceId: string;
   error?: string | null;
+  retainedCheckout?: ArchiveWorkspacePayload["retainedCheckout"];
 }): ArchiveWorkspacePayload {
   return {
     requestId: "request",
     workspaceId: input.workspaceId,
     archivedAt: null,
     error: input.error ?? null,
+    ...(input.retainedCheckout ? { retainedCheckout: input.retainedCheckout } : {}),
   };
 }
 
@@ -146,5 +148,49 @@ describe("archiveWorkspaceOptimistically", () => {
         workspaceId: archived.id,
       }),
     ).toBe(false);
+  });
+
+  it("restores the workspace without contacting the daemon when the person undoes", async () => {
+    const archived = workspace();
+    getHostRuntimeStore().acceptWorkspaceSnapshots(SERVER_ID, [archived]);
+    const archiveWorkspace = vi.fn(async () => archivePayload({ workspaceId: archived.id }));
+    const undo = deferred<boolean>();
+
+    const archive = archiveWorkspaceOptimistically({
+      client: createClient(archiveWorkspace),
+      workspace: target(),
+      waitForUndo: () => undo.promise,
+    });
+
+    expect(storedWorkspace(archived.id)).toBeUndefined();
+    undo.resolve(true);
+
+    await expect(archive).resolves.toEqual({ kind: "undone" });
+    expect(archiveWorkspace).not.toHaveBeenCalled();
+    expect(storedWorkspace(archived.id)).toEqual(archived);
+    expect(isWorkspaceArchivePending({ serverId: SERVER_ID, workspaceId: archived.id })).toBe(
+      false,
+    );
+  });
+
+  it("sends a confirmed discard once the undo window passes and reports a kept checkout", async () => {
+    const archived = workspace();
+    getHostRuntimeStore().acceptWorkspaceSnapshots(SERVER_ID, [archived]);
+    const retainedCheckout = { uncommittedFiles: 2, unpushedCommits: 0, inspectionError: null };
+    const archiveWorkspace = vi.fn(async () =>
+      archivePayload({ workspaceId: archived.id, retainedCheckout }),
+    );
+
+    await expect(
+      archiveWorkspaceOptimistically({
+        client: createClient(archiveWorkspace),
+        workspace: target(),
+        discardUnsaved: true,
+        waitForUndo: async () => false,
+      }),
+    ).resolves.toEqual({ kind: "archived", retainedCheckout });
+    expect(archiveWorkspace).toHaveBeenCalledWith(archived.id, undefined, {
+      discardUnsaved: true,
+    });
   });
 });

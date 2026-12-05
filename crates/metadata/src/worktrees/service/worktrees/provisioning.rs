@@ -45,7 +45,12 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
             .map_err(|error| failure(&error.into()))
     }
 
-    fn archive(&self, workspace_id: &str, timestamp: &str) -> Result<(), WorktreeCreationError> {
+    fn archive(
+        &self,
+        workspace_id: &str,
+        timestamp: &str,
+        discard_unsaved: bool,
+    ) -> Result<(), WorktreeCreationError> {
         let worktrees = self
             .worktrees
             .lock()
@@ -66,6 +71,7 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
                     branch_name: None,
                     workspace_id: Some(workspace_id.to_owned()),
                     scope: super::ArchiveScope::Workspace,
+                    discard_unsaved,
                 },
                 timestamp,
             )

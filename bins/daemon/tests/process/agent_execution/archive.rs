@@ -20,6 +20,7 @@ async fn archive_resources(method: &str) {
     let super::super::native::NativeFixture { root, cwd, path } =
         super::super::native::NativeFixture::new();
     super::super::worktrees::create_repository(&cwd);
+    super::super::worktrees::ignore_fixture_output(&cwd);
     write_process_config(&cwd);
     let state = root.path().join("state");
     let log = root.path().join("server.log");
@@ -112,6 +113,7 @@ async fn same_checkout_workspaces_keep_each_others_agents_terminals_and_files() 
     let super::super::native::NativeFixture { root, cwd, path } =
         super::super::native::NativeFixture::new();
     super::super::worktrees::create_repository(&cwd);
+    super::super::worktrees::ignore_fixture_output(&cwd);
     let state = root.path().join("state");
     let log = root.path().join("server.log");
     let mut process = start_with_path(&state, &log, Some(&path));
@@ -195,6 +197,7 @@ async fn auto_archive_closes_terminal_before_removing_the_owned_checkout() {
     let super::super::native::NativeFixture { root, cwd, path } =
         super::super::native::NativeFixture::new();
     super::super::worktrees::create_repository(&cwd);
+    super::super::worktrees::ignore_fixture_output(&cwd);
     write_process_config(&cwd);
     let state = root.path().join("state");
     let log = root.path().join("server.log");

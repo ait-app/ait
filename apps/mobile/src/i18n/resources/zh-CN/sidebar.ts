@@ -152,6 +152,10 @@ export const sidebar = {
       branchNameCopied: "分支名称已复制",
       hostDisconnected: "Host 未连接",
       archiveFailed: "归档工作区失败",
+      archived: "已归档 {{name}}",
+      undoArchive: "撤销",
+      checkoutKept:
+        "工作树文件夹里有未保存的工作（未提交文件：{{files}}，未推送提交：{{commits}}），已保留。恢复工作区即可找回。",
       markAsReadFailed: "将工作区标记为已读失败",
       markAsUnreadFailed: "将工作区标记为未读失败",
     },

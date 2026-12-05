@@ -301,7 +301,7 @@ impl WorktreeProvisioning for Quiet {
         Err(no_worktrees())
     }
 
-    fn archive(&self, _: &str, _: &str) -> Result<(), WorktreeCreationError> {
+    fn archive(&self, _: &str, _: &str, _: bool) -> Result<(), WorktreeCreationError> {
         Err(no_worktrees())
     }
 
