@@ -295,6 +295,9 @@ impl DirectorySource for FailedSource {
     fn equivalent(&self, left: &str, right: &str) -> bool {
         left == right
     }
+    fn same_repository(&self, left: &str, right: &str) -> bool {
+        Source.same_repository(left, right)
+    }
     fn canonical(&self, path: &str) -> Result<String, DirectorySourceError> {
         self.inspect(path).map(|checkout| checkout.cwd)
     }

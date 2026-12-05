@@ -15,6 +15,7 @@ fn directory_creation_failures_keep_the_documented_business_error_codes() {
         ),
         (DirectoryError::UnknownProject, Some("unknown_project")),
         (DirectoryError::ArchivedProject, Some("archived_project")),
+        (DirectoryError::ProjectMismatch, Some("project_mismatch")),
         (
             DirectoryError::WorkspaceIdConflict,
             Some("workspace_id_conflict"),

@@ -66,6 +66,9 @@ pub enum DirectoryError {
     /// An explicitly selected project is archived.
     #[error("archived project")]
     ArchivedProject,
+    /// The selected directory is outside the explicitly selected project and its repository.
+    #[error("directory is outside the selected project and its Git repository")]
+    ProjectMismatch,
     /// The saved project config is invalid JSON or violates its wire schema.
     #[error("invalid project config")]
     InvalidProjectConfig,
@@ -907,12 +910,33 @@ impl Directory {
         {
             workspace_checkout.clone()
         } else {
-            self.source
+            let root = self
+                .source
                 .inspect(&project.root_path)
-                .map_err(map_source)?
+                .map_err(map_source)?;
+            if !self.belongs(workspace_checkout, &root) {
+                return Err(DirectoryError::ProjectMismatch);
+            }
+            root
         };
         self.refresh_project(project, &checkout, timestamp)?
             .ok_or(DirectoryError::UnknownProject)
+    }
+
+    /// Whether `workspace` belongs to the project rooted at `project`: a checkout of the same Git
+    /// repository, which covers its linked worktrees and excludes repositories nested in it, or,
+    /// for a project outside Git, a directory inside the project root.
+    fn belongs(&self, workspace: &Checkout, project: &Checkout) -> bool {
+        if project.is_git {
+            return self.source.same_repository(&workspace.cwd, &project.cwd);
+        }
+        matches!(
+            (
+                self.source.canonical(&workspace.cwd),
+                self.source.canonical(&project.cwd),
+            ),
+            (Ok(directory), Ok(root)) if Path::new(&directory).starts_with(&root)
+        )
     }
 
     fn refresh_project_for_workspace(

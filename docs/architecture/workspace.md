@@ -127,6 +127,13 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   （[ADR-294](../decisions/daemon/adr-294-sqlite-creation-receipts.md)）。
 - Worktree 创建先执行 Git，再登记 Workspace；调用方预留的 `workspaceId` 已存在时拒绝，登记失败时移除
   刚创建的 worktree（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)）。
+- 创建时显式给出的 `projectId` 必须与来源目录相符。Project 根目录在 Git 仓库中时，来源目录必须属于
+  同一个仓库：包括该仓库的 linked worktree，不包括嵌在根目录里的其他仓库（如子模块）；两处都按共享的
+  Git 目录判断。Project 根目录不在 Git 中时，来源目录必须在根目录之内。不相符时返回 `project_mismatch`，
+  不登记记录。Worktree 来源在任何 Git 操作之前完成这项校验，未知或已归档的 Project 也在此时拒绝，
+  来源目录本身不在 Git 仓库中时仍返回 `not_git_repository`；省略 `cwd` 时使用 Project 根目录。
+  MCP `workspace_create` 不传 `path` 时，`local` 沿用调用者 cwd；worktree 在给出 `projectId` 时不沿用
+  调用者 cwd（它可能属于另一个仓库），没有 `projectId` 时才沿用。
 - 新建托管 worktree 时，Git 之后、登记之前按源 checkout 根目录的 `.worktreeinclude`（gitignore 语法）
   复制 Git 忽略的本地文件，不覆盖已有文件，目标上级目录是符号链接时创建失败；fork PR 和恢复归档的
   worktree 不复制（[ADR-342](../decisions/workspace/adr-342-worktreeinclude-local-files.md)）。

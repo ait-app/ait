@@ -52,18 +52,7 @@ impl LocalManagedWorktrees {
     fn repository(cwd: &str) -> Result<Repository, WorktreeError> {
         let cwd = canonical_directory(cwd)?;
         let checkout_root = git_path(&cwd, &["rev-parse", "--show-toplevel"])?;
-        let common_dir = git_path(
-            &cwd,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )?;
-        let repo_root = if common_dir.file_name().is_some_and(|name| name == ".git") {
-            common_dir
-                .parent()
-                .map(Path::to_path_buf)
-                .ok_or(WorktreeError::NotGitRepository)?
-        } else {
-            common_dir
-        };
+        let repo_root = main_repository_root(&cwd)?;
         let relative_cwd = cwd
             .strip_prefix(&checkout_root)
             .map(Path::to_path_buf)
@@ -195,6 +184,10 @@ impl ManagedWorktrees for LocalManagedWorktrees {
                 })
             })
             .collect::<Vec<_>>())
+    }
+
+    fn repository_root(&self, cwd: &str) -> Result<String, WorktreeError> {
+        path_text(&main_repository_root(&canonical_directory(cwd)?)?)
     }
 
     fn create(
@@ -915,6 +908,22 @@ fn canonical_directory(path: &str) -> Result<PathBuf, WorktreeError> {
         Ok(path)
     } else {
         Err(WorktreeError::NotGitRepository)
+    }
+}
+
+/// Main repository root of the repository containing the canonical directory `cwd`.
+fn main_repository_root(cwd: &Path) -> Result<PathBuf, WorktreeError> {
+    let common_dir = git_path(
+        cwd,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    if common_dir.file_name().is_some_and(|name| name == ".git") {
+        common_dir
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or(WorktreeError::NotGitRepository)
+    } else {
+        Ok(common_dir)
     }
 }
 

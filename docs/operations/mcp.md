@@ -413,6 +413,10 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 Agent 调用可发送 `X-Ait-Agent-Id: <agent-id>`，继承调用者 cwd 和 Workspace 并记录父子关系。
 传入另一个 `workspaceId` 可以将子 Agent 放在另一个 Workspace。需要隔离时先
 `workspace_create`，选择 `isolation: "worktree"`，再使用返回的 Workspace ID。
+不传 `path` 时，worktree 在给出 `projectId` 时从该 Project 的根目录切出，否则从调用者 cwd 所在仓库切出；
+`isolation: "local"` 沿用调用者 cwd。给出 `projectId` 时，实际使用的目录（`path`，或 `local` 沿用的调用者 cwd）
+必须与该 Project 根目录同属一个 Git 仓库；Project 不在 Git 中时必须在其根目录之内。否则返回 `project_mismatch`，
+不创建任何内容。规则见 [Workspace 规格](../architecture/workspace.md#登记与生命周期)。
 `mode` 支持 `branch-off`、`checkout-branch` 和 `checkout-pr`。`isolation: "sandboxed-worktree"`
 接受同样的参数，并在 macOS/Linux 上限制该 Workspace 中受支持 Agent 进程的写入范围，
 详见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)；Linux 要求安装 bubblewrap 并允许非特权 user namespace，详见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)；macOS/Linux 以外的平台会拒绝创建。

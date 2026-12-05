@@ -12,6 +12,9 @@ paths:
 - 修订说明（2026-11-23）：“范围”中 Forge PR checkout 不受支持的说法已过期：`workspace.create.request` 接受 `checkoutSource`
   （及旧的 `githubPrNumber`），由 `LocalForge` 解析 GitHub PR 或 GitLab MR 后检出（`crates/filesystem/src/forge/local/forge/worktree_checkout.rs`，
   MR 引用顺序见 [ADR-066](adr-066-gitlab-forge.md)）。
+- 修订说明（2026-12-06）：“显式项目必须存在且未归档”之外，显式 `projectId` 还必须与来源目录属于同一个 Git 仓库
+  （Project 不在 Git 中时，目录须在其根目录之内），否则返回 `project_mismatch`；这些校验在 Git 操作之前完成，
+  见 [Workspace 规格](../../architecture/workspace.md#登记与生命周期)。
 
 ## 背景
 

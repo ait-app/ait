@@ -226,6 +226,7 @@ fn project_config_read(
             | DirectoryError::FileSystem
             | DirectoryError::RegistrationFailed { .. }
             | DirectoryError::ArchivedProject
+            | DirectoryError::ProjectMismatch
             | DirectoryError::InvalidProjectConfig
             | DirectoryError::StaleProjectConfig { .. }
             | DirectoryError::ProjectConfigWriteFailed
@@ -922,7 +923,8 @@ const fn directory_create_error_code(error: &DirectoryError) -> &'static str {
         DirectoryError::RegistrationFailed { .. }
         | DirectoryError::WorkspaceIdConflict
         | DirectoryError::UnknownProject
-        | DirectoryError::ArchivedProject => "registration_failed",
+        | DirectoryError::ArchivedProject
+        | DirectoryError::ProjectMismatch => "registration_failed",
         DirectoryError::FileSystem
         | DirectoryError::Registry
         | DirectoryError::InvalidProjectConfig
@@ -939,6 +941,7 @@ const fn workspace_create_error_code(error: &DirectoryError) -> Option<&'static 
         DirectoryError::DirectoryNotFound => Some("directory_not_found"),
         DirectoryError::UnknownProject => Some("unknown_project"),
         DirectoryError::ArchivedProject => Some("archived_project"),
+        DirectoryError::ProjectMismatch => Some("project_mismatch"),
         DirectoryError::WorkspaceIdConflict => Some("workspace_id_conflict"),
         DirectoryError::InvalidDirectoryName
         | DirectoryError::ParentDirectoryNotFound

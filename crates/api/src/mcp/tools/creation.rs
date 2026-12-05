@@ -142,7 +142,10 @@ pub(in crate::mcp) fn provider_model(
     Ok((value, None))
 }
 
-/// Return a Workspace source from `arguments`, inheriting `caller`'s directory when omitted.
+/// Return a Workspace source from `arguments`. Without `path`, `local` and `readonly` adopt
+/// `caller`'s directory, and a worktree is cut from the `projectId` root, or from `caller`'s
+/// directory when no project is selected: a selected project never inherits a directory that
+/// may belong to another repository.
 ///
 /// `isolation` is `local`, `worktree`, `sandboxed-worktree`, which accepts every worktree
 /// argument and additionally records OS write confinement for the Workspace's Agents, or
@@ -151,9 +154,9 @@ pub(in crate::mcp) fn provider_model(
 /// Rejects unknown isolation, missing directories, worktree arguments without a worktree and
 /// conflicting branch or change-request selections.
 pub(super) fn workspace(mut arguments: Value, caller: Option<&Value>) -> Result<Value, ErrorCode> {
-    let path = take(&mut arguments, "path")?
-        .or_else(|| caller.and_then(|caller| caller.get("cwd")).cloned());
+    let path = take(&mut arguments, "path")?;
     let project = take(&mut arguments, "projectId")?;
+    let inherited = || caller.and_then(|caller| caller.get("cwd")).cloned();
     let isolation = take(&mut arguments, "isolation")?.ok_or(ErrorCode::InvalidMessage)?;
     let (directory, sandbox) = match isolation.as_str() {
         Some("local") => (true, None),
@@ -177,8 +180,10 @@ pub(super) fn workspace(mut arguments: Value, caller: Option<&Value>) -> Result<
         {
             return Err(ErrorCode::InvalidMessage);
         }
+        let path = path.or_else(inherited);
         json!({"kind":"directory","path":path.ok_or(ErrorCode::InvalidMessage)?})
     } else {
+        let path = path.or_else(|| project.is_none().then(inherited).flatten());
         worktree(&mut arguments, path)?
     };
     if let Some(level) = sandbox {

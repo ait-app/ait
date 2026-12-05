@@ -48,6 +48,12 @@ there can call only read tools, `notepad_write`, and the Agent tools on Agents o
 workspace, and must omit `cwd` on provider tools, so give it work that ends in a report, not a
 change.
 
+Without `path`, a worktree is cut from the `projectId` root, or from the trusted caller cwd when no
+`projectId` is given; pass `projectId` (or `path`) whenever the target repository is not the one you
+are running in. With `projectId`, the directory used (`path`, or the caller cwd that `local`
+inherits) must be in the Git repository of the project root, or inside the root of a project outside
+Git; otherwise the call is refused with `project_mismatch` and nothing is created.
+
 Local isolation adopts an existing directory. Inspect `workspace_list` and the returned descriptor
 for the actual workspace ID and path. Ait MCP does not expose background-workspace flags or an Agent
 detach tool. Rename with `workspace_rename`; an external caller supplies `workspaceId` explicitly.

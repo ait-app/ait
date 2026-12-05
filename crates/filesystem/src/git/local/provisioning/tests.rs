@@ -73,6 +73,83 @@ fn inspects_non_git_nested_git_and_linked_worktree_directories() {
     ));
 }
 
+fn repository(path: &Path) {
+    std::fs::create_dir_all(path).unwrap();
+    git(path, &["init", "--quiet", "--initial-branch=main"]);
+    git(
+        path,
+        &[
+            "-c",
+            "user.name=Server Test",
+            "-c",
+            "user.email=server@example.invalid",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "baseline",
+        ],
+    );
+}
+
+fn linked(repository: &Path, target: &Path) {
+    git(
+        repository,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            target.to_str().unwrap(),
+        ],
+    );
+}
+
+#[test]
+fn same_repository_follows_the_shared_git_directory() {
+    let fixture = tempfile::tempdir().unwrap();
+    let text = |name: &str| fixture.path().join(name).to_str().unwrap().to_owned();
+    let main = fixture.path().join("main");
+    repository(&main);
+    std::fs::create_dir(main.join("nested")).unwrap();
+    linked(&main, &fixture.path().join("linked"));
+    repository(&main.join("vendor"));
+    repository(&fixture.path().join("other"));
+    std::fs::create_dir(fixture.path().join("plain")).unwrap();
+    for name in ["first.git", "second.git"] {
+        let bare = fixture.path().join("bare").join(name);
+        std::fs::create_dir_all(&bare).unwrap();
+        git(
+            &bare,
+            &["init", "--quiet", "--bare", "--initial-branch=main"],
+        );
+        let seed = fixture.path().join(format!("seed-{name}"));
+        repository(&seed);
+        git(&seed, &["push", "--quiet", bare.to_str().unwrap(), "main"]);
+        linked(&bare, &fixture.path().join(format!("tree-{name}")));
+    }
+    let source = LocalDirectorySource;
+
+    for (left, right, expected) in [
+        ("main", "main/nested", true),
+        ("main", "linked", true),
+        ("linked", "main/nested", true),
+        ("main", "main/vendor", false),
+        ("main", "other", false),
+        ("main", "plain", false),
+        ("plain", "plain", false),
+        ("main", "absent", false),
+        ("tree-first.git", "tree-second.git", false),
+        ("tree-first.git", "tree-first.git", true),
+    ] {
+        assert_eq!(
+            source.same_repository(&text(left), &text(right)),
+            expected,
+            "{left} and {right}"
+        );
+    }
+}
+
 #[test]
 fn creates_one_child_and_compares_realpath_aliases() {
     let fixture = tempfile::tempdir().unwrap();

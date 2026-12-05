@@ -257,6 +257,47 @@ fn repositories_receive_distinct_hashed_roots() {
 }
 
 #[test]
+fn repository_root_is_shared_by_nested_directories_and_linked_worktrees() {
+    let fixture = Fixture::new();
+    let nested = fixture.repository.join("packages");
+    std::fs::create_dir(&nested).expect("nested directory");
+    let adapter = fixture.adapter();
+    let created = adapter
+        .create(&ManagedWorktreeCreate {
+            cwd: path(&fixture.repository),
+            slug: "topic".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: None,
+                branch_name: "topic".to_owned(),
+            },
+        })
+        .expect("linked worktree");
+    let other = Fixture::new();
+    let plain = fixture.root.path().join("plain");
+    std::fs::create_dir(&plain).expect("plain directory");
+
+    let root = adapter
+        .repository_root(&path(&fixture.repository))
+        .expect("main checkout");
+
+    assert_eq!(root, created.repo_root);
+    assert_eq!(adapter.repository_root(&path(&nested)), Ok(root.clone()));
+    assert_eq!(
+        adapter.repository_root(&created.worktree_path),
+        Ok(root.clone())
+    );
+    assert_ne!(adapter.repository_root(&path(&other.repository)), Ok(root));
+    assert_eq!(
+        adapter.repository_root(&path(&plain)),
+        Err(WorktreeError::NotGitRepository)
+    );
+    assert_eq!(
+        adapter.repository_root(&path(&fixture.root.path().join("absent"))),
+        Err(WorktreeError::NotGitRepository)
+    );
+}
+
+#[test]
 fn restores_the_exact_saved_branch_and_nested_workspace_directory() {
     let fixture = Fixture::new();
     let nested = fixture.repository.join("packages/app");
