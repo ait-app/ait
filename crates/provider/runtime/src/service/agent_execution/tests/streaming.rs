@@ -209,7 +209,7 @@ async fn steer_rejection_preserves_turn_but_ambiguous_admission_closes_it() {
             "{mode}"
         );
         if mode == "steer-reject" {
-            // A refused steer waits behind the running turn instead of interrupting it (ADR-342).
+            // A refused steer waits behind the running turn instead of interrupting it (ADR-346).
             assert!(execution.timeline().has_queued_input(id).unwrap());
             assert!(
                 !fixture

@@ -1,5 +1,5 @@
 ---
-id: ADR-342
+id: ADR-346
 status: accepted
 date: 2026-12-05
 amends:
@@ -13,7 +13,7 @@ paths:
   - packages/protocol/src/messages.ts
 ---
 
-# ADR-342：Agent 间消息默认 steer，steer 失败改为排队而不打断
+# ADR-346：Agent 间消息默认 steer，steer 失败改为排队而不打断
 
 - 关系：修订 [ADR-052](adr-052-native-provider-capabilities.md)：被原生拒绝的 steer 不再回退为中断后投递，而是留在持久输入队列里等当前轮次结束；
   重新引入 [ADR-287](../bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 11 节删除的 `activeTurnBehavior: "queue"`，语义改为「排在当前轮次之后，从不打断」。

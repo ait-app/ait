@@ -365,7 +365,7 @@ fn take(arguments: &mut Value, key: &str) -> Result<Option<Value>, ErrorCode> {
 }
 
 /// Map `agent_prompt` onto `agent.message.send.request`. Agent-to-Agent messages steer by
-/// default (ADR-342): the RPC's own default interrupts the target's turn.
+/// default (ADR-346): the RPC's own default interrupts the target's turn.
 fn prompt_arguments(mut arguments: Value, waiter: Option<&str>) -> Result<Value, ErrorCode> {
     rename(&mut arguments, "prompt", "text")?;
     if arguments
