@@ -705,7 +705,7 @@ fn compose_terminals(
 }
 
 /// PTYs live in a terminal host started from this executable, so they outlive the daemon
-/// (ADR-342). Without one, terminals run inside the daemon and end with it.
+/// (ADR-344). Without one, terminals run inside the daemon and end with it.
 fn terminal_runtime(data_dir: &std::path::Path) -> Box<dyn terminal::ports::Runtime> {
     // Unit tests run inside the test harness, which cannot serve as a terminal host.
     #[cfg(all(unix, not(test)))]

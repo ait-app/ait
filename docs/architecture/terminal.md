@@ -1,7 +1,7 @@
 # 终端
 
 终端是 daemon 在某个 [Workspace](workspace.md) 里启动并托管的一个本机 PTY 进程，连同它的屏幕状态。
-PTY 由独立于 daemon 的终端宿主进程持有，所以终端跨 daemon 重启存活（[ADR-342](../decisions/daemon/adr-342-terminal-host-outlives-daemon.md)）。
+PTY 由独立于 daemon 的终端宿主进程持有，所以终端跨 daemon 重启存活（[ADR-344](../decisions/daemon/adr-344-terminal-host-outlives-daemon.md)）。
 它和 [Agent](agent.md) 是并列的两种执行：终端里跑的是 shell 或用户指定的命令，没有 Provider、对话和
 [Timeline](timeline.md)。
 

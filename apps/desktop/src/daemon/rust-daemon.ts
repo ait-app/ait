@@ -832,7 +832,7 @@ const BUSY_AGENT_STATUSES = ["running", "initializing"];
  * Whether restarting the daemon would interrupt work: an active Agent that is running or
  * initializing (including one waiting on a permission answer), or, on a daemon without a terminal
  * host, a terminal whose hooks report work in progress. Terminals in a terminal host survive the
- * restart (ADR-342); without one, idle shells do not count and end with the restart.
+ * restart (ADR-344); without one, idle shells do not count and end with the restart.
  */
 async function isRustDaemonIdle(listen: string, token: string, timeout: number): Promise<boolean> {
   const agents = await rustDaemonRequest(listen, token, timeout, "agent.list.request", {

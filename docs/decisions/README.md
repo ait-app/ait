@@ -41,7 +41,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## Daemon 与协议
 
-- [ADR-342：终端由独立的终端宿主进程持有，跨 daemon 重启存活](daemon/adr-342-terminal-host-outlives-daemon.md)
+- [ADR-344：终端由独立的终端宿主进程持有，跨 daemon 重启存活](daemon/adr-344-terminal-host-outlives-daemon.md)
 - [ADR-338：等待者登记与 Agent 状态通知](daemon/adr-338-agent-wait-notifications.md)
 - [ADR-335：Agent 通过 MCP 操作桌面工作区浏览器](daemon/adr-335-agent-browser-tools.md)
 - [ADR-319：daemon 自主选择官方入口](daemon/adr-319-daemon-official-entry.md)
@@ -89,7 +89,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-037：公共 Context 与具体 crate 分发](daemon/adr-037-daemon-model-context.md)（经 [ADR-038](daemon/adr-038-daemon-protocol-dependencies.md)、[ADR-093](daemon/adr-093-consumable-request-context.md) 修订）
 - [ADR-036：请求先进入所属 crate 再分发到能力组](daemon/adr-036-daemon-crate-dispatch.md)（经 [ADR-037](daemon/adr-037-daemon-model-context.md)、[ADR-093](daemon/adr-093-consumable-request-context.md) 修订）
 - [ADR-035：能力分组与安装规则归所属 server crate](daemon/adr-035-daemon-capability-groups.md)（经 [ADR-036](daemon/adr-036-daemon-crate-dispatch.md)、[ADR-100](daemon/adr-100-crate-level-service-installation.md) 修订）
-- [ADR-033：独立 terminal 与完整 Terminal 方法分组](daemon/adr-033-daemon-terminal.md)（经 [ADR-035](daemon/adr-035-daemon-capability-groups.md)、[ADR-037](daemon/adr-037-daemon-model-context.md)、[ADR-342](daemon/adr-342-terminal-host-outlives-daemon.md) 修订）
+- [ADR-033：独立 terminal 与完整 Terminal 方法分组](daemon/adr-033-daemon-terminal.md)（经 [ADR-035](daemon/adr-035-daemon-capability-groups.md)、[ADR-037](daemon/adr-037-daemon-model-context.md)、[ADR-344](daemon/adr-344-terminal-host-outlives-daemon.md) 修订）
 - [ADR-026：规范化 Paseo WebSocket 接口并按能力分期接入](daemon/adr-026-canonical-paseo-websocket-surface.md)（经 [ADR-045](daemon/adr-045-remove-hub-chat-loop.md)、[ADR-095](daemon/adr-095-component-method-declarations.md)、[ADR-127](daemon/adr-127-remove-daemon-pairing-offer.md) 修订）
 
 ## 工作区、文件与 Git
@@ -243,7 +243,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 客户端、连接与品牌
 
-- [ADR-341：桌面应用更新不中断运行中的 Agent](clients/adr-341-desktop-daemon-survives-app-updates.md)（经 [ADR-342](daemon/adr-342-terminal-host-outlives-daemon.md) 修订）
+- [ADR-341：桌面应用更新不中断运行中的 Agent](clients/adr-341-desktop-daemon-survives-app-updates.md)（经 [ADR-344](daemon/adr-344-terminal-host-outlives-daemon.md) 修订）
 - [ADR-336：同一账号的 Ait Desktop 通过 Hub 协商远程桌面](clients/adr-336-remote-desktop.md)
 - [ADR-334：COS 上传拆分为独立工作流](clients/adr-334-cos-upload-workflow.md)
 - [ADR-333：macOS 套餐状态栏与 WidgetKit 快照](clients/adr-333-macos-usage-tray.md)

@@ -1,5 +1,5 @@
 //! Terminal host: a process separate from the daemon that owns the PTYs, so terminals keep
-//! running across daemon restarts, crashes and updates (ADR-342).
+//! running across daemon restarts, crashes and updates (ADR-344).
 //!
 //! The daemon starts the host from its own executable, talks to it over a private Unix socket,
 //! and adopts the processes it holds whenever a daemon starts. Each message is a JSON header and
