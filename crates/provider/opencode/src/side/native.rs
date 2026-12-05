@@ -14,6 +14,8 @@ use provider_core::protocol::side_questions::MAX_ANSWER_BYTES;
 use provider_native::process_group::{self, Signal};
 
 const MAX_SCHEMA: usize = 4 * 1024 * 1024;
+/// How long a generation may wait for the native model catalog to finish loading.
+const MODEL_CATALOG_SETTLE: Duration = Duration::from_secs(30);
 
 /// A fresh authenticated endpoint; its address and authorization are never persisted.
 #[derive(Debug)]
@@ -22,6 +24,8 @@ pub(super) struct Server {
     group: Option<u32>,
     http: reqwest::Client,
     base: reqwest::Url,
+    /// Native generate path selected from the server's schema; empty until `ready` returns.
+    generate: &'static str,
     _stdout: AbortOnDropHandle<()>,
     _stderr: AbortOnDropHandle<()>,
     marker: Option<std::path::PathBuf>,
@@ -112,19 +116,24 @@ impl Server {
             group,
             http,
             base,
+            generate: "",
             _stdout: stdout,
             _stderr: stderr,
             marker: None,
         };
         let ready = server.ready(client.startup_timeout).await;
-        if ready.is_err() {
-            server.close().await?;
-            return Err(AgentSessionError::Unavailable);
-        }
+        let generate = match ready {
+            Ok(generate) => generate,
+            Err(error) => {
+                server.close().await?;
+                return Err(error);
+            }
+        };
+        server.generate = generate;
         Ok(server)
     }
 
-    async fn ready(&mut self, timeout: Duration) -> Result<(), AgentSessionError> {
+    async fn ready(&mut self, timeout: Duration) -> Result<&'static str, AgentSessionError> {
         tokio::time::timeout(timeout, async {
             loop {
                 let response = self.http.get(self.url("/openapi.json")?).send().await;
@@ -135,12 +144,7 @@ impl Server {
                         continue;
                     }
                     let schema = json(response, MAX_SCHEMA).await?;
-                    if schema["paths"]["/api/experimental/generate"]["post"]["operationId"]
-                        != "experimental.generate.text"
-                    {
-                        return Err(AgentSessionError::Unavailable);
-                    }
-                    return Ok(());
+                    return generate_path(&schema).ok_or(AgentSessionError::Unavailable);
                 }
                 if self
                     .child
@@ -228,20 +232,38 @@ impl Server {
 
     /// Invoke only the native tool-free, stateless operation; no generic HTTP gateway exists.
     pub(super) async fn generate(&self, payload: Value) -> Result<String, AgentSessionError> {
-        let response = self
-            .http
-            .post(self.url("/api/experimental/generate")?)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(serde_json::to_vec(&payload).map_err(|_| AgentSessionError::Rejected)?)
-            .send()
-            .await
-            .map_err(|_| AgentSessionError::Failed)?;
-        let result = json(response, MAX_ANSWER_BYTES * 6 + 1024).await?;
-        let text = result["data"]["text"]
-            .as_str()
-            .filter(|text| !text.trim().is_empty() && text.len() <= MAX_ANSWER_BYTES)
-            .ok_or(AgentSessionError::Failed)?;
-        Ok(text.to_owned())
+        let deadline = tokio::time::Instant::now() + MODEL_CATALOG_SETTLE;
+        loop {
+            let response = self
+                .http
+                .post(self.url(self.generate)?)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(serde_json::to_vec(&payload).map_err(|_| AgentSessionError::Rejected)?)
+                .send()
+                .await
+                .map_err(|_| AgentSessionError::Failed)?;
+            if response.status().is_success() {
+                let result = json(response, MAX_ANSWER_BYTES * 6 + 1024).await?;
+                let text = result["data"]["text"]
+                    .as_str()
+                    .filter(|text| !text.trim().is_empty() && text.len() <= MAX_ANSWER_BYTES)
+                    .ok_or(AgentSessionError::Failed)?;
+                return Ok(text.to_owned());
+            }
+            // Native 2.4+ answers model/generate before its background plugins finish loading.
+            // A request that arrives early fails with ModelNotFoundError even though the model
+            // exists, so wait for the catalog to settle instead of reporting a runtime failure.
+            let missing = response.status() == reqwest::StatusCode::NOT_FOUND
+                && response
+                    .text()
+                    .await
+                    .unwrap_or_default()
+                    .contains("ModelNotFoundError");
+            if !missing || tokio::time::Instant::now() >= deadline {
+                return Err(AgentSessionError::Failed);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
     }
 
     /// Kill and reap this owned group before returning a terminal state.
@@ -271,6 +293,22 @@ impl Drop for Server {
     fn drop(&mut self) {
         process_group::signal(self.group, Signal::Kill);
     }
+}
+
+/// Native transient generation is served by its own text endpoint on newer builds;
+/// older builds expose the same operation on the legacy path. Both take the same payload.
+fn generate_path(schema: &Value) -> Option<&'static str> {
+    [
+        "/api/experimental/generate/text",
+        "/api/experimental/generate",
+    ]
+    .into_iter()
+    .find(|path| {
+        matches!(
+            schema["paths"][*path]["post"]["operationId"].as_str(),
+            Some("experimental.generate.text" | "experimental.generate.textLegacy")
+        )
+    })
 }
 
 async fn json(mut response: reqwest::Response, budget: usize) -> Result<Value, AgentSessionError> {
