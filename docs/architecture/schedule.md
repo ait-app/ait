@@ -52,6 +52,9 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
   不会无限增长，也没有独立的运行表。
 - **`completed` 由多种原因到达**：一次性任务执行完、达到 `maxRuns`、超过 `expiresAt`、节奏算不出下一次触发，
   或者执行目标已经不存在。成功、失败和手动运行都计入次数。
+- **遇到审批即失败，遇到提问则等待。** 轮次里出现 `tool`、`plan` 或 `mode` 等需要批准的请求时，daemon 取消该轮，
+  Run 记为失败，原因是 Agent 在等待授权；只有提问时一直等用户在 Agent 上回答。这里不像 Bot 那样拒绝后继续，
+  原因见[轮次与输入](turn.md#权限请求)。
 - **手动运行不推进节奏。** 只有自动触发在结算后计算下一次 `nextRunAt`。
 - **目标变更要过宿主校验。** 修改任务时由 `Runner::resolve` 核对 Workspace 归属和目标是否属于该 Workspace；
   新建 Agent 的位置被固定为该 Workspace 当前的实际目录。
