@@ -95,6 +95,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## 工作区、文件与 Git
 
+- [ADR-956：文件工具拒绝访问 daemon 数据目录](workspace/adr-956-file-access-excludes-daemon-state.md)
 - [ADR-344：Agent 进程通过 `AIT_WORKSPACE_ID` 得知自己的 Workspace](workspace/adr-344-agent-workspace-id-environment.md)
 - [ADR-342：新建 worktree 按 `.worktreeinclude` 复制被忽略的本地文件](workspace/adr-342-worktreeinclude-local-files.md)
 - [ADR-340：只读 Workspace 隔离级别](workspace/adr-340-read-only-workspace-isolation.md)
