@@ -1,5 +1,5 @@
 ---
-id: ADR-342
+id: ADR-343
 status: accepted
 date: 2026-12-05
 amends:
@@ -9,7 +9,7 @@ paths:
   - bins/daemon
 ---
 
-# ADR-342：Provider 目录落盘，daemon 重启后沿用
+# ADR-343：Provider 目录落盘，daemon 重启后沿用
 
 - 修订：[ADR-339](adr-339-provider-catalog-without-cold-waits.md) 的启动预热与新 scope 借用：
   初始条目优先取磁盘上同一 scope 保存的条目。
