@@ -524,7 +524,7 @@ async fn guest_download_tokens_are_bound_to_their_visitor() {
     let root = guest.fixture.shared_path();
     std::fs::write(root.join("file"), b"abc").unwrap();
     let files = filesystem::files::service::files::Files::new(Box::new(
-        filesystem::files::local::LocalFiles::new(root.clone(), &root),
+        filesystem::files::local::LocalFiles::new(root.clone(), &root.join("data")),
     ));
     let state = Arc::get_mut(&mut guest.fixture.api.shared).unwrap();
     Arc::get_mut(&mut state.filesystem).unwrap().files = Some(crate::shared_service(files));

@@ -14,7 +14,7 @@ fn oversized_directory_returns_an_inline_error_and_small_reads_still_succeed() {
     std::fs::write(root.path().join("healthy.txt"), "still connected").unwrap();
     let mut files = Files::new(Box::new(LocalFiles::new(
         root.path().to_path_buf(),
-        root.path(),
+        &root.path().join("data"),
     )));
     let result = dispatch(
         &mut files,
@@ -92,7 +92,7 @@ fn binary_preview_enforces_limit_and_reports_wire_metadata() {
     std::fs::write(temp.path().join("a.txt"), "abc").unwrap();
     let files = Files::new(Box::new(LocalFiles::new(
         temp.path().to_path_buf(),
-        temp.path(),
+        &temp.path().join("data"),
     )));
     let cwd = temp.path().to_str().unwrap();
     assert!(binary_preview(&files, cwd, "a.txt", Some(2)).is_err());

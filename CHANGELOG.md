@@ -7,6 +7,10 @@
   re-checks a provider that failed. A provider that waits behind others is no longer reported as
   timed out, and a workspace with one slow provider now finishes loading instead of checking the
   others again and again. The Host daemon must be upgraded.
+  
+- Archiving a workspace no longer runs the teardown of a fork's pull request checkout that you
+  never approved. Before, a second workspace opened on the same folder could run it when it was
+  archived last. The Host daemon must be upgraded.
 
 - A message one agent sends another through Ait's `agent_prompt` MCP tool no longer interrupts
   the receiving agent's turn. It is added to the running turn, or, when the provider cannot do

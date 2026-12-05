@@ -13,7 +13,10 @@ pub(in crate::tests) fn service(root: &Path) -> filesystem::Service {
     filesystem::Service::new(filesystem::Dependencies {
         checkout: Checkout::new(Box::new(LocalCheckout::new(root.join("worktrees")))),
         forge: Forge::new(Box::new(LocalForge::new())),
-        files: Files::new(Box::new(LocalFiles::new(root.to_owned(), root))),
+        files: Files::new(Box::new(LocalFiles::new(
+            root.to_owned(),
+            &root.join("data"),
+        ))),
         git_fetch: GitFetch::new(Arc::new(LocalGitFetch::new(root.join("worktrees")))),
     })
 }
