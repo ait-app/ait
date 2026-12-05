@@ -145,7 +145,7 @@ pub(crate) struct SubscribeRequest {
 }
 
 /// Restore policy and optional initial resize claim.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Restore {
     /// Live-only, bounded visible restore, or the full retained screen.
@@ -157,7 +157,7 @@ pub struct Restore {
 }
 
 /// Initial stream representation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum RestoreMode {
     /// Start at the current output cursor.
@@ -169,7 +169,7 @@ pub(crate) enum RestoreMode {
 }
 
 /// A resize can claim control or update only the current owner's dimensions.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ResizeIntent {
     /// Take size ownership; also the legacy default.
@@ -180,7 +180,7 @@ pub(crate) enum ResizeIntent {
 }
 
 /// Binary resize payload.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Resize {
     /// New dimensions.
     #[serde(flatten)]
@@ -191,7 +191,7 @@ pub struct Resize {
 }
 
 /// Pointer transition requested by a terminal client.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MouseAction {
     /// Button pressed.
@@ -203,7 +203,7 @@ pub enum MouseAction {
 }
 
 /// Text-channel input message.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Input {
     /// UTF-8 bytes sent to the process.
@@ -250,6 +250,21 @@ pub enum Opcode {
     Snapshot = 4,
     /// ANSI restore, including the live input-mode preamble.
     Restore = 5,
+}
+
+impl Opcode {
+    /// Decode a server opcode byte, as carried between the daemon and its terminal host.
+    #[cfg(unix)]
+    pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
+        Some(match byte {
+            1 => Self::Output,
+            2 => Self::Input,
+            3 => Self::Resize,
+            4 => Self::Snapshot,
+            5 => Self::Restore,
+            _ => return None,
+        })
+    }
 }
 
 /// Encode one frame with the connection-local slot and payload.

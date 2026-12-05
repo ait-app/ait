@@ -10,6 +10,7 @@ paths:
 
 # ADR-341：桌面应用更新不中断运行中的 Agent
 
+- 后续修订：[ADR-342](../daemon/adr-342-terminal-host-outlives-daemon.md) 让终端跨 daemon 重启存活；daemon 声明 `terminal-host-v1` 时，空闲检查只看 Agent。
 - 关系：修订 [ADR-128](adr-128-desktop-daemon-keep-running.md)：交接记录增加启动它的应用版本；「立即重启以更新」不再停止内置 daemon，而是沿用 ADR-128 的交接与接管；新版本接管旧版本 daemon 后，在其空闲时换用新二进制。
 
 ## 背景

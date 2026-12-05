@@ -14,6 +14,9 @@ use crate::ports::{Launch, Observation, Process, Runtime};
 use crate::protocol::{Input, Restore, Size};
 use crate::screen::Screen;
 
+/// Prefix of the daemon's own settings, including its authentication token.
+pub(crate) const SERVER_ENVIRONMENT: &str = "AIT_SERVER_";
+
 /// Local PTY factory using Unix PTYs or Windows `ConPTY`.
 #[derive(Debug, Default)]
 pub struct LocalRuntime;
@@ -32,68 +35,97 @@ impl Runtime for LocalRuntime {
     }
 
     fn spawn(&self, launch: &Launch) -> Result<Box<dyn Process>, Error> {
-        let size = launch.size.validate()?;
-        let pair = native_pty_system()
-            .openpty(pty_size(size))
-            .map_err(|_| Error::Io)?;
-        let reader = pair.master.try_clone_reader().map_err(|_| Error::Io)?;
-        let writer = pair.master.take_writer().map_err(|_| Error::Io)?;
-        let mut command = command(launch);
-        command.cwd(&launch.cwd);
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
-        // A terminal must never inherit the server's authentication token.
-        for (key, _) in std::env::vars_os() {
-            if key.to_string_lossy().starts_with("AIT_SERVER_") {
-                command.env_remove(key);
-            }
-        }
-        for (key, value) in &launch.env {
-            command.env(key, value);
-        }
-        let child = pair.slave.spawn_command(command).map_err(|_| Error::Io)?;
-        drop(pair.slave);
-        let screen = Arc::new(Mutex::new(Screen::new(size)));
-        let mut process = LocalProcess {
-            master: pair.master,
-            child,
-            screen: screen.clone(),
-            input: None,
-            reader: None,
-            writer: None,
-            reaped: false,
-            stopped: false,
-        };
-        // Construct the owner before starting threads so every failure kills and reaps the child.
-        let (input, incoming) = mpsc::sync_channel::<Vec<u8>>(16);
-        process.input = Some(input.clone());
-        process.writer = Some(
-            thread::Builder::new()
-                .name("terminal-input".to_owned())
-                .spawn(move || write_input(writer, &incoming))
-                .map_err(|_| Error::Io)?,
-        );
-        process.reader = Some(
-            thread::Builder::new()
-                .name("terminal-output".to_owned())
-                .spawn(move || read_output(reader, &screen, &input))
-                .map_err(|_| Error::Io)?,
-        );
-        Ok(Box::new(process))
+        spawn(launch, None)
     }
 }
 
-fn command(launch: &Launch) -> CommandBuilder {
-    let explicit = launch.command.as_ref();
-    let shell =
-        std::env::var_os(if cfg!(windows) { "COMSPEC" } else { "SHELL" }).unwrap_or_else(|| {
-            if cfg!(windows) {
-                "cmd.exe".into()
-            } else {
-                "/bin/sh".into()
+/// Start one PTY process. `environment` replaces this process's own environment as the
+/// child's base environment, so a long-lived terminal host launches with its daemon's.
+///
+/// # Errors
+/// Returns invalid dimensions, PTY or spawn failures, or exhausted thread resources.
+pub(crate) fn spawn(
+    launch: &Launch,
+    environment: Option<&[(String, String)]>,
+) -> Result<Box<dyn Process>, Error> {
+    let size = launch.size.validate()?;
+    let pair = native_pty_system()
+        .openpty(pty_size(size))
+        .map_err(|_| Error::Io)?;
+    let reader = pair.master.try_clone_reader().map_err(|_| Error::Io)?;
+    let writer = pair.master.take_writer().map_err(|_| Error::Io)?;
+    let mut command = command(launch, environment);
+    command.cwd(&launch.cwd);
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
+    // A terminal must never inherit the server's authentication token.
+    if environment.is_none() {
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with(SERVER_ENVIRONMENT) {
+                command.env_remove(key);
             }
-        });
+        }
+    }
+    for (key, value) in &launch.env {
+        command.env(key, value);
+    }
+    let child = pair.slave.spawn_command(command).map_err(|_| Error::Io)?;
+    drop(pair.slave);
+    let screen = Arc::new(Mutex::new(Screen::new(size)));
+    let mut process = LocalProcess {
+        master: pair.master,
+        child,
+        screen: screen.clone(),
+        input: None,
+        reader: None,
+        writer: None,
+        reaped: false,
+        stopped: false,
+    };
+    // Construct the owner before starting threads so every failure kills and reaps the child.
+    let (input, incoming) = mpsc::sync_channel::<Vec<u8>>(16);
+    process.input = Some(input.clone());
+    process.writer = Some(
+        thread::Builder::new()
+            .name("terminal-input".to_owned())
+            .spawn(move || write_input(writer, &incoming))
+            .map_err(|_| Error::Io)?,
+    );
+    process.reader = Some(
+        thread::Builder::new()
+            .name("terminal-output".to_owned())
+            .spawn(move || read_output(reader, &screen, &input))
+            .map_err(|_| Error::Io)?,
+    );
+    Ok(Box::new(process))
+}
+
+fn command(launch: &Launch, environment: Option<&[(String, String)]>) -> CommandBuilder {
+    let explicit = launch.command.as_ref();
+    let variable = if cfg!(windows) { "COMSPEC" } else { "SHELL" };
+    let configured = match environment {
+        Some(environment) => environment
+            .iter()
+            .find(|(key, _)| key == variable)
+            .map(|(_, value)| value.into()),
+        None => std::env::var_os(variable),
+    };
+    let shell = configured.unwrap_or_else(|| {
+        if cfg!(windows) {
+            "cmd.exe".into()
+        } else {
+            "/bin/sh".into()
+        }
+    });
     let mut command = CommandBuilder::new(explicit.map_or(shell.as_os_str(), std::ffi::OsStr::new));
+    if let Some(environment) = environment {
+        command.env_clear();
+        for (key, value) in environment {
+            if !key.starts_with(SERVER_ENVIRONMENT) {
+                command.env(key, value);
+            }
+        }
+    }
     command.args(&launch.args);
     command
 }
@@ -313,4 +345,4 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

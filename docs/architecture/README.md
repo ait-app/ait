@@ -30,7 +30,7 @@ Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 | [目录同步](directory.md)             | 客户端的 Project、Workspace、Agent 副本跟上 Host 的差量办法     | 无（序号只在 daemon 进程内）                 |
 | [Project](project.md)                | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`                     |
 | [Workspace](workspace.md#结构)       | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`                   |
-| [终端](terminal.md)                  | daemon 在一个 Workspace 里托管的 PTY 进程及其屏幕               | 无（只在 daemon 进程内）                     |
+| [终端](terminal.md)                  | daemon 在一个 Workspace 里托管的 PTY 进程及其屏幕               | 无（在终端宿主进程内存里）                   |
 | [Provider](provider.md#结构)         | 一种可以被 Ait 驱动的原生编码程序，由一个 adapter 接入          | 无记录；设置在 `config.json`                 |
 | [Agent](agent.md)                    | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`                         |
 | [Session](agent.md#agent-与-session) | 一个 Agent 当前持有的活动原生会话，即 `AgentSession`            | 无（只在 daemon 进程内）                     |
@@ -73,7 +73,7 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
   Workspace 的活动状态只按 `workspaceId` 汇总。
 - Agent 之间有父子关系：一类是经编排接口创建的受管子 Agent，一类是从原生 Provider 观测到的只读子 Agent。
 - Bot 和 Schedule 都不是 Agent，它们是独立的记录，通过引用 Agent 来完成执行。
-- [终端](terminal.md)与 Agent 并列，都归属 Workspace，但终端没有持久记录，也不跨 daemon 重启。
+- [终端](terminal.md)与 Agent 并列，都归属 Workspace，但终端没有持久记录；PTY 由独立的终端宿主进程持有，跨 daemon 重启存活。
 - Agent 保存的是 [Provider](provider.md#结构) 的标识。Provider 本身没有记录，只有 adapter、发现到的目录和一段配置。
 - 模型经 [MCP 接口](mcp.md)调用 Host 时不是 Client：没有连接和订阅，身份由注入会话的凭据决定。
 - 经[分享](share.md)连进来的访客是一种受限的 Client，走同一套协议，每个请求受分享范围约束。

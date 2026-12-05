@@ -274,7 +274,7 @@ async fn assert_resize_ownership(
 }
 
 #[tokio::test]
-async fn terminal_reconnect_archive_batch_close_and_shutdown_cleanup_are_observable() {
+async fn terminal_reconnect_archive_batch_close_and_restart_survival_are_observable() {
     let temp = tempfile::tempdir().unwrap();
     let cwd = temp.path().join("workspace");
     std::fs::create_dir(&cwd).unwrap();
@@ -349,16 +349,35 @@ async fn terminal_reconnect_archive_batch_close_and_shutdown_cleanup_are_observa
         .trim()
         .parse::<i32>()
         .unwrap();
+    let survivor = created["result"]["terminal"]["id"].clone();
     client.socket.close(None).await.unwrap();
     terminate(&mut server).await;
-    assert!(
-        !std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    assert!(process_exists(pid), "terminal ended with the daemon");
+
+    // The next daemon adopts the terminal from the terminal host (ADR-342).
+    let log = temp.path().join("restarted.log");
+    let mut server = start(&temp.path().join("state"), &log);
+    let address = ready(&mut server, &log).await;
+    let mut client = Client::connect(&address).await;
+    let listed = client.request("terminal.list.request", json!({})).await;
+    assert_eq!(listed["result"]["terminals"][0]["id"], survivor, "{listed}");
+    client.capture(&survivor, "PID_READY").await;
+    let killed = client
+        .request("terminal.kill.request", json!({"terminalId":survivor}))
+        .await;
+    assert_eq!(killed["result"]["success"], true, "{killed}");
+    assert!(!process_exists(pid));
+    client.socket.close(None).await.unwrap();
+    terminate(&mut server).await;
+}
+
+fn process_exists(pid: i32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .output()
+        .unwrap()
+        .status
+        .success()
 }
 
 #[tokio::test]

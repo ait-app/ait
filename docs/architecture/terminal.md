@@ -1,12 +1,13 @@
 # 终端
 
 终端是 daemon 在某个 [Workspace](workspace.md) 里启动并托管的一个本机 PTY 进程，连同它的屏幕状态。
+PTY 由独立于 daemon 的终端宿主进程持有，所以终端跨 daemon 重启存活（[ADR-342](../decisions/daemon/adr-342-terminal-host-outlives-daemon.md)）。
 它和 [Agent](agent.md) 是并列的两种执行：终端里跑的是 shell 或用户指定的命令，没有 Provider、对话和
 [Timeline](timeline.md)。
 
 ## 标识
 
-- 终端的 `id` 是 daemon 在创建时分配的 UUID，只在这个 daemon 进程存活期间有效。
+- 终端的 `id` 是 daemon 在创建时分配的 UUID，在终端存活期间保持不变，包括跨 daemon 重启。
 - 每个终端另有一个活动令牌，只通过环境变量交给终端里的进程，用来证明“这条活动报告来自这个终端”。
   它不出现在任何列表或投影里。
 - 订阅标识和二进制帧上的 `slot` 属于一条客户端连接，换一条连接后重新分配，不能用来指代终端。
@@ -17,12 +18,14 @@
 | -------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | 服务与登记     | `Terminals`                          | [`terminal::service`](../../crates/terminal/src/service.rs)                                            |
 | 进程端口与实现 | `Runtime`、`Process`、`LocalRuntime` | [`terminal::ports`](../../crates/terminal/src/ports.rs)、[`local`](../../crates/terminal/src/local.rs) |
+| 终端宿主       | `HostRuntime`、宿主进程              | [`terminal::host`](../../crates/terminal/src/host.rs)                                                  |
 | 活动状态       | `Activities`                         | [`terminal::activity`](../../crates/terminal/src/activity.rs)                                          |
 | 连接上的状态   | `TerminalConnection`                 | [`terminal::connection`](../../crates/terminal/src/connection.rs)                                      |
 | 线路投影       | `TerminalInfo`                       | [`terminal::protocol`](../../crates/terminal/src/protocol.rs)                                          |
 | 客户端模型     | `TerminalInfoSchema`                 | [`messages.ts`](../../packages/protocol/src/messages.ts)                                               |
 
-`terminal` crate 只依赖 `domain` 与 `model`，没有存储端口：终端的全部状态都在 `Terminals` 的内存表里。
+`terminal` crate 只依赖 `domain` 与 `model`，没有存储端口：终端的状态在 `Terminals` 的内存表里，
+另有一份重建条目用的记录随进程保存在终端宿主的内存里。
 
 ## 归属
 
@@ -38,8 +41,11 @@
 - 进程自然退出后，终端从列表中消失，但屏幕内容还能读取，直到终端数量到达上限、这一项被腾出来为止。
   显式关闭则立刻不可读。
 - Workspace 或它的 Project 被归档、移除时，其下的终端被杀掉。这由后台定期核对保证，不依赖有客户端在线。
-- daemon 停机时杀掉全部终端。**终端不跨 daemon 重启**：重启之后没有任何终端，
-  客户端保存的终端标签页指向的 `id` 也随之失效。
+- **终端跨 daemon 重启存活。** daemon 停机时只断开与终端宿主的连接；下一个 daemon 启动时接管宿主里的终端，
+  `id`、名称、目录、Workspace、手动标题和屏幕内容不变，活动状态从未知开始。崩溃与更新同样如此。
+- 宿主没有 daemon 连接满 60 秒就结束全部终端并退出，所以停止 daemon 而不再启动时，终端在一分钟后结束。
+- 宿主协议不兼容时（宿主随旧版本启动且协议版本已变），新 daemon 请旧宿主连同终端一起关闭。
+  无法使用宿主时（非 Unix 平台、套接字不可用）终端在 daemon 进程内运行，daemon 停机时被杀掉。
 
 ## 屏幕与流
 
@@ -68,7 +74,8 @@
 ## 不变量
 
 - 终端只存在于活动的 Workspace 之下；Workspace 不再活动，终端就被关闭。
-- 没有磁盘状态。数量、窗口尺寸和单次输入都有上限，到达数量上限时只回收已退出或已关闭的终端，不会杀掉运行中的。
+- 没有磁盘状态。daemon 只在使用终端宿主时声明 `terminal-host-v1` 能力。
+- 数量、窗口尺寸和单次输入都有上限，到达数量上限时只回收已退出或已关闭的终端，不会杀掉运行中的。
 - 活动报告必须带对活动令牌，且只从本机回环接受。
 - 经[分享](share.md#访客能做什么)连进来的访客可以观看范围内 Workspace 的终端，但只能操作自己创建的终端，
   整台 Host 的分享除外。
