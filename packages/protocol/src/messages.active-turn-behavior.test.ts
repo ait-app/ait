@@ -21,6 +21,16 @@ describe("agent.message.send.request active-turn behavior", () => {
     expect(
       SendAgentMessageRequestSchema.parse({
         type: "agent.message.send.request",
+        requestId: "request-3",
+        agentId: "agent-1",
+        text: "Run this after the current turn",
+        activeTurnBehavior: "queue",
+      }).activeTurnBehavior,
+    ).toBe("queue");
+
+    expect(
+      SendAgentMessageRequestSchema.parse({
+        type: "agent.message.send.request",
         requestId: "request-2",
         agentId: "agent-1",
         text: "Keep the old behavior",

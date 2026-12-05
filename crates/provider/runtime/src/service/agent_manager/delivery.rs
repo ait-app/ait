@@ -123,6 +123,7 @@ impl AgentManager {
         let behavior_policy = match behavior {
             ActiveTurnBehavior::Interrupt => "interrupt",
             ActiveTurnBehavior::Steer => "steer",
+            ActiveTurnBehavior::Queue => "queue",
             ActiveTurnBehavior::Idle => "idle",
         };
         let Some(out_of_band) = self
@@ -178,13 +179,17 @@ impl AgentManager {
         }
         // Idle input was admitted only with nothing to interrupt. Otherwise a definitive
         // rejection may mean the native turn just finished: drain that result before deciding
-        // whether interruption is still necessary.
+        // whether interruption is still necessary. Only `interrupt` cancels the active turn:
+        // `queue`, and `steer` that the provider refused or that queued input preceded, wait in
+        // the durable FIFO until the turn ends.
         if !idle {
             let _ = self.poll().await;
-            if let Err(error) = self.interrupt_for_input(agent).await {
-                timeline.finish_input(agent, &message, Receipt::Rejected)?;
-                return Err(error);
-            }
+        }
+        if matches!(behavior, ActiveTurnBehavior::Interrupt)
+            && let Err(error) = self.interrupt_for_input(agent).await
+        {
+            timeline.finish_input(agent, &message, Receipt::Rejected)?;
+            return Err(error);
         }
         // Native terminal acknowledgement may arrive later; the durable FIFO owns the input.
         Box::pin(self.dispatch_inputs(Some(agent))).await
