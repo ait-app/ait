@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Model pickers no longer show every provider as an error when several workspaces load at once.
+  Opening a picker keeps the models it already lists while it checks again, and it always
+  re-checks a provider that failed. A provider that waits behind others is no longer reported as
+  timed out, and a workspace with one slow provider now finishes loading instead of checking the
+  others again and again. The Host daemon must be upgraded.
+
 - A message one agent sends another through Ait's `agent_prompt` MCP tool no longer interrupts
   the receiving agent's turn. It is added to the running turn, or, when the provider cannot do
   that, waits and starts as the next turn. Pass `activeTurnBehavior: "interrupt"` to interrupt as

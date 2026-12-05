@@ -8,6 +8,10 @@ pub(super) struct Scope<'a> {
     pub(super) cwd: &'a str,
     pub(super) providers: &'a [String],
     pub(super) refresh: bool,
+    /// Keep any discovered entry however old. Clients poll snapshots while discovery runs,
+    /// so an age-based rediscovery there would restart work that is merely slow elsewhere;
+    /// staleness is refreshed explicitly instead.
+    pub(super) reuse: bool,
 }
 
 struct Load {
@@ -23,16 +27,24 @@ struct Load {
     queued: Instant,
 }
 
+/// Discoveries [`Catalog::start`] joined or began, and whether the pending bound skipped any.
+pub(super) struct Started {
+    pub(super) waits: Vec<watch::Receiver<bool>>,
+    /// Some discovery could not start; its entry keeps its current value until a later read.
+    pub(super) busy: bool,
+}
+
 impl Catalog {
     pub(super) fn start(
         &self,
         clients: &BTreeMap<String, Arc<dyn AgentClient>>,
         events: &SessionEvents,
         scope: Scope<'_>,
-    ) -> Result<Vec<watch::Receiver<bool>>, ErrorCode> {
+    ) -> Result<Started, ErrorCode> {
         let mut cache = self.cache.lock().map_err(|_| ErrorCode::AgentIo)?;
         prepare(&mut cache, scope.key.as_ref(), clients, &self.cancellation);
         let mut waits = Vec::with_capacity(scope.providers.len());
+        let mut busy = false;
         for provider in scope.providers {
             let limit = cache
                 .limits
@@ -57,15 +69,14 @@ impl Catalog {
             if !scope.refresh
                 && entry
                     .fetched
-                    .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+                    .is_some_and(|at| scope.reuse || at.elapsed() < Duration::from_secs(60))
             {
                 continue;
             }
-            let pending = self
-                .pending
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| ErrorCode::CatalogBusy)?;
+            let Ok(pending) = self.pending.clone().try_acquire_owned() else {
+                busy = true;
+                continue;
+            };
             let (completion, wait) = watch::channel(false);
             entry.loading = Some(wait.clone());
             entry.generation = generation;
@@ -92,7 +103,7 @@ impl Catalog {
                 run(catalog, load, events).await;
             });
         }
-        Ok(waits)
+        Ok(Started { waits, busy })
     }
 }
 
@@ -170,9 +181,13 @@ fn borrowed(value: &Value) -> Entry {
 }
 
 /// The entry `snapshot` discovered for `provider`, with the time it was discovered.
+/// Only a ready entry is lent: a failure in one scope says nothing about another.
 fn discovered<'a>(snapshot: &'a Snapshot, provider: &str) -> Option<(Instant, &'a Entry)> {
     let entry = snapshot.entries.get(provider)?;
-    entry.fetched.map(|at| (at, entry))
+    entry
+        .fetched
+        .filter(|_| entry.value["status"] == "ready")
+        .map(|at| (at, entry))
 }
 
 fn initial(provider: &str, client: &dyn AgentClient) -> Entry {
@@ -196,7 +211,13 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
             let _global = catalog.budget.acquire().await;
             let queue_ms = queued.elapsed().as_millis();
             let started = Instant::now();
-            let result = discover(load.client.as_ref(), &load.cwd).await;
+            // Only native work counts toward the deadline: a probe that waited behind other
+            // scopes' discoveries has not failed.
+            let result = tokio::time::timeout(
+                load.client.discovery_timeout(),
+                discover(load.client.as_ref(), &load.cwd),
+            )
+            .await;
             tracing::debug!(
                 provider = load.provider,
                 class = "catalog",
@@ -209,7 +230,7 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
         };
         let result = tokio::select! {
             () = load.cancellation.cancelled() => break,
-            result = tokio::time::timeout(load.client.discovery_timeout(), probe) => result,
+            result = probe => result,
         };
         let result = result.unwrap_or_else(|_| failure(&load.provider, load.client.as_ref()));
         let Some(Committed {

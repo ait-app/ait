@@ -163,7 +163,7 @@ impl Catalog {
             .selected
             .clone()
             .unwrap_or_else(|| clients.keys().cloned().collect());
-        let waits = self.start(
+        let started = self.start(
             clients,
             events,
             loading::Scope {
@@ -171,10 +171,17 @@ impl Catalog {
                 cwd: &cwd,
                 providers: &selected,
                 refresh: scope.refresh,
+                reuse: method == "provider.snapshot.get.request",
             },
         )?;
-        if wait_snapshot || !method.starts_with("provider.snapshot.") {
-            for mut wait in waits {
+        let snapshot_method = method.starts_with("provider.snapshot.");
+        // A snapshot answers with what the scope holds; only a single-Provider query needs
+        // the discovery that the pending bound could not start.
+        if started.busy && !snapshot_method {
+            return Err(ErrorCode::CatalogBusy);
+        }
+        if wait_snapshot || !snapshot_method {
+            for mut wait in started.waits {
                 tokio::select! {
                     () = self.cancellation.cancelled() => return Err(ErrorCode::ServerDraining),
                     _ = wait.wait_for(|done| *done) => {},

@@ -16,6 +16,12 @@ paths:
 # ADR-339：Provider 目录不让用户等待冷发现
 
 - 后续修订：[ADR-343](adr-343-persisted-provider-catalog.md)（初始条目优先取磁盘保存的同 scope 条目）。
+- 修订说明（2026-12-05）：多个目录同时冷启动时，本决策加剧了三个缺陷，现状见
+  [Provider 规格](../../architecture/provider.md)。待发现上限使快照读取和刷新失败，客户端把整批 Provider
+  标为错误；排队时间计入 30 秒期限，快的 Provider 也报超时；快照轮询按 60 秒年龄重新发现，慢 Provider
+  拖住的 scope 不收敛。现在快照读取与刷新在上限已满时照常应答，期限只计原生工作，快照读取不再按年龄
+  重新发现，新 scope 只借用 `ready` 条目；客户端打开入口总是刷新失败的 Provider，刷新请求失败时只把
+  没有模型的 Provider 标为错误。
 
 - 修订：[ADR-091](adr-091-independent-session-execution.md) 中“快照读取立即返回当前缓存或 loading”：
   daemon 启动即发现 home 目录，新目录的首个快照可借用已发现的条目。

@@ -250,3 +250,37 @@ async fn snapshot_entries_publish_bot_session_support() {
             "toolPreapproval":true,"aitTools":true})
     );
 }
+
+#[tokio::test]
+async fn a_new_scope_never_borrows_a_failed_entry() {
+    let clients: BTreeMap<String, Arc<dyn AgentClient>> = BTreeMap::from([(
+        "codex".to_owned(),
+        Arc::new(Client(false)) as Arc<dyn AgentClient>,
+    )]);
+    let catalog = Catalog::default();
+    let events = SessionEvents::default();
+    let home = catalog
+        .execute(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({}),
+        )
+        .await
+        .unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+
+    let scoped = catalog
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({"cwd":cwd.path()}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(home["entries"][0]["status"], "unavailable");
+    assert_eq!(scoped["entries"][0]["status"], "loading");
+    catalog.close().await;
+}
