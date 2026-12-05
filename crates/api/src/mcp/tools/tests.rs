@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn agent_prompt_steers_unless_the_caller_chooses_otherwise() {
+    let defaulted = prompt_arguments(json!({"agentId":"a","prompt":"hi"}), Some("caller")).unwrap();
+    assert_eq!(
+        defaulted,
+        json!({"agentId":"a","text":"hi","activeTurnBehavior":"steer","waiterAgentId":"caller"})
+    );
+    for behavior in ["interrupt", "queue", "steer"] {
+        let chosen = prompt_arguments(
+            json!({"agentId":"a","prompt":"hi","activeTurnBehavior":behavior}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(chosen["activeTurnBehavior"], behavior);
+        assert!(chosen.get("waiterAgentId").is_none());
+    }
+}
+
+#[test]
 fn metadata_update_preserves_the_complete_configuration_receipt() {
     let configuration = json!({"agentId":"child","accepted":true,"error":null,
         "notice":{"type":"warning","message":"Configuration applies next turn"},

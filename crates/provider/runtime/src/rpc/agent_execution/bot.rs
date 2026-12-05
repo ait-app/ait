@@ -292,7 +292,9 @@ impl ExecutionState {
                     output_schema,
                     ..AgentPrompt::default()
                 },
-                ActiveTurnBehavior::Interrupt,
+                // A Bot input runs as its own turn: steering would merge it into another turn and
+                // drop its output schema, and interrupting would discard work still in flight.
+                ActiveTurnBehavior::Queue,
             )
             .await?;
         let mut accepted = json!({"accepted":true});

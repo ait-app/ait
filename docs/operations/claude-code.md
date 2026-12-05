@@ -41,8 +41,8 @@ export AIT_SERVER_CLAUDE_BIN=/absolute/path/to/claude
 模型/模式切换在下一轮生效；服务重启或取消后继续使用同一原生 Session UUID。
 原生模型别名按 CLI 的 `resolvedModel` 展示 fast mode 和关闭思考等能力。
 
-运行中发送消息默认中断当前轮次后提交新输入；选择 `activeTurnBehavior: "steer"` 可向
-当前轮次追加输入。`messageId` 用于幂等重试，必须在重试时保持内容和投递方式不变。
+运行中发送消息的处理见[轮次规格](../architecture/turn.md#输入)：RPC 缺省中断当前轮次，
+MCP `agent_prompt` 缺省 steer，`queue` 等当前轮次结束。`messageId` 用于幂等重试，必须在重试时保持内容和投递方式不变。
 语音占用期间，新文本不会打断语音；已接收消息的重试仍返回原有结果。
 
 支持图片、文本附件、MCP 配置、精确工具预授权、原生持久授权和提问。

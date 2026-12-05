@@ -25,7 +25,10 @@ function createSchedule(input: {
     cadence: { type: "every", everyMs: 60_000 },
     target:
       input.targetType === "agent"
-        ? { type: "agent", agentId: "00000000-0000-4000-8000-000000000000" }
+        ? {
+            type: "agent",
+            agentId: "00000000-0000-4000-8000-000000000000",
+          }
         : {
             type: "new-agent",
             config: {
@@ -62,7 +65,13 @@ describe("schedule title helpers", () => {
       "Config title",
     );
     expect(
-      resolveScheduleTitle(createSchedule({ name: " ", title: " ", prompt: "\nPrompt line" })),
+      resolveScheduleTitle(
+        createSchedule({
+          name: " ",
+          title: " ",
+          prompt: "\nPrompt line",
+        }),
+      ),
     ).toBe("Prompt line");
     expect(resolveScheduleTitle(createSchedule({ name: " ", title: " ", prompt: "\n  " }))).toBe(
       "Untitled schedule",
@@ -72,10 +81,19 @@ describe("schedule title helpers", () => {
 
 describe("interval formatting", () => {
   it("round-trips interval parts and formats cadence labels", () => {
-    expect(everyMsToParts(2 * 24 * 60 * 60_000)).toEqual({ value: 2, unit: "days" });
-    expect(everyMsToParts(3 * 60 * 60_000)).toEqual({ value: 3, unit: "hours" });
+    expect(everyMsToParts(2 * 24 * 60 * 60_000)).toEqual({
+      value: 2,
+      unit: "days",
+    });
+    expect(everyMsToParts(3 * 60 * 60_000)).toEqual({
+      value: 3,
+      unit: "hours",
+    });
     expect(everyMsToParts(90_000)).toEqual({ value: 90, unit: "seconds" });
-    expect(everyMsToParts(1_234)).toEqual({ value: 1_234, unit: "milliseconds" });
+    expect(everyMsToParts(1_234)).toEqual({
+      value: 1_234,
+      unit: "milliseconds",
+    });
     expect(formatCadence({ type: "every", everyMs: 90_000 })).toBe("Every 90 seconds");
     expect(everyMsToParts(0)).toEqual({ value: 1, unit: "hours" });
 
@@ -117,9 +135,20 @@ describe("describeCron", () => {
     expect(formatCadence({ type: "cron", expression: "0 9 * * *" })).toBe("Daily at 09:00 UTC");
   });
 
+  it("humanizes the shapes the cadence builder produces", () => {
+    expect(describeCron({ type: "cron", expression: "*/5 * * * *" })).toBe("Every 5 minutes");
+    expect(describeCron({ type: "cron", expression: "30 */2 * * *" })).toBe("Every 2 hours at :30");
+    expect(describeCron({ type: "cron", expression: "0 9 * * 1,3,5" }, undefined, "en")).toBe(
+      "Every Mon, Wed, Fri at 09:00 UTC",
+    );
+    expect(describeCron({ type: "cron", expression: "0 9 15 * *" })).toBe(
+      "Monthly on day 15 at 09:00 UTC",
+    );
+  });
+
   it("returns null for invalid or unrecognized valid cron expressions", () => {
     expect(describeCron({ type: "cron", expression: "not a cron" })).toBeNull();
-    expect(describeCron({ type: "cron", expression: "*/5 * * * *" })).toBeNull();
+    expect(describeCron({ type: "cron", expression: "0 9-17 * * 1-5" })).toBeNull();
     expect(formatCadence({ type: "cron", expression: "0 9 * * *" })).toBe("Daily at 09:00 UTC");
   });
 });
@@ -174,7 +203,9 @@ describe("cadence edge cases", () => {
       (key: string, options?: Record<string, unknown>) => `${key}:${String(options?.time ?? "")}`,
     );
     const label = formatCadence({ type: "once", at: "2026-03-01T09:00:00.000Z" }, t as never);
-    expect(t).toHaveBeenCalledWith("schedules.cadence.onceAt", { time: expect.any(String) });
+    expect(t).toHaveBeenCalledWith("schedules.cadence.onceAt", {
+      time: expect.any(String),
+    });
     expect(label.startsWith("schedules.cadence.onceAt:")).toBe(true);
     expect(label.length).toBeGreaterThan("schedules.cadence.onceAt:".length);
   });
@@ -182,11 +213,10 @@ describe("cadence edge cases", () => {
   it("does not humanize hourly crons limited to some days or hour ranges", () => {
     expect(describeCron({ type: "cron", expression: "0 * * * 1" })).toBeNull();
     expect(describeCron({ type: "cron", expression: "0 9-17 * * *" })).toBeNull();
-    expect(describeCron({ type: "cron", expression: "0 9 * * 1,3" })).toBeNull();
   });
 
   it("shows the raw expression for cron shapes it cannot describe", () => {
-    expect(formatCadence({ type: "cron", expression: "0 9 * * 1,3" })).toBe("0 9 * * 1,3");
+    expect(formatCadence({ type: "cron", expression: "0 9 1 1 *" })).toBe("0 9 1 1 *");
   });
 });
 

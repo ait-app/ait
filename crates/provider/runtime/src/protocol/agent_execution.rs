@@ -115,7 +115,12 @@ pub(crate) enum ActiveTurnBehavior {
     #[default]
     Interrupt,
     /// Ask the provider to admit text into the current turn, without interrupting it.
+    ///
+    /// A provider that refuses or cannot steer, or input already queued ahead of this one, leaves
+    /// it queued until the active turn ends, exactly like [`Self::Queue`]; it never interrupts.
     Steer,
+    /// Queue text behind the active turn and start it as the next turn, never interrupting.
+    Queue,
     /// Admit text only when no turn is active or pending; otherwise refuse as busy.
     ///
     /// Never interrupts, steers or queues, and a refusal leaves no input receipt behind.
@@ -130,7 +135,8 @@ pub(crate) struct SendRequest {
     pub(crate) agent_id: String,
     /// Nonempty text, at most 64 KiB.
     text: String,
-    /// Omission interrupts ordinary foreground work; voice-owned turns remain exclusive.
+    /// Omission interrupts ordinary foreground work; voice-owned turns remain exclusive. The MCP
+    /// `agent_prompt` tool fills in `steer` instead, so Agent-to-Agent messages never interrupt.
     pub(crate) active_turn_behavior: Option<ActiveTurnBehavior>,
     /// Client retry identity (Paseo's `messageId`).
     message_id: Option<String>,

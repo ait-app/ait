@@ -10,6 +10,14 @@
   After you archive from the app you have 6 seconds to undo before anything happens. The Host
   daemon must be upgraded for the folder check; the undo works with any daemon.
 
+- A message one agent sends another through Ait's `agent_prompt` MCP tool no longer interrupts
+  the receiving agent's turn. It is added to the running turn, or, when the provider cannot do
+  that, waits and starts as the next turn. Pass `activeTurnBehavior: "interrupt"` to interrupt as
+  before, or the new `"queue"` to always wait for the current turn. A steered message that the
+  provider refuses now waits for the turn instead of interrupting it, including messages you send
+  with "steer" from the app. Bots no longer interrupt their own running turn. The Host daemon must
+  be upgraded.
+
 - Terminals now survive daemon restarts, crashes and app updates on macOS and Linux: the programs
   in them keep running, and open terminal tabs reconnect to the same terminal with its screen. A
   terminal host process holds them while the daemon is away; if no daemon comes back within a
