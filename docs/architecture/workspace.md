@@ -127,6 +127,9 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   （[ADR-294](../decisions/daemon/adr-294-sqlite-creation-receipts.md)）。
 - Worktree 创建先执行 Git，再登记 Workspace；调用方预留的 `workspaceId` 已存在时拒绝，登记失败时移除
   刚创建的 worktree（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)）。
+- 新建托管 worktree 时，Git 之后、登记之前按源 checkout 根目录的 `.worktreeinclude`（gitignore 语法）
+  复制 Git 忽略的本地文件，不覆盖已有文件，目标上级目录是符号链接时创建失败；fork PR 和恢复归档的
+  worktree 不复制（[ADR-342](../decisions/workspace/adr-342-worktreeinclude-local-files.md)）。
 - 只有首次成功创建 worktree 才启动 metadata `workspace_automation` 中的 setup；setup 失败不撤销创建，
   创建完成也不表示 setup 已完成（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)、
   [ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。

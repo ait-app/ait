@@ -95,6 +95,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 ## 工作区、文件与 Git
 
 - [ADR-344：Agent 进程通过 `AIT_WORKSPACE_ID` 得知自己的 Workspace](workspace/adr-344-agent-workspace-id-environment.md)
+- [ADR-342：新建 worktree 按 `.worktreeinclude` 复制被忽略的本地文件](workspace/adr-342-worktreeinclude-local-files.md)
 - [ADR-340：只读 Workspace 隔离级别](workspace/adr-340-read-only-workspace-isolation.md)
 - [ADR-330：Workspace 的基础分支记录在 worktree 的 Git 目录中](workspace/adr-330-workspace-base-branch-record.md)
 - [ADR-324：Workspace 运行时缓存的变化触发 checkout 状态推送，并携带 PR 状态](workspace/adr-324-checkout-status-push-from-runtime-cache.md)（经 [ADR-330](workspace/adr-330-workspace-base-branch-record.md) 修订）
