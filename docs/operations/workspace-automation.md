@@ -121,6 +121,7 @@ MCP 工具 `script_start`、`script_run_get`、`script_run_wait` 提供相同能
 - 归档会删除 Ait 拥有的 Worktree 时运行：先关闭其中的 Agent、终端和脚本，再运行 teardown，最后删除检出。
   仍有其他未归档 Workspace 引用该 Worktree 时不删除，也不运行 teardown。
 - 使用创建该 Worktree 的 Workspace 的 `cwd` 和变量；与 setup 相同的 30 分钟／8 MiB 限制；遇到第一个失败即停止。
-- 不受信且未批准的 Workspace 不运行 teardown。
+- 检出上任一 Workspace（含已归档的）仍不受信且未批准时不运行 teardown，即使最后归档的是之后在同一目录
+  新建的普通 Workspace。
 - teardown 失败（包括配置无效）只记录到 daemon 日志，归档照常完成并删除检出。输出不保存。
 - 归档因其他清理失败而重试时，teardown 可能再次运行，命令应当可以重复执行。
