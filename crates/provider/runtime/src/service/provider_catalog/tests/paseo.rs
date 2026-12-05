@@ -302,10 +302,11 @@ async fn different_workspace_scopes_do_not_reuse_another_workspaces_catalog() {
 }
 
 #[tokio::test]
-async fn expired_snapshot_reprobes_before_returning_new_native_content() {
+async fn expired_snapshot_is_served_until_a_refresh_or_single_provider_query_reprobes() {
     let root = tempfile::tempdir().unwrap();
     let probes = [Probe::new("codex")];
     let catalog = Catalog::default();
+    let events = SessionEvents::default();
     snapshot(&catalog, &probes, root.path()).await;
     catalog
         .cache
@@ -328,8 +329,20 @@ async fn expired_snapshot_reprobes_before_returning_new_native_content() {
         .as_mut()
         .unwrap()
         .models[0]["id"] = json!("new-model");
-    let refreshed = snapshot(&catalog, &probes, root.path()).await;
-    assert_eq!(refreshed["entries"][0]["models"][0]["id"], "new-model");
+
+    let polled = snapshot(&catalog, &probes, root.path()).await;
+    let listed = catalog
+        .execute(
+            &clients(&probes),
+            &events,
+            "provider.models.list.request",
+            json!({"provider":"codex","cwd":root.path()}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(polled["entries"][0]["models"][0]["id"], "native-model");
+    assert_eq!(listed["models"][0]["id"], "new-model");
     assert_eq!(probes[0].state.lock().unwrap().discovery_cwds.len(), 2);
 }
 

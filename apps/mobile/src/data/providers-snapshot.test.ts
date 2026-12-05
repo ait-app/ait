@@ -1147,15 +1147,16 @@ describe("provider refresh on selector access", () => {
     expect(client.refreshProvidersSnapshot).not.toHaveBeenCalled();
   });
 
-  it("marks the refreshed providers as failed when the native refresh fails", async () => {
+  it("marks only refreshed providers without models as failed when the refresh fails", async () => {
     const queryClient = new QueryClient();
     const serverId = "refresh-failure";
     const key = providersSnapshotQueryKey(serverId, snapshot.cwd);
-    const other = { ...entries[0]!, provider: "other-provider" };
-    queryClient.setQueryData(key, { ...snapshot, entries: [entries[0]!, other] });
+    const empty = { ...entries[0]!, provider: "empty-provider", models: [] };
+    const other = { ...entries[0]!, provider: "other-provider", models: [] };
+    queryClient.setQueryData(key, { ...snapshot, entries: [entries[0]!, empty, other] });
     const client = {
       refreshProvidersSnapshot: vi.fn(async () => {
-        throw new Error("CLI missing");
+        throw new Error("Catalog is busy");
       }),
       getProvidersSnapshot: vi.fn(async () => snapshot),
     };
@@ -1166,12 +1167,13 @@ describe("provider refresh on selector access", () => {
           serverId,
           cwd: snapshot.cwd,
           queryClient,
-          providers: [entries[0]!.provider],
+          providers: [entries[0]!.provider, empty.provider],
         }),
-      ).rejects.toThrow("CLI missing");
+      ).rejects.toThrow("Catalog is busy");
       const latest = queryClient.getQueryData<{ entries: ProviderSnapshotEntry[] }>(key);
       expect(latest?.entries).toEqual([
-        { ...entries[0]!, status: "error", error: "CLI missing" },
+        entries[0]!,
+        { ...empty, status: "error", error: "Catalog is busy" },
         other,
       ]);
     } finally {
@@ -1423,6 +1425,26 @@ describe("catalog shown without waiting for discovery", () => {
         maxAgeMs: 60_000,
       });
       expect(refreshProvidersSnapshot).toHaveBeenCalledTimes(1);
+
+      queryClient.setQueryData(key, {
+        ...at("2026-09-07T00:00:30.000Z"),
+        entries: [
+          {
+            ...entries[0]!,
+            status: "error",
+            error: "timed out",
+            fetchedAt: "2026-09-07T00:00:30.000Z",
+          },
+        ],
+      });
+      await refreshProvidersOnAccess({
+        client,
+        serverId,
+        cwd: snapshot.cwd,
+        queryClient,
+        maxAgeMs: 60_000,
+      });
+      expect(refreshProvidersSnapshot).toHaveBeenCalledTimes(2);
     } finally {
       queryClient.clear();
       replaceProviderSnapshotIcons(serverId, []);

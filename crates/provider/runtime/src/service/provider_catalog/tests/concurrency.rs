@@ -414,3 +414,125 @@ async fn failed_discovery_keeps_the_saved_entry() {
     gate.release.add_permits(1);
     restarted.close().await;
 }
+
+#[tokio::test]
+async fn a_full_pending_bound_still_answers_snapshots_and_starts_the_rest_later() {
+    let root = tempfile::tempdir().unwrap();
+    let first = Gate::new();
+    let second = Gate::new();
+    let clients = clients(&[("claude", first.clone()), ("codex", second.clone())]);
+    let catalog = Catalog {
+        pending: Arc::new(Semaphore::new(1)),
+        ..Catalog::default()
+    };
+    let events = SessionEvents::default();
+    let cwd = json!({"cwd":root.path()});
+
+    let snapshot = catalog
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            cwd.clone(),
+        )
+        .await
+        .unwrap();
+    let refreshed = catalog
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.refresh.request",
+            json!({"cwd":root.path(),"providers":["codex"]}),
+        )
+        .await
+        .unwrap();
+    let single = catalog
+        .read(
+            &clients,
+            &events,
+            "provider.models.list.request",
+            json!({"provider":"codex","cwd":root.path()}),
+        )
+        .await;
+
+    assert_eq!(snapshot["refreshing"], json!(["claude"]));
+    assert_eq!(refreshed["acknowledged"], true);
+    assert!(matches!(single, Err(ErrorCode::CatalogBusy)));
+    first.entered(1).await;
+    first.release.add_permits(1);
+    second.release.add_permits(1);
+    // Joining the running discovery needs no new slot; its completion frees the only one.
+    catalog
+        .execute(
+            &clients,
+            &events,
+            "provider.models.list.request",
+            json!({"provider":"claude","cwd":root.path()}),
+        )
+        .await
+        .unwrap();
+    let codex = catalog
+        .execute(
+            &clients,
+            &events,
+            "provider.models.list.request",
+            json!({"provider":"codex","cwd":root.path()}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(codex["models"][0]["provider"], "codex");
+    catalog.close().await;
+}
+
+#[tokio::test]
+async fn waiting_behind_other_discoveries_does_not_count_toward_the_timeout() {
+    let root = tempfile::tempdir().unwrap();
+    let blocking = Gate::new();
+    let queued = Gate::new();
+    queued.release.add_permits(1);
+    let clients = clients(&[("alpha", blocking.clone()), ("beta", queued.clone())]);
+    let catalog = Catalog {
+        budget: Arc::new(Semaphore::new(1)),
+        ..Catalog::default()
+    };
+    let events = SessionEvents::default();
+    catalog
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({"cwd":root.path()}),
+        )
+        .await
+        .unwrap();
+    blocking.entered(1).await;
+
+    // The blocked probe outlives its own deadline; the queued one only starts afterwards.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await; // virtual time
+    tokio::time::resume();
+    let beta = catalog
+        .execute(
+            &clients,
+            &events,
+            "provider.models.list.request",
+            json!({"provider":"beta","cwd":root.path()}),
+        )
+        .await
+        .unwrap();
+    let alpha = catalog
+        .read(
+            &clients,
+            &events,
+            "provider.models.list.request",
+            json!({"provider":"alpha","cwd":root.path()}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(beta["models"][0]["provider"], "beta");
+    assert_eq!(beta["error"], Value::Null);
+    assert_eq!(alpha["error"], "Provider discovery timed out");
+    blocking.release.add_permits(1);
+    catalog.close().await;
+}

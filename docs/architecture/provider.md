@@ -319,11 +319,16 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   `spawn_blocking` 离开 reactor
   （[ADR-091](../decisions/providers/adr-091-independent-session-execution.md)）。
 - 预算：命令接纳 64、执行响应槽 64、Catalog 响应槽 64、原生会话 32、历史读取 8、直接读取 16、显式 Provider
-  查询 16；Catalog 每 Provider 并发 4、总并发 16、待发现 64，60 秒内的条目直接复用，进行中的发现
-  合并重复刷新。执行与 Catalog 的响应槽分别保留到响应投递，防止后台等待任务无界增长
+  查询 16；Catalog 每 Provider 并发 4、总并发 16、待发现 64，进行中的发现合并重复刷新。
+  执行与 Catalog 的响应槽分别保留到响应投递，防止后台等待任务无界增长
   （[ADR-091](../decisions/providers/adr-091-independent-session-execution.md)）。
+- 快照读取复用任何已发现的条目，只为从未发现的条目启动发现；过期由显式刷新处理。客户端在发现进行中
+  每秒轮询快照，按年龄重新发现会让慢 Provider 拖住的 scope 永远不收敛。单个 Provider 的模型、模式、功能
+  查询仍对超过 60 秒的条目重新发现。待发现已满时，快照读取与刷新照常应答，未能启动的条目保持现值、由之后的
+  读取启动；只有单个 Provider 查询返回 `catalog_busy`。发现期限（默认 30 秒）只计原生工作，不计排队等待
+  并发预算的时间。
 - daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目依次取磁盘上该 scope 保存的条目、
-  home（其次是最近发现的其他 scope）已发现的条目、磁盘上 home 保存的条目，标为 `refreshing` 并立即发现本目录；
+  home（其次是最近发现的其他 scope）发现为 `ready` 的条目、磁盘上 home 保存的条目，标为 `refreshing` 并立即发现本目录；
   单个 Provider 的模型、模式、功能查询仍等待本目录的发现
   （[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)、
   [ADR-343](../decisions/providers/adr-343-persisted-provider-catalog.md)）。

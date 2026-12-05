@@ -311,6 +311,8 @@ export async function refreshProvidersOnAccess(input: {
     ).filter(
       (provider) =>
         input.maxAgeMs === undefined ||
+        // A failed provider is always retried; only a recent success may be skipped.
+        snapshot.entries.find((entry) => entry.provider === provider)?.status !== "ready" ||
         !(discoveryAgeMs(snapshot, provider, receivedAt) < input.maxAgeMs),
     ),
   );
@@ -364,8 +366,10 @@ export async function refreshProvidersOnAccess(input: {
               const message = toErrorMessage(error);
               return {
                 ...latest,
+                // The request failed, not the providers: models already offered stay usable,
+                // and the hook's error still reports the failure.
                 entries: latest.entries.map((entry) =>
-                  batch.includes(entry.provider)
+                  batch.includes(entry.provider) && !entry.models?.length
                     ? { ...entry, status: "error", error: message }
                     : entry,
                 ),

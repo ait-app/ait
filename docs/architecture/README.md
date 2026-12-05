@@ -330,8 +330,9 @@ Hub 会话支持物理链路续传，超出恢复窗口后仍需重新建立会�
 
 Provider 模型目录在客户端共享一份按 Host+目录键控的快照缓存：选择器、Profile 编辑、定时任务与
 设置入口打开时经同一单飞刷新，对发现时间超过 60 秒的 Provider 触发原生重新发现（年龄按 Host 时间戳
-换算到客户端时钟），正在发现的不追加刷新，显式重试总是刷新；发现失败或仍在 loading 时保留最近可用
-候选，未知持久模型/mode/thinking 值保持原样。连接更换、同 client 的 epoch/generation 变化和
+换算到客户端时钟；失败的 Provider 不受年龄限制），正在发现的不追加刷新，显式重试总是刷新；发现失败或
+仍在 loading 时保留最近可用候选，刷新请求本身失败时只把没有模型的 Provider 标为错误，未知持久
+模型/mode/thinking 值保持原样。连接更换、同 client 的 epoch/generation 变化和
 cwd 切换中止旧刷新；generation/revision 单调保护不变
 （[ADR-275](../decisions/providers/adr-275-shared-model-catalog-refresh.md)、
 [ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)）。
