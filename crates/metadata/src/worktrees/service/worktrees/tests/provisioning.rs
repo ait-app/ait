@@ -143,6 +143,9 @@ fn unified_creation_validates_sources_before_git_side_effects() {
     let mut archived = project("archived");
     archived.archived_at = Some("2026-01-01T00:00:00.000Z".to_owned());
     projects.0.lock().unwrap().push(archived);
+    let mut elsewhere = project("elsewhere");
+    "/elsewhere".clone_into(&mut elsewhere.root_path);
+    projects.0.lock().unwrap().push(elsewhere);
     let managed = Managed::default();
     let adapter = WorkspaceWorktrees::new(Arc::new(Mutex::new(service(
         &projects,
@@ -165,6 +168,11 @@ fn unified_creation_validates_sources_before_git_side_effects() {
     assert_eq!(
         adapter.create(&input, "now").unwrap_err().code,
         "archived_project"
+    );
+    input.project_id = Some("elsewhere".to_owned());
+    assert_eq!(
+        adapter.create(&input, "now").unwrap_err().code,
+        "project_mismatch"
     );
     input.project_id = None;
     input.checkout_source = Some(WorktreeChangeRequest {

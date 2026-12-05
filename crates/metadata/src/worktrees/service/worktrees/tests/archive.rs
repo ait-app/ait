@@ -77,15 +77,15 @@ fn archive_resolves_legacy_selectors_and_rejects_incomplete_or_missing_targets()
 fn failed_registration_reports_failed_rollback_and_keeps_the_original_cause() {
     let managed = Managed::default();
     managed.state.lock().unwrap().fail_remove = true;
-    let service = service(&Projects::default(), &Workspaces::default(), &managed);
-    let error = service
-        .create(&create_input(Some("missing")), "now")
-        .unwrap_err();
+    let workspaces = Workspaces::default();
+    *workspaces.fail_upsert.lock().unwrap() = true;
+    let service = service(&Projects::default(), &workspaces, &managed);
+    let error = service.create(&create_input(None), "now").unwrap_err();
     assert_eq!(error.kind(), WorktreeFailureKind::Other);
     let WorktreesError::Rollback { cause, rollback } = error else {
         panic!("rollback failure was lost")
     };
-    assert!(matches!(*cause, WorktreesError::UnknownProject(_)));
+    assert_eq!(*cause, WorktreesError::Registry);
     assert_eq!(rollback, WorktreeError::Io("cleanup denied".into()));
 }
 

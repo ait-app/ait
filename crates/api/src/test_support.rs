@@ -3,11 +3,13 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use domain::workspace::lifecycle::WorkspaceCreation;
+use domain::workspace::records::PersistedWorkspaceRecord;
+use domain::workspace::registry::{WorkspaceMutationContext, generate_workspace_id};
 use filesystem::git::local::provisioning::LocalDirectorySource;
 use metadata::directory::service::directory::{Directory, DirectoryDependencies};
 use metadata::notepad::service::WorkspaceNotepads;
 use model::share::{Accepted, Outcome, ResourceKind, Visitor};
+use model::workspace::registry::WorkspaceRegistry;
 use persistence::storage::notepad::FileNotepadStore;
 use persistence::storage::project_config::LocalProjectConfigStore;
 use persistence::storage::project_icon::LocalProjectIconStore;
@@ -42,13 +44,12 @@ impl Workspaces {
             std::fs::create_dir(root.path().join(name)).unwrap();
         }
         let registry = root.path().join("registry");
+        let workspaces = FileBackedWorkspaceRegistry::new(registry.join("workspaces.json"));
         let directory = Directory::new(DirectoryDependencies {
             projects: Box::new(FileBackedProjectRegistry::new(
                 registry.join("projects.json"),
             )),
-            workspaces: Box::new(FileBackedWorkspaceRegistry::new(
-                registry.join("workspaces.json"),
-            )),
+            workspaces: Box::new(workspaces.clone()),
             source: Box::new(LocalDirectorySource),
             config_store: Box::new(LocalProjectConfigStore),
             icon_store: Box::new(LocalProjectIconStore::new(registry.join("icons"))),
@@ -63,16 +64,16 @@ impl Workspaces {
                 .unwrap()
         };
         let (shared, other) = (open("shared"), open("other"));
-        let sibling = directory
-            .create_workspace(WorkspaceCreation {
-                path: &path("sibling"),
-                title: None,
-                project_id: Some(&shared.project_id),
-                workspace_id: None,
-                expects_initial_agent: false,
-                timestamp: "2026-10-30T00:00:00Z",
-                sandbox: None,
-            })
+        // Creation refuses a directory outside the project root and its repository, so the
+        // record a managed worktree would leave is written directly.
+        let sibling = PersistedWorkspaceRecord {
+            workspace_id: generate_workspace_id().unwrap(),
+            cwd: path("sibling"),
+            display_name: "sibling".to_owned(),
+            ..shared.clone()
+        };
+        workspaces
+            .upsert(&sibling, WorkspaceMutationContext::default())
             .unwrap();
         let mut api = Api::new(
             address,

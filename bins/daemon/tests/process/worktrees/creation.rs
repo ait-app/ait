@@ -121,6 +121,8 @@ async fn unified_worktree_creation_supports_project_only_checkout_and_reports_er
     let repository = root.path().join("repo");
     create_repository(&repository);
     run(&repository, &["branch", "existing"]);
+    let unrelated = root.path().join("unrelated");
+    create_repository(&unrelated);
     let state = root.path().join("server");
     let log = root.path().join("server.log");
     let mut process = start(&state, &log);
@@ -149,6 +151,10 @@ async fn unified_worktree_creation_supports_project_only_checkout_and_reports_er
         (
             json!({"kind":"worktree","projectId":"missing"}),
             "unknown_project",
+        ),
+        (
+            json!({"kind":"worktree","projectId":project_id,"cwd":unrelated}),
+            "project_mismatch",
         ),
         (
             json!({"kind":"worktree","cwd":repository,"action":"checkout"}),
@@ -186,6 +192,17 @@ async fn unified_worktree_creation_supports_project_only_checkout_and_reports_er
     )
     .await;
     assert_eq!(listed["result"]["worktrees"].as_array().unwrap().len(), 1);
+    let unrelated_worktrees = call(
+        &mut client,
+        "workspace.worktree.list.request",
+        json!({"cwd":unrelated}),
+    )
+    .await;
+    assert_eq!(
+        unrelated_worktrees["result"]["worktrees"],
+        json!([]),
+        "{unrelated_worktrees}"
+    );
     terminate(&mut process).await;
 }
 

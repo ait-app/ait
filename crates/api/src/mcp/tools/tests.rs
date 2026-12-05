@@ -157,6 +157,39 @@ fn creation_preserves_workspace_intent_and_rejects_conflicting_modes() {
 }
 
 #[test]
+fn a_selected_project_supplies_the_worktree_source_instead_of_the_caller_directory() {
+    let caller = json!({"cwd":"/other-repo","workspaceId":"ws"});
+    for isolation in ["worktree", "sandboxed-worktree"] {
+        let selected = creation::workspace(
+            json!({"isolation":isolation,"projectId":"project"}),
+            Some(&caller),
+        )
+        .unwrap();
+        assert!(selected["source"].get("cwd").is_none(), "{isolation}");
+        assert_eq!(selected["source"]["projectId"], "project");
+
+        let explicit = creation::workspace(
+            json!({"isolation":isolation,"projectId":"project","path":"/repo"}),
+            Some(&caller),
+        )
+        .unwrap();
+        assert_eq!(explicit["source"]["cwd"], "/repo");
+
+        let inherited = creation::workspace(json!({"isolation":isolation}), Some(&caller)).unwrap();
+        assert_eq!(inherited["source"]["cwd"], "/other-repo");
+    }
+    let local = creation::workspace(
+        json!({"isolation":"local","projectId":"project"}),
+        Some(&caller),
+    )
+    .unwrap();
+    assert_eq!(
+        local["source"],
+        json!({"kind":"directory","path":"/other-repo","projectId":"project"})
+    );
+}
+
+#[test]
 fn sandboxed_worktree_reuses_worktree_arguments_and_records_confinement() {
     let value = creation::workspace(
         json!({"isolation":"sandboxed-worktree","path":"/repo","mode":"checkout-branch",

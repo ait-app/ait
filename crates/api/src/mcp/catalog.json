@@ -380,7 +380,7 @@
       }
     ],
     "methods": ["workspace.create.request"],
-    "description": "Create an Ait workspace from an existing directory or an isolated managed worktree. Select branch-off, checkout-branch or checkout-pr. sandboxed-worktree also confines every Agent process to writing inside the worktree; readonly uses the existing directory and lets no Agent process modify it or other user files outside provider state and temporary directories (both macOS and Linux only). Reuse idempotencyKey on retries.",
+    "description": "Create an Ait workspace from an existing directory or an isolated managed worktree. Select branch-off, checkout-branch or checkout-pr. Without path, a worktree is cut from the projectId root, or from the caller's directory when no project is given; local and readonly use the caller's directory. With projectId, the directory used must be in the Git repository of the project root (or inside the root of a project outside Git), else the call is refused with project_mismatch. sandboxed-worktree also confines every Agent process to writing inside the worktree; readonly uses the existing directory and lets no Agent process modify it or other user files outside provider state and temporary directories (both macOS and Linux only). Reuse idempotencyKey on retries.",
     "inputSchema": {
       "type": "object",
       "properties": {

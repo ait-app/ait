@@ -29,6 +29,10 @@ pub trait DirectorySource: Debug + Send + Sync {
     /// Compare directory identities with realpath awareness where both paths exist.
     fn equivalent(&self, left: &str, right: &str) -> bool;
 
+    /// Whether both directories are checkouts of one Git repository, including its linked
+    /// worktrees. False when either is outside a repository or cannot be inspected.
+    fn same_repository(&self, left: &str, right: &str) -> bool;
+
     /// Return the realpath spelling of an existing directory.
     ///
     /// # Errors

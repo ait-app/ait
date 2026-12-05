@@ -319,7 +319,13 @@ impl DirectorySource for Source {
             is_git,
             current_branch: is_git.then(|| "main".to_owned()),
             remote_url: is_git.then(|| "git@github.com:Example/Repo.git".to_owned()),
-            worktree_root: is_git.then(|| "/tmp/alpha".to_owned()),
+            worktree_root: is_git.then(|| {
+                if path.contains("beta") {
+                    "/tmp/beta".to_owned()
+                } else {
+                    "/tmp/alpha".to_owned()
+                }
+            }),
             is_paseo_owned_worktree: false,
             main_repo_root: None,
         })
@@ -339,6 +345,11 @@ impl DirectorySource for Source {
 
     fn equivalent(&self, left: &str, right: &str) -> bool {
         left == right
+    }
+
+    fn same_repository(&self, left: &str, right: &str) -> bool {
+        let root = |path| self.inspect(path).ok()?.worktree_root;
+        root(left).is_some_and(|left| Some(left) == root(right))
     }
 
     fn canonical(&self, path: &str) -> Result<String, DirectorySourceError> {
@@ -388,6 +399,10 @@ impl DirectorySource for RacingSource {
 
     fn equivalent(&self, left: &str, right: &str) -> bool {
         Source.equivalent(left, right)
+    }
+
+    fn same_repository(&self, left: &str, right: &str) -> bool {
+        Source.same_repository(left, right)
     }
 
     fn canonical(&self, path: &str) -> Result<String, DirectorySourceError> {

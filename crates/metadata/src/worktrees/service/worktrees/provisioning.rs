@@ -85,17 +85,7 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
         let project = input
             .project_id
             .as_deref()
-            .map(|id| {
-                let project = worktrees
-                    .projects
-                    .get(id)
-                    .map_err(|_| WorktreesError::Registry)?
-                    .ok_or_else(|| WorktreesError::UnknownProject(id.to_owned()))?;
-                if project.is_archived() {
-                    return Err(WorktreesError::ArchivedProject(id.to_owned()));
-                }
-                Ok(project)
-            })
+            .map(|id| worktrees.active_project(id))
             .transpose()
             .map_err(|error| failure(&error))?;
         let cwd = input
@@ -152,6 +142,7 @@ fn failure(error: &WorktreesError) -> WorktreeCreationError {
         WorktreesError::Registry => "registry_io",
         WorktreesError::UnknownProject(_) => "unknown_project",
         WorktreesError::ArchivedProject(_) => "archived_project",
+        WorktreesError::ProjectMismatch { .. } => "project_mismatch",
         WorktreesError::Rollback { cause, .. } => failure(cause).code,
     };
     WorktreeCreationError {
