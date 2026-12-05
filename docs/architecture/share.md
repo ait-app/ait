@@ -1,0 +1,106 @@
+# 分享
+
+分享是 [Host](host.md) 的所有者把自己的一部分资源开放给其他账号：一个 [Workspace](workspace.md)、
+一个 [Project](project.md)，或整台 Host。经分享连进来的连接是访客连接，来访的账号是访客。
+
+分享涉及两方的记录。Host 保存“我分享了什么、分享给谁”，中心保存分享的身份、邀请和接受情况，并替访客转发连接。
+Host 不信任中心的断言：每条访客连接在准入时都对照本机的设置再校验一遍。准入的生效规则见
+[连接规格](connection.md#在线连接hub)。
+
+## 标识
+
+一条分享先后有两个标识，分属两方，容易混用：
+
+- **`settingId`**：Host 在用户创建这条设置时生成的 UUID，编辑期间保持不变。中心按它记录撤销，
+  所以被撤销的设置不会复活；重新分享得到的是一条新设置和新的 `settingId`。
+- **`shareId`**：中心接受一条设置后分配的 UUID，由 Host 记下。访客连接、客户端的连接方式和访客创建的资源
+  引用的都是它。还没有被中心接受的设置没有 `shareId`，也不放行任何人。
+
+在 Host 本地，一条设置由资源种类、资源标识和群组三项唯一确定；不经群组的直接分享群组为空。
+一次授权（grant）是 `shareId` 加来访账号的 `userId`：访客创建的 Agent 和终端按它归属，也按它清理。
+
+## 层次
+
+| 层             | 类型                                             | 位置                                                                                                                                 |
+| -------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 范围与线路值   | `ShareScope`、`Published`、`Visitor`、`Audience` | [`model::share`](../../crates/model/src/share.rs)                                                                                    |
+| 本机设置       | `Setting`、`ShareState`                          | [`api::shares::setting`](../../crates/api/src/shares/setting.rs)                                                                     |
+| 设置簿与存储   | `Shares`                                         | [`api::shares`](../../crates/api/src/shares.rs)                                                                                      |
+| 在线的访客授权 | `Grant`、`Guests`                                | [`api::shares::guests`](../../crates/api/src/shares/guests.rs)                                                                       |
+| 访客连接       | `guest::Session`                                 | [`api::guest`](../../crates/api/src/guest.rs)                                                                                        |
+| 方法策略       | `Rule`、`Decision`                               | [`api::guest::policy`](../../crates/api/src/guest/policy.rs)                                                                         |
+| 向中心发布     | `Publisher`                                      | [`host::hub::shares`](../../bins/daemon/src/host/hub/shares.rs)                                                                      |
+| 客户端         | `HubShare`、`AccountRelayHostConnection`         | [`hub/account.ts`](../../packages/client/src/hub/account.ts)、[`host-connection.ts`](../../apps/mobile/src/types/host-connection.ts) |
+
+## 关键字段
+
+一条设置（`Setting`，发布给中心时是 `Published`）：
+
+- 范围 `ShareScope`：`workspace`、`project` 或 `node`。Project 分享包含它名下现有和将来的 Workspace；
+  `node` 是整台 Host，资源标识为空。
+- 受众 `audience`：`group`（一个群组的全部成员）、`members`（群组中列出的成员）或 `people`
+  （不经群组的直接分享，接受邀请的人由中心保存，Host 一侧不列名单）。
+- 权限 `permission`：目前只有 `operate` 一种。
+- 状态 `ShareState`：`pending`（尚未被中心确认）、`accepted`、`rejected`（中心拒绝，附原因码）、
+  `revoked`（所有者在别处撤销；留在本机只为说明原因，不再发布也不放行）。
+
+`Visitor` 是中心为一条访客连接断言的内容：来访账号、所凭的 `shareId`、资源种类与标识、群组和权限。
+其中的显示名和用户名只用于署名，不参与授权。
+
+## 谁保存什么
+
+| 位置                    | 内容                                                                 |
+| ----------------------- | -------------------------------------------------------------------- |
+| Host，`hub/shares.json` | 全部设置及其状态、已知群组                                           |
+| Host，只在内存          | 在线的访客连接、访客创建的终端归属、中心最近一次回报的拒绝名单       |
+| Host，Agent 记录的标签  | 访客创建的 Agent 的归属：`ait.guest.share-id` 与 `ait.guest.user-id` |
+| 中心                    | `shareId`、邀请、直接分享的接受者、撤销记录、群组成员关系            |
+| 客户端                  | 别人分享给我的资源，表现为一台临时的 Host，不落盘                    |
+
+邀请完全是中心的记录：客户端用账号会话向中心为某个 `shareId` 签发邀请链接，daemon 不参与，也没有对应的类型。
+
+## 生命周期
+
+- **发布。** Host 每次与中心建立新的链路、以及每次本机设置变化之后，把完整的设置列表发给中心；
+  中心逐条回报接受或拒绝。回报按 `settingId` 匹配，所以迟到的回报不会落到一条重新创建的设置上。
+- **撤销立即生效。** 所有者移除分享时，Host 不等中心确认就结束对应的访客连接。归档 Workspace 或移除 Project
+  同时移除它上面的分享。
+- **访客留下的资源。** 撤销后，这次授权名下的终端被杀掉，Agent 被取消但对话历史保留。
+  创建与撤销竞争时，创建完成后再核对一次授权，晚到的终端和 Agent 同样被清理；这些工作不随访客连接断开而中止。
+- **重启。** Agent 的归属写在标签里，daemon 启动时据此重建授权，再做第一次发布。终端不跨重启，所以没有可恢复的终端归属。
+
+## 访客能做什么
+
+访客连接与普通连接走同一套协议，但每个方法先过一张默认拒绝的策略表：
+
+- 能读范围内的 Workspace、Agent 和终端，只能操作**自己这次授权创建的** Agent 和终端。
+- 创建 Agent 时位置被固定在范围内，环境变量、MCP server 定义、Provider 私有选项、worktree 选项和保留标签都被拒绝；
+  访客的 Agent 不注入 daemon 的 [MCP 接口](mcp.md)。
+- Workspace 和 Project 的访客不能订阅整台 Host 的事件，也不能使用[目录同步](directory.md)的游标；
+  客户端对这类连接改用按范围的读取。
+- 整台 Host 的访客可以调用绝大多数方法，但分享、发布、推送等账号所有者的操作仍被排除，Bot 和定时任务只读。
+- 被拒绝的请求统一回答“禁止”，不透露资源是否存在。
+
+这套策略限制的是访客能调用哪些方法，不是沙箱：有 `operate` 权限的访客可以经范围内的终端和 Agent
+以 Host 用户的身份运行任意命令，那些进程不受这张策略表约束。
+
+## 客户端眼中的分享
+
+客户端把每个别人分享来的资源显示成一台临时的 Host，其 `serverId` 形如 `shared:<shareId>`，不保存到 Host 列表。
+它的连接方式是带 `shareId` 的 `accountRelay`（见 [Host](host.md#客户端眼中的-host)）。
+所以同一台物理 Host，所有者看到的 `serverId` 与访客看到的不同；访客一侧的标识不能拿去和所有者一侧的对应。
+
+## 不变量
+
+- 只有本机状态为 `accepted`、且 `shareId` 与来访断言一致的设置才放行访客。
+- 被撤销的设置既不再发布，也不再放行；再次分享是一条新设置。
+- 访客创建的 Agent 同时带有两个 `ait.guest.` 标签，访客自己不能写这个前缀下的标签。
+
+## 容易混淆的名称
+
+- **`settingId`、`shareId`、`shared:<shareId>`**：分别是 Host 的设置标识、中心的分享标识和客户端临时 Host 的键。
+- **`rejected`、`revoked`、denied**：中心拒绝了这条设置；所有者撤销了这条设置；中心通知某个来访账号已失去访问权，
+  而分享本身仍然有效。
+- **grant**：分享里的 grant 是 `shareId` 加账号；下载授权（`DownloadGrant`）和 Hub 的 `Grant` 是别的东西。
+- **`guest::Session`**：一条访客连接的作用域，不是 [Session](agent.md#agent-与-session)。
+- **发布**：这里指 Host 把分享列表告诉中心；[Host](host.md#在线发布状态) 页的“发布”指 Host 凭机器授权在线。

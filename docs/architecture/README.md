@@ -15,21 +15,33 @@ Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端�
 
 下表每个概念有一页，说明它是什么、由谁持有、存在哪里、经过哪几层投影到达客户端，以及读代码时容易混淆的同名类型。
 这些页面只写标识、层次、按用途分组的关键字段和不变量；完整字段、默认值与序列化细节以所链接的源码为准。
-Workspace 与 Bot 的结构写在各自规格的“结构”一节。
+Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 
-| 概念                                 | 一句话定义                                                      | 持久位置（daemon 数据目录下）     |
-| ------------------------------------ | --------------------------------------------------------------- | --------------------------------- |
-| [Host](host.md)                      | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录        |
-| [Client](client.md)                  | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                |
-| [Hub](hub.md)                        | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）      |
-| [Project](project.md)                | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`          |
-| [Workspace](workspace.md#结构)       | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`        |
-| [Agent](agent.md)                    | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`              |
-| [Session](agent.md#agent-与-session) | 一个 Agent 当前持有的活动原生会话，即 `AgentSession`            | 无（只在 daemon 进程内）          |
-| [Timeline](timeline.md)              | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`         |
-| [模型预设](model-preset.md)          | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库 |
-| [Bot](bot.md#结构)                   | 挂在一个 Workspace 上的常驻助手及其 Channel、对话、工单         | `workspace-bots/`                 |
-| [Schedule](schedule.md)              | 属于一个 Workspace 的定时任务及其运行历史                       | `schedules/schedules.json`        |
+表里有两类概念。一类是有持久记录的东西（Project、Workspace、Agent、Bot、Schedule、分享）；
+另一类没有自己的记录，是进程内的状态或跨组件的约定（Client、Session、终端、轮次、attention、目录同步、MCP 接口）。
+后一类最容易被当成“某张表里的一行”去找，所以表中写明了“无”。
+
+| 概念                                 | 一句话定义                                                      | 持久位置（daemon 数据目录下）                |
+| ------------------------------------ | --------------------------------------------------------------- | -------------------------------------------- |
+| [Host](host.md)                      | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录                   |
+| [Client](client.md)                  | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                           |
+| [Hub](hub.md)                        | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）                 |
+| [分享](share.md)                     | Host 把一个 Workspace、一个 Project 或整台 Host 开放给其他账号  | `hub/shares.json`，分享身份在中心            |
+| [目录同步](directory.md)             | 客户端的 Project、Workspace、Agent 副本跟上 Host 的差量办法     | 无（序号只在 daemon 进程内）                 |
+| [Project](project.md)                | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`                     |
+| [Workspace](workspace.md#结构)       | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`                   |
+| [终端](terminal.md)                  | daemon 在一个 Workspace 里托管的 PTY 进程及其屏幕               | 无（只在 daemon 进程内）                     |
+| [Provider](provider.md#结构)         | 一种可以被 Ait 驱动的原生编码程序，由一个 adapter 接入          | 无记录；设置在 `config.json`                 |
+| [Agent](agent.md)                    | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`                         |
+| [Session](agent.md#agent-与-session) | 一个 Agent 当前持有的活动原生会话，即 `AgentSession`            | 无（只在 daemon 进程内）                     |
+| [轮次与输入](turn.md)                | 一段前台执行、发给 Agent 的一条提示词，以及执行中途的权限请求   | 轮次无；输入收据在 `agents/timeline.sqlite3` |
+| [Timeline](timeline.md)              | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`                    |
+| [attention 与通知](attention.md)     | Agent 或终端“需要人看一眼”的标记，以及由它引出的通知            | Agent 记录；推送令牌在 `push-tokens.json`    |
+| [模型预设](model-preset.md)          | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库            |
+| [用量](usage.md)                     | Agent 的上下文占用、账号的套餐额度、Host 的历史消耗三种读数     | Agent 记录；账本在 `agents/usage.sqlite3`    |
+| [MCP 接口](mcp.md)                   | daemon 向 Agent 里的模型开放的工具，以及调用方的三种身份        | 无（凭据只在内存）                           |
+| [Bot](bot.md#结构)                   | 挂在一个 Workspace 上的常驻助手及其 Channel、对话、工单         | `workspace-bots/`                            |
+| [Schedule](schedule.md)              | 属于一个 Workspace 的定时任务及其运行历史                       | `schedules/schedules.json`                   |
 
 其余名词的一句话定义和一词多义的情况见[术语](glossary.md)。
 
@@ -37,13 +49,20 @@ Workspace 与 Bot 的结构写在各自规格的“结构”一节。
 
 ```text
 Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
-                 ├── Project ──1:N──> Workspace
-                 │                       ├──1:N──> Agent ──1:1──> Timeline
-                 │                       │            ├──0..1──> Session ──> 原生会话
-                 │                       │            └──父子──> Agent
-                 │                       ├──0..1──> Bot ──> 隐藏 Agent、工单 ──> Agent
-                 │                       └──1:N──> Schedule ──每次触发──> Agent
-                 └── 模型预设（按 Provider；由 Agent 按身份引用）
+  │                ├── Project ──1:N──> Workspace
+  │                │                       ├──1:N──> Agent ──1:1──> Timeline
+  │                │                       │            ├──0..1──> Session ──> 原生会话
+  │                │                       │            │             └── 0..1 轮次 <── 输入队列
+  │                │                       │            └──父子──> Agent
+  │                │                       ├──1:N──> 终端
+  │                │                       ├──0..1──> Bot ──> 隐藏 Agent、工单 ──> Agent
+  │                │                       └──1:N──> Schedule ──每次触发──> Agent
+  │                ├── Provider（adapter）──> 模型预设（由 Agent 按身份引用）
+  │                └── 分享 ──> 一个 Workspace、一个 Project 或整台 Host
+  └── 本地副本 <──目录同步── Project、Workspace、Agent 的目录
+
+Agent 里的模型 ──MCP 接口──> Host
+Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 ```
 
 - 所有标识都只在一台 Host 内有意义，客户端引用任何记录时都要带上 Host 的 `serverId`。
@@ -54,6 +73,10 @@ Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
   Workspace 的活动状态只按 `workspaceId` 汇总。
 - Agent 之间有父子关系：一类是经编排接口创建的受管子 Agent，一类是从原生 Provider 观测到的只读子 Agent。
 - Bot 和 Schedule 都不是 Agent，它们是独立的记录，通过引用 Agent 来完成执行。
+- [终端](terminal.md)与 Agent 并列，都归属 Workspace，但终端没有持久记录，也不跨 daemon 重启。
+- Agent 保存的是 [Provider](provider.md#结构) 的标识。Provider 本身没有记录，只有 adapter、发现到的目录和一段配置。
+- 模型经 [MCP 接口](mcp.md)调用 Host 时不是 Client：没有连接和订阅，身份由注入会话的凭据决定。
+- 经[分享](share.md)连进来的访客是一种受限的 Client，走同一套协议，每个请求受分享范围约束。
 - Agent 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
   它按身份引用的只有[模型预设](model-preset.md)。
 - 执行分三层：Agent 是持久的身份和记录，Session 是它存活时持有的活动原生会话（`AgentSession`），

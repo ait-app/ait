@@ -7,6 +7,7 @@ Agent 是某个 Provider 在某个目录中的一次可恢复的运行实例，�
 客户端类型是 `Agent`。Agent 存活时持有一个 Session，即活动的原生会话，见 [Agent 与 Session](#agent-与-session)。
 
 执行、所有权和恢复的生效规则见 [Provider 规格](provider.md#执行与会话所有权)；本页只说明结构。
+Agent 执行时的[轮次与输入](turn.md)、[attention 与通知](attention.md)和[用量](usage.md)各有一页。
 
 ## 标识
 
@@ -98,9 +99,10 @@ adapter 的入口 `AgentClient` 上还有几类调用不经过 Session，也不�
 - 模型预设：`modelPreset` 记录所选 Provider [模型预设](model-preset.md#agent-如何引用预设)的身份，以及离开预设时要恢复的原有设置；
   `configRevision` 是期望配置的单调修订号，用来拒绝过期的预设读取。
 - 展示：`title`、`titleOrigin`（标题来自提示词还是来自生成；手动或原生标题没有这个字段，以保护手动修改）、
-  `labels`（任意字符串键值，也承载委派关系等元数据）。
+  `labels`（任意字符串键值，也承载委派关系等元数据，见[标签](#标签)）。
 - 提醒：`requiresAttention`、`attentionReason`（`finished`、`error`、`permission`）、`attentionTimestamp`。
   `mutedAttention` 记下一次不应触发通知的提醒的时间戳，只有与当前 `attentionTimestamp` 相等时才生效。
+  这些字段怎样变成通知见 [attention 与通知](attention.md)。
 - 时间：`createdAt`、`updatedAt`、`lastActivityAt`、`lastUserMessageAt`，都是字符串。
 - 可见性与归属：`internal` 为真的记录不出现在公开目录中；`owner` 是内部 Agent 的持久属主，
   Bot 的隐藏 Agent 即 `internal` 且有 `owner`。
@@ -118,10 +120,37 @@ Agent 分两种，线路投影用 `management` 字段区分：
   根 Agent、直接父 Agent、原生子 ID、观测到的执行状态和观测通道的健康度。这份绑定只用来读历史，
   不授予独立恢复或修改子执行的权力。
 
-父子关系有两个来源：受管子 Agent 的父标识写在 `ait.agent.parent-id` 标签里（旧名 `paseo.parent-agent-id`
-在加载与请求入口改写）；观测子 Agent 的父标识
+父子关系有两个来源：受管子 Agent 的父标识写在 `ait.agent.parent-id` [标签](#标签)里；观测子 Agent 的父标识
 来自经过校验的 `observation`。线路投影的 `parentAgentId` 优先取 `observation` 中的父标识，没有时才取标签，
 所以观测子 Agent 的父子关系不受用户可编辑的标签影响。
+
+## 标签
+
+`labels` 是 Agent 记录上的字符串键值表。用户和客户端可以放任意键，但 `ait.` 前缀下的键由 Ait 自己写，
+用来记录一个 Agent 是谁、因为什么创建的。它们是这些关系唯一的持久载体，没有另外的关系表：
+
+| 键                                                              | 含义                                                        | 由谁写                         |
+| --------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------ |
+| `ait.agent.parent-id`                                           | 创建或观测到这个 Agent 的父 Agent                           | daemon，创建和观测时           |
+| `ait.agent.waiters`                                             | 等着被通知的 Agent 标识，JSON 数组                          | daemon，登记和结算等待时       |
+| `ait.schedule-id`、`ait.schedule-run`、`ait.schedule-run-ended` | 创建它的[定时任务](schedule.md)和那一次运行，及运行结束时间 | daemon，定时任务新建 Agent 时  |
+| `ait.bot.scope`、`ait.bot.conversation`、`ait.bot.ticket`       | 所属的 [Bot](bot.md) 作用域、发起它的对话、它在处理的工单   | Bot 的作用域内创建时           |
+| `ait.guest.share-id`、`ait.guest.user-id`                       | 创建它的[分享](share.md)授权                                | daemon，访客创建时             |
+| `ait.parent.server-id`、`ait.parent.agent-id`                   | 跨主机创建时，另一台 Host 上的父 Agent                      | 接收方 daemon，peer 调用创建时 |
+
+容易想错的几点：
+
+- **保留是在入口上执行的，不是在记录上。** [MCP 接口](mcp.md)拒绝调用方写 `ait.agent.`、`ait.schedule-`、
+  `ait.bot.` 和 `ait.parent.` 前缀，作用域内的调用方不能写任何 `ait.` 前缀；访客连接拒绝写 `ait.guest.`、
+  `ait.bot.`、`ait.parent.` 前缀和等待者名单。记录层本身只是一张键值表，不区分保留键。
+- **更新是合并，不能删除。** 修改 Agent 时给出的标签并入已有的表，同名键被覆盖，没有删除单个键的请求。
+  只有解除委派关系这一个专门的操作会移除父标签和下面说的标签页标签。
+- **旧名 `paseo.*` 在入口改写。** 父标识和三个定时任务标签的旧写法在加载记录和接收请求时改写为新名，
+  新旧并存时以新名的值为准。发给客户端的快照另外带一份由新键派生的 `paseo.parent-agent-id`，
+  供旧客户端读取；它不落盘。
+- **`paseo.open-agent-tab.<clientId>` 不是遗留。** 客户端用它记下“哪个客户端打开着这个子 Agent 的标签页”，
+  键名沿用上游前缀，仍在使用，也不在改写之列。
+- **观测子 Agent 的父标签每次更新时被重写**为 `observation` 中的父标识，所以改它没有效果。
 
 ## 存储
 

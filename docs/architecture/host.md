@@ -59,9 +59,9 @@ Host 凭这份租约向中心取票并维持 serve 链路，客户端的在线�
 
 ## 分享
 
-Host 可以把自己的一部分资源分享给其他账号。分享的范围 `ShareScope` 有三档：一个 Workspace、一个 Project，
-或整台 Host（`node`）。`Published` 是 Host 向中心发布的一条分享设置，`Visitor` 是中心断言的“谁、凭哪条分享、
-以什么权限”来访。访客连接上能触及什么由 Host 在准入时解析并持续校验，见 [Client](client.md#访客)。
+Host 可以把一个 Workspace、一个 Project 或整台 Host 分享给其他账号。分享的设置保存在 Host，
+分享的身份、邀请和接受情况保存在中心；访客连接到达时，Host 对照本机设置再校验一遍。
+结构、生命周期和访客的权限见[分享](share.md)。
 
 ## 客户端眼中的 Host
 
@@ -80,18 +80,22 @@ Host 可以把自己的一部分资源分享给其他账号。分享的范围 `S
 一个数据目录就是一台 Host 的全部持久状态。`instance.lock` 保证同一时刻只有一个 daemon 进程持有它；
 各存储在使用期间都依赖这把锁。与各概念页相关的内容：
 
-| 路径                         | 内容                                                                |
-| ---------------------------- | ------------------------------------------------------------------- |
-| `server-id`、`instance.lock` | Host 身份与独占锁                                                   |
-| `config.toml`、`config.json` | 启动配置；可在运行中修改的 daemon 配置（含 Ait 模型预设）           |
-| `projects/`                  | [Project](project.md) 与 [Workspace](workspace.md) 的登记、项目图标 |
-| `agents/`                    | [Agent](agent.md) 记录、[Timeline](timeline.md)、侧会话、用量账本   |
-| `schedules/`                 | [Schedule](schedule.md)                                             |
-| `workspace-bots/`            | [Bot](bot.md) 的全部记录                                            |
-| `creations/`                 | 创建操作的幂等回执                                                  |
-| `notepads/`                  | Workspace 记事本                                                    |
-| `worktrees/`                 | 托管 worktree 的 checkout                                           |
-| `device/`、`hub/`            | 机器授权凭据；分享与发布记录                                        |
+| 路径                         | 内容                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| `server-id`、`instance.lock` | Host 身份与独占锁                                                             |
+| `config.toml`、`config.json` | 启动配置；可在运行中修改的 daemon 配置（含 Ait 模型预设）                     |
+| `projects/`                  | [Project](project.md) 与 [Workspace](workspace.md) 的登记、项目图标           |
+| `agents/`                    | [Agent](agent.md) 记录、[Timeline](timeline.md)、侧会话、[用量](usage.md)账本 |
+| `schedules/`                 | [Schedule](schedule.md)                                                       |
+| `workspace-bots/`            | [Bot](bot.md) 的全部记录                                                      |
+| `creations/`                 | 创建 Workspace 与 Agent 的幂等回执                                            |
+| `notepads/`                  | Workspace 记事本                                                              |
+| `worktrees/`                 | 托管 worktree 的 checkout                                                     |
+| `device/`、`hub/`            | 机器授权凭据；[分享](share.md)设置与向中心上报的重试记录                      |
+| `push-tokens.json`           | 客户端登记的推送令牌，见 [attention 与通知](attention.md#推送令牌)            |
+| `skills-state/`              | 已分发 Skill 的状态                                                           |
+
+不在这张表里的状态都不跨重启：[终端](terminal.md)、Provider 目录、账号用量缓存、连接和订阅只在进程内存里。
 
 完整的路径、环境变量和恢复方式以 [daemon 手册](../operations/daemon.md)为准。
 

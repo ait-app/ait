@@ -4,6 +4,79 @@
 供修改 Provider 代码前核对。每条规则只陈述现状；决策背景、被修订的旧规则和验证记录见所引 ADR。
 组件总览见[当前架构](README.md)。
 
+## 结构
+
+Provider 是一种可以被 Ait 驱动的原生编码程序，例如 Codex、Claude Code、OpenCode。Ait 一侧没有“Provider 记录”：
+一个 Provider 由三样东西构成，即注册到运行时的 adapter、运行时为它发现并缓存的目录条目，
+以及 daemon 配置中以它的标识为键的一段设置。[Agent](agent.md) 只保存 Provider 的标识，认证、工具和原生会话
+都留在原生程序手里。
+
+### 标识
+
+- Provider 标识是一个普通字符串，由 adapter 的 `AgentClient::provider` 给出；注册时拒绝空值、控制字符和重复值。
+  Agent 记录的 `provider`、目录条目的 `provider` 和配置键 `providers.<id>` 用的是同一个字符串。
+- 标识不等于 crate 名，例如 `provider-minimax` 的标识是 `minimax-code`。内置 adapter 只在
+  [`provider_builtin`](../../crates/provider/builtin/src/lib.rs) 中列出。
+- Provider 的集合在进程启动时固定为已注册的 adapter。daemon 配置接受并原样保存任意 `providers.<id>` 条目，
+  但没有对应 adapter 的条目不会成为 Provider；目录条目的 `source` 目前恒为 `builtin`。
+
+### 层次
+
+| 层           | 类型                                          | 位置                                                                                                   |
+| ------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| adapter 端口 | `AgentClient`                                 | [`provider_core::ports::agent_session`](../../crates/provider/core/src/ports/agent_session.rs)         |
+| 发现结果     | `Details`                                     | [`provider_core::protocol::provider`](../../crates/provider/core/src/protocol/provider.rs)             |
+| 运行时容器   | `Providers`                                   | [`provider::composition`](../../crates/provider/runtime/src/composition.rs)                            |
+| 目录缓存     | `Catalog`                                     | [`provider::service::provider_catalog`](../../crates/provider/runtime/src/service/provider_catalog.rs) |
+| 配置         | `providers.<id>`，经 `DaemonConfigStore` 读写 | [`model::storage::daemon_config`](../../crates/model/src/storage/daemon_config.rs)                     |
+| 线路投影     | `ProviderSnapshotEntry`                       | [`agent-types.ts`](../../packages/protocol/src/agent-types.ts)                                         |
+| 客户端       | `useProvidersSnapshot`                        | [`use-providers-snapshot.ts`](../../apps/mobile/src/hooks/use-providers-snapshot.ts)                   |
+
+### adapter
+
+adapter 是把一个 Provider 接入运行时的实现，对外只有一个 `AgentClient`。它上面的调用按用途分四组：
+
+- **身份与可用性**：标识、原生程序当前能否启动，以及不可用时给用户看的诊断。
+- **行为声明**：不做 I/O 的方法，回答“这个 adapter 支持什么、遇到某种情况该怎么处理”。运行时只读这些声明，
+  不按标识分支；新 adapter 的特殊行为加在这里，而不是加在运行时里。
+- **发现**：返回 `Details`，即模型、模式和功能三个列表。三者在 Rust 一侧都是不解释的 JSON，
+  形状由协议包里的 `AgentModelDefinition`、`AgentMode` 和 `AgentFeature` 定义；思考等级是模型定义的一部分。
+- **会话与辅助调用**：创建或恢复 [Session](agent.md#agent-与-session)，以及不经过 Session 的原生历史、
+  模型预设、账号用量、摘要生成和 BTW。
+
+### Provider 目录
+
+Provider 目录（Catalog）是运行时缓存的发现结果，客户端的模型、模式选择器读的就是它。
+
+- **只在内存里。** Host 不把目录写进磁盘，`generation` 是每个进程新生成的标识，重启后客户端手里的旧目录整体作废。
+  唯一落盘的副本在客户端，按 Host 和目录缓存。
+- **按目录作用域缓存。** 同一个 Provider 在不同目录下能用的模型和模式可以不同，所以目录以规范化后的 `cwd` 为键，
+  没有 `cwd` 时用 home 目录；作用域数量有上限，超出时淘汰最旧的一个。
+- **条目状态是四选一。** `status` 为 `loading`、`ready`、`unavailable`（原生程序不可用，`error` 里是 adapter 的诊断）
+  或 `error`（可用性检查或发现失败）。“正在重新发现”不是一个状态：它记在快照的 `refreshing` 列表里，
+  此时条目仍保留上一次的 `status` 和内容。
+- **功能不在条目里。** 条目带模型和模式，功能列表单独查询，因为它还取决于具体的会话配置。
+- `snapshotHash` 不含各条目的发现时间，内容没变时客户端可以凭它跳过整份快照。
+
+发现的并发、复用和冷启动规则见[执行与会话所有权](#执行与会话所有权)。
+
+### 配置
+
+`providers.<id>` 保存在数据目录的 `config.json` 里，可以在运行中修改。存储层只要求标识非空、值是对象；
+其中由 Rust 读取的只有 Ait 保存的[模型预设](model-preset.md#两种存储归属) `modelPresets`，以及挑选摘要生成候选时的
+`enabled`。原生程序的路径不在这里：它来自进程环境变量 `AIT_SERVER_*_BIN`，在启动时读取一次。
+
+### 容易混淆的名称
+
+- **Provider 与 adapter**：Provider 指原生程序，adapter 指接入它的 crate。文档里说“Provider 支持某能力”，
+  实际含义是它的 adapter 声明了这项能力。
+- **目录（Catalog）**：除 Provider 目录外，源码里还有 Bot 的配置目录（`domain::bot::Catalog`）、
+  一个 Session 的斜杠命令目录，以及若干 adapter 私有的同名结构；“Agent 目录”指 Agent 的登记表。
+- **Profile**：客户端的 `AgentProfile` 是一组保存下来的启动选择；DeepSeek Harness 的 profile 是它原生的配置档。
+  两者都不是 Provider。
+- **`AGENT_PROVIDER_DEFINITIONS`**：协议包里的静态清单，只提供标签和模式的外观，不代表这台 Host 上有哪些 Provider。
+  Host 上实际有什么以目录为准。
+
 ## 原生 Goal
 
 当前目标通过 `runtimeInfo.extra.goal` 的规范快照投影，`null` 确认清除，缺省不承诺支持。
