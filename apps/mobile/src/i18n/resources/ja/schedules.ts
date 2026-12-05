@@ -218,6 +218,7 @@ export const schedules = {
     optional: "任意",
     prompt: "プロンプト",
     promptPlaceholder: "実行のたびにエージェントに何をさせますか？",
+    runOnce: "1 回のみ",
     maxRuns: "最大実行回数",
     unlimited: "無制限",
     host: "ホスト",

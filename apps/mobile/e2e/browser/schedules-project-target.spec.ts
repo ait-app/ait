@@ -26,8 +26,9 @@ async function openManualEditor(page: Page) {
   await page.getByTestId("schedule-template-blank").click();
 }
 
+// The editor is one page: bring the section into view instead of switching tabs.
 async function showEditorSection(page: Page, section: "content" | "execution") {
-  await page.getByTestId(`schedule-section-${section}`).click();
+  await page.getByTestId(`schedule-${section}-panel`).scrollIntoViewIfNeeded();
 }
 
 async function selectExistingAgent(page: Page, agentId: string) {

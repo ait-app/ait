@@ -225,6 +225,7 @@ export const schedules = {
     optional: "Opcional",
     prompt: "Instrucciones",
     promptPlaceholder: "¿Qué debe hacer el agente en cada ejecución?",
+    runOnce: "Solo una vez",
     maxRuns: "Máximo de ejecuciones",
     unlimited: "Ilimitadas",
     host: "Host",

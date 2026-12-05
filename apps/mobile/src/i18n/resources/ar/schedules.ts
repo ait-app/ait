@@ -219,6 +219,7 @@ export const schedules = {
     optional: "اختياري",
     prompt: "المطالبة",
     promptPlaceholder: "ما الذي يجب أن يفعله الوكيل في كل تشغيل؟",
+    runOnce: "مرة واحدة",
     maxRuns: "الحد الأقصى لمرات التشغيل",
     unlimited: "غير محدود",
     host: "المضيف",

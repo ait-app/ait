@@ -268,10 +268,10 @@ vi.mock("@/components/ui/form-field", () => ({
 
 const workspace = { id: "workspace-a", name: "Feature", cwd: "/worktrees/feature" };
 
-function showSection(section: "content" | "execution") {
+// The form is one page now; a section only needs the template picker out of the way.
+function showSection(_section: "content" | "execution") {
   const blank = screen.queryByTestId("schedule-template-blank");
   if (blank) fireEvent.click(blank);
-  fireEvent.click(screen.getByTestId(`schedule-section-${section}`));
 }
 
 function setPrompt(value: string) {

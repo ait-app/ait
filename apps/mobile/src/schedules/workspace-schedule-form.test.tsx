@@ -225,9 +225,9 @@ function openBlankSchedule() {
   if (blank) fireEvent.click(blank);
 }
 
-function showSection(section: "content" | "execution") {
+// The form is one page now; a section only needs the template picker out of the way.
+function showSection(_section: "content" | "execution") {
   openBlankSchedule();
-  fireEvent.click(screen.getByTestId(`schedule-section-${section}`));
 }
 
 function chooseModel() {
@@ -243,13 +243,6 @@ function getExecutionAgent() {
 
 function getField(name: string) {
   openBlankSchedule();
-  if (screen.queryByTestId("schedule-section-content")) {
-    showSection(
-      ["Max runs", "First trigger (optional)", "Stop after (optional)"].includes(name)
-        ? "execution"
-        : "content",
-    );
-  }
   return screen.getByRole("textbox", { name });
 }
 

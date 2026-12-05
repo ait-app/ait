@@ -223,6 +223,7 @@ export const schedules = {
     optional: "선택 사항",
     prompt: "프롬프트",
     promptPlaceholder: "실행할 때마다 에이전트가 무엇을 해야 하나요?",
+    runOnce: "한 번만",
     maxRuns: "최대 실행 횟수",
     unlimited: "무제한",
     host: "호스트",

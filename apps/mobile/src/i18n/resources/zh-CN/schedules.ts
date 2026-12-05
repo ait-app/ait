@@ -147,6 +147,7 @@ export const schedules = {
     optional: "可选",
     prompt: "提示词",
     promptPlaceholder: "每次运行时，Agent 需要做什么？",
+    runOnce: "仅一次",
     maxRuns: "最多运行次数",
     unlimited: "不限",
     host: "主机",
