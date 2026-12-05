@@ -89,6 +89,7 @@ impl Server {
         if let Some(configuration) = configuration {
             command.env("OPENCODE_CONFIG_CONTENT", configuration.expose_secret());
         }
+        provider_native::workspace::export(&mut command, spec.session.workspace_id.as_deref());
         #[cfg(unix)]
         command.process_group(0);
         drop(reserved);

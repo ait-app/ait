@@ -479,6 +479,7 @@ fn spawn(
     if let Some(directory) = &client.config_dir {
         command.env("CLAUDE_CONFIG_DIR", directory);
     }
+    provider_native::workspace::export(&mut command, spec.session.workspace_id.as_deref());
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command

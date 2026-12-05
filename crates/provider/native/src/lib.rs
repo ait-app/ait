@@ -32,3 +32,4 @@ pub mod todo;
 pub mod tool_detail;
 /// Native usage parsing shared by adapters, including per-request ledger segments.
 pub mod usage;
+pub mod workspace;

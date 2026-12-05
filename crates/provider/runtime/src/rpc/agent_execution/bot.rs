@@ -236,6 +236,7 @@ impl ExecutionState {
                     },
                     confinement: None,
                     prompt_suggestions: false,
+                    workspace_id: None,
                 },
                 AgentRegistration {
                     workspace_id: Some(owner.workspace_id.clone()),

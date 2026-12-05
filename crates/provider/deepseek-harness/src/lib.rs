@@ -302,6 +302,7 @@ impl AgentClient for DeepSeekHarnessClient {
             config: StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         })
         .await
     }

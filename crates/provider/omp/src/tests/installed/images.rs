@@ -61,6 +61,7 @@ pub(super) async fn installed_with_recording_model() -> (Installed, Requests) {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let installed = Installed {
         root,

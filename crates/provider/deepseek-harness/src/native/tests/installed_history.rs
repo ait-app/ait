@@ -69,6 +69,7 @@ async fn installed_existing_session_import_and_resume_preserve_history() {
         config: before.config.clone(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = client
         .resume_session(&handle, &spec, AgentResumePurpose::Interactive)

@@ -220,6 +220,7 @@ async fn installed_native_btw_freezes_context_follows_up_and_reaps() {
             },
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         },
         directory: directory.path().join("btw"),
         environment: client.environment.clone(),

@@ -128,6 +128,7 @@ pub(super) async fn session(
         Launch {
             observe: true,
             confinement: spec.confinement.as_ref(),
+            workspace_id: spec.workspace_id.as_deref(),
             ..Launch::default()
         },
     )
@@ -153,7 +154,7 @@ pub(super) async fn auxiliary(
     Ok((transport, capabilities))
 }
 
-/// Role and confinement of one native ACP child.
+/// Role, Workspace and confinement of one native ACP child.
 #[derive(Debug, Clone, Copy, Default)]
 struct Launch<'a> {
     /// Tool-disabled auxiliary model process.
@@ -162,6 +163,8 @@ struct Launch<'a> {
     observe: bool,
     /// OS write confinement for an Agent in a sandboxed Workspace.
     confinement: Option<&'a domain::workspace::sandbox::WriteConfinement>,
+    /// Workspace that owns the Agent, exported as `AIT_WORKSPACE_ID`.
+    workspace_id: Option<&'a str>,
 }
 
 async fn launch(
@@ -197,6 +200,7 @@ async fn launch(
         },
     )?;
     command.arg("acp").envs(&client.environment);
+    provider_native::workspace::export(&mut command, role.workspace_id);
     let mut observation = if role.observe {
         Source::prepare(&version, client.deadline)?
     } else {

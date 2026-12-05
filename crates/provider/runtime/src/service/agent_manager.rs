@@ -666,6 +666,7 @@ impl AgentManager {
                 config: effective,
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             })
             .await
             .map_err(|_| AgentManagerError::InvalidRequest)?;
@@ -875,6 +876,7 @@ impl AgentManager {
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         validate_identity(agent_id, &spec)?;
         let purpose = if record.archived_at.is_some() {

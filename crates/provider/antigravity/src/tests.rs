@@ -36,6 +36,7 @@ pub(crate) fn fixture() -> (TempDir, AntigravityClient, AgentSessionSpec) {
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (directory, client, spec)
 }
