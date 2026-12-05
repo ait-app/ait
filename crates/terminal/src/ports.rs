@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Error;
 use crate::protocol::{Input, Restore, Size};
 
 /// Validated process launch parameters.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Launch {
     /// Canonical working directory.
     pub(crate) cwd: String,
@@ -78,6 +80,31 @@ pub trait Process: Debug + Send {
     /// # Errors
     /// Returns termination or reaping failures.
     fn kill(&mut self) -> Result<(), Error>;
+    /// Keep `record`, the service's opaque description of this terminal, with the process so a
+    /// later daemon can adopt it. Processes that end with the daemon ignore it.
+    ///
+    /// # Errors
+    /// Returns a failure to reach the process owner.
+    fn remember(&mut self, _record: &str) -> Result<(), Error> {
+        Ok(())
+    }
+    /// Let go of the process as the daemon stops. Processes owned by the daemon are killed;
+    /// processes owned by a terminal host keep running for the next daemon to adopt.
+    ///
+    /// # Errors
+    /// Returns termination or reaping failures.
+    fn release(&mut self) -> Result<(), Error> {
+        self.kill()
+    }
+}
+
+/// A process that outlived an earlier daemon, with the record that daemon gave it.
+#[derive(Debug)]
+pub struct Adopted {
+    /// The record last passed to [`Process::remember`]; empty when none was.
+    pub(crate) record: String,
+    /// The still-owned process.
+    pub(crate) process: Box<dyn Process>,
 }
 
 /// Factory boundary for creating PTY processes and validating working directories.
@@ -92,4 +119,13 @@ pub trait Runtime: Debug + Send + Sync {
     /// # Errors
     /// Returns invalid dimensions, spawn errors, or exhausted resources.
     fn spawn(&self, launch: &Launch) -> Result<Box<dyn Process>, Error>;
+    /// Take the processes an earlier daemon left running; empty for daemon-owned processes.
+    /// Each process is returned once.
+    fn adopt(&self) -> Vec<Adopted> {
+        Vec::new()
+    }
+    /// Whether processes from this runtime keep running when the daemon stops.
+    fn outlives_daemon(&self) -> bool {
+        false
+    }
 }
