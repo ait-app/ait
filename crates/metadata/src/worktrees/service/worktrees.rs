@@ -474,6 +474,8 @@ impl Worktrees {
     /// Prefers the Workspace that created the worktree, then the oldest selected one. Returns
     /// none when the archive keeps the checkout: it is not Ait-owned or another active Workspace
     /// still references it. [`Self::finish_archive`] repeats the reference check before removal.
+    /// Also none when any Workspace on the checkout, archived ones included, still awaits setup
+    /// approval: the checkout's teardown is unreviewed code, whichever Workspace archives last.
     /// # Errors
     /// Returns registry failures.
     pub fn teardown_workspace(
@@ -486,10 +488,14 @@ impl Worktrees {
         if self.actively_referenced(&owned.path)? {
             return Ok(None);
         }
-        let mut selected = self
-            .workspaces
-            .list()
-            .map_err(map_registry)?
+        let records = self.workspaces.list().map_err(map_registry)?;
+        if records.iter().any(|workspace| {
+            workspace.untrusted_source.is_some()
+                && references(&*self.managed, workspace, &owned.path)
+        }) {
+            return Ok(None);
+        }
+        let mut selected = records
             .into_iter()
             .filter(|workspace| {
                 pending.workspace_ids.contains(&workspace.workspace_id)

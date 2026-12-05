@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Archiving a workspace no longer runs the teardown of a fork's pull request checkout that you
+  never approved. Before, a second workspace opened on the same folder could run it when it was
+  archived last. The Host daemon must be upgraded.
+
 - A message one agent sends another through Ait's `agent_prompt` MCP tool no longer interrupts
   the receiving agent's turn. It is added to the running turn, or, when the provider cannot do
   that, waits and starts as the next turn. Pass `activeTurnBehavior: "interrupt"` to interrupt as
