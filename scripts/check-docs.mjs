@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DECISIONS_DIRECTORY, checkDecisions, readDecisions } from "./adr.mjs";
+import { DECISIONS_DIRECTORY, checkDecisions, indexIntroduction, readDecisions } from "./adr.mjs";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const excludedDirectories = new Set([
@@ -22,10 +22,11 @@ function markdownFiles(directory) {
   });
 }
 
-export function checkDocumentationLinks(files) {
+/** `read` lets the caller withhold text whose links it does not want checked. */
+export function checkDocumentationLinks(files, read = (file) => readFileSync(file, "utf8")) {
   const problems = [];
   for (const file of files) {
-    const markdown = readFileSync(file, "utf8").replace(/^```[^\n]*\n[\s\S]*?^```/gm, "");
+    const markdown = read(file).replace(/^```[^\n]*\n[\s\S]*?^```/gm, "");
     for (const match of markdown.matchAll(/\[[^\]]*\]\((<[^>]*>|[^\s)]+)(?:\s+"[^"]*")?\)/g)) {
       const target = match[1].replace(/^<|>$/g, "");
       if (/^(?:[a-z][a-z\d+.-]*:|#|\/\/)/i.test(target)) continue;
@@ -63,15 +64,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     ),
   ];
   const decisions = readDecisions(repository);
+  // The index sections are regenerated on main after a merge, so until then they may still link
+  // an ADR that the change renamed or removed.
+  const index = path.join(repository, DECISIONS_DIRECTORY, "README.md");
   const problems = [
-    ...checkDocumentationLinks(files),
+    ...checkDocumentationLinks(files, (file) => {
+      const text = readFileSync(file, "utf8");
+      return file === index ? indexIntroduction(text) : text;
+    }),
     ...checkDocumentationLayout({
       navigation: readFileSync(path.join(repository, "docs", "README.md"), "utf8"),
       reports: readdirSync(path.join(repository, "docs", "reports")),
     }),
     ...checkDecisions(decisions, {
       exists: (owned) => existsSync(path.join(repository, owned)),
-      index: readFileSync(path.join(repository, DECISIONS_DIRECTORY, "README.md"), "utf8"),
     }),
   ];
   if (problems.length) {

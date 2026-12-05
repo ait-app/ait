@@ -5,9 +5,10 @@
 旧决策按状态、后续修订与取代关系阅读；保留原路径以便代码和历史报告引用。
 ADR-001–024 已随旧架构删除，可从 Git 历史查阅；旧 ADR 中对这些编号的引用指向历史版本。
 ADR-074、082、083、084、087、122、132、140、156、175、177、180、211、215、219、223 各有两份，引用时以路径区分；
-`npm run check:docs` 拒绝新的重号。
+`npm run check:docs` 拒绝新的重号。ADR-346 之后的编号取自引入该 ADR 的 PR 编号，不再连续。
 
 本页由 `node scripts/adr.mjs index` 根据各 ADR 的 front matter 生成，只手工维护本段说明；
+PR 不提交生成部分，合并到 main 后由工作流重新生成，其间本页可能落后于目录。
 条目后的“修订”“取代”来自其他 ADR 的 `amends` 与 `supersedes`。字段与校验见[文档维护规范](../policy/documentation.md#adr-元数据)。
 `node scripts/adr.mjs governs <路径>` 列出约束某个文件或目录的现行 ADR，加 `--all` 包含已取代或撤销的决策。
 

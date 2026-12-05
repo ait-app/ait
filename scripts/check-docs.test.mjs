@@ -6,7 +6,9 @@ import test from "node:test";
 import {
   LEGACY_DUPLICATE_NUMBERS,
   checkDecisions,
+  checkPullRequest,
   governing,
+  indexIntroduction,
   parseFrontMatter,
   readDecisions,
   renderIndex,
@@ -36,6 +38,10 @@ test("checks local links and images without interpreting examples or remote URLs
     `${file}: missing local link missing.md`,
     `${file}: missing local link missing.png`,
   ]);
+  assert.deepEqual(
+    checkDocumentationLinks([file], () => "[Only what the reader returns](guide)"),
+    [],
+  );
 });
 
 test("the docs navigation links no ADR and docs/reports holds only its README", () => {
@@ -135,12 +141,12 @@ test("only the recorded legacy numbers may repeat, and only twice", (t) => {
     "clients/adr-300-b.md": accepted("300"),
   });
   assert.deepEqual(checkDecisions(readDecisions(root), { exists: ownedPaths }), [
-    "docs/decisions: ADR-300 is used by 2 files (bot/adr-300-a.md, clients/adr-300-b.md); pick an unused number",
-    "docs/decisions: ADR-180 is used by 3 files (bot/adr-180-a.md, daemon/adr-180-b.md, providers/adr-180-c.md); pick an unused number",
+    "docs/decisions: ADR-300 is used by 2 files (bot/adr-300-a.md, clients/adr-300-b.md); each ADR needs its own number",
+    "docs/decisions: ADR-180 is used by 3 files (bot/adr-180-a.md, daemon/adr-180-b.md, providers/adr-180-c.md); each ADR needs its own number",
   ]);
 });
 
-test("the index keeps its introduction, annotates relations and must be regenerated", (t) => {
+test("the index keeps its introduction and annotates relations", (t) => {
   const root = decisionTree(t, {
     "bot/adr-300-old.md": adr(
       "300",
@@ -160,9 +166,56 @@ test("the index keeps its introduction, annotates relations and must be regenera
   );
   assert.match(index, /\(bot\/adr-301-base\.md\)（经 \[ADR-302\]\(bot\/adr-302-new\.md\) 修订）/);
   assert.match(index, /\(bot\/adr-300-old\.md\)（已由 \[ADR-302\]\(bot\/adr-302-new\.md\) 取代）/);
-  assert.deepEqual(checkDecisions(decisions, { exists: ownedPaths, index }), []);
-  assert.deepEqual(checkDecisions(decisions, { exists: ownedPaths, index: "# Index\n" }), [
-    "docs/decisions/README.md: out of date; run node scripts/adr.mjs index to regenerate it",
+  assert.equal(renderIndex(decisions, index), index);
+  assert.equal(indexIntroduction(index), "# Index\n\nIntro.\n\n");
+  assert.equal(indexIntroduction("# Index\n"), "# Index\n");
+});
+
+test("a pull request numbers its new ADR after itself and leaves the index sections alone", (t) => {
+  const root = decisionTree(t, {
+    "bot/adr-074-a.md": accepted("074"),
+    "daemon/adr-074-b.md": accepted("074"),
+    "bot/adr-300-renamed.md": accepted("300"),
+    "clients/adr-301-moved.md": accepted("301"),
+    "bot/adr-302-next-free-number.md": accepted("302"),
+    "providers/adr-074-c.md": accepted("074"),
+    "bot/adr-950-new.md": accepted("950"),
+  });
+  const decisions = readDecisions(root);
+  const baseFiles = [
+    "README.md",
+    "bot/adr-074-a.md",
+    "daemon/adr-074-b.md",
+    "bot/adr-300-old-name.md",
+    "bot/adr-301-moved.md",
+  ];
+  const baseIndex = "# Index\n\nIntro.\n\n## Bot\n\n- base\n";
+  const check = (overrides) =>
+    checkPullRequest({
+      decisions,
+      baseFiles,
+      index: baseIndex,
+      baseIndex,
+      pullNumber: 950,
+      ...overrides,
+    });
+  assert.deepEqual(check(), [
+    "docs/decisions/bot/adr-302-next-free-number.md: a new ADR takes the number of the pull request that adds it; renumber it to ADR-950 (file name, id, title and references)",
+    "docs/decisions/providers/adr-074-c.md: a new ADR takes the number of the pull request that adds it; renumber it to ADR-950 (file name, id, title and references)",
+  ]);
+  assert.deepEqual(
+    check({ pullNumber: 302 }).map((problem) => problem.split(":")[0]),
+    ["docs/decisions/bot/adr-950-new.md", "docs/decisions/providers/adr-074-c.md"],
+  );
+  assert.deepEqual(
+    check({
+      decisions: decisions.filter((decision) => !["302", "074"].includes(decision.number)),
+      index: "# Index\n\nA reworded introduction.\n\n## Bot\n\n- base\n",
+    }),
+    [],
+  );
+  assert.deepEqual(check({ decisions: [], index: renderIndex(decisions, baseIndex) }), [
+    "docs/decisions/README.md: the index is regenerated on main after the merge; restore everything below its introduction from the base branch",
   ]);
 });
 
