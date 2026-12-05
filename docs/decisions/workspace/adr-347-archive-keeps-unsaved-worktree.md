@@ -1,5 +1,5 @@
 ---
-id: ADR-346
+id: ADR-347
 status: accepted
 date: 2026-12-05
 amends:
@@ -18,7 +18,7 @@ paths:
   - apps/mobile
 ---
 
-# ADR-346：归档保留有未保存工作的托管 worktree，客户端给 6 秒撤销窗口
+# ADR-347：归档保留有未保存工作的托管 worktree，客户端给 6 秒撤销窗口
 
 - 关系：修订 [ADR-130](adr-130-workspace-methods-owned-by-metadata.md) 中归档最后一个引用即删除 checkout 的顺序；
   扩展 [ADR-293](adr-293-archive-in-workspace-menu-reset-recommendation.md) 第 2 条的风险确认。

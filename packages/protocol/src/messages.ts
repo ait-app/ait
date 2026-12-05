@@ -2892,7 +2892,7 @@ export const PaseoWorktreeArchiveRequestSchema = z.object({
   deleteWorktreeFromDisk: z.boolean().optional().default(false),
   // COMPAT(archiveDiscardUnsaved): added in v0.3.7. Daemons before it ignore the field and
   // always remove the checkout. Newer daemons keep a checkout with uncommitted changes or
-  // unpushed commits unless the person confirmed the loss and the client sends true (ADR-346).
+  // unpushed commits unless the person confirmed the loss and the client sends true (ADR-347).
   discardUnsaved: z.boolean().optional(),
   requestId: z.string(),
 });
@@ -3017,7 +3017,7 @@ export const ArchiveWorkspaceRequestSchema = z.object({
   requestId: z.string(),
 });
 
-// A managed checkout the archive kept on disk because removing it would lose work (ADR-346).
+// A managed checkout the archive kept on disk because removing it would lose work (ADR-347).
 // The Workspace record is archived either way; restoring it reopens the kept checkout.
 export const RetainedCheckoutSchema = z.object({
   uncommittedFiles: z.number().int().nonnegative(),

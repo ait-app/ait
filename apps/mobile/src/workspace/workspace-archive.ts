@@ -12,7 +12,7 @@ export interface WorkspaceArchiveTarget {
   workspaceId: string;
 }
 
-/** How long an archive stays undoable before the client sends it (ADR-346). */
+/** How long an archive stays undoable before the client sends it (ADR-347). */
 export const WORKSPACE_ARCHIVE_UNDO_WINDOW_MS = 6000;
 
 interface WorkspaceArchiveClient {

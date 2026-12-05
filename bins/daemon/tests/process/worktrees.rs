@@ -185,7 +185,7 @@ async fn assert_worktree_scope_rejects_external_path(client: &mut Socket, reposi
 
 /// Ignore the files the offline provider, setup and process fixtures write into a checkout, as a
 /// project ignores build output. Untracked, they would be unsaved work that keeps an archived
-/// checkout on disk (ADR-346).
+/// checkout on disk (ADR-347).
 pub(super) fn ignore_fixture_output(repository: &Path) {
     std::fs::write(
         repository.join(".git/info/exclude"),
