@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New worktrees now take your ignored local files, such as `.env`, from the source checkout. List
+  them in a `.worktreeinclude` file at the checkout root, using `.gitignore` syntax; only files Git
+  ignores are copied, existing files are kept, and copying finishes before setup, terminals and the
+  first agent start. Worktrees for pull requests from forks, and restored worktrees, copy nothing.
+  The Host daemon must be upgraded.
+
 - A scheduled run no longer cancels an agent that asks you a question. The question card now
   appears in the agent's conversation and the run continues once you answer it; until
   then the run stays in progress and the schedule does not start another one. Requests to approve

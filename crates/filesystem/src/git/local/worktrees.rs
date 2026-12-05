@@ -2,6 +2,7 @@
 
 mod change_request;
 mod directory;
+mod include;
 
 use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
@@ -72,6 +73,7 @@ impl LocalManagedWorktrees {
         let remote_url = optional_git(&repo_root, &["remote", "get-url", "origin"]);
         Ok(Repository {
             source_cwd: cwd,
+            checkout_root,
             repo_root,
             relative_cwd,
             remote_url,
@@ -233,6 +235,9 @@ impl ManagedWorktrees for LocalManagedWorktrees {
                 )));
             }
             seed_config(&repository.source_cwd, &workspace_cwd)?;
+            if copies_local_files(&input.mode) {
+                include::copy(&repository.checkout_root, &worktree_path)?;
+            }
             if let Some(base) = &plan.base_branch {
                 record_base(&worktree_path, Some(base))?;
             }
@@ -399,6 +404,8 @@ impl WorkspaceRecoveryRuntime for LocalManagedWorktrees {
 #[derive(Debug)]
 struct Repository {
     source_cwd: PathBuf,
+    /// Root of the checkout that contains `source_cwd`; it may itself be a linked worktree.
+    checkout_root: PathBuf,
     repo_root: PathBuf,
     relative_cwd: PathBuf,
     remote_url: Option<String>,
@@ -721,6 +728,19 @@ fn branch_checked_out(repo_root: &Path, branch: &str) -> Result<bool, WorktreeEr
         .any(|entry| entry.branch_name.as_deref() == Some(branch)))
 }
 
+/// Whether a new worktree takes the source checkout's `.worktreeinclude` files.
+///
+/// A fork's change request runs code the user has not reviewed, so local secrets stay out of
+/// it. A restored worktree may be such a checkout too, and its record of that lives in the
+/// workspace registry rather than here, so restoration copies nothing either.
+fn copies_local_files(mode: &WorktreeCreateMode) -> bool {
+    match mode {
+        WorktreeCreateMode::ChangeRequest(target) => target.untrusted_repository.is_none(),
+        WorktreeCreateMode::BranchOff { .. } | WorktreeCreateMode::Checkout { .. } => true,
+        WorktreeCreateMode::Restore { .. } => false,
+    }
+}
+
 fn seed_config(source_cwd: &Path, target_cwd: &Path) -> Result<(), WorktreeError> {
     let mut source = source_cwd.join(PROJECT_CONFIG_FILE_NAME);
     let target = target_cwd.join(PROJECT_CONFIG_FILE_NAME);
@@ -927,6 +947,17 @@ fn git(
     timeout: Duration,
     accepted: &[i32],
 ) -> Result<GitOutput, WorktreeError> {
+    git_bounded(cwd, arguments, timeout, accepted, OUTPUT_LIMIT)
+}
+
+/// [`git`] with a caller-chosen limit on standard output.
+fn git_bounded(
+    cwd: &Path,
+    arguments: &[&str],
+    timeout: Duration,
+    accepted: &[i32],
+    stdout_limit: u64,
+) -> Result<GitOutput, WorktreeError> {
     // Network commands honor a repository core.sshCommand and otherwise fail instead of
     // prompting: stdin is null and terminal, credential, askpass and ssh prompts are off.
     let mut command = process::git_command(cwd);
@@ -937,7 +968,7 @@ fn git(
     process::disable_git_prompts(&mut command, cwd, arguments);
     let bounds = Bounds {
         timeout,
-        stdout_limit: OUTPUT_LIMIT,
+        stdout_limit,
         stderr_limit: OUTPUT_LIMIT,
     };
     let output = process::run_bounded(&mut command, bounds, None).map_err(|error| match error {

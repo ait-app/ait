@@ -7,6 +7,7 @@ mod base;
 mod change_request;
 mod directory;
 mod failures;
+mod include;
 mod paseo;
 
 struct Fixture {
