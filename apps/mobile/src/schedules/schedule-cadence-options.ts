@@ -1,51 +1,30 @@
 import type { TFunction } from "i18next";
 import { i18n } from "@/i18n/i18next";
 import type { ScheduleCadence } from "@ait/protocol/schedule/types";
+import { CRON_BUILDER_KINDS, parseCronBuilder, type CronBuilderKind } from "./cron-builder";
 
 export type ScheduleFormCadence = Exclude<ScheduleCadence, { type: "once" }>;
 
-type CronCadence = Extract<ScheduleCadence, { type: "cron" }>;
+export type CronFrequency = CronBuilderKind | "custom";
 
-export interface CadencePresetOption {
-  id: "every-minute" | "every-hour" | "daily-9" | "weekdays-9" | "mondays-9";
+export interface CronFrequencyOption {
+  id: CronFrequency;
   label: string;
-  expression: string;
 }
 
-const CUSTOM_CRON_PRESET_ID = "custom";
+export const CRON_FREQUENCIES: readonly CronFrequency[] = [...CRON_BUILDER_KINDS, "custom"];
 
-export const CADENCE_PRESET_OPTIONS: CadencePresetOption[] = [
-  { id: "every-minute", label: "Every minute", expression: "* * * * *" },
-  { id: "every-hour", label: "Every hour", expression: "0 * * * *" },
-  { id: "daily-9", label: "Daily 9:00", expression: "0 9 * * *" },
-  { id: "weekdays-9", label: "Weekdays 9:00", expression: "0 9 * * 1-5" },
-  { id: "mondays-9", label: "Mondays 9:00", expression: "0 9 * * 1" },
-];
-
-export function resolveCronPresetId(cadence: CronCadence): string {
-  const expression = cadence.expression.trim();
-  return (
-    CADENCE_PRESET_OPTIONS.find((option) => option.expression === expression)?.id ??
-    CUSTOM_CRON_PRESET_ID
-  );
+/** The frequency an expression reads as: a built shape keeps its frequency, anything else is custom. */
+export function resolveCronFrequency(expression: string): CronFrequency {
+  return parseCronBuilder(expression)?.kind ?? "custom";
 }
 
-export function getCadencePresetOptions(t: TFunction = i18n.t): CadencePresetOption[] {
-  return CADENCE_PRESET_OPTIONS.map((option) => ({
-    ...option,
-    label: t(`schedules.cadence.presets.${option.id}`),
-  }));
-}
-
-export function resolveCronPresetDisplay(
-  cadence: CronCadence,
-  t: TFunction = i18n.t,
-): { label: string } {
-  return {
+export function getCronFrequencyOptions(t: TFunction = i18n.t): CronFrequencyOption[] {
+  return CRON_FREQUENCIES.map((id) => ({
+    id,
     label:
-      getCadencePresetOptions(t).find((option) => option.id === resolveCronPresetId(cadence))
-        ?.label ?? t("schedules.cadence.custom"),
-  };
+      id === "custom" ? t("schedules.cadence.custom") : t(`schedules.cadence.frequencies.${id}`),
+  }));
 }
 
 export function normalizeScheduleFormCadence(

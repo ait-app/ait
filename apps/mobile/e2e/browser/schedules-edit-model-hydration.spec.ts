@@ -83,7 +83,9 @@ test.describe("Schedules", () => {
   });
 
   test("edit form hydrates the scheduled model selection", async ({ page }) => {
-    const workspace = await seedWorkspace({ repoPrefix: "schedule-model-hydration-" });
+    const workspace = await seedWorkspace({
+      repoPrefix: "schedule-model-hydration-",
+    });
     cleanupTasks.push(() => workspace.cleanup());
     const scheduleName = `Hydrate model ${Date.now()}`;
     const scheduleId = await seedMockSchedule(workspace, scheduleName);
@@ -92,7 +94,9 @@ test.describe("Schedules", () => {
     await page.goto(buildSchedulesRoute());
     const row = page.getByTestId(`schedule-row-${scheduleId}`);
     await expect(row).toBeVisible({ timeout: 30_000 });
-    await expect(row).toContainText(workspace.workspaceName, { timeout: 30_000 });
+    await expect(row).toContainText(workspace.workspaceName, {
+      timeout: 30_000,
+    });
 
     await row.click();
     const formSheet = page.getByTestId("schedule-form-sheet");
@@ -104,7 +108,9 @@ test.describe("Schedules", () => {
     const modeTrigger = page.getByTestId("schedule-mode-trigger");
     await expect(workspaceTarget).toContainText(workspace.workspaceName);
     await expectSettled(workspaceTarget);
-    await expect(modelTrigger).toContainText("Offline model", { timeout: 30_000 });
+    await expect(modelTrigger).toContainText("Offline model", {
+      timeout: 30_000,
+    });
     await expectSettled(modelTrigger);
     await expect(thinkingTrigger).toContainText("High");
     await expectSettled(thinkingTrigger);
@@ -112,7 +118,7 @@ test.describe("Schedules", () => {
     await expectSettled(modeTrigger);
     await expect(page.getByTestId("cadence-mode")).toHaveCount(0);
     await expect(page.getByTestId("cadence-interval-value")).toHaveCount(0);
-    await expect(page.getByTestId("schedule-cadence-preset-trigger")).toContainText("Daily 9:00");
+    await expect(page.getByTestId("schedule-cadence-preset-trigger")).toContainText("Daily");
     await expect(page.getByTestId("cadence-timezone")).not.toBeEmpty();
     await expect(page.getByTestId("schedule-cadence-kind-trigger")).toContainText(
       "Calendar / Cron",
@@ -120,7 +126,9 @@ test.describe("Schedules", () => {
   });
 
   test("edit form hydrates a non-default host schedule after reload", async ({ page }) => {
-    const workspace = await seedWorkspace({ repoPrefix: "schedule-host-b-hydration-" });
+    const workspace = await seedWorkspace({
+      repoPrefix: "schedule-host-b-hydration-",
+    });
     cleanupTasks.push(() => workspace.cleanup());
     const secondary = await createScheduleHost();
     cleanupTasks.push(() => secondary.cleanup());
@@ -155,16 +163,22 @@ test.describe("Schedules", () => {
 
     await expect(workspaceTarget).toContainText(secondary.workspaceName);
     await expectSettled(workspaceTarget);
-    await expect(modelTrigger).toContainText(SECONDARY_MODEL_LABEL, { timeout: 30_000 });
+    await expect(modelTrigger).toContainText(SECONDARY_MODEL_LABEL, {
+      timeout: 30_000,
+    });
     await expectSettled(modelTrigger);
-    await expect(modeTrigger).toContainText("Full Access", { timeout: 30_000 });
+    await expect(modeTrigger).toContainText("Full Access", {
+      timeout: 30_000,
+    });
     await expectSettled(modeTrigger);
     await expect(page.getByTestId("cadence-mode")).toHaveCount(0);
-    await expect(page.getByTestId("schedule-cadence-preset-trigger")).toContainText("Daily 9:00");
+    await expect(page.getByTestId("schedule-cadence-preset-trigger")).toContainText("Daily");
   });
 
   test("create opens pristine after closing an edit form", async ({ page }) => {
-    const workspace = await seedWorkspace({ repoPrefix: "schedule-pristine-create-" });
+    const workspace = await seedWorkspace({
+      repoPrefix: "schedule-pristine-create-",
+    });
     cleanupTasks.push(() => workspace.cleanup());
     const scheduleName = `Pristine create ${Date.now()}`;
     const scheduleId = await seedMockSchedule(workspace, scheduleName);
