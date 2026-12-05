@@ -952,6 +952,7 @@ fn compose_provider(
     let mut manager = AgentManager::new(Box::new(agent_runtime_registry.clone()))
         .with_agent_mcp(mcp)
         .with_side_store(open_side_store(data_dir)?)
+        .with_catalog_cache(data_dir.join("agents/provider-catalog.json"))
         .with_timeline(timeline)
         .with_creations(directory.creations())
         .with_summary_generation(generator)

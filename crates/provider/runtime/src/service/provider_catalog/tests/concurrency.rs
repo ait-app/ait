@@ -321,3 +321,96 @@ async fn new_scope_answers_with_home_entries_while_it_discovers_its_own() {
     gate.release.add_permits(1);
     catalog.close().await;
 }
+
+#[tokio::test]
+async fn restarted_catalog_answers_with_saved_entries_while_it_rediscovers() {
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("agents/provider-catalog.json");
+    let events = SessionEvents::default();
+    let first_gate = Gate::new();
+    first_gate.release.add_permits(1);
+    let before = Catalog::persistent(path.clone());
+    let discovered = before
+        .execute(
+            &clients(&[("codex", first_gate)]),
+            &events,
+            "provider.snapshot.get.request",
+            json!({}),
+        )
+        .await
+        .unwrap();
+    before.close().await;
+    let gate = Gate::new();
+    let clients = clients(&[("codex", gate.clone())]);
+    let restarted = Catalog::persistent(path);
+
+    let unchanged = restarted
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({"ifNoneMatch":discovered["snapshotHash"]}),
+        )
+        .await
+        .unwrap();
+    let saved = restarted
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(unchanged["notModified"], true);
+    assert_eq!(unchanged["refreshing"], json!(["codex"]));
+    assert_eq!(saved["entries"][0]["status"], "ready");
+    assert_eq!(saved["entries"][0]["models"][0]["provider"], "codex");
+    gate.entered(1).await;
+    gate.release.add_permits(1);
+    restarted.close().await;
+}
+
+#[tokio::test]
+async fn failed_discovery_keeps_the_saved_entry() {
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("provider-catalog.json");
+    let events = SessionEvents::default();
+    for available in [true, false] {
+        let catalog = Catalog::persistent(path.clone());
+        let clients: BTreeMap<String, Arc<dyn AgentClient>> = BTreeMap::from([(
+            "codex".to_owned(),
+            Arc::new(Client(available)) as Arc<dyn AgentClient>,
+        )]);
+        catalog
+            .execute(
+                &clients,
+                &events,
+                "provider.snapshot.get.request",
+                json!({}),
+            )
+            .await
+            .unwrap();
+        catalog.close().await;
+    }
+    let gate = Gate::new();
+    let clients = clients(&[("codex", gate.clone())]);
+    let restarted = Catalog::persistent(path);
+
+    let saved = restarted
+        .read(
+            &clients,
+            &events,
+            "provider.snapshot.get.request",
+            json!({}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(saved["entries"][0]["status"], "ready");
+    assert_eq!(saved["entries"][0]["models"][0]["id"], "test");
+    gate.entered(1).await;
+    gate.release.add_permits(1);
+    restarted.close().await;
+}

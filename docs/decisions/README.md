@@ -135,7 +135,8 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## Provider、Agent 与会话
 
-- [ADR-339：Provider 目录不让用户等待冷发现](providers/adr-339-provider-catalog-without-cold-waits.md)
+- [ADR-342：Provider 目录落盘，daemon 重启后沿用](providers/adr-342-persisted-provider-catalog.md)
+- [ADR-339：Provider 目录不让用户等待冷发现](providers/adr-339-provider-catalog-without-cold-waits.md)（经 [ADR-342](providers/adr-342-persisted-provider-catalog.md) 修订）
 - [ADR-337：删除 Agent 预设目录](providers/adr-337-remove-agent-preset-catalog.md)
 - [ADR-331：AGY 同进程观测与经过验证的后代控制](providers/adr-331-agy-owned-harness-observation.md)
 - [ADR-329：OMP 与 DeepSeek Harness 的模型 ID 改为 `provider/model`](providers/adr-329-provider-slash-model-ids.md)

@@ -15,6 +15,8 @@ paths:
 
 # ADR-339：Provider 目录不让用户等待冷发现
 
+- 后续修订：[ADR-342](adr-342-persisted-provider-catalog.md)（初始条目优先取磁盘保存的同 scope 条目）。
+
 - 修订：[ADR-091](adr-091-independent-session-execution.md) 中“快照读取立即返回当前缓存或 loading”：
   daemon 启动即发现 home 目录，新目录的首个快照可借用已发现的条目。
   [ADR-275](adr-275-shared-model-catalog-refresh.md) 第 2 条“打开入口即刷新”：只刷新超过 60 秒的条目；

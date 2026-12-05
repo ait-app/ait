@@ -48,8 +48,10 @@ adapter 是把一个 Provider 接入运行时的实现，对外只有一个 `Age
 
 Provider 目录（Catalog）是运行时缓存的发现结果，客户端的模型、模式选择器读的就是它。
 
-- **只在内存里。** Host 不把目录写进磁盘，`generation` 是每个进程新生成的标识，重启后客户端手里的旧目录整体作废。
-  唯一落盘的副本在客户端，按 Host 和目录缓存。
+- **成功发现的条目落盘。** Host 把每个 scope 下 `ready` 的条目保存在数据目录的 `agents/provider-catalog.json`，
+  重启后作为初始条目（列在 `refreshing` 中）直到本次发现完成；失败不覆盖已保存的条目。`generation` 仍是每个进程
+  新生成的标识，客户端另按 Host 和目录缓存一份
+  （[ADR-342](../decisions/providers/adr-342-persisted-provider-catalog.md)）。
 - **按目录作用域缓存。** 同一个 Provider 在不同目录下能用的模型和模式可以不同，所以目录以规范化后的 `cwd` 为键，
   没有 `cwd` 时用 home 目录；作用域数量有上限，超出时淘汰最旧的一个。
 - **条目状态是四选一。** `status` 为 `loading`、`ready`、`unavailable`（原生程序不可用，`error` 里是 adapter 的诊断）
@@ -320,9 +322,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   查询 16；Catalog 每 Provider 并发 4、总并发 16、待发现 64，60 秒内的条目直接复用，进行中的发现
   合并重复刷新。执行与 Catalog 的响应槽分别保留到响应投递，防止后台等待任务无界增长
   （[ADR-091](../decisions/providers/adr-091-independent-session-execution.md)）。
-- daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目复制 home（其次是最近发现的其他 scope）
-  已发现的条目，标为 `refreshing` 并立即发现本目录；单个 Provider 的模型、模式、功能查询仍等待本目录的发现
-  （[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)）。
+- daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目依次取磁盘上该 scope 保存的条目、
+  home（其次是最近发现的其他 scope）已发现的条目、磁盘上 home 保存的条目，标为 `refreshing` 并立即发现本目录；
+  单个 Provider 的模型、模式、功能查询仍等待本目录的发现
+  （[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)、
+  [ADR-342](../decisions/providers/adr-342-persisted-provider-catalog.md)）。
 - 独立读取只在 Provider、原生持久句柄、配置和 runtime 信息完全一致时复用会话所有者发布的
   动态模式与功能；比较用的配置只存在内存中，不进入响应或事件
   （[ADR-205](../decisions/providers/adr-205-provider-execution-contracts.md)）。
