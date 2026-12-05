@@ -1,4 +1,5 @@
-//! Durable append-only display projection. Native Provider history remains authoritative.
+//! Durable display projection that appends rows and replaces whole generations; native Provider
+//! history remains authoritative.
 
 pub(crate) mod activity;
 mod export;

@@ -68,7 +68,8 @@ Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline �
 ## 不变量
 
 - 源行只追加。校验原生历史时，未变的前缀之后只追加新行；发现改写才在一个事务里退役旧 epoch 并启用新 epoch，
-  提交之后才通知订阅者历史已被替换。
+  提交之后才通知订阅者历史已被替换。Provider 撤回已流出的条目时同样换代：删除这些 key 的源行与增量行，
+  其余行保留原 seq（[ADR-958](../decisions/providers/adr-958-retract-discarded-provider-output.md)）。
 - 单个条目和单次查询响应都有字节上限。超限时返回资源耗尽错误，不截断条目，也不返回无法推进游标的空页。
 - Agent 记录中的输入时间戳是延迟落盘的，崩溃后由 Timeline 里的 `user_message` 行补齐，见
   [Agent 的存储](agent.md#存储)。
