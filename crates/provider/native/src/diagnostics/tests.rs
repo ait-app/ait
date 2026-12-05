@@ -1,5 +1,157 @@
+use std::fmt::Write as _;
+
 use super::*;
 use serde_json::json;
+
+/// Log events rendered as `name=value` fields, for asserting what reaches the daemon log.
+#[derive(Clone, Default)]
+struct Capture(Arc<Mutex<Vec<String>>>);
+
+impl Capture {
+    /// Run `work` with this capture as the thread's subscriber and return its events.
+    fn events(work: impl FnOnce()) -> Vec<String> {
+        // Tracing's single-dispatcher fast path can cache callsites as disabled when
+        // parallel tests without a subscriber register them. Keep a silent dispatcher
+        // alive so callsite interest accounts for every registered capture subscriber.
+        static SILENT_DISPATCH: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+        SILENT_DISPATCH
+            .get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+        let capture = Self::default();
+        tracing::subscriber::with_default(capture.clone(), work);
+        std::mem::take(&mut capture.0.lock().unwrap())
+    }
+}
+
+impl tracing::Subscriber for Capture {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        let mut fields = Fields(String::new());
+        event.record(&mut fields);
+        self.0.lock().unwrap().push(fields.0);
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+struct Fields(String);
+
+impl tracing::field::Visit for Fields {
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        let _ = write!(self.0, "{}={value} ", field.name());
+    }
+
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        let _ = write!(self.0, "{}={value:?} ", field.name());
+    }
+}
+
+#[test]
+fn json_rpc_error_data_is_logged_redacted_and_distinct_data_is_not_a_repeat() {
+    let diagnostics = Diagnostics::new("opencode");
+    let error = |details: &str| {
+        json!({"code":-32603,"message":"Internal error for private prompt",
+            "data":{"details":details,"token":"private-secret"}})
+    };
+
+    let mut explanation = None;
+    let events = Capture::events(|| {
+        diagnostics.observe_native(
+            &error("Model not found: local/missing"),
+            "rpc",
+            "session/new",
+        );
+        diagnostics.observe_native(
+            &error("Model not found: local/missing"),
+            "rpc",
+            "session/new",
+        );
+        diagnostics.observe_native(&error("Session is busy"), "rpc", "session/prompt");
+        explanation = diagnostics.message();
+        diagnostics.observe_native(
+            &json!({"code":-32603,"message":"plain"}),
+            "rpc",
+            "session/prompt",
+        );
+    });
+
+    assert_eq!(events.len(), 4, "{events:?}");
+    assert!(
+        events[0].contains("operation=session/new "),
+        "{}",
+        events[0]
+    );
+    assert!(events[0].contains("native_code=-32603 "), "{}", events[0]);
+    assert!(
+        events[0]
+            .contains(r#"data={"details":"Model not found: local/missing","token":[redacted]} "#),
+        "{}",
+        events[0]
+    );
+    assert!(events[1].contains("operation=repeated "), "{}", events[1]);
+    assert!(events[1].contains("suppressed=1 "), "{}", events[1]);
+    assert!(!events[1].contains("data="), "{}", events[1]);
+    assert!(
+        events[2].contains(r#"data={"details":"Session is busy""#),
+        "{}",
+        events[2]
+    );
+    assert!(!events[3].contains("data="), "{}", events[3]);
+    for event in &events {
+        assert!(!event.contains("private"), "{event}");
+    }
+    assert!(!format!("{diagnostics:?}").contains("Session is busy"));
+    assert_eq!(
+        explanation.as_deref(),
+        Some(concat!(
+            "OpenCode (RPC -32603): Internal error for private prompt\n",
+            r#"data: {"details":"Session is busy","token":[redacted]}"#
+        ))
+    );
+}
+
+#[test]
+fn classified_errors_log_json_rpc_data_and_leave_the_explanation_to_their_caller() {
+    let diagnostics = Diagnostics::new("codex");
+    let mut diagnostic = Diagnostic::new(Category::Unknown, "rpc");
+    diagnostic.native_code = Some(-32600);
+
+    let events = Capture::events(|| {
+        diagnostics.observe_classified(
+            diagnostic,
+            &json!({"code":-32600,"message":"Invalid request","data":"thread is archived"}),
+            "turn/start",
+        );
+        diagnostics.observe_classified(
+            diagnostic,
+            &json!({"message":"stream closed","additionalDetails":"private details"}),
+            "turn",
+        );
+    });
+
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(
+        events[0].contains("data=thread is archived "),
+        "{}",
+        events[0]
+    );
+    assert!(!events[1].contains("data="), "{}", events[1]);
+    assert!(!events[1].contains("private"), "{}", events[1]);
+    assert_eq!(diagnostics.failure(), Some(diagnostic));
+    assert_eq!(diagnostics.message(), None);
+}
 
 #[test]
 fn native_reason_overrides_an_earlier_transport_fallback() {

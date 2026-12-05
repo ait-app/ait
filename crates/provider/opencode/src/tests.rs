@@ -286,6 +286,9 @@ async fn acp_model_error_preserves_native_reason_input_history_and_resume_identi
     let message = session.failure_message().unwrap();
     assert!(message.contains("OpenCode's free tier can only be used from within OpenCode"));
     assert!(message.contains("RPC -32603"));
+    assert!(message.contains(
+        r#"data: {"errorName":"APIError","responseBody":"free tier","service":"session"}"#
+    ));
     assert!(message.contains("Check your account or permissions"));
     assert_replay(&history, &client.history(&handle, &spec.cwd).await.unwrap());
     let mut resumed = client
@@ -1197,8 +1200,12 @@ async fn acp_image_rejection_is_visible_and_text_retry_recovers_the_session() {
         .unwrap();
     poll_until_idle(&mut manager, "image-agent").await;
 
-    let failure =
-        "OpenCode (RPC -32603): The selected model does not support image input (token=[redacted])";
+    let failure = concat!(
+        "OpenCode (RPC -32603): The selected model does not support image input ",
+        "(token=[redacted])\n",
+        r#"data: {"details":"local/first has no image modality","#,
+        r#""headers":{"authorization":[redacted]},"service":"session"}"#
+    );
     let failed = registry.get("image-agent").unwrap().unwrap();
     assert_eq!(failed.last_error.as_deref(), Some(failure));
     assert_eq!(
@@ -1207,7 +1214,6 @@ async fn acp_image_rejection_is_visible_and_text_retry_recovers_the_session() {
     );
     let (_, rows) = provider::testing::timeline_entries(&timeline, "image-agent").unwrap();
     assert!(rows.iter().any(|row| row.item["message"] == failure));
-    assert!(!format!("{rows:?}").contains("private diagnostic"));
     assert!(!format!("{rows:?}").contains("secret-token-value"));
 
     manager

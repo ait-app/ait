@@ -266,6 +266,11 @@ async fn rejected_request_preserves_native_reason_and_http_status_for_display() 
     assert!(message.contains("HTTP 413"));
     assert!(message.contains("RPC -32000"));
     assert!(message.contains("request body too large"));
+    assert!(
+        message.ends_with(
+            r#"data: {"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":413}}}"#
+        )
+    );
     assert!(!message.contains("private-value"));
     assert!(!format!("{:?}", fixture.transport).contains("private-value"));
     fixture.transport.close().await.unwrap();

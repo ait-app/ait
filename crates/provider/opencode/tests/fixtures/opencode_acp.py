@@ -343,14 +343,15 @@ for line in sys.stdin:
                 "error": {
                     "code": -32603,
                     "message": "The selected model does not support image input (token=secret-token-value)",
-                    "data": {"service": "session", "responseBody": "private diagnostic"},
+                    "data": {"service": "session", "details": "local/first has no image modality",
+                             "headers": {"authorization": "Bearer secret-token-value"}},
                 },
             })
             active = None
         elif scenario == "model-error" and value["seq"] == 1:
             send({"id": active, "error": {"code": -32603,
                 "message": "OpenCode's free tier can only be used from within OpenCode",
-                "data": {"service": "session", "errorName": "APIError", "responseBody": "private diagnostic"}}})
+                "data": {"service": "session", "errorName": "APIError", "responseBody": "free tier"}}})
             active = None
         elif scenario == "subagents":
             from opencode_subagents import run

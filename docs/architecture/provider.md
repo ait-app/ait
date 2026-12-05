@@ -457,10 +457,17 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （[ADR-144](../decisions/providers/adr-144-provider-error-reporting.md)，展示策略已由
   [ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md) 修订）。
 - 原生失败说明只取明确的错误字段：检查上限 32 KiB，原因上限 3072 字节，脱敏凭据与 URL；
-  最终消息不超过 4096 字节且不含控制字符。日志只记录结构化事实，`Failure` 的 `Debug` 不输出说明
+  最终消息不超过 4096 字节且不含控制字符。`Failure` 与 `Diagnostics` 的 `Debug` 不输出说明
   （[ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md)，延续
   [ADR-162](../decisions/providers/adr-162-codex-error-details.md)；Pi thinking 拒绝的专用说明见
   [ADR-211](../decisions/providers/adr-211-pi-next-turn-reasoning-controls.md)）。
+- JSON-RPC error 对象的 `data` 整体保留，不按字段挑选：字符串取原文，其他值取紧凑 JSON，
+  经同样的检查上限与脱敏后以 `data: …` 接在原因之后，与原因共用 3072 字节预算，写入同一条
+  Timeline 错误、`lastError` 与 `turn_failed.error`。只有 `code` 为整数的错误对象算 JSON-RPC
+  error；其他形状（如 OpenCode 的 `{name, data}`）的 `data` 仍不读取。
+- 诊断日志记录结构化事实，以及上述 `data`（独立的 3072 字节上限）；原生 message、请求和 stderr
+  原文不进日志。`data` 不同的诊断不算重复，不被 30 秒聚合吞掉。脱敏只认已知的凭据写法，
+  `data` 可能带上游响应正文，daemon 日志因此按可能含会话内容对待；导出的 incident 不含 `data`。
 
 ## 原生 TODO
 
