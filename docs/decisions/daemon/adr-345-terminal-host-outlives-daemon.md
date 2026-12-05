@@ -1,5 +1,5 @@
 ---
-id: ADR-344
+id: ADR-345
 status: accepted
 date: 2026-12-05
 amends:
@@ -11,7 +11,7 @@ paths:
   - apps/desktop
 ---
 
-# ADR-344：终端由独立的终端宿主进程持有，跨 daemon 重启存活
+# ADR-345：终端由独立的终端宿主进程持有，跨 daemon 重启存活
 
 - 关系：修订 [ADR-033](adr-033-daemon-terminal.md)：PTY 不再由 daemon 进程直接持有；修订 [ADR-341](../clients/adr-341-desktop-daemon-survives-app-updates.md)：
   daemon 声明 `terminal-host-v1` 时，延迟升级不再因忙碌的终端而推迟。

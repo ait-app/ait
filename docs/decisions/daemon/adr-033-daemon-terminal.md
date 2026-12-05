@@ -8,7 +8,7 @@ paths:
 
 # ADR-033：独立 terminal 与完整 Terminal 方法分组
 
-> 后续修订：[ADR-344](adr-344-terminal-host-outlives-daemon.md) 把 PTY 移到独立的终端宿主进程，终端跨 daemon 重启存活。
+> 后续修订：[ADR-345](adr-345-terminal-host-outlives-daemon.md) 把 PTY 移到独立的终端宿主进程，终端跨 daemon 重启存活。
 
 > Tokio 依赖限制已由 [ADR-037](adr-037-daemon-model-context.md) 修订；terminal 可按需要使用 Tokio。
 

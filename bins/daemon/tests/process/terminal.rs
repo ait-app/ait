@@ -354,7 +354,7 @@ async fn terminal_reconnect_archive_batch_close_and_restart_survival_are_observa
     terminate(&mut server).await;
     assert!(process_exists(pid), "terminal ended with the daemon");
 
-    // The next daemon adopts the terminal from the terminal host (ADR-344).
+    // The next daemon adopts the terminal from the terminal host (ADR-345).
     let log = temp.path().join("restarted.log");
     let mut server = start(&temp.path().join("state"), &log);
     let address = ready(&mut server, &log).await;
