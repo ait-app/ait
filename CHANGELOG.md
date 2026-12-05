@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.7 - 2026-12-06
 
 - Claude agents no longer keep showing a reply that Claude Code threw away. When a reply ends
   with a tool call Claude Code cannot parse, Claude Code drops the reply and asks the model again;
