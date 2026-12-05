@@ -140,6 +140,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-958：Provider 撤回已流出的输出](providers/adr-958-retract-discarded-provider-output.md)
 - [ADR-346：Agent 间消息默认 steer，steer 失败改为排队而不打断](providers/adr-346-agent-messages-steer-by-default.md)
 - [ADR-343：Provider 目录落盘，daemon 重启后沿用](providers/adr-343-persisted-provider-catalog.md)
 - [ADR-339：Provider 目录不让用户等待冷发现](providers/adr-339-provider-catalog-without-cold-waits.md)（经 [ADR-343](providers/adr-343-persisted-provider-catalog.md) 修订）
@@ -240,7 +241,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-050：独立 server 的 Claude Code Provider](providers/adr-050-claude-code-provider.md)（经 [ADR-052](providers/adr-052-native-provider-capabilities.md) 修订）
 - [ADR-046：Codex 增量显示历史与运行中追加输入](providers/adr-046-codex-streaming-and-steering.md)
 - [ADR-041：Agent 原生控制与 Provider 诊断、用量](providers/adr-041-agent-controls-provider-inspection.md)（经 [ADR-193](providers/adr-193-codex-native-protocol-compatibility.md) 修订）
-- [ADR-040：原生 Session 发现、导入、刷新与上下文导出](providers/adr-040-native-session-import-refresh-context.md)（经 [ADR-338](daemon/adr-338-agent-wait-notifications.md) 修订）
+- [ADR-040：原生 Session 发现、导入、刷新与上下文导出](providers/adr-040-native-session-import-refresh-context.md)（经 [ADR-338](daemon/adr-338-agent-wait-notifications.md)、[ADR-958](providers/adr-958-retract-discarded-provider-output.md) 修订）
 - [ADR-039：Agent Timeline、Provider 发现与创建过程订阅](providers/adr-039-agent-timeline-provider-creation.md)（经 [ADR-088](providers/adr-088-provider-catalog-startup-isolation.md)、[ADR-090](providers/adr-090-timeline-entry-and-page-budgets.md) 修订）
 - [ADR-034：Agent 后续 turn 配置与 Session 事件/心跳](providers/adr-034-agent-config-session-events.md)（经 [ADR-035](daemon/adr-035-daemon-capability-groups.md) 修订）
 - [ADR-032：独立 server 接通 Codex 原生文本执行](providers/adr-032-daemon-native-provider-execution.md)（经 [ADR-034](providers/adr-034-agent-config-session-events.md)、[ADR-088](providers/adr-088-provider-catalog-startup-isolation.md)、[ADR-091](providers/adr-091-independent-session-execution.md) 修订）
