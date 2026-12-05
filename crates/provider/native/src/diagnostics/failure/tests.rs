@@ -191,3 +191,111 @@ fn oversized_or_malformed_json_messages_never_fall_back_to_a_raw_payload() {
         assert_eq!(failure.message(), Some("Test: Provider execution failed"));
     }
 }
+
+#[test]
+fn json_rpc_error_data_follows_the_reason_redacted() {
+    let mut failure = Failure::default();
+    let mut diagnostic = Diagnostic::new(Category::Unknown, "rpc");
+    diagnostic.native_code = Some(-32603);
+    let error = json!({"code":-32603,"message":"Internal error","data":{
+        "details":"Model not found: local/missing",
+        "headers":{"authorization":"Bearer private-secret"},
+        "url":"https://user:password@example.invalid/private-path?key=private-query"}});
+
+    failure.observe("OpenCode", &error, diagnostic);
+
+    let message = failure.message().unwrap();
+    assert!(
+        message.starts_with("OpenCode (RPC -32603): Internal error\ndata: {"),
+        "{message}"
+    );
+    assert!(message.contains(r#""details":"Model not found: local/missing""#));
+    assert!(message.contains("https://example.invalid"));
+    for private in [
+        "private-secret",
+        "password",
+        "private-path",
+        "private-query",
+    ] {
+        assert!(!message.contains(private), "{private}: {message}");
+    }
+    assert!(!format!("{failure:?}").contains("Model not found"));
+
+    failure.clear();
+    failure.observe(
+        "OpenCode",
+        &json!({"code":-32603,"message":"Internal error","data":"plain \"detail\"\n"}),
+        diagnostic,
+    );
+    assert_eq!(
+        failure.message(),
+        Some("OpenCode (RPC -32603): Internal error\ndata: plain \"detail\"")
+    );
+}
+
+#[test]
+fn json_rpc_error_data_explains_an_error_without_a_message() {
+    let mut failure = Failure::default();
+    let diagnostic = Diagnostic::new(Category::Unknown, "rpc");
+    failure.observe("Test", &json!({"message":"earlier reason"}), diagnostic);
+
+    failure.observe(
+        "Test",
+        &json!({"code":-32000,"data":{"details":"later cause"}}),
+        diagnostic,
+    );
+
+    assert_eq!(
+        failure.message(),
+        Some("Test: Provider execution failed\ndata: {\"details\":\"later cause\"}")
+    );
+}
+
+#[test]
+fn data_is_read_only_from_json_rpc_error_objects() {
+    for error in [
+        json!({"name":"APIError","data":{"responseBody":"private body"}}),
+        json!({"code":"E_FAIL","message":"failed","data":"private body"}),
+        json!({"code":-32603,"message":"failed"}),
+        json!({"code":-32603,"message":"failed","data":null}),
+        json!({"code":-32603,"message":"failed","data":" \n"}),
+        json!("data"),
+    ] {
+        assert_eq!(rpc_data(&error), None, "{error}");
+        let mut failure = Failure::default();
+        failure.observe("Test", &error, Diagnostic::new(Category::Unknown, "rpc"));
+        assert!(!failure.message().unwrap().contains("data:"), "{error}");
+    }
+    assert_eq!(
+        rpc_data(&json!({"code":-32603,"data":[1,true]})).as_deref(),
+        Some("[1,true]")
+    );
+}
+
+#[test]
+fn oversized_json_rpc_error_data_shares_the_reason_budget() {
+    let diagnostic = Diagnostic::new(Category::Unknown, "rpc");
+    let items = vec!["界".repeat(1024); 4 * MAX_NATIVE_BYTES / 1024];
+    for data in [json!({"items":items}), json!("界".repeat(MAX_NATIVE_BYTES))] {
+        let error = json!({"code":-32603,"message":"Internal error","data":data});
+        let logged = rpc_data(&error).unwrap();
+        assert!(logged.len() <= MAX_REASON_BYTES + " [truncated]".len());
+        assert!(logged.ends_with("[truncated]"));
+
+        let mut failure = Failure::default();
+        failure.observe("Test", &error, diagnostic);
+        let message = failure.message().unwrap();
+        assert!(message.len() <= MAX_REASON_BYTES + 64, "{}", message.len());
+        assert!(message.ends_with("[truncated]"));
+    }
+
+    let mut failure = Failure::default();
+    failure.observe(
+        "Test",
+        &json!({"code":-32603,"message":"m".repeat(MAX_REASON_BYTES),"data":"dropped"}),
+        diagnostic,
+    );
+    let message = failure.message().unwrap();
+    assert!(message.len() < 4096);
+    assert!(!message.contains("dropped"));
+}

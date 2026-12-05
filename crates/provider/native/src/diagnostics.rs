@@ -1,7 +1,9 @@
-//! Bounded native error explanations and classification; logs contain only structured facts.
+//! Bounded native error explanations and classification. Logs contain structured facts and,
+//! for a JSON-RPC error, its bounded and redacted `data`.
 
 pub mod failure;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -203,7 +205,8 @@ pub fn native(error: &Value, source: &'static str) -> Diagnostic {
 struct State {
     failure: Option<Diagnostic>,
     explanation: failure::Failure,
-    logged: Option<(Diagnostic, Instant)>,
+    /// The last logged diagnostic and a hash of the data logged with it, never the text.
+    logged: Option<(Diagnostic, Option<u64>, Instant)>,
     suppressed: u64,
 }
 
@@ -252,9 +255,34 @@ impl Diagnostics {
         )
     }
 
-    /// Inspect an explicit native error, retaining its safe explanation without logging it.
+    /// Inspect an explicit native error, retaining its safe explanation. The log receives its
+    /// classification and, for a JSON-RPC error, its `data`, but never the message.
     pub fn observe_native(&self, error: &Value, source: &'static str, operation: &str) {
-        self.record(native(error, source), operation, true, Some(error));
+        self.record(
+            native(error, source),
+            operation,
+            true,
+            Some(error),
+            failure::rpc_data(error).as_deref(),
+        );
+    }
+
+    /// Record an error its caller has classified and explains itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `diagnostic` - The caller's classification of `error`.
+    /// * `error` - Native error value, read only for the `data` of a JSON-RPC error, which
+    ///   is logged with the diagnostic.
+    /// * `operation` - Native operation that failed.
+    pub fn observe_classified(&self, diagnostic: Diagnostic, error: &Value, operation: &str) {
+        self.record(
+            diagnostic,
+            operation,
+            true,
+            None,
+            failure::rpc_data(error).as_deref(),
+        );
     }
 
     /// Retain an adapter-owned explanation with its known failure class.
@@ -265,6 +293,7 @@ impl Diagnostics {
             operation,
             true,
             Some(&Value::String(message.to_owned())),
+            None,
         );
     }
 
@@ -321,15 +350,17 @@ impl Diagnostics {
 
     /// Record a safe error and aggregate repeats rather than logging native messages.
     pub fn observe(&self, diagnostic: Diagnostic, operation: &str) {
-        self.record(diagnostic, operation, true, None);
+        self.record(diagnostic, operation, true, None, None);
     }
 
+    /// `data` is the rendered JSON-RPC error data to log; different data is never a repeat.
     fn record(
         &self,
         diagnostic: Diagnostic,
         operation: &str,
         affects_turn: bool,
         error: Option<&Value>,
+        data: Option<&str>,
     ) {
         let Ok(mut state) = self.state.lock() else {
             return;
@@ -369,35 +400,42 @@ impl Diagnostics {
             }
         }
         let now = Instant::now();
-        if state.logged.is_some_and(|(previous, at)| {
-            previous == diagnostic && now.duration_since(at) < LOG_INTERVAL
+        let data_hash = data.map(|data| {
+            let mut hasher = DefaultHasher::new();
+            data.hash(&mut hasher);
+            hasher.finish()
+        });
+        if state.logged.is_some_and(|(previous, previous_data, at)| {
+            previous == diagnostic
+                && previous_data == data_hash
+                && now.duration_since(at) < LOG_INTERVAL
         }) {
             state.suppressed = state.suppressed.saturating_add(1);
             return;
         }
-        if let Some((previous, _)) = state.logged.take()
+        if let Some((previous, _, _)) = state.logged.take()
             && state.suppressed > 0
         {
-            self.log(previous, "repeated", state.suppressed);
+            self.log(previous, "repeated", state.suppressed, None);
         }
         state.suppressed = 0;
-        state.logged = Some((diagnostic, now));
-        self.log(diagnostic, operation, 0);
+        state.logged = Some((diagnostic, data_hash, now));
+        self.log(diagnostic, operation, 0, data);
     }
 
     /// Flush aggregate counts on normal shutdown.
     pub fn flush(&self) {
         if let Ok(mut state) = self.state.lock() {
-            if let Some((previous, _)) = state.logged.take()
+            if let Some((previous, _, _)) = state.logged.take()
                 && state.suppressed > 0
             {
-                self.log(previous, "repeated", state.suppressed);
+                self.log(previous, "repeated", state.suppressed, None);
             }
             state.suppressed = 0;
         }
     }
 
-    fn log(&self, diagnostic: Diagnostic, operation: &str, suppressed: u64) {
+    fn log(&self, diagnostic: Diagnostic, operation: &str, suppressed: u64, data: Option<&str>) {
         tracing::warn!(
             provider = self.provider,
             source = diagnostic.source,
@@ -407,6 +445,7 @@ impl Diagnostics {
             http_status = diagnostic.http_status,
             will_retry = diagnostic.will_retry,
             suppressed,
+            data,
             message = diagnostic.category.message(),
             "Native provider diagnostic"
         );
@@ -434,6 +473,7 @@ impl Diagnostics {
                 Diagnostic::new(category, source),
                 operation,
                 !model_catalog,
+                None,
                 None,
             );
         }

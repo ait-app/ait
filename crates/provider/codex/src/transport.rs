@@ -304,10 +304,12 @@ impl Transport {
         }
     }
 
-    /// Record `diagnostic` for `operation` and retain a sanitized explanation from `error`.
+    /// Record `diagnostic` for `operation` and retain a sanitized explanation from `error`;
+    /// the `data` of a JSON-RPC error reaches both the log and that explanation.
     /// Retrying errors do not create a final message or replace a more specific failure.
     pub(super) fn observe_error(&mut self, error: &Value, diagnostic: Diagnostic, operation: &str) {
-        self.diagnostics.observe(diagnostic, operation);
+        self.diagnostics
+            .observe_classified(diagnostic, error, operation);
         if diagnostic.will_retry == Some(true) || self.diagnostics.failure() == Some(diagnostic) {
             self.failure.observe("Codex", error, diagnostic);
         }

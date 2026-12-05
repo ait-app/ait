@@ -14,6 +14,7 @@ paths:
 
 - 修订：[ADR-144](adr-144-provider-error-reporting.md) 的 Codex 用户可见说明策略。
 - Codex 适配器现位于 `crates/provider-codex`（[ADR-270](adr-270-provider-crate-family.md)）。
+- 后续修订：[ADR-961](adr-961-json-rpc-error-data-diagnostics.md) 让 JSON-RPC error 的 `data` 经限长脱敏后进入失败说明与诊断日志，修订第 4 条。
 
 ## 背景
 

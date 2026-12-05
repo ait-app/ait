@@ -88,7 +88,8 @@ impl Failure {
         self.stopped_retrying = false;
     }
 
-    /// Retain only a bounded, sanitized native message and numeric failure facts.
+    /// Retain only a bounded, sanitized native message, numeric failure facts and the
+    /// `data` of a JSON-RPC error, which shares the reason's byte budget.
     /// Retrying notifications record retry state without creating a final explanation.
     pub fn observe(&mut self, provider: &str, error: &Value, diagnostic: Diagnostic) {
         if diagnostic.will_retry == Some(true) {
@@ -97,7 +98,11 @@ impl Failure {
         }
         self.stopped_retrying |= diagnostic.will_retry == Some(false);
         let reason = native_message(error).and_then(|message| redact_text(&message));
-        if reason.is_none() && self.message.is_some() {
+        let data = rpc_data_within(
+            error,
+            MAX_REASON_BYTES.saturating_sub(reason.as_ref().map_or(0, String::len)),
+        );
+        if reason.is_none() && data.is_none() && self.message.is_some() {
             return;
         }
         let mut message = String::from(provider);
@@ -109,6 +114,9 @@ impl Failure {
         }
         message.push_str(": ");
         message.push_str(reason.as_deref().unwrap_or(diagnostic.category.message()));
+        if let Some(data) = data {
+            let _ = write!(message, "\ndata: {data}");
+        }
         if self.retried {
             let _ = write!(message, "\n{provider} retries did not recover the request.");
         } else if self.stopped_retrying {
@@ -142,11 +150,69 @@ pub(super) fn native_message(error: &Value) -> Option<Cow<'_, str>> {
     Some(Cow::Borrowed(message))
 }
 
+/// Render the `data` member of a JSON-RPC error object for the log and the explanation.
+///
+/// # Arguments
+///
+/// * `error` - Native error value. Only an object with an integer `code` is a JSON-RPC
+///   error; other shapes also name unrelated payloads `data`.
+///
+/// # Returns
+///
+/// A string `data` as sent, any other value as compact JSON, bounded and redacted like
+/// [`redact_text`]. `None` when `error` is not a JSON-RPC error or its `data` is absent,
+/// null or blank.
+pub(super) fn rpc_data(error: &Value) -> Option<String> {
+    rpc_data_within(error, MAX_REASON_BYTES)
+}
+
+fn rpc_data_within(error: &Value, limit: usize) -> Option<String> {
+    if limit == 0 || !error["code"].is_i64() {
+        return None;
+    }
+    match error.get("data")? {
+        Value::Null => None,
+        Value::String(text) => redact_within(text, limit),
+        data => redact_within(&json_prefix(data), limit),
+    }
+}
+
+/// Serialize `value` as compact JSON, stopping one byte past what redaction inspects so an
+/// oversized payload is neither built in full nor mistaken for a complete one.
+fn json_prefix(value: &Value) -> String {
+    struct Prefix(Vec<u8>);
+
+    impl std::io::Write for Prefix {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let room = (MAX_NATIVE_BYTES + 1).saturating_sub(self.0.len());
+            if room == 0 {
+                return Err(std::io::ErrorKind::WriteZero.into());
+            }
+            let count = room.min(bytes.len());
+            self.0.extend_from_slice(&bytes[..count]);
+            Ok(count)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut prefix = Prefix(Vec::new());
+    // An error here only means the bound was reached; the prefix is what gets shown.
+    let _ = serde_json::to_writer(&mut prefix, value);
+    String::from_utf8_lossy(&prefix.0).into_owned()
+}
+
 /// Remove credentials, URL paths and control characters from an auxiliary failure.
 ///
 /// Input and output are bounded on UTF-8 boundaries. Empty explanations return `None`.
 #[must_use]
 pub fn redact_text(message: &str) -> Option<String> {
+    redact_within(message, MAX_REASON_BYTES)
+}
+
+fn redact_within(message: &str, limit: usize) -> Option<String> {
     let end = message.floor_char_boundary(message.len().min(MAX_NATIVE_BYTES));
     let origins = URLS.replace_all(&message[..end], |captures: &regex::Captures<'_>| {
         url::Url::parse(&captures[0]).map_or_else(
@@ -161,8 +227,8 @@ pub fn redact_text(message: &str) -> Option<String> {
         }
     }
     sanitized.retain(|character| !character.is_control() || matches!(character, '\n' | '\t'));
-    let clipped = end < message.len() || sanitized.len() > MAX_REASON_BYTES;
-    sanitized.truncate(sanitized.floor_char_boundary(sanitized.len().min(MAX_REASON_BYTES)));
+    let clipped = end < message.len() || sanitized.len() > limit;
+    sanitized.truncate(sanitized.floor_char_boundary(sanitized.len().min(limit)));
     let mut sanitized = sanitized.trim().to_owned();
     if sanitized.is_empty() {
         return None;

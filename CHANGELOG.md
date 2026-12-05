@@ -2,6 +2,14 @@
 
 ## 0.3.7 - 2026-12-06
 
+- A provider failure now shows the extra details the provider sent with it. Codex, OpenCode,
+  MiniMax Code and Antigravity can reject a request with only a general message such as
+  "Internal error" and put the real cause in the error's `data`. Ait dropped that `data`, so you
+  had to run the provider outside Ait to see the cause. The failure notice, the agent's
+  `lastError` and the Host's `daemon.log` now include it, shortened and with known credential
+  formats removed. It can contain text from the provider's upstream response, so check
+  `daemon.log` before you share it. The Host daemon must be upgraded.
+
 - Claude agents no longer keep showing a reply that Claude Code threw away. When a reply ends
   with a tool call Claude Code cannot parse, Claude Code drops the reply and asks the model again;
   Ait now removes the dropped reply from the conversation too, and no longer uses it as the turn's

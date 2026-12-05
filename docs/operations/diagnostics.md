@@ -23,10 +23,15 @@ Ait 版本、系统架构、请求 ID／安全错误类别、Harness 版本与�
 Provider 的错误回报进入 daemon 日志。`Native provider diagnostic` 记录 Provider、操作、
 来源、公共错误分类、数字原生错误码、HTTP 状态和可空的原生重试标记；
 `Native provider turn failed` 记录最终失败及 Agent、turn 标识。
-相同诊断每个原生连接最多每 30 秒记录一次，重复次数通过 `suppressed` 汇总。
-日志和界面使用安全分类文案，不写入任意原生错误包或 stderr 原文。
+原生进程以 JSON-RPC error 拒绝请求且带 `data` 时，`Native provider diagnostic` 的 `data`
+字段记录它脱敏、限长后的内容（字符串原文或紧凑 JSON），聊天中的错误通知在原因下一行以
+`data: …` 显示同一内容。Codex、OpenCode、MiniMax Code、Antigravity 等走 JSON-RPC 的
+Provider 返回 `Internal error` 一类笼统 message 时，具体原因通常在这里。
+相同诊断（`data` 也相同）每个原生连接最多每 30 秒记录一次，重复次数通过 `suppressed` 汇总。
+日志不写入原生 message、其他错误包或 stderr 原文。`data` 可能带上游响应正文，
+脱敏只覆盖已知的凭据写法，分享 daemon 日志前先检查这一字段。
 
-导出的 incident 同样保留上述分类、来源、状态码和重试／重复次数，以及可用的
+导出的 incident 不含 `data`，保留上述分类、来源、状态码和重试／重复次数，以及可用的
 `error_kind`、`os_error` 系统错误信息。DeepSeek Harness 的本机 HTTP 失败进一步标记
 `source=http_connect`（建立连接）、`http_send`（发送请求／等待响应头）或
 `http_body`（读取响应正文）。这些请求连接 daemon 本机的回环 Host，不能仅凭
