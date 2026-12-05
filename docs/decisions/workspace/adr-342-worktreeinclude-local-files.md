@@ -3,8 +3,8 @@ id: ADR-342
 status: accepted
 date: 2026-12-05
 paths:
-    - crates/filesystem/src/git/local/worktrees.rs
-    - crates/filesystem/src/git/local/worktrees/include.rs
+  - crates/filesystem/src/git/local/worktrees.rs
+  - crates/filesystem/src/git/local/worktrees/include.rs
 ---
 
 # ADR-342：新建 worktree 按 `.worktreeinclude` 复制被忽略的本地文件
