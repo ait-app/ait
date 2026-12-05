@@ -352,6 +352,14 @@ impl AgentManager {
         self
     }
 
+    /// Keep discovered Provider catalog entries in the file at `path`, so the catalog answers
+    /// with the models known before a restart while discovery runs. Install before requests.
+    #[must_use]
+    pub fn with_catalog_cache(mut self, path: std::path::PathBuf) -> Self {
+        self.catalog = super::provider_catalog::Catalog::persistent(path);
+        self
+    }
+
     /// Install the durable BTW side-question store (task09).
     #[must_use]
     pub fn with_side_store(mut self, store: crate::storage::side::SideStore) -> Self {

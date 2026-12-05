@@ -1,6 +1,6 @@
 use super::{AgentClient, SessionEvents, Value, json, watch};
 use super::{Arc, BTreeMap, CancellationToken, Duration, ErrorCode, Instant, Semaphore};
-use super::{Cache, Catalog, Entry, Snapshot, discover, response};
+use super::{Cache, Catalog, Entry, Snapshot, discover, disk, response};
 
 #[derive(Clone, Copy)]
 pub(super) struct Scope<'a> {
@@ -119,8 +119,12 @@ fn prepare(
     let entries = clients
         .iter()
         .map(|(provider, client)| {
-            let entry = seed(&cache.snapshots, provider)
-                .unwrap_or_else(|| initial(provider, client.as_ref()));
+            // This scope's own saved entry is the closest guess, then what another scope
+            // discovered in this process, then the home scope's saved entry.
+            let entry = disk::entry(cache.saved.get(&key), provider)
+                .or_else(|| seed(&cache.snapshots, provider))
+                .or_else(|| disk::entry(cache.saved.get(&None), provider))
+                .map_or_else(|| initial(provider, client.as_ref()), borrowed);
             (provider.clone(), entry)
         })
         .collect();
@@ -136,8 +140,10 @@ fn prepare(
 
 /// Borrow the home scope's discovered entry for `provider`, else the freshest one another
 /// scope discovered, so a new scope answers with known models while it discovers its own.
-/// The copy is never marked fetched: the caller always starts that scope's own discovery.
-fn seed(snapshots: &BTreeMap<Option<String>, Snapshot>, provider: &str) -> Option<Entry> {
+fn seed<'a>(
+    snapshots: &'a BTreeMap<Option<String>, Snapshot>,
+    provider: &str,
+) -> Option<&'a Value> {
     let (_, source) = snapshots
         .get(&None)
         .and_then(|home| discovered(home, provider))
@@ -147,14 +153,20 @@ fn seed(snapshots: &BTreeMap<Option<String>, Snapshot>, provider: &str) -> Optio
                 .filter_map(|snapshot| discovered(snapshot, provider))
                 .max_by_key(|(at, _)| *at)
         })?;
-    Some(Entry {
-        value: source.value.clone(),
+    Some(&source.value)
+}
+
+/// An entry that answers with `value` but is never marked fetched: the caller always starts
+/// the scope's own discovery, and single-Provider queries wait for it.
+fn borrowed(value: &Value) -> Entry {
+    Entry {
+        value: value.clone(),
         features: Vec::new(),
         fetched: None,
         generation: 0,
         loading: None,
         refresh_again: false,
-    })
+    }
 }
 
 /// The entry `snapshot` discovered for `provider`, with the time it was discovered.
@@ -200,9 +212,23 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
             result = tokio::time::timeout(load.client.discovery_timeout(), probe) => result,
         };
         let result = result.unwrap_or_else(|_| failure(&load.provider, load.client.as_ref()));
-        let Some((snapshot, again)) = commit(&catalog, &load, result) else {
+        let Some(Committed {
+            snapshot,
+            again,
+            save,
+        }) = commit(&catalog, &load, result)
+        else {
             break;
         };
+        if let (Some(store), Some((sequence, bytes))) = (catalog.store.clone(), save) {
+            let written = tokio::task::spawn_blocking(move || store.write(sequence, &bytes))
+                .await
+                .map_err(std::io::Error::other)
+                .and_then(|written| written);
+            if let Err(error) = written {
+                tracing::warn!(%error, "provider.catalog.cache_write_failed");
+            }
+        }
         let _ = response(
             &snapshot,
             &events,
@@ -222,7 +248,14 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
     load.completion.send_replace(true);
 }
 
-fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<(Snapshot, bool)> {
+struct Committed {
+    snapshot: Snapshot,
+    again: bool,
+    /// The catalog file's new contents and their sequence, when a ready entry changed them.
+    save: Option<(u64, Vec<u8>)>,
+}
+
+fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<Committed> {
     let mut cache = catalog.cache.lock().ok()?;
     cache.generation += 1;
     let revision = cache.generation;
@@ -236,10 +269,43 @@ fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<(Snapshot
     if again {
         result.loading.clone_from(&current.loading);
     }
+    // Only a ready entry is saved: a failure keeps the last usable models on disk.
+    let ready = (result.value["status"] == "ready").then(|| result.value.clone());
     snapshot.entries.insert(load.provider.clone(), result);
     snapshot.fetched = Instant::now();
     snapshot.revision = revision;
-    Some((snapshot.clone(), again))
+    let snapshot = snapshot.clone();
+    let save = match (catalog.store.is_some(), ready) {
+        (true, Some(value)) => save(&mut cache, load, value),
+        _ => None,
+    };
+    Some(Committed {
+        snapshot,
+        again,
+        save,
+    })
+}
+
+/// Record a ready entry and encode the catalog file, unless it already held that content
+/// (discovery time aside); the refreshed save time then reaches disk with the next change.
+fn save(cache: &mut Cache, load: &Load, value: Value) -> Option<(u64, Vec<u8>)> {
+    let unchanged = disk::entry(cache.saved.get(&load.key), &load.provider).is_some_and(|saved| {
+        let mut saved = saved.clone();
+        saved["fetchedAt"] = value["fetchedAt"].clone();
+        saved == value
+    });
+    disk::remember(&mut cache.saved, load.key.clone(), &load.provider, value);
+    if unchanged {
+        return None;
+    }
+    cache.saves += 1;
+    match disk::encode(&cache.saved) {
+        Ok(bytes) => Some((cache.saves, bytes)),
+        Err(error) => {
+            tracing::warn!(%error, "provider.catalog.cache_encode_failed");
+            None
+        }
+    }
 }
 
 fn failure(provider: &str, client: &dyn AgentClient) -> Entry {
