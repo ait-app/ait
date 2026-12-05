@@ -47,9 +47,18 @@ class Handler(BaseHTTPRequestHandler):
                 "headers":{"Authorization":"private-latest-header"}
             }}}}])
         else:
-            self.reply({"paths": {} if mode == "unsupported" else {
-                "/api/experimental/generate": {"post": {"operationId": "experimental.generate.text"}}
-            }})
+            if mode == "unsupported":
+                paths = {}
+            elif mode == "new":
+                paths = {
+                    "/api/experimental/generate/text": {"post": {"operationId": "experimental.generate.text"}},
+                    "/api/experimental/generate": {"post": {"operationId": "experimental.generate.textLegacy"}},
+                }
+            else:
+                paths = {
+                    "/api/experimental/generate": {"post": {"operationId": "experimental.generate.text"}}
+                }
+            self.reply({"paths": paths})
 
     def do_POST(self):
         if not self.auth():
@@ -62,12 +71,23 @@ class Handler(BaseHTTPRequestHandler):
         config = overlay["providers"]["test"]
         assert config["settings"] == {"apiKey":"private-fixture-model-key","baseURL":"http://local-model-fixture"}
         assert config["headers"] == {"Authorization":"private-latest-header"}
-        if self.path != "/api/experimental/generate":
+        if self.path not in ("/api/experimental/generate", "/api/experimental/generate/text"):
             return self.reply({}, 404)
         if mode == "delay":
             time.sleep(60)
         if mode == "error":
             return self.reply({"message": "api_key=secret-fixture-only"}, 503)
+        if mode == "cold":
+            count_file = root / "cold-count"
+            count = int(count_file.read_text()) if count_file.exists() else 0
+            count_file.write_text(str(count + 1))
+            if count < 2:
+                return self.reply({
+                    "_tag": "ModelNotFoundError",
+                    "providerID": "test",
+                    "modelID": "model",
+                    "message": "Model not found: test/model",
+                }, 404)
         self.reply({"data": {"text": "frozen answer"}})
 
 
