@@ -13,8 +13,11 @@ use crate::files::ports::{
     FileUpload, FileVersion, FileWrite, FileWritten, UploadedFile,
 };
 
+mod daemon_state;
 mod search;
 mod upload;
+
+use daemon_state::DaemonState;
 
 const MAX_EDITABLE: u64 = 1024 * 1024;
 /// Leading bytes inspected to tell text from binary; covers every inline preview and edit.
@@ -26,15 +29,20 @@ const OUTSIDE: &str = "Access outside of workspace is not allowed";
 pub struct LocalFiles {
     home: PathBuf,
     uploads: PathBuf,
+    state: DaemonState,
 }
 
 impl LocalFiles {
     /// Use the supplied home for tilde expansion and data directory for uploads.
+    ///
+    /// Everything under `data_directory` except its `worktrees` and `uploads` subtrees is
+    /// refused, even when a workspace root such as the home directory contains it.
     #[must_use]
     pub fn new(home: PathBuf, data_directory: &Path) -> Self {
         Self {
             home,
             uploads: data_directory.join("uploads"),
+            state: DaemonState::new(data_directory),
         }
     }
 
@@ -67,6 +75,7 @@ impl LocalFiles {
         if !resolved.starts_with(&real_root) {
             return fail(OUTSIDE);
         }
+        self.state.guard(&resolved)?;
         Ok(Scoped {
             root: real_root,
             relative: relative(&root, &requested)?,
@@ -249,6 +258,7 @@ impl FileSystem for LocalFiles {
         let name = valid_name(name)?;
         let source = self.scoped(cwd, path)?;
         protect_root(&source, "rename")?;
+        self.state.guard_tree(&source.resolved, "rename")?;
         let stats = fs::symlink_metadata(&source.requested).map_err(entry_error)?;
         let target = source.requested.with_file_name(name);
         if let Ok(target_stats) = fs::symlink_metadata(&target)
@@ -290,6 +300,7 @@ impl FileSystem for LocalFiles {
     fn duplicate(&self, cwd: &str, path: &str) -> Result<String, FileError> {
         let source = self.scoped(cwd, path)?;
         protect_root(&source, "duplicate")?;
+        self.state.guard_tree(&source.resolved, "duplicate")?;
         let stats = fs::symlink_metadata(&source.requested).map_err(entry_error)?;
         let name = source
             .requested
@@ -330,6 +341,7 @@ impl FileSystem for LocalFiles {
     fn delete(&self, cwd: &str, path: &str) -> Result<(), FileError> {
         let scoped = self.scoped(cwd, path)?;
         protect_root(&scoped, "delete")?;
+        self.state.guard_tree(&scoped.resolved, "delete")?;
         let stats = fs::symlink_metadata(&scoped.requested).map_err(entry_error)?;
         if stats.is_dir() {
             fs::remove_dir_all(&scoped.requested)
