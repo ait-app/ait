@@ -20,6 +20,7 @@ paths:
 - 延续：ADR-046、ADR-109、ADR-121、ADR-125、ADR-133
 - Codex 展示说明由 [ADR-162](adr-162-codex-error-details.md) 补充：保留有界脱敏的原生原因与状态。
 - 后续 [ADR-185](adr-185-native-provider-failure-details.md) 将有界脱敏的原生失败说明扩展到其他适配器，修订下文的固定展示策略；日志仍只记录结构化事实。
+- 后续修订：[ADR-961](adr-961-json-rpc-error-data-diagnostics.md) 让 JSON-RPC error 的 `data` 经限长脱敏后进入失败说明与诊断日志，日志不再只含结构化事实。
 
 ## 背景
 

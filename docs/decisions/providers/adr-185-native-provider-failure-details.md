@@ -23,6 +23,7 @@ paths:
 - 更新：2026-11-03，Pi 推理配置拒绝的专用说明见 [ADR-211](adr-211-pi-next-turn-reasoning-controls.md)。
 - 修订：ADR-144 的固定分类展示策略；将 ADR-162、ADR-175 的原生错误说明扩展到其他适配器。
 - 共享诊断工具现位于 `crates/provider-native`，各适配器位于各自的 `crates/provider-<adapter>`（[ADR-270](adr-270-provider-crate-family.md)）。
+- 后续修订：[ADR-961](adr-961-json-rpc-error-data-diagnostics.md) 整体保留 JSON-RPC error 的 `data`（含其中的上游响应正文），并写入诊断日志，修订第 2、4 条。
 
 ## 背景
 
