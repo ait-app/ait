@@ -35,6 +35,7 @@ impl Fixture {
                     },
                     confinement: None,
                     prompt_suggestions: false,
+                    workspace_id: None,
                 },
             },
             client,

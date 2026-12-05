@@ -72,6 +72,7 @@ impl ClaudeClient {
         config::validate_spec(spec)?;
         let spec = &AgentSessionSpec {
             prompt_suggestions: false,
+            workspace_id: None,
             ..spec.clone()
         };
         let mut transport = transport::Transport::spawn(self, spec, None, None)?;
@@ -322,6 +323,7 @@ impl AgentClient for ClaudeClient {
                 config: StoredAgentConfig::default(),
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             })
             .await?;
         let models = config::models(&response)?;

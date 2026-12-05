@@ -102,6 +102,7 @@ fn spec() -> AgentSessionSpec {
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     }
 }
 
@@ -110,19 +111,38 @@ const READ_ONLY: &str = "wks_00000000000000c3";
 const PLAIN: &str = "wks_00000000000000b2";
 
 #[test]
-fn launches_outside_a_sandboxed_workspace_stay_borrowed_and_unconfined() {
+fn launches_outside_any_workspace_stay_borrowed_and_unconfined() {
+    let fixture = Fixture::new();
+    let manager = fixture.manager(false);
+    let spec = spec();
+
+    let launch = manager
+        .confine(Cow::Borrowed(&spec), None)
+        .expect("unconfined launch");
+
+    assert!(matches!(launch, Cow::Borrowed(_)));
+    assert_eq!(launch.confinement, None);
+    assert_eq!(launch.workspace_id, None);
+}
+
+#[test]
+fn launches_in_an_unsandboxed_workspace_name_it_without_confinement() {
     let fixture = Fixture::new();
     fixture.workspace(PLAIN, None);
     let manager = fixture.manager(false);
     let spec = spec();
 
-    for workspace in [None, Some(PLAIN), Some("wks_00000000000000ff")] {
+    for workspace in [PLAIN, "wks_00000000000000ff"] {
         let launch = manager
-            .confine(Cow::Borrowed(&spec), workspace)
+            .confine(Cow::Borrowed(&spec), Some(workspace))
             .expect("unconfined launch");
-        assert!(matches!(launch, Cow::Borrowed(_)), "{workspace:?}");
-        assert_eq!(launch.confinement, None);
+        assert_eq!(launch.confinement, None, "{workspace}");
+        assert_eq!(launch.workspace_id.as_deref(), Some(workspace));
     }
+    assert_eq!(
+        spec.workspace_id, None,
+        "the caller's settings are not changed"
+    );
 }
 
 #[test]
@@ -139,6 +159,7 @@ fn sandboxed_workspace_attaches_its_worktree_root() {
     let confinement = launch.confinement.as_ref().expect("confinement");
     assert_eq!(confinement.level(), WorkspaceSandbox::WorktreeWrites);
     assert_eq!(confinement.root(), Path::new("/repo/wt"));
+    assert_eq!(launch.workspace_id.as_deref(), Some(SANDBOXED));
     assert_eq!(
         spec.confinement, None,
         "the caller's settings are not changed"

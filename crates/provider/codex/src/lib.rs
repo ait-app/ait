@@ -78,26 +78,20 @@ pub struct CodexClient {
 
 impl CodexClient {
     fn launch_transport(&self, cwd: &str, goals: bool) -> Result<Transport, AgentSessionError> {
-        self.launch_confined(cwd, goals, None)
+        self.launch_confined(transport::Launch {
+            cwd,
+            goals,
+            confinement: None,
+            workspace_id: None,
+        })
     }
 
-    /// Launch an app-server for an Agent session, under `confinement` when it is sandboxed.
+    /// Launch an app-server for an Agent session, under its confinement when it is sandboxed.
     fn launch_confined(
         &self,
-        cwd: &str,
-        goals: bool,
-        confinement: Option<&WriteConfinement>,
+        launch: transport::Launch<'_>,
     ) -> Result<Transport, AgentSessionError> {
-        Transport::spawn(
-            &self.program,
-            transport::Launch {
-                cwd,
-                goals,
-                confinement,
-            },
-            self.deadline,
-            &self.environment,
-        )
+        Transport::spawn(&self.program, launch, self.deadline, &self.environment)
     }
 
     /// Use `program` directly without invoking a shell. Requests have a twenty-second deadline.
@@ -158,17 +152,22 @@ impl CodexClient {
 
     async fn initialized_transport(
         &self,
-        cwd: &str,
-        confinement: Option<&WriteConfinement>,
+        spec: &AgentSessionSpec,
     ) -> Result<Transport, AgentSessionError> {
-        let mut transport = self.launch_confined(cwd, false, confinement)?;
+        let launch = |goals| transport::Launch {
+            cwd: &spec.cwd,
+            goals,
+            confinement: spec.confinement.as_ref(),
+            workspace_id: spec.workspace_id.as_deref(),
+        };
+        let mut transport = self.launch_confined(launch(false))?;
         let result = async {
             transport.initialize().await?;
             self.inspect_workflows(&mut transport).await?;
             self.ensure_models(&mut transport).await?;
             if self.goals() {
                 transport.close().await?;
-                transport = self.launch_confined(cwd, true, confinement)?;
+                transport = self.launch_confined(launch(true))?;
                 transport.initialize().await?;
             }
             Ok(())
@@ -200,9 +199,7 @@ impl CodexClient {
         // its writer so slow or failed discovery cannot interrupt that native continuation.
         let children = self.restore_children(resume, &spec.cwd).await;
         let confined = spec.confinement.is_some();
-        let mut transport = self
-            .initialized_transport(&spec.cwd, spec.confinement.as_ref())
-            .await?;
+        let mut transport = self.initialized_transport(spec).await?;
         let result = async {
             let mut sandbox = if history {
                 sandbox::Sandbox::default()
@@ -260,6 +257,7 @@ impl CodexClient {
                     history,
                     cwd: spec.cwd.clone(),
                     confinement: spec.confinement.clone(),
+                    workspace_id: spec.workspace_id.clone(),
                     permissions: std::collections::BTreeMap::new(),
                     questions: async_questions::Questions::restore(saved(
                         resume,
@@ -673,6 +671,8 @@ struct CodexSession {
     history: bool,
     cwd: String,
     confinement: Option<WriteConfinement>,
+    /// Workspace exported to every relaunched app-server of this session.
+    workspace_id: Option<String>,
     permissions: std::collections::BTreeMap<String, permissions::Pending>,
     questions: async_questions::Questions,
     pending_plan: Option<plans::Plan>,
@@ -826,11 +826,12 @@ impl CodexSession {
         // Thread-level MCP/config changes require a new native process; resuming an
         // already-loaded thread can return its cached configuration unchanged.
         let confined = self.confinement.is_some();
-        let mut transport = self.client.launch_confined(
-            &self.cwd,
-            self.client.goals(),
-            self.confinement.as_ref(),
-        )?;
+        let mut transport = self.client.launch_confined(transport::Launch {
+            cwd: &self.cwd,
+            goals: self.client.goals(),
+            confinement: self.confinement.as_ref(),
+            workspace_id: self.workspace_id.as_deref(),
+        })?;
         let result = async {
             transport.initialize().await?;
             let mut resolved_sandbox =

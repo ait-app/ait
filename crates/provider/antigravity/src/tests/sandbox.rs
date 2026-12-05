@@ -56,6 +56,7 @@ fn sandboxed_fixture() -> (TempDir, AntigravityClient, AgentSessionSpec) {
         config: StoredAgentConfig::default(),
         confinement: confinement(&cwd),
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (directory, client, spec)
 }

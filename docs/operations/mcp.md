@@ -24,7 +24,8 @@ daemon 在现有监听地址提供 Streamable HTTP MCP：`http://127.0.0.1:7316/
 
 daemon 为 Codex、Claude、DSH（ACP 与原生 Host）、MiniMax Code、OpenCode、Pi、OMP 和 Antigravity 自动添加名为 `ait` 的 HTTP MCP 配置，使用本机实际
 监听端口和 MCP 专用 Bearer 令牌。客户端完成协议握手、发现工具并把工具提供给模型；
-调用自动携带 `X-Ait-Agent-Id`，模型无需填写调用者身份或令牌。专用令牌只被 MCP 路由接受，
+调用自动携带 `X-Ait-Agent-Id`，模型无需填写调用者身份或令牌。归属 Workspace 的 Agent 还能从进程环境
+`AIT_WORKSPACE_ID` 读到自己的 Workspace id，用于 `workspace_archive` 等需要显式 `workspaceId` 的工具。专用令牌只被 MCP 路由接受，
 不能用于 daemon 信息或 WebSocket 接口；外部客户端仍可使用原有 daemon 凭证。
 
 配置只进入原生会话的运行时设置，不写入 Ait 的 Agent 配置、持久化 handle 或对外快照。

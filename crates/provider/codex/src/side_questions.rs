@@ -446,6 +446,7 @@ fn launch(client: &CodexClient, spec: &SideRunnerSpec) -> Result<Transport, Agen
             cwd: &spec.session.cwd,
             goals: false,
             confinement: spec.session.confinement.as_ref(),
+            workspace_id: spec.session.workspace_id.as_deref(),
         },
         client.deadline,
         &client.environment,

@@ -97,6 +97,7 @@ async fn installed(question: bool) -> Installed {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     Installed {
         root,

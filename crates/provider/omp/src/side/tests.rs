@@ -33,6 +33,7 @@ impl Fixture {
                 },
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             },
             directory: root.path().join("aux"),
         };

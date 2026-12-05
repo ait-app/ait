@@ -120,6 +120,7 @@ fn command(
         .arg("acp")
         .envs(client.environment.entries())
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
     if spec.config.mode_id.as_deref() == Some("full-access") {
         command.arg("--dangerously-skip-permissions");
     }

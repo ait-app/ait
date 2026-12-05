@@ -69,6 +69,7 @@ impl Fixture {
                 cwd: root.path().to_str().unwrap(),
                 goals: false,
                 confinement: None,
+                workspace_id: None,
             },
             Duration::from_secs(3),
             &provider_core::ports::environment::AgentEnvironment::default(),

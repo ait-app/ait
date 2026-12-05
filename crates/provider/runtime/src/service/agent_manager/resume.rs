@@ -38,6 +38,7 @@ impl AgentManager {
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         validate_identity(&id, &spec)?;
         if let Some(workspace) = &record.workspace_id {
@@ -119,6 +120,7 @@ impl AgentManager {
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         validate_identity(agent_id, &spec)?;
         self.available_client(&record.provider)

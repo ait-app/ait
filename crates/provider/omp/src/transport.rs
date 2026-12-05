@@ -17,7 +17,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::framing::{Decoder, Frame, MAX_LINE};
 use super::{LABEL, OmpClient};
-use provider_core::ports::agent_session::AgentSessionError;
+use provider_core::ports::agent_session::{AgentSessionError, AgentSessionSpec};
 use provider_core::ports::diagnostics::{Category, Diagnostic};
 use provider_native::diagnostics::Diagnostics;
 use provider_native::process_group::{self, Signal};
@@ -300,6 +300,25 @@ async fn read_frames(
     }
 }
 
+/// Where a native Agent process runs: its owning Workspace and, when that Workspace is
+/// sandboxed, the OS write confinement of its process tree.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Placement<'a> {
+    /// OS write confinement for an Agent in a sandboxed Workspace.
+    pub(super) confinement: Option<&'a domain::workspace::sandbox::WriteConfinement>,
+    /// Workspace exported to the process as `AIT_WORKSPACE_ID`.
+    pub(super) workspace_id: Option<&'a str>,
+}
+
+impl<'a> Placement<'a> {
+    /// The placement that `spec` asks for.
+    pub(super) fn of(spec: &'a AgentSessionSpec) -> Self {
+        Self {
+            confinement: spec.confinement.as_ref(),
+            workspace_id: spec.workspace_id.as_deref(),
+        }
+    }
+}
 #[derive(Debug)]
 pub(super) struct Transport {
     pub(super) diagnostics: Diagnostics,
@@ -444,8 +463,8 @@ impl Transport {
         }
     }
 
-    /// Start the native RPC process in `cwd` with `args`, under `confinement` for an Agent
-    /// in a sandboxed Workspace, bounding its startup and requests by `timeouts`.
+    /// Start the native RPC process in `cwd` with `args` at `placement`, bounding its startup
+    /// and requests by `timeouts`.
     ///
     /// # Errors
     ///
@@ -454,13 +473,13 @@ impl Transport {
         client: &OmpClient,
         cwd: &str,
         args: &[String],
-        confinement: Option<&domain::workspace::sandbox::WriteConfinement>,
+        placement: Placement<'_>,
         timeouts: Timeouts,
     ) -> Result<Self, AgentSessionError> {
         let diagnostics = Diagnostics::new(LABEL);
         let mut command = provider_native::sandbox::command(
             &client.program,
-            confinement,
+            placement.confinement,
             super::sandbox::state(client),
             &|name| client.environment.variable(name),
         )?;
@@ -472,6 +491,7 @@ impl Transport {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        provider_native::workspace::export(&mut command, placement.workspace_id);
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command

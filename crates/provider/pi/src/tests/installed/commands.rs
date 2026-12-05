@@ -32,6 +32,7 @@ async fn installed_pi_catalog_names_invoke_native_resources_and_respect_trust() 
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     assert_native_command_contract(&client, &spec).await;
     let catalog = client.commands(&spec).await.unwrap();
@@ -98,7 +99,8 @@ async fn assert_native_command_contract(client: &PiClient, spec: &AgentSessionSp
     // Assert the native contract before projection: a peer change must fail this check even
     // if host mapping later starts filtering unsupported commands.
     let mut peer =
-        transport::Transport::spawn(client, &spec.cwd, &["--no-session".into()], None).unwrap();
+        transport::Transport::spawn(client, &spec.cwd, &["--no-session".into()], None, None)
+            .unwrap();
     let native_catalog = peer.request(json!({"type":"get_commands"})).await.unwrap();
     peer.close().await.unwrap();
     let projected = client.commands(spec).await.unwrap();

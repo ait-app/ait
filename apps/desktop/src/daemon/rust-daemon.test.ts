@@ -423,7 +423,12 @@ it("reads existing default homes in order and falls back to ~/.ait without movin
 async function retainedDaemonStub(
   home: string,
   record: { appVersion?: string },
-  answers: { agents?: unknown[]; terminals?: unknown[]; rejectAgents?: boolean },
+  answers: {
+    agents?: unknown[];
+    terminals?: unknown[];
+    rejectAgents?: boolean;
+    features?: string[];
+  },
 ) {
   const daemon = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"]);
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
@@ -439,7 +444,12 @@ async function retainedDaemonStub(
         socket.send(
           JSON.stringify({
             type: "server_info",
-            info: { server_id: "retained", version: "old", instance_id: "one", features: [] },
+            info: {
+              server_id: "retained",
+              version: "old",
+              instance_id: "one",
+              features: answers.features ?? [],
+            },
           }),
         );
         return;
@@ -565,6 +575,28 @@ describe("deferred upgrade of a daemon adopted across an app update", () => {
       expect(failing.daemon.exitCode).toBeNull();
     } finally {
       failing.close();
+    }
+  });
+
+  it("restarts an older daemon with busy terminals when its terminal host keeps them", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "ait-desktop-upgrade-"));
+    const stub = await retainedDaemonStub(
+      home,
+      { appVersion: "1.0.0" },
+      {
+        features: ["terminal-host-v1"],
+        terminals: [{ id: "t", activity: { state: "working" } }],
+      },
+    );
+    try {
+      const manager = adopt(home);
+      await manager.start();
+      await expect(manager.upgradeWhenIdle()).rejects.toThrow(/ENOENT|missing/);
+      const methods = stub.requests.map(({ method }) => method);
+      expect(methods).not.toContain("terminal.list.request");
+      expect(methods).toContain("server.shutdown.request");
+    } finally {
+      stub.close();
     }
   });
 

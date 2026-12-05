@@ -173,6 +173,8 @@ Agent 分两种，线路投影用 `management` 字段区分：
 - 每个 Agent 标识同一时刻只有一个交互式 writer；同一 Agent 的修改按顺序执行，
   不同 Agent 之间互不阻塞。
 - 环境变量形式的启动凭据只保存在内存中，不写入记录。
+- 有 `workspaceId` 的 Agent，每次启动原生进程都带 `AIT_WORKSPACE_ID`；该值从记录推导，不另行保存
+  （[Workspace 标识](workspace.md#agent-的-workspace-标识)）。
 
 ## 容易混淆的名称
 

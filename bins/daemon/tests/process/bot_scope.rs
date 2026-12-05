@@ -513,7 +513,8 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect_files(&path, files);
-        } else {
+        } else if path.is_file() {
+            // Sockets, such as the terminal host's, store nothing and cannot be read.
             files.push(path);
         }
     }

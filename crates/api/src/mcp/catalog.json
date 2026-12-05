@@ -477,7 +477,7 @@
       }
     ],
     "methods": ["workspace.title.set.request"],
-    "description": "Rename a workspace. X-Ait-Agent-Id supplies the current workspace when workspaceId is omitted.",
+    "description": "Rename a workspace. X-Ait-Agent-Id supplies the current workspace when workspaceId is omitted; an Agent also finds its own workspace in the AIT_WORKSPACE_ID environment variable.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -504,7 +504,7 @@
       }
     ],
     "methods": ["workspace.archive.request"],
-    "description": "Archive a workspace and retire its agents, scripts and terminals before removing an owned worktree.",
+    "description": "Archive a workspace and retire its agents, scripts and terminals before removing an owned worktree. An Agent finds its own workspace in the AIT_WORKSPACE_ID environment variable.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -138,6 +138,7 @@ async fn observed_resume_recovers_renamed_history_by_session_id() {
             config: StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
 
         let mut resumed = client
@@ -197,6 +198,7 @@ async fn observed_resume_without_saved_history_keeps_the_weaker_handle() {
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut saved = handle();
     saved.native_handle = Some(json!(file));

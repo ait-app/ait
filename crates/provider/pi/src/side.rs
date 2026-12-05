@@ -351,6 +351,7 @@ impl Runner {
             &self.session.cwd,
             &args,
             self.session.confinement.as_ref(),
+            self.session.workspace_id.as_deref(),
         )
         .map_err(|_| AgentSessionError::Unavailable)?;
         let marker = provider_native::auxiliary::path(&self.directory, request_id);

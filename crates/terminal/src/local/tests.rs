@@ -17,7 +17,7 @@ fn process_is_running(pid: nix::unistd::Pid) -> bool {
     !state.trim().is_empty() && !state.trim().starts_with('Z')
 }
 
-fn launch(root: &Path, script: &str) -> Launch {
+pub(crate) fn launch(root: &Path, script: &str) -> Launch {
     Launch {
         cwd: root.to_str().unwrap().to_owned(),
         command: Some("/bin/sh".to_owned()),
@@ -27,7 +27,7 @@ fn launch(root: &Path, script: &str) -> Launch {
     }
 }
 
-fn until(process: &dyn Process, predicate: impl Fn(&str) -> bool) -> String {
+pub(crate) fn until(process: &dyn Process, predicate: impl Fn(&str) -> bool) -> String {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let output = process.capture().unwrap().join("\n");

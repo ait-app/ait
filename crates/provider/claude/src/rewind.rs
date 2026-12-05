@@ -249,6 +249,7 @@ pub(super) fn fresh_history(
             config: StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         },
     );
     created.clone_into(&mut history.created_at);

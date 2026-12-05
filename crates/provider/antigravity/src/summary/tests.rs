@@ -23,6 +23,7 @@ fn fixture() -> (tempfile::TempDir, AntigravityClient, AgentSessionSpec) {
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (directory, client, spec)
 }
