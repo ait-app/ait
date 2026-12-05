@@ -42,6 +42,7 @@ fn text_turn_spec(cwd: &str) -> AgentSessionSpec {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     }
 }
 

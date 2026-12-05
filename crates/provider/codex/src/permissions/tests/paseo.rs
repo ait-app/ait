@@ -27,6 +27,7 @@ fn session() -> CodexSession {
         history: false,
         cwd: "/offline-fixture".to_owned(),
         confinement: None,
+        workspace_id: None,
         permissions: std::collections::BTreeMap::new(),
         stream: crate::streaming::Stream::default(),
         terminal: crate::terminal::Terminal::default(),

@@ -16,6 +16,7 @@ fn spec() -> SideRunnerSpec {
             },
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         },
         directory: "/tmp/aux".into(),
         environment: AgentEnvironment::default(),

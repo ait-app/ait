@@ -240,6 +240,17 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   5 分钟。其他平台只轮询，上限保持 30 秒。侧边栏 Git 读取使用 `--no-optional-locks`，自身不写仓库
   （[ADR-217](../decisions/workspace/adr-217-event-driven-workspace-runtime.md)）。
 
+## Agent 的 Workspace 标识
+
+- 归属某个 Workspace 的 Agent，其原生进程环境里有 `AIT_WORKSPACE_ID`，值为该 Workspace 的 id；
+  不归属任何 Workspace 时该变量被删除。Agent 用它调用 `workspace_rename`、`workspace_archive`
+  等作用于自身 Workspace 的 MCP 工具（[ADR-344](../decisions/workspace/adr-344-agent-workspace-id-environment.md)）。
+- 运行时在每次创建、恢复、BTW 侧会话与 rewind 启动前，由 `provider::service::agent_manager::confinement`
+  按记录的 `workspaceId` 写入 `AgentSessionSpec.workspace_id`，不随 Agent 持久化；adapter 在会话进程上
+  调用 `provider_native::workspace::export`，宿主的值优先于调用方的环境覆盖
+  （[ADR-344](../decisions/workspace/adr-344-agent-workspace-id-environment.md)）。
+- 该变量只用于定位，不是凭据：MCP 调用仍按 `X-Ait-Agent-Id` 与 MCP 令牌鉴别调用者。
+
 ## 沙箱
 
 - 隔离级别有两个，都不新增 Workspace kind：`worktree_writes` 只用于新建的 worktree，`read_only` 只用于

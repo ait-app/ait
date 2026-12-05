@@ -29,6 +29,7 @@ async fn scenario(peer: &StdioPeer) {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     let handle = session.persistence().unwrap();
@@ -141,6 +142,7 @@ async fn native_child_approval_reaches_acp() {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     session
@@ -213,6 +215,7 @@ async fn native_question_reaches_acp() {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     session
@@ -297,6 +300,7 @@ async fn native_harness_discovers_child_and_history() {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     assert!(
@@ -461,6 +465,7 @@ fn native_spec(cwd: &Path) -> (AntigravityClient, AgentSessionSpec) {
             },
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         },
     )
 }

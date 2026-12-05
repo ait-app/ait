@@ -26,6 +26,7 @@ async fn installed_mcode_creates_sessions_for_every_selectable_model() {
             },
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         let mut session = client.create_session(&spec).await.unwrap();
         let runtime = session.runtime_info().await.unwrap();
@@ -77,6 +78,7 @@ async fn installed_latest_mcode_tools_and_cancel() {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     session
@@ -212,6 +214,7 @@ async fn installed_latest_mcode_confirms_model_thinking_mode_and_permission_choi
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     let runtime = session.runtime_info().await.unwrap();
@@ -253,6 +256,7 @@ async fn installed_latest_mcode_asks_one_question_per_step_and_accepts_the_answe
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     session

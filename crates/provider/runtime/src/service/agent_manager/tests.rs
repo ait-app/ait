@@ -32,6 +32,7 @@ mod stopped;
 mod suggestions;
 mod titles;
 mod usage;
+mod workspace_identity;
 
 #[test]
 fn provider_rejections_remain_distinct_from_provider_failures() {
@@ -599,6 +600,7 @@ fn spec() -> AgentSessionSpec {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     }
 }
 

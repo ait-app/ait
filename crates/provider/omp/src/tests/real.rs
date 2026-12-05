@@ -201,6 +201,7 @@ fn real_fixture() -> (tempfile::TempDir, OmpClient, AgentSessionSpec) {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (root, client, spec)
 }

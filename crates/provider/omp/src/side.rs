@@ -339,7 +339,7 @@ fn launch(
         client,
         &spec.session.cwd,
         &args,
-        spec.session.confinement.as_ref(),
+        super::transport::Placement::of(&spec.session),
         config::timeouts(&spec.session.config, client.timeouts),
     )?;
     Ok((transport, directory))

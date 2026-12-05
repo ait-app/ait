@@ -14,7 +14,7 @@ use super::{
     prompt::Payload,
     roles,
     stream::{self, Stream},
-    transport::{Timeouts, Transport},
+    transport::{Placement, Timeouts, Transport},
     usage,
 };
 use provider_core::ports::agent_session::{
@@ -119,6 +119,8 @@ pub(super) struct Session {
     config: StoredAgentConfig,
     // Restarts relaunch under the same sandbox as the first launch.
     confinement: Option<WriteConfinement>,
+    // Restarts keep exporting the Workspace of the first launch.
+    workspace_id: Option<String>,
     stream: Stream,
     dialogs: Dialogs,
     active: Option<String>,
@@ -168,13 +170,14 @@ pub(super) async fn probe(
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     })?;
     let launch = config::Launch {
         ephemeral: true,
         ..config::Launch::default()
     };
     let args = config::launch_arguments(&StoredAgentConfig::default(), &launch);
-    let mut transport = Transport::spawn(client, cwd, &args, None, timeouts)?;
+    let mut transport = Transport::spawn(client, cwd, &args, Placement::default(), timeouts)?;
     if let Err(error) = transport.initialize().await {
         let _ = transport.close().await;
         return Err(error);
@@ -189,7 +192,7 @@ async fn connect(
     cwd: &str,
     config: &StoredAgentConfig,
     launch: &config::Launch<'_>,
-    confinement: Option<&WriteConfinement>,
+    placement: Placement<'_>,
 ) -> Result<(Transport, Value), AgentSessionError> {
     let mut args = config::launch_arguments(config, launch);
     let mut extensions = vec![persistence::extension()?];
@@ -203,7 +206,7 @@ async fn connect(
         ]);
     }
     let timeouts = config::timeouts(config, client.timeouts);
-    let mut transport = Transport::spawn(client, cwd, &args, confinement, timeouts)?;
+    let mut transport = Transport::spawn(client, cwd, &args, placement, timeouts)?;
     transport.retain_extensions(extensions);
     match prepare(&mut transport, launch).await {
         Ok(state) => Ok((transport, state)),
@@ -322,7 +325,7 @@ async fn connect_session(
         &spec.cwd,
         &spec.config,
         &launch,
-        spec.confinement.as_ref(),
+        Placement::of(spec),
     )
     .await?;
     Ok((transport, state, overlay))
@@ -403,6 +406,7 @@ async fn open_scoped(
         state,
         config: spec.config.clone(),
         confinement: spec.confinement.clone(),
+        workspace_id: spec.workspace_id.clone(),
         stream,
         dialogs: Dialogs::default(),
         active: None,
@@ -528,7 +532,10 @@ impl Session {
             &self.cwd,
             config,
             &launch,
-            self.confinement.as_ref(),
+            Placement {
+                confinement: self.confinement.as_ref(),
+                workspace_id: self.workspace_id.as_deref(),
+            },
         )
         .await?;
         if persisted && state["sessionId"] != self.state["sessionId"] {
@@ -577,6 +584,7 @@ impl Session {
                     config: config.clone(),
                     confinement: self.confinement.clone(),
                     prompt_suggestions: false,
+                    workspace_id: self.workspace_id.clone(),
                 },
                 config::text(&state, "sessionId")?,
                 config::text(&state, "sessionFile")?,

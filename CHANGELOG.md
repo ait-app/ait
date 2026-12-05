@@ -8,6 +8,11 @@
   a tool still fail the run, as before. Affects every provider that asks questions, including
   MiniMax Code's `ask_user`. The Host daemon must be upgraded.
 
+- An agent in a workspace can now find that workspace: every provider's agent process gets the
+  workspace id in the `AIT_WORKSPACE_ID` environment variable, so the agent can rename or archive
+  its own workspace through Ait's MCP tools. Agents outside a workspace do not get the variable.
+  The Host daemon must be upgraded; running agents get it the next time they start.
+
 ## 0.3.6 - 2026-12-05
 
 - New workspaces can be **Read-only**: the workspace uses the existing directory, and on macOS and

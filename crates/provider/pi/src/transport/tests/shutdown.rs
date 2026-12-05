@@ -15,7 +15,7 @@ async fn fixture(ignore_term: bool) -> (tempfile::TempDir, Transport, u32) {
     }
     let client = PiClient::new(program);
     let mut transport =
-        Transport::spawn(&client, directory.path().to_str().unwrap(), &[], None).unwrap();
+        Transport::spawn(&client, directory.path().to_str().unwrap(), &[], None, None).unwrap();
     let ready = tokio::time::timeout(Duration::from_secs(5), transport.receive())
         .await
         .unwrap()

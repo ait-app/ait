@@ -146,6 +146,7 @@ async fn installed_child_fixture() -> Fixture {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     Fixture {
         _root: root,

@@ -25,6 +25,7 @@ async fn confined_fixture(ignore_term: bool) -> (tempfile::TempDir, Transport, u
         directory.path().to_str().unwrap(),
         &[],
         confinement.as_ref(),
+        None,
     )
     .unwrap();
     tokio::time::timeout(Duration::from_secs(5), transport.receive())

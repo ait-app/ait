@@ -702,6 +702,7 @@ impl ExecutionState {
                     config: request.config.stored,
                     confinement: None,
                     prompt_suggestions: false,
+                    workspace_id: None,
                 },
                 AgentRegistration {
                     workspace_id: Some(workspace_id.clone()),

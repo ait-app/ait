@@ -51,7 +51,8 @@ pub(crate) async fn open(
     validate_identity(spec, handle)?;
     let account = super::quota::credentials::Context::capture(client, &spec.cwd).await;
     let overlay = super::mcp::Overlay::write(&spec.config)?;
-    let mut runtime = Runtime::open_with(client, &spec.cwd, overlay).await?;
+    let mut runtime =
+        Runtime::open_with(client, &spec.cwd, spec.workspace_id.as_deref(), overlay).await?;
     let catalog = runtime.api.call("session/modelCatalog", json!({})).await?;
     let presets = runtime.api.call("agentPresets/list", json!({})).await?;
     let mut request = json!({"cwd":spec.cwd});

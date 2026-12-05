@@ -485,6 +485,8 @@ pub(super) struct Launch<'a> {
     pub(super) goals: bool,
     /// OS write confinement for an Agent in a sandboxed Workspace.
     pub(super) confinement: Option<&'a domain::workspace::sandbox::WriteConfinement>,
+    /// Workspace that owns the Agent, exported as `AIT_WORKSPACE_ID`.
+    pub(super) workspace_id: Option<&'a str>,
 }
 
 fn process(
@@ -499,6 +501,7 @@ fn process(
         &|name| environment.variable(name),
     )?;
     command.envs(environment.entries());
+    provider_native::workspace::export(&mut command, launch.workspace_id);
     if launch.goals {
         command.args(["--enable", "goals"]);
     }
