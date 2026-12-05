@@ -305,11 +305,18 @@ export const schedules = {
       upcoming: "Ближайшие запуски",
       local: "{{time}} по местному",
       none: "Запусков не будет в ближайшие 8 лет. Проверьте день и месяц.",
+      next: "Следующий запуск {{time}} · {{relative}}",
+      intervalHint:
+        "Считается реально прошедшее время: первый запуск во время начала, затем раз в интервал.",
     },
     weeklyOn: "Каждую неделю: {{days}}",
     monthlyOn: "Ежемесячно {{day}}-го числа",
     everyHoursAt: "Каждые {{hours}} ч в :{{minute}}",
     daySeparator: ", ",
+    atTime: "{{day}} в {{time}}",
+    timezoneDevice: "Это устройство",
+    timezoneSearch: "Поиск часового пояса",
+    expressionFields: "минута · час · день · месяц · день недели",
     presets: {
       "every-minute": "Каждую минуту",
       "every-hour": "Каждый час",

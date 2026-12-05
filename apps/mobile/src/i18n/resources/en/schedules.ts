@@ -230,11 +230,18 @@ export const schedules = {
       upcoming: "Next runs",
       local: "{{time}} local",
       none: "This won't run in the next 8 years. Check the day and month fields.",
+      next: "Next run {{time}} · {{relative}}",
+      intervalHint:
+        "Counts real elapsed time: the first run is at the first trigger time, then once every interval.",
     },
     weeklyOn: "Every {{days}}",
     monthlyOn: "Monthly on day {{day}}",
     everyHoursAt: "Every {{hours}} hours at :{{minute}}",
     daySeparator: ", ",
+    atTime: "{{day}} at {{time}}",
+    timezoneDevice: "This device",
+    timezoneSearch: "Search time zones",
+    expressionFields: "minute · hour · day · month · weekday",
     presets: {
       "every-minute": "Every minute",
       "every-hour": "Every hour",

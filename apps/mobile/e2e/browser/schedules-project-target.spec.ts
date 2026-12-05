@@ -228,7 +228,6 @@ test.describe("Workspace scheduled tasks", () => {
     await page.getByTestId("schedule-name-input").fill("New agent review");
     await showEditorSection(page, "content");
     await page.getByTestId("schedule-prompt-input").fill("Say hello from a new scheduled agent.");
-    await page.getByTestId("schedule-cadence-kind-trigger").click();
     await expect(page.getByTestId("schedule-cadence-kind-once")).toHaveCount(0);
     await page.getByTestId("schedule-cadence-kind-every").click();
     await showEditorSection(page, "execution");

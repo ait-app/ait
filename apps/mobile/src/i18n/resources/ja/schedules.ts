@@ -299,11 +299,18 @@ export const schedules = {
       upcoming: "次回以降の実行",
       local: "ローカル {{time}}",
       none: "今後 8 年間は実行されません。日付と月を確認してください。",
+      next: "次回 {{time}} · {{relative}}",
+      intervalHint:
+        "実経過時間で数えます。初回トリガー時刻に実行し、その後は間隔ごとに実行します。",
     },
     weeklyOn: "毎週{{days}}",
     monthlyOn: "毎月 {{day}} 日",
     everyHoursAt: "{{hours}} 時間ごと（{{minute}} 分）",
     daySeparator: "、",
+    atTime: "{{day}} {{time}}",
+    timezoneDevice: "このデバイス",
+    timezoneSearch: "タイムゾーンを検索",
+    expressionFields: "分 · 時 · 日 · 月 · 曜日",
     presets: {
       "every-minute": "毎分",
       "every-hour": "毎時",

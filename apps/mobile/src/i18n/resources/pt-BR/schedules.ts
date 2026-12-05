@@ -305,11 +305,18 @@ export const schedules = {
       upcoming: "Próximas execuções",
       local: "{{time}} local",
       none: "Não será executado nos próximos 8 anos. Verifique o dia e o mês.",
+      next: "Próxima execução {{time}} · {{relative}}",
+      intervalHint:
+        "Conta o tempo real decorrido: a primeira execução é no horário inicial e depois uma vez a cada intervalo.",
     },
     weeklyOn: "Toda {{days}}",
     monthlyOn: "Todo dia {{day}} do mês",
     everyHoursAt: "A cada {{hours}} horas no minuto {{minute}}",
     daySeparator: ", ",
+    atTime: "{{day}} às {{time}}",
+    timezoneDevice: "Este dispositivo",
+    timezoneSearch: "Buscar fusos horários",
+    expressionFields: "minuto · hora · dia · mês · dia da semana",
     presets: {
       "every-minute": "A cada minuto",
       "every-hour": "A cada hora",

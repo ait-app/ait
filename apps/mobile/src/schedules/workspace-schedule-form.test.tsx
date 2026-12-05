@@ -635,7 +635,8 @@ describe("workspace schedule form", () => {
     expect((getField("Schedule name") as HTMLInputElement).value).toBe("PR risk review");
     expect((getField("Max runs") as HTMLInputElement).value).toBe("");
     expect((getField("Cron expression") as HTMLInputElement).value).toBe("0 10 * * 1-5");
-    const timezone = (getField("IANA timezone") as HTMLInputElement).value;
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(screen.getByTestId("cadence-timezone").textContent).toContain(timezone);
     fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     await waitFor(() => expect(createSchedule).toHaveBeenCalledOnce());
     expect(createSchedule).toHaveBeenCalledWith(

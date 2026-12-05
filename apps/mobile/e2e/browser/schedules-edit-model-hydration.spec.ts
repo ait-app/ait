@@ -118,10 +118,14 @@ test.describe("Schedules", () => {
     await expectSettled(modeTrigger);
     await expect(page.getByTestId("cadence-mode")).toHaveCount(0);
     await expect(page.getByTestId("cadence-interval-value")).toHaveCount(0);
-    await expect(page.getByTestId("schedule-cadence-preset-trigger")).toContainText("Daily");
+    await expect(page.getByTestId("schedule-cadence-preset-daily")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await expect(page.getByTestId("cadence-timezone")).not.toBeEmpty();
-    await expect(page.getByTestId("schedule-cadence-kind-trigger")).toContainText(
-      "Calendar / Cron",
+    await expect(page.getByTestId("schedule-cadence-kind-cron")).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
   });
 
@@ -172,7 +176,10 @@ test.describe("Schedules", () => {
     });
     await expectSettled(modeTrigger);
     await expect(page.getByTestId("cadence-mode")).toHaveCount(0);
-    await expect(page.getByTestId("schedule-cadence-preset-trigger")).toContainText("Daily");
+    await expect(page.getByTestId("schedule-cadence-preset-daily")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   test("create opens pristine after closing an edit form", async ({ page }) => {
