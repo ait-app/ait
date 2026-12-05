@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { Brain, Plus } from "lucide-react-native";
+import { Bot, Brain, Plus, ShieldCheck } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { AgentFeature, AgentProvider } from "@ait/protocol/agent-types";
 import type { ScheduleSummary } from "@ait/protocol/schedule/types";
@@ -31,9 +31,9 @@ import { Field, FormTextInput } from "@/components/ui/form-field";
 import { getProviderIcon } from "@/components/provider-icons";
 import { CadenceEditor } from "@/components/schedules/cadence-editor";
 import { ScheduleTemplatePicker } from "@/components/schedules/schedule-template-picker";
+import { PromptToolbarPill, SchedulePromptBox } from "@/components/schedules/schedule-prompt-box";
 import {
   SelectField,
-  SelectFieldTrigger,
   type SelectFieldOption,
   type SelectFieldRenderOptionInput,
 } from "@/components/ui/select-field";
@@ -712,16 +712,14 @@ function ScheduleFormContent({
   // Text inputs only read their initial value, so remount the fields to show template values.
   const [templateRevision, setTemplateRevision] = useState(0);
   const [browsingTemplates, setBrowsingTemplates] = useState(mode === "create");
-  const [section, setSection] = useState<"content" | "execution">("content");
   const formScrollRef = useRef<ScrollView>(null);
   useEffect(() => {
     formScrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [browsingTemplates, section]);
+  }, [browsingTemplates]);
   const handleApplyTemplate = useCallback(
     (template: ScheduleTemplate, params: ScheduleTemplateParams) => {
       model.applyTemplate(buildScheduleTemplateDraft({ template, params, timezone, t }));
       setTemplateRevision((revision) => revision + 1);
-      setSection("content");
     },
     [model, t, timezone],
   );
@@ -766,7 +764,6 @@ function ScheduleFormContent({
       expiresAtError={expiresAtError}
       mutationServerId={mutationServerId}
       showWorkspace={!renderPlacementFields}
-      section={section}
     />
   );
   const templatePicker =
@@ -785,31 +782,6 @@ function ScheduleFormContent({
   const editor = (
     <View style={[styles.formPanel, browsingTemplates && styles.hiddenPanel]}>
       {renderPlacementFields?.(isSubmitting)}
-      <View style={styles.sectionTabs}>
-        {(["content", "execution"] as const).map((item) => {
-          const hasError =
-            item === "content"
-              ? Boolean(cadenceError)
-              : Boolean(startAtError || expiresAtError || !isValidMaxRuns(state.maxRuns));
-          return (
-            <Pressable
-              key={item}
-              accessibilityRole="button"
-              accessibilityState={{ selected: section === item }}
-              onPress={() => setSection(item)}
-              style={[styles.sectionTab, section === item && styles.sectionTabActive]}
-              testID={`schedule-section-${item}`}
-            >
-              <Text
-                style={[styles.sectionTabText, section === item && styles.sectionTabTextActive]}
-              >
-                {t(`schedules.templates.${item}`)}
-              </Text>
-              {hasError ? <View style={styles.sectionErrorDot} /> : null}
-            </Pressable>
-          );
-        })}
-      </View>
       {fields}
     </View>
   );
@@ -846,7 +818,6 @@ interface ScheduleFormFieldsProps {
   expiresAtError: string | null;
   mutationServerId: string;
   showWorkspace: boolean;
-  section: "content" | "execution";
 }
 
 function ScheduleFormFields({
@@ -859,7 +830,6 @@ function ScheduleFormFields({
   expiresAtError,
   mutationServerId,
   showWorkspace,
-  section,
 }: ScheduleFormFieldsProps): ReactElement {
   const { t } = useTranslation();
   const agentOptions = useMemo<SelectFieldOption<string>[]>(
@@ -902,10 +872,7 @@ function ScheduleFormFields({
           </View>
         </Field>
       ) : null}
-      <View
-        style={[styles.formPanel, section !== "content" && styles.hiddenPanel]}
-        testID="schedule-content-panel"
-      >
+      <View style={styles.formPanel} testID="schedule-content-panel">
         <Field label={t("schedules.form.name")}>
           <FormTextInput
             size={controlSize}
@@ -919,18 +886,58 @@ function ScheduleFormFields({
           />
         </Field>
 
-        <Field label={t("schedules.form.prompt")}>
-          <FormTextInput
-            size={controlSize}
+        <Field label={t("schedules.form.prompt")} hint={t("schedules.form.executionAgentHint")}>
+          <SchedulePromptBox
             testID="schedule-prompt-input"
             accessibilityLabel={t("schedules.form.prompt")}
             initialValue={state.prompt}
             onChangeText={model.setPrompt}
             placeholder={t("schedules.form.promptPlaceholder")}
-            style={styles.multilineInput}
-            multiline
-            numberOfLines={6}
-            textAlignVertical="top"
+            toolbar={
+              <>
+                <SelectField
+                  label={t("schedules.form.executionAgent")}
+                  value={selectedAgent || null}
+                  selectedDisplay={
+                    agentOptions.find((option) => option.value === selectedAgent) ?? null
+                  }
+                  options={agentOptions}
+                  onChange={handleSelectAgent}
+                  searchable
+                  searchPlaceholder={t("schedules.form.searchAgents")}
+                  placeholder={t("schedules.form.executionAgent")}
+                  emptyText={t("schedules.form.noMatchingAgents")}
+                  renderOption={renderExecutionAgentOption}
+                  triggerTestID="schedule-execution-agent-trigger"
+                  field={false}
+                  renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
+                    <PromptToolbarPill
+                      label={display?.label ?? placeholder}
+                      leading={
+                        state.targetKind === "new-agent" ? (
+                          <Plus size={16} color={styles.providerIcon.color} />
+                        ) : (
+                          <Bot size={16} color={styles.providerIcon.color} />
+                        )
+                      }
+                      hovered={hovered}
+                      active={active}
+                      disabled={disabled}
+                    />
+                  )}
+                />
+                {state.targetKind === "new-agent" ? (
+                  <ScheduleNewAgentFields
+                    part="toolbar"
+                    model={model}
+                    state={state}
+                    providerSnapshot={providerSnapshot}
+                    controlSize={controlSize}
+                    mutationServerId={mutationServerId}
+                  />
+                ) : null}
+              </>
+            }
           />
         </Field>
 
@@ -941,27 +948,51 @@ function ScheduleFormFields({
           size={controlSize}
         />
       </View>
-      <View
-        style={[styles.formPanel, section !== "execution" && styles.hiddenPanel]}
-        testID="schedule-execution-panel"
-      >
-        <SelectField
-          label={t("schedules.form.executionAgent")}
-          value={selectedAgent || null}
-          selectedDisplay={agentOptions.find((option) => option.value === selectedAgent) ?? null}
-          options={agentOptions}
-          onChange={handleSelectAgent}
-          searchable
-          searchPlaceholder={t("schedules.form.searchAgents")}
-          size={controlSize}
-          placeholder={t("schedules.form.executionAgent")}
-          emptyText={t("schedules.form.noMatchingAgents")}
-          hint={t("schedules.form.executionAgentHint")}
-          renderOption={renderExecutionAgentOption}
-          triggerTestID="schedule-execution-agent-trigger"
-        />
+
+      <View style={styles.section} testID="schedule-execution-panel">
+        <Text style={styles.sectionTitle}>{t("schedules.templates.execution")}</Text>
+        <View style={styles.fieldRow}>
+          <View style={styles.fieldCell}>
+            <Field
+              label={t("schedules.form.startAt")}
+              error={startAtError ?? undefined}
+              hint={t("schedules.cadence.localTime", { timezone: getDeviceTimeZone() })}
+            >
+              <FormTextInput
+                size={controlSize}
+                initialValue={state.startAt}
+                onChangeText={model.setStartAt}
+                placeholder={t("schedules.form.startAtPlaceholder")}
+                testID="schedule-start-at-input"
+                accessibilityLabel={t("schedules.form.startAt")}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </Field>
+          </View>
+          <View style={styles.fieldCell}>
+            <Field
+              label={t("schedules.form.expiresAt")}
+              error={expiresAtError ?? undefined}
+              hint={t("schedules.cadence.localTime", { timezone: getDeviceTimeZone() })}
+            >
+              <FormTextInput
+                size={controlSize}
+                initialValue={state.expiresAt}
+                onChangeText={model.setExpiresAt}
+                placeholder="YYYY-MM-DD HH:mm"
+                testID="schedule-expires-at-input"
+                accessibilityLabel={t("schedules.form.expiresAt")}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </Field>
+          </View>
+        </View>
+        <MaxRunsField model={model} value={state.maxRuns} size={controlSize} />
         {state.targetKind === "new-agent" ? (
           <ScheduleNewAgentFields
+            part="options"
             model={model}
             state={state}
             providerSnapshot={providerSnapshot}
@@ -969,57 +1000,74 @@ function ScheduleFormFields({
             mutationServerId={mutationServerId}
           />
         ) : null}
+      </View>
+      {state.submitError ? <Text style={styles.submitError}>{state.submitError}</Text> : null}
+    </View>
+  );
+}
 
-        <Field
-          label={t("schedules.form.startAt")}
-          error={startAtError ?? undefined}
-          hint={t("schedules.cadence.localTime", { timezone: getDeviceTimeZone() })}
-        >
+const MAX_RUN_SHORTCUTS = [
+  { key: "once", value: "1" },
+  { key: "unlimited", value: "" },
+] as const;
+
+/** How many times the schedule may run, with the two common answers one tap away. */
+function MaxRunsField({
+  model,
+  value,
+  size,
+}: {
+  model: ScheduleFormModel;
+  value: string;
+  size: FieldControlSize;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [resetKey, setResetKey] = useState(0);
+  const trimmed = value.trim();
+  return (
+    <Field
+      label={t("schedules.form.maxRuns")}
+      hint={t("schedules.form.maxRunsHint")}
+      error={!isValidMaxRuns(value) ? t("schedules.form.invalidMaxRuns") : undefined}
+    >
+      <View style={styles.maxRunsRow}>
+        {MAX_RUN_SHORTCUTS.map((shortcut) => {
+          const selected = trimmed === shortcut.value;
+          return (
+            <Pressable
+              key={shortcut.key}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              aria-selected={selected}
+              testID={`schedule-max-runs-${shortcut.key}`}
+              onPress={() => {
+                model.setMaxRuns(shortcut.value);
+                setResetKey((key) => key + 1);
+              }}
+              style={[styles.maxRunsChip, selected && styles.maxRunsChipSelected]}
+            >
+              <Text style={[styles.maxRunsChipText, selected && styles.maxRunsChipTextSelected]}>
+                {shortcut.key === "once"
+                  ? t("schedules.form.runOnce")
+                  : t("schedules.form.unlimited")}
+              </Text>
+            </Pressable>
+          );
+        })}
+        <View style={styles.maxRunsInput}>
           <FormTextInput
-            size={controlSize}
-            initialValue={state.startAt}
-            onChangeText={model.setStartAt}
-            placeholder={t("schedules.form.startAtPlaceholder")}
-            testID="schedule-start-at-input"
-            accessibilityLabel={t("schedules.form.startAt")}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-        </Field>
-        <Field
-          label={t("schedules.form.expiresAt")}
-          error={expiresAtError ?? undefined}
-          hint={t("schedules.cadence.localTime", { timezone: getDeviceTimeZone() })}
-        >
-          <FormTextInput
-            size={controlSize}
-            initialValue={state.expiresAt}
-            onChangeText={model.setExpiresAt}
-            placeholder="YYYY-MM-DD HH:mm"
-            testID="schedule-expires-at-input"
-            accessibilityLabel={t("schedules.form.expiresAt")}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-        </Field>
-        <Field
-          label={t("schedules.form.maxRuns")}
-          hint={t("schedules.form.maxRunsHint")}
-          error={!isValidMaxRuns(state.maxRuns) ? t("schedules.form.invalidMaxRuns") : undefined}
-        >
-          <FormTextInput
-            size={controlSize}
+            size={size}
             testID="schedule-max-runs-input"
             accessibilityLabel={t("schedules.form.maxRuns")}
-            initialValue={state.maxRuns}
+            initialValue={value}
+            resetKey={`schedule-max-runs-${resetKey}`}
             onChangeText={model.setMaxRuns}
             placeholder={t("schedules.form.unlimited")}
             keyboardType="number-pad"
           />
-        </Field>
+        </View>
       </View>
-      {state.submitError ? <Text style={styles.submitError}>{state.submitError}</Text> : null}
-    </View>
+    </Field>
   );
 }
 
@@ -1045,6 +1093,8 @@ function renderExecutionAgentOption({
 }
 
 interface ScheduleNewAgentFieldsProps {
+  /** `toolbar`: model, thinking and mode in the prompt box; `options`: the rest. */
+  part: "toolbar" | "options";
   model: ScheduleFormModel;
   state: ScheduleFormState;
   providerSnapshot: ReturnType<typeof useScheduleFormProviderSnapshot>;
@@ -1053,6 +1103,7 @@ interface ScheduleNewAgentFieldsProps {
 }
 
 function ScheduleNewAgentFields({
+  part,
   model,
   state,
   providerSnapshot,
@@ -1142,25 +1193,23 @@ function ScheduleNewAgentFields({
     }): ReactNode => {
       const displayLabel = state.selectedModelDisplay?.label ?? selectedModelLabel;
       return (
-        <SelectFieldTrigger
+        <PromptToolbarPill
           label={displayLabel}
-          isPlaceholder={!state.selectedModel}
-          placeholder={displayLabel}
           leading={modelTriggerLeading}
           disabled={disabled}
-          active={hovered || pressed || isOpen}
-          size={controlSize}
+          hovered={hovered}
+          active={pressed || isOpen}
           testID="schedule-model-trigger"
         />
       );
     },
-    [controlSize, modelTriggerLeading, state.selectedModel, state.selectedModelDisplay],
+    [modelTriggerLeading, state.selectedModelDisplay],
   );
 
-  return (
-    <>
-      {state.disclosure.showModelField ? (
-        <Field label={t("schedules.form.model")}>
+  if (part === "toolbar") {
+    return (
+      <>
+        {state.disclosure.showModelField ? (
           <CombinedModelSelector
             providers={state.modelSelectorProviders}
             selectedProvider={state.selectedProvider ?? ""}
@@ -1168,73 +1217,93 @@ function ScheduleNewAgentFields({
             onSelect={handleSelectModel}
             isLoading={providerSnapshot.isLoading || providerSnapshot.isFetching}
             renderTrigger={renderModelTrigger}
-            triggerFill
             serverId={mutationServerId}
             disabled={!state.selectedServerId}
             onOpen={handleModelOpen}
             onRetryProvider={handleRetryProvider}
             isRetryingProvider={providerSnapshot.isRefreshing}
           />
-        </Field>
-      ) : null}
+        ) : null}
 
-      {state.disclosure.showThinkingField ? (
-        <SelectField
-          label={t("schedules.form.thinking")}
-          value={state.selectedThinkingOptionId || null}
-          selectedDisplay={
-            state.selectedThinkingOptionId
-              ? {
-                  label: scheduleThinkingLabel(
-                    state.availableThinkingOptions.find(
-                      (option) => option.id === state.selectedThinkingOptionId,
-                    ) ?? { id: state.selectedThinkingOptionId },
-                    t,
-                  ),
-                }
-              : null
-          }
-          options={thinkingOptions}
-          onChange={handleSelectThinking}
-          placeholder={t("schedules.form.selectThinking")}
-          emptyText={t("schedules.form.noThinking")}
-          searchable={thinkingOptions.length > 6}
-          title={t("schedules.form.selectThinking")}
-          size={controlSize}
-          triggerTestID="schedule-thinking-trigger"
-          renderOption={renderThinkingOption}
-        />
-      ) : null}
+        {state.disclosure.showThinkingField ? (
+          <SelectField
+            label={t("schedules.form.thinking")}
+            value={state.selectedThinkingOptionId || null}
+            selectedDisplay={
+              state.selectedThinkingOptionId
+                ? {
+                    label: scheduleThinkingLabel(
+                      state.availableThinkingOptions.find(
+                        (option) => option.id === state.selectedThinkingOptionId,
+                      ) ?? { id: state.selectedThinkingOptionId },
+                      t,
+                    ),
+                  }
+                : null
+            }
+            options={thinkingOptions}
+            onChange={handleSelectThinking}
+            placeholder={t("schedules.form.selectThinking")}
+            emptyText={t("schedules.form.noThinking")}
+            searchable={thinkingOptions.length > 6}
+            title={t("schedules.form.selectThinking")}
+            triggerTestID="schedule-thinking-trigger"
+            renderOption={renderThinkingOption}
+            field={false}
+            renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
+              <PromptToolbarPill
+                label={display?.label ?? placeholder}
+                leading={<Brain size={16} color={styles.providerIcon.color} />}
+                hovered={hovered}
+                active={active}
+                disabled={disabled}
+              />
+            )}
+          />
+        ) : null}
 
-      {state.disclosure.showModeField ? (
-        <SelectField
-          label={t("schedules.form.mode")}
-          value={state.selectedMode || null}
-          selectedDisplay={
-            state.selectedMode
-              ? {
-                  label: scheduleModeLabel(
-                    state.modeOptions.find((option) => option.id === state.selectedMode) ?? {
-                      id: state.selectedMode,
-                    },
-                    t,
-                  ),
-                }
-              : { label: t("schedules.form.defaultMode") }
-          }
-          options={modeOptions}
-          onChange={handleSelectMode}
-          placeholder={t("schedules.form.defaultMode")}
-          emptyText={t("schedules.form.noModes")}
-          disabled={modeOptions.length === 0}
-          hint={modeOptions.length === 0 ? t("schedules.form.noModelModes") : undefined}
-          searchable={modeOptions.length > 6}
-          title={t("schedules.form.selectMode")}
-          size={controlSize}
-          triggerTestID="schedule-mode-trigger"
-        />
-      ) : null}
+        {state.disclosure.showModeField ? (
+          <SelectField
+            label={t("schedules.form.mode")}
+            value={state.selectedMode || null}
+            selectedDisplay={
+              state.selectedMode
+                ? {
+                    label: scheduleModeLabel(
+                      state.modeOptions.find((option) => option.id === state.selectedMode) ?? {
+                        id: state.selectedMode,
+                      },
+                      t,
+                    ),
+                  }
+                : { label: t("schedules.form.defaultMode") }
+            }
+            options={modeOptions}
+            onChange={handleSelectMode}
+            placeholder={t("schedules.form.defaultMode")}
+            emptyText={t("schedules.form.noModes")}
+            disabled={modeOptions.length === 0}
+            searchable={modeOptions.length > 6}
+            title={t("schedules.form.selectMode")}
+            triggerTestID="schedule-mode-trigger"
+            field={false}
+            renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
+              <PromptToolbarPill
+                label={display?.label ?? placeholder}
+                leading={<ShieldCheck size={16} color={styles.providerIcon.color} />}
+                hovered={hovered}
+                active={active}
+                disabled={disabled}
+              />
+            )}
+          />
+        ) : null}
+      </>
+    );
+  }
 
+  return (
+    <>
       {state.disclosure.showFeaturesField
         ? state.features.map((feature) => (
             <ScheduleFeatureField
@@ -1433,32 +1502,59 @@ const styles = StyleSheet.create((theme) => {
       flexDirection: "row",
       alignItems: "center",
     },
-    sectionTabs: {
-      flexDirection: "row",
-      padding: theme.spacing[1],
-      gap: theme.spacing[1],
-      backgroundColor: theme.colors.surface2,
-      borderRadius: theme.borderRadius.lg,
-    },
-    sectionTab: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: theme.spacing[2],
-      minHeight: 34,
-      borderRadius: theme.borderRadius.md,
-    },
-    sectionTabActive: { backgroundColor: theme.colors.surface1 },
-    sectionTabText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-    sectionTabTextActive: { color: theme.colors.foreground, fontWeight: theme.fontWeight.medium },
-    sectionErrorDot: {
-      width: 5,
-      height: 5,
-      borderRadius: theme.borderRadius.full,
-      backgroundColor: theme.colors.destructive,
-    },
     formPanel: { gap: theme.spacing[4] },
+    section: {
+      gap: theme.spacing[4],
+      paddingTop: theme.spacing[4],
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.border,
+    },
+    sectionTitle: {
+      fontSize: theme.fontSize.base,
+      fontWeight: theme.fontWeight.semibold,
+      color: theme.colors.foreground,
+    },
+    fieldRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: theme.spacing[3],
+    },
+    fieldCell: {
+      flexGrow: 1,
+      flexBasis: 220,
+      minWidth: 180,
+    },
+    maxRunsRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: theme.spacing[2],
+    },
+    maxRunsChip: {
+      paddingHorizontal: theme.spacing[3],
+      paddingVertical: theme.spacing[1.5],
+      borderRadius: theme.borderRadius.full,
+      borderWidth: theme.borderWidth[1],
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors.surface2,
+    },
+    maxRunsChipSelected: {
+      borderColor: theme.colors.accent,
+      backgroundColor: theme.colors.accent,
+    },
+    maxRunsChipText: {
+      fontSize: theme.fontSize.sm,
+      color: theme.colors.foreground,
+    },
+    maxRunsChipTextSelected: {
+      color: theme.colors.accentForeground,
+      fontWeight: theme.fontWeight.medium,
+    },
+    maxRunsInput: {
+      flexGrow: 1,
+      flexBasis: 120,
+      minWidth: 100,
+    },
     hiddenPanel: { display: "none" },
     workspaceField: {
       gap: theme.spacing[1],
@@ -1470,9 +1566,6 @@ const styles = StyleSheet.create((theme) => {
     workspacePath: {
       color: theme.colors.foregroundMuted,
       fontSize: theme.fontSize.sm,
-    },
-    multilineInput: {
-      minHeight: 156,
     },
     optionIconBox: {
       width: 18,

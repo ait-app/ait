@@ -63,9 +63,20 @@ export interface SelectFieldProps<TValue> {
   size?: FieldControlSize;
   renderOption?: (input: SelectFieldRenderOptionInput<TValue>) => ReactElement;
   triggerLeading?: ReactNode;
+  /** Replaces the field-styled trigger, e.g. with a compact toolbar pill. */
+  renderTrigger?: (state: SelectFieldTriggerState) => ReactElement;
   field?: boolean;
   testID?: string;
   triggerTestID?: string;
+}
+
+export interface SelectFieldTriggerState {
+  display: SelectFieldDisplay | null;
+  placeholder: string;
+  hovered: boolean;
+  active: boolean;
+  disabled: boolean;
+  loading: boolean;
 }
 
 export interface SelectFieldTriggerProps {
@@ -184,6 +195,7 @@ export function SelectField<TValue>({
   size = "md",
   renderOption,
   triggerLeading,
+  renderTrigger,
   field = true,
   testID,
   triggerTestID,
@@ -285,19 +297,30 @@ export function SelectField<TValue>({
           accessibilityLabel={`${label} (${displayLabel})`}
           testID={triggerTestID}
         >
-          {({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) => (
-            <SelectFieldTrigger
-              display={selectedDisplay}
-              placeholder={placeholder}
-              hovered={Boolean(hovered)}
-              focused={triggerFocused}
-              active={pressed || open}
-              disabled={disabled}
-              loading={loading}
-              leading={triggerLeading}
-              size={size}
-            />
-          )}
+          {({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) =>
+            renderTrigger ? (
+              renderTrigger({
+                display: selectedDisplay,
+                placeholder,
+                hovered: Boolean(hovered),
+                active: pressed || open,
+                disabled,
+                loading,
+              })
+            ) : (
+              <SelectFieldTrigger
+                display={selectedDisplay}
+                placeholder={placeholder}
+                hovered={Boolean(hovered)}
+                focused={triggerFocused}
+                active={pressed || open}
+                disabled={disabled}
+                loading={loading}
+                leading={triggerLeading}
+                size={size}
+              />
+            )
+          }
         </Pressable>
       </View>
       <Combobox

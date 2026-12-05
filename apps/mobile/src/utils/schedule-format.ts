@@ -111,6 +111,7 @@ export function describeCron(
   cadence: CronCadence,
   t: TFunction = i18n.t,
   locale: string | undefined = i18n.resolvedLanguage,
+  { withTimezone = true }: { withTimezone?: boolean } = {},
 ): string | null {
   const builder = parseCronBuilder(cadence.expression);
   if (!builder) {
@@ -135,11 +136,10 @@ export function describeCron(
           });
     default: {
       const day = describeCronDay(builder, t, locale);
-      return t("schedules.cadence.at", {
-        day,
-        time: formatClock(builder.hour, builder.minute),
-        timezone: cadence.timezone ?? "UTC",
-      });
+      const time = formatClock(builder.hour, builder.minute);
+      return withTimezone
+        ? t("schedules.cadence.at", { day, time, timezone: cadence.timezone ?? "UTC" })
+        : t("schedules.cadence.atTime", { day, time });
     }
   }
 }

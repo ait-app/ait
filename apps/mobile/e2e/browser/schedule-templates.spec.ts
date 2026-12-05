@@ -41,17 +41,12 @@ test("browses template cards, personalizes a task and preserves it across editor
     await expect(page.getByTestId("schedule-template-param-topic")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("template-editor-desktop.png") });
 
-    await page.getByTestId("schedule-section-execution").click();
     await expect(page.getByTestId("schedule-max-runs-input")).toHaveValue("");
     await page.getByTestId("schedule-max-runs-input").fill("3");
-    await page.getByTestId("schedule-section-content").click();
     await expect(page.getByTestId("schedule-prompt-input")).toHaveValue(/AI Agent 与 Rust 生态/);
     await page.getByTestId("schedule-template-browse").click();
     await page.getByTestId("schedule-template-blank").click();
-    await page.getByTestId("schedule-section-execution").click();
     await expect(page.getByTestId("schedule-max-runs-input")).toHaveValue("3");
-    await page.getByTestId("schedule-section-content").click();
-    await page.getByTestId("schedule-cadence-kind-trigger").click();
     await page.getByTestId("schedule-cadence-kind-every").click();
     await page.getByTestId("cadence-interval-amount").fill("2.5");
     await page.getByTestId("schedule-template-browse").click();
