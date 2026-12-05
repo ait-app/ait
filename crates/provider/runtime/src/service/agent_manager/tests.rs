@@ -25,6 +25,7 @@ mod observed;
 mod paseo;
 mod preset_selection;
 mod presets;
+mod queued_delivery;
 mod recovery;
 mod resume;
 mod side_questions;

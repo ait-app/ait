@@ -197,11 +197,8 @@ async fn dispatch(
             rpc::execute(state, "terminal.create.request", arguments).await
         }
         "agent_prompt" => {
-            rename(&mut arguments, "prompt", "text")?;
-            if let Some(waiter) = waiter {
-                arguments["waiterAgentId"] = json!(waiter);
-            }
-            rpc::execute(state, "agent.message.send.request", arguments).await
+            let params = prompt_arguments(arguments, waiter)?;
+            rpc::execute(state, "agent.message.send.request", params).await
         }
         "agent_get" => queries::status(state, arguments).await,
         "agent_list" => {
@@ -365,6 +362,22 @@ fn take(arguments: &mut Value, key: &str) -> Result<Option<Value>, ErrorCode> {
         .as_object_mut()
         .ok_or(ErrorCode::InvalidMessage)?
         .remove(key))
+}
+
+/// Map `agent_prompt` onto `agent.message.send.request`. Agent-to-Agent messages steer by
+/// default (ADR-342): the RPC's own default interrupts the target's turn.
+fn prompt_arguments(mut arguments: Value, waiter: Option<&str>) -> Result<Value, ErrorCode> {
+    rename(&mut arguments, "prompt", "text")?;
+    if arguments
+        .get("activeTurnBehavior")
+        .is_none_or(Value::is_null)
+    {
+        arguments["activeTurnBehavior"] = json!("steer");
+    }
+    if let Some(waiter) = waiter {
+        arguments["waiterAgentId"] = json!(waiter);
+    }
+    Ok(arguments)
 }
 
 fn rename(arguments: &mut Value, old: &str, new: &str) -> Result<(), ErrorCode> {

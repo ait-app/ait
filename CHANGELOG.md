@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A message one agent sends another through Ait's `agent_prompt` MCP tool no longer interrupts
+  the receiving agent's turn. It is added to the running turn, or, when the provider cannot do
+  that, waits and starts as the next turn. Pass `activeTurnBehavior: "interrupt"` to interrupt as
+  before, or the new `"queue"` to always wait for the current turn. A steered message that the
+  provider refuses now waits for the turn instead of interrupting it, including messages you send
+  with "steer" from the app. Bots no longer interrupt their own running turn. The Host daemon must
+  be upgraded.
+
 - A scheduled run no longer cancels an agent that asks you a question. The question card now
   appears in the agent's conversation and the run continues once you answer it; until
   then the run stays in progress and the schedule does not start another one. Requests to approve

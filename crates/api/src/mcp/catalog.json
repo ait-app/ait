@@ -84,7 +84,7 @@
       }
     ],
     "methods": ["agent.message.send.request"],
-    "description": "Admit a prompt for an agent. activeTurnBehavior selects interrupt or steer. notifies reports whether you will be told about the turn: when true, an agent_notice input tells you when the agent finishes, fails, is stopped or waits for approval; do not poll, do not call agent_wait and do not predict the result; continue other work or end your turn. When notifies is absent or false, use agent_wait for completion.",
+    "description": "Admit a prompt for an agent. activeTurnBehavior decides what happens while the agent is running a turn: steer (default) adds the prompt to the current turn, or queues it for the next turn when the provider cannot steer; queue waits for the current turn to end; interrupt cancels the current turn first. notifies reports whether you will be told about the turn: when true, an agent_notice input tells you when the agent finishes, fails, is stopped or waits for approval; do not poll, do not call agent_wait and do not predict the result; continue other work or end your turn. When notifies is absent or false, use agent_wait for completion.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -98,7 +98,7 @@
         },
         "activeTurnBehavior": {
           "type": "string",
-          "enum": ["interrupt", "steer"]
+          "enum": ["steer", "queue", "interrupt"]
         },
         "messageId": {
           "type": "string",

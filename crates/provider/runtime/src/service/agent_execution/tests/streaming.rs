@@ -208,8 +208,20 @@ async fn steer_rejection_preserves_turn_but_ambiguous_admission_closes_it() {
             matches!(mode, "steer-reject" | "steer-completed"),
             "{mode}"
         );
+        if mode == "steer-reject" {
+            // A refused steer waits behind the running turn instead of interrupting it (ADR-342).
+            assert!(execution.timeline().has_queued_input(id).unwrap());
+            assert!(
+                !fixture
+                    .requests()
+                    .iter()
+                    .any(|r| r["method"] == "turn/interrupt")
+            );
+            execution.shutdown().await.unwrap();
+            continue;
+        }
         let expected = match mode {
-            "steer-reject" | "steer-completed" => "idle",
+            "steer-completed" => "idle",
             _ => "error",
         };
         assert_eq!(
@@ -226,11 +238,7 @@ async fn steer_rejection_preserves_turn_but_ambiguous_admission_closes_it() {
                 .iter()
                 .filter(|r| r["method"] == "turn/start")
                 .count(),
-            if matches!(mode, "steer-reject" | "steer-completed") {
-                2
-            } else {
-                1
-            }
+            if mode == "steer-completed" { 2 } else { 1 }
         );
         execution.shutdown().await.unwrap();
     }
