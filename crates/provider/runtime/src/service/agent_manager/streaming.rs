@@ -64,6 +64,7 @@ fn event_kind(event: &AgentTurnEvent) -> &'static str {
         AgentTurnEvent::PermissionResolved(_) => "permission_resolved",
         AgentTurnEvent::Timeline(_) => "timeline",
         AgentTurnEvent::History(_) => "history",
+        AgentTurnEvent::Retracted(_) => "retracted",
         AgentTurnEvent::Usage(_) => "usage",
         AgentTurnEvent::RequestUsage(_) => "request_usage",
         AgentTurnEvent::RuntimeInfo(_) => "runtime_info",
@@ -181,6 +182,9 @@ pub(super) async fn drain(
                     .reconcile(id, &agent.record.provider, entries)
                     .map(|_| ())
             }),
+            Some(AgentTurnEvent::Retracted(keys)) => {
+                timeline.map_or(Ok(()), |timeline| timeline.retract(id, keys))
+            }
             Some(
                 AgentTurnEvent::Completed(_) | AgentTurnEvent::Cancelled | AgentTurnEvent::Failed,
             )
@@ -407,6 +411,7 @@ fn take_processed(id: &str, agent: &mut super::LiveAgent) {
             | AgentTurnEvent::Progress { .. }
             | AgentTurnEvent::Timeline(_)
             | AgentTurnEvent::History(_)
+            | AgentTurnEvent::Retracted(_)
             | AgentTurnEvent::Completed(_)
             | AgentTurnEvent::Cancelled
             | AgentTurnEvent::Failed,

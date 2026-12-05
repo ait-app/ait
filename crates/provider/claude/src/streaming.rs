@@ -41,6 +41,9 @@ pub(super) struct Stream {
     agent_calls: BTreeSet<String>,
     /// Handback calls shown as messages; their acknowledgements stay hidden.
     handbacks: BTreeSet<String>,
+    /// Item ids each assistant record of this turn produced, by record uuid, so output that
+    /// Claude Code discards and retries can be withdrawn.
+    produced: BTreeMap<String, Vec<String>>,
 }
 
 impl Stream {
@@ -120,6 +123,7 @@ impl Stream {
         for (id, snapshot) in self.tasks.observe(record)? {
             self.complete(&id, snapshot, record)?;
         }
+        self.retract(record);
         match record["type"].as_str() {
             Some("stream_event") => self.partial(&record["event"]),
             Some("assistant") => self.assistant(record),
@@ -255,10 +259,12 @@ impl Stream {
             .as_array()
             .filter(|blocks| blocks.len() <= MAX_ITEMS)
             .ok_or(AgentSessionError::Failed)?;
+        let mut produced = Vec::with_capacity(blocks.len());
         for block in blocks {
             let index = self.messages.entry(id.to_owned()).or_default();
             let key = format!("{id}:{index}");
             *index += 1;
+            produced.push(key.clone());
             match block["type"].as_str() {
                 Some("text" | "thinking") => {
                     let thinking = block["type"] == "thinking";
@@ -286,10 +292,12 @@ impl Stream {
                     if self.tools.insert(call.to_owned(), item.clone()).is_some() {
                         return Err(AgentSessionError::Failed);
                     }
+                    let tool = format!("tool:{call}");
                     self.events.push_back(AgentTurnEvent::Progress {
                         observation: Uuid::new_v4().to_string(),
-                        entry: entry(&format!("tool:{call}"), item, record),
+                        entry: entry(&tool, item, record),
                     });
+                    produced.push(tool);
                 }
                 Some("image") => {
                     let image = self.images.render(block)?;
@@ -299,7 +307,39 @@ impl Stream {
                 _ => {}
             }
         }
+        self.produced.insert(uuid.to_owned(), produced);
         Ok(())
+    }
+
+    /// Withdraw the items of assistant records that Claude Code discarded.
+    ///
+    /// When a reply fails to parse, Claude Code drops it from its transcript and retries; the
+    /// retry prompt names the dropped records in `retracted_message_uuids` and the next reply
+    /// repeats them in `supersedes`. Unknown or already withdrawn records are ignored.
+    fn retract(&mut self, record: &Value) {
+        let field = match record["type"].as_str() {
+            Some("user") => "retracted_message_uuids",
+            Some("assistant") => "supersedes",
+            _ => return,
+        };
+        let Some(uuids) = record[field].as_array() else {
+            return;
+        };
+        let mut keys = Vec::new();
+        for uuid in uuids.iter().filter_map(Value::as_str) {
+            for id in self.produced.remove(uuid).into_iter().flatten() {
+                if let Some(call) = id.strip_prefix("tool:") {
+                    self.tools.remove(call);
+                }
+                self.partial_bytes.remove(&id);
+                keys.push(native_key(&id));
+            }
+        }
+        if !keys.is_empty() {
+            // The discarded reply was the latest output, so it cannot stand as the turn's answer.
+            self.last_message = None;
+            self.events.push_back(AgentTurnEvent::Retracted(keys));
+        }
     }
 
     fn text(
@@ -415,11 +455,16 @@ impl Stream {
 
 pub(super) fn entry(id: &str, item: Value, record: &Value) -> NativeItem {
     NativeItem {
-        key: format!("native:claude:{id}"),
+        key: native_key(id),
         turn_id: None,
         timestamp: record["timestamp"]
             .as_str()
             .map_or_else(|| Utc::now().to_rfc3339(), str::to_owned),
         item,
     }
+}
+
+/// Timeline key of the Claude item `id`.
+fn native_key(id: &str) -> String {
+    format!("native:claude:{id}")
 }

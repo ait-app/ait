@@ -354,6 +354,45 @@ async fn authoritative_history_repairs_observation_order_before_turn_completion(
 }
 
 #[tokio::test]
+async fn retracted_native_output_leaves_the_timeline_before_the_retry_lands() {
+    let (mut manager, _registry, client) = running().await;
+    let timeline = Timeline::memory().unwrap();
+    manager = manager.with_timeline(timeline.clone());
+    let AgentTurnEvent::Progress {
+        entry: discarded, ..
+    } = progress("draft", "fabricated")
+    else {
+        panic!("expected progress");
+    };
+    let mut retry = discarded.clone();
+    retry.key = "native:native-turn:retry".to_owned();
+    retry.item = json!({"type":"assistant_message","messageId":"retry","text":"retried"});
+    {
+        let mut state = client.0.lock().unwrap();
+        state.events.push_back(progress("draft", "fabricated"));
+        state
+            .events
+            .push_back(AgentTurnEvent::Timeline(discarded.clone()));
+        state
+            .events
+            .push_back(AgentTurnEvent::Retracted(vec![discarded.key]));
+        state.events.push_back(AgentTurnEvent::Timeline(retry));
+        state
+            .events
+            .push_back(AgentTurnEvent::Completed(Some("retried".to_owned())));
+    }
+    manager.poll().await.unwrap();
+    let rows = timeline.read("agent-1").unwrap().1;
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.entry.key.as_str())
+            .collect::<Vec<_>>(),
+        ["native:native-turn:retry"]
+    );
+    assert_eq!(manager.active_turn("agent-1"), None);
+}
+
+#[tokio::test]
 async fn oversized_progress_closes_the_turn_before_any_partial_publication() {
     let (mut manager, registry, client) = running().await;
     let timeline = Timeline::memory().unwrap();

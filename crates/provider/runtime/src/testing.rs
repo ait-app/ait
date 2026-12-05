@@ -681,6 +681,18 @@ pub fn reconcile_timeline(
     timeline.reconcile(agent, provider, entries)
 }
 
+/// Withdraw the display rows of the native `keys` from `agent`'s history.
+///
+/// # Errors
+/// Returns storage errors.
+pub fn retract_timeline(
+    timeline: &Timeline,
+    agent: &str,
+    keys: &[String],
+) -> Result<(), ErrorCode> {
+    timeline.retract(agent, keys)
+}
+
 /// The stored native subagent descriptors of `parent`.
 ///
 /// # Errors
