@@ -19,6 +19,7 @@ async fn installed_pi_clamping_and_model_resets_match_host_projection() {
             "baseline".into(),
         ],
         None,
+        None,
     )
     .unwrap();
     let data = transport

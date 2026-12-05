@@ -70,6 +70,7 @@ pub(super) async fn open(
         &|name| client.environment.variable(name),
     )?;
     command.arg("acp").envs(client.environment.entries());
+    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
     if let Some(prompt) = &spec.config.system_prompt {
         command.arg("--append-system-prompt").arg(prompt);
     }

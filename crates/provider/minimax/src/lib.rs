@@ -122,6 +122,7 @@ impl AgentClient for MiniMaxClient {
             config: StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         let mut session = session::open(self, &spec, None).await?;
         let details = tokio::time::timeout(self.deadline, session.discover())

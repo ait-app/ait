@@ -21,6 +21,7 @@ async fn logged_in_codex_speaks_after_hangup_and_after_provider_restart() {
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let client = CodexClient::new("codex".into());
     let mut native = client.create_session(&spec).await.unwrap();
@@ -132,6 +133,7 @@ async fn logged_in_codex_connects_the_provider_owned_media_peer() {
             cwd: cwd.path().to_str().unwrap(),
             goals: false,
             confinement: None,
+            workspace_id: None,
         },
         Duration::from_secs(25),
         &provider_core::ports::environment::AgentEnvironment::default(),

@@ -44,6 +44,7 @@ fn live_profile() -> (TempDir, OpenCodeClient, AgentSessionSpec) {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (root, client, spec)
 }

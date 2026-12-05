@@ -414,7 +414,7 @@ fn compose_services(
     let daemon = compose_daemon(config_store.clone(), address, &server_id)?;
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
-    let terminals = compose_terminals(&storage.workspaces, &storage.projects, &storage.changes);
+    let terminals = compose_terminals(&config.data_dir, &storage);
     let directory = compose_directory(
         config,
         &storage.projects,
@@ -688,18 +688,44 @@ impl Registries {
 }
 
 fn compose_terminals(
-    workspaces: &FileBackedWorkspaceRegistry,
-    projects: &FileBackedProjectRegistry,
-    changes: &model::changes::Changes,
+    data_dir: &std::path::Path,
+    storage: &Registries,
 ) -> terminal::service::Terminals {
     let mut terminals = terminal::service::Terminals::new(
-        Box::new(workspaces.clone()),
-        Box::new(projects.clone()),
-        Box::new(terminal::local::LocalRuntime),
+        Box::new(storage.workspaces.clone()),
+        Box::new(storage.projects.clone()),
+        terminal_runtime(data_dir),
     );
-    terminals.set_directory_changes(changes.clone());
+    terminals.set_directory_changes(storage.changes.clone());
+    let adopted = terminals.adopt();
+    if adopted > 0 {
+        tracing::info!(adopted, "terminals adopted from the terminal host");
+    }
     terminals
 }
+
+/// PTYs live in a terminal host started from this executable, so they outlive the daemon
+/// (ADR-345). Without one, terminals run inside the daemon and end with it.
+fn terminal_runtime(data_dir: &std::path::Path) -> Box<dyn terminal::ports::Runtime> {
+    // Unit tests run inside the test harness, which cannot serve as a terminal host.
+    #[cfg(all(unix, not(test)))]
+    {
+        let socket = data_dir.join(TERMINAL_HOST_SOCKET);
+        if let Ok(Ok(runtime)) = std::env::current_exe()
+            .map(|executable| terminal::host::HostRuntime::connect(&socket, &executable))
+        {
+            return Box::new(runtime);
+        }
+        tracing::warn!("terminal host unavailable; terminals end with the daemon");
+    }
+    #[cfg(any(not(unix), test))]
+    let _ = data_dir;
+    Box::new(terminal::local::LocalRuntime)
+}
+
+/// Terminal host socket, relative to the data directory.
+#[cfg(all(unix, not(test)))]
+const TERMINAL_HOST_SOCKET: &str = "terminal-host.sock";
 
 fn compose_git(
     data_dir: &std::path::Path,
@@ -952,6 +978,7 @@ fn compose_provider(
     let mut manager = AgentManager::new(Box::new(agent_runtime_registry.clone()))
         .with_agent_mcp(mcp)
         .with_side_store(open_side_store(data_dir)?)
+        .with_catalog_cache(data_dir.join("agents/provider-catalog.json"))
         .with_timeline(timeline)
         .with_creations(directory.creations())
         .with_summary_generation(generator)

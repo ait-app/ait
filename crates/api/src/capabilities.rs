@@ -84,8 +84,11 @@ pub(super) fn features(services: &Services) -> Vec<String> {
                 .map(str::to_owned),
         );
     }
-    if services.terminal.is_some() {
+    if let Some(terminals) = &services.terminal {
         features.push("terminal-activity-v1".to_owned());
+        if terminals.outlive_daemon() {
+            features.push("terminal-host-v1".to_owned());
+        }
     }
     if services.provider.is_some() {
         features.push("activity-log-events-v1".to_owned());

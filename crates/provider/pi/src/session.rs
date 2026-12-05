@@ -187,7 +187,13 @@ fn launch(
     if let Some(extension) = &extension {
         args.extend(extension.arguments());
     }
-    let mut transport = Transport::spawn(client, &spec.cwd, &args, spec.confinement.as_ref())?;
+    let mut transport = Transport::spawn(
+        client,
+        &spec.cwd,
+        &args,
+        spec.confinement.as_ref(),
+        spec.workspace_id.as_deref(),
+    )?;
     if let Some(extension) = extension {
         transport.retain(extension);
     }

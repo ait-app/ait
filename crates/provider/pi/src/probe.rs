@@ -20,7 +20,7 @@ pub(super) async fn run<T>(
     transport::version(client).await?;
     let deadline = budget.map(|budget| tokio::time::Instant::now() + budget);
     let mut transport =
-        transport::Transport::spawn(client, cwd, &["--no-session".into()], confinement)?;
+        transport::Transport::spawn(client, cwd, &["--no-session".into()], confinement, None)?;
     let result = match deadline {
         Some(deadline) => {
             let Ok(result) = tokio::time::timeout_at(deadline, request(&mut transport)).await

@@ -63,6 +63,9 @@ pub struct AgentSessionSpec {
     /// An adapter asks its provider for predictions only when this is set, because each one
     /// is a further model request; never persisted with the Agent.
     pub prompt_suggestions: bool,
+    /// Workspace that owns the Agent, exported to its native processes as `AIT_WORKSPACE_ID`
+    /// so the Agent can address its own Workspace; never persisted with the Agent.
+    pub workspace_id: Option<String>,
 }
 
 /// Whether a resumed native session may accept a new foreground turn.

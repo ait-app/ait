@@ -235,6 +235,19 @@ impl AgentManager {
         }
     }
 
+    /// Private environment overrides `agent` was created with; empty when it had none.
+    fn launch_environment(
+        &self,
+        agent: &str,
+    ) -> provider_core::ports::environment::AgentEnvironment {
+        self.launch_environments
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(agent)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     pub(super) async fn prepare_side_runner(
         &mut self,
         agent: &str,
@@ -250,6 +263,7 @@ impl AgentManager {
                 config,
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             },
             record.workspace_id.as_deref(),
         )?;
@@ -258,13 +272,7 @@ impl AgentManager {
             .as_ref()
             .ok_or(ErrorCode::AgentIo)?
             .directory(agent)?;
-        let environment = self
-            .launch_environments
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(agent)
-            .cloned()
-            .unwrap_or_default();
+        let environment = self.launch_environment(agent);
         let mut digest = sha2::Sha256::new();
         for (key, value) in environment.entries() {
             digest.update(key.len().to_le_bytes());

@@ -13,9 +13,12 @@ Use connection values supplied for the target daemon. The HTTP examples use this
 | `AIT_MCP_URL`      | Explicit complete endpoint URL, including `/mcp/agents`         |
 | `AIT_SERVER_TOKEN` | Runtime Bearer credential accepted by the current daemon        |
 | `AIT_AGENT_ID`     | Optional caller Agent identity from the trusted runtime or user |
+| `AIT_WORKSPACE_ID` | Workspace that owns the current Agent, set by the Ait daemon    |
 
 The skill does not populate these values. `AIT_MCP_URL` and `AIT_AGENT_ID` are access conventions
-for these examples, not claims that Provider auto-injection is implemented. If endpoint or credential
+for these examples, not claims that Provider auto-injection is implemented. The daemon sets
+`AIT_WORKSPACE_ID` in the process of every Agent that belongs to a Workspace; pass it as
+`workspaceId` to act on the Agent's own Workspace, for example with `workspace_archive`. If endpoint or credential
 configuration is absent, report that the launcher/MCP client needs configuration. Keep credentials
 in the runtime; use availability checks rather than printing their values or asking for them in chat.
 For an external call, omit the caller header and provide explicit placement for creation operations.

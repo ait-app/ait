@@ -26,6 +26,7 @@ fn fixture() -> (tempfile::TempDir, DeepSeekHarnessClient, AgentSessionSpec) {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (root, client, spec)
 }

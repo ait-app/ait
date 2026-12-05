@@ -822,13 +822,17 @@ function daemonIdentity(info: Record<string, unknown>): Omit<DaemonProbe, "pid">
   };
 }
 
+/** Advertised by a daemon whose terminals run in a terminal host and survive its restart. */
+const TERMINAL_HOST_FEATURE = "terminal-host-v1";
+
 /** Agent statuses that mean a provider turn is open or about to start. */
 const BUSY_AGENT_STATUSES = ["running", "initializing"];
 
 /**
  * Whether restarting the daemon would interrupt work: an active Agent that is running or
- * initializing (including one waiting on a permission answer), or a terminal whose hooks report
- * work in progress. Idle shells do not count; their sessions end with any daemon restart.
+ * initializing (including one waiting on a permission answer), or, on a daemon without a terminal
+ * host, a terminal whose hooks report work in progress. Terminals in a terminal host survive the
+ * restart (ADR-345); without one, idle shells do not count and end with the restart.
  */
 async function isRustDaemonIdle(listen: string, token: string, timeout: number): Promise<boolean> {
   const agents = await rustDaemonRequest(listen, token, timeout, "agent.list.request", {
@@ -838,6 +842,7 @@ async function isRustDaemonIdle(listen: string, token: string, timeout: number):
   });
   const entries = (agents.result as { entries?: unknown } | null)?.entries;
   if (!Array.isArray(entries) || entries.length > 0) return false;
+  if (daemonIdentity(agents.info).features?.includes(TERMINAL_HOST_FEATURE)) return true;
   const terminals = await rustDaemonRequest(listen, token, timeout, "terminal.list.request");
   const list = (terminals.result as { terminals?: unknown } | null)?.terminals;
   if (!Array.isArray(list)) return false;

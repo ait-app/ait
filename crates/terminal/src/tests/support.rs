@@ -11,7 +11,7 @@ use model::workspace::registry::{
 use serde_json::json;
 
 use crate::Error;
-use crate::ports::{Launch, Observation, Process, Runtime};
+use crate::ports::{Adopted, Launch, Observation, Process, Runtime};
 use crate::protocol::{CreateRequest, Input, Restore, Size};
 use crate::service::Terminals;
 
@@ -156,6 +156,22 @@ pub(crate) struct Calls {
     pub(crate) title: Option<String>,
     pub(crate) observation: Option<Observation>,
     pub(crate) observe_error: Option<Error>,
+    /// Records passed to `remember`, newest last.
+    pub(crate) remembered: Records,
+    /// Processes released to a terminal host; `None` when release kills, as in the daemon.
+    pub(crate) released: Option<usize>,
+    /// Records of processes an earlier daemon left behind.
+    pub(crate) adoptable: Records,
+}
+
+/// Terminal records; they hold activity tokens, so `Debug` leaves them out.
+#[derive(Default)]
+pub(crate) struct Records(pub(crate) Vec<String>);
+
+impl std::fmt::Debug for Records {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Records({})", self.0.len())
+    }
 }
 
 #[derive(Debug)]
@@ -176,6 +192,16 @@ impl Runtime for MockRuntime {
         }
         calls.launches.push(launch.clone());
         Ok(Box::new(MockProcess(self.0.clone())))
+    }
+    fn adopt(&self) -> Vec<Adopted> {
+        let records = std::mem::take(&mut self.0.lock().unwrap().adoptable.0);
+        records
+            .into_iter()
+            .map(|record| Adopted {
+                record,
+                process: Box::new(MockProcess(self.0.clone())),
+            })
+            .collect()
     }
 }
 
@@ -239,6 +265,19 @@ impl Process for MockProcess {
             return Err(Error::Io);
         }
         calls.killed += 1;
+        Ok(())
+    }
+    fn remember(&mut self, record: &str) -> Result<(), Error> {
+        self.0.lock().unwrap().remembered.0.push(record.to_owned());
+        Ok(())
+    }
+    fn release(&mut self) -> Result<(), Error> {
+        let mut calls = self.0.lock().unwrap();
+        let Some(released) = calls.released.as_mut() else {
+            drop(calls);
+            return self.kill();
+        };
+        *released += 1;
         Ok(())
     }
 }

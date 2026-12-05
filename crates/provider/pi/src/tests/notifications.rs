@@ -272,7 +272,7 @@ fn submitted_input_follows_surviving_backlog_when_admission_discards_notices() {
 #[tokio::test]
 async fn idle_notice_flood_does_not_block_native_stdout() {
     let (directory, client, spec) = fixture("idle-notices");
-    let mut transport = transport::Transport::spawn(&client, &spec.cwd, &[], None).unwrap();
+    let mut transport = transport::Transport::spawn(&client, &spec.cwd, &[], None, None).unwrap();
     transport
         .request(json!({"type":"get_state"}))
         .await
