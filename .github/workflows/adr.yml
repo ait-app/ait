@@ -1,0 +1,70 @@
+name: ADR
+
+# Lets pull requests add ADRs without colliding (see scripts/adr.mjs): a pull request numbers its
+# new ADR after itself and leaves the generated index alone; main regenerates it after the merge.
+on:
+  pull_request:
+    paths:
+      - docs/decisions/**
+      - scripts/adr.mjs
+      - .github/workflows/adr.yml
+  push:
+    branches: [main]
+    paths:
+      - docs/decisions/**
+      - scripts/adr.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  numbering:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The checkout is the merge of the pull request into its base, whose first parent is the
+      # base branch as it is now. The event's base.sha can be older, and ADRs merged since then
+      # would look like this pull request's.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - name: Check ADR number and index
+        env:
+          PULL_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/adr.mjs pull-request --number "$PULL_NUMBER" --base 'HEAD^1'
+
+  index:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    # Every run rebuilds the index from the tip of main, so a waiting run covers earlier merges.
+    concurrency:
+      group: adr-index
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      # A push made with the workflow token starts no workflow, so this cannot trigger itself.
+      - name: Regenerate and push the index
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # main can move between the fetch and the push; start over when the push is rejected.
+          for attempt in 1 2 3; do
+            git fetch --depth=1 origin main
+            git reset --hard FETCH_HEAD
+            node scripts/adr.mjs index
+            if git diff --quiet; then exit 0; fi
+            git commit --quiet --all --message 'docs(decisions): 重新生成 ADR 索引'
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1

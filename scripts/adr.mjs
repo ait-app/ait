@@ -5,6 +5,14 @@
 //   node scripts/adr.mjs index --check    fail when the index is out of date
 //   node scripts/adr.mjs governs <path>…  list the ADRs in force for files or directories
 //                                         (--all also lists superseded and withdrawn ones)
+//   node scripts/adr.mjs pull-request --number <n> [--base <revision>]
+//                                         fail when a new ADR is not numbered after pull request
+//                                         <n>, or the pull request rewrites the generated index
+//
+// Two pull requests must be able to add ADRs without touching the same lines. A new ADR therefore
+// takes the number of the pull request that adds it, and the index is regenerated on main after
+// each merge (.github/workflows/adr.yml) instead of in the pull request.
+import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -149,11 +157,8 @@ function isValidDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
-/**
- * Returns one message per problem. `exists` resolves repository-relative owning paths;
- * `index` is the current text of the generated index, or null to skip that comparison.
- */
-export function checkDecisions(decisions, { exists, index = null } = {}) {
+/** Returns one message per problem. `exists` resolves repository-relative owning paths. */
+export function checkDecisions(decisions, { exists } = {}) {
   const problems = [];
   const files = new Set(decisions.map((decision) => decision.file));
   const categories = new Set(CATEGORIES.map(([name]) => name));
@@ -226,13 +231,46 @@ export function checkDecisions(decisions, { exists, index = null } = {}) {
     if (LEGACY_DUPLICATE_NUMBERS.has(number) && copies.length === 2) continue;
     problems.push(
       `${DECISIONS_DIRECTORY}: ADR-${number} is used by ${copies.length} files ` +
-        `(${copies.map((copy) => copy.file).join(", ")}); pick an unused number`,
+        `(${copies.map((copy) => copy.file).join(", ")}); each ADR needs its own number`,
     );
   }
 
-  if (index !== null && index !== renderIndex(decisions, index)) {
+  return problems;
+}
+
+/**
+ * Checks what a pull request may do to the decisions directory. `baseFiles` are the paths under
+ * it on the base branch (relative to it), `baseIndex` and `index` the index text on each side.
+ */
+export function checkPullRequest({ decisions, baseFiles, index, baseIndex, pullNumber }) {
+  const problems = [];
+  const expected = String(pullNumber).padStart(3, "0");
+  const existing = new Set(baseFiles);
+  const baseCount = new Map();
+  for (const file of baseFiles) {
+    const [, name, ...deeper] = file.split("/");
+    const number = deeper.length === 0 ? FILE_NAME.exec(name ?? "")?.[1] : null;
+    if (number) baseCount.set(number, (baseCount.get(number) ?? 0) + 1);
+  }
+  // Counting numbers rather than paths lets a pull request rename or move an ADR it does not
+  // renumber.
+  const byNumber = Map.groupBy(
+    decisions.filter((decision) => decision.number),
+    (decision) => decision.number,
+  );
+  for (const [number, copies] of byNumber) {
+    if (number === expected || copies.length <= (baseCount.get(number) ?? 0)) continue;
+    for (const copy of copies.filter((decision) => !existing.has(decision.file))) {
+      problems.push(
+        `${DECISIONS_DIRECTORY}/${copy.file}: a new ADR takes the number of the pull request ` +
+          `that adds it; renumber it to ADR-${expected} (file name, id, title and references)`,
+      );
+    }
+  }
+  if (indexSections(index) !== indexSections(baseIndex)) {
     problems.push(
-      `${DECISIONS_DIRECTORY}/README.md: out of date; run node scripts/adr.mjs index to regenerate it`,
+      `${DECISIONS_DIRECTORY}/README.md: the index is regenerated on main after the merge; ` +
+        "restore everything below its introduction from the base branch",
     );
   }
   return problems;
@@ -259,10 +297,20 @@ function annotation(decision, relations) {
   return notes.length ? `（${notes.join("；")}）` : "";
 }
 
-/** Keeps the hand-written introduction (everything before the first section) of `current`. */
+const sectionStart = (index) => {
+  const start = index.search(/^## /m);
+  return start === -1 ? index.length : start;
+};
+
+/** The hand-written part of the index: everything before the first section. */
+export const indexIntroduction = (index) => index.slice(0, sectionStart(index));
+
+/** The generated part of the index. */
+const indexSections = (index) => index.slice(sectionStart(index));
+
+/** Keeps the hand-written introduction of `current`. */
 export function renderIndex(decisions, current) {
-  const sectionStart = current.search(/^## /m);
-  const intro = (sectionStart === -1 ? current : current.slice(0, sectionStart)).trimEnd();
+  const intro = indexIntroduction(current).trimEnd();
   const relations = reverseRelations(decisions);
   const sections = CATEGORIES.map(([category, label]) => {
     const lines = decisions
@@ -306,6 +354,12 @@ export function governing(decisions, target, { all = false } = {}) {
     }));
 }
 
+function git(args) {
+  const result = spawnSync("git", args, { cwd: repository, encoding: "utf8" });
+  if (result.status === 0) return result.stdout;
+  throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
+}
+
 function main(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -313,6 +367,8 @@ function main(argv) {
     options: {
       check: { type: "boolean", default: false },
       all: { type: "boolean", default: false },
+      number: { type: "string" },
+      base: { type: "string" },
     },
   });
   const [command, ...targets] = positionals;
@@ -349,8 +405,27 @@ function main(argv) {
     }
     return 0;
   }
+  if (command === "pull-request" && /^[1-9]\d*$/.test(values.number ?? "")) {
+    const base = values.base ?? git(["merge-base", "HEAD", "origin/main"]).trim();
+    const problems = checkPullRequest({
+      decisions,
+      baseFiles: git(["ls-tree", "-r", "--name-only", "-z", `${base}:${DECISIONS_DIRECTORY}`])
+        .split("\0")
+        .filter(Boolean),
+      index: readFileSync(indexFile, "utf8"),
+      baseIndex: git(["show", `${base}:${DECISIONS_DIRECTORY}/README.md`]),
+      pullNumber: Number(values.number),
+    });
+    if (problems.length === 0) return 0;
+    console.error(problems.join("\n"));
+    return 1;
+  }
   console.error(
-    "usage: node scripts/adr.mjs index [--check] | node scripts/adr.mjs governs [--all] <path>…",
+    [
+      "usage: node scripts/adr.mjs index [--check]",
+      "       node scripts/adr.mjs governs [--all] <path>…",
+      "       node scripts/adr.mjs pull-request --number <n> [--base <revision>]",
+    ].join("\n"),
   );
   return 2;
 }
