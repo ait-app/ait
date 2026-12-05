@@ -1,4 +1,5 @@
-//! Durable append-only display projection. Native Provider history remains authoritative.
+//! Durable display projection that appends rows and replaces whole generations; native Provider
+//! history remains authoritative.
 
 pub(crate) mod activity;
 mod export;
@@ -262,28 +263,14 @@ impl Timeline {
         }
         let entries = progress::retain_timestamps(&transaction, agent, &previous, entries)?;
         let entries = retain_diagnostics(entries, &previous);
-        transaction.execute(
-            "INSERT INTO retired_entries SELECT agent,?,seq,identity,provider,entry FROM entries WHERE agent=?",
-            params![old_epoch,agent],
-        ).map_err(io)?;
-        transaction.execute(
-            "INSERT INTO retired_entries SELECT agent,?,seq,identity,provider,entry FROM progress WHERE agent=?",
-            params![old_epoch,agent],
-        ).map_err(io)?;
+        retire(&transaction, agent, &old_epoch)?;
         transaction
             .execute("DELETE FROM progress WHERE agent=?", [agent])
             .map_err(io)?;
         transaction
             .execute("DELETE FROM entries WHERE agent=?", [agent])
             .map_err(io)?;
-        projection::clear(&transaction, agent)?;
-        let replacement = Uuid::new_v4().to_string();
-        transaction
-            .execute(
-                "UPDATE timelines SET epoch=? WHERE agent=?",
-                params![replacement, agent],
-            )
-            .map_err(io)?;
+        let replacement = renew(&transaction, agent)?;
         append_rows(&transaction, agent, provider, &entries)?;
         let plugins: Vec<_> = previous
             .into_iter()
@@ -292,19 +279,74 @@ impl Timeline {
             .collect();
         append_rows(&transaction, agent, provider, &plugins)?;
         transaction.commit().map_err(io)?;
+        self.publish_replacement(&database, agent, &replacement)?;
+        Ok(replacement)
+    }
+
+    /// Withdraw the completed and incremental rows of the native `keys` the provider retracted.
+    /// Other rows keep their sequence. A removal retires the generation and publishes a
+    /// replacement, so clients drop what they already showed; unknown keys change nothing.
+    /// # Errors
+    /// Returns storage errors without changing the visible generation.
+    pub(crate) fn retract(&self, agent: &str, keys: &[String]) -> Result<(), ErrorCode> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let keys = serde_json::to_string(keys).map_err(io)?;
+        let mut database = self.database.lock().map_err(io)?;
+        let transaction = database.transaction().map_err(io)?;
+        let present: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM entries WHERE agent=?1
+                    AND identity IN (SELECT value FROM json_each(?2)))
+                OR EXISTS(SELECT 1 FROM progress WHERE agent=?1
+                    AND native_key IN (SELECT value FROM json_each(?2)))",
+                params![agent, keys],
+                |row| row.get(0),
+            )
+            .map_err(io)?;
+        if !present {
+            return Ok(());
+        }
+        retire(&transaction, agent, &epoch(&transaction, agent)?)?;
+        transaction
+            .execute(
+                "DELETE FROM entries WHERE agent=?1 AND identity IN (SELECT value FROM json_each(?2))",
+                params![agent, keys],
+            )
+            .map_err(io)?;
+        transaction
+            .execute(
+                "DELETE FROM progress WHERE agent=?1 AND native_key IN (SELECT value FROM json_each(?2))",
+                params![agent, keys],
+            )
+            .map_err(io)?;
+        let replacement = renew(&transaction, agent)?;
+        transaction.commit().map_err(io)?;
+        self.publish_replacement(&database, agent, &replacement)
+    }
+
+    /// Tell observers of `agent`, and of the child bound to it, that `epoch` replaced the
+    /// visible generation. The caller holds the database lock so events cannot reorder.
+    fn publish_replacement(
+        &self,
+        database: &Connection,
+        agent: &str,
+        epoch: &str,
+    ) -> Result<(), ErrorCode> {
         self.events.publish(
             agent,
             "agent.timeline.replacement",
-            &json!({"agentId":agent,"epoch":replacement}),
+            &json!({"agentId":agent,"epoch":epoch}),
         );
-        if let Some(id) = subagents::binding(&database, agent)? {
+        if let Some(id) = subagents::binding(database, agent)? {
             self.events.publish(
                 &id,
                 "agent.timeline.replacement",
-                &json!({"agentId":id,"epoch":replacement}),
+                &json!({"agentId":id,"epoch":epoch}),
             );
         }
-        Ok(replacement)
+        Ok(())
     }
 
     /// Delete every display generation, incremental item, input receipt and native child
@@ -538,6 +580,35 @@ fn append_rows(
         positions,
         entries: appended,
     })
+}
+
+/// Keep a copy of `agent`'s current completed and incremental rows under `epoch`.
+fn retire(database: &Connection, agent: &str, epoch: &str) -> Result<(), ErrorCode> {
+    for table in ["entries", "progress"] {
+        database
+            .execute(
+                &format!(
+                    "INSERT INTO retired_entries SELECT agent,?,seq,identity,provider,entry \
+                     FROM {table} WHERE agent=?"
+                ),
+                params![epoch, agent],
+            )
+            .map_err(io)?;
+    }
+    Ok(())
+}
+
+/// Start a new generation for `agent`, dropping derived display state, and return its epoch.
+fn renew(database: &Connection, agent: &str) -> Result<String, ErrorCode> {
+    projection::clear(database, agent)?;
+    let epoch = Uuid::new_v4().to_string();
+    database
+        .execute(
+            "UPDATE timelines SET epoch=? WHERE agent=?",
+            params![epoch, agent],
+        )
+        .map_err(io)?;
+    Ok(epoch)
 }
 
 fn epoch(database: &Connection, agent: &str) -> Result<String, ErrorCode> {

@@ -163,7 +163,8 @@ pub(super) fn finish_turn(agent: &mut super::LiveAgent) {
             | AgentTurnEvent::PermissionResolved(_)
             | AgentTurnEvent::Progress { .. }
             | AgentTurnEvent::Timeline(_)
-            | AgentTurnEvent::History(_),
+            | AgentTurnEvent::History(_)
+            | AgentTurnEvent::Retracted(_),
         )
         | None => {
             tracing::warn!(agent_id = %agent.record.id,

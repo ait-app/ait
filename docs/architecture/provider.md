@@ -404,6 +404,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   与 plugin 条目，提交后才发布 `agent.timeline.replacement`
   （[ADR-040](../decisions/providers/adr-040-native-session-import-refresh-context.md)、
   [ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)）。
+- 原生程序丢弃已流出的输出时，adapter 发出 `AgentTurnEvent::Retracted` 列出条目 key，运行时删除对应的已提交行与
+  增量行并按上一条换代；没有命中的 key 不换代。Claude Code 在无法解析的工具调用后丢弃整条回复重试，
+  用重试提示的 `retracted_message_uuids` 和下一条回复的 `supersedes` 指明被丢弃的 assistant 记录；
+  这些回复不在原生 transcript 里，Ait 也不再显示，也不作为本轮结果
+  （[ADR-958](../decisions/providers/adr-958-retract-discarded-provider-output.md)）。
 - 单个序列化 `NativeItem` 上限 768 KiB，Timeline 查询响应上限 900 KiB；超限返回
   `ResourceExhausted`，不截断条目也不返回无法推进游标的空页
   （[ADR-090](../decisions/providers/adr-090-timeline-entry-and-page-budgets.md)，修订 ADR-039；

@@ -1,6 +1,8 @@
 use super::*;
 use crate::streaming;
-use provider::testing::{append_timeline, memory_timeline, progress_timeline, timeline_entries};
+use provider::testing::{
+    append_timeline, memory_timeline, progress_timeline, retract_timeline, timeline_entries,
+};
 use provider_core::ports::agent_session::AgentTurnEvent;
 
 #[test]
@@ -563,4 +565,80 @@ fn large_file_writes_and_edits_complete_without_failing_the_stream() {
         })
         .count();
     assert_eq!(completed, 2);
+}
+
+#[test]
+fn replies_claude_code_discards_and_retries_leave_the_timeline() {
+    let mut stream = streaming::Stream::default();
+    let timeline = memory_timeline().unwrap();
+    let apply = |stream: &mut streaming::Stream| {
+        let mut retracted = 0;
+        while let Some(event) = stream.events.pop_front() {
+            match event {
+                AgentTurnEvent::Progress { observation, entry } => {
+                    progress_timeline(&timeline, "agent", "claude", &observation, &entry).unwrap();
+                }
+                AgentTurnEvent::Timeline(entry) => {
+                    append_timeline(&timeline, "agent", "claude", &[entry]).unwrap();
+                }
+                AgentTurnEvent::Retracted(keys) => {
+                    retracted += 1;
+                    retract_timeline(&timeline, "agent", &keys).unwrap();
+                }
+                other => panic!("unexpected event {other:?}"),
+            }
+        }
+        retracted
+    };
+    let fabricated = "Waiting.\n\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>";
+    for event in [
+        json!({"type":"message_start","message":{"id":"msg_dropped"}}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"text"}}),
+        json!({"type":"content_block_delta","index":0,
+            "delta":{"type":"text_delta","text":"Waiting."}}),
+    ] {
+        stream
+            .record(&json!({"type":"stream_event","event":event}))
+            .unwrap();
+    }
+    for (uuid, block) in [
+        ("dropped-text", json!({"type":"text","text":fabricated})),
+        (
+            "dropped-tool",
+            json!({"type":"tool_use","id":"toolu_dropped","name":"Bash","input":{"command":"true"}}),
+        ),
+    ] {
+        stream
+            .record(&json!({"type":"assistant","uuid":uuid,
+                "message":{"id":"msg_dropped","stop_reason":"tool_use","content":[block]}}))
+            .unwrap();
+    }
+    assert_eq!(apply(&mut stream), 0);
+    assert_eq!(timeline_entries(&timeline, "agent").unwrap().1.len(), 3);
+
+    stream
+        .record(
+            &json!({"type":"user","uuid":"retry-prompt","isSynthetic":true,
+            "retracted_message_uuids":["dropped-text","dropped-tool"],
+            "message":{"role":"user","content":
+                "The previous response failed to produce a valid tool call. Please retry."}}),
+        )
+        .unwrap();
+    stream
+        .record(&json!({"type":"assistant","uuid":"retry-text",
+            "supersedes":["dropped-text","dropped-tool"],
+            "message":{"id":"msg_retry","content":[{"type":"text","text":"Still building."}]}}))
+        .unwrap();
+    assert_eq!(apply(&mut stream), 1);
+
+    let entries = timeline_entries(&timeline, "agent").unwrap().1;
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.key.as_str())
+            .collect::<Vec<_>>(),
+        ["native:claude:msg_retry:0"]
+    );
+    assert!(stream.tools.is_empty());
+    assert_eq!(stream.last_message.as_deref(), Some("Still building."));
 }

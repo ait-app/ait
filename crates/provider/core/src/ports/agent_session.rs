@@ -108,6 +108,9 @@ pub enum AgentTurnEvent {
     Timeline(crate::protocol::timeline::NativeItem),
     /// Complete authoritative native transcript, reconciled atomically before turn settlement.
     History(Vec<crate::protocol::timeline::NativeItem>),
+    /// The native provider discarded output it had already streamed, such as a reply it retries.
+    /// Each string is the `key` of a previously emitted item; unknown keys are ignored.
+    Retracted(Vec<String>),
     /// Complete current usage snapshot; consumers replace rather than sum repeated observations.
     Usage(crate::protocol::usage::AgentUsage),
     /// One additive model request for the usage ledger; consumers sum distinct segments.
