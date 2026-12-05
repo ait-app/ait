@@ -54,6 +54,7 @@ fn spec() -> AgentSessionSpec {
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     }
 }
 

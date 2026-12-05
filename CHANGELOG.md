@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Terminals now survive daemon restarts, crashes and app updates on macOS and Linux: the programs
+  in them keep running, and open terminal tabs reconnect to the same terminal with its screen. A
+  terminal host process holds them while the daemon is away; if no daemon comes back within a
+  minute, for example after you quit Ait and its daemon stops, the terminals end. Updating the app
+  no longer waits for busy terminals before restarting the daemon. Terminal activity starts unknown
+  after a restart until the shell reports again. Terminals of a systemd-managed daemon still end
+  when the service stops. The Host daemon must be upgraded, and the first upgrade to this version
+  still ends the terminals of the older daemon.
+
 - New worktrees now take your ignored local files, such as `.env`, from the source checkout. List
   them in a `.worktreeinclude` file at the checkout root, using `.gitignore` syntax; only files Git
   ignores are copied, existing files are kept, and copying finishes before setup, terminals and the
@@ -13,6 +22,11 @@
   then the run stays in progress and the schedule does not start another one. Requests to approve
   a tool still fail the run, as before. Affects every provider that asks questions, including
   MiniMax Code's `ask_user`. The Host daemon must be upgraded.
+
+- An agent in a workspace can now find that workspace: every provider's agent process gets the
+  workspace id in the `AIT_WORKSPACE_ID` environment variable, so the agent can rename or archive
+  its own workspace through Ait's MCP tools. Agents outside a workspace do not get the variable.
+  The Host daemon must be upgraded; running agents get it the next time they start.
 
 ## 0.3.6 - 2026-12-05
 

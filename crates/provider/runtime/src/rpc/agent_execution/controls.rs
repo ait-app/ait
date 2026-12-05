@@ -146,6 +146,7 @@ impl ExecutionState {
             config: domain::agent_runtime::StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         let servers = self.manager.mcp_servers(&spec).await?;
         crate::rpc::timeline::bounded(json!({"provider":provider,"servers":servers,"error":null}))
@@ -355,6 +356,7 @@ impl ExecutionState {
                         config: record.config.unwrap_or_default(),
                         confinement: None,
                         prompt_suggestions: false,
+                        workspace_id: None,
                     },
                     false,
                 )
@@ -369,6 +371,7 @@ impl ExecutionState {
                         config: draft.stored,
                         confinement: None,
                         prompt_suggestions: false,
+                        workspace_id: None,
                     },
                     true,
                 )

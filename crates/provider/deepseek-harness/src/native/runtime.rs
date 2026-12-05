@@ -42,14 +42,15 @@ impl Runtime {
         client: &DeepSeekHarnessClient,
         cwd: &str,
     ) -> Result<Self, AgentSessionError> {
-        Self::open_with(client, cwd, None).await
+        Self::open_with(client, cwd, None, None).await
     }
 
-    /// Start a Host like [`Self::open`], applying a session's private MCP `overlay`, if any.
-    /// The overlay lives until the Host is stopped.
+    /// Start a Host like [`Self::open`], applying a session's private MCP `overlay`, if any,
+    /// and exporting the Agent's `workspace_id`. The overlay lives until the Host is stopped.
     pub(super) async fn open_with(
         client: &DeepSeekHarnessClient,
         cwd: &str,
+        workspace_id: Option<&str>,
         overlay: Option<super::mcp::Overlay>,
     ) -> Result<Self, AgentSessionError> {
         let diagnostics = provider_native::diagnostics::Diagnostics::new("deepseek-harness");
@@ -65,6 +66,7 @@ impl Runtime {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        provider_native::workspace::export(&mut command, workspace_id);
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command

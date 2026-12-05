@@ -30,6 +30,20 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         };
     }
+    #[cfg(unix)]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == terminal::host::ARGUMENT)
+    {
+        let Some(socket) = std::env::args_os().nth(2) else {
+            return ExitCode::FAILURE;
+        };
+        return if terminal::host::run(std::path::Path::new(&socket)).is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     let cli = config::Cli::parse();
     let mut collector = None;
     match run(cli, &mut collector).await {

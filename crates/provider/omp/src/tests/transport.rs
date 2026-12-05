@@ -1,6 +1,6 @@
 //! Process-level transport behaviour: handshake, request timeouts and shutdown.
 use super::*;
-use crate::transport::Transport;
+use crate::transport::{Placement, Transport};
 
 async fn turn_completes(client: &OmpClient, spec: &AgentSessionSpec) {
     let mut session = client.create_session(spec).await.unwrap();
@@ -85,7 +85,14 @@ async fn prompts_over_one_mebibyte_reach_omp_and_return_in_chunks() {
 #[tokio::test]
 async fn an_outbound_line_over_the_cap_is_rejected_before_writing() {
     let (_root, client, spec) = fixture();
-    let mut transport = Transport::spawn(&client, &spec.cwd, &[], None, client.timeouts).unwrap();
+    let mut transport = Transport::spawn(
+        &client,
+        &spec.cwd,
+        &[],
+        Placement::default(),
+        client.timeouts,
+    )
+    .unwrap();
     transport.initialize().await.unwrap();
 
     let oversized = json!({"type":"get_state","padding":"x".repeat(64 * 1024 * 1024)});
@@ -133,7 +140,14 @@ async fn a_failed_background_write_poisons_the_connection() {
     };
     let script = r#"exec 0<&-; echo '{"type":"stdin_closed"}'; exec sleep 30"#;
     let args = ["-c".to_owned(), script.to_owned()];
-    let mut transport = Transport::spawn(&client, &spec.cwd, &args, None, client.timeouts).unwrap();
+    let mut transport = Transport::spawn(
+        &client,
+        &spec.cwd,
+        &args,
+        Placement::default(),
+        client.timeouts,
+    )
+    .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         while transport.poll().unwrap().is_none() {
             tokio::time::sleep(Duration::from_millis(2)).await;

@@ -104,6 +104,7 @@ impl Generation {
                 },
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             };
             // Match Paseo's two repair attempts; transport failures move to the next candidate.
             let attempts = if request.kind == domain::summary::SummaryKind::ChatHistory {

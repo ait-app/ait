@@ -6,6 +6,7 @@ use std::path::Path;
 use domain::workspace::records::PersistedWorkspaceRecord;
 use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
 use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
@@ -23,6 +24,60 @@ struct Entry {
     manual_title: bool,
     closed: bool,
     activity_token: SecretString,
+}
+
+/// What a terminal host keeps of an entry so a later daemon can adopt the process.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    id: String,
+    name: String,
+    cwd: String,
+    workspace_id: String,
+    /// The manual title, when one was set.
+    title: Option<String>,
+    activity_token: String,
+}
+
+impl Entry {
+    fn record(&self) -> Result<String, Error> {
+        serde_json::to_string(&Record {
+            id: self.info.id.clone(),
+            name: self.info.name.clone(),
+            cwd: self.info.cwd.clone(),
+            workspace_id: self.info.workspace_id.clone(),
+            title: self.manual_title.then(|| self.info.title.clone()).flatten(),
+            activity_token: self.activity_token.expose_secret().to_owned(),
+        })
+        .map_err(|_| Error::Io)
+    }
+
+    fn adopt(record: &str, process: Box<dyn Process>) -> Option<Self> {
+        let record: Record = serde_json::from_str(record).ok()?;
+        let manual_title = record.title.is_some();
+        let title = record.title.or_else(|| process.title());
+        Some(Self {
+            info: TerminalInfo {
+                id: record.id,
+                name: record.name,
+                cwd: record.cwd,
+                workspace_id: record.workspace_id,
+                title,
+                activity: None,
+            },
+            process,
+            owner: None,
+            manual_title,
+            closed: false,
+            activity_token: record.activity_token.into(),
+        })
+    }
+
+    /// Keep the current record with the process.
+    fn remember(&mut self) -> Result<(), Error> {
+        let record = self.record()?;
+        self.process.remember(&record)
+    }
 }
 
 /// Terminal service. A host serializes calls and runs blocking operations outside its reactor.
@@ -205,20 +260,48 @@ impl Terminals {
             title: process.title(),
             activity: None,
         };
+        let mut entry = Entry {
+            info: info.clone(),
+            process,
+            owner: None,
+            manual_title: false,
+            closed: false,
+            activity_token: activity_token.into(),
+        };
+        // A process without its record could never be adopted; dropping the entry ends it.
+        entry.remember()?;
         self.activities
             .register(id.clone(), info.workspace_id.clone());
-        self.entries.insert(
-            id,
-            Entry {
-                info: info.clone(),
-                process,
-                owner: None,
-                manual_title: false,
-                closed: false,
-                activity_token: activity_token.into(),
-            },
-        );
+        self.entries.insert(id, entry);
         Ok(info)
+    }
+
+    /// Whether terminals keep running across a daemon restart.
+    #[must_use]
+    pub fn outlive_daemon(&self) -> bool {
+        self.runtime.outlives_daemon()
+    }
+
+    /// Take over the terminals an earlier daemon left running, as the runtime reports them.
+    /// Processes without a readable record are ended. Activity starts unknown.
+    ///
+    /// # Returns
+    /// The number of adopted terminals.
+    pub fn adopt(&mut self) -> usize {
+        let mut adopted = 0;
+        for crate::ports::Adopted { record, process } in self.runtime.adopt() {
+            let Some(entry) = Entry::adopt(&record, process) else {
+                continue;
+            };
+            if self.entries.contains_key(&entry.info.id) {
+                continue;
+            }
+            self.activities
+                .register(entry.info.id.clone(), entry.info.workspace_id.clone());
+            self.entries.insert(entry.info.id.clone(), entry);
+            adopted += 1;
+        }
+        adopted
     }
 
     fn ensure_capacity(&mut self) -> Result<(), Error> {
@@ -341,7 +424,7 @@ impl Terminals {
         }
         entry.info.title = Some(title.to_owned());
         entry.manual_title = true;
-        Ok(())
+        entry.remember()
     }
 
     /// Send input or resize. `owner` is a server-generated physical-connection identity.
@@ -472,19 +555,23 @@ impl Terminals {
         Ok(())
     }
 
-    /// Kill every process before the host releases its instance lease.
+    /// Let go of every process before the host releases its instance lease: daemon-owned
+    /// processes are killed, terminal-host processes keep running for the next daemon.
     ///
     /// # Errors
-    /// Returns the first cleanup error after attempting every terminal.
+    /// Returns the first cleanup error after attempting every terminal; failed entries remain.
     pub fn shutdown(&mut self) -> Result<(), Error> {
-        let ids: Vec<_> = self.entries.keys().cloned().collect();
         let mut failure = None;
-        for id in ids {
-            if let Err(error) = self.kill(&id) {
+        self.entries.retain(|id, entry| {
+            if !entry.closed
+                && let Err(error) = entry.process.release()
+            {
                 failure.get_or_insert(error);
+                return true;
             }
-        }
-        self.entries.retain(|_, entry| !entry.closed);
+            self.activities.remove(id);
+            false
+        });
         failure.map_or(Ok(()), Err)
     }
 

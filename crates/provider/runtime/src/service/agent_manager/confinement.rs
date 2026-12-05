@@ -1,4 +1,5 @@
-//! Attach OS write confinement to native launches placed in a sandboxed Workspace.
+//! Attach Workspace placement to native launches: the owning Workspace's identity, and OS
+//! write confinement when that Workspace is sandboxed.
 
 use std::borrow::Cow;
 
@@ -9,7 +10,7 @@ use super::{AgentManager, AgentManagerError};
 use provider_core::ports::agent_session::AgentSessionSpec;
 
 impl AgentManager {
-    /// Attach the confinement required by `workspace_id` to `launch`.
+    /// Attach the Workspace identity and the confinement required by `workspace_id` to `launch`.
     ///
     /// # Arguments
     ///
@@ -18,7 +19,8 @@ impl AgentManager {
     ///
     /// # Returns
     ///
-    /// The unchanged launch for an unsandboxed placement, otherwise a confined copy.
+    /// The unchanged launch outside a Workspace, otherwise a copy naming the Workspace and,
+    /// when it is sandboxed, confined to it.
     ///
     /// # Errors
     ///
@@ -29,6 +31,9 @@ impl AgentManager {
         mut launch: Cow<'a, AgentSessionSpec>,
         workspace_id: Option<&str>,
     ) -> Result<Cow<'a, AgentSessionSpec>, AgentManagerError> {
+        if launch.workspace_id.as_deref() != workspace_id {
+            launch.to_mut().workspace_id = workspace_id.map(str::to_owned);
+        }
         let Some(confinement) = self.confinement(workspace_id)? else {
             return Ok(launch);
         };

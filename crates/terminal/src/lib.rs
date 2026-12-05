@@ -3,6 +3,8 @@
 pub mod activity;
 pub mod capabilities;
 pub mod dispatch;
+#[cfg(unix)]
+pub mod host;
 pub mod local;
 pub mod ports;
 pub mod protocol;
@@ -11,7 +13,7 @@ mod screen;
 pub mod service;
 
 /// Stable terminal failures; diagnostics never include child output or inherited environment.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, serde::Serialize, serde::Deserialize)]
 pub enum Error {
     /// Malformed input, unsupported dimensions, or an invalid path.
     #[error("Invalid terminal parameters")]

@@ -17,6 +17,7 @@ fn fixture() -> (tempfile::TempDir, MiniMaxClient, AgentSessionSpec) {
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (root, client, spec)
 }

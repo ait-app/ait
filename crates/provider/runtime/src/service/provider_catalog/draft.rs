@@ -28,6 +28,7 @@ pub(super) async fn features(
                     config: config.stored,
                     confinement: None,
                     prompt_suggestions: false,
+                    workspace_id: None,
                 })
                 .await
             {

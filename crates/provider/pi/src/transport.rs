@@ -229,13 +229,15 @@ impl Transport {
     }
 
     /// Start the configured executable in `cwd` with additional native `args`, under
-    /// `confinement` for an Agent in a sandboxed Workspace.
+    /// `confinement` for an Agent in a sandboxed Workspace, exporting `workspace_id` as the
+    /// Agent's own Workspace.
     /// Returns unavailable on launch failure or failed for missing process pipes.
     pub(super) fn spawn(
         client: &PiClient,
         cwd: &str,
         args: &[OsString],
         confinement: Option<&domain::workspace::sandbox::WriteConfinement>,
+        workspace_id: Option<&str>,
     ) -> Result<Self, AgentSessionError> {
         let diagnostics = Diagnostics::new(PROVIDER);
         let mut command = provider_native::sandbox::command(
@@ -253,6 +255,7 @@ impl Transport {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        provider_native::workspace::export(&mut command, workspace_id);
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command

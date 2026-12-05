@@ -150,6 +150,7 @@ pub(super) fn fixture(scenario: &str) -> (TempDir, OpenCodeClient, AgentSessionS
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (root, client, spec)
 }

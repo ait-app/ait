@@ -352,6 +352,14 @@ impl AgentManager {
         self
     }
 
+    /// Keep discovered Provider catalog entries in the file at `path`, so the catalog answers
+    /// with the models known before a restart while discovery runs. Install before requests.
+    #[must_use]
+    pub fn with_catalog_cache(mut self, path: std::path::PathBuf) -> Self {
+        self.catalog = super::provider_catalog::Catalog::persistent(path);
+        self
+    }
+
     /// Install the durable BTW side-question store (task09).
     #[must_use]
     pub fn with_side_store(mut self, store: crate::storage::side::SideStore) -> Self {
@@ -666,6 +674,7 @@ impl AgentManager {
                 config: effective,
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             })
             .await
             .map_err(|_| AgentManagerError::InvalidRequest)?;
@@ -875,6 +884,7 @@ impl AgentManager {
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         validate_identity(agent_id, &spec)?;
         let purpose = if record.archived_at.is_some() {

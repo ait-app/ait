@@ -12,7 +12,12 @@ impl CodexClient {
         message: &str,
     ) -> Result<SessionHistory, AgentSessionError> {
         super::validate(spec)?;
-        let mut transport = self.launch_confined(&spec.cwd, false, spec.confinement.as_ref())?;
+        let mut transport = self.launch_confined(super::transport::Launch {
+            cwd: &spec.cwd,
+            goals: false,
+            confinement: spec.confinement.as_ref(),
+            workspace_id: spec.workspace_id.as_deref(),
+        })?;
         let result = async {
             transport.initialize().await?;
             rewind(&mut transport, id, spec, message, &self.images).await

@@ -111,7 +111,7 @@ async fn backpressured_optional_command_does_not_close_native_session() {
         &client,
         root.path().to_str().unwrap(),
         &args,
-        None,
+        Placement::default(),
         Timeouts::default(),
     )
     .unwrap();
@@ -266,7 +266,7 @@ async fn close_retries_a_shutdown_cancelled_during_a_failed_write() {
         &client,
         root.path().to_str().unwrap(),
         &args,
-        None,
+        Placement::default(),
         Timeouts {
             request: Duration::from_millis(25),
             ..Timeouts::default()
@@ -310,4 +310,35 @@ async fn close_retries_a_shutdown_cancelled_during_a_failed_write() {
             .borrow()
             .is_some_and(|exit| exit.signal() == Some(9))
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn native_process_sees_the_workspace_of_its_placement() {
+    let root = tempfile::tempdir().unwrap();
+    let client = OmpClient::new("/bin/sh".into());
+    let args = [
+        "-c".to_owned(),
+        r#"printf '{"type":"ready","workspace":"%s"}\n' "$AIT_WORKSPACE_ID"; exec sleep 30"#
+            .to_owned(),
+    ];
+    let mut transport = Transport::spawn(
+        &client,
+        root.path().to_str().unwrap(),
+        &args,
+        Placement {
+            confinement: None,
+            workspace_id: Some("wks_00000000000000a1"),
+        },
+        Timeouts::default(),
+    )
+    .unwrap();
+
+    let ready = tokio::time::timeout(Duration::from_secs(5), transport.messages.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(ready.value["workspace"], "wks_00000000000000a1");
+    transport.close().await.unwrap();
 }

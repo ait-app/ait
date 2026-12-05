@@ -133,6 +133,7 @@ async fn manager_delegates_registration_and_reports_unknown_agents() {
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     assert!(
         manager
@@ -320,6 +321,7 @@ async fn manager_delegates_unknown_restores_and_command_lists() {
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     assert_eq!(
         manager.commands(&spec).await,

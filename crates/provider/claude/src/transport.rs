@@ -443,6 +443,7 @@ fn launch_command(
         .env_remove("CLAUDECODE")
         .env("CLAUDE_CODE_ENTRYPOINT", "ait")
         .env("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "true");
+    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
     keep_without_connectors(&mut command, spec);
     if let Some((id, resume)) = binding {
         command.arg(format!(
