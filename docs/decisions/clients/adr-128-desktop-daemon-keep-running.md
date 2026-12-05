@@ -12,6 +12,7 @@ paths:
 
 - 关系：修订 [ADR-048](adr-048-paseo-desktop-rust-launcher.md) 中「服务随桌面正常退出而停止，移除旧的后台驻留开关」与「不实现孤儿进程接管」的部分；沿用其只管理自己创建的服务、令牌不进入 renderer 的边界。
 - 修订：[ADR-207](adr-207-desktop-daemon-readiness-ownership.md) 改为新子进程只做认证握手、探测失败仍可交接，并在接管探测失败时保留记录供重试。
+- 后续修订：[ADR-341](adr-341-desktop-daemon-survives-app-updates.md) 让「立即重启以更新」也走交接，交接记录增加 `appVersion`，新版本接管旧版本 daemon 后在其空闲时换用新二进制。
 
 ## 背景
 
