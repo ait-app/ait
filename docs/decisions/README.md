@@ -242,6 +242,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 
 ## 客户端、连接与品牌
 
+- [ADR-341：桌面应用更新不中断运行中的 Agent](clients/adr-341-desktop-daemon-survives-app-updates.md)
 - [ADR-336：同一账号的 Ait Desktop 通过 Hub 协商远程桌面](clients/adr-336-remote-desktop.md)
 - [ADR-334：COS 上传拆分为独立工作流](clients/adr-334-cos-upload-workflow.md)
 - [ADR-333：macOS 套餐状态栏与 WidgetKit 快照](clients/adr-333-macos-usage-tray.md)
@@ -290,7 +291,7 @@ ADR-074、082、083、084、087、122、132、140、156、175、177、180、211�
 - [ADR-141：客户端测试功能开关与 Workspace Bot 标签页](clients/adr-141-experimental-workspace-bots.md)（经 [ADR-145](bot/adr-145-bot-permission-denial.md)、[ADR-213](bot/adr-213-single-workspace-manager-bot.md)、[ADR-214](clients/adr-214-workspace-bot-tab-v2.md) 修订）
 - [ADR-137：清理已移除功能的共享协议与 SDK](clients/adr-137-remove-retired-feature-protocol.md)（经 [ADR-233](bot/adr-233-webhook-channel-center-endpoints.md) 修订）
 - [ADR-132：管理网站中的浏览器客户端](clients/adr-132-web-console-client.md)（经 [ADR-188](clients/adr-188-standalone-web-client-image.md) 修订）
-- [ADR-128：桌面内置 daemon 可在退出后继续运行](clients/adr-128-desktop-daemon-keep-running.md)（经 [ADR-207](clients/adr-207-desktop-daemon-readiness-ownership.md) 修订）
+- [ADR-128：桌面内置 daemon 可在退出后继续运行](clients/adr-128-desktop-daemon-keep-running.md)（经 [ADR-207](clients/adr-207-desktop-daemon-readiness-ownership.md)、[ADR-341](clients/adr-341-desktop-daemon-survives-app-updates.md) 修订）
 - [ADR-124：登录后自动添加全部在线服务主机](clients/adr-124-automatic-online-host-import.md)
 - [ADR-123：客户端仅保留浏览器统一登录](clients/adr-123-browser-only-account-login.md)
 - [ADR-122：在线服务主机进入客户端持久注册表](clients/adr-122-persistent-online-service-hosts.md)（经 [ADR-124](clients/adr-124-automatic-online-host-import.md) 修订）

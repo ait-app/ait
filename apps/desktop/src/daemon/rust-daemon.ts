@@ -71,7 +71,15 @@ interface RetainedDaemon {
   listen: string;
   configuredListen: string;
   startedAt: string;
+  /**
+   * Version of the Desktop app whose bundled binary launched the daemon. Absent in records
+   * written before Desktop handed daemons across app updates, which marks them as outdated.
+   */
+  appVersion?: string;
 }
+
+/** Outcome of an attempt to move an adopted older daemon onto the bundled binary. */
+export type DaemonUpgradeResult = "current" | "busy" | "upgraded";
 
 /** Log progress belongs to the child, so a retry continues the same startup attempt. */
 interface PendingReadiness {
@@ -97,7 +105,8 @@ function readRetainedDaemon(home: string): RetainedDaemon | null {
       /^[!-~]{32,256}$/.test(value.token) &&
       typeof value.listen === "string" &&
       typeof value.configuredListen === "string" &&
-      typeof value.startedAt === "string"
+      typeof value.startedAt === "string" &&
+      (value.appVersion === undefined || typeof value.appVersion === "string")
     ) {
       return value as RetainedDaemon;
     }
@@ -193,6 +202,8 @@ export class RustDaemonManager {
   private token: string | null = null;
   private listenAddress: string | null = null;
   private configuredListen: string | null = null;
+  // App version whose binary launched the running daemon; null when unknown (older record).
+  private launchedBy: string | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private state: RustDaemonStatus;
 
@@ -200,6 +211,8 @@ export class RustDaemonManager {
     private readonly options: {
       binary: string;
       home: string;
+      /** Version of the app that bundles `binary`; enables deferred upgrades of adopted daemons. */
+      appVersion?: string;
       listen?: string;
       getListen?: () => Promise<string>;
       timeoutMs?: number;
@@ -381,6 +394,7 @@ export class RustDaemonManager {
         listen: this.listenAddress,
         configuredListen: this.configuredListen,
         startedAt: this.state.startedAt,
+        ...(this.launchedBy === null ? {} : { appVersion: this.launchedBy }),
       });
       // Release the handle so Electron can exit without waiting for or killing the daemon;
       // this session no longer owns it, so later stops here leave it for the next session.
@@ -405,6 +419,40 @@ export class RustDaemonManager {
     return this.serialize(async () => {
       await this.terminate();
       return this.launch();
+    });
+  }
+
+  /**
+   * Whether the running daemon was adopted from a session of another app version, so it still
+   * runs the binary that version bundled. Such a daemon is kept until its work settles.
+   */
+  upgradePending(): boolean {
+    return (
+      this.retained !== null &&
+      this.state.status === "running" &&
+      this.options.appVersion !== undefined &&
+      this.launchedBy !== this.options.appVersion
+    );
+  }
+
+  /**
+   * Restart an adopted older daemon on the bundled binary once nothing would be interrupted:
+   * no Agent is running or initializing and no terminal reports work in progress. Any failure
+   * to prove the daemon idle keeps it running, so agents are never stopped on uncertainty.
+   */
+  upgradeWhenIdle(): Promise<DaemonUpgradeResult> {
+    return this.serialize(async () => {
+      if (!this.upgradePending()) return "current";
+      const address = this.state.connectAddress;
+      const token = this.token;
+      if (!address || !token) return "busy";
+      const idle = await isRustDaemonIdle(address, token, this.options.timeoutMs ?? 5_000).catch(
+        () => false,
+      );
+      if (!idle || !this.upgradePending()) return this.upgradePending() ? "busy" : "current";
+      await this.terminate();
+      await this.launch();
+      return "upgraded";
     });
   }
 
@@ -541,6 +589,7 @@ export class RustDaemonManager {
     this.token = retained.token;
     this.listenAddress = retained.listen;
     this.configuredListen = retained.configuredListen;
+    this.launchedBy = retained.appVersion ?? null;
     this.state = {
       ...this.state,
       ...withoutPid(info),
@@ -594,6 +643,7 @@ export class RustDaemonManager {
     this.child = child;
     this.listenAddress = listenAddress;
     this.configuredListen = configuredListen;
+    this.launchedBy = this.options.appVersion ?? null;
     const readiness: PendingReadiness = { offset: logOffset, tail: "", failure: null };
     this.pendingReadiness = readiness;
     this.state = {
@@ -695,6 +745,7 @@ function rustDaemonRequest(
   token: string,
   timeout: number,
   method?: string,
+  params: Record<string, unknown> = {},
 ): Promise<{ info: Record<string, unknown>; result: unknown }> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://${listen}/v1/ws`, {
@@ -729,7 +780,7 @@ function rustDaemonRequest(
         if (serverInfo) {
           info = serverInfo;
           if (method) {
-            ws.send(JSON.stringify({ type: "request", request_id: "desktop", method, params: {} }));
+            ws.send(JSON.stringify({ type: "request", request_id: "desktop", method, params }));
           } else {
             finish();
           }
@@ -769,6 +820,31 @@ function daemonIdentity(info: Record<string, unknown>): Omit<DaemonProbe, "pid">
     instanceId: typeof info.instance_id === "string" ? info.instance_id : "",
     features: Array.isArray(info.features) ? (info.features as string[]) : [],
   };
+}
+
+/** Agent statuses that mean a provider turn is open or about to start. */
+const BUSY_AGENT_STATUSES = ["running", "initializing"];
+
+/**
+ * Whether restarting the daemon would interrupt work: an active Agent that is running or
+ * initializing (including one waiting on a permission answer), or a terminal whose hooks report
+ * work in progress. Idle shells do not count; their sessions end with any daemon restart.
+ */
+async function isRustDaemonIdle(listen: string, token: string, timeout: number): Promise<boolean> {
+  const agents = await rustDaemonRequest(listen, token, timeout, "agent.list.request", {
+    scope: "active",
+    filter: { statuses: BUSY_AGENT_STATUSES },
+    page: { limit: 1 },
+  });
+  const entries = (agents.result as { entries?: unknown } | null)?.entries;
+  if (!Array.isArray(entries) || entries.length > 0) return false;
+  const terminals = await rustDaemonRequest(listen, token, timeout, "terminal.list.request");
+  const list = (terminals.result as { terminals?: unknown } | null)?.terminals;
+  if (!Array.isArray(list)) return false;
+  return !list.some(
+    (terminal) =>
+      (terminal as { activity?: { state?: unknown } | null } | null)?.activity?.state === "working",
+  );
 }
 
 /** Ask a daemon to drain and exit through its authenticated lifecycle RPC. */
