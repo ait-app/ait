@@ -33,7 +33,7 @@ export const bots = {
   title: "Bot",
   workspaceManager: {
     title: "워크스페이스 매니저",
-    subtitle: "이 워크스페이스에 고정된 매니저",
+    subtitle: "이 워크스페이스의 관리 Bot",
   },
   chat: "채팅",
   settings: "설정",

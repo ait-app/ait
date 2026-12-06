@@ -27,7 +27,6 @@ import {
   moveTabToPaneInLayout,
   normalizeLayout,
   openTabInLayoutBackground,
-  pinTabFirstInLayout,
   reconcileWorkspaceTabs,
   removePaneFromTree,
   removeTabFromTree,
@@ -68,10 +67,6 @@ import { create } from "zustand";
 import { persist, type StateStorage } from "zustand/middleware";
 import { WorkspaceLayoutPersistedStateSchema } from "./workspace-layout-storage";
 import { trimNonEmpty } from "@/utils/string";
-import {
-  createWorkspaceManagerTab,
-  WORKSPACE_MANAGER_TAB_ID,
-} from "@/workspace-tabs/workspace-manager";
 export {
   AMBIENT_PLACEMENT,
   canDismissPaneInLayout,
@@ -148,11 +143,6 @@ interface WorkspaceLayoutStore {
   /** Workspaces where PR detection already added its tab once; a closed tab never returns. */
   pullRequestTabAutoOpenedByWorkspace: Record<string, true>;
   /**
-   * Workspaces whose Workspace Manager tab is pinned first and cannot be closed. Published by the
-   * workspace screen from the experimental setting; not persisted.
-   */
-  workspaceManagerPinnedByWorkspace: Record<string, true>;
-  /**
    * The one entry point for showing a target. On compact layouts a target whose panel declares
    * `compactSheet` opens in a sheet; the returned tab id is the sheet tab's id.
    */
@@ -217,11 +207,6 @@ interface WorkspaceLayoutStore {
   unpinAgent: (workspaceKey: string, agentId: string) => void;
   hideAgent: (workspaceKey: string, agentId: string) => void;
   purgeWorkspace: (workspaceKey: string) => void;
-  /**
-   * Pins the Workspace Manager tab first in the workspace, adding or moving it as needed, or
-   * releases it back to an ordinary closable Bot tab.
-   */
-  setWorkspaceManagerPinned: (workspaceKey: string, pinned: boolean) => void;
 }
 
 interface WorkspaceFocusRestorationState {
@@ -1032,7 +1017,6 @@ export function createWorkspaceLayoutStore(
         explorerSidebarPaneIdByWorkspace: {},
         sidePaneIdByWorkspace: {},
         pullRequestTabAutoOpenedByWorkspace: {},
-        workspaceManagerPinnedByWorkspace: {},
         openTab: (input) => {
           const normalizedWorkspaceKey = trimNonEmpty(input.workspaceKey);
           const normalizedTarget = normalizeWorkspaceTabTarget(input.target);
@@ -1305,12 +1289,6 @@ export function createWorkspaceLayoutStore(
           set((state) => {
             if (findSheet(state, normalizedWorkspaceKey, normalizedTabId)) {
               return withoutSheet(state, normalizedWorkspaceKey, normalizedTabId);
-            }
-            if (
-              normalizedTabId === WORKSPACE_MANAGER_TAB_ID &&
-              state.workspaceManagerPinnedByWorkspace[normalizedWorkspaceKey]
-            ) {
-              return state;
             }
             const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
             const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
@@ -1980,40 +1958,6 @@ export function createWorkspaceLayoutStore(
 
             return {
               hiddenAgentIdsByWorkspace: nextHiddenAgentIdsByWorkspace,
-            };
-          });
-        },
-        setWorkspaceManagerPinned: (workspaceKey, pinned) => {
-          const key = trimNonEmpty(workspaceKey);
-          if (!key) return;
-          set((state) => {
-            if (!pinned) {
-              if (!state.workspaceManagerPinnedByWorkspace[key]) return state;
-              const rest = { ...state.workspaceManagerPinnedByWorkspace };
-              delete rest[key];
-              return { workspaceManagerPinnedByWorkspace: rest };
-            }
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, key);
-            const nextLayout = pinTabFirstInLayout({
-              layout,
-              tab: createWorkspaceManagerTab(),
-              explorerSidebarPaneId: resolveExplorerSidebarPaneId(
-                layout,
-                state.explorerSidebarPaneIdByWorkspace[key],
-              ),
-            });
-            const alreadyPinned = state.workspaceManagerPinnedByWorkspace[key] === true;
-            if (alreadyPinned && !nextLayout) return state;
-            return {
-              ...(alreadyPinned
-                ? {}
-                : {
-                    workspaceManagerPinnedByWorkspace: {
-                      ...state.workspaceManagerPinnedByWorkspace,
-                      [key]: true as const,
-                    },
-                  }),
-              ...(nextLayout ? withWorkspaceLayout(state, key, nextLayout) : {}),
             };
           });
         },

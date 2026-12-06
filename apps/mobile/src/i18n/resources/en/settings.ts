@@ -224,11 +224,6 @@ export const settings = {
       label: "Experimental features",
       description: "Enable features under testing, including Bots and remote desktop.",
     },
-    workspaceManagerTab: {
-      label: "Workspace Manager tab",
-      description:
-        "Pin a Workspace Manager tab first in every workspace. It runs on the workspace Bot, whose provider you choose in the tab's settings.",
-    },
     releaseChannel: {
       label: "Release channel",
       description: "Switch to Beta to get updates sooner and help shape them",

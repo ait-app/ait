@@ -20,9 +20,9 @@ const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const ThemedStickyNote = withUnistyles(StickyNote);
 
 export const botPanelPresentation = {
-  label: (t) => t("bots.title"),
-  subtitle: (t) => t("bots.title"),
-  tooltip: (t) => t("bots.title"),
+  label: (t) => t("bots.workspaceManager.title"),
+  subtitle: (t) => t("bots.workspaceManager.subtitle"),
+  tooltip: (t) => t("bots.workspaceManager.title"),
   icon: ThemedBot,
 } satisfies PanelPresentation;
 

@@ -31,7 +31,7 @@ export const bots = {
   title: "Bot",
   workspaceManager: {
     title: "Workspace Manager",
-    subtitle: "Pinned manager for this workspace",
+    subtitle: "Manager Bot for this workspace",
   },
   chat: "Chat",
   settings: "Settings",

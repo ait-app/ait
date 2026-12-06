@@ -31,7 +31,7 @@ export const bots = {
   title: "Bot",
   workspaceManager: {
     title: "Workspace 管理者",
-    subtitle: "本 Workspace 的固定管理者",
+    subtitle: "本 Workspace 的管理者 Bot",
   },
   chat: "对话",
   settings: "设置",

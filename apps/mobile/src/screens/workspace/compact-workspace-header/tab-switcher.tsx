@@ -309,7 +309,7 @@ export const MobileWorkspaceTabSwitcher = memo(function MobileWorkspaceTabSwitch
       files: t("panels.files.label"),
       pullRequest: t("panels.pullRequest.label"),
       schedule: t("schedules.product.schedule"),
-      bot: t("bots.title"),
+      bot: t("bots.workspaceManager.title"),
       notebook: t("panels.notebook.label"),
     }),
     [t],

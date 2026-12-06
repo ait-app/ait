@@ -20,8 +20,6 @@ export interface PanelDescriptor {
   titleState: "ready" | "loading";
   icon: ComponentType<PanelIconProps>;
   statusBucket: SidebarStateBucket | null;
-  /** False hides the close control of a tab that cannot be closed; omitted means closable. */
-  closable?: boolean;
 }
 
 export interface PanelDescriptorContext {

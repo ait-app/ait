@@ -33,7 +33,7 @@ export const bots = {
   title: "Bot",
   workspaceManager: {
     title: "مدير مساحة العمل",
-    subtitle: "المدير المثبّت لمساحة العمل هذه",
+    subtitle: "Bot المدير لمساحة العمل هذه",
   },
   chat: "الدردشة",
   settings: "الإعدادات",

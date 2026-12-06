@@ -33,7 +33,7 @@ export const bots = {
   title: "Bot",
   workspaceManager: {
     title: "ワークスペースマネージャー",
-    subtitle: "このワークスペースに固定されたマネージャー",
+    subtitle: "このワークスペースの管理 Bot",
   },
   chat: "チャット",
   settings: "設定",

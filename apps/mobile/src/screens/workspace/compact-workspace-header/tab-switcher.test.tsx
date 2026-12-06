@@ -367,7 +367,7 @@ describe("MobileWorkspaceTabSwitcher", () => {
     const agentLabel = t("workspace.tabs.fallback.agent");
     expect(combobox().options.map((option) => [option.label, option.description])).toEqual([
       [t("schedules.product.schedule"), t("schedules.product.schedule")],
-      [t("bots.title"), t("bots.title")],
+      [t("bots.workspaceManager.title"), t("bots.workspaceManager.title")],
       [t("panels.notebook.label"), t("panels.notebook.label")],
       [t("workspace.tabs.actions.newTab"), t("workspace.tabs.actions.newTab")],
       [t("workspace.tabs.fallback.newAgent"), t("workspace.tabs.fallback.newAgent")],

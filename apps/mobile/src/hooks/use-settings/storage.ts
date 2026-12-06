@@ -73,8 +73,6 @@ const MAX_CONTENT_MAX_WIDTH = 4000;
 
 export interface AppSettings {
   experimentalFeatures: boolean;
-  /** Pins a non-closable Workspace Manager tab first in every workspace; needs experimental. */
-  workspaceManagerTab: boolean;
   usage: UsagePreferences;
   theme: ThemePreference;
   /** Which contributed theme `theme: "plugin"` selects. */
@@ -134,7 +132,6 @@ export interface Settings extends AppSettings {
 
 export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   experimentalFeatures: false,
-  workspaceManagerTab: false,
   usage: DEFAULT_USAGE_PREFERENCES,
   theme: DEFAULT_THEME_PREFERENCE,
   pluginThemeId: null,
@@ -211,7 +208,6 @@ const DEFAULT_STORED_APP_SETTINGS = {
 const StoredAppSettingsSchema = z
   .looseObject({
     experimentalFeatures: z.boolean().catch(false),
-    workspaceManagerTab: z.boolean().catch(false),
     usage: UsagePreferencesSchema,
     theme: ThemePreferenceSchema.catch(DEFAULT_THEME_PREFERENCE),
     pluginThemeId: z.string().nullable().catch(null),

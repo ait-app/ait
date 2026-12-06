@@ -191,11 +191,6 @@ export const settings = {
       label: "実験的な機能",
       description: "Bot やリモートデスクトップなど、テスト中の機能を有効にします。",
     },
-    workspaceManagerTab: {
-      label: "ワークスペースマネージャータブ",
-      description:
-        "すべてのワークスペースの先頭にワークスペースマネージャータブを固定します。ワークスペース Bot で動作し、プロバイダーはタブの設定で選択できます。",
-    },
     releaseChannel: {
       label: "リリースチャンネル",
       description: "ベータに切り替えると早期に更新を取得してフィードバックを提供できます",

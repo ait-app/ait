@@ -195,11 +195,6 @@ export const settings = {
       label: "Funciones experimentales",
       description: "Activa las funciones en pruebas, como los Bots y el escritorio remoto.",
     },
-    workspaceManagerTab: {
-      label: "Pestaña Gestor del espacio de trabajo",
-      description:
-        "Fija una pestaña Gestor del espacio de trabajo en primer lugar en cada espacio de trabajo. Funciona con el Bot del espacio de trabajo, cuyo proveedor eliges en los ajustes de la pestaña.",
-    },
     releaseChannel: {
       label: "Canal de lanzamiento",
       description: "Cambie a Beta para recibir actualizaciones antes y ayudar a darles forma",

@@ -6,18 +6,11 @@ import invariant from "tiny-invariant";
 import { botStyles } from "@/bots/styles";
 import { useAppSettings } from "@/hooks/use-settings";
 import { usePaneContext, usePaneFocus } from "@/panels/pane-context";
-import {
-  definePanel,
-  type PanelDescriptor,
-  type PanelDescriptorContext,
-} from "@/panels/panel-registry";
+import { definePanel } from "@/panels/panel-registry";
 import { botPanelPresentation } from "@/panels/panel-presentations";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
-import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
-import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
-import { WORKSPACE_MANAGER_TAB_ID } from "@/workspace-tabs/workspace-manager";
 
 const WorkspaceBotTab = lazy(() =>
   import("@/bots/workspace-bot-tab").then((module) => ({ default: module.WorkspaceBotTab })),
@@ -71,32 +64,7 @@ function BotPanel() {
   );
 }
 
-function useBotPanelDescriptor(
-  _target: Extract<WorkspaceTabTarget, { kind: "bot" }>,
-  context: PanelDescriptorContext,
-): PanelDescriptor {
-  const { t } = useTranslation();
-  const workspaceKey = buildWorkspaceTabPersistenceKey(context);
-  const pinned = useWorkspaceLayoutStore(
-    (state) =>
-      context.tabId === WORKSPACE_MANAGER_TAB_ID &&
-      workspaceKey !== null &&
-      state.workspaceManagerPinnedByWorkspace[workspaceKey] === true,
-  );
-  const label = pinned ? t("bots.workspaceManager.title") : botPanelPresentation.label(t);
-  return {
-    label,
-    subtitle: pinned ? t("bots.workspaceManager.subtitle") : botPanelPresentation.subtitle(t),
-    tooltip: label,
-    titleState: "ready",
-    icon: botPanelPresentation.icon,
-    statusBucket: null,
-    closable: !pinned,
-  };
-}
-
 export const botPanelRegistration = definePanel("bot", {
   component: BotPanel,
   presentation: botPanelPresentation,
-  useDescriptor: useBotPanelDescriptor,
 });

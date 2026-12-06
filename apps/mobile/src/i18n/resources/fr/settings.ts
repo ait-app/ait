@@ -196,11 +196,6 @@ export const settings = {
       description:
         "Activez les fonctionnalités en test, notamment les Bots et le bureau à distance.",
     },
-    workspaceManagerTab: {
-      label: "Onglet Gestionnaire d'espace de travail",
-      description:
-        "Épinglez un onglet Gestionnaire d'espace de travail en première position de chaque espace de travail. Il s'appuie sur le Bot de l'espace de travail, dont vous choisissez le fournisseur dans les réglages de l'onglet.",
-    },
     releaseChannel: {
       label: "Canal de mise à jour",
       description:

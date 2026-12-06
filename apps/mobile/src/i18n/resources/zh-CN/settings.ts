@@ -222,11 +222,6 @@ export const settings = {
       label: "测试功能",
       description: "启用正在测试的新功能，例如 Bot 和远程桌面。",
     },
-    workspaceManagerTab: {
-      label: "Workspace 管理者标签页",
-      description:
-        "在每个 Workspace 中固定一个 Workspace 管理者标签页作为第一个标签页。它由 Workspace Bot 驱动，可在标签页设置中选择其 Provider。",
-    },
     releaseChannel: {
       label: "发布通道",
       description: "切换到 Beta 可更早获取更新并参与改进",

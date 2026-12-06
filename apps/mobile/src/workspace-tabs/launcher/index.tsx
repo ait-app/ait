@@ -131,7 +131,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
       },
       bot: {
         id: "bot",
-        label: "Bot",
+        label: botPanelPresentation.label(t),
         Icon: botPanelPresentation.icon,
         disabled: false,
         hidden: !experimentalFeatures,

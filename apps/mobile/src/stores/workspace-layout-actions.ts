@@ -2016,43 +2016,6 @@ export function setPaneHiddenInLayout(input: {
   });
 }
 
-interface PinTabFirstInLayoutInput {
-  layout: WorkspaceLayout;
-  tab: WorkspaceTab;
-  explorerSidebarPaneId: string | null;
-}
-
-/**
- * Keeps `tab` as the first tab of the first ordinary pane: it is added when missing and moved back
- * when it sits anywhere else. Pane focus is left alone, so pinning never steals the user's tab.
- * Returns null when the tab is already in place or no ordinary pane exists.
- */
-export function pinTabFirstInLayout(input: PinTabFirstInLayoutInput): WorkspaceLayout | null {
-  const layout = asInternalLayout(input.layout);
-  const firstPane = findOrdinaryPane(layout.root, input.explorerSidebarPaneId);
-  if (!firstPane || firstPane.tabs[0]?.tabId === input.tab.tabId) {
-    return null;
-  }
-  const detached = detachTabFromTree(layout.root, {
-    tabId: input.tab.tabId,
-    preserveEmptyPaneId: firstPane.id,
-  });
-  const pinnedTab = detached.tab ?? input.tab;
-  const keepsFocus = detached.sourcePaneId === firstPane.id;
-  return withNormalizedParentTabMap({
-    root: updatePaneInTree(detached.root, {
-      paneId: firstPane.id,
-      updater: (pane) => ({
-        ...pane,
-        tabs: [pinnedTab, ...pane.tabs],
-        focusedTabId: keepsFocus ? firstPane.focusedTabId : pane.focusedTabId,
-      }),
-    }),
-    focusedPaneId: layout.focusedPaneId,
-    parentTabIdByTabId: input.layout.parentTabIdByTabId,
-  });
-}
-
 export function reorderPaneTabsInLayout(
   input: ReorderPaneTabsInLayoutInput,
 ): WorkspaceLayout | null {
