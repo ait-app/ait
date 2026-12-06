@@ -198,6 +198,7 @@ function FeaturesMenu({
           <ComboboxItem
             label={option.label}
             description={option.description}
+            descriptionBelow
             selected={computerUse.enabled}
             disabled={disabled || !computerUse.available}
             active={active}
