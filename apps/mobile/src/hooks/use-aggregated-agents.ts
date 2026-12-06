@@ -1,3 +1,4 @@
+import { isWorkspaceManagerAgentLabels } from "@ait/protocol/agent-labels";
 import { useMemo, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import equal from "fast-deep-equal";
 import { useShallow } from "zustand/shallow";
@@ -74,7 +75,7 @@ export function useAggregatedAgents(options?: {
       }
       const serverLabel = serverLabelById.get(serverId) ?? serverId;
       for (const agent of agents.values()) {
-        if (!includeArchived && agent.archivedAt) {
+        if ((!includeArchived && agent.archivedAt) || isWorkspaceManagerAgentLabels(agent.labels)) {
           continue;
         }
         const nextAgent: AggregatedAgent = {

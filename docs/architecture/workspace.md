@@ -337,6 +337,24 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   它用 `get` 取得记事本文件的位置，然后用与打开文件相同的文件面板打开它：实时更新、带条件的保存、冲突提示和 Markdown 预览都来自文件面板。
   Web 与桌面端默认进入编辑，原生移动端的文件面板没有编辑器，只显示渲染后的预览。主机没有 `workspaceNotepad` 特性时提示需要更新主机。
 
+## Workspace 管理者（实验）
+
+客户端在测试功能开启时提供“Workspace 管理者”标签页，与 Bot、定时任务标签页一样从新建菜单按需打开、可以关闭，
+每个 Workspace 至多一个（标签 ID `workspace_manager`，目标 `{ kind: "workspace_manager" }`，设置视图为 `view: "settings"`）。
+
+- 管理者是一个普通 Agent，用户在标签页中选择 Provider、模型、模式与推理强度后经 `agent.create` 创建，
+  带标签 `ait.workspace-manager=true`、标题 `Workspace Manager`，归属当前 Workspace。它与 [Bot](bot.md) 无关：不使用 Bot 的隐藏会话、
+  Channel 或权限规则，权限请求照常由用户审批。
+- 管理者是协调者而非执行者：创建时客户端以 `systemPrompt` 写入协调指令（含 Workspace id 与 Project id），要求它把用户需求交给
+  通过注入的 `ait` MCP 工具启动的 Agent（当前 Workspace 内用 `agent_create`，需要独立分支与检出的工作先用 `workspace_create`
+  在同一 Project 新建 Workspace），用 `agent_list`、`agent_get`、`agent_activity_read`、`agent_wait` 跟进并汇报；归档或删除、推送、
+  合并与开 PR、对外发消息、改动生产环境或以免审批模式启动 Agent 之前先征得用户同意。`mcp.injectIntoAgents` 关闭时它没有这些工具，
+  只能说明情况。指令在创建时固定，修改后需重新启动管理者。
+- 隐藏由客户端按标签完成，Host 无需升级：带该标签的 Agent 不算 Workspace 的根 Agent，因此不会自动打开为 Agent 标签页，
+  也不计入 Workspace 活动状态、任务看板和 Agent 列表；对话只在管理者标签页中显示。早于本功能的客户端仍把它显示为普通 Agent。
+- 当前管理者是该 Workspace 中带标签、未归档、创建时间最新的 Agent。换用其他执行配置时先归档当前管理者再创建新的，
+  因此对话重新开始；旧对话随归档的 Agent 保留。
+
 ## 定时任务归属
 
 - 新建任务必须提供 `workspaceId`，已绑定的 `workspaceId` 不能改成另一个。目标变更由宿主的

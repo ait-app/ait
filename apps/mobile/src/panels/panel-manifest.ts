@@ -122,6 +122,14 @@ const manifests = {
     singleton: true,
     resourceKey: () => "bot",
   },
+  workspace_manager: {
+    compactSheet: null,
+    kind: "workspace_manager",
+    supportedHosts: ["main", "explorer"],
+    showCloseButton: true,
+    singleton: true,
+    resourceKey: () => "workspace_manager",
+  },
   schedule: {
     compactSheet: null,
     kind: "schedule",

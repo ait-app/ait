@@ -34,6 +34,7 @@ const WorkspaceTabTargetStorageSchema = z.discriminatedUnion("kind", [
     botId: z.string().trim().min(1).optional(),
     view: z.enum(["list", "create", "settings"]).optional(),
   }),
+  z.strictObject({ kind: z.literal("workspace_manager"), view: z.literal("settings").optional() }),
   z.strictObject({
     kind: z.literal("schedule"),
     scheduleId: z.string().trim().min(1).optional(),

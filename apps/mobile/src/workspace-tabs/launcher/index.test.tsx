@@ -32,6 +32,7 @@ vi.mock("@/panels/panel-presentations", () => {
   const presentation = (label: string) => ({ label: () => label, icon: () => null });
   return {
     botPanelPresentation: presentation("Bot"),
+    workspaceManagerPanelPresentation: presentation("Workspace Manager"),
     changesTreePanelPresentation: presentation("Changes"),
     filesPanelPresentation: presentation("Files"),
     notebookPanelPresentation: presentation("Notebook"),
@@ -153,11 +154,12 @@ describe("useWorkspaceTabLaunchCatalog", () => {
     ]);
   });
 
-  it("adds bot and notebook only with experimental features on", () => {
+  it("adds bot, workspace manager and notebook only with experimental features on", () => {
     h.experimentalFeatures.current = true;
     expect(ids(catalog().groups)).toEqual([
       "agent",
       "bot",
+      "workspace-manager",
       "notebook",
       "terminal",
       "diff",

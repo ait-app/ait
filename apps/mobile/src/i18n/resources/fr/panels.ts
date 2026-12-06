@@ -75,4 +75,16 @@ export const panels = {
     loading: "Chargement des notes partagées…",
     loadFailed: "Impossible d’ouvrir les notes de l’espace de travail.",
   },
+  workspaceManager: {
+    label: "Gestionnaire d'espace de travail",
+    subtitle: "Agent gestionnaire de cet espace de travail",
+    disabled:
+      "Activez les fonctionnalités expérimentales pour utiliser le Gestionnaire d'espace de travail.",
+    setupHint:
+      "Choisissez le fournisseur du gestionnaire de cet espace de travail. Dites-lui ce dont vous avez besoin : il lance des agents ici, ou de nouveaux espaces de travail dans ce projet, pour faire le travail, vous rend compte et vous demande avant toute action destructive ou tournée vers l'extérieur.",
+    switchHint:
+      "Démarrer avec d'autres réglages archive le gestionnaire actuel et ouvre une nouvelle conversation.",
+    start: "Démarrer le Gestionnaire d'espace de travail",
+    switch: "Redémarrer avec ces réglages",
+  },
 };

@@ -73,4 +73,15 @@ export const panels = {
     loading: "Loading shared workspace notes...",
     loadFailed: "Unable to open the workspace notepad.",
   },
+  workspaceManager: {
+    label: "Workspace Manager",
+    subtitle: "Manager agent for this workspace",
+    disabled: "Enable experimental features to use the Workspace Manager.",
+    setupHint:
+      "Pick the provider for this workspace's manager. Tell it what you need: it starts agents here, or new workspaces in this project, to do the work, reports back, and asks before anything destructive or outward-facing.",
+    switchHint:
+      "Starting with another provider archives the current manager and begins a new conversation.",
+    start: "Start Workspace Manager",
+    switch: "Restart with these settings",
+  },
 };

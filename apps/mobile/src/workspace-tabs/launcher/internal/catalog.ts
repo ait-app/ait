@@ -1,6 +1,7 @@
 const PRIMARY_LAUNCH_ORDER = [
   "agent",
   "bot",
+  "workspaceManager",
   "notebook",
   "terminal",
   "changes",
@@ -18,6 +19,7 @@ const SUPPORTING_LAUNCH_ORDER = [
   "files",
   "agent",
   "bot",
+  "workspaceManager",
   "notebook",
   "browser",
   "pullRequest",

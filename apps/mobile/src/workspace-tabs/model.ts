@@ -48,6 +48,7 @@ export type WorkspaceTabTarget =
       filter?: "upcoming" | "paused" | "completed";
     }
   | { kind: "bot"; view?: "settings" }
+  | { kind: "workspace_manager"; view?: "settings" }
   | { kind: "notebook" }
   | WorkspaceFileTabTarget
   | WorkspaceWorkingDiffTabTarget
