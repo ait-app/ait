@@ -79,7 +79,7 @@ export const panels = {
     subtitle: "Agente gestor de este espacio de trabajo",
     disabled: "Activa las funciones experimentales para usar el Gestor del espacio de trabajo.",
     setupHint:
-      "Elige el proveedor del agente gestor de este espacio de trabajo. No aparece en tu lista de agentes y solo vive en esta pestaña.",
+      "Elige el proveedor del gestor de este espacio de trabajo. Cuéntale lo que necesitas: inicia agentes aquí, o nuevos espacios de trabajo en este proyecto, para hacer el trabajo, te informa y te pregunta antes de cualquier paso destructivo o hacia fuera.",
     switchHint:
       "Empezar con otros ajustes archiva el gestor actual y comienza una conversación nueva.",
     start: "Iniciar el Gestor del espacio de trabajo",

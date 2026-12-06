@@ -6,13 +6,14 @@ type WorkspaceAgent = Pick<Agent, "parentAgentId" | "workspaceId"> & Partial<Pic
 
 export function isWorkspaceRootAgent(
   agent: WorkspaceAgent,
-  parentAgent: Pick<Agent, "workspaceId"> | undefined,
+  parentAgent: (Pick<Agent, "workspaceId"> & Partial<Pick<Agent, "labels">>) | undefined,
 ): boolean {
   // The manager Agent lives in its own Workspace Manager tab, never as a root Agent tab.
   if (isWorkspaceManagerAgentLabels(agent.labels)) {
     return false;
   }
-  if (!agent.parentAgentId) {
+  // Agents the hidden manager starts are the user's work: they open as ordinary root tabs.
+  if (!agent.parentAgentId || isWorkspaceManagerAgentLabels(parentAgent?.labels)) {
     return true;
   }
 

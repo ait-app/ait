@@ -78,7 +78,7 @@ export const panels = {
     subtitle: "Manager agent for this workspace",
     disabled: "Enable experimental features to use the Workspace Manager.",
     setupHint:
-      "Choose the provider for this workspace's manager agent. It stays out of your agent list and lives only in this tab.",
+      "Pick the provider for this workspace's manager. Tell it what you need: it starts agents here, or new workspaces in this project, to do the work, reports back, and asks before anything destructive or outward-facing.",
     switchHint:
       "Starting with another provider archives the current manager and begins a new conversation.",
     start: "Start Workspace Manager",

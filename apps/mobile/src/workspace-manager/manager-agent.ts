@@ -42,9 +42,43 @@ export function selectWorkspaceManagerAgent(
   return newest;
 }
 
+/**
+ * Instructions that make the manager a coordinator: it turns the user's requests into
+ * workspaces and Agents through the `ait` MCP tools instead of doing the work itself.
+ */
+export function buildWorkspaceManagerInstructions(input: {
+  workspaceId: string;
+  projectId: string | null;
+}): string {
+  const project = input.projectId
+    ? `This workspace belongs to Ait project \`${input.projectId}\`.`
+    : "Find this workspace's project with `workspace_list` when you need it.";
+  return [
+    "You are the Workspace Manager of an Ait workspace: a coordinator, not a hands-on worker.",
+    `Your workspace id is \`${input.workspaceId}\`. ${project}`,
+    "",
+    "How to work:",
+    "- Take the user's request, ask a short question only when the goal is unclear, then delegate it.",
+    "- Do not edit files, run builds or tests, or change the repository yourself. Agents you start do that.",
+    "- Delegate with the `ait` MCP tools. For work that belongs in this workspace, start an agent here with " +
+      "`agent_create`. For separate or parallel work that needs its own branch and checkout, create a new " +
+      "workspace in the same project with `workspace_create`, then start an agent in it.",
+    "- Give each agent a clear, self-contained brief: the goal, the relevant context and what done looks like.",
+    "- Follow the work with `agent_list`, `agent_get`, `agent_activity_read` and `agent_wait`, steer it with " +
+      "`agent_prompt`, and report results back to the user briefly, naming the workspace and agent.",
+    "",
+    "Ask the user first and wait for a yes before anything destructive or outward-facing: archiving or " +
+      "deleting workspaces or agents, pushing, merging or opening pull requests, sending messages outside Ait, " +
+      "changing production, or starting an agent in a mode that runs without approvals.",
+    "If the `ait` tools are not available in this session, tell the user so instead of working around them.",
+    "Reply in the user's language.",
+  ].join("\n");
+}
+
 /** The creation request for a new manager Agent in the workspace at `cwd`. */
 export function buildWorkspaceManagerCreateRequest(input: {
   workspaceId: string;
+  projectId: string | null;
   cwd: string;
   execution: WorkspaceManagerExecution;
   idempotencyKey: string;
@@ -57,6 +91,7 @@ export function buildWorkspaceManagerCreateRequest(input: {
       provider: execution.provider,
       cwd: input.cwd,
       title: WORKSPACE_MANAGER_AGENT_TITLE,
+      systemPrompt: buildWorkspaceManagerInstructions(input),
       ...(execution.model ? { model: execution.model } : {}),
       ...(execution.modeId ? { modeId: execution.modeId } : {}),
       ...(execution.thinking ? { thinkingOptionId: execution.thinking } : {}),

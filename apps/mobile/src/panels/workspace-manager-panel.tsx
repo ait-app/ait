@@ -53,6 +53,7 @@ function WorkspaceManagerPanel() {
     workspaceId,
     (workspace) => workspace.workspaceDirectory,
   );
+  const projectId = useWorkspaceFields(serverId, workspaceId, (workspace) => workspace.projectId);
   const message = !experimentalFeatures
     ? t("panels.workspaceManager.disabled")
     : !connected
@@ -71,6 +72,7 @@ function WorkspaceManagerPanel() {
       serverId={serverId}
       workspaceId={workspaceId}
       cwd={cwd}
+      projectId={projectId || null}
       view={target.view}
       onChat={() => retargetCurrentTab({ kind: "workspace_manager" })}
       onSettings={() => retargetCurrentTab({ kind: "workspace_manager", view: "settings" })}
@@ -82,6 +84,7 @@ interface WorkspaceManagerContentProps {
   serverId: string;
   workspaceId: string;
   cwd: string;
+  projectId: string | null;
   view?: "settings";
   onChat: () => void;
   onSettings: () => void;
@@ -164,6 +167,7 @@ function WorkspaceManagerSettings({
   serverId,
   workspaceId,
   cwd,
+  projectId,
   interactive,
   currentAgentId,
   currentExecution,
@@ -187,6 +191,7 @@ function WorkspaceManagerSettings({
       const agent = await client.createAgent(
         buildWorkspaceManagerCreateRequest({
           workspaceId,
+          projectId,
           cwd,
           execution,
           idempotencyKey: newIdempotencyKey(),

@@ -81,7 +81,7 @@ export const panels = {
     disabled:
       "Activez les fonctionnalités expérimentales pour utiliser le Gestionnaire d'espace de travail.",
     setupHint:
-      "Choisissez le fournisseur de l'agent gestionnaire de cet espace de travail. Il n'apparaît pas dans votre liste d'agents et ne vit que dans cet onglet.",
+      "Choisissez le fournisseur du gestionnaire de cet espace de travail. Dites-lui ce dont vous avez besoin : il lance des agents ici, ou de nouveaux espaces de travail dans ce projet, pour faire le travail, vous rend compte et vous demande avant toute action destructive ou tournée vers l'extérieur.",
     switchHint:
       "Démarrer avec d'autres réglages archive le gestionnaire actuel et ouvre une nouvelle conversation.",
     start: "Démarrer le Gestionnaire d'espace de travail",

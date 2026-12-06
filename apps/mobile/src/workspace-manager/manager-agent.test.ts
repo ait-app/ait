@@ -4,6 +4,7 @@ import type { Agent } from "@/stores/session-store";
 import { isWorkspaceRootAgent } from "@/subagents/policies";
 import {
   buildWorkspaceManagerCreateRequest,
+  buildWorkspaceManagerInstructions,
   selectWorkspaceManagerAgent,
   WORKSPACE_MANAGER_AGENT_TITLE,
 } from "./manager-agent";
@@ -49,6 +50,7 @@ describe("buildWorkspaceManagerCreateRequest", () => {
   it("labels the agent and passes only the chosen settings", () => {
     const request = buildWorkspaceManagerCreateRequest({
       workspaceId: "ws-1",
+      projectId: "proj-1",
       cwd: "/repo",
       execution: { provider: "codex", model: "gpt-5", modeId: null, thinking: "high" },
       idempotencyKey: "key-1",
@@ -61,6 +63,10 @@ describe("buildWorkspaceManagerCreateRequest", () => {
         provider: "codex",
         cwd: "/repo",
         title: WORKSPACE_MANAGER_AGENT_TITLE,
+        systemPrompt: buildWorkspaceManagerInstructions({
+          workspaceId: "ws-1",
+          projectId: "proj-1",
+        }),
         model: "gpt-5",
         thinkingOptionId: "high",
       },
@@ -69,10 +75,39 @@ describe("buildWorkspaceManagerCreateRequest", () => {
   });
 });
 
+describe("buildWorkspaceManagerInstructions", () => {
+  it("makes the manager a coordinator that delegates and asks before risky steps", () => {
+    const instructions = buildWorkspaceManagerInstructions({
+      workspaceId: "ws-1",
+      projectId: "proj-1",
+    });
+
+    expect(instructions).toContain("`ws-1`");
+    expect(instructions).toContain("`proj-1`");
+    for (const tool of ["agent_create", "workspace_create", "agent_wait", "agent_prompt"]) {
+      expect(instructions).toContain(tool);
+    }
+    expect(instructions).toContain("Ask the user first");
+  });
+
+  it("points to workspace_list when the project is unknown", () => {
+    expect(buildWorkspaceManagerInstructions({ workspaceId: "ws-1", projectId: null })).toContain(
+      "workspace_list",
+    );
+  });
+});
+
 describe("isWorkspaceRootAgent", () => {
   it("never treats the manager as a root agent tab", () => {
     expect(isWorkspaceRootAgent(agent("manager"), undefined)).toBe(false);
     expect(isWorkspaceRootAgent(agent("plain", { labels: {} }), undefined)).toBe(true);
+  });
+
+  it("treats agents the manager starts as root agents of their workspace", () => {
+    const child = agent("child", { labels: {}, parentAgentId: "manager" });
+
+    expect(isWorkspaceRootAgent(child, agent("manager"))).toBe(true);
+    expect(isWorkspaceRootAgent(child, agent("parent", { labels: {} }))).toBe(false);
   });
 });
 
