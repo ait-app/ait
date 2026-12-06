@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.8 - 2026-12-06
 
 - Codex and Claude Code workspace drafts can enable **Desktop control** under **Agent features**. The composer shows the workspace host whose macOS or Linux apps the agent can operate through Cua Driver.
 
