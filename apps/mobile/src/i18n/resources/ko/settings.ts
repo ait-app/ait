@@ -193,6 +193,11 @@ export const settings = {
       label: "실험적 기능",
       description: "Bot과 원격 데스크톱 등 테스트 중인 기능을 활성화합니다.",
     },
+    workspaceManagerTab: {
+      label: "워크스페이스 매니저 탭",
+      description:
+        "모든 워크스페이스의 첫 번째에 워크스페이스 매니저 탭을 고정합니다. 워크스페이스 Bot으로 동작하며, 제공자는 탭 설정에서 선택할 수 있습니다.",
+    },
     releaseChannel: {
       label: "릴리스 채널",
       description: "Beta로 전환하면 업데이트를 더 빨리 받고 개선에 참여할 수 있습니다",

@@ -529,7 +529,14 @@ function AboutSection({ appVersion, appVersionText, isDesktopApp }: AboutSection
             <Text style={styles.aboutValue}>{appVersionText}</Text>
           </View>
           <WhatsNewRow />
-          {isDesktopApp ? <DesktopAppUpdateRow /> : <ExperimentalFeaturesRow />}
+          {isDesktopApp ? (
+            <DesktopAppUpdateRow />
+          ) : (
+            <>
+              <ExperimentalFeaturesRow />
+              <WorkspaceManagerTabRow />
+            </>
+          )}
         </View>
       </SettingsSection>
       <ConnectedHostsSection clientVersion={appVersion} />
@@ -573,6 +580,44 @@ function ExperimentalFeaturesRow() {
         disabled={saving}
         accessibilityLabel={t("settings.about.experimentalFeatures.label")}
         testID="settings-experimental-features"
+      />
+    </View>
+  );
+}
+
+/** Opt-in for the pinned Workspace Manager tab, offered only while experimental features are on. */
+function WorkspaceManagerTabRow() {
+  const { t } = useTranslation();
+  const { settings, updateSettings } = useAppSettings();
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  if (!settings.experimentalFeatures) return null;
+  async function onChange(workspaceManagerTab: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      await updateSettings({ workspaceManagerTab });
+    } catch (cause) {
+      setError(toErrorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
+      <View style={settingsStyles.rowContent}>
+        <Text style={settingsStyles.rowTitle}>{t("settings.about.workspaceManagerTab.label")}</Text>
+        <Text style={settingsStyles.rowHint}>
+          {t("settings.about.workspaceManagerTab.description")}
+        </Text>
+        {error ? <Text style={styles.aboutErrorText}>{error}</Text> : null}
+      </View>
+      <Switch
+        value={settings.workspaceManagerTab}
+        onValueChange={onChange}
+        disabled={saving}
+        accessibilityLabel={t("settings.about.workspaceManagerTab.label")}
+        testID="settings-workspace-manager-tab"
       />
     </View>
   );
@@ -784,6 +829,7 @@ function DesktopAppUpdateRow() {
         />
       </View>
       <ExperimentalFeaturesRow />
+      <WorkspaceManagerTabRow />
       <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
         <View style={settingsStyles.rowContent}>
           <Text style={settingsStyles.rowTitle}>{t("settings.about.updates.label")}</Text>

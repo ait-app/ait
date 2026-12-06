@@ -503,6 +503,11 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   （[ADR-214](../decisions/clients/adr-214-workspace-bot-tab-v2.md)，修订
   [ADR-141](../decisions/clients/adr-141-experimental-workspace-bots.md)；权限门控见
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。
+- Workspace 管理者标签页（实验）：设备设置 `workspaceManagerTab` 与 `experimentalFeatures` 同时开启、且 Host 支持
+  `workspaceBots` 时，每个 Workspace 的 Bot 标签页（ID `bot`）以“Workspace 管理者”为标题固定在第一个普通窗格的首位，
+  不能关闭；拖到别处或其他窗格后会回到首位，已打开的 Bot 标签页直接成为管理者，不另开一个。固定状态只存在客户端内存
+  （`workspaceManagerPinnedByWorkspace`），不持久化，也不改变服务器上的 Bot；关闭设置后它恢复为普通可关闭的 Bot 标签页。
+  隐藏 Provider 会话的执行配置（Provider、模型等）仍在该标签页的设置视图中用 `bot.update` 修改。
 - Host 没有列出 Bot 的方法：侧边栏的 Bots 页面对每个 Workspace 调用一次 `bot.get`，因此只在页面可见时请求，
   侧边栏不为它常驻轮询。以 project／workspace 范围共享的 Host 会拒绝 `bot.get`，页面不向它们发起请求。
 - 唤醒范围设置与最近通知列表另要求 `bot.notifications.list.request`（SDK 特性 `workspaceBotNotifications`），

@@ -81,7 +81,7 @@ function WorkspaceTabPresentationResolverInner({
       subtitle: descriptor.subtitle,
       tooltip: descriptor.tooltip,
       modified: attributes.modified,
-      showCloseButton: registration.showCloseButton,
+      showCloseButton: registration.showCloseButton && descriptor.closable !== false,
       titleState: descriptor.titleState,
       icon: descriptor.icon,
       statusBucket: descriptor.statusBucket,
@@ -97,6 +97,7 @@ function WorkspaceTabPresentationResolverInner({
       tab.kind,
       attributes.modified,
       registration.showCloseButton,
+      descriptor.closable,
     ],
   );
 

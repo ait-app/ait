@@ -32,6 +32,10 @@ export const bots = {
   readOnlyHint:
     "O Bot é executado no modo mais restrito que o provedor oferece (no Claude, o modo padrão, em que suas próprias regras de permissão continuam valendo) e deixa as alterações para os agentes que ele inicia.",
   title: "Bot",
+  workspaceManager: {
+    title: "Gerenciador do espaço de trabalho",
+    subtitle: "Gerenciador fixado deste espaço de trabalho",
+  },
   chat: "Chat",
   settings: "Configurações",
   provider: "Provedor",

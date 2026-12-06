@@ -1,3 +1,4 @@
+import { useWorkspaceManagerTab } from "@/workspace-tabs/use-workspace-manager-tab";
 import { useShallow } from "zustand/shallow";
 import { SidebarMenuToggle } from "@/components/headers/menu-header";
 import { ScreenHeader } from "@/components/headers/screen-header";
@@ -1319,6 +1320,12 @@ function WorkspaceScreenContent({
     supportsSetupObservation,
     setupGeneration,
   ]);
+  useWorkspaceManagerTab({
+    serverId: normalizedServerId,
+    workspaceKey: persistenceKey,
+    layout: workspaceLayout,
+    ready: hasHydratedWorkspaceLayoutStore,
+  });
   const uiTabs = useMemo(
     () => (workspaceLayout ? collectAllTabs(workspaceLayout.root) : EMPTY_UI_TABS),
     [workspaceLayout],

@@ -31,6 +31,10 @@ export const bots = {
   readOnlyHint:
     "Bot은 프로바이더가 제공하는 가장 엄격한 모드로 실행되며(Claude는 기본 모드이고 직접 설정한 허용 규칙은 계속 적용됩니다) 변경은 Bot이 시작한 에이전트에 맡깁니다.",
   title: "Bot",
+  workspaceManager: {
+    title: "워크스페이스 매니저",
+    subtitle: "이 워크스페이스에 고정된 매니저",
+  },
   chat: "채팅",
   settings: "설정",
   provider: "제공자",

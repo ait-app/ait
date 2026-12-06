@@ -194,6 +194,11 @@ export const settings = {
       label: "Recursos experimentais",
       description: "Ative recursos em teste, como os Bots e a área de trabalho remota.",
     },
+    workspaceManagerTab: {
+      label: "Aba Gerenciador do espaço de trabalho",
+      description:
+        "Fixe uma aba Gerenciador do espaço de trabalho em primeiro lugar em cada espaço de trabalho. Ela usa o Bot do espaço de trabalho, cujo provedor você escolhe nas configurações da aba.",
+    },
     releaseChannel: {
       label: "Canal de lançamento",
       description: "Troque para Beta para receber atualizações antes e ajudar a moldá-las",
