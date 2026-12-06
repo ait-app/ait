@@ -140,6 +140,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-965：工作区 Agent 操作所属主机的桌面](providers/adr-965-workspace-host-computer-use.md)
 - [ADR-958：Provider 撤回已流出的输出](providers/adr-958-retract-discarded-provider-output.md)
 - [ADR-346：Agent 间消息默认 steer，steer 失败改为排队而不打断](providers/adr-346-agent-messages-steer-by-default.md)
 - [ADR-343：Provider 目录落盘，daemon 重启后沿用](providers/adr-343-persisted-provider-catalog.md)
