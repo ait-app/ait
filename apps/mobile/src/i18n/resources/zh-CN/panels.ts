@@ -73,4 +73,14 @@ export const panels = {
     loading: "正在加载共享工作区笔记…",
     loadFailed: "无法打开工作区记事本。",
   },
+  workspaceManager: {
+    label: "Workspace 管理者",
+    subtitle: "本 Workspace 的管理 Agent",
+    disabled: "开启测试功能后才能使用 Workspace 管理者。",
+    setupHint:
+      "为本 Workspace 的管理 Agent 选择 Provider。它不会出现在 Agent 列表中，只在此标签页里使用。",
+    switchHint: "换用其他设置启动会归档当前管理者，并开始新的对话。",
+    start: "启动 Workspace 管理者",
+    switch: "用这些设置重新启动",
+  },
 };

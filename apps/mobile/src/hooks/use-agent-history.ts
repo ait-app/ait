@@ -1,3 +1,4 @@
+import { isWorkspaceManagerAgentLabels } from "@ait/protocol/agent-labels";
 import { getHostGroupServerIds } from "@/hosts/host-groups";
 import type {
   DaemonClient,
@@ -77,26 +78,28 @@ export async function fetchAgentHistoryPage(input: {
   });
   return {
     isSearchTruncated: payload.searchTruncated === true,
-    agents: Array.from(agents.values(), (agent) => ({
-      id: agent.id,
-      serverId: input.serverId,
-      serverLabel: input.serverId,
-      title: agent.title ?? null,
-      status: agent.status,
-      turn: agent.turn,
-      lastActivityAt: agent.lastActivityAt,
-      cwd: agent.cwd,
-      workspaceId: agent.workspaceId,
-      provider: agent.provider,
-      pendingPermissionCount: agent.pendingPermissions.length,
-      requiresAttention: agent.requiresAttention,
-      attentionReason: agent.attentionReason,
-      attentionTimestamp: agent.attentionTimestamp ?? null,
-      archivedAt: agent.archivedAt ?? null,
-      createdAt: agent.createdAt,
-      labels: agent.labels,
-      projectPlacement: agent.projectPlacement,
-    })),
+    agents: Array.from(agents.values())
+      .filter((agent) => !isWorkspaceManagerAgentLabels(agent.labels))
+      .map((agent) => ({
+        id: agent.id,
+        serverId: input.serverId,
+        serverLabel: input.serverId,
+        title: agent.title ?? null,
+        status: agent.status,
+        turn: agent.turn,
+        lastActivityAt: agent.lastActivityAt,
+        cwd: agent.cwd,
+        workspaceId: agent.workspaceId,
+        provider: agent.provider,
+        pendingPermissionCount: agent.pendingPermissions.length,
+        requiresAttention: agent.requiresAttention,
+        attentionReason: agent.attentionReason,
+        attentionTimestamp: agent.attentionTimestamp ?? null,
+        archivedAt: agent.archivedAt ?? null,
+        createdAt: agent.createdAt,
+        labels: agent.labels,
+        projectPlacement: agent.projectPlacement,
+      })),
     pageInfo: payload.pageInfo,
   };
 }

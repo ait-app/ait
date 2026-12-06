@@ -29,10 +29,6 @@ export const bots = {
   readOnlyHint:
     "Bot 以其 Provider 提供的最严格模式运行（Claude 为 default 模式，你自己的允许规则仍然生效），把改动交给它启动的 Agent。",
   title: "Bot",
-  workspaceManager: {
-    title: "Workspace 管理者",
-    subtitle: "本 Workspace 的管理者 Bot",
-  },
   chat: "对话",
   settings: "设置",
   provider: "服务提供方",

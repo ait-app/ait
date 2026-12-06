@@ -1,5 +1,6 @@
 import {
   Bot,
+  BriefcaseBusiness,
   CalendarClock,
   FileDiff,
   Files,
@@ -13,6 +14,7 @@ import type { PanelPresentation } from "@/panels/panel-registry";
 // them without importing the panel registry, which imports every panel.
 
 const ThemedBot = withUnistyles(Bot);
+const ThemedBriefcaseBusiness = withUnistyles(BriefcaseBusiness);
 const ThemedCalendarClock = withUnistyles(CalendarClock);
 const ThemedFileDiff = withUnistyles(FileDiff);
 const ThemedFiles = withUnistyles(Files);
@@ -20,10 +22,17 @@ const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const ThemedStickyNote = withUnistyles(StickyNote);
 
 export const botPanelPresentation = {
-  label: (t) => t("bots.workspaceManager.title"),
-  subtitle: (t) => t("bots.workspaceManager.subtitle"),
-  tooltip: (t) => t("bots.workspaceManager.title"),
+  label: (t) => t("bots.title"),
+  subtitle: (t) => t("bots.title"),
+  tooltip: (t) => t("bots.title"),
   icon: ThemedBot,
+} satisfies PanelPresentation;
+
+export const workspaceManagerPanelPresentation = {
+  label: (t) => t("panels.workspaceManager.label"),
+  subtitle: (t) => t("panels.workspaceManager.subtitle"),
+  tooltip: (t) => t("panels.workspaceManager.label"),
+  icon: ThemedBriefcaseBusiness,
 } satisfies PanelPresentation;
 
 export const filesPanelPresentation = {

@@ -31,10 +31,6 @@ export const bots = {
   readOnlyHint:
     "Bot はプロバイダーが提供する最も厳格なモードで実行され（Claude ではデフォルトモードで、あなた自身の許可ルールは引き続き適用されます）、変更は Bot が起動するエージェントに任せます。",
   title: "Bot",
-  workspaceManager: {
-    title: "ワークスペースマネージャー",
-    subtitle: "このワークスペースの管理 Bot",
-  },
   chat: "チャット",
   settings: "設定",
   provider: "プロバイダー",

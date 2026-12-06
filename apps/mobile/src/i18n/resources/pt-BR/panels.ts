@@ -73,4 +73,15 @@ export const panels = {
     loading: "Carregando notas compartilhadas…",
     loadFailed: "Não foi possível abrir o bloco de notas.",
   },
+  workspaceManager: {
+    label: "Gerenciador do espaço de trabalho",
+    subtitle: "Agente gerenciador deste espaço de trabalho",
+    disabled: "Ative os recursos experimentais para usar o Gerenciador do espaço de trabalho.",
+    setupHint:
+      "Escolha o provedor do agente gerenciador deste espaço de trabalho. Ele não aparece na sua lista de agentes e vive só nesta aba.",
+    switchHint:
+      "Começar com outras configurações arquiva o gerenciador atual e inicia uma nova conversa.",
+    start: "Iniciar o Gerenciador do espaço de trabalho",
+    switch: "Reiniciar com estas configurações",
+  },
 };

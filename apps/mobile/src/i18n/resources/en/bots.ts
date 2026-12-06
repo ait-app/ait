@@ -29,10 +29,6 @@ export const bots = {
   readOnlyHint:
     "The Bot runs in the strictest mode its provider offers (for Claude, the default mode, where your own allow rules still apply) and leaves changes to the agents it starts.",
   title: "Bot",
-  workspaceManager: {
-    title: "Workspace Manager",
-    subtitle: "Manager Bot for this workspace",
-  },
   chat: "Chat",
   settings: "Settings",
   provider: "Provider",

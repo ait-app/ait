@@ -712,7 +712,7 @@ describe("WorkspaceDesktopTabsRow", () => {
       t("panels.diff.changesLabel"),
       t("panels.files.label"),
       t("panels.pullRequest.label"),
-      t("bots.workspaceManager.title"),
+      t("bots.title"),
       t("panels.notebook.label"),
       t("schedules.product.schedule"),
       t("workspace.tabs.fallback.agent"),

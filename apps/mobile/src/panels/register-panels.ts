@@ -17,6 +17,7 @@ import { pullRequestPanelRegistration } from "@/panels/pull-request-panel";
 import { schedulePanelRegistration } from "@/panels/schedule-panel";
 import { setupPanelRegistration } from "@/panels/setup-panel";
 import { terminalPanelRegistration } from "@/panels/terminal-panel";
+import { workspaceManagerPanelRegistration } from "@/panels/workspace-manager-panel";
 
 let panelsRegistered = false;
 
@@ -36,6 +37,7 @@ export function ensurePanelsRegistered(): void {
   registerPanel(pullRequestPanelRegistration);
   registerPanel(schedulePanelRegistration);
   registerPanel(botPanelRegistration);
+  registerPanel(workspaceManagerPanelRegistration);
   registerPanel(notebookPanelRegistration);
   registerPanel(commitDiffPanelRegistration);
   registerPanel(workingDiffPanelRegistration);
