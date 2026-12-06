@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
@@ -11,8 +12,30 @@ use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::AgentSessionError;
 use tokio::io::AsyncReadExt;
 
-/// Fingerprint native account identity without exporting credentials or relying on a workspace name.
-pub(super) async fn identity(client: &AntigravityClient) -> Option<UsageIdentity> {
+/// The native login whose cached authentication `agy models` last confirmed.
+///
+/// Print mode can start OAuth when signed out, so a quota read checks the login first. A token
+/// file with the same contents as the confirmed one needs no second check; any rewrite (refresh,
+/// sign-in, sign-out) changes the key and checks again.
+#[derive(Debug, Clone, Default)]
+pub(super) struct VerifiedLogin(Arc<Mutex<Option<UsageIdentity>>>);
+
+impl VerifiedLogin {
+    fn confirms(&self, login: &UsageIdentity) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|verified| verified.as_ref() == Some(login))
+    }
+
+    fn record(&self, login: UsageIdentity) {
+        if let Ok(mut verified) = self.0.lock() {
+            *verified = Some(login);
+        }
+    }
+}
+
+/// Read the bounded native OAuth state of the client's launch `HOME`.
+async fn token_file(client: &AntigravityClient) -> Option<Vec<u8>> {
     let home = client
         .environment
         .variable("HOME")
@@ -24,11 +47,25 @@ pub(super) async fn identity(client: &AntigravityClient) -> Option<UsageIdentity
         .read_to_end(&mut bytes)
         .await
         .ok()?;
-    if bytes.len() > 64 * 1024 {
-        return None;
-    }
-    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    (bytes.len() <= 64 * 1024).then_some(bytes)
+}
+
+/// Fingerprint native account identity without exporting credentials or relying on a workspace name.
+pub(super) async fn identity(client: &AntigravityClient) -> Option<UsageIdentity> {
+    let value: Value = serde_json::from_slice(&token_file(client).await?).ok()?;
     account_identity(&value)
+}
+
+/// Fingerprint the signed-in token file itself, which AGY rewrites on every login change.
+///
+/// Returns nothing without a signed-in account, so unknown logins never reuse a snapshot.
+pub(super) async fn login_key(client: &AntigravityClient) -> Option<UsageIdentity> {
+    let bytes = token_file(client).await?;
+    account_identity(&serde_json::from_slice(&bytes).ok()?)?;
+    Some(UsageIdentity::from_native(
+        PROVIDER,
+        &[b"login\0".as_slice(), &bytes].concat(),
+    ))
 }
 
 fn account_identity(value: &Value) -> Option<UsageIdentity> {
@@ -72,7 +109,16 @@ pub(super) async fn read(
 ) -> Result<Value, AgentSessionError> {
     // Native model listing only uses cached authentication. Print mode can launch OAuth even
     // with stdin closed, so refuse signed-out background refreshes before invoking /usage.
-    discovery::catalog(client, cwd.to_str().ok_or(AgentSessionError::Failed)?).await?;
+    let login = login_key(client).await;
+    if !login
+        .as_ref()
+        .is_some_and(|login| client.verified_login.confirms(login))
+    {
+        discovery::catalog(client, cwd.to_str().ok_or(AgentSessionError::Failed)?).await?;
+        if let Some(login) = login {
+            client.verified_login.record(login);
+        }
+    }
     // This built-in command returns quota JSON with zero turns and no conversation. Keep it
     // separate from the session stream, where slash expansion is intentionally disabled.
     let bytes = transport::query(
@@ -81,8 +127,13 @@ pub(super) async fn read(
         &["--print", "/usage", "--output-format", "json"].map(OsStr::new),
     )
     .await?;
-    let response = serde_json::from_slice(&bytes).map_err(|_| AgentSessionError::Failed)?;
-    project(&response)
+    let report = serde_json::from_slice(&bytes)
+        .map_err(|_| AgentSessionError::Failed)
+        .and_then(|response| project(&response));
+    if report.is_err() {
+        tracing::warn!("AGY /usage output did not match the native command structure");
+    }
+    report
 }
 
 fn project(response: &Value) -> Result<Value, AgentSessionError> {
@@ -135,8 +186,11 @@ fn project(response: &Value) -> Result<Value, AgentSessionError> {
 
 fn window(group: &str, id: &str, bucket: &Value) -> Result<Value, AgentSessionError> {
     let period = text(&bucket["window"])?;
-    let remaining = bucket["remaining_fraction"]
-        .as_f64()
+    // Protobuf JSON omits zero values, so an exhausted bucket has no remaining fraction.
+    let remaining = bucket
+        .get("remaining_fraction")
+        .map_or(Some(0.0), Value::as_f64);
+    let remaining = remaining
         .filter(|fraction| fraction.is_finite() && (0.0..=1.0).contains(fraction))
         .ok_or(AgentSessionError::Failed)?
         * 100.0;
@@ -144,8 +198,10 @@ fn window(group: &str, id: &str, bucket: &Value) -> Result<Value, AgentSessionEr
         None
     } else {
         let reset = text(&bucket["reset_time"])?;
-        chrono::DateTime::parse_from_rfc3339(reset).map_err(|_| AgentSessionError::Failed)?;
-        Some(reset)
+        let at =
+            chrono::DateTime::parse_from_rfc3339(reset).map_err(|_| AgentSessionError::Failed)?;
+        // An unset protobuf timestamp (the Unix epoch) means the window has no pending reset.
+        (at.timestamp() > 0).then_some(reset)
     };
     let (label, short) = match period {
         "5h" => ("5 hours", "5h"),

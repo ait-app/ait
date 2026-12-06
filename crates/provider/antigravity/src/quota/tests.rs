@@ -37,6 +37,20 @@ fn quota_projection_preserves_native_windows_without_exporting_unrelated_fields(
 }
 
 #[test]
+fn protobuf_defaults_read_as_an_exhausted_window_without_a_pending_reset() {
+    let mut native = response();
+    let bucket = &mut native["command"]["data"]["groups"][0]["buckets"][0];
+    bucket.as_object_mut().unwrap().remove("remaining_fraction");
+    bucket["reset_time"] = json!("1970-01-01T00:00:00Z");
+    let report = project(&native).unwrap();
+    assert_eq!(report["status"], "available");
+    assert_eq!(report["windows"][0]["remainingPct"], 0.0);
+    assert_eq!(report["windows"][0]["usedPct"], 100.0);
+    assert_eq!(report["windows"][0]["tone"], "danger");
+    assert!(report["windows"][0]["resetsAt"].is_null());
+}
+
+#[test]
 fn quota_projection_rejects_non_command_results_and_malformed_native_facts() {
     for (pointer, value) in [
         ("/status", json!("ERROR")),

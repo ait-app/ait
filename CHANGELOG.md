@@ -1,5 +1,15 @@
 # Ait changelog
 
+## Unreleased
+
+- Antigravity plan usage loads faster and fails less often. The Host now remembers the
+  Antigravity account it read, so opening the Usage page reuses that result instead of running
+  `agy` again, several readers share one query, and a failed read keeps showing the last values
+  read for the same account. A refresh no longer runs `agy models` again while the Antigravity
+  login is unchanged. A window whose quota is used up no longer makes the whole card fail, and a
+  window with no reset pending no longer shows a 1970 reset time. The Host daemon must be
+  upgraded.
+
 ## 0.3.7 - 2026-12-06
 
 - Claude agents no longer keep showing a reply that Claude Code threw away. When a reply ends
