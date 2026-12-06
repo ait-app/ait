@@ -4,6 +4,10 @@
 供修改 Provider 代码前核对。每条规则只陈述现状；决策背景、被修订的旧规则和验证记录见所引 ADR。
 组件总览见[当前架构](README.md)。
 
+## 工作区桌面操作
+
+Codex 和 Claude Code 在草稿功能查询中报告主机上的 Cua Driver 可用性，旧主机缺省时隐藏入口。普通工作区的草稿可以单独启用该驱动；已创建会话从持久化的 MCP 配置投影目标标记。系统权限和工具执行结果由主机上的驱动报告。见 [ADR-965](../decisions/providers/adr-965-workspace-host-computer-use.md)。
+
 ## 结构
 
 Provider 是一种可以被 Ait 驱动的原生编码程序，例如 Codex、Claude Code、OpenCode。Ait 一侧没有“Provider 记录”：

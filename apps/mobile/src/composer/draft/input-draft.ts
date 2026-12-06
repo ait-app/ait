@@ -66,6 +66,7 @@ type DraftComposerState = UseAgentFormStateResult & {
   workingDir: string;
   effectiveModelId: string;
   effectiveThinkingOptionId: string;
+  computerUseAvailable?: boolean;
   featureValues: Record<string, unknown> | undefined;
   modelPreset:
     | (ModelPresetSelection & {
@@ -311,6 +312,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
 
   const {
     features: draftFeatures,
+    computerUseAvailable,
     featureValues: draftFeatureValues,
     setFeatureValue: setDraftFeatureValue,
     applyProfileFeatureValues,
@@ -551,6 +553,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
       workingDir,
       effectiveModelId,
       effectiveThinkingOptionId,
+      computerUseAvailable,
       featureValues: draftFeatureValues,
       modelPreset: draftPreset
         ? {
@@ -609,6 +612,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
     effectiveModelId,
     effectiveThinkingOptionId,
     draftFeatures,
+    computerUseAvailable,
     draftFeatureValues,
     draftPreset,
     exitDraftPreset,

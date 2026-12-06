@@ -663,6 +663,11 @@ pub trait AgentClient: Debug + Send + Sync {
         serde_json::json!({"availableModes":[],"features":[],"capabilities":{}})
     }
 
+    /// Report host desktop-driver availability for adapters that accept the Ait desktop control.
+    fn computer_use_available(&self) -> Option<bool> {
+        None
+    }
+
     /// Inspect the proposed configuration's features without registering a durable Agent.
     ///
     /// `spec` supplies a normalized directory and draft settings. Adapters may perform bounded

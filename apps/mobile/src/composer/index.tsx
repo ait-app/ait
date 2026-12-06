@@ -109,6 +109,7 @@ import { useForgeSearchQuery } from "@/git/use-forge-search-query";
 import { useCheckoutPrStatusQuery } from "@/git/use-pr-status-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useAgentAutocomplete } from "@/hooks/use-agent-autocomplete";
+import type { DraftComputerUseControl } from "@/composer/computer-use";
 import { ComposerFeatureCommandsProvider } from "@/composer/agent-controls/features-menu";
 import { featureCommandDraft } from "@/composer/agent-controls/feature-command-draft";
 import { fetchAgentCommands, type DraftCommandConfig } from "@/hooks/use-agent-commands-query";
@@ -924,6 +925,7 @@ interface ComposerProps {
   /** Callback to expose a focus function to parent components (desktop only). */
   onFocusInput?: (focus: () => void) => void;
   /** Optional draft context for listing commands before an agent exists. */
+  computerUse?: DraftComputerUseControl;
   commandDraftConfig?: DraftCommandConfig;
   /** Called when a message is about to be sent (any path: keyboard, dictation, queued). */
   onMessageSent?: () => void;
@@ -1238,6 +1240,7 @@ function ComposerContentImpl({
   autoFocus = false,
   autoFocusKey,
   onFocusInput,
+  computerUse,
   commandDraftConfig,
   onMessageSent,
   onComposerHeightChange,
@@ -2438,9 +2441,10 @@ function ComposerContentImpl({
       serverId,
       agentId,
       draftConfig: commandDraftConfig,
+      computerUse,
       setUserInput: insertFeatureCommand,
     }),
-    [serverId, agentId, commandDraftConfig, insertFeatureCommand],
+    [serverId, agentId, commandDraftConfig, computerUse, insertFeatureCommand],
   );
   const leftContent = useMemo(
     () => (

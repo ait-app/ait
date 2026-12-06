@@ -1,4 +1,10 @@
 export const workspace = {
+  computerUse: {
+    label: "التحكم بسطح المكتب",
+    hint: "عرض التطبيقات على {{host}} والتحكم بها.",
+    unavailable: "يحتاج {{host}} إلى Cua Driver وجلسة سطح مكتب.",
+    pill: "سطح المكتب · {{host}}",
+  },
   route: {
     loading: "جارٍ تحميل مساحة العمل",
     connecting: "جارٍ الاتصال",

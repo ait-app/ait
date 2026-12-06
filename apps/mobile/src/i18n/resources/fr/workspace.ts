@@ -1,4 +1,10 @@
 export const workspace = {
+  computerUse: {
+    label: "Contrôle du bureau",
+    hint: "Afficher et contrôler les applications sur {{host}}.",
+    unavailable: "{{host}} nécessite Cua Driver et une session de bureau.",
+    pill: "Bureau · {{host}}",
+  },
   route: {
     loading: "Chargement de l'espace de travail",
     connecting: "Connexion",

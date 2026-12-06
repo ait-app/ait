@@ -6648,6 +6648,7 @@ export const ListProviderFeaturesResponseMessageSchema = z.object({
   type: z.literal("provider.features.list.response"),
   payload: z.object({
     provider: AgentProviderSchema,
+    computerUseAvailable: z.boolean().optional(),
     features: z.array(AgentFeatureSchema).optional(),
     error: z.string().nullable().optional(),
     fetchedAt: z.string(),

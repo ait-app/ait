@@ -175,6 +175,7 @@ function SearchInput({
 interface ComboboxItemProps {
   label: string;
   description?: string;
+  descriptionBelow?: boolean;
   kind?: "directory" | "file";
   leadingSlot?: ReactNode;
   trailingSlot?: ReactNode;
@@ -189,6 +190,7 @@ interface ComboboxItemProps {
 export function ComboboxItem({
   label,
   description,
+  descriptionBelow = false,
   kind,
   leadingSlot,
   trailingSlot,
@@ -230,8 +232,12 @@ export function ComboboxItem({
   );
 
   const itemContentStyle = useMemo(
-    () => [styles.comboboxItemContent, description && styles.comboboxItemContentInline],
-    [description],
+    () => [
+      styles.comboboxItemContent,
+      description &&
+        (descriptionBelow ? styles.comboboxItemContentStacked : styles.comboboxItemContentInline),
+    ],
+    [description, descriptionBelow],
   );
 
   return (
@@ -247,12 +253,18 @@ export function ComboboxItem({
       <View style={itemContentStyle}>
         <Text
           numberOfLines={1}
-          style={[styles.comboboxItemLabel, description && styles.labelWithDescription]}
+          style={[
+            styles.comboboxItemLabel,
+            description && !descriptionBelow && styles.labelWithDescription,
+          ]}
         >
           {label}
         </Text>
         {description ? (
-          <Text numberOfLines={1} style={styles.comboboxItemDescription}>
+          <Text
+            numberOfLines={descriptionBelow ? undefined : 1}
+            style={styles.comboboxItemDescription}
+          >
             {description}
           </Text>
         ) : null}
@@ -1335,6 +1347,9 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "baseline",
     gap: theme.spacing[2],
+  },
+  comboboxItemContentStacked: {
+    gap: theme.spacing[0.5],
   },
   comboboxItemLeadingSlot: {
     width: 16,

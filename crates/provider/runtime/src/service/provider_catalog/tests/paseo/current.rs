@@ -17,6 +17,7 @@ async fn draft_features_use_the_proposed_settings_without_caching_or_creating_an
             }})).await.unwrap();
         assert_eq!(reply["features"][0]["value"], enabled);
         assert_eq!(reply["provider"], "codex");
+        assert!(reply.get("computerUseAvailable").is_none());
         assert!(reply["error"].is_null());
         assert!(chrono::DateTime::parse_from_rfc3339(reply["fetchedAt"].as_str().unwrap()).is_ok());
     }
@@ -110,6 +111,7 @@ async fn native_codex_draft_features_discover_workflows_without_opening_a_thread
             .await
             .unwrap();
         assert_eq!(response["features"], json!([]));
+        assert!(response["computerUseAvailable"].is_boolean());
     }
     assert!(!fixture.cwd.join("native-requests.jsonl").exists());
     let response = catalog

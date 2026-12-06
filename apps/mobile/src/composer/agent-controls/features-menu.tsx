@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { ChevronRight, Settings2, Terminal } from "lucide-react-native";
+import { ChevronRight, Monitor, Settings2, Terminal } from "lucide-react-native";
 import type { AgentFeature } from "@ait/protocol/agent-types";
 import { isPresetOwnedFeature } from "@/agent-controls/model-presets";
 import { getAgentFeatureIcon } from "@/agent-controls/icons";
@@ -13,8 +13,10 @@ import { Combobox, ComboboxItem, type ComboboxOption } from "@/components/ui/com
 import type { AutocompleteOption } from "@/components/ui/autocomplete";
 import { useAgentAutocomplete, type AgentAutocompleteOption } from "@/hooks/use-agent-autocomplete";
 import type { DraftCommandConfig } from "@/hooks/use-agent-commands-query";
+import type { DraftComputerUseControl } from "@/composer/computer-use";
 
 interface FeatureCommandsContextValue {
+  computerUse?: DraftComputerUseControl;
   serverId: string;
   agentId: string;
   draftConfig?: DraftCommandConfig;
@@ -33,15 +35,15 @@ interface FeaturesControlProps {
   surface?: "toolbar" | "sheet";
 }
 
-export function AgentFeaturesControl(props: FeaturesControlProps) {
+export function AgentFeaturesControl({ onClose, ...props }: FeaturesControlProps) {
   const context = useContext(FeatureCommandsContext);
   const [open, setOpen] = useState(false);
   const changeOpen = useCallback(
     (next: boolean) => {
       setOpen(next);
-      if (!next) props.onClose?.();
+      if (!next) onClose?.();
     },
-    [props.onClose],
+    [onClose],
   );
   const menuProps = { ...props, open, changeOpen };
   return context ? (
@@ -56,6 +58,7 @@ interface FeaturesMenuProps extends FeaturesControlProps {
   changeOpen: (open: boolean) => void;
   commands?: AgentAutocompleteOption[];
   onSelectCommand?: (option: AutocompleteOption) => void;
+  computerUse?: DraftComputerUseControl;
   commandStatus?: string;
 }
 
@@ -74,6 +77,7 @@ function ConnectedFeaturesMenu({
   return (
     <FeaturesMenu
       {...props}
+      computerUse={context.computerUse}
       commands={commands.options}
       onSelectCommand={commands.onSelectOption}
       commandStatus={
@@ -91,6 +95,7 @@ function FeaturesMenu({
   surface = "toolbar",
   open,
   changeOpen,
+  computerUse,
   commands = [],
   onSelectCommand,
   commandStatus,
@@ -107,6 +112,20 @@ function FeaturesMenu({
   const options = useMemo<ComboboxOption[]>(() => {
     if (selectedFeature?.type === "select") return selectedFeature.options;
     return [
+      ...(computerUse
+        ? [
+            {
+              id: "computer-use",
+              label: t("workspace.computerUse.label"),
+              description: t(
+                computerUse.available
+                  ? "workspace.computerUse.hint"
+                  : "workspace.computerUse.unavailable",
+                { host: computerUse.host },
+              ),
+            },
+          ]
+        : []),
       ...availableFeatures.map((feature) => ({
         id: `feature:${feature.id}`,
         ...presentFeature(feature, provider, t),
@@ -116,7 +135,7 @@ function FeaturesMenu({
         return presentation ? [{ id: `command:${command.id}`, ...presentation }] : [];
       }),
     ];
-  }, [availableFeatures, commands, provider, selectedFeature, t]);
+  }, [availableFeatures, commands, computerUse, provider, selectedFeature, t]);
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
@@ -131,6 +150,10 @@ function FeaturesMenu({
       if (selectedFeature?.type === "select") {
         onSetFeature?.(selectedFeature.id, id);
         setSelectedFeatureId(null);
+        return;
+      }
+      if (id === "computer-use" && computerUse) {
+        if (computerUse.available) computerUse.setEnabled(!computerUse.enabled);
         return;
       }
       const feature = availableFeatures.find((item) => id === `feature:${item.id}`);
@@ -149,6 +172,7 @@ function FeaturesMenu({
     [
       availableFeatures,
       commands,
+      computerUse,
       disabled,
       handleOpenChange,
       onSelectCommand,
@@ -169,6 +193,21 @@ function FeaturesMenu({
       onPress: () => void;
     }) => {
       const feature = availableFeatures.find((item) => option.id === `feature:${item.id}`);
+      if (option.id === "computer-use" && computerUse) {
+        return (
+          <ComboboxItem
+            label={option.label}
+            description={option.description}
+            descriptionBelow
+            selected={computerUse.enabled}
+            disabled={disabled || !computerUse.available}
+            active={active}
+            onPress={onPress}
+            leadingSlot={<Monitor size={16} color={theme.colors.foreground} />}
+            testID="computer-use"
+          />
+        );
+      }
       const Icon = feature ? getAgentFeatureIcon(feature.icon, feature.id) : Terminal;
       const value =
         feature?.type === "select"
@@ -202,7 +241,7 @@ function FeaturesMenu({
         />
       );
     },
-    [availableFeatures, disabled, onSetFeature, theme.colors, theme.colors.foregroundMuted],
+    [availableFeatures, computerUse, disabled, onSetFeature, theme.colors],
   );
 
   if (!availableFeatures.length && !onSelectCommand) return null;

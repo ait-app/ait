@@ -162,6 +162,45 @@ fn mcp_scope(value: &Value) -> bool {
     })
 }
 
+const DESKTOP_ENV: &[&str] = &[
+    "DISPLAY",
+    "XAUTHORITY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "CUA_DRIVER_RS_ENABLE_WAYLAND",
+];
+
+/// Whether the host can launch Cua Driver with a supported desktop backend.
+/// This is a preflight check. OS permissions are checked by the running driver.
+#[must_use]
+pub fn computer_use_available() -> bool {
+    let display = |key| std::env::var_os(key).is_some_and(|value| !value.is_empty());
+    let native_wayland = display("WAYLAND_DISPLAY")
+        && std::env::var("CUA_DRIVER_RS_ENABLE_WAYLAND").as_deref() == Ok("1");
+    (cfg!(target_os = "macos")
+        || cfg!(target_os = "linux") && (display("DISPLAY") || native_wayland))
+        && executable(std::path::Path::new("cua-driver"))
+}
+
+/// Whether the agent requested the workspace host's desktop driver.
+#[must_use]
+pub fn computer_use_configured(config: &StoredAgentConfig) -> bool {
+    config
+        .mcp_servers
+        .as_ref()
+        .and_then(|servers| servers.get("cua-driver"))
+        .is_some_and(|server| {
+            server["type"] == "stdio"
+                && server["command"] == "cua-driver"
+                && server["args"]
+                    .as_array()
+                    .is_some_and(|args| matches!(args.as_slice(), [arg] if arg == "mcp"))
+        })
+}
+
 /// Map options and transports to Codex's thread configuration overrides.
 ///
 /// # Errors
@@ -192,6 +231,11 @@ pub fn codex(config: &StoredAgentConfig) -> Result<Value, AgentSessionError> {
             if let Some(value) = server.get(source) {
                 native.insert(target.to_owned(), value.clone());
             }
+        }
+        if cfg!(target_os = "linux") && name == "cua-driver" && computer_use_configured(config) {
+            // Codex filters the stdio child environment. Forward names so session values stay
+            // on the host and follow the daemon's current desktop login.
+            native.insert("env_vars".to_owned(), json!(DESKTOP_ENV));
         }
         servers.insert(name.clone(), Value::Object(native));
     }
@@ -553,11 +597,22 @@ pub fn claude_with_environment(
 /// and environment may carry credentials that must not appear in process arguments.
 #[must_use]
 pub fn claude_mcp(config: &StoredAgentConfig) -> Option<Value> {
-    config
+    let servers = config
         .mcp_servers
         .as_ref()
-        .filter(|servers| !servers.is_empty())
-        .map(|servers| json!({"mcpServers":servers}))
+        .filter(|servers| !servers.is_empty())?;
+    let mut document = json!({"mcpServers":servers});
+    if cfg!(target_os = "linux") && computer_use_configured(config) {
+        for &key in DESKTOP_ENV {
+            if let Ok(value) = std::env::var(key) {
+                let env = &mut document["mcpServers"]["cua-driver"]["env"];
+                if env.get(key).is_none() {
+                    env[key] = Value::String(value);
+                }
+            }
+        }
+    }
+    Some(document)
 }
 
 fn merge(target: &mut Value, source: &Value) {
