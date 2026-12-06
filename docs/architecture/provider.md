@@ -6,7 +6,7 @@
 
 ## 工作区桌面操作
 
-Codex 和 Claude Code 在草稿功能查询中报告主机上的 Cua Driver 可用性，旧主机缺省时隐藏入口。普通工作区的草稿可以单独启用该驱动；已创建会话从持久化的 MCP 配置投影目标标记。系统权限和工具执行结果由主机上的驱动报告。见 [ADR-337](../decisions/providers/adr-337-workspace-host-computer-use.md)。
+Codex 和 Claude Code 在草稿功能查询中报告主机上的 Cua Driver 可用性，旧主机缺省时隐藏入口。普通工作区的草稿可以单独启用该驱动；已创建会话从持久化的 MCP 配置投影目标标记。系统权限和工具执行结果由主机上的驱动报告。见 [ADR-965](../decisions/providers/adr-965-workspace-host-computer-use.md)。
 
 ## 结构
 

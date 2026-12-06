@@ -1,5 +1,5 @@
 ---
-id: ADR-337
+id: ADR-965
 status: accepted
 date: 2026-12-06
 paths:
@@ -9,7 +9,7 @@ paths:
   - apps/mobile/src/screens/workspace/workspace-draft-agent-config.ts
 ---
 
-# ADR-337：工作区 Agent 操作所属主机的桌面
+# ADR-965：工作区 Agent 操作所属主机的桌面
 
 ## 背景
 
