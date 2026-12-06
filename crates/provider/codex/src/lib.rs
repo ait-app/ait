@@ -378,9 +378,13 @@ impl AgentClient for CodexClient {
         )
         .collect()
     }
+    fn computer_use_available(&self) -> Option<bool> {
+        Some(provider_native::configuration::computer_use_available())
+    }
+
     fn settings(&self, config: &StoredAgentConfig) -> Value {
         json!({"availableModes":self.modes(),"features":self.features(config),
-            "capabilities":{"supportsDynamicModes":true,"supportsRewindConversation":true,"supportsMcpServers":true,
+            "capabilities":{"supportsDynamicModes":true,"supportsRewindConversation":true,"supportsMcpServers":true,"computerUseConfigured":provider_native::configuration::computer_use_configured(config),
                 "supportsRealtimeVoice":cfg!(feature = "voice"),"supportsStreaming":true,"supportsReasoningStream":true,"supportsSessionListing":true}})
     }
 

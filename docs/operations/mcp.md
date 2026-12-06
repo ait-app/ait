@@ -10,6 +10,14 @@ daemon 在现有监听地址提供 Streamable HTTP MCP：`http://127.0.0.1:7316/
 服务端边界见 [ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)，自动注入见
 [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)，同账号其他主机的调用见[跨主机调用](#跨主机调用)。
 
+## 操作主机桌面
+
+在自己的工作区新建会话，选择 Codex 或 Claude Code，在输入框的「智能体功能」里勾选「桌面操作」，确认输入框上方显示的主机名，然后发送任务。例如，「请用 Cua 在计算器中算出 27 × 14，读回窗口里的结果」。手机或 Web 客户端发起的任务也在运行 Agent 的主机上执行。
+
+macOS 或 Linux 主机需要已登录的图形桌面，并且 Provider 进程能从 PATH 找到 `cua-driver`。可在同一桌面用户环境运行 `cua-driver --version` 和 `cua-driver doctor` 排查驱动与显示会话。macOS 需按系统提示授予辅助功能和屏幕录制权限。Linux 使用 X11 或 XWayland 时需要可用的 DISPLAY；使用原生 Wayland 时需要在主机进程环境中设置 `CUA_DRIVER_RS_ENABLE_WAYLAND=1`，可执行的操作取决于合成器与桌面授权。
+
+开关默认关闭。开启后，Ait 在此 Agent 的 MCP 配置中加入 `cua-driver mcp`，由 Provider 通过标准输入输出连接。恢复同一个 Agent 时继续使用该配置，新草稿单独选择。共享给访客的主机不提供此入口。
+
 ## 工作区浏览器
 
 在桌面端连接目标 Host，在「设置 → Host → 智能体」打开工具注入和「浏览器工具」，然后新建 Agent 或让客户端重新发现工具。标签使用该工作区浏览器的登录状态。

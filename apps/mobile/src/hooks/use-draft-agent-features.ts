@@ -76,10 +76,10 @@ export function useDraftAgentFeatures(input: {
       if (payload.error) {
         throw new Error(payload.error);
       }
-      return payload.features ?? [];
+      return payload;
     },
   });
-  const availableFeaturesRaw = featuresQuery.data;
+  const availableFeaturesRaw = featuresQuery.data?.features;
   const availableFeatures = useMemo(() => availableFeaturesRaw ?? [], [availableFeaturesRaw]);
   const featureValues = useMemo(
     () =>
@@ -170,6 +170,7 @@ export function useDraftAgentFeatures(input: {
 
   return {
     features,
+    computerUseAvailable: featuresQuery.data?.computerUseAvailable,
     featureValues: effectiveFeatureValues,
     isLoading: featuresQuery.isLoading,
     setFeatureValue,

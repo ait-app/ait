@@ -11,6 +11,8 @@ Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端�
 人在客户端的记事本 tab 中用文件编辑器打开它，Agent 经 MCP 的 `notepad_read` 与 `notepad_write` 读写同一个文件
 （[ADR-296](../decisions/workspace/adr-296-workspace-notepad.md)、[ADR-297](../decisions/workspace/adr-297-notepad-file-in-data-directory.md)）。
 
+工作区的桌面操作由 Agent 所在主机的 Provider 通过 stdio MCP 驱动，客户端展示已选目标主机。见[工作区桌面操作](provider.md#工作区桌面操作)。
+
 ## 关键概念
 
 下表每个概念有一页，说明它是什么、由谁持有、存在哪里、经过哪几层投影到达客户端，以及读代码时容易混淆的同名类型。

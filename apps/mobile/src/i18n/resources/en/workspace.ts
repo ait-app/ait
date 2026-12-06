@@ -1,4 +1,10 @@
 export const workspace = {
+  computerUse: {
+    label: "Desktop control",
+    hint: "View and operate apps on {{host}}.",
+    unavailable: "{{host}} needs Cua Driver and a desktop session.",
+    pill: "Desktop · {{host}}",
+  },
   route: {
     loading: "Loading workspace",
     connecting: "Connecting",

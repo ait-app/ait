@@ -1,4 +1,10 @@
 export const workspace = {
+  computerUse: {
+    label: "데스크톱 제어",
+    hint: "{{host}}의 앱을 보고 조작합니다.",
+    unavailable: "{{host}}에 Cua Driver와 데스크톱 세션이 필요합니다.",
+    pill: "데스크톱 · {{host}}",
+  },
   route: {
     loading: "워크스페이스 불러오는 중",
     connecting: "연결 중",

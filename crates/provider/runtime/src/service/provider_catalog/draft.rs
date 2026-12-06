@@ -33,6 +33,9 @@ pub(super) async fn features(
                 .await
             {
                 Ok(features) => {
+                    if let Some(available) = client.computer_use_available() {
+                        response["computerUseAvailable"] = json!(available);
+                    }
                     response["features"] = json!(features);
                     None
                 }

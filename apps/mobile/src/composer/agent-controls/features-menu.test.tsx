@@ -124,3 +124,24 @@ it("returns from a feature's options to the feature list", async () => {
   expect(await screen.findByText("Automatic retry")).toBeTruthy();
   expect(screen.queryByText("Allow")).toBeNull();
 });
+
+it.each([true, false])(
+  "shows the target host and honors desktop availability (%s)",
+  async (available) => {
+    const setEnabled = vi.fn();
+    const computerUse = { host: "Mac mini", enabled: false, available, setEnabled };
+    render(
+      <ComposerFeatureCommandsProvider
+        value={{ serverId: "host", agentId: "draft", setUserInput: vi.fn(), computerUse }}
+      >
+        <AgentFeaturesControl />
+      </ComposerFeatureCommandsProvider>,
+    );
+    fireEvent.click(screen.getByTestId("agent-controls-features"));
+    const row = await screen.findByTestId("computer-use");
+    expect(row.textContent).toContain("Mac mini");
+    fireEvent.click(row);
+    if (available) expect(setEnabled).toHaveBeenCalledWith(true);
+    else expect(setEnabled).not.toHaveBeenCalled();
+  },
+);

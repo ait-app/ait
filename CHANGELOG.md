@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Codex and Claude Code workspace drafts can enable **Desktop control** under **Agent features**. The composer shows the workspace host whose macOS or Linux apps the agent can operate through Cua Driver.
+
 - Antigravity plan usage loads faster and fails less often. The Host now remembers the
   Antigravity account it read, so opening the Usage page reuses that result instead of running
   `agy` again, several readers share one query, and a failed read keeps showing the last values
