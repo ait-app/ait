@@ -33,6 +33,8 @@ pub struct AntigravityClient {
     deadline: Duration,
     environment: AgentEnvironment,
     images: provider_native::images::ImageStore,
+    /// Shared by clones, so session and host quota reads skip a login check already made.
+    verified_login: quota::VerifiedLogin,
 }
 
 impl AntigravityClient {
@@ -46,6 +48,7 @@ impl AntigravityClient {
             deadline: Duration::from_secs(30),
             environment: AgentEnvironment::default(),
             images: provider_native::images::ImageStore::default(),
+            verified_login: quota::VerifiedLogin::default(),
         }
     }
 
@@ -191,11 +194,22 @@ impl AgentClient for AntigravityClient {
         })
     }
 
+    async fn usage_cache_key(&self) -> Option<provider_core::ports::account_usage::UsageIdentity> {
+        quota::login_key(self).await
+    }
+
+    async fn prepare_usage(
+        &self,
+    ) -> Result<provider_core::ports::account_usage::PreparedUsage<'_>, AgentSessionError> {
+        let cwd = std::env::current_dir().map_err(|_| AgentSessionError::Failed)?;
+        Ok(quota::prepare(self, cwd.to_str().ok_or(AgentSessionError::Failed)?).await)
+    }
+
     async fn usage_cache_key_in(
         &self,
         _cwd: &str,
     ) -> Option<provider_core::ports::account_usage::UsageIdentity> {
-        quota::identity(self).await
+        quota::login_key(self).await
     }
 
     async fn prepare_usage_in(

@@ -1,10 +1,101 @@
+use std::path::Path;
+
 use super::*;
 use provider::service::agent_manager::AgentManager;
 use provider::testing::Manager;
 
+/// Write the native login of `home` as AGY stores it.
+fn sign_in(home: &Path, email: &str, access_token: &str) {
+    let state = home.join(".gemini/antigravity-cli");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        state.join("antigravity-oauth-token"),
+        json!({"id_token_email":email,"auth_method":"test",
+            "token":{"access_token":access_token}})
+        .to_string(),
+    )
+    .unwrap();
+}
+
+/// Point the client's `HOME` at `home`, keeping its other launch variables.
+fn with_home(client: &mut AntigravityClient, home: &Path) {
+    let mut variables = client
+        .environment
+        .entries()
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect::<BTreeMap<_, _>>();
+    variables.insert("HOME".into(), home.to_str().unwrap().to_owned());
+    client.environment = AgentEnvironment::try_from(variables).unwrap();
+}
+
+fn manager(directory: &TempDir, client: AntigravityClient) -> Manager {
+    let mut manager = Manager::new(AgentManager::new(Box::new(
+        persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry::new(
+            directory.path().join("agents.json"),
+        ),
+    )));
+    manager.register(Box::new(client)).unwrap();
+    manager
+}
+
+fn count(calls: &[Value], args: &[&str]) -> usize {
+    calls
+        .iter()
+        .filter(|call| call["args"] == json!(args))
+        .count()
+}
+
+const USAGE: [&str; 4] = ["--print", "/usage", "--output-format", "json"];
+
+#[tokio::test]
+async fn signed_in_host_quota_is_cached_and_checks_each_login_once() {
+    let (directory, mut client, _) = fixture();
+    let home = directory.path().join("host-home");
+    sign_in(&home, "host@example.invalid", "first-test");
+    with_home(&mut client, &home);
+    let manager = manager(&directory, client);
+
+    let first = manager.usage(None, Some(PROVIDER), false).await.unwrap();
+    assert_eq!(first["providers"][0]["status"], "available");
+    assert_eq!(count(&logs(&directory), &["models"]), 1);
+    assert_eq!(count(&logs(&directory), &USAGE), 1);
+
+    let cached = manager.usage(None, Some(PROVIDER), false).await.unwrap();
+    assert_eq!(cached["providers"][0], first["providers"][0]);
+    assert_eq!(logs(&directory).len(), 2, "a cached read starts no process");
+
+    manager.usage(None, Some(PROVIDER), true).await.unwrap();
+    assert_eq!(
+        count(&logs(&directory), &["models"]),
+        1,
+        "login already checked"
+    );
+    assert_eq!(count(&logs(&directory), &USAGE), 2);
+
+    sign_in(&home, "host@example.invalid", "refreshed-test");
+    let refreshed = manager.usage(None, Some(PROVIDER), false).await.unwrap();
+    assert_eq!(refreshed["providers"][0]["status"], "available");
+    assert_eq!(count(&logs(&directory), &["models"]), 2, "rewritten login");
+    assert_eq!(count(&logs(&directory), &USAGE), 3);
+}
+
+#[tokio::test]
+async fn signed_out_host_quota_checks_the_login_on_every_read() {
+    let (directory, mut client, _) = fixture();
+    with_home(&mut client, &directory.path().join("signed-out-home"));
+    let manager = manager(&directory, client);
+    for _ in 0..2 {
+        let report = manager.usage(None, Some(PROVIDER), false).await.unwrap();
+        assert_eq!(report["providers"][0]["status"], "available");
+    }
+    assert_eq!(count(&logs(&directory), &["models"]), 2);
+    assert_eq!(count(&logs(&directory), &USAGE), 2);
+}
+
 #[tokio::test]
 async fn logged_in_antigravity_host_and_session_quotas_use_native_command() {
-    let (directory, client, spec) = fixture();
+    let (directory, mut client, spec) = fixture();
+    with_home(&mut client, &directory.path().join("signed-out-home"));
     let mut manager = Manager::new(AgentManager::new(Box::new(
         persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry::new(
             directory.path().join("agents.json"),
