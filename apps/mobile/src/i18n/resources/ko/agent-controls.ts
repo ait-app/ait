@@ -37,6 +37,7 @@ export const agentControls = {
     autoRetry: "자동 재시도",
     fastMode: "빠른 서비스 등급",
     slowMode: "느린 서비스 등급",
+    thinkingMode: "추론",
     title: "기능",
     open: "에이전트 기능 열기",
     on: "켜짐",

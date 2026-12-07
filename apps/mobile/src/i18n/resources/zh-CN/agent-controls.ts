@@ -37,6 +37,7 @@ export const agentControls = {
     autoRetry: "自动重试",
     fastMode: "快速服务档位",
     slowMode: "慢速服务档位",
+    thinkingMode: "思考",
     title: "功能",
     open: "打开智能体功能",
     on: "开启",

@@ -37,6 +37,7 @@ export const agentControls = {
     autoRetry: "Автоматический повтор",
     fastMode: "Быстрое обслуживание",
     slowMode: "Медленное обслуживание",
+    thinkingMode: "Мышление",
     title: "Функции",
     open: "Открыть настройки функций агента",
     on: "Включено",

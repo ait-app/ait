@@ -46,6 +46,7 @@ const FEATURE_LABEL_KEYS = new Map([
   ["fastMode", "agentControls.features.fastMode"],
   ["slowMode", "agentControls.features.slowMode"],
   ["service_tier", "agentControls.speed.title"],
+  ["thinking_mode", "agentControls.features.thinkingMode"],
 ]);
 
 function sentenceCase(value: string): string {

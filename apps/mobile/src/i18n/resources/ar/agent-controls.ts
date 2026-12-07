@@ -37,6 +37,7 @@ export const agentControls = {
     autoRetry: "إعادة المحاولة تلقائيًا",
     fastMode: "فئة الخدمة السريعة",
     slowMode: "فئة الخدمة البطيئة",
+    thinkingMode: "التفكير",
     title: "الميزات",
     open: "فتح ميزات الوكيل",
     on: "تشغيل",

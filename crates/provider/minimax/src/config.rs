@@ -6,13 +6,27 @@ use serde_json::{Value, json};
 use provider_native::acp_config::{choices, option, text};
 
 use super::PROVIDER;
-use super::catalog::{self, Probe, Selection};
+use super::catalog::{self, Outcomes, Probe, Selection};
 use provider_core::ports::agent_session::{AgentSessionError, AgentSessionSpec};
 use provider_core::protocol::provider::Details;
 use provider_native::acp_transport::Transport;
 
 /// Default native tool permission for new sessions when the host advertises `auto`.
 const DEFAULT_PERMISSION: &str = "auto";
+/// Toggle between the reasoning and the non-reasoning variant of the selected native model.
+const THINKING_MODE: &str = "thinking_mode";
+
+/// Native session that [`apply`] configures.
+pub(super) struct Native<'a> {
+    /// Connection to the native agent.
+    pub(super) transport: &'a mut Transport,
+    /// Native session identity.
+    pub(super) id: &'a str,
+    /// Native catalog, replaced by each acknowledged state.
+    pub(super) options: &'a mut Value,
+    /// Record of the model variants the native agent accepted or refused.
+    pub(super) outcomes: &'a Outcomes,
+}
 
 /// Validate bounded host settings before native admission; unsupported fields are rejected.
 pub(super) fn validate(config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
@@ -25,12 +39,13 @@ pub(super) fn validate(config: &StoredAgentConfig) -> Result<(), AgentSessionErr
             .as_ref()
             .is_some_and(|options| !options.is_empty())
         || config.feature_values.as_ref().is_some_and(|features| {
-            features.iter().any(|(key, value)| {
-                key != "permissionMode"
-                    || !matches!(
-                        value.as_str(),
-                        Some("default" | "auto" | "bypassPermissions")
-                    )
+            features.iter().any(|(key, value)| match key.as_str() {
+                "permissionMode" => !matches!(
+                    value.as_str(),
+                    Some("default" | "auto" | "bypassPermissions")
+                ),
+                THINKING_MODE => !value.is_boolean(),
+                _ => true,
             })
         })
         || [&config.model, &config.thinking_option_id, &config.mode_id]
@@ -67,15 +82,20 @@ pub(super) fn validate_spec(spec: &AgentSessionSpec) -> Result<(), AgentSessionE
     validate(&spec.config)
 }
 
-/// Project probed native models, plus mode and permission choices from `options`.
+/// Project probed native models, plus mode and feature choices from `options`.
 ///
 /// `options` is the native catalog before probing and `probes` records each advertised model
-/// choice; models split native reasoning variants into thinking options.
+/// choice; a model lists the native efforts of its variants as thinking levels. `outcomes`
+/// decides whether the thinking toggle is offered, as in [`features`].
 ///
 /// # Errors
 ///
 /// Returns `AgentSessionError::Failed` for malformed catalogs.
-pub(super) fn details(options: &Value, probes: &[Probe]) -> Result<Details, AgentSessionError> {
+pub(super) fn details(
+    options: &Value,
+    probes: &[Probe],
+    outcomes: &Outcomes,
+) -> Result<Details, AgentSessionError> {
     let models = match option(options, "model") {
         Some(native) => catalog::models(text(native, "currentValue")?, probes)?,
         None => Vec::new(),
@@ -83,7 +103,7 @@ pub(super) fn details(options: &Value, probes: &[Probe]) -> Result<Details, Agen
     Ok(Details {
         models,
         modes: modes(options)?,
-        features: features(options)?,
+        features: features(options, outcomes, &StoredAgentConfig::default())?,
     })
 }
 
@@ -91,15 +111,11 @@ pub(super) fn details(options: &Value, probes: &[Probe]) -> Result<Details, Agen
 pub(super) fn runtime(id: &str, options: &Value) -> StoredAgentRuntimeInfo {
     let selection =
         |category| option(options, category).and_then(|option| option["currentValue"].as_str());
-    let (model, variant) = selection("model").map_or((None, None), |model| {
-        let (model, variant) = catalog::split(model);
-        (Some(model.to_owned()), variant)
-    });
     StoredAgentRuntimeInfo {
         provider: PROVIDER.to_owned(),
         session_id: Some(id.to_owned()),
-        model,
-        thinking_option_id: catalog::thinking_id(variant, selection("thought_level")),
+        model: selection("model").map(|model| catalog::split(model).0.to_owned()),
+        thinking_option_id: selection("thought_level").map(str::to_owned),
         mode_id: selection("mode").map(str::to_owned),
         extra: Some(std::collections::BTreeMap::from([(
             "availableModes".into(),
@@ -109,31 +125,46 @@ pub(super) fn runtime(id: &str, options: &Value) -> StoredAgentRuntimeInfo {
 }
 
 /// Apply selected ACP options and verify their confirmed values; unsupported choices reject.
-/// Uses `transport` and native session `id`; updates `options` with acknowledged `config`.
-/// The host model and thinking choice resolve to a native model variant and effort first.
+/// Updates the catalog of `native` with acknowledged `config` and records every model variant
+/// the native agent accepted or refused.
+/// The host model, thinking toggle and thinking level resolve to native model variants and an
+/// effort first; the effort is skipped when the confirmed variant has reasoning switched off.
 /// When `apply_defaults` is true and no `permissionMode` is specified, selects `auto` if offered.
 /// Returns a transport/protocol error if native acknowledgement fails.
 pub(super) async fn apply(
-    transport: &mut Transport,
-    id: &str,
-    options: &mut Value,
+    native: Native<'_>,
     config: &StoredAgentConfig,
     apply_defaults: bool,
 ) -> Result<(), AgentSessionError> {
     validate(config)?;
+    let Native {
+        transport,
+        id,
+        options,
+        outcomes,
+    } = native;
     let model = config.model.as_deref();
-    let thinking = config.thinking_option_id.as_deref();
-    let selection = match option(options, "model") {
-        Some(native) => catalog::resolve(native, model, thinking)?,
+    let level = config.thinking_option_id.as_deref();
+    let thinking = thinking(config);
+    let mut selection = match option(options, "model") {
+        Some(native) => catalog::resolve(native, model, level, thinking)?,
         None if model.is_some() => return Err(AgentSessionError::Rejected),
         None => Selection {
             models: Vec::new(),
-            effort: thinking.map(str::to_owned),
+            effort: level.map(str::to_owned),
         },
     };
+    // A variant the native agent already refused is asked again only as the last resort.
+    selection
+        .models
+        .sort_by_key(|value| outcomes.accepted(value) == Some(false));
     let last = selection.models.len().saturating_sub(1);
     for (index, value) in selection.models.iter().enumerate() {
-        match select(transport, id, options, "model", value).await {
+        let result = select(transport, id, options, "model", value).await;
+        if matches!(result, Ok(()) | Err(AgentSessionError::Rejected)) {
+            outcomes.record(value, result.is_ok());
+        }
+        match result {
             Err(AgentSessionError::Rejected) if index < last => {}
             result => {
                 result?;
@@ -141,18 +172,19 @@ pub(super) async fn apply(
             }
         }
     }
-    let permission = config
-        .feature_values
-        .as_ref()
-        .and_then(|features| features.get("permissionMode"))
+    let permission = feature(config, "permissionMode")
         .and_then(Value::as_str)
         .or_else(|| {
             apply_defaults
                 .then(|| default_permission(options))
                 .flatten()
         });
+    let effort = selection
+        .effort
+        .as_deref()
+        .filter(|_| current_model(options).is_none_or(|model| !catalog::disabled(model)));
     for (category, selected) in [
-        ("thought_level", selection.effort.as_deref()),
+        ("thought_level", effort),
         ("mode", config.mode_id.as_deref()),
         ("_permission", permission),
     ] {
@@ -161,6 +193,21 @@ pub(super) async fn apply(
         }
     }
     Ok(())
+}
+
+/// Value `config` stores for the feature `name`.
+fn feature<'a>(config: &'a StoredAgentConfig, name: &str) -> Option<&'a Value> {
+    config.feature_values.as_ref()?.get(name)
+}
+
+/// Thinking toggle stored in `config`; `None` leaves the variant to the model's default.
+fn thinking(config: &StoredAgentConfig) -> Option<bool> {
+    feature(config, THINKING_MODE).and_then(Value::as_bool)
+}
+
+/// Native model value confirmed for the session, when the agent offers a model select.
+fn current_model(options: &Value) -> Option<&str> {
+    option(options, "model")?["currentValue"].as_str()
 }
 
 fn default_permission(options: &Value) -> Option<&'static str> {
@@ -295,35 +342,62 @@ pub(super) fn update_mode(options: &mut Value, mode: &str) -> Result<(), AgentSe
     Ok(())
 }
 
-/// Expose native process permission choices separately from ACP workflow modes.
-/// Returns protocol failure for malformed permission options.
-pub(super) fn features(options: &Value) -> Result<Vec<Value>, AgentSessionError> {
-    let Some(permission) = option(options, "_permission") else {
-        return Ok(Vec::new());
-    };
-    let default = default_permission(options);
-    let choices = choices(permission)?
-        .into_iter()
-        .map(|choice| {
-            let is_default = default.map_or_else(
-                || choice["value"] == permission["currentValue"],
-                |default| choice["value"] == default,
-            );
-            json!({"id":choice["value"],"label":choice["name"],"isDefault":is_default})
-        })
-        .collect::<Vec<_>>();
-    Ok(vec![json!({
-        "id":"permissionMode","type":"select","label":"Permissions",
-        "tooltip":"MiniMax Code native tool permissions","icon":"shield-check",
-        "value":permission["currentValue"],"options":choices
-    })])
+/// Expose native permission choices and the thinking toggle separately from ACP workflow modes.
+///
+/// The toggle is offered when the current model in `options` has a variant on its other side
+/// that `outcomes` does not record as refused. Its value is the toggle stored in `config`,
+/// which the next turn applies, or else whether reasoning is on.
+///
+/// # Errors
+///
+/// Returns `AgentSessionError::Failed` for malformed permission or model options.
+pub(super) fn features(
+    options: &Value,
+    outcomes: &Outcomes,
+    config: &StoredAgentConfig,
+) -> Result<Vec<Value>, AgentSessionError> {
+    let mut features = Vec::new();
+    if let Some(permission) = option(options, "_permission") {
+        let default = default_permission(options);
+        let choices = choices(permission)?
+            .into_iter()
+            .map(|choice| {
+                let is_default = default.map_or_else(
+                    || choice["value"] == permission["currentValue"],
+                    |default| choice["value"] == default,
+                );
+                json!({"id":choice["value"],"label":choice["name"],"isDefault":is_default})
+            })
+            .collect::<Vec<_>>();
+        features.push(json!({
+            "id":"permissionMode","type":"select","label":"Permissions",
+            "tooltip":"MiniMax Code native tool permissions","icon":"shield-check",
+            "value":permission["currentValue"],"options":choices
+        }));
+    }
+    if let Some(native) = option(options, "model")
+        && let Some(alternate) = catalog::alternate(native)?
+        && outcomes.accepted(alternate) != Some(false)
+    {
+        let on = match thinking(config) {
+            Some(on) => on,
+            None => catalog::reasoning(text(native, "currentValue")?),
+        };
+        features.push(json!({
+            "id":THINKING_MODE,"type":"toggle","label":"Thinking",
+            "description":"Use the reasoning variant of the selected MiniMax Code model",
+            "tooltip":"Toggle thinking","icon":"brain","value":on
+        }));
+    }
+    Ok(features)
 }
 
 /// Report implemented controls with native choices; an empty catalog is valid before discovery.
-pub(super) fn settings(options: &Value) -> Value {
+/// `outcomes` and `config` shape the thinking toggle as in [`features`].
+pub(super) fn settings(options: &Value, outcomes: &Outcomes, config: &StoredAgentConfig) -> Value {
     json!({
         "availableModes":modes(options).unwrap_or_default(),
-        "features":features(options).unwrap_or_default(),
+        "features":features(options, outcomes, config).unwrap_or_default(),
         "capabilities":{
             "supportsStreaming":true,"supportsReasoningStream":true,
             "supportsMcpServers":true,"supportsDynamicModes":true,

@@ -257,8 +257,10 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （[ADR-197](../decisions/providers/adr-197-minimax-code-acp.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
   原生模型目录按推理变体（`m:<厂商>:<模型>:v:<变体>`）重复列出同一模型；adapter 只向 AIT 列出模型，
-  把变体与原生思考等级合并为该模型的思考选项（`off`、`thinking`、`thinking:<等级>`），旧配置中的
-  完整原生值仍按原值应用（[MiniMax Code 操作手册](../operations/minimax-code.md)）。
+  用功能开关 `thinking_mode` 在推理与非推理变体之间切换，思考选项只含原生思考等级。当前模型
+  另一侧变体不存在或已知被原生拒绝时不显示开关，被拒绝的变体回退到同一模型的其他变体；旧配置中的完整原生值和此前的
+  思考选项（`off`、`thinking`、`thinking:<等级>`）仍按原含义应用
+  （[MiniMax Code 操作手册](../operations/minimax-code.md)）。
   `ask_user` 问卷按步骤折叠为提问，回答与 Antigravity 一样由 `provider_native::acp_questions` 转回原生字段。
 - Oh My Pi 的 adapter 在 `crates/provider/omp`，生产依赖为 `provider-core`、`provider-native` 与 `domain`
   （`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `OmpClient` 与

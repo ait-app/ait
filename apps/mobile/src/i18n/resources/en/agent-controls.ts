@@ -37,6 +37,7 @@ export const agentControls = {
     autoRetry: "Automatic retry",
     fastMode: "Fast service tier",
     slowMode: "Slow service tier",
+    thinkingMode: "Thinking",
     title: "Features",
     open: "Open agent features",
     on: "On",
