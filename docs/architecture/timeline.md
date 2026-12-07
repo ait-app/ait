@@ -90,6 +90,7 @@ Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline �
 
 Timeline 还在内存里记着每个 Agent 最近接纳的那条输入的发送人，供 Host 在发布这一轮的事件时告诉中心是谁触发的，
 见 [Hub](hub.md#消息类型)。它不持久化：daemon 重启后到下一条输入之前，事件不带触发人。
+决策过程见 [ADR-982](../decisions/daemon/adr-982-input-senders.md)。
 
 ## 不变量
 
