@@ -44,6 +44,9 @@ pub(super) struct Stream {
     /// Item ids each assistant record of this turn produced, by record uuid, so output that
     /// Claude Code discards and retries can be withdrawn.
     produced: BTreeMap<String, Vec<String>>,
+    /// Whole-transcript replay: completed items span every turn, so the transcript's own size and
+    /// record limits bound them instead of the per-turn item cap.
+    replay: bool,
 }
 
 impl Stream {
@@ -56,6 +59,15 @@ impl Stream {
     pub(super) fn new(images: provider_native::images::ImageStore) -> Self {
         Self {
             images,
+            ..Self::default()
+        }
+    }
+
+    /// Replay a complete native transcript, whose completed items may exceed one turn's cap.
+    pub(super) fn replay(images: provider_native::images::ImageStore) -> Self {
+        Self {
+            images,
+            replay: true,
             ..Self::default()
         }
     }
@@ -115,7 +127,7 @@ impl Stream {
             return Ok(());
         }
         if self.events.len() >= MAX_ITEMS
-            || self.completed.len() >= MAX_ITEMS
+            || (!self.replay && self.completed.len() >= MAX_ITEMS)
             || self.tools.len() >= MAX_ITEMS
         {
             return Err(AgentSessionError::Failed);

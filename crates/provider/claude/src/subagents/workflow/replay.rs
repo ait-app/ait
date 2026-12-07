@@ -256,7 +256,7 @@ fn entries(
     let description = summary["summary"]
         .as_str()
         .or_else(|| summary["workflowName"].as_str());
-    let mut stream = streaming::Stream::new(client.images.clone());
+    let mut stream = streaming::Stream::replay(client.images.clone());
     let mut entries = Vec::new();
     if let Some(text) = description {
         entries.push(streaming::entry(

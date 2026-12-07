@@ -181,7 +181,7 @@ pub(super) fn parse(
     id: &str,
     images: &provider_native::images::ImageStore,
 ) -> Result<SessionHistory, AgentSessionError> {
-    let mut stream = Stream::new(images.clone());
+    let mut stream = Stream::replay(images.clone());
     let mut usage = provider_native::usage::ClaudeUsage::default();
     let mut entries = Vec::new();
     let mut cwd = None;
