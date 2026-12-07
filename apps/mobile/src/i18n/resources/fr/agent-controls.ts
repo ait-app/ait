@@ -37,6 +37,7 @@ export const agentControls = {
     autoRetry: "Nouvelle tentative automatique",
     fastMode: "Niveau de service rapide",
     slowMode: "Niveau de service lent",
+    thinkingMode: "Raisonnement",
     title: "Fonctionnalités",
     open: "Ouvrir les fonctionnalités de l'agent",
     on: "Activé",

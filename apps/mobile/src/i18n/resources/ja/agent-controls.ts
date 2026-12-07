@@ -37,6 +37,7 @@ export const agentControls = {
     autoRetry: "自動再試行",
     fastMode: "高速サービス枠",
     slowMode: "低速サービス枠",
+    thinkingMode: "思考",
     title: "機能",
     open: "エージェント機能を開く",
     on: "オン",

@@ -37,6 +37,7 @@ describe("localized OMP controls", () => {
       ["autoRetry", "自动重试"],
       ["fastMode", "快速服务档位"],
       ["slowMode", "慢速服务档位"],
+      ["thinking_mode", "思考"],
     ]) {
       expect(formatAgentFeatureLabel({ id, label: "Native English label" })).toBe(label);
     }

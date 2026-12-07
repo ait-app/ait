@@ -1,12 +1,13 @@
-//! Separate model and thinking selection over `MiniMax` Code's combined model catalog.
+//! Model, thinking toggle and thinking level over `MiniMax` Code's combined model catalog.
 //!
-//! Native ACP lists each model once per reasoning variant (`m:minimax:MiniMax-M3:v:thinking`)
-//! and exposes an effort select only for some variants. AIT shows the model once and moves
-//! the variant and effort into its thinking options: `off` selects the empty variant, a bare
-//! variant (`thinking`) selects it without effort control, and `<variant>:<effort>` selects
-//! both. Values without a variant marker keep native effort identities unchanged.
+//! Native ACP lists each model once per reasoning variant (`m:minimax:MiniMax-M3:v:thinking`,
+//! or `m:minimax:MiniMax-M3:v:` without reasoning) and exposes an effort select only for some
+//! variants. AIT shows the model once, switches between the variants with a thinking toggle and
+//! offers the native efforts as the model's thinking levels. Values without a variant marker
+//! have no toggle and keep native effort identities unchanged.
 
 use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use serde_json::{Value, json};
 
@@ -17,7 +18,7 @@ use super::PROVIDER;
 
 /// Native separator between a model and its reasoning variant.
 const VARIANT: &str = ":v:";
-/// Thinking identity of the native empty (non-reasoning) variant.
+/// Stored thinking identity that named the native empty (non-reasoning) variant.
 const OFF: &str = "off";
 /// Separator between a model's name and its variant in native labels.
 const LABEL_SEPARATOR: &str = " \u{b7} ";
@@ -39,12 +40,32 @@ impl Probe {
     }
 }
 
+/// Native model values the native agent accepted or refused when AIT selected them alone.
+///
+/// Clones share one record, so every session of a client sees what discovery confirmed.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Outcomes(Arc<RwLock<HashMap<String, bool>>>);
+
+impl Outcomes {
+    /// Remember whether the native agent `accepted` the native model `value`.
+    pub(super) fn record(&self, value: &str, accepted: bool) {
+        if let Ok(mut outcomes) = self.0.write() {
+            outcomes.insert(value.to_owned(), accepted);
+        }
+    }
+
+    /// Whether the native agent accepted `value`; `None` while nothing has selected it.
+    pub(super) fn accepted(&self, value: &str) -> Option<bool> {
+        self.0.read().ok()?.get(value).copied()
+    }
+}
+
 /// Native model choices to try, in preference order, plus the effort to apply afterwards.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Selection {
     /// Candidate native model values; empty keeps the current model.
     pub(super) models: Vec<String>,
-    /// Native effort value to select after the model.
+    /// Native effort value to select once a reasoning model is confirmed.
     pub(super) effort: Option<String>,
 }
 
@@ -55,115 +76,124 @@ pub(super) fn split(value: &str) -> (&str, Option<&str>) {
         .map_or((value, None), |(model, variant)| (model, Some(variant)))
 }
 
-/// Thinking identity naming a reasoning `variant`.
-fn token(variant: &str) -> &str {
-    if variant.is_empty() { OFF } else { variant }
+/// Whether the native model `value` is a reasoning variant.
+pub(super) fn reasoning(value: &str) -> bool {
+    split(value).1.is_some_and(|variant| !variant.is_empty())
 }
 
-/// Encode a native `variant` and `effort` as one AIT thinking identity; `None` when neither
-/// selects anything.
-pub(super) fn thinking_id(variant: Option<&str>, effort: Option<&str>) -> Option<String> {
-    match (variant, effort) {
-        (None, effort) => effort.map(str::to_owned),
-        (Some(variant), None) => Some(token(variant).to_owned()),
-        (Some(variant), Some(effort)) => Some(format!("{}:{effort}", token(variant))),
-    }
+/// Whether the native model `value` is the variant with reasoning switched off.
+pub(super) fn disabled(value: &str) -> bool {
+    split(value).1 == Some("")
 }
 
-/// Native label for a `variant` of a choice called `name`, such as `Thinking` for
-/// `M3 · thinking`.
-fn variant_label(variant: &str, name: &str) -> String {
-    if variant.is_empty() {
-        return "Off".to_owned();
-    }
-    let label = name
-        .rsplit_once(LABEL_SEPARATOR)
-        .map_or(variant, |(_, suffix)| suffix);
-    let mut characters = label.chars();
-    characters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(characters).collect()
-    })
-}
-
-/// Resolve a host `model` and `thinking` choice against the native model select `native`.
-///
-/// A complete native value is passed through with `thinking` as its effort, so configurations
-/// stored before the split keep working. Without `thinking`, every variant of the model is a
-/// candidate, preferring the current value and then its variant, so a variant the native agent
-/// rejects falls back to the next one.
+/// The variant of the current `native` model on the other side of the thinking toggle.
 ///
 /// # Errors
 ///
-/// Returns `AgentSessionError::Rejected` for an unknown model or thinking identity, and
-/// `AgentSessionError::Failed` for a malformed native catalog.
+/// Returns `AgentSessionError::Failed` for a malformed native catalog.
+pub(super) fn alternate(native: &Value) -> Result<Option<&str>, AgentSessionError> {
+    let current = text(native, "currentValue")?;
+    let (model, variant) = split(current);
+    if variant.is_none() {
+        return Ok(None);
+    }
+    for choice in choices(native)? {
+        let value = text(choice, "value")?;
+        if split(value).0 == model && reasoning(value) == disabled(current) {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
+}
+
+/// Split a thinking identity stored before the toggle existed (`off`, `<variant>` or
+/// `<variant>:<effort>`) into the variant it names among `members` and its effort. Any other
+/// identity is a native effort.
+fn legacy<'a>(members: &[&str], level: &'a str) -> (Option<&'a str>, Option<&'a str>) {
+    let named = |token: &'a str| {
+        let variant = if token == OFF { "" } else { token };
+        (!token.is_empty() && members.iter().any(|value| split(value).1 == Some(variant)))
+            .then_some(variant)
+    };
+    if let Some(variant) = named(level) {
+        return (Some(variant), None);
+    }
+    if let Some((token, effort)) = level.rsplit_once(':')
+        && let Some(variant) = named(token)
+    {
+        return (Some(variant), Some(effort));
+    }
+    (None, Some(level))
+}
+
+/// Resolve a host `model`, thinking `level` and `thinking` toggle against the native model
+/// select `native`.
+///
+/// The toggle prefers the reasoning or the non-reasoning variant of the model; without it a
+/// stored thinking identity that names a variant does, and otherwise the current value and
+/// then its variant come first. Every other variant of the model stays a candidate, so one the
+/// native agent refuses falls back to the next. A complete native value without a preference
+/// is the only candidate, so configurations stored before the split keep working.
+///
+/// # Errors
+///
+/// Returns `AgentSessionError::Rejected` for an unknown model and `AgentSessionError::Failed`
+/// for a malformed native catalog.
 pub(super) fn resolve(
     native: &Value,
     model: Option<&str>,
-    thinking: Option<&str>,
+    level: Option<&str>,
+    thinking: Option<bool>,
 ) -> Result<Selection, AgentSessionError> {
+    if model.is_none() && level.is_none() && thinking.is_none() {
+        return Ok(Selection::default());
+    }
     let values = choices(native)?
         .into_iter()
         .map(|choice| text(choice, "value"))
         .collect::<Result<Vec<_>, _>>()?;
-    let effort = thinking.map(str::to_owned);
-    if let Some(model) = model.filter(|model| values.contains(model)) {
-        return Ok(Selection {
-            models: vec![model.to_owned()],
-            effort,
-        });
-    }
-    if model.is_none() && thinking.is_none() {
-        return Ok(Selection {
-            models: Vec::new(),
-            effort: None,
-        });
-    }
     let current = text(native, "currentValue")?;
     let (current_model, current_variant) = split(current);
-    let model = model.unwrap_or(current_model);
+    let exact = model.filter(|model| values.contains(model));
+    let identity = exact.map_or(model.unwrap_or(current_model), |value| split(value).0);
     let mut members = values
         .into_iter()
-        .filter(|value| split(value).0 == model)
+        .filter(|value| split(value).0 == identity)
         .collect::<Vec<_>>();
     if members.is_empty() {
         return Err(AgentSessionError::Rejected);
     }
-    let Some(thinking) = thinking else {
-        members.sort_by_key(|value| (*value != current, split(value).1 != current_variant));
+    let (variant, effort) = level.map_or((None, None), |level| legacy(&members, level));
+    let effort = effort.map(str::to_owned);
+    if let (Some(value), None, None) = (exact, thinking, variant) {
         return Ok(Selection {
-            models: members.into_iter().map(str::to_owned).collect(),
-            effort: None,
+            models: vec![value.to_owned()],
+            effort,
         });
-    };
-    let variant = |name: &str| {
-        members
-            .iter()
-            .find(|value| split(value).1.is_some_and(|variant| token(variant) == name))
-    };
-    let (value, effort) = if let Some(value) = variant(thinking) {
-        (value, None)
-    } else if let Some((value, effort)) = thinking
-        .rsplit_once(':')
-        .and_then(|(name, effort)| variant(name).map(|value| (value, effort)))
-    {
-        (value, Some(effort.to_owned()))
-    } else {
-        let value = members
-            .iter()
-            .find(|value| split(value).1.is_none())
-            .ok_or(AgentSessionError::Rejected)?;
-        (value, effort)
-    };
+    }
+    members.sort_by_key(|value| {
+        let unwanted = thinking.map_or_else(
+            || variant.is_some_and(|variant| split(value).1 != Some(variant)),
+            |thinking| reasoning(value) != thinking,
+        );
+        (
+            unwanted,
+            Some(*value) != exact,
+            *value != current,
+            split(value).1 != current_variant,
+        )
+    });
     Ok(Selection {
-        models: vec![(*value).to_owned()],
+        models: members.into_iter().map(str::to_owned).collect(),
         effort,
     })
 }
 
-/// Project probed native choices as one model per identity with variant-aware thinking options.
+/// Project probed native choices as one model per identity with its native thinking levels.
 ///
 /// `current` is the native default value before probing. A model is selectable when the native
-/// agent accepted at least one of its variants; rejected variants offer no thinking option.
+/// agent accepted at least one of its variants; its levels are the efforts those variants
+/// confirmed, defaulting to the effort of the variant a selection would prefer.
 ///
 /// # Errors
 ///
@@ -195,38 +225,29 @@ fn project(model: &str, members: &[&Probe], current: &str) -> Result<Value, Agen
             .map_or(name, |(model, _)| model),
         _ => name,
     };
-    let accepted = members
+    let mut accepted = members
         .iter()
         .filter(|probe| probe.accepted)
         .collect::<Vec<_>>();
     let current_variant = split(current).1;
-    let preferred = accepted
-        .iter()
-        .find(|probe| probe.value() == current)
-        .or_else(|| {
-            accepted
-                .iter()
-                .find(|probe| split(probe.value()).1 == current_variant)
-        })
-        .or_else(|| accepted.first());
-    let default = preferred.and_then(|probe| {
-        let effort = probe
-            .efforts
-            .as_ref()
-            .and_then(|efforts| efforts["currentValue"].as_str());
-        thinking_id(split(probe.value()).1, effort)
+    accepted.sort_by_key(|probe| {
+        (
+            probe.value() != current,
+            split(probe.value()).1 != current_variant,
+        )
     });
-    let prefixed = accepted
+    let default = accepted
         .iter()
-        .filter(|probe| probe.efforts.is_some())
-        .count()
-        > 1;
-    let mut options = Vec::new();
-    for probe in &accepted {
-        options.extend(thinking_options(probe, prefixed)?);
-    }
-    for option in &mut options {
-        option["isDefault"] = json!(default.as_deref() == option["id"].as_str());
+        .find_map(|probe| probe.efforts.as_ref()?["currentValue"].as_str());
+    let mut options: Vec<Value> = Vec::new();
+    for efforts in accepted.iter().filter_map(|probe| probe.efforts.as_ref()) {
+        for choice in choices(efforts)? {
+            let id = text(choice, "value")?;
+            if options.iter().all(|option| option["id"] != id) {
+                options.push(json!({"id":id,"label":text(choice, "name")?,
+                    "isDefault":default == Some(id)}));
+            }
+        }
     }
     let mut projected = json!({"provider":PROVIDER,"id":model,"label":label,
         "isDefault":accepted.iter().any(|probe| probe.value() == current),
@@ -238,29 +259,4 @@ fn project(model: &str, members: &[&Probe], current: &str) -> Result<Value, Agen
         projected["defaultThinkingOptionId"] = json!(default);
     }
     Ok(projected)
-}
-
-/// Thinking options offered by one accepted native variant; `prefixed` names the variant in
-/// effort labels when several variants of the model offer efforts.
-fn thinking_options(probe: &Probe, prefixed: bool) -> Result<Vec<Value>, AgentSessionError> {
-    let variant = split(probe.value()).1;
-    let name = text(&probe.choice, "name")?;
-    let Some(efforts) = &probe.efforts else {
-        return Ok(variant
-            .map(|variant| vec![json!({"id":token(variant),"label":variant_label(variant, name)})])
-            .unwrap_or_default());
-    };
-    choices(efforts)?
-        .into_iter()
-        .map(|choice| {
-            let effort = text(choice, "name")?;
-            let label = match variant {
-                Some(variant) if prefixed => {
-                    format!("{}{LABEL_SEPARATOR}{effort}", variant_label(variant, name))
-                }
-                _ => effort.to_owned(),
-            };
-            Ok(json!({"id":thinking_id(variant, choice["value"].as_str()),"label":label}))
-        })
-        .collect()
 }
