@@ -9,6 +9,11 @@ paths:
 
 # ADR-956：文件工具拒绝访问 daemon 数据目录
 
+- 修订说明（2026-12-08）：“决策”中的例外增加 `agents/provider-images/` 与 `notepads/`。Provider 适配器把原生图片
+  落盘在前者，Timeline 条目以绝对路径引用，客户端经文件方法读取，`agents/` 的其余内容仍然拒绝；后者是记事本文件，
+  客户端以其所在目录为工作区根经文件方法读写（[ADR-297](adr-297-notepad-file-in-data-directory.md)）。
+  见 [`daemon_state.rs`](../../../crates/filesystem/src/files/local/daemon_state.rs)。
+
 ## 背景
 
 文件工具（浏览、读写、订阅、搜索、新建、重命名、复制、删除）只把路径限制在请求的工作区根之内。

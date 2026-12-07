@@ -101,3 +101,32 @@ fn binary_preview_enforces_limit_and_reports_wire_metadata() {
     assert_eq!(metadata.encoding, "utf-8");
     assert_eq!(cursor.read_chunk().unwrap().1.unwrap(), b"abc");
 }
+
+#[test]
+fn a_timeline_picture_in_the_data_directory_is_read_by_its_absolute_path() {
+    use crate::files::local::LocalFiles;
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let picture = data.join("agents/provider-images/picture.png");
+    std::fs::create_dir_all(picture.parent().unwrap()).unwrap();
+    std::fs::write(&picture, "image").unwrap();
+    std::fs::write(data.join("agents/agents.json"), "{}").unwrap();
+    let mut files = Files::new(Box::new(LocalFiles::new(temp.path().to_path_buf(), &data)));
+    // What a client sends for `![Image](<absolute path>)` in a timeline entry.
+    let result = dispatch(
+        &mut files,
+        "fs.explorer.request",
+        json!({"cwd":"/","path":picture,"mode":"file"}),
+    )
+    .unwrap();
+    assert!(result["error"].is_null(), "{result}");
+    assert_eq!(result["file"]["kind"], "image");
+    let refused = dispatch(
+        &mut files,
+        "fs.explorer.request",
+        json!({"cwd":"/","path":data.join("agents/agents.json"),"mode":"file"}),
+    )
+    .unwrap();
+    assert_eq!(refused["error"], "Access to daemon state is not allowed");
+    assert!(refused["file"].is_null());
+}

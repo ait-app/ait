@@ -1,5 +1,17 @@
 # Ait changelog
 
+## Unreleased
+
+- Pictures in a conversation load again. Since 0.3.7, a picture that an agent's tool returned, such
+  as a screenshot or an image file the agent read, did not load, and neither did a picture you
+  sent when viewed from another device. The daemon stores these pictures in its data
+  directory, and 0.3.7 closed that directory to the file requests the clients use to load them.
+  Pictures from earlier conversations load too. The Host daemon must be upgraded.
+
+- The workspace Notepad tab opens the notepad again. Since 0.3.7 it could not, because the notepad
+  file is also kept in the daemon's data directory. Agents could still read and write the notepad,
+  and its text is unchanged. The Host daemon must be upgraded.
+
 ## 0.3.10 - 2026-12-07
 
 - The model list in the schedule form opens at the same width as the one in the agent message box.

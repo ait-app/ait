@@ -12,6 +12,8 @@ fn home_workspace() -> (tempfile::TempDir, LocalFiles, String, PathBuf) {
         ("workspace-bots/credentials/bot", "credential"),
         ("worktrees/repo/readme.md", "worktree"),
         ("uploads/upload_1/photo.txt", "upload"),
+        ("agents/provider-images/picture.png", "image"),
+        ("notepads/wks_1/notepad.md", "notes"),
     ] {
         let path = data.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -86,6 +88,44 @@ fn worktrees_and_uploads_inside_the_data_directory_stay_reachable() {
     let worktree = worktree.to_str().unwrap();
     assert_eq!(read(&files, worktree, "readme.md").1, b"worktree");
     assert_eq!(files.list(worktree, ".").unwrap().1.len(), 1);
+}
+
+#[test]
+fn provider_images_inside_the_data_directory_stay_readable() {
+    let (_temp, files, home, data) = home_workspace();
+    let picture = data.join("agents/provider-images/picture.png");
+    // Clients read a timeline picture by its absolute host path from the filesystem root.
+    let (info, content) = read(&files, "/", picture.to_str().unwrap());
+    assert_eq!(info.kind, FileKind::Image);
+    assert_eq!(content, b"image");
+    assert_eq!(
+        read(&files, &home, "data/agents/provider-images/picture.png").1,
+        b"image"
+    );
+    // The rest of `agents/` holds the timeline and stays refused.
+    assert!(files.open(&home, "data/agents/timeline.sqlite3").is_err());
+    assert!(files.list(&home, "data/agents").is_err());
+}
+
+#[test]
+fn a_workspace_notepad_inside_the_data_directory_is_read_and_edited_from_its_own_folder() {
+    let (_temp, files, _home, data) = home_workspace();
+    // The Notepad tab uses the notepad's folder as `cwd` and names the file inside it.
+    let folder = data.join("notepads/wks_1");
+    let cwd = folder.to_str().unwrap();
+    let (info, content) = read(&files, cwd, "notepad.md");
+    assert_eq!(content, b"notes");
+    assert!(matches!(
+        files
+            .write(&edit(cwd, "notepad.md", &info, "edited"))
+            .unwrap(),
+        FileWritten::Written(_)
+    ));
+    assert_eq!(fs::read(folder.join("notepad.md")).unwrap(), b"edited");
+    assert!(matches!(
+        files.version(cwd, "notepad.md"),
+        FileVersion::Ready(_)
+    ));
 }
 
 #[test]

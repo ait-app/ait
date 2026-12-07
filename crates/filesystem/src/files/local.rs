@@ -35,8 +35,9 @@ pub struct LocalFiles {
 impl LocalFiles {
     /// Use the supplied home for tilde expansion and data directory for uploads.
     ///
-    /// Everything under `data_directory` except its `worktrees` and `uploads` subtrees is
-    /// refused, even when a workspace root such as the home directory contains it.
+    /// Everything under `data_directory` except its `worktrees`, `uploads`,
+    /// `agents/provider-images` and `notepads` subtrees is refused, even when a workspace root
+    /// such as the home directory contains it.
     #[must_use]
     pub fn new(home: PathBuf, data_directory: &Path) -> Self {
         Self {
