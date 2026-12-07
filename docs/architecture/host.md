@@ -104,6 +104,7 @@ Host 可以把一个 Workspace、一个 Project 或整台 Host 分享给其他�
 - 业务标识不跨 Host。`projectId`、`workspaceId`、Agent 标识只在分配它的 Host 上有意义；
   跨 Host 识别同一个仓库靠的是 `projectKey`，不是这些标识。
 - 一个数据目录同一时刻只有一个 daemon。`server_id` 跟着数据目录走：复制数据目录会得到两个相同身份的 Host。
-- 文件工具不能访问数据目录，即使工作区根包含它；只有 `worktrees/` 与上传文件所在的 `uploads/` 例外
+- 文件工具不能访问数据目录，即使工作区根包含它；只有 `worktrees/`、上传文件所在的 `uploads/`、
+  Timeline 所引用图片所在的 `agents/provider-images/` 与记事本所在的 `notepads/` 例外
   （[ADR-956](../decisions/workspace/adr-956-file-access-excludes-daemon-state.md)）。
 - 在线发布是可选的附加状态。清除机器凭据不影响任何业务记录。

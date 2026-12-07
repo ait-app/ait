@@ -2,8 +2,9 @@
 //!
 //! A workspace rooted at the user's home (or any ancestor of the data directory) would otherwise
 //! expose the local API token, Bot credentials and the timeline databases to every connected
-//! client. Only the subtrees that hold user content stay reachable: managed worktrees and the
-//! files clients uploaded themselves.
+//! client. Only the subtrees that hold user content stay reachable: managed worktrees, the files
+//! clients uploaded themselves, the pictures provider adapters store for the timeline and the
+//! workspace notepads.
 
 use std::path::{Path, PathBuf};
 
@@ -13,14 +14,18 @@ use crate::files::ports::FileError;
 /// Message returned when a request reaches into the daemon data directory.
 pub(super) const DENIED: &str = "Access to daemon state is not allowed";
 
-/// Data directory children that hold user content rather than daemon state.
-const USER_CONTENT: [&str; 2] = ["worktrees", "uploads"];
+/// Data directory subtrees that hold user content rather than daemon state.
+///
+/// Timeline entries name pictures in `agents/provider-images` by absolute path, and the Notepad
+/// tab edits `notepads/<workspace>/notepad.md` from its own folder; clients reach both through
+/// the file methods.
+const USER_CONTENT: [&str; 4] = ["worktrees", "uploads", "agents/provider-images", "notepads"];
 
 /// The daemon data directory and its user-content exceptions, as canonical paths.
 #[derive(Debug)]
 pub(super) struct DaemonState {
     root: PathBuf,
-    user_content: [PathBuf; 2],
+    user_content: [PathBuf; 4],
 }
 
 impl DaemonState {

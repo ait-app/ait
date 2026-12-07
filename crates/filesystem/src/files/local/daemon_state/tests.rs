@@ -9,6 +9,9 @@ fn protects_state_but_not_user_content_or_siblings() {
         "/home/user/.ait/agents/timeline.sqlite3",
         "/home/user/.ait/workspace-bots/credentials/bot",
         "/home/user/.ait/worktrees-old/file",
+        "/home/user/.ait/agents",
+        "/home/user/.ait/agents/provider-images-old/picture.png",
+        "/home/user/.ait/notepads-old/wks_1/notepad.md",
     ] {
         assert!(state.protects(Path::new(path)), "{path}");
     }
@@ -18,6 +21,8 @@ fn protects_state_but_not_user_content_or_siblings() {
         "/home/user/.ait/worktrees",
         "/home/user/.ait/worktrees/repo/src/main.rs",
         "/home/user/.ait/uploads/upload_1/photo.png",
+        "/home/user/.ait/agents/provider-images/picture.png",
+        "/home/user/.ait/notepads/wks_1/notepad.md",
     ] {
         assert!(!state.protects(Path::new(path)), "{path}");
     }
