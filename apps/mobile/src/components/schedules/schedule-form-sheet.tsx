@@ -1217,6 +1217,8 @@ function ScheduleNewAgentFields({
             onSelect={handleSelectModel}
             isLoading={providerSnapshot.isLoading || providerSnapshot.isFetching}
             renderTrigger={renderModelTrigger}
+            // The list is otherwise as narrow as its pill; give it the composer's width.
+            desktopMinWidth={360}
             serverId={mutationServerId}
             disabled={!state.selectedServerId}
             onOpen={handleModelOpen}
