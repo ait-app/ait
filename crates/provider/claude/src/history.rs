@@ -246,7 +246,8 @@ pub(super) fn parse(
     let prompts: Vec<_> = entries
         .iter()
         .filter(|entry| entry.item["type"] == "user_message")
-        .filter_map(|entry| entry.item["text"].as_str())
+        // A prompt of pictures alone has no text to preview.
+        .filter_map(|entry| entry.item["text"].as_str().filter(|text| !text.is_empty()))
         .collect();
     let preview = |text: &&str| text.chars().take(300).collect::<String>();
     Ok(SessionHistory {

@@ -642,3 +642,56 @@ fn replies_claude_code_discards_and_retries_leave_the_timeline() {
     assert!(stream.tools.is_empty());
     assert_eq!(stream.last_message.as_deref(), Some("Still building."));
 }
+
+#[test]
+fn user_images_become_preview_sources_instead_of_placeholder_text() {
+    let root = tempfile::tempdir().unwrap();
+    let images = provider_native::images::ImageStore::new(root.path().join("images"));
+    let image = json!({"type":"image","source":{"type":"base64","media_type":"image/png",
+        "data":"aGVsbG8="}});
+    let records = [
+        json!({"type":"user","uuid":"with-text","message":{"content":[
+            {"type":"text","text":"What is this?"}, image]}}),
+        json!({"type":"user","uuid":"image-only","message":{"content":[image]}}),
+        json!({"type":"user","uuid":"unreadable","message":{"content":[
+            {"type":"text","text":"Linked"},
+            {"type":"image","source":{"type":"file","file_id":"file_1"}}]}}),
+        json!({"type":"user","uuid":"injected","isMeta":true,"message":{"content":[
+            {"type":"image","source":{"type":"base64","media_type":"image/png",
+                "data":"d29ybGQ="}}]}}),
+    ];
+    let replay = || {
+        let mut stream = streaming::Stream::new(images.clone());
+        for record in &records {
+            stream.record(record).unwrap();
+        }
+        stream
+            .events
+            .into_iter()
+            .filter_map(|event| match event {
+                AgentTurnEvent::Timeline(entry) => Some(entry.item),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let items = replay();
+    assert_eq!(items, replay());
+    assert_eq!(items.len(), 3);
+    let source = items[0]["imageSources"][0].as_str().unwrap();
+    assert_eq!(std::fs::read(source).unwrap(), b"hello");
+    assert_eq!(items[0]["text"], "What is this?");
+    assert_eq!(items[0]["imageSources"].as_array().unwrap().len(), 1);
+    assert_eq!(items[1]["messageId"], "image-only");
+    assert_eq!(items[1]["text"], "");
+    assert_eq!(items[1]["imageSources"], json!([source]));
+    assert_eq!(items[2]["text"], "Linked\n[Image attachment]");
+    assert!(items[2].get("imageSources").is_none());
+    assert!(!json!(items).to_string().contains("aGVsbG8="));
+    // The hidden record's picture is never written.
+    assert_eq!(
+        std::fs::read_dir(root.path().join("images"))
+            .unwrap()
+            .count(),
+        1
+    );
+}

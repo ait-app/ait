@@ -375,7 +375,10 @@ impl Stream {
 
     fn user(&mut self, record: &Value) -> Result<(), AgentSessionError> {
         let content = &record["message"]["content"];
+        // Injected prompts such as skill bodies and subagent hand-backs; tool results still apply.
+        let injected = super::synthetic::injected(record);
         let mut messages = Vec::new();
+        let mut sources = Vec::new();
         if let Some(content) = content.as_str() {
             messages.push(content);
         }
@@ -384,7 +387,15 @@ impl Stream {
                 if block["type"] == "text" {
                     messages.push(block["text"].as_str().ok_or(AgentSessionError::Failed)?);
                 } else if block["type"] == "image" {
-                    messages.push("[Image attachment]");
+                    // A hidden record previews nothing, so its images are not stored.
+                    if injected {
+                        continue;
+                    }
+                    match self.images.source(block) {
+                        Ok(source) => sources.push(source),
+                        // Images referenced by file id or of an unknown format have no preview.
+                        Err(_) => messages.push(provider_native::images::UNAVAILABLE_IMAGE),
+                    }
                 } else if block["type"] == "tool_result" {
                     let call = text(block, "tool_use_id")?;
                     let key = format!("tool:{call}");
@@ -404,8 +415,7 @@ impl Stream {
                 }
             }
         }
-        // Injected prompts such as skill bodies and subagent hand-backs; tool results still apply.
-        if messages.is_empty() || super::synthetic::injected(record) {
+        if injected || (messages.is_empty() && sources.is_empty()) {
             return Ok(());
         }
         let id = text(record, "uuid")?;
@@ -425,14 +435,14 @@ impl Stream {
             .into_iter()
             .filter_map(super::synthetic::user_text)
             .collect();
-        if !messages.is_empty() {
-            self.complete(
-                id,
-                json!({"type":"user_message","messageId":id,"text":messages.join("\n")}),
-                record,
-            )?;
+        if messages.is_empty() && sources.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let mut item = json!({"type":"user_message","messageId":id,"text":messages.join("\n")});
+        if !sources.is_empty() {
+            item["imageSources"] = json!(sources);
+        }
+        self.complete(id, item, record)
     }
 
     fn complete_image(
