@@ -14,6 +14,9 @@ paths:
 
 - 修订：[ADR-144](adr-144-provider-error-reporting.md) 的 Codex 用户可见说明策略。
 - Codex 适配器现位于 `crates/provider-codex`（[ADR-270](adr-270-provider-crate-family.md)）。
+- 修订说明（2026-12-07）：第 4 条“原生重试中的错误不成为最终失败通知”仍成立，但重试中的错误现在各有一条
+  聊天提示；`additionalDetails` 仍不展示，只用于细化流中断的分类，现状见
+  [Provider 规格](../../architecture/provider.md#错误与失败展示)。
 
 ## 背景
 

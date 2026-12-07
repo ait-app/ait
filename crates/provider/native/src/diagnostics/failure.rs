@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use provider_core::ports::diagnostics::Diagnostic;
+use provider_core::ports::diagnostics::{Category, Diagnostic};
 
 const MAX_NATIVE_BYTES: usize = 32 * 1024;
 const MAX_REASON_BYTES: usize = 3072;
@@ -100,14 +100,7 @@ impl Failure {
         if reason.is_none() && self.message.is_some() {
             return;
         }
-        let mut message = String::from(provider);
-        if let Some(status) = diagnostic.http_status {
-            let _ = write!(message, " (HTTP {status})");
-        }
-        if let Some(code) = diagnostic.native_code {
-            let _ = write!(message, " (RPC {code})");
-        }
-        message.push_str(": ");
+        let mut message = heading(provider, diagnostic);
         message.push_str(reason.as_deref().unwrap_or(diagnostic.category.message()));
         if self.retried {
             let _ = write!(message, "\n{provider} retries did not recover the request.");
@@ -116,6 +109,47 @@ impl Failure {
         }
         self.message = Some(message);
     }
+}
+
+/// Describe a native error that the provider is still retrying, for a chat notice.
+///
+/// # Arguments
+///
+/// * `provider` - Provider display name that prefixes the notice.
+/// * `error` - Native error object. Only its message field is copied, bounded and sanitized.
+/// * `diagnostic` - Safe facts of the same error; a recognized class adds its fixed explanation.
+///
+/// # Returns
+///
+/// The notice text. It reports the retry and never states a final failure.
+#[must_use]
+pub fn retry_notice(provider: &str, error: &Value, diagnostic: Diagnostic) -> String {
+    let reason = native_message(error).and_then(|message| redact_text(&message));
+    let explanation = diagnostic.category.message();
+    let mut notice = heading(provider, diagnostic);
+    match reason.as_deref() {
+        Some(reason) => {
+            notice.push_str(reason);
+            if diagnostic.category != Category::Unknown && !reason.contains(explanation) {
+                let _ = write!(notice, "\n{explanation}");
+            }
+        }
+        None => notice.push_str(explanation),
+    }
+    let _ = write!(notice, "\n{provider} is retrying automatically.");
+    notice
+}
+
+fn heading(provider: &str, diagnostic: Diagnostic) -> String {
+    let mut heading = String::from(provider);
+    if let Some(status) = diagnostic.http_status {
+        let _ = write!(heading, " (HTTP {status})");
+    }
+    if let Some(code) = diagnostic.native_code {
+        let _ = write!(heading, " (RPC {code})");
+    }
+    heading.push_str(": ");
+    heading
 }
 
 pub(super) fn native_message(error: &Value) -> Option<Cow<'_, str>> {

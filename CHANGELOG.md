@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- Codex agents now say why they are waiting when Codex retries a request. Each retry adds a
+  notice to the conversation with the cause, such as the selected model being at capacity, and
+  Codex's own progress text. Before, the agent only showed as running, for minutes at a time
+  when Codex backed off. The Host daemon must be upgraded.
+
 ## 0.3.8 - 2026-12-06
 
 - Codex and Claude Code workspace drafts can enable **Desktop control** under **Agent features**. The composer shows the workspace host whose macOS or Linux apps the agent can operate through Cua Driver.
