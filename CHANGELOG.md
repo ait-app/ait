@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.10 - 2026-12-07
 
 - The model list in the schedule form opens at the same width as the one in the agent message box.
   Before, it was only as wide as the model button in the prompt box, which cut off model names.
@@ -23,6 +23,16 @@
   notice to the conversation with the cause, such as the selected model being at capacity, and
   Codex's own progress text. Before, the agent only showed as running, for minutes at a time
   when Codex backed off. The Host daemon must be upgraded.
+
+- MiniMax models are listed once each, and **Thinking** is now its own switch next to the thinking
+  effort selector. Turning it off uses the model's non-reasoning variant, and the effort selector
+  only offers that model's native levels. Settings saved by earlier versions keep their meaning.
+  The Host daemon must be upgraded.
+
+- The sidebar's Git status and the changes panel now follow a local file change within about a
+  second, where they could stay stale for up to a minute. The pull request shown for a checkout is
+  read again about half a minute after a push instead of up to two minutes later. The Host daemon
+  must be upgraded.
 
 ## 0.3.9 - 2026-12-07
 
