@@ -17,9 +17,15 @@ export function resolveComposerTrackTailClearance(isCompact: boolean): number {
   return transcriptClearance + COMPOSER_PILL_MIN_HEIGHT + composerClearance;
 }
 
-export function resolveComposerTrackControlClearance(isCompact: boolean): number {
-  const clearance = resolveComposerPillClearance(isCompact);
-  return clearance + COMPOSER_PILL_MIN_HEIGHT + clearance;
+/**
+ * Bottom offset that centres a floating control of `controlSize` on the pill row, so the control
+ * and the pills read as one row above the composer instead of the control floating over the text.
+ */
+export function resolveComposerTrackControlOffset(isCompact: boolean, controlSize: number): number {
+  return Math.max(
+    0,
+    resolveComposerPillClearance(isCompact) + (COMPOSER_PILL_MIN_HEIGHT - controlSize) / 2,
+  );
 }
 
 /** Shared visual contract for the compact pills immediately above the composer. */

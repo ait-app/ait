@@ -43,7 +43,7 @@ interface StreamProps {
     onLoadOlder: () => boolean;
   };
   bottomOverlayTailClearance: number;
-  bottomOverlayControlClearance: number;
+  bottomOverlayControlOffset: number;
 }
 
 interface TrackProps {
@@ -94,7 +94,7 @@ vi.mock("@/components/provider-icons", () => ({
 }));
 vi.mock("@/composer/pill-styles", () => ({
   resolveComposerTrackTailClearance: (compact: boolean) => (compact ? 31 : 41),
-  resolveComposerTrackControlClearance: (compact: boolean) => (compact ? 32 : 42),
+  resolveComposerTrackControlOffset: (compact: boolean) => (compact ? 32 : 42),
 }));
 vi.mock("@/composer/tracks", () => ({
   ComposerTrackBar: (props: { children: ReactNode }) => (
@@ -421,7 +421,7 @@ describe("ProviderSubagentPanel on a host with projected child timelines", () =>
       streamHead: [],
       turnPresentation: { isActive: false },
       bottomOverlayTailClearance: 0,
-      bottomOverlayControlClearance: 0,
+      bottomOverlayControlOffset: 0,
     });
     expect(stream().context).toMatchObject({
       id: "provider:agent-parent:task%2F1",
@@ -546,7 +546,7 @@ describe("ProviderSubagentPanel on a host with projected child timelines", () =>
     expect(track).toMatchObject({ opensInSheet: true, serverId: SERVER, rows: h.childRows });
     expect(h.opensInSheetKey).toBe(`${SERVER}:workspace-a`);
     expect(stream().bottomOverlayTailClearance).toBe(31);
-    expect(stream().bottomOverlayControlClearance).toBe(32);
+    expect(stream().bottomOverlayControlOffset).toBe(32);
 
     track.onOpenProviderSubagent(PARENT, "task/2");
 

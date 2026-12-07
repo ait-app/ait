@@ -22,7 +22,10 @@ vi.mock("@/runtime/host-runtime", () => ({
 }));
 vi.mock("./session-tab", () => ({ closeBotSessionTab: closeTab }));
 vi.mock("@/hosts/background-task-access", () => ({ canManageBackgroundTasks: canManage }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => {} },
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 vi.mock("./styles", () => ({ botStyles: {} }));
 vi.mock("./loading", () => ({ BotLoadingSpinner: () => null }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog }));

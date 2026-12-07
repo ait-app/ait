@@ -66,6 +66,7 @@ import type { ForgeAuthState } from "@ait/protocol/messages";
 import { useCheckoutGitActionsStore } from "@/git/actions-store";
 import { useToast } from "@/contexts/toast-context";
 import { useSessionStore } from "@/stores/session-store";
+import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Button } from "@/components/ui/button";
@@ -108,20 +109,55 @@ export function resolveDiffLayout(
   return canUseSplitLayout ? layout : "unified";
 }
 
-function computeSelectedDiffStat(
-  files: ParsedDiffFile[],
-  isLoading: boolean,
-): { additions: number; deletions: number } | null {
-  if (isLoading) {
+interface SelectedDiffStat {
+  additions: number;
+  deletions: number;
+}
+
+/**
+ * The stat beside the comparison picker. A diff too large to load arrives with no files, so
+ * summing them would claim "+0 -0". The workspace's sidebar stat counts the merge base against
+ * the working tree, untracked files included, with whitespace; it stands in only when that is
+ * exactly the comparison shown: the committed one on a clean tree, or the uncommitted one when
+ * HEAD is the merge base. Otherwise no stat is shown.
+ */
+function computeSelectedDiffStat(input: {
+  files: ParsedDiffFile[];
+  isLoading: boolean;
+  diffTooLarge: boolean;
+  diffMode: "uncommitted" | "base";
+  status: CheckoutStatusPayload | null;
+  ignoreWhitespace: boolean;
+  workspaceDiffStat: SelectedDiffStat | null;
+}): SelectedDiffStat | null {
+  if (input.isLoading) {
     return null;
   }
-  return files.reduce(
+  if (input.diffTooLarge) {
+    return workspaceStatMatchingComparison(input);
+  }
+  return input.files.reduce(
     (total, file) => ({
       additions: total.additions + file.additions,
       deletions: total.deletions + file.deletions,
     }),
     { additions: 0, deletions: 0 },
   );
+}
+
+function workspaceStatMatchingComparison(input: {
+  diffMode: "uncommitted" | "base";
+  status: CheckoutStatusPayload | null;
+  ignoreWhitespace: boolean;
+  workspaceDiffStat: SelectedDiffStat | null;
+}): SelectedDiffStat | null {
+  const { status, workspaceDiffStat } = input;
+  if (!workspaceDiffStat || input.ignoreWhitespace || !status?.isGit) {
+    return null;
+  }
+  const matches =
+    input.diffMode === "base" ? status.isDirty === false : status.aheadBehind?.ahead === 0;
+  return matches ? workspaceDiffStat : null;
 }
 
 function useDiscardChangesAction({
@@ -1695,9 +1731,31 @@ export function ChangesSurface({
     isDiffLoading,
   });
   const showJumpToFile = jumpToFileInset > 0;
+  const workspaceDiffStat = useWorkspaceFields(
+    serverId,
+    workspaceId ?? null,
+    (workspace) => workspace.diffStat,
+  );
   const selectedDiffStat = useMemo(
-    () => computeSelectedDiffStat(files, isDiffLoading),
-    [files, isDiffLoading],
+    () =>
+      computeSelectedDiffStat({
+        files,
+        isLoading: isDiffLoading,
+        diffTooLarge,
+        diffMode,
+        status,
+        ignoreWhitespace: preferences.hideWhitespace,
+        workspaceDiffStat,
+      }),
+    [
+      diffMode,
+      diffTooLarge,
+      files,
+      isDiffLoading,
+      preferences.hideWhitespace,
+      status,
+      workspaceDiffStat,
+    ],
   );
   const allFilesCollapsed =
     hasChanges && files.every((file) => collapsedFilePaths.includes(file.path));

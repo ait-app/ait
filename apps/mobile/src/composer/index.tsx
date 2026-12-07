@@ -173,7 +173,7 @@ import {
   View,
   type PressableStateCallbackType,
 } from "react-native";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/shallow";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -1068,13 +1068,15 @@ function ComposerCancelButton({
   agentInterruptKeys,
   t,
 }: ComposerCancelButtonProps) {
+  const { theme } = useUnistyles();
+  const iconColor = theme.colors.primaryForeground;
   const accessibilityLabel = isCancellingAgent
     ? t("composer.cancel.cancelingAgent")
     : t("composer.cancel.stopAgent");
   const icon = isCancellingAgent ? (
-    <LoadingSpinner size="small" color="white" />
+    <LoadingSpinner size="small" color={iconColor} />
   ) : (
-    <Square size={buttonIconSize} color="white" fill="white" />
+    <Square size={buttonIconSize} color={iconColor} fill={iconColor} />
   );
   const shortcutNode = agentInterruptKeys ? <Shortcut chord={agentInterruptKeys} /> : null;
   return (
@@ -2890,7 +2892,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     width: 28,
     height: 28,
     borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.palette.red[600],
+    backgroundColor: theme.colors.primary,
     alignItems: "center",
     justifyContent: "center",
     marginLeft: theme.spacing[1],

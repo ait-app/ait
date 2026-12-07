@@ -44,6 +44,12 @@ export const common = {
   connectionStatus: {
     online: "온라인",
     connecting: "연결 중",
+    offline: "오프라인",
+    error: "오류",
+    idle: "유휴",
+  },
+  relativeTime: {
+    now: "지금",
   },
 
   bottomSheetBackdrop: "하단 시트 배경",

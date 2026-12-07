@@ -375,6 +375,19 @@ function seedSession(
   }));
 }
 
+function seedWorkspaceDiffStat(diffStat: { additions: number; deletions: number }) {
+  useSessionStore.setState((state) => ({
+    ...state,
+    sessions: {
+      ...state.sessions,
+      [serverId]: {
+        ...state.sessions[serverId],
+        workspaces: new Map([["workspace-1", { id: "workspace-1", diffStat }]]),
+      } as unknown as (typeof state.sessions)[string],
+    },
+  }));
+}
+
 function toastApi(): ToastApi {
   return { show: vi.fn(), copied: vi.fn(), error: vi.fn() };
 }
@@ -495,6 +508,53 @@ describe("ChangesSurface body states", () => {
 
     expect(screen.getByText("This diff is too large to preview")).toBeTruthy();
     expect(screen.queryByTestId("diff-document")).toBeNull();
+  });
+
+  it("claims no +0 -0 for a diff too large to load when no matching total is known", () => {
+    harness.workingDiff = workingDiff({ diffTooLarge: true, files: [], diffMode: "base" });
+    seedWorkspaceDiffStat({ additions: 1_272_970, deletions: 400_295 });
+    renderSurface();
+
+    expect(screen.getByText("This diff is too large to preview")).toBeTruthy();
+    // The tree is dirty, so the workspace total covers more than the committed comparison.
+    expect(screen.queryByTestId("changes-selected-diff-stat")).toBeNull();
+  });
+
+  it("shows the workspace total for a committed diff too large to load on a clean tree", () => {
+    harness.workingDiff = workingDiff({
+      diffTooLarge: true,
+      files: [],
+      diffMode: "base",
+      status: gitStatus({ isDirty: false, aheadBehind: { ahead: 3, behind: 0 } }),
+    });
+    seedWorkspaceDiffStat({ additions: 1_272_970, deletions: 400_295 });
+    renderSurface();
+
+    expect(screen.getByTestId("changes-selected-diff-stat").textContent).toBe("+1.3m-400.3k");
+  });
+
+  it("shows the workspace total for an uncommitted diff too large to load at the merge base", () => {
+    harness.workingDiff = workingDiff({ diffTooLarge: true, files: [] });
+    seedWorkspaceDiffStat({ additions: 1_272_970, deletions: 400_295 });
+    renderSurface();
+
+    expect(screen.getByTestId("changes-selected-diff-stat").textContent).toBe("+1.3m-400.3k");
+  });
+
+  it("shows no stat for a diff too large to load while whitespace is hidden", () => {
+    harness.preferences = { ...harness.preferences, hideWhitespace: true };
+    harness.workingDiff = workingDiff({ diffTooLarge: true, files: [] });
+    seedWorkspaceDiffStat({ additions: 1_272_970, deletions: 400_295 });
+    renderSurface();
+
+    expect(screen.queryByTestId("changes-selected-diff-stat")).toBeNull();
+  });
+
+  it("shows no stat for a diff too large to load without a workspace total", () => {
+    harness.workingDiff = workingDiff({ diffTooLarge: true, files: [] });
+    renderSurface();
+
+    expect(screen.queryByTestId("changes-selected-diff-stat")).toBeNull();
   });
 
   it("shows the diff error from the host", () => {

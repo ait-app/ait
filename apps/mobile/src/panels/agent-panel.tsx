@@ -4,6 +4,7 @@ import {
   type ComposerEditingSession,
 } from "@/composer/editing-session";
 import { useWorkspaceHasDiffStat } from "@/composer/workspace-diff-stat";
+import { SCROLL_TO_BOTTOM_BUTTON_SIZE } from "@/agent-stream/scroll-to-bottom-button-size";
 import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view";
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
@@ -23,7 +24,7 @@ import { ComposerDock } from "@/composer/dock";
 import { useAgentInputDraft, type AgentInputDraft } from "@/composer/draft/input-draft";
 import { WorkspaceDraftAgentTab } from "@/composer/draft/workspace-tab";
 import {
-  resolveComposerTrackControlClearance,
+  resolveComposerTrackControlOffset,
   resolveComposerTrackTailClearance,
 } from "@/composer/pill-styles";
 import { getActiveMessageSubmissions } from "@/stores/message-submission-model";
@@ -1364,8 +1365,8 @@ const AgentStreamSection = memo(function AgentStreamSection({
   const bottomOverlayTailClearance = hasVisibleComposerTracks
     ? resolveComposerTrackTailClearance(isCompactFormFactor)
     : 0;
-  const bottomOverlayControlClearance = hasVisibleComposerTracks
-    ? resolveComposerTrackControlClearance(isCompactFormFactor)
+  const bottomOverlayControlOffset = hasVisibleComposerTracks
+    ? resolveComposerTrackControlOffset(isCompactFormFactor, SCROLL_TO_BOTTOM_BUTTON_SIZE)
     : 0;
   const streamItemsRaw = useSessionStore((state) =>
     state.sessions[serverId]?.agentStreamTail?.get(agentId),
@@ -1419,7 +1420,7 @@ const AgentStreamSection = memo(function AgentStreamSection({
       routeBottomAnchorRequest={routeBottomAnchorRequest}
       isAuthoritativeHistoryReady={hasAppliedAuthoritativeHistory}
       bottomOverlayTailClearance={bottomOverlayTailClearance}
-      bottomOverlayControlClearance={bottomOverlayControlClearance}
+      bottomOverlayControlOffset={bottomOverlayControlOffset}
       toast={toast}
       pendingMessageSubmissions={pendingMessageSubmissions}
       turnPresentation={turnPresentation}
