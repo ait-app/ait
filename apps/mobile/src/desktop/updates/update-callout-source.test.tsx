@@ -105,7 +105,6 @@ describe("UpdateCalloutSource", () => {
     expect(callout.icon).toBeTruthy();
     expect(descriptionText(callout)).toEqual([
       'desktop.updates.callout.versionReady{"version":"v1.3.0"}',
-      "desktop.updates.callout.restartWarning",
     ]);
 
     action(callout, i18n.t("desktop.updates.callout.whatsNew")).onPress();

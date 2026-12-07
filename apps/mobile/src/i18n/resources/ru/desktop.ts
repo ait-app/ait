@@ -114,8 +114,6 @@ export const desktop = {
       installingDescription: "Установка и перезапуск...",
       versionReady: "Версия {{version}} готова к установке.",
       newVersionReady: "Новая версия готова к установке.",
-      restartWarning:
-        "При обновлении приложения работающие агенты будут остановлены, а сеансы терминала закрыты.",
     },
   },
   settings: {

@@ -106,7 +106,6 @@ export const desktop = {
       installingDescription: "正在安装并重启...",
       versionReady: "{{version}} 已准备好安装。",
       newVersionReady: "新版本已准备好安装。",
-      restartWarning: "升级应用会停止正在运行的智能体，并关闭终端会话。",
     },
   },
   settings: {
