@@ -20,7 +20,7 @@ use serde_json::Value;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use events::{Actor, Event};
+use events::Event;
 use markers::{Marker, Markers};
 use outbox::{DIRECTORY, EVENTS, Job, Outbox, OutboxFull};
 use sources::Sources;
@@ -63,15 +63,12 @@ impl EventPublisher for Ingress {
         let Some(scope) = scope else {
             return false;
         };
-        let Some((mut event, size)) = Event::project(method, params) else {
+        let Some((event, size)) = Event::project(method, params) else {
             return false;
         };
-        // Only a center that names the account accepts who caused an event. Ask now: by the
-        // time the event leaves the queue, the Agent may have admitted somebody else's input.
-        event.actor = account.and_then(|account| {
-            let sender = self.senders.as_ref()?.turn_sender(event.turn_agent()?)?;
-            Actor::of(&sender, account)
-        });
+        // Ask now: by the time the event leaves the queue, the Agent may have admitted
+        // somebody else's input.
+        let event = event.owed(self.senders.as_deref(), account);
         let attention = event.attention();
         let permit = u32::try_from(size)
             .ok()
@@ -354,12 +351,14 @@ impl Application {
             }
             if state.supports(EVENTS) {
                 for params in sources.attention(now)? {
-                    // Attention found again after a reconnect: who caused it is no longer known.
+                    // The journal keeps one publication per attention, whichever of this and
+                    // the event's own arrival comes first, so both name who it is owed to.
                     let event = Event {
                         method: "agent_attention_required".to_owned(),
                         params,
                         actor: None,
-                    };
+                    }
+                    .owed(sources.senders.as_deref(), state.account);
                     let publication = event.publication(&sources, &server, native)?;
                     match outbox.enqueue(&scope, publication, now) {
                         Ok(()) => {}

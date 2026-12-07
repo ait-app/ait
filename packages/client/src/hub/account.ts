@@ -6,6 +6,12 @@ export interface HubAccountSnapshot {
   linkId: string | null;
   centerUrl: string | null;
   methods: readonly string[];
+  /**
+   * The signed-in account's ID at the center, the one shares, group members and message senders
+   * carry. It is not the access token's `sub`. Null until a center that names it welcomes the
+   * link; optional for older desktop main processes.
+   */
+  userId?: string | null;
   /** Present after `share.subscribe`; optional for older desktop main processes. */
   groups?: readonly HubGroup[] | null;
   /** Resources other accounts share with this account. */

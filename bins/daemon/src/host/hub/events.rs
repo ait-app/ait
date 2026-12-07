@@ -161,6 +161,29 @@ impl Event {
         self.method == TIMELINE
     }
 
+    /// Name who the event's turn is owed to, for a center that accepts it.
+    ///
+    /// # Arguments
+    ///
+    /// * `senders` - Who each Agent's turn is owed to, where the Host remembers
+    /// * `account` - The account the center named in its welcome; a center that names none
+    ///   predates the fields and would refuse them
+    ///
+    /// # Returns
+    ///
+    /// The event with its actor set, or cleared when there is nobody to name.
+    pub(super) fn owed(
+        mut self,
+        senders: Option<&dyn model::hub::TurnSenders>,
+        account: Option<Uuid>,
+    ) -> Self {
+        self.actor = account.and_then(|account| {
+            let sender = senders?.turn_sender(self.turn_agent()?)?;
+            Actor::of(&sender, account)
+        });
+        self
+    }
+
     /// The Agent whose turn this event is owed to: its end, or a permission it asks for.
     pub(super) fn turn_agent(&self) -> Option<&str> {
         matches!(

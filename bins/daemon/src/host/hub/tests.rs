@@ -123,6 +123,20 @@ fn application() -> (
         calls: Mutex::new(Vec::new()),
         results: Mutex::new(VecDeque::new()),
     });
+    application_with(center, directory, sources)
+}
+
+/// As [`application`], with `sources` making the publication sources of its directory.
+fn application_with(
+    center: Arc<FakeCenter>,
+    directory: tempfile::TempDir,
+    sources: impl FnOnce(&std::path::Path) -> Sources,
+) -> (
+    Arc<Application>,
+    Arc<FakeCenter>,
+    Arc<MemoryStore>,
+    tempfile::TempDir,
+) {
     let store = Arc::new(MemoryStore::default());
     let app = Arc::new(Application {
         center: center.clone(),
@@ -348,6 +362,41 @@ async fn ingress_names_who_a_turn_is_owed_to_only_to_a_center_that_names_the_acc
     ] {
         assert!(published(method, params).await.get("userId").is_none());
     }
+}
+
+/// Reconciliation republishes current attention and the journal keeps one publication per
+/// attention, so the copy it writes must be as good as the one the event itself brings.
+#[tokio::test]
+async fn attention_found_by_reconciliation_names_who_it_is_owed_to() {
+    let (_, center, _, directory) = application();
+    let visitor = Uuid::new_v4();
+    center
+        .state
+        .send_modify(|state| state.account = Some(Uuid::new_v4()));
+    let (app, center, _store, _directory) = application_with(center, directory, |path| Sources {
+        senders: Some(Arc::new(OneSender(
+            json!({"kind":"guest","userId":visitor}),
+        ))),
+        ..sources(path)
+    });
+    let record: domain::agent_runtime::PersistedAgentRuntimeRecord =
+        serde_json::from_value(json!({
+            "id":"agent","provider":"test","cwd":"/work","createdAt":"now","updatedAt":"now",
+            "workspaceId":"workspace","title":"Task","requiresAttention":true,
+            "attentionReason":"finished","attentionTimestamp":Utc::now().to_rfc3339(),
+        }))
+        .unwrap();
+    app.sources.agents.upsert(&record).unwrap();
+    app.reconcile(center.snapshot(), false).await.unwrap();
+    let scope = center.snapshot().scope.unwrap();
+    let job = app
+        .outbox
+        .lock()
+        .unwrap()
+        .next(&scope, &[EVENTS.to_owned()], Utc::now().timestamp_millis())
+        .unwrap();
+    assert_eq!(job.entry.params["method"], "agent_attention_required");
+    assert_eq!(job.entry.params["userId"], json!(visitor));
 }
 
 async fn wait_for(ready: impl Fn() -> bool) {

@@ -5,8 +5,8 @@ import type { UserMessageSender } from "@ait/protocol/agent-types";
 export interface MessageViewer {
   /** Whether this Host is reached through a share another account granted. */
   guest: boolean;
-  /** The signed-in account, when there is one. */
-  accountId?: string;
+  /** The viewer's account ID at the center, as the Hub named it; unknown before it does. */
+  userId?: string;
 }
 
 /** The name the client already holds for the account that shares a Host with the viewer. */
@@ -30,7 +30,7 @@ export function isOwnUserMessage(
   const sender = message.sender;
   if (!sender) return undefined;
   if (sender.kind === "owner") return !viewer.guest;
-  return sender.userId !== undefined && sender.userId === viewer.accountId;
+  return sender.userId !== undefined && sender.userId === viewer.userId;
 }
 
 /**

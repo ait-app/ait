@@ -1,4 +1,3 @@
-import { useAccountState } from "@/runtime/account-state";
 import { isSharedResourceServerId, sharedResourceServerId } from "@/runtime/host-runtime";
 import { useHubServices } from "@/runtime/hub-service-store";
 import type { UserMessageItem } from "@/types/stream";
@@ -28,7 +27,8 @@ export function useUserMessageSenderLabel(
   serverId: string,
 ): (message: UserMessageItem) => string | undefined {
   const { t } = useTranslation();
-  const accountId = useAccountState((state) => state.accountId);
+  // The account's ID at the center. The access token's `sub` is a different string.
+  const userId = useHubServices((state) => state.snapshot?.userId ?? undefined);
   const guest = isSharedResourceServerId(serverId);
   // Select the two strings, not the share: every Hub snapshot carries new share objects.
   const ownerDisplayName = useHubServices(
@@ -41,7 +41,7 @@ export function useUserMessageSenderLabel(
   return useCallback(
     (message) => {
       const sender = message.sender;
-      if (!sender || isOwnUserMessage(message, { guest, accountId }) !== false) return undefined;
+      if (!sender || isOwnUserMessage(message, { guest, userId }) !== false) return undefined;
       const name =
         userMessageSenderName(sender, {
           displayName: ownerDisplayName,
@@ -51,6 +51,6 @@ export function useUserMessageSenderLabel(
         ? t("message.sender.withGroup", { name, group: sender.groupName })
         : name;
     },
-    [accountId, guest, ownerDisplayName, ownerUsername, t],
+    [userId, guest, ownerDisplayName, ownerUsername, t],
   );
 }

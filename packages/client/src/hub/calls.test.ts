@@ -16,6 +16,23 @@ async function online() {
   return { ...fixture, socket };
 }
 
+describe("Hub account identity", () => {
+  it("is the account the welcome names, and unknown on a center that names none", async () => {
+    const old = hubFixture();
+    await old.online();
+    expect(old.link.snapshot().userId).toBeNull();
+    old.link.stop();
+
+    const h = hubFixture();
+    h.link.start();
+    await h.flush();
+    h.socket().open();
+    h.socket().welcome({ user_id: "user-1" });
+    expect(h.link.snapshot().userId).toBe("user-1");
+    h.link.stop();
+  });
+});
+
 describe("Hub center calls", () => {
   it("requires advertised capabilities on old centers", async () => {
     const h = hubFixture();

@@ -29,8 +29,8 @@ function submitted(id: string): UserMessageItem {
 }
 
 describe("isOwnUserMessage", () => {
-  const ownerViewer = { guest: false, accountId: "u-owner" };
-  const veraViewer = { guest: true, accountId: "u-vera" };
+  const ownerViewer = { guest: false, userId: "u-owner" };
+  const veraViewer = { guest: true, userId: "u-vera" };
 
   it("says nothing about a confirmed message without a sender", () => {
     expect(isOwnUserMessage(confirmed("old"), ownerViewer)).toBeUndefined();
@@ -51,9 +51,7 @@ describe("isOwnUserMessage", () => {
   it("gives a visitor's messages to the account that sent them", () => {
     expect(isOwnUserMessage(confirmed("m", vera), veraViewer)).toBe(true);
     expect(isOwnUserMessage(confirmed("m", vera), ownerViewer)).toBe(false);
-    expect(isOwnUserMessage(confirmed("m", vera), { guest: true, accountId: "u-other" })).toBe(
-      false,
-    );
+    expect(isOwnUserMessage(confirmed("m", vera), { guest: true, userId: "u-other" })).toBe(false);
     expect(isOwnUserMessage(confirmed("m", vera), { guest: false })).toBe(false);
     // Without an account ID on either side nothing ties the message to the viewer.
     expect(isOwnUserMessage(confirmed("m", { kind: "guest" }), { guest: true })).toBe(false);

@@ -40,12 +40,13 @@ function share(owner: HubShare["owner"]): HubShare {
   };
 }
 
-function snapshot(shares: HubShare[]): HubAccountSnapshot {
+function snapshot(shares: HubShare[], userId: string | null = "u-vera"): HubAccountSnapshot {
   return {
     state: "online",
     linkId: "link",
     centerUrl: "https://example.test",
     methods: [],
+    userId,
     shares,
   };
 }
@@ -63,7 +64,8 @@ afterEach(() => {
 });
 
 it("labels a visitor's messages for the owner and nobody's own messages", () => {
-  useAccountState.setState({ accountId: "u-owner" });
+  // The access token's subject is not the ID senders carry, and plays no part.
+  useAccountState.setState({ accountId: "oidc:u-owner" });
   const { result } = renderHook(() => useUserMessageSenderLabel("own-host"));
 
   expect(result.current(sent(vera))).toBe("Vera · Team");
@@ -80,7 +82,7 @@ it("labels a visitor's messages for the owner and nobody's own messages", () => 
 });
 
 it("names the Host's owner to a visitor from the share, and follows a rename", () => {
-  useAccountState.setState({ accountId: "u-vera" });
+  useAccountState.setState({ accountId: "oidc:u-vera" });
   useHubServices.setState({
     snapshot: snapshot([share({ userId: "u-owner", displayName: null })]),
   });
@@ -100,4 +102,21 @@ it("names the Host's owner to a visitor from the share, and follows a rename", (
   expect(result.current(sent({ kind: "owner" }))).toBe("Olga");
   // The daemon's own record of the owner's name wins over the share's.
   expect(result.current(sent({ kind: "owner", displayName: "Olga P." }))).toBe("Olga P.");
+});
+
+it("cannot tell a visitor's own messages apart until the center names the account", () => {
+  useAccountState.setState({ accountId: "oidc:u-vera" });
+  useHubServices.setState({
+    snapshot: snapshot([share({ userId: "u-owner", displayName: null })], null),
+  });
+  const { result } = renderHook(() => useUserMessageSenderLabel("shared:grant"));
+
+  expect(result.current(sent(vera))).toBe("Vera · Team");
+
+  act(() => {
+    useHubServices.setState({
+      snapshot: snapshot([share({ userId: "u-owner", displayName: null })], "u-vera"),
+    });
+  });
+  expect(result.current(sent(vera))).toBeUndefined();
 });

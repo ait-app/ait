@@ -44,6 +44,8 @@ paths:
   对上之后记下行的原生消息标识或 key，供原生历史重建后找回。
 - **“是不是自己”由客户端判断。** 同一条消息对不同读者答案不同，实时事件是一份发给所有订阅者的。所有者连接上
   `owner` 是自己；访客连接上 `userId` 等于本账号的 `guest` 是自己。按账号判断，不按设备。
+  本账号的标识取自 Hub `welcome.user_id`，不是访问令牌的 `sub`（后者形如 `oidc:<id>`）；
+  中心没有给出时，访客分不出自己的消息，会在上面看到自己的名字。
 - **事件的触发人。** `model::hub::TurnSenders` 端口给出每个 Agent 最近接纳的输入的发送人，由 Timeline 在内存中实现。
   Hub 发布器在事件入队时读取它，为 `agent_attention_required` 和 `agent_permission_request` 的发布带上
   `userId`、`groupId`。所有者用中心在 `welcome.user_id` 里给出的账号；只有给出它的中心才接受这两个参数。
