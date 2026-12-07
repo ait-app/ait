@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A picture sent to a Claude agent now shows on your other devices. Before, only the device that
+  sent it showed the picture, and every other client showed the text `[Image attachment]` in its
+  place. Earlier Claude conversations show their pictures too once the agent is reopened after the
+  upgrade. The Host daemon must be upgraded.
+
 - The desktop "Update available" notice no longer says that upgrading stops running agents and
   closes terminal sessions. Since 0.3.7, **Install & restart** keeps agents and terminals running.
 
