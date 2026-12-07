@@ -7,6 +7,22 @@
   Codex's own progress text. Before, the agent only showed as running, for minutes at a time
   when Codex backed off. The Host daemon must be upgraded.
 
+## 0.3.9 - 2026-12-07
+
+- Claude agents in long conversations can send messages again after the daemon restarts or the
+  agent is reopened. Replaying a conversation no longer stops at the entry limit of a single turn,
+  so `provider session failed` no longer appears for conversations that are still far below the
+  transcript size limits. The Host daemon must be upgraded.
+
+- Experimental **Workspace Manager** tab, a new tab kind next to Bot and Schedule that you open
+  from the new-tab menu and can close again. It starts a hidden coordinator agent in the workspace
+  that takes your requests and delegates them through Ait's tools: agents in this workspace, or a
+  new workspace plus an agent for separate branch-level work. It tracks them and reports back, asks
+  you before anything destructive or outward-facing, and does not edit files or run builds itself.
+  The agents it starts open as ordinary tabs and appear on the task board. It only shows while
+  Experimental features is on, needs no Host daemon upgrade, and older clients still list the
+  manager as an ordinary agent.
+
 ## 0.3.8 - 2026-12-06
 
 - Codex and Claude Code workspace drafts can enable **Desktop control** under **Agent features**. The composer shows the workspace host whose macOS or Linux apps the agent can operate through Cua Driver.
