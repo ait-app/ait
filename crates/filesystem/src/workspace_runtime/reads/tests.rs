@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use super::*;
+use crate::workspace_runtime::tests::git;
 use crate::workspace_runtime::{
     Entry, LocalCheckout, LocalForge, LocalWorkspaceRuntime, ReadState, WorkspaceRuntimeSnapshot,
 };
@@ -18,6 +19,7 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
         value: WorkspaceRuntimeSnapshot::default(),
         head: None,
         base_ref: None,
+        tracking_head: None,
         pull_request: None,
         forge_seen: false,
         git_read: ReadState {
@@ -70,6 +72,7 @@ fn idle_entry() -> Entry {
         value: WorkspaceRuntimeSnapshot::default(),
         head: None,
         base_ref: None,
+        tracking_head: None,
         pull_request: None,
         forge_seen: false,
         git_read: ReadState {
@@ -181,4 +184,58 @@ fn unchanged_forge_reads_back_off_without_waking_directory_observers() {
             expected
         );
     }
+}
+
+#[test]
+fn a_moved_tracking_ref_makes_the_forge_read_due_again_and_keeps_the_pull_request() {
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root.path().canonicalize().unwrap();
+    git(&cwd, &["init", "-q", "-b", "feature"]);
+    std::fs::write(cwd.join("tracked"), "base\n").unwrap();
+    git(&cwd, &["add", "."]);
+    git(&cwd, &["commit", "-q", "-m", "base"]);
+    let source = LocalWorkspaceRuntime::new(
+        LocalCheckout::new(root.path().join("managed")),
+        LocalForge::new(),
+    );
+    source
+        .inner
+        .cache
+        .lock()
+        .unwrap()
+        .insert(cwd.clone(), idle_entry());
+    read_git(&source.inner, &cwd);
+    let published = {
+        let mut cache = source.inner.cache.lock().unwrap();
+        let entry = cache.get_mut(&cwd).unwrap();
+        entry.value.forge = Some(domain::workspace::runtime::WorkspaceForgeSnapshot::default());
+        entry.forge_read.finish(false);
+        entry.forge_read.unchanged = 3;
+        entry.value.forge.clone()
+    };
+
+    read_git(&source.inner, &cwd);
+    {
+        let cache = source.inner.cache.lock().unwrap();
+        let forge = &cache[&cwd].forge_read;
+        assert!(
+            !forge.dirty && forge.unchanged == 3,
+            "an unchanged checkout leaves the Forge backoff alone"
+        );
+    }
+
+    // What a push leaves behind, without a configured upstream to count against.
+    git(&cwd, &["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+    read_git(&source.inner, &cwd);
+    let cache = source.inner.cache.lock().unwrap();
+    let entry = &cache[&cwd];
+    assert!(
+        entry.forge_read.dirty,
+        "a push is news for the pull request"
+    );
+    assert_eq!(entry.forge_read.unchanged, 0);
+    assert!(
+        entry.forge_read.completed_at.is_some() && entry.value.forge == published,
+        "the published pull request stays until the Forge answers"
+    );
 }

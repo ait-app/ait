@@ -211,8 +211,10 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   （[ADR-069](../decisions/workspace/adr-069-background-git-fetch.md)）。
 - 两次 fetch 之间，daemon 在两种情况下读取本地 checkout 状态（不 fetch），有变化时发布
   `checkout.status.update`：Agent 一轮以完成或失败结束时读取该 Agent 的 `cwd`；Workspace 运行时缓存
-  发现某个目录的 HEAD、分支、脏状态或领先落后计数变化时读取该目录。同一目录至少间隔 60 秒读取一次，
-  间隔内的请求合并为间隔到期时的一次读取；与后台 fetch 共用“上次发布”记录，任一来源只在状态变化时发布。
+  发现某个目录的 HEAD、分支、脏状态或领先落后计数变化时读取该目录。轮次结束只是推测有变化，
+  距同一目录的上一次读取至少 60 秒；缓存报告的是已经发生的变化，距上一次读取至少 5 秒，
+  因为客户端按推送来的 `isDirty` 选择变更面板的比较方式，除重连和界面内的 Git 操作外不会自行刷新。同一目录待执行的请求合并为
+  一次读取，按其中最早到期的时间执行；与后台 fetch 共用“上次发布”记录，任一来源只在状态变化时发布。
 - 运行时缓存读到的当前 PR 与上一次成功读取不同时，daemon 立即读取该目录的状态，并在同一条
   `checkout.status.update` 中以 `prStatus` 携带新的 PR 状态，Git 控件和 PR 面板据此更新。
   比较时忽略检查的耗时（运行中的检查每次读取都不同）；缓存条目的首次读取和失败的 Forge 读取不触发推送，
@@ -243,6 +245,11 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   回到起点；Git 身份变化同时重置 Forge
   （[ADR-068](../decisions/workspace/adr-068-workspace-runtime-summaries.md) 2026-11-07 修订、
   [ADR-217](../decisions/workspace/adr-217-event-driven-workspace-runtime.md)）。
+- 当前分支在 `origin` 上的跟踪引用（`refs/remotes/origin/<分支>`）移动而 Git 身份未变时，即本机推送或
+  fetch 到别人的推送，PR 的头提交和检查随之变化：Forge 距上一次读取满 30 秒即再读一次（上一次读取
+  已超过 30 秒的条目，例如空闲退避中的条目，立即读取），之后从 30 秒重新退避。已显示的 PR 保留到
+  新的读取完成。跟踪引用的提交取自侧边栏已有的那次 `for-each-ref`，不依赖分支是否配置了上游；
+  只跟随 `origin`，推送到其他远端不触发。
 - 只有改变已发布事实的读取（或首次完成）才唤醒，并且只通知 `Directory::workspace_changes`。
   checkout 事实不唤醒 Agent 目录或 Hub 投影
   （[ADR-217](../decisions/workspace/adr-217-event-driven-workspace-runtime.md)）。

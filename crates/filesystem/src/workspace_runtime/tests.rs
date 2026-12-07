@@ -11,7 +11,7 @@ use super::*;
 #[cfg(unix)]
 mod cli;
 
-fn git(repo: &Path, args: &[&str]) {
+pub(super) fn git(repo: &Path, args: &[&str]) {
     let output = Command::new("git")
         .args([
             "-c",
@@ -329,6 +329,32 @@ fn workspace_runtime_dirty_checkouts_refresh_at_the_base_interval() {
     read.start();
     assert!(read.running && !read.dirty);
     assert!(!read.due(WATCHED_GIT_REFRESH));
+}
+
+#[test]
+fn workspace_runtime_keeps_news_that_arrives_while_a_read_is_in_flight() {
+    let mut read = ReadState {
+        unchanged: 3,
+        ..ReadState::default()
+    };
+    read.start();
+    // The running read may have asked the Forge before the push landed.
+    read.hasten();
+    read.finish(false);
+    assert!(read.dirty, "the read that finished did not take the news");
+    assert_eq!(read.unchanged, 1, "the backoff started over");
+    assert!(!read.due(FORGE_REFRESH), "a fresh read is not due");
+    read.completed_at = Instant::now().checked_sub(FORGE_REFRESH.base);
+    assert!(
+        read.completed_at.is_some(),
+        "the clock is older than the base"
+    );
+    assert!(
+        read.due(FORGE_REFRESH),
+        "due after the base interval, not after the backoff"
+    );
+    read.start();
+    assert!(!read.dirty);
 }
 
 /// Make the next snapshot read Git again while keeping the record that it was read before,

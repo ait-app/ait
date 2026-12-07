@@ -99,6 +99,9 @@ struct Entry {
     /// Base branch of the latest Git read. Checkout status reports it, the published Git facts
     /// do not.
     base_ref: Option<String>,
+    /// Commit of the current branch on `origin` in the latest Git read, which a push or a fetch
+    /// moves.
+    tracking_head: Option<String>,
     /// The latest successful pull request read without its volatile fields, which later reads
     /// are compared with to report a checkout change. The published Forge facts leave out
     /// fields of it that clients of the checkout status show.
@@ -120,7 +123,8 @@ struct ReadState {
     running: bool,
     /// Consecutive completed reads that left the cached value unchanged.
     unchanged: u32,
-    /// A file event arrived since the latest read started.
+    /// News arrived since the latest read started: a file event for a Git read, a moved
+    /// tracking ref for a Forge read.
     dirty: bool,
 }
 
@@ -145,6 +149,13 @@ impl ReadState {
     fn abandon(&mut self) {
         self.running = false;
         self.dirty = true;
+    }
+
+    /// Expect news the backoff would sit out: the next read is due once the base interval has
+    /// passed since the latest one, and the reads after it back off from the base again.
+    fn hasten(&mut self) {
+        self.dirty = true;
+        self.unchanged = 0;
     }
 
     /// Record a completed read; `changed` resets the backoff, otherwise it grows.
@@ -285,6 +296,7 @@ impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
             value: WorkspaceRuntimeSnapshot::default(),
             head: None,
             base_ref: None,
+            tracking_head: None,
             pull_request: None,
             forge_seen: false,
             git_read: ReadState::default(),
@@ -315,7 +327,7 @@ impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
             false
         };
         if forge_due {
-            entry.forge_read.running = true;
+            entry.forge_read.start();
         }
         let identity = Identity::from_entry(entry);
         let snapshot = entry.value.clone();
