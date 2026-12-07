@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- Codex agents now say why they are waiting when Codex retries a request. Each retry adds a
+  notice to the conversation with the cause, such as the selected model being at capacity, and
+  Codex's own progress text. Before, the agent only showed as running, for minutes at a time
+  when Codex backed off. The Host daemon must be upgraded.
+
 ## 0.3.9 - 2026-12-07
 
 - Claude agents in long conversations can send messages again after the daemon restarts or the

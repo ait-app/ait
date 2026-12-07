@@ -721,6 +721,31 @@ impl CodexSession {
         Ok(())
     }
 
+    /// Record a native `error` notification of the active `turn`.
+    ///
+    /// While Codex is still retrying, returns a chat notice, because a retry can hold the turn
+    /// for minutes without any other event. Its key carries the host failure prefix, so the
+    /// runtime keeps the notice when it reconciles native history; Codex does not identify the
+    /// error, so every notice gets its own key.
+    fn observe_turn_error(&mut self, params: &Value, turn: Option<&str>) -> Option<AgentTurnEvent> {
+        let error = &params["error"];
+        let mut diagnostic = provider_native::diagnostics::native(error, "notification");
+        diagnostic.will_retry = params["willRetry"].as_bool();
+        if let Some(transport) = &mut self.transport {
+            transport.observe_error(error, diagnostic, "turn");
+        }
+        (diagnostic.will_retry == Some(true)).then(|| {
+            let message =
+                provider_native::diagnostics::failure::retry_notice("Codex", error, diagnostic);
+            AgentTurnEvent::Timeline(provider_core::protocol::timeline::NativeItem {
+                key: format!("host:provider-failure:retry:{}", uuid::Uuid::new_v4()),
+                turn_id: turn.map(str::to_owned),
+                timestamp: discovery::timestamp(),
+                item: json!({"type":"error","message":message}),
+            })
+        })
+    }
+
     fn finish_turn(&mut self, params: &Value) -> Result<Option<AgentTurnEvent>, AgentSessionError> {
         if params["turn"]["status"] == "failed"
             && !params["turn"]["error"].is_null()
@@ -1249,11 +1274,8 @@ impl AgentSession for CodexSession {
                 continue;
             }
             if method == "error" {
-                let mut diagnostic =
-                    provider_native::diagnostics::native(&params["error"], "notification");
-                diagnostic.will_retry = params["willRetry"].as_bool();
-                if let Some(transport) = &mut self.transport {
-                    transport.observe_error(&params["error"], diagnostic, "turn");
+                if let Some(notice) = self.observe_turn_error(params, turn_id) {
+                    return Ok(Some(notice));
                 }
                 continue;
             }

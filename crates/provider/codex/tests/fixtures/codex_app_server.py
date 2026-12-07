@@ -536,6 +536,17 @@ for line in sys.stdin:
                 emit({"method":"turn/completed","params":{"threadId":thread_id,"turn":{"id":pending,"status":"failed"}}})
             pending = None
             continue
+        if text == "capacity-retry":
+            # The shape Codex 0.174 sends while it backs off: a fixed progress message, with
+            # the cause only in `additionalDetails`.
+            for attempt in (1, 2):
+                emit({"method":"error","params":{"threadId":thread_id,"turnId":pending,
+                    "error":{"message":f"Reconnecting... {attempt}/5",
+                        "codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":None}},
+                        "additionalDetails":"Selected model is at capacity. Please try a different model. request=private-value"},
+                    "willRetry":True}})
+            complete(pending, "recovered")
+            continue
         if text == "capacity":
             emit({"method":"error","params":{"threadId":thread_id,"turnId":pending,
                 "error":{"message":"Selected model is at capacity. Please try a different model."},

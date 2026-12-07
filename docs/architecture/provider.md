@@ -460,6 +460,12 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   条目身份在重试间稳定。原生声明仍在重试的诊断不作为最终失败原因
   （[ADR-144](../decisions/providers/adr-144-provider-error-reporting.md)，展示策略已由
   [ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md) 修订）。
+- Codex 每次声明正在重试（`error` 通知的 `willRetry` 为真）时，adapter 提交一条 key 以
+  `host:provider-failure:retry:` 开头的 `error` Timeline 条目，因此与最终失败条目一样在历史重写时保留。
+  说明取脱敏后的 `error.message`（Codex 的重试进度），加上已识别分类的固定说明和“正在自动重试”；
+  它不写 `lastError`，不改变轮次状态，恢复后留在聊天里。重试原因只在 `additionalDetails` 中，
+  该字段仅用于细化流中断这类宽泛分类，不展示也不进日志
+  （[`retry_notice`](../../crates/provider/native/src/diagnostics/failure.rs)）。
 - 原生失败说明只取明确的错误字段：检查上限 32 KiB，原因上限 3072 字节，脱敏凭据与 URL；
   最终消息不超过 4096 字节且不含控制字符。日志只记录结构化事实，`Failure` 的 `Debug` 不输出说明
   （[ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md)，延续

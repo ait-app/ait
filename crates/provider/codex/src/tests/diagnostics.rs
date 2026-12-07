@@ -260,12 +260,65 @@ async fn native_error_details_reach_chat_terminal_event_and_durable_snapshot() {
         .iter()
         .filter(|row| row.item["type"] == "error")
         .collect();
-    assert_eq!(errors.len(), 1);
-    assert_eq!(errors[0].item["message"], *message);
+    assert_eq!(errors.len(), 2);
+    let retrying = errors[0].item["message"].as_str().unwrap();
+    assert!(retrying.contains("insufficient balance"));
+    assert!(retrying.ends_with("Codex is retrying automatically."));
+    assert!(!retrying.contains("private"));
+    assert_eq!(errors[1].item["message"], *message);
     let reopened_registry = FileBackedAgentRuntimeRegistry::new(registry_path);
     assert_eq!(
         reopened_registry.get("agent").unwrap().unwrap().last_error,
         record.last_error
     );
+    manager.close_all().await.unwrap();
+}
+
+#[tokio::test]
+async fn retrying_errors_reach_chat_and_survive_the_recovered_turn() {
+    let fixture = Fixture::new();
+    let registry = FileBackedAgentRuntimeRegistry::new(fixture.root.path().join("agents.json"));
+    registry.initialize().unwrap();
+    let timeline = Timeline::open(&fixture.root.path().join("timeline.sqlite3")).unwrap();
+    let mut manager =
+        Manager::new(AgentManager::new(Box::new(registry.clone())).with_timeline(timeline.clone()));
+    manager.register(Box::new(fixture.client())).unwrap();
+    manager.create("agent", &fixture.spec()).await.unwrap();
+
+    manager.send("agent", "capacity-retry").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while manager.active_turn("agent").is_some() {
+            manager.poll().await.unwrap();
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let record = registry.get("agent").unwrap().unwrap();
+    assert_eq!(record.last_status, AgentRuntimeStatus::Idle);
+    assert_eq!(record.last_error, None);
+    manager.load_timeline("agent").await.unwrap();
+    let (_, rows) = timeline_entries(&timeline, "agent").unwrap();
+    let kinds: Vec<_> = rows
+        .iter()
+        .map(|row| row.item["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["user_message", "error", "error", "assistant_message"]
+    );
+    for (row, attempt) in rows[1..3].iter().zip(1..) {
+        assert!(row.key.starts_with("host:provider-failure:retry:"));
+        assert_eq!(row.turn_id, rows[3].turn_id);
+        assert_eq!(
+            row.item["message"],
+            format!(
+                "Codex: Reconnecting... {attempt}/5\n{}\nCodex is retrying automatically.",
+                Category::Capacity.message()
+            )
+        );
+    }
+    assert_ne!(rows[1].key, rows[2].key);
     manager.close_all().await.unwrap();
 }
