@@ -8,6 +8,11 @@ export const message = {
     ticketAnswer: "あなたの質問への回答 · Ait",
     agentNotice: "Agent の通知 · Ait",
   },
+  sender: {
+    owner: "所有者",
+    guest: "ゲスト",
+    withGroup: "{{name}} · {{group}}",
+  },
   diagram: {
     diagram: "図",
     zoomIn: "拡大",

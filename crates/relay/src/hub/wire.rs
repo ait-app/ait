@@ -178,6 +178,9 @@ pub(super) enum Inbound {
         /// them, which this daemon refuses.
         #[serde(default)]
         f: Vec<String>,
+        /// The account that owns this Host; absent from centers predating it.
+        #[serde(default)]
+        user_id: Option<Uuid>,
     },
     #[serde(rename = "ack")]
     Ack { a: u64 },

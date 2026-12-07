@@ -429,6 +429,7 @@ fn compose_services(
             .with_timeline(timeline.clone()),
     ))
     .with_activity_source(Arc::new(terminals.activity_source()));
+    let turn_senders = timeline.clone();
     let agent_execution = compose_provider(
         (storage.agents.clone(), timeline, agent_mcp, usage_ledger),
         (&storage.workspaces, &storage.projects, &config.data_dir),
@@ -481,7 +482,7 @@ fn compose_services(
             terminal: Some(terminals),
             wait_observer,
         },
-        storage.publication_sources(),
+        storage.publication_sources(turn_senders),
         storage.agents,
     ))
 }
@@ -677,12 +678,16 @@ struct Registries {
 }
 
 impl Registries {
-    fn publication_sources(&self) -> hub::sources::Sources {
+    fn publication_sources(
+        &self,
+        timeline: provider::storage::timeline::Timeline,
+    ) -> hub::sources::Sources {
         hub::sources::Sources {
             projects: Arc::new(self.projects.clone()),
             workspaces: Arc::new(self.workspaces.clone()),
             agents: Arc::new(self.agents.clone()),
             changes: self.changes.clone(),
+            senders: Some(Arc::new(timeline)),
         }
     }
 }

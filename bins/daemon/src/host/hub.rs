@@ -20,7 +20,7 @@ use serde_json::Value;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use events::Event;
+use events::{Actor, Event};
 use markers::{Marker, Markers};
 use outbox::{DIRECTORY, EVENTS, Job, Outbox, OutboxFull};
 use sources::Sources;
@@ -46,23 +46,32 @@ struct Ingress {
     native: bool,
     /// Set while ingress is rejecting events, so one overflow logs one error.
     overflowing: AtomicBool,
+    /// Who each Agent's turn is owed to, read while its event is being published.
+    senders: Option<Arc<dyn model::hub::TurnSenders>>,
 }
 
 impl EventPublisher for Ingress {
     fn publish(&self, method: &str, params: &Value) -> bool {
-        let scope = {
+        let (scope, account) = {
             let state = self.state.borrow();
-            state
+            let scope = state
                 .supports(EVENTS)
                 .then(|| state.scope.clone())
-                .flatten()
+                .flatten();
+            (scope, state.account)
         };
         let Some(scope) = scope else {
             return false;
         };
-        let Some((event, size)) = Event::project(method, params) else {
+        let Some((mut event, size)) = Event::project(method, params) else {
             return false;
         };
+        // Only a center that names the account accepts who caused an event. Ask now: by the
+        // time the event leaves the queue, the Agent may have admitted somebody else's input.
+        event.actor = account.and_then(|account| {
+            let sender = self.senders.as_ref()?.turn_sender(event.turn_agent()?)?;
+            Actor::of(&sender, account)
+        });
         let attention = event.attention();
         let permit = u32::try_from(size)
             .ok()
@@ -141,6 +150,7 @@ pub(super) async fn start(
         changes: sources.changes.clone(),
         native,
         overflowing: AtomicBool::new(false),
+        senders: sources.senders.clone(),
     };
     let cancel = CancellationToken::new();
     let tasks = TaskTracker::new();
@@ -280,6 +290,7 @@ impl Application {
         let event = Event {
             method: incoming.event.method.clone(),
             params: incoming.event.params.clone(),
+            actor: incoming.event.actor,
         };
         let outbox = self.outbox.clone();
         let scope = incoming.scope.clone();
@@ -343,9 +354,11 @@ impl Application {
             }
             if state.supports(EVENTS) {
                 for params in sources.attention(now)? {
+                    // Attention found again after a reconnect: who caused it is no longer known.
                     let event = Event {
                         method: "agent_attention_required".to_owned(),
                         params,
+                        actor: None,
                     };
                     let publication = event.publication(&sources, &server, native)?;
                     match outbox.enqueue(&scope, publication, now) {

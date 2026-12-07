@@ -113,10 +113,8 @@ async fn child_controls_do_not_block_permission_on_the_same_socket() {
             .as_str()
             .unwrap_or_else(|| panic!("create: {created}"));
         send(&mut socket, json!({"type":"request","request_id":"input","method":"agent.message.send.request","params":{"agentId":parent,"text":"start"}})).await;
-        assert_eq!(
-            reply(&mut socket, "input").await["result"]["accepted"],
-            true
-        );
+        let input = reply(&mut socket, "input").await;
+        assert_eq!(input["result"]["accepted"], true, "{input}");
         send(&mut socket, json!({"type":"request","request_id":"list","method":"agent.subagents.list.request","params":{"parentAgentId":parent}})).await;
         let listed = reply(&mut socket, "list").await;
         let child = listed["result"]["agents"][0]["id"]

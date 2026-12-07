@@ -6,6 +6,7 @@ mod export;
 pub(crate) mod inbox;
 mod progress;
 mod projection;
+mod senders;
 mod side_context;
 mod subagents;
 
@@ -41,6 +42,8 @@ pub struct Timeline {
     events: EventHub,
     /// Serializes native identity registration across independent readers and session lanes.
     pub(crate) registration: Arc<Mutex<()>>,
+    /// Who the input each Agent's turn last admitted came from, as [`model::hub::TurnSenders`].
+    turn_senders: Arc<Mutex<std::collections::HashMap<String, serde_json::Value>>>,
 }
 
 impl Timeline {
@@ -92,6 +95,7 @@ impl Timeline {
                 | (4, 0x4154_544C, 5)
                 | (5, 0x4154_544C, 6)
                 | (6..=8, 0x4154_544C, 10)
+                | (9, 0x4154_544C, 11)
         ) {
             return Err(ErrorCode::UnsupportedFormat);
         }
@@ -113,6 +117,12 @@ impl Timeline {
                 agent TEXT NOT NULL, message TEXT NOT NULL, fingerprint TEXT NOT NULL,
                 prompt TEXT, state TEXT NOT NULL, is_creation INTEGER NOT NULL DEFAULT 0, UNIQUE(agent,message));
             CREATE INDEX IF NOT EXISTS queued_inputs ON input_receipts(state,agent,seq);
+            CREATE TABLE IF NOT EXISTS input_senders(agent TEXT NOT NULL, message TEXT NOT NULL,
+                turn TEXT, native TEXT, sender TEXT NOT NULL, PRIMARY KEY(agent,message));
+            CREATE INDEX IF NOT EXISTS input_senders_native ON input_senders(agent,native)
+                WHERE native IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS input_senders_turn ON input_senders(agent,turn)
+                WHERE native IS NULL;
             CREATE TABLE IF NOT EXISTS provider_subagents(agent TEXT NOT NULL, child TEXT NOT NULL,
                 descriptor TEXT NOT NULL, host_agent TEXT, host_observed INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(agent,child));
             CREATE TABLE IF NOT EXISTS projection_heads(agent TEXT PRIMARY KEY, epoch TEXT NOT NULL);
@@ -158,11 +168,12 @@ impl Timeline {
                 )
                 .map_err(io)?;
         }
-        database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=8; COMMIT;").map_err(io)?;
+        database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=9; COMMIT;").map_err(io)?;
         Ok(Self {
             database: Arc::new(Mutex::new(database)),
             events: EventHub::default(),
             registration: Arc::default(),
+            turn_senders: Arc::default(),
         })
     }
 
@@ -349,9 +360,9 @@ impl Timeline {
         Ok(())
     }
 
-    /// Delete every display generation, incremental item, input receipt and native child
-    /// descriptor owned by a deleted Agent in one transaction, so a later Agent reusing its ID
-    /// starts empty. Child timelines stay under their own scopes for observed children.
+    /// Delete every display generation, incremental item, input receipt, input sender and native
+    /// child descriptor owned by a deleted Agent in one transaction, so a later Agent reusing its
+    /// ID starts empty. Child timelines stay under their own scopes for observed children.
     /// # Errors
     /// Returns storage errors; nothing is deleted when any statement fails.
     pub(crate) fn forget(&self, agent: &str) -> Result<(), ErrorCode> {
@@ -363,6 +374,7 @@ impl Timeline {
             "retired_entries",
             "progress",
             "input_receipts",
+            "input_senders",
             "provider_subagents",
         ] {
             transaction
@@ -370,7 +382,9 @@ impl Timeline {
                 .map_err(io)?;
         }
         projection::clear(&transaction, agent)?;
-        transaction.commit().map_err(io)
+        transaction.commit().map_err(io)?;
+        self.turn_senders.lock().map_err(io)?.remove(agent);
+        Ok(())
     }
 
     /// Atomically append new source identities, deduplicating replay without rewriting old rows.
@@ -556,13 +570,15 @@ fn append_rows(
             );
             return Err(ErrorCode::ResourceExhausted);
         }
-        let projected = progress::completion(transaction, agent, entry)?;
+        let mut projected = progress::completion(transaction, agent, entry)?;
         transaction
             .execute(
                 "INSERT INTO entries(agent,seq,identity,provider,entry) VALUES(?,?,?,?,?)",
                 params![agent, next, entry.key, provider, bytes],
             )
             .map_err(io)?;
+        // Only the display copy names the sender; the row above stays what the provider wrote.
+        senders::attribute(transaction, agent, &mut projected)?;
         projection::append(
             transaction,
             agent,

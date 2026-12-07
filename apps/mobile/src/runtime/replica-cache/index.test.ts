@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { UserMessageSender } from "@ait/protocol/agent-types";
 import type { WorkspaceDescriptorPayload } from "@ait/protocol/messages";
 import {
   normalizeProjectDescriptor,
@@ -731,6 +732,39 @@ describe("ReplicaCache", () => {
     const restored = await createCache(storage).readTimeline(SERVER_ID, "agent-1");
     expect(restored?.items.map((item) => item.id)).toEqual(items.slice(-50).map((item) => item.id));
     expect(restored).toMatchObject({ range: null, hasOlder: false });
+  });
+
+  it("retains who sent a message across a cache restart", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const sent = (id: string, seq: number, sender?: UserMessageSender): StreamItem => ({
+      kind: "user_message",
+      id,
+      messageId: id,
+      text: id,
+      timestamp: new Date(seq),
+      timelineCursor: { epoch: "epoch-1", seq },
+      ...(sender ? { sender } : {}),
+    });
+    const value = {
+      ...timeline(),
+      items: [
+        sent("unlabelled", 10),
+        sent("owner", 11, { kind: "owner", userId: "u-owner" }),
+        sent("guest", 12, {
+          kind: "guest",
+          userId: "u-vera",
+          username: "vera",
+          displayName: "Vera",
+          groupId: "g-team",
+          groupName: "Team",
+          shareId: "s1",
+        }),
+      ],
+    };
+    writer.commitTimeline(SERVER_ID, "agent-1", value);
+    await writer.flush();
+    expect(await createCache(storage).readTimeline(SERVER_ID, "agent-1")).toEqual(value);
   });
 
   it("keeps coverage for exactly 50 canonical items mixed with local submissions", async () => {

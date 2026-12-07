@@ -19,7 +19,12 @@ import {
   upsertUserMessage,
   upsertUserMessageAcrossStream,
 } from "./stream";
-import type { AgentProvider, ToolCallDetail, UserMessageOrigin } from "@ait/protocol/agent-types";
+import type {
+  AgentProvider,
+  ToolCallDetail,
+  UserMessageOrigin,
+  UserMessageSender,
+} from "@ait/protocol/agent-types";
 import type { AgentStreamEventPayload } from "@ait/protocol/messages";
 import { buildToolCallDisplayModel } from "@ait/protocol/tool-call-display";
 import { timelineItemIdentity } from "@ait/protocol/timeline-identity";
@@ -2707,6 +2712,101 @@ describe("Ait-generated input origins", () => {
         origin: { kind: "bot_wake" },
       }),
     ]);
+  });
+});
+
+describe("message senders", () => {
+  const vera: UserMessageSender = {
+    kind: "guest",
+    userId: "u-vera",
+    username: "vera",
+    displayName: "Vera",
+    groupId: "g-team",
+    groupName: "Team",
+  };
+
+  function sentEvent(sender?: UserMessageSender): AgentStreamEventPayload {
+    return {
+      type: "timeline",
+      provider: "codex",
+      turnId: "turn",
+      item: {
+        type: "user_message",
+        messageId: "native-1",
+        clientMessageId: "client-1",
+        text: "Check the failing test",
+        ...(sender ? { sender } : {}),
+      },
+    };
+  }
+
+  it("carries the sender into live and replayed user messages", () => {
+    const live = applyStreamEvent({
+      tail: [],
+      head: [],
+      event: sentEvent(vera),
+      timestamp: new Date(1),
+    });
+    const replay = hydrateStreamState([{ event: sentEvent(vera), timestamp: new Date(1) }]);
+    expect(live.tail).toEqual([expect.objectContaining({ sender: vera })]);
+    expect(replay).toEqual([expect.objectContaining({ sender: vera })]);
+  });
+
+  it("gives a local submission the sender the daemon recorded, once", () => {
+    const local = createUserMessage({
+      clientMessageId: "client-1",
+      text: "Check the failing test",
+      timestamp: new Date(1),
+    });
+    const confirmed = applyStreamEvent({
+      tail: [local],
+      head: [],
+      event: sentEvent({ kind: "owner", userId: "u-owner" }),
+      timestamp: new Date(2),
+    });
+    expect(confirmed.tail).toEqual([
+      expect.objectContaining({
+        clientMessageId: "client-1",
+        messageId: "native-1",
+        sender: { kind: "owner", userId: "u-owner" },
+      }),
+    ]);
+
+    // The same record arriving again, as a new object, leaves the row untouched.
+    const repeated = applyStreamEvent({
+      tail: confirmed.tail,
+      head: [],
+      event: sentEvent({ kind: "owner", userId: "u-owner" }),
+      timestamp: new Date(3),
+    });
+    expect(repeated.tail[0]).toBe(confirmed.tail[0]);
+  });
+
+  it("keeps a recorded sender when a later copy of the message carries none", () => {
+    const first = applyStreamEvent({
+      tail: [],
+      head: [],
+      event: sentEvent(vera),
+      timestamp: new Date(1),
+    });
+    const second = applyStreamEvent({
+      tail: first.tail,
+      head: [],
+      event: sentEvent(),
+      timestamp: new Date(2),
+    });
+    expect(second.tail).toEqual([expect.objectContaining({ sender: vera })]);
+  });
+
+  it("leaves a message without a sender unlabelled", () => {
+    const applied = applyStreamEvent({
+      tail: [],
+      head: [],
+      event: sentEvent(),
+      timestamp: new Date(1),
+    });
+    expect(applied.tail).toHaveLength(1);
+    expect(applied.tail[0]).not.toHaveProperty("sender");
   });
 });
 

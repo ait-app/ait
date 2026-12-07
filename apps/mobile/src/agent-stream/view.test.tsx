@@ -160,6 +160,8 @@ vi.mock("@/hooks/use-settings", () => ({
 }));
 vi.mock("@/runtime/host-runtime", () => ({
   getHostRuntimeStore: () => ({ fetchAgentTimeline: h.fetchAgentTimeline }),
+  isSharedResourceServerId: (serverId: string) => serverId.startsWith("shared:"),
+  sharedResourceServerId: (shareId: string) => `shared:${shareId}`,
 }));
 vi.mock("@/stores/navigation-active-workspace-store", () => ({
   navigateToWorkspace: h.navigateToWorkspace,

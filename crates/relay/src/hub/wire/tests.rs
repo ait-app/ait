@@ -200,7 +200,19 @@ fn decodes_feature_fields_and_frames() {
         b"",
     ))
     .expect("welcome");
-    assert!(matches!(welcome, Inbound::Welcome { f, .. } if f == ["lease"]));
+    assert!(
+        matches!(welcome, Inbound::Welcome { f, user_id: None, .. } if f == ["lease"]),
+        "a center predating account IDs names none"
+    );
+    let account = Uuid::new_v4();
+    let (welcome, _) = decode(&raw(
+        &format!(
+            r#"{{"t":"welcome","link":"{link}","resumed":false,"recv":0,"resume_token":"t","grace_seconds":120,"user_id":"{account}"}}"#
+        ),
+        b"",
+    ))
+    .expect("welcome with an account");
+    assert!(matches!(welcome, Inbound::Welcome { user_id, .. } if user_id == Some(account)));
 }
 
 #[test]

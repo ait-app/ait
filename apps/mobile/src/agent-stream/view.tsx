@@ -105,6 +105,7 @@ import {
   type TurnFileChange,
 } from "./turn-changes/model";
 import { useStreamHistoryWindow } from "./use-stream-history-window";
+import { useUserMessageSenderLabel } from "./use-user-message-sender-label";
 
 function renderLiveAuxiliaryNode(input: {
   pendingPermissions: ReactNode;
@@ -739,6 +740,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       });
     }, []);
 
+    const senderLabel = useUserMessageSenderLabel(resolvedServerId);
     const renderUserMessageItem = useCallback(
       (layoutItem: StreamLayoutItem, item: Extract<StreamItem, { kind: "user_message" }>) => {
         return (
@@ -751,6 +753,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             imageSources={item.imageSources}
             voiceTranscript={item.voiceTranscript}
             origin={item.origin}
+            senderLabel={senderLabel(item)}
             attachments={item.attachments}
             timestamp={item.timestamp.getTime()}
             capabilities={context.capabilities}
@@ -764,7 +767,14 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           />
         );
       },
-      [context.capabilities, agentId, client, pendingClientMessageIds, resolvedServerId],
+      [
+        context.capabilities,
+        agentId,
+        client,
+        pendingClientMessageIds,
+        resolvedServerId,
+        senderLabel,
+      ],
     );
 
     const renderAssistantMessageItem = useCallback(

@@ -8,6 +8,11 @@ export const message = {
     ticketAnswer: "질문에 대한 답변 · Ait",
     agentNotice: "Agent 알림 · Ait",
   },
+  sender: {
+    owner: "소유자",
+    guest: "게스트",
+    withGroup: "{{name}} · {{group}}",
+  },
   diagram: {
     diagram: "다이어그램",
     zoomIn: "확대",

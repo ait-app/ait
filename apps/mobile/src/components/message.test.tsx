@@ -476,6 +476,26 @@ describe("UserMessage", () => {
     expect(screen.getByTestId("user-message-origin").textContent).toBe(label);
   });
 
+  it("names the sender where a group of their messages starts", () => {
+    render(<UserMessage message="from Vera" senderLabel="Vera · Team" timestamp={TIMESTAMP} />);
+    expect(screen.getByTestId("user-message-sender").textContent).toBe("Vera · Team");
+    cleanup();
+
+    render(
+      <UserMessage
+        message="also from Vera"
+        senderLabel="Vera · Team"
+        isFirstInGroup={false}
+        timestamp={TIMESTAMP}
+      />,
+    );
+    expect(screen.queryByTestId("user-message-sender")).toBeNull();
+    cleanup();
+
+    render(<UserMessage message="mine" timestamp={TIMESTAMP} />);
+    expect(screen.queryByTestId("user-message-sender")).toBeNull();
+  });
+
   it("shows no origin label for input from an unrecognised writer", () => {
     render(
       <UserMessage

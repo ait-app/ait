@@ -25,7 +25,7 @@ fn version_six_migration_preserves_child_history_and_persists_host_bindings() {
         .expect("history");
     drop(timeline);
     let database = rusqlite::Connection::open(&path).expect("legacy database");
-    database.execute_batch("DROP INDEX provider_subagents_host; ALTER TABLE provider_subagents DROP COLUMN host_agent; ALTER TABLE provider_subagents DROP COLUMN host_observed; PRAGMA user_version=6;").expect("version six schema");
+    database.execute_batch("DROP TABLE input_senders; DROP INDEX provider_subagents_host; ALTER TABLE provider_subagents DROP COLUMN host_agent; ALTER TABLE provider_subagents DROP COLUMN host_observed; PRAGMA user_version=6;").expect("version six schema");
     drop(database);
     let timeline = Timeline::open(&path).expect("migrate");
     timeline

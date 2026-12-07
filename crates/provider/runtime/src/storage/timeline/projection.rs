@@ -76,7 +76,8 @@ pub(super) fn ensure(database: &Connection, agent: &str) -> Result<(), ErrorCode
         return Ok(());
     }
     clear(database, agent)?;
-    for row in super::progress::read(database, agent)? {
+    for mut row in super::progress::read(database, agent)? {
+        super::senders::attribute(database, agent, &mut row.entry)?;
         append(database, agent, &row)?;
     }
     database

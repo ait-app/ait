@@ -28,6 +28,9 @@ pub struct LinkState {
     pub link: Option<Uuid>,
     /// Methods advertised by the latest welcome; empty for legacy centers.
     pub methods: Vec<String>,
+    /// The account this Host belongs to, from the latest welcome. A center that names it also
+    /// accepts who caused an event in `hub.events.publish`; older centers leave it absent.
+    pub account: Option<Uuid>,
 }
 
 impl LinkState {
@@ -79,6 +82,13 @@ pub trait Center: fmt::Debug + Send + Sync {
     fn share_status(&self) -> watch::Receiver<Option<crate::share::Outcome>> {
         watch::channel(None).1
     }
+}
+
+/// Remembers who each Agent's turn is owed to, so the Host can name them on the turn's events.
+pub trait TurnSenders: fmt::Debug + Send + Sync {
+    /// Who submitted the input `agent` last admitted into a turn: the `sender` the API layer
+    /// recorded for it. `None` when nobody was recorded, or nothing is remembered.
+    fn turn_sender(&self, agent: &str) -> Option<Value>;
 }
 
 /// Host-owned post-commit observer, invoked before connection focus or subscription filtering.

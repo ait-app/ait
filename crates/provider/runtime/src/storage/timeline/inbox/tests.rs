@@ -396,7 +396,7 @@ fn version_seven_queue_migrates_and_keeps_existing_inputs() {
     drop(timeline);
     let database = Connection::open(&path).unwrap();
     database
-        .execute_batch("ALTER TABLE input_receipts DROP COLUMN is_creation; PRAGMA user_version=7;")
+        .execute_batch("DROP TABLE input_senders; ALTER TABLE input_receipts DROP COLUMN is_creation; PRAGMA user_version=7;")
         .unwrap();
     drop(database);
     let timeline = Timeline::open(&path).unwrap();

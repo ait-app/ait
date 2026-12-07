@@ -121,6 +121,8 @@ interface UserMessageProps {
   imageSources?: string[];
   voiceTranscript?: VoiceTranscriptEntry[];
   origin?: UserMessageOrigin;
+  /** Names who sent the message when it was not the viewer; shown where a group of theirs starts. */
+  senderLabel?: string;
   attachments?: AgentAttachment[];
   timestamp: number;
   capabilities?: AgentCapabilityFlags;
@@ -448,6 +450,7 @@ export const UserMessage = memo(function UserMessage({
   imageSources = [],
   voiceTranscript,
   origin,
+  senderLabel,
   attachments = [],
   timestamp,
   capabilities,
@@ -579,6 +582,11 @@ export const UserMessage = memo(function UserMessage({
                 );
               })}
             </View>
+          ) : null}
+          {senderLabel && isFirstInGroup ? (
+            <Text style={userMessageStylesheet.origin} testID="user-message-sender">
+              {senderLabel}
+            </Text>
           ) : null}
           {originLabel ? (
             <Text style={userMessageStylesheet.origin} testID="user-message-origin">

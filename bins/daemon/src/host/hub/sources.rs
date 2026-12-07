@@ -14,6 +14,8 @@ pub(crate) struct Sources {
     pub(crate) workspaces: Arc<dyn WorkspaceRegistry>,
     pub(crate) agents: Arc<dyn AgentRuntimeRegistry>,
     pub(crate) changes: Changes,
+    /// Remembers who each Agent's turn is owed to, so its events can name them to the center.
+    pub(crate) senders: Option<Arc<dyn model::hub::TurnSenders>>,
 }
 
 impl Sources {

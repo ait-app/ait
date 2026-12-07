@@ -11,6 +11,7 @@ fn ingress(app: &Application, center: &FakeCenter) -> (Ingress, mpsc::Receiver<I
         changes: app.sources.changes.clone(),
         native: true,
         overflowing: AtomicBool::new(false),
+        senders: None,
     };
     (ingress, receiver)
 }

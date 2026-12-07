@@ -309,6 +309,7 @@ import type {
   ToolCallTimelineItem,
   AgentUsage,
   JsonValue,
+  UserMessageSender,
 } from "./agent-types.js";
 
 // WebSocket payloads have already crossed JSON serialization. Keeping this as
@@ -833,6 +834,26 @@ export const UserMessageOriginSchema = z.union([
     .transform(({ kind }) => ({ kind: "other" as const, other: kind })),
 ]);
 
+const KnownUserMessageSenderSchema = z.object({
+  kind: z.enum(["owner", "guest"]),
+  userId: z.string().optional(),
+  username: z.string().optional(),
+  displayName: z.string().optional(),
+  groupId: z.string().optional(),
+  groupName: z.string().optional(),
+  shareId: z.string().optional(),
+});
+
+// A sender only labels a message. One this client cannot read (a kind a newer daemon added, or a
+// malformed value) leaves the item unlabelled instead of failing the page or stream message that
+// carries it.
+function normalizeUserMessageSender(input: unknown): UserMessageSender | undefined {
+  const parsed = KnownUserMessageSenderSchema.safeParse(input);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export const UserMessageSenderSchema = z.unknown().transform(normalizeUserMessageSender).optional();
+
 export const VoiceTimelineItemSchema = z.intersection(
   z.object({
     type: z.literal("voice"),
@@ -907,6 +928,7 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     imageSources: z.array(z.string()).optional(),
     voiceTranscript: VoiceTranscriptSchema.optional(),
     origin: UserMessageOriginSchema.optional(),
+    sender: UserMessageSenderSchema,
   }),
   z.object({
     type: z.literal("assistant_message"),

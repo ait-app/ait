@@ -580,6 +580,14 @@ impl AgentManager {
             .map(|agent| &agent.record)
     }
 
+    /// Note that the turn `agent` is running admitted input `message`, the key its sender was
+    /// recorded under: its client message ID, or the key its caller chose when it has none.
+    pub(crate) fn admit_sender(&self, agent: &str, message: &str) {
+        if let Some(turn) = self.active_turn(agent) {
+            note_sender_turn(self.timeline.as_ref(), agent, Some(message), turn);
+        }
+    }
+
     /// Return the currently accepted native turn identity, when one is active.
     #[must_use]
     pub(crate) fn active_turn(&self, agent_id: &str) -> Option<&str> {
@@ -1103,6 +1111,8 @@ impl AgentManager {
             );
         }
         if let Ok(turn) = admission {
+            // Whoever admitted this input says below who sent it; until then nobody did.
+            note_sender_turn(self.timeline.as_ref(), agent_id, None, &turn);
             let runtime = agent.session.runtime_info().await;
             agent
                 .calls
@@ -1552,6 +1562,27 @@ fn publish_terminal_attention(
         payload["muted"] = json!(true);
     }
     events.publish(SessionEventKind::AgentAttention, &payload);
+}
+
+/// Tell `timeline` that `turn` admitted an input, `message` when its sender may be recorded, so
+/// the row a provider writes for it without echoing a client message ID still shows its sender,
+/// and events of the turn can name who they are owed to. The input is already with the
+/// provider: a failed note costs the sender, never the input.
+fn note_sender_turn(
+    timeline: Option<&crate::storage::timeline::Timeline>,
+    agent: &str,
+    message: Option<&str>,
+    turn: &str,
+) {
+    if let Some(timeline) = timeline
+        && let Err(error) = timeline.admit_input(agent, message, turn)
+    {
+        tracing::warn!(
+            agent_id = agent,
+            ?error,
+            "Input sender was not bound to its turn"
+        );
+    }
 }
 
 fn begin_input_status(

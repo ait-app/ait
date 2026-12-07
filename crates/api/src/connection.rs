@@ -73,6 +73,21 @@ pub(super) struct Peer<'a> {
     automation: bool,
 }
 
+impl Peer<'_> {
+    /// Who submits the input this connection sends: the visitor of a guest connection, the
+    /// Host owner otherwise, and nobody on the center's automation session.
+    fn sender(&self, state: &Shared) -> Option<serde_json::Value> {
+        use model::hub::Center as _;
+        match self.guest {
+            Some(guest) => Some(guest.sender().clone()),
+            None if self.automation => None,
+            None => Some(crate::sender::owner(
+                state.relay.hub().state().borrow().account,
+            )),
+        }
+    }
+}
+
 /// Who a connection runs as.
 #[derive(Debug)]
 pub(crate) enum Admitted {
@@ -656,6 +671,9 @@ async fn process_request(
         short_jobs_available = state.jobs.available_permits(),
         terminal_jobs_available = state.terminal_jobs.available_permits(),
     );
+    // The connection says who sent an input; a client's own claim never survives this.
+    let mut request = request;
+    crate::sender::stamp(&mut request, || peer.sender(state));
     if peer.automation
         && let Err(code) = crate::automation::policy::request(state, &request).await
     {

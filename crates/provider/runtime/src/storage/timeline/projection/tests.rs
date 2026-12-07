@@ -242,7 +242,7 @@ fn version_five_builds_once_and_failed_appends_leave_the_index_unchanged() {
         .unwrap()
         .execute_batch(
             "DROP TABLE projection_heads; DROP TABLE display_entries; DROP TABLE display_sources;
-         DROP TABLE display_ranges; PRAGMA user_version=5;",
+         DROP TABLE display_ranges; DROP TABLE input_senders; PRAGMA user_version=5;",
         )
         .unwrap();
     drop(timeline);

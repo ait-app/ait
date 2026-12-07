@@ -15,6 +15,7 @@ pub mod managed_relay;
 mod mcp;
 mod peer_acceptance;
 mod publication;
+mod sender;
 mod shares;
 mod terminal_activity;
 mod workspace_cleanup;

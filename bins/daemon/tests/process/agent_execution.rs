@@ -13,6 +13,8 @@ mod directory_sync;
 mod paseo_api;
 #[path = "agent_execution/placement.rs"]
 mod placement;
+#[path = "agent_execution/senders.rs"]
+mod senders;
 #[path = "agent_execution/workspace_creation.rs"]
 mod workspace_creation;
 #[path = "agent_execution/worktrees.rs"]

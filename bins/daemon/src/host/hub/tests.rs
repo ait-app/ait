@@ -62,6 +62,7 @@ pub(super) fn sources(directory: &std::path::Path) -> Sources {
         workspaces: Arc::new(workspaces),
         agents: Arc::new(agents),
         changes: model::changes::Changes::default(),
+        senders: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn application() -> (
             online: true,
             link: Some(Uuid::new_v4()),
             methods: vec![EVENTS.to_owned(), DIRECTORY.to_owned()],
+            account: None,
         })
         .0,
         calls: Mutex::new(Vec::new()),
@@ -233,6 +235,7 @@ async fn ingress_uses_discovered_capabilities_keeps_offline_authority_and_refuse
         changes: app.sources.changes.clone(),
         native: true,
         overflowing: AtomicBool::new(false),
+        senders: None,
     };
     let payload = json!({
         "terminalId":"terminal","workspaceId":"workspace","title":"Done","body":"Completed"
@@ -272,6 +275,7 @@ async fn cancellation_flushes_accepted_ingress_without_waiting_for_network() {
         changes: app.sources.changes.clone(),
         native: true,
         overflowing: AtomicBool::new(false),
+        senders: None,
     };
     assert!(ingress.publish(
         "terminal_attention_required",
@@ -289,6 +293,61 @@ async fn cancellation_flushes_accepted_ingress_without_waiting_for_network() {
         .unwrap();
     assert_eq!(job.entry.params["notification"]["title"], "Done");
     assert!(center.calls.lock().unwrap().is_empty());
+}
+
+/// Remembers one sender for the Agent `agent`.
+#[derive(Debug)]
+struct OneSender(Value);
+
+impl model::hub::TurnSenders for OneSender {
+    fn turn_sender(&self, agent: &str) -> Option<Value> {
+        (agent == "agent").then(|| self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn ingress_names_who_a_turn_is_owed_to_only_to_a_center_that_names_the_account() {
+    let (app, center, _store, _directory) = application();
+    let (sender, mut receiver) = mpsc::channel(INGRESS_EVENTS);
+    let visitor = Uuid::new_v4();
+    let ingress = Ingress {
+        state: center.state(),
+        queue: sender,
+        bytes: Arc::new(Semaphore::new(INGRESS_BYTES)),
+        changes: app.sources.changes.clone(),
+        native: false,
+        overflowing: AtomicBool::new(false),
+        senders: Some(Arc::new(OneSender(
+            json!({"kind":"guest","userId":visitor}),
+        ))),
+    };
+    let attention = |agent: &str| json!({"agentId":agent,"reason":"finished","timestamp":"now"});
+    let mut published = async |method: &str, params: Value| {
+        // The result only says who owns the native notification, not whether it was queued.
+        ingress.publish(method, &params);
+        let incoming = receiver.recv().await.unwrap();
+        incoming
+            .event
+            .publication(&app.sources, "server", false)
+            .unwrap()
+    };
+    // A center that predates account IDs would refuse the fields.
+    let legacy = published("agent_attention_required", attention("agent")).await;
+    assert!(legacy.get("userId").is_none());
+    center
+        .state
+        .send_modify(|state| state.account = Some(Uuid::new_v4()));
+    let owed = published("agent_attention_required", attention("agent")).await;
+    assert_eq!(owed["userId"], json!(visitor));
+    for (method, params) in [
+        ("agent_attention_required", attention("other")),
+        (
+            "terminal_attention_required",
+            json!({"terminalId":"t","title":"Done","body":"Completed"}),
+        ),
+    ] {
+        assert!(published(method, params).await.get("userId").is_none());
+    }
 }
 
 async fn wait_for(ready: impl Fn() -> bool) {
@@ -313,6 +372,7 @@ async fn background_workers_spool_offline_and_deliver_after_link_returns() {
         changes: app.sources.changes.clone(),
         native: true,
         overflowing: AtomicBool::new(false),
+        senders: None,
     };
     let spool = app.clone();
     let spool = tokio::spawn(spool.spool(receiver));
@@ -362,6 +422,7 @@ async fn migration_default_publishes_events_without_claiming_legacy_native_notif
         changes: app.sources.changes.clone(),
         native: false,
         overflowing: AtomicBool::new(false),
+        senders: None,
     };
     assert!(!ingress.publish(
         "terminal_attention_required",

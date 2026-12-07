@@ -96,6 +96,8 @@ pub(crate) struct Session {
     downloads: Mutex<VecDeque<Instant>>,
     terminals: Mutex<BTreeSet<String>>,
     registration: Registration,
+    /// The visitor as the sender of what this connection submits; see [`crate::sender`].
+    sender: serde_json::Value,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -128,7 +130,14 @@ pub(crate) async fn admit_visitor(
         .shares
         .admit(visitor)
         .ok_or(AdmissionError::Forbidden)?;
-    Ok(Session::new(reach, registration))
+    let group = visitor
+        .group_id
+        .and_then(|group| state.shares.group_name(group));
+    Ok(Session::new(
+        reach,
+        registration,
+        crate::sender::guest(visitor, group),
+    ))
 }
 
 /// Resolve the directories a scope reaches, refusing inactive workspaces and projects.
@@ -185,13 +194,19 @@ fn active(workspace: &PersistedWorkspaceRecord) -> bool {
 }
 
 impl Session {
-    fn new(reach: Reach, registration: Registration) -> Self {
+    fn new(reach: Reach, registration: Registration, sender: serde_json::Value) -> Self {
         Self {
             reach,
             downloads: Mutex::new(VecDeque::new()),
             terminals: Mutex::new(BTreeSet::new()),
             registration,
+            sender,
         }
+    }
+
+    /// Who this guest is, as the sender of the input its connection submits.
+    pub(crate) fn sender(&self) -> &serde_json::Value {
+        &self.sender
     }
 
     /// Cancelled when the share stops admitting this guest.

@@ -95,6 +95,8 @@ pub(crate) struct CreateRequest {
     /// Initial public labels.
     #[serde(default)]
     pub(crate) labels: BTreeMap<String, String>,
+    /// Who submitted the initial input, as the API layer names them; never a client's claim.
+    pub(crate) sender: Option<serde_json::Value>,
 }
 
 /// Restore a native identity without creating a new provider history.
@@ -150,6 +152,8 @@ pub(crate) struct SendRequest {
     output_schema: Option<serde_json::Value>,
     /// The calling Agent, registered as a waiter on the turn this input starts.
     pub(crate) waiter_agent_id: Option<String>,
+    /// Who submitted this input, as the API layer names them; never a client's claim.
+    pub(crate) sender: Option<serde_json::Value>,
 }
 
 impl SendRequest {
