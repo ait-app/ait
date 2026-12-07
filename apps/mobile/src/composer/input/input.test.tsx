@@ -762,6 +762,83 @@ describe("MessageInput editor handle", () => {
   });
 });
 
+describe("MessageInput long URLs", () => {
+  const head = "https://example.com/reports/2026";
+  const middle = "/quarter-4/regional/sales-by-team";
+  const tail = "/summary.html#q4";
+  const url = `${head}${middle}${tail}`;
+  const short = `${head}…${tail}`;
+
+  it("shows a long URL collapsed and sends it in full", () => {
+    const harness = mount({ value: `read ${url}` });
+    expect(harness.textarea().value).toBe(`read ${short}`);
+    expect((h.heightArgs as { getText: () => string }).getText()).toBe(`read ${short}`);
+
+    press(harness, "Enter");
+    expect(harness.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ text: `read ${url}` }));
+  });
+
+  it("gives the host the full text and full-text carets while the editor shows the short form", () => {
+    const onKeyPress = vi.fn(() => false);
+    const harness = mount({ onKeyPress });
+    type(harness, `${url} and more`);
+
+    expect(harness.textarea().value).toBe(`${short} and more`);
+    expect(harness.onChangeText).toHaveBeenLastCalledWith(`${url} and more`);
+    expect(
+      (h.heightResult as { onTextChange: ReturnType<typeof vi.fn> }).onTextChange,
+    ).toHaveBeenLastCalledWith("", `${short} and more`);
+
+    harness.textarea().setSelectionRange(short.length, short.length + 4);
+    expect(harness.ref.current?.getText()).toBe(`${url} and more`);
+    expect(harness.ref.current?.getInputSnapshot()).toEqual({
+      text: `${url} and more`,
+      selection: { start: url.length, end: url.length + 4 },
+    });
+    press(harness, "a");
+    expect(onKeyPress).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        input: { text: `${url} and more`, selection: { start: url.length, end: url.length + 4 } },
+      }),
+    );
+  });
+
+  it("collapses text the draft owner hands over and places a full-text selection", () => {
+    const harness = mount();
+    harness.rerender({ textReplacement: { kind: "replace", key: "r1", text: `see ${url}` } });
+    expect(harness.textarea().value).toBe(`see ${short}`);
+    expect(harness.ref.current?.getText()).toBe(`see ${url}`);
+
+    act(() => harness.ref.current?.replaceText(`${url} x`, { start: url.length, end: url.length }));
+    expect(harness.textarea().value).toBe(`${short} x`);
+    expect(harness.textarea().selectionStart).toBe(short.length);
+    expect(harness.onChangeText).toHaveBeenLastCalledWith(`${url} x`);
+  });
+
+  it("shows every character of a terminal prompt", () => {
+    const harness = mount({ inputMode: "terminal", value: `curl ${url}` });
+    expect(harness.textarea().value).toBe(`curl ${url}`);
+    expect((h.heightArgs as { getText: () => string }).getText()).toBe(`curl ${url}`);
+
+    type(harness, `curl ${url} -o out`);
+    expect(harness.textarea().value).toBe(`curl ${url} -o out`);
+    expect(
+      (h.heightResult as { onTextChange: ReturnType<typeof vi.fn> }).onTextChange,
+    ).toHaveBeenLastCalledWith(`curl ${url}`, `curl ${url} -o out`);
+  });
+
+  it("carries a caret after a collapsed URL across a remount", () => {
+    const editingSession = new ComposerEditingSession();
+    const first = mount({ editingSession, value: `${url} tail` });
+    first.textarea().setSelectionRange(short.length + 1, short.length + 5);
+    first.unmount();
+
+    const second = mount({ editingSession, value: `${url} tail` });
+    expect(second.textarea().selectionStart).toBe(short.length + 1);
+    expect(second.textarea().selectionEnd).toBe(short.length + 5);
+  });
+});
+
 describe("MessageInput pane focus", () => {
   it("returns focus to the editor when a mouse user comes back to its pane", () => {
     const harness = mount();

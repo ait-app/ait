@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A long link no longer fills the message box. On desktop and in the browser, a URL longer than
+  64 characters is shown as its first 32 and last 16 characters with `…` between them. The agent
+  still receives the whole URL, and the draft, copy and cut keep it whole too. Editing the visible
+  start or end of the link edits the link; deleting the `…` deletes the hidden middle with it. The
+  terminal prompt and the mobile apps show links in full as before.
+
 - Codex agents now say why they are waiting when Codex retries a request. Each retry adds a
   notice to the conversation with the cause, such as the selected model being at capacity, and
   Codex's own progress text. Before, the agent only showed as running, for minutes at a time
