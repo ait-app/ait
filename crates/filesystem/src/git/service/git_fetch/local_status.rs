@@ -6,10 +6,12 @@
 //! pull request changed, which is how commits made outside a turn and activity on the forge
 //! reach clients. Only the local status is read; remote refs keep their own fetch interval.
 //!
-//! Each checkout is read at most once a minute, except that a reported pull request is read and
-//! published at once. Reports of one are rare, because the cache makes one only when a Forge
-//! read differs from the read before, and holding it back would leave the pull request controls
-//! stale whenever a commit had just used the minute.
+//! A turn end is a guess that something changed, so it reads a checkout at most once a minute.
+//! What the cache reports did change, and clients show nothing newer than the last status they
+//! were sent: a reported local change is read a few seconds after the read before it at the
+//! latest, and a reported pull request is read and published at once. The cache reports a
+//! checkout at most once per Git read, and a pull request only when a Forge read differs from
+//! the read before.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -26,11 +28,15 @@ use super::changes::CheckoutChanges;
 use super::{StatusPublisher, status_snapshot};
 use crate::git::ports::git_fetch::GitFetchRuntime;
 
-/// Shortest time between two status reads of the same checkout.
-const MIN_INTERVAL: Duration = Duration::from_secs(60);
+/// Shortest time from a status read of a checkout to the read that a turn end requests.
+const TURN_INTERVAL: Duration = Duration::from_secs(60);
+/// Shortest time from a status read of a checkout to the read that a reported local change
+/// requests. It bounds the reads of a checkout whose facts keep changing, such as during a
+/// rebase, without holding a commit back from the Git controls.
+const CHANGE_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Per-checkout schedule that reads at once, then at most once per [`MIN_INTERVAL`]; requests
-/// inside the interval collapse into one read when it elapses, unless one of them is urgent.
+/// Per-checkout schedule that reads at once, then no sooner after that read than each request
+/// allows; requests of one checkout collapse into one read at the earliest of their deadlines.
 #[derive(Debug, Default)]
 struct Throttle {
     /// When each checkout was last read, kept only while it still delays the next read.
@@ -40,18 +46,17 @@ struct Throttle {
 }
 
 impl Throttle {
-    /// Request a read of `cwd`, due now unless it was read within the last interval.
-    fn request(&mut self, cwd: String, now: Instant) {
+    /// Request a read of `cwd`, due once `interval` has passed since it was last read, or
+    /// earlier when a pending request already is.
+    fn request(&mut self, cwd: String, now: Instant, interval: Duration) {
         let due = self
             .last_read
             .get(&cwd)
-            .map_or(now, |last| (*last + MIN_INTERVAL).max(now));
-        self.due.entry(cwd).or_insert(due);
-    }
-
-    /// Request a read of `cwd` now, however recently it was read.
-    fn request_now(&mut self, cwd: String, now: Instant) {
-        self.due.insert(cwd, now);
+            .map_or(now, |last| (*last + interval).max(now));
+        self.due
+            .entry(cwd)
+            .and_modify(|pending| *pending = (*pending).min(due))
+            .or_insert(due);
     }
 
     /// The earliest pending deadline, or None when nothing is requested.
@@ -61,7 +66,8 @@ impl Throttle {
 
     /// Remove and return the checkouts due by `now`, recording them as read at `now`.
     fn take_due(&mut self, now: Instant) -> Vec<String> {
-        self.last_read.retain(|_, last| *last + MIN_INTERVAL > now);
+        // The longest interval a request can ask for.
+        self.last_read.retain(|_, last| *last + TURN_INTERVAL > now);
         let ready: Vec<String> = self
             .due
             .iter()
@@ -116,7 +122,7 @@ pub(super) async fn publish_on_request(
                     if let Some(agents) = &agents
                         && let Some(cwd) = turn_end_checkout(agents, kind, &payload).await
                     {
-                        throttle.request(cwd, Instant::now());
+                        throttle.request(cwd, Instant::now(), TURN_INTERVAL);
                     }
                 }
                 // Lost turn ends are covered by the next client refresh or remote fetch.
@@ -129,9 +135,9 @@ pub(super) async fn publish_on_request(
                     match pull_request {
                         Some(read) => {
                             pull_requests.insert(cwd.clone(), read);
-                            throttle.request_now(cwd, now);
+                            throttle.request(cwd, now, Duration::ZERO);
                         }
-                        None => throttle.request(cwd, now),
+                        None => throttle.request(cwd, now, CHANGE_INTERVAL),
                     }
                 }
             }

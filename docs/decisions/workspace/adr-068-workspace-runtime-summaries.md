@@ -17,6 +17,10 @@ paths:
 `domain::workspace::runtime`），[ADR-113](adr-113-filesystem-capability-groups.md) 将 `filesystem::local::workspace_runtime` 改为
 `filesystem::workspace_runtime`；决策中的 metadata 端口与模块路径以此为准。
 
+修订说明（2026-12-07）：2026-11-07 修订条目中“未改变 Git 身份的 Forge 事件最多约 125 秒才出现”不再包括推送：
+当前分支在 `origin` 上的跟踪引用移动时，Forge 距上一次读取满 30 秒即再读并重新退避；只发生在网页上的事件
+（创建或合并 PR、评审）仍按原间隔轮询，除非远端分支随之移动或删除并被下一次后台 fetch 取回。现状见 [Workspace 规格](../../architecture/workspace.md)。
+
 ## 背景
 
 Paseo 的 workspace 行已经支持增删行数、分支、PR/MR 合并状态和 CI 检查结果。Ait 的

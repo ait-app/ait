@@ -15,6 +15,10 @@ paths:
 - 关系：扩展 [ADR-069](adr-069-background-git-fetch.md) 第 4 条的推送来源与负载；
   [ADR-217](adr-217-event-driven-workspace-runtime.md) 的缓存读取规则不变，只增加一个变化报告出口。
 - 后续修订：[ADR-330](adr-330-workspace-base-branch-record.md) 把基础分支的变化加入第 2 条的报告条件。
+- 修订说明（2026-12-07）：第 5 条的 60 秒最短间隔现在只约束轮次结束；缓存报告的本地变化距同一目录的上一次
+  读取 5 秒后即读取。此前干净目录中的编辑、轮次中的提交要等满一分钟才到达 Git 控件，变更面板在这期间按过期的
+  `isDirty` 选错比较方式。“后果”中“再受 60 秒最短间隔约束”与“本地变化每目录每分钟至多一次”随之过期；
+  推送之后 Forge 也不再等完退避。现状见 [Workspace 规格](../../architecture/workspace.md)。
 
 ## 背景
 

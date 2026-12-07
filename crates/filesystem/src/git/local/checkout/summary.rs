@@ -31,6 +31,9 @@ pub(crate) struct GitSummary {
     pub(crate) head: Option<String>,
     /// Branch the counts are measured against, as checkout status reports it.
     pub(crate) base_ref: Option<String>,
+    /// Commit of the current branch on `origin` as last pushed or fetched, absent when `origin`
+    /// has no such branch. It moves without a configured upstream, which the counts need.
+    pub(crate) tracking_head: Option<String>,
     /// Git directories whose changes can alter these facts, absent for a non-Git directory.
     pub(crate) git_dirs: Option<GitDirs>,
 }
@@ -97,6 +100,11 @@ impl LocalCheckout {
             .iter()
             .filter(|path| path.starts_with(prefix.as_str()));
         let diff_stat = statistics(&cwd, &git_dirs.work_tree, &comparison, untracked).ok();
+        let tracking_head = status
+            .branch
+            .as_deref()
+            .and_then(|branch| refs.commit(&tracking_ref(branch)))
+            .map(str::to_owned);
         Ok(GitSummary {
             git: Some(WorkspaceGitSnapshot {
                 current_branch: status.branch,
@@ -110,6 +118,7 @@ impl LocalCheckout {
             }),
             head: status.head,
             base_ref,
+            tracking_head,
             git_dirs: Some(git_dirs),
         })
     }
@@ -123,6 +132,14 @@ impl LocalCheckout {
     ) -> Result<GitSummary, CheckoutRuntimeError> {
         let status: CheckoutStatus = self.status(&path_text(cwd)?)?;
         let head = git_optional(cwd, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+        // The object the reference names, as the listing of the ordinary read reports it.
+        let tracking_head = match &status.current_branch {
+            Some(branch) => git_optional(
+                cwd,
+                &["rev-parse", "--verify", "--quiet", &tracking_ref(branch)],
+            )?,
+            None => None,
+        };
         Ok(GitSummary {
             git: Some(WorkspaceGitSnapshot {
                 current_branch: status.current_branch,
@@ -138,6 +155,7 @@ impl LocalCheckout {
             }),
             head,
             base_ref: status.base_ref,
+            tracking_head,
             git_dirs: Some(git_dirs),
         })
     }
@@ -276,8 +294,14 @@ fn preferred_remote_url(cwd: &Path) -> Result<Option<String>, CheckoutRuntimeErr
 #[derive(Debug)]
 struct RefFacts {
     queried: Vec<String>,
-    /// Existing queried references and their short symbolic targets (empty when direct).
-    found: BTreeMap<String, String>,
+    /// Existing queried references, each with its short symbolic target (empty when direct) and
+    /// the object it names.
+    found: BTreeMap<String, (String, String)>,
+}
+
+/// The reference `origin` tracks `branch` under.
+fn tracking_ref(branch: &str) -> String {
+    format!("refs/remotes/origin/{branch}")
 }
 
 impl RefFacts {
@@ -297,22 +321,30 @@ impl RefFacts {
         ]
         .map(str::to_owned)
         .into();
-        queried.extend(branch.map(|branch| format!("refs/remotes/origin/{branch}")));
+        queried.extend(branch.map(tracking_ref));
         queried.extend(base.into_iter().flat_map(|base| {
             [
                 format!("refs/remotes/origin/{base}"),
                 format!("refs/heads/{base}"),
             ]
         }));
-        let mut arguments = vec!["for-each-ref", "--format=%(refname)%09%(symref:short)"];
+        let mut arguments = vec![
+            "for-each-ref",
+            "--format=%(refname)%09%(symref:short)%09%(objectname)",
+        ];
         arguments.extend(queried.iter().map(String::as_str));
         let listing = git_required(cwd, &arguments, SMALL_OUTPUT_LIMIT)?;
-        // Output is trimmed, so the final direct reference may lack its trailing separator.
         let found = listing
             .lines()
-            .map(|line| line.split_once('\t').unwrap_or((line, "")))
-            .filter(|(name, _)| queried.iter().any(|reference| reference == name))
-            .map(|(name, target)| (name.to_owned(), target.to_owned()))
+            .filter_map(|line| {
+                let mut fields = line.splitn(3, '\t');
+                let name = fields.next()?;
+                queried.iter().any(|reference| reference == name).then(|| {
+                    let target = fields.next().unwrap_or_default().to_owned();
+                    let commit = fields.next().unwrap_or_default().to_owned();
+                    (name.to_owned(), (target, commit))
+                })
+            })
             .collect();
         Ok(Self { queried, found })
     }
@@ -320,6 +352,11 @@ impl RefFacts {
     /// Whether a queried reference exists.
     fn contains(&self, reference: &str) -> bool {
         self.found.contains_key(reference)
+    }
+
+    /// The object a queried reference names, or None when it does not exist.
+    fn commit(&self, reference: &str) -> Option<&str> {
+        self.found.get(reference).map(|(_, commit)| commit.as_str())
     }
 
     /// Whether `reference` exists, asking Git only for names outside the query.
@@ -338,7 +375,7 @@ impl RefFacts {
         common_dir: &Path,
     ) -> Result<Option<String>, CheckoutRuntimeError> {
         match self.found.get(ORIGIN_HEAD) {
-            Some(target) => Ok((!target.is_empty()).then(|| target.clone())),
+            Some((target, _)) => Ok((!target.is_empty()).then(|| target.clone())),
             // for-each-ref skips a symbolic ref whose target is missing; only Git resolves it.
             None if common_dir.join(ORIGIN_HEAD).is_file() => {
                 git_optional(cwd, &["symbolic-ref", "--quiet", "--short", ORIGIN_HEAD])
