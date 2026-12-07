@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The model list in the schedule form opens at the same width as the one in the agent message box.
+  Before, it was only as wide as the model button in the prompt box, which cut off model names.
+
 - A picture sent to a Claude agent now shows on your other devices. Before, only the device that
   sent it showed the picture, and every other client showed the text `[Image attachment]` in its
   place. Earlier Claude conversations show their pictures too once the agent is reopened after the

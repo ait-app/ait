@@ -133,13 +133,15 @@ vi.mock("@/components/combined-model-selector", () => ({
     onOpen,
     onRetryProvider,
     renderTrigger,
+    desktopMinWidth,
   }: {
     onSelect: (provider: string, model: string) => void;
     onOpen: () => void;
     onRetryProvider: (provider: string) => void;
     renderTrigger: (input: Record<string, unknown>) => React.ReactNode;
+    desktopMinWidth?: number;
   }) => (
-    <div>
+    <div data-testid="model-selector" data-desktop-min-width={desktopMinWidth}>
       {renderTrigger({
         selectedModelLabel: "Pick a model",
         onPress: () => {},
@@ -398,6 +400,12 @@ describe("WorkspaceScheduleForm execution settings", () => {
     expect(screen.getAllByTestId(/^rendered-/).map((node) => node.textContent)).toContain(
       "My agent",
     );
+  });
+
+  it("opens the model list at the composer's width, not at the width of its pill", () => {
+    render(<WorkspaceScheduleForm serverId="host-a" workspace={workspace} onClose={vi.fn()} />);
+    showSection("execution");
+    expect(screen.getByTestId("model-selector").dataset.desktopMinWidth).toBe("360");
   });
 
   it("chooses a model, reasoning, mode and feature, and submits them all", async () => {
