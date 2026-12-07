@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The desktop "Update available" notice no longer says that upgrading stops running agents and
+  closes terminal sessions. Since 0.3.7, **Install & restart** keeps agents and terminals running.
+
 - A long link no longer fills the message box. On desktop and in the browser, a URL longer than
   64 characters is shown as its first 32 and last 16 characters with `…` between them. The agent
   still receives the whole URL, and the draft, copy and cut keep it whole too. Editing the visible

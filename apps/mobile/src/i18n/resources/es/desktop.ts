@@ -113,8 +113,6 @@ export const desktop = {
       installingDescription: "Instalando y reiniciando...",
       versionReady: "{{version}} está listo para instalar.",
       newVersionReady: "Una nueva versión está lista para instalar.",
-      restartWarning:
-        "La actualización de la aplicación dejará de ejecutar agentes y cerrará sesiones de terminal.",
     },
   },
   settings: {

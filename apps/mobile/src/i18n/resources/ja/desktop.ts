@@ -111,8 +111,6 @@ export const desktop = {
       installingDescription: "インストールして再起動中...",
       versionReady: "{{version}}のインストール準備ができました。",
       newVersionReady: "新しいバージョンのインストール準備ができました。",
-      restartWarning:
-        "アプリを更新すると、実行中のエージェントが停止しターミナルセッションが閉じられます。",
     },
   },
   settings: {

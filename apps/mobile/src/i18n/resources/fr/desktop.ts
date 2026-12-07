@@ -114,8 +114,6 @@ export const desktop = {
       installingDescription: "Installation et redémarrage...",
       versionReady: "{{version}} est prête à être installée.",
       newVersionReady: "Une nouvelle version est prête à être installée.",
-      restartWarning:
-        "La mise à niveau de l'application arrêtera l'exécution des agents et fermera les sessions de terminal.",
     },
   },
   settings: {

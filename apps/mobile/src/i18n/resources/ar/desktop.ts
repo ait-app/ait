@@ -109,7 +109,6 @@ export const desktop = {
       installingDescription: "جارٍ التثبيت وإعادة التشغيل...",
       versionReady: "{{version}} جاهز للتثبيت.",
       newVersionReady: "إصدار جديد جاهز للتثبيت.",
-      restartWarning: "ستؤدي ترقية التطبيق إلى إيقاف الوكلاء قيد التشغيل وإغلاق جلسات الطرفية.",
     },
   },
   settings: {
