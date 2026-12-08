@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Links stand out in what you type and send. On desktop and in the browser, each URL in the
+  message box sits on a tinted chip, so a shortened link reads as one link rather than text with
+  `…` in it. In the conversation, a URL in your own message is a chip with a link icon: clicking it
+  opens the page, a link longer than 64 characters shows its two ends, and selecting and copying it
+  copies the whole URL. A sentence's closing punctuation after a URL, such as `.` or `)`, is no
+  longer counted as part of it. In the mobile apps, a URL in your message is shown shortened in
+  link colour and opens on tap; their message box is unchanged.
+
 - Plan usage says more about a reset that is near. A weekly or other multi-day limit counts days
   and hours in its last two days, such as `resets 1d 5h`, and adds the local clock time in its last
   day, such as `resets 5h · at 03:00`. A limit measured in hours, such as the 5-hour one, adds the

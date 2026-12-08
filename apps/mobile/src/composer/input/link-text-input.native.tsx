@@ -7,7 +7,7 @@ import type { LinkTextInputHandle, LinkTextInputProps } from "./link-text-input.
  * so a collapsed URL would leave the editor as its short form.
  */
 export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>(
-  function LinkTextInputNative({ collapseLongUrls: _, ...props }, ref) {
+  function LinkTextInputNative({ collapseLongUrls: _, linkChipColor: __, ...props }, ref) {
     return <EditingTextInput {...props} ref={ref} />;
   },
 );
