@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- On macOS, the workspace "Open in" list finds JetBrains IDEs from their application bundles.
+  IntelliJ IDEA, PyCharm, CLion, GoLand, WebStorm and the other JetBrains IDEs now appear when
+  the app is in `/Applications` or `~/Applications`. Before, an IDE appeared only if its
+  command-line launcher, such as `idea`, was on `PATH`.
+
 - Plan usage says more about a reset that is near. A weekly or other multi-day limit counts days
   and hours in its last two days, such as `resets 1d 5h`, and adds the local clock time in its last
   day, such as `resets 5h · at 03:00`. A limit measured in hours, such as the 5-hour one, adds the
