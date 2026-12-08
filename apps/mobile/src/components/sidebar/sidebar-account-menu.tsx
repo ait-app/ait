@@ -16,8 +16,10 @@ import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useToast } from "@/contexts/toast-context";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import { ICON_SIZE } from "@/styles/theme";
+import { useHasPinnedUsage } from "@/usage/sidebar-item";
 import { type AccountExpiry, useAccountExpiry } from "./account-expiry";
 import { SidebarHelpMenuItems } from "./sidebar-help-menu";
+import { SidebarMenuStatus } from "./sidebar-menu-status";
 
 const ThemedChevronsUpDown = withUnistyles(ChevronsUpDown);
 const ThemedCircleUserRound = withUnistyles(CircleUserRound);
@@ -34,17 +36,44 @@ export function useIsAccountSignedIn(): boolean {
 }
 
 /**
- * The signed-in footer button: who is signed in and how long the account has left,
- * stacked so the name keeps the full width.
- * It opens the menu that holds what the three footer buttons it replaces used to do, and signs
- * the account out.
+ * The signed-in footer button: who is signed in and how long the account has left, stacked so
+ * the name keeps the full width. It opens the menu that holds what the three footer buttons it
+ * replaces used to do, and signs the account out.
+ *
+ * With `showStatus` (the desktop sidebar) the usage meters and host monitor that used to stack
+ * above the footer open at the top of the menu instead.
  */
 export function SidebarAccountMenu({
-  onOpenSettings,
-  onImportSession,
-}: {
+  showStatus = false,
+  ...props
+}: AccountMenuProps & { showStatus?: boolean }) {
+  return showStatus ? <AccountMenuWithStatus {...props} /> : <AccountMenu {...props} />;
+}
+
+interface AccountMenuProps {
   onOpenSettings: () => void;
   onImportSession: () => void;
+  /** Opens the page listing every host's version; without it the menu lists them inline. */
+  onOpenVersions?: () => void;
+}
+
+// Its own component so the usage and host queries run only where the status is shown. It stays
+// mounted with the footer, so reading usage here loads the reports before the menu opens and the
+// popover is measured with its usage line already in it; the menu reads the same query cache.
+function AccountMenuWithStatus(props: AccountMenuProps) {
+  const hasUsage = useHasPinnedUsage();
+  return <AccountMenu {...props} hasUsage={hasUsage} showStatus />;
+}
+
+function AccountMenu({
+  onOpenSettings,
+  onImportSession,
+  onOpenVersions,
+  hasUsage = false,
+  showStatus = false,
+}: AccountMenuProps & {
+  hasUsage?: boolean;
+  showStatus?: boolean;
 }) {
   const { t } = useTranslation();
   const accountName = useAccountState((state) => state.name);
@@ -55,6 +84,59 @@ export function SidebarAccountMenu({
 
   const name = accountName || t("sidebar.account.fallbackName");
   const expiryLabel = useExpiryLabel(expiry);
+  const rowLabel = expiryLabel ? `${name}, ${expiryLabel}` : name;
+  const rowContent = (
+    <>
+      <ThemedCircleUserRound size={ICON_SIZE.md} uniProps={mutedIconColorMapping} />
+      <View style={styles.text}>
+        <Text style={styles.name} numberOfLines={1} testID="sidebar-account-name">
+          {name}
+        </Text>
+        {expiryLabel ? (
+          <Text style={expiryStyle(expiry)} numberOfLines={1} testID="sidebar-account-expiry">
+            {expiryLabel}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
+
+  const content = (
+    <DropdownMenuContent
+      side="top"
+      align="start"
+      offset={8}
+      width={280}
+      testID="sidebar-account-menu"
+    >
+      {showStatus ? <SidebarMenuStatus hasUsage={hasUsage} /> : null}
+      <DropdownMenuItem
+        testID="sidebar-account-settings"
+        leading={settingsLeadingIcon}
+        trailing={settingsKeys ? <Shortcut chord={settingsKeys} /> : null}
+        onSelect={onOpenSettings}
+      >
+        {t("sidebar.actions.settings")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        testID="sidebar-account-import-session"
+        leading={importLeadingIcon}
+        onSelect={onImportSession}
+      >
+        {t("importSession.title")}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <SidebarHelpMenuItems onOpenVersions={onOpenVersions} />
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        testID="sidebar-account-sign-out"
+        leading={signOutLeadingIcon}
+        onSelect={signOut}
+      >
+        {t("onlineService.signOut")}
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -65,54 +147,12 @@ export function SidebarAccountMenu({
         ]}
         testID="sidebar-account"
         accessibilityRole="button"
-        accessibilityLabel={expiryLabel ? `${name}, ${expiryLabel}` : name}
+        accessibilityLabel={rowLabel}
       >
-        <ThemedCircleUserRound size={ICON_SIZE.md} uniProps={mutedIconColorMapping} />
-        <View style={styles.text}>
-          <Text style={styles.name} numberOfLines={1} testID="sidebar-account-name">
-            {name}
-          </Text>
-          {expiryLabel ? (
-            <Text style={expiryStyle(expiry)} numberOfLines={1} testID="sidebar-account-expiry">
-              {expiryLabel}
-            </Text>
-          ) : null}
-        </View>
+        {rowContent}
         <ThemedChevronsUpDown size={ICON_SIZE.sm} uniProps={extraMutedIconColorMapping} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side="top"
-        align="start"
-        offset={8}
-        width={280}
-        testID="sidebar-account-menu"
-      >
-        <DropdownMenuItem
-          testID="sidebar-account-settings"
-          leading={settingsLeadingIcon}
-          trailing={settingsKeys ? <Shortcut chord={settingsKeys} /> : null}
-          onSelect={onOpenSettings}
-        >
-          {t("sidebar.actions.settings")}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          testID="sidebar-account-import-session"
-          leading={importLeadingIcon}
-          onSelect={onImportSession}
-        >
-          {t("importSession.title")}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <SidebarHelpMenuItems />
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          testID="sidebar-account-sign-out"
-          leading={signOutLeadingIcon}
-          onSelect={signOut}
-        >
-          {t("onlineService.signOut")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
+      {content}
     </DropdownMenu>
   );
 }

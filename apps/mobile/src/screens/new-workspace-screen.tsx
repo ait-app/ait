@@ -56,6 +56,9 @@ import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
 import { SidebarMenuToggle } from "@/components/headers/menu-header";
 import { ScreenHeader } from "@/components/headers/screen-header";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useAggregatedAgents, type AggregatedAgent } from "@/hooks/use-aggregated-agents";
+import { useTimeAgo } from "@/hooks/use-time-ago";
+import { navigateToAgent } from "@/navigation/navigate-to-agent";
 import { useAgentInputDraft } from "@/composer/draft/input-draft";
 import { useForgeSearchQuery } from "@/git/use-forge-search-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
@@ -160,7 +163,7 @@ import {
   buildWorkspaceCreationRequestKey,
   canReuseCreatedWorkspace,
 } from "./new-workspace/creation-request-key";
-import { displayInitial } from "@/utils/display-initial";
+import { projectMonogram } from "@/utils/display-initial";
 
 const ThemedFolderPlus = withUnistyles(FolderPlus);
 const addProjectIcon = <ThemedFolderPlus size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />;
@@ -343,7 +346,7 @@ function ProjectPickerTrigger({
 }) {
   const { t } = useTranslation();
   const placeholderLabel = projectIconPlaceholderLabelFromDisplayName(label);
-  const placeholderInitial = displayInitial(placeholderLabel) || "?";
+  const placeholderInitial = projectMonogram(placeholderLabel) || "?";
   return (
     <Tooltip>
       <TooltipTrigger asChild triggerRefProp="ref">
@@ -523,7 +526,7 @@ function ProjectOptionItem({
   onPress: () => void;
 }) {
   const placeholderLabel = projectIconPlaceholderLabelFromDisplayName(label);
-  const placeholderInitial = displayInitial(placeholderLabel) || "?";
+  const placeholderInitial = projectMonogram(placeholderLabel) || "?";
   const leadingSlot = useMemo(
     () => (
       <View style={styles.rowIconBox}>
@@ -2638,6 +2641,8 @@ function useNewWorkspaceComposerEditing() {
   };
 }
 
+const RECENT_SESSION_LIMIT = 3;
+
 function NewWorkspaceLayout({
   isCompact,
   fullscreen,
@@ -2652,20 +2657,105 @@ function NewWorkspaceLayout({
   formStack: ReactNode;
   children: ReactNode;
 }) {
-  const setupFields = (
-    <>
-      <View style={styles.composerTitleContainer} pointerEvents="none">
-        <Text style={styles.composerTitle}>{title}</Text>
-      </View>
-      {formStack}
-    </>
+  const titleBlock = (
+    <View style={styles.composerTitleContainer} pointerEvents="none">
+      <Text style={styles.composerTitle}>{title}</Text>
+    </View>
   );
+  // The composer comes first on a wide screen and the context sits under it. A compact screen
+  // docks the composer at the bottom edge, so its controls stay above it.
+  if (isCompact) {
+    return (
+      <ComposerDock centered={false} fullscreen={fullscreen}>
+        <>
+          {titleBlock}
+          {formStack}
+        </>
+        {children}
+      </ComposerDock>
+    );
+  }
   return (
-    <ComposerDock centered={!isCompact} fullscreen={fullscreen}>
-      {setupFields}
+    <ComposerDock centered fullscreen={fullscreen}>
+      {titleBlock}
       {children}
+      <>
+        {formStack}
+        <RecentSessions />
+      </>
     </ComposerDock>
   );
+}
+
+/** The sessions most recently active, newest first, archived ones left out. */
+export function selectRecentSessions(
+  agents: readonly AggregatedAgent[],
+  limit = RECENT_SESSION_LIMIT,
+): AggregatedAgent[] {
+  return agents
+    .filter((agent) => !agent.archivedAt)
+    .sort((left, right) => right.lastActivityAt.getTime() - left.lastActivityAt.getTime())
+    .slice(0, limit);
+}
+
+function RecentSessions() {
+  const { t } = useTranslation();
+  const { agents } = useAggregatedAgents();
+  const recent = useMemo(() => selectRecentSessions(agents), [agents]);
+  if (recent.length === 0) return null;
+  return (
+    <View style={styles.recent} testID="new-workspace-recent">
+      <Text style={styles.recentTitle}>{t("newWorkspace.recent")}</Text>
+      {recent.map((agent) => (
+        <RecentSessionRow key={`${agent.serverId}:${agent.id}`} agent={agent} />
+      ))}
+    </View>
+  );
+}
+
+function RecentSessionRow({ agent }: { agent: AggregatedAgent }) {
+  const { t } = useTranslation();
+  const timeAgo = useTimeAgo(agent.lastActivityAt);
+  const projectName = agent.projectPlacement?.projectName ?? "";
+  const handlePress = useCallback(
+    () =>
+      navigateToAgent({
+        serverId: agent.serverId,
+        agentId: agent.id,
+        workspaceId: agent.workspaceId,
+        pin: true,
+      }),
+    [agent.id, agent.serverId, agent.workspaceId],
+  );
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={handlePress}
+      style={recentRowStyle}
+      testID={`new-workspace-recent-${agent.serverId}-${agent.id}`}
+    >
+      <Text style={styles.recentRowTitle} numberOfLines={1}>
+        {agent.title || t("agentList.fallbackTitle")}
+      </Text>
+      <Text style={styles.recentRowMeta} numberOfLines={1}>
+        {projectName}
+      </Text>
+      <Text style={styles.recentRowTime} numberOfLines={1}>
+        {timeAgo}
+      </Text>
+    </Pressable>
+  );
+}
+
+function recentRowStyle({
+  hovered = false,
+  pressed,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [
+    styles.recentRow,
+    Boolean(hovered) && styles.recentRowHovered,
+    pressed && styles.recentRowPressed,
+  ];
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -2700,7 +2790,7 @@ const styles = StyleSheet.create((theme) => ({
   formStackDesktop: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: theme.spacing[8],
+    marginTop: theme.spacing[3],
     // The badge adds its own left padding; offset it so the project icon's left
     // edge lands exactly on the "New workspace" title's left edge. The trailing
     // inset mirrors it so the launch chip stops on the composer's inner content
@@ -2708,6 +2798,45 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.spacing[4],
     paddingRight: theme.spacing[4],
     gap: theme.spacing[2],
+  },
+  recent: {
+    marginTop: theme.spacing[8],
+    paddingHorizontal: theme.spacing[4],
+    gap: theme.spacing[1],
+  },
+  recentTitle: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundExtraMuted,
+    paddingHorizontal: theme.spacing[2],
+    marginBottom: theme.spacing[1],
+  },
+  recentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[2],
+    borderRadius: theme.borderRadius.md,
+  },
+  recentRowHovered: { backgroundColor: theme.colors.surface1 },
+  recentRowPressed: { backgroundColor: theme.colors.surface2 },
+  recentRowTitle: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.base,
+    color: theme.colors.foreground,
+  },
+  recentRowMeta: {
+    flexShrink: 1,
+    maxWidth: 160,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
+  recentRowTime: {
+    flexShrink: 0,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundExtraMuted,
+    fontVariant: ["tabular-nums"],
   },
   desktopControl: {
     minWidth: 0,

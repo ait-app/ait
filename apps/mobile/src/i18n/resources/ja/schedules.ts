@@ -1,4 +1,6 @@
 export const schedules = {
+  pageDescription: "設定した時刻にエージェントを自動で実行します。",
+  activeToggle: "有効: {{title}}",
   templates: {
     heading: "ワークスペースの次のタスクを予約",
     description: "ひな形を選んで内容と時刻を調整すると、Ait が予定に沿って実行します。",

@@ -383,6 +383,8 @@ export const bots = {
     cancelled: "Cancelado",
   },
   directory: {
+    pageDescription:
+      "Encaminhe mensagens de chat para um agente. Cada Bot pertence a um workspace e usa um modelo.",
     title: "Bots",
     empty: "Ainda não há Bots",
     emptyDescription: "Abra um workspace e adicione uma aba de Bot para configurar um.",

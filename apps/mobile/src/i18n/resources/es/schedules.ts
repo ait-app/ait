@@ -3,6 +3,8 @@ import { schedules as enSchedules } from "../en/schedules";
 import { scheduleTemplatePrompts } from "./schedule-template-prompts";
 
 export const schedules = {
+  pageDescription: "Ejecuta agentes automáticamente según un horario.",
+  activeToggle: "Activo: {{title}}",
   templates: {
     ...enSchedules.templates,
     heading: "Planifica la próxima tarea de tu espacio de trabajo",

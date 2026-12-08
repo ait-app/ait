@@ -1,4 +1,13 @@
 export const taskBoard = {
+  summaryRunning: "{{count}} en ejecución",
+  summaryJoin: "{{first}}, {{second}}",
+  summarySentence: "{{summary}}.",
+  summaryIdle: "Nada requiere tu atención ahora.",
+  showAll: "Mostrar todas ({{count}})",
+  showFewer: "Mostrar menos",
+  summaryNeedsYou_one: "{{count}} tarea te necesita",
+  summaryNeedsYou_many: "{{count}} de tareas te necesitan",
+  summaryNeedsYou_other: "{{count}} tareas te necesitan",
   totalTaskCount: "Total: {{count}} tareas",
   scopedTaskCount: "{{scope}}: {{count}} tareas",
   filters: "Filtros",

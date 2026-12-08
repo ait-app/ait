@@ -1,4 +1,6 @@
 export const schedules = {
+  pageDescription: "정해진 시간에 에이전트를 자동으로 실행합니다.",
+  activeToggle: "활성: {{title}}",
   templates: {
     heading: "워크스페이스의 다음 작업 예약",
     description: "템플릿을 고르고 내용과 시간을 조정하면 Ait가 일정에 맞춰 실행합니다.",

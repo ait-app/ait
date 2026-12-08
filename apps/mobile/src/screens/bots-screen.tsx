@@ -10,6 +10,7 @@ import { HostFilter } from "@/components/hosts/host-filter";
 import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker-constants";
 import { getProviderIcon } from "@/components/provider-icons";
 import { SettingsCard, SettingsRow } from "@/components/settings";
+import { PageHeader } from "@/components/page-header";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -118,6 +119,11 @@ function BotsScreenBody({
 
   return (
     <View style={styles.body}>
+      <PageHeader
+        title={t("bots.directory.title")}
+        description={t("bots.directory.pageDescription")}
+        testID="bots-page-header"
+      />
       {showHostFilter ? (
         <View style={styles.filterRow}>
           <HostFilter
@@ -280,6 +286,7 @@ const styles = StyleSheet.create((theme) => ({
   filterRow: {
     flexDirection: "row",
     alignItems: "center",
+    marginTop: theme.spacing[4],
   },
   scroll: {
     flex: 1,

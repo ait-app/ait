@@ -48,7 +48,7 @@ export function UsageBody({
 
 export function UsageMessage({ text }: { text: string }) {
   return (
-    <View style={[settingsStyles.card, styles.emptyCard]}>
+    <View style={[settingsStyles.panel, styles.emptyCard]}>
       <Text style={styles.emptyText}>{text}</Text>
     </View>
   );

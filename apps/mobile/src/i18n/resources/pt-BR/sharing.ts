@@ -62,6 +62,8 @@ const sharedSharing = {
 } as const;
 
 export const sharing = {
+  pageDescription:
+    "Compartilhe hosts, projetos ou workspaces com sua equipe, ou veja o que compartilharam com você.",
   ...sharedSharing,
   title: "Compartilhados",
   listError: "Não foi possível carregar os recursos compartilhados.",

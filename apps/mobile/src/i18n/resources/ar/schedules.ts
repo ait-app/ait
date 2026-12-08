@@ -4,6 +4,8 @@ import { schedules as enSchedules } from "../en/schedules";
 import { scheduleTemplatePrompts } from "./schedule-template-prompts";
 
 export const schedules = {
+  pageDescription: "شغّل الوكلاء تلقائيًا وفق جدول زمني.",
+  activeToggle: "نشط: {{title}}",
   templates: {
     ...enSchedules.templates,
     heading: "خطّط للمهمة التالية لمساحة عملك",

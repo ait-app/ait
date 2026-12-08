@@ -87,12 +87,14 @@ vi.mock("@/components/ui/combobox", () => ({
     open: boolean;
     onOpenChange: (open: boolean) => void;
     children: ReactNode;
+    footer?: ReactNode;
   }) => {
     mocks.combobox = props as unknown as Record<string, unknown>;
     return props.open ? (
       <div role="dialog">
         <button onClick={() => props.onOpenChange(false)}>dismiss</button>
         {props.children}
+        {props.footer}
       </div>
     ) : null;
   },
@@ -269,6 +271,20 @@ describe("combined model selector", () => {
     renderSelector({ toolbar: { glyphSize: 20, showCaret: true } });
     expect(screen.getByTestId("provider-glyph").dataset.size).toBe("20");
     expect(trigger().dataset.caret).toBe("true");
+  });
+
+  it("names the model's detail on the trigger and shows the footer under the browser", () => {
+    renderSelector({
+      triggerDetail: "High",
+      footer: <div data-testid="picker-footer" />,
+    });
+    expect(screen.getByTestId("combined-model-selector").textContent).toContain("Sonnet");
+    expect(screen.getByTestId("combined-model-detail").textContent).toBe("· High");
+    expect(screen.queryByTestId("picker-footer")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("combined-model-selector"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.lastElementChild?.getAttribute("data-testid")).toBe("picker-footer");
   });
 
   it("cannot be opened while disabled", () => {

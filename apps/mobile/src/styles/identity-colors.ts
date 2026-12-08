@@ -94,6 +94,16 @@ export function identityTint(name: IdentityColorName): string {
   return `${IDENTITY_COLORS[name]}1a`;
 }
 
+/**
+ * The same hue at about 14% alpha, for a small tile that must still read as a tile. At 10% the
+ * fill moves a dark sidebar surface (#131316 to #3f3f46) by only a few levels, which vanishes
+ * on a 12-16px icon; 14% is visible there while the letter on top (identityForeground) keeps
+ * its contrast on the light surfaces, where the same fill darkens the tile a little more.
+ */
+export function identityTileTint(name: IdentityColorName): string {
+  return `${IDENTITY_COLORS[name]}24`;
+}
+
 function hashIdentityKey(key: string): number {
   let hash = 0;
   for (const character of key) {

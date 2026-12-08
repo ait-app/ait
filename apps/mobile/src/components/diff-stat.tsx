@@ -6,13 +6,19 @@ interface DiffStatProps {
   additions: number;
   deletions: number;
   testID?: string;
+  /**
+   * "muted" drops the green and red for one quiet grey in tabular figures — for places (the
+   * sidebar's selected row) where the numbers are secondary information, not a state.
+   */
+  variant?: "default" | "muted";
 }
 
-export function DiffStat({ additions, deletions, testID }: DiffStatProps) {
+export function DiffStat({ additions, deletions, testID, variant = "default" }: DiffStatProps) {
+  const muted = variant === "muted";
   return (
     <View style={styles.row} testID={testID}>
-      <Text style={styles.additions}>+{formatDiffCount(additions)}</Text>
-      <Text style={styles.deletions}>-{formatDiffCount(deletions)}</Text>
+      <Text style={muted ? styles.muted : styles.additions}>+{formatDiffCount(additions)}</Text>
+      <Text style={muted ? styles.muted : styles.deletions}>-{formatDiffCount(deletions)}</Text>
     </View>
   );
 }
@@ -34,5 +40,11 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.normal,
     color: theme.colors.statusDanger,
+  },
+  muted: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.normal,
+    color: theme.colors.foregroundExtraMuted,
+    fontVariant: ["tabular-nums"],
   },
 }));

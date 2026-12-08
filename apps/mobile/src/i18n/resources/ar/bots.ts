@@ -369,6 +369,8 @@ export const bots = {
     cancelled: "أُلغي",
   },
   directory: {
+    pageDescription:
+      "سلّم رسائل الدردشة إلى وكيل. يتبع كل Bot مساحة عمل واحدة ويستخدم نموذجًا واحدًا.",
     title: "Bots",
     empty: "لا يوجد Bot بعد",
     emptyDescription: "افتح مساحة عمل وأضف علامة تبويب Bot لإعداده.",

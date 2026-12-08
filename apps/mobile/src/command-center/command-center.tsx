@@ -82,7 +82,7 @@ import {
   type CommandCenterWorkspaceResult,
 } from "./results";
 import { useWorkspaceFileSearch } from "./workspace-file-search";
-import { displayInitial } from "@/utils/display-initial";
+import { projectMonogram } from "@/utils/display-initial";
 
 const ThemedTextInput = withUnistyles(TextInput, (theme) => ({
   placeholderTextColor: theme.colors.foregroundMuted,
@@ -484,7 +484,7 @@ function SubtitleWithTimestamp({
 
 /** The same project icon the sidebar's workspace rows lead with: its image, or a lettered square. */
 function WorkspaceProjectIcon({ project }: { project: CommandCenterWorkspaceResult["project"] }) {
-  const initial = displayInitial(projectIconPlaceholderLabelFromDisplayName(project.name));
+  const initial = projectMonogram(projectIconPlaceholderLabelFromDisplayName(project.name));
   return (
     <ProjectIconView
       iconDataUri={project.iconDataUri}
@@ -892,10 +892,27 @@ export function CommandCenter() {
             </View>
             {fileSearchError}
             <FlatList ref={listRef} {...commonListProps} />
+            {isCompact ? null : <PaletteFooter resultCount={state.results.length} />}
           </View>
         </View>
       </Modal>
     </OverlayLayerProvider>
+  );
+}
+
+/** Key hints and the result count, desktop only: the compact layout has no keyboard. */
+function PaletteFooter({ resultCount }: { resultCount: number }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.footer} testID="command-center-footer">
+      <View style={styles.footerHints}>
+        <Text style={styles.footerText}>{t("shell.commandCenter.footerSelect")}</Text>
+        <Text style={styles.footerText}>{t("shell.commandCenter.footerOpen")}</Text>
+      </View>
+      <Text style={styles.footerText} testID="command-center-footer-count">
+        {t("shell.commandCenter.resultCount", { count: resultCount })}
+      </Text>
+    </View>
   );
 }
 
@@ -989,6 +1006,22 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: "500",
   },
   results: { flex: 1 },
+  footer: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[3],
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[2],
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+  },
+  footerHints: { flexDirection: "row", alignItems: "center", gap: theme.spacing[4] },
+  footerText: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+  },
   // Sections and rows take their height from list-metrics; these styles only place content in it.
   section: { justifyContent: "flex-end" },
   sectionLabel: {

@@ -22,7 +22,7 @@ import {
   type ProjectIconIntent,
 } from "@/projects/edit-form";
 import { importProjectIconFromUrl } from "@/projects/import-project-icon";
-import { displayInitial } from "@/utils/display-initial";
+import { projectMonogram } from "@/utils/display-initial";
 import { toErrorMessage } from "@/utils/error-messages";
 
 export interface ProjectEditSheetProps {
@@ -205,7 +205,7 @@ export function ProjectEditSheet({
 }
 
 function projectInitial(projectName: string): string {
-  return displayInitial(projectName.trim()) || "?";
+  return projectMonogram(projectName) || "?";
 }
 
 class ProjectEditStepError extends Error {

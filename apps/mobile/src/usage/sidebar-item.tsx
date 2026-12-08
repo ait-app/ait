@@ -33,9 +33,17 @@ function useUsageSummary(): readonly PinnedUsageSource[] {
 }
 
 /**
- * The sidebar footer's usage summary: each pinned window's source icon and percent. Nothing while
- * no pinned window has data, so unpinning every window hides it. Pressing it opens the host's
- * Usage page in Settings.
+ * Whether any pinned window has data, so the account menu knows if the usage summary will draw.
+ */
+export function useHasPinnedUsage(): boolean {
+  return useUsageSummary().length > 0;
+}
+
+/**
+ * The pinned usage summary: each pinned window's source icon and percent. It sits above the
+ * sidebar footer on compact layouts, and at the top of the account menu on desktop, signed in
+ * or not. Nothing while no pinned window has data, so unpinning every window hides it.
+ * Pressing it opens the host's Usage page in Settings.
  */
 export function UsageSidebarItem({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   const { t } = useTranslation();

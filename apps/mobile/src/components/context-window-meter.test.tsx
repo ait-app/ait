@@ -136,6 +136,11 @@ function drawnShare(): number {
   return (length - Number(progress?.dataset.dashoffset)) / length;
 }
 
+function hexToRgb(hex: string): string {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return `rgb(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255})`;
+}
+
 /** jsdom lays nothing out: report a viewport width the way a browser resize would. */
 function setWindowWidth(width: number) {
   vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(width);
@@ -256,7 +261,8 @@ describe("context window meter on desktop", () => {
     renderMeter({ totalCostUsd: 1.239 });
     const meter = screen.getByTestId("context-window-meter");
     expect(meter.getAttribute("aria-label")).toBe("Context window 25% used");
-    expect(drawnShare()).toBeCloseTo(0.25);
+    expect(meter.textContent).toBe("Context 25%");
+    expect(screen.queryByTestId("ring")).toBeNull();
     const details = screen.getByTestId("context-window-details");
     expect(details.getAttribute("aria-label")).toBe("Context window");
     expect(details.textContent).toBe("Context window25% used50k / 200k tokensSession cost $1.24");
@@ -265,23 +271,20 @@ describe("context window meter on desktop", () => {
   });
 
   it.each([
-    [69, "#666666"],
-    [70, "#f59e0b"],
-    [90, "#f59e0b"],
-    [91, "#dc2626"],
-  ])("colours the ring by how close to full it is (%d%%)", (percentage, colour) => {
-    renderMeter({ maxTokens: 100, usedTokens: percentage });
-    const [track, progress] = circles();
-    expect(track?.getAttribute("stroke")).toBe("#e4e4e7");
-    expect(progress?.getAttribute("stroke")).toBe(colour);
-  });
-
-  it("draws a full ring, not more, when usage exceeds the window", () => {
-    renderMeter({ maxTokens: 100, usedTokens: 250 });
-    expect(drawnShare()).toBe(1);
-    expect(screen.getByTestId("context-window-meter").getAttribute("aria-label")).toBe(
-      "Context window 250% used",
-    );
+    [69, "Context 69%", ""],
+    [70, "Context 70%", "#d97706"],
+    [90, "Context 90%", "#d97706"],
+    [91, "Context 91%", "#b91c1c"],
+    [250, "Context 250%", "#b91c1c"],
+  ])("labels %d%% usage as text, coloured past the ring's thresholds", (used, text, colour) => {
+    renderMeter({ maxTokens: 100, usedTokens: used });
+    const label = screen.getByTestId("context-window-meter").querySelector("div")!;
+    expect(label.textContent).toBe(text);
+    if (colour) {
+      expect(label.style.color).toBe(hexToRgb(colour));
+    } else {
+      expect(label.style.color).not.toBe(hexToRgb("#d97706"));
+    }
   });
 
   it.each([
@@ -292,7 +295,7 @@ describe("context window meter on desktop", () => {
     [100, -1],
   ])("shows no usage for max=%s used=%s", (maxTokens, usedTokens) => {
     renderMeter({ maxTokens, usedTokens });
-    expect(circles()).toHaveLength(1);
+    expect(screen.getByTestId("context-window-meter").textContent).toBe("Context");
     expect(screen.getByTestId("context-window-meter").getAttribute("aria-label")).toBe(
       "View account usage",
     );
@@ -332,14 +335,6 @@ describe("context window meter on desktop", () => {
     renderMeter();
     expect(screen.getByTestId("context-window-details").dataset.width).toBe("236");
   });
-
-  it("sizes the ring to the toolbar glyph when asked", () => {
-    renderMeter();
-    expect(screen.getByTestId("ring").getAttribute("width")).toBe("14");
-    cleanup();
-    renderMeter({ glyphSize: 16 });
-    expect(screen.getByTestId("ring").getAttribute("width")).toBe("16");
-  });
 });
 
 describe("context window meter on compact screens", () => {
@@ -365,6 +360,38 @@ describe("context window meter on compact screens", () => {
     expect(screen.queryByTestId("context-window-sheet")).toBeNull();
   });
 
+  it.each([
+    [69, "#666666"],
+    [70, "#f59e0b"],
+    [90, "#f59e0b"],
+    [91, "#dc2626"],
+  ])("colours the ring by how close to full it is (%d%%)", (percentage, colour) => {
+    renderMeter({ maxTokens: 100, usedTokens: percentage });
+    const [track, progress] = circles();
+    expect(track?.getAttribute("stroke")).toBe("#e4e4e7");
+    expect(progress?.getAttribute("stroke")).toBe(colour);
+  });
+
+  it("draws a full ring, not more, when usage exceeds the window", () => {
+    renderMeter({ maxTokens: 100, usedTokens: 250 });
+    expect(drawnShare()).toBe(1);
+    expect(screen.getByTestId("context-window-meter").getAttribute("aria-label")).toBe(
+      "Context window 250% used",
+    );
+  });
+
+  it("draws only the track without usage", () => {
+    renderMeter({ maxTokens: null, usedTokens: 10 });
+    expect(circles()).toHaveLength(1);
+  });
+
+  it("sizes the ring to the toolbar glyph when asked", () => {
+    renderMeter();
+    expect(screen.getByTestId("ring").getAttribute("width")).toBe("14");
+    cleanup();
+    renderMeter({ glyphSize: 16 });
+    expect(screen.getByTestId("ring").getAttribute("width")).toBe("16");
+  });
   it("closes when the sheet is dismissed by gesture", () => {
     renderMeter({ maxTokens: null });
     fireEvent.click(screen.getByTestId("context-window-meter"));

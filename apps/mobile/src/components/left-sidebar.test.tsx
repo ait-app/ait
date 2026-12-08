@@ -144,11 +144,18 @@ vi.mock("@/components/sidebar/sidebar-account-menu", () => ({
   SidebarAccountMenu: ({
     onOpenSettings,
     onImportSession,
+    onOpenVersions,
+    showStatus,
   }: {
     onOpenSettings: () => void;
     onImportSession: () => void;
+    onOpenVersions: () => void;
+    showStatus: boolean;
   }) => (
-    <div data-testid="account-menu">
+    <div data-testid="account-menu" data-show-status={String(showStatus)}>
+      <button type="button" onClick={onOpenVersions}>
+        Account versions
+      </button>
       <button type="button" onClick={onOpenSettings}>
         Account settings
       </button>
@@ -386,6 +393,31 @@ describe("LeftSidebar on a desktop layout", () => {
     expect(shell.openImportSession).toHaveBeenCalledTimes(1);
   });
 
+  it("folds usage and the host monitor into the account row once signed in", () => {
+    shell.signedIn = true;
+    shell.hostMonitorActive = null;
+    render(<LeftSidebar active />);
+
+    expect(screen.getByTestId("account-menu").getAttribute("data-show-status")).toBe("true");
+    expect(screen.queryByText("Usage")).toBeNull();
+    expect(shell.hostMonitorActive).toBeNull();
+    fireEvent.click(screen.getByText("Account versions"));
+    expect(router.push).toHaveBeenCalledWith("/settings/about");
+  });
+
+  it("keeps the usage line, the host monitor and the icon row above and in the footer when signed out", () => {
+    shell.hostMonitorActive = null;
+    render(<LeftSidebar active />);
+
+    expect(screen.getByText("Usage")).toBeTruthy();
+    expect(shell.hostMonitorActive).toBe(true);
+    expect(screen.queryByTestId("account-menu")).toBeNull();
+    expect(screen.getByTestId("help-menu")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-add-project")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-import-session")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-settings")).toBeTruthy();
+  });
+
   it("opens the host picker from the footer and routes its choices", () => {
     vi.spyOn(Date, "now").mockReturnValue(1234);
     shell.pickerHosts = [{ serverId: "server-1", label: "workbench" }];
@@ -551,6 +583,25 @@ describe("LeftSidebar on a compact layout", () => {
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(shell.showMobileAgent).toHaveBeenCalledTimes(1);
     expectAction();
+  });
+
+  it("keeps the signed-out compact footer as the row of icon buttons", () => {
+    render(<LeftSidebar active />);
+
+    expect(screen.queryByTestId("account-menu")).toBeNull();
+    expect(screen.getByTestId("help-menu")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("keeps the usage line and a status-free account row on the compact footer", () => {
+    shell.signedIn = true;
+    render(<LeftSidebar active />);
+
+    expect(screen.getByText("Usage")).toBeTruthy();
+    expect(screen.getByTestId("account-menu").getAttribute("data-show-status")).toBe("false");
+    fireEvent.click(screen.getByText("Account versions"));
+    expect(shell.showMobileAgent).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith("/settings/about");
   });
 
   it("closes the sheet before opening a host or the add-host flow", () => {

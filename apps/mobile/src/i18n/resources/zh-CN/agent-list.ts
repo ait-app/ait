@@ -1,4 +1,12 @@
 export const agentList = {
+  pageDescription: "所有主机上的会话，按最近活动排序。",
+  columns: {
+    session: "会话",
+    project: "项目",
+    host: "主机",
+    branch: "分支",
+    lastActive: "最近活动",
+  },
   fallbackTitle: "新会话",
   dateSections: {
     today: "今天",

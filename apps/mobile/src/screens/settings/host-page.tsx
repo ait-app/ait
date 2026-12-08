@@ -162,7 +162,7 @@ function HostNotFound() {
   const { t } = useTranslation();
   return (
     <View>
-      <View style={[settingsStyles.card, styles.emptyCard]}>
+      <View style={[settingsStyles.panel, styles.emptyCard]}>
         <Text style={styles.emptyText}>{t("settings.host.notFound")}</Text>
       </View>
     </View>
@@ -279,7 +279,7 @@ export function HostAgentsPage({ serverId }: { serverId: string }) {
           <AppendSystemPromptCard serverId={serverId} />
         </SettingsSection>
       ) : (
-        <View style={[settingsStyles.card, styles.emptyCard]}>
+        <View style={[settingsStyles.panel, styles.emptyCard]}>
           <Text style={styles.emptyText}>{t("settings.host.agents.unavailable")}</Text>
         </View>
       )}
@@ -306,7 +306,7 @@ export function HostWorkspacesPage({ serverId }: { serverId: string }) {
           <AutoArchiveMergedWorkspacesCard serverId={serverId} />
         </SettingsSection>
       ) : (
-        <View style={[settingsStyles.card, styles.emptyCard]}>
+        <View style={[settingsStyles.panel, styles.emptyCard]}>
           <Text style={styles.emptyText}>{t("settings.host.workspaces.unavailable")}</Text>
         </View>
       )}

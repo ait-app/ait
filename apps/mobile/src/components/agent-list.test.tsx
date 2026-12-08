@@ -47,7 +47,9 @@ vi.mock("react-native", async (importOriginal) => {
       data,
       renderItem,
       onLayout,
+      ListHeaderComponent,
     }: {
+      ListHeaderComponent?: React.ReactNode;
       data: { key: string }[];
       renderItem: (info: { item: { key: string } }) => React.ReactNode;
       onLayout: (event: LayoutChangeEvent) => void;
@@ -55,6 +57,7 @@ vi.mock("react-native", async (importOriginal) => {
       layout.onLayout = onLayout;
       return (
         <div>
+          {ListHeaderComponent}
           {data.map((item) => (
             <React.Fragment key={item.key}>{renderItem({ item })}</React.Fragment>
           ))}
@@ -136,6 +139,31 @@ describe("AgentList row layout", () => {
     render(<AgentList agents={[agent]} showHostColumn />);
     reportListWidth(760);
     expect(isStacked()).toBe(true);
+  });
+});
+
+describe("AgentList column header", () => {
+  it("labels the project, host, branch and time columns on the wide layout", () => {
+    render(<AgentList agents={[agent]} showHostColumn />);
+    reportListWidth(1000);
+    const header = screen.getByTestId("agent-list-column-header");
+    const labels = Array.from(header.querySelectorAll("div, span"))
+      .filter((node) => node.children.length === 0)
+      .map((node) => node.textContent);
+    expect(labels).toEqual(["Session", "Project", "Host", "Branch", "Last active"]);
+  });
+
+  it("leaves out the host label without a host column", () => {
+    render(<AgentList agents={[agent]} />);
+    reportListWidth(1000);
+    expect(screen.queryByText("Host")).toBeNull();
+    expect(screen.getByText("Project")).toBeTruthy();
+  });
+
+  it("has no header on the stacked layout", () => {
+    render(<AgentList agents={[agent]} showHostColumn />);
+    reportListWidth(660);
+    expect(screen.queryByTestId("agent-list-column-header")).toBeNull();
   });
 });
 

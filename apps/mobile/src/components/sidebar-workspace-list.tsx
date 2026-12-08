@@ -758,6 +758,7 @@ function WorkspaceRowWithMenu({
   selected,
   shortcutNumber,
   showShortcutBadge,
+  inPinnedSection,
   onPress,
   canCopyBranchName,
   canPin,
@@ -770,6 +771,7 @@ function WorkspaceRowWithMenu({
   selected: boolean;
   shortcutNumber: number | null;
   showShortcutBadge: boolean;
+  inPinnedSection: boolean;
   onPress: () => void;
   canCopyBranchName: boolean;
   canPin: boolean;
@@ -822,6 +824,7 @@ function WorkspaceRowWithMenu({
           } = resolveTrailingActionVisibility({
             workspace,
             trailing,
+            selected,
             isHovered,
             isTouchPlatform,
             showShortcut: showShortcutBadge && shortcutNumber !== null,
@@ -859,6 +862,7 @@ function WorkspaceRowWithMenu({
                   isLoading={isArchiving}
                   shortcutNumber={shortcutNumber}
                   showShortcutBadge={showShortcutBadge}
+                  inPinnedSection={inPinnedSection}
                 >
                   <SidebarWorkspaceActionSlot
                     workspace={workspace}
@@ -890,6 +894,8 @@ interface WorkspaceRowItemProps {
   leadingProjectIconDataUri?: string | null;
   shortcutNumber: number | null;
   showShortcutBadge: boolean;
+  /** Listed under the Pinned header rather than under its project. */
+  inPinnedSection?: boolean;
   canCopyBranchName: boolean;
   canPin: boolean;
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
@@ -906,6 +912,7 @@ function WorkspaceRowItem({
   leadingProjectIconDataUri,
   shortcutNumber,
   showShortcutBadge,
+  inPinnedSection = false,
   canCopyBranchName,
   canPin,
   onToggleWorkspacePin,
@@ -939,6 +946,7 @@ function WorkspaceRowItem({
       })}
       shortcutNumber={shortcutNumber}
       showShortcutBadge={showShortcutBadge}
+      inPinnedSection={inPinnedSection}
       onPress={handlePress}
       canCopyBranchName={canCopyBranchName}
       canPin={canPin}
@@ -971,6 +979,7 @@ function areWorkspaceRowItemPropsEqual(
     previous.leadingProjectIconDataUri === next.leadingProjectIconDataUri &&
     previous.shortcutNumber === next.shortcutNumber &&
     previous.showShortcutBadge === next.showShortcutBadge &&
+    previous.inPinnedSection === next.inPinnedSection &&
     previous.canCopyBranchName === next.canCopyBranchName &&
     previous.canPin === next.canPin &&
     previous.onToggleWorkspacePin === next.onToggleWorkspacePin &&
@@ -1546,6 +1555,7 @@ function ProjectModeList({
           }
           shortcutNumber={shortcutIndexByWorkspaceKey.get(workspace.workspaceKey) ?? null}
           showShortcutBadge={showShortcutBadges}
+          inPinnedSection
           canCopyBranchName={workspace.projectKind === "git"}
           canPin={supportsPinningByServerId.get(workspace.serverId) === true}
           onToggleWorkspacePin={onToggleWorkspacePin}

@@ -1,6 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useIsFocused } from "@react-navigation/native";
 import { router } from "expo-router";
 import {
@@ -21,6 +22,7 @@ import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { HostFilter } from "@/components/hosts/host-filter";
 import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
@@ -45,6 +47,21 @@ import { useProjectIcons } from "@/projects/icons";
 const MIN_LANE_WIDTH = 240;
 const DETAIL_WIDTH = 348;
 const COLLAPSED_LANE_WIDTH = 40;
+const DONE_LANE_PREVIEW_COUNT = 5;
+
+/** One live sentence from the lane counts; a neutral one when nothing needs the user. */
+function summarizeLanes(t: TFunction, needsAction: number, running: number): string {
+  if (needsAction === 0 && running === 0) return t("taskBoard.summaryIdle");
+  const parts = [
+    needsAction > 0 ? t("taskBoard.summaryNeedsYou", { count: needsAction }) : null,
+    running > 0 ? t("taskBoard.summaryRunning", { count: running }) : null,
+  ].filter((part): part is string => part !== null);
+  const summary =
+    parts.length === 2
+      ? t("taskBoard.summaryJoin", { first: parts[0], second: parts[1] })
+      : parts[0];
+  return t("taskBoard.summarySentence", { summary });
+}
 
 function BoardButton({
   icon: Icon,
@@ -111,6 +128,7 @@ function TasksScreenContent() {
   const [collapsedLanes, setCollapsedLanes] = useState<TaskLane[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [showChildren, setShowChildren] = useState(true);
+  const [doneExpanded, setDoneExpanded] = useState(false);
   const selected = selectedKey ? byKey.get(selectedKey) : undefined;
   const compact = width > 0 && width < 700;
   const minimumBoardWidth =
@@ -183,11 +201,14 @@ function TasksScreenContent() {
       ) as Record<TaskLane, typeof visible>,
     [visible],
   );
+  const summary = summarizeLanes(t, lanes.needs_action.length, lanes.running.length);
   const sortOptions = ["recent", "oldest"].map((value) => ({
     id: value,
     value: value as TaskSort,
     label: t(`taskBoard.sort.${value as TaskSort}`),
   }));
+  const laneItems = (lane: TaskLane) =>
+    lane === "done" && !doneExpanded ? lanes.done.slice(0, DONE_LANE_PREVIEW_COUNT) : lanes[lane];
   const hostFilter =
     hostId === ALL_HOSTS_OPTION_ID ? undefined : hosts.find((host) => host.serverId === hostId);
   const scope = [hostFilter?.label, project.value ? project.label : undefined]
@@ -233,6 +254,13 @@ function TasksScreenContent() {
       <MenuHeader title={t("taskBoard.title")} />
       <View style={styles.body}>
         <View style={styles.main}>
+          <View style={styles.pageHeader}>
+            <PageHeader
+              title={t("taskBoard.title")}
+              description={!isInitialLoad && roots.length > 0 ? summary : undefined}
+              testID="task-board-page-header"
+            />
+          </View>
           <View style={styles.toolbar} testID="task-board-toolbar">
             <Pressable
               onPress={() => setFiltersOpen(true)}
@@ -470,7 +498,7 @@ function TasksScreenContent() {
                             </View>
                           ) : null}
                           <FlatList
-                            data={lanes[lane]}
+                            data={laneItems(lane)}
                             keyExtractor={(task) => task.key}
                             style={styles.list}
                             contentContainerStyle={styles.listContent}
@@ -487,6 +515,21 @@ function TasksScreenContent() {
                                 onSelect={setSelectedKey}
                               />
                             )}
+                            ListFooterComponent={
+                              lane === "done" && lanes.done.length > DONE_LANE_PREVIEW_COUNT ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onPress={() => setDoneExpanded(!doneExpanded)}
+                                  accessibilityState={{ expanded: doneExpanded }}
+                                  testID="task-done-toggle"
+                                >
+                                  {doneExpanded
+                                    ? t("taskBoard.showFewer")
+                                    : t("taskBoard.showAll", { count: lanes.done.length })}
+                                </Button>
+                              ) : null
+                            }
                             ListEmptyComponent={
                               <View style={styles.emptyLane}>
                                 <Text style={styles.subtitle}>
@@ -532,6 +575,11 @@ const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minWidth: 0, minHeight: 0, backgroundColor: theme.colors.surface0 },
   body: { flex: 1, flexDirection: "row", minWidth: 0, minHeight: 0 },
   main: { flex: 1, minWidth: 0, minHeight: 0 },
+  pageHeader: {
+    paddingHorizontal: theme.spacing[3],
+    paddingTop: theme.spacing[4],
+    paddingBottom: theme.spacing[2],
+  },
   toolbar: {
     minHeight: 48,
     paddingHorizontal: theme.spacing[3],

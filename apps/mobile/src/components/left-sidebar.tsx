@@ -53,7 +53,11 @@ import { usePanelStore } from "@/stores/panel-store";
 import { useOwnsWindowChromeCorner, WindowChromeSafeArea } from "@/desktop/desktop-window";
 import { useCloseAgentListGesture } from "@/mobile-panels/gestures";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
-import { buildSettingsAddHostRoute, buildSettingsRoute } from "@/utils/host-routes";
+import {
+  buildSettingsAddHostRoute,
+  buildSettingsRoute,
+  buildSettingsSectionRoute,
+} from "@/utils/host-routes";
 import { openHostOverview } from "@/navigation/settings-navigation";
 import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
@@ -82,6 +86,8 @@ interface SidebarSharedProps {
   handleOpenProject: () => void;
   handleImportSession: () => void;
   handleSettings: () => void;
+  /** Opens Settings › About, where every host's version is listed. */
+  handleOpenVersions: () => void;
   labels: SidebarLabels;
   handleAddHost: () => void;
   handleOpenHostSettings: (serverId: string) => void;
@@ -153,6 +159,15 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
     router.push(buildSettingsRoute());
   }, []);
 
+  const handleOpenVersionsMobile = useCallback(() => {
+    showMobileAgent();
+    router.push(buildSettingsSectionRoute("about"));
+  }, [showMobileAgent]);
+
+  const handleOpenVersionsDesktop = useCallback(() => {
+    router.push(buildSettingsSectionRoute("about"));
+  }, []);
+
   const handleAddHostMobile = useCallback(() => {
     showMobileAgent();
     router.push(buildSettingsAddHostRoute(Date.now()));
@@ -221,6 +236,7 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
             handleOpenProject={handleOpenProjectMobile}
             handleImportSession={handleImportSessionMobile}
             handleSettings={handleSettingsMobile}
+            handleOpenVersions={handleOpenVersionsMobile}
             handleAddHost={handleAddHostMobile}
             handleOpenHostSettings={handleOpenHostSettingsMobile}
           />
@@ -240,6 +256,7 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
           handleOpenProject={handleOpenProjectDesktop}
           handleImportSession={openImportSession}
           handleSettings={handleSettingsDesktop}
+          handleOpenVersions={handleOpenVersionsDesktop}
           handleAddHost={handleAddHostDesktop}
           handleOpenHostSettings={handleOpenHostSettingsDesktop}
         />
@@ -367,6 +384,8 @@ function SidebarFooter({
   handleOpenProject,
   handleImportSession,
   handleSettings,
+  handleOpenVersions,
+  showStatus,
   labels,
   handleAddHost,
   handleOpenHostSettings,
@@ -375,6 +394,9 @@ function SidebarFooter({
   handleOpenProject: () => void;
   handleImportSession: () => void;
   handleSettings: () => void;
+  handleOpenVersions: () => void;
+  /** Desktop: signed in, the usage meters and host monitor sit at the top of the account menu. */
+  showStatus: boolean;
   labels: {
     addProject: string;
     hosts: string;
@@ -411,7 +433,12 @@ function SidebarFooter({
   if (signedIn) {
     return (
       <View style={styles.sidebarFooter}>
-        <SidebarAccountMenu onOpenSettings={handleSettings} onImportSession={handleImportSession} />
+        <SidebarAccountMenu
+          onOpenSettings={handleSettings}
+          onImportSession={handleImportSession}
+          onOpenVersions={handleOpenVersions}
+          showStatus={showStatus}
+        />
         {hostAndProjectButtons}
       </View>
     );
@@ -461,6 +488,7 @@ function MobileSidebar({
   handleOpenProject,
   handleImportSession,
   handleSettings,
+  handleOpenVersions,
   labels,
   handleAddHost,
   handleOpenHostSettings,
@@ -541,6 +569,8 @@ function MobileSidebar({
           handleOpenProject={handleOpenProject}
           handleImportSession={handleImportSession}
           handleSettings={handleSettings}
+          handleOpenVersions={handleOpenVersions}
+          showStatus={false}
           labels={labels}
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}
@@ -569,12 +599,14 @@ function DesktopSidebar({
   handleOpenProject,
   handleImportSession,
   handleSettings,
+  handleOpenVersions,
   labels,
   handleAddHost,
   handleOpenHostSettings,
   insetsTop,
   active,
 }: DesktopSidebarProps) {
+  const signedIn = useIsAccountSignedIn();
   const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
@@ -711,13 +743,19 @@ function DesktopSidebar({
 
         <SidebarCalloutSlot />
 
-        <UsageSidebarItem />
-        <HostMonitorSidebar active={active} />
+        {signedIn ? null : (
+          <>
+            <UsageSidebarItem />
+            <HostMonitorSidebar active={active} />
+          </>
+        )}
         <SidebarFooter
           theme={theme}
           handleOpenProject={handleOpenProject}
           handleImportSession={handleImportSession}
           handleSettings={handleSettings}
+          handleOpenVersions={handleOpenVersions}
+          showStatus
           labels={labels}
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}

@@ -1,4 +1,5 @@
 export const newWorkspace = {
+  recent: "Недавние",
   title: "Новое рабочее пространство",
   create: "Создать",
   isolation: {

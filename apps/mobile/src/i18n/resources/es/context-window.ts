@@ -6,4 +6,6 @@ export const contextWindow = {
   tokens: "{{used}} / {{max}} tokens",
   sessionCost: "Costo de la sesión {{cost}}",
   accessibility: "Ventana de contexto {{percentage}}% utilizada",
+  meter: "Contexto {{percentage}} %",
+  meterNoData: "Contexto",
 };

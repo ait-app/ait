@@ -1,4 +1,5 @@
 import { expect, test } from "../support/fixtures";
+import { expectSidebarFooterVisible } from "../support/helpers/sidebar-menu";
 import { gotoAppShell } from "../support/helpers/app";
 import {
   expectSidebarItemHidden,
@@ -97,9 +98,7 @@ test.describe("Sidebar items in Appearance settings", () => {
     await gotoAppShell(page);
 
     // The sidebar itself still renders; only its top-level nav items are gone.
-    await expect(page.locator('[data-testid="sidebar-settings"]:visible')).toBeVisible({
-      timeout: 30_000,
-    });
+    await expectSidebarFooterVisible(page, { timeout: 30_000 });
     await expectSidebarItemHidden(page, "new-workspace");
     await expectSidebarItemHidden(page, "history");
     await expectSidebarItemHidden(page, "search");

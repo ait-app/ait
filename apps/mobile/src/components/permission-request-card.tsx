@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ArrowUpRight, Check, X } from "lucide-react-native";
+import { ArrowUpRight } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { useIsMutating, useMutation } from "@tanstack/react-query";
 import {
@@ -20,40 +20,45 @@ import { parseQuestionFormQuestions } from "@/components/question-form-card-core
 import { ToolCallDetailsContent } from "@/components/tool-call-details";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Button } from "@/components/ui/button";
-import {
-  accentForegroundIconColorMapping,
-  mutedIconColorMapping,
-} from "@/components/ui/icon-color";
+import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
+import type { Theme } from "@/styles/theme";
 import type { PendingPermission } from "@/types/shared";
 import { toErrorMessage } from "@/utils/error-messages";
 
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
-const ThemedCheckIcon = withUnistyles(Check);
-const ThemedXIcon = withUnistyles(X);
 
-const pressableStyle = ({
-  pressed,
-  hovered = false,
-}: PressableStateCallbackType & { hovered?: boolean }) => [
-  permissionStyles.optionButton,
-  hovered ? permissionStyles.optionButtonHovered : null,
-  pressed ? permissionStyles.optionButtonPressed : null,
-];
-// The primary action gets the same filled treatment as the panel's default Button.
-const primaryPressableStyle = ({ pressed }: PressableStateCallbackType) => [
-  permissionStyles.optionButton,
-  permissionStyles.optionButtonPrimary,
-  pressed ? permissionStyles.optionButtonPressed : null,
-];
+/**
+ * How an action is drawn: the request's primary allow action is the one filled button, other
+ * allow actions are outlined, and deny actions are plain text. None of them is coloured green
+ * or red; the request itself is the state.
+ */
+type PermissionActionEmphasis = "primary" | "outline" | "ghost";
+
+function permissionActionEmphasis(action: AgentPermissionAction): PermissionActionEmphasis {
+  if (action.behavior === "deny") return "ghost";
+  return action.variant === "primary" ? "primary" : "outline";
+}
+
+const primaryForegroundColorMapping = (theme: Theme) => ({ color: theme.colors.primaryForeground });
+
+function actionButtonStyle(emphasis: PermissionActionEmphasis) {
+  if (emphasis === "primary") return permissionStyles.optionButtonPrimary;
+  if (emphasis === "outline") return permissionStyles.optionButtonOutline;
+  return null;
+}
+
+function actionTextStyle(emphasis: PermissionActionEmphasis) {
+  if (emphasis === "primary") return permissionStyles.optionTextPrimary;
+  if (emphasis === "outline") return permissionStyles.optionTextOutline;
+  return null;
+}
 
 interface PermissionActionButtonProps {
   action: AgentPermissionAction;
   isRespondingAction: boolean;
   isResponding: boolean;
-  isPrimary: boolean;
-  Icon: typeof ThemedCheckIcon;
   testID: string;
   onPress: (action: AgentPermissionAction) => void;
 }
@@ -62,31 +67,35 @@ function PermissionActionButton({
   action,
   isRespondingAction,
   isResponding,
-  isPrimary,
-  Icon,
   testID,
   onPress,
 }: PermissionActionButtonProps) {
   const handlePress = useCallback(() => onPress(action), [onPress, action]);
-  const optionTextStyle = isPrimary
-    ? [permissionStyles.optionText, permissionStyles.optionTextPrimary]
-    : permissionStyles.optionText;
-  const colorMapping = isPrimary ? accentForegroundIconColorMapping : mutedIconColorMapping;
+  const emphasis = permissionActionEmphasis(action);
+  const pressableStyle = useCallback(
+    ({ pressed, hovered = false }: PressableStateCallbackType & { hovered?: boolean }) => [
+      permissionStyles.optionButton,
+      actionButtonStyle(emphasis),
+      hovered && emphasis !== "primary" ? permissionStyles.optionButtonHovered : null,
+      pressed ? permissionStyles.optionButtonPressed : null,
+    ],
+    [emphasis],
+  );
   return (
     <Pressable
       accessibilityRole="button"
       testID={testID}
-      style={isPrimary ? primaryPressableStyle : pressableStyle}
+      style={pressableStyle}
       onPress={handlePress}
       disabled={isResponding}
     >
       {isResponding && isRespondingAction ? (
-        <ThemedLoadingSpinner size="small" uniProps={colorMapping} />
+        <ThemedLoadingSpinner
+          size="small"
+          uniProps={emphasis === "primary" ? primaryForegroundColorMapping : mutedIconColorMapping}
+        />
       ) : (
-        <View style={permissionStyles.optionContent}>
-          <Icon size={14} uniProps={colorMapping} />
-          <Text style={optionTextStyle}>{action.label}</Text>
-        </View>
+        <Text style={[permissionStyles.optionText, actionTextStyle(emphasis)]}>{action.label}</Text>
       )}
     </Pressable>
   );
@@ -401,9 +410,8 @@ export function PermissionRequestCard({
       ) : null}
       <View style={compact ? permissionStyles.compactOptions : optionsContainerStyle}>
         {resolvedActions.map((action) => {
-          const isPrimary = action.variant === "primary";
+          const emphasis = permissionActionEmphasis(action);
           const isRespondingAction = respondingActionId === action.id;
-          const Icon = action.behavior === "allow" ? ThemedCheckIcon : ThemedXIcon;
           let testID: string;
           if (action.behavior === "deny") testID = "permission-request-deny";
           else if (action.id === "accept" || action.id === "implement")
@@ -411,25 +419,18 @@ export function PermissionRequestCard({
           else testID = `permission-request-action-${action.id}`;
 
           if (panel || compact) {
+            // The task board lists many requests, so its compact cards fill no button.
+            const buttonEmphasis = compact && emphasis === "primary" ? "outline" : emphasis;
             return (
               <Button
                 key={action.id}
-                variant={!compact && isPrimary ? "default" : "outline"}
+                variant={buttonEmphasis === "primary" ? "default" : buttonEmphasis}
                 size={compact && !isMobile ? "xs" : "sm"}
-                leftIcon={compact ? (action.behavior === "allow" ? Check : X) : undefined}
                 style={
-                  compact
-                    ? action.behavior === "allow"
-                      ? permissionStyles.allowButton
-                      : permissionStyles.denyButton
-                    : undefined
+                  buttonEmphasis === "primary" ? permissionStyles.optionButtonPrimary : undefined
                 }
                 textStyle={
-                  compact
-                    ? action.behavior === "allow"
-                      ? permissionStyles.allowText
-                      : permissionStyles.denyText
-                    : undefined
+                  buttonEmphasis === "primary" ? permissionStyles.optionTextPrimary : undefined
                 }
                 testID={testID}
                 loading={isResponding && isRespondingAction}
@@ -446,8 +447,6 @@ export function PermissionRequestCard({
               action={action}
               isRespondingAction={isRespondingAction}
               isResponding={blocked || !client}
-              isPrimary={isPrimary}
-              Icon={Icon}
               testID={testID}
               onPress={handleActionPress}
             />
@@ -543,10 +542,6 @@ const permissionStyles = StyleSheet.create((theme) => ({
     ...(isWeb ? { overflowWrap: "anywhere" as const } : {}),
   },
   compactTitle: { fontWeight: theme.fontWeight.semibold },
-  allowButton: { borderColor: theme.colors.statusSuccess },
-  denyButton: { borderColor: theme.colors.statusDanger },
-  allowText: { color: theme.colors.statusSuccess },
-  denyText: { color: theme.colors.statusDanger },
   panel: { gap: theme.spacing[3] },
   error: { color: theme.colors.statusDanger, fontSize: theme.fontSize.base },
   container: {
@@ -561,6 +556,7 @@ const permissionStyles = StyleSheet.create((theme) => ({
   title: {
     fontSize: theme.fontSize.base,
     lineHeight: 22,
+    fontWeight: theme.fontWeight.semibold,
     color: theme.colors.foreground,
   },
   description: {
@@ -598,26 +594,24 @@ const permissionStyles = StyleSheet.create((theme) => ({
   optionButton: {
     paddingVertical: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
-    borderRadius: theme.borderRadius.md,
+    borderRadius: theme.borderRadius.lg,
     alignItems: "center",
     borderWidth: theme.borderWidth[1],
-    backgroundColor: theme.colors.surface1,
-    borderColor: theme.colors.borderAccent,
+    backgroundColor: "transparent",
+    borderColor: "transparent",
   },
   optionButtonHovered: {
     backgroundColor: theme.colors.surface2,
   },
   optionButtonPrimary: {
-    backgroundColor: theme.colors.accent,
-    borderColor: theme.colors.accent,
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  optionButtonOutline: {
+    borderColor: theme.colors.borderAccent,
   },
   optionButtonPressed: {
     opacity: 0.9,
-  },
-  optionContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[2],
   },
   optionText: {
     fontSize: theme.fontSize.base,
@@ -625,6 +619,11 @@ const permissionStyles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
   },
   optionTextPrimary: {
-    color: theme.colors.accentForeground,
+    color: theme.colors.primaryForeground,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  optionTextOutline: {
+    color: theme.colors.foreground,
+    fontWeight: theme.fontWeight.medium,
   },
 }));

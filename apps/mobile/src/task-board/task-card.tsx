@@ -1,9 +1,9 @@
+import { projectMonogram } from "@/utils/display-initial";
 import React, { memo, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import {
-  Archive,
   ArrowUpRight,
   Brain,
   Check,
@@ -148,7 +148,7 @@ export const TaskCard = memo(function TaskCard({
         <View style={styles.line}>
           <ProjectIconView
             iconDataUri={iconDataUri}
-            initial={task.projectName.slice(0, 1).toUpperCase()}
+            initial={projectMonogram(task.projectName)}
             projectViewKey={task.projectKey}
             size={12}
             textStyle={styles.projectInitial}
@@ -194,59 +194,39 @@ export const TaskCard = memo(function TaskCard({
           />
         </View>
       ))}
-      <View style={styles.actions}>
-        {allowed.stop ? (
-          <Button
-            size="xs"
-            variant="outline"
-            leftIcon={Power}
-            style={styles.stopButton}
-            textStyle={styles.danger}
-            disabled={disabled}
-            loading={action.isPending && action.variables === "stop"}
-            testID="task-inline-stop"
-            onPress={() => action.mutate("stop")}
-          >
-            {t("taskBoard.stop")}
-          </Button>
-        ) : null}
-        {allowed.read ? (
-          <Button
-            size="xs"
-            variant="outline"
-            leftIcon={Check}
-            textStyle={styles.success}
-            disabled={disabled}
-            loading={action.isPending && action.variables === "read"}
-            testID="task-inline-mark-read"
-            onPress={() => action.mutate("read")}
-          >
-            {t("taskBoard.markRead")}
-          </Button>
-        ) : null}
-        {allowed.archive && !allowed.read ? (
-          <Button
-            size="xs"
-            variant="outline"
-            leftIcon={Archive}
-            accessibilityLabel={t("taskBoard.archive")}
-            disabled={disabled}
-            loading={action.isPending && action.variables === "archive"}
-            testID="task-inline-archive"
-            onPress={() => action.mutate("archive")}
-          />
-        ) : null}
-        <Button
-          size="xs"
-          variant="outline"
-          style={styles.openButton}
-          trailing={<ArrowUpRight size={12} color={theme.colors.foregroundMuted} />}
-          testID="task-inline-open"
-          onPress={open}
-        >
-          {t("taskBoard.open")}
-        </Button>
-      </View>
+      {allowed.stop || allowed.read ? (
+        <View style={styles.actions}>
+          {allowed.stop ? (
+            <Button
+              size="xs"
+              variant="outline"
+              leftIcon={Power}
+              style={styles.stopButton}
+              textStyle={styles.danger}
+              disabled={disabled}
+              loading={action.isPending && action.variables === "stop"}
+              testID="task-inline-stop"
+              onPress={() => action.mutate("stop")}
+            >
+              {t("taskBoard.stop")}
+            </Button>
+          ) : null}
+          {allowed.read ? (
+            <Button
+              size="xs"
+              variant="outline"
+              leftIcon={Check}
+              textStyle={styles.success}
+              disabled={disabled}
+              loading={action.isPending && action.variables === "read"}
+              testID="task-inline-mark-read"
+              onPress={() => action.mutate("read")}
+            >
+              {t("taskBoard.markRead")}
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
       {action.isError ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {toErrorMessage(action.error)}
@@ -393,7 +373,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[3],
     paddingBottom: theme.spacing[3],
   },
-  openButton: { flexGrow: 1, flexBasis: 84, minWidth: 84 },
   stopButton: { borderColor: theme.colors.statusDanger },
   danger: { color: theme.colors.statusDanger },
   success: { color: theme.colors.statusSuccess },

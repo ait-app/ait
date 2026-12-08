@@ -1,4 +1,5 @@
 import path from "node:path";
+import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import { test, expect } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import {
@@ -353,11 +354,15 @@ test.describe("Half-screen desktop layout", () => {
 
   test("yields app navigation to the settings split", async ({ page }) => {
     await gotoAppShell(page);
-    await page.getByTestId("sidebar-settings").click();
+    await clickSidebarSettings(page);
 
     await expect(page.getByTestId("settings-sidebar")).toBeVisible();
     await expect(page.getByTestId("settings-detail-pane")).toBeVisible();
-    await expect(page.getByTestId("sidebar-settings")).not.toBeVisible();
+    await expect(
+      page.locator(
+        '[data-testid="sidebar-settings"]:visible, [data-testid="sidebar-account"]:visible',
+      ),
+    ).toHaveCount(0);
   });
 
   test("keeps app navigation beside the Explorer pane", async ({ page }) => {

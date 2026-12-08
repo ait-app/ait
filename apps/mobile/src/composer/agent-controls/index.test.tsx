@@ -43,10 +43,12 @@ vi.mock("./model-sheet", () => ({
     return <div data-testid="compact-model-sheet">{props.children}</div>;
   },
 }));
+// The picker is its own component; this stand-in keeps its props and shows the footer row the
+// controls hand it, which is where the desktop thinking level lives.
 vi.mock("@/components/combined-model-selector", () => ({
-  CombinedModelSelector: (props: unknown) => {
+  CombinedModelSelector: (props: { footer?: ReactNode }) => {
     h.modelSelector = props;
-    return <div data-testid="model-selector" />;
+    return <div data-testid="model-selector">{props.footer}</div>;
   },
 }));
 vi.mock("@/components/ui/combobox", async (importOriginal) => {
@@ -383,15 +385,16 @@ describe("AgentControls for a live agent", () => {
     expect(h.updatePreferences).not.toHaveBeenCalled();
   });
 
-  it("changes the thinking level from its menu and remembers it for the model", async () => {
+  it("changes the thinking level from the model picker's last row and remembers it for the model", async () => {
     seedAgent();
-    const onDropdownClose = vi.fn();
-    mountLive({ onDropdownClose });
+    mountLive();
 
-    fireEvent.click(screen.getByTestId("agent-thinking-selector"));
-    expect(screen.getByTestId("combobox").getAttribute("data-value")).toBe("low");
+    expect(modelSelector()).toMatchObject({ triggerDetail: "Low" });
+    expect(screen.getByTestId("agent-thinking-option-low").getAttribute("aria-selected")).toBe(
+      "true",
+    );
     await act(async () => {
-      fireEvent.click(screen.getByText("High"));
+      fireEvent.click(screen.getByTestId("agent-thinking-option-high"));
     });
 
     expect(client.setAgentThinkingOption).toHaveBeenCalledWith(AGENT, "high");
@@ -403,13 +406,7 @@ describe("AgentControls for a live agent", () => {
         },
       },
     ]);
-
-    fireEvent.click(screen.getByTestId("combobox-dismiss"));
-    expect(screen.queryByTestId("combobox")).toBeNull();
-    expect(onDropdownClose).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByTestId("agent-thinking-selector"));
-    fireEvent.click(screen.getByTestId("agent-thinking-selector"));
+    // The level lives inside the picker; the toolbar keeps no separate thinking menu.
     expect(screen.queryByTestId("combobox")).toBeNull();
   });
 
@@ -814,10 +811,23 @@ describe("DraftAgentControls", () => {
   it("defaults the thinking level to the first option and reports the user's pick", () => {
     const props = draftProps();
     render(<DraftAgentControls {...props} />);
-    const trigger = screen.getByTestId("agent-thinking-selector");
-    expect(trigger.getAttribute("aria-label")).toBe("Select thinking option (Off)");
+    const row = screen.getByTestId("agent-thinking-selector");
+    expect(row.getAttribute("aria-label")).toBe("Select thinking option (Off)");
+    expect(modelSelector()).toMatchObject({ triggerDetail: "Off" });
+    expect(screen.getByTestId("agent-thinking-option-off").getAttribute("aria-selected")).toBe(
+      "true",
+    );
 
-    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId("agent-thinking-option-max"));
+
+    expect(props.onSelectThinkingOption).toHaveBeenCalledWith("max");
+  });
+
+  it("keeps a separate thinking menu when there is no model picker to put it in", () => {
+    const props = draftProps({ onSelectModel: undefined as never });
+    render(<DraftAgentControls {...props} />);
+
+    fireEvent.click(screen.getByTestId("agent-thinking-selector"));
     expect(screen.getByTestId("combobox").getAttribute("data-value")).toBe("off");
     fireEvent.click(screen.getByText("Max"));
 

@@ -1,4 +1,5 @@
 export const sharing = {
+  pageDescription: "把主机、项目或单个工作区共享给同事，或查看别人共享给你的。",
   title: "共享",
   sharedWithMeCount: "共享给我的（{{count}}）",
   incomingHostHint: "开启后，这台 Host 及其共享项目和工作区会显示在对应列表中。",

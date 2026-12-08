@@ -633,4 +633,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "Abrir como aba" },
+  headerStatus: {
+    running: "Em execução",
+    needs_input: "Aguardando você",
+    failed: "Falhou",
+  },
 };

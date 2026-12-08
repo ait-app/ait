@@ -21,7 +21,7 @@ const {
     spacing: { 1: 4, "1.5": 6, 2: 8, 3: 12, 4: 16, 6: 24 },
     iconSize: { sm: 14, md: 20 },
     fontSize: { xs: 11, sm: 13, base: 15 },
-    fontWeight: { normal: "400" },
+    fontWeight: { normal: "400", semibold: "600" },
     borderRadius: { lg: 8 },
     opacity: { 50: 0.5 },
     colors: {
@@ -30,6 +30,7 @@ const {
       surface3: "#333",
       foreground: "#fff",
       foregroundMuted: "#aaa",
+      foregroundExtraMuted: "#888",
       border: "#555",
       accent: "#0a84ff",
       statusSuccess: "#00ff00",
@@ -112,6 +113,7 @@ vi.mock("lucide-react-native", () => {
   const icon = (name: string) => () => React.createElement("span", { "data-icon": name });
   return {
     ChevronRight: icon("ChevronRight"),
+    CircleAlert: icon("CircleAlert"),
     MoreHorizontal: icon("MoreHorizontal"),
     Trash2: icon("Trash2"),
   };
@@ -129,6 +131,12 @@ vi.mock("react-i18next", () => ({
           "settings.providers.statuses.loading": "Loading",
           "settings.providers.statuses.error": "Error",
           "settings.providers.statuses.notInstalled": "Not installed",
+          "settings.providers.groups.attention": "Needs attention",
+          "settings.providers.groups.available": "Available",
+          "settings.providers.groups.notInstalled": "Not installed",
+          "settings.providers.defaultModel": "default {{name}}",
+          "settings.providers.summary.available": "{{count}} available",
+          "settings.providers.summary.attention": "{{count}} need attention",
           "settings.providers.models.one": "1 model",
           "settings.providers.models.many": "{{count}} models",
           "settings.providers.addErrorTitle": "Unable to add provider",
@@ -496,7 +504,7 @@ describe("ProvidersSection", () => {
     expect(indexOfText(codexNodes, "Disabled")).toBeGreaterThanOrEqual(0);
   });
 
-  it("composes the row as chevron, icon, label, status, model count, then switch", () => {
+  it("composes the row as icon, label, model count, switch, then chevron", () => {
     snapshotState.entries = [claudeEntry];
     configState.config = makeConfig();
 
@@ -504,19 +512,60 @@ describe("ProvidersSection", () => {
 
     const row = findRow("Claude provider details");
     const nodes = descendants(row);
-    const chevron = indexOfMatches(nodes, '[data-icon="ChevronRight"]');
     const icon = indexOfMatches(nodes, '[data-icon="provider-claude"]');
     const label = indexOfText(nodes, "Claude");
-    const status = indexOfText(nodes, "Available");
     const modelCount = indexOfText(nodes, "3 models");
     const switchEl = indexOfMatches(nodes, '[role="switch"]');
+    const chevron = indexOfMatches(nodes, '[data-icon="ChevronRight"]');
 
-    expect(chevron).toBeGreaterThanOrEqual(0);
-    expect(icon).toBeGreaterThan(chevron);
+    expect(icon).toBeGreaterThanOrEqual(0);
     expect(label).toBeGreaterThan(icon);
-    expect(status).toBeGreaterThan(label);
-    expect(modelCount).toBeGreaterThan(status);
+    expect(modelCount).toBeGreaterThan(label);
     expect(switchEl).toBeGreaterThan(modelCount);
+    expect(chevron).toBeGreaterThan(switchEl);
+  });
+
+  it("names the default model next to the model count", () => {
+    snapshotState.entries = [
+      {
+        ...claudeEntry,
+        models: [
+          { provider: "claude", id: "a", label: "Alpha" },
+          { provider: "claude", id: "b", label: "Beta", isDefault: true },
+        ],
+      },
+    ];
+    render();
+    const row = findRow("Claude provider details");
+    expect(indexOfText(descendants(row), "2 models · default Beta")).toBeGreaterThan(-1);
+  });
+
+  it("groups providers by state, keeps their order, and omits empty groups", () => {
+    const gemini = {
+      ...claudeEntry,
+      provider: "gemini",
+      label: "Gemini",
+      status: "error" as const,
+    };
+    const amp = { ...claudeEntry, provider: "amp", label: "Amp", status: "unavailable" as const };
+    snapshotState.entries = [claudeEntry, gemini, disabledCodexEntry, amp];
+    render();
+    const groupIds = ["attention", "available", "notInstalled"].map((id) =>
+      container?.querySelector(`[data-testid="host-page-providers-${id}"]`),
+    );
+    const labelsIn = (group: Element | null | undefined) =>
+      Array.from(
+        group?.querySelectorAll('[role="button"][aria-label$="provider details"]') ?? [],
+      ).map((row) => row.getAttribute("aria-label"));
+    expect(labelsIn(groupIds[0])).toEqual(["Gemini provider details"]);
+    expect(labelsIn(groupIds[1])).toEqual(["Claude provider details", "Codex provider details"]);
+    expect(labelsIn(groupIds[2])).toEqual(["Amp provider details"]);
+    expect(container?.textContent).toContain("1 need attention");
+
+    snapshotState.entries = [claudeEntry];
+    render();
+    expect(container?.querySelector('[data-testid="host-page-providers-attention"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="host-page-providers-notInstalled"]')).toBeNull();
   });
 
   it("opens the diagnostic sheet when the outer row is pressed for a disabled provider", () => {
@@ -559,18 +608,18 @@ describe("ProvidersSection", () => {
       providers: { claude: { enabled: false } },
     });
   });
-  it.each([
-    ["loading", "Loading"],
-    ["error", "Error"],
-    ["unavailable", "Not installed"],
-  ] as const)("labels an enabled provider whose status is %s as %s", (status, label) => {
-    snapshotState.entries = [{ ...claudeEntry, status, models: [] }];
+  it("labels a loading provider with a spinner and an erroring one with a red icon", () => {
+    snapshotState.entries = [{ ...claudeEntry, status: "loading", models: [] }];
     render();
-    const row = findRow("Claude provider details");
-    expect(indexOfText(descendants(row), label)).toBeGreaterThan(-1);
-    expect(row.querySelector('[data-testid="loading-spinner"]') !== null).toBe(
-      status === "loading",
-    );
+    let row = findRow("Claude provider details");
+    expect(indexOfText(descendants(row), "Loading")).toBeGreaterThan(-1);
+    expect(row.querySelector('[data-testid="loading-spinner"]')).not.toBeNull();
+
+    snapshotState.entries = [{ ...claudeEntry, status: "error", models: [] }];
+    render();
+    row = findRow("Claude provider details");
+    expect(row.querySelector('[data-icon="CircleAlert"]')).not.toBeNull();
+    expect(row.querySelector('[data-testid="loading-spinner"]')).toBeNull();
   });
 
   it("shows a failing provider's error under its name", () => {

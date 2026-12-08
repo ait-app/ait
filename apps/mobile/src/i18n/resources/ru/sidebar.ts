@@ -66,6 +66,7 @@ export const sidebar = {
     github: "Создать issue на GitHub",
     whatsNew: "Что нового",
     appName: "Ait",
+    versions: "Хосты и версии",
   },
   account: {
     fallbackName: "Аккаунт",
@@ -83,6 +84,12 @@ export const sidebar = {
       hours_other: "Осталось {{count}} часа",
       expired: "Срок действия истёк",
     },
+  },
+  tasks: {
+    needYou_one: "{{count}} задача ждёт вас",
+    needYou_few: "{{count}} задачи ждут вас",
+    needYou_many: "{{count}} задач ждут вас",
+    needYou_other: "{{count}} задачи ждут вас",
   },
   sections: {
     usage: "Использование",

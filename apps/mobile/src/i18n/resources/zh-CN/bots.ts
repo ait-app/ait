@@ -417,6 +417,7 @@ export const bots = {
     cancelled: "已取消",
   },
   directory: {
+    pageDescription: "在聊天软件里把消息交给 Agent 处理。每个 Bot 属于一个工作区，使用一个模型。",
     title: "Bot",
     empty: "还没有 Bot",
     emptyDescription: "打开一个工作区并新建 Bot 标签页即可设置。",
