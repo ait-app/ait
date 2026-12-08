@@ -526,7 +526,7 @@ export const settings = {
       },
       promptSuggestions: {
         title: "Suggest a follow-up prompt",
-        hint: "After a turn, show the next prompt you are likely to send as grey text in the empty message box of agents you started. Each suggestion is one more model request. Claude Code and Codex predict it with the chat's own model on your plan; for other providers, the model chosen in Metadata generation writes it. Claude Code makes none in plan mode or while your requests are billed to extra usage.",
+        hint: "After a turn, show the next prompt you are likely to send as grey text in the empty message box of agents you started. Claude Code and Codex predict it with the chat's own model, and each suggestion is one more model request on your plan. Other providers show none. Claude Code makes none in plan mode or while your requests are billed to extra usage.",
         accessibilityLabel: "Suggest a follow-up prompt",
         updateFailed: "Unable to update prompt suggestions",
       },

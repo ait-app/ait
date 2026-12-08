@@ -92,10 +92,9 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 原生 Goal 由 adapter 持有，通过已有运行时快照和带外命令接入共享 composer 胶囊与卡片；
 可用操作由原生能力声明，客户端不按 Provider 名称分支
 （[ADR-303](../decisions/providers/adr-303-native-goal-composer-track.md)）。
-下一条提示词的建议由声明预测能力的 adapter 上报，其余 adapter 由运行时用 metadata 生成器写出；运行时把两者保存在
-Agent 记录的运行时事实中并在下一轮开始时清除，客户端在空输入框中以占位文字展示；是否预测由运行时在会话启动时决定
-（[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)、
-[ADR-995](../decisions/providers/adr-995-generated-prompt-suggestions.md)，[Provider 规格](provider.md#后续提示词建议)）。
+Provider 预测的下一条提示词由 adapter 上报、运行时保存在 Agent 记录的运行时事实中并在下一轮开始时清除，
+客户端在空输入框中以占位文字展示；是否向原生程序索取由运行时在会话启动时决定
+（[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)，[Provider 规格](provider.md#后续提示词建议)）。
 
 | Crate                       | 职责                                            | 生产代码的内部依赖                                                                                                                                                           |
 | --------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

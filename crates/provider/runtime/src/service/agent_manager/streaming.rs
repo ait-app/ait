@@ -437,8 +437,6 @@ fn adopt_started(agent: &mut super::LiveAgent, turn: String) {
             crate::ports::usage_ledger::CallSource::Autonomous,
         );
     }
-    // The prompt predicted for the turn before is stale once this one runs.
-    agent.suggestion = None;
     agent.latest_turn = Some(turn.clone());
     agent.turn = Some(turn);
 }

@@ -107,12 +107,7 @@ impl Generation {
                 workspace_id: None,
             };
             // Match Paseo's two repair attempts; transport failures move to the next candidate.
-            // A prediction follows every eligible turn, so it costs no repairs.
-            let attempts = if matches!(
-                request.kind,
-                domain::summary::SummaryKind::ChatHistory
-                    | domain::summary::SummaryKind::PromptSuggestion
-            ) {
+            let attempts = if request.kind == domain::summary::SummaryKind::ChatHistory {
                 1
             } else {
                 3

@@ -3,8 +3,6 @@
 //! A prediction is a further model request, so a session is launched to make them only for an
 //! Agent that a person at a client started, and the Host can turn them off. The suggestion of a
 //! turn is kept among the runtime facts of the Agent record until the Agent's next turn starts.
-//! For an adapter that predicts nothing itself, Ait writes the prediction with the metadata
-//! generation model ([`super::generated_suggestions`]) under the same rules.
 
 use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use model::storage::daemon_config::DaemonConfigStore;
@@ -25,12 +23,9 @@ const MAX_CHARS: usize = 2000;
 /// Decided once per launch: a later change of the setting reaches a running session only
 /// through [`after_turn`], which then discards what the session still predicts.
 pub(super) fn launched(config: Option<&dyn DaemonConfigStore>, subject: &McpSubject<'_>) -> bool {
-    !subject.internal && !attention::automated(subject.labels) && shown(config)
-}
-
-/// Whether `config` leaves suggestions on.
-pub(super) fn shown(config: Option<&dyn DaemonConfigStore>) -> bool {
-    !attention::turned_off(config, SETTING)
+    !subject.internal
+        && !attention::automated(subject.labels)
+        && !attention::turned_off(config, SETTING)
 }
 
 /// What happens to a prompt the provider predicts for the turn of an Agent that ended last.
@@ -53,7 +48,9 @@ pub(super) fn after_turn(
     completed: Option<&PersistedAgentRuntimeRecord>,
 ) -> Predictions {
     let kept = completed.is_some_and(|record| {
-        !record.internal && !attention::background(origin, record) && shown(config)
+        !record.internal
+            && !attention::background(origin, record)
+            && !attention::turned_off(config, SETTING)
     });
     if kept {
         Predictions::Kept

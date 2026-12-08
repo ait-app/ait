@@ -2,15 +2,12 @@
 
 ## Unreleased
 
-- Follow-up prompt suggestions now appear with every provider, not only Claude Code. Codex
-  predicts the next prompt in a temporary copy of the chat on the same model, which reuses its
-  prompt cache and counts toward your Codex plan. For OpenCode, Pi, Oh My Pi, DeepSeek Harness,
-  MiniMax Code and Antigravity, Ait writes the suggestion with the model chosen in Metadata
-  generation (or that provider's fast model when none is chosen), which reads your last message
-  and the agent's final reply. Either way each suggestion is one more model request. Claude Code
-  still predicts by itself and makes none in plan mode or while your requests are billed to extra
-  usage, so a chat on a model that bills to extra usage shows no suggestions even with the setting
-  on. Turn suggestions off in Settings → host → Agents → "Suggest a follow-up prompt".
+- Codex chats now suggest a follow-up prompt, the way the Codex app does. After a turn, Codex
+  predicts the next prompt with the chat's own model, and each suggestion counts as one more
+  request on your Codex plan. Claude Code still makes none in plan mode or while your requests are
+  billed to extra usage, so a Claude Code chat on a model that bills to extra usage shows no
+  suggestions even with the setting on. Turn suggestions off in Settings → host → Agents →
+  "Suggest a follow-up prompt".
 
 - Rewind now works with four more providers: Pi, Oh My Pi, OpenCode (2.2.0 or newer) and DeepSeek
   Harness. The rewind menu on one of your messages takes the conversation back to before that

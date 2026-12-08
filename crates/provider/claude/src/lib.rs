@@ -177,11 +177,6 @@ impl AgentClient for ClaudeClient {
         true
     }
 
-    /// Claude Code reports `prompt_suggestion` messages once its initialization asks for them.
-    fn predicts_prompts(&self) -> bool {
-        true
-    }
-
     /// Pre-approvals become extra `--allowedTools` entries next to the user's own.
     fn additive_tool_preapproval(&self) -> bool {
         true

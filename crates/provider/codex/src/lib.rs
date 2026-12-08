@@ -307,11 +307,6 @@ impl AgentClient for CodexClient {
         true
     }
 
-    /// Codex predicts in an ephemeral fork of the session's thread (`prediction.rs`).
-    fn predicts_prompts(&self) -> bool {
-        true
-    }
-
     fn supports_write_confinement(&self) -> bool {
         true
     }

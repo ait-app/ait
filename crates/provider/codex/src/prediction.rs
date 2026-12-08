@@ -13,10 +13,18 @@ use std::collections::VecDeque;
 use serde_json::{Value, json};
 
 use super::CodexSession;
-use provider_core::ports::agent_session::{AgentSessionError, AgentTurnEvent, PROMPT_PREDICTION};
+use provider_core::ports::agent_session::{AgentSessionError, AgentTurnEvent};
 
-/// How the fork answers, after the guidance shared with Ait's own predictions.
-const ANSWER: &str = "Reply with only the message the user would send, without quotes or \
+/// What the fork's turn asks. Codex has no prediction prompt of its own, so the client supplies
+/// it, as the Codex app does.
+const INSTRUCTION: &str = "Predict the next message the user will send to their coding agent \
+in this conversation. Predict what the user would type, not what you think they should do. For \
+example: the task is done, so \"commit this\"; the agent offers options, so the option the user \
+would pick; the agent asks whether to continue, so \"yes\" or \"go ahead\"; after an error or a \
+misunderstanding, stay silent. Never evaluate (\"thanks\", \"looks good\"), never ask a \
+question, never speak as the agent (\"Let me...\"), and add no new ideas. Write one sentence of \
+2 to 12 words in the user's language and style. Stay silent when the next step is not obvious or \
+the topic is sensitive. Reply with only the message the user would send, without quotes or \
 explanation, and use no tools. To stay silent, reply with nothing.";
 /// Oldest Codex whose app-server is known to fork in prediction mode.
 const PREDICTION_MODE: (u64, u64, u64) = (0, 174, 0);
@@ -180,7 +188,6 @@ impl CodexSession {
             return;
         };
         self.prediction.forked(thread);
-        let instruction = format!("{PROMPT_PREDICTION} {ANSWER}");
         // The fork keeps the parent's tools, so its turn runs read-only and asks before any
         // command; `observe_prediction` declines every request it makes.
         let started = transport
@@ -188,7 +195,7 @@ impl CodexSession {
                 "turn/start",
                 json!({"threadId":thread,"approvalPolicy":"untrusted",
                     "sandboxPolicy":{"type":"readOnly"},
-                    "input":[{"type":"text","text":instruction,"text_elements":[]}]}),
+                    "input":[{"type":"text","text":INSTRUCTION,"text_elements":[]}]}),
             )
             .await;
         if started.is_err() {

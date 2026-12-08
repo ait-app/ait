@@ -14,8 +14,8 @@ paths:
 
 # ADR-327：Provider 预测的后续提示词作为宿主持有的输入建议
 
-后续修订：[ADR-995](adr-995-generated-prompt-suggestions.md) 取代第 5 条：Codex 在预测模式的临时分叉中预测，
-其余不自己预测的 Provider 由 Ait 用 metadata 生成模型写出建议；第 1 至 4 条不变。
+后续修订：[ADR-995](adr-995-codex-prompt-prediction.md) 对 Codex 修订第 5 条：Codex 在预测模式的临时分叉中预测，
+预测指令由 Ait 提供；没有原生预测的 Provider 仍不显示建议，Ait 也不用其他模型生成。
 
 修订说明（2026-12-08）：“后果”所说的是否预测只由 Ait 的主机设置决定，在 Claude Code 2.1.331 上不成立：
 规划模式、限额被拒和请求按额外用量计费时它仍不预测，现状见

@@ -1,6 +1,5 @@
 use super::*;
 use crate::testing::Fixture;
-use provider_core::ports::agent_session::PROMPT_PREDICTION;
 
 /// A session of the fake in `mode`, opened to predict prompts or not.
 async fn session(
@@ -66,7 +65,7 @@ async fn a_session_opened_to_predict_reports_what_its_fork_predicts_after_a_comp
         asked["input"][0]["text"]
             .as_str()
             .unwrap()
-            .starts_with(PROMPT_PREDICTION)
+            .starts_with("Predict the next message the user will send")
     );
     assert!(fixture.requests().iter().any(|reply| {
         reply["id"] == "fork-approval" && reply["result"] == json!({"decision":"decline"})

@@ -522,7 +522,7 @@ export const settings = {
       },
       promptSuggestions: {
         title: "建议后续提示词",
-        hint: "一轮结束后，在你启动的智能体的空输入框中，以灰色文字显示你接下来可能发送的提示词。每条建议会多一次模型请求。Claude Code 和 Codex 用对话自身的模型在套餐内预测；其他 Provider 的建议由“元数据生成”中选择的模型写出。在规划模式下或请求按额外用量计费时，Claude Code 不会预测。",
+        hint: "一轮结束后，在你启动的智能体的空输入框中，以灰色文字显示你接下来可能发送的提示词。Claude Code 和 Codex 用对话自身的模型预测，每条建议会多消耗一次套餐内的模型请求。其他 Provider 不显示建议。在规划模式下或请求按额外用量计费时，Claude Code 不会预测。",
         accessibilityLabel: "建议后续提示词",
         updateFailed: "无法更新提示词建议",
       },
