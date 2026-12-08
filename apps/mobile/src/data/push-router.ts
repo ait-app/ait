@@ -477,9 +477,15 @@ function getActiveServerDataRoute(
   if (query.getObserversCount() === 0) {
     return null;
   }
-  const route = getServerDataRoute(query);
-  if (route) {
-    return route.enabled && route.serverId === serverId ? route : null;
+  // Observers that share a key each declare their own route, but the query keeps only the meta
+  // of whichever observer set its options last. One enabled observer keeps the route active, so a
+  // hidden panel on the same key cannot switch off a visible one.
+  const routes = query.observers.flatMap((observer) => {
+    const route = readMetaServerDataRoute(observer.options.meta);
+    return route ? [route] : [];
+  });
+  if (routes.length > 0) {
+    return routes.find((route) => route.enabled && route.serverId === serverId) ?? null;
   }
   return getActiveRouteForQueryKey({
     active,
@@ -574,7 +580,10 @@ function canEventChangeDesiredSubscriptions(type: QueryCacheNotifyEvent["type"])
 }
 
 function getServerDataRoute(query: Query): ServerDataRoute | null {
-  const meta = query.meta;
+  return readMetaServerDataRoute(query.meta);
+}
+
+function readMetaServerDataRoute(meta: unknown): ServerDataRoute | null {
   if (!isRecord(meta) || !isRecord(meta.serverData)) {
     return null;
   }

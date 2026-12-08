@@ -446,6 +446,43 @@ describe("server data push router", () => {
     unmount();
   });
 
+  it("keeps a checkout diff subscribed while any observer on its key is enabled", () => {
+    const queryClient = new QueryClient();
+    const fake = createFakeClient();
+    const serverId = "server-1";
+    const cwd = "/repo";
+    const compare = { mode: "uncommitted" as const, ignoreWhitespace: false };
+    const queryKey = checkoutDiffQueryKey(serverId, cwd, "uncommitted", undefined, false);
+    const subscriptionId = `checkoutDiff:${JSON.stringify(queryKey)}`;
+    const createObserver = (enabled: boolean) =>
+      new QueryObserver(queryClient, {
+        queryKey,
+        queryFn: skipToken,
+        gcTime: Infinity,
+        staleTime: Infinity,
+        meta: checkoutDiffPushRoute({ enabled, serverId, subscriptionId, cwd, compare }),
+      });
+    const unmount = mountServerDataPushRouter({ client: fake.client, queryClient, serverId });
+    // A visible diff tab and a hidden panel on the same key: the hidden one sets its options last.
+    const visibleObserver = createObserver(true);
+    const hiddenObserver = createObserver(false);
+    const unsubscribeHidden = hiddenObserver.subscribe(() => undefined);
+    const unsubscribeVisible = visibleObserver.subscribe(() => undefined);
+
+    expect(fake.subscribeCheckoutDiffCalls).toEqual([
+      { cwd, compare, subscriptionId: fake.subscribeCheckoutDiffCalls[0]?.subscriptionId },
+    ]);
+
+    unsubscribeVisible();
+
+    expect(fake.unsubscribeCheckoutDiffCalls).toEqual([
+      fake.subscribeCheckoutDiffCalls[0]?.subscriptionId,
+    ]);
+
+    unsubscribeHidden();
+    unmount();
+  });
+
   it("does not retry failed subscriptions on unrelated cache events", async () => {
     const queryClient = new QueryClient();
     const fake = createFakeClient({ rejectCheckoutDiffSubscribe: true });
