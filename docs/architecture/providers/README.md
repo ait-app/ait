@@ -56,7 +56,7 @@
   `approvalPolicy: untrusted` 与 `sandboxPolicy: readOnly`，不覆盖推理强度。分叉线程的通知在子会话发现、权限、用量与
   Timeline 之前截下，它请求的每一次审批都直接拒绝，它的 token 用量也因此不进入 Ait 的用量记录；只有会话仍空闲、预测轮次完成且回答非空时上报，期间会话的新轮次开始或
   结束都使其作废，被放弃的分叉不中断、自行结束。只对用户代理报告 0.174.0 及以上的 Codex 分叉
-  （[ADR-NNN](../../decisions/providers/adr-NNN-generated-prompt-suggestions.md)）。
+  （[ADR-995](../../decisions/providers/adr-995-generated-prompt-suggestions.md)）。
 
 ## Oh My Pi
 

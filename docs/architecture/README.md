@@ -95,7 +95,7 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 下一条提示词的建议由声明预测能力的 adapter 上报，其余 adapter 由运行时用 metadata 生成器写出；运行时把两者保存在
 Agent 记录的运行时事实中并在下一轮开始时清除，客户端在空输入框中以占位文字展示；是否预测由运行时在会话启动时决定
 （[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)、
-[ADR-NNN](../decisions/providers/adr-NNN-generated-prompt-suggestions.md)，[Provider 规格](provider.md#后续提示词建议)）。
+[ADR-995](../decisions/providers/adr-995-generated-prompt-suggestions.md)，[Provider 规格](provider.md#后续提示词建议)）。
 
 | Crate                       | 职责                                            | 生产代码的内部依赖                                                                                                                                                           |
 | --------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

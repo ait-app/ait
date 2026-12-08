@@ -1,5 +1,5 @@
 ---
-id: ADR-NNN
+id: ADR-995
 status: accepted
 date: 2026-12-08
 amends:
@@ -12,7 +12,7 @@ paths:
   - crates/domain/src/summary.rs
 ---
 
-# ADR-NNN：Codex 在预测分叉中预测，其余 Provider 的后续提示词由 Ait 生成
+# ADR-995：Codex 在预测分叉中预测，其余 Provider 的后续提示词由 Ait 生成
 
 - 修订：[ADR-327](adr-327-provider-prompt-suggestions.md) 第 5 条（Codex 暂不接入、Ait 不自行编写提示词去生成预测）
   被取代；第 1 至 4 条的事件、保存、清除与客户端展示不变，生成的建议走同一条路径。

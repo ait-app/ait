@@ -526,7 +526,7 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   `AgentTurnEvent::PromptSuggestion` 上报（Claude Code、Codex），其余由运行时生成；两者都写入
   `runtimeInfo.extra.promptSuggestion`，下一轮开始时清除，不进入 Timeline，Provider 再次上报运行时信息时保留
   （[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)、
-  [ADR-NNN](../decisions/providers/adr-NNN-generated-prompt-suggestions.md)）。每条建议都是一次额外的模型请求。
+  [ADR-995](../decisions/providers/adr-995-generated-prompt-suggestions.md)）。每条建议都是一次额外的模型请求。
 - 只有 `AgentSessionSpec.prompt_suggestions` 为真时 adapter 才预测。运行时在会话启动时判定：交互式启动、非内部会话、
   Agent 不是由其他 Agent、定时任务运行或 Bot 启动，且 daemon 配置 `promptSuggestions`（缺省开启）未关闭。
 - 不展示的预测直接丢弃，不使会话失败：被后续轮次取代、由定时任务发起的轮次、失败或取消的轮次、
