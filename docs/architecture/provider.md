@@ -164,7 +164,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   收集器，daemon 启动诊断收集器时调用；`catalog_presentation` 给出 Catalog 条目的 `label`、`description` 与
   `defaultModeId` 来源（DeepSeek Harness 取发现的默认模式，Antigravity 固定 `default`，OMP 固定 `full`，MiniMax Code 不设）；
   `continues_interrupted_turns`（Codex）决定重启后是否排入继续指令；`live_subagents_are_complete`（OpenCode）
-  允许活动会话已报告子会话时跳过原生子会话发现；`imported_session_mode`（Claude 为 `default`，默认 `read-only`）
+  允许活动会话已报告子会话时跳过原生子会话发现；`imported_session_mode`（Claude 与 Antigravity 为 `default`，默认 `read-only`）
   是导入会话缺少模式时记录的模式。`provider-builtin` 的 `runtime_provider_ids` 测试从注册的 adapter 取得 id，
   扫描 `crates/provider/runtime/src` 的非测试源码，引用内置 id 即失败，没有例外。`runtime_decisions` 测试断言各 adapter 的声明等于迁移前运行时写死的值
   （[ADR-299](../decisions/providers/adr-299-runtime-reads-adapter-capabilities.md)）。
@@ -199,6 +199,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   静态读取不恢复实时状态或子项控制权。子工具历史以原生 trajectory 为唯一来源，ACP 的同一子工具
   转发不重复提交到不可变 Timeline；子审批仍保留实际请求者并通过主 writer 答复。
   无标记旧 handle 与 `metadata.transport = "acp"` handle 均直接经 ACP 恢复原 conversation，不重放历史。
+  原生会话列举与导入通过官方 ACP 的 `session/list`（按 canonical `cwd` 过滤并排除摘要会话）与 `session/load`
+  只读回放完成，旧版 CLI 缺失对应能力时按握手结果自动降级；`supports_history_replay` 保持 `false`。
   配置变更在轮次边界恢复并整体确认最终模型、思考等级及模式后生效，后续选项不得重置已确认值；
   ACP 每轮用量只提交一个账本 segment，累计展示保存于可选 `metadata.acpUsage`，与上下文占用独立；
   结构化摘要（headless `--json-schema`）、账号额度（`--print /usage`）与未接入能力保持原边界

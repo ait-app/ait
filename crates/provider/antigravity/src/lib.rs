@@ -12,6 +12,7 @@ mod summary;
 mod transport;
 
 use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig};
@@ -21,6 +22,7 @@ use provider_core::ports::agent_session::{
     AgentClient, AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
 };
 use provider_core::ports::environment::AgentEnvironment;
+use provider_core::ports::native_history::{ListOptions, SessionDescriptor, SessionHistory};
 use provider_core::protocol::provider::Details;
 
 /// Stable provider identity, independent of the executable's `agy` name.
@@ -35,6 +37,7 @@ pub struct AntigravityClient {
     images: provider_native::images::ImageStore,
     /// Shared by clones, so session and host quota reads skip a login check already made.
     verified_login: quota::VerifiedLogin,
+    capabilities: Arc<RwLock<Option<acp::history::Capabilities>>>,
 }
 
 impl AntigravityClient {
@@ -49,7 +52,18 @@ impl AntigravityClient {
             environment: AgentEnvironment::default(),
             images: provider_native::images::ImageStore::default(),
             verified_login: quota::VerifiedLogin::default(),
+            capabilities: Arc::new(RwLock::new(None)),
         }
+    }
+
+    pub(crate) fn record_capabilities(&self, capabilities: acp::history::Capabilities) {
+        if let Ok(mut cached) = self.capabilities.write() {
+            *cached = Some(capabilities);
+        }
+    }
+
+    fn cached_capabilities(&self) -> Option<acp::history::Capabilities> {
+        self.capabilities.read().ok().and_then(|cached| *cached)
     }
 
     /// Keep submitted images in the host's private artifact directory for native reads and history.
@@ -136,6 +150,15 @@ impl AgentClient for AntigravityClient {
         summary::generate(self, spec, prompt, schema).await
     }
 
+    fn supports_session_import(&self) -> bool {
+        self.cached_capabilities()
+            .is_none_or(|caps| caps.list && caps.load)
+    }
+
+    fn imported_session_mode(&self) -> &'static str {
+        "default"
+    }
+
     fn supports_history_replay(&self) -> bool {
         false
     }
@@ -145,10 +168,11 @@ impl AgentClient for AntigravityClient {
     }
 
     fn settings(&self, _config: &StoredAgentConfig) -> Value {
+        let listing = self.cached_capabilities().is_none_or(|caps| caps.list);
         json!({"availableModes":config::modes(),"features":[],"capabilities":{
             "supportsStreaming":true,"supportsReasoningStream":false,
             "supportsMcpServers":false,"supportsDynamicModes":false,
-            "supportsSessionListing":false,"supportsRewindConversation":false,
+            "supportsSessionListing":listing,"supportsRewindConversation":false,
             "supportsRewindFiles":false,"supportsRewindBoth":false}})
     }
 
@@ -225,6 +249,21 @@ impl AgentClient for AntigravityClient {
             .await?
             .select(&spec.config)
             .map(drop)
+    }
+
+    async fn list_sessions(
+        &self,
+        options: &ListOptions,
+    ) -> Result<Vec<SessionDescriptor>, AgentSessionError> {
+        acp::history::list(self, options).await
+    }
+
+    async fn inspect_session(
+        &self,
+        handle: &AgentPersistenceHandle,
+        cwd: &str,
+    ) -> Result<SessionHistory, AgentSessionError> {
+        acp::history::inspect(self, handle, cwd).await
     }
 
     async fn create_session(
