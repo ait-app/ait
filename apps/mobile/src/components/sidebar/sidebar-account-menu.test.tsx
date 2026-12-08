@@ -115,7 +115,6 @@ function renderMenu(handlers?: {
   onImportSession?: () => void;
   onOpenVersions?: () => void;
   showStatus?: boolean;
-  onSignIn?: () => void;
 }) {
   return render(
     <SidebarAccountMenu
@@ -123,7 +122,6 @@ function renderMenu(handlers?: {
       onImportSession={handlers?.onImportSession ?? vi.fn()}
       onOpenVersions={handlers?.onOpenVersions}
       showStatus={handlers?.showStatus}
-      onSignIn={handlers?.onSignIn}
     />,
   );
 }
@@ -370,91 +368,16 @@ describe("SidebarAccountMenu with status", () => {
   });
 });
 
-describe("SidebarAccountMenu signed out", () => {
-  beforeEach(() => {
-    mocks.account = { status: "logged_out", center: "", name: "", accountExpiresAt: undefined };
-  });
-
-  it("labels the row Sign in with no host name under it", () => {
-    mocks.monitorHost = { label: "workstation" };
-    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
-
-    expect(view.getByTestId("sidebar-account-name").textContent).toBe("Sign in");
-    expect(view.queryByTestId("sidebar-account-status")).toBeNull();
-    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe("Sign in");
-  });
-
-  it("ignores a stale expiry left in the account snapshot", () => {
-    mocks.account.accountExpiresAt = isoIn(-HOUR);
-    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
-
-    expect(view.queryByTestId("sidebar-account-expiry")).toBeNull();
-    expect(view.queryByTestId("sidebar-account-menu-expiry")).toBeNull();
-  });
-
-  it("signs in when the row is pressed and does not open the menu", () => {
-    const onSignIn = vi.fn();
-    mocks.menuOpen = false;
-    const view = renderMenu({ showStatus: true, onSignIn });
-
-    fireEvent.click(view.getByTestId("sidebar-account"));
-
-    expect(onSignIn).toHaveBeenCalledOnce();
-    expect(view.queryByTestId("sidebar-account-menu")).toBeNull();
-    expect(view.queryByTestId("sidebar-account-settings")).toBeNull();
-  });
-
-  it("offers the menu from the more button, status block first, without Sign in or Sign out", () => {
-    mocks.hasUsage = true;
-    mocks.monitorHost = { label: "workstation" };
-    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
-
-    expect(view.getByTestId("sidebar-account-more").getAttribute("aria-label")).toBe(
-      "More actions",
-    );
-    const status = view.getByTestId("sidebar-usage");
-    const settings = view.getByTestId("sidebar-account-settings");
-    expect(
-      status.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(view.getByTestId("sidebar-host-monitor")).toBeTruthy();
-    expect(view.getByTestId("sidebar-account-import-session")).toBeTruthy();
-    expect(view.getByTestId("sidebar-help-items")).toBeTruthy();
-    expect(view.queryByTestId("sidebar-account-sign-in")).toBeNull();
-    expect(view.queryByTestId("sidebar-account-sign-out")).toBeNull();
-  });
-
+describe("SidebarAccountMenu actions", () => {
   it("keeps Settings and Import session working in the menu", () => {
     const onOpenSettings = vi.fn();
     const onImportSession = vi.fn();
-    const view = renderMenu({
-      showStatus: true,
-      onSignIn: vi.fn(),
-      onOpenSettings,
-      onImportSession,
-    });
+    const view = renderMenu({ showStatus: true, onOpenSettings, onImportSession });
 
     fireEvent.click(view.getByTestId("sidebar-account-settings"));
     fireEvent.click(view.getByTestId("sidebar-account-import-session"));
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(onImportSession).toHaveBeenCalledOnce();
-  });
-
-  it("reads usage while the menu is closed", () => {
-    mocks.hasUsage = true;
-    mocks.menuOpen = false;
-    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
-
-    expect(mocks.usageReads).toBeGreaterThan(0);
-    expect(view.queryByTestId("sidebar-usage")).toBeNull();
-  });
-
-  it("has no more button when signed in", () => {
-    mocks.account.status = "online";
-    const view = renderMenu({ showStatus: true });
-
-    expect(view.queryByTestId("sidebar-account-more")).toBeNull();
-    expect(view.queryByTestId("sidebar-account-sign-in")).toBeNull();
   });
 });
 

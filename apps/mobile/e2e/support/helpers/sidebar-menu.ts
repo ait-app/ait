@@ -1,40 +1,34 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
- * The sidebar footer differs by layout. Compact (phone) shows icon buttons for Import session,
- * Help and Settings. Desktop folds them into the account menu: signed out, its "more" button
- * opens it; signed in, the account row itself does. These helpers pick the path by whichever
- * control is on screen, so a spec states its intent and not the layout.
+ * The sidebar footer differs by account state. Signed out (desktop or compact) it shows icon
+ * buttons for Import session, Help and Settings. Signed in, the account row replaces them and
+ * its menu holds them. These helpers pick the path by whichever control is on screen, so a spec
+ * states its intent and not the layout.
  */
 
 const visible = (page: Page, testId: string): Locator =>
   page.locator(`[data-testid="${testId}"]:visible`).first();
 
-type FooterKind = "compact" | "desktop-signed-out" | "desktop-signed-in";
+type FooterKind = "icons" | "account";
 
 async function footerKind(page: Page, timeout?: number): Promise<FooterKind> {
-  const compactSettings = visible(page, "sidebar-settings");
-  const more = visible(page, "sidebar-account-more");
+  const settings = visible(page, "sidebar-settings");
   const account = visible(page, "sidebar-account");
-  await compactSettings.or(more).or(account).first().waitFor({ state: "visible", timeout });
-  if (await compactSettings.isVisible()) return "compact";
-  if (await more.isVisible()) return "desktop-signed-out";
-  return "desktop-signed-in";
+  await settings.or(account).first().waitFor({ state: "visible", timeout });
+  return (await settings.isVisible()) ? "icons" : "account";
 }
 
-/** Opens the sidebar's account menu (desktop) or help menu (compact) and returns the open menu. */
+/** Opens the sidebar's help menu (icon row) or account menu (signed in) and returns the open menu. */
 export async function openSidebarMenu(page: Page): Promise<Locator> {
   const kind = await footerKind(page);
-  if (kind === "compact") {
+  if (kind === "icons") {
     await visible(page, "sidebar-help").click();
     const menu = page.getByTestId("sidebar-help-menu");
     await expect(menu).toBeVisible();
     return menu;
   }
-  await visible(
-    page,
-    kind === "desktop-signed-out" ? "sidebar-account-more" : "sidebar-account",
-  ).click();
+  await visible(page, "sidebar-account").click();
   const menu = page.getByTestId("sidebar-account-menu");
   await expect(menu).toBeVisible();
   return menu;
@@ -48,7 +42,7 @@ export async function clickSidebarHelpItem(page: Page, testId: string): Promise<
 
 /** Clicks the sidebar's Settings control, wherever this layout keeps it. */
 export async function clickSidebarSettings(page: Page): Promise<void> {
-  if ((await footerKind(page)) === "compact") {
+  if ((await footerKind(page)) === "icons") {
     await visible(page, "sidebar-settings").click();
     return;
   }
@@ -58,7 +52,7 @@ export async function clickSidebarSettings(page: Page): Promise<void> {
 
 /** Clicks the sidebar's Import session control, wherever this layout keeps it. */
 export async function clickSidebarImportSession(page: Page): Promise<void> {
-  if ((await footerKind(page)) === "compact") {
+  if ((await footerKind(page)) === "icons") {
     await visible(page, "sidebar-import-session").click();
     return;
   }

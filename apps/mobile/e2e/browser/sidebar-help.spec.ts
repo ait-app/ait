@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import { openSettingsSection } from "../support/helpers/settings";
-import { openSidebarMenu } from "../support/helpers/sidebar-menu";
 import { openWhatsNew, release, serveChangelog } from "../support/helpers/changelog";
 
 const GITHUB_ISSUE_DESTINATION =
@@ -10,6 +9,11 @@ const CHANGELOG_DESTINATION = /^https:\/\/github\.com\/ait-app\/ait\/releases(?:
 // The name and the version are separate cells of a key/value row, so they meet with no space
 // between them in the row's text content.
 const APP_VERSION = /^Ait\s*v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+async function openHelpMenu(page: Page): Promise<void> {
+  await page.getByTestId("sidebar-help").click();
+  await expect(page.getByTestId("sidebar-help-menu")).toBeVisible();
+}
 
 async function expectDiagnosticReport(page: Page): Promise<void> {
   const sheet = page.getByTestId("app-diagnostic-sheet");
@@ -38,37 +42,30 @@ async function expectExternalPage(
 
 test("opens troubleshooting dialogs", async ({ page }) => {
   await gotoAppShell(page);
+  await expect(page.getByTestId("sidebar-help")).toBeVisible();
 
   await test.step("opens diagnostics and keyboard shortcuts", async () => {
-    await openSidebarMenu(page);
+    await openHelpMenu(page);
+    await expect(page.getByTestId("sidebar-help-sign-in")).toBeVisible();
     await expect(page.getByText("Help", { exact: true })).toBeVisible();
     await expect(page.getByText("Report an issue", { exact: true })).toBeVisible();
     await expect(page.getByText("What's new", { exact: true })).toBeVisible();
-    // The desktop menu offers the versions as one entry that opens Settings > About.
-    await expect(page.getByTestId("sidebar-help-versions")).toBeVisible();
-    await expect(page.getByTestId("sidebar-help-version")).toHaveCount(0);
+    await expect(page.getByTestId("sidebar-help-version")).toHaveText(APP_VERSION);
 
     await page.getByTestId("sidebar-help-diagnostics").click();
     await expectDiagnosticReport(page);
     await closeSheet(page, "app-diagnostic-sheet");
 
-    await openSidebarMenu(page);
+    await openHelpMenu(page);
     await page.getByTestId("sidebar-help-shortcuts").click();
     await expect(page.getByTestId("keyboard-shortcuts-dialog")).toBeVisible();
     await closeSheet(page, "keyboard-shortcuts-dialog");
   });
 });
 
-test("opens the app and host versions in Settings", async ({ page }) => {
-  await gotoAppShell(page);
-  await openSidebarMenu(page);
-  await page.getByTestId("sidebar-help-versions").click();
-  await expect(page).toHaveURL(/\/settings\/about$/);
-});
-
 test("opens GitHub support without Discord", async ({ page }) => {
   await gotoAppShell(page);
-  await openSidebarMenu(page);
+  await openHelpMenu(page);
   await expect(page.getByText("Report an issue", { exact: true })).toBeVisible();
   await expect(page.getByTestId("sidebar-help-discord")).toHaveCount(0);
   await expectExternalPage(page, "sidebar-help-github", GITHUB_ISSUE_DESTINATION);
@@ -124,7 +121,7 @@ test("searches keyboard shortcuts from the sidebar help menu", async ({ page }) 
     Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
   });
   await gotoAppShell(page);
-  await openSidebarMenu(page);
+  await openHelpMenu(page);
   await page.getByTestId("sidebar-help-shortcuts").click();
 
   const dialog = page.getByTestId("keyboard-shortcuts-dialog");
@@ -161,9 +158,8 @@ test.describe("compact sidebar help", () => {
     await gotoAppShell(page);
     await page.getByRole("button", { name: "Open menu", exact: true }).click();
 
-    await openSidebarMenu(page);
+    await openHelpMenu(page);
     await expect(page.getByTestId("sidebar-help-shortcuts")).toHaveCount(0);
-    await expect(page.getByTestId("sidebar-help-version")).toHaveText(APP_VERSION);
     await page.getByTestId("sidebar-help-diagnostics").click();
     await expectDiagnosticReport(page);
   });

@@ -62,8 +62,8 @@ afterEach(() => {
   useAppDiagnosticStore.getState().close();
 });
 
-async function openMenu() {
-  render(<SidebarHelpMenu />);
+async function openMenu(onSignIn?: () => void) {
+  render(<SidebarHelpMenu onSignIn={onSignIn} />);
   fireEvent.click(screen.getByTestId("sidebar-help"));
   return screen.findByTestId("sidebar-help-menu");
 }
@@ -75,6 +75,21 @@ describe("sidebar help menu", () => {
     expect(screen.queryByTestId("sidebar-help-menu")).toBeNull();
     fireEvent.click(screen.getByTestId("sidebar-help"));
     expect(await screen.findByTestId("sidebar-help-menu")).toBeTruthy();
+  });
+
+  it("offers sign in first, then a separator, when given a sign-in action", async () => {
+    const onSignIn = vi.fn();
+    const menu = await openMenu(onSignIn);
+    const items = menu.querySelectorAll("[data-testid^='sidebar-help-']");
+    expect(items[0]?.getAttribute("data-testid")).toBe("sidebar-help-sign-in");
+    expect(screen.getByText("Sign in")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("sidebar-help-sign-in"));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no sign-in item without a sign-in action", async () => {
+    await openMenu();
+    expect(screen.queryByTestId("sidebar-help-sign-in")).toBeNull();
   });
 
   it("opens the keyboard shortcuts dialog", async () => {

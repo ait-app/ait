@@ -1,7 +1,7 @@
 import { groupHosts } from "@/hosts/host-groups";
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
-import { Activity, CircleHelp, Gift, Info, Keyboard } from "lucide-react-native";
+import { Activity, CircleHelp, Gift, Info, Keyboard, LogIn } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { GitHubIcon } from "@/components/icons/github-icon";
@@ -33,11 +33,13 @@ const ThemedActivity = withUnistyles(Activity);
 const ThemedCircleHelp = withUnistyles(CircleHelp);
 const ThemedGift = withUnistyles(Gift);
 const ThemedInfo = withUnistyles(Info);
+const ThemedLogIn = withUnistyles(LogIn);
 const ThemedKeyboard = withUnistyles(Keyboard);
 const ThemedGitHubIcon = withUnistyles(GitHubIcon);
 const diagnosticLeadingIcon = (
   <ThemedActivity size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />
 );
+const signInLeadingIcon = <ThemedLogIn size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />;
 const shortcutsLeadingIcon = (
   <ThemedKeyboard size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />
 );
@@ -155,7 +157,7 @@ export function SidebarHelpMenuItems({ onOpenVersions }: { onOpenVersions?: () =
   );
 }
 
-export function SidebarHelpMenu() {
+export function SidebarHelpMenu({ onSignIn }: { onSignIn?: () => void } = {}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
@@ -184,6 +186,18 @@ export function SidebarHelpMenu() {
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent side="top" align="end" offset={8} width={280} testID="sidebar-help-menu">
+        {onSignIn ? (
+          <>
+            <DropdownMenuItem
+              testID="sidebar-help-sign-in"
+              leading={signInLeadingIcon}
+              onSelect={onSignIn}
+            >
+              {t("onlineService.signIn")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <SidebarHelpMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>

@@ -1,13 +1,6 @@
 import { useCallback, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import {
-  ChevronsUpDown,
-  CircleUserRound,
-  Ellipsis,
-  Import,
-  LogOut,
-  Settings,
-} from "lucide-react-native";
+import { Text, View } from "react-native";
+import { ChevronsUpDown, CircleUserRound, Import, LogOut, Settings } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -31,7 +24,6 @@ import { SidebarMenuStatus } from "./sidebar-menu-status";
 const ThemedChevronsUpDown = withUnistyles(ChevronsUpDown);
 const ThemedCircleUserRound = withUnistyles(CircleUserRound);
 const ThemedImport = withUnistyles(Import);
-const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedLogOut = withUnistyles(LogOut);
 const ThemedSettings = withUnistyles(Settings);
 const settingsLeadingIcon = <ThemedSettings size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />;
@@ -50,12 +42,6 @@ export function useIsAccountSignedIn(): boolean {
  *
  * With `showStatus` (the desktop sidebar) the usage meters and host monitor that used to stack
  * above the footer open at the top of the menu instead.
- *
- * With `onSignIn` the row is the signed-out one (desktop only, so it implies `showStatus`) and an
- * action, not a menu trigger: "Sign in" takes the name's place, there is no second line, and
- * pressing it calls `onSignIn`. The menu moves to a separate "more" icon button beside the row,
- * holding the status block, Settings, Import session and the help items; there is no Sign in or
- * Sign out item in it.
  */
 export function SidebarAccountMenu({
   showStatus = false,
@@ -69,8 +55,6 @@ interface AccountMenuProps {
   onImportSession: () => void;
   /** Opens the page listing every host's version; without it the menu lists them inline. */
   onOpenVersions?: () => void;
-  /** Present only while signed out: what pressing the row does. */
-  onSignIn?: () => void;
 }
 
 // Its own component so the usage and host queries run only where the status is shown. It stays
@@ -85,7 +69,6 @@ function AccountMenu({
   onOpenSettings,
   onImportSession,
   onOpenVersions,
-  onSignIn,
   hasUsage = false,
   showStatus = false,
 }: AccountMenuProps & {
@@ -99,12 +82,8 @@ function AccountMenu({
   const [open, setOpen] = useState(false);
   const signOut = useSignOut();
 
-  const signedOut = onSignIn !== undefined;
-
-  const name = signedOut
-    ? t("onlineService.signIn")
-    : accountName || t("sidebar.account.fallbackName");
-  const expiryLabel = useExpiryLabel(signedOut ? { kind: "unknown" } : expiry);
+  const name = accountName || t("sidebar.account.fallbackName");
+  const expiryLabel = useExpiryLabel(expiry);
   const rowLabel = expiryLabel ? `${name}, ${expiryLabel}` : name;
   const rowContent = (
     <>
@@ -125,10 +104,7 @@ function AccountMenu({
   const content = (
     <DropdownMenuContent
       side="top"
-      // The signed-out menu hangs off the small "more" button to the right of the row. Aligned to
-      // the button's start it would spill out of the sidebar over the chat, so it aligns to the
-      // button's end and the menu engine keeps it inside the window's left edge.
-      align={signedOut ? "end" : "start"}
+      align="start"
       offset={8}
       width={280}
       testID="sidebar-account-menu"
@@ -151,53 +127,16 @@ function AccountMenu({
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <SidebarHelpMenuItems onOpenVersions={onOpenVersions} />
-      {signedOut ? null : (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            testID="sidebar-account-sign-out"
-            leading={signOutLeadingIcon}
-            onSelect={signOut}
-          >
-            {t("onlineService.signOut")}
-          </DropdownMenuItem>
-        </>
-      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        testID="sidebar-account-sign-out"
+        leading={signOutLeadingIcon}
+        onSelect={signOut}
+      >
+        {t("onlineService.signOut")}
+      </DropdownMenuItem>
     </DropdownMenuContent>
   );
-
-  if (signedOut) {
-    return (
-      <>
-        <Pressable
-          style={({ hovered, pressed }) => [
-            styles.trigger,
-            (hovered || pressed) && styles.triggerActive,
-          ]}
-          testID="sidebar-account"
-          accessibilityRole="button"
-          accessibilityLabel={rowLabel}
-          onPress={onSignIn}
-        >
-          {rowContent}
-        </Pressable>
-        <DropdownMenu open={open} onOpenChange={setOpen}>
-          <DropdownMenuTrigger
-            style={({ hovered, pressed }) => [
-              styles.moreButton,
-              (hovered || pressed || open) && styles.triggerActive,
-            ]}
-            testID="sidebar-account-more"
-            accessibilityRole="button"
-            accessibilityLabel={t("workspace.git.actions.moreActions")}
-          >
-            <ThemedEllipsis size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />
-          </DropdownMenuTrigger>
-          {content}
-        </DropdownMenu>
-      </>
-    );
-  }
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -276,13 +215,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[2],
     borderRadius: theme.borderRadius.lg,
     userSelect: "none",
-  },
-  moreButton: {
-    width: 28,
-    height: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.borderRadius.md,
   },
   triggerActive: {
     backgroundColor: theme.colors.surfaceSidebarHover,
