@@ -48,6 +48,15 @@
   [ADR-192](../../decisions/providers/adr-192-codex-incremental-history-projection.md) 修订）。
   交互恢复前先用独立只读连接发现可信子会话；目录读取或校验失败只记录告警，不拒绝主会话恢复。
   查询在原生 writer 恢复之前完成，避免 Goal 已自动续跑后被辅助查询失败中断；只读历史访问不查询子目录。
+- 后续提示词由 Codex 通过 app-server 原生 `thread/sample` 异步采样给出（`prediction.rs`）。会话以
+  `prompt_suggestions` 打开、主线程轮次 `completed` 且没有待回答的权限、问题或计划时，adapter 在下一次
+  `service_realtime` 经非阻塞后台请求发 `thread/sample`（带 `expectedTurnId`、客户端预测指令、
+  `effort: "low"`、`threadSource: "composer_predictions"`、`turnTrigger: "composer_predictions"` 与
+  `responsesapiClientMetadata.generation_trigger = "composer_prediction"`），复用原线程的模型与提示缓存、
+  不创建新线程也不执行工具。采样结果在会话仍空闲、未超过 45 秒边界且文本非空、非 `NO_PREDICTION` 时上报；
+  新轮次开始或超时发 `thread/sample/cancel` 并丢弃迟到回复。若当前进程以 `-32601` 或 unknown-variant
+  `-32600` 拒绝 `thread/sample`，则在该进程内停用采样直到重建传输层
+  （[ADR-995](../../decisions/providers/adr-995-codex-prompt-prediction.md)）。
 
 ## Oh My Pi
 

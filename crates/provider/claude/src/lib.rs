@@ -203,6 +203,10 @@ impl AgentClient for ClaudeClient {
         true
     }
 
+    fn supports_prompt_suggestions(&self) -> bool {
+        true
+    }
+
     async fn create_session_with_environment(
         &self,
         spec: &AgentSessionSpec,

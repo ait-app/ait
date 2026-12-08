@@ -15,11 +15,26 @@ import {
 const SERVER = "prompt-suggestion";
 const AGENT = "agent-1";
 
-const h = vi.hoisted(() => ({ config: undefined as { promptSuggestions?: boolean } | undefined }));
-vi.mock("@/hooks/use-daemon-config", () => ({ useDaemonConfig: () => ({ config: h.config }) }));
+const h = vi.hoisted(() => ({
+  config: undefined as
+    | {
+        promptSuggestions?: boolean;
+        providers?: Record<string, { promptSuggestions?: boolean }>;
+      }
+    | undefined,
+}));
+vi.mock("@/hooks/use-daemon-config", () => ({
+  useDaemonConfig: () => ({ config: h.config }),
+}));
 
 function seed(overrides: Partial<Agent>): void {
-  const agent = { id: AGENT, serverId: SERVER, provider: "claude", status: "idle", ...overrides };
+  const agent = {
+    id: AGENT,
+    serverId: SERVER,
+    provider: "claude",
+    status: "idle",
+    ...overrides,
+  };
   act(() => {
     useSessionStore.getState().setAgents(SERVER, new Map([[AGENT, agent as unknown as Agent]]));
   });
@@ -27,7 +42,11 @@ function seed(overrides: Partial<Agent>): void {
 
 function suggested(text: unknown): Partial<Agent> {
   return {
-    runtimeInfo: { provider: "claude", sessionId: "native-1", extra: { promptSuggestion: text } },
+    runtimeInfo: {
+      provider: "claude",
+      sessionId: "native-1",
+      extra: { promptSuggestion: text },
+    },
   };
 }
 
@@ -97,7 +116,12 @@ describe("usePromptSuggestion", () => {
   });
 
   it("restores the suggestion from an individually fetched agent", () => {
-    const agent = { id: AGENT, serverId: SERVER, provider: "claude", ...suggested("commit it") };
+    const agent = {
+      id: AGENT,
+      serverId: SERVER,
+      provider: "claude",
+      ...suggested("commit it"),
+    };
     act(() => {
       useSessionStore
         .getState()
@@ -110,7 +134,12 @@ describe("usePromptSuggestion", () => {
   it("hides the suggestion while a turn runs, for a composer that shows none, and for junk", () => {
     seed({
       ...suggested("run the tests"),
-      turn: { phase: "open", turnId: "turn-1", startedAt: null, cancellationRequestId: null },
+      turn: {
+        phase: "open",
+        turnId: "turn-1",
+        startedAt: null,
+        cancellationRequestId: null,
+      },
     } as Partial<Agent>);
     expect(renderHook(() => usePromptSuggestion(SERVER, AGENT, true)).result.current).toBeNull();
 
@@ -150,6 +179,21 @@ describe("usePromptSuggestion", () => {
 
     // A host that predates the setting does not report it and shows what it kept.
     h.config = {};
+    rerender();
+    expect(result.current).toBe("run the tests");
+
+    // Turning off a single provider hides suggestions only for agents on that provider.
+    h.config = {
+      promptSuggestions: true,
+      providers: { claude: { promptSuggestions: false } },
+    };
+    rerender();
+    expect(result.current).toBeNull();
+
+    h.config = {
+      promptSuggestions: true,
+      providers: { codex: { promptSuggestions: false } },
+    };
     rerender();
     expect(result.current).toBe("run the tests");
   });

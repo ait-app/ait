@@ -19,8 +19,23 @@ const host = vi.hoisted(() => ({
   isRefreshing: false,
   refresh: vi.fn(async (_providers?: string[]) => undefined),
   additionalModels: undefined as Array<{ id: string; label: string }> | undefined,
+  daemonConfig: undefined as
+    | {
+        promptSuggestions?: boolean;
+        providers?: Record<
+          string,
+          {
+            enabled?: boolean;
+            additionalModels?: Array<{ id: string; label: string }>;
+            promptSuggestions?: boolean;
+          }
+        >;
+      }
+    | undefined,
   patchConfig: vi.fn(async (_patch: unknown) => undefined),
-  client: null as { getProviderDiagnostic: (provider: string) => Promise<unknown> } | null,
+  client: null as {
+    getProviderDiagnostic: (provider: string) => Promise<unknown>;
+  } | null,
   refreshPresets: vi.fn(async (_client: unknown, _input: unknown, pending: Promise<unknown>) => {
     await pending;
   }),
@@ -37,9 +52,15 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
 vi.mock("@/contexts/toast-context", () => ({ useToast: () => host.toast }));
 vi.mock("@/hooks/use-daemon-config", () => ({
   useDaemonConfig: () => ({
-    config: host.additionalModels
-      ? { providers: { codex: { additionalModels: host.additionalModels } } }
-      : undefined,
+    config:
+      host.daemonConfig ??
+      (host.additionalModels
+        ? {
+            providers: {
+              codex: { additionalModels: host.additionalModels },
+            },
+          }
+        : undefined),
     patchConfig: host.patchConfig,
   }),
 }));
@@ -50,14 +71,22 @@ vi.mock("@/hooks/use-providers-snapshot", () => ({
     isRefreshing: host.isRefreshing,
   }),
 }));
-vi.mock("@/data/provider-presets", () => ({ refreshProviderPresetSettings: host.refreshPresets }));
-vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeClient: () => host.client }));
+vi.mock("@/data/provider-presets", () => ({
+  refreshProviderPresetSettings: host.refreshPresets,
+}));
+vi.mock("@/runtime/host-runtime", () => ({
+  useHostRuntimeClient: () => host.client,
+}));
 vi.mock("@/stores/session-store", () => ({
   useSessionStore: (selector: (state: unknown) => unknown) =>
     selector({
       sessions: {
         "server-1": {
-          serverInfo: { features: { providerConfiguration: host.providerConfiguration } },
+          serverInfo: {
+            features: {
+              providerConfiguration: host.providerConfiguration,
+            },
+          },
         },
       },
     }),
@@ -96,7 +125,11 @@ vi.mock("@/components/ui/button", () => ({
 interface SheetHeaderDouble {
   title: string;
   actions?: ReactNode;
-  search?: { onChange: (value: string) => void; placeholder?: string; testID?: string };
+  search?: {
+    onChange: (value: string) => void;
+    placeholder?: string;
+    testID?: string;
+  };
 }
 
 vi.mock("@/components/adaptive-modal-sheet", () => ({
@@ -159,7 +192,12 @@ function entry(overrides: Partial<ProviderSnapshotEntry> = {}): ProviderSnapshot
     enabled: true,
     label: "Codex",
     models: [
-      { provider: "codex", id: "gpt-5", label: "GPT-5", description: "Flagship" },
+      {
+        provider: "codex",
+        id: "gpt-5",
+        label: "GPT-5",
+        description: "Flagship",
+      },
       { provider: "codex", id: "gpt-5-mini", label: "GPT-5 mini" },
     ],
     ...overrides,
@@ -211,6 +249,7 @@ beforeEach(async () => {
   host.entries = [entry()];
   host.isRefreshing = false;
   host.additionalModels = undefined;
+  host.daemonConfig = undefined;
   host.client = null;
   host.presetModels = [];
   host.refresh.mockImplementation(async () => undefined);
@@ -271,7 +310,9 @@ describe("ProviderDiagnosticSheet model list", () => {
 
   it("clears the search when the sheet is closed and reopened", () => {
     const view = renderSheet();
-    fireEvent.change(screen.getByPlaceholderText("Search models"), { target: { value: "mini" } });
+    fireEvent.change(screen.getByPlaceholderText("Search models"), {
+      target: { value: "mini" },
+    });
     expect(main().queryByText("GPT-5")).toBeNull();
 
     view.rerender({ visible: false });
@@ -304,7 +345,13 @@ describe("ProviderDiagnosticSheet model list", () => {
   });
 
   it("shows the provider's error with a retry that refreshes that provider", async () => {
-    host.entries = [entry({ status: "error", error: "codex is not installed", models: [] })];
+    host.entries = [
+      entry({
+        status: "error",
+        error: "codex is not installed",
+        models: [],
+      }),
+    ];
     renderSheet();
     expect(main().getByText("codex is not installed")).toBeTruthy();
 
@@ -421,10 +468,16 @@ describe("ProviderDiagnosticSheet custom models", () => {
     host.patchConfig.mockReturnValueOnce(pending.promise);
     renderSheet();
 
-    const remove = main().getByRole("button", { name: "Remove local/llama" });
+    const remove = main().getByRole("button", {
+      name: "Remove local/llama",
+    });
     fireEvent.click(remove);
     expect(host.patchConfig).toHaveBeenCalledWith({
-      providers: { codex: { additionalModels: [{ id: "local/qwen", label: "Local Qwen" }] } },
+      providers: {
+        codex: {
+          additionalModels: [{ id: "local/qwen", label: "Local Qwen" }],
+        },
+      },
     });
     // Only the row being removed is locked.
     expect(remove.getAttribute("aria-disabled")).toBe("true");
@@ -571,7 +624,11 @@ describe("ProviderDiagnosticSheet diagnostic", () => {
   });
 
   it("copies the diagnostic and confirms it", async () => {
-    host.client = { getProviderDiagnostic: vi.fn(async () => ({ diagnostic: "auth: ok" })) };
+    host.client = {
+      getProviderDiagnostic: vi.fn(async () => ({
+        diagnostic: "auth: ok",
+      })),
+    };
     renderSheet();
     fireEvent.click(main().getByText("Diagnostic"));
     await diag().findByTestId("diagnostic-output");
@@ -582,7 +639,11 @@ describe("ProviderDiagnosticSheet diagnostic", () => {
   });
 
   it("reports a clipboard failure", async () => {
-    host.client = { getProviderDiagnostic: vi.fn(async () => ({ diagnostic: "auth: ok" })) };
+    host.client = {
+      getProviderDiagnostic: vi.fn(async () => ({
+        diagnostic: "auth: ok",
+      })),
+    };
     host.setClipboard.mockRejectedValueOnce(new Error("denied"));
     renderSheet();
     fireEvent.click(main().getByText("Diagnostic"));
@@ -618,7 +679,9 @@ describe("ProviderDiagnosticSheet diagnostic", () => {
     [new Error("provider crashed"), "provider crashed"],
     ["nope", "Failed to fetch diagnostic"],
   ])("shows why the diagnostic could not be fetched: %s", async (cause, message) => {
-    host.client = { getProviderDiagnostic: vi.fn(async () => Promise.reject(cause)) };
+    host.client = {
+      getProviderDiagnostic: vi.fn(async () => Promise.reject(cause)),
+    };
     renderSheet();
     fireEvent.click(main().getByText("Diagnostic"));
     expect((await diag().findByTestId("diagnostic-output")).textContent).toBe(message);
@@ -658,5 +721,48 @@ describe("ProviderDiagnosticSheet diagnostic", () => {
     view.rerender({ visible: false });
     expect(screen.queryByTestId("provider-diagnostic-sheet")).toBeNull();
     expect(screen.queryByTestId("add-custom-model-sheet")).toBeNull();
+  });
+});
+
+describe("ProviderDiagnosticSheet prompt suggestions toggle", () => {
+  it("toggles prompt suggestions for a provider that natively supports them", () => {
+    host.entries = [entry({ supportsPromptSuggestions: true })];
+    host.daemonConfig = {
+      promptSuggestions: true,
+      providers: { codex: { enabled: true } },
+    };
+    renderSheet();
+
+    const toggle = main().getByTestId("provider-prompt-suggestions-switch-codex");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(host.patchConfig).toHaveBeenCalledExactlyOnceWith({
+      providers: { codex: { promptSuggestions: false } },
+    });
+  });
+
+  it("disables the provider switch when host-level prompt suggestions are turned off", () => {
+    host.entries = [entry({ supportsPromptSuggestions: true })];
+    host.daemonConfig = {
+      promptSuggestions: false,
+      providers: { codex: { enabled: true, promptSuggestions: true } },
+    };
+    renderSheet();
+
+    const toggle = main().getByTestId("provider-prompt-suggestions-switch-codex");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+    expect(main().getByText(/Host → Agents/i)).toBeTruthy();
+  });
+
+  it("hides the toggle when the provider does not support native prompt suggestions", () => {
+    host.entries = [entry({ supportsPromptSuggestions: false })];
+    host.daemonConfig = {
+      promptSuggestions: true,
+      providers: { codex: { enabled: true } },
+    };
+    renderSheet();
+
+    expect(main().queryByTestId("provider-prompt-suggestions-card-codex")).toBeNull();
   });
 });

@@ -47,7 +47,7 @@ impl AgentManager {
             binding.apply(&mut launch.to_mut().config);
         }
         if purpose == AgentResumePurpose::Interactive
-            && super::suggestions::launched(self.daemon_config.as_deref(), subject)
+            && super::suggestions::launched(self.daemon_config.as_deref(), subject, &spec.provider)
         {
             launch.to_mut().prompt_suggestions = true;
         }

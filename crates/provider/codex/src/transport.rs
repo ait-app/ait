@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 const MAX_OUTBOUND_FRAME: usize = 64 * 1024 * 1024;
 const MAX_EVENTS: usize = 128;
+const MAX_BACKGROUND_REQUESTS: usize = 16;
 
 mod events;
 
@@ -36,6 +38,7 @@ pub(super) struct Transport {
     reader: JoinHandle<()>,
     pending_response: Option<AbortOnDropHandle<Result<(), AgentSessionError>>>,
     events: events::Queue,
+    background_requests: VecDeque<u64>,
     sequence: u64,
     deadline: Duration,
     closed: bool,
@@ -166,6 +169,7 @@ impl Transport {
             reader,
             pending_response: None,
             events: events::Queue::default(),
+            background_requests: VecDeque::new(),
             sequence: 0,
             deadline,
             closed: false,
@@ -229,6 +233,13 @@ impl Transport {
                     && message.get("method").is_none()
                 {
                     if id.as_u64() != Some(self.sequence) {
+                        if id
+                            .as_u64()
+                            .is_some_and(|id| self.background_requests.contains(&id))
+                        {
+                            self.events.push(message).await?;
+                            continue;
+                        }
                         return Err(AgentSessionError::Failed);
                     }
                     if let Some(error) = message.get("error") {
@@ -336,6 +347,42 @@ impl Transport {
         }
     }
 
+    /// Send a JSON-RPC request without waiting for its reply; its response arrives through `poll`.
+    pub(super) async fn send_background(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> Result<u64, AgentSessionError> {
+        if self.closed {
+            return Err(AgentSessionError::Failed);
+        }
+        self.sequence += 1;
+        let id = self.sequence;
+        let frame = json!({"id":id,"method":method,"params":params});
+        let written = tokio::time::timeout(self.deadline, write(&self.input, &frame)).await;
+        if !matches!(written, Ok(Ok(()))) {
+            return Err(AgentSessionError::Failed);
+        }
+        if self.background_requests.len() == MAX_BACKGROUND_REQUESTS {
+            self.background_requests.pop_front();
+        }
+        self.background_requests.push_back(id);
+        Ok(id)
+    }
+
+    /// Release tracking for a background request whose response has been observed.
+    pub(super) fn finish_background(&mut self, id: u64) {
+        self.background_requests.retain(|&tracked| tracked != id);
+    }
+
+    fn is_background_response(&self, message: &Value) -> bool {
+        message.get("method").is_none()
+            && message
+                .get("id")
+                .and_then(Value::as_u64)
+                .is_some_and(|id| self.background_requests.contains(&id))
+    }
+
     /// Queue `result` for native request `id` from synchronous polling.
     /// Rejects closed transports or an outstanding reply; `poll` observes write failures.
     pub(super) fn queue_response(
@@ -381,7 +428,11 @@ impl Transport {
             }
         }
         match self.messages.try_recv() {
-            Ok(message) if message.get("method").is_some() => Ok(Some(message)),
+            Ok(message)
+                if message.get("method").is_some() || self.is_background_response(&message) =>
+            {
+                Ok(Some(message))
+            }
             Err(mpsc::error::TryRecvError::Empty) if !self.closed => Ok(None),
             Ok(_) | Err(_) => {
                 self.closed = true;
@@ -454,6 +505,7 @@ impl Transport {
         self.closed = true;
         self.pending_response = None;
         self.events = events::Queue::default();
+        self.background_requests.clear();
         self.reader.abort();
         process_group::signal(self.child.id(), Signal::Kill);
         // kill is idempotent for an already-exited child; wait always reaps it.

@@ -183,7 +183,8 @@ pub trait AgentSession: Debug + Send + Sync {
         false
     }
 
-    /// Drain bounded microphone input and perform native cancellation before observing events.
+    /// Perform the native requests due before observing events, such as draining bounded
+    /// microphone input, native cancellation, or asking for the prediction of the next prompt.
     async fn service_realtime(&mut self) -> Result<(), AgentSessionError> {
         Ok(())
     }
@@ -497,6 +498,11 @@ pub trait AgentClient: Debug + Send + Sync {
     /// Whether this adapter can page through native session history read-only,
     /// without creating, restoring or activating a native writer.
     fn supports_session_preview(&self) -> bool {
+        false
+    }
+
+    /// Whether this adapter natively predicts a follow-up prompt after a turn.
+    fn supports_prompt_suggestions(&self) -> bool {
         false
     }
 

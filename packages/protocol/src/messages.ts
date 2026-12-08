@@ -184,6 +184,7 @@ const MutableDaemonProviderConfigSchema = z
   .object({
     paseoTools: ProviderPaseoToolsPolicySchema.optional(),
     enabled: z.boolean().optional(),
+    promptSuggestions: z.boolean().optional(),
     additionalModels: z.array(MutableDaemonProviderModelSchema).optional(),
     modelPresets: z.array(MutableDaemonProviderPresetSchema).max(64).optional(),
   })
@@ -241,9 +242,13 @@ export const MutableDaemonConfigSchema = z
       .optional(),
     app: z.object({ baseUrl: z.string() }).optional(),
     catalogRefreshTimeoutMs: z.number().int().positive().optional(),
-    browserTools: MutableBrowserToolsConfigSchema.default({ enabled: false }),
+    browserTools: MutableBrowserToolsConfigSchema.default({
+      enabled: false,
+    }),
     providers: z.record(z.string(), MutableDaemonProviderConfigSchema).default({}),
-    metadataGeneration: MutableMetadataGenerationConfigSchema.default({ providers: [] }),
+    metadataGeneration: MutableMetadataGenerationConfigSchema.default({
+      providers: [],
+    }),
     autoArchiveAfterMerge: z.boolean().default(false),
     enableTerminalAgentHooks: z.boolean().default(false),
     // Absent on a daemon that does not have the setting, where such turns always notify.
@@ -261,7 +266,10 @@ export const MutableDaemonConfigPatchSchema = z
   .object({
     relay: MutableRelayConfigSchema.partial().optional(),
     mcp: z
-      .object({ injectIntoAgents: z.boolean().optional(), acceptPeers: z.boolean().optional() })
+      .object({
+        injectIntoAgents: z.boolean().optional(),
+        acceptPeers: z.boolean().optional(),
+      })
       .passthrough()
       .optional(),
     browserTools: MutableBrowserToolsConfigSchema.partial().optional(),
@@ -422,6 +430,8 @@ export const ProviderSnapshotEntrySchema = z.object({
   supportsSessionImport: z.boolean().optional(),
   // COMPAT(sessionPreview): added in v0.2.7; absent on hosts without read-only native preview.
   supportsSessionPreview: z.boolean().optional(),
+  // Absent on hosts that predate per-provider prompt suggestion capability reporting.
+  supportsPromptSuggestions: z.boolean().optional(),
   provider: AgentProviderSchema,
   status: ProviderStatusSchema,
   enabled: z.boolean().optional().default(true),
@@ -782,7 +792,12 @@ export const CompactionTimelineItemPayloadSchema = z.object({
 export type CompactionTimelineItemPayload = z.infer<typeof CompactionTimelineItemPayloadSchema>;
 
 export const VoiceTranscriptSchema = z
-  .array(z.object({ role: z.enum(["user", "assistant", "unknown"]), text: z.string() }))
+  .array(
+    z.object({
+      role: z.enum(["user", "assistant", "unknown"]),
+      text: z.string(),
+    }),
+  )
   .max(256);
 
 const KnownUserMessageOriginSchema = z.discriminatedUnion("kind", [
@@ -795,7 +810,11 @@ const KnownUserMessageOriginSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("bot_instructions") }),
   z.object({ kind: z.literal("bot_wake") }),
   // Activity on a pull request a Bot ticket follows, and an answer to a worker's question (ADR-287).
-  z.object({ kind: z.literal("ticket_pull"), ticketId: z.string(), pull: z.number().int() }),
+  z.object({
+    kind: z.literal("ticket_pull"),
+    ticketId: z.string(),
+    pull: z.number().int(),
+  }),
   z.object({ kind: z.literal("ticket_answer"), ticketId: z.string() }),
   // A status change of an agent the agent waits on (ADR-338).
   z.object({ kind: z.literal("agent_notice") }),
@@ -815,7 +834,11 @@ export const UserMessageOriginSchema = z.union([
 ]);
 
 export const VoiceTimelineItemSchema = z.intersection(
-  z.object({ type: z.literal("voice"), id: z.string(), sessionId: z.string() }),
+  z.object({
+    type: z.literal("voice"),
+    id: z.string(),
+    sessionId: z.string(),
+  }),
   z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("transcript"),
@@ -823,7 +846,10 @@ export const VoiceTimelineItemSchema = z.intersection(
       text: z.string(),
       status: z.enum(["streaming", "completed"]),
     }),
-    z.object({ kind: z.literal("session"), status: z.enum(["started", "ended", "failed"]) }),
+    z.object({
+      kind: z.literal("session"),
+      status: z.enum(["started", "ended", "failed"]),
+    }),
   ]),
 );
 
@@ -3477,7 +3503,10 @@ export const SessionEventsSetSubscriptionRequestSchema = z.object({
 });
 export const SessionEventsSetSubscriptionResponseSchema = z.object({
   type: z.literal("session.events.set_subscription.response"),
-  payload: z.object({ requestId: z.string(), subscriptionId: z.string().optional() }),
+  payload: z.object({
+    requestId: z.string(),
+    subscriptionId: z.string().optional(),
+  }),
 });
 
 export const BrowserHostRegisterRequestSchema = z.object({
@@ -3774,7 +3803,11 @@ export const VoiceSessionClosedMessageSchema = z.object({
 
 export const VoiceErrorMessageSchema = z.object({
   type: z.literal("voice.error"),
-  payload: z.object({ error: z.string(), reasonCode: z.string(), retryable: z.boolean() }),
+  payload: z.object({
+    error: z.string(),
+    reasonCode: z.string(),
+    retryable: z.boolean(),
+  }),
 });
 
 export const VoiceInputStateMessageSchema = z.object({
@@ -5044,7 +5077,9 @@ export type AgentTimelineExportResponseMessage = z.infer<
 
 export const AgentTimelineExportCancelResponseMessageSchema = z.object({
   type: z.literal("agent.timeline.export.cancel.response"),
-  payload: AgentTimelineExportCancelResultSchema.extend({ requestId: z.string() }),
+  payload: AgentTimelineExportCancelResultSchema.extend({
+    requestId: z.string(),
+  }),
 });
 export type AgentTimelineExportCancelResponseMessage = z.infer<
   typeof AgentTimelineExportCancelResponseMessageSchema
@@ -5395,7 +5430,9 @@ export type CreationSnapshot = z.infer<typeof CreationSnapshotSchema>;
 
 export const WorkspaceCreationUpdateSchema = z.object({
   type: z.literal("workspace.create.update"),
-  payload: CreationSnapshotSchema.extend({ subscriptionId: z.string().optional() }),
+  payload: CreationSnapshotSchema.extend({
+    subscriptionId: z.string().optional(),
+  }),
 });
 export const AgentCreationUpdateSchema = WorkspaceCreationUpdateSchema.extend({
   type: z.literal("agent.create.update"),
@@ -5899,7 +5936,9 @@ export const SubscribeCheckoutDiffResponseSchema = z.object({
 
 export const CheckoutDiffGetResponseSchema = z.object({
   type: z.literal("checkout.diff.get.response"),
-  payload: CheckoutDiffSubscriptionPayloadSchema.omit({ subscriptionId: true }).extend({
+  payload: CheckoutDiffSubscriptionPayloadSchema.omit({
+    subscriptionId: true,
+  }).extend({
     requestId: z.string(),
   }),
 });
@@ -6867,7 +6906,10 @@ export const UsageReportEntrySchema = z.object({
       z.object({
         harness: z.string(),
         report: z.discriminatedUnion("status", [
-          z.object({ status: z.literal("unavailable"), problem: UsageProblemSchema }),
+          z.object({
+            status: z.literal("unavailable"),
+            problem: UsageProblemSchema,
+          }),
           z.object({ status: z.literal("error"), error: z.string() }),
         ]),
       }),

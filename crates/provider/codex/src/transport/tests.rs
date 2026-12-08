@@ -501,3 +501,37 @@ async fn unsupported_native_interaction_is_rejected_and_terminates_the_stream() 
     assert_eq!(fixture.transport.poll(), Err(AgentSessionError::Failed));
     fixture.transport.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn background_request_response_survives_foreground_request_and_arrives_via_poll() {
+    let mut fixture = Fixture::new(
+        "bg = receive()\n\
+         fg = receive()\n\
+         send({'id': bg['id'], 'result': {'text': 'next step'}})\n\
+         send({'id': fg['id'], 'result': {'ok': True}})\n\
+         bg2 = receive()\n\
+         send({'id': bg2['id'], 'result': {'text': 'direct'}})",
+    );
+    let first_id = fixture
+        .transport
+        .send_background("thread/sample", json!({"threadId": "t1"}))
+        .await
+        .unwrap();
+    let fg = fixture.request().await.unwrap();
+    assert_eq!(fg["ok"], true);
+    let first_reply = fixture.event().await.unwrap();
+    assert_eq!(first_reply["id"], first_id);
+    assert_eq!(first_reply["result"]["text"], "next step");
+    fixture.transport.finish_background(first_id);
+
+    let second_id = fixture
+        .transport
+        .send_background("thread/sample", json!({"threadId": "t1"}))
+        .await
+        .unwrap();
+    let second_reply = fixture.event().await.unwrap();
+    assert_eq!(second_reply["id"], second_id);
+    assert_eq!(second_reply["result"]["text"], "direct");
+    fixture.transport.finish_background(second_id);
+    fixture.transport.close().await.unwrap();
+}

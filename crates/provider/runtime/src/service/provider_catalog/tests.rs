@@ -67,6 +67,9 @@ impl AgentClient for NativeClient {
     fn supports_session_import(&self) -> bool {
         true
     }
+    fn supports_prompt_suggestions(&self) -> bool {
+        true
+    }
     async fn create_session(
         &self,
         _spec: &AgentSessionSpec,
@@ -243,7 +246,9 @@ async fn snapshot_entries_publish_bot_session_support() {
         json!({"instructions":"turn_prefix","readOnlyMode":null,
             "toolPreapproval":false,"aitTools":false})
     );
+    assert_eq!(snapshot["entries"][0]["supportsPromptSuggestions"], false);
     let entry = discover(&NativeClient, cwd.path().to_str().unwrap()).await;
+    assert_eq!(entry.value["supportsPromptSuggestions"], true);
     assert_eq!(
         entry.value["botSession"],
         json!({"instructions":"system_prompt","readOnlyMode":"read-only",

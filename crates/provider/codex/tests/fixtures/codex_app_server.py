@@ -30,6 +30,8 @@ stream_items = []
 steered_inputs = []
 voice_history = []
 agent_mcp = None
+# In-flight `thread/sample` held until cancelled or until the next session turn starts.
+held_sample = None
 
 def bot_message_body(text):
     # Act on the message body while the recorded native input keeps Ait's source envelope.
@@ -262,6 +264,29 @@ for line in sys.stdin:
     if method == "turn/start" and any(item.get("text") == "reject-before-admission" for item in params.get("input", [])):
         emit({"id":request["id"],"error":{"code":-32600,"message":"Offline input rejected before admission"}})
         continue
+    if method == "thread/sample":
+        if mode == "prediction-unsupported":
+            emit({"id":request["id"],"error":{"code":-32601,"message":"Method not found: thread/sample"}})
+            continue
+        reply = {
+            "id": request["id"],
+            "result": {
+                "responseId": f"resp-{request['id']}",
+                "sourceTurnId": params.get("expectedTurnId", ""),
+                "text": "NO_PREDICTION" if mode == "prediction-empty" else "run the tests",
+                "inputTokens": 18626,
+                "cachedInputTokens": 16256,
+                "outputTokens": 18,
+            },
+        }
+        if mode == "prediction-held":
+            held_sample = reply
+        else:
+            emit(reply)
+        continue
+    if method == "thread/sample/cancel":
+        emit({"id":request["id"],"result":{}})
+        continue
     result = {}
     if method == "thread/timeline/list":
         error_file = root / "timeline-error.json"
@@ -425,6 +450,10 @@ for line in sys.stdin:
             sys.exit(0)
         result = {"turnId": "wrong-turn" if mode == "steer-wrong-id" else pending}
     emit({"id": request["id"], "result": result})
+    if method == "turn/start" and held_sample is not None:
+        # A sample that answers only once the next session turn has started.
+        emit(held_sample)
+        held_sample = None
     if method == "thread/resume" and mode == "replay-usage":
         replayed_usage = resumed_usage()
     if method == "turn/start" and replayed_usage:

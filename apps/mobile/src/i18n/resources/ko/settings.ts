@@ -494,7 +494,7 @@ export const settings = {
       },
       promptSuggestions: {
         title: "후속 프롬프트 제안",
-        hint: "턴이 끝나면 내가 시작한 에이전트의 빈 입력창에 제공자가 예측한 다음 프롬프트를 회색 글자로 표시합니다. 제안 하나마다 요금제의 모델 요청이 한 번 더 사용됩니다. 다음 프롬프트를 예측하는 제공자에서만 표시되며, 현재는 Claude Code입니다.",
+        hint: "턴이 끝나면 내가 시작한 에이전트의 빈 입력창에 다음에 보낼 것 같은 프롬프트를 회색 글자로 표시합니다. Claude Code와 Codex는 대화의 모델로 예측하며, 제안 하나마다 요금제의 모델 요청이 한 번 더 사용됩니다. 다른 제공자에서는 표시되지 않습니다. 계획 모드에서나 요청이 추가 사용량으로 청구되는 동안에는 Claude Code가 예측하지 않습니다.",
         accessibilityLabel: "후속 프롬프트 제안",
         updateFailed: "프롬프트 제안을 업데이트할 수 없음",
       },
@@ -623,6 +623,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "후속 프롬프트 제안",
+      hint: "턴이 끝나면 빈 입력창에 다음에 보낼 것 같은 프롬프트를 예측해 표시합니다. 제안 하나마다 요금제의 모델 요청이 한 번 더 사용됩니다.",
+      hostDisabledHint:
+        "호스트 → 에이전트 설정에서 꺼져 있습니다. 이 제공자에서 사용하려면 거기에서 다시 켜세요.",
+      accessibilityLabel: "{{name}} 후속 프롬프트 제안",
+      updateFailed: "프롬프트 제안을 업데이트할 수 없음",
+    },
     presets: {
       create: "프리셋 만들기",
       createTitle: "모델 프리셋 만들기",

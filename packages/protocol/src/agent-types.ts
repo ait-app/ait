@@ -127,6 +127,8 @@ export interface ProviderSnapshotEntry {
   supportsSessionImport?: boolean;
   /** Whether the host adapter can page native session history read-only, without a writer. */
   supportsSessionPreview?: boolean;
+  /** Whether the host adapter natively predicts follow-up prompts after turns. */
+  supportsPromptSuggestions?: boolean;
   provider: AgentProvider;
   status: ProviderStatus;
   enabled: boolean;
@@ -380,7 +382,11 @@ export interface VoiceTranscriptEntry {
 }
 
 /** Provider-owned speech snapshots and session boundaries, independent of editable text turns. */
-export type VoiceTimelineItem = { type: "voice"; id: string; sessionId: string } & (
+export type VoiceTimelineItem = {
+  type: "voice";
+  id: string;
+  sessionId: string;
+} & (
   | {
       kind: "transcript";
       role: "user" | "assistant";

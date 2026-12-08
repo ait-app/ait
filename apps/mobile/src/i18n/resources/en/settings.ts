@@ -526,7 +526,7 @@ export const settings = {
       },
       promptSuggestions: {
         title: "Suggest a follow-up prompt",
-        hint: "After a turn, show the next prompt the provider predicts as grey text in the empty message box of agents you started. Each suggestion is one more model request on your plan. Only providers that predict a next prompt show one, currently Claude Code.",
+        hint: "After a turn, show the next prompt you are likely to send as grey text in the empty message box of agents you started. Claude Code and Codex predict it with the chat's own model, and each suggestion is one more model request on your plan. Other providers show none. Claude Code makes none in plan mode or while your requests are billed to extra usage.",
         accessibilityLabel: "Suggest a follow-up prompt",
         updateFailed: "Unable to update prompt suggestions",
       },
@@ -654,6 +654,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "Suggest a follow-up prompt",
+      hint: "After a turn finishes, predict your next prompt in the empty message box. Each suggestion uses one more model request on your plan.",
+      hostDisabledHint:
+        "Turned off in Host → Agents settings. Turn it back on there to use suggestions for this provider.",
+      accessibilityLabel: "Suggest a follow-up prompt for {{name}}",
+      updateFailed: "Unable to update prompt suggestions",
+    },
     presets: {
       create: "New preset",
       createTitle: "New model preset",

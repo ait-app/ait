@@ -14,6 +14,12 @@ paths:
 
 # ADR-327：Provider 预测的后续提示词作为宿主持有的输入建议
 
+- 后续修订：[ADR-995](adr-995-codex-prompt-prediction.md) 修订第 2、4、5 条：Codex 通过原生 `thread/sample`
+  预测，指令由 Ait 提供；新增按 Provider 开关 `providers.<id>.promptSuggestions`（仅对声明
+  `supports_prompt_suggestions` 的 Provider 显示）；没有原生预测的 Provider 仍不显示建议，Ait 也不用其他模型生成。
+- 修订说明（2026-12-08）：“后果”所说的是否预测只由 Ait 的主机设置决定，在 Claude Code 2.1.331 上不成立：
+  规划模式、限额被拒和请求按额外用量计费时它仍不预测，现状见
+  [Provider 规格](../../architecture/provider.md#后续提示词建议)。
 - 修订说明（2026-12-08）：第 4 条的“不显示额外提示行”仍成立，但桌面输入框有焦点时，建议文字末尾同一行会显示一个
   Tab 键帽，见 [Provider 规格](../../architecture/provider.md#后续提示词建议)。
 

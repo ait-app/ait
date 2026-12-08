@@ -9,6 +9,7 @@ mod metadata;
 mod native_sessions;
 mod permissions;
 mod plans;
+mod prediction;
 mod prompts;
 mod realtime;
 mod realtime_history;
@@ -275,6 +276,7 @@ impl CodexClient {
                     pending_goal_start: false,
                     requests: provider_native::usage::requests::CodexRequests::default(),
                     child_requests: std::collections::BTreeMap::new(),
+                    prediction: prediction::Prediction::new(spec.prompt_suggestions && !history),
                     config: spec.config.clone(),
                     client: self.session_client(),
                 }))
@@ -323,6 +325,10 @@ impl AgentClient for CodexClient {
     }
 
     fn supports_session_import(&self) -> bool {
+        true
+    }
+
+    fn supports_prompt_suggestions(&self) -> bool {
         true
     }
 
@@ -694,6 +700,8 @@ struct CodexSession {
     /// Live per-request usage of each sub-agent thread, keyed by its thread id.
     child_requests:
         std::collections::BTreeMap<String, provider_native::usage::requests::CodexRequests>,
+    /// The next prompts Codex predicts after this session's turns.
+    prediction: prediction::Prediction,
     stream: streaming::Stream,
     terminal: terminal::Terminal,
     config: StoredAgentConfig,
@@ -785,7 +793,17 @@ impl CodexSession {
                     .push_back(AgentTurnEvent::PermissionResolved(id.to_owned()));
             }
         }
-        self.finish_plan(matches!(terminal, AgentTurnEvent::Completed(_)))?;
+        let completed = matches!(terminal, AgentTurnEvent::Completed(_));
+        self.finish_plan(completed)?;
+        // A prediction follows a turn that completed without leaving the user a question.
+        let completed_turn = (completed && self.pending_permissions().is_empty())
+            .then(|| {
+                self.last_anchor
+                    .as_deref()
+                    .or_else(|| params.pointer("/turn/id").and_then(Value::as_str))
+            })
+            .flatten();
+        self.prediction.turn_ended(completed_turn);
         self.stream.events.push_back(terminal);
         Ok(self.stream.events.pop_front())
     }
@@ -892,6 +910,7 @@ impl CodexSession {
         // The new process may restart the thread's running total; ledger ids stay idempotent.
         self.requests = provider_native::usage::requests::CodexRequests::default();
         self.child_requests.clear();
+        self.prediction.reset_transport();
         Ok(())
     }
 }
@@ -910,7 +929,9 @@ impl AgentSession for CodexSession {
     }
 
     async fn service_realtime(&mut self) -> Result<(), AgentSessionError> {
-        self.drive_realtime().await
+        self.drive_realtime().await?;
+        self.service_prediction().await;
+        Ok(())
     }
 
     fn failure_message(&self) -> Option<Cow<'_, str>> {
@@ -1101,6 +1122,8 @@ impl AgentSession for CodexSession {
         }
 
         self.apply_configuration(config).await?;
+        self.prediction.invalidate();
+        self.cancel_prediction().await;
         let (approval, _, _) = controls::policy(config, self.confinement.is_some());
         let sandbox = self.sandbox.policy(config);
         let transport = self.transport.as_mut().ok_or(AgentSessionError::Failed)?;
@@ -1223,6 +1246,9 @@ impl AgentSession for CodexSession {
             else {
                 return Ok(None);
             };
+            if self.observe_prediction_response(&message)? {
+                continue;
+            }
             let method = message
                 .get("method")
                 .and_then(Value::as_str)

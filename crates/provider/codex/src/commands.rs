@@ -155,6 +155,7 @@ impl CodexSession {
             }
             self.active_turn = Some(id.to_owned());
             self.last_message = None;
+            self.prediction.invalidate();
             return Ok(Some(AgentTurnEvent::Started(id.to_owned())));
         }
         if method == "item/started"

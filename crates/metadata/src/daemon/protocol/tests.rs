@@ -191,6 +191,13 @@ fn prompt_suggestions_default_on_and_must_be_boolean() {
     parsed.validate().unwrap();
     assert_eq!(serde_json::to_value(&parsed).unwrap(), patch);
     assert!(serde_json::from_value::<DaemonConfigPatch>(json!({"promptSuggestions":1})).is_err());
+
+    let provider_patch = json!({"providers":{"codex":{"promptSuggestions":false}}});
+    let parsed: DaemonConfigPatch = serde_json::from_value(provider_patch).unwrap();
+    parsed.validate().unwrap();
+    let invalid_provider: DaemonConfigPatch =
+        serde_json::from_value(json!({"providers":{"codex":{"promptSuggestions":"off"}}})).unwrap();
+    assert!(invalid_provider.validate().is_err());
 }
 
 #[test]

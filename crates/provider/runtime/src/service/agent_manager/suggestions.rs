@@ -18,14 +18,29 @@ pub(super) const FACT: &str = "promptSuggestion";
 /// anything longer is provider output that the composer could not show as one.
 const MAX_CHARS: usize = 2000;
 
-/// Whether the session opened for `subject` is launched to predict prompts.
+/// Whether the host or `provider` configuration turns prompt suggestions off.
+fn turned_off(config: Option<&dyn DaemonConfigStore>, provider: &str) -> bool {
+    config
+        .and_then(|config| config.get().ok())
+        .is_some_and(|config| {
+            config[SETTING] == false
+                || config
+                    .get("providers")
+                    .and_then(|providers| providers.get(provider))
+                    .is_some_and(|entry| entry[SETTING] == false)
+        })
+}
+
+/// Whether the session opened for `subject` on `provider` is launched to predict prompts.
 ///
 /// Decided once per launch: a later change of the setting reaches a running session only
 /// through [`after_turn`], which then discards what the session still predicts.
-pub(super) fn launched(config: Option<&dyn DaemonConfigStore>, subject: &McpSubject<'_>) -> bool {
-    !subject.internal
-        && !attention::automated(subject.labels)
-        && !attention::turned_off(config, SETTING)
+pub(super) fn launched(
+    config: Option<&dyn DaemonConfigStore>,
+    subject: &McpSubject<'_>,
+    provider: &str,
+) -> bool {
+    !subject.internal && !attention::automated(subject.labels) && !turned_off(config, provider)
 }
 
 /// What happens to a prompt the provider predicts for the turn of an Agent that ended last.
@@ -50,7 +65,7 @@ pub(super) fn after_turn(
     let kept = completed.is_some_and(|record| {
         !record.internal
             && !attention::background(origin, record)
-            && !attention::turned_off(config, SETTING)
+            && !turned_off(config, &record.provider)
     });
     if kept {
         Predictions::Kept
