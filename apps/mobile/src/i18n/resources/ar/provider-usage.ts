@@ -48,6 +48,7 @@ export const providerUsage = {
   remaining: "المتبقي {{amount}}",
   resettingNow: "جارٍ إعادة الضبط الآن",
   resets: "إعادة الضبط بعد {{time}}",
+  resetsAtClock: "إعادة الضبط بعد {{time}} · الساعة {{clock}}",
   runsOutNow: "ينفد الآن",
   runsOut: "ينفد بعد {{time}}",
   justNow: "الآن",

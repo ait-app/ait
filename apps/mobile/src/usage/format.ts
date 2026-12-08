@@ -23,29 +23,52 @@ export function formatDisplayPct(
     : t("providerUsage.remaining", { amount: formatPct(value) });
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
 /** Time until `iso` in the largest whole unit, "" once it has passed, or null if unparseable. */
 function relativeDuration(iso: string, t: TFunction): string | null {
   const diffMs = new Date(iso).getTime() - Date.now();
   if (!Number.isFinite(diffMs)) return null;
   if (diffMs <= 0) return "";
-  const diffMinutes = Math.floor(diffMs / 60_000);
-  const diffHours = Math.floor(diffMinutes / 60);
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays > 0) return t("providerUsage.days", { count: diffDays });
-  if (diffHours > 0) return t("providerUsage.hours", { count: diffHours });
-  return t("providerUsage.minutes", { count: diffMinutes });
+  if (diffMs >= DAY_MS) return t("providerUsage.days", { count: Math.floor(diffMs / DAY_MS) });
+  if (diffMs >= HOUR_MS) return t("providerUsage.hours", { count: Math.floor(diffMs / HOUR_MS) });
+  return t("providerUsage.minutes", { count: Math.floor(diffMs / MINUTE_MS) });
 }
 
+/**
+ * When a window resets. An hourly window, which its `shortLabel` names as "5h", adds the local
+ * clock time in its last hour. A longer one (weekly, monthly, or one that names no period) counts
+ * days and hours through its last two days, and adds the clock time on its last one.
+ */
 export function formatResetLabel(
   iso: string | null | undefined,
   t: TFunction = i18n.t.bind(i18n),
   retained = false,
+  shortLabel?: string,
 ): string | null {
   if (!iso) return null;
-  if (retained && Date.parse(iso) <= Date.now()) return t("providerUsage.resetTimePassed");
-  const time = relativeDuration(iso, t);
+  const resetsAt = Date.parse(iso);
+  if (retained && resetsAt <= Date.now()) return t("providerUsage.resetTimePassed");
+  let time = relativeDuration(iso, t);
   if (time === null) return null;
-  return time === "" ? t("providerUsage.resettingNow") : t("providerUsage.resets", { time });
+  if (time === "") return t("providerUsage.resettingNow");
+  const remainingMs = resetsAt - Date.now();
+  const hourly = /^\d+[hm]$/.test(shortLabel ?? "");
+  if (remainingMs < (hourly ? HOUR_MS : DAY_MS)) {
+    const clock = new Date(resetsAt).toLocaleTimeString(i18n.language, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    return t("providerUsage.resetsAtClock", { time, clock });
+  }
+  if (!hourly && remainingMs < 2 * DAY_MS) {
+    const hours = Math.floor((remainingMs - DAY_MS) / HOUR_MS);
+    if (hours > 0) time = `${time} ${t("providerUsage.hours", { count: hours })}`;
+  }
+  return t("providerUsage.resets", { time });
 }
 
 export function formatRunOutLabel(
