@@ -17,6 +17,7 @@ import {
   isChecksHiddenByLegacyRowItem,
   type SidebarRowItems,
 } from "@/components/sidebar/display-preferences/row-items";
+import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItems } from "@/status-bar/items";
 import { isNative } from "@/constants/platform";
 import {
   DEFAULT_CONTENT_MAX_WIDTH,
@@ -96,6 +97,8 @@ export interface AppSettings {
   sidebarChecksDisplay: SidebarChecksDisplay;
   /** Top-level sidebar rows in display order; empty means the default order, all visible. */
   sidebarNavItems: SidebarNavPreference[];
+  /** Which items the desktop status bar shows; the host item is always shown. */
+  statusBarItems: StatusBarItems;
   autoExpandReasoning: boolean;
   toolCallDetailLevel: ToolCallDetailLevel;
   chatOutlineEnabled: boolean;
@@ -152,8 +155,9 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   sidebarRowItems: DEFAULT_SIDEBAR_ROW_ITEMS,
   sidebarChecksDisplay: DEFAULT_SIDEBAR_CHECKS_DISPLAY,
   sidebarNavItems: [],
+  statusBarItems: DEFAULT_STATUS_BAR_ITEMS,
   autoExpandReasoning: false,
-  toolCallDetailLevel: "detailed",
+  toolCallDetailLevel: "overview",
   chatOutlineEnabled: true,
   vimKeybindings: false,
   openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
@@ -191,6 +195,25 @@ const SidebarRowItemsSchema = z
     scripts: z.boolean().optional().catch(undefined),
   })
   .catch(DEFAULT_SIDEBAR_ROW_ITEMS);
+
+const StatusBarItemsSchema = z
+  .looseObject({
+    host: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.host),
+    cpu: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.cpu),
+    memory: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.memory),
+    disk: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.disk),
+    network: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.network),
+    branch: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.branch),
+    sync: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.sync),
+    diff: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.diff),
+    pr: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.pr),
+    context: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.context),
+    sessionCost: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.sessionCost),
+    tasks: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.tasks),
+    usage: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.usage),
+    appVersion: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.appVersion),
+  })
+  .catch(DEFAULT_STATUS_BAR_ITEMS);
 
 type StoredAppSettingsFallback = AppSettings & {
   uiFontSize?: number;
@@ -247,12 +270,13 @@ const StoredAppSettingsSchema = z
       .optional()
       .catch(DEFAULT_SIDEBAR_CHECKS_DISPLAY),
     sidebarNavItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
+    statusBarItems: StatusBarItemsSchema,
     autoExpandReasoning: z.boolean().catch(false),
     toolCallDetailLevel: z
       .enum(["overview", "detailed"])
       .or(z.literal("concise").transform(() => "overview" as const))
       .optional()
-      .catch("detailed"),
+      .catch("overview"),
     // COMPAT(compactToolCalls): migrated in v0.1.105, remove after 2027-01-12.
     compactToolCalls: z.boolean().optional().catch(undefined),
     chatOutlineEnabled: z.boolean().catch(true),
@@ -302,7 +326,8 @@ const StoredAppSettingsSchema = z
         ? "none"
         : DEFAULT_SIDEBAR_CHECKS_DISPLAY);
     const toolCallDetailLevel =
-      stored.toolCallDetailLevel ?? (stored.compactToolCalls ? "overview" : "detailed");
+      // Overview is the default; only an explicit legacy opt-out keeps the detailed view.
+      stored.toolCallDetailLevel ?? (stored.compactToolCalls === false ? "detailed" : "overview");
     return {
       ...stored,
       openInSidePane,
@@ -503,12 +528,14 @@ async function writeAppSettings(
 ): Promise<void> {
   const { needsWrite: _needsWrite, ...persistedStored } = stored;
   const storedSidebarRowItems = persistedStored.sidebarRowItems;
+  const storedStatusBarItems = persistedStored.statusBarItems;
   await storage.setItem(
     APP_SETTINGS_KEY,
     JSON.stringify({
       ...persistedStored,
       ...settings,
       sidebarRowItems: { ...storedSidebarRowItems, ...settings.sidebarRowItems },
+      statusBarItems: { ...storedStatusBarItems, ...settings.statusBarItems },
     }),
   );
 }

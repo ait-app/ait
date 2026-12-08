@@ -13,7 +13,7 @@ import { useCreateFlowStore } from "@/stores/create-flow-store";
 import { useWorkspaceDraftSubmissionStore } from "@/stores/workspace-draft-submission-store";
 import { buildNewWorkspaceDraftKey } from "@/stores/draft-keys";
 import { buildTerminalsQueryKey } from "./workspace/terminals/state";
-import { NewWorkspaceScreen } from "./new-workspace-screen";
+import { NewWorkspaceScreen, selectRecentSessions } from "./new-workspace-screen";
 
 interface FakeClient {
   isConnected: boolean;
@@ -90,8 +90,14 @@ const h = vi.hoisted(() => ({
   setFullscreen: vi.fn(),
   launch: { current: null as unknown },
   encodeImages: vi.fn(),
+  agents: { current: [] as unknown[] },
+  navigateToAgent: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-aggregated-agents", () => ({
+  useAggregatedAgents: () => ({ agents: h.agents.current }),
+}));
+vi.mock("@/navigation/navigate-to-agent", () => ({ navigateToAgent: h.navigateToAgent }));
 vi.mock("expo-router", () => ({ usePathname: () => h.pathname.current }));
 
 vi.mock("@/runtime/host-runtime", () => ({
@@ -482,6 +488,7 @@ beforeEach(async () => {
   h.checkoutStatus.current = null;
   h.forgeSearch.current = { data: undefined, isFetching: false };
   h.compact.current = false;
+  h.agents.current = [];
   h.pathname.current = "/new";
   h.fullscreen.current = { chat: false, terminal: false };
   h.updatePreferences.mockResolvedValue({});
@@ -508,7 +515,7 @@ describe("NewWorkspaceScreen form", () => {
     expect(view.getByText("New workspace")).toBeTruthy();
     const projectTrigger = view.getByTestId("new-workspace-project-picker-trigger");
     expect(within(projectTrigger).getByText("Alpha")).toBeTruthy();
-    expect(within(projectTrigger).getByTestId("project-icon").textContent).toBe("A");
+    expect(within(projectTrigger).getByTestId("project-icon").textContent).toBe("AL");
     expect(
       within(view.getByTestId("workspace-create-isolation-trigger")).getByText("Local"),
     ).toBeTruthy();
@@ -752,6 +759,81 @@ describe("NewWorkspaceScreen form", () => {
       initialFeatureValues: { fast: true },
       lockedWorkingDir: "/work/p1",
     });
+  });
+});
+
+function recentAgent(id: string, minutesAgo: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    serverId: "local",
+    workspaceId: `ws-${id}`,
+    title: `Session ${id}`,
+    lastActivityAt: new Date(Date.now() - minutesAgo * 60_000),
+    archivedAt: null,
+    projectPlacement: { projectName: "Alpha" },
+    ...overrides,
+  };
+}
+
+describe("NewWorkspaceScreen recent sessions", () => {
+  it("keeps the controls under the composer", () => {
+    const view = renderScreen();
+    const dock = view.getByTestId("composer-dock");
+    const composerNode = view.getByTestId("composer");
+    const row = view.getByTestId("new-workspace-ref-picker-row");
+    expect(
+      composerNode.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(dock.contains(row)).toBe(true);
+  });
+
+  it("lists the three most recently active sessions and opens one", () => {
+    h.agents.current = [
+      recentAgent("old", 600),
+      recentAgent("a", 5),
+      recentAgent("b", 30),
+      recentAgent("c", 90),
+    ];
+    const view = renderScreen();
+    const recent = view.getByTestId("new-workspace-recent");
+    expect(within(recent).getByText("Recent")).toBeTruthy();
+    expect(within(recent).queryByText("Session old")).toBeNull();
+    expect(
+      within(recent)
+        .getAllByRole("button")
+        .map((node) => node.textContent),
+    ).toEqual([
+      expect.stringContaining("Session a"),
+      expect.stringContaining("Session b"),
+      expect.stringContaining("Session c"),
+    ]);
+    fireEvent.click(view.getByTestId("new-workspace-recent-local-b"));
+    expect(h.navigateToAgent).toHaveBeenCalledExactlyOnceWith({
+      serverId: "local",
+      agentId: "b",
+      workspaceId: "ws-b",
+      pin: true,
+    });
+  });
+
+  it("hides the section without sessions", () => {
+    const view = renderScreen();
+    expect(view.queryByTestId("new-workspace-recent")).toBeNull();
+  });
+
+  it("leaves the recent list out on compact screens", () => {
+    h.compact.current = true;
+    h.agents.current = [recentAgent("a", 5)];
+    const view = renderScreen();
+    expect(view.queryByTestId("new-workspace-recent")).toBeNull();
+  });
+
+  it("skips archived sessions when choosing", () => {
+    const picked = selectRecentSessions([
+      recentAgent("x", 1, { archivedAt: new Date() }),
+      recentAgent("y", 2),
+    ] as never);
+    expect(picked.map((agent) => agent.id)).toEqual(["y"]);
   });
 });
 

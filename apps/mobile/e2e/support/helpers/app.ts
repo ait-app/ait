@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { clickSidebarSettings } from "./sidebar-menu";
 import { escapeRegex } from "./regex";
 
 export const gotoAppShell = async (page: Page) => {
@@ -32,9 +33,7 @@ export const gotoHome = async (page: Page) => {
 
 export const openSettings = async (page: Page) => {
   // Navigate through the real app control so route changes stay aligned with UI behavior.
-  const settingsButton = page.locator('[data-testid="sidebar-settings"]:visible').first();
-  await expect(settingsButton).toBeVisible();
-  await settingsButton.click();
+  await clickSidebarSettings(page);
   await expect(page).toHaveURL(/\/settings\/general$/);
 };
 
@@ -213,61 +212,67 @@ async function preferFastThinkingOption(page: Page): Promise<void> {
     }
   }
 
-  const thinkingTrigger = page.getByTestId("agent-thinking-selector").first();
-  if (!(await thinkingTrigger.isVisible().catch(() => false))) {
+  // Desktop keeps the thinking level in the model picker: open it from the trigger, which
+  // names the current effort in `combined-model-detail`, then choose a segment.
+  const modelTrigger = page
+    .getByTestId("combined-model-selector")
+    .filter({ visible: true })
+    .first();
+  if (!(await modelTrigger.isVisible().catch(() => false))) {
     return;
   }
 
-  const currentThinkingLabel = ((await thinkingTrigger.innerText().catch(() => "")) ?? "")
+  const currentThinkingLabel = (
+    (await modelTrigger
+      .getByTestId("combined-model-detail")
+      .innerText()
+      .catch(() => "")) ?? ""
+  )
+    .replace(/^[·\s]+/, "")
     .trim()
     .toLowerCase();
   if (/\b(low|minimal|off)\b/.test(currentThinkingLabel)) {
     return;
   }
 
-  await thinkingTrigger.click();
-  const menu = page.getByTestId("agent-thinking-menu").first();
-  if (!(await menu.isVisible().catch(() => false))) {
-    return;
-  }
-
-  const preferredLabels = ["low", "minimal", "off", "medium"];
-  let selected = false;
-  for (const label of preferredLabels) {
-    const option = menu
-      .getByRole("button", { name: new RegExp(`^${escapeRegex(label)}$`, "i") })
-      .first();
-    if (await option.isVisible().catch(() => false)) {
-      await option.click({ force: true });
-      selected = true;
-      break;
-    }
-  }
-
-  if (!selected) {
-    const options = menu.getByRole("button");
-    const count = await options.count();
-    for (let index = 0; index < count; index += 1) {
-      const option = options.nth(index);
-      const label = ((await option.innerText().catch(() => "")) ?? "").trim();
-      if (!label) {
-        continue;
-      }
-      if (label.toLowerCase() === currentThinkingLabel) {
-        continue;
-      }
-      await option.click({ force: true });
-      selected = true;
-      break;
-    }
-  }
-
-  if (!selected) {
+  await modelTrigger.click();
+  const thinkingRow = page.getByTestId("agent-thinking-selector").filter({ visible: true }).first();
+  if (!(await thinkingRow.isVisible().catch(() => false))) {
     await page.keyboard.press("Escape").catch(() => undefined);
     return;
   }
 
-  await expect(menu).not.toBeVisible({ timeout: 5000 });
+  const preferredIds = ["low", "minimal", "off", "medium"];
+  let selected = false;
+  for (const id of preferredIds) {
+    const option = thinkingRow.getByTestId(`agent-thinking-option-${id}`);
+    if (await option.isVisible().catch(() => false)) {
+      await option.click();
+      selected = true;
+      break;
+    }
+  }
+
+  if (!selected) {
+    const options = thinkingRow.locator('[data-testid^="agent-thinking-option-"]');
+    const count = await options.count();
+    for (let index = 0; index < count; index += 1) {
+      const option = options.nth(index);
+      const label = ((await option.innerText().catch(() => "")) ?? "").trim();
+      if (!label || label.toLowerCase() === currentThinkingLabel) {
+        continue;
+      }
+      await option.click();
+      selected = true;
+      break;
+    }
+  }
+
+  // Choosing a level leaves the picker open, so close it before the caller types.
+  await page.keyboard.press("Escape").catch(() => undefined);
+  if (selected) {
+    await expect(thinkingRow).not.toBeVisible({ timeout: 5000 });
+  }
 }
 
 export interface AgentConfig {

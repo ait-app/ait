@@ -444,6 +444,8 @@ function WorkspaceHeaderTitleBar({
           project={subtitle}
           workspace={title}
           showProject={isSubtitleDistinct}
+          serverId={normalizedServerId}
+          workspaceId={normalizedWorkspaceId}
         />
       )}
       <View style={styles.compactHeaderMenuCluster}>

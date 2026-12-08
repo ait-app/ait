@@ -92,9 +92,18 @@ test.describe("Command Center agent controls", () => {
         agentId: workspace.agentId,
       });
 
+      const modelSelector = page.getByTestId("combined-model-selector").filter({ visible: true });
+      await expect(modelSelector.getByTestId("combined-model-detail")).toContainText("Max");
+
+      // The thinking level is the last row of the model picker, not a toolbar control.
+      await modelSelector.click();
       await expect(
         page.getByTestId("agent-thinking-selector").filter({ visible: true }),
       ).toHaveAccessibleName("Select thinking option (Max)");
+      await expect(page.getByTestId("agent-thinking-option-max")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     } finally {
       await workspace.cleanup();
     }

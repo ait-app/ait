@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   destructiveIconColorMapping,
   foregroundIconColorMapping,
@@ -153,7 +153,7 @@ function ProviderGlyph({
 /**
  * One schedule, rendered as a settings-style card row: provider glyph + title,
  * a muted secondary line (model · cadence · next run), a StatusBadge, a direct
- * pause/resume button, and the kebab menu. Tapping the task opens the editor.
+ * active switch, and the kebab menu. Tapping the task opens the editor.
  *
  * Hover lives on the outer plain View: the inner Pressable owns
  * press, the sibling actions never open the editor, and the row background
@@ -197,6 +197,9 @@ export function ScheduleRow({
   const canRun = schedule.target.type === "new-agent" && canChangeStatus;
   const isPaused = schedule.status === "paused";
   const statusPending = Boolean(pending?.pause || pending?.resume);
+  // The switch says active or paused, so the badge only speaks for states it cannot show.
+  const hasSwitch = canChangeStatus && !readOnly;
+  const handleToggle = (next: boolean) => (next ? onResume() : onPause());
 
   const rowStyle = useCallback(
     ({ pressed }: PressableStateCallbackType) => [styles.main, pressed && styles.rowPressed],
@@ -241,20 +244,17 @@ export function ScheduleRow({
         </View>
       </Pressable>
       <View style={styles.trailing}>
-        <StatusBadge label={badge.label} variant={badge.variant} />
-        {canChangeStatus && !readOnly ? (
-          <Button
-            size="xs"
-            variant="outline"
-            leftIcon={isPaused ? Play : Pause}
-            onPress={isPaused ? onResume : onPause}
-            disabled={Boolean(pending?.delete)}
-            loading={statusPending}
+        {hasSwitch ? (
+          <Switch
+            value={!isPaused}
+            onValueChange={handleToggle}
+            disabled={Boolean(pending?.delete) || statusPending}
+            accessibilityLabel={t("schedules.activeToggle", { title })}
             testID={`schedule-toggle-status-${schedule.id}`}
-          >
-            {t(isPaused ? "schedules.resume" : "schedules.pause")}
-          </Button>
-        ) : null}
+          />
+        ) : (
+          <StatusBadge label={badge.label} variant={badge.variant} />
+        )}
         {!readOnly ? (
           <ScheduleKebabMenu
             schedule={schedule}

@@ -61,6 +61,8 @@ const sharedSharing = {
 } as const;
 
 export const sharing = {
+  pageDescription:
+    "Делитесь хостами, проектами или рабочими пространствами с коллегами и смотрите, чем поделились с вами.",
   ...sharedSharing,
   title: "Общий доступ",
   listError: "Не удалось загрузить общие ресурсы.",

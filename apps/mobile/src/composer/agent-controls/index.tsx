@@ -84,6 +84,7 @@ import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { SpeedToggle } from "@/composer/agent-controls/speed-toggle";
 import { SPEED_FEATURE_ID } from "@/agent-controls/policy";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
+import { ThinkingFooter } from "@/composer/agent-controls/thinking-footer";
 import {
   useAgentProfilePicker,
   type AgentProfileApplyTarget,
@@ -767,6 +768,29 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     () => ({ glyphSize, showCaret: presentation.showCarets }),
     [glyphSize, presentation.showCarets],
   );
+  const hasThinkingOptions = Boolean(thinkingOptions && thinkingOptions.length > 0);
+  // With a model picker, the effort is chosen in its last row and named on its trigger.
+  const thinkingInModelPicker = canSelectModel && hasThinkingOptions;
+  const thinkingDisabled =
+    disabled ||
+    !canSelectThinking ||
+    Boolean(
+      modelPresets?.selected ||
+      modelPresets?.presetActive ||
+      modelPresets?.selectionKnown === false,
+    );
+  const thinkingAccessibilityLabel = modelPresets?.selected
+    ? `${t("agentControls.thinking.title")}. ${t("modelSelector.presetEditInSettings")}`
+    : t("agentControls.thinking.selectWithValue", { value: displayThinking });
+  const thinkingFooter = thinkingInModelPicker ? (
+    <ThinkingFooter
+      options={thinkingOptions ?? []}
+      selectedId={selectedThinkingOptionId || thinkingOptions?.[0]?.id || ""}
+      disabled={thinkingDisabled}
+      accessibilityLabel={thinkingAccessibilityLabel}
+      onSelect={handleThinkingSelect}
+    />
+  ) : undefined;
   return (
     <>
       {canSelectModel ? (
@@ -793,6 +817,8 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
                 desktopPlacement="top-start"
                 desktopMinWidth={360}
                 toolbar={modelToolbar}
+                triggerDetail={thinkingInModelPicker ? displayThinking : null}
+                footer={thinkingFooter}
               />
             </View>
           </TooltipTrigger>
@@ -802,7 +828,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
         </Tooltip>
       ) : null}
 
-      {thinkingOptions && thinkingOptions.length > 0 ? (
+      {hasThinkingOptions && !thinkingInModelPicker ? (
         <>
           <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
             <TooltipTrigger asChild triggerRefProp="ref">
@@ -815,21 +841,9 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
                 showToolbarLabel={presentation.showThinkingLabel}
                 showCaret={presentation.showCarets}
                 open={openSelector === "thinking"}
-                disabled={
-                  disabled ||
-                  !canSelectThinking ||
-                  Boolean(
-                    modelPresets?.selected ||
-                    modelPresets?.presetActive ||
-                    modelPresets?.selectionKnown === false,
-                  )
-                }
+                disabled={thinkingDisabled}
                 onPress={handleThinkingPress}
-                accessibilityLabel={
-                  modelPresets?.selected
-                    ? `${t("agentControls.thinking.title")}. ${t("modelSelector.presetEditInSettings")}`
-                    : t("agentControls.thinking.selectWithValue", { value: displayThinking })
-                }
+                accessibilityLabel={thinkingAccessibilityLabel}
                 testID="agent-thinking-selector"
               />
             </TooltipTrigger>

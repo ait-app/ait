@@ -425,6 +425,27 @@ describe("CommandCenter", () => {
       expect(screen.getByTestId("command-center-results").textContent).toBe("No matches");
     });
 
+    it("shows key hints and the number of selectable results in a footer", () => {
+      renderCommandCenter([
+        actionContribution("one", "One"),
+        actionContribution("two", "Two", { rank: 1 }),
+      ]);
+      open();
+      const footer = screen.getByTestId("command-center-footer");
+      expect(footer.textContent).toContain("↑↓ to select");
+      expect(footer.textContent).toContain("Enter to open");
+      expect(screen.getByTestId("command-center-footer-count").textContent).toBe("2 results");
+      type("one");
+      expect(screen.getByTestId("command-center-footer-count").textContent).toBe("1 result");
+    });
+
+    it("hides the footer on the compact layout", () => {
+      mocks.compact = true;
+      renderCommandCenter([actionContribution("one", "One")]);
+      open();
+      expect(screen.queryByTestId("command-center-footer")).toBeNull();
+    });
+
     it("does not search files until something is typed", () => {
       renderCommandCenter();
       open();

@@ -1,7 +1,7 @@
 import { groupHosts } from "@/hosts/host-groups";
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
-import { Activity, CircleHelp, Gift, Keyboard } from "lucide-react-native";
+import { Activity, CircleHelp, Gift, Info, Keyboard } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { GitHubIcon } from "@/components/icons/github-icon";
@@ -32,6 +32,7 @@ const GITHUB_ISSUE_URL = "https://github.com/ait-app/ait/issues/new";
 const ThemedActivity = withUnistyles(Activity);
 const ThemedCircleHelp = withUnistyles(CircleHelp);
 const ThemedGift = withUnistyles(Gift);
+const ThemedInfo = withUnistyles(Info);
 const ThemedKeyboard = withUnistyles(Keyboard);
 const ThemedGitHubIcon = withUnistyles(GitHubIcon);
 const diagnosticLeadingIcon = (
@@ -42,6 +43,7 @@ const shortcutsLeadingIcon = (
 );
 const githubLeadingIcon = <ThemedGitHubIcon size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />;
 const changelogLeadingIcon = <ThemedGift size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />;
+const versionsLeadingIcon = <ThemedInfo size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />;
 
 function HostVersionHint({ host }: { host: HostProfile }) {
   const { t } = useTranslation();
@@ -64,16 +66,35 @@ function HostVersionHint({ host }: { host: HostProfile }) {
   );
 }
 
-/** The help entries and version list, shared by every sidebar menu that offers them. */
-export function SidebarHelpMenuItems() {
+/** The app's version and every host's daemon version, one hint row each. */
+function VersionList() {
   const { t } = useTranslation();
-  const shortcutsAvailable = useKeyboardShortcutsAvailable();
-  const openAppDiagnostic = useAppDiagnosticStore((state) => state.open);
-  const setShortcutsDialogOpen = useKeyboardShortcutsStore((state) => state.setShortcutsDialogOpen);
   const version = formatVersionWithPrefix(resolveAppVersion());
   // The menu opens above its trigger. Keep its rows in place while presence updates arrive.
   // Its contents mount again on the next open, picking up the latest host list.
   const [hosts] = useState(() => groupHosts(getHostRuntimeStore().getHosts()));
+  return (
+    <View style={styles.versionList}>
+      <DropdownMenuHint style={styles.versionHint} trailing={version} testID="sidebar-help-version">
+        {t("sidebar.help.appName")}
+      </DropdownMenuHint>
+      {hosts.map((host) => (
+        <HostVersionHint key={host.serverId} host={host} />
+      ))}
+    </View>
+  );
+}
+
+/**
+ * The help entries and the versions, shared by every sidebar menu that offers them. Given
+ * `onOpenVersions`, the versions are one entry that opens the page listing them (Settings ›
+ * About) instead of a row per host, which keeps a menu with many hosts short.
+ */
+export function SidebarHelpMenuItems({ onOpenVersions }: { onOpenVersions?: () => void } = {}) {
+  const { t } = useTranslation();
+  const shortcutsAvailable = useKeyboardShortcutsAvailable();
+  const openAppDiagnostic = useAppDiagnosticStore((state) => state.open);
+  const setShortcutsDialogOpen = useKeyboardShortcutsStore((state) => state.setShortcutsDialogOpen);
 
   const openKeyboardShortcuts = useCallback(() => {
     setShortcutsDialogOpen(true);
@@ -119,23 +140,23 @@ export function SidebarHelpMenuItems() {
         {t("sidebar.help.github")}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <View style={styles.versionList}>
-        <DropdownMenuHint
-          style={styles.versionHint}
-          trailing={version}
-          testID="sidebar-help-version"
+      {onOpenVersions ? (
+        <DropdownMenuItem
+          testID="sidebar-help-versions"
+          leading={versionsLeadingIcon}
+          onSelect={onOpenVersions}
         >
-          {t("sidebar.help.appName")}
-        </DropdownMenuHint>
-        {hosts.map((host) => (
-          <HostVersionHint key={host.serverId} host={host} />
-        ))}
-      </View>
+          {t("sidebar.help.versions")}
+        </DropdownMenuItem>
+      ) : (
+        <VersionList />
+      )}
     </>
   );
 }
 
-export function SidebarHelpMenu() {
+/** The footer's Help button; `rowHeight` makes it fill a taller row, as on the desktop footer. */
+export function SidebarHelpMenu({ rowHeight }: { rowHeight?: number } = {}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
@@ -145,7 +166,11 @@ export function SidebarHelpMenu() {
         <TooltipTrigger asChild>
           <View>
             <DropdownMenuTrigger
-              style={styles.trigger}
+              style={
+                rowHeight === undefined
+                  ? styles.trigger
+                  : [styles.trigger, { width: rowHeight, height: rowHeight }]
+              }
               testID="sidebar-help"
               accessibilityRole="button"
               accessibilityLabel={t("sidebar.help.trigger")}

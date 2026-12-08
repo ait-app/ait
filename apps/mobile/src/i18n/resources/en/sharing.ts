@@ -1,4 +1,6 @@
 export const sharing = {
+  pageDescription:
+    "Share hosts, projects or single workspaces with teammates, or see what others shared with you.",
   title: "Shared",
   sharedWithMeCount: "Shared with me ({{count}})",
   incomingHostHint: "Enabled Hosts and their shared projects and workspaces appear in your lists.",

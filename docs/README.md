@@ -32,7 +32,7 @@
 - [OpenCode 子会话终态核对](architecture/providers/README.md#opencode)：已验证的原生子项通过只读持久记录纠正遗漏的完成通知。
 - [Workspace 定时任务](operations/schedules.md)、[Workspace Bot](operations/bots.md)、
   [GitHub Bot PR Review](operations/github-bot-review.md)。
-- [主机资源监控](architecture/connection.md#主机资源监控)：侧栏读数、历史与采样生命周期。
+- [主机资源监控](architecture/connection.md#主机资源监控)：状态栏读数、历史与采样生命周期。
 - [语音与听写](operations/speech.md)、[移动端通知](operations/mobile-notifications.md)。
 - [会话导出](architecture/provider.md#会话导出)：下载整个已保存 Timeline 或对话内容为 Markdown/HTML，不打断活动轮次。
 

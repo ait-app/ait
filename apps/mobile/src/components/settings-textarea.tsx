@@ -41,7 +41,7 @@ function SettingsTextArea({
 
 export function SettingsTextAreaCard(props: SettingsTextAreaProps) {
   return (
-    <View style={settingsStyles.card}>
+    <View style={settingsStyles.panel}>
       <SettingsTextArea {...props} />
     </View>
   );

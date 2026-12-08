@@ -59,6 +59,8 @@ const sharedSharing = {
 } as const;
 
 export const sharing = {
+  pageDescription:
+    "ホスト、プロジェクト、ワークスペースを同僚と共有したり、共有されたものを確認したりできます。",
   ...sharedSharing,
   title: "共有",
   listError: "共有リソースを読み込めませんでした。",

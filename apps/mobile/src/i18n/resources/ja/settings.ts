@@ -672,6 +672,18 @@ export const settings = {
       available: "利用可能",
       notInstalled: "未インストール",
     },
+    groups: {
+      attention: "要対応",
+      available: "利用可能",
+      notInstalled: "未インストール",
+    },
+    defaultModel: "既定: {{name}}",
+    summary: {
+      available_one: "{{count}} 件が利用可能",
+      available_other: "{{count}} 件が利用可能",
+      attention_one: "{{count}} 件が要対応",
+      attention_other: "{{count}} 件が要対応",
+    },
     models: {
       one: "1つのモデル",
       many: "{{count}}つのモデル",

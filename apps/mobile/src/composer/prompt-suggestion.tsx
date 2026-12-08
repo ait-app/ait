@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { Pressable, Text } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
@@ -80,6 +80,20 @@ export function PromptSuggestionHint({
   );
 }
 
+/**
+ * The desktop's way to say Tab takes the suggestion: a keycap after the ghost text. It carries
+ * the key's own name in every language, and screen readers hear the suggestion as the placeholder.
+ */
+export function PromptSuggestionKeycap() {
+  return (
+    <View style={styles.keycap} testID="composer-prompt-suggestion-keycap">
+      <Text style={styles.keycapLabel} selectable={false}>
+        Tab
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
   hint: {
     alignSelf: "flex-start",
@@ -87,5 +101,17 @@ const styles = StyleSheet.create((theme) => ({
   label: {
     color: theme.colors.foregroundMuted,
     fontSize: 12,
+  },
+  keycap: {
+    marginLeft: theme.spacing[1.5],
+    paddingHorizontal: theme.spacing[1],
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.surface3,
+    borderRadius: theme.borderRadius.base,
+  },
+  keycapLabel: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 16,
   },
 }));

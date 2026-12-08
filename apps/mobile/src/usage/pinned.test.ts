@@ -153,14 +153,18 @@ describe("resolvePinnedUsage", () => {
       ["claude:work", ["claude:work/weekly"]],
       ["codex:default", ["codex:default/weekly"]],
     ]);
+    expect(sources[1]?.label).toBe("Claude (work)");
     expect(sources[0]).toEqual({
       key: "claude:default",
+      label: "Claude",
       icon: "<svg/>",
       windows: [
         {
           key: "claude:default/five-hour",
           label: "Claude Session 31% used",
           shortLabel: "5h",
+          summary: "Session 31% used",
+          resetsAt: null,
           percent: 31,
           percentText: "31%",
           tone: "default",
@@ -169,6 +173,8 @@ describe("resolvePinnedUsage", () => {
           key: "claude:default/weekly",
           label: "Claude Weekly 80% used",
           shortLabel: "wk",
+          summary: "Weekly 80% used",
+          resetsAt: null,
           percent: 80,
           percentText: "80%",
           tone: "warning",

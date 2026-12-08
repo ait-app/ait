@@ -190,6 +190,7 @@ import { useComposerVoiceStart } from "./voice-start";
 import { normalizeNativePastedImages, type NativePastedFile } from "./native-pasted-image";
 import {
   PromptSuggestionHint,
+  PromptSuggestionKeycap,
   promptSuggestionGhost,
   usePromptSuggestion,
 } from "./prompt-suggestion";
@@ -2628,6 +2629,13 @@ function ComposerContentImpl({
     ],
   );
 
+  // On desktop the key that takes the suggestion follows the ghost text inside the input.
+  const showsPromptSuggestionKeycap = promptSuggestion !== null && isDesktopLayout;
+  const promptSuggestionKeycap = useMemo(
+    () => (showsPromptSuggestionKeycap ? <PromptSuggestionKeycap /> : null),
+    [showsPromptSuggestionKeycap],
+  );
+
   const autocompleteConfiguration = useMemo(
     () => ({
       setUserInput: replaceUserInput,
@@ -2799,6 +2807,7 @@ function ComposerContentImpl({
                   inputWrapperStyle={inputWrapperStyle}
                   attachmentSlot={attachmentTray}
                   inputHint={commandHintContent}
+                  placeholderSuffix={promptSuggestionKeycap}
                   inputMode={inputMode}
                   readOnly={readOnly}
                   textReplacement={textReplacement}
@@ -2903,7 +2912,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     gap: theme.spacing[1],
   },
   contextWindowMeterSlot: {
-    width: 28,
+    minWidth: 28,
     height: 28,
     flexShrink: 0,
     alignItems: "center",

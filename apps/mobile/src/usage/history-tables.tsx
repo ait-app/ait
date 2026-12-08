@@ -156,7 +156,7 @@ function HistoryTiles({ totals, locale }: { totals: LedgerRow; locale: string })
 
 function Tile({ label, value, detail }: { label: string; value: string; detail: string | null }) {
   return (
-    <View style={[settingsStyles.card, styles.tile]}>
+    <View style={[settingsStyles.panel, styles.tile]}>
       <Text style={styles.tileLabel} numberOfLines={1}>
         {label}
       </Text>
@@ -192,7 +192,7 @@ function LedgerTable({
   return (
     <View style={styles.table} testID={testID}>
       <Text style={settingsStyles.sectionHeaderTitle}>{title}</Text>
-      <View style={settingsStyles.card}>
+      <View style={settingsStyles.panel}>
         {rows.map((row, index) => (
           <LedgerRowView
             key={JSON.stringify(row.key)}

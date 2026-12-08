@@ -1,8 +1,15 @@
+import { useMemo } from "react";
 import { Text, View } from "react-native";
+import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ScreenTitle } from "@/components/headers/screen-title";
 import { extraMutedIconColorMapping } from "@/components/ui/icon-color";
+import {
+  useSidebarProjectStatusBucket,
+  type SidebarStateBucket,
+  type SidebarWorkspacePlacement,
+} from "@/hooks/use-sidebar-workspaces-list";
 
 const ThemedChevronRight = withUnistyles(ChevronRight);
 
@@ -17,10 +24,15 @@ export function WorkspaceHeaderBreadcrumb({
   project,
   workspace,
   showProject,
+  serverId,
+  workspaceId,
 }: {
   project: string;
   workspace: string;
   showProject: boolean;
+  /** With the workspace's identity, the title is followed by its status while it has one. */
+  serverId?: string;
+  workspaceId?: string;
 }) {
   return (
     <View style={styles.row}>
@@ -35,6 +47,49 @@ export function WorkspaceHeaderBreadcrumb({
         </>
       ) : null}
       <ScreenTitle testID="workspace-header-title">{workspace}</ScreenTitle>
+      {serverId && workspaceId ? (
+        <WorkspaceHeaderStatus serverId={serverId} workspaceId={workspaceId} />
+      ) : null}
+    </View>
+  );
+}
+
+type ShownStatus = Extract<SidebarStateBucket, "running" | "needs_input" | "failed">;
+
+const SHOWN_STATUSES: readonly SidebarStateBucket[] = ["running", "needs_input", "failed"];
+
+function isShownStatus(bucket: SidebarStateBucket | null): bucket is ShownStatus {
+  return bucket !== null && SHOWN_STATUSES.includes(bucket);
+}
+
+/**
+ * The workspace's status as its sidebar row shows it, in words. Only the states that are still
+ * moving or want something are shown; a finished or idle workspace has no chip.
+ */
+function WorkspaceHeaderStatus({
+  serverId,
+  workspaceId,
+}: {
+  serverId: string;
+  workspaceId: string;
+}) {
+  const { t } = useTranslation();
+  // The sidebar's own derivation: a project aggregate over this one workspace is that
+  // workspace's bucket. It reads only the placement's identity.
+  const placements = useMemo(
+    () => [{ serverId, workspaceId } as SidebarWorkspacePlacement],
+    [serverId, workspaceId],
+  );
+  const bucket = useSidebarProjectStatusBucket({ workspaces: placements, enabled: true });
+  if (!isShownStatus(bucket)) {
+    return null;
+  }
+  return (
+    <View style={styles.status} testID="workspace-header-status">
+      <View style={[styles.statusDot, STATUS_DOT_STYLES[bucket]]} />
+      <Text style={styles.statusLabel} numberOfLines={1}>
+        {t(`workspace.headerStatus.${bucket}`)}
+      </Text>
     </View>
   );
 }
@@ -58,4 +113,29 @@ const styles = StyleSheet.create((theme) => ({
   separator: {
     flexShrink: 0,
   },
+  status: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    flexShrink: 0,
+    marginLeft: theme.spacing[2],
+  },
+  statusDot: {
+    width: theme.spacing[1.5],
+    height: theme.spacing[1.5],
+    borderRadius: theme.borderRadius.full,
+  },
+  statusDotRunning: { backgroundColor: theme.colors.statusDotRunning },
+  statusDotNeedsInput: { backgroundColor: theme.colors.statusDotWarning },
+  statusDotFailed: { backgroundColor: theme.colors.statusDotDanger },
+  statusLabel: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
 }));
+
+const STATUS_DOT_STYLES = {
+  running: styles.statusDotRunning,
+  needs_input: styles.statusDotNeedsInput,
+  failed: styles.statusDotFailed,
+} satisfies Record<ShownStatus, unknown>;

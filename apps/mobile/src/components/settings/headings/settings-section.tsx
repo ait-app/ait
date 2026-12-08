@@ -11,6 +11,8 @@ interface SettingsSectionProps {
    * paragraph between the header and the card is wrong.
    */
   info?: ReactNode;
+  /** One sentence under the heading, for the first heading of a page. */
+  description?: string;
   trailing?: ReactNode;
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -23,13 +25,14 @@ interface SettingsSectionProps {
 }
 
 /**
- * iOS-style grouped settings block: muted label + children stacked with a
+ * iOS-style grouped settings block: semibold label + children stacked with a
  * consistent gap. The single primitive used for every section across settings;
  * don't reach for ad-hoc `<Text>` headers or bare card margins.
  */
 export function SettingsSection({
   title,
   info,
+  description,
   trailing,
   testID,
   style,
@@ -55,6 +58,7 @@ export function SettingsSection({
         </View>
         {trailing}
       </View>
+      {description ? <Text style={settingsStyles.sectionDescription}>{description}</Text> : null}
       <View style={styles.content}>{children}</View>
     </View>
   );
@@ -66,8 +70,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "space-between",
     gap: theme.spacing[2],
-    marginBottom: theme.spacing[3],
-    marginLeft: theme.spacing[1],
+    marginBottom: theme.spacing[1],
   },
   titleRow: {
     flexDirection: "row",
@@ -75,7 +78,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
   },
   content: {
-    gap: theme.spacing[3],
+    gap: theme.spacing[2],
   },
   flush: {
     marginBottom: 0,

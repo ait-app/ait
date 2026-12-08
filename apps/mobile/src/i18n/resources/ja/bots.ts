@@ -382,6 +382,8 @@ export const bots = {
     cancelled: "キャンセル済み",
   },
   directory: {
+    pageDescription:
+      "チャットのメッセージをエージェントに任せます。Bot はそれぞれ 1 つのワークスペースに属し、1 つのモデルを使います。",
     title: "Bot",
     empty: "Bot はまだありません",
     emptyDescription: "ワークスペースを開き、Bot タブを追加して設定します。",

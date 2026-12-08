@@ -637,4 +637,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "Ouvrir dans un onglet" },
+  headerStatus: {
+    running: "En cours",
+    needs_input: "Vous attend",
+    failed: "Échec",
+  },
 };

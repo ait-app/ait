@@ -66,6 +66,7 @@ export const sidebar = {
     github: "Créer un ticket GitHub",
     whatsNew: "Nouveautés",
     appName: "Ait",
+    versions: "Hôtes et versions",
   },
   account: {
     fallbackName: "Compte",
@@ -81,6 +82,11 @@ export const sidebar = {
       hours_other: "{{count}} heures restantes",
       expired: "Expiré",
     },
+  },
+  tasks: {
+    needYou_one: "{{count}} tâche vous attend",
+    needYou_many: "{{count}} tâches vous attendent",
+    needYou_other: "{{count}} tâches vous attendent",
   },
   sections: {
     usage: "Utilisation",

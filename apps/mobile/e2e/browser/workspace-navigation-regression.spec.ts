@@ -3,6 +3,7 @@ import {
   buildHostWorkspaceOpenRoute,
   buildHostWorkspaceRoute,
 } from "@/utils/host-routes";
+import { expectSidebarFooterVisible } from "../support/helpers/sidebar-menu";
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import {
@@ -108,11 +109,7 @@ test.describe("Workspace navigation regression", () => {
       serverId: target.serverId,
       label: "Notification Host",
     });
-    await expect(
-      page.getByTestId("sidebar-settings").filter({ visible: true }).first(),
-    ).toBeVisible({
-      timeout: 30_000,
-    });
+    await expectSidebarFooterVisible(page, { timeout: 30_000 });
 
     await page.evaluate((data) => {
       globalThis.dispatchEvent(

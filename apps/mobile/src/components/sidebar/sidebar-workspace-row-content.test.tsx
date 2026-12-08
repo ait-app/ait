@@ -203,11 +203,42 @@ describe("sidebar workspace status indicator", () => {
   });
 });
 
+describe("sidebar workspace pin indicator", () => {
+  const pinned = { ...workspace, pinnedAt: "2026-11-01T10:00:00.000Z" };
+  const pinTestId = `sidebar-workspace-pin-indicator-${workspace.workspaceKey}`;
+
+  it("marks a pinned row listed outside the Pinned section", () => {
+    const view = render(
+      <SidebarWorkspaceRowContent
+        workspace={pinned}
+        backdrop="surfaceSidebar"
+        isHovered={false}
+        isLoading={false}
+      />,
+    );
+    expect(view.getByTestId(pinTestId)).toBeTruthy();
+  });
+
+  it("leaves the glyph off rows under the Pinned header", () => {
+    const view = render(
+      <SidebarWorkspaceRowContent
+        workspace={pinned}
+        backdrop="surfaceSidebar"
+        isHovered={false}
+        isLoading={false}
+        inPinnedSection
+      />,
+    );
+    expect(view.queryByTestId(pinTestId)).toBeNull();
+  });
+});
+
 describe("sidebar workspace trailing actions", () => {
   const visibility = (input: Partial<Parameters<typeof resolveTrailingActionVisibility>[0]>) =>
     resolveTrailingActionVisibility({
       workspace,
       trailing: "diff" as Parameters<typeof resolveTrailingActionVisibility>[0]["trailing"],
+      selected: true,
       isHovered: false,
       isTouchPlatform: false,
       showShortcut: false,

@@ -18,14 +18,7 @@ beforeEach(async () => {
 
 afterEach(cleanup);
 
-function counts(container: HTMLElement) {
-  return Array.from(
-    container.querySelectorAll('[data-testid="sidebar-task-counts"] > [aria-label]'),
-    (node) => [node.getAttribute("aria-label"), node.textContent],
-  );
-}
-
-it("counts root tasks per open lane and leaves finished work out", () => {
+it("shows one number: the tasks asking for input or ready to review", () => {
   h.roots = [
     root("needs_input"),
     root("running"),
@@ -36,22 +29,23 @@ it("counts root tasks per open lane and leaves finished work out", () => {
     root("done"),
     root("done"),
   ];
-  const { container } = render(<SidebarTaskCounts />);
+  const { getByTestId } = render(<SidebarTaskCounts />);
 
-  expect(counts(container)).toEqual([
-    ["Needs attention 1", "1"],
-    ["Running 2", "2"],
-    ["To review 3", "3"],
-  ]);
+  const count = getByTestId("sidebar-task-counts");
+  expect(count.textContent).toBe("4");
+  expect(count.getAttribute("aria-label")).toBe("4 tasks need you");
 });
 
-it("shows zeroes for an empty board", () => {
-  h.roots = [];
-  const { container } = render(<SidebarTaskCounts />);
+it("uses the singular for one task", () => {
+  h.roots = [root("attention"), root("running")];
+  const { getByTestId } = render(<SidebarTaskCounts />);
 
-  expect(counts(container)).toEqual([
-    ["Needs attention 0", "0"],
-    ["Running 0", "0"],
-    ["To review 0", "0"],
-  ]);
+  expect(getByTestId("sidebar-task-counts").getAttribute("aria-label")).toBe("1 task needs you");
+});
+
+it("shows nothing while no task needs the user", () => {
+  h.roots = [root("running"), root("done")];
+  const { queryByTestId } = render(<SidebarTaskCounts />);
+
+  expect(queryByTestId("sidebar-task-counts")).toBeNull();
 });

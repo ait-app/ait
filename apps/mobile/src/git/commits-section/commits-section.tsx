@@ -8,6 +8,7 @@ import { useCheckoutCommitsQuery, type CheckoutCommitsQueryResult } from "@/git/
 import { ThemedChevron, chevronColorMapping } from "@/git/themed-chevron";
 import { treeRowPaddingLeft } from "@/components/tree-primitives";
 import { normalizeBranchOptionName } from "@/utils/branch-suggestions";
+import { useStatusBarMetrics } from "@/status-bar/metrics";
 import { CommitRow } from "./commit-row";
 
 interface CommitsSectionProps {
@@ -94,6 +95,9 @@ export function CommitsSection({
 }: CommitsSectionProps) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  // Collapsed, the header is the explorer's bottom row, beside the status bar: it shares the
+  // bar's height so their top borders run as one line along the window bottom.
+  const { rowHeight } = useStatusBarMetrics();
   const isPanelActive = useRetainedPanelActive();
   const [now, setNow] = useState(() => new Date());
   const displayNow = useMemo(() => (isPanelActive ? new Date() : now), [isPanelActive, now]);
@@ -141,7 +145,7 @@ export function CommitsSection({
         accessibilityRole="button"
         testID="commits-section-header"
         onPress={handleToggleSection}
-        style={styles.header}
+        style={[styles.header, { height: rowHeight }]}
       >
         <View style={headerChevronStyle}>
           <ThemedChevron size={14} uniProps={chevronColorMapping} />
@@ -180,7 +184,6 @@ const styles = StyleSheet.create((theme) => ({
     // with the folder chevrons above it.
     paddingLeft: treeRowPaddingLeft(0),
     paddingRight: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
     flexShrink: 0,
   },
   headerChevron: {

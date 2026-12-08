@@ -13,6 +13,10 @@ export interface PinnedUsageWindow {
   label: string;
   /** The window's short name ("5h"), empty for none, or its label when the source sends none. */
   shortLabel: string;
+  /** The window's own name and share, without the source: "5-hour 58% used". */
+  summary: string;
+  /** When the window resets, as the report sends it. */
+  resetsAt: string | null;
   /** The share shown, under the user's used/remaining preference. */
   percent: number;
   percentText: string;
@@ -22,6 +26,8 @@ export interface PinnedUsageWindow {
 /** One account's summary windows, under its source's icon. */
 export interface PinnedUsageSource {
   key: string;
+  /** The source's name, with the account when it has one: "Claude (work)". */
+  label: string;
   icon: string | null;
   windows: PinnedUsageWindow[];
 }
@@ -52,9 +58,12 @@ export function choosePinnedUsageLayout(input: {
   return percentsWidth < labelsWidth ? "percents" : "labels";
 }
 
+function sourceName(entry: UsageReportEntry): string {
+  return entry.account.label ? `${entry.sourceLabel} (${entry.account.label})` : entry.sourceLabel;
+}
+
 function describe(entry: UsageReportEntry, windowLabel: string): string {
-  const account = entry.account.label ? ` (${entry.account.label})` : "";
-  return `${entry.sourceLabel}${account} ${windowLabel}`;
+  return `${sourceName(entry)} ${windowLabel}`;
 }
 
 /** Reports with every account of a source together, sources in the order they first appear. */
@@ -92,12 +101,14 @@ export function resolvePinnedUsage(
           key: `${entry.id}/${window.id}`,
           label: t(labelKey, { source: describe(entry, window.label), amount: percentText }),
           shortLabel: window.shortLabel ?? window.label,
+          summary: t(labelKey, { source: window.label, amount: percentText }),
+          resetsAt: window.resetsAt ?? null,
           percent,
           percentText,
           tone: windowTone(window),
         };
       });
     if (windows.length === 0) return [];
-    return [{ key: entry.id, icon: entry.icon ?? null, windows }];
+    return [{ key: entry.id, label: sourceName(entry), icon: entry.icon ?? null, windows }];
   });
 }

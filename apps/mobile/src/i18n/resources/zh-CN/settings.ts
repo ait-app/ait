@@ -690,6 +690,18 @@ export const settings = {
       available: "可用",
       notInstalled: "未安装",
     },
+    groups: {
+      attention: "需要处理",
+      available: "可用",
+      notInstalled: "未安装",
+    },
+    defaultModel: "默认 {{name}}",
+    summary: {
+      available_one: "{{count}} 个可用",
+      available_other: "{{count}} 个可用",
+      attention_one: "{{count}} 个需要处理",
+      attention_other: "{{count}} 个需要处理",
+    },
     models: {
       one: "1 个模型",
       many: "{{count}} 个模型",

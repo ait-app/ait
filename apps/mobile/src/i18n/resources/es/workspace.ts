@@ -636,4 +636,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "Abrir como pestaña" },
+  headerStatus: {
+    running: "En ejecución",
+    needs_input: "Te espera",
+    failed: "Error",
+  },
 };

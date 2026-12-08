@@ -414,7 +414,7 @@ export function LocalDaemonSection() {
   return (
     <SettingsSection title={t("desktop.daemon.title")} testID="host-page-daemon-lifecycle-card">
       {isLoading || isLoadingSettings ? (
-        <View style={[settingsStyles.card, styles.loadingCard]}>
+        <View style={[settingsStyles.panel, styles.loadingCard]}>
           <LoadingSpinner size="small" color={theme.colors.foregroundMuted} />
         </View>
       ) : (

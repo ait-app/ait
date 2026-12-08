@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn<(message: string) => void>(),
   account: {} as Account,
   visible: true,
+  usageReads: 0,
+  monitorReads: 0,
+  menuOpen: true,
 }));
 
 vi.mock("@/runtime/account-state", () => ({
@@ -35,11 +38,34 @@ vi.mock("@/contexts/toast-context", () => ({ useToast: () => ({ error: mocks.toa
 vi.mock("@/hooks/use-app-visible", () => ({ useAppVisible: () => mocks.visible }));
 vi.mock("@/hooks/use-shortcut-keys", () => ({ useShortcutKeys: () => null }));
 vi.mock("./sidebar-help-menu", () => ({
-  SidebarHelpMenuItems: () => <div data-testid="sidebar-help-items" />,
+  SidebarHelpMenuItems: ({ onOpenVersions }: { onOpenVersions?: () => void }) => (
+    <div data-testid="sidebar-help-items">
+      {onOpenVersions ? <a data-testid="sidebar-help-versions" onClick={onOpenVersions} /> : null}
+    </div>
+  ),
+}));
+// The menu must not read usage or host status: desktop shows both in the status bar.
+vi.mock("@/usage/sidebar-item", () => ({
+  useUsageSummary: () => {
+    mocks.usageReads += 1;
+    return [];
+  },
+  UsageSidebarItem: () => {
+    mocks.usageReads += 1;
+    return <div data-testid="sidebar-usage" />;
+  },
+}));
+vi.mock("@/host-monitor/sidebar-item", () => ({
+  HostMonitorSidebar: () => {
+    mocks.monitorReads += 1;
+    return <div data-testid="sidebar-host-monitor" />;
+  },
 }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  // Like the real menu, content mounts only while the menu is open.
+  DropdownMenuContent: ({ children }: { children: ReactNode }) =>
+    mocks.menuOpen ? <div>{children}</div> : null,
   DropdownMenuTrigger: ({
     children,
     testID,
@@ -67,17 +93,38 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     </button>
   ),
   DropdownMenuSeparator: () => <hr />,
+  DropdownMenuHint: ({
+    children,
+    trailing,
+    testID,
+  }: {
+    children: ReactNode;
+    trailing: ReactNode;
+    testID: string;
+  }) => (
+    <div data-testid={testID}>
+      {children} {trailing}
+    </div>
+  ),
+  useDropdownMenuClose: () => () => {},
 }));
 
 function isoIn(ms: number): string {
   return new Date(NOW + ms).toISOString();
 }
 
-function renderMenu(handlers?: { onOpenSettings?: () => void; onImportSession?: () => void }) {
+function renderMenu(handlers?: {
+  onOpenSettings?: () => void;
+  onImportSession?: () => void;
+  onOpenVersions?: () => void;
+  rowHeight?: number;
+}) {
   return render(
     <SidebarAccountMenu
       onOpenSettings={handlers?.onOpenSettings ?? vi.fn()}
       onImportSession={handlers?.onImportSession ?? vi.fn()}
+      onOpenVersions={handlers?.onOpenVersions}
+      rowHeight={handlers?.rowHeight}
     />,
   );
 }
@@ -90,6 +137,9 @@ beforeEach(async () => {
   mocks.command.mockResolvedValue(undefined);
   mocks.toastError.mockReset();
   mocks.visible = true;
+  mocks.usageReads = 0;
+  mocks.monitorReads = 0;
+  mocks.menuOpen = true;
   mocks.account = {
     status: "online",
     center: "https://example.test/api",
@@ -113,6 +163,41 @@ describe("SidebarAccountMenu", () => {
     expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
       "Neco, 3 days left",
     );
+  });
+
+  it("stacks the expiry beneath the name in the compact footer", () => {
+    const view = renderMenu();
+    const text = view.getByTestId("sidebar-account-name").parentElement as HTMLElement;
+
+    expect(getComputedStyle(text).flexDirection).toBe("column");
+    expect(text.textContent).toBe("Neco3 days left");
+  });
+
+  it("puts the expiry after the name on one line in the desktop footer's row", () => {
+    mocks.account.accountExpiresAt = null;
+    const view = renderMenu({ rowHeight: 28 });
+    const name = view.getByTestId("sidebar-account-name");
+    const expiry = view.getByTestId("sidebar-account-expiry");
+    const text = name.parentElement as HTMLElement;
+
+    expect(getComputedStyle(text).flexDirection).toBe("row");
+    expect(expiry.parentElement).toBe(text);
+    expect(text.textContent).toBe("Neco·Never expires");
+    expect(expiry.textContent).toBe("Never expires");
+    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
+      "Neco, Never expires",
+    );
+    // The name gives way first; the expiry keeps its width up to a cap, then ellipsizes.
+    expect(getComputedStyle(name).flexShrink).toBe("1");
+    expect(getComputedStyle(expiry).flexShrink).toBe("0");
+    expect(getComputedStyle(expiry).maxWidth).toBe("60%");
+  });
+
+  it("keeps the desktop row to the name alone while the expiry is unknown", () => {
+    mocks.account.accountExpiresAt = undefined;
+    const view = renderMenu({ rowHeight: 28 });
+
+    expect(view.getByTestId("sidebar-account-name").parentElement?.textContent).toBe("Neco");
   });
 
   it.each([
@@ -246,6 +331,51 @@ describe("SidebarAccountMenu", () => {
     fireEvent.click(view.getByTestId("sidebar-account-sign-out"));
 
     expect(mocks.command).toHaveBeenCalledOnce();
+  });
+});
+
+describe("SidebarAccountMenu without a status block", () => {
+  it("keeps the expiry on the second line and never names the host", () => {
+    mocks.account.accountExpiresAt = isoIn(40 * DAY);
+    const view = renderMenu();
+
+    expect(view.getByTestId("sidebar-account-expiry").textContent).toBe("Months left");
+    expect(view.queryByTestId("sidebar-account-status")).toBeNull();
+    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
+      "Neco, Months left",
+    );
+    expect(view.queryByTestId("sidebar-account-menu-expiry")).toBeNull();
+  });
+
+  it("opens straight onto Settings, with no usage or host monitor in the menu", () => {
+    const view = renderMenu();
+
+    expect(view.queryByTestId("sidebar-account-menu-status")).toBeNull();
+    expect(view.queryByTestId("sidebar-usage")).toBeNull();
+    expect(view.queryByTestId("sidebar-host-monitor")).toBeNull();
+    expect(mocks.usageReads).toBe(0);
+    expect(mocks.monitorReads).toBe(0);
+  });
+
+  it("hands the versions entry its destination", () => {
+    const onOpenVersions = vi.fn();
+    const view = renderMenu({ onOpenVersions });
+
+    fireEvent.click(view.getByTestId("sidebar-help-versions"));
+    expect(onOpenVersions).toHaveBeenCalledOnce();
+  });
+});
+
+describe("SidebarAccountMenu actions", () => {
+  it("keeps Settings and Import session working in the menu", () => {
+    const onOpenSettings = vi.fn();
+    const onImportSession = vi.fn();
+    const view = renderMenu({ onOpenSettings, onImportSession });
+
+    fireEvent.click(view.getByTestId("sidebar-account-settings"));
+    fireEvent.click(view.getByTestId("sidebar-account-import-session"));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onImportSession).toHaveBeenCalledOnce();
   });
 });
 

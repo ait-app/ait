@@ -667,6 +667,18 @@ export const settings = {
       available: "사용 가능",
       notInstalled: "설치되지 않음",
     },
+    groups: {
+      attention: "확인 필요",
+      available: "사용 가능",
+      notInstalled: "설치되지 않음",
+    },
+    defaultModel: "기본: {{name}}",
+    summary: {
+      available_one: "{{count}}개 사용 가능",
+      available_other: "{{count}}개 사용 가능",
+      attention_one: "{{count}}개 확인 필요",
+      attention_other: "{{count}}개 확인 필요",
+    },
     models: {
       one: "모델 1개",
       many: "모델 {{count}}개",

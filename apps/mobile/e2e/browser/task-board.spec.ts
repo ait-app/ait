@@ -80,7 +80,7 @@ test.describe("Task overview", () => {
     await expect(page.getByTestId("task-lane-running").getByTestId(/^task-card-/)).toHaveCount(3);
     await expect(page.getByTestId("task-lane-review").getByTestId(/^task-card-/)).toHaveCount(3);
     await expect(page.getByTestId("task-lane-done").getByTestId(/^task-card-/)).toHaveCount(2);
-    await expect(page.getByTestId("sidebar-task-counts")).toContainText("1");
+    await expect(page.getByTestId("sidebar-task-counts")).toHaveText("4");
     await expect(card(0).getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
     await expect(card(2).getByTestId("task-inline-stop")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("task-board-inline-desktop.png") });
@@ -133,12 +133,15 @@ test.describe("Task overview", () => {
     await expect(
       page.getByTestId("task-lane-done").getByTestId(`task-card-${getServerId()}-${ids[5]}`),
     ).toBeVisible();
-    await card(7).getByTestId("task-inline-archive").click();
+    // Archive and open live in the task detail pane, not on the card.
+    await card(7).getByTestId("task-summary").click();
+    await page.getByTestId("task-archive").click();
     await expect(card(7)).toHaveCount(0);
     await expect
       .poll(async () => Boolean((await client.fetchAgent(ids[7]))?.agent.archivedAt))
       .toBe(true);
-    await card(8).getByTestId("task-inline-open").click();
+    await card(8).getByTestId("task-summary").click();
+    await page.getByTestId("task-open-conversation").click();
     await expect(page).toHaveURL(/\/workspace\//);
     expect(errors).toEqual([]);
   });
@@ -230,8 +233,6 @@ test.describe("Task overview", () => {
     await expect(page.getByTestId("task-expand-running")).toBeVisible();
     const doneLane = await page.getByTestId("task-lane-done").boundingBox();
     expect(doneLane!.x + doneLane!.width).toBeLessThanOrEqual(1200);
-    const reviewOpen = await card(6).getByTestId("task-inline-open").boundingBox();
-    expect(reviewOpen!.height).toBeLessThanOrEqual(32);
     // Unbroken permission input (JSON, paths) wraps inside the card instead of being clipped.
     const overflowing = await card(1).evaluate((element) => {
       const right = element.getBoundingClientRect().right;

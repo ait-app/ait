@@ -631,4 +631,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "탭으로 열기" },
+  headerStatus: {
+    running: "실행 중",
+    needs_input: "확인 대기",
+    failed: "실패",
+  },
 };

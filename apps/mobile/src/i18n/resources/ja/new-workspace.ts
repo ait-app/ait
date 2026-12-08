@@ -1,4 +1,5 @@
 export const newWorkspace = {
+  recent: "最近",
   title: "新しいワークスペース",
   create: "作成",
   isolation: {

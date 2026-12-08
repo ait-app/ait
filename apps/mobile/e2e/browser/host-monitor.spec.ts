@@ -4,7 +4,7 @@ import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon
 import { addScheduleHostAndReload as addHostAndReload } from "../support/helpers/schedule-host";
 import { seedWorkspace } from "../support/helpers/seed-client";
 
-test("host monitor reads real daemon counters and opens beside the sidebar", async ({
+test("host monitor reads real daemon counters and opens above the status bar", async ({
   page,
 }, testInfo) => {
   const workspace = await seedWorkspace({ repoPrefix: "host-monitor-", title: "Host monitor" });
@@ -18,18 +18,19 @@ test("host monitor reads real daemon counters and opens beside the sidebar", asy
       );
     });
     await gotoWorkspace(page, workspace.workspaceId);
-    const trigger = page.getByTestId("sidebar-host-monitor").filter({ visible: true });
+    const trigger = page.getByTestId("status-bar-host");
+    const cpu = page.getByTestId("status-bar-cpu");
     await expect(trigger).toBeVisible();
-    await expect(trigger.getByTestId("sidebar-host-monitor-cpu")).toContainText(/\d%/);
+    await expect(cpu).toContainText(/\d%/);
     await trigger.click();
     const details = page.getByTestId("host-monitor-details").filter({ visible: true });
     await expect(details).toBeVisible();
     await expect(details).toContainText("linux");
     await expect(details).toContainText(/GiB|MiB/);
     await expect(details).toContainText(/Last sample|最后采样/);
-    const sidebarBounds = await trigger.boundingBox();
+    const triggerBounds = await trigger.boundingBox();
     const detailBounds = await details.boundingBox();
-    expect(detailBounds!.x).toBeGreaterThan(sidebarBounds!.x);
+    expect(detailBounds!.y + detailBounds!.height).toBeLessThanOrEqual(triggerBounds!.y);
     await expect(
       details.getByTestId("host-monitor-history").first().locator("svg path"),
     ).toHaveAttribute("d", /L/);
@@ -69,7 +70,7 @@ test("host monitor reads real daemon counters and opens beside the sidebar", asy
       localStorage.setItem("@paseo:app-settings", JSON.stringify({ ...settings, theme: "dark" }));
     });
     await page.reload();
-    await expect(trigger.getByTestId("sidebar-host-monitor-cpu")).toContainText(/\d%/);
+    await expect(cpu).toContainText(/\d%/);
     await trigger.click();
     await expect(details).toBeVisible();
     await expect(details.getByText("实时", { exact: true })).toBeVisible();
@@ -100,7 +101,8 @@ test("host selection stays pinned while offline and can resume following the wor
       port: secondary.port,
       label: "Monitor secondary",
     });
-    const trigger = page.getByTestId("sidebar-host-monitor").filter({ visible: true });
+    const trigger = page.getByTestId("status-bar-host");
+    const cpu = page.getByTestId("status-bar-cpu");
     await trigger.click();
     const detail = page.getByTestId("host-monitor-details").filter({ visible: true });
     await detail.getByRole("button", { name: "Monitor host", exact: true }).click();
@@ -115,7 +117,7 @@ test("host selection stays pinned while offline and can resume following the wor
     await secondary.close();
     await expect(detail.getByTestId("host-monitor-state")).toContainText("Host offline");
     await expect(trigger).toContainText("Monitor secondary");
-    await expect(trigger.getByTestId("sidebar-host-monitor-cpu")).toHaveText("—");
+    await expect(cpu).toHaveText("—");
     await expect(detail).toContainText("Last sample");
     const lastSample = await detail.getByTestId("host-monitor-footer").textContent();
     await page.keyboard.press("Escape");
@@ -129,7 +131,7 @@ test("host selection stays pinned while offline and can resume following the wor
       .click();
     await expect(hostSelect).toContainText("Follow current workspace");
     await expect(trigger).not.toContainText("Monitor secondary");
-    await expect(trigger.getByTestId("sidebar-host-monitor-cpu")).toContainText(/\d%/);
+    await expect(cpu).toContainText(/\d%/);
   } finally {
     await secondary.close();
     await workspace.cleanup();

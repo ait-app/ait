@@ -388,6 +388,8 @@ export const bots = {
     cancelled: "Annulé",
   },
   directory: {
+    pageDescription:
+      "Confiez les messages de vos messageries à un agent. Chaque Bot appartient à un espace de travail et utilise un modèle.",
     title: "Bots",
     empty: "Aucun Bot pour l'instant",
     emptyDescription: "Ouvrez un espace de travail et ajoutez un onglet Bot pour en configurer un.",

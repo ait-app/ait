@@ -11,7 +11,7 @@ import {
   type ProjectStatusBadgeContent,
   type ProjectStatusBadgeDotBucket,
 } from "@/utils/project-status-badge-content";
-import { displayInitial } from "@/utils/display-initial";
+import { projectMonogram } from "@/utils/display-initial";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { getStatusDotColor } from "@/utils/status-dot-color";
 import {
@@ -123,7 +123,7 @@ export function ProjectStatusIndicator({
   loading?: boolean;
   testID?: string;
 }) {
-  const placeholderInitial = displayInitial(
+  const placeholderInitial = projectMonogram(
     projectIconPlaceholderLabelFromDisplayName(displayName),
   );
   // A row that's still starting up and a row that's working are both "busy", and at this size

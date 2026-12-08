@@ -683,6 +683,20 @@ export const settings = {
       available: "Disponible",
       notInstalled: "Non installé",
     },
+    groups: {
+      attention: "À traiter",
+      available: "Disponibles",
+      notInstalled: "Non installés",
+    },
+    defaultModel: "par défaut : {{name}}",
+    summary: {
+      available_one: "{{count}} disponible",
+      available_many: "{{count}} disponibles",
+      available_other: "{{count}} disponibles",
+      attention_one: "{{count}} à traiter",
+      attention_many: "{{count}} à traiter",
+      attention_other: "{{count}} à traiter",
+    },
     models: {
       one: "1 modèle",
       many: "{{count}} modèles",

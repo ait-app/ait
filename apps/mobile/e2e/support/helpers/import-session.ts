@@ -3,6 +3,7 @@ import { buildHostWorkspaceRoute } from "@/utils/host-routes";
 import { gotoAppShell } from "./app";
 import { openCommandCenter } from "./command-center";
 import { getServerId } from "./server-id";
+import { clickSidebarImportSession } from "./sidebar-menu";
 import { expectMobileAgentSidebarVisible, openMobileAgentSidebar } from "./sidebar";
 
 const rowTestId = (id: string) => `import-session-session-claude-${id}`;
@@ -26,8 +27,7 @@ export class ImportSessionFlow {
     await expect(button).toBeInViewport();
   }
   async openGlobally() {
-    await expect(this.page.getByTestId("sidebar-import-session")).toBeVisible();
-    await this.page.getByTestId("sidebar-import-session").click();
+    await clickSidebarImportSession(this.page);
     await this.expectSheetReady();
   }
   async openFromWorkspaceHeader() {

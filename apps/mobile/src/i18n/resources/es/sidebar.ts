@@ -65,6 +65,7 @@ export const sidebar = {
     github: "Crear incidencia en GitHub",
     whatsNew: "Novedades",
     appName: "Ait",
+    versions: "Hosts y versiones",
   },
   account: {
     fallbackName: "Cuenta",
@@ -80,6 +81,11 @@ export const sidebar = {
       hours_other: "Quedan {{count}} horas",
       expired: "Caducada",
     },
+  },
+  tasks: {
+    needYou_one: "{{count}} tarea te necesita",
+    needYou_many: "{{count}} tareas te necesitan",
+    needYou_other: "{{count}} tareas te necesitan",
   },
   sections: {
     usage: "Uso",

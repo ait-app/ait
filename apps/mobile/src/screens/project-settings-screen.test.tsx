@@ -302,7 +302,7 @@ describe("ProjectSettingsScreen loading", () => {
     expect(view.getByTestId("loading-spinner")).toBeTruthy();
     expect(client.readProjectConfig).toHaveBeenCalledWith("/home/me/proj");
     expect(within(view.getByRole("main")).getByText("acme/app")).toBeTruthy();
-    expect(view.getByTestId("project-icon").textContent).toBe("A");
+    expect(view.getByTestId("project-icon").textContent).toBe("AC");
     expect(view.getByTestId("project-icon").dataset.uri).toBe("data:image/png;base64,AA");
 
     await act(async () => {

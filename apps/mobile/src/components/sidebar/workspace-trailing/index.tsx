@@ -23,15 +23,22 @@ export function useSidebarWorkspaceTrailing(): SidebarWorkspaceTrailing {
   return sidebarWorkspaceTrailing;
 }
 
-/** Whether the slot has anything to draw for this workspace under the current preference. */
+/**
+ * Whether the slot has anything to draw for this workspace under the current preference.
+ *
+ * The diff is secondary information, so under "diff" only the selected row shows it; every
+ * other row is just its title and status. "timestamp" stays on every row.
+ */
 export function hasSidebarWorkspaceTrailing({
   workspace,
   trailing,
+  selected,
 }: {
   workspace: SidebarWorkspaceEntry;
   trailing: SidebarWorkspaceTrailing;
+  selected: boolean;
 }): boolean {
-  if (trailing === "diff") return workspace.diffStat !== null;
+  if (trailing === "diff") return selected && workspace.diffStat !== null;
   if (trailing === "timestamp") return workspace.statusEnteredAt !== null;
   return false;
 }
@@ -45,7 +52,11 @@ export function SidebarWorkspaceTrailingContent({
 }) {
   if (trailing === "diff" && workspace.diffStat) {
     return (
-      <DiffStat additions={workspace.diffStat.additions} deletions={workspace.diffStat.deletions} />
+      <DiffStat
+        additions={workspace.diffStat.additions}
+        deletions={workspace.diffStat.deletions}
+        variant="muted"
+      />
     );
   }
   if (trailing === "timestamp" && workspace.statusEnteredAt) {

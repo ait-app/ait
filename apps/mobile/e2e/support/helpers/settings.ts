@@ -8,6 +8,7 @@ import { requireAitDaemon } from "./ait-daemon";
 import { buildCreateAgentPreferences, buildSeededHost, TEST_HOST_LABEL } from "./daemon-registry";
 import { expectAppRoute } from "./route-assertions";
 import { getServerId } from "./server-id";
+import { clickSidebarSettings } from "./sidebar-menu";
 
 const DISABLE_DEFAULT_SEED_ONCE_KEY = "@paseo:e2e-disable-default-seed-once";
 const SEED_NONCE_KEY = "@paseo:e2e-seed-nonce";
@@ -104,9 +105,7 @@ export async function toggleHostAdvanced(page: Page): Promise<void> {
 export async function openCompactSettings(page: Page, expectedStartRoute: string): Promise<void> {
   await expectAppRoute(page, expectedStartRoute, { timeout: 15_000 });
   await page.getByRole("button", { name: "Open menu", exact: true }).first().click();
-  const settingsButton = page.locator('[data-testid="sidebar-settings"]:visible').first();
-  await expect(settingsButton).toBeVisible();
-  await settingsButton.click();
+  await clickSidebarSettings(page);
   await expectAppRoute(page, buildSettingsRoute());
   await expect(page.getByTestId("settings-sidebar")).toBeVisible();
 }

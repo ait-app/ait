@@ -678,6 +678,22 @@ export const settings = {
       available: "Доступен",
       notInstalled: "Не установлен",
     },
+    groups: {
+      attention: "Требуют внимания",
+      available: "Доступны",
+      notInstalled: "Не установлены",
+    },
+    defaultModel: "по умолчанию: {{name}}",
+    summary: {
+      available_one: "{{count}} доступен",
+      available_few: "{{count}} доступны",
+      available_many: "{{count}} доступны",
+      available_other: "{{count}} доступны",
+      attention_one: "{{count}} требует внимания",
+      attention_few: "{{count}} требуют внимания",
+      attention_many: "{{count}} требуют внимания",
+      attention_other: "{{count}} требуют внимания",
+    },
     models: {
       one: "1 модель",
       many: "{{count}} моделей",

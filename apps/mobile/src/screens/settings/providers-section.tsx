@@ -10,7 +10,6 @@ import {
 } from "react-native";
 import { showAlert } from "@/utils/show-alert";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { useIsCompactFormFactor } from "@/constants/layout";
 import { settingsStyles } from "@/styles/settings";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
@@ -38,45 +37,41 @@ import { useProviderSettingsStore } from "@/stores/provider-settings-store";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { toErrorMessage } from "@/utils/error-messages";
-import { ChevronRight, MoreHorizontal, Trash2 } from "lucide-react-native";
+import { ChevronRight, CircleAlert, MoreHorizontal, Trash2 } from "lucide-react-native";
 
 type ProviderDefinition = ReturnType<typeof buildProviderDefinitions>[number];
 type ProviderEntry = NonNullable<ReturnType<typeof useProvidersSnapshot>["entries"]>[number];
 
-type StatusTone = "success" | "warning" | "danger" | "muted" | "loading";
+const GROUP_ORDER: ProviderGroupId[] = ["attention", "available", "notInstalled"];
+
+type StatusTone = "danger" | "muted" | "loading" | "none";
+type ProviderGroupId = "attention" | "available" | "notInstalled";
 
 interface ProviderStatus {
   tone: StatusTone;
-  label: string;
-  modelCount: number | null;
+  /** Shown beside the name; the group heading already says "Available" and "Not installed". */
+  label: string | null;
 }
 
-function getProviderStatus(
-  status: string,
-  enabled: boolean,
-  modelCount: number,
-  t: TFunction,
-): ProviderStatus {
-  if (!enabled)
-    return { tone: "muted", label: t("settings.providers.statuses.disabled"), modelCount: null };
+/**
+ * Groups a provider by what the user can do about it. A disabled provider is
+ * listed as available so its switch stays reachable; the daemon reports no
+ * install state for it.
+ */
+export function getProviderGroup(status: string, enabled: boolean): ProviderGroupId {
+  if (!enabled) return "available";
+  if (status === "error") return "attention";
+  if (status === "ready" || status === "loading") return "available";
+  return "notInstalled";
+}
+
+function getProviderStatus(status: string, enabled: boolean, t: TFunction): ProviderStatus {
+  if (!enabled) return { tone: "muted", label: t("settings.providers.statuses.disabled") };
   if (status === "loading") {
-    return { tone: "loading", label: t("settings.providers.statuses.loading"), modelCount: null };
+    return { tone: "loading", label: t("settings.providers.statuses.loading") };
   }
-  if (status === "error") {
-    return { tone: "danger", label: t("settings.providers.statuses.error"), modelCount: null };
-  }
-  if (status === "ready") {
-    return {
-      tone: "success",
-      label: t("settings.providers.statuses.available"),
-      modelCount: modelCount > 0 ? modelCount : null,
-    };
-  }
-  return {
-    tone: "warning",
-    label: t("settings.providers.statuses.notInstalled"),
-    modelCount: null,
-  };
+  if (status === "error") return { tone: "danger", label: null };
+  return { tone: "none", label: null };
 }
 
 interface ProviderRowProps {
@@ -187,7 +182,6 @@ function ProviderRow({
 }: ProviderRowProps) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
-  const isCompact = useIsCompactFormFactor();
   const ProviderIcon = getProviderIcon(def.id, serverId);
   const providerError =
     enabled &&
@@ -196,8 +190,13 @@ function ProviderRow({
     entry.error.trim().length > 0
       ? entry.error.trim()
       : null;
-  const modelCount = filterSelectableModels(entry.models ?? null)?.length ?? 0;
-  const providerStatus = getProviderStatus(entry.status, enabled, modelCount, t);
+  const selectableModels = filterSelectableModels(entry.models ?? null) ?? [];
+  const modelCount = selectableModels.length;
+  const defaultModelLabel = selectableModels.find((model) => model.isDefault)?.label ?? null;
+  const providerStatus = getProviderStatus(entry.status, enabled, t);
+  const detail = providerError
+    ? null
+    : buildModelDetail(entry.status === "ready" && enabled ? modelCount : 0, defaultModelLabel, t);
 
   const handlePress = useCallback(() => {
     onPress(def.id);
@@ -229,22 +228,22 @@ function ProviderRow({
       {({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => (
         <>
           <View style={styles.rowContent}>
-            <ChevronRight
-              size={theme.iconSize.sm}
-              color={hovered ? theme.colors.foreground : theme.colors.foregroundMuted}
-            />
             <ProviderIcon size={theme.iconSize.md} color={theme.colors.foreground} />
             <View style={styles.textColumn}>
               <View style={styles.titleRow}>
                 <Text style={settingsStyles.rowTitle} numberOfLines={1}>
                   {def.label}
                 </Text>
-                {!isCompact ? <Text style={styles.separator}>·</Text> : null}
-                <StatusIndicator status={providerStatus} compact={isCompact} />
+                <StatusIndicator status={providerStatus} />
               </View>
-              {providerError && !isCompact ? (
+              {providerError ? (
                 <Text style={styles.errorText} numberOfLines={3}>
                   {providerError}
+                </Text>
+              ) : null}
+              {detail ? (
+                <Text style={styles.detailText} numberOfLines={1}>
+                  {detail}
                 </Text>
               ) : null}
             </View>
@@ -272,6 +271,10 @@ function ProviderRow({
                 />
               ) : null}
             </View>
+            <ChevronRight
+              size={theme.iconSize.sm}
+              color={hovered ? theme.colors.foreground : theme.colors.foregroundMuted}
+            />
           </View>
         </>
       )}
@@ -279,49 +282,33 @@ function ProviderRow({
   );
 }
 
-function getDotColor(tone: StatusTone, theme: ReturnType<typeof useUnistyles>["theme"]): string {
-  switch (tone) {
-    case "success":
-      return theme.colors.statusSuccess;
-    case "warning":
-      return theme.colors.statusWarning;
-    case "danger":
-      return theme.colors.statusDanger;
-    default:
-      return theme.colors.foregroundMuted;
-  }
+function buildModelDetail(
+  modelCount: number,
+  defaultModelLabel: string | null,
+  t: TFunction,
+): string | null {
+  if (modelCount === 0) return null;
+  const count =
+    modelCount === 1
+      ? t("settings.providers.models.one")
+      : t("settings.providers.models.many", { count: modelCount });
+  return defaultModelLabel
+    ? `${count} · ${t("settings.providers.defaultModel", { name: defaultModelLabel })}`
+    : count;
 }
 
-function StatusIndicator({ status, compact }: { status: ProviderStatus; compact: boolean }) {
-  const { t } = useTranslation();
+function StatusIndicator({ status }: { status: ProviderStatus }) {
   const { theme } = useUnistyles();
-  const dotStyle = useMemo(
-    () => [styles.statusDot, { backgroundColor: getDotColor(status.tone, theme) }],
-    [status.tone, theme],
-  );
-
+  if (status.tone === "none") return null;
+  if (status.tone === "danger") {
+    return <CircleAlert size={theme.iconSize.sm} color={theme.colors.statusDanger} />;
+  }
   return (
     <View style={styles.statusRow}>
       {status.tone === "loading" ? (
         <LoadingSpinner size={10} color={theme.colors.foregroundMuted} />
-      ) : (
-        <View style={dotStyle} />
-      )}
-      {!compact ? (
-        <>
-          <Text style={styles.statusLabel}>{status.label}</Text>
-          {status.modelCount !== null ? (
-            <>
-              <Text style={styles.separator}>·</Text>
-              <Text style={styles.statusLabel}>
-                {status.modelCount === 1
-                  ? t("settings.providers.models.one")
-                  : t("settings.providers.models.many", { count: status.modelCount })}
-              </Text>
-            </>
-          ) : null}
-        </>
       ) : null}
+      {status.label ? <Text style={styles.statusLabel}>{status.label}</Text> : null}
     </View>
   );
 }
@@ -420,15 +407,76 @@ export function ProvidersSection({ serverId }: ProvidersSectionProps) {
     [installingProviderId, patchConfig, refresh, t],
   );
 
+  const groups = useMemo(() => {
+    const result: Record<ProviderGroupId, { def: ProviderDefinition; entry: ProviderEntry }[]> = {
+      attention: [],
+      available: [],
+      notInstalled: [],
+    };
+    for (const def of providerDefinitions) {
+      const entry = entries?.find((candidate) => candidate.provider === def.id);
+      if (!entry) continue;
+      result[getProviderGroup(entry.status, entry.enabled ?? true)].push({ def, entry });
+    }
+    return result;
+  }, [entries, providerDefinitions]);
+  const showList = hasServer && isConnected && !isLoading && providerDefinitions.length > 0;
+  const description = useMemo(() => {
+    if (!showList) return undefined;
+    const parts = [
+      groups.available.length > 0
+        ? t("settings.providers.summary.available", { count: groups.available.length })
+        : null,
+      groups.attention.length > 0
+        ? t("settings.providers.summary.attention", { count: groups.attention.length })
+        : null,
+    ].filter((part) => part !== null);
+    return parts.length > 0 ? parts.join(", ") : undefined;
+  }, [groups, showList, t]);
+
+  const renderGroup = (id: ProviderGroupId) => {
+    const items = groups[id];
+    if (items.length === 0) return null;
+    return (
+      <SettingsSection
+        key={id}
+        title={t(`settings.providers.groups.${id}`)}
+        testID={`host-page-providers-${id}`}
+        style={styles.sectionSpacing}
+      >
+        <View style={settingsStyles.card}>
+          {items.map(({ def, entry }, index) => (
+            <ProviderRow
+              key={def.id}
+              serverId={serverId}
+              def={def}
+              entry={entry}
+              enabled={entry.enabled ?? true}
+              isToggling={pendingProviderId === def.id}
+              isRemoving={removingProviderId === def.id}
+              canConfigure={canConfigure}
+              canRemove={canConfigure && supportsProviderRemoval && entry.source === "custom"}
+              isFirst={index === 0}
+              onPress={handleOpenProviderSettings}
+              onToggleEnabled={handleToggleEnabled}
+              onRemove={handleRemoveProvider}
+            />
+          ))}
+        </View>
+      </SettingsSection>
+    );
+  };
+
   return (
     <>
       <SettingsSection
         title={t("settings.providers.title")}
+        description={description}
         testID="host-page-providers-card"
         style={styles.sectionSpacing}
       >
         {!hasServer || !isConnected ? (
-          <View style={[settingsStyles.card, styles.emptyCard]}>
+          <View style={[settingsStyles.panel, styles.emptyCard]}>
             <Text style={styles.emptyText}>{t("settings.providers.unavailable")}</Text>
           </View>
         ) : null}
@@ -441,36 +489,12 @@ export function ProvidersSection({ serverId }: ProvidersSectionProps) {
           </View>
         ) : null}
         {hasServer && isConnected && isLoading ? (
-          <View style={[settingsStyles.card, styles.emptyCard]}>
+          <View style={[settingsStyles.panel, styles.emptyCard]}>
             <Text style={styles.emptyText}>{t("settings.providers.loading")}</Text>
           </View>
         ) : null}
-        {hasServer && isConnected && !isLoading && providerDefinitions.length > 0 ? (
-          <View style={settingsStyles.card}>
-            {providerDefinitions.map((def, index) => {
-              const entry = entries?.find((candidate) => candidate.provider === def.id);
-              if (!entry) return null;
-              return (
-                <ProviderRow
-                  key={def.id}
-                  serverId={serverId}
-                  def={def}
-                  entry={entry}
-                  enabled={entry.enabled ?? true}
-                  isToggling={pendingProviderId === def.id}
-                  isRemoving={removingProviderId === def.id}
-                  canConfigure={canConfigure}
-                  canRemove={canConfigure && supportsProviderRemoval && entry.source === "custom"}
-                  isFirst={index === 0}
-                  onPress={handleOpenProviderSettings}
-                  onToggleEnabled={handleToggleEnabled}
-                  onRemove={handleRemoveProvider}
-                />
-              );
-            })}
-          </View>
-        ) : null}
       </SettingsSection>
+      {showList ? GROUP_ORDER.map(renderGroup) : null}
 
       {hasServer && isConnected && canConfigure ? (
         <SettingsSection
@@ -534,18 +558,14 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[1.5],
   },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
   statusLabel: {
     color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+    fontSize: theme.fontSize.sm,
   },
-  separator: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.base,
+  detailText: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    marginTop: theme.spacing[1],
   },
   errorText: {
     color: theme.colors.statusDanger,

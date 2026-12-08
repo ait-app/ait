@@ -178,7 +178,7 @@ describe("TaskCard", () => {
     const summary = getByTestId("task-summary");
     expect(summary.getAttribute("aria-label")).toBe("Task a1, Done");
     expect(getByText("ait › feature")).toBeTruthy();
-    expect(getByTestId("project-icon").textContent).toBe("A");
+    expect(getByTestId("project-icon").textContent).toBe("AI");
     expect(getByTestId("project-icon").dataset.icon).toBe("data:image/png;base64,AA");
     expect(getByText("gpt-5")).toBeTruthy();
     expect(getByText("high")).toBeTruthy();
@@ -252,30 +252,14 @@ describe("TaskCard", () => {
     expect(h.archiveAgent).not.toHaveBeenCalled();
   });
 
-  it("archives a settled task and reports a failed archive on the card", async () => {
-    h.archiveAgent.mockRejectedValueOnce(new Error("Archive refused"));
-    const task = taskFor(agent("a1"));
-    const { getByTestId, findByRole } = renderCard(task);
-
-    const archive = getByTestId("task-inline-archive");
-    expect(archive.getAttribute("aria-label")).toBe("Archive");
-    fireEvent.click(archive);
-
-    expect((await findByRole("alert")).textContent).toBe("Archive refused");
-    expect(h.archiveAgent).toHaveBeenCalledExactlyOnceWith({ serverId: "local", agentId: "a1" });
-  });
-
-  it("opens the conversation pinned in its workspace", () => {
+  it("leaves open and archive to the detail pane", () => {
     const task = taskFor(agent("a1", { workspaceId: "ws-1" }));
-    const { getByTestId } = renderCard(task);
+    const { getByTestId, queryByTestId } = renderCard(task);
 
-    fireEvent.click(getByTestId("task-inline-open"));
-    expect(h.navigateToAgent).toHaveBeenCalledExactlyOnceWith({
-      serverId: "local",
-      agentId: "a1",
-      workspaceId: "ws-1",
-      pin: true,
-    });
+    expect(queryByTestId("task-inline-open")).toBeNull();
+    expect(queryByTestId("task-inline-archive")).toBeNull();
+    fireEvent.click(getByTestId("task-summary"));
+    expect(h.navigateToAgent).not.toHaveBeenCalled();
   });
 
   it("shows pending approvals with the live client and routes their links", () => {
@@ -316,7 +300,7 @@ describe("TaskCard", () => {
     expect(getByText("Read-only")).toBeTruthy();
     expect(queryByTestId("permission-p1")).toBeNull();
     expect(queryByTestId("task-inline-stop")).toBeNull();
-    expect(queryByTestId("task-inline-open")).not.toBeNull();
+    expect(queryByTestId("task-inline-open")).toBeNull();
   });
 
   it("shows the last error of a failed task", () => {

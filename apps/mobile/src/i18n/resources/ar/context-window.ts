@@ -6,4 +6,6 @@ export const contextWindow = {
   tokens: "{{used}} / {{max}} رمز",
   sessionCost: "تكلفة الجلسة {{cost}}",
   accessibility: "تم استخدام {{percentage}}% من نافذة السياق",
+  meter: "السياق {{percentage}}%",
+  meterNoData: "السياق",
 };
