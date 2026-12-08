@@ -19,7 +19,7 @@ fn api(root: &std::path::Path) -> Api {
     .unwrap();
     let state = Arc::get_mut(&mut api.shared).unwrap();
     Arc::get_mut(&mut state.filesystem).unwrap().files = Some(crate::shared_service(Files::new(
-        Box::new(LocalFiles::new(root.to_owned(), root)),
+        Box::new(LocalFiles::new(root.to_owned(), &root.join("data"))),
     )));
     api
 }

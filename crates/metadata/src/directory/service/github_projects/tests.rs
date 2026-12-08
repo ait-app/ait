@@ -83,6 +83,10 @@ impl DirectorySource for Source {
         left == right
     }
 
+    fn same_repository(&self, left: &str, right: &str) -> bool {
+        left == right
+    }
+
     fn canonical(&self, path: &str) -> Result<String, DirectorySourceError> {
         Ok(path.to_owned())
     }

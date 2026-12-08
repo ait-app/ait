@@ -146,6 +146,7 @@ impl ExecutionState {
             config: domain::agent_runtime::StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         let servers = self.manager.mcp_servers(&spec).await?;
         crate::rpc::timeline::bounded(json!({"provider":provider,"servers":servers,"error":null}))
@@ -355,6 +356,7 @@ impl ExecutionState {
                         config: record.config.unwrap_or_default(),
                         confinement: None,
                         prompt_suggestions: false,
+                        workspace_id: None,
                     },
                     false,
                 )
@@ -369,6 +371,7 @@ impl ExecutionState {
                         config: draft.stored,
                         confinement: None,
                         prompt_suggestions: false,
+                        workspace_id: None,
                     },
                     true,
                 )
@@ -383,7 +386,15 @@ impl ExecutionState {
                 None => (Vec::new(), false, Some("Command catalog is unavailable")),
             }
         } else {
-            let commands = self.manager.commands(&spec).await?;
+            let commands = match self.manager.commands(&spec).await {
+                Ok(commands) => commands,
+                Err(model::ErrorCode::UnsupportedCapability)
+                    if method == Operation::CommandsV2 && !applicable =>
+                {
+                    Vec::new()
+                }
+                Err(error) => return Err(error.into()),
+            };
             (commands, draft && applicable, None)
         };
         let mut result = json!({"agentId":id,"commands":commands,"error":error});

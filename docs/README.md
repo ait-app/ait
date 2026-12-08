@@ -13,6 +13,7 @@
 | 独立 daemon 安装、选路与运行      | [无人值守 daemon](operations/headless-daemon.md)                                     |
 | daemon 配置、数据、鉴权和连接协议 | [daemon 手册](operations/daemon.md)                                                  |
 | 服务入口、账号登录与主机上线      | [统一登录](operations/authing-client-login.md)                                       |
+| 连接 macOS 或 Linux 图形桌面      | [远程桌面与 TURN 配置](operations/remote-desktop.md)                                 |
 | 导出故障证据、排查远程连接        | [诊断](operations/diagnostics.md)、[Hub 连接](operations/relay-diagnostics.md)       |
 | SDK 和协议开发                    | [客户端 SDK](../packages/client/README.md)、[协议包](../packages/protocol/README.md) |
 
@@ -28,7 +29,7 @@
 - [BTW 侧会话](operations/btw.md)：浮窗问答、连续追问、关闭恢复与展开为完整会话。
 - [Provider TODO](architecture/provider.md#原生-todo)：原生任务完整快照、支持范围与输入区 TODO 胶囊。
 - [后续提示词建议](architecture/provider.md#后续提示词建议)：Provider 预测的下一条提示词、启用条件与输入框中的采纳方式。
-- [OpenCode 子会话终态核对](architecture/provider.md#各原生适配器的特有约束)：已验证的原生子项通过只读持久记录纠正遗漏的完成通知。
+- [OpenCode 子会话终态核对](architecture/providers/README.md#opencode)：已验证的原生子项通过只读持久记录纠正遗漏的完成通知。
 - [Workspace 定时任务](operations/schedules.md)、[Workspace Bot](operations/bots.md)、
   [GitHub Bot PR Review](operations/github-bot-review.md)。
 - [主机资源监控](architecture/connection.md#主机资源监控)：侧栏读数、历史与采样生命周期。
@@ -38,8 +39,11 @@
 ## 架构与工程规范
 
 - [当前架构](architecture/README.md)：组件职责、依赖、存储和生命周期。
+- [关键概念](architecture/README.md#关键概念)：Host、Client、Hub、分享、目录同步、Project、Workspace、终端、Agent、Session、
+  Provider、轮次与输入、Timeline、attention 与通知、用量、模型预设、MCP 接口、Bot、Schedule 的标识、层次与存储位置，
+  以及与源码命名的对应关系；[术语](architecture/glossary.md)。
 - 现行规格：[Provider](architecture/provider.md)、[Workspace](architecture/workspace.md)、
-  [Bot](architecture/bot.md)、[连接与传输](architecture/connection.md)、[Oh My Pi](architecture/omp.md)，
+  [Bot](architecture/bot.md)、[连接与传输](architecture/connection.md)，以及[各 Provider](architecture/providers/README.md)（含 [Oh My Pi](architecture/providers/omp.md)），
   逐条写明生效的约束及其 ADR。
 - [连接队列与过载处理](architecture/connection.md#准入与分发)。
 - [ADR 分类索引](decisions/README.md)：决策及修订关系，完整清单只在此维护；

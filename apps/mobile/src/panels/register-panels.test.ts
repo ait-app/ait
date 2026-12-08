@@ -10,6 +10,9 @@ vi.mock("@/panels/panel-registry", async (importOriginal) => {
   return { ...actual, registerPanel: vi.fn(actual.registerPanel) };
 });
 vi.mock("@/panels/bot-panel", () => ({ botPanelRegistration: mocks.stub("bot") }));
+vi.mock("@/panels/workspace-manager-panel", () => ({
+  workspaceManagerPanelRegistration: mocks.stub("workspace_manager"),
+}));
 vi.mock("@/desktop/browser/panel", () => ({ browserPanelRegistration: mocks.stub("browser") }));
 vi.mock("@/panels/agent-panel", () => ({ agentPanelRegistration: mocks.stub("agent") }));
 vi.mock("@/panels/diff-panel", () => ({
@@ -53,6 +56,7 @@ const BUILT_IN_KINDS = [
   "pull_request",
   "schedule",
   "bot",
+  "workspace_manager",
   "notebook",
   "commit_diff",
   "working_diff",

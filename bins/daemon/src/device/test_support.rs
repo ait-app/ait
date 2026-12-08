@@ -25,6 +25,7 @@ pub(super) struct Fixture {
 #[derive(Default)]
 pub(super) struct Seen {
     pub calls: Vec<(String, Value, Option<String>)>,
+    pub os_version_headers: Vec<(String, String)>,
     pub responses: VecDeque<(StatusCode, Value)>,
 }
 
@@ -63,6 +64,10 @@ async fn handler(
     body: Option<Json<Value>>,
 ) -> impl IntoResponse {
     let mut seen = state.lock().unwrap();
+    if let Some(version) = headers.get("x-ait-os-version") {
+        seen.os_version_headers
+            .push((uri.path().to_owned(), version.to_str().unwrap().to_owned()));
+    }
     seen.calls.push((
         uri.path().to_owned(),
         body.map_or(Value::Null, |Json(value)| value),

@@ -489,6 +489,32 @@ async fn agent_of_an_archived_workspace(scoped: &Scoped) -> String {
     agent
 }
 
+/// An Agent of a new Workspace created with `isolation`, whose descriptor reports the
+/// confinement under `field`.
+async fn agent_of_a_confined_workspace(scoped: &Scoped, isolation: &str, field: &str) -> String {
+    let created = scoped
+        .call(
+            TOKEN,
+            None,
+            "workspace_create",
+            json!({"isolation":isolation,"path":scoped.cwd}),
+        )
+        .await;
+    let workspace = &structured(&created)["workspace"];
+    assert!(
+        workspace.get(field).is_some_and(|level| !level.is_null()),
+        "{created}"
+    );
+    scoped
+        .agent_in(
+            workspace["id"].as_str().unwrap(),
+            std::path::Path::new(workspace["workspaceDirectory"].as_str().unwrap()),
+            json!({}),
+            None,
+        )
+        .await
+}
+
 #[tokio::test]
 async fn scoped_sandboxed_and_guest_callers_cannot_route() {
     let target = available();
@@ -542,30 +568,15 @@ async fn scoped_sandboxed_and_guest_callers_cannot_route() {
         );
     }
 
-    // Host credentials acting for an Agent in a sandboxed worktree, or for a guest's Agent.
-    let created = scoped
-        .call(
-            TOKEN,
-            None,
-            "workspace_create",
-            json!({"isolation":"sandboxed-worktree","path":scoped.cwd}),
-        )
-        .await;
-    let workspace = &structured(&created)["workspace"];
-    assert_eq!(workspace["sandbox"], "worktree_writes", "{created}");
-    let sandboxed = scoped
-        .agent_in(
-            workspace["id"].as_str().unwrap(),
-            std::path::Path::new(workspace["workspaceDirectory"].as_str().unwrap()),
-            json!({}),
-            None,
-        )
-        .await;
+    // Host credentials acting for an Agent in a sandboxed worktree or a read-only Workspace, or
+    // for a guest's Agent.
+    let sandboxed = agent_of_a_confined_workspace(&scoped, "sandboxed-worktree", "sandbox").await;
+    let read_only = agent_of_a_confined_workspace(&scoped, "readonly", "readOnly").await;
     let guest = scoped
         .agent(json!({GUEST_SHARE_LABEL:Uuid::new_v4().to_string()}))
         .await;
     let unplaced = agent_of_an_archived_workspace(&scoped).await;
-    for caller in [sandboxed, guest, unplaced] {
+    for caller in [sandboxed, guest, unplaced, read_only] {
         let response = scoped
             .call(
                 TOKEN,

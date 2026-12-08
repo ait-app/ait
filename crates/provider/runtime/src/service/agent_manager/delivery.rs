@@ -100,6 +100,21 @@ impl AgentManager {
         self.require_managed(agent)
             .map_err(|_| ErrorCode::UnsupportedCapability)?;
         prompt.validate().map_err(|_| ErrorCode::InvalidMessage)?;
+        let idle = matches!(behavior, ActiveTurnBehavior::Idle);
+        if idle {
+            // Adopt turns the provider started on its own, such as a goal continuation, first.
+            let _ = self.poll().await;
+            if self.existing_input(agent, prompt, "idle")? == Some(Receipt::Accepted) {
+                return Ok(());
+            }
+            // Refuse before any receipt exists, so a busy attempt leaves no trace in the inbox.
+            if self.active_turn(agent).is_some()
+                || self.live.get(agent).is_some_and(|live| live.exclusive)
+                || self.has_pending_input(agent)?
+            {
+                return Err(ErrorCode::CatalogBusy);
+            }
+        }
         let record = self
             .registry
             .get(agent)
@@ -108,6 +123,8 @@ impl AgentManager {
         let behavior_policy = match behavior {
             ActiveTurnBehavior::Interrupt => "interrupt",
             ActiveTurnBehavior::Steer => "steer",
+            ActiveTurnBehavior::Queue => "queue",
+            ActiveTurnBehavior::Idle => "idle",
         };
         let Some(out_of_band) = self
             .command_input_route(agent, prompt, &record, behavior_policy)
@@ -160,10 +177,17 @@ impl AgentManager {
                 }
             }
         }
-        // A definitive rejection may mean the native turn just finished. Drain that result
-        // before deciding whether interruption is still necessary.
-        let _ = self.poll().await;
-        if let Err(error) = self.interrupt_for_input(agent).await {
+        // Idle input was admitted only with nothing to interrupt. Otherwise a definitive
+        // rejection may mean the native turn just finished: drain that result before deciding
+        // whether interruption is still necessary. Only `interrupt` cancels the active turn:
+        // `queue`, and `steer` that the provider refused or that queued input preceded, wait in
+        // the durable FIFO until the turn ends.
+        if !idle {
+            let _ = self.poll().await;
+        }
+        if matches!(behavior, ActiveTurnBehavior::Interrupt)
+            && let Err(error) = self.interrupt_for_input(agent).await
+        {
             timeline.finish_input(agent, &message, Receipt::Rejected)?;
             return Err(error);
         }

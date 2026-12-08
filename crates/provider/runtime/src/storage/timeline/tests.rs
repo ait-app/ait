@@ -396,3 +396,85 @@ fn forget_removes_every_row_of_one_agent_and_keeps_other_agents() {
             .is_some()
     );
 }
+
+#[test]
+fn retraction_withdraws_streamed_and_completed_rows_in_a_new_generation() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("timeline.sqlite3");
+    let timeline = Timeline::open(&path).unwrap();
+    let reply = |key: &str, text: &str| {
+        let mut entry = item(key, text);
+        entry.item = json!({"type":"assistant_message","messageId":key,"text":text});
+        entry
+    };
+    timeline
+        .append("agent", "claude", &[item("question", "Question")])
+        .unwrap();
+    timeline
+        .progress(
+            "agent",
+            "claude",
+            "draft",
+            &reply("native:discarded", "Fabri"),
+        )
+        .unwrap();
+    timeline
+        .append(
+            "agent",
+            "claude",
+            &[reply("native:discarded", "Fabricated")],
+        )
+        .unwrap();
+    let (epoch, _) = timeline
+        .append("agent", "claude", &[reply("native:retry", "Retried")])
+        .unwrap();
+    timeline
+        .progress("agent", "claude", "cut", &reply("native:partial", "Cut"))
+        .unwrap();
+    let (outbound, mut receiver) = model::outbound::Outbound::new();
+    let observer = timeline.events().subscribe(
+        "sub".to_owned(),
+        std::collections::BTreeSet::from(["agent".to_owned()]),
+        outbound,
+    );
+    observer.activate().unwrap();
+
+    timeline
+        .retract("agent", &["native:unknown".to_owned()])
+        .unwrap();
+    assert_eq!(timeline.read("agent").unwrap().0, epoch);
+    assert!(receiver.try_recv().is_err());
+    let keys = ["native:discarded", "native:partial", "native:unknown"].map(str::to_owned);
+    timeline.retract("agent", &keys).unwrap();
+
+    let frame = receiver.try_recv().expect("replacement event");
+    let model::outbound::Frame::Text(text) = &frame.message else {
+        panic!("JSON event");
+    };
+    let value: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(value["method"], "agent.timeline.replacement");
+    drop(timeline);
+    let timeline = Timeline::open(&path).unwrap();
+    let (replacement, rows) = timeline.read("agent").unwrap();
+    assert_ne!(replacement, epoch);
+    assert_eq!(value["params"]["epoch"], replacement.as_str());
+    assert_eq!(
+        rows.iter()
+            .map(|row| (row.seq, row.entry.key.as_str()))
+            .collect::<Vec<_>>(),
+        [(1, "question"), (4, "native:retry")]
+    );
+    let retired: usize = timeline
+        .database
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM retired_entries WHERE epoch=?",
+            [&epoch],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retired, 5);
+    let projected = crate::timeline_projection::project(&rows);
+    assert_eq!(projected.len(), 2);
+}

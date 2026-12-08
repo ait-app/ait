@@ -2,13 +2,90 @@
 
 本页描述当前组件关系；决策背景和历史取舍见 [ADR 索引](../decisions/README.md)。
 各能力当前生效的约束及其 ADR 见现行规格：[Provider](provider.md)、[Workspace](workspace.md)、
-[Bot](bot.md)、[连接与传输](connection.md)，以及 [Oh My Pi](omp.md)。ADR 被接受后，结论并入对应规格。
+[Bot](bot.md)、[连接与传输](connection.md)，单个 Provider 的规格在 [`providers/`](providers/README.md)。ADR 被接受后，结论并入对应规格。
+Host、Project、Workspace、Agent、Bot 等概念对应哪些类型、存在哪里，见[关键概念](#关键概念)；名词释义见[术语](glossary.md)。
 Rust 服务入口是 `bins/daemon`，Cargo package 和可执行文件均为 `daemon`；桌面安装包与独立发布归档将它命名为 `aitd`。
 Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端共享界面；SDK 与协议在 `packages/`。
 
 每个 Workspace 有一份记事本：daemon 数据目录下的一个 Markdown 文件，由 `metadata` 的 `workspace.notepad.*` 方法与 `persistence` 的文件存储管理。
 人在客户端的记事本 tab 中用文件编辑器打开它，Agent 经 MCP 的 `notepad_read` 与 `notepad_write` 读写同一个文件
 （[ADR-296](../decisions/workspace/adr-296-workspace-notepad.md)、[ADR-297](../decisions/workspace/adr-297-notepad-file-in-data-directory.md)）。
+
+工作区的桌面操作由 Agent 所在主机的 Provider 通过 stdio MCP 驱动，客户端展示已选目标主机。见[工作区桌面操作](provider.md#工作区桌面操作)。
+
+## 关键概念
+
+下表每个概念有一页，说明它是什么、由谁持有、存在哪里、经过哪几层投影到达客户端，以及读代码时容易混淆的同名类型。
+这些页面只写标识、层次、按用途分组的关键字段和不变量；完整字段、默认值与序列化细节以所链接的源码为准。
+Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
+
+表里有两类概念。一类是有持久记录的东西（Project、Workspace、Agent、Bot、Schedule、分享）；
+另一类没有自己的记录，是进程内的状态或跨组件的约定（Client、Session、终端、轮次、attention、目录同步、MCP 接口）。
+后一类最容易被当成“某张表里的一行”去找，所以表中写明了“无”。
+
+| 概念                                 | 一句话定义                                                      | 持久位置（daemon 数据目录下）                |
+| ------------------------------------ | --------------------------------------------------------------- | -------------------------------------------- |
+| [Host](host.md)                      | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录                   |
+| [Client](client.md)                  | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                           |
+| [Hub](hub.md)                        | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）                 |
+| [分享](share.md)                     | Host 把一个 Workspace、一个 Project 或整台 Host 开放给其他账号  | `hub/shares.json`，分享身份在中心            |
+| [目录同步](directory.md)             | 客户端的 Project、Workspace、Agent 副本跟上 Host 的差量办法     | 无（序号只在 daemon 进程内）                 |
+| [Project](project.md)                | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`                     |
+| [Workspace](workspace.md#结构)       | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`                   |
+| [终端](terminal.md)                  | daemon 在一个 Workspace 里托管的 PTY 进程及其屏幕               | 无（在终端宿主进程内存里）                   |
+| [Provider](provider.md#结构)         | 一种可以被 Ait 驱动的原生编码程序，由一个 adapter 接入          | 无记录；设置在 `config.json`                 |
+| [Agent](agent.md)                    | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`                         |
+| [Session](agent.md#agent-与-session) | 一个 Agent 当前持有的活动原生会话，即 `AgentSession`            | 无（只在 daemon 进程内）                     |
+| [轮次与输入](turn.md)                | 一段前台执行、发给 Agent 的一条提示词，以及执行中途的权限请求   | 轮次无；输入收据在 `agents/timeline.sqlite3` |
+| [Timeline](timeline.md)              | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`                    |
+| [attention 与通知](attention.md)     | Agent 或终端“需要人看一眼”的标记，以及由它引出的通知            | Agent 记录；推送令牌在 `push-tokens.json`    |
+| [模型预设](model-preset.md)          | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库            |
+| [用量](usage.md)                     | Agent 的上下文占用、账号的套餐额度、Host 的历史消耗三种读数     | Agent 记录；账本在 `agents/usage.sqlite3`    |
+| [MCP 接口](mcp.md)                   | daemon 向 Agent 里的模型开放的工具，以及调用方的三种身份        | 无（凭据只在内存）                           |
+| [Bot](bot.md#结构)                   | 挂在一个 Workspace 上的常驻助手及其 Channel、对话、工单         | `workspace-bots/`                            |
+| [Schedule](schedule.md)              | 属于一个 Workspace 的定时任务及其运行历史                       | `schedules/schedules.json`                   |
+
+其余名词的一句话定义和一词多义的情况见[术语](glossary.md)。
+
+### 关系
+
+```text
+Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
+  │                ├── Project ──1:N──> Workspace
+  │                │                       ├──1:N──> Agent ──1:1──> Timeline
+  │                │                       │            ├──0..1──> Session ──> 原生会话
+  │                │                       │            │             └── 0..1 轮次 <── 输入队列
+  │                │                       │            └──父子──> Agent
+  │                │                       ├──1:N──> 终端
+  │                │                       ├──0..1──> Bot ──> 隐藏 Agent、工单 ──> Agent
+  │                │                       └──1:N──> Schedule ──每次触发──> Agent
+  │                ├── Provider（adapter）──> 模型预设（由 Agent 按身份引用）
+  │                └── 分享 ──> 一个 Workspace、一个 Project 或整台 Host
+  └── 本地副本 <──目录同步── Project、Workspace、Agent 的目录
+
+Agent 里的模型 ──MCP 接口──> Host
+Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
+```
+
+- 所有标识都只在一台 Host 内有意义，客户端引用任何记录时都要带上 Host 的 `serverId`。
+- Client 可以直连 Host，也可以经 [Hub](hub.md) 在线连接。两种方式到达 daemon 后走同一套准入与分发，
+  下面这些记录不区分连接是怎么来的。
+- Workspace 通过 `projectId` 属于且只属于一个 Project；多个 Workspace 可以共享同一个 Project。
+- Agent 通过可空的 `workspaceId` 归属 Workspace，另外自带 `cwd`。目录相同不代表归属相同：
+  Workspace 的活动状态只按 `workspaceId` 汇总。
+- Agent 之间有父子关系：一类是经编排接口创建的受管子 Agent，一类是从原生 Provider 观测到的只读子 Agent。
+- Bot 和 Schedule 都不是 Agent，它们是独立的记录，通过引用 Agent 来完成执行。
+- [终端](terminal.md)与 Agent 并列，都归属 Workspace，但终端没有持久记录；PTY 由独立的终端宿主进程持有，跨 daemon 重启存活。
+- Agent 保存的是 [Provider](provider.md#结构) 的标识。Provider 本身没有记录，只有 adapter、发现到的目录和一段配置。
+- 模型经 [MCP 接口](mcp.md)调用 Host 时不是 Client：没有连接和订阅，身份由注入会话的凭据决定。
+- 经[分享](share.md)连进来的访客是一种受限的 Client，走同一套协议，每个请求受分享范围约束。
+- Agent 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
+  它按身份引用的只有[模型预设](model-preset.md)。
+- 执行分三层：Agent 是持久的身份和记录，Session 是它存活时持有的活动原生会话（`AgentSession`），
+  原生会话是 Provider 一侧可恢复的持久会话。客户端、Bot 和 Schedule 都按 Agent 寻址，只有运行时创建 Session，
+  见 [Agent 与 Session](agent.md#agent-与-session)。
+- Agent 这个名字沿用自 Paseo，源码、线路协议和界面都这样称呼运行实例。Session 专指 `AgentSession`；
+  源码中其他名字带 Session 的类型（客户端连接、Host 的运行租约、Hub 会话等）见 [Agent](agent.md#容易混淆的名称)。
 
 ## Rust 能力边界
 
@@ -40,7 +117,7 @@ Provider 预测的下一条提示词由 adapter 上报、运行时保存在 Agen
 | `provider-builtin`          | 内置 adapter 列表、可执行文件默认值与覆盖变量   | `provider`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode`、`provider-pi` |
 | `terminal`                  | PTY、快照、活动与订阅                           | `domain`、`model`                                                                                                                                                            |
 | `voice`                     | 语音、听写、离线推理与媒体连接                  | `model`                                                                                                                                                                      |
-| `bot`                       | Workspace Bot、Channel、隐藏会话与消息协调      | `domain`、`model`、`provider`、`provider-core`                                                                                                                               |
+| `bot`                       | Workspace Bot、Channel、隐藏 Agent 与消息协调   | `domain`、`model`、`provider`、`provider-core`                                                                                                                               |
 | `schedule`                  | 定时任务服务与协议                              | `domain`、`model`                                                                                                                                                            |
 | `browser`                   | 浏览器自动化与 TCP 隧道                         | `model`                                                                                                                                                                      |
 | `relay`                     | Hub serve、peer 会话、下载 Relay、控制与传输    | `model`                                                                                                                                                                      |
@@ -97,7 +174,7 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
 - `metadata` 拥有 Project/Workspace 登记、setup、worktree/recovery/GitHub provisioning RPC；
   本地 Git、Forge 与目录操作由 `filesystem` 通过 model 端口提供。
 - `provider` 拥有原生历史适配、Timeline SQLite 展示索引和 preset catalog；沙箱 Workspace 的写入
-  confinement 由 agent manager 解析，`provider_native::sandbox` 负责生成平台命令（Linux bubblewrap 见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)，macOS Seatbelt 见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)）；
+  confinement 由 agent manager 解析，`provider_native::sandbox` 负责生成平台命令（Linux bubblewrap 见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)，macOS Seatbelt 见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)，只读 Workspace 见 [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）；
   原生 Provider 的认证、工具和会话仍由各原生程序持有，不能合并为一个通用数据库入口。
 
 依赖与数据归属见 [ADR-102](../decisions/providers/adr-102-provider-metadata-independence.md)、
@@ -136,6 +213,10 @@ Completion 把匿名 artifact 交给 API/Files 既有一次性下载管线，不
 Provider 拥有摘要生成、主机级技能安装与原生会话 MCP 注入。daemon 注入配置、资源和端点；
 API 的 `/mcp/agents` 适配到已有 Rust RPC，不另建业务服务或存储。工具名为 `<域>[_<子对象>]_<动作>`，旧名字作为别名继续接受
 （[ADR-295](../decisions/daemon/adr-295-mcp-tool-naming-and-aliases.md)）。
+经 MCP 创建、提示或等待另一个 Agent 的本机 Agent 登记在目标的 `ait.agent.waiters` 标签上；目标结束、失败、被停止、被归档或等待审批时，
+daemon 的通知组件（`bins/daemon/src/host/agent_notices`）在等待者空闲时送入一条 `agent_notice` 输入，不打断进行中的一轮。
+`crates/api` 经 `model::agent_wait::WaitObserver` 端口报告调用者已读到的结果，依赖方向不变。见
+[Provider 规格](provider.md#等待者与通知)与 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
 
 账号用量的上游限流由 adapter 投影安全错误和重试时间，`provider` 按已验证账号在内存中遵守
 等待期限，手动强刷也不能提前轮询；同账号成功快照继续保留
@@ -205,6 +286,8 @@ Desktop/移动客户端批准 device authorization 后把待领取授权交给 d
 Electron 的 `rust-daemon.ts` 继续只负责本机进程管理。见
 [ADR-211](../decisions/clients/adr-211-sdk-native-daemon-protocol.md)。
 
+远程桌面由同一账号下的两台 Ait Desktop 通过各自的 Hub 账号连接协商，按在线 Desktop 的节点标识选取目标。被控端 Electron 保存本机的无人值守访问设置，管理图形会话的录屏与键鼠权限，并在本机停止共享、锁屏或休眠时结束会话。见[连接规格](connection.md#远程桌面)。
+
 在线业务只使用 Hub，无传统 Relay/Yamux 回退，见
 [ADR-204](../decisions/clients/adr-204-hub-only-online-business-transport.md)。
 Hub feature 协商与旧版本兼容见
@@ -236,18 +319,25 @@ macOS/Linux Desktop 管理自己启动或验证接管的 daemon，Windows Deskto
 一个桌面主进程管理多个窗口，Workspace 以主机与工作区身份在新窗口直接打开。
 窗口导航和当前布局独立，保存时按记录合并；聊天草稿在本地输入未变化时同步，附件由主进程聚合所有窗口引用后回收。
 见 [ADR-223](../decisions/clients/adr-223-desktop-workspace-windows.md)。
+macOS 状态栏复用最早存活应用窗口的 Host 连接读取套餐额度；最后窗口关闭时隐藏保活，显式退出仍释放应用。
+主进程校验展示快照，通过原生桥写入 App Group；WidgetKit 扩展只读快照，不持有凭据。
+原生 Swift 仅承担 WidgetKit 展示与系统桥接，业务接口继续由现有客户端和 Rust daemon 提供。见
+[ADR-333](../decisions/clients/adr-333-macos-usage-tray.md)。
 桌面内置浏览器对本地 Workspace 直接联网，对远端 Workspace 的所有目标经对应 daemon 出站并解析 DNS，
 见 [ADR-186](../decisions/clients/adr-186-workspace-browser-egress.md)。
+Agent 经本机 MCP 调用桌面工作区标签，daemon 按窗口与标签归属转发，见[连接规格](connection.md#准入与分发)。
 浏览器页面由渲染进程的 `<webview>` 承载，与其他 DOM 元素共用层叠顺序，菜单和浮层可以覆盖页面；profile、导航、弹窗、权限、键盘与上下文菜单策略由主进程在 guest attach 时统一安装，见 [ADR-317](../decisions/clients/adr-317-browser-webview-tag.md)。
 浏览器直连先换取一次性 WebSocket 票据；连接所属订阅在关闭时释放。
 Hub 会话支持物理链路续传，超出恢复窗口后仍需重新建立会话和订阅。
 
 Provider 模型目录在客户端共享一份按 Host+目录键控的快照缓存：选择器、Profile 编辑、定时任务与
-设置入口打开时经同一单飞刷新触发原生重新发现，正在发现的不追加刷新；失败保留最近可用候选并可见
-重试，未知持久模型/mode/thinking 值保持原样。连接更换、同 client 的 epoch/generation 变化和
-cwd 切换中止旧刷新；generation/revision 单调保护不变。公开 SDK/daemon 接口未变，但打开入口、
-共享刷新和组件回调的内部契约有变化，明确迁移说明见
-[ADR-275](../decisions/providers/adr-275-shared-model-catalog-refresh.md)。
+设置入口打开时经同一单飞刷新，对发现时间超过 60 秒的 Provider 触发原生重新发现（年龄按 Host 时间戳
+换算到客户端时钟；失败的 Provider 不受年龄限制），正在发现的不追加刷新，显式重试总是刷新；发现失败或
+仍在 loading 时保留最近可用候选，刷新请求本身失败时只把没有模型的 Provider 标为错误，未知持久
+模型/mode/thinking 值保持原样。连接更换、同 client 的 epoch/generation 变化和
+cwd 切换中止旧刷新；generation/revision 单调保护不变
+（[ADR-275](../decisions/providers/adr-275-shared-model-catalog-refresh.md)、
+[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)）。
 
 资源分享的范围由 Host 保存。AIT 用当前账号会话签发邀请，接收人的授权由中心保存
 （[ADR-316](../decisions/clients/adr-316-ait-share-invitations.md)）。Hub 访客由 daemon 按分享范围准入。workspace/project 限制访问范围，

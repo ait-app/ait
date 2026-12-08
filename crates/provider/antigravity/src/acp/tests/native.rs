@@ -29,6 +29,7 @@ async fn scenario(peer: &StdioPeer) {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     let handle = session.persistence().unwrap();
@@ -141,6 +142,7 @@ async fn native_child_approval_reaches_acp() {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     session
@@ -194,6 +196,93 @@ async fn native_child_approval_reaches_acp() {
     cleanup.unwrap();
 }
 
+/// Release gate: a native `ask_question` must reach the user as a question form and its answer
+/// must return to AGY. Uses an empty workspace and asks for no tool other than the question.
+#[tokio::test]
+#[ignore = "requires authenticated AGY and AIT_AGY_TEST_MODEL; asks one native question"]
+async fn native_question_reaches_acp() {
+    let program = std::env::var("AIT_AGY_TEST_BIN").expect("explicit official CLI under test");
+    let model = std::env::var("AIT_AGY_TEST_MODEL").expect("explicit available native model");
+    let directory = tempfile::tempdir().unwrap();
+    let client = AntigravityClient::new(program.into());
+    let spec = AgentSessionSpec {
+        provider: PROVIDER.to_owned(),
+        cwd: directory.path().to_str().unwrap().to_owned(),
+        config: StoredAgentConfig {
+            model: Some(model),
+            mode_id: Some("default".to_owned()),
+            ..Default::default()
+        },
+        confinement: None,
+        prompt_suggestions: false,
+        workspace_id: None,
+    };
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session
+        .start_turn(
+            "Integration test in this empty temporary workspace. Call your ask_question tool \
+             exactly once with one single-choice question, Which language do you prefer?, and \
+             the two options Rust and Go. Use no other tool. After I answer, reply with exactly \
+             the option I chose.",
+            &spec.config,
+        )
+        .await
+        .unwrap();
+    // Observe events rather than sleeping; retain cleanup even when the native gate fails.
+    let observation = tokio::time::timeout(Duration::from_secs(90), async {
+        loop {
+            let event = next(&mut session).await;
+            if let AgentTurnEvent::PermissionRequested(request) = event {
+                return Some(request);
+            }
+            if turn::terminal(&event) {
+                return None;
+            }
+        }
+    })
+    .await;
+    let mut answered = None;
+    if let Ok(Some(request)) = &observation
+        && request["kind"] == "question"
+    {
+        let question = &request["input"]["questions"][0];
+        let mut answers = serde_json::Map::new();
+        answers.insert(question["header"].as_str().unwrap().to_owned(), json!("Go"));
+        session
+            .respond_permission(
+                request["id"].as_str().unwrap(),
+                &json!({"behavior":"allow","updatedInput":{"answers":answers}}),
+            )
+            .await
+            .unwrap();
+        answered = tokio::time::timeout(Duration::from_secs(90), finish(&mut session))
+            .await
+            .ok()
+            .and_then(|events| match events.last() {
+                Some(AgentTurnEvent::Completed(text)) => text.clone(),
+                _ => None,
+            });
+    }
+    let cleanup = session.close().await;
+    let request = observation.ok().flatten();
+    assert_eq!(
+        request.as_ref().map(|request| &request["kind"]),
+        Some(&json!("question")),
+        "native ask_question was not delivered as a form through ACP: {request:?}"
+    );
+    let question = &request.as_ref().unwrap()["input"]["questions"][0];
+    assert_eq!(
+        question["options"],
+        json!([{"label":"Rust"},{"label":"Go"}]),
+        "native question was not folded into one host question: {question}"
+    );
+    assert!(
+        answered.as_deref().is_some_and(|text| text.contains("Go")),
+        "native turn did not continue with the chosen option: {answered:?}"
+    );
+    cleanup.unwrap();
+}
+
 /// Real same-process observation, registry descriptors and independent child transcript.
 #[tokio::test]
 #[ignore = "requires authenticated AGY 1.5.16 and creates one temporary native child"]
@@ -211,6 +300,7 @@ async fn native_harness_discovers_child_and_history() {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = open(&client, &spec, None).await.unwrap();
     assert!(
@@ -375,6 +465,7 @@ fn native_spec(cwd: &Path) -> (AntigravityClient, AgentSessionSpec) {
             },
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         },
     )
 }

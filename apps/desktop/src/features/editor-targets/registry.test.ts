@@ -286,6 +286,50 @@ describe("editor target registry", () => {
     ]);
   });
 
+  it("lists and opens IntelliJ IDEA through its bundled macOS launcher", async () => {
+    const runtime = new FakeEditorTargets("darwin", { HOME: "/Users/me" });
+    const bundledCommand = "/Applications/IntelliJ IDEA.app/Contents/MacOS/idea";
+    runtime.installCommand(bundledCommand, bundledCommand);
+    runtime.addDirectory("/repo");
+    runtime.addPath("/repo/src/Main.java");
+
+    const targets = await listAvailableEditorTargets(runtime);
+
+    expect(targets.map((target) => target.id)).toEqual(["intellij-idea", "finder"]);
+
+    await openEditorTarget(
+      {
+        editorId: "intellij-idea",
+        workspacePath: "/repo",
+        filePath: "/repo/src/Main.java",
+        line: 4,
+      },
+      runtime,
+    );
+
+    expect(runtime.launches).toEqual([
+      { command: bundledCommand, args: ["--line", "4", "/repo", "/repo/src/Main.java"] },
+    ]);
+  });
+
+  it("finds a JetBrains edition installed in the user's Applications folder", async () => {
+    const runtime = new FakeEditorTargets("darwin", { HOME: "/Users/me" });
+    const bundledCommand =
+      "/Users/me/Applications/PyCharm Community Edition.app/Contents/MacOS/pycharm";
+    runtime.installCommand(bundledCommand, bundledCommand);
+
+    expect(await pycharmTarget.isInstalled(runtime)).toBe(true);
+    expect(await webstormTarget.isInstalled(runtime)).toBe(false);
+  });
+
+  it("ignores macOS application bundles on other platforms", async () => {
+    const runtime = new FakeEditorTargets("linux", { HOME: "/Users/me" });
+    const bundledCommand = "/Applications/IntelliJ IDEA.app/Contents/MacOS/idea";
+    runtime.installCommand(bundledCommand, bundledCommand);
+
+    expect(await intellijIdeaTarget.isInstalled(runtime)).toBe(false);
+  });
+
   it("detects Cursor's installed Windows command when it is absent from PATH", async () => {
     const runtime = new FakeEditorTargets("win32", {
       LOCALAPPDATA: "C:/Users/me/AppData/Local",

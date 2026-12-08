@@ -1,9 +1,16 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
+use domain::agent_runtime::PersistedAgentRuntimeRecord;
+use domain::agent_runtime::labels::{WAITERS, add_waiter};
 use domain::workspace::lifecycle::WorkspaceCreation;
 
 use super::{CreateRequest, ErrorCode, ExecutionState};
+use crate::service::agent_execution::waiters::notifiable;
 use crate::service::agent_runtime::PARENT_AGENT_ID_LABEL;
+
+/// Most labels an Agent may carry.
+const MAX_LABELS: usize = 100;
 
 impl ExecutionState {
     pub(super) async fn creation_placement(
@@ -22,12 +29,23 @@ impl ExecutionState {
             })
             .transpose()?;
         if let Some(caller) = &caller {
-            if request.labels.len() == 100 && !request.labels.contains_key(PARENT_AGENT_ID_LABEL) {
+            if request.labels.len() == MAX_LABELS
+                && !request.labels.contains_key(PARENT_AGENT_ID_LABEL)
+            {
                 return Err(ErrorCode::InvalidMessage);
             }
             request
                 .labels
                 .insert(PARENT_AGENT_ID_LABEL.to_owned(), caller.id.clone());
+        }
+        if request.notify_caller == Some(true) {
+            request.notify_caller = Some(caller.as_ref().is_some_and(|caller| {
+                self.register_creation_waiter(
+                    &mut request.labels,
+                    caller,
+                    request.agent_id.as_deref(),
+                )
+            }));
         }
         if let Some(worktree) = super::worktrees::intent(request)? {
             let id = self.create_worktree_placement(request, worktree).await?;
@@ -74,6 +92,7 @@ impl ExecutionState {
                         workspace_id: None,
                         expects_initial_agent: true,
                         timestamp: &chrono::Utc::now().to_rfc3339(),
+                        sandbox: None,
                     })
                     .map_err(|_| ErrorCode::RegistryIo)?
                     .workspace_id
@@ -82,6 +101,23 @@ impl ExecutionState {
             }
         };
         Ok((workspace_id, false))
+    }
+
+    /// Write `caller` into the waiters of a new Agent's `labels` when it can be woken and the
+    /// labels have room; returns whether it was written.
+    fn register_creation_waiter(
+        &self,
+        labels: &mut BTreeMap<String, String>,
+        caller: &PersistedAgentRuntimeRecord,
+        agent_id: Option<&str>,
+    ) -> bool {
+        notifiable(
+            caller,
+            agent_id.unwrap_or_default(),
+            self.owners.auto_archiving(&caller.id),
+            self.manager.daemon_config(),
+        ) && (labels.len() < MAX_LABELS || labels.contains_key(WAITERS))
+            && add_waiter(labels, &caller.id)
     }
 }
 

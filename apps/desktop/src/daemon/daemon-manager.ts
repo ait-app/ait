@@ -1,5 +1,7 @@
+import { startDesktopHost } from "../features/remote-desktop/host.js";
 import { displayAppVersion } from "../app-version.js";
-import { app, ipcMain, powerMonitor } from "electron";
+import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
+import { isRecord } from "../is-record.js";
 import log from "electron-log/main";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -37,24 +39,85 @@ import { isRunningUnderARM64Translation } from "../system/arm64-translation.js";
 
 const DAEMON_LOG_FILENAME = "daemon.log";
 let manager: RustDaemonManager | null = null;
+let desktopHost: Awaited<ReturnType<typeof startDesktopHost>> | undefined;
+let policyRevision = 0;
+
+function unattendedPatch(patch: unknown) {
+  if (
+    isRecord(patch) &&
+    isRecord(patch.remoteDesktop) &&
+    typeof patch.remoteDesktop.unattendedAccess === "boolean"
+  )
+    return patch.remoteDesktop.unattendedAccess;
+  return undefined;
+}
+
+async function patchDesktopSettings(patch: unknown) {
+  const enabled = unattendedPatch(patch);
+  const store = getDesktopSettingsStore();
+  if (enabled === undefined) return store.patch(patch);
+  if (enabled && !desktopHost) throw new Error("Remote desktop host is not ready");
+  if (enabled && desktopHost?.isSharing()) throw new Error("desktop_session_active");
+  const revision = ++policyRevision;
+  // Revoke immediately, including queued native input. Enabling waits for durable storage.
+  if (!enabled) desktopHost?.setUnattendedAccess(false);
+  const notify = () => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("paseo:event:desktop-settings-changed", {});
+    }
+  };
+  let settings;
+  try {
+    settings = await store.patch(patch);
+  } catch (error) {
+    // Keep the safe runtime state (revoked) and let every window re-read what is in effect.
+    if (!enabled && revision === policyRevision) notify();
+    throw error;
+  }
+  if (revision === policyRevision) {
+    desktopHost?.setUnattendedAccess(settings.remoteDesktop.unattendedAccess);
+    notify();
+  }
+  return settings;
+}
+
+function daemonBinaryOverride(): string | undefined {
+  // COMPAT(daemonBinEnv): AIT_SERVER_BIN renamed to AITD_BIN in v0.2.12; remove after 2027-05-14.
+  return process.env.AITD_BIN || process.env.AIT_SERVER_BIN || undefined;
+}
+
+function daemonBinary(): string {
+  return (
+    daemonBinaryOverride() ||
+    (app.isPackaged
+      ? path.join(process.resourcesPath, "bin", process.platform === "win32" ? "aitd.exe" : "aitd")
+      : path.resolve(
+          __dirname,
+          "../../../../target/debug",
+          process.platform === "win32" ? "daemon.exe" : "daemon",
+        ))
+  );
+}
+
+export async function registerDesktopHost(): Promise<void> {
+  if (process.platform !== "darwin" && process.platform !== "linux") return;
+  const settings = await getDesktopSettingsStore().get();
+  desktopHost = startDesktopHost({
+    unattendedAccess: settings.remoteDesktop.unattendedAccess,
+    disableUnattendedAccess: async () => {
+      await patchDesktopSettings({ remoteDesktop: { unattendedAccess: false } });
+    },
+  });
+  app.once("will-quit", desktopHost.close);
+}
+
 function getRustDaemon(): RustDaemonManager {
   manager ??= new RustDaemonManager({
-    binary:
-      process.env.AITD_BIN ||
-      // COMPAT(daemonBinEnv): AIT_SERVER_BIN renamed to AITD_BIN in v0.2.12; remove after 2027-05-14.
-      process.env.AIT_SERVER_BIN ||
-      (app.isPackaged
-        ? path.join(
-            process.resourcesPath,
-            "bin",
-            process.platform === "win32" ? "aitd.exe" : "aitd",
-          )
-        : path.resolve(
-            __dirname,
-            "../../../../target/debug",
-            process.platform === "win32" ? "daemon.exe" : "daemon",
-          )),
+    binary: daemonBinary(),
     home: getDaemonHome(),
+    // Only the packaged binary is known to match the app version; an override never triggers
+    // a deferred upgrade of an adopted daemon.
+    ...(app.isPackaged && !daemonBinaryOverride() ? { appVersion: displayAppVersion() } : {}),
     listen: process.env.AIT_SERVER_LISTEN,
     getListen: async () => (await getDesktopSettingsStore().get()).daemon.listen,
   });
@@ -215,6 +278,61 @@ export async function stopDesktopDaemon(
   return getRustDaemon().stop(confirmedInstance);
 }
 
+/**
+ * Keep the daemon, and with it every running Agent and terminal, across "restart to update".
+ * The relaunched app adopts it and moves it onto the new binary once its work settles; only a
+ * daemon that cannot be handed over is stopped, as before.
+ */
+async function handOverDesktopDaemonForUpdate(): Promise<void> {
+  if (isDesktopManagedDaemonRunningSync()) {
+    const retained = await retainDesktopDaemonForNextSession().catch((error: unknown) => {
+      log.warn("[desktop daemon] could not hand over the daemon for the app update", error);
+      return false;
+    });
+    if (retained) {
+      log.info("[desktop daemon] handed over the running daemon to the updated app");
+      return;
+    }
+  }
+  await stopDesktopDaemon("app_update");
+}
+
+const DAEMON_UPGRADE_CHECK_INTERVAL_MS = 30_000;
+let daemonUpgradeTimer: NodeJS.Timeout | null = null;
+let daemonUpgradeInFlight = false;
+
+/** One deferred-upgrade attempt: restart an adopted older daemon once it has no running work. */
+export async function upgradeAdoptedDaemonWhenIdle(): Promise<void> {
+  if (daemonUpgradeInFlight || !manager?.upgradePending()) return;
+  const settings = await getDesktopSettingsStore().get();
+  if (!settings.daemon.manageBuiltInDaemon) return;
+  daemonUpgradeInFlight = true;
+  try {
+    const result = await manager.upgradeWhenIdle();
+    if (result === "upgraded") {
+      log.info("[desktop daemon] restarted the adopted daemon on the updated binary", {
+        version: manager.status().version,
+      });
+    }
+  } catch (error) {
+    log.warn("[desktop daemon] deferred daemon upgrade failed", error);
+  } finally {
+    daemonUpgradeInFlight = false;
+  }
+}
+
+function startDaemonUpgradeChecks(): void {
+  if (daemonUpgradeTimer) return;
+  daemonUpgradeTimer = setInterval(() => {
+    void upgradeAdoptedDaemonWhenIdle();
+  }, DAEMON_UPGRADE_CHECK_INTERVAL_MS);
+  daemonUpgradeTimer.unref();
+  app.once("will-quit", () => {
+    if (daemonUpgradeTimer) clearInterval(daemonUpgradeTimer);
+    daemonUpgradeTimer = null;
+  });
+}
+
 async function restartDaemon(): Promise<DesktopDaemonStatus> {
   assertBuiltInDaemonManagementEnabled(await getDesktopSettingsStore().get());
   return getRustDaemon().restart();
@@ -245,7 +363,12 @@ async function resolveRequestedReleaseChannel(
 export function createDaemonCommandHandlers(): Record<string, DesktopCommandHandler> {
   const attachments = createManagedAttachmentFileCoordinator();
   return {
-    ...createDesktopSettingsCommandHandlers({ settingsStore: getDesktopSettingsStore() }),
+    ...createDesktopSettingsCommandHandlers({
+      settingsStore: {
+        get: () => getDesktopSettingsStore().get(),
+        patch: patchDesktopSettings,
+      },
+    }),
     desktop_get_runtime_info: () => ({
       appVersion: resolveDesktopAppVersion(),
       runningUnderARM64Translation: isRunningUnderARM64Translation(),
@@ -322,9 +445,7 @@ export function createDaemonCommandHandlers(): Record<string, DesktopCommandHand
       const currentVersion = resolveDesktopAppVersion();
       return downloadAndInstallUpdate(
         { currentVersion, releaseChannel: await resolveRequestedReleaseChannel(args) },
-        async () => {
-          await stopDesktopDaemon("app_update");
-        },
+        handOverDesktopDaemonForUpdate,
       );
     },
     read_legacy_skill_selection: () => readLegacySkillSelection(),
@@ -337,11 +458,19 @@ export function registerDaemonManager(
   environmentReady: Promise<void> = Promise.resolve(),
 ): void {
   const handlers = createDaemonCommandHandlers();
-  const account = createAccountIpc(getRustDaemon, isAccountAppWindow);
+  startDaemonUpgradeChecks();
+  const account = createAccountIpc(getRustDaemon, isAccountAppWindow, () => desktopHost);
 
   ipcMain.handle("ait:invoke", async (_event, command: string, args?: Record<string, unknown>) => {
     // Daemon spawns, transports and data paths depend on the login shell environment.
     await environmentReady;
+    if (
+      command === "patch_desktop_settings" &&
+      unattendedPatch(args) !== undefined &&
+      (_event.senderFrame !== _event.sender.mainFrame || !isAccountAppWindow(_event.sender))
+    ) {
+      throw new Error("Only the local Ait settings window can change unattended access");
+    }
     if (command.startsWith("account_")) return account(_event, command, args);
     const handler = Object.hasOwn(handlers, command) ? handlers[command] : undefined;
     if (!handler) {

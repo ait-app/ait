@@ -47,6 +47,21 @@ uses the daemon's private persisted `local-api.token`. See [daemon publication](
 
 ## Local development
 
+### macOS 套餐额度与桌面 Widget
+
+打开 Ait 并登录在线账号后，点击菜单栏的 Ait 飞鸟图标，打开额度面板。菜单栏只显示图标，不显示单个套餐的百分比。
+设备下拉框首次打开时选择「所有在线设备」，按机器分组列出套餐。选一台机器后，面板显示它的全部套餐，并在下次打开或重启 Ait 时恢复选择。所选机器离线期间暂时显示全部，重新上线后恢复筛选。手动选回「所有在线设备」也会保存。点套餐旁的「固定」可让桌面 Widget 展示该套餐。
+主窗口关闭后继续后台更新，通过菜单栏或 `Cmd+Q` 显式退出。Widget 不会在 Ait 退出后独立联网刷新。
+
+macOS 14 或更新版本：安装签名版 Ait 到 Applications，至少打开一次，然后在桌面空白处右键 →
+「编辑小组件」→ 搜索 Ait → 添加小号或中号。点击 Widget 打开额度面板，也可用 `open 'ait://usage'`。
+右键菜单栏图标，选择「添加桌面小组件」可查看添加方法。面板高度随内容变化，超出屏幕时滚动。
+在 Ait「设置 → 通用 → 语言」切换语言后，面板和右键菜单立即更新。桌面 Widget 在系统下次刷新时使用同一语言，小组件图库的名称和说明跟随 macOS。
+数据过期时显示需要更新，不显示旧额度为当前值。
+
+`npm run dev:desktop` 可验证菜单栏面板，但不会注册 Widget 扩展；原生编译和签名入口见
+[Apple 构建说明](../../docs/operations/apple-builds.md)。
+
 From the repository root, run `npm ci` and `npm run dev:desktop`. The launcher builds
 shared packages, the daemon and Electron main process before starting the app.
 See the [root development guide](../../README.md#本地开发) for prerequisites.
@@ -91,6 +106,36 @@ and LAN addresses are supported. `AIT_SERVER_LISTEN` overrides the saved setting
 With the development server running, `npm run test:e2e:server-listen --workspace=@ait/desktop`
 checks the form, persisted configuration and connection recovery across three desktop launches.
 See [the implementation report](../../docs/archive/reports/clients/desktop-server-listen.md) for validation.
+
+### Remote desktop
+
+Sign in to the same account in Ait Desktop on two macOS or Linux computers. Enable **Settings →
+About → Experimental features** on the controlling computer. Open **Settings → Online Service →
+Remote desktop**, select the other computer, and request to view or control its screen.
+Someone at the target approves the request unless unattended access is enabled in its permission
+settings. See [system permissions and account TURN setup](../../docs/operations/remote-desktop.md).
+
+The Linux end-to-end test starts two independent Electron processes on separate Xvfb screens with separate
+profiles and connects them to a real account center. Build the client SDK and Electron main. Install Xvfb,
+`xvfb-run`, `xauth`, `dbus-daemon`, `gdbus` and Python 3 with the `dbus` and `gi` modules. From
+this directory, point `AIT_TEST_DESKTOP_ACCOUNT_CENTER` at an isolated loopback center supporting
+desktop access connections. Supply an access token for a disposable account with no other online
+devices on standard input.
+
+```sh
+export AIT_TEST_DESKTOP_ACCOUNT_CENTER=http://127.0.0.1:3000
+xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' sh -c '
+  export AIT_TEST_XVFB_DISPLAY="$DISPLAY"
+  unset WAYLAND_DISPLAY
+  exec python3 e2e/remote-desktop-logind.py node e2e/remote-desktop.e2e.mjs
+' < /path/to/test-account-token
+```
+
+Both processes discover each other and send keyboard and pointer input in opposite directions.
+The fixture uses a private D-Bus and logind session to exercise approval, rejection, unattended
+access, view-only input, screen changes, session locking and loss of the lock monitor.
+With TURN enabled at the account center, set `AIT_TEST_DESKTOP_TURN=1` to require a relay, or
+`AIT_TEST_DESKTOP_TURN=tls` to require a TURN-over-TLS relay candidate.
 
 ### Remote Workspace browser
 

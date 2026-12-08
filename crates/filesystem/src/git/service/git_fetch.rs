@@ -100,8 +100,8 @@ impl GitFetch {
     }
 
     /// Also read the local status of each checkout reported through `changes`: at once for a
-    /// reported pull request, which is published with it, and otherwise at most once a minute
-    /// per checkout.
+    /// reported pull request, which is published with it, and otherwise a few seconds after the
+    /// read before it at the latest.
     #[must_use]
     pub fn with_checkout_changes(mut self, changes: changes::CheckoutChanges) -> Self {
         self.changes = Some(changes);

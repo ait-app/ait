@@ -79,6 +79,7 @@ impl OpenCodeClient {
             config: StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         })?;
         let (mut transport, capabilities) =
             launcher::spawn(self, &cwd, &StoredAgentConfig::default()).await?;
@@ -244,6 +245,7 @@ impl AgentClient for OpenCodeClient {
             config: StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         })?;
         super::discovery::discover(self, cwd).await
     }

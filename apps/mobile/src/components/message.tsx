@@ -47,6 +47,7 @@ import type {
 import type { AgentAttachment } from "@ait/protocol/messages";
 import MaskedView from "@react-native-masked-view/masked-view";
 import {
+  ArrowLeftRight,
   Check,
   CheckSquare,
   ChevronRight,
@@ -100,6 +101,7 @@ import {
 import { capAssistantMessageForRender, getUtf8ByteLength } from "./assistant-message-render-limit";
 import type { AgentNotificationMetadata } from "@ait/protocol/agent-types";
 import {
+  formatOrchestrationHandoffGroupSummary,
   formatOrchestrationNotificationMessage,
   isOrchestrationNotificationMetadata,
 } from "@/agent-controls/orchestration";
@@ -429,6 +431,8 @@ function useUserMessageOriginLabel(origin?: UserMessageOrigin): string | null {
         return t("message.origin.ticketPull", { pull: origin.pull });
       case "ticket_answer":
         return t("message.origin.ticketAnswer");
+      case "agent_notice":
+        return t("message.origin.agentNotice");
       case "other":
         return null;
     }
@@ -1354,6 +1358,7 @@ interface NotificationProps {
   level: "info" | "warning" | "error";
   message: string;
   metadata?: AgentNotificationMetadata;
+  isLastInSequence?: boolean;
 }
 
 const notificationStylesheet = StyleSheet.create((theme) => ({
@@ -1401,6 +1406,7 @@ export const Notification = memo(function Notification({
   level,
   message,
   metadata,
+  isLastInSequence = false,
 }: NotificationProps) {
   const { t } = useTranslation();
   const resolvedDisableOuterSpacing = useDisableOuterSpacing();
@@ -1440,15 +1446,13 @@ export const Notification = memo(function Notification({
   if (isOrchestrationPhase) {
     const phaseLabel = formatOrchestrationNotificationMessage(message, metadata, t);
     return (
-      <View style={compactionStylesheet.container} testID="orchestration-phase-divider">
-        <View style={compactionStylesheet.line} />
-        <View style={compactionStylesheet.label}>
-          <Text style={compactionStylesheet.text} selectable>
-            {phaseLabel}
-          </Text>
-        </View>
-        <View style={compactionStylesheet.line} />
-      </View>
+      <ExpandableBadge
+        testID="orchestration-handoff-row"
+        label={phaseLabel}
+        icon={ArrowLeftRight}
+        isExpanded={false}
+        isLastInSequence={isLastInSequence}
+      />
     );
   }
 
@@ -1467,6 +1471,72 @@ export const Notification = memo(function Notification({
         </View>
       </View>
     </View>
+  );
+});
+
+const orchestrationHandoffGroupStylesheet = StyleSheet.create((theme) => ({
+  expandedList: {
+    paddingTop: theme.spacing[0.5],
+    paddingLeft: 13,
+    gap: 2,
+  },
+}));
+
+export const OrchestrationHandoffGroupView = memo(function OrchestrationHandoffGroupView({
+  groupId,
+  items,
+  expanded,
+  isLastInSequence = false,
+  onExpandedChange,
+}: {
+  groupId: string;
+  items: readonly { id: string; message: string; metadata?: AgentNotificationMetadata }[];
+  expanded: boolean;
+  isLastInSequence?: boolean;
+  onExpandedChange: (groupId: string, expanded: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const latest = items[items.length - 1];
+  const summaryLabel = latest
+    ? formatOrchestrationHandoffGroupSummary(items.length, latest, t)
+    : "";
+  const handleToggle = useCallback(() => {
+    onExpandedChange(groupId, !expanded);
+  }, [expanded, groupId, onExpandedChange]);
+  const renderDetails = useCallback(
+    () => (
+      <View
+        style={orchestrationHandoffGroupStylesheet.expandedList}
+        testID="orchestration-handoff-group-items"
+      >
+        {items.map((entry, index) => (
+          <ExpandableBadge
+            key={entry.id}
+            testID={`orchestration-handoff-item-${index}`}
+            label={formatOrchestrationNotificationMessage(entry.message, entry.metadata, t)}
+            icon={ArrowLeftRight}
+            isExpanded={false}
+            isLastInSequence={index === items.length - 1}
+          />
+        ))}
+      </View>
+    ),
+    [items, t],
+  );
+
+  if (!latest) return null;
+
+  return (
+    <ExpandableBadge
+      testID="orchestration-handoff-group"
+      label={summaryLabel}
+      icon={ArrowLeftRight}
+      isExpanded={expanded}
+      isLastInSequence={isLastInSequence}
+      onToggle={handleToggle}
+      renderDetails={renderDetails}
+      borderlessWhenExpanded
+    />
   );
 });
 

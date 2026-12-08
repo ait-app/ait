@@ -1650,6 +1650,53 @@ describe("stream reducer canonical tool calls", () => {
     );
   });
 
+  it("reports an ACP task list once when its tool call and id-less snapshot both arrive", () => {
+    // MiniMax Code reports `todowrite` as a tool call, which the client keys by position; the
+    // daemon then projects the same list as a canonical snapshot whose items carry no ids.
+    const created = [
+      { content: "Confirm the version", priority: "high", status: "completed" },
+      { content: "Prepare the release files", priority: "high", status: "in_progress" },
+      { content: "Run the release checks", priority: "high", status: "pending" },
+    ] as const;
+    const updated = created.map((todo, index) =>
+      index === 1 ? { ...todo, status: "completed" as const } : todo,
+    );
+    const write = (callId: string, todos: typeof updated, second: number) => {
+      const tool = (status: "running" | "completed") =>
+        canonicalToolTimeline({
+          provider: "minimax-code",
+          callId,
+          name: "todowrite",
+          status,
+          input: { todos },
+        });
+      const snapshot = todoTimeline(
+        todos.map((todo) => ({
+          text: todo.content,
+          completed: todo.status === "completed",
+          status: todo.status,
+        })),
+        "minimax-code",
+      );
+      return [tool("running"), tool("completed"), snapshot].map((event, index) => ({
+        event,
+        timestamp: new Date(Date.UTC(2026, 11, 2, 16, 28, second + index)),
+      }));
+    };
+    const state = hydrateStreamState([
+      ...write("todo-write-1", [...created], 0),
+      ...write("todo-write-2", updated, 10),
+    ]);
+
+    const todoLists = state.filter(
+      (item): item is Extract<StreamItem, { kind: "todo_list" }> => item.kind === "todo_list",
+    );
+    expect(todoLists.map((item) => item.activity)).toEqual([
+      { type: "created", count: 3 },
+      { type: "completed", task: "Prepare the release files" },
+    ]);
+  });
+
   it.each(["TaskCreate", "TaskUpdate", "TaskList"])(
     "suppresses Claude %s bookkeeping tool calls",
     (name) => {

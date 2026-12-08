@@ -52,13 +52,18 @@ fn rollback_failures_preserve_the_original_transport_error_category() {
         WorktreesError::Registry,
         WorktreesError::UnknownProject("missing".to_owned()),
         WorktreesError::ArchivedProject("archived".to_owned()),
+        WorktreesError::ProjectMismatch {
+            project_id: "prj".to_owned(),
+            root_path: "/repo".to_owned(),
+            cwd: "/elsewhere".to_owned(),
+        },
     ] {
         assert_eq!(error.kind(), WorktreeFailureKind::Other);
     }
 }
 
 #[test]
-fn git_creation_upgrades_a_plain_project_but_rolls_back_for_an_archived_project() {
+fn git_creation_upgrades_a_plain_project_but_refuses_an_archived_project_before_git() {
     let projects = Projects::default();
     let mut plain = project("plain");
     plain.kind = PersistedProjectKind::NonGit;
@@ -80,7 +85,86 @@ fn git_creation_upgrades_a_plain_project_but_rolls_back_for_an_archived_project(
         Err(WorktreesError::ArchivedProject(_))
     ));
     assert_eq!(workspaces.list().unwrap().len(), 1);
-    assert_eq!(managed.state.lock().unwrap().removed.len(), 1);
+    assert_eq!(managed.state.lock().unwrap().created_inputs.len(), 1);
+}
+
+#[test]
+fn selected_project_accepts_its_root_descendants_and_linked_worktrees() {
+    for (root_path, cwd) in [
+        ("/repo", "/repo"),
+        ("/repo", "/repo/app"),
+        ("/repo", "/managed/hash/topic/app"),
+        ("/repo/app", "/repo/packages"),
+        ("/managed/hash/topic", "/repo"),
+        ("/plain", "/plain/nested"),
+    ] {
+        let projects = Projects::default();
+        let mut selected = project("prj_selected");
+        root_path.clone_into(&mut selected.root_path);
+        projects.upsert(&selected).unwrap();
+        let managed = Managed::default();
+        let service = service(&projects, &Workspaces::default(), &managed);
+        let mut input = create_input(Some("prj_selected"));
+        cwd.clone_into(&mut input.cwd);
+
+        let created = service.create(&input, "created").unwrap();
+
+        assert_eq!(created.workspace.project_id, "prj_selected", "{cwd}");
+        assert_eq!(managed.state.lock().unwrap().created_inputs[0].cwd, cwd);
+    }
+}
+
+#[test]
+fn selected_project_refuses_a_source_in_another_repository_before_git() {
+    for (root_path, cwd, expected) in [
+        (
+            "/repo",
+            "/elsewhere/app",
+            WorktreesError::ProjectMismatch {
+                project_id: "prj_selected".to_owned(),
+                root_path: "/repo".to_owned(),
+                cwd: "/elsewhere/app".to_owned(),
+            },
+        ),
+        (
+            "/plain",
+            "/repo",
+            WorktreesError::ProjectMismatch {
+                project_id: "prj_selected".to_owned(),
+                root_path: "/plain".to_owned(),
+                cwd: "/repo".to_owned(),
+            },
+        ),
+        (
+            "/repo",
+            "/repo/nested",
+            WorktreesError::ProjectMismatch {
+                project_id: "prj_selected".to_owned(),
+                root_path: "/repo".to_owned(),
+                cwd: "/repo/nested".to_owned(),
+            },
+        ),
+        (
+            "/repo",
+            "/plain",
+            WorktreesError::Worktree(WorktreeError::NotGitRepository),
+        ),
+    ] {
+        let projects = Projects::default();
+        let mut selected = project("prj_selected");
+        root_path.clone_into(&mut selected.root_path);
+        projects.upsert(&selected).unwrap();
+        let workspaces = Workspaces::default();
+        let managed = Managed::default();
+        let service = service(&projects, &workspaces, &managed);
+        let mut input = create_input(Some("prj_selected"));
+        cwd.clone_into(&mut input.cwd);
+
+        assert_eq!(service.create(&input, "created"), Err(expected));
+
+        assert!(workspaces.list().unwrap().is_empty());
+        assert!(managed.state.lock().unwrap().created_inputs.is_empty());
+    }
 }
 
 #[test]
@@ -367,6 +451,21 @@ impl ManagedWorktrees for Managed {
         Ok(self.state.lock().expect("managed").listed.clone())
     }
 
+    fn repository_root(&self, cwd: &str) -> Result<String, WorktreeError> {
+        // Most specific first: `/repo/nested` and `/plain/nested` are repositories of their own.
+        [
+            "/repo/nested",
+            "/plain/nested",
+            "/repo",
+            "/managed/hash",
+            "/elsewhere",
+        ]
+        .into_iter()
+        .find(|root| self.contains(root, cwd))
+        .map(|root| root.replace("/managed/hash", "/repo"))
+        .ok_or(WorktreeError::NotGitRepository)
+    }
+
     fn create(
         &self,
         input: &ManagedWorktreeCreate,
@@ -509,7 +608,7 @@ fn create_retains_the_recorded_base_branch_over_the_comparison_commit() {
 }
 
 #[test]
-fn missing_explicit_project_rolls_back_created_worktree() {
+fn missing_explicit_project_is_refused_before_git() {
     let projects = Projects::default();
     let workspaces = Workspaces::default();
     let managed = Managed::default();
@@ -518,9 +617,13 @@ fn missing_explicit_project_rolls_back_created_worktree() {
         .create(&create_input(Some("missing")), "2026-01-02T00:00:00.000Z")
         .expect_err("missing project");
     assert_eq!(error, WorktreesError::UnknownProject("missing".to_owned()));
-    assert_eq!(
-        managed.state.lock().expect("managed").removed,
-        ["/managed/hash/topic"]
+    assert!(
+        managed
+            .state
+            .lock()
+            .expect("managed")
+            .created_inputs
+            .is_empty()
     );
 }
 
@@ -782,7 +885,7 @@ fn sandboxed_creation_persists_and_projects_the_isolation_level() {
     let managed = Managed::default();
     let service = service(&projects, &workspaces, &managed);
     let mut input = create_input(None);
-    input.sandbox = Some(domain::workspace::sandbox::WorkspaceSandbox::WorktreeWrites);
+    input.sandbox = Some(WorkspaceSandbox::WorktreeWrites);
 
     let created = service
         .create(&input, "2026-01-02T00:00:00.000Z")
@@ -804,6 +907,34 @@ fn sandboxed_creation_persists_and_projects_the_isolation_level() {
     );
 }
 
+#[test]
+fn read_only_level_is_rejected_before_git_work_on_a_new_worktree() {
+    let projects = Projects::default();
+    let workspaces = Workspaces::default();
+    let managed = Managed::default();
+    let service = service(&projects, &workspaces, &managed);
+    let mut input = create_input(None);
+    input.sandbox = Some(WorkspaceSandbox::ReadOnly);
+
+    let error = service
+        .create(&input, "2026-01-02T00:00:00.000Z")
+        .expect_err("directory-only level");
+
+    assert_eq!(
+        error,
+        WorktreeError::Invalid(READ_ONLY_NEEDS_DIRECTORY.to_owned()).into()
+    );
+    assert!(
+        managed
+            .state
+            .lock()
+            .expect("managed")
+            .created_inputs
+            .is_empty()
+    );
+    assert!(workspaces.records.lock().expect("workspaces").is_empty());
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[test]
 fn sandboxed_creation_is_rejected_before_git_work_without_an_os_sandbox() {
@@ -812,7 +943,7 @@ fn sandboxed_creation_is_rejected_before_git_work_without_an_os_sandbox() {
     let managed = Managed::default();
     let service = service(&projects, &workspaces, &managed);
     let mut input = create_input(None);
-    input.sandbox = Some(domain::workspace::sandbox::WorkspaceSandbox::WorktreeWrites);
+    input.sandbox = Some(WorkspaceSandbox::WorktreeWrites);
 
     let error = service
         .create(&input, "2026-01-02T00:00:00.000Z")

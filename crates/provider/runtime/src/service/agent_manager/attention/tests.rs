@@ -18,7 +18,7 @@ fn a_turn_is_background_when_a_schedule_started_it_or_something_else_started_its
     let mut record = stored_record();
     record
         .labels
-        .insert("paseo.schedule-id".to_owned(), "schedule-1".to_owned());
+        .insert("ait.schedule-id".to_owned(), "schedule-1".to_owned());
     assert!(!background(TurnOrigin::Direct, &record));
 }
 

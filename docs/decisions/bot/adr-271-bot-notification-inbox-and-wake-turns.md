@@ -37,6 +37,9 @@ paths:
 
 后续修订：[ADR-306](adr-306-shared-bot-context-and-chat-reception.md)。
 后续修订：[ADR-307](adr-307-bot-restart-recovery-and-delivery-drain.md) 使启动后已换代的来源仍能接收唤醒，并在关闭时有限排空回执。
+修订说明（2026-12-05）：第 13 节所说“运行器在该 Agent 等待审批时会取消它并使运行失败”现在只适用于工具审批；Agent 向用户提问（请求的 `kind` 为 `question`）时
+运行器保留提问并继续等待，运行自身的 attention 仍不单独通知。现状见[定时任务手册](../../operations/schedules.md)与 `bins/daemon/src/host/schedule.rs` 的 `finish_turn`。
+后续修订：[ADR-338](../daemon/adr-338-agent-wait-notifications.md) 把 `paseo.schedule-run`、`paseo.schedule-run-ended` 与 `paseo.schedule-id` 改名为 `ait.schedule-run`、`ait.schedule-run-ended` 与 `ait.schedule-id`，第 13 节的规则不变。
 
 ## 背景
 

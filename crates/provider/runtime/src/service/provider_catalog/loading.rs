@@ -1,6 +1,6 @@
 use super::{AgentClient, SessionEvents, Value, json, watch};
 use super::{Arc, BTreeMap, CancellationToken, Duration, ErrorCode, Instant, Semaphore};
-use super::{Cache, Catalog, Entry, Snapshot, discover, response};
+use super::{Cache, Catalog, Entry, Snapshot, discover, disk, response};
 
 #[derive(Clone, Copy)]
 pub(super) struct Scope<'a> {
@@ -8,6 +8,10 @@ pub(super) struct Scope<'a> {
     pub(super) cwd: &'a str,
     pub(super) providers: &'a [String],
     pub(super) refresh: bool,
+    /// Keep any discovered entry however old. Clients poll snapshots while discovery runs,
+    /// so an age-based rediscovery there would restart work that is merely slow elsewhere;
+    /// staleness is refreshed explicitly instead.
+    pub(super) reuse: bool,
 }
 
 struct Load {
@@ -23,16 +27,24 @@ struct Load {
     queued: Instant,
 }
 
+/// Discoveries [`Catalog::start`] joined or began, and whether the pending bound skipped any.
+pub(super) struct Started {
+    pub(super) waits: Vec<watch::Receiver<bool>>,
+    /// Some discovery could not start; its entry keeps its current value until a later read.
+    pub(super) busy: bool,
+}
+
 impl Catalog {
     pub(super) fn start(
         &self,
         clients: &BTreeMap<String, Arc<dyn AgentClient>>,
         events: &SessionEvents,
         scope: Scope<'_>,
-    ) -> Result<Vec<watch::Receiver<bool>>, ErrorCode> {
+    ) -> Result<Started, ErrorCode> {
         let mut cache = self.cache.lock().map_err(|_| ErrorCode::AgentIo)?;
         prepare(&mut cache, scope.key.as_ref(), clients, &self.cancellation);
         let mut waits = Vec::with_capacity(scope.providers.len());
+        let mut busy = false;
         for provider in scope.providers {
             let limit = cache
                 .limits
@@ -57,15 +69,14 @@ impl Catalog {
             if !scope.refresh
                 && entry
                     .fetched
-                    .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+                    .is_some_and(|at| scope.reuse || at.elapsed() < Duration::from_secs(60))
             {
                 continue;
             }
-            let pending = self
-                .pending
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| ErrorCode::CatalogBusy)?;
+            let Ok(pending) = self.pending.clone().try_acquire_owned() else {
+                busy = true;
+                continue;
+            };
             let (completion, wait) = watch::channel(false);
             entry.loading = Some(wait.clone());
             entry.generation = generation;
@@ -92,7 +103,7 @@ impl Catalog {
                 run(catalog, load, events).await;
             });
         }
-        Ok(waits)
+        Ok(Started { waits, busy })
     }
 }
 
@@ -113,18 +124,70 @@ fn prepare(
             oldest.cancellation.cancel();
         }
     }
-    let epoch = cache.epoch.clone();
-    let revision = cache.generation;
-    cache.snapshots.entry(key).or_insert_with(|| Snapshot {
-        entries: clients
-            .iter()
-            .map(|(provider, client)| (provider.clone(), initial(provider, client.as_ref())))
-            .collect(),
+    if cache.snapshots.contains_key(&key) {
+        return;
+    }
+    let entries = clients
+        .iter()
+        .map(|(provider, client)| {
+            // This scope's own saved entry is the closest guess, then what another scope
+            // discovered in this process, then the home scope's saved entry.
+            let entry = disk::entry(cache.saved.get(&key), provider)
+                .or_else(|| seed(&cache.snapshots, provider))
+                .or_else(|| disk::entry(cache.saved.get(&None), provider))
+                .map_or_else(|| initial(provider, client.as_ref()), borrowed);
+            (provider.clone(), entry)
+        })
+        .collect();
+    let snapshot = Snapshot {
+        entries,
         fetched: Instant::now(),
         cancellation: cancellation.child_token(),
-        epoch,
-        revision,
-    });
+        epoch: cache.epoch.clone(),
+        revision: cache.generation,
+    };
+    cache.snapshots.insert(key, snapshot);
+}
+
+/// Borrow the home scope's discovered entry for `provider`, else the freshest one another
+/// scope discovered, so a new scope answers with known models while it discovers its own.
+fn seed<'a>(
+    snapshots: &'a BTreeMap<Option<String>, Snapshot>,
+    provider: &str,
+) -> Option<&'a Value> {
+    let (_, source) = snapshots
+        .get(&None)
+        .and_then(|home| discovered(home, provider))
+        .or_else(|| {
+            snapshots
+                .values()
+                .filter_map(|snapshot| discovered(snapshot, provider))
+                .max_by_key(|(at, _)| *at)
+        })?;
+    Some(&source.value)
+}
+
+/// An entry that answers with `value` but is never marked fetched: the caller always starts
+/// the scope's own discovery, and single-Provider queries wait for it.
+fn borrowed(value: &Value) -> Entry {
+    Entry {
+        value: value.clone(),
+        features: Vec::new(),
+        fetched: None,
+        generation: 0,
+        loading: None,
+        refresh_again: false,
+    }
+}
+
+/// The entry `snapshot` discovered for `provider`, with the time it was discovered.
+/// Only a ready entry is lent: a failure in one scope says nothing about another.
+fn discovered<'a>(snapshot: &'a Snapshot, provider: &str) -> Option<(Instant, &'a Entry)> {
+    let entry = snapshot.entries.get(provider)?;
+    entry
+        .fetched
+        .filter(|_| entry.value["status"] == "ready")
+        .map(|at| (at, entry))
 }
 
 fn initial(provider: &str, client: &dyn AgentClient) -> Entry {
@@ -148,7 +211,13 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
             let _global = catalog.budget.acquire().await;
             let queue_ms = queued.elapsed().as_millis();
             let started = Instant::now();
-            let result = discover(load.client.as_ref(), &load.cwd).await;
+            // Only native work counts toward the deadline: a probe that waited behind other
+            // scopes' discoveries has not failed.
+            let result = tokio::time::timeout(
+                load.client.discovery_timeout(),
+                discover(load.client.as_ref(), &load.cwd),
+            )
+            .await;
             tracing::debug!(
                 provider = load.provider,
                 class = "catalog",
@@ -161,12 +230,26 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
         };
         let result = tokio::select! {
             () = load.cancellation.cancelled() => break,
-            result = tokio::time::timeout(load.client.discovery_timeout(), probe) => result,
+            result = probe => result,
         };
         let result = result.unwrap_or_else(|_| failure(&load.provider, load.client.as_ref()));
-        let Some((snapshot, again)) = commit(&catalog, &load, result) else {
+        let Some(Committed {
+            snapshot,
+            again,
+            save,
+        }) = commit(&catalog, &load, result)
+        else {
             break;
         };
+        if let (Some(store), Some((sequence, bytes))) = (catalog.store.clone(), save) {
+            let written = tokio::task::spawn_blocking(move || store.write(sequence, &bytes))
+                .await
+                .map_err(std::io::Error::other)
+                .and_then(|written| written);
+            if let Err(error) = written {
+                tracing::warn!(%error, "provider.catalog.cache_write_failed");
+            }
+        }
         let _ = response(
             &snapshot,
             &events,
@@ -186,7 +269,14 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
     load.completion.send_replace(true);
 }
 
-fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<(Snapshot, bool)> {
+struct Committed {
+    snapshot: Snapshot,
+    again: bool,
+    /// The catalog file's new contents and their sequence, when a ready entry changed them.
+    save: Option<(u64, Vec<u8>)>,
+}
+
+fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<Committed> {
     let mut cache = catalog.cache.lock().ok()?;
     cache.generation += 1;
     let revision = cache.generation;
@@ -200,10 +290,43 @@ fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<(Snapshot
     if again {
         result.loading.clone_from(&current.loading);
     }
+    // Only a ready entry is saved: a failure keeps the last usable models on disk.
+    let ready = (result.value["status"] == "ready").then(|| result.value.clone());
     snapshot.entries.insert(load.provider.clone(), result);
     snapshot.fetched = Instant::now();
     snapshot.revision = revision;
-    Some((snapshot.clone(), again))
+    let snapshot = snapshot.clone();
+    let save = match (catalog.store.is_some(), ready) {
+        (true, Some(value)) => save(&mut cache, load, value),
+        _ => None,
+    };
+    Some(Committed {
+        snapshot,
+        again,
+        save,
+    })
+}
+
+/// Record a ready entry and encode the catalog file, unless it already held that content
+/// (discovery time aside); the refreshed save time then reaches disk with the next change.
+fn save(cache: &mut Cache, load: &Load, value: Value) -> Option<(u64, Vec<u8>)> {
+    let unchanged = disk::entry(cache.saved.get(&load.key), &load.provider).is_some_and(|saved| {
+        let mut saved = saved.clone();
+        saved["fetchedAt"] = value["fetchedAt"].clone();
+        saved == value
+    });
+    disk::remember(&mut cache.saved, load.key.clone(), &load.provider, value);
+    if unchanged {
+        return None;
+    }
+    cache.saves += 1;
+    match disk::encode(&cache.saved) {
+        Ok(bytes) => Some((cache.saves, bytes)),
+        Err(error) => {
+            tracing::warn!(%error, "provider.catalog.cache_encode_failed");
+            None
+        }
+    }
 }
 
 fn failure(provider: &str, client: &dyn AgentClient) -> Entry {

@@ -2125,6 +2125,28 @@ describe("Composer side questions", () => {
     );
   });
 
+  it("opens AGY side questions when native command ownership is not applicable", async () => {
+    seedAgent({ provider: "antigravity", model: "gemini-pro-orchestrator-neon" });
+    clientMock().getLastServerInfoMessage.mockReturnValue({
+      features: { agentCommandOwnership: true },
+    });
+    clientMock().listCommands.mockResolvedValue({
+      commands: [],
+      ownershipApplicable: false,
+      ownershipComplete: false,
+      error: null,
+    });
+    const harness = mount();
+    await submit(harness, "/btw 检查进度");
+    await waitFor(() =>
+      expect(screen.getByTestId("btw-panel").getAttribute("data-question")).toBe("检查进度"),
+    );
+    expect(screen.getByTestId("btw-panel").getAttribute("data-opened")).toBe("true");
+    expect(clientMock().listCommands).toHaveBeenCalledTimes(1);
+    expect(clientMock().sendAgentMessage).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("forwards /btw to a provider that implements it natively", async () => {
     seedAgent();
     ownership([{ name: "btw", source: "extension" }]);
@@ -2400,9 +2422,7 @@ describe("Composer surface", () => {
     };
 
     expect(harness.input().placeholder).toBe("run the tests…");
-    expect(screen.getByTestId("composer-prompt-suggestion-hint").textContent).toBe(
-      "Tab to use the suggestion",
-    );
+    expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
     // Shift+Tab still moves focus, and other keys type.
     expect(press("Tab", true)).toEqual({ handled: false, prevented: false });
     expect(press("a")).toEqual({ handled: false, prevented: false });

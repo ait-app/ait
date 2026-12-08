@@ -19,6 +19,7 @@ import {
   CompactionMarker,
   MessageOuterSpacingProvider,
   Notification,
+  OrchestrationHandoffGroupView,
   SpeakMessage,
   TodoListCard,
   ToolCall,
@@ -58,6 +59,7 @@ import {
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { AgentCapabilityFlags } from "@ait/protocol/agent-types";
 import { ChevronDown } from "lucide-react-native";
+import { EdgeFade } from "@/components/ui/edge-fade";
 import React, {
   forwardRef,
   memo,
@@ -79,6 +81,7 @@ import {
   type BottomAnchorRouteRequest,
 } from "./bottom-anchor-controller";
 import { resolveBottomOverlayTailInset } from "./bottom-overlay-inset";
+import { SCROLL_TO_BOTTOM_BUTTON_SIZE } from "./scroll-to-bottom-button-size";
 import { layoutStream, type StreamLayoutItem } from "./layout";
 import { buildAgentStreamRenderModel, type AgentStreamRenderModel } from "./model";
 import { createStreamPresentation, getStreamItemMessageId } from "./presentation";
@@ -269,7 +272,7 @@ export interface AgentStreamViewProps {
   /** Tail space required by a transparent overlay rendered at the bottom edge. */
   bottomOverlayTailClearance?: number;
   /** Bottom offset required for controls floating above that overlay. */
-  bottomOverlayControlClearance?: number;
+  bottomOverlayControlOffset?: number;
   toast?: ToastApi | null;
   onOpenWorkspaceFile?: (request: WorkspaceFileOpenRequest) => void;
   readOnly?: boolean;
@@ -305,8 +308,11 @@ function useRetainedValue<T>(value: T, active: boolean): T {
 const EMPTY_PENDING_MESSAGE_SUBMISSIONS: readonly PendingMessageSubmission[] = [];
 const GROUPED_TOOL_CALL_DETAIL_MAX_HEIGHT = 200;
 
-function resolveBottomOverlayControlOffset(clearance: number | undefined): number {
-  return Math.max(16, clearance ?? 0);
+const DEFAULT_CONTROL_OFFSET = 16;
+
+/** Bottom offset of the jump-to-bottom button; the host passes one that lines it up with its pills. */
+function resolveBottomOverlayControlOffset(offset: number | undefined): number {
+  return offset ?? DEFAULT_CONTROL_OFFSET;
 }
 
 const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamViewProps>(
@@ -323,7 +329,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       routeBottomAnchorRequest = null,
       isAuthoritativeHistoryReady = true,
       bottomOverlayTailClearance = 0,
-      bottomOverlayControlClearance,
+      bottomOverlayControlOffset,
       toast,
       onOpenWorkspaceFile,
       readOnly = false,
@@ -814,6 +820,35 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       ],
     );
 
+    const getHandoffGroup = useStableEvent((hostId: string) =>
+      presentation.handoffGroupsByHostId.get(hostId),
+    );
+    const renderNotificationItem = useCallback(
+      (layoutItem: StreamLayoutItem, item: Extract<StreamItem, { kind: "notification" }>) => {
+        const group = getHandoffGroup(item.id);
+        if (group) {
+          return (
+            <OrchestrationHandoffGroupView
+              groupId={group.id}
+              items={group.items}
+              expanded={expandedToolCallGroupIds.has(group.id)}
+              isLastInSequence={layoutItem.isLastInToolSequence}
+              onExpandedChange={setToolCallGroupExpanded}
+            />
+          );
+        }
+        return (
+          <Notification
+            level={item.level}
+            message={item.message}
+            metadata={item.metadata}
+            isLastInSequence={layoutItem.isLastInToolSequence}
+          />
+        );
+      },
+      [expandedToolCallGroupIds, getHandoffGroup, setToolCallGroupExpanded],
+    );
+
     const renderStreamItemContent = useCallback(
       (layoutItem: StreamLayoutItem) => {
         const item = layoutItem.item;
@@ -833,9 +868,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             return renderToolCallItem(layoutItem, item);
 
           case "notification":
-            return (
-              <Notification level={item.level} message={item.message} metadata={item.metadata} />
-            );
+            return renderNotificationItem(layoutItem, item);
 
           case "todo_list":
             return <TodoListCard items={item.items} activity={item.activity} />;
@@ -856,7 +889,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             return null;
         }
       },
-      [renderUserMessageItem, renderAssistantMessageItem, renderThoughtItem, renderToolCallItem],
+      [
+        renderUserMessageItem,
+        renderAssistantMessageItem,
+        renderThoughtItem,
+        renderToolCallItem,
+        renderNotificationItem,
+      ],
     );
 
     const bottomTurnFooterHost = streamLayout.auxiliaryTurnFooter;
@@ -984,9 +1023,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const scrollToBottomContainerStyle = useMemo(
       () => [
         stylesheet.scrollToBottomContainer,
-        { bottom: resolveBottomOverlayControlOffset(bottomOverlayControlClearance) },
+        { bottom: resolveBottomOverlayControlOffset(bottomOverlayControlOffset) },
       ],
-      [bottomOverlayControlClearance],
+      [bottomOverlayControlOffset],
     );
     const listEmptyComponent = useMemo(
       () =>
@@ -1119,6 +1158,17 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                 imageContext: { serverId: resolvedServerId, workspaceRoot },
               })}
             </MessageOuterSpacingProvider>
+            {bottomOverlayTailClearance > 0 ? (
+              // Rows dissolve into the surface under the floating pills and button instead of
+              // running straight beneath them. It ends where the resting tail ends, so it never
+              // touches text at the bottom of the timeline.
+              <EdgeFade
+                edge="bottom"
+                solidFraction={0.7}
+                backdrop="surface0"
+                style={[stylesheet.bottomOverlayFade, { height: bottomOverlayTailClearance }]}
+              />
+            ) : null}
             <ChatOutlineRail
               prompts={chatOutline.prompts}
               activePrompt={chatOutline.activePrompt}
@@ -1342,10 +1392,16 @@ const stylesheet = StyleSheet.create((theme) => ({
     right: 0,
     alignItems: "center",
   },
+  bottomOverlayFade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   scrollToBottomButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: SCROLL_TO_BOTTOM_BUTTON_SIZE,
+    height: SCROLL_TO_BOTTOM_BUTTON_SIZE,
+    borderRadius: SCROLL_TO_BOTTOM_BUTTON_SIZE / 2,
     backgroundColor: theme.colors.surface2,
     alignItems: "center",
     justifyContent: "center",

@@ -24,6 +24,7 @@ fn explicit_creation_identity_cannot_overwrite_an_existing_workspace() {
         workspace_id: Some("wks_a".into()),
         expects_initial_agent: true,
         timestamp: "later",
+        sandbox: None,
     });
     assert!(created.is_err());
     assert_eq!(directory.workspaces.get("wks_a").unwrap(), Some(before));

@@ -26,6 +26,7 @@ async fn installed_mcode_creates_sessions_for_every_selectable_model() {
             },
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         let mut session = client.create_session(&spec).await.unwrap();
         let runtime = session.runtime_info().await.unwrap();
@@ -77,6 +78,7 @@ async fn installed_latest_mcode_tools_and_cancel() {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     session
@@ -178,31 +180,27 @@ async fn installed_latest_mcode_confirms_model_thinking_mode_and_permission_choi
             .as_array()
             .unwrap()
             .iter()
-            .any(|option| { option["id"] == "thinking:low" })
+            .any(|option| { option["id"] == "low" })
     );
-    let alternate = details
-        .models
-        .iter()
-        .find(|model| {
-            model["isDefault"] == false
-                && model["thinkingOptions"]
-                    .as_array()
-                    .is_some_and(|options| options.iter().any(|option| option["id"] == "off"))
-        })
-        .expect("latest mcode advertises an alternate model with optional thinking");
     assert!(
         details
             .models
             .iter()
             .all(|model| !model["id"].as_str().unwrap().contains(":v:")),
-        "reasoning variants are thinking options, not models"
+        "reasoning variants are a thinking toggle, not models"
     );
+    let toggle = |features: &[Value]| {
+        features
+            .iter()
+            .find(|feature| feature["id"] == "thinking_mode")
+            .map(|feature| feature["value"].clone())
+    };
     let spec = AgentSessionSpec {
         provider: PROVIDER.into(),
         cwd: cwd.into(),
         config: StoredAgentConfig {
             model: Some(model["id"].as_str().unwrap().into()),
-            thinking_option_id: Some("thinking:low".into()),
+            thinking_option_id: Some("low".into()),
             mode_id: Some("plan".into()),
             feature_values: Some(std::collections::BTreeMap::from([(
                 "permissionMode".into(),
@@ -212,11 +210,12 @@ async fn installed_latest_mcode_confirms_model_thinking_mode_and_permission_choi
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     let runtime = session.runtime_info().await.unwrap();
     assert_eq!(runtime.model, spec.config.model);
-    assert_eq!(runtime.thinking_option_id.as_deref(), Some("thinking:low"));
+    assert_eq!(runtime.thinking_option_id.as_deref(), Some("low"));
     assert_eq!(runtime.mode_id.as_deref(), Some("plan"));
     assert_eq!(
         session.control_settings(&spec.config).unwrap()["features"][0]["value"],
@@ -225,15 +224,35 @@ async fn installed_latest_mcode_confirms_model_thinking_mode_and_permission_choi
     session.close().await.unwrap();
 
     let mut alternate_spec = spec;
-    alternate_spec.config.model = Some(alternate["id"].as_str().unwrap().into());
-    for thinking in [None, Some("off")] {
-        alternate_spec.config.thinking_option_id = thinking.map(str::to_owned);
+    alternate_spec.config.thinking_option_id = None;
+    let mut optional = None;
+    for model in details
+        .models
+        .iter()
+        .filter(|model| model["isSelectable"] == true)
+    {
+        alternate_spec.config.model = model["id"].as_str().map(str::to_owned);
+        if toggle(&client.draft_features(&alternate_spec).await.unwrap()).is_some() {
+            optional = alternate_spec.config.model.clone();
+            break;
+        }
+    }
+    alternate_spec.config.model =
+        Some(optional.expect("latest mcode advertises a model with optional thinking"));
+    for on in [false, true] {
+        alternate_spec
+            .config
+            .feature_values
+            .as_mut()
+            .unwrap()
+            .insert("thinking_mode".into(), json!(on));
         let mut session = client.create_session(&alternate_spec).await.unwrap();
         let runtime = session.runtime_info().await.unwrap();
         assert_eq!(runtime.model, alternate_spec.config.model);
+        let settings = session.control_settings(&alternate_spec.config).unwrap();
         assert_eq!(
-            runtime.thinking_option_id.as_deref(),
-            Some(thinking.unwrap_or("thinking"))
+            toggle(settings["features"].as_array().unwrap()),
+            Some(json!(on))
         );
         session.close().await.unwrap();
     }
@@ -253,6 +272,7 @@ async fn installed_latest_mcode_asks_one_question_per_step_and_accepts_the_answe
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let mut session = client.create_session(&spec).await.unwrap();
     session

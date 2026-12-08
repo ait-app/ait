@@ -1,4 +1,5 @@
 use super::*;
+use crate::transport::Placement;
 
 mod registry;
 
@@ -9,6 +10,7 @@ fn host() -> Host {
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     Host::new(
         &OmpClient::new("unused".into()),
@@ -171,7 +173,14 @@ async fn cancellation_aborts_a_worker_even_before_its_start_receipt_arrives() {
 #[tokio::test]
 async fn exit_during_a_director_turn_preserves_cancellation_frames_for_the_owner() {
     let (_root, client, spec) = crate::tests::fixture();
-    let mut transport = Transport::spawn(&client, &spec.cwd, &[], None, client.timeouts).unwrap();
+    let mut transport = Transport::spawn(
+        &client,
+        &spec.cwd,
+        &[],
+        Placement::default(),
+        client.timeouts,
+    )
+    .unwrap();
     let state = transport.request("get_state", json!({})).await.unwrap();
     let mut host = Host::new(
         &client,

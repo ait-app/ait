@@ -332,7 +332,7 @@ impl Operation {
         }
     }
 
-    /// Whether this operation only reads an Agent, so it may address a Bot's hidden session.
+    /// Whether this operation only reads an Agent, so it may address a Bot's hidden Agent.
     pub(crate) const fn inspects_agent(self) -> bool {
         matches!(
             self,

@@ -66,7 +66,11 @@ vi.mock("@/components/btw-conversation", () => ({
 vi.mock("@/components/file-drop/file-drop-zone", () => ({
   FileDropZone: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
-vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeClient: () => h.client }));
+vi.mock("@/runtime/host-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/runtime/host-runtime")>()),
+  useHosts: () => [{ serverId: SERVER, label: "Mac mini" }],
+  useHostRuntimeClient: () => h.client,
+}));
 vi.mock("@/stores/session-store-hooks", () => ({
   useWorkspaceFields: (
     _serverId: string,
@@ -96,6 +100,7 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
 }));
 
 interface ComposerProps {
+  computerUse?: import("@/composer/computer-use").DraftComputerUseControl;
   agentId: string;
   serverId: string;
   workspaceId: string;
@@ -123,6 +128,7 @@ function composer(): ComposerProps {
 
 function composerState(overrides: Record<string, unknown> = {}) {
   return {
+    computerUseAvailable: true,
     selectedProvider: "claude",
     providerDefinitions: [{ id: "claude" }],
     availableThinkingOptions: [{ id: "low", label: "Low" }],
@@ -244,6 +250,50 @@ afterEach(() => {
 });
 
 describe("WorkspaceDraftAgentTab", () => {
+  it("adds Cua to the agent created from an enabled draft", async () => {
+    mount();
+    expect(composer().computerUse?.enabled).toBe(false);
+    act(() => composer().computerUse?.setEnabled(true));
+    expect(screen.getByTestId("computer-use-host").textContent).toContain("Mac mini");
+    await act(async () => {
+      await composer().onSubmitMessage({
+        text: "Read the calculator",
+        attachments: [],
+        cwd: "/repo",
+      });
+    });
+    expect(createAgentMock().mock.calls[0][0].config.mcpServers).toEqual({
+      "cua-driver": { type: "stdio", command: "cua-driver", args: ["mcp"] },
+    });
+  });
+
+  it.each([false, undefined])(
+    "creates an ordinary agent if the host reports %s availability",
+    async (available) => {
+      h.draftInput = draftInput({
+        composerState: composerState({ computerUseAvailable: available }),
+      });
+      mount();
+      if (available === undefined) expect(composer().computerUse).toBeUndefined();
+      else expect(composer().computerUse?.available).toBe(false);
+      act(() => composer().computerUse?.setEnabled(true));
+      expect(screen.queryByTestId("computer-use-host")).toBeNull();
+      await act(async () => {
+        await composer().onSubmitMessage({ text: "Hello", attachments: [], cwd: "/repo" });
+      });
+      expect(createAgentMock().mock.calls[0][0].config.mcpServers).toBeUndefined();
+    },
+  );
+
+  it("keeps the desktop selection local to its draft and hides it on guest hosts", () => {
+    const { rerender } = mount();
+    act(() => composer().computerUse?.setEnabled(true));
+    rerender({ draftId: "another-draft" });
+    expect(composer().computerUse?.enabled).toBe(false);
+    rerender({ serverId: "shared:guest" });
+    expect(composer().computerUse).toBeUndefined();
+  });
+
   it("binds the composer to the draft in the workspace directory", () => {
     mount({ onOpenImportSheet: vi.fn() });
 

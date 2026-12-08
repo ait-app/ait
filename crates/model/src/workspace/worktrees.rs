@@ -80,6 +80,13 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
     /// Returns a categorized Git or filesystem error.
     fn list(&self, cwd: &str) -> Result<Vec<ManagedWorktreeInfo>, WorktreeError>;
 
+    /// Main repository root of the Git repository containing `cwd`, shared by its linked
+    /// worktrees.
+    ///
+    /// # Errors
+    /// Returns `NotGitRepository` outside a repository, or a categorized Git failure.
+    fn repository_root(&self, cwd: &str) -> Result<String, WorktreeError>;
+
     /// Create one managed linked checkout and map the source-relative cwd into it.
     ///
     /// # Errors

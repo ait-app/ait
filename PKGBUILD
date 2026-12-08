@@ -1,7 +1,7 @@
 # Maintainer: Ait contributors <https://github.com/ait-app/ait>
 # Local working-tree build. Run makepkg -si from this repository's root.
 pkgname=ait
-_ait_version=0.3.2
+_ait_version=0.3.10
 pkgrel=1
 pkgdesc='Local-first multi-agent manager, built from the local source tree'
 arch=('x86_64')
@@ -56,7 +56,8 @@ prepare() {
 build() {
   cd "$srcdir/ait"
   local -x npm_config_cache="$_ait_cache/npm"
-  local -x ELECTRON_CACHE="$_ait_cache/electron"
+  # The user's shared Electron cache. Read XDG_CACHE_HOME before it is overridden below.
+  local -x ELECTRON_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/electron"
   local -x ELECTRON_BUILDER_CACHE="$_ait_cache/electron-builder"
   local -x XDG_CACHE_HOME="$_ait_cache/tools"
   local -x TMPDIR="$_ait_cache/tmp"

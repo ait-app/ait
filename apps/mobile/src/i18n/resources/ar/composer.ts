@@ -7,7 +7,6 @@ export const composer = {
   },
   promptSuggestion: {
     use: "استخدام الاقتراح",
-    tabHint: "Tab لاستخدام الاقتراح",
   },
   input: {
     accessibilityLabel: "أرسل رسالة إلى الوكيل...",

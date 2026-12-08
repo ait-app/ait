@@ -17,6 +17,8 @@ App 的 **Settings → App → Notifications（设置 → 应用 → 通知）**
 这些 Agent 仍标记为未读，失败与审批请求照常通知，Bot 的唤醒不受影响。是否静音在轮次结束时按当时的设置决定并
 记在 Agent 记录上，之后修改设置不改变已产生的 attention。归属按 Agent 的来源判断：你直接向一个由其他 Agent
 启动的 Agent 发消息，它的完成同样静音；Agent 通过 MCP 向你创建的 Agent 发消息，其完成仍会通知。
+Agent 被它等待的 Agent 的通知（`agent_notice`，见 [MCP 手册](mcp.md#等待与通知)）唤醒的轮次同样按它自己的来源判断：
+你直接使用的顶层 Agent 由通知唤醒、结束这一轮时照常通知你，即使你没有发消息；由其他 Agent 启动的 Agent 的这类轮次属于上面第一类。
 早于此设置的 App 经账号（Hub）事件在前台收到这类 attention 时仍会显示本地提醒，后台推送不受影响；更新 App 后一致。
 
 ## Hub 账号通知

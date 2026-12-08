@@ -231,6 +231,37 @@ describe.skipIf(!process.env.AITD_BIN)("real Rust child lifecycle", () => {
     expect(existsSync(path.join(running.home, "desktop-daemon.json"))).toBe(false);
   }, 60000);
 
+  it("moves an idle daemon adopted from an older app version onto the bundled binary", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "ait-desktop-test-"));
+    homes.push(home);
+    const older = new RustDaemonManager({
+      binary: process.env.AITD_BIN!,
+      home,
+      appVersion: "older",
+      timeoutMs: 15000,
+    });
+    managers.push(older);
+    const running = await older.start();
+    await expect(older.retainForNextSession()).resolves.toBe(true);
+
+    const current = new RustDaemonManager({
+      binary: process.env.AITD_BIN!,
+      home,
+      appVersion: "current",
+      timeoutMs: 15000,
+    });
+    managers.push(current);
+    await expect(current.start()).resolves.toMatchObject({ pid: running.pid });
+    expect(current.upgradePending()).toBe(true);
+    // A real daemon with no agents or terminals answers both idle queries.
+    await expect(current.upgradeWhenIdle()).resolves.toBe("upgraded");
+    const upgraded = current.status();
+    expect(upgraded).toMatchObject({ status: "running", listen: running.listen });
+    expect(upgraded.pid).not.toBe(running.pid);
+    expect(() => process.kill(running.pid!, 0)).toThrow();
+    expect(current.upgradePending()).toBe(false);
+  }, 60000);
+
   it("restarts a retained daemon whose listen setting changed while Ait was closed", async () => {
     let listen = "127.0.0.1:0";
     const first = create(process.env.AITD_BIN!, undefined, { getListen: async () => listen });
@@ -386,4 +417,211 @@ it("reads existing default homes in order and falls back to ~/.ait without movin
   for (const name of [".ait-server", ".ait-server-desktop"]) {
     expect(statSync(path.join(userHome, name)).isDirectory()).toBe(true);
   }
+});
+
+/** A retained-daemon stand-in: a live PID plus a WebSocket server answering as that daemon. */
+async function retainedDaemonStub(
+  home: string,
+  record: { appVersion?: string },
+  answers: {
+    agents?: unknown[];
+    terminals?: unknown[];
+    rejectAgents?: boolean;
+    features?: string[];
+  },
+) {
+  const daemon = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"]);
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const requests: { method: string; params: unknown }[] = [];
+  server.on("connection", (socket) => {
+    socket.on("message", (data) => {
+      const message = JSON.parse(data.toString()) as {
+        type: string;
+        method?: string;
+        params?: unknown;
+      };
+      if (message.type === "hello") {
+        socket.send(
+          JSON.stringify({
+            type: "server_info",
+            info: {
+              server_id: "retained",
+              version: "old",
+              instance_id: "one",
+              features: answers.features ?? [],
+            },
+          }),
+        );
+        return;
+      }
+      requests.push({ method: message.method!, params: message.params });
+      const respond = (result: unknown) =>
+        socket.send(JSON.stringify({ type: "response", request_id: "desktop", result }));
+      if (message.method === "daemon.get_status.request") respond({ pid: daemon.pid });
+      else if (message.method === "agent.list.request" && answers.rejectAgents)
+        socket.send(JSON.stringify({ type: "error", request_id: "desktop", code: "busy" }));
+      else if (message.method === "agent.list.request")
+        respond({ entries: answers.agents ?? [], pageInfo: { hasMore: false } });
+      else if (message.method === "terminal.list.request")
+        respond({ terminals: answers.terminals ?? [] });
+      else if (message.method === "server.shutdown.request") {
+        respond({ status: "shutdown_requested" });
+        daemon.kill();
+      }
+    });
+  });
+  await once(server, "listening");
+  const { port } = server.address() as { port: number };
+  writeFileSync(
+    path.join(home, "desktop-daemon.json"),
+    JSON.stringify({
+      pid: daemon.pid,
+      token: "f".repeat(64),
+      listen: `127.0.0.1:${port}`,
+      configuredListen: "127.0.0.1:0",
+      startedAt: new Date().toISOString(),
+      ...record,
+    }),
+  );
+  return {
+    daemon,
+    requests,
+    close() {
+      daemon.kill();
+      server.close();
+    },
+  };
+}
+
+function adopt(home: string, appVersion = "2.0.0") {
+  homes.push(home);
+  const manager = new RustDaemonManager({
+    binary: "/missing/ait-server",
+    home,
+    appVersion,
+    listen: "127.0.0.1:0",
+    timeoutMs: 5000,
+  });
+  managers.push(manager);
+  return manager;
+}
+
+describe("deferred upgrade of a daemon adopted across an app update", () => {
+  it("keeps a daemon launched by the same app version without querying it", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "ait-desktop-upgrade-"));
+    const stub = await retainedDaemonStub(home, { appVersion: "2.0.0" }, {});
+    try {
+      const manager = adopt(home);
+      await manager.start();
+      expect(manager.upgradePending()).toBe(false);
+      await expect(manager.upgradeWhenIdle()).resolves.toBe("current");
+      expect(stub.requests.map(({ method }) => method)).toEqual(["daemon.get_status.request"]);
+    } finally {
+      stub.close();
+    }
+  });
+
+  it("keeps an older daemon running while an agent is running", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "ait-desktop-upgrade-"));
+    const stub = await retainedDaemonStub(
+      home,
+      { appVersion: "1.0.0" },
+      { agents: [{ agent: { id: "a", status: "running" } }] },
+    );
+    try {
+      const manager = adopt(home);
+      await manager.start();
+      expect(manager.upgradePending()).toBe(true);
+      await expect(manager.upgradeWhenIdle()).resolves.toBe("busy");
+      expect(stub.daemon.exitCode).toBeNull();
+      expect(stub.requests.at(-1)).toEqual({
+        method: "agent.list.request",
+        params: {
+          scope: "active",
+          filter: { statuses: ["running", "initializing"] },
+          page: { limit: 1 },
+        },
+      });
+      expect(manager.status()).toMatchObject({ status: "running", pid: stub.daemon.pid });
+    } finally {
+      stub.close();
+    }
+  });
+
+  it("keeps an older daemon running while a terminal reports work or the query fails", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "ait-desktop-upgrade-"));
+    const stub = await retainedDaemonStub(
+      home,
+      {},
+      { terminals: [{ id: "t", activity: { state: "working" } }] },
+    );
+    try {
+      const manager = adopt(home);
+      await manager.start();
+      // A record without an app version predates update handover, so it is always older.
+      expect(manager.upgradePending()).toBe(true);
+      await expect(manager.upgradeWhenIdle()).resolves.toBe("busy");
+      expect(stub.daemon.exitCode).toBeNull();
+    } finally {
+      stub.close();
+    }
+
+    const failingHome = mkdtempSync(path.join(tmpdir(), "ait-desktop-upgrade-"));
+    const failing = await retainedDaemonStub(failingHome, {}, { rejectAgents: true });
+    try {
+      const manager = adopt(failingHome);
+      await manager.start();
+      await expect(manager.upgradeWhenIdle()).resolves.toBe("busy");
+      expect(failing.daemon.exitCode).toBeNull();
+    } finally {
+      failing.close();
+    }
+  });
+
+  it("restarts an older daemon with busy terminals when its terminal host keeps them", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "ait-desktop-upgrade-"));
+    const stub = await retainedDaemonStub(
+      home,
+      { appVersion: "1.0.0" },
+      {
+        features: ["terminal-host-v1"],
+        terminals: [{ id: "t", activity: { state: "working" } }],
+      },
+    );
+    try {
+      const manager = adopt(home);
+      await manager.start();
+      await expect(manager.upgradeWhenIdle()).rejects.toThrow(/ENOENT|missing/);
+      const methods = stub.requests.map(({ method }) => method);
+      expect(methods).not.toContain("terminal.list.request");
+      expect(methods).toContain("server.shutdown.request");
+    } finally {
+      stub.close();
+    }
+  });
+
+  it("stops an idle older daemon and launches the bundled binary in its place", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "ait-desktop-upgrade-"));
+    const stub = await retainedDaemonStub(
+      home,
+      { appVersion: "1.0.0" },
+      {
+        terminals: [
+          { id: "t", activity: { state: "idle" } },
+          { id: "u", activity: null },
+        ],
+      },
+    );
+    try {
+      const manager = adopt(home);
+      await manager.start();
+      // The replacement fails only on the missing test binary, after the old daemon was stopped.
+      await expect(manager.upgradeWhenIdle()).rejects.toThrow(/ENOENT|missing/);
+      expect(stub.requests.map(({ method }) => method)).toContain("server.shutdown.request");
+      expect(stub.daemon.exitCode ?? stub.daemon.signalCode).not.toBeNull();
+      expect(existsSync(path.join(home, "desktop-daemon.json"))).toBe(false);
+    } finally {
+      stub.close();
+    }
+  });
 });

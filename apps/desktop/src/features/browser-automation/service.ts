@@ -1,4 +1,5 @@
-import { isAbsolute, relative, resolve as resolvePath } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, sep, resolve as resolvePath } from "node:path";
 
 import type {
   BrowserAutomationCommand,
@@ -1254,14 +1255,11 @@ async function executeUpload(
     if (!workspaceRoot) {
       return fail(requestId, "browser_unsupported", "browser_upload requires request cwd");
     }
-    const filePaths = resolveWorkspaceFilePaths(input.filePaths, workspaceRoot);
-    if (!filePaths) {
-      return fail(
-        requestId,
-        "browser_unsupported",
-        "browser_upload only accepts files inside the agent workspace.",
-      );
+    const resolved = await resolveWorkspaceFilePaths(input.filePaths, workspaceRoot);
+    if ("error" in resolved) {
+      return fail(requestId, "browser_unsupported", resolved.error);
     }
+    const filePaths = resolved.files;
 
     await target.contents.sendDebugCommand("DOM.setFileInputFiles", {
       backendNodeId,
@@ -1284,19 +1282,70 @@ function resolveUploadWorkspaceRoot(cwd: string | undefined): string | null {
   return cwd ? resolvePath(cwd) : null;
 }
 
-function resolveWorkspaceFilePaths(filePaths: string[], workspaceRoot: string): string[] | null {
-  const resolvedPaths = filePaths.map((filePath) =>
-    isAbsolute(filePath) ? resolvePath(filePath) : resolvePath(workspaceRoot, filePath),
+type WorkspaceFileResolution = { files: string[] } | { error: string };
+
+/**
+ * Resolve upload paths to real regular files inside the workspace. A path is checked as written
+ * before the file system is read, and again after links are resolved.
+ */
+async function resolveWorkspaceFilePaths(
+  filePaths: string[],
+  workspaceRoot: string,
+): Promise<WorkspaceFileResolution> {
+  const outside = filePaths.find((file) =>
+    isOutsideRoot(workspaceRoot, resolvePath(workspaceRoot, file)),
   );
-  if (resolvedPaths.some((filePath) => !isPathInsideDirectory(filePath, workspaceRoot))) {
-    return null;
+  if (outside !== undefined) {
+    return { error: outsideWorkspaceMessage(outside) };
   }
-  return resolvedPaths;
+  let root: string;
+  try {
+    root = await realpath(workspaceRoot);
+  } catch (error) {
+    return { error: `browser_upload cannot open the agent workspace: ${describeFsError(error)}` };
+  }
+  const files: string[] = [];
+  for (const file of filePaths) {
+    let path: string;
+    try {
+      path = await realpath(resolvePath(workspaceRoot, file));
+    } catch (error) {
+      return { error: missingOrUnreadableMessage(file, error) };
+    }
+    if (isOutsideRoot(root, path)) {
+      return { error: outsideWorkspaceMessage(file) };
+    }
+    try {
+      if (!(await stat(path)).isFile()) {
+        return { error: `browser_upload only accepts regular files: ${file}` };
+      }
+    } catch (error) {
+      return { error: missingOrUnreadableMessage(file, error) };
+    }
+    files.push(path);
+  }
+  return { files };
 }
 
-function isPathInsideDirectory(filePath: string, directory: string): boolean {
-  const relativePath = relative(directory, filePath);
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
+function isOutsideRoot(root: string, path: string): boolean {
+  const fromRoot = relative(root, path);
+  return fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+}
+
+function outsideWorkspaceMessage(file: string): string {
+  return `browser_upload only accepts files inside the agent workspace: ${file}`;
+}
+
+function missingOrUnreadableMessage(file: string, error: unknown): string {
+  const reason = describeFsError(error);
+  return reason === "ENOENT" || reason === "ENOTDIR"
+    ? `browser_upload file not found: ${file}`
+    : `browser_upload cannot read ${file}: ${reason}`;
+}
+
+function describeFsError(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code ?? (error instanceof Error ? error.message : String(error));
 }
 
 function delay(ms: number): Promise<void> {

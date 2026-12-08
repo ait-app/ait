@@ -153,6 +153,10 @@ fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
         // In-flight/queued Forge reads retain admission; their identity check rejects old results.
         entry.forge_read.completed_at = None;
         entry.forge_read.unchanged = 0;
+    } else if entry.tracking_head != read.tracking_head {
+        // A push, or a fetch of someone else's, moves the pull request's head and restarts its
+        // checks. The pull request shown stays until the Forge answers.
+        entry.forge_read.hasten();
     }
     // The first completion also changes the published Forge placeholder for non-Git directories.
     let changed = entry.git_read.completed_at.is_none()
@@ -167,6 +171,7 @@ fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
     .then(|| entry.requested.clone());
     entry.head = read.head;
     entry.base_ref = read.base_ref;
+    entry.tracking_head = read.tracking_head;
     entry.value.git = read.git;
     entry.git_read.finish(changed);
     let roots = Some(watch::WatchRoots::new(cwd, read.git_dirs));

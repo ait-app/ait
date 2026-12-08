@@ -77,15 +77,15 @@ fn archive_resolves_legacy_selectors_and_rejects_incomplete_or_missing_targets()
 fn failed_registration_reports_failed_rollback_and_keeps_the_original_cause() {
     let managed = Managed::default();
     managed.state.lock().unwrap().fail_remove = true;
-    let service = service(&Projects::default(), &Workspaces::default(), &managed);
-    let error = service
-        .create(&create_input(Some("missing")), "now")
-        .unwrap_err();
+    let workspaces = Workspaces::default();
+    *workspaces.fail_upsert.lock().unwrap() = true;
+    let service = service(&Projects::default(), &workspaces, &managed);
+    let error = service.create(&create_input(None), "now").unwrap_err();
     assert_eq!(error.kind(), WorktreeFailureKind::Other);
     let WorktreesError::Rollback { cause, rollback } = error else {
         panic!("rollback failure was lost")
     };
-    assert!(matches!(*cause, WorktreesError::UnknownProject(_)));
+    assert_eq!(*cause, WorktreesError::Registry);
     assert_eq!(rollback, WorktreeError::Io("cleanup denied".into()));
 }
 
@@ -241,6 +241,56 @@ fn teardown_targets_the_creating_workspace_only_when_the_checkout_will_be_remove
     let target = service.teardown_workspace(&pending).unwrap().unwrap();
     assert_eq!(target.workspace_id, "creator");
     assert!(target.is_archived());
+    service.finish_archive(pending).unwrap();
+    assert_eq!(managed.state.lock().unwrap().removed.len(), 1);
+}
+
+#[test]
+fn teardown_never_runs_for_a_checkout_that_still_awaits_setup_approval() {
+    let workspaces = Workspaces::default();
+    let mut creator = workspace(
+        "creator",
+        "/managed/hash/topic",
+        "/managed/hash/topic",
+        "prj",
+    );
+    creator.untrusted_source = Some(
+        domain::workspace::records::UntrustedWorkspaceSource::ChangeRequest {
+            forge: "github".to_owned(),
+            number: 7,
+            head_repository: "fork/app".to_owned(),
+        },
+    );
+    let mut attached = workspace(
+        "attached",
+        "/managed/hash/topic",
+        "/managed/hash/topic",
+        "prj",
+    );
+    attached.kind = PersistedWorkspaceKind::Directory;
+    attached.created_at = "2026-02-01T00:00:00.000Z".to_owned();
+    workspaces
+        .records
+        .lock()
+        .unwrap()
+        .extend([creator, attached]);
+    let managed = Managed::default();
+    let service = service(&Projects::default(), &workspaces, &managed);
+    let archive = |id: &str| ArchiveWorktree {
+        workspace_id: Some(id.into()),
+        worktree_path: None,
+        ..archive_input(ArchiveScope::Workspace)
+    };
+
+    let pending = service.begin_archive(&archive("creator"), "first").unwrap();
+    assert_eq!(service.teardown_workspace(&pending).unwrap(), None);
+    service.finish_archive(pending).unwrap();
+    // The trusted Workspace archived last would otherwise run the fork's teardown.
+    let pending = service
+        .begin_archive(&archive("attached"), "second")
+        .unwrap();
+    assert!(pending.ownership.is_some());
+    assert_eq!(service.teardown_workspace(&pending).unwrap(), None);
     service.finish_archive(pending).unwrap();
     assert_eq!(managed.state.lock().unwrap().removed.len(), 1);
 }

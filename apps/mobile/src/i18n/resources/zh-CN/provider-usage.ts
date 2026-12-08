@@ -45,6 +45,7 @@ export const providerUsage = {
   remaining: "剩余 {{amount}}",
   resettingNow: "正在重置",
   resets: "{{time}}后重置",
+  resetsAtClock: "{{time}}后 · {{clock}} 重置",
   runsOutNow: "即将耗尽",
   runsOut: "{{time}}后耗尽",
   justNow: "刚刚",

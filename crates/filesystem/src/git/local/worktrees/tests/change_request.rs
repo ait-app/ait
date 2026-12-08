@@ -327,3 +327,37 @@ fn absent_pull_refs_leave_existing_branches_and_temporary_refs_unchanged() {
     assert!(read_git(&fixture.repository, &["for-each-ref", "refs/ait/checkout"]).is_empty());
     assert!(adapter.list(&path(&fixture.repository)).unwrap().is_empty());
 }
+
+fn ignored_env(fixture: &Fixture) {
+    std::fs::write(fixture.repository.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(fixture.repository.join(".worktreeinclude"), ".env\n").unwrap();
+    std::fs::write(fixture.repository.join(".env"), "SECRET=1\n").unwrap();
+}
+
+#[test]
+fn same_repo_pr_takes_worktreeinclude_files() {
+    let (fixture, adapter, _remote) = fixture(false);
+    ignored_env(&fixture);
+
+    let created = create(&adapter, &fixture);
+
+    assert!(Path::new(&created.worktree_path).join(".env").is_file());
+}
+
+#[test]
+fn fork_pr_takes_no_worktreeinclude_files() {
+    let (fixture, adapter, remote) = fixture(true);
+    run(
+        &fixture.repository,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", remote.display()),
+            "git@github.com:ForkOwner/repository.git",
+        ],
+    );
+    ignored_env(&fixture);
+
+    let created = create(&adapter, &fixture);
+
+    assert!(!Path::new(&created.worktree_path).join(".env").exists());
+}

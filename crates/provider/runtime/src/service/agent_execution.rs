@@ -17,6 +17,7 @@ mod export;
 mod lane;
 mod routing;
 pub(crate) mod voice;
+pub(crate) mod waiters;
 pub(crate) mod waits;
 
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
@@ -273,6 +274,19 @@ impl AgentExecution {
                 .map_err(|_| ErrorCode::AgentIo)?;
         }
         result
+    }
+
+    /// Start discovering the home Provider catalog in the background without waiting for it.
+    ///
+    /// The first client read is then answered from a warm cache, and new directory scopes
+    /// borrow these entries while they discover their own.
+    ///
+    /// # Errors
+    /// Rejects shutdown or a full worker queue.
+    pub fn warm_providers(&self) -> Result<(), ErrorCode> {
+        // Snapshot reads never wait for discovery, and nobody awaits this reply.
+        self.enqueue(Operation::Snapshot, json!({}), None, None)
+            .map(drop)
     }
 
     async fn catalog(&self, method: Operation, params: Value) -> Result<Value, ErrorCode> {

@@ -454,6 +454,12 @@ export function createDaemonConnection(
       return;
     }
     const { type: _type, requestId: _requestId, ...params } = message;
+    if (
+      name === "browser.host.register.request" &&
+      !(Array.isArray(info?.features) && info.features.includes("workspace-browser-tools-v1"))
+    ) {
+      delete params.workspaceScoped;
+    }
     // This requestId identifies a provider permission, not just the UI RPC waiter.
     if (name === "agent.permission.resolve.request") params.requestId = message.requestId;
     // The side-question ask idempotency key is the client-generated request id.

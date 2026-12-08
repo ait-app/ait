@@ -12,6 +12,7 @@ use super::*;
 mod catalog;
 mod creation;
 mod execution;
+mod origins;
 
 #[derive(Debug, Default)]
 struct HostPublisher(Mutex<Vec<(String, Value)>>);
@@ -79,7 +80,6 @@ impl Peer {
                     features: Vec::new(),
                     limits: Limits::default(),
                 })),
-                agents: None,
                 skills: None,
                 agent_runtime: None,
                 agent_execution: Some(execution.clone()),

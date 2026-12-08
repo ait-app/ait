@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import { beforeEach, expect, it, vi } from "vitest";
 
 interface ShownNotification {
   title: string;
@@ -6,103 +7,133 @@ interface ShownNotification {
   silent?: boolean;
 }
 
-type SendHandler = (event: { sender: unknown }, input?: unknown) => Promise<boolean>;
+type FakeNotification = EventEmitter & { options: ShownNotification };
 
-const harness = vi.hoisted(() => ({
-  handlers: new Map<string, SendHandler>(),
-  shown: [] as ShownNotification[],
+const state = vi.hoisted(() => ({
+  handle: vi.fn(),
+  fromWebContents: vi.fn(),
+  getAllWindows: vi.fn(),
+  notifications: [] as unknown[],
   notificationsEnabled: true,
   playSound: true,
 }));
 
-vi.mock("node:fs", () => ({ existsSync: () => false }));
-
-vi.mock("electron", () => {
-  class FakeNotification {
-    public static isSupported(): boolean {
-      return true;
-    }
-
-    public constructor(private readonly options: ShownNotification) {}
-
-    public on(): this {
-      return this;
-    }
-
-    public show(): void {
-      harness.shown.push(this.options);
-    }
-
-    public close(): void {}
-  }
-
+vi.mock("electron", async () => {
+  const { EventEmitter } = await import("node:events");
   return {
-    app: { name: "Ait" },
-    BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] },
-    Notification: FakeNotification,
-    ipcMain: {
-      handle: (channel: string, handler: SendHandler) => harness.handlers.set(channel, handler),
+    BrowserWindow: { fromWebContents: state.fromWebContents, getAllWindows: state.getAllWindows },
+    ipcMain: { handle: state.handle },
+    Notification: class extends EventEmitter {
+      static isSupported = () => true;
+      constructor(readonly options: ShownNotification) {
+        super();
+      }
+      show() {
+        state.notifications.push(this);
+      }
     },
     nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   };
 });
-
 vi.mock("../settings/desktop-settings-electron.js", () => ({
   getDesktopSettingsStore: () => ({
     get: async () => ({
-      notifications: { enabled: harness.notificationsEnabled, playSound: harness.playSound },
+      notifications: { enabled: state.notificationsEnabled, playSound: state.playSound },
     }),
   }),
 }));
 
 import { registerNotificationHandlers } from "./notifications.js";
 
-function send(input: unknown): Promise<boolean> {
-  const handler = harness.handlers.get("paseo:notification:send");
-  if (!handler) throw new Error("The notification handler was not registered");
-  return handler({ sender: {} }, input);
+function makeWindow() {
+  return {
+    isMinimized: () => true,
+    restore: vi.fn(),
+    show: vi.fn(),
+    focus: vi.fn(),
+    webContents: { send: vi.fn() },
+  };
+}
+
+function shownNotifications(): FakeNotification[] {
+  return state.notifications as FakeNotification[];
+}
+
+/** Uses the most recent registration so a test can replace the one before it. */
+async function send(input: unknown): Promise<boolean> {
+  const registered = [...state.handle.mock.calls]
+    .reverse()
+    .find(([name]) => name === "paseo:notification:send");
+  if (!registered) throw new Error("The notification handler was not registered");
+  const [, handler] = registered;
+  return await handler({ sender: { isDestroyed: () => true } }, input);
 }
 
 beforeEach(() => {
-  harness.handlers.clear();
-  harness.shown.length = 0;
-  harness.notificationsEnabled = true;
-  harness.playSound = true;
-  vi.stubGlobal("__dirname", "/tmp/ait-desktop");
-  registerNotificationHandlers();
+  state.notifications.length = 0;
+  state.notificationsEnabled = true;
+  state.playSound = true;
+  vi.resetAllMocks();
 });
 
-describe("desktop notifications", () => {
-  it("shows a notification while notifications are turned on", async () => {
-    await expect(send({ title: "Agent finished", body: "Done" })).resolves.toBe(true);
+it("delivers a notification from a closed window to a workspace even when the quota panel is first", async () => {
+  const panel = makeWindow();
+  const workspace = makeWindow();
+  state.getAllWindows.mockReturnValue([panel, workspace]);
+  registerNotificationHandlers((window) => window.webContents === workspace.webContents);
+  const [, send] = state.handle.mock.calls.find(([name]) => name === "paseo:notification:send")!;
+  const data = { agentId: "agent" };
+  await send({ sender: { isDestroyed: () => true } }, { title: "Agent finished", data });
+  state.notifications[0].emit("click");
+  expect(workspace.restore).toHaveBeenCalledOnce();
+  expect(workspace.focus).toHaveBeenCalledOnce();
+  expect(workspace.webContents.send).toHaveBeenCalledExactlyOnceWith(
+    "paseo:event:notification-click",
+    { data },
+  );
+  expect(panel.show).not.toHaveBeenCalled();
+});
 
-    expect(harness.shown).toEqual([{ title: "Agent finished", body: "Done", silent: false }]);
-  });
+it("shows a notification while notifications are turned on", async () => {
+  registerNotificationHandlers(() => true);
 
-  it("shows nothing while notifications are turned off", async () => {
-    harness.notificationsEnabled = false;
+  await expect(send({ title: "Agent finished", body: "Done" })).resolves.toBe(true);
 
-    await expect(send({ title: "Agent finished", body: "Done" })).resolves.toBe(false);
+  expect(shownNotifications().map((notification) => notification.options)).toEqual([
+    { title: "Agent finished", body: "Done", silent: false },
+  ]);
+});
 
-    expect(harness.shown).toEqual([]);
-  });
+it("shows nothing while notifications are turned off", async () => {
+  registerNotificationHandlers(() => true);
+  state.notificationsEnabled = false;
 
-  it("leaves an attention muted while turned off deliverable after it is turned back on", async () => {
-    const data = { attentionKey: "agent-a-at-time" };
-    harness.notificationsEnabled = false;
-    await expect(send({ title: "Agent finished", data })).resolves.toBe(false);
+  await expect(send({ title: "Agent finished", body: "Done" })).resolves.toBe(false);
 
-    harness.notificationsEnabled = true;
-    await expect(send({ title: "Agent finished", data })).resolves.toBe(true);
+  expect(state.notifications).toEqual([]);
+});
 
-    expect(harness.shown).toEqual([{ title: "Agent finished", silent: false }]);
-  });
+it("leaves an attention muted while turned off deliverable after it is turned back on", async () => {
+  registerNotificationHandlers(() => true);
+  const data = { attentionKey: "agent-a-at-time" };
+  state.notificationsEnabled = false;
+  await expect(send({ title: "Agent finished", data })).resolves.toBe(false);
 
-  it("keeps a notification silent when the sound preference is off", async () => {
-    harness.playSound = false;
+  state.notificationsEnabled = true;
+  await expect(send({ title: "Agent finished", data })).resolves.toBe(true);
 
-    await expect(send({ title: "Agent finished" })).resolves.toBe(true);
+  expect(shownNotifications().map((notification) => notification.options)).toEqual([
+    { title: "Agent finished", silent: false },
+  ]);
+});
 
-    expect(harness.shown).toEqual([{ title: "Agent finished", silent: true }]);
-  });
+it("keeps a notification silent when the sound preference is off", async () => {
+  registerNotificationHandlers(() => true);
+  state.playSound = false;
+
+  await expect(send({ title: "Agent finished" })).resolves.toBe(true);
+
+  expect(shownNotifications().map((notification) => notification.options)).toEqual([
+    { title: "Agent finished", silent: true },
+  ]);
 });

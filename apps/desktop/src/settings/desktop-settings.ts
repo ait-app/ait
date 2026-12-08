@@ -10,6 +10,7 @@ import { isRecord } from "../is-record.js";
 
 export interface DesktopSettings {
   releaseChannel: AppReleaseChannel;
+  remoteDesktop: { unattendedAccess: boolean };
   notifications: {
     enabled: boolean;
     playSound: boolean;
@@ -23,6 +24,7 @@ export interface DesktopSettings {
 
 interface DesktopSettingsPatch {
   releaseChannel?: AppReleaseChannel;
+  remoteDesktop?: DesktopSettings["remoteDesktop"];
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
 }
@@ -34,6 +36,7 @@ export interface DesktopSettingsStore {
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   releaseChannel: "stable",
+  remoteDesktop: { unattendedAccess: false },
   notifications: {
     enabled: true,
     playSound: true,
@@ -68,6 +71,9 @@ const DesktopSettingsSchema = z
   .looseObject({
     releaseChannel: ReleaseChannelSchema.catch(DEFAULT_DESKTOP_SETTINGS.releaseChannel),
     notifications: NotificationsSchema,
+    remoteDesktop: z
+      .looseObject({ unattendedAccess: z.boolean().catch(false) })
+      .catch({ unattendedAccess: false }),
     daemon: DaemonSchema,
   })
   .catch(() => buildDefaultSettings());
@@ -108,6 +114,7 @@ function buildDefaultSettings(): StoredDesktopSettings {
   return {
     releaseChannel: DEFAULT_DESKTOP_SETTINGS.releaseChannel,
     notifications: { ...DEFAULT_DESKTOP_SETTINGS.notifications },
+    remoteDesktop: { ...DEFAULT_DESKTOP_SETTINGS.remoteDesktop },
     daemon: { ...DEFAULT_DESKTOP_SETTINGS.daemon },
   };
 }
@@ -128,6 +135,10 @@ function toDesktopSettings(
 ): DesktopSettings {
   return {
     releaseChannel: stored.releaseChannel,
+    remoteDesktop: {
+      unattendedAccess:
+        (platform === "darwin" || platform === "linux") && stored.remoteDesktop.unattendedAccess,
+    },
     notifications: {
       enabled: stored.notifications.enabled,
       playSound: stored.notifications.playSound,
@@ -149,6 +160,10 @@ function coerceDesktopSettingsPatch(input: unknown): DesktopSettingsPatch {
   const releaseChannel = coerceReleaseChannel(input.releaseChannel);
   if (releaseChannel) {
     patch.releaseChannel = releaseChannel;
+  }
+
+  if (isRecord(input.remoteDesktop) && typeof input.remoteDesktop.unattendedAccess === "boolean") {
+    patch.remoteDesktop = { unattendedAccess: input.remoteDesktop.unattendedAccess };
   }
 
   if (isRecord(input.notifications)) {
@@ -195,6 +210,7 @@ function mergeDesktopSettings(
     ...current,
     releaseChannel: patch.releaseChannel ?? current.releaseChannel,
     notifications: { ...current.notifications, ...patch.notifications },
+    remoteDesktop: { ...current.remoteDesktop, ...patch.remoteDesktop },
     daemon: { ...current.daemon, ...patch.daemon },
   };
 }

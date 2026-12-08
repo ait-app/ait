@@ -48,6 +48,7 @@ export const providerUsage = {
   remaining: "{{amount}} 남음",
   resettingNow: "지금 초기화 중",
   resets: "{{time}} 후 초기화",
+  resetsAtClock: "{{time}} 후 · {{clock}} 초기화",
   runsOutNow: "곧 소진",
   runsOut: "{{time}} 후 소진",
   justNow: "방금",

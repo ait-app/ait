@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
+mod agent_notices;
 mod bot;
-mod catalog;
 mod follow;
 mod hub;
 #[cfg(unix)]
@@ -54,9 +54,7 @@ use provider::service::agent_execution::{AgentExecution, ExecutionDependencies};
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_mcp::AgentMcp;
 use provider::service::agent_runtime::AgentRuntimeDirectory;
-use provider::service::agents::Agents;
 use provider::service::workspace_attention::AgentWorkspaceAttention;
-use provider::storage::SqliteCatalog;
 use provider::storage::usage_ledger::SqliteUsageLedger;
 use tokio::net::TcpListener;
 
@@ -389,9 +387,7 @@ fn compose_services(
     usage_ledger: Option<&Arc<SqliteUsageLedger>>,
 ) -> anyhow::Result<ComposedServices> {
     let storage = open_directory_registries(config)?;
-    let publication_sources = storage.publication_sources();
     let skills = compose_skills(&config.data_dir)?;
-    let agents = compose_agents(&config.data_dir, instance)?;
     let server_id = instance.server_id.to_string();
     let providers = compose_providers(&config.data_dir, usage_ledger);
     let MetadataServices {
@@ -415,10 +411,10 @@ fn compose_services(
         &storage.agents,
     );
     let (agent_mcp, scopes) = compose_agent_mcp(address, mcp_token, &config_store);
-    let daemon = compose_daemon(config_store, address, &server_id)?;
+    let daemon = compose_daemon(config_store.clone(), address, &server_id)?;
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
-    let terminals = compose_terminals(&storage.workspaces, &storage.projects, &storage.changes);
+    let terminals = compose_terminals(&config.data_dir, &storage);
     let directory = compose_directory(
         config,
         &storage.projects,
@@ -446,11 +442,11 @@ fn compose_services(
             provider_presets,
         ),
     )?;
-    let (schedules, bots) = compose_background(
+    let (schedules, bots, wait_observer) = compose_background(
         config,
         &agent_execution,
         (&storage.workspaces, &storage.projects, &storage.agents),
-        (&directory, &worktrees, scopes),
+        (&directory, &worktrees, scopes, &config_store),
     )?;
     let filesystem = compose_filesystem(config, &storage);
     let metadata = metadata::Service::new(metadata::Dependencies {
@@ -477,15 +473,15 @@ fn compose_services(
             provider: Some(provider::Service::new(provider::Dependencies {
                 execution: agent_execution.clone(),
                 summary_generator,
-                agents,
                 skills,
             })),
             schedule: Some(schedules),
             browser: Some(Broker::default()),
             voice: Some(voice::compose(agent_execution, &config.data_dir)?),
             terminal: Some(terminals),
+            wait_observer,
         },
-        publication_sources,
+        storage.publication_sources(),
         storage.agents,
     ))
 }
@@ -523,18 +519,9 @@ fn recover_agent_status(
     }
 }
 
-/// Open the Agent catalog while retaining the host's instance lease for its consumers.
-/// Returns SQLite open failures without releasing the host's lease.
-fn compose_agents(data: &std::path::Path, instance: &Arc<InstanceLease>) -> anyhow::Result<Agents> {
-    Ok(Agents::new(Box::new(catalog::OwnedCatalog {
-        catalog: SqliteCatalog::open(data)?,
-        _instance: instance.clone(),
-    })))
-}
-
 /// Compose the injected Agent MCP and the scoped-credential registry it issues from.
 ///
-/// The returned registry must be the one Bots and the scheduler use, so Bot sessions and
+/// The returned registry must be the one Bots and the scheduler use, so Bots' hidden Agents and
 /// Bot-scoped Agents receive credentials that the MCP route resolves.
 fn compose_agent_mcp(
     address: SocketAddr,
@@ -564,8 +551,16 @@ fn compose_workspace_notepads(
     WorkspaceNotepads::new(Arc::new(store), Box::new(workspaces.clone()))
 }
 
-/// Compose the Bot and schedule services and feed Agent attention, terminal attention and
-/// schedule run results into the Bots' notification inbox.
+/// Background services and the port through which Agent reads report what a waiter has seen;
+/// the port is for the API state.
+type Background = (
+    ::schedule::service::Schedules,
+    ::bot::service::Bots,
+    Option<Arc<dyn model::agent_wait::WaitObserver>>,
+);
+
+/// Compose the Bot and schedule services, feed Agent attention, terminal attention and
+/// schedule run results into the Bots' notification inbox, and notify waiting Agents.
 fn compose_background(
     config: &Config,
     execution: &AgentExecution,
@@ -574,8 +569,13 @@ fn compose_background(
         &FileBackedProjectRegistry,
         &FileBackedAgentRuntimeRegistry,
     ),
-    (directory, worktrees, scopes): (&Directory, &Arc<Mutex<Worktrees>>, Arc<::bot::mcp::Scopes>),
-) -> anyhow::Result<(::schedule::service::Schedules, ::bot::service::Bots)> {
+    (directory, worktrees, scopes, daemon_config): (
+        &Directory,
+        &Arc<Mutex<Worktrees>>,
+        Arc<::bot::mcp::Scopes>,
+        &FileDaemonConfigStore,
+    ),
+) -> anyhow::Result<Background> {
     let bots = bot::compose(
         &config.data_dir,
         workspaces,
@@ -612,7 +612,27 @@ fn compose_background(
         worktrees.clone(),
         (scopes, notifier),
     )?;
-    Ok((schedules, bots))
+    let observer = compose_agent_notices(execution, agents, daemon_config);
+    Ok((schedules, bots, observer))
+}
+
+/// Start turning the status changes of waited-for Agents into notices for their waiters;
+/// `None`, with a warning, outside an async runtime.
+fn compose_agent_notices(
+    execution: &AgentExecution,
+    agents: &FileBackedAgentRuntimeRegistry,
+    config: &FileDaemonConfigStore,
+) -> Option<Arc<dyn model::agent_wait::WaitObserver>> {
+    if tokio::runtime::Handle::try_current().is_err() {
+        tracing::warn!("no async runtime; waiting Agents are not notified");
+        return None;
+    }
+    Some(agent_notices::spawn(
+        &execution.events(),
+        Arc::new(agents.clone()),
+        execution.clone(),
+        Arc::new(config.clone()),
+    ))
 }
 
 fn compose_filesystem(config: &Config, storage: &Registries) -> filesystem::Service {
@@ -668,18 +688,44 @@ impl Registries {
 }
 
 fn compose_terminals(
-    workspaces: &FileBackedWorkspaceRegistry,
-    projects: &FileBackedProjectRegistry,
-    changes: &model::changes::Changes,
+    data_dir: &std::path::Path,
+    storage: &Registries,
 ) -> terminal::service::Terminals {
     let mut terminals = terminal::service::Terminals::new(
-        Box::new(workspaces.clone()),
-        Box::new(projects.clone()),
-        Box::new(terminal::local::LocalRuntime),
+        Box::new(storage.workspaces.clone()),
+        Box::new(storage.projects.clone()),
+        terminal_runtime(data_dir),
     );
-    terminals.set_directory_changes(changes.clone());
+    terminals.set_directory_changes(storage.changes.clone());
+    let adopted = terminals.adopt();
+    if adopted > 0 {
+        tracing::info!(adopted, "terminals adopted from the terminal host");
+    }
     terminals
 }
+
+/// PTYs live in a terminal host started from this executable, so they outlive the daemon
+/// (ADR-345). Without one, terminals run inside the daemon and end with it.
+fn terminal_runtime(data_dir: &std::path::Path) -> Box<dyn terminal::ports::Runtime> {
+    // Unit tests run inside the test harness, which cannot serve as a terminal host.
+    #[cfg(all(unix, not(test)))]
+    {
+        let socket = data_dir.join(TERMINAL_HOST_SOCKET);
+        if let Ok(Ok(runtime)) = std::env::current_exe()
+            .map(|executable| terminal::host::HostRuntime::connect(&socket, &executable))
+        {
+            return Box::new(runtime);
+        }
+        tracing::warn!("terminal host unavailable; terminals end with the daemon");
+    }
+    #[cfg(any(not(unix), test))]
+    let _ = data_dir;
+    Box::new(terminal::local::LocalRuntime)
+}
+
+/// Terminal host socket, relative to the data directory.
+#[cfg(all(unix, not(test)))]
+const TERMINAL_HOST_SOCKET: &str = "terminal-host.sock";
 
 fn compose_git(
     data_dir: &std::path::Path,
@@ -932,6 +978,7 @@ fn compose_provider(
     let mut manager = AgentManager::new(Box::new(agent_runtime_registry.clone()))
         .with_agent_mcp(mcp)
         .with_side_store(open_side_store(data_dir)?)
+        .with_catalog_cache(data_dir.join("agents/provider-catalog.json"))
         .with_timeline(timeline)
         .with_creations(directory.creations())
         .with_summary_generation(generator)
@@ -943,7 +990,7 @@ fn compose_provider(
         manager = manager.with_usage_ledger(ledger.clone());
     }
     providers.register(&mut manager)?;
-    AgentExecution::spawn(ExecutionDependencies {
+    let execution = AgentExecution::spawn(ExecutionDependencies {
         manager,
         directory: AgentRuntimeDirectory::new(
             Box::new(agent_runtime_registry.clone()),
@@ -960,7 +1007,12 @@ fn compose_provider(
         )),
         projects: Box::new(project_registry.clone()),
     })
-    .context("start Provider worker")
+    .context("start Provider worker")?;
+    // No client should wait for a cold Provider probe; a failure leaves discovery on demand.
+    if let Err(error) = execution.warm_providers() {
+        tracing::warn!(?error, "provider.catalog.warm_failed");
+    }
+    Ok(execution)
 }
 
 #[cfg(test)]

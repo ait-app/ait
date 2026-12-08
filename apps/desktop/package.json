@@ -1,6 +1,6 @@
 {
   "name": "@ait/desktop",
-  "version": "0.3.2",
+  "version": "0.3.10",
   "private": true,
   "description": "Ait desktop app (Electron wrapper)",
   "homepage": "https://ait-app.com",
@@ -15,13 +15,13 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "node scripts/prepare-daemon.mjs && npm run build:main && electron-builder --config electron-builder.yml --publish never",
-    "build:main": "tsc -p tsconfig.json",
+    "build:main": "node scripts/build-quota-locales.cjs && tsc -p tsconfig.json",
     "capture-harness": "npm run build:main && ./capture-harness/run.sh",
     "dev": "./scripts/dev.sh",
     "dev:win": "powershell ./scripts/dev.ps1",
     "test:e2e:renderer": "cross-env E2E_DESKTOP_RUNTIME=1 playwright test --config=playwright.config.ts --project=desktop",
     "verify:electron-cdp": "node ./scripts/verify-electron-cdp.mjs",
-    "test": "vitest run --exclude \"e2e/**\"",
+    "test": "node scripts/build-quota-locales.cjs && vitest run --exclude \"e2e/**\"",
     "typecheck": "tsgo --noEmit -p tsconfig.json",
     "test:e2e:lifecycle": "npm run test:e2e:rust-startup",
     "test:e2e:server-listen": "install-electron && npm run build:main && node e2e/server-listen.e2e.mjs",
@@ -37,8 +37,10 @@
   "dependencies": {
     "@ait/client": "file:../../packages/client",
     "@ait/protocol": "file:../../packages/protocol",
+    "@particle/dbus-next": "0.11.4",
     "electron-log": "^5.4.3",
     "electron-updater": "^6.6.2",
+    "koffi": "3.4.0",
     "ws": "^8.14.2",
     "zod": "^4.4.3"
   },

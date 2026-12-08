@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) enum CallSource {
     /// Input from a user through RPC, voice, queued delivery or steer-when-idle.
     User,
-    /// Input delivered to a Bot's internal session.
+    /// Input delivered to a Bot's internal Agent.
     Bot,
     /// Input delivered by a schedule.
     Schedule,

@@ -19,7 +19,7 @@ use model::workspace::registry::WorkspaceRegistry;
 use model::workspace::registry::{MutationListener, MutationSubscription};
 use provider::service::workspace_attention::AgentWorkspaceAttention;
 
-const PARENT_AGENT_ID_LABEL: &str = "paseo.parent-agent-id";
+const PARENT_AGENT_ID_LABEL: &str = "ait.agent.parent-id";
 
 mod concurrency;
 

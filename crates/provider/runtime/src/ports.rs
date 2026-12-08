@@ -1,6 +1,5 @@
 //! Agent ports owned by the independent server.
 
-pub mod agent;
 pub mod mcp_scope;
 /// Persisted Timeline export handed to the existing download pipeline.
 pub mod timeline_export;

@@ -224,3 +224,53 @@ fn completed_history_ignores_sidechains_and_preserves_the_latest_explicit_title(
             .any(|entry| entry.item["text"] == "Done")
     );
 }
+
+#[test]
+fn history_replays_sessions_with_more_items_than_one_turn_may_hold() {
+    let root = tempfile::tempdir().unwrap();
+    let images = provider_native::images::ImageStore::new(root.path().join("images"));
+    let id = uuid::Uuid::new_v4().to_string();
+    // Each exchange completes three items; a long session passes the per-turn cap of 4096.
+    let records: Vec<_> = (0..2000)
+        .flat_map(|turn| {
+            [
+                json!({"type":"user","uuid":format!("prompt-{turn}"),"sessionId":id,"cwd":"/tmp",
+                    "timestamp":"2026-12-07T00:00:00Z","message":{"content":format!("Prompt {turn}")}}),
+                json!({"type":"assistant","uuid":format!("reply-{turn}"),"sessionId":id,
+                    "timestamp":"2026-12-07T00:00:01Z","message":{"id":format!("api-{turn}"),
+                    "content":[{"type":"text","text":format!("Reply {turn}")}]}}),
+            ]
+        })
+        .collect();
+    let history = history::parse(&records, &id, &images).unwrap();
+    assert_eq!(history.entries.len(), 4000);
+    assert_eq!(history.entries.last().unwrap().item["text"], "Reply 1999");
+}
+
+#[test]
+fn picture_only_prompts_are_kept_as_rows_and_skipped_in_previews() {
+    let root = tempfile::tempdir().unwrap();
+    let images = provider_native::images::ImageStore::new(root.path().join("images"));
+    let id = uuid::Uuid::new_v4().to_string();
+    let picture = json!({"type":"image","source":{"type":"base64","media_type":"image/png",
+        "data":"aGVsbG8="}});
+    let records = [
+        json!({"type":"user","uuid":"picture","sessionId":id,"cwd":"/tmp",
+            "timestamp":"2026-12-07T00:00:00Z","message":{"content":[picture]}}),
+        json!({"type":"user","uuid":"question","sessionId":id,"cwd":"/tmp",
+            "timestamp":"2026-12-07T00:00:01Z","message":{"content":"What is this?"}}),
+    ];
+    let history = history::parse(&records, &id, &images).unwrap();
+    assert_eq!(history.entries.len(), 2);
+    assert_eq!(
+        history.entries[0].item["imageSources"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        history.descriptor.first_prompt_preview.as_deref(),
+        Some("What is this?")
+    );
+}

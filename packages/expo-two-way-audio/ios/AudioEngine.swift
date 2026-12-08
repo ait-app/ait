@@ -428,11 +428,23 @@ class AudioEngine {
     }
     
     private func handleMediaServicesWereReset() {
+        let shouldReactivateSession = isSessionActive
         self.avAudioEngine.stop()
+        // Rebuilding an AVAudioEngine does not remove taps from its nodes. Installing a second
+        // tap on a reset engine raises an Objective-C exception, so remove the old taps first.
+        self.avAudioEngine.inputNode.removeTap(onBus: 0)
+        self.avAudioEngine.mainMixerNode.removeTap(onBus: 0)
+        if shouldReactivateSession {
+            // Media-services reset deactivates AVAudioSession underneath us. Reconfigure it
+            // before starting the rebuilt engine, while preserving an intentionally released
+            // session so background music is not interrupted.
+            self.isSessionActive = false
+            self.setupAudioSession()
+        }
         self.setup()
         // Only bring the engine back up if we still own the session; otherwise wait until the
         // next capture/playback reactivates it.
-        guard isSessionActive else { return }
+        guard shouldReactivateSession && isSessionActive else { return }
         self.start()
     }
     

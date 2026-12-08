@@ -304,6 +304,8 @@ function shellCall(id: string, second: number, status = "completed"): ToolCallIt
 function createSession(overrides: Record<string, unknown> = {}) {
   return {
     client: null,
+    agents: new Map<string, unknown>(),
+    agentDetails: new Map<string, unknown>(),
     agentStreamHead: new Map<string, StreamItem[]>(),
     serverInfo: { features: {} },
     agentTimelineCursor: new Map<string, { epoch: string }>(),
@@ -588,7 +590,11 @@ describe("AgentStreamView rows", () => {
       }),
     );
 
-    expect(lastProps("Notification")).toEqual({ level: "error", message: "Rate limited" });
+    expect(lastProps("Notification")).toEqual({
+      level: "error",
+      message: "Rate limited",
+      isLastInSequence: false,
+    });
     expect(lastProps("TodoListCard")).toEqual({
       items: [{ text: "Write tests", completed: false }],
       activity: "idle",
@@ -963,7 +969,7 @@ describe("AgentStreamView viewport controls", () => {
     container?.querySelector<HTMLElement>('[data-testid="scroll-to-bottom-button"]') ?? null;
 
   it("offers a jump-to-bottom button once the reader scrolls away from the tail", () => {
-    render(createProps({ streamItems: [userMessage("u1", 1)], bottomOverlayControlClearance: 72 }));
+    render(createProps({ streamItems: [userMessage("u1", 1)], bottomOverlayControlOffset: 72 }));
     expect(scrollButton()).toBeNull();
 
     act(() => lastRenderInput().onNearBottomChange(false));

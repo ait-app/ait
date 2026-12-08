@@ -14,7 +14,10 @@ const { botRequest, supported, notifications, snapshotEntries } = vi.hoisted(() 
   snapshotEntries: { current: [] as unknown[] },
 }));
 vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeClient: () => ({ botRequest }) }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => {} },
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 vi.mock("./styles", () => ({ botStyles: {} }));
 vi.mock("@/stores/session-store", () => ({
   useSessionStore: (select: (state: unknown) => unknown) =>

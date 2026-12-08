@@ -193,7 +193,7 @@ export const settings = {
     versionDiffers: "الإصدار يختلف عن هذا الجهاز",
     experimentalFeatures: {
       label: "الميزات التجريبية",
-      description: "فعّل الميزات قيد الاختبار، بما فيها Bot.",
+      description: "فعّل الميزات قيد الاختبار، مثل Bot وسطح المكتب البعيد.",
     },
     releaseChannel: {
       label: "قناة الإصدار",

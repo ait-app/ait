@@ -90,6 +90,13 @@ impl DirectorySource for LocalDirectorySource {
         }
     }
 
+    fn same_repository(&self, left: &str, right: &str) -> bool {
+        matches!(
+            (common_git_dir(left), common_git_dir(right)),
+            (Some(left), Some(right)) if path_eq(&left, &right)
+        )
+    }
+
     fn canonical(&self, path: &str) -> Result<String, DirectorySourceError> {
         let path = resolve_path(path)?;
         let canonical = std::fs::canonicalize(path).map_err(|error| map_io(&error))?;
@@ -149,6 +156,17 @@ fn required_git_path(root: &Path, arguments: &[&str]) -> Result<PathBuf, Directo
     git_command::run(root, arguments)
         .map(PathBuf::from)
         .map_err(|_| DirectorySourceError::Io)
+}
+
+/// Canonical Git directory shared by every worktree of the repository containing `path`.
+fn common_git_dir(path: &str) -> Option<PathBuf> {
+    let cwd = resolve_path(path).ok()?;
+    let common = required_git_path(
+        &cwd,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .ok()?;
+    std::fs::canonicalize(common).ok()
 }
 
 fn optional_git(root: &Path, arguments: &[&str]) -> Result<Option<String>, DirectorySourceError> {

@@ -16,6 +16,7 @@ paths:
 # ADR-167：用量缓存按原生账号与成功快照隔离
 
 - 关系：修订 [ADR-119](adr-119-native-account-usage-and-codex-speed.md) 的缓存策略。
+- 修订说明（2026-12-06）：第 4 条不再包括 Antigravity。AGY 的身份取自原生 OAuth token 文件中的账号与认证方式，Host 读取也以该文件内容为凭据代次，与其他已知身份的 Provider 一样复用快照和成功历史，见 [Antigravity 账号额度](../../operations/antigravity.md#账号额度)。
 
 ## 背景
 

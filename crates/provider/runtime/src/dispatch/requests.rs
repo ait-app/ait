@@ -25,26 +25,6 @@ pub(super) async fn skills(
         .map_err(Into::into)
 }
 
-/// Try the agents request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
-/// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
-pub(super) async fn agents(
-    pending: &mut Option<Context<'_>>,
-    state: &State,
-) -> Result<(), DispatchError> {
-    let context = claim(pending, crate::rpc::agents::METHODS)?;
-    context
-        .rpc(
-            state.agents.clone(),
-            ErrorCode::AgentIo,
-            crate::rpc::agents::execute,
-        )
-        .await
-        .map_err(Into::into)
-}
-
 /// Try the runtime request branch and consume `pending` only on a match.
 /// `state` supplies installed services; any `connection` argument owns subscriptions.
 /// Returns the branch's completion after execution or response admission.
@@ -158,7 +138,7 @@ pub(super) async fn timeline(
     super::agent_execution::request_projected(
         context,
         state,
-        crate::timeline_projection::hide_ticket_origins,
+        crate::timeline_projection::hide_newer_origins,
     )
     .map_err(Into::into)
 }

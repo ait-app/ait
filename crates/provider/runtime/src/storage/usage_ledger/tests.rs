@@ -639,7 +639,7 @@ fn refuses_foreign_or_corrupt_files_without_rewriting_them() {
         let result = SqliteUsageLedger::open(fixture.directory.path());
 
         assert!(
-            matches!(result, Err(AgentError::UnsupportedFormat)),
+            matches!(result, Err(StoreError::UnsupportedFormat)),
             "{schema}"
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -650,6 +650,6 @@ fn refuses_foreign_or_corrupt_files_without_rewriting_them() {
     std::fs::write(&path, "not sqlite").unwrap();
     assert!(matches!(
         SqliteUsageLedger::open(fixture.directory.path()),
-        Err(AgentError::UnsupportedFormat)
+        Err(StoreError::UnsupportedFormat)
     ));
 }

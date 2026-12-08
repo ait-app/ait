@@ -3,7 +3,7 @@ use super::*;
 fn registration() -> AgentRegistration {
     AgentRegistration {
         internal: true,
-        owner: Some(json!(domain::bot::SessionOwner {
+        owner: Some(json!(domain::bot::AgentOwner {
             bot_id: domain::BotId::generate(),
             conversation_id: domain::ConversationId::generate(),
             workspace_id: "workspace-1".into(),

@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use domain::workspace::sandbox::{WriteConfinement, WritePolicy};
+use domain::workspace::sandbox::{WorkspaceSandbox, WriteConfinement, WritePolicy};
 use tokio::process::Command;
 
 use provider_core::ports::agent_session::AgentSessionError;
@@ -173,7 +173,7 @@ pub const ANTIGRAVITY_STATE: &[StateLocation] = &[StateLocation::tree(
 /// # Errors
 ///
 /// Returns `Unavailable` when this platform has no write sandbox, and `Failed` when the
-/// worktree, its Git directories or the home directory cannot be resolved.
+/// Workspace root, a worktree's Git directories or the home directory cannot be resolved.
 pub fn command(
     program: &Path,
     confinement: Option<&WriteConfinement>,
@@ -195,7 +195,7 @@ fn confined(
     let policy = policy(confinement, state, variable).map_err(|error| {
         tracing::error!(
             error_kind = ?error.kind(),
-            "Sandboxed worktree write policy is unresolvable"
+            "Sandboxed Workspace write policy is unresolvable"
         );
         AgentSessionError::Failed
     })?;
@@ -212,24 +212,33 @@ use linux::command as backend;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn backend(_program: &OsStr, _policy: &WritePolicy) -> Result<Command, AgentSessionError> {
     tracing::error!(
-        "Sandboxed worktree Agents require macOS or Linux; refusing an unconfined launch"
+        "Sandboxed Workspace Agents require macOS or Linux; refusing an unconfined launch"
     );
     Err(AgentSessionError::Unavailable)
 }
 
 /// Resolve the writable locations for one confined launch.
 ///
+/// A sandboxed worktree opens the checkout and its Git directories; a read-only Workspace
+/// opens no project location and seals its root. Both keep provider state and `TMPDIR`.
+///
 /// # Errors
 ///
-/// Returns resolution failures for the worktree, its Git directories or the home directory.
+/// Returns resolution failures for the Workspace root, a worktree's Git directories or the
+/// home directory.
 fn policy(
     confinement: &WriteConfinement,
     state: &[StateLocation],
     variable: &dyn Fn(&str) -> Option<String>,
 ) -> io::Result<WritePolicy> {
-    let worktree = confinement.worktree_root().canonicalize()?;
-    let (git_dir, common_dir) = git_dirs(&worktree)?;
-    let mut policy = WritePolicy::worktree(&worktree, &git_dir, &common_dir);
+    let root = confinement.root().canonicalize()?;
+    let mut policy = match confinement.level() {
+        WorkspaceSandbox::WorktreeWrites => {
+            let (git_dir, common_dir) = git_dirs(&root)?;
+            WritePolicy::worktree(&root, &git_dir, &common_dir)
+        }
+        WorkspaceSandbox::ReadOnly => WritePolicy::read_only(&root),
+    };
     let home = variable("HOME")
         .filter(|home| Path::new(home).is_absolute())
         .map(PathBuf::from)

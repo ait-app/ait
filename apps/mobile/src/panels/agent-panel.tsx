@@ -4,6 +4,7 @@ import {
   type ComposerEditingSession,
 } from "@/composer/editing-session";
 import { useWorkspaceHasDiffStat } from "@/composer/workspace-diff-stat";
+import { SCROLL_TO_BOTTOM_BUTTON_SIZE } from "@/agent-stream/scroll-to-bottom-button-size";
 import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view";
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
@@ -17,12 +18,13 @@ import { useToastHost, type ToastApi, type ToastState } from "@/components/toast
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { foregroundIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
+import { ComputerUsePill, useComputerUseHostLabel } from "@/composer/computer-use";
 import { Composer } from "@/composer";
 import { ComposerDock } from "@/composer/dock";
 import { useAgentInputDraft, type AgentInputDraft } from "@/composer/draft/input-draft";
 import { WorkspaceDraftAgentTab } from "@/composer/draft/workspace-tab";
 import {
-  resolveComposerTrackControlClearance,
+  resolveComposerTrackControlOffset,
   resolveComposerTrackTailClearance,
 } from "@/composer/pill-styles";
 import { getActiveMessageSubmissions } from "@/stores/message-submission-model";
@@ -491,7 +493,7 @@ type AgentLookupState =
   | { tag: "not_found"; message: string }
   | { tag: "error"; message: string };
 
-function AgentPanelContent({
+export function AgentPanelContent({
   serverId,
   workspaceId,
   agentId,
@@ -1363,8 +1365,8 @@ const AgentStreamSection = memo(function AgentStreamSection({
   const bottomOverlayTailClearance = hasVisibleComposerTracks
     ? resolveComposerTrackTailClearance(isCompactFormFactor)
     : 0;
-  const bottomOverlayControlClearance = hasVisibleComposerTracks
-    ? resolveComposerTrackControlClearance(isCompactFormFactor)
+  const bottomOverlayControlOffset = hasVisibleComposerTracks
+    ? resolveComposerTrackControlOffset(isCompactFormFactor, SCROLL_TO_BOTTOM_BUTTON_SIZE)
     : 0;
   const streamItemsRaw = useSessionStore((state) =>
     state.sessions[serverId]?.agentStreamTail?.get(agentId),
@@ -1418,7 +1420,7 @@ const AgentStreamSection = memo(function AgentStreamSection({
       routeBottomAnchorRequest={routeBottomAnchorRequest}
       isAuthoritativeHistoryReady={hasAppliedAuthoritativeHistory}
       bottomOverlayTailClearance={bottomOverlayTailClearance}
-      bottomOverlayControlClearance={bottomOverlayControlClearance}
+      bottomOverlayControlOffset={bottomOverlayControlOffset}
       toast={toast}
       pendingMessageSubmissions={pendingMessageSubmissions}
       turnPresentation={turnPresentation}
@@ -1426,6 +1428,15 @@ const AgentStreamSection = memo(function AgentStreamSection({
     />
   );
 });
+
+function AgentDesktopPill({ serverId }: { serverId: string }) {
+  const host = useComputerUseHostLabel(serverId);
+  return (
+    <View style={styles.desktopPillRow}>
+      <ComputerUsePill host={host} />
+    </View>
+  );
+}
 
 const AgentComposerSection = memo(function AgentComposerSection({
   agentId,
@@ -1574,8 +1585,15 @@ function ActiveAgentComposer({
     ],
   );
 
+  const computerUseConfigured = useSessionStore(
+    (state) =>
+      resolveChatAgentFromSession(state, serverId, agentId)?.capabilities?.computerUseConfigured ===
+      true,
+  );
+
   return (
     <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
+      {computerUseConfigured ? <AgentDesktopPill serverId={serverId} /> : null}
       <Composer
         agentId={agentId}
         serverId={serverId}
@@ -1683,6 +1701,14 @@ const animatedStaticStyles = RNStyleSheet.create({
 });
 
 const styles = StyleSheet.create((theme) => ({
+  desktopPillRow: {
+    width: "100%",
+    maxWidth: theme.contentMaxWidth,
+    alignSelf: "center",
+    alignItems: "flex-start",
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[2],
+  },
   root: {
     flex: 1,
     backgroundColor: theme.colors.surface0,

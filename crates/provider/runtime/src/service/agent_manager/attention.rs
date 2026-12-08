@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use domain::agent_runtime::PersistedAgentRuntimeRecord;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 use domain::bot::{BOT_SCOPE_LABEL, BOT_TICKET_LABEL};
 use domain::input_envelope::{self, Origin};
 use model::storage::daemon_config::DaemonConfigStore;
@@ -21,7 +21,7 @@ const SETTING: &str = "backgroundAgentNotifications";
 const BACKGROUND_LABELS: [&str; 5] = [
     PARENT_AGENT_ID_LABEL,
     "ait.parent.agent-id",
-    "paseo.schedule-run",
+    labels::SCHEDULE_RUN,
     BOT_SCOPE_LABEL,
     BOT_TICKET_LABEL,
 ];
@@ -45,7 +45,8 @@ impl TurnOrigin {
                 Origin::BotInstructions
                 | Origin::BotWake
                 | Origin::TicketPull { .. }
-                | Origin::TicketAnswer { .. },
+                | Origin::TicketAnswer { .. }
+                | Origin::AgentNotice,
             )
             | None => Self::Direct,
         }
@@ -73,7 +74,7 @@ pub(super) fn disabled(config: Option<&dyn DaemonConfigStore>) -> bool {
 /// Whether `config` turns off `setting`, a daemon configuration field that is on by default.
 ///
 /// An absent store, an unreadable configuration and an absent field all keep it on.
-pub(super) fn turned_off(config: Option<&dyn DaemonConfigStore>, setting: &str) -> bool {
+pub(crate) fn turned_off(config: Option<&dyn DaemonConfigStore>, setting: &str) -> bool {
     config
         .and_then(|config| config.get().ok())
         .is_some_and(|config| config[setting] == false)

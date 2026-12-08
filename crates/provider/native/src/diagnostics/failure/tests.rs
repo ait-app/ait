@@ -191,3 +191,51 @@ fn oversized_or_malformed_json_messages_never_fall_back_to_a_raw_payload() {
         assert_eq!(failure.message(), Some("Test: Provider execution failed"));
     }
 }
+
+#[test]
+fn retry_notice_names_the_recognized_cause_without_claiming_failure() {
+    let mut diagnostic = Diagnostic::new(Category::Capacity, "notification");
+    diagnostic.will_retry = Some(true);
+    assert_eq!(
+        retry_notice(
+            "Codex",
+            &json!({"message":"Reconnecting... 2/5","additionalDetails":"private payload"}),
+            diagnostic
+        ),
+        format!(
+            "Codex: Reconnecting... 2/5\n{}\nCodex is retrying automatically.",
+            Category::Capacity.message()
+        )
+    );
+
+    diagnostic.http_status = Some(503);
+    assert_eq!(
+        retry_notice(
+            "Codex",
+            &json!({"message":Category::Capacity.message()}),
+            diagnostic
+        ),
+        format!(
+            "Codex (HTTP 503): {}\nCodex is retrying automatically.",
+            Category::Capacity.message()
+        )
+    );
+}
+
+#[test]
+fn retry_notice_sanitizes_an_unrecognized_reason_and_falls_back_without_one() {
+    let diagnostic = Diagnostic::new(Category::Unknown, "notification");
+
+    assert_eq!(
+        retry_notice(
+            "Codex",
+            &json!({"message":"upstream shard moved token=fixture-secret"}),
+            diagnostic
+        ),
+        "Codex: upstream shard moved token=[redacted]\nCodex is retrying automatically."
+    );
+    assert_eq!(
+        retry_notice("Codex", &json!({}), diagnostic),
+        "Codex: Provider execution failed\nCodex is retrying automatically."
+    );
+}

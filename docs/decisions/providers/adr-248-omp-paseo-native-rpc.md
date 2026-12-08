@@ -22,6 +22,8 @@ paths:
 
 - 后续修订：[ADR-302](adr-302-omp-command-ownership.md) 的会话级命令归属。
 - 后续修订：[ADR-303](adr-303-native-goal-composer-track.md) 的 Goal 带外操作与 RPC 驱动。
+- 修订说明（2026-12-03）：OMP 19.1 起 `ask` 工具改发整张 HTML `form` 请求，不再逐字段 `select`/`input`；
+  回放状态机只服务 OMP 18，表单映射见[规格](../../architecture/providers/omp.md#交互)与 `crates/provider/omp/src/interactions/form.rs`。
 
 - 状态说明：Accepted，取代 [ADR-190](adr-190-omp-acp-settlement.md)。
 - 修订：[ADR-180](adr-180-omp-native-rpc-provider.md) 的启动、传输、取消、特性、用量与诊断；
@@ -158,6 +160,6 @@ JSONL RPC 通信，把原生事件直接映射为会话事件。移植过程中�
   `config.yaml`、`models.yaml` 或未迁移的 `models.json` 中的配置，这些用户需先改用 `.yml`。
   macOS Seatbelt 只按路径拒绝写入：把受保护条目的可写祖先目录改名、修改后再改回，可以绕过保护；
   这同样适用于 ADR-215 的其他受保护路径，Linux 的祖先挂载点不受影响。
-- 当前行为规则见 [Oh My Pi 现行规格](../../architecture/omp.md)，配置与限制见
+- 当前行为规则见 [Oh My Pi 现行规格](../../architecture/providers/omp.md)，配置与限制见
   [运维文档](../../operations/oh-my-pi.md)。离线 Python 夹具按 OMP 18.18.8 的 wire 格式维护；
   可选的安装版测试（`AIT_TEST_OMP_BIN`）用真实 OMP 和本地模拟模型验证，不调用付费模型。

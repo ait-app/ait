@@ -1,8 +1,11 @@
-//! Official ACP sessions. One owned asynchronous reader also answers permission callbacks.
+//! Official ACP sessions. One owned asynchronous reader also answers permission and question
+//! callbacks.
 
 mod child_events;
 mod config;
+pub(super) mod history;
 mod projection;
+mod questions;
 pub(super) mod side;
 mod turn;
 mod usage;
@@ -118,6 +121,7 @@ fn command(
         .arg("acp")
         .envs(client.environment.entries())
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
     if spec.config.mode_id.as_deref() == Some("full-access") {
         command.arg("--dangerously-skip-permissions");
     }
@@ -148,14 +152,17 @@ async fn open_with_selection(
     let initialized = config::request(
         &mut transport,
         "initialize",
+        // AGY sends its questions as forms only to a client that declares form elicitation.
         json!({"protocolVersion":1,
-        "clientInfo":{"name":"ait","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{}}),
+        "clientInfo":{"name":"ait","version":env!("CARGO_PKG_VERSION")},
+        "clientCapabilities":{"elicitation":{"form":{}}}}),
     )
     .await?;
     if initialized["protocolVersion"] != 1 {
         return Err(AgentSessionError::Failed.into());
     }
     let capabilities = &initialized["agentCapabilities"];
+    client.record_capabilities(history::Capabilities::from_agent(capabilities));
     if handle.is_some() && !capabilities["sessionCapabilities"]["resume"].is_object() {
         return Err(OpenError::Unsupported);
     }

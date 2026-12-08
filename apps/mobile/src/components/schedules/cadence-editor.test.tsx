@@ -61,6 +61,12 @@ function type(testID: string, value: string) {
   fireEvent.change(input(testID), { target: { value } });
 }
 
+function expectFrequency(id: string) {
+  expect(screen.getByTestId(`schedule-cadence-preset-${id}`).getAttribute("aria-selected")).toBe(
+    "true",
+  );
+}
+
 function lastCadence(): ScheduleFormCadence {
   return onChange.mock.calls.at(-1)?.[0] as ScheduleFormCadence;
 }
@@ -80,14 +86,17 @@ describe("CadenceEditor kind", () => {
   it("switches between an interval and a calendar, starting each from a sensible default", () => {
     render(<Editor initial={{ type: "every", everyMs: 30 * 60_000 }} />);
 
-    fireEvent.click(screen.getByTestId("schedule-cadence-kind-trigger:every"));
+    fireEvent.click(screen.getByTestId("schedule-cadence-kind-every"));
     expect(onChange).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId("schedule-cadence-kind-trigger:cron"));
-    expect(lastCadence()).toMatchObject({ type: "cron", expression: "0 9 * * *" });
+    fireEvent.click(screen.getByTestId("schedule-cadence-kind-cron"));
+    expect(lastCadence()).toMatchObject({
+      type: "cron",
+      expression: "0 9 * * *",
+    });
     expect(input("cadence-cron-expression").value).toBe("0 9 * * *");
 
-    fireEvent.click(screen.getByTestId("schedule-cadence-kind-trigger:every"));
+    fireEvent.click(screen.getByTestId("schedule-cadence-kind-every"));
     expect(lastCadence()).toEqual({ type: "every", everyMs: 3_600_000 });
   });
 });
@@ -101,7 +110,10 @@ describe("CadenceEditor interval", () => {
     );
 
     type("cadence-interval-amount", "15");
-    expect(lastCadence()).toEqual({ type: "every", everyMs: 15 * 3_600_000 });
+    expect(lastCadence()).toEqual({
+      type: "every",
+      everyMs: 15 * 3_600_000,
+    });
 
     fireEvent.click(screen.getByTestId("cadence-interval-unit:minutes"));
     expect(lastCadence()).toEqual({ type: "every", everyMs: 15 * 60_000 });
@@ -121,39 +133,109 @@ describe("CadenceEditor interval", () => {
 });
 
 describe("CadenceEditor calendar", () => {
-  const daily = { type: "cron", expression: "0 9 * * *", timezone: "UTC" } as const;
+  const daily = {
+    type: "cron",
+    expression: "0 9 * * *",
+    timezone: "UTC",
+  } as const;
 
-  it("applies a preset to the expression field", () => {
+  it("builds the expression from the chosen frequency, keeping the time", () => {
     render(<Editor initial={daily} />);
+    expectFrequency("daily");
+    expect(input("cadence-builder-time").value).toBe("09:00");
 
-    fireEvent.click(screen.getByTestId("schedule-cadence-preset-trigger:every-hour"));
+    fireEvent.click(screen.getByTestId("schedule-cadence-preset-weekly"));
 
-    expect(lastCadence()).toEqual({ type: "cron", expression: "0 * * * *", timezone: "UTC" });
-    expect(input("cadence-cron-expression").value).toBe("0 * * * *");
-    expect(screen.getByTestId("schedule-cadence-preset-trigger").textContent).toBe(
-      i18n.t("schedules.cadence.presets.every-hour"),
-    );
+    expect(lastCadence()).toEqual({
+      type: "cron",
+      expression: "0 9 * * 1-5",
+      timezone: "UTC",
+    });
+    expect(input("cadence-cron-expression").value).toBe("0 9 * * 1-5");
   });
 
-  it("describes a valid expression and explains an invalid one", () => {
+  it("keeps the frequency while its numbers are edited", () => {
     render(<Editor initial={daily} />);
-    const description = describeCron(daily, i18n.t);
-    expect(description).toBeTruthy();
-    expect(screen.getByText(description!)).toBeTruthy();
+
+    type("cadence-builder-time", "18:30");
+    expect(lastCadence()).toEqual({
+      type: "cron",
+      expression: "30 18 * * *",
+      timezone: "UTC",
+    });
+    expectFrequency("daily");
+
+    fireEvent.click(screen.getByTestId("schedule-cadence-preset-weekly"));
+    fireEvent.click(screen.getByTestId("cadence-weekday-5"));
+    expect(lastCadence()).toMatchObject({ expression: "30 18 * * 1-4" });
+    expectFrequency("weekly");
+  });
+
+  it("follows an expression typed by hand to the frequency that builds it", () => {
+    render(<Editor initial={daily} />);
+
+    type("cadence-cron-expression", "0 10 * * *");
+    expectFrequency("daily");
+    expect(input("cadence-builder-time").value).toBe("10:00");
+
+    type("cadence-cron-expression", "*/10 * * * *");
+    expectFrequency("minutes");
+    expect(input("cadence-builder-everyMinutes").value).toBe("10");
+
+    type("cadence-cron-expression", "0 9-17 * * 1-5");
+    expectFrequency("custom");
+    expect(screen.queryByTestId("cadence-builder-everyMinutes")).toBeNull();
+  });
+
+  it("explains a builder value it cannot use and reports no valid expression", () => {
+    render(<Editor initial={daily} />);
+
+    type("cadence-builder-time", "25:00");
+
+    expect(lastCadence()).toEqual({
+      type: "cron",
+      expression: "",
+      timezone: "UTC",
+    });
+    expect(
+      screen.getAllByText(i18n.t("schedules.cadence.builder.invalidTime")).length,
+    ).toBeGreaterThan(0);
+    expect(input("cadence-cron-expression").value).toBe("0 9 * * *");
+  });
+
+  it("previews the cycle and the next runs", () => {
+    render(<Editor initial={daily} />);
+
+    expect(screen.getByTestId("cadence-cron-summary").textContent).toBe(
+      describeCron(daily, i18n.t, "en", { withTimezone: false }),
+    );
+    expect(screen.getAllByTestId("cadence-cron-upcoming-run")).toHaveLength(5);
+
+    type("cadence-cron-expression", "0 9 30 2 *");
+    expect(screen.getByTestId("cadence-cron-never")).toBeTruthy();
+  });
+
+  it("explains an invalid expression instead of previewing it", () => {
+    render(<Editor initial={daily} />);
 
     type("cadence-cron-expression", "  0 9 * *  ");
-    expect(lastCadence()).toEqual({ type: "cron", expression: "0 9 * *", timezone: "UTC" });
+    expect(lastCadence()).toEqual({
+      type: "cron",
+      expression: "0 9 * *",
+      timezone: "UTC",
+    });
     expect(screen.getByText(i18n.t("schedules.cronErrors.fields"))).toBeTruthy();
+    expect(screen.queryByTestId("cadence-cron-preview")).toBeNull();
 
     type("cadence-cron-expression", "");
-    expect(screen.queryByText(i18n.t("schedules.cronErrors.fields"))).toBeNull();
-    expect(screen.queryByText(description!)).toBeNull();
+    expect(screen.getByText(i18n.t("schedules.cronErrors.required"))).toBeTruthy();
+    expect(screen.queryByTestId("cadence-cron-preview")).toBeNull();
   });
 
   it("keeps the expression when the time zone changes", () => {
     render(<Editor initial={daily} />);
 
-    type("cadence-timezone", " Asia/Tokyo ");
+    fireEvent.click(screen.getByTestId("cadence-timezone:Asia/Tokyo"));
 
     expect(lastCadence()).toEqual({
       type: "cron",
@@ -166,5 +248,18 @@ describe("CadenceEditor calendar", () => {
     render(<Editor initial={daily} error="Host rejected this schedule" />);
 
     expect(screen.getByText("Host rejected this schedule")).toBeTruthy();
+  });
+});
+
+describe("CadenceEditor weekly shortcuts", () => {
+  it("applies a weekday shortcut and highlights the one that matches", () => {
+    render(<Editor initial={{ type: "cron", expression: "0 9 * * 1", timezone: "UTC" }} />);
+
+    fireEvent.click(screen.getByTestId("cadence-weekday-shortcut-weekends"));
+
+    expect(lastCadence()).toMatchObject({ expression: "0 9 * * 0,6" });
+    expect(
+      screen.getByTestId("cadence-weekday-shortcut-weekends").getAttribute("aria-selected"),
+    ).toBe("true");
   });
 });

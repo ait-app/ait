@@ -89,7 +89,7 @@ impl Manager {
             .await
     }
 
-    /// Create `agent_id` from `spec` as an internal session owned by `owner`, the registration a
+    /// Create `agent_id` from `spec` as an internal Agent owned by `owner`, the registration a
     /// bot session receives.
     ///
     /// # Errors
@@ -679,6 +679,18 @@ pub fn reconcile_timeline(
     entries: &[NativeItem],
 ) -> Result<String, ErrorCode> {
     timeline.reconcile(agent, provider, entries)
+}
+
+/// Withdraw the display rows of the native `keys` from `agent`'s history.
+///
+/// # Errors
+/// Returns storage errors.
+pub fn retract_timeline(
+    timeline: &Timeline,
+    agent: &str,
+    keys: &[String],
+) -> Result<(), ErrorCode> {
+    timeline.retract(agent, keys)
 }
 
 /// The stored native subagent descriptors of `parent`.

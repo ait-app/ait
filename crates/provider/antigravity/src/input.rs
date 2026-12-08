@@ -11,20 +11,62 @@ pub(super) fn timeline(
     sources: &[String],
     client_message_id: Option<&str>,
 ) -> Vec<AgentTurnEvent> {
+    let timestamp = chrono::Utc::now().to_rfc3339();
+    build_timeline(
+        &MessageMeta {
+            conversation,
+            turn,
+            client_message_id,
+            timestamp: &timestamp,
+        },
+        text,
+        sources,
+    )
+}
+
+/// Split one replayed user message into durable rows using its historical `timestamp`.
+pub(super) fn replayed(
+    conversation: &str,
+    turn: &str,
+    text: &str,
+    sources: &[String],
+    timestamp: &str,
+) -> Vec<AgentTurnEvent> {
+    build_timeline(
+        &MessageMeta {
+            conversation,
+            turn,
+            client_message_id: None,
+            timestamp,
+        },
+        text,
+        sources,
+    )
+}
+
+struct MessageMeta<'a> {
+    conversation: &'a str,
+    turn: &'a str,
+    client_message_id: Option<&'a str>,
+    timestamp: &'a str,
+}
+
+fn build_timeline(meta: &MessageMeta<'_>, text: &str, sources: &[String]) -> Vec<AgentTurnEvent> {
     // A control byte can occupy six JSON bytes; leave space for timeline metadata.
     const INPUT_TEXT_BYTES: usize = 96 * 1024;
-    let timestamp = chrono::Utc::now().to_rfc3339();
     let mut remaining = text;
     let mut events = Vec::new();
     loop {
         let end = remaining.floor_char_boundary(INPUT_TEXT_BYTES.min(remaining.len()));
         let key = format!(
-            "native:antigravity:{conversation}:{turn}:user:{}",
+            "native:antigravity:{}:{}:user:{}",
+            meta.conversation,
+            meta.turn,
             events.len()
         );
         let mut item = json!({"type":"user_message","messageId":key,"text":&remaining[..end]});
         if events.is_empty() {
-            if let Some(id) = client_message_id {
+            if let Some(id) = meta.client_message_id {
                 item["clientMessageId"] = json!(id);
             }
             if !sources.is_empty() {
@@ -33,8 +75,8 @@ pub(super) fn timeline(
         }
         events.push(AgentTurnEvent::Timeline(NativeItem {
             key,
-            turn_id: Some(turn.to_owned()),
-            timestamp: timestamp.clone(),
+            turn_id: Some(meta.turn.to_owned()),
+            timestamp: meta.timestamp.to_owned(),
             item,
         }));
         remaining = &remaining[end..];

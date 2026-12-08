@@ -34,6 +34,8 @@ pub(super) struct Session {
     active: Option<(String, String)>,
     stream: Stream,
     images: provider_native::images::ImageStore,
+    /// What the client's sessions learned about native model variants.
+    outcomes: catalog::Outcomes,
     permissions: BTreeMap<String, acp_permissions::Pending>,
     /// Latest `ask_user` tool update of the active prompt, which labels the form that follows.
     asked: Option<Value>,
@@ -70,6 +72,7 @@ pub(super) async fn open(
         &|name| client.environment.variable(name),
     )?;
     command.arg("acp").envs(client.environment.entries());
+    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
     if let Some(prompt) = &spec.config.system_prompt {
         command.arg("--append-system-prompt").arg(prompt);
     }
@@ -95,20 +98,13 @@ pub(super) async fn open(
         active: None,
         stream: Stream::new(client.images.clone()),
         images: client.images.clone(),
+        outcomes: client.outcomes.clone(),
         permissions: BTreeMap::new(),
         asked: None,
         cancelled: false,
         closed: false,
     };
-    if let Err(error) = config::apply(
-        &mut session.transport,
-        &session.id,
-        &mut session.options,
-        &spec.config,
-        handle.is_none(),
-    )
-    .await
-    {
+    if let Err(error) = session.apply(&spec.config, handle.is_none()).await {
         let _ = session.close().await;
         return Err(error);
     }
@@ -128,23 +124,7 @@ impl Session {
         };
         let mut probes = Vec::with_capacity(advertised.len());
         for choice in advertised {
-            let selected = StoredAgentConfig {
-                model: Some(text(choice, "value")?.to_owned()),
-                ..StoredAgentConfig::default()
-            };
-            let accepted = match config::apply(
-                &mut self.transport,
-                &self.id,
-                &mut self.options,
-                &selected,
-                false,
-            )
-            .await
-            {
-                Ok(()) => true,
-                Err(AgentSessionError::Rejected) => false,
-                Err(error) => return Err(error),
-            };
+            let accepted = self.probe(text(choice, "value")?).await?;
             probes.push(catalog::Probe {
                 choice: choice.clone(),
                 accepted,
@@ -159,7 +139,58 @@ impl Session {
             }
             self.stream.events.clear();
         }
-        config::details(&initial, &probes)
+        config::details(&initial, &probes, &self.outcomes)
+    }
+
+    /// Report this disposable session's features without running prompts.
+    ///
+    /// The thinking toggle needs the other variant of the selected model; when nothing has
+    /// selected that variant yet, this selects it to learn whether the native agent accepts it.
+    /// A probe that fails leaves the variant unknown and the toggle offered.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentSessionError::Failed` for a malformed native catalog.
+    pub(super) async fn draft_features(&mut self) -> Result<Vec<Value>, AgentSessionError> {
+        let initial = self.options.clone();
+        let alternate = match acp_config::option(&initial, "model") {
+            Some(native) => catalog::alternate(native)?,
+            None => None,
+        };
+        if let Some(value) = alternate.filter(|value| self.outcomes.accepted(value).is_none()) {
+            // The features below describe the state before the probe, so its failure only
+            // leaves the outcome unrecorded.
+            let _ = self.probe(value).await;
+        }
+        config::features(&initial, &self.outcomes, &self.initial_config)
+    }
+
+    /// Select the native model `value` alone; `false` when the native agent refuses it.
+    async fn probe(&mut self, value: &str) -> Result<bool, AgentSessionError> {
+        let selected = StoredAgentConfig {
+            model: Some(value.to_owned()),
+            ..StoredAgentConfig::default()
+        };
+        match self.apply(&selected, false).await {
+            Ok(()) => Ok(true),
+            Err(AgentSessionError::Rejected) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Apply `config` to the native session as [`config::apply`] does.
+    async fn apply(
+        &mut self,
+        config: &StoredAgentConfig,
+        apply_defaults: bool,
+    ) -> Result<(), AgentSessionError> {
+        let native = config::Native {
+            transport: &mut self.transport,
+            id: &self.id,
+            options: &mut self.options,
+            outcomes: &self.outcomes,
+        };
+        config::apply(native, config, apply_defaults).await
     }
 
     async fn start(
@@ -190,14 +221,7 @@ impl Session {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.transport.diagnostics.clear();
-        config::apply(
-            &mut self.transport,
-            &self.id,
-            &mut self.options,
-            config,
-            false,
-        )
-        .await?;
+        self.apply(config, false).await?;
         let user_text = prompt_blocks::text(&blocks);
         let turn = Uuid::new_v4().to_string();
         let params = json!({"sessionId":self.id,"prompt":blocks});
@@ -465,8 +489,8 @@ impl AgentSession for Session {
         Ok(())
     }
 
-    fn control_settings(&self, _config: &StoredAgentConfig) -> Option<Value> {
-        Some(config::settings(&self.options))
+    fn control_settings(&self, config: &StoredAgentConfig) -> Option<Value> {
+        Some(config::settings(&self.options, &self.outcomes, config))
     }
 
     fn failure_diagnostic(&self) -> Option<provider_core::ports::diagnostics::Diagnostic> {

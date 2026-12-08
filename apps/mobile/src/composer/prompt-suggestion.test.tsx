@@ -159,12 +159,10 @@ describe("PromptSuggestionHint", () => {
   it("offers the suggestion only while the draft is empty and accepts it on press", () => {
     const text = textStore("");
     const onAccept = vi.fn();
-    render(
-      <PromptSuggestionHint text={text} suggestion="run the tests" showsKey onAccept={onAccept} />,
-    );
+    render(<PromptSuggestionHint text={text} suggestion="run the tests" onAccept={onAccept} />);
 
     const hint = screen.getByTestId("composer-prompt-suggestion-hint");
-    expect(hint.textContent).toBe("Tab to use the suggestion");
+    expect(hint.textContent).toBe("Use suggestion");
     expect(hint.getAttribute("aria-label")).toBe("Use suggestion: run the tests");
     fireEvent.click(hint);
     expect(onAccept).toHaveBeenCalledTimes(1);
@@ -173,19 +171,5 @@ describe("PromptSuggestionHint", () => {
     expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
     act(() => text.set(""));
     expect(screen.getByTestId("composer-prompt-suggestion-hint")).toBeTruthy();
-  });
-
-  it("names the action instead of the key where no keyboard is expected", () => {
-    render(
-      <PromptSuggestionHint
-        text={textStore("")}
-        suggestion="run the tests"
-        showsKey={false}
-        onAccept={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("composer-prompt-suggestion-hint").textContent).toBe(
-      "Use suggestion",
-    );
   });
 });

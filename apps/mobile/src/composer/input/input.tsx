@@ -62,19 +62,18 @@ import { useComposerHeight } from "./height";
 import { ComposerInputPresentation } from "./presentation";
 import { resolveComposerInputMode, type ComposerInputMode } from "@/composer/input-mode";
 import type { NativePastedFile } from "@/composer/native-pasted-image";
-import {
-  EditingTextInput,
-  type EditingTextInputHandle as ComposerTextInputHandle,
-  type EditingTextInputProps,
-} from "@/components/ui/text-input";
+import type { EditingTextInputProps } from "@/components/ui/text-input";
+import { LinkTextInput, composerDisplayText } from "./link-text-input";
+import type { LinkTextInputHandle as ComposerTextInputHandle } from "./link-text-input.types";
 import {
   accentForegroundIconColorMapping,
   foregroundIconColorMapping,
   mutedIconColorMapping,
 } from "@/components/ui/icon-color";
 
-const ComposerTextInput = withUnistyles(EditingTextInput, (theme) => ({
+const ComposerTextInput = withUnistyles(LinkTextInput, (theme) => ({
   placeholderTextColor: theme.colors.surface4,
+  linkChipColor: theme.colors.linkChip,
 }));
 import {
   resolveSendTooltipLabel,
@@ -242,8 +241,6 @@ interface TextAreaHandle {
   clientHeight?: number;
   offsetHeight?: number;
   scrollTop?: number;
-  selectionStart?: number | null;
-  selectionEnd?: number | null;
   style?: {
     height?: string;
     overflowY?: string;
@@ -608,6 +605,7 @@ interface ComposerTextSurfaceProps {
   onPasteError: (message: string) => void;
   fullscreen: boolean;
   compact: boolean;
+  collapseLongUrls: boolean;
   onRenderedLinesChange: (lines: number) => void;
   focusHintVisible: boolean;
   focusInputKeys: ShortcutChord | null | undefined;
@@ -662,6 +660,7 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         ref={props.textInputRef}
         dataSet={COMPOSER_INPUT_DATASET}
         initialValue={props.value}
+        collapseLongUrls={props.collapseLongUrls}
         onChangeText={handleTextChange}
         placeholder={props.placeholder}
         accessibilityLabel={props.accessibilityLabel}
@@ -948,6 +947,10 @@ function resolveMaxInputHeight(windowHeight: number, compact: boolean): number {
   return Math.max(DEFAULT_MAX_INPUT_HEIGHT, Math.floor(windowHeight * MAX_INPUT_VIEWPORT_RATIO));
 }
 
+function showTextInFull(text: string): string {
+  return text;
+}
+
 function isTextAreaLike(v: unknown): v is TextAreaHandle {
   return typeof v === "object" && v !== null && "scrollHeight" in v;
 }
@@ -968,11 +971,12 @@ function getComposerInputSnapshot(
   fallbackText: string,
   fallbackSelection: ComposerInputSnapshot["selection"],
 ): ComposerInputSnapshot {
-  const textArea = getWebTextAreaImpl(current);
-  const text = textArea?.value ?? current?.getText() ?? fallbackText;
-  const start = textArea?.selectionStart ?? fallbackSelection.start;
-  const end = textArea?.selectionEnd ?? fallbackSelection.end;
-  return { text, selection: { start, end } };
+  return (
+    current?.getSnapshot?.() ?? {
+      text: current?.getText() ?? fallbackText,
+      selection: fallbackSelection,
+    }
+  );
 }
 
 interface SendButtonStateInput {
@@ -1171,7 +1175,9 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         });
       };
     }, [editingSession]);
-    const getLiveText = useCallback(() => valueRef.current, []);
+    // The editor is measured by what it shows, which is shorter than the text around a long URL.
+    const displayTextOf = mode.collapsesLongUrls ? composerDisplayText : showTextInFull;
+    const getLiveText = useCallback(() => displayTextOf(valueRef.current), [displayTextOf]);
     const composerHeight = useComposerHeight({
       getText: getLiveText,
       textareaRef: webTextareaRef,
@@ -1182,7 +1188,12 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     });
     const { style: composerHeightStyle, scrollEnabled: isComposerScrollEnabled } = composerHeight;
     const measuredComposerHeight = composerHeight.mode === "measured" ? composerHeight : undefined;
-    const updateComposerHeightForText = measuredComposerHeight?.onTextChange;
+    const measureComposerHeight = measuredComposerHeight?.onTextChange;
+    const updateComposerHeightForText = useCallback(
+      (previousText: string, nextText: string) =>
+        measureComposerHeight?.(displayTextOf(previousText), displayTextOf(nextText)),
+      [displayTextOf, measureComposerHeight],
+    );
     const resetComposerHeight = measuredComposerHeight?.reset;
 
     const exitFullscreen = useCallback(() => editingSession.setFullscreen(false), [editingSession]);
@@ -1198,7 +1209,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
 
     const replaceText = useCallback(
       (nextText: string, selection?: { start: number; end: number }) => {
-        updateComposerHeightForText?.(valueRef.current, nextText);
+        updateComposerHeightForText(valueRef.current, nextText);
         valueRef.current = nextText;
         updateLiveTextPresence(nextText);
         selectionRef.current = selection ?? { start: nextText.length, end: nextText.length };
@@ -1307,7 +1318,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       } else {
         resetPromptHistoryNavigation(promptHistoryRef.current);
       }
-      updateComposerHeightForText?.(valueRef.current, textReplacement.text);
+      updateComposerHeightForText(valueRef.current, textReplacement.text);
       valueRef.current = textReplacement.text;
       updateLiveTextPresence(textReplacement.text);
       const retainedSelection =
@@ -1709,7 +1720,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const handleInputChange = useCallback(
       (nextValue: string) => {
         resetPromptHistoryNavigation(promptHistoryRef.current);
-        updateComposerHeightForText?.(valueRef.current, nextValue);
+        updateComposerHeightForText(valueRef.current, nextValue);
         valueRef.current = nextValue;
         updateLiveTextPresence(nextValue);
         onChangeText(nextValue);
@@ -1907,6 +1918,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             onPasteError={handlePasteError}
             fullscreen={isFullscreen}
             compact={isCompact}
+            collapseLongUrls={mode.collapsesLongUrls}
             onRenderedLinesChange={setRenderedLines}
             focusHintVisible={!isFullscreen && isWeb && !isInputFocused && !value}
             focusInputKeys={focusInputKeys}
@@ -1938,6 +1950,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         handlePasteError,
         isFullscreen,
         isCompact,
+        mode.collapsesLongUrls,
         isInputFocused,
         value,
         focusInputKeys,

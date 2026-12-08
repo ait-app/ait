@@ -34,8 +34,8 @@ pub enum ToolAccess {
     Group(ToolGroup),
     /// Visible only to Bot credentials, never to subtrees.
     BotOnly,
-    /// Visible only to subtree credentials of Agents working on a Bot ticket, never to Bot
-    /// sessions or the host.
+    /// Visible only to subtree credentials of Agents working on a Bot ticket, never to a
+    /// Bot's hidden Agent or the host.
     Worker,
     /// Never granted to Bot-scoped callers.
     HostOnly,
@@ -44,7 +44,7 @@ pub enum ToolAccess {
 /// Which kind of scoped credential asks for a tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Holder {
-    /// A Bot's own conversation session.
+    /// A Bot's own hidden Agent.
     Bot,
     /// An Agent started inside a Bot's scope, or one of its descendants.
     Subtree,
@@ -113,6 +113,29 @@ pub const TOOLS: &[(&str, ToolAccess)] = &[
     ("workspace_rename", HostOnly),
     ("workspace_list", HostOnly),
     ("host_list", HostOnly),
+    ("browser_list_hosts", HostOnly),
+    ("browser_list_tabs", HostOnly),
+    ("browser_new_tab", HostOnly),
+    ("browser_close_tab", HostOnly),
+    ("browser_snapshot", HostOnly),
+    ("browser_screenshot", HostOnly),
+    ("browser_navigate", HostOnly),
+    ("browser_back", HostOnly),
+    ("browser_forward", HostOnly),
+    ("browser_reload", HostOnly),
+    ("browser_click", HostOnly),
+    ("browser_fill", HostOnly),
+    ("browser_type", HostOnly),
+    ("browser_keypress", HostOnly),
+    ("browser_hover", HostOnly),
+    ("browser_select", HostOnly),
+    ("browser_drag", HostOnly),
+    ("browser_upload", HostOnly),
+    ("browser_scroll", HostOnly),
+    ("browser_resize", HostOnly),
+    ("browser_wait", HostOnly),
+    ("browser_logs", HostOnly),
+    ("browser_evaluate", HostOnly),
 ];
 
 /// Return the access class for `tool`, failing closed to `HostOnly`.
@@ -124,7 +147,8 @@ pub fn tool_access(tool: &str) -> ToolAccess {
         .unwrap_or(HostOnly)
 }
 
-/// Tool names that may ever be granted to a Bot session (all except `HostOnly` and `Worker`).
+/// Tool names that may ever be granted to a Bot's hidden Agent (all except `HostOnly` and
+/// `Worker`).
 pub fn grantable_tools() -> impl Iterator<Item = &'static str> {
     TOOLS
         .iter()

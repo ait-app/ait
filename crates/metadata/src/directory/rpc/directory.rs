@@ -226,11 +226,13 @@ fn project_config_read(
             | DirectoryError::FileSystem
             | DirectoryError::RegistrationFailed { .. }
             | DirectoryError::ArchivedProject
+            | DirectoryError::ProjectMismatch
             | DirectoryError::InvalidProjectConfig
             | DirectoryError::StaleProjectConfig { .. }
             | DirectoryError::ProjectConfigWriteFailed
             | DirectoryError::InvalidProjectIcon
-            | DirectoryError::ProjectIconStorage,
+            | DirectoryError::ProjectIconStorage
+            | DirectoryError::Sandbox(_),
         ) => encode(
             ProjectConfigReadResult::Failure {
                 repo_root: request.repo_root,
@@ -538,8 +540,12 @@ fn workspace_create(
     if request.agent.is_some() {
         return Err(ErrorCode::UnsupportedCapability);
     }
-    let (path, project_id) = match request.source.clone() {
-        WorkspaceCreateSource::Directory { path, project_id } => (path, project_id),
+    let (path, project_id, sandbox) = match request.source.clone() {
+        WorkspaceCreateSource::Directory {
+            path,
+            project_id,
+            sandbox,
+        } => (path, project_id, sandbox),
         WorkspaceCreateSource::Worktree(source) => {
             return workspace_create_worktree(directory, request, source);
         }
@@ -552,6 +558,7 @@ fn workspace_create(
         workspace_id: request.workspace_id,
         expects_initial_agent: request.first_agent_context.is_some(),
         timestamp: &timestamp,
+        sandbox,
     }) {
         Ok(workspace) => {
             if let Some(context) = request.first_agent_context
@@ -916,14 +923,16 @@ const fn directory_create_error_code(error: &DirectoryError) -> &'static str {
         DirectoryError::RegistrationFailed { .. }
         | DirectoryError::WorkspaceIdConflict
         | DirectoryError::UnknownProject
-        | DirectoryError::ArchivedProject => "registration_failed",
+        | DirectoryError::ArchivedProject
+        | DirectoryError::ProjectMismatch => "registration_failed",
         DirectoryError::FileSystem
         | DirectoryError::Registry
         | DirectoryError::InvalidProjectConfig
         | DirectoryError::StaleProjectConfig { .. }
         | DirectoryError::ProjectConfigWriteFailed
         | DirectoryError::InvalidProjectIcon
-        | DirectoryError::ProjectIconStorage => "filesystem_error",
+        | DirectoryError::ProjectIconStorage
+        | DirectoryError::Sandbox(_) => "filesystem_error",
     }
 }
 
@@ -932,6 +941,7 @@ const fn workspace_create_error_code(error: &DirectoryError) -> Option<&'static 
         DirectoryError::DirectoryNotFound => Some("directory_not_found"),
         DirectoryError::UnknownProject => Some("unknown_project"),
         DirectoryError::ArchivedProject => Some("archived_project"),
+        DirectoryError::ProjectMismatch => Some("project_mismatch"),
         DirectoryError::WorkspaceIdConflict => Some("workspace_id_conflict"),
         DirectoryError::InvalidDirectoryName
         | DirectoryError::ParentDirectoryNotFound
@@ -944,7 +954,8 @@ const fn workspace_create_error_code(error: &DirectoryError) -> Option<&'static 
         | DirectoryError::StaleProjectConfig { .. }
         | DirectoryError::ProjectConfigWriteFailed
         | DirectoryError::InvalidProjectIcon
-        | DirectoryError::ProjectIconStorage => None,
+        | DirectoryError::ProjectIconStorage
+        | DirectoryError::Sandbox(_) => None,
     }
 }
 

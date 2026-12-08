@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
+import { i18n } from "@/i18n/i18next";
 import {
   describeCompactTimeAgo,
   formatCompactTimeAgo,
@@ -130,5 +131,43 @@ describe("formatMessageTimestamp", () => {
     const formatted = formatMessageTimestamp(date, now);
     expect(formatted).toMatch(/Apr|April|4月/);
     expect(formatted).toMatch(/2026/);
+  });
+});
+
+describe("localized relative time", () => {
+  const now = new Date("2026-07-16T12:00:00.000Z");
+
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it.each([
+    ["zh-CN", "刚刚", "5 分钟前", "2 小时前", "3 天前", "刚刚", "5 分钟", "3 天"],
+    ["ja", "たった今", "5分前", "2時間前", "3日前", "今", "5分", "3日"],
+    ["fr", "à l’instant", "il y a 5 min", "il y a 2 h", "il y a 3 j", "maint.", "5 min", "3 j"],
+    ["ru", "только что", "5 мин назад", "2 ч назад", "3 д назад", "сейчас", "5 мин", "3 д"],
+  ])("words %s labels in that language", async (locale, just, min, hour, day, cNow, cMin, cDay) => {
+    await i18n.changeLanguage(locale);
+    expect(formatTimeAgo(new Date("2026-07-16T11:59:55.000Z"), now)).toBe(just);
+    expect(formatTimeAgo(new Date("2026-07-16T11:55:00.000Z"), now)).toBe(min);
+    expect(formatTimeAgo(new Date("2026-07-16T10:00:00.000Z"), now)).toBe(hour);
+    expect(formatTimeAgo(new Date("2026-07-13T12:00:00.000Z"), now)).toBe(day);
+    expect(formatCompactTimeAgo(new Date("2026-07-16T11:59:55.000Z"), now)).toBe(cNow);
+    expect(formatCompactTimeAgo(new Date("2026-07-16T11:55:00.000Z"), now)).toBe(cMin);
+    expect(formatCompactTimeAgo(new Date("2026-07-13T12:00:00.000Z"), now)).toBe(cDay);
+  });
+
+  it("keeps resolutions independent of the language", async () => {
+    await i18n.changeLanguage("zh-CN");
+    expect(describeCompactTimeAgo(new Date("2026-07-16T10:00:00.000Z"), now).resolution).toBe(
+      "hour",
+    );
+  });
+
+  it("formats absolute dates and weekdays with the active locale", async () => {
+    await i18n.changeLanguage("zh-CN");
+    expect(formatTimeAgo(new Date("2026-01-15T12:00:00.000Z"), now)).toBe("1月15日");
+    const today = new Date(2026, 4, 14, 17, 30);
+    expect(formatMessageTimestamp(new Date(2026, 4, 11, 22, 12), today)).toMatch(/星期一|周一/);
   });
 });

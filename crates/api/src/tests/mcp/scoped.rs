@@ -6,6 +6,7 @@ use domain::bot::permissions::{BotPermissions, Holder, ToolGroup};
 
 use super::*;
 
+mod browser;
 mod confinement;
 mod directories;
 mod follow;
@@ -15,6 +16,7 @@ mod notepad;
 mod notifications;
 mod peer;
 mod peer_acceptance;
+mod readonly;
 mod recall;
 mod schedules;
 mod support;
@@ -207,7 +209,7 @@ async fn caller_header_must_match_scoped_credential() {
         .call(TOKEN, None, "agent_get", json!({"agentId":grandchild}))
         .await;
     let snapshot = &status["result"]["structuredContent"]["snapshot"];
-    assert_eq!(snapshot["labels"]["paseo.parent-agent-id"], child);
+    assert_eq!(snapshot["labels"]["ait.agent.parent-id"], child);
     assert_eq!(snapshot["workspaceId"], scoped.workspace);
     scoped.stop().await;
 }

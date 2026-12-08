@@ -90,6 +90,15 @@ def probe_scope(text):
             output.write(json.dumps(rpc(method, params)) + "\n")
     return name + "-ok"
 
+def settled_status(rpc, agent_id):
+    while True:
+        read = rpc("tools/call", {"name": "agent_get", "arguments": {"agentId": agent_id}})
+        assert read["result"]["isError"] is False, read
+        status = read["result"]["structuredContent"]["status"]
+        if status not in ("initializing", "running"):
+            return status
+        time.sleep(0.01)
+
 def probe_agent_mcp():
     if agent_mcp is None:
         return "mcp-not-injected"
@@ -106,7 +115,14 @@ def probe_agent_mcp():
         child = created["result"]["structuredContent"]
         waited = rpc("tools/call", {"name": "agent_wait", "arguments": {"agentId": child["agentId"]}})
         assert waited["result"]["isError"] is False, waited
-        assert waited["result"]["structuredContent"]["lastMessage"] == "Echo: child task", waited
+        outcome = waited["result"]["structuredContent"]
+        if outcome["status"] == "waiting":
+            # This caller is registered and would be told when the child ends; reading the
+            # ending instead withdraws that notice, so no notice turn follows this probe.
+            assert outcome["notifies"] is True, waited
+            assert settled_status(rpc, child["agentId"]) == "idle", waited
+        else:
+            assert outcome["lastMessage"] == "Echo: child task", waited
         child_path.write_text(json.dumps(child))
     with (root / "mcp-injection-probes.jsonl").open("a") as output:
         output.write(json.dumps({"url": agent_mcp["url"], "caller": headers["X-Ait-Agent-Id"]}) + "\n")
@@ -519,6 +535,17 @@ for line in sys.stdin:
             else:
                 emit({"method":"turn/completed","params":{"threadId":thread_id,"turn":{"id":pending,"status":"failed"}}})
             pending = None
+            continue
+        if text == "capacity-retry":
+            # The shape Codex 0.174 sends while it backs off: a fixed progress message, with
+            # the cause only in `additionalDetails`.
+            for attempt in (1, 2):
+                emit({"method":"error","params":{"threadId":thread_id,"turnId":pending,
+                    "error":{"message":f"Reconnecting... {attempt}/5",
+                        "codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":None}},
+                        "additionalDetails":"Selected model is at capacity. Please try a different model. request=private-value"},
+                    "willRetry":True}})
+            complete(pending, "recovered")
             continue
         if text == "capacity":
             emit({"method":"error","params":{"threadId":thread_id,"turnId":pending,

@@ -18,18 +18,22 @@ mod child_permissions;
 mod delivery;
 mod environment;
 mod generated_titles;
+mod idle_delivery;
 mod ledger;
 mod mcp;
 mod observed;
 mod paseo;
 mod preset_selection;
 mod presets;
+mod queued_delivery;
 mod recovery;
 mod resume;
 mod side_questions;
+mod stopped;
 mod suggestions;
 mod titles;
 mod usage;
+mod workspace_identity;
 
 #[test]
 fn provider_rejections_remain_distinct_from_provider_failures() {
@@ -163,6 +167,7 @@ struct FakeState {
     start_result: Result<(), AgentSessionError>,
     start_calls: usize,
     cancellation_stall: Option<CancellationStall>,
+    cancel_turn_calls: usize,
     steer_result: Result<(), AgentSessionError>,
     steer_calls: Vec<(String, String)>,
     poll_error: Option<AgentSessionError>,
@@ -215,6 +220,7 @@ impl Default for FakeState {
             start_result: Ok(()),
             start_calls: 0,
             cancellation_stall: None,
+            cancel_turn_calls: 0,
             steer_result: Err(AgentSessionError::Rejected),
             steer_calls: Vec::new(),
             poll_error: None,
@@ -527,6 +533,7 @@ impl AgentSession for FakeSession {
     async fn cancel_turn(&mut self, _turn_id: &str) -> Result<(), AgentSessionError> {
         {
             let mut state = self.0.lock().expect("state");
+            state.cancel_turn_calls += 1;
             if !matches!(state.cancellation_stall, Some(CancellationStall::Turn)) {
                 state.events.push_back(AgentTurnEvent::Cancelled);
                 return Ok(());
@@ -594,6 +601,7 @@ fn spec() -> AgentSessionSpec {
         },
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     }
 }
 

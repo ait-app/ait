@@ -1,7 +1,10 @@
-//! The overview shows the calling Bot conversation the notifications it has not seen yet.
+//! The overview shows the calling Bot conversation the notifications it has not seen yet, and
+//! Agent callers are registered as waiters instead of blocking or polling.
 
 use ::bot::service::Notified;
+use domain::bot::BOT_SCOPE_LABEL;
 use domain::bot::notification::{Notification, NotificationKind};
+use model::agent_wait::Observed;
 
 use super::support::structured;
 use super::*;
@@ -194,5 +197,279 @@ async fn agents_a_completed_bot_turn_read_settled_do_not_wake_its_conversation_a
         settled(&scoped, "unread").await,
         json!({"state":"skipped","reason":"observed"})
     );
+    scoped.stop().await;
+}
+
+/// The Agents registered as waiters on Agent `agent`.
+async fn waiters(scoped: &Scoped, agent: &str) -> Vec<String> {
+    let labels = serde_json::from_value(scoped.agent_labels(agent).await).unwrap();
+    domain::agent_runtime::labels::waiters(&labels)
+}
+
+/// Start an Agent in the root Workspace whose turn runs until the test ends.
+async fn running(scoped: &Scoped, labels: Value) -> String {
+    scoped
+        .agent_in(&scoped.workspace, &scoped.cwd, labels, Some("hang"))
+        .await
+}
+
+#[tokio::test]
+async fn an_agent_caller_gets_waiting_from_agent_wait_without_blocking() {
+    let scoped = Scoped::start().await;
+    let caller = scoped.agent(json!({})).await;
+    let target = running(&scoped, json!({})).await;
+
+    // Without timeoutMs a blocking wait would end in `timeout` after the default 30 s.
+    let waited = scoped
+        .call(
+            TOKEN,
+            Some(&caller),
+            "agent_wait",
+            json!({"agentId":target}),
+        )
+        .await;
+
+    let waited = structured(&waited);
+    assert_eq!(waited["status"], "waiting", "{waited}");
+    assert_eq!(waited["notifies"], true, "{waited}");
+    assert_eq!(waited["final"]["id"], target, "{waited}");
+    assert_eq!(waiters(&scoped, &target).await, [caller]);
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn an_external_caller_still_blocks_in_agent_wait() {
+    let scoped = Scoped::start().await;
+    let target = running(&scoped, json!({})).await;
+
+    let waited = scoped
+        .call(
+            TOKEN,
+            None,
+            "agent_wait",
+            json!({"agentId":target,"timeoutMs":1}),
+        )
+        .await;
+
+    let waited = structured(&waited);
+    assert_eq!(waited["status"], "timeout", "{waited}");
+    assert!(waited.get("notifies").is_none(), "{waited}");
+    assert!(waiters(&scoped, &target).await.is_empty());
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn a_bot_session_still_blocks_and_records_its_observation() {
+    let scoped = Scoped::start().await;
+    scoped.setup(Value::Null).await;
+    let conversation = scoped.conversation().await;
+    let credential = scoped.bot_credential_in(conversation);
+    scoped.turns.run();
+    let sent = scoped
+        .rpc(
+            "bot.message.send.request",
+            json!({"workspaceId":scoped.workspace,"conversationId":conversation,
+                "messageId":"u1","text":"how is the fix going?"}),
+        )
+        .await;
+    let turn = &sent["turn"]["id"];
+    turn_reaches(&scoped, turn, "running").await;
+    let target = running(&scoped, json!({BOT_SCOPE_LABEL:scoped.workspace})).await;
+    let idle = scoped.subtree_agent().await;
+
+    let blocked = scoped
+        .call(
+            &credential,
+            None,
+            "agent_wait",
+            json!({"agentId":target,"timeoutMs":1}),
+        )
+        .await;
+    let read = scoped
+        .call(&credential, None, "agent_wait", json!({"agentId":idle}))
+        .await;
+
+    let blocked = structured(&blocked);
+    assert_eq!(blocked["status"], "timeout", "{blocked}");
+    assert!(blocked.get("notifies").is_none(), "{blocked}");
+    assert!(waiters(&scoped, &target).await.is_empty());
+    assert_eq!(structured(&read)["status"], "idle", "{read}");
+    let mut finished = failed("observed", &scoped.workspace, conversation);
+    finished.kind = NotificationKind::AgentFinished;
+    finished.agent_id = Some(idle);
+    finished.at = chrono::Utc::now() - chrono::TimeDelta::minutes(1);
+    scoped.bots.notify(finished).await.unwrap();
+    scoped.turns.release();
+    turn_reaches(&scoped, turn, "completed").await;
+    assert_eq!(
+        settled(&scoped, "observed").await,
+        json!({"state":"skipped","reason":"observed"})
+    );
+    assert!(
+        scoped.reads.taken().is_empty(),
+        "a Bot session is no waiter"
+    );
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn a_peer_call_never_registers() {
+    let scoped = Scoped::start().await;
+    scoped.accept_peers().await;
+    let from = peer::caller_host();
+    // Even a calling Agent id that names a local Agent is another Host's caller.
+    let caller = scoped.agent(json!({})).await;
+    let target = running(&scoped, json!({})).await;
+    let idle = scoped.agent(json!({})).await;
+
+    let waited = scoped
+        .peer(
+            &from,
+            peer::request(
+                "agent_wait",
+                json!({"agentId":target,"timeoutMs":1}),
+                Some(&caller),
+            ),
+        )
+        .await
+        .expect("a tool result");
+    let created = scoped
+        .peer(
+            &from,
+            peer::request(
+                "agent_create",
+                json!({"workspaceId":scoped.workspace,"provider":"codex/offline-model",
+                    "title":"Remote child","initialPrompt":"hang"}),
+                Some(&caller),
+            ),
+        )
+        .await
+        .expect("a tool result");
+    let read = scoped
+        .peer(
+            &from,
+            peer::request("agent_get", json!({"agentId":idle}), Some(&caller)),
+        )
+        .await
+        .expect("a tool result");
+
+    let waited = &waited["structuredContent"];
+    assert_eq!(waited["status"], "timeout", "{waited}");
+    assert!(waited.get("notifies").is_none(), "{waited}");
+    assert!(waiters(&scoped, &target).await.is_empty());
+    let child = created["structuredContent"]["agentId"].as_str().unwrap();
+    assert!(
+        created["structuredContent"].get("notifies").is_none(),
+        "{created}"
+    );
+    assert!(waiters(&scoped, child).await.is_empty());
+    assert_eq!(read["structuredContent"]["status"], "idle", "{read}");
+    assert!(scoped.reads.taken().is_empty());
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn agent_create_and_agent_prompt_report_notifies() {
+    let scoped = Scoped::start().await;
+    scoped.setup(codex_modes(&["auto"])).await;
+    let caller = scoped.agent(json!({})).await;
+    let create = json!({"provider":"codex/offline-model","title":"Child","initialPrompt":"hang"});
+
+    let created = scoped
+        .call(TOKEN, Some(&caller), "agent_create", create.clone())
+        .await;
+    let mut placed = create.clone();
+    placed["workspaceId"] = json!(scoped.workspace);
+    let external = scoped.call(TOKEN, None, "agent_create", placed).await;
+    let subtree = scoped.subtree_agent().await;
+    let grandchild = scoped
+        .call(
+            &scoped.subtree_credential(&subtree),
+            None,
+            "agent_create",
+            create,
+        )
+        .await;
+
+    let created = structured(&created);
+    assert_eq!(created["notifies"], true, "{created}");
+    let child = created["agentId"].as_str().unwrap();
+    assert_eq!(waiters(&scoped, child).await, [caller.as_str()]);
+    let external = structured(&external);
+    assert!(external.get("notifies").is_none(), "{external}");
+    let grandchild = structured(&grandchild);
+    assert_eq!(grandchild["notifies"], true, "{grandchild}");
+    let grandchild = grandchild["agentId"].as_str().unwrap();
+    assert_eq!(waiters(&scoped, grandchild).await, [subtree.as_str()]);
+
+    let idle = scoped.agent(json!({})).await;
+    let prompted = scoped
+        .call(
+            TOKEN,
+            Some(&caller),
+            "agent_prompt",
+            json!({"agentId":idle,"prompt":"hang"}),
+        )
+        .await;
+    let other = scoped.agent(json!({})).await;
+    let unregistered = scoped
+        .call(
+            TOKEN,
+            None,
+            "agent_prompt",
+            json!({"agentId":other,"prompt":"hang"}),
+        )
+        .await;
+
+    let prompted = structured(&prompted);
+    assert_eq!(prompted["accepted"], true, "{prompted}");
+    assert_eq!(prompted["notifies"], true, "{prompted}");
+    assert_eq!(waiters(&scoped, &idle).await, [caller.as_str()]);
+    let unregistered = structured(&unregistered);
+    assert_eq!(unregistered["accepted"], true, "{unregistered}");
+    assert!(unregistered.get("notifies").is_none(), "{unregistered}");
+    assert!(waiters(&scoped, &other).await.is_empty());
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn reading_a_settled_agent_reports_the_observation_once() {
+    let scoped = Scoped::start().await;
+    scoped.setup(Value::Null).await;
+    let caller = scoped.agent(json!({})).await;
+    let idle = scoped.agent(json!({})).await;
+    let target = running(&scoped, json!({})).await;
+
+    for tool in ["agent_get", "agent_activity_read"] {
+        let read = scoped
+            .call(TOKEN, Some(&caller), tool, json!({"agentId":idle}))
+            .await;
+        assert_eq!(structured(&read)["status"], "idle", "{tool}: {read}");
+        assert_eq!(
+            scoped.reads.taken(),
+            [(caller.clone(), idle.clone(), Observed::Terminal)],
+            "{tool}"
+        );
+    }
+    // Neither a running target, a read without a caller Agent nor a hidden Agent's read counts.
+    let busy = scoped
+        .call(TOKEN, Some(&caller), "agent_get", json!({"agentId":target}))
+        .await;
+    assert_eq!(structured(&busy)["status"], "running", "{busy}");
+    let anonymous = scoped
+        .call(TOKEN, None, "agent_get", json!({"agentId":idle}))
+        .await;
+    assert!(succeeded(&anonymous), "{anonymous}");
+    let subtree = scoped.subtree_agent().await;
+    let bot = scoped
+        .call(
+            &scoped.owner_credential().await,
+            None,
+            "agent_get",
+            json!({"agentId":subtree}),
+        )
+        .await;
+    assert!(succeeded(&bot), "{bot}");
+    assert!(scoped.reads.taken().is_empty());
     scoped.stop().await;
 }

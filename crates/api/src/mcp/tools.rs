@@ -6,6 +6,7 @@ use bot::mcp::CallerKind;
 use bot::recall::Sight;
 use chrono::{DateTime, Utc};
 use model::ErrorCode;
+use model::agent_wait::Observed;
 use serde_json::{Value, json};
 
 use crate::Shared;
@@ -24,7 +25,8 @@ mod schedules;
 mod tickets;
 
 /// Execute `tool` with validated `arguments` using `state`, confining them to `scope` for scoped
-/// credentials and inheriting placement and parentage from the resolved `caller` Agent.
+/// credentials and inheriting placement and parentage from the resolved `caller` Agent, which
+/// is registered as a waiter where it can be (see [`waiter`]).
 /// # Errors
 /// Returns scope violations and guided scope refusals, reserved labels, invalid placement,
 /// unavailable services or existing capability RPC failures.
@@ -81,7 +83,45 @@ pub(super) async fn execute(
         observe(state, scope, &tool.name, &result, started).await;
         scope::filter(scope, &tool.name, &mut result);
     }
+    if let Some(waiter) = waiter(scope, caller) {
+        report_read(state, waiter, &tool.name, &result);
+    }
     Ok(result)
+}
+
+/// The caller Agent that a call may register as a waiter: the Agent it acts for, never a Bot
+/// session (ADR-271 keeps its waits blocking). Calls from sibling Hosts have no caller Agent
+/// here, so they never register.
+fn waiter<'a>(scope: Option<&Scope>, caller: Option<&'a Value>) -> Option<&'a str> {
+    if scope.is_some_and(|scope| matches!(scope.caller.kind, CallerKind::Bot { .. })) {
+        return None;
+    }
+    caller?["id"].as_str()
+}
+
+/// Tell the notices component that `waiter` read, through `tool`'s `result`, an Agent that no
+/// longer runs a turn, so a notice about what it read is not delivered as well.
+fn report_read(state: &Shared, waiter: &str, tool: &str, result: &Value) {
+    if let (Some(observer), Some((target, seen))) =
+        (&state.wait_observer, observation(tool, result))
+    {
+        observer.observed(waiter, &target, seen);
+    }
+}
+
+/// What a successful `tool` `result` shows of an Agent that no longer runs a turn: the Agent,
+/// and whether it waits for approval, with the attention timestamp its snapshot shows, or ended
+/// its turn. A permission read without an attention timestamp shows nothing to match a notice
+/// against.
+fn observation(tool: &str, result: &Value) -> Option<(String, Observed)> {
+    let (agent, _) = settled(tool, result)?;
+    let seen = if result["status"] == "permission" {
+        let at = snapshot(tool, result)?["attentionTimestamp"].as_str()?;
+        Observed::Permission { at: at.to_owned() }
+    } else {
+        Observed::Terminal
+    };
+    Some((agent, seen))
 }
 
 /// Agent statuses a read reports once the Agent no longer runs a turn.
@@ -109,12 +149,7 @@ async fn observe(state: &Shared, scope: &Scope, tool: &str, result: &Value, star
 /// read reflects: when the Agent last changed, or when it raised the attention its snapshot
 /// shows if later, since a permission request raises attention without changing the Agent.
 fn settled(tool: &str, result: &Value) -> Option<(String, DateTime<Utc>)> {
-    let snapshot = match tool {
-        "agent_wait" => &result["final"],
-        "agent_get" => &result["snapshot"],
-        "agent_activity_read" => result,
-        _ => return None,
-    };
+    let snapshot = snapshot(tool, result)?;
     if !SETTLED.contains(&result["status"].as_str()?) {
         return None;
     }
@@ -125,6 +160,16 @@ fn settled(tool: &str, result: &Value) -> Option<(String, DateTime<Utc>)> {
     let at =
         timestamp(&snapshot["attentionTimestamp"]).map_or(updated, |raised| raised.max(updated));
     Some((agent.to_owned(), at))
+}
+
+/// The Agent snapshot in a `tool` `result`, for the tools that read one Agent.
+fn snapshot<'a>(tool: &str, result: &'a Value) -> Option<&'a Value> {
+    match tool {
+        "agent_wait" => Some(&result["final"]),
+        "agent_get" => Some(&result["snapshot"]),
+        "agent_activity_read" => Some(result),
+        _ => None,
+    }
 }
 
 fn timestamp(value: &Value) -> Option<DateTime<Utc>> {
@@ -140,8 +185,9 @@ async fn dispatch(
     caller: Option<&Value>,
 ) -> Result<Value, ErrorCode> {
     let workspaces = scope.map(Scope::workspaces);
+    let waiter = waiter(scope, caller);
     match tool.name.as_str() {
-        "agent_create" => creation::agent(state, arguments, caller).await,
+        "agent_create" => creation::agent(state, arguments, caller, waiter.is_some()).await,
         "workspace_create" => {
             let params = creation::workspace(arguments, caller)?;
             rpc::execute(state, "workspace.create.request", params).await
@@ -151,8 +197,8 @@ async fn dispatch(
             rpc::execute(state, "terminal.create.request", arguments).await
         }
         "agent_prompt" => {
-            rename(&mut arguments, "prompt", "text")?;
-            rpc::execute(state, "agent.message.send.request", arguments).await
+            let params = prompt_arguments(arguments, waiter)?;
+            rpc::execute(state, "agent.message.send.request", params).await
         }
         "agent_get" => queries::status(state, arguments).await,
         "agent_list" => {
@@ -172,10 +218,8 @@ async fn dispatch(
         "provider_usage_get" => queries::usage(state, arguments, caller).await,
         "agent_update" => update_agent(state, arguments).await,
         "agent_wait" => {
-            if arguments.get("timeoutMs").is_none() {
-                arguments["timeoutMs"] = json!(30_000);
-            }
-            let result = rpc::execute(state, "agent.finish.wait.request", arguments).await?;
+            let params = wait_arguments(arguments, waiter);
+            let result = rpc::execute(state, "agent.finish.wait.request", params).await?;
             Ok(queries::waited(result))
         }
         "workspace_rename" => {
@@ -208,6 +252,19 @@ async fn dispatch(
         }
         _ => rpc::execute(state, &tool.methods[0], arguments).await,
     }
+}
+
+/// The `agent.finish.wait` params for `agent_wait` `arguments`, naming `waiter` when the caller
+/// can be registered. The default bound stays for every caller: a registered waiter is answered
+/// at once, and one whose registration is refused blocks like any other wait.
+fn wait_arguments(mut arguments: Value, waiter: Option<&str>) -> Value {
+    if arguments.get("timeoutMs").is_none() {
+        arguments["timeoutMs"] = json!(30_000);
+    }
+    if let Some(waiter) = waiter {
+        arguments["waiterAgentId"] = json!(waiter);
+    }
+    arguments
 }
 
 /// Which Agents a scoped caller may list (ADR-280 §4), with `caller` a subtree caller's own
@@ -305,6 +362,22 @@ fn take(arguments: &mut Value, key: &str) -> Result<Option<Value>, ErrorCode> {
         .as_object_mut()
         .ok_or(ErrorCode::InvalidMessage)?
         .remove(key))
+}
+
+/// Map `agent_prompt` onto `agent.message.send.request`. Agent-to-Agent messages steer by
+/// default (ADR-346): the RPC's own default interrupts the target's turn.
+fn prompt_arguments(mut arguments: Value, waiter: Option<&str>) -> Result<Value, ErrorCode> {
+    rename(&mut arguments, "prompt", "text")?;
+    if arguments
+        .get("activeTurnBehavior")
+        .is_none_or(Value::is_null)
+    {
+        arguments["activeTurnBehavior"] = json!("steer");
+    }
+    if let Some(waiter) = waiter {
+        arguments["waiterAgentId"] = json!(waiter);
+    }
+    Ok(arguments)
 }
 
 fn rename(arguments: &mut Value, old: &str, new: &str) -> Result<(), ErrorCode> {

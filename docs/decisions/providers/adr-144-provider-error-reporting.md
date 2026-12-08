@@ -20,6 +20,9 @@ paths:
 - 延续：ADR-046、ADR-109、ADR-121、ADR-125、ADR-133
 - Codex 展示说明由 [ADR-162](adr-162-codex-error-details.md) 补充：保留有界脱敏的原生原因与状态。
 - 后续 [ADR-185](adr-185-native-provider-failure-details.md) 将有界脱敏的原生失败说明扩展到其他适配器，修订下文的固定展示策略；日志仍只记录结构化事实。
+- 修订说明（2026-12-07）：第 6 条与“后果”中不展示重试过程的部分不再适用于 Codex。Codex 声明正在重试时，
+  adapter 提交一条保留的 `error` Timeline 条目说明原因；它仍不是最终失败原因，现状见
+  [Provider 规格](../../architecture/provider.md#错误与失败展示)。
 
 ## 背景
 

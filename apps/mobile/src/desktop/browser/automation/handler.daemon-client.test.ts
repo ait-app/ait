@@ -53,6 +53,7 @@ function fakeDaemonClient() {
 const LIST_TABS: BrowserAutomationExecuteRequest = {
   type: "browser.automation.execute.request",
   requestId: "req-1",
+  workspaceId: "workspace-a",
   command: { command: "list_tabs", args: {} },
 };
 
@@ -79,7 +80,11 @@ describe("mountBrowserAutomationDaemonClientHandler", () => {
     mountBrowserAutomationDaemonClientHandler(daemon.client, { serverId: "srv-1" });
 
     expect(daemon.registrations).toEqual([
-      { hostKind: "desktop app", supportedCommands: [...BROWSER_AUTOMATION_COMMAND_NAMES] },
+      {
+        hostKind: "desktop app",
+        workspaceScoped: true,
+        supportedCommands: [...BROWSER_AUTOMATION_COMMAND_NAMES],
+      },
     ]);
 
     daemon.snapshot();

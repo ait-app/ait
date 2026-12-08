@@ -18,19 +18,23 @@ use crate::git::service::git_fetch::GitFetch;
 fn reads_at_once_then_collapses_requests_until_the_interval_elapses() {
     let start = Instant::now();
     let mut throttle = Throttle::default();
-    throttle.request("a".to_owned(), start);
+    throttle.request("a".to_owned(), start, TURN_INTERVAL);
     assert_eq!(throttle.take_due(start), vec!["a".to_owned()]);
     let later = start + Duration::from_secs(10);
-    throttle.request("a".to_owned(), later);
-    throttle.request("a".to_owned(), later + Duration::from_secs(5));
-    assert_eq!(throttle.next_due(), Some(start + MIN_INTERVAL));
+    throttle.request("a".to_owned(), later, TURN_INTERVAL);
+    throttle.request(
+        "a".to_owned(),
+        later + Duration::from_secs(5),
+        TURN_INTERVAL,
+    );
+    assert_eq!(throttle.next_due(), Some(start + TURN_INTERVAL));
     assert!(
         throttle
             .take_due(start + Duration::from_secs(59))
             .is_empty()
     );
     assert_eq!(
-        throttle.take_due(start + MIN_INTERVAL),
+        throttle.take_due(start + TURN_INTERVAL),
         vec!["a".to_owned()]
     );
     assert_eq!(throttle.next_due(), None);
@@ -40,14 +44,14 @@ fn reads_at_once_then_collapses_requests_until_the_interval_elapses() {
 fn throttles_each_checkout_independently_and_forgets_old_reads() {
     let start = Instant::now();
     let mut throttle = Throttle::default();
-    throttle.request("a".to_owned(), start);
+    throttle.request("a".to_owned(), start, TURN_INTERVAL);
     assert_eq!(throttle.take_due(start), vec!["a".to_owned()]);
-    throttle.request("b".to_owned(), start);
+    throttle.request("b".to_owned(), start, TURN_INTERVAL);
     assert_eq!(throttle.take_due(start), vec!["b".to_owned()]);
-    let after = start + MIN_INTERVAL;
+    let after = start + TURN_INTERVAL;
     assert!(throttle.take_due(after).is_empty());
     assert!(throttle.last_read.is_empty());
-    throttle.request("a".to_owned(), after);
+    throttle.request("a".to_owned(), after, TURN_INTERVAL);
     assert_eq!(throttle.take_due(after), vec!["a".to_owned()]);
 }
 
@@ -55,14 +59,33 @@ fn throttles_each_checkout_independently_and_forgets_old_reads() {
 fn an_urgent_request_is_due_at_once_and_delays_the_next_ordinary_one() {
     let start = Instant::now();
     let mut throttle = Throttle::default();
-    throttle.request("a".to_owned(), start);
+    throttle.request("a".to_owned(), start, TURN_INTERVAL);
     assert_eq!(throttle.take_due(start), vec!["a".to_owned()]);
     let later = start + Duration::from_secs(10);
-    throttle.request("a".to_owned(), later);
-    throttle.request_now("a".to_owned(), later);
+    throttle.request("a".to_owned(), later, TURN_INTERVAL);
+    throttle.request("a".to_owned(), later, Duration::ZERO);
     assert_eq!(throttle.take_due(later), vec!["a".to_owned()]);
-    throttle.request("a".to_owned(), later);
-    assert_eq!(throttle.next_due(), Some(later + MIN_INTERVAL));
+    throttle.request("a".to_owned(), later, TURN_INTERVAL);
+    assert_eq!(throttle.next_due(), Some(later + TURN_INTERVAL));
+}
+
+#[test]
+fn a_shorter_interval_brings_a_pending_request_forward_and_a_longer_one_leaves_it() {
+    let start = Instant::now();
+    let mut throttle = Throttle::default();
+    throttle.request("a".to_owned(), start, TURN_INTERVAL);
+    assert_eq!(throttle.take_due(start), vec!["a".to_owned()]);
+    let soon = start + Duration::from_secs(2);
+    throttle.request("a".to_owned(), soon, TURN_INTERVAL);
+    throttle.request("a".to_owned(), soon, CHANGE_INTERVAL);
+    assert_eq!(throttle.next_due(), Some(start + CHANGE_INTERVAL));
+    throttle.request("a".to_owned(), soon, TURN_INTERVAL);
+    assert_eq!(throttle.next_due(), Some(start + CHANGE_INTERVAL));
+    assert!(throttle.take_due(soon).is_empty());
+    assert_eq!(
+        throttle.take_due(start + CHANGE_INTERVAL),
+        vec!["a".to_owned()]
+    );
 }
 
 #[derive(Debug, Default)]
@@ -306,12 +329,12 @@ async fn does_not_republish_an_unchanged_status() {
     let harness = Harness::new(registry);
     harness.turn_end("agent", "finished");
     wait_for(|| harness.updates().len() == 1).await;
-    tokio::time::advance(MIN_INTERVAL).await;
+    tokio::time::advance(TURN_INTERVAL).await;
     harness.turn_end("agent", "finished");
     wait_for(|| harness.reads() == 2).await;
     // Reads run one after another, so the third update proves the second read published none.
     harness.backend.dirty.store(true, Ordering::SeqCst);
-    tokio::time::advance(MIN_INTERVAL).await;
+    tokio::time::advance(TURN_INTERVAL).await;
     harness.turn_end("agent", "finished");
     wait_for(|| harness.reads() == 3 && harness.updates().len() == 2).await;
     assert_eq!(harness.updates()[1]["isDirty"], true);
@@ -336,7 +359,7 @@ async fn publishes_a_reported_pull_request_with_the_status_read() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn reads_a_reported_pull_request_at_once_and_makes_later_local_changes_wait() {
+async fn reads_a_reported_pull_request_at_once_and_a_local_change_soon_after() {
     let registry = Registry::default();
     registry.add("agent", "/work/feature");
     let harness = Harness::new(registry);
@@ -353,7 +376,7 @@ async fn reads_a_reported_pull_request_at_once_and_makes_later_local_changes_wai
 
     harness.backend.dirty.store(true, Ordering::SeqCst);
     harness.changes.local("/work/feature");
-    tokio::time::advance(Duration::from_secs(59)).await;
+    tokio::time::advance(CHANGE_INTERVAL.saturating_sub(Duration::from_secs(1))).await;
     settle().await;
     assert_eq!(harness.reads(), 2);
     tokio::time::advance(Duration::from_secs(1)).await;
@@ -369,16 +392,31 @@ async fn publishes_a_changed_status_without_repeating_an_unchanged_pull_request(
         .changes
         .pull_request("/work/feature", pull_request(7));
     wait_for(|| harness.updates().len() == 1).await;
-    tokio::time::advance(MIN_INTERVAL).await;
+    tokio::time::advance(TURN_INTERVAL).await;
     harness
         .changes
         .pull_request("/work/feature", pull_request(7));
     wait_for(|| harness.reads() == 2).await;
     // Reads run one after another, so the next update proves the second read published none.
     harness.backend.dirty.store(true, Ordering::SeqCst);
-    tokio::time::advance(MIN_INTERVAL).await;
+    tokio::time::advance(TURN_INTERVAL).await;
     harness.changes.local("/work/feature");
     wait_for(|| harness.reads() == 3 && harness.updates().len() == 2).await;
     assert_eq!(harness.updates()[1]["isDirty"], true);
     assert!(harness.updates()[1].get("prStatus").is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn reads_a_reported_local_change_without_waiting_out_the_turn_interval() {
+    let registry = Registry::default();
+    registry.add("agent", "/work/feature");
+    let harness = Harness::new(registry);
+    harness.turn_end("agent", "finished");
+    wait_for(|| harness.updates().len() == 1).await;
+    tokio::time::advance(Duration::from_secs(10)).await;
+    harness.backend.dirty.store(true, Ordering::SeqCst);
+    harness.changes.local("/work/feature");
+    wait_for(|| harness.updates().len() == 2).await;
+    assert_eq!(harness.reads(), 2);
+    assert_eq!(harness.updates()[1]["isDirty"], true);
 }

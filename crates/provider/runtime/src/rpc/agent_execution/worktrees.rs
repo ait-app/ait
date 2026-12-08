@@ -241,6 +241,7 @@ impl ExecutionState {
         workspace: &str,
         created_worktree: bool,
     ) -> Result<(), ErrorCode> {
+        self.owners.arm_auto_archive(id);
         if created_worktree {
             let provisioning = self.shared_worktrees()?;
             self.manager.auto_archive_worktree_on_finish(

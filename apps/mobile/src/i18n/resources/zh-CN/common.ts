@@ -44,6 +44,12 @@ export const common = {
   connectionStatus: {
     online: "在线",
     connecting: "正在连接",
+    offline: "离线",
+    error: "错误",
+    idle: "空闲",
+  },
+  relativeTime: {
+    now: "刚刚",
   },
 
   bottomSheetBackdrop: "底部面板背景",

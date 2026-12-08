@@ -26,6 +26,7 @@ import {
   FolderPlus,
   GitBranch,
   GitPullRequest,
+  Lock,
   ShieldCheck,
 } from "lucide-react-native";
 import { Composer } from "@/composer";
@@ -451,6 +452,7 @@ function IsolationIcon({
   iconColor: string;
 }) {
   if (isolation === "sandboxed-worktree") return <ShieldCheck size={iconSize} color={iconColor} />;
+  if (isolation === "readonly") return <Lock size={iconSize} color={iconColor} />;
   if (isolation === "worktree") return <FolderGit2 size={iconSize} color={iconColor} />;
   return <Folder size={iconSize} color={iconColor} />;
 }
@@ -733,6 +735,7 @@ interface WorkspaceIsolationState {
   effectiveIsolation: WorkspaceIsolation;
   canCreateWorktree: boolean;
   canSandboxWorktree: boolean;
+  canReadOnly: boolean;
   showRefPicker: boolean;
 }
 
@@ -741,9 +744,10 @@ interface WorkspaceIsolationState {
 function useWorkspaceIsolation(input: {
   supportsMultiplicity: boolean;
   supportsSandbox: boolean;
+  supportsReadOnly: boolean;
   worktreeSupport: "supported" | "unsupported" | "unknown";
 }): WorkspaceIsolationState {
-  const { supportsMultiplicity, supportsSandbox, worktreeSupport } = input;
+  const { supportsMultiplicity, supportsSandbox, supportsReadOnly, worktreeSupport } = input;
   // The last isolation choice is remembered alongside the other New Workspace
   // form preferences (provider, model, mode). A manual in-screen pick overrides
   // the remembered default until the screen remounts.
@@ -752,9 +756,12 @@ function useWorkspaceIsolation(input: {
   const isolation = manualIsolation ?? preferences.isolation ?? "local";
   const canCreateWorktree = supportsMultiplicity && worktreeSupport !== "unsupported";
   const canSandboxWorktree = canCreateWorktree && supportsSandbox;
+  // Read-only keeps the local directory, so it needs no worktree support.
+  const canReadOnly = supportsMultiplicity && supportsReadOnly;
   const effectiveIsolation = resolveEffectiveIsolation(isolation, {
     canCreateWorktree,
     canSandboxWorktree,
+    canReadOnly,
   });
 
   const setIsolation = useCallback(
@@ -771,12 +778,14 @@ function useWorkspaceIsolation(input: {
     effectiveIsolation,
     canCreateWorktree,
     canSandboxWorktree,
+    canReadOnly,
     showRefPicker: !supportsMultiplicity || createsWorktree(effectiveIsolation),
   };
 }
 
 function isolationLabel(t: TFunction, isolation: WorkspaceIsolation): string {
   if (isolation === "sandboxed-worktree") return t("newWorkspace.isolation.sandboxedWorktree");
+  if (isolation === "readonly") return t("newWorkspace.isolation.readOnly");
   if (isolation === "worktree") return t("newWorkspace.isolation.worktree");
   return t("newWorkspace.isolation.local");
 }
@@ -878,6 +887,9 @@ async function createMultiplicityWorkspace(input: {
           kind: "directory",
           path: input.sourceDirectory,
           projectId,
+          // Only reachable when the host advertises `workspaceReadOnly`; older daemons ignore
+          // the field and would create an unconfined local workspace.
+          ...(input.isolation === "readonly" ? { sandbox: "read_only" } : {}),
         },
     ...(firstAgentContext ? { firstAgentContext } : {}),
   };
@@ -1450,7 +1462,7 @@ interface NewWorkspaceFormStackInput {
     options: ComboboxOptionType[];
     onSelect: (id: string) => void;
     renderOption: RefPickerRenderOption;
-    canCreateWorktree: boolean;
+    showPicker: boolean;
   };
   base: FormPickerControl & {
     selectedSourceDirectory: string | null;
@@ -1578,7 +1590,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
     </View>
   ) : null;
 
-  const isolationControl = isolation.canCreateWorktree ? (
+  const isolationControl = isolation.showPicker ? (
     <View style={desktopControlStyle}>
       <IsolationPickerTrigger
         pickerAnchorRef={isolation.anchorRef}
@@ -1715,6 +1727,7 @@ export function NewWorkspaceScreen({
   const supportsWorkspaceMultiplicity = useHostFeature(selectedServerId, "workspaceMultiplicity");
   const supportsForgeSearch = useHostFeature(selectedServerId, "forgeSearch");
   const supportsWorkspaceSandbox = useHostFeature(selectedServerId, "workspaceSandbox");
+  const supportsWorkspaceReadOnly = useHostFeature(selectedServerId, "workspaceReadOnly");
   const [creationDraftId] = useState(() => draftId?.trim() || generateDraftId());
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [creationResult, setCreationResult] = useState<
@@ -1873,12 +1886,19 @@ export function NewWorkspaceScreen({
     ? getWorktreeSupportForHostProject({ project: selectedProject, serverId: selectedServerId })
     : "unsupported";
   const isPending = pendingAction !== null || isDraftHandoffActive;
-  const { effectiveIsolation, setIsolation, canCreateWorktree, canSandboxWorktree, showRefPicker } =
-    useWorkspaceIsolation({
-      supportsMultiplicity: supportsWorkspaceMultiplicity,
-      supportsSandbox: supportsWorkspaceSandbox,
-      worktreeSupport,
-    });
+  const {
+    effectiveIsolation,
+    setIsolation,
+    canCreateWorktree,
+    canSandboxWorktree,
+    canReadOnly,
+    showRefPicker,
+  } = useWorkspaceIsolation({
+    supportsMultiplicity: supportsWorkspaceMultiplicity,
+    supportsSandbox: supportsWorkspaceSandbox,
+    supportsReadOnly: supportsWorkspaceReadOnly,
+    worktreeSupport,
+  });
 
   const branchSuggestionsQuery = useQuery({
     queryKey: [
@@ -2043,14 +2063,15 @@ export function NewWorkspaceScreen({
   }, []);
 
   // Worktree levels are omitted entirely (not disabled) when the project isn't a
-  // git checkout, and the sandboxed level when the host cannot confine writes.
+  // git checkout, the sandboxed level when the host cannot confine writes, and
+  // read-only when the host cannot run a directory read-only.
   const isolationOptions = useMemo<ComboboxOptionType[]>(
     () =>
-      availableIsolations({ canCreateWorktree, canSandboxWorktree }).map((id) => ({
+      availableIsolations({ canCreateWorktree, canSandboxWorktree, canReadOnly }).map((id) => ({
         id,
         label: isolationLabel(t, id),
       })),
-    [canCreateWorktree, canSandboxWorktree, t],
+    [canCreateWorktree, canSandboxWorktree, canReadOnly, t],
   );
 
   const handleSelectIsolationOption = useCallback(
@@ -2480,7 +2501,8 @@ export function NewWorkspaceScreen({
       openState: isolationPickerOpen,
       onOpenChange: setIsolationPickerOpen,
       renderOption: renderIsolationOption,
-      canCreateWorktree,
+      // Local is always offered; show the picker only when there is something else to choose.
+      showPicker: isolationOptions.length > 1,
     },
     base: {
       anchorRef: pickerAnchorRef,

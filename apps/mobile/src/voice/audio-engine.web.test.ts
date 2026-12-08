@@ -305,6 +305,20 @@ it("reports a missing AudioContext for playback and capture", async () => {
   expect(f.getUserMedia).not.toHaveBeenCalled();
 });
 
+it("does not reopen audio after the engine is destroyed", async () => {
+  const f = fixture();
+  await f.engine.initialize();
+  await f.engine.destroy();
+
+  await expect(f.engine.initialize()).rejects.toThrow("Audio engine destroyed");
+  await expect(f.engine.startCapture()).rejects.toThrow("Audio engine destroyed");
+  await expect(f.engine.play(pcmSource(new Int16Array([1])))).rejects.toThrow(
+    "Audio engine destroyed",
+  );
+  expect(f.contexts).toHaveLength(1);
+  expect(f.getUserMedia).not.toHaveBeenCalled();
+});
+
 it("resumes suspended audio contexts and tolerates resume and close failures", async () => {
   const f = fixture();
   const Base = (window as unknown as { AudioContext: new () => object }).AudioContext;

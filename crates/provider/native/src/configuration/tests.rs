@@ -16,6 +16,36 @@ fn executable_discovery_accepts_path_search_and_rejects_directories_or_missing_p
 }
 
 #[test]
+fn workspace_desktop_environment_is_scoped_to_the_requested_driver() {
+    let driver = json!({"type":"stdio","command":"cua-driver","args":["mcp"]});
+    let selected = config(json!({"mcpServers":{"cua-driver":driver,"other":driver}}));
+    assert!(computer_use_configured(&selected));
+    let claude = claude_mcp(&selected).unwrap();
+    assert!(claude["mcpServers"]["other"].get("env").is_none());
+    if cfg!(target_os = "linux") {
+        assert_eq!(
+            claude["mcpServers"]["cua-driver"]["env"]["DISPLAY"].as_str(),
+            std::env::var("DISPLAY").ok().as_deref()
+        );
+    }
+    let native = codex(&selected).unwrap();
+    assert_eq!(
+        native["mcp_servers"]["cua-driver"]["env_vars"].is_array(),
+        cfg!(target_os = "linux")
+    );
+    assert!(native["mcp_servers"]["other"].get("env_vars").is_none());
+    let other = config(
+        json!({"mcpServers":{"cua-driver":{"type":"stdio","command":"other","args":["mcp"]}}}),
+    );
+    assert!(!computer_use_configured(&other));
+    assert!(
+        codex(&other).unwrap()["mcp_servers"]["cua-driver"]
+            .get("env_vars")
+            .is_none()
+    );
+}
+
+#[test]
 fn codex_translates_transports_and_limits_preapprovals_to_named_tools() {
     let config = config(json!({"thinkingOptionId":"high", "providerOptions":{
         "sandbox_mode":"workspace-write", "web_search":"live",

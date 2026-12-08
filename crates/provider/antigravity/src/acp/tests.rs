@@ -13,6 +13,7 @@ mod audit;
 mod compatibility;
 mod native;
 mod permissions;
+mod questions;
 mod recovery;
 
 fn fixture(scenario: &str) -> (TempDir, AntigravityClient, AgentSessionSpec) {

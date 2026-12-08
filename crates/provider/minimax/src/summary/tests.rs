@@ -17,6 +17,7 @@ fn fixture() -> (tempfile::TempDir, MiniMaxClient, AgentSessionSpec) {
         config: domain::agent_runtime::StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     (root, client, spec)
 }
@@ -31,17 +32,13 @@ fn summary_model_selects_m3_1_flash_with_low_effort() {
             "id": "m:minimax:MiniMax-M3",
             "label": "M3",
             "isSelectable": true,
-            "thinkingOptions": [{"id": "off"}, {"id": "thinking"}]
+            "thinkingOptions": []
         }),
         json!({
             "id": "m:minimax:MiniMax-M3.1-Flash",
             "label": "M3.1-Flash",
             "isSelectable": true,
-            "thinkingOptions": [
-                {"id": "thinking:default"},
-                {"id": "thinking:low"},
-                {"id": "thinking:high"}
-            ]
+            "thinkingOptions": [{"id": "default"}, {"id": "low"}, {"id": "high"}]
         }),
     ];
     let selected = client.summary_model(&native_models).unwrap();
@@ -50,7 +47,7 @@ fn summary_model_selects_m3_1_flash_with_low_effort() {
         selected.model.as_deref(),
         Some("m:minimax:MiniMax-M3.1-Flash")
     );
-    assert_eq!(selected.thinking_option_id.as_deref(), Some("thinking:low"));
+    assert_eq!(selected.thinking_option_id.as_deref(), Some("low"));
 
     // Label-based fallback and non-variant catalog formats also match.
     let fixture_models = vec![
@@ -71,12 +68,19 @@ fn summary_model_selects_m3_1_flash_with_low_effort() {
 
 #[test]
 fn exec_model_args_converts_acp_and_slash_identities() {
+    for level in ["low", "thinking:low"] {
+        assert_eq!(
+            exec_model_args(Some("m:minimax:MiniMax-M3.1-Flash"), Some(level)).unwrap(),
+            (
+                Some("minimax/MiniMax-M3.1-Flash#thinking".into()),
+                Some("low".into())
+            ),
+            "{level}"
+        );
+    }
     assert_eq!(
-        exec_model_args(Some("m:minimax:MiniMax-M3.1-Flash"), Some("thinking:low")).unwrap(),
-        (
-            Some("minimax/MiniMax-M3.1-Flash#thinking".into()),
-            Some("low".into())
-        )
+        exec_model_args(Some("m:minimax:MiniMax-M3"), None).unwrap(),
+        (Some("minimax/MiniMax-M3".into()), None)
     );
     assert_eq!(
         exec_model_args(
@@ -100,7 +104,7 @@ fn exec_model_args_converts_acp_and_slash_identities() {
 async fn generate_summary_runs_isolated_exec_and_propagates_failures() {
     let (root, client, mut spec) = fixture();
     spec.config.model = Some("m:minimax:MiniMax-M3.1-Flash".into());
-    spec.config.thinking_option_id = Some("thinking:low".into());
+    spec.config.thinking_option_id = Some("low".into());
     let schema =
         json!({"type":"object","properties":{"title":{"type":"string"}},"required":["title"]});
 

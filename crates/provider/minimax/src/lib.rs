@@ -27,6 +27,8 @@ pub struct MiniMaxClient {
     deadline: Duration,
     environment: AgentEnvironment,
     images: provider_native::images::ImageStore,
+    /// Native model variants confirmed or refused so far, shared with every session.
+    outcomes: catalog::Outcomes,
 }
 
 impl MiniMaxClient {
@@ -39,6 +41,7 @@ impl MiniMaxClient {
             deadline: Duration::from_secs(30),
             environment: AgentEnvironment::default(),
             images: provider_native::images::ImageStore::default(),
+            outcomes: catalog::Outcomes::default(),
         }
     }
 
@@ -97,8 +100,8 @@ impl AgentClient for MiniMaxClient {
         config::validate(config)
     }
 
-    fn settings(&self, _config: &StoredAgentConfig) -> Value {
-        config::settings(&json!([]))
+    fn settings(&self, config: &StoredAgentConfig) -> Value {
+        config::settings(&json!([]), &self.outcomes, config)
     }
 
     async fn is_available(&self) -> Result<bool, AgentSessionError> {
@@ -122,6 +125,7 @@ impl AgentClient for MiniMaxClient {
             config: StoredAgentConfig::default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         let mut session = session::open(self, &spec, None).await?;
         let details = tokio::time::timeout(self.deadline, session.discover())
@@ -136,7 +140,7 @@ impl AgentClient for MiniMaxClient {
         spec: &AgentSessionSpec,
     ) -> Result<Vec<Value>, AgentSessionError> {
         let mut session = session::open(self, spec, None).await?;
-        let features = config::features(&session.options);
+        let features = session.draft_features().await;
         session.close().await?;
         features
     }

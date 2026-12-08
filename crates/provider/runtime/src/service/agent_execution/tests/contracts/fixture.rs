@@ -50,6 +50,7 @@ pub(super) struct State {
     pub(super) command_ownership: CommandOwnership,
     pub(super) command_catalog: Option<Vec<Value>>,
     pub(super) command_probes: usize,
+    pub(super) command_error: Option<AgentSessionError>,
 }
 
 pub(super) struct Harness {
@@ -124,6 +125,9 @@ impl AgentClient for Client {
     async fn commands(&self, _: &AgentSessionSpec) -> Result<Vec<Value>, AgentSessionError> {
         let mut state = self.0.lock().unwrap();
         state.command_probes += 1;
+        if let Some(error) = state.command_error {
+            return Err(error);
+        }
         Ok(vec![
             json!({"name":"probe","description":"probe", "argumentHint":"", "source":"extension"}),
         ])

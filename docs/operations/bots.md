@@ -61,8 +61,8 @@ Bot 标签页仍在“设置 → 关于”的测试功能开关之后，且要�
 
 - Agent 完成、失败或等待审批。Bot 自身的会话与已归档的 Agent 不产生通知。
 - 定时任务每次运行的结果，成功或失败都有，包括创建 Agent 之前就失败的运行（如 `REVOKED`）。
-  定时任务运行创建的 Agent 在这次运行中的完成、失败与等待审批都不单独通知，以运行结果为准：运行器遇到审批请求会取消该 Agent 并使运行失败，
-  运行结果说明它在等待审批。`archiveOnFinish: false` 保留下来的 Agent 之后被你或 Bot 继续使用时，照常通知。
+  定时任务运行创建的 Agent 在这次运行中的完成、失败与等待审批都不单独通知，以运行结果为准：运行器遇到工具审批请求会取消该 Agent 并使运行失败，
+  运行结果说明它在等待审批；Agent 向用户提问时运行保持进行中，等用户在该 Agent 的会话里回答（见[定时任务](schedules.md)），期间 Bot 不会收到通知。`archiveOnFinish: false` 保留下来的 Agent 之后被你或 Bot 继续使用时，照常通知。
 - 心跳（目标为已有 Agent 的定时任务）运行成功时不另发运行结果，由该 Agent 自己的完成通知报告；运行失败仍通知。
 - 终端 attention。
 
@@ -496,7 +496,7 @@ Bot 自身通过 `bot_memory_read`／`bot_memory_update` 读写记忆（携带 r
 
 ## 从旧版升级
 
-旧版多 Bot 数据不迁移：daemon 启动时关闭 `<data>/bots/` 中记录的隐藏会话并删除该目录，之后用 `bot.setup` 重新设置。
+旧版多 Bot 数据不迁移：daemon 启动时关闭 `<data>/bots/` 中记录的隐藏 Agent 并删除该目录，之后用 `bot.setup` 重新设置。
 旧版写在 `<workspace>/.ait/bots/` 的记忆文件不再读取，可手动删除。
 
 旧设计、完整 RPC 示例与历史验证见[归档](../archive/plans/bot-backend.md)，未实现能力见[计划索引](../plans/README.md)。

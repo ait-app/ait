@@ -20,8 +20,8 @@ impl State {
             }
         }
         for (bot, sources) in affected {
-            // Persist the new shared session before clearing any source's current uncertainty.
-            // A crash between these writes can rotate again, but cannot resume the old session.
+            // Persist the new shared Agent before clearing any source's current uncertainty.
+            // A crash between these writes can rotate again, but cannot resume the old Agent.
             let context = self.catalog.contexts.get(&bot).copied();
             if let Some(id) = context {
                 let mut conversation = self.conversation(bot, id)?.clone();

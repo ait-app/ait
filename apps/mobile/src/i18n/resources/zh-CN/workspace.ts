@@ -1,4 +1,10 @@
 export const workspace = {
+  computerUse: {
+    label: "桌面操作",
+    hint: "查看并操作「{{host}}」上的应用。",
+    unavailable: "「{{host}}」需要安装 Cua Driver 并登录图形桌面。",
+    pill: "桌面 · {{host}}",
+  },
   route: {
     loading: "正在加载工作区",
     connecting: "正在连接",

@@ -1,5 +1,5 @@
 import { isPresetOwnedFeature } from "@/agent-controls/model-presets";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, StyleSheet as RNStyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
@@ -11,6 +11,7 @@ import { Composer } from "@/composer";
 import { useComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { ComposerImportPill } from "@/composer/draft/import-pill";
+import { ComputerUsePill, useComputerUseHostLabel } from "@/composer/computer-use";
 import { COMPOSER_PILL_CLEARANCE } from "@/composer/pill-styles";
 import { AgentStreamView } from "@/agent-stream/view";
 import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
@@ -22,8 +23,11 @@ import {
   compactChatHistoryAttachments,
 } from "@/composer/draft/compact-chat-history";
 import { resolveTurnPresentation, TURN_LIVENESS_IDLE } from "@/timeline/turn-liveness";
-import { useHostRuntimeClient } from "@/runtime/host-runtime";
-import { buildWorkspaceDraftAgentConfig } from "@/screens/workspace/workspace-draft-agent-config";
+import { isSharedResourceServerId, useHostRuntimeClient } from "@/runtime/host-runtime";
+import {
+  buildWorkspaceDraftAgentConfig,
+  supportsDraftComputerUse,
+} from "@/screens/workspace/workspace-draft-agent-config";
 import { buildDraftStoreKey } from "@/stores/draft-keys";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
 import type { Agent } from "@/stores/session-store";
@@ -93,6 +97,7 @@ function resolveAutoSubmitConfig(
 
 async function submitDraftCreateRequest(input: {
   draftId: string;
+  computerUse: boolean;
   attempt: { clientMessageId: string };
   text: string;
   images?: UserMessageImageAttachment[];
@@ -156,6 +161,7 @@ async function submitDraftCreateRequest(input: {
     thinkingOptionId:
       autoSubmitConfig?.thinkingOptionId ?? (composerState.effectiveThinkingOptionId || undefined),
     featureValues: autoSubmitConfig?.featureValues ?? composerState.featureValues,
+    computerUse: !autoSubmitConfig && input.computerUse,
   });
 
   const compactedAttachments = await compactChatHistoryAttachments(
@@ -341,6 +347,26 @@ export function WorkspaceDraftAgentTab({
   }
 
   const draftProvider = composerState.selectedProvider;
+  const [computerUseDraft, setComputerUseDraft] = useState<string | null>(null);
+  const canSelectComputerUse =
+    !isSharedResourceServerId(serverId) && supportsDraftComputerUse(draftProvider);
+  const host = useComputerUseHostLabel(serverId);
+  const available = composerState.computerUseAvailable;
+  const computerUse =
+    canSelectComputerUse && available === true && computerUseDraft === draftStoreKey;
+  const desktopControl = useMemo(
+    () =>
+      canSelectComputerUse && available !== undefined
+        ? {
+            host,
+            available,
+            enabled: computerUse,
+            setEnabled: (enabled: boolean) =>
+              setComputerUseDraft(enabled && available ? draftStoreKey : null),
+          }
+        : undefined,
+    [available, canSelectComputerUse, computerUse, draftStoreKey, host],
+  );
   const draftProviderDefinitions = composerState.providerDefinitions;
   const draftThinkingOptions = composerState.availableThinkingOptions;
   const draftSelectedThinkingId = composerState.selectedThinkingOptionId;
@@ -466,6 +492,7 @@ export function WorkspaceDraftAgentTab({
       }
       return submitDraftCreateRequest({
         draftId,
+        computerUse,
         attempt,
         text,
         images,
@@ -643,14 +670,16 @@ export function WorkspaceDraftAgentTab({
       <ComposerDock fullscreen={isComposerFullscreen}>
         {dockContent}
         <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
-          {importPillPress && !isComposerFullscreen ? (
+          {(importPillPress || computerUse) && !isSubmitting && !isComposerFullscreen ? (
             <View style={styles.importPillRow}>
               <View style={styles.importPillContent}>
-                <ComposerImportPill onPress={importPillPress} />
+                {importPillPress ? <ComposerImportPill onPress={importPillPress} /> : null}
+                {computerUse ? <ComputerUsePill host={host} /> : null}
               </View>
             </View>
           ) : null}
           <Composer
+            computerUse={desktopControl}
             agentId={tabId}
             serverId={serverId}
             workspaceId={workspaceId}
@@ -744,6 +773,9 @@ const styles = StyleSheet.create((theme) => ({
     width: "100%",
     maxWidth: theme.contentMaxWidth,
     flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: theme.spacing[3],
   },
   errorContainer: {
     marginTop: theme.spacing[2],

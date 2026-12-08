@@ -327,6 +327,16 @@ describe("Ait host capabilities", () => {
     expect(read([], ["workspace.create.request"])).toBe(false);
     expect(read(["workspace-sandbox-v1"], [])).toBe(false);
   });
+  it("offers read-only workspaces only when the host advertises them", () => {
+    const read = (features: string[], methods: string[]) =>
+      parseServerInfoStatusPayload(
+        object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+      )?.features?.workspaceReadOnly;
+    expect(read(["workspace-readonly-v1"], ["workspace.create.request"])).toBe(true);
+    expect(read([], ["workspace.create.request"])).toBe(false);
+    expect(read(["workspace-sandbox-v1"], ["workspace.create.request"])).toBe(false);
+    expect(read(["workspace-readonly-v1"], [])).toBe(false);
+  });
   it("advertises native approval and child events only with the producer feature", () => {
     const read = (features: string[], methods: string[]) =>
       parseServerInfoStatusPayload(

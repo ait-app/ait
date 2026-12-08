@@ -762,3 +762,21 @@ jobs:
               "${release_flags[@]}" \
               --repo "$GITHUB_REPOSITORY"
           fi
+
+  # ADR-334: start the separate COS upload workflow on this run's ref, so a rerun from a fix
+  # branch also takes that branch's COS tooling. It waits for android-apk so the mirror includes
+  # the APK. Like the mobile jobs it cannot fail the run: ait-release stops on an unsuccessful run.
+  cos-upload:
+    name: Start COS upload workflow
+    needs: [release, android-apk]
+    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(inputs.tag || github.ref_name, '-') }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start COS upload
+        run: gh workflow run cos-upload.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" -f tag="$RELEASE_TAG"

@@ -32,6 +32,7 @@ impl Fixture {
                 },
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             },
         };
         Self { root, client, spec }
@@ -135,6 +136,53 @@ async fn native_transient_generation_reuses_fixed_context_and_never_opens_a_sess
             .unwrap()
             .contains("frozen answer")
     );
+    assert_eq!(
+        std::fs::read_dir(&fixture.spec.directory).unwrap().count(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn native_transient_uses_the_dedicated_text_endpoint_when_the_schema_exposes_it() {
+    let fixture = Fixture::new("new");
+    let mut runner = fixture
+        .client
+        .create_side_questions(&fixture.spec)
+        .await
+        .unwrap();
+    runner.side_ask(fixture.ask("new")).await.unwrap();
+    let topic = settled(runner.as_mut()).await;
+    assert_eq!(topic.record.answer, "frozen answer");
+    let asks: Vec<_> = fixture
+        .requests()
+        .into_iter()
+        .filter(|request| request["method"] == "POST")
+        .collect();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0]["path"], "/api/experimental/generate/text");
+    assert_eq!(
+        std::fs::read_dir(&fixture.spec.directory).unwrap().count(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn native_transient_retries_until_the_model_catalog_settles() {
+    let fixture = Fixture::new("cold");
+    let mut runner = fixture
+        .client
+        .create_side_questions(&fixture.spec)
+        .await
+        .unwrap();
+    runner.side_ask(fixture.ask("cold")).await.unwrap();
+    let topic = settled(runner.as_mut()).await;
+    assert_eq!(topic.record.answer, "frozen answer");
+    let asks: Vec<_> = fixture
+        .requests()
+        .into_iter()
+        .filter(|request| request["method"] == "POST")
+        .collect();
+    assert_eq!(asks.len(), 3);
     assert_eq!(
         std::fs::read_dir(&fixture.spec.directory).unwrap().count(),
         0

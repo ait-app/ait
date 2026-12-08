@@ -46,14 +46,14 @@ function installDesktop(): void {
   };
 }
 
-function renderSettings() {
+function renderSettings(watchChanges = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
-  return renderHook(() => useDesktopSettings(), { wrapper });
+  return renderHook(() => useDesktopSettings({ watchChanges }), { wrapper });
 }
 
 beforeEach(() => {
@@ -78,6 +78,7 @@ describe("loadDesktopSettings", () => {
   it("returns the settings persisted by the main process", async () => {
     await expect(loadDesktopSettings()).resolves.toEqual({
       releaseChannel: "beta",
+      remoteDesktop: { unattendedAccess: false },
       notifications: { enabled: true, playSound: false },
       daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: true, listen: "0.0.0.0:7316" },
     });
@@ -90,6 +91,7 @@ describe("loadDesktopSettings", () => {
       "fields of the wrong type",
       {
         releaseChannel: "nightly",
+        remoteDesktop: { unattendedAccess: "true" },
         notifications: { enabled: "no", playSound: "yes" },
         daemon: { manageBuiltInDaemon: 1, keepRunningAfterQuit: null, listen: "not an address" },
       },
@@ -130,6 +132,7 @@ describe("useDesktopSettings", () => {
     act(() => {
       saving = result.current.updateSettings({
         releaseChannel: "stable",
+        remoteDesktop: { unattendedAccess: true },
         notifications: { playSound: true },
         daemon: { keepRunningAfterQuit: false },
       });
@@ -138,6 +141,7 @@ describe("useDesktopSettings", () => {
     await waitFor(() => expect(result.current.isSaving).toBe(true));
     expect(result.current.settings).toEqual({
       releaseChannel: "stable",
+      remoteDesktop: { unattendedAccess: true },
       notifications: { enabled: true, playSound: true },
       daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false, listen: "0.0.0.0:7316" },
     });
@@ -145,6 +149,7 @@ describe("useDesktopSettings", () => {
       "patch_desktop_settings",
       {
         releaseChannel: "stable",
+        remoteDesktop: { unattendedAccess: true },
         notifications: { playSound: true },
         daemon: { keepRunningAfterQuit: false },
       },
@@ -179,6 +184,25 @@ describe("useDesktopSettings", () => {
       "patch_desktop_settings",
       { notifications: { playSound: true } },
     ]);
+  });
+
+  it("refreshes visible access settings when another window changes them", async () => {
+    let changed!: (value: unknown) => void;
+    const stop = vi.fn();
+    window.paseoDesktop!.events = {
+      on(event, listener) {
+        expect(event).toBe("desktop-settings-changed");
+        changed = listener;
+        return stop;
+      },
+    };
+    const { result, unmount } = renderSettings(true);
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    stored = { remoteDesktop: { unattendedAccess: true } };
+    act(() => changed({}));
+    await waitFor(() => expect(result.current.settings.remoteDesktop.unattendedAccess).toBe(true));
+    unmount();
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce());
   });
 
   it("rolls back, reports once and rethrows when saving fails", async () => {
@@ -216,6 +240,34 @@ describe("useDesktopSettings", () => {
 
     expect(result.current.settings).toEqual(DEFAULT_DESKTOP_SETTINGS);
     expect(mocks.toastError).toHaveBeenCalledWith(i18n.t("desktop.settings.loadFailed"));
+  });
+
+  it("explains an active session, rolls back the switch and allows retry after disconnect", async () => {
+    const failure = new Error(
+      "Error invoking remote method 'ait:invoke': Error: desktop_session_active",
+    );
+    const updates = { remoteDesktop: { unattendedAccess: true } };
+    const patch = vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(updates);
+    respondToPatch = patch;
+    const { result } = renderSettings(true);
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await expect(result.current.updateSettings(updates)).rejects.toBe(failure);
+    });
+    await waitFor(() => expect(result.current.settings.remoteDesktop.unattendedAccess).toBe(false));
+    expect(result.current.isSaving).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith(
+      i18n.t("remoteDesktop.unattendedAccessSessionActive"),
+    );
+
+    await act(async () => {
+      await result.current.updateSettings(updates);
+    });
+    await waitFor(() => expect(result.current.settings.remoteDesktop.unattendedAccess).toBe(true));
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(mocks.toastError).toHaveBeenCalledTimes(1);
   });
 
   it("does not try to save outside the desktop app", async () => {

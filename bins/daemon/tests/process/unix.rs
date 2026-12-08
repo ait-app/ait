@@ -82,9 +82,6 @@ fn start_with_path(directory: &Path, log: &Path, path: Option<&std::ffi::OsStr>)
 #[path = "transport.rs"]
 mod transport;
 
-#[path = "agents.rs"]
-mod agents;
-
 #[path = "bots.rs"]
 mod bots;
 

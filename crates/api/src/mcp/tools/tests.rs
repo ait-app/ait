@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn agent_prompt_steers_unless_the_caller_chooses_otherwise() {
+    let defaulted = prompt_arguments(json!({"agentId":"a","prompt":"hi"}), Some("caller")).unwrap();
+    assert_eq!(
+        defaulted,
+        json!({"agentId":"a","text":"hi","activeTurnBehavior":"steer","waiterAgentId":"caller"})
+    );
+    for behavior in ["interrupt", "queue", "steer"] {
+        let chosen = prompt_arguments(
+            json!({"agentId":"a","prompt":"hi","activeTurnBehavior":behavior}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(chosen["activeTurnBehavior"], behavior);
+        assert!(chosen.get("waiterAgentId").is_none());
+    }
+}
+
+#[test]
 fn metadata_update_preserves_the_complete_configuration_receipt() {
     let configuration = json!({"agentId":"child","accepted":true,"error":null,
         "notice":{"type":"warning","message":"Configuration applies next turn"},
@@ -139,6 +157,39 @@ fn creation_preserves_workspace_intent_and_rejects_conflicting_modes() {
 }
 
 #[test]
+fn a_selected_project_supplies_the_worktree_source_instead_of_the_caller_directory() {
+    let caller = json!({"cwd":"/other-repo","workspaceId":"ws"});
+    for isolation in ["worktree", "sandboxed-worktree"] {
+        let selected = creation::workspace(
+            json!({"isolation":isolation,"projectId":"project"}),
+            Some(&caller),
+        )
+        .unwrap();
+        assert!(selected["source"].get("cwd").is_none(), "{isolation}");
+        assert_eq!(selected["source"]["projectId"], "project");
+
+        let explicit = creation::workspace(
+            json!({"isolation":isolation,"projectId":"project","path":"/repo"}),
+            Some(&caller),
+        )
+        .unwrap();
+        assert_eq!(explicit["source"]["cwd"], "/repo");
+
+        let inherited = creation::workspace(json!({"isolation":isolation}), Some(&caller)).unwrap();
+        assert_eq!(inherited["source"]["cwd"], "/other-repo");
+    }
+    let local = creation::workspace(
+        json!({"isolation":"local","projectId":"project"}),
+        Some(&caller),
+    )
+    .unwrap();
+    assert_eq!(
+        local["source"],
+        json!({"kind":"directory","path":"/other-repo","projectId":"project"})
+    );
+}
+
+#[test]
 fn sandboxed_worktree_reuses_worktree_arguments_and_records_confinement() {
     let value = creation::workspace(
         json!({"isolation":"sandboxed-worktree","path":"/repo","mode":"checkout-branch",
@@ -166,6 +217,32 @@ fn sandboxed_worktree_reuses_worktree_arguments_and_records_confinement() {
 }
 
 #[test]
+fn readonly_uses_the_existing_directory_and_records_read_only_confinement() {
+    let caller = json!({"cwd":"/caller"});
+    let value = creation::workspace(
+        json!({"isolation":"readonly","projectId":"project","title":"Review"}),
+        Some(&caller),
+    )
+    .unwrap();
+
+    assert_eq!(
+        value["source"],
+        json!({"kind":"directory","path":"/caller","projectId":"project","sandbox":"read_only"})
+    );
+    let source = serde_json::from_value::<
+        domain::workspace::protocol::directory::WorkspaceCreateSource,
+    >(value["source"].clone())
+    .unwrap();
+    assert!(matches!(
+        source,
+        domain::workspace::protocol::directory::WorkspaceCreateSource::Directory {
+            sandbox: Some(domain::workspace::sandbox::WorkspaceSandbox::ReadOnly),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn only_sandboxed_isolation_records_confinement() {
     let caller = json!({"cwd":"/repo"});
     for isolation in ["local", "worktree"] {
@@ -181,6 +258,10 @@ fn unknown_or_conflicting_isolation_is_an_invalid_message() {
         json!({"isolation":"sandboxed-local","path":"/repo"}),
         json!({"isolation":true,"path":"/repo"}),
         json!({"isolation":"local","path":"/repo","mode":"branch-off"}),
+        json!({"isolation":"read-only","path":"/repo"}),
+        json!({"isolation":"readonly"}),
+        json!({"isolation":"readonly","path":"/repo","mode":"branch-off"}),
+        json!({"isolation":"readonly","path":"/repo","branchName":"task"}),
         json!({"isolation":"sandboxed-worktree","mode":"checkout-branch"}),
         json!({"isolation":"sandboxed-worktree","path":"/repo","mode":"checkout-pr",
             "branch":"bad","prNumber":12}),
@@ -348,4 +429,75 @@ fn listed_models_carry_the_pair_that_selects_them() {
     let mut failed = json!({"error":"discovery failed","models":null});
     queries::pair_models(&mut failed);
     assert_eq!(failed, json!({"error":"discovery failed","models":null}));
+}
+
+#[test]
+fn a_waiter_read_reports_terminal_or_the_permission_it_saw() {
+    let at = "2026-11-12T08:05:00.000Z";
+    let snapshot = json!({"id":"agent-1","updatedAt":"2026-11-12T08:00:00.000Z",
+        "attentionTimestamp":at});
+    let terminal = Some(("agent-1".to_owned(), Observed::Terminal));
+    assert_eq!(
+        observation("agent_get", &json!({"status":"idle","snapshot":snapshot})),
+        terminal
+    );
+    assert_eq!(
+        observation(
+            "agent_activity_read",
+            &json!({"agentId":"agent-1","status":"error","updatedAt":at})
+        ),
+        terminal
+    );
+    // The permission is reported with the attention timestamp exactly as the read returned it.
+    assert_eq!(
+        observation(
+            "agent_wait",
+            &json!({"status":"permission","final":snapshot})
+        ),
+        Some((
+            "agent-1".to_owned(),
+            Observed::Permission { at: at.to_owned() }
+        ))
+    );
+    assert_eq!(
+        observation(
+            "agent_activity_read",
+            &json!({"agentId":"agent-1","status":"permission","updatedAt":at,
+                "attentionTimestamp":at})
+        ),
+        Some((
+            "agent-1".to_owned(),
+            Observed::Permission { at: at.to_owned() }
+        ))
+    );
+    let mut unmarked = snapshot.clone();
+    unmarked["attentionTimestamp"] = Value::Null;
+    for (tool, result) in [
+        (
+            "agent_get",
+            json!({"status":"permission","snapshot":unmarked}),
+        ),
+        ("agent_wait", json!({"status":"waiting","final":snapshot})),
+        ("agent_get", json!({"status":"running","snapshot":snapshot})),
+        ("agent_list", json!({"status":"idle","snapshot":snapshot})),
+    ] {
+        assert_eq!(observation(tool, &result), None, "{tool} {result}");
+    }
+}
+
+#[test]
+fn agent_wait_keeps_its_bound_and_names_only_a_registrable_caller() {
+    // A refused registration blocks like any other wait, so the default bound stays.
+    assert_eq!(
+        wait_arguments(json!({"agentId":"target"}), None),
+        json!({"agentId":"target","timeoutMs":30_000})
+    );
+    assert_eq!(
+        wait_arguments(json!({"agentId":"target"}), Some("caller")),
+        json!({"agentId":"target","timeoutMs":30_000,"waiterAgentId":"caller"})
+    );
+    assert_eq!(
+        wait_arguments(json!({"agentId":"target","timeoutMs":5}), Some("caller")),
+        json!({"agentId":"target","timeoutMs":5,"waiterAgentId":"caller"})
+    );
 }

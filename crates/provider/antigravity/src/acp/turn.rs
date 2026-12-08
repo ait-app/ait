@@ -1,4 +1,6 @@
 //! One owned worker reads a prompt and answers native callbacks without blocking host polling.
+//!
+//! Native callbacks are tool permissions and `ask_question` forms; both wait for the host.
 
 use std::{
     collections::BTreeMap,
@@ -17,7 +19,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use super::{projection::Projection, usage};
+use super::{projection::Projection, questions, usage};
 
 type Pending = Arc<Mutex<BTreeMap<String, acp_permissions::Pending>>>;
 
@@ -46,7 +48,7 @@ impl Controls {
             session,
             true,
             &mut *self.pending.lock().map_err(|_| AgentSessionError::Failed)?,
-            |message| acp_permissions::capture(message, crate::PROVIDER),
+            project,
         )?;
         projection.stream.flush();
         projection
@@ -107,8 +109,10 @@ impl Controls {
             let pending = self.pending.lock().map_err(|_| AgentSessionError::Failed)?;
             let retained = pending.get(&answer.id).ok_or(AgentSessionError::Rejected)?;
             (
-                (answer.response["behavior"] == "deny").then(|| retained.request.clone()),
-                acp_permissions::resolve(retained, &answer.response)?,
+                // A dismissed question refuses no tool.
+                (answer.response["behavior"] == "deny" && retained.schema.is_none())
+                    .then(|| retained.request.clone()),
+                questions::resolve(retained, &answer.response)?,
             )
         };
         transport.send(&reply).await?;
@@ -140,7 +144,8 @@ pub(super) struct Running {
 }
 
 impl Running {
-    /// Return live native approvals, including their original choices, for client snapshots.
+    /// Return live native approvals and questions, including their original choices, for
+    /// client snapshots.
     pub(super) fn pending_permissions(&self) -> Vec<Value> {
         self.pending.lock().map_or_else(
             |_| Vec::new(),
@@ -154,14 +159,15 @@ impl Running {
     }
 
     /// Validate an answer to `id` without changing its authority or writing to AGY.
-    /// Returns rejected for an expired request or a choice AGY did not advertise.
+    /// Returns rejected for an expired request, a choice AGY did not advertise or an answer
+    /// that fits no question AGY asked.
     pub(super) fn prepare_permission_response(
         &self,
         id: &str,
         response: &Value,
     ) -> Result<(), AgentSessionError> {
         let pending = self.pending.lock().map_err(|_| AgentSessionError::Failed)?;
-        acp_permissions::resolve(
+        questions::resolve(
             pending.get(id).ok_or(AgentSessionError::Rejected)?,
             response,
         )?;
@@ -328,24 +334,30 @@ async fn receive(
                 }
                 projection.update(&message["params"]["update"])?;
             }
-            Some("session/request_permission") => {
+            Some("session/request_permission" | "elicitation/create") => {
                 if message["params"]["sessionId"] != session {
                     return Err(AgentSessionError::Failed);
                 }
-                if cancellation.is_some() {
-                    let pending = acp_permissions::capture(&message, crate::PROVIDER)?;
-                    transport
-                        .send(&acp_permissions::cancelled(&pending))
-                        .await?;
-                    continue;
+                let admitted = if cancellation.is_some() {
+                    project(&message).map(|pending| Some(acp_permissions::cancelled(&pending)))
+                } else {
+                    controls
+                        .capture(&message, session, projection)
+                        .map(|()| None)
+                };
+                match admitted {
+                    Ok(Some(withdrawal)) => transport.send(&withdrawal).await?,
+                    Ok(None) => {}
+                    // AGY asks a question in chat when the client refuses its form.
+                    Err(AgentSessionError::Rejected)
+                        if message["method"] == "elicitation/create" =>
+                    {
+                        refuse(transport, &message, -32602, "Unsupported elicitation form").await?;
+                    }
+                    Err(error) => return Err(error),
                 }
-                controls.capture(&message, session, projection)?;
             }
-            Some(_) => {
-                if let Some(id) = message.get("id") {
-                    transport.send(&json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported client method"}})).await?;
-                }
-            }
+            Some(_) => refuse(transport, &message, -32601, "Unsupported client method").await?,
             None if message["id"] == rpc => {
                 let mut terminal = projection.stream.settle(
                     &message,
@@ -373,6 +385,30 @@ async fn receive(
             None => return Err(AgentSessionError::Failed),
         }
     }
+}
+
+/// Project a native tool permission or question form into its retained host request.
+fn project(message: &Value) -> Result<acp_permissions::Pending, AgentSessionError> {
+    if message["method"] == "elicitation/create" {
+        questions::capture(message)
+    } else {
+        acp_permissions::capture(message, crate::PROVIDER)
+    }
+}
+
+/// Answer a native request this client does not serve; a notification takes no answer.
+async fn refuse(
+    transport: &mut Transport,
+    message: &Value,
+    code: i32,
+    reason: &str,
+) -> Result<(), AgentSessionError> {
+    let Some(id) = message.get("id") else {
+        return Ok(());
+    };
+    transport
+        .send(&json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":reason}}))
+        .await
 }
 
 async fn drain(

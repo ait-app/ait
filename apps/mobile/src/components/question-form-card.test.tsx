@@ -199,6 +199,33 @@ describe("question response recovery", () => {
       updatedInput: { ...request.input, ...fixture.response.updatedInput },
     });
   });
+  it("renders an OMP ask form as one card and returns every field under its answer key", () => {
+    const fixture = ompDialogs.find((dialog) => dialog.native.method === "form")!;
+    const request = AgentPermissionRequestPayloadSchema.parse(fixture.request);
+    const onRespond = vi.fn();
+    render(
+      <QuestionFormCard
+        permission={{ key: `agent:${request.id}`, agentId: "agent", request }}
+        onRespond={onRespond}
+        isResponding={false}
+      />,
+    );
+
+    expect(screen.getByText("Set up the demo project.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Blue" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Auth" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
+    fireEvent.click(screen.getByTestId("question-form-primary-action"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), {
+      target: { value: "Ada" },
+    });
+    fireEvent.click(screen.getByTestId("question-form-primary-action"));
+
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith({
+      ...fixture.response,
+      updatedInput: { ...request.input, ...fixture.response.updatedInput },
+    });
+  });
   it("labels the question tabs in the active app language", async () => {
     const request = AgentPermissionRequestPayloadSchema.parse(ompQuestion.request);
     const permission = { key: "agent:ask-1", agentId: "agent", request };

@@ -16,6 +16,7 @@ directories:
   output: release
 files:
   - dist/**/*
+  - assets/remote-desktop/**/*
   - "!**/*.map"
   - "!node_modules/@ait/*/src/**"
   - "!node_modules/@ait/**/*.test.*"
@@ -27,6 +28,10 @@ files:
   - "!node_modules/@ait/*/conversations/**"
   - "!node_modules/@ait/*/test-results/**"
 extraResources:
+  - from: assets/trayTemplate.png
+    to: trayTemplate.png
+  - from: assets/trayTemplate@2x.png
+    to: trayTemplate@2x.png
   - from: assets/icon.png
     to: icon.png
   - from: ../mobile/dist
@@ -39,6 +44,7 @@ publish:
   repo: ait
   channel: "${channel}"
 mac:
+  sign: ./scripts/sign-macos.cjs
   extraResources:
     - from: release-resources/daemon/aitd
       to: bin/aitd
@@ -56,6 +62,7 @@ mac:
   notarize: true
   binaries:
     - Contents/Resources/bin/aitd
+    - Contents/MacOS/ait-widget-bridge
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   target:
@@ -101,6 +108,7 @@ deb:
     - libnss3
     - libxss1
     - libxtst6
+    - libxcb-xtest0
     - xdg-utils
     - libatspi2.0-0
     - libuuid1
@@ -120,6 +128,7 @@ rpm:
     - nss
     - libXScrnSaver
     - (libXtst or libXtst6)
+    - libxcb-xtest.so.0()(64bit)
     - xdg-utils
     - at-spi2-core
     - (libuuid or libuuid1)

@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::service::agent_mcp::tests::Policy;
 
-const CHILD: (&str, &str) = ("paseo.parent-agent-id", "parent-1");
+const CHILD: (&str, &str) = ("ait.agent.parent-id", "parent-1");
 
 /// A manager with one Agent, the registry it writes to and the fake provider it drives.
 struct Host {

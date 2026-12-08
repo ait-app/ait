@@ -9,6 +9,7 @@ use domain::workspace::registry::generate_workspace_id;
 use domain::workspace::registry::{
     ActiveProjectInput, RegistryError, WorkspaceArchiveContext, WorkspaceMutationContext,
 };
+use domain::workspace::sandbox::WorkspaceSandbox;
 use domain::workspace::worktrees::{
     CreatedManagedWorktree, ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree,
     WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
@@ -25,6 +26,9 @@ pub mod provisioning;
 /// Business rejection for sandboxed worktrees on platforms without an OS write sandbox.
 const SANDBOX_UNSUPPORTED: &str =
     "Sandboxed worktree isolation requires macOS or Linux; this host cannot confine Agent writes";
+/// Business rejection for the directory-only read-only level requested on a new worktree.
+const READ_ONLY_NEEDS_DIRECTORY: &str =
+    "Read-only isolation applies to an existing directory, not a new worktree";
 
 /// Create action independent of the transport schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +67,7 @@ pub struct CreateWorktree {
     /// Whether the caller supplied any first-Agent context.
     pub expects_initial_agent: bool,
     /// Optional OS-enforced Agent write confinement recorded with the Workspace.
-    pub sandbox: Option<domain::workspace::sandbox::WorkspaceSandbox>,
+    pub sandbox: Option<WorkspaceSandbox>,
 }
 
 /// Registered worktree creation result.
@@ -134,6 +138,16 @@ pub enum WorktreesError {
     /// An explicitly selected project is archived.
     #[error("Archived project: {0}")]
     ArchivedProject(String),
+    /// The source directory is outside the explicitly selected project and its repository.
+    #[error("Directory {cwd} is outside project {project_id} ({root_path}) and its Git repository")]
+    ProjectMismatch {
+        /// Explicitly selected project.
+        project_id: String,
+        /// Root directory of the selected project.
+        root_path: String,
+        /// Rejected source directory.
+        cwd: String,
+    },
     /// Creation failed after Git succeeded and rollback also failed.
     #[error("{cause}; rollback also failed: {rollback}")]
     Rollback {
@@ -179,9 +193,10 @@ impl WorktreesError {
                 | WorktreeError::Io(_) => WorktreeFailureKind::Other,
             },
             Self::Rollback { cause, .. } => cause.kind(),
-            Self::Registry | Self::UnknownProject(_) | Self::ArchivedProject(_) => {
-                WorktreeFailureKind::Other
-            }
+            Self::Registry
+            | Self::UnknownProject(_)
+            | Self::ArchivedProject(_)
+            | Self::ProjectMismatch { .. } => WorktreeFailureKind::Other,
         }
     }
 }
@@ -245,6 +260,9 @@ impl Worktrees {
 
     /// Create a Git worktree and then register its workspace, rolling back Git on later failure.
     ///
+    /// An explicitly selected project is validated before any Git work: it must be active and
+    /// `input.cwd` must belong to it, as [`Self::require_project_source`] defines.
+    ///
     /// # Errors
     /// Returns validation, Git, project selection, registry, or rollback errors.
     pub fn create(
@@ -252,6 +270,9 @@ impl Worktrees {
         input: &CreateWorktree,
         timestamp: &str,
     ) -> Result<CreatedWorkspace, WorktreesError> {
+        if input.sandbox == Some(WorkspaceSandbox::ReadOnly) {
+            return Err(WorktreeError::Invalid(READ_ONLY_NEEDS_DIRECTORY.to_owned()).into());
+        }
         if input.sandbox.is_some() && !cfg!(any(target_os = "macos", target_os = "linux")) {
             return Err(WorktreeError::Invalid(SANDBOX_UNSUPPORTED.to_owned()).into());
         }
@@ -263,6 +284,9 @@ impl Worktrees {
                 .is_some()
         {
             return Err(WorktreeError::Invalid("workspaceId already exists".to_owned()).into());
+        }
+        if let Some(project_id) = &input.project_id {
+            self.require_project_source(project_id, &input.cwd)?;
         }
         let change_request = input
             .checkout_source
@@ -467,6 +491,8 @@ impl Worktrees {
     /// Prefers the Workspace that created the worktree, then the oldest selected one. Returns
     /// none when the archive keeps the checkout: it is not Ait-owned or another active Workspace
     /// still references it. [`Self::finish_archive`] repeats the reference check before removal.
+    /// Also none when any Workspace on the checkout, archived ones included, still awaits setup
+    /// approval: the checkout's teardown is unreviewed code, whichever Workspace archives last.
     /// # Errors
     /// Returns registry failures.
     pub fn teardown_workspace(
@@ -479,10 +505,14 @@ impl Worktrees {
         if self.actively_referenced(&owned.path)? {
             return Ok(None);
         }
-        let mut selected = self
-            .workspaces
-            .list()
-            .map_err(map_registry)?
+        let records = self.workspaces.list().map_err(map_registry)?;
+        if records.iter().any(|workspace| {
+            workspace.untrusted_source.is_some()
+                && references(&*self.managed, workspace, &owned.path)
+        }) {
+            return Ok(None);
+        }
+        let mut selected = records
             .into_iter()
             .filter(|workspace| {
                 pending.workspace_ids.contains(&workspace.workspace_id)
@@ -578,6 +608,46 @@ impl Worktrees {
         Ok(CreatedWorkspace { workspace, project })
     }
 
+    /// Return the project `id` when it exists and is not archived.
+    ///
+    /// # Errors
+    /// Returns registry, unknown project, or archived project failures.
+    pub(crate) fn active_project(
+        &self,
+        id: &str,
+    ) -> Result<PersistedProjectRecord, WorktreesError> {
+        let project = self
+            .projects
+            .get(id)
+            .map_err(map_registry)?
+            .ok_or_else(|| WorktreesError::UnknownProject(id.to_owned()))?;
+        if project.is_archived() {
+            return Err(WorktreesError::ArchivedProject(id.to_owned()));
+        }
+        Ok(project)
+    }
+
+    /// Refuse a source directory `cwd` that does not belong to the active project `id`. It
+    /// belongs when it is in the Git repository of the project root, which covers linked
+    /// worktrees and excludes repositories nested in the root, or, for a project root outside
+    /// Git, when it lies inside that root.
+    fn require_project_source(&self, id: &str, cwd: &str) -> Result<(), WorktreesError> {
+        let project = self.active_project(id)?;
+        let belongs = same_path(&*self.managed, &project.root_path, cwd)
+            || match self.managed.repository_root(&project.root_path) {
+                Ok(root) => root == self.managed.repository_root(cwd)?,
+                Err(_) => self.managed.contains(&project.root_path, cwd),
+            };
+        if belongs {
+            return Ok(());
+        }
+        Err(WorktreesError::ProjectMismatch {
+            project_id: project.project_id,
+            root_path: project.root_path,
+            cwd: cwd.to_owned(),
+        })
+    }
+
     fn resolve_project(
         &self,
         created: &CreatedManagedWorktree,
@@ -585,15 +655,7 @@ impl Worktrees {
         timestamp: &str,
     ) -> Result<PersistedProjectRecord, WorktreesError> {
         if let Some(project_id) = project_id {
-            let project = self
-                .projects
-                .get(project_id)
-                .map_err(map_registry)?
-                .ok_or_else(|| WorktreesError::UnknownProject(project_id.to_owned()))?;
-            if project.is_archived() {
-                return Err(WorktreesError::ArchivedProject(project_id.to_owned()));
-            }
-            return self.ensure_git_project(project, timestamp);
+            return self.ensure_git_project(self.active_project(project_id)?, timestamp);
         }
 
         let source_project_id = self

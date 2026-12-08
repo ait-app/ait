@@ -4,6 +4,14 @@
 协议归属中当前生效的规则。每条规则均已对照现有代码；决策背景与修订历史见所引 ADR，
 修改传输代码前应先确认不违反本页规则。组件总览见[当前架构](README.md)。
 
+## 远程桌面
+
+远程桌面的双方都是登录同一账号的 macOS 或 Linux Ait Desktop。控制端通过主 Hub 账号连接发现其他在线 Desktop 的 access 节点，按节点标识选择被控端。Hub 核对账号和节点身份，将 WebRTC 信令交给双方已认证的 access 连接。无须发布主机、配对或启动 daemon。控制端为目标节点申请临时 ICE 配置。Hub 将中心为被控端单独签发的配置随提议送达。视频和键鼠事件通过 WebRTC 直连或经 TURN 中继传输。
+
+被控端 Electron 同时只接受一个待批准或正在共享的会话。默认每次查看或控制均须在本机批准。仅在当前无请求或会话时，用户可在被控端权限设置中开启本机的无人值守访问。开启后，同一账号下的其他桌面客户端可请求查看或控制主显示器或系统 portal 选定的屏幕。控制会话需要确认输入目标与捕获显示器一致。
+
+任一端停止、账号信令连接失效、被控端锁屏或休眠时结束共享并释放按键。关闭无人值守访问会立即结束以该方式发起的请求或会话。解锁或唤醒后需重新发起连接。见 [ADR-336](../decisions/clients/adr-336-remote-desktop.md)。
+
 ## 协议与握手
 
 - 连接 envelope、协议版本、错误码、ID 校验和公开预算归 `model::server`；方法名称与消息方向
@@ -214,6 +222,7 @@
   [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)、
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、[MCP 手册](../operations/mcp.md)）。
   第三类调用者是经 Hub peer 会话到达的同账号其他主机，只能调用带跨主机标记的 13 个工具，不经 HTTP 入口。
+- 浏览器工具按 Host 显式启用。daemon 从调用者 Agent 记录取得工作区，桌面窗口以来源 Host 和工作区限定标签。多窗口建标签需要明确选择；标签列举汇总已应答窗口并单列失败窗口，标签路由记录有上限，满时淘汰最久未确认的记录，详见 [ADR-335](../decisions/daemon/adr-335-agent-browser-tools.md)。
 - 可选 MCP Unix socket 只暴露 `/mcp/agents`，HTTP authority 固定为 `localhost`，鉴权与 TCP 的 MCP
   路由相同。父目录须为当前用户所有的 0700 非符号链接目录，socket 为 0600；只回收无监听者的旧
   socket，停止时只删除本次绑定的 device/inode

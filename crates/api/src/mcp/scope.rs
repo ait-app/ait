@@ -4,10 +4,11 @@
 //! its Bot created. Every target id is resolved through the existing capability RPCs and replaced
 //! by the canonical id, so later RPCs never re-resolve a prefix or title to another target.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bot::mcp::{Caller, CallerKind, Grant};
 use domain::ConversationId;
+use domain::agent_runtime::labels;
 use domain::bot::permissions::BotPermissions;
 use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
 use model::ErrorCode;
@@ -317,9 +318,9 @@ pub(super) fn filter(scope: &Scope, tool: &str, result: &mut Value) {
     }
 }
 
-/// Refuse labels starting with the reserved `prefix`: no MCP caller may write `ait.bot.` labels,
-/// host callers no `ait.parent.` label either, and scoped callers and sibling Hosts no `ait.`
-/// label at all.
+/// Refuse labels starting with the reserved `prefix`: no MCP caller may write `ait.bot.`,
+/// `ait.agent.` or `ait.schedule-` labels, host callers no `ait.parent.` label either, and scoped
+/// callers (see [`scoped_labels`]) and sibling Hosts no `ait.` label at all.
 /// # Errors
 /// Returns `Forbidden` when `arguments.labels` names a reserved label.
 pub(super) fn reserved_labels(arguments: &Value, prefix: &str) -> Result<(), ErrorCode> {
@@ -328,6 +329,26 @@ pub(super) fn reserved_labels(arguments: &Value, prefix: &str) -> Result<(), Err
         .and_then(Value::as_object)
         .is_some_and(|labels| labels.keys().any(|key| key.starts_with(prefix)));
     if reserved {
+        Err(ErrorCode::Forbidden)
+    } else {
+        Ok(())
+    }
+}
+
+/// Refuse every label a scoped caller may not write: any in the `ait.` namespace, judged by the
+/// name the runtime stores, so legacy spellings it rewrites into that namespace are refused too.
+/// # Errors
+/// Returns `Forbidden` when `arguments.labels` names such a label.
+fn scoped_labels(arguments: &Value) -> Result<(), ErrorCode> {
+    let mut stored: BTreeMap<String, String> = arguments
+        .get("labels")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(Map::keys)
+        .map(|key| (key.clone(), String::new()))
+        .collect();
+    labels::migrate(&mut stored);
+    if stored.keys().any(|key| key.starts_with(AIT_LABEL_PREFIX)) {
         Err(ErrorCode::Forbidden)
     } else {
         Ok(())
@@ -372,7 +393,7 @@ fn rewrite_create_agent(
     arguments["workspaceId"] = json!(workspace);
     cap_mode(&scope.grant.permissions, arguments)?;
     features(arguments)?;
-    reserved_labels(arguments, AIT_LABEL_PREFIX)?;
+    scoped_labels(arguments)?;
     let labels = object(arguments, "labels")?;
     labels.insert(BOT_SCOPE_LABEL.to_owned(), json!(root));
     if let Some(origin) = origin {
@@ -393,7 +414,7 @@ fn record_origin(origin: Option<ConversationId>, arguments: &mut Value) {
 /// # Errors
 /// Returns `Forbidden` for reserved labels, features or a mode outside the cap.
 fn cap_update_agent(scope: &Scope, agent: &Value, arguments: &Value) -> Result<(), ErrorCode> {
-    reserved_labels(arguments, AIT_LABEL_PREFIX)?;
+    scoped_labels(arguments)?;
     features(arguments)?;
     match arguments.pointer("/settings/modeId") {
         Some(mode) => cap_target(&scope.grant.permissions, agent, mode),

@@ -351,3 +351,67 @@ fn sidebar_summary_from_a_subdirectory_counts_untracked_files_below_it() {
         })
     );
 }
+
+fn full_summary(repo: &Path) -> GitSummary {
+    LocalCheckout::new(repo.join("managed"))
+        .sidebar_summary(repo.to_str().unwrap())
+        .unwrap()
+}
+
+#[test]
+fn sidebar_summary_reports_where_origin_holds_the_branch_without_an_upstream() {
+    let repo = repository();
+    assert!(
+        full_summary(repo.path()).tracking_head.is_none(),
+        "a branch origin never saw has no tracking head"
+    );
+    git(
+        repo.path(),
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    let pushed = full_summary(repo.path());
+    assert!(pushed.head.is_some());
+    assert_eq!(pushed.tracking_head, pushed.head);
+    assert!(
+        pushed.git.unwrap().ahead_of_origin.is_none(),
+        "no upstream is configured to count against"
+    );
+
+    fs::write(repo.path().join("tracked.txt"), "one\ntwo\nthree\n").unwrap();
+    git(repo.path(), &["commit", "-am", "next"]);
+    let ahead = full_summary(repo.path());
+    assert_ne!(ahead.head, pushed.head);
+    assert_eq!(
+        ahead.tracking_head, pushed.head,
+        "a commit leaves origin where it was"
+    );
+
+    git(repo.path(), &["checkout", "--detach"]);
+    assert!(full_summary(repo.path()).tracking_head.is_none());
+}
+
+#[test]
+fn sidebar_summary_of_an_oversized_status_keeps_the_tracking_head() {
+    let repo = repository();
+    git(
+        repo.path(),
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    // Untracked paths long and numerous enough for the status listing to exceed its budget.
+    let segment = "d".repeat(200);
+    let directory = repo.path().join(&segment).join(&segment).join(&segment);
+    fs::create_dir_all(&directory).unwrap();
+    let files = DIFF_OUTPUT_LIMIT / (3 * 200) + 1;
+    for index in 0..files {
+        fs::write(directory.join(format!("{index}")), "").unwrap();
+    }
+    let summary = full_summary(repo.path());
+    let git = summary.git.unwrap();
+    assert_eq!(git.is_dirty, Some(true));
+    assert!(
+        git.diff_stat.is_none(),
+        "the oversized read gives no line counts"
+    );
+    assert!(summary.head.is_some());
+    assert_eq!(summary.tracking_head, summary.head);
+}

@@ -1,7 +1,28 @@
+use std::collections::BTreeSet;
 use std::io::Read;
+
+use model::outbound::{Frame, Outbound, Queued};
+use tokio::sync::mpsc;
 
 use super::*;
 use crate::ports::timeline_export::{Format, Request, Scope};
+
+/// Receive Timeline events until the active turn's user message row is committed.
+async fn user_message_committed(events: &mut mpsc::Receiver<Queued>) {
+    loop {
+        let queued = events
+            .recv()
+            .await
+            .expect("the Timeline observer stays open");
+        let Frame::Text(text) = &queued.message else {
+            continue;
+        };
+        let event: Value = serde_json::from_str(text).unwrap();
+        if event["params"]["event"]["item"]["type"] == "user_message" {
+            return;
+        }
+    }
+}
 
 #[tokio::test]
 async fn saved_export_during_active_turn_never_inputs_restores_or_interrupts_native_session() {
@@ -9,6 +30,13 @@ async fn saved_export_during_active_turn_never_inputs_restores_or_interrupts_nat
     let (execution, registry) = worker(&fixture);
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
+    let (outbound, mut events) = Outbound::new();
+    let observer = execution.timeline().events().observe(
+        "export".to_owned(),
+        BTreeSet::from([id.to_owned()]),
+        outbound,
+    );
+    observer.activate().unwrap();
     execution
         .execute(
             "agent.message.send.request",
@@ -16,6 +44,12 @@ async fn saved_export_during_active_turn_never_inputs_restores_or_interrupts_nat
         )
         .await
         .unwrap();
+    // The request is accepted before the native turn reports its user message, which the
+    // runtime then commits to the Timeline. Take the snapshots only after that row exists, so
+    // a later difference can only come from the export.
+    tokio::time::timeout(Duration::from_secs(5), user_message_committed(&mut events))
+        .await
+        .expect("the active turn's user message reaches the Timeline");
     let before = registry.get(id).unwrap().unwrap();
     let requests = fixture.requests();
     let rows = execution

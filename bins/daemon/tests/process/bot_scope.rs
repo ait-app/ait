@@ -12,7 +12,7 @@ use super::native::{NativeFixture, launches};
 use super::transport::{Socket, connect, request};
 use super::{Process, ready, start_with_path, terminate};
 
-const PARENT_LABEL: &str = "paseo.parent-agent-id";
+const PARENT_LABEL: &str = "ait.agent.parent-id";
 
 /// Calls written by one `ait-bot-probe` turn, after its `self` line.
 const BOT_PROBE_CALLS: usize = 4;
@@ -294,7 +294,7 @@ async fn bot_manages_agents_within_permissions_and_child_inherits_scope() {
     let bot_id = bot["agentId"].as_str().unwrap();
     let bot_authorization = bot["authorization"].as_str().unwrap();
 
-    // The Bot's own hidden session: read-only sandbox and a Bot credential.
+    // The Bot's own hidden Agent: read-only sandbox and a Bot credential.
     let bot_launches = launches(&deployment.fixture.cwd, bot_id);
     let start = bot_launches
         .iter()
@@ -513,7 +513,8 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect_files(&path, files);
-        } else {
+        } else if path.is_file() {
+            // Sockets, such as the terminal host's, store nothing and cannot be read.
             files.push(path);
         }
     }

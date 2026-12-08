@@ -10,11 +10,30 @@ daemon 在现有监听地址提供 Streamable HTTP MCP：`http://127.0.0.1:7316/
 服务端边界见 [ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)，自动注入见
 [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)，同账号其他主机的调用见[跨主机调用](#跨主机调用)。
 
+## 操作主机桌面
+
+在自己的工作区新建会话，选择 Codex 或 Claude Code，在输入框的「智能体功能」里勾选「桌面操作」，确认输入框上方显示的主机名，然后发送任务。例如，「请用 Cua 在计算器中算出 27 × 14，读回窗口里的结果」。手机或 Web 客户端发起的任务也在运行 Agent 的主机上执行。
+
+macOS 或 Linux 主机需要已登录的图形桌面，并且 Provider 进程能从 PATH 找到 `cua-driver`。可在同一桌面用户环境运行 `cua-driver --version` 和 `cua-driver doctor` 排查驱动与显示会话。macOS 需按系统提示授予辅助功能和屏幕录制权限。Linux 使用 X11 或 XWayland 时需要可用的 DISPLAY；使用原生 Wayland 时需要在主机进程环境中设置 `CUA_DRIVER_RS_ENABLE_WAYLAND=1`，可执行的操作取决于合成器与桌面授权。
+
+开关默认关闭。开启后，Ait 在此 Agent 的 MCP 配置中加入 `cua-driver mcp`，由 Provider 通过标准输入输出连接。恢复同一个 Agent 时继续使用该配置，新草稿单独选择。共享给访客的主机不提供此入口。
+
+## 工作区浏览器
+
+在桌面端连接目标 Host，在「设置 → Host → 智能体」打开工具注入和「浏览器工具」，然后新建 Agent 或让客户端重新发现工具。标签使用该工作区浏览器的登录状态。
+
+例如让 Agent 打开本地开发服务器，填写表单、点击保存并返回截图。Agent 用 `browser_new_tab` 取得标签 ID，用 `browser_snapshot` 读取元素引用，再调用 `browser_fill`、`browser_click`、`browser_wait` 和 `browser_screenshot`。页面变化后可重新读取引用。多个桌面窗口在线时，先用 `browser_list_hosts` 选择目标窗口。文件上传支持桌面本机工作区内的文件。
+
+普通 Agent 自动携带调用者身份。Host 关闭浏览器工具后，后续调用立即失效。遇到 `browser_no_host` 时请确认桌面端和 daemon 均已升级，且桌面端仍连接到该 Host；如果错误提示标签所在窗口已断开，桌面端重连后调用 `browser_list_tabs` 即可重新取得该标签。
+
+`browser_list_tabs` 汇总所有已应答窗口的标签，未应答或出错的窗口列在 `unavailableHosts` 中，只有全部窗口失败时才返回错误。`browser_new_tab` 超时后标签可能仍已打开，错误不可直接重试，应先调用 `browser_list_tabs` 确认。
+
 ## Provider 自动注入
 
 daemon 为 Codex、Claude、DSH（ACP 与原生 Host）、MiniMax Code、OpenCode、Pi、OMP 和 Antigravity 自动添加名为 `ait` 的 HTTP MCP 配置，使用本机实际
 监听端口和 MCP 专用 Bearer 令牌。客户端完成协议握手、发现工具并把工具提供给模型；
-调用自动携带 `X-Ait-Agent-Id`，模型无需填写调用者身份或令牌。专用令牌只被 MCP 路由接受，
+调用自动携带 `X-Ait-Agent-Id`，模型无需填写调用者身份或令牌。归属 Workspace 的 Agent 还能从进程环境
+`AIT_WORKSPACE_ID` 读到自己的 Workspace id，用于 `workspace_archive` 等需要显式 `workspaceId` 的工具。专用令牌只被 MCP 路由接受，
 不能用于 daemon 信息或 WebSocket 接口；外部客户端仍可使用原有 daemon 凭证。
 
 配置只进入原生会话的运行时设置，不写入 Ait 的 Agent 配置、持久化 handle 或对外快照。
@@ -140,7 +159,7 @@ AGY 当前只报告共享额度组，没有精确模型关联及绝对 token 总
 
 ## Bot 与子树凭据
 
-Workspace Bot 的隐藏会话，以及 Bot 通过 `agent_create` 启动的 Agent（带保留标签 `ait.bot.scope`），不使用共享令牌，而使用 daemon 签发的作用域凭据，
+Workspace Bot 的隐藏 Agent，以及 Bot 通过 `agent_create` 启动的 Agent（带保留标签 `ait.bot.scope`），不使用共享令牌，而使用 daemon 签发的作用域凭据，
 会替换用户配置的 `ait` 项。Bot 会话不受 `injectIntoAgents` 控制，子树会话仍受其控制；无法交付凭据时移除 `ait` 项，不回退到共享令牌。
 凭据为 64 个十六进制字符，只在 daemon 内存中以 SHA-256 摘要保存，每次启动重新生成；同一 Agent 重新打开会话、Bot 暂停／移除／被取代、
 会话关闭或归档时作废。Claude、Pi 和 DSH 原生 Host 经属主专用（0600）临时文件取得凭据，原生进程结束时删除；允许运行命令的 Agent 仍可能读到它，见 [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 的已接受风险。
@@ -152,6 +171,9 @@ Workspace Bot 的隐藏会话，以及 Bot 通过 `agent_create` 启动的 Agent
 - `agent_create`、`agent_mode_set`、`agent_update`、`schedule_create`、`schedule_update` 的 Provider 与模式须在 Bot 的模式上限内；
   `schedule_update` 只能编辑带 `botScope` 的定时任务。
 - 任何调用者都不能写入 `ait.bot.` 前缀的标签，作用域调用者不能写入任何 `ait.` 前缀的标签。作用域调用者不能使用 `workspace_create`。
+- `ait.agent.` 与 `ait.schedule-` 前缀对所有 MCP 调用者保留，由 daemon 写入：`agent_create`、`agent_update` 写这两个前缀时，主机凭据调用者得到 `-32602`，作用域调用者与对端得到 `Forbidden`。
+  客户端 RPC 与主机凭据调用者输入中的旧 `paseo.` 写法（如 `paseo.parent-agent-id`）仍被接受并改写为新名；作用域调用者按改写后的名字判定，同样拒绝；对端照旧不能写任何 `paseo.` 前缀。
+  发给客户端的快照同时带 `ait.agent.parent-id` 与由它派生的旧键 `paseo.parent-agent-id`（不落盘，移除不早于 2027-03-01），MCP 的视图只带新键。
 - 没有非退役 Bot 时子树凭据降为只读观察。
 - 工单（[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)）：Bot 会话的每次 `agent_create` 打开一个工单，或以可选参数 `ticketId`
   （只在 Bot 会话看到的输入 schema 中，其他调用者传入时 `-32602`）加入已有工单；Agent 带 daemon 写入的标签 `ait.bot.ticket`，结果带 `ticketId`，
@@ -303,7 +325,7 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
 ### 远程父 Agent
 
 经 `agent_create` 在目标主机上创建的 Agent，带两个由目标主机 daemon 写入的标签：`ait.parent.server-id`（调用方主机的 `serverId`）与 `ait.parent.agent-id`（调用方 Agent）。
-它们不是 `paseo.parent-agent-id`：在目标主机上该 Agent 是顶层 Agent，提醒、未读、原生推送与自动归档都按顶层处理，不触发归档级联。
+它们不是 `ait.agent.parent-id`：在目标主机上该 Agent 是顶层 Agent，提醒、未读、原生推送与自动归档都按顶层处理，不触发归档级联。
 前缀 `ait.parent.` 对所有 MCP 调用者保留：主机凭据、Bot 作用域、对端与访客会话都不能写。
 客户端同时连着两台主机时，按 `(serverId, agentId)` 把它显示为调用方 Agent 的子 Agent；没有连着目标主机时不显示。
 
@@ -370,16 +392,52 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 没有调用者 Agent 或它不在 Workspace 中时默认为 `host`，显式的 `workspace` 或 `project` 返回 `InvalidMessage`；
 跨主机调用在目标主机上没有调用者 Agent，因此按 `host` 列出。作用域凭据仍只列其可达的 Workspace 与 Agent。
 
-创建和 prompt 在输入接纳后返回。用 `agent_get` / `agent_activity_read` 检查进展，
-或用 `agent_wait` 等待，默认 30 秒、最多 45 秒。超时返回 `status: "timeout"`，
+创建和 prompt 在输入接纳后返回。结果带 `notifies: true` 时，调用者会收到通知，见下节；
+否则用 `agent_get` / `agent_activity_read` 检查进展，或用 `agent_wait` 等待，默认 30 秒、最多 45 秒。超时返回 `status: "timeout"`，
 不会取消执行；通过 `agent_cancel` 显式取消。重试创建复用原 `idempotencyKey`，prompt 重试复用 `messageId`。
+
+### 等待与通知
+
+带 `X-Ait-Agent-Id`（或子树凭据）的本机 Agent 调用 `agent_create`（带 `initialPrompt`）、`agent_prompt`，或在目标正执行一轮时调用 `agent_wait`，
+即登记为目标的等待者，结果带 `notifies: true`。目标这一轮结束、失败、被停止、被归档或等待审批时，调用者在空闲时收到一条
+`<ait-input kind="agent_notice">` 输入并开始新的一轮；正在执行的一轮不会被打断，通知等它结束。已登记时 `agent_wait` 立即返回
+`status: "waiting"`，不要再对同一个 Agent 调用它或轮询。通知写明目标的标题、完整 id、状态与时间，引用最后一条回复的前 2000 个字符或错误；
+客户端把它显示为“Agent 通知”。
+
+- 不登记、照旧阻塞等待的调用者：没有调用者 Agent 的外部客户端、Bot 会话、跨主机调用、本轮结束时会被归档的 Agent
+  （未结束的定时任务运行创建的、或设置了自动归档的），目标已有 16 个等待者，目标是原生子 Agent 或定时任务运行的 Agent。
+- 登记只覆盖调用者发起或等待的那一轮；之后用户在目标里直接发起的一轮不通知它。要继续关注，再用 `agent_prompt` 或 `agent_wait`。
+- 调用者自己用 `agent_get`、`agent_activity_read` 或 `agent_wait` 读到目标已经停下时，不再收到那条通知。
+- 通知在等待者的收件箱合并：最后一条到达后静默 3 秒或最早一条已等 30 秒时送达，每个等待者每小时至多 12 轮由通知发起；
+  通知发起的一轮以错误结束（额度、登录失效等）时暂停送达，直到它有一轮普通轮次结束。收件箱只在内存中，重启后按带等待者的 Agent 重建，
+  终态通知不会因重启丢失，可能重复一次。
+- 由通知唤醒的顶层 Agent 结束这一轮时照常提醒用户，见[移动端通知](mobile-notifications.md#后台-agent-的完成通知)。
+- 关闭：在 daemon 数据目录的 `config.json` 顶层写入 `"agentWaitNotifications": false` 并重启 daemon。配置修改 RPC 与客户端设置不含此键。
+  关闭后不再登记，已有的登记标签保留但不再通知。
+- `ait.agent.waiters` 出现在 MCP 视图的标签中，只读；MCP 调用者不能写入它。
+
+规则与取舍见 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
 
 Agent 调用可发送 `X-Ait-Agent-Id: <agent-id>`，继承调用者 cwd 和 Workspace 并记录父子关系。
 传入另一个 `workspaceId` 可以将子 Agent 放在另一个 Workspace。需要隔离时先
 `workspace_create`，选择 `isolation: "worktree"`，再使用返回的 Workspace ID。
+不传 `path` 时，worktree 在给出 `projectId` 时从该 Project 的根目录切出，否则从调用者 cwd 所在仓库切出；
+`isolation: "local"` 沿用调用者 cwd。给出 `projectId` 时，实际使用的目录（`path`，或 `local` 沿用的调用者 cwd）
+必须与该 Project 根目录同属一个 Git 仓库；Project 不在 Git 中时必须在其根目录之内。否则返回 `project_mismatch`，
+不创建任何内容。规则见 [Workspace 规格](../architecture/workspace.md#登记与生命周期)。
 `mode` 支持 `branch-off`、`checkout-branch` 和 `checkout-pr`。`isolation: "sandboxed-worktree"`
 接受同样的参数，并在 macOS/Linux 上限制该 Workspace 中受支持 Agent 进程的写入范围，
 详见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)；Linux 要求安装 bubblewrap 并允许非特权 user namespace，详见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)；macOS/Linux 以外的平台会拒绝创建。
+
+`isolation: "readonly"` 与 `local` 一样使用已有目录、不接受 worktree 参数，并在同样的平台要求下让该
+Workspace 中受支持 Agent 进程无法修改项目，以及 Provider 状态目录和临时目录之外的用户文件；Provider
+自身的状态目录（如 `~/.claude`、`~/.codex`）和系统临时目录仍可写，其中的文件不受保护。这类 Workspace 中的 Agent 调用 MCP 时只能使用只读工具、`notepad_write`、Bot 的记忆与任务单
+工具，以及作用于本 Workspace 内 Agent 的 `agent_create`、`agent_prompt`、`agent_cancel`、
+`agent_archive`、`agent_update`、`agent_mode_set`、`permission_respond`；终端、脚本、
+`workspace_create`、Schedule 等工具返回拒绝说明，也不能调用其他主机；`provider_get`、
+`provider_model_list`、`provider_usage_get` 不能带 `cwd`，只在调用者自己的目录运行。浏览器工具不受影响。
+这些限制按 `X-Ait-Agent-Id` 判断，是尽力而为，不是权限边界。
+详见 [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)。
 
 脚本位于 Workspace 的 `ait.json`，按 `scriptName` 启停。每次启动记录一次运行并返回 `script.runId`；
 声明了 `acceptsArgs` 的脚本可以传入字符串数组 `args`，每项作为一个位置参数传给脚本，不经 shell 解析。

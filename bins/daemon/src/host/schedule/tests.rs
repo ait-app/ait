@@ -6,7 +6,7 @@ use bot::ports::{Credentials, Executor};
 use bot::service::{Bots, Dependencies};
 use chrono::{DateTime, Utc};
 use domain::ConversationId;
-use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL, SessionOwner};
+use domain::bot::{AgentOwner, BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
 use domain::schedule::Schedule;
 use filesystem::forge::local::forge::LocalForge;
 use filesystem::git::local::provisioning::LocalDirectorySource;
@@ -21,9 +21,14 @@ use provider::service::bot_execution::Action;
 use schedule::service::Schedules;
 use secrecy::SecretString;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
-use super::{AgentRpc, AgentRunner, REVOKED, available_agent, recover_interrupted, settle};
-use crate::host::notifications::{Notifier, SCHEDULE_RUN_ENDED_LABEL};
+use super::{
+    AgentRpc, AgentRunner, Pending, REVOKED, available_agent, finish_turn, recover_interrupted,
+    settle,
+};
+use crate::host::notifications::Notifier;
+use domain::agent_runtime::labels::SCHEDULE_RUN_ENDED;
 
 const AGENT: &str = "11111111-1111-4111-8111-111111111111";
 
@@ -35,6 +40,8 @@ struct Recorded {
     workspace: String,
     /// Whether every prompt stops at a permission request instead of finishing.
     asks_permission: AtomicBool,
+    /// Completion waits that still report a question of the turn unanswered.
+    question_waits: AtomicUsize,
     /// Whether a turn was cancelled; its end is then reported after `turn_end_delay` waits.
     cancelled: AtomicBool,
     /// Completion waits after a cancellation that still report the cancelled turn running, as
@@ -70,6 +77,17 @@ impl AgentRpc for Recorded {
             {
                 json!({"status":"running","final":{"status":"running"}})
             }
+            "agent.finish.wait.request"
+                if self
+                    .question_waits
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                        left.checked_sub(1)
+                    })
+                    .is_ok() =>
+            {
+                json!({"status":"permission","final":{"pendingPermissions":[
+                    {"id":"q","kind":"question"}]}})
+            }
             "agent.finish.wait.request" if self.asks_permission.load(Ordering::Relaxed) => {
                 json!({"status":"permission","final":{"pendingPermissions":[{"id":"p"}]}})
             }
@@ -98,7 +116,7 @@ struct Idle;
 
 #[async_trait::async_trait]
 impl Executor for Idle {
-    async fn execute(&self, _: SessionOwner, _: Action) -> Result<Value, model::ErrorCode> {
+    async fn execute(&self, _: AgentOwner, _: Action) -> Result<Value, model::ErrorCode> {
         Ok(json!({"status":"idle","lastMessage":null}))
     }
 }
@@ -303,7 +321,7 @@ async fn bot_schedule_agents_receive_derived_scope_and_mode_cap() {
         fixture.workspace.as_str(),
         "{labels}"
     );
-    assert_eq!(labels["paseo.schedule-id"], scoped.as_str());
+    assert_eq!(labels["ait.schedule-id"], scoped.as_str());
     assert_eq!(created[0]["config"]["modeId"], "read-only");
 
     // A Bot task whose stored mode was cleared runs in the configured mode.
@@ -321,7 +339,7 @@ async fn bot_schedule_agents_receive_derived_scope_and_mode_cap() {
     let created = fixture.agents.calls("agent.create.request");
     let labels = &created[2]["labels"];
     assert!(labels.get(BOT_SCOPE_LABEL).is_none(), "{labels}");
-    assert_eq!(labels["paseo.schedule-id"], user.as_str());
+    assert_eq!(labels["ait.schedule-id"], user.as_str());
     assert!(created[2]["config"].get("modeId").is_none());
     fixture.stop().await;
 }
@@ -473,7 +491,7 @@ async fn a_kept_schedule_agent_is_marked_with_the_time_its_run_ended() {
     let updates = fixture.agents.calls("agent.update.request");
     assert_eq!(updates.len(), 1, "{updates:?}");
     assert_eq!(updates[0]["agentId"], AGENT);
-    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED_LABEL]
+    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED]
         .as_str()
         .unwrap()
         .parse()
@@ -544,7 +562,7 @@ fn recovery_marks_the_kept_agent_of_an_interrupted_run_as_ended() {
     let updates = agents.calls("agent.update.request");
     assert_eq!(updates.len(), 1, "{updates:?}");
     assert_eq!(updates[0]["agentId"], AGENT);
-    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED_LABEL]
+    let ended: DateTime<Utc> = updates[0]["labels"][SCHEDULE_RUN_ENDED]
         .as_str()
         .unwrap()
         .parse()
@@ -608,4 +626,84 @@ async fn waiting_for_a_cancelled_turn_gives_up_at_its_limit() {
     assert!(!agents.calls("agent.finish.wait.request").is_empty());
     agents.turn_end_delay.store(0, Ordering::Relaxed);
     assert!(settle(&agents, AGENT, std::time::Duration::from_millis(100)).await);
+}
+
+#[test]
+fn only_questions_leave_a_scheduled_turn_waiting() {
+    let question = json!({"id":"q","kind":"question"});
+    let approval = json!({"id":"p","kind":"tool"});
+
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[]})),
+        Pending::None
+    );
+    assert_eq!(Pending::of(&Value::Null), Pending::None);
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[question, question]})),
+        Pending::Question
+    );
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[approval]})),
+        Pending::Approval
+    );
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[{"id":"p"}]})),
+        Pending::Approval
+    );
+    // An approval beside a question still has nobody to grant it.
+    assert_eq!(
+        Pending::of(&json!({"pendingPermissions":[question],
+            "pendingPermissionRequests":[approval]})),
+        Pending::Approval
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scheduled_turn_waits_for_the_answer_to_its_question() {
+    let agents = Recorded {
+        question_waits: AtomicUsize::new(2),
+        ..Recorded::default()
+    };
+
+    let output = finish_turn(&agents, AGENT, &CancellationToken::new()).await;
+
+    assert_eq!(output, Ok(Some("done".to_owned())));
+    assert_eq!(agents.calls("agent.finish.wait.request").len(), 3);
+    assert!(agents.calls("agent.cancel.request").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scheduled_turn_asking_a_question_is_cancelled_with_its_run() {
+    let agents = Recorded {
+        question_waits: AtomicUsize::new(usize::MAX),
+        ..Recorded::default()
+    };
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await; // virtual time
+        stop.cancel();
+    });
+
+    let output = finish_turn(&agents, AGENT, &cancel).await;
+
+    assert_eq!(output, Err("Scheduled run canceled"));
+    assert!(agents.calls("agent.finish.wait.request").len() > 1);
+    assert_eq!(
+        agents.calls("agent.cancel.request"),
+        [json!({"agentId":AGENT})]
+    );
+}
+
+#[tokio::test]
+async fn a_scheduled_turn_waiting_for_an_approval_is_cancelled() {
+    let agents = Recorded {
+        asks_permission: AtomicBool::new(true),
+        ..Recorded::default()
+    };
+
+    let output = finish_turn(&agents, AGENT, &CancellationToken::new()).await;
+
+    assert_eq!(output, Err("Scheduled agent is waiting for permission"));
+    assert_eq!(agents.calls("agent.cancel.request").len(), 1);
 }

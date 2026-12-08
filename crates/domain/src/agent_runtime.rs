@@ -1,13 +1,14 @@
 //! Persisted Paseo Agent runtime records.
 //!
-//! The shape follows `StoredAgentRecord` from the pinned Paseo server. It is separate from the
-//! independent server's versioned Agent preset catalog in [`crate::agent`].
+//! The shape follows `StoredAgentRecord` from the pinned Paseo server.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Agent label keys and the rewrite of their legacy spellings.
+pub mod labels;
 /// Provider-owned execution observed through a registered root Agent.
 pub mod observation;
 /// Blocking storage contract for the persisted runtime record.
@@ -42,7 +43,7 @@ pub enum AgentAttentionReason {
     Permission,
 }
 
-/// Serializable subset of one provider session configuration.
+/// Serializable subset of one Agent's provider configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredAgentConfig {
@@ -160,7 +161,7 @@ pub struct PersistedAgentRuntimeRecord {
     pub id: String,
     /// Provider identifier.
     pub provider: String,
-    /// Session working directory.
+    /// Agent working directory.
     pub cwd: String,
     /// Owning workspace, when the Agent has placement.
     #[serde(default)]
@@ -233,7 +234,7 @@ pub struct PersistedAgentRuntimeRecord {
     /// Optional daemon execution ownership metadata.
     #[serde(default)]
     pub owner: Option<Value>,
-    /// Read-only native child binding; absent for sessions managed by Ait.
+    /// Read-only native child binding; absent for Agents managed by Ait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observation: Option<observation::ObservedAgent>,
 }

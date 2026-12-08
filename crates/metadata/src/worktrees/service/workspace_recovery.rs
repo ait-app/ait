@@ -190,7 +190,10 @@ impl WorkspaceRecovery {
                 (workspace, project, WorkspaceRecoveryAction::Restore)
             }
         };
-        let project = if project.is_archived() {
+        let project_was_archived = project.is_archived();
+        let original_project_archived_at = project.archived_at.clone();
+        let original_project_updated_at = project.updated_at.clone();
+        let project = if project_was_archived {
             self.projects
                 .update(&project.project_id, &|current| {
                     let mut next = current.clone();
@@ -203,16 +206,27 @@ impl WorkspaceRecovery {
         } else {
             project
         };
-        let workspace = self
-            .workspaces
-            .update(&workspace.workspace_id, &|current| {
-                let mut next = current.clone();
-                next.archived_at = None;
-                updated_at.clone_into(&mut next.updated_at);
-                next
-            })
-            .map_err(map_workspace_error)?
-            .ok_or(WorkspaceRecoveryError::WorkspaceRegistry)?;
+        let Ok(Some(workspace)) = self.workspaces.update(&workspace.workspace_id, &|current| {
+            let mut next = current.clone();
+            next.archived_at = None;
+            updated_at.clone_into(&mut next.updated_at);
+            next
+        }) else {
+            if project_was_archived {
+                let rollback = self.projects.update(&project.project_id, &|current| {
+                    let mut restored = current.clone();
+                    restored
+                        .archived_at
+                        .clone_from(&original_project_archived_at);
+                    restored.updated_at.clone_from(&original_project_updated_at);
+                    restored
+                });
+                if !matches!(rollback, Ok(Some(_))) {
+                    return Err(WorkspaceRecoveryError::ProjectRegistry);
+                }
+            }
+            return Err(WorkspaceRecoveryError::WorkspaceRegistry);
+        };
         Ok(RecoveredWorkspace {
             workspace,
             project,

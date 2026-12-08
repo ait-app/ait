@@ -175,6 +175,19 @@ pub fn native(error: &Value, source: &'static str) -> Diagnostic {
     } else {
         category
     };
+    // A retrying Codex stream error names its cause only in `additionalDetails`, behind a
+    // fixed progress message. The text is classified here and never retained or displayed.
+    let category = if matches!(
+        category,
+        Category::Unknown | Category::Network | Category::IncompleteResponse
+    ) {
+        match error["additionalDetails"].as_str().map(classify) {
+            Some(Category::Unknown) | None => category,
+            Some(detailed) => detailed,
+        }
+    } else {
+        category
+    };
     let category = if matches!(
         category,
         Category::Unknown | Category::Network | Category::IncompleteResponse

@@ -11,7 +11,7 @@ use serde_json::json;
 use super::transport::{connect, receive, request};
 use super::{ready, start, terminate};
 
-const PARENT_LABEL: &str = "paseo.parent-agent-id";
+const PARENT_LABEL: &str = "ait.agent.parent-id";
 
 #[tokio::test]
 async fn binary_serves_workspace_attention_and_recovery_methods() {

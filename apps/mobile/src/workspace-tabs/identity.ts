@@ -62,6 +62,10 @@ function normalizeSimpleWorkspaceTabTarget(value: WorkspaceTabTarget): Workspace
       // Legacy persisted targets carried botId and list/create views; only settings survives.
       return value.view === "settings" ? { kind: "bot", view: "settings" } : { kind: "bot" };
     }
+    case "workspace_manager":
+      return value.view === "settings"
+        ? { kind: "workspace_manager", view: "settings" }
+        : { kind: "workspace_manager" };
     case "schedule": {
       const scheduleId = trimNonEmpty(value.scheduleId);
       const filter =
@@ -167,6 +171,9 @@ function secondaryWorkspaceTabTargetsEqual(
   if (left.kind === "bot" && right.kind === "bot") {
     return left.view === right.view;
   }
+  if (left.kind === "workspace_manager" && right.kind === "workspace_manager") {
+    return left.view === right.view;
+  }
   if (left.kind === "schedule" && right.kind === "schedule") {
     const view = (target: Extract<WorkspaceTabTarget, { kind: "schedule" }>) =>
       target.scheduleId ? (target.view ?? "detail") : target.view === "create" ? "create" : "list";
@@ -220,7 +227,12 @@ function recordsShallowEqual(
 
 /** Bot, Cron, and notebook tabs exist at most once per workspace, and their tab id is their kind. */
 export function isWorkspaceSingletonTabTarget(target: { kind: string }): boolean {
-  return target.kind === "bot" || target.kind === "schedule" || target.kind === "notebook";
+  return (
+    target.kind === "bot" ||
+    target.kind === "workspace_manager" ||
+    target.kind === "schedule" ||
+    target.kind === "notebook"
+  );
 }
 
 export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): string {
@@ -250,6 +262,9 @@ export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): st
   }
   if (target.kind === "bot") {
     return "bot";
+  }
+  if (target.kind === "workspace_manager") {
+    return "workspace_manager";
   }
   if (target.kind === "schedule") {
     return "schedule";

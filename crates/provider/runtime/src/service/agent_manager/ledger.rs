@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use domain::agent_runtime::{
-    PersistedAgentRuntimeRecord, StoredAgentConfig, StoredAgentRuntimeInfo,
+    PersistedAgentRuntimeRecord, StoredAgentConfig, StoredAgentRuntimeInfo, labels,
 };
 
 use super::usage::Activity;
@@ -16,9 +16,6 @@ use crate::ports::usage_ledger::{
 use crate::support::time::now_unix_ms;
 use provider_core::ports::agent_session::AgentTurnEvent;
 use provider_core::ports::usage_ledger::RequestUsage;
-
-/// Label that a schedule puts on every Agent it creates.
-const SCHEDULE_LABEL: &str = "paseo.schedule-id";
 
 impl super::AgentManager {
     /// Summarize this host's ledger for `query`.
@@ -166,7 +163,8 @@ pub(super) fn finish_turn(agent: &mut super::LiveAgent) {
             | AgentTurnEvent::PermissionResolved(_)
             | AgentTurnEvent::Progress { .. }
             | AgentTurnEvent::Timeline(_)
-            | AgentTurnEvent::History(_),
+            | AgentTurnEvent::History(_)
+            | AgentTurnEvent::Retracted(_),
         )
         | None => {
             tracing::warn!(agent_id = %agent.record.id,
@@ -208,13 +206,13 @@ fn call_begin(
 /// Source of host input to the Agent of `record`.
 ///
 /// # Returns
-/// `Bot` for a Bot's internal session, `Schedule` for an Agent a schedule created, else `User`.
+/// `Bot` for a Bot's internal Agent, `Schedule` for an Agent a schedule created, else `User`.
 /// A heartbeat prompts an existing Agent and leaves no mark on its record, so its input takes
 /// that Agent's source.
 pub(super) fn source(record: &PersistedAgentRuntimeRecord) -> CallSource {
     if record.internal && record.owner.is_some() {
         CallSource::Bot
-    } else if record.labels.contains_key(SCHEDULE_LABEL) {
+    } else if record.labels.contains_key(labels::SCHEDULE_ID) {
         CallSource::Schedule
     } else {
         CallSource::User

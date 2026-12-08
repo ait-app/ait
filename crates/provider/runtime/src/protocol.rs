@@ -1,6 +1,5 @@
 //! Agent protocol owned by the independent server.
 
-pub(crate) mod agent;
 pub(crate) mod agent_execution;
 pub(crate) mod agent_lifecycle;
 

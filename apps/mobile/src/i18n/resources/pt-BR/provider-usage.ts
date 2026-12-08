@@ -48,6 +48,7 @@ export const providerUsage = {
   remaining: "{{amount}} restantes",
   resettingNow: "redefinindo agora",
   resets: "redefine em {{time}}",
+  resetsAtClock: "redefine em {{time}} · às {{clock}}",
   runsOutNow: "esgota agora",
   runsOut: "esgota em {{time}}",
   justNow: "agora mesmo",

@@ -11,16 +11,10 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 
 use provider_core::ports::agent_session::AgentSessionError;
-use provider_native::acp_permissions::Pending;
-
-/// Choices of a normalized form property: its items for a multiple choice, else itself.
-fn choices(property: &Value) -> &Value {
-    if property["type"] == "array" {
-        &property["items"]
-    } else {
-        property
-    }
-}
+use provider_native::{
+    acp_permissions::Pending,
+    acp_questions::{self, choices},
+};
 
 /// Whether every property has a shape `ask_user` emits: one choice, several choices, or text.
 ///
@@ -173,63 +167,6 @@ pub(super) fn project(pending: &mut Pending, message: &Value, asked: Option<&Val
     }
 }
 
-/// Native value of the choice the host shows as `label`, if the step lists it.
-fn native(listed: &Value, label: &str) -> Option<Value> {
-    let position = listed["enumNames"]
-        .as_array()
-        .or_else(|| listed["enum"].as_array())?
-        .iter()
-        .position(|name| name == label)?;
-    listed["enum"].get(position).cloned()
-}
-
-/// Add the native content of one answered question to `content`.
-fn fill(
-    content: &mut Map<String, Value>,
-    question: &Value,
-    property: &Value,
-    answer: &Value,
-) -> Result<(), AgentSessionError> {
-    let key = question["id"].as_str().ok_or(AgentSessionError::Failed)?;
-    let listed = choices(property);
-    let texts = match answer {
-        Value::String(text) => vec![text.as_str()],
-        Value::Array(items) if property["type"] == "array" => items
-            .iter()
-            .map(|item| item.as_str().ok_or(AgentSessionError::Rejected))
-            .collect::<Result<_, _>>()?,
-        _ => return Err(AgentSessionError::Rejected),
-    };
-    let mut selected = Vec::new();
-    let mut written = Vec::new();
-    for text in texts.into_iter().filter(|text| !text.trim().is_empty()) {
-        match native(listed, text) {
-            Some(value) => selected.push(value),
-            None => written.push(text),
-        }
-    }
-    if listed.get("enum").is_none() {
-        if let Some(text) = written.first() {
-            content.insert(key.to_owned(), json!(text));
-        }
-        return Ok(());
-    }
-    if property["type"] == "array" {
-        if !selected.is_empty() {
-            content.insert(key.to_owned(), json!(selected));
-        }
-    } else if let Some(value) = selected.into_iter().next() {
-        content.insert(key.to_owned(), value);
-    }
-    if !written.is_empty() {
-        let other = question["otherKey"]
-            .as_str()
-            .ok_or(AgentSessionError::Rejected)?;
-        content.insert(other.to_owned(), json!(written.join(", ")));
-    }
-    Ok(())
-}
-
 /// Convert a host answer to a projected questionnaire into native form content.
 ///
 /// # Arguments
@@ -251,42 +188,16 @@ pub(super) fn answer(
     pending: &Pending,
     response: &Value,
 ) -> Result<Option<Value>, AgentSessionError> {
-    let (Some(schema), Some(answers)) = (
-        &pending.schema,
-        response["updatedInput"]["answers"].as_object(),
-    ) else {
-        return Ok(None);
-    };
-    if response["behavior"] != "allow"
-        || response["updatedInput"].get("content").is_some()
-        || !schema["properties"].as_object().is_some_and(questionnaire)
-    {
-        return Ok(None);
+    let projected = pending
+        .schema
+        .as_ref()
+        .and_then(|schema| schema["properties"].as_object())
+        .is_some_and(questionnaire);
+    if projected {
+        acp_questions::answer(pending, response)
+    } else {
+        Ok(None)
     }
-    let questions = pending.request["input"]["questions"]
-        .as_array()
-        .ok_or(AgentSessionError::Failed)?;
-    let mut content = Map::new();
-    let mut answered = 0;
-    for question in questions {
-        let Some(answer) = ["header", "id"]
-            .iter()
-            .filter_map(|field| question[*field].as_str())
-            .find_map(|name| answers.get(name))
-        else {
-            continue;
-        };
-        answered += 1;
-        let key = question["id"].as_str().ok_or(AgentSessionError::Failed)?;
-        fill(&mut content, question, &schema["properties"][key], answer)?;
-    }
-    // Every submitted answer must belong to a question; a header never equals another identity.
-    if answered != answers.len() {
-        return Err(AgentSessionError::Rejected);
-    }
-    Ok(Some(
-        json!({"behavior":"allow","updatedInput":{"content":content}}),
-    ))
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ paths:
 # ADR-165：macOS 通过 AIT Server 检查与下载更新
 
 - 关联：[ADR-053](adr-053-paseo-desktop-release.md)、[ADR-158](adr-158-standalone-daemon-release.md)
+- 后续修订：[ADR-332](adr-332-cos-beta-in-release-workflow.md) 让 Release 工作流镜像 COS 并更新 `channels.beta`，ait-realease 保留稳定通道推广。
 
 ## 背景
 

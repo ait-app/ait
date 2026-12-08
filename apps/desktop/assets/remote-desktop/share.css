@@ -1,0 +1,35 @@
+:root {
+  color-scheme: light dark;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+}
+body {
+  margin: 0;
+  background: Canvas;
+  color: CanvasText;
+}
+main {
+  padding: 18px 24px;
+}
+h1 {
+  font-size: 20px;
+  margin: 0 0 8px;
+}
+p {
+  margin: 8px 0;
+}
+#code {
+  font-family: ui-monospace, monospace;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+button {
+  font: inherit;
+  padding: 5px 12px;
+  cursor: pointer;
+}

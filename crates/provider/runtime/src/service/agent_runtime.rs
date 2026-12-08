@@ -8,7 +8,7 @@ use domain::agent_runtime::registry::{AgentRuntimeRegistry, AgentRuntimeRegistry
 use domain::agent_runtime::{
     AgentAttentionReason, AgentRuntimeStatus, PersistedAgentRuntimeRecord,
 };
-use domain::bot::SessionOwner;
+use domain::bot::AgentOwner;
 use domain::pagination::{Direction, Entry, Sort, SortValue};
 use domain::workspace::records::{
     PersistedProjectKind, PersistedProjectRecord, PersistedWorkspaceKind, PersistedWorkspaceRecord,
@@ -23,7 +23,7 @@ mod search;
 pub mod status_recovery;
 
 /// Agent label naming the Agent that created or observed this child Agent.
-pub(crate) const PARENT_AGENT_ID_LABEL: &str = "paseo.parent-agent-id";
+pub(crate) use domain::agent_runtime::labels::PARENT_AGENT_ID as PARENT_AGENT_ID_LABEL;
 const OPEN_AGENT_TAB_LABEL_PREFIX: &str = "paseo.open-agent-tab.";
 const DEFAULT_PAGE_LIMIT: usize = 200;
 
@@ -282,7 +282,7 @@ impl AgentRuntimeDirectory {
 
     /// Resolve an identifier for read-only inspection.
     ///
-    /// Extends [`Self::get`] with a Bot's current hidden session, matched by exact ID only so
+    /// Extends [`Self::get`] with a Bot's current hidden Agent, matched by exact ID only so
     /// that prefix and title lookups cannot discover it.
     ///
     /// # Errors
@@ -403,7 +403,7 @@ impl AgentRuntimeDirectory {
         agent_ids
             .iter()
             .map(|agent_id| {
-                // Hidden sessions are readable by ID, never writable through this directory.
+                // Hidden Agents are readable by ID, never writable through this directory.
                 if self
                     .agents
                     .get(agent_id)
@@ -725,14 +725,14 @@ fn status_priority(record: &PersistedAgentRuntimeRecord) -> u8 {
     }
 }
 
-/// Whether `record` is a live hidden session owned by a Workspace Bot.
+/// Whether `record` is a live hidden Agent owned by a Workspace Bot.
 fn is_readable_bot_session(record: &PersistedAgentRuntimeRecord) -> bool {
     record.internal
         && record.archived_at.is_none()
         && record
             .owner
             .as_ref()
-            .is_some_and(|owner| SessionOwner::deserialize(owner).is_ok())
+            .is_some_and(|owner| AgentOwner::deserialize(owner).is_ok())
 }
 
 const fn map_agent_registry(_error: AgentRuntimeRegistryError) -> AgentRuntimeError {

@@ -803,7 +803,10 @@ test("release workflow builds only the daemon and packages the resolved desktop 
       { from: "release-resources/daemon/aitd", to: "bin/aitd" },
     ]);
   }
-  assert.deepEqual(config.mac.binaries, ["Contents/Resources/bin/aitd"]);
+  assert.deepEqual(config.mac.binaries, [
+    "Contents/Resources/bin/aitd",
+    "Contents/MacOS/ait-widget-bridge",
+  ]);
   assert.deepEqual(config.win.target, ["nsis", "zip"]);
   assert.equal(config.win.extraResources, undefined);
   assert.deepEqual(config.linux.target, ["AppImage", "tar.gz", "deb", "rpm"]);

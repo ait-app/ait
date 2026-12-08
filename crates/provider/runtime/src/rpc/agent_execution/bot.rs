@@ -1,5 +1,5 @@
 use domain::agent_runtime::{PersistedAgentRuntimeRecord, StoredAgentConfig};
-use domain::bot::{ExecutionConfig, SessionOwner};
+use domain::bot::{AgentOwner, ExecutionConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -15,7 +15,7 @@ use provider_core::protocol::prompt::AgentPrompt;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
-    owner: SessionOwner,
+    owner: AgentOwner,
     operation: Action,
 }
 
@@ -111,10 +111,11 @@ impl ExecutionState {
         }
     }
 
-    /// Create the owner's session, or converge the existing one onto the provider's Bot profile.
+    /// Create the owner's hidden Agent, or converge the existing one onto the provider's Bot
+    /// profile.
     async fn open_bot_session(
         &mut self,
-        owner: SessionOwner,
+        owner: AgentOwner,
         existing: Option<PersistedAgentRuntimeRecord>,
         agent: String,
         config: ExecutionConfig,
@@ -147,7 +148,7 @@ impl ExecutionState {
         .map_err(|_| ErrorCode::AgentIo)
     }
 
-    /// Converge an existing session onto `profile`; returns whether only a reset can.
+    /// Converge an existing hidden Agent onto `profile`; returns whether only a reset can.
     async fn refresh_bot_config(
         &self,
         record: &PersistedAgentRuntimeRecord,
@@ -209,7 +210,7 @@ impl ExecutionState {
     }
     async fn create_bot_session(
         &mut self,
-        owner: SessionOwner,
+        owner: AgentOwner,
         agent: String,
         config: ExecutionConfig,
         profile: Profile,
@@ -235,6 +236,7 @@ impl ExecutionState {
                     },
                     confinement: None,
                     prompt_suggestions: false,
+                    workspace_id: None,
                 },
                 AgentRegistration {
                     workspace_id: Some(owner.workspace_id.clone()),
@@ -290,7 +292,9 @@ impl ExecutionState {
                     output_schema,
                     ..AgentPrompt::default()
                 },
-                ActiveTurnBehavior::Interrupt,
+                // A Bot input runs as its own turn: steering would merge it into another turn and
+                // drop its output schema, and interrupting would discard work still in flight.
+                ActiveTurnBehavior::Queue,
             )
             .await?;
         let mut accepted = json!({"accepted":true});
@@ -319,9 +323,9 @@ impl ExecutionState {
     }
 }
 
-/// Native settings a Bot's own session must hold on its provider.
+/// Native settings a Bot's hidden Agent must hold on its provider.
 ///
-/// The Bot's `ExecutionConfig.mode_id` is ignored: the session runs in the provider's strictest
+/// The Bot's `ExecutionConfig.mode_id` is ignored: the Agent runs in the provider's strictest
 /// read-only mode, or its default mode where none exists, so writes that need approval are
 /// denied automatically (ADR-145).
 #[derive(Debug)]
@@ -348,7 +352,7 @@ impl Profile {
         }
     }
 
-    /// The patch converging `current` onto this profile, or `None` when only a new session can.
+    /// The patch converging `current` onto this profile, or `None` when only a new Agent can.
     ///
     /// A mode cannot be cleared through configuration, and turn-prefix providers may reject
     /// prompt changes after opening, so their stored prompt is never patched.

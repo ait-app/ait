@@ -359,3 +359,154 @@ fn sandbox_seeding_publishes_complete_content_under_concurrent_launches() {
 fn sandbox_termination_does_not_signal_an_unavailable_process() {
     assert!(process::terminate_native(u32::MAX).is_err());
 }
+
+#[tokio::test]
+async fn linux_read_only_workspace_writes_only_state_and_temporary_files() {
+    let root = scratch();
+    let project = root.path().join("project");
+    let home = root.path().join("home");
+    fs::create_dir_all(&project).expect("project");
+    git(&project, &["init", "-q"]);
+    fs::write(project.join("tracked.txt"), "original").expect("tracked file");
+    fs::create_dir_all(home.join(".codex")).expect("state");
+    let confinement = super::super::tests::read_only(&project);
+    let lookup = |name: &str| (name == "HOME").then(|| home.display().to_string());
+    let output = super::super::command(
+        Path::new("/bin/sh"),
+        Some(&confinement),
+        super::super::CODEX_STATE,
+        &lookup,
+    )
+    .expect("command")
+    .current_dir(&project)
+    .env("HOME", &home)
+    .env("GIT_CONFIG_NOSYSTEM", "1")
+    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    .arg("-c")
+    .arg(
+        r#"
+set -eu
+[ "$(cat tracked.txt)" = original ]
+git status --short > /dev/null
+if (printf no > created); then exit 10; fi
+if (printf no >> tracked.txt); then exit 11; fi
+if rm tracked.txt; then exit 12; fi
+if mkdir sub; then exit 13; fi
+if git config forbidden.key value; then exit 14; fi
+if (printf no > ../forbidden); then exit 15; fi
+if (printf no > "$HOME/forbidden"); then exit 16; fi
+if (printf no > "$HOME/.codex/config.toml"); then exit 17; fi
+if mv "$PWD" "$PWD-moved"; then exit 18; fi
+printf ok > "$HOME/.codex/session.jsonl"
+scratch=$(mktemp)
+printf ok > "$scratch"
+rm "$scratch"
+"#,
+    )
+    .output()
+    .await
+    .expect("bubblewrap launched");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(project.join("tracked.txt")).expect("tracked file"),
+        "original"
+    );
+    assert!(!project.join("created").exists());
+    assert!(!root.path().join("forbidden").exists());
+    assert!(!home.join("forbidden").exists());
+    assert_eq!(
+        fs::read_to_string(home.join(".codex/session.jsonl")).expect("state write"),
+        "ok"
+    );
+}
+
+#[tokio::test]
+async fn linux_read_only_project_inside_the_shared_temporary_root_stays_sealed() {
+    let root = tempfile::Builder::new()
+        .prefix("ait-linux-sandbox-test-")
+        .tempdir_in("/tmp")
+        .expect("scratch in the shared temporary root");
+    let project = root.path().join("parent/project");
+    let home = root.path().join("home");
+    fs::create_dir_all(&project).expect("project");
+    fs::write(project.join("tracked.txt"), "original").expect("tracked file");
+    fs::create_dir_all(home.join(".codex")).expect("state");
+    let confinement = super::super::tests::read_only(&project);
+    let lookup = |name: &str| (name == "HOME").then(|| home.display().to_string());
+    let output = super::super::command(
+        Path::new("/bin/sh"),
+        Some(&confinement),
+        super::super::CODEX_STATE,
+        &lookup,
+    )
+    .expect("command")
+    .current_dir(&project)
+    .env("HOME", &home)
+    .arg("-c")
+    .arg(
+        r#"
+set -eu
+parent=$(dirname "$PWD")
+if (printf no > created); then exit 10; fi
+if (printf no >> tracked.txt); then exit 11; fi
+if mv "$parent" "$parent-moved"; then exit 12; fi
+if mv "$PWD" "$parent/moved"; then exit 13; fi
+printf ok > "$parent/beside"
+"#,
+    )
+    .output()
+    .await
+    .expect("bubblewrap launched");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(project.join("tracked.txt")).expect("tracked file"),
+        "original"
+    );
+    assert!(!project.join("created").exists());
+    assert_eq!(
+        fs::read_to_string(root.path().join("parent/beside")).expect("write beside the project"),
+        "ok"
+    );
+}
+
+#[tokio::test]
+async fn linux_read_only_home_reopens_state_and_keeps_its_configuration_pinned() {
+    let root = scratch();
+    let home = root.path().join("home");
+    fs::create_dir_all(home.join(".omp/agent")).expect("nested state");
+    let confinement = super::super::tests::read_only(&home);
+    let state = [super::super::StateLocation::tree(
+        None,
+        "",
+        ".omp",
+        &["agent/config.yml"],
+    )];
+    let lookup = |name: &str| (name == "HOME").then(|| home.display().to_string());
+    let output = super::super::command(Path::new("/bin/sh"), Some(&confinement), &state, &lookup)
+        .expect("command")
+        .current_dir(&home)
+        .env("HOME", &home)
+        .arg("-c")
+        .arg(
+            r#"
+set -eu
+printf ok > "$HOME/.omp/session.jsonl"
+if (printf no > "$HOME/notes.txt"); then exit 10; fi
+if (printf no > "$HOME/.omp/agent/config.yml"); then exit 11; fi
+if mv "$HOME/.omp/agent" "$HOME/.omp/moved"; then exit 12; fi
+"#,
+        )
+        .output()
+        .await
+        .expect("bubblewrap launched");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(home.join(".omp/session.jsonl")).expect("state write"),
+        "ok"
+    );
+    assert!(!home.join("notes.txt").exists());
+    assert_eq!(
+        fs::read_to_string(home.join(".omp/agent/config.yml")).expect("seeded configuration"),
+        "{}\n"
+    );
+}

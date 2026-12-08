@@ -18,7 +18,7 @@ import {
   removeSubmittedUserMessage,
   type StreamItem,
 } from "@/types/stream";
-import type { AgentAttachment, ForgeSearchItem } from "@ait/protocol/messages";
+import type { ActiveTurnBehavior, AgentAttachment, ForgeSearchItem } from "@ait/protocol/messages";
 import { describe, expect, it, vi } from "vitest";
 import {
   cancelComposerAgent,
@@ -183,7 +183,7 @@ interface FakeSendCall {
   text: string;
   options: {
     messageId: string;
-    activeTurnBehavior?: "interrupt" | "steer";
+    activeTurnBehavior?: ActiveTurnBehavior;
     images: Array<{ data: string; mimeType: string }>;
     attachments: AgentAttachment[];
   };

@@ -48,6 +48,7 @@ import { SidebarCalloutProvider } from "@/contexts/sidebar-callout-context";
 import { ToastProvider, useToast } from "@/contexts/toast-context";
 import { VoiceProvider } from "@/contexts/voice-context";
 import { AgentNavigationListener } from "@/desktop/agent-navigation";
+import { UsageTrayPublisher } from "@/desktop/usage-tray";
 import { shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { updateDesktopWindowChrome } from "@/desktop/electron/window";
@@ -872,6 +873,7 @@ function RootStack() {
       <Stack.Protected guard={storeReady}>
         <Stack.Screen name="welcome" />
         <Stack.Screen name="signed-in" />
+        <Stack.Screen name="desktop/[nodeId]" />
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/[section]" />
         <Stack.Screen name="new" />
@@ -908,6 +910,7 @@ function AppShell() {
       <HorizontalScrollProvider>
         <OpenProjectListener />
         <AgentNavigationListener />
+        <UsageTrayPublisher />
         <AppWithSidebar>
           <WorkspaceRouteNavigationBridge />
           <RootStack />

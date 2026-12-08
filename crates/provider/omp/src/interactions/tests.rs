@@ -718,3 +718,68 @@ fn oversized_approvals_show_bounded_detail_and_other_questions_are_cancelled() {
         .collect();
     assert_eq!(pending, [json!("write")]);
 }
+
+fn form(id: &str, html: &str) -> Value {
+    json!({"type":"extension_ui_request","id":id,"method":"form","html":html})
+}
+
+#[test]
+fn a_form_without_named_fields_is_submitted_without_asking() {
+    let mut dialogs = Dialogs::default();
+
+    let captured = dialogs
+        .capture(&form(
+            "empty",
+            "<form><p>Done.</p><input type=hidden name=h></form>",
+        ))
+        .unwrap();
+
+    assert_eq!(
+        reply(captured),
+        json!({"type":"extension_ui_response","id":"empty","data":{}})
+    );
+    assert!(dialogs.pending().is_empty());
+}
+
+#[test]
+fn a_form_is_bounded_by_its_card_so_inline_images_do_not_decline_it() {
+    let mut dialogs = Dialogs::default();
+    let image = format!(
+        "<img src=\"data:image/png;base64,{}\"><input name=a>",
+        "A".repeat(100 * 1024)
+    );
+    let long_question = format!("<label>{} <input name=a></label>", "x".repeat(70 * 1024));
+
+    let request = requested(dialogs.capture(&form("image", &image)).unwrap());
+
+    assert_eq!(request["input"]["questions"][0]["answerKey"], "a");
+    assert_eq!(
+        dialogs.capture(&form("long", &long_question)).unwrap(),
+        Captured::Declined(json!({"type":"extension_ui_response","id":"long","cancelled":true}))
+    );
+    assert_eq!(dialogs.pending(), vec![request]);
+}
+
+#[test]
+fn a_form_without_html_fails_and_an_expired_form_rejects_its_answer() {
+    let mut dialogs = Dialogs::default();
+
+    assert_eq!(
+        dialogs.capture(&json!({"id":"bad","method":"form"})),
+        Err(AgentSessionError::Failed)
+    );
+    let mut expired = form("expired", "<input name=a>");
+    expired["timeout"] = json!(0);
+    requested(dialogs.capture(&expired).unwrap());
+
+    assert!(dialogs.pending().is_empty());
+    assert_eq!(
+        dialogs
+            .response(
+                "expired",
+                &json!({"behavior":"allow","updatedInput":{"answers":{"a":["x"]}}})
+            )
+            .unwrap_err(),
+        AgentSessionError::Rejected
+    );
+}

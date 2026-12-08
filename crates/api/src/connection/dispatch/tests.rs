@@ -75,7 +75,6 @@ async fn provider_handles_host_skills_without_filesystem_or_native_execution() {
         skills: Some(Arc::new(Mutex::new(
             provider::skills::service::Skills::new(Box::new(store)),
         ))),
-        agents: None,
         agent_runtime: None,
         agent_execution: None,
         summary_source: None,

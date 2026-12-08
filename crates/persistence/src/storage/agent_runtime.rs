@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use domain::agent_runtime::registry::{AgentRuntimeRegistry, AgentRuntimeRegistryError};
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
 
 use status::{AgentsStatus, Durability};
 
@@ -180,7 +180,7 @@ fn validate_record(record: &PersistedAgentRuntimeRecord) -> Result<(), AgentRunt
                 .persistence
                 .as_ref()
                 .is_some_and(|handle| handle.provider != record.provider)
-            || record.labels.get("paseo.parent-agent-id") != Some(&source.parent_agent_id)
+            || record.labels.get(labels::PARENT_AGENT_ID) != Some(&source.parent_agent_id)
             || [
                 &source.root_agent_id,
                 &source.root_session_id,

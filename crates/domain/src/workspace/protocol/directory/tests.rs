@@ -178,3 +178,31 @@ fn worktree_source_accepts_an_optional_sandbox_level() {
         Some(crate::workspace::sandbox::WorkspaceSandbox::WorktreeWrites)
     );
 }
+
+#[test]
+fn directory_source_accepts_an_optional_sandbox_level() {
+    let plain: WorkspaceCreateSource =
+        serde_json::from_value(serde_json::json!({"kind":"directory","path":"/repo"})).unwrap();
+    let read_only: WorkspaceCreateSource = serde_json::from_value(
+        serde_json::json!({"kind":"directory","path":"/repo","sandbox":"read_only"}),
+    )
+    .unwrap();
+
+    assert!(matches!(
+        plain,
+        WorkspaceCreateSource::Directory { sandbox: None, .. }
+    ));
+    assert!(matches!(
+        read_only,
+        WorkspaceCreateSource::Directory {
+            sandbox: Some(crate::workspace::sandbox::WorkspaceSandbox::ReadOnly),
+            ..
+        }
+    ));
+    assert!(
+        serde_json::from_value::<WorkspaceCreateSource>(
+            serde_json::json!({"kind":"directory","path":"/repo","sandbox":"network_off"}),
+        )
+        .is_err()
+    );
+}

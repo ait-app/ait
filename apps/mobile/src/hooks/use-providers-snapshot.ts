@@ -26,6 +26,14 @@ export type ProvidersSnapshotClient = Pick<
 
 type SelectorOpenRefetchDecision = "refetch-stale" | "refetch-always";
 
+/** Matches the host's catalog cache lifetime, after which a read re-discovers anyway. */
+const ACCESS_REFRESH_MAX_AGE_MS = 60_000;
+
+interface RefreshRequest {
+  providers?: AgentProvider[];
+  maxAgeMs?: number;
+}
+
 export function selectorOpenRefetchDecision(input: {
   entries: ProviderSnapshotEntry[] | undefined;
   selectedProvider: AgentProvider | null | undefined;
@@ -103,7 +111,7 @@ export function useProvidersSnapshot(
   });
 
   const refreshMutation = useMutation({
-    mutationFn: async (providers?: AgentProvider[]) => {
+    mutationFn: async ({ providers, maxAgeMs }: RefreshRequest = {}) => {
       if (!client || !serverId || !enabled || !isConnected || !supportsSnapshot) {
         return;
       }
@@ -117,6 +125,7 @@ export function useProvidersSnapshot(
           serverId,
           cwd,
           providers,
+          maxAgeMs,
           isCurrent: () => {
             const current = runtime.getSnapshot(serverId);
             return (
@@ -145,7 +154,7 @@ export function useProvidersSnapshot(
 
   const refresh = useCallback(
     async (providers?: AgentProvider[]) => {
-      await refreshSnapshot(providers);
+      await refreshSnapshot({ providers });
     },
     [refreshSnapshot],
   );
@@ -153,7 +162,12 @@ export function useProvidersSnapshot(
   const refetchIfStale = useCallback(
     (selectedProvider?: AgentProvider | null) => {
       if (enabled && supportsSnapshot && client && serverId && isConnected) {
-        void refresh(selectedProvider ? [selectedProvider] : undefined).catch(() => {
+        // Opening a selector re-discovers only catalogs older than the host's own cache
+        // lifetime; the shown catalog stays in place while that happens.
+        void refreshSnapshot({
+          providers: selectedProvider ? [selectedProvider] : undefined,
+          maxAgeMs: ACCESS_REFRESH_MAX_AGE_MS,
+        }).catch(() => {
           // The shared snapshot retains candidates and projects the failure.
         });
         return;
@@ -174,7 +188,7 @@ export function useProvidersSnapshot(
       isConnected,
       queryClient,
       queryKey,
-      refresh,
+      refreshSnapshot,
       serverId,
       snapshotQuery.data?.entries,
       supportsSnapshot,

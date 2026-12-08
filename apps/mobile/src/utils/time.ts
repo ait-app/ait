@@ -1,3 +1,5 @@
+import { i18n } from "@/i18n/i18next";
+
 /**
  * How often a relative label can change, which is all a caller needs to know to keep it honest.
  * `static` means it never will again.
@@ -16,6 +18,21 @@ const DAY_MS = 24 * HOUR_MS;
 const ABSOLUTE_AFTER_MS = 7 * DAY_MS;
 
 /**
+ * The active app language for `Intl`. English stays on the runtime default (`undefined`) so the
+ * user's OS-level regional formatting is unchanged; every other language is passed explicitly.
+ * Read from the shared i18n instance, the same way `usage/copy.ts` does outside React.
+ */
+function intlLocale(): string | undefined {
+  const language = i18n.language;
+  return !language || language === "en" || language.startsWith("en-") ? undefined : language;
+}
+
+/** "5m", "2h" or "3d" in the active language, from the same keys the usage cards use. */
+function formatElapsed(value: ElapsedValue): string {
+  return i18n.t(`providerUsage.${value.unit}`, { count: value.count });
+}
+
+/**
  * How long ago something was, before it's worded. The prose and compact formatters share this so
  * their thresholds can't drift apart; they differ only in how much room they have to say it.
  *
@@ -28,9 +45,14 @@ const ABSOLUTE_AFTER_MS = 7 * DAY_MS;
  * The resolution comes back with the value so a caller can wake at the rate the label actually
  * changes instead of guessing — see `useTimeAgo`.
  */
+interface ElapsedValue {
+  unit: "minutes" | "hours" | "days";
+  count: number;
+}
+
 type Age =
   | { kind: "now"; resolution: "minute" }
-  | { kind: "elapsed"; value: string; resolution: Exclude<RelativeTimeResolution, "static"> }
+  | { kind: "elapsed"; value: ElapsedValue; resolution: Exclude<RelativeTimeResolution, "static"> }
   | { kind: "date"; value: string; resolution: "static" };
 
 function describeAge(date: Date, now: Date): Age {
@@ -42,19 +64,30 @@ function describeAge(date: Date, now: Date): Age {
   if (elapsedMs < HOUR_MS) {
     return {
       kind: "elapsed",
-      value: `${Math.floor(elapsedMs / MINUTE_MS)}m`,
+      value: { unit: "minutes", count: Math.floor(elapsedMs / MINUTE_MS) },
       resolution: "minute",
     };
   }
   if (elapsedMs < DAY_MS) {
-    return { kind: "elapsed", value: `${Math.floor(elapsedMs / HOUR_MS)}h`, resolution: "hour" };
+    return {
+      kind: "elapsed",
+      value: { unit: "hours", count: Math.floor(elapsedMs / HOUR_MS) },
+      resolution: "hour",
+    };
   }
   if (elapsedMs < ABSOLUTE_AFTER_MS) {
-    return { kind: "elapsed", value: `${Math.floor(elapsedMs / DAY_MS)}d`, resolution: "day" };
+    return {
+      kind: "elapsed",
+      value: { unit: "days", count: Math.floor(elapsedMs / DAY_MS) },
+      resolution: "day",
+    };
   }
 
-  const month = date.toLocaleDateString("en-US", { month: "short" });
-  return { kind: "date", value: `${month} ${date.getDate()}`, resolution: "static" };
+  const value = date.toLocaleDateString(intlLocale() ?? "en-US", {
+    month: "short",
+    day: "numeric",
+  });
+  return { kind: "date", value, resolution: "static" };
 }
 
 /**
@@ -63,8 +96,13 @@ function describeAge(date: Date, now: Date): Age {
  */
 export function describeTimeAgo(date: Date, now: Date = new Date()): RelativeTimeLabel {
   const age = describeAge(date, now);
-  if (age.kind === "now") return { label: "just now", resolution: age.resolution };
-  if (age.kind === "elapsed") return { label: `${age.value} ago`, resolution: age.resolution };
+  if (age.kind === "now") {
+    return { label: i18n.t("providerUsage.justNow"), resolution: age.resolution };
+  }
+  if (age.kind === "elapsed") {
+    const time = formatElapsed(age.value);
+    return { label: i18n.t("providerUsage.ago", { time }), resolution: age.resolution };
+  }
   return { label: age.value, resolution: age.resolution };
 }
 
@@ -79,7 +117,12 @@ export function formatTimeAgo(date: Date, now: Date = new Date()): string {
  */
 export function describeCompactTimeAgo(date: Date, now: Date = new Date()): RelativeTimeLabel {
   const age = describeAge(date, now);
-  if (age.kind === "now") return { label: "now", resolution: age.resolution };
+  if (age.kind === "now") {
+    return { label: i18n.t("common.relativeTime.now"), resolution: age.resolution };
+  }
+  if (age.kind === "elapsed") {
+    return { label: formatElapsed(age.value), resolution: age.resolution };
+  }
   return { label: age.value, resolution: age.resolution };
 }
 
@@ -105,19 +148,22 @@ function localCalendarDaysBetween(a: Date, b: Date): number {
 // Cached Intl formatter. Explicitly carrying `hourCycle` from the resolved
 // options is what makes the runtime respect the user's OS-level 12h/24h
 // preference rather than the locale's default cycle.
-let cachedTimeFormatter: Intl.DateTimeFormat | null = null;
-function getTimeFormatter(): Intl.DateTimeFormat {
-  if (cachedTimeFormatter) return cachedTimeFormatter;
-  const resolved = new Intl.DateTimeFormat(undefined, {
+const cachedTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+function getTimeFormatter(locale: string | undefined): Intl.DateTimeFormat {
+  const cacheKey = locale ?? "";
+  const cached = cachedTimeFormatters.get(cacheKey);
+  if (cached) return cached;
+  const resolved = new Intl.DateTimeFormat(locale, {
     hour: "numeric",
     minute: "2-digit",
   }).resolvedOptions();
-  cachedTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  const formatter = new Intl.DateTimeFormat(locale, {
     hour: "numeric",
     minute: "2-digit",
     hourCycle: resolved.hourCycle,
   });
-  return cachedTimeFormatter;
+  cachedTimeFormatters.set(cacheKey, formatter);
+  return formatter;
 }
 
 /**
@@ -127,7 +173,8 @@ function getTimeFormatter(): Intl.DateTimeFormat {
  * - Older: "14 May 2026, 10:11 PM"
  */
 export function formatMessageTimestamp(date: Date, now: Date = new Date()): string {
-  const time = getTimeFormatter().format(date);
+  const locale = intlLocale();
+  const time = getTimeFormatter(locale).format(date);
 
   if (isSameLocalDay(date, now)) {
     return time;
@@ -137,11 +184,11 @@ export function formatMessageTimestamp(date: Date, now: Date = new Date()): stri
   // when today is also Wednesday.
   const diffDays = localCalendarDaysBetween(date, now);
   if (diffDays >= 1 && diffDays <= 6) {
-    const weekday = date.toLocaleDateString(undefined, { weekday: "long" });
+    const weekday = date.toLocaleDateString(locale, { weekday: "long" });
     return `${weekday} ${time}`;
   }
 
-  const dateLabel = date.toLocaleDateString(undefined, {
+  const dateLabel = date.toLocaleDateString(locale, {
     day: "numeric",
     month: "short",
     year: "numeric",

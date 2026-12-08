@@ -8,6 +8,7 @@ fn host(broker: &Broker, commands: &[&str]) -> (Registration, tokio::sync::mpsc:
             .register(
                 Register {
                     host_kind: "desktop".into(),
+                    workspace_scoped: true,
                     supported_commands: commands.iter().map(|s| (*s).into()).collect(),
                 },
                 outbound,
@@ -39,11 +40,17 @@ fn answer(broker: &Broker, host: &Registration, request: &Value, result: &Value)
     ));
 }
 #[tokio::test]
-async fn newest_host_then_tab_affinity_and_stranded_owner() {
+async fn explicit_window_then_tab_affinity_and_stranded_owner() {
     let broker = Broker::default();
     let (first, mut rx1) = host(&broker, protocol::COMMANDS);
     let (second, mut rx2) = host(&broker, protocol::COMMANDS);
-    let run = spawn(&broker, json!({"command":"new_tab"}));
+    let ambiguous = spawn(&broker, json!({"command":"new_tab"})).await.unwrap();
+    assert_eq!(ambiguous["error"]["code"], "browser_host_ambiguous");
+    assert_eq!(ambiguous["error"]["browserHosts"], json!(broker.hosts()));
+    let run = spawn(
+        &broker,
+        json!({"command":"new_tab","args":{"browserHostId":second.id()}}),
+    );
     let call = request(&mut rx2).await;
     assert_eq!(call["subscriptionId"], second.id());
     answer(
@@ -184,7 +191,7 @@ async fn caller_cancel_and_send_failure_release_pending_entries() {
     assert!(broker.0.lock().unwrap().pending.is_empty());
 }
 #[tokio::test]
-async fn failed_fanout_does_not_learn_partial_affinity() {
+async fn failed_window_is_reported_beside_the_tabs_of_windows_that_answered() {
     let broker = Broker::default();
     let (a, mut arx) = host(&broker, protocol::COMMANDS);
     let (b, mut brx) = host(&broker, protocol::COMMANDS);
@@ -202,8 +209,77 @@ async fn failed_fanout_does_not_learn_partial_affinity() {
         json!({"ok":false,"error":{"code":"browser_denied","message":"No"}}),
         &[b.id()].into_iter().collect()
     ));
-    assert_eq!(run.await.unwrap()["ok"], false);
+    let result = run.await.unwrap();
+    assert_eq!(result["ok"], true);
+    assert_eq!(result["result"]["tabs"][0]["browserId"], TAB);
+    assert_eq!(
+        result["result"]["tabs"][0]["browserHost"]["browserHostId"],
+        a.id()
+    );
+    assert_eq!(
+        result["result"]["unavailableHosts"],
+        json!([{
+            "browserHostId":b.id(), "label":"desktop · 2",
+            "error":{"code":"browser_denied","message":"No","retryable":false}
+        }])
+    );
+    assert_eq!(broker.0.lock().unwrap().affinity[TAB].host, a.id());
+}
+#[tokio::test]
+async fn listing_fails_only_when_every_window_failed() {
+    let broker = Broker::default();
+    let (a, mut arx) = host(&broker, protocol::COMMANDS);
+    let (b, mut brx) = host(&broker, protocol::COMMANDS);
+    let run = spawn(&broker, json!({"command":"list_tabs"}));
+    for (lease, call) in [(&a, request(&mut arx).await), (&b, request(&mut brx).await)] {
+        assert!(broker.receive(
+            call["requestId"].as_str().unwrap(),
+            json!({"ok":false,"error":{"code":"browser_denied","message":"No"}}),
+            &[lease.id()].into_iter().collect()
+        ));
+    }
+    let result = run.await.unwrap();
+    assert_eq!(result["error"]["code"], "browser_denied");
+    assert!(
+        result["requestId"]
+            .as_str()
+            .is_some_and(|id| !id.contains(':'))
+    );
     assert!(broker.0.lock().unwrap().affinity.is_empty());
+}
+#[test]
+fn only_a_leading_scheme_counts_as_a_url_scheme() {
+    for url in ["https://example.com", "chrome-extension://id", "a+b.c://x"] {
+        assert!(has_scheme(url), "{url}");
+    }
+    for url in [
+        "localhost:3000",
+        "localhost:3000/login?next=http://localhost:3000/app",
+        "example.com/?u=https://other",
+        "://missing",
+        "1http://example.com",
+    ] {
+        assert!(!has_scheme(url), "{url}");
+    }
+}
+#[tokio::test]
+async fn navigate_prefixes_http_when_the_url_only_embeds_a_scheme() {
+    let broker = Broker::default();
+    let (lease, mut receive) = host(&broker, protocol::COMMANDS);
+    let target = "localhost:3000/login?next=http://localhost:3000/app";
+    let run = spawn(
+        &broker,
+        json!({"command":"navigate","args":{"browserId":TAB,"url":target}}),
+    );
+    let call = request(&mut receive).await;
+    assert_eq!(call["command"]["args"]["url"], format!("http://{target}"));
+    answer(
+        &broker,
+        &lease,
+        &call,
+        &json!({"command":"navigate","browserId":TAB,"url":format!("http://{target}")}),
+    );
+    assert_eq!(run.await.unwrap()["ok"], true);
 }
 #[test]
 fn registration_rejects_unknown_commands() {
@@ -214,6 +290,7 @@ fn registration_rejects_unknown_commands() {
             .register(
                 Register {
                     host_kind: "desktop".into(),
+                    workspace_scoped: true,
                     supported_commands: vec!["unknown".into()]
                 },
                 outbound

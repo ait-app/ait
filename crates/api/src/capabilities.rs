@@ -49,15 +49,20 @@ pub(super) fn features(services: &Services) -> Vec<String> {
         model::server::single::FEATURE.to_owned(),
         "client-message-chunks-v1".to_owned(),
     ];
+    if services.browser.is_some() {
+        features.push("workspace-browser-tools-v1".to_owned());
+    }
     if services.bot.is_some() {
         features.push("workspace-bots-v2".to_owned());
         features.push("github-app-slug-discovery-v1".to_owned());
     }
     if services.metadata.is_some() {
         features.push("workspace-setup-events-v1".to_owned());
-        // macOS and Linux can confine Agent writes (ADR-215); other hosts reject sandboxed creation.
+        // macOS and Linux can confine Agent writes (ADR-215, ADR-340); other hosts reject
+        // sandboxed and read-only creation.
         if cfg!(any(target_os = "macos", target_os = "linux")) {
             features.push("workspace-sandbox-v1".to_owned());
+            features.push("workspace-readonly-v1".to_owned());
         }
     }
     if services.filesystem.is_some() && services.metadata.is_some() {
@@ -79,8 +84,11 @@ pub(super) fn features(services: &Services) -> Vec<String> {
                 .map(str::to_owned),
         );
     }
-    if services.terminal.is_some() {
+    if let Some(terminals) = &services.terminal {
         features.push("terminal-activity-v1".to_owned());
+        if terminals.outlive_daemon() {
+            features.push("terminal-host-v1".to_owned());
+        }
     }
     if services.provider.is_some() {
         features.push("activity-log-events-v1".to_owned());

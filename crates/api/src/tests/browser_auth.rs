@@ -155,7 +155,7 @@ async fn browser_artifact_download_preserves_origin_policy_and_single_use_grants
     .unwrap();
     let mut files = Files::new(Box::new(LocalFiles::new(
         root.path().to_owned(),
-        root.path(),
+        &root.path().join("data"),
     )));
     let mut file = tempfile::tempfile().unwrap();
     file.write_all(b"# saved\n").unwrap();

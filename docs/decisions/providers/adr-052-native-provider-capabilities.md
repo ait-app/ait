@@ -20,6 +20,8 @@ paths:
 
 Status note: Accepted; implementation tracked in [the parity checklist](../../archive/plans/provider-parity.md).
 
+- 后续修订：[ADR-346](adr-346-agent-messages-steer-by-default.md) 让被拒绝的 steer 留在队列里等当前轮次结束，不再回退为中断后投递。
+
 ## Context
 
 The independent Rust server already delegates native session execution to Codex app-server

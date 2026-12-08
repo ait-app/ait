@@ -106,15 +106,10 @@ function UpdateAvailableDescription({
   t: ReturnType<typeof useTranslation>["t"];
 }) {
   return (
-    <>
-      <SidebarCalloutDescriptionText>
-        {versionLabel
-          ? t("desktop.updates.callout.versionReady", { version: versionLabel })
-          : t("desktop.updates.callout.newVersionReady")}
-      </SidebarCalloutDescriptionText>
-      <SidebarCalloutDescriptionText>
-        {t("desktop.updates.callout.restartWarning")}
-      </SidebarCalloutDescriptionText>
-    </>
+    <SidebarCalloutDescriptionText>
+      {versionLabel
+        ? t("desktop.updates.callout.versionReady", { version: versionLabel })
+        : t("desktop.updates.callout.newVersionReady")}
+    </SidebarCalloutDescriptionText>
   );
 }

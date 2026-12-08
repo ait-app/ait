@@ -244,6 +244,15 @@ const lightTerminalAnsi = {
   brightWhite: "#fafafa",
 } as const;
 
+/** `#rgb` or `#rrggbb` as `rgba(…)` at `alpha`; any other colour is returned as it is. */
+function withAlpha(color: string, alpha: number): string {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color)?.[1];
+  if (!hex) return color;
+  const full = hex.length === 3 ? [...hex].map((digit) => digit + digit).join("") : hex;
+  const channels = [0, 2, 4].map((offset) => Number.parseInt(full.slice(offset, offset + 2), 16));
+  return `rgba(${channels.join(", ")}, ${alpha})`;
+}
+
 function buildLightSemanticColors(tint: LightThemeConfig) {
   return {
     surface0: tint.surface0,
@@ -257,6 +266,8 @@ function buildLightSemanticColors(tint: LightThemeConfig) {
     surfaceSidebarSelected: tint.surface3,
     surfaceWorkspace: tint.surface0,
     interactionHighlight: "rgba(0, 0, 0, 0.06)",
+    // Behind a URL in typed text: the composer and the user's own messages.
+    linkChip: withAlpha(tint.accent, 0.12),
 
     foreground: tint.foreground,
     foregroundMuted: tint.foregroundMuted,
@@ -387,6 +398,7 @@ function buildDarkSemanticColors(tint: DarkThemeConfig) {
     surfaceSidebarSelected: tint.surface2,
     surfaceWorkspace: tint.surface1,
     interactionHighlight: "rgba(255, 255, 255, 0.08)",
+    linkChip: withAlpha(tint.accentBright, 0.16),
 
     foreground,
     foregroundMuted: tint.foregroundMuted,

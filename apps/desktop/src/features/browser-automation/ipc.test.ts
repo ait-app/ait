@@ -1,15 +1,27 @@
 import { describe, expect, test, vi } from "vitest";
 import { executeAutomationCommand, type BrowserRegistry, type TabImage } from "./service.js";
-import { adaptWebContents, HostSnapshotEngineRegistry } from "./ipc.js";
+import {
+  adaptWebContents,
+  HostSnapshotEngineRegistry,
+  registerBrowserAutomationIpc,
+} from "./ipc.js";
 import type { IsolatedKeyboardInputEvent } from "./trusted-input.js";
 
-vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }));
+const browserWindowGuest = vi.hoisted(() => vi.fn<() => { session: object } | null>(() => null));
+const localSession = vi.hoisted(() => ({}));
+const browserWorkspaceId = vi.hoisted(() =>
+  vi.fn<(browserId: string) => string | null>(() => null),
+);
+vi.mock("electron", () => ({
+  ipcMain: { handle: vi.fn() },
+  session: { fromPartition: () => localSession },
+}));
 vi.mock("../browser-webviews/index.js", () => ({
   listRegisteredPaseoBrowserIds: () => [],
   listRegisteredPaseoBrowserIdsForWorkspace: () => [],
-  getPaseoBrowserWebContentsForHostWindow: () => null,
+  getPaseoBrowserWebContentsForHostWindow: browserWindowGuest,
   getWorkspaceActivePaseoBrowserIdForHostWindow: () => null,
-  getPaseoBrowserWorkspaceId: () => null,
+  getPaseoBrowserWorkspaceId: browserWorkspaceId,
 }));
 
 class FakeImage implements TabImage {
@@ -244,6 +256,57 @@ class FakeWebContents {
 }
 
 describe("browser automation IPC adapter", () => {
+  function uploadThroughIpc() {
+    const handle = vi.fn();
+    registerBrowserAutomationIpc({ ipc: { handle } });
+    return handle.mock.calls[0][1](
+      { sender: new FakeHostWebContents(1) },
+      {
+        type: "browser.automation.execute.request",
+        requestId: "upload",
+        workspaceId: "workspace",
+        cwd: "/workspace",
+        command: {
+          command: "upload",
+          args: {
+            browserId: "11111111-1111-4111-8111-111111111111",
+            ref: "@e1",
+            filePaths: ["local.txt"],
+          },
+        },
+      },
+    );
+  }
+
+  test("remote browser profiles cannot attach files from this desktop", async () => {
+    browserWorkspaceId.mockClear();
+    browserWindowGuest.mockReturnValueOnce({ session: {} });
+    expect(await uploadThroughIpc()).toMatchObject({
+      ok: false,
+      error: { code: "browser_denied" },
+    });
+    expect(browserWorkspaceId).not.toHaveBeenCalled();
+  });
+
+  test("local browser profiles pass the upload partition check", async () => {
+    browserWorkspaceId.mockClear();
+    browserWindowGuest.mockReturnValueOnce({ session: localSession });
+    const result = await uploadThroughIpc();
+    // The service then resolves the tab itself; this mock registers no workspace tab.
+    expect(browserWorkspaceId).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111");
+    expect(result).toMatchObject({ ok: false, error: { code: "browser_tab_not_found" } });
+  });
+
+  test("upload to an unknown tab reports the tab instead of the profile", async () => {
+    browserWorkspaceId.mockClear();
+    browserWindowGuest.mockReturnValueOnce(null);
+    expect(await uploadThroughIpc()).toMatchObject({
+      ok: false,
+      error: { code: "browser_tab_not_found" },
+    });
+    expect(browserWorkspaceId).not.toHaveBeenCalled();
+  });
+
   test("isolates snapshot refs by host window and releases them on destruction", () => {
     const registry = new HostSnapshotEngineRegistry();
     const firstHost = new FakeHostWebContents(1);

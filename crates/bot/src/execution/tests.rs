@@ -1,5 +1,5 @@
 use domain::bot::{
-    DeliveryStatus, GithubReviewContext, GithubReviewTrigger, SessionOwner, Turn, TurnContext,
+    AgentOwner, DeliveryStatus, GithubReviewContext, GithubReviewTrigger, Turn, TurnContext,
     TurnStatus,
 };
 use domain::{BotTurnId, ConversationId};
@@ -75,7 +75,7 @@ struct PendingClose(tokio::sync::Notify);
 impl Executor for PendingClose {
     async fn execute(
         &self,
-        _: SessionOwner,
+        _: AgentOwner,
         action: provider::service::bot_execution::Action,
     ) -> Result<serde_json::Value, model::ErrorCode> {
         assert!(matches!(
@@ -92,7 +92,7 @@ async fn a_cancelled_github_review_awaits_native_session_close() {
     let fixture = Fixture::new();
     let bots = fixture.bots();
     let executor = PendingClose::default();
-    let owner = SessionOwner {
+    let owner = AgentOwner {
         workspace_id: WORKSPACE.to_owned(),
         bot_id: domain::BotId::generate(),
         conversation_id: ConversationId::generate(),

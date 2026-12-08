@@ -109,6 +109,7 @@ import { useForgeSearchQuery } from "@/git/use-forge-search-query";
 import { useCheckoutPrStatusQuery } from "@/git/use-pr-status-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useAgentAutocomplete } from "@/hooks/use-agent-autocomplete";
+import type { DraftComputerUseControl } from "@/composer/computer-use";
 import { ComposerFeatureCommandsProvider } from "@/composer/agent-controls/features-menu";
 import { featureCommandDraft } from "@/composer/agent-controls/feature-command-draft";
 import { fetchAgentCommands, type DraftCommandConfig } from "@/hooks/use-agent-commands-query";
@@ -172,7 +173,7 @@ import {
   View,
   type PressableStateCallbackType,
 } from "react-native";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/shallow";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -924,6 +925,7 @@ interface ComposerProps {
   /** Callback to expose a focus function to parent components (desktop only). */
   onFocusInput?: (focus: () => void) => void;
   /** Optional draft context for listing commands before an agent exists. */
+  computerUse?: DraftComputerUseControl;
   commandDraftConfig?: DraftCommandConfig;
   /** Called when a message is about to be sent (any path: keyboard, dictation, queued). */
   onMessageSent?: () => void;
@@ -1066,13 +1068,15 @@ function ComposerCancelButton({
   agentInterruptKeys,
   t,
 }: ComposerCancelButtonProps) {
+  const { theme } = useUnistyles();
+  const iconColor = theme.colors.primaryForeground;
   const accessibilityLabel = isCancellingAgent
     ? t("composer.cancel.cancelingAgent")
     : t("composer.cancel.stopAgent");
   const icon = isCancellingAgent ? (
-    <LoadingSpinner size="small" color="white" />
+    <LoadingSpinner size="small" color={iconColor} />
   ) : (
-    <Square size={buttonIconSize} color="white" fill="white" />
+    <Square size={buttonIconSize} color={iconColor} fill={iconColor} />
   );
   const shortcutNode = agentInterruptKeys ? <Shortcut chord={agentInterruptKeys} /> : null;
   return (
@@ -1238,6 +1242,7 @@ function ComposerContentImpl({
   autoFocus = false,
   autoFocusKey,
   onFocusInput,
+  computerUse,
   commandDraftConfig,
   onMessageSent,
   onComposerHeightChange,
@@ -2438,9 +2443,10 @@ function ComposerContentImpl({
       serverId,
       agentId,
       draftConfig: commandDraftConfig,
+      computerUse,
       setUserInput: insertFeatureCommand,
     }),
-    [serverId, agentId, commandDraftConfig, insertFeatureCommand],
+    [serverId, agentId, commandDraftConfig, computerUse, insertFeatureCommand],
   );
   const leftContent = useMemo(
     () => (
@@ -2600,11 +2606,10 @@ function ComposerContentImpl({
             agentId={agentId}
             draftConfig={commandDraftConfig}
           />
-          {promptSuggestion ? (
+          {promptSuggestion && !isDesktopLayout ? (
             <PromptSuggestionHint
               text={textSource}
               suggestion={promptSuggestion}
-              showsKey={isDesktopLayout}
               onAccept={acceptPromptSuggestion}
             />
           ) : null}
@@ -2887,7 +2892,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     width: 28,
     height: 28,
     borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.palette.red[600],
+    backgroundColor: theme.colors.primary,
     alignItems: "center",
     justifyContent: "center",
     marginLeft: theme.spacing[1],

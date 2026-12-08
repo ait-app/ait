@@ -9,6 +9,7 @@ log.initialize({ spyRendererConsole: true });
 import { configureDesktopProfile, desktopProfileOptions } from "./branding.js";
 import { inheritLoginShellEnv } from "./login-shell-env.js";
 import { afterEnvironment, runDesktopStartup } from "./desktop-startup.js";
+import { openUsageTray, registerUsageTray } from "./features/usage-tray.js";
 import {
   APP_SCHEME,
   buildAgentDeepLinkRoute,
@@ -42,6 +43,7 @@ import {
   isDesktopManagedDaemonRunningSync,
   prestartDesktopDaemon,
   registerDaemonManager,
+  registerDesktopHost,
   retainDesktopDaemonForNextSession,
   stopDesktopDaemon,
 } from "./daemon/daemon-manager.js";
@@ -891,6 +893,10 @@ desktopWindowOwner = createDesktopWindowOwner<AgentDeepLinkTarget>({
 // ---------------------------------------------------------------------------
 
 function receiveAgentDeepLink(input: string): void {
+  if (input === "ait://usage" || input === "ait://usage/") {
+    void bootstrapComplete.then(() => openUsageTray());
+    return;
+  }
   const target = parseAgentDeepLink(input);
   if (!target) {
     return;
@@ -1011,10 +1017,16 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
     },
   });
   ensureNotificationCenterRegistration();
+  await registerDesktopHost().catch(() => log.warn("[desktop] remote desktop host unavailable"));
   registerDaemonManager(isAccountAppWindow, environmentReady);
+  registerUsageTray({
+    isAppWindow: isAccountAppWindow,
+    open: () => desktopWindowOwner.focusOrOpen(),
+    onError: (error) => log.error("[usage-tray] failed to open window", error),
+  });
   registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });
   registerDialogHandlers();
-  registerNotificationHandlers();
+  registerNotificationHandlers(isAppBrowserWindow);
   afterLoginShellEnv.handle("paseo:opener:openDirectory", (_event, value: unknown) =>
     openDirectoryLink(value),
   );

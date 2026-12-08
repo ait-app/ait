@@ -1,29 +1,17 @@
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { useCallback, useMemo, useReducer, useState, type ReactNode } from "react";
-import { Text, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { ScheduleCadence } from "@ait/protocol/schedule/types";
 import type { FieldControlSize } from "@/components/ui/control-geometry";
 import { Field, FormTextInput } from "@/components/ui/form-field";
+import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import { SelectField, type SelectFieldOption } from "@/components/ui/select-field";
-import {
-  CADENCE_PRESET_OPTIONS,
-  getCadencePresetOptions,
-  resolveCronPresetDisplay,
-  resolveCronPresetId,
-  type ScheduleFormCadence,
-} from "@/schedules/schedule-cadence-options";
+import type { ScheduleFormCadence } from "@/schedules/schedule-cadence-options";
 import { getDeviceTimeZone } from "@/utils/device-timezone";
-import {
-  everyMsToParts,
-  partsToEveryMs,
-  type IntervalUnit,
-  describeCron,
-  validateCron,
-} from "@/utils/schedule-format";
-
-type CronCadence = Extract<ScheduleCadence, { type: "cron" }>;
+import { everyMsToParts, partsToEveryMs, type IntervalUnit } from "@/utils/schedule-format";
+import { IntervalSummary } from "./cadence-summary";
+import { CronCadenceEditor } from "./cron-cadence-editor";
 
 export interface CadenceEditorProps {
   value: ScheduleFormCadence;
@@ -32,147 +20,24 @@ export interface CadenceEditorProps {
   size?: FieldControlSize;
 }
 
-function getCronPreview(
-  expression: string,
-  timezone: string,
-  error: string | null,
-  t: TFunction,
-): string | null {
-  if (error || !expression) {
-    return null;
-  }
-  return describeCron({ type: "cron", expression, timezone }, t) ?? expression;
-}
-
-function buildCronCadence(expression: string, timezone: string): CronCadence {
-  return { type: "cron", expression, timezone };
-}
-
-function CronCadenceEditor({
-  value,
-  onChange,
-  error,
-  size = "md",
-}: CadenceEditorProps & { value: CronCadence }) {
-  const { t } = useTranslation();
-  const presetOptions = useMemo<SelectFieldOption<string>[]>(
-    () =>
-      getCadencePresetOptions(t).map((option) => ({
-        ...option,
-        value: option.id,
-        testID: `schedule-cadence-preset-${option.id}`,
-      })),
-    [t],
-  );
-  const deviceTimeZone = useMemo(getDeviceTimeZone, []);
-  const normalizedValue = value;
-  const [cronText, setCronText] = useState(() => normalizedValue.expression);
-  const [fieldResetKey, bumpFieldResetKey] = useReducer((key: number) => key + 1, 0);
-  const cronTimeZone = normalizedValue.timezone ?? deviceTimeZone;
-  const trimmedCron = cronText.trim();
-  const localCronError = trimmedCron ? validateCron(trimmedCron, t) : null;
-  const effectiveError = error ?? localCronError;
-  const preview = getCronPreview(trimmedCron, cronTimeZone, effectiveError ?? null, t);
-  const currentCadence = useMemo<CronCadence>(
-    () => buildCronCadence(trimmedCron, cronTimeZone),
-    [cronTimeZone, trimmedCron],
-  );
-  const selectedPresetId = resolveCronPresetId(currentCadence);
-  const selectedPresetDisplay = resolveCronPresetDisplay(currentCadence, t);
-
-  const handlePresetChange = useCallback(
-    (presetId: string) => {
-      const preset = CADENCE_PRESET_OPTIONS.find((option) => option.id === presetId);
-      if (!preset) {
-        return;
-      }
-      setCronText(preset.expression);
-      bumpFieldResetKey();
-      onChange(buildCronCadence(preset.expression, cronTimeZone));
-    },
-    [cronTimeZone, onChange],
-  );
-
-  const handleCronChange = useCallback(
-    (text: string) => {
-      setCronText(text);
-      onChange(buildCronCadence(text.trim(), cronTimeZone));
-    },
-    [cronTimeZone, onChange],
-  );
-
-  let feedback: ReactNode = null;
-  if (effectiveError) {
-    feedback = <Text style={styles.error}>{effectiveError}</Text>;
-  } else if (preview) {
-    feedback = <Text style={styles.preview}>{preview}</Text>;
-  }
-
-  return (
-    <Field label={t("schedules.cadence.label")}>
-      <View style={styles.stack}>
-        <SelectField
-          label={t("schedules.cadence.label")}
-          value={selectedPresetId === "custom" ? null : selectedPresetId}
-          selectedDisplay={selectedPresetDisplay}
-          options={presetOptions}
-          onChange={handlePresetChange}
-          placeholder={t("schedules.cadence.select")}
-          emptyText={t("schedules.cadence.empty")}
-          searchable={false}
-          title={t("schedules.cadence.label")}
-          size={size}
-          triggerTestID="schedule-cadence-preset-trigger"
-          field={false}
-        />
-
-        <FormTextInput
-          size={size}
-          testID="cadence-cron-expression"
-          accessibilityLabel={t("schedules.cadence.expression")}
-          initialValue={cronText}
-          resetKey={`cadence-cron-${fieldResetKey}`}
-          onChangeText={handleCronChange}
-          placeholder="0 9 * * *"
-          autoCapitalize="none"
-          autoCorrect={false}
-          spellCheck={false}
-          style={styles.cronInput}
-        />
-        <Field label={t("schedules.cadence.timezone")}>
-          <FormTextInput
-            size={size}
-            testID="cadence-timezone"
-            accessibilityLabel={t("schedules.cadence.timezone")}
-            initialValue={cronTimeZone}
-            onChangeText={(timezone) => onChange(buildCronCadence(trimmedCron, timezone.trim()))}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder={deviceTimeZone}
-          />
-        </Field>
-        {feedback}
-      </View>
-    </Field>
-  );
-}
-
+/**
+ * When a schedule runs: on calendar times (cron) or every fixed amount of elapsed time. Each
+ * mode leads with a summary of the resulting runs so edits show their effect immediately.
+ */
 export function CadenceEditor({ value, onChange, error, size = "md" }: CadenceEditorProps) {
   const { t } = useTranslation();
   const timezone = useMemo(getDeviceTimeZone, []);
-  const options = useMemo<SelectFieldOption<ScheduleFormCadence["type"]>[]>(
+  const options = useMemo<SegmentedControlOption<ScheduleFormCadence["type"]>[]>(
     () => [
       {
-        id: "every",
-        value: "every",
-        label: t("schedules.cadence.interval"),
-        testID: "schedule-cadence-kind-every",
-      },
-      {
-        id: "cron",
         value: "cron",
         label: t("schedules.cadence.calendar"),
         testID: "schedule-cadence-kind-cron",
+      },
+      {
+        value: "every",
+        label: t("schedules.cadence.interval"),
+        testID: "schedule-cadence-kind-every",
       },
     ],
     [t],
@@ -189,25 +54,23 @@ export function CadenceEditor({ value, onChange, error, size = "md" }: CadenceEd
     [onChange, timezone, value.type],
   );
   return (
-    <View style={styles.stack}>
-      <SelectField
-        label={t("schedules.cadence.trigger")}
-        value={value.type}
-        selectedDisplay={options.find((option) => option.value === value.type) ?? null}
-        placeholder={t("schedules.cadence.select")}
-        emptyText={t("schedules.cadence.empty")}
-        options={options}
-        onChange={selectKind}
-        searchable={false}
-        size={size}
-        triggerTestID="schedule-cadence-kind-trigger"
-      />
-      {value.type === "cron" ? (
-        <CronCadenceEditor value={value} onChange={onChange} error={error} size={size} />
-      ) : (
-        <IntervalCadenceEditor value={value} onChange={onChange} error={error} size={size} />
-      )}
-    </View>
+    <Field label={t("schedules.cadence.trigger")}>
+      <View style={styles.stack}>
+        <SegmentedControl
+          options={options}
+          value={value.type}
+          onValueChange={selectKind}
+          size="sm"
+          testID="schedule-cadence-kind-trigger"
+          style={styles.kind}
+        />
+        {value.type === "cron" ? (
+          <CronCadenceEditor value={value} onChange={onChange} error={error} size={size} />
+        ) : (
+          <IntervalCadenceEditor value={value} onChange={onChange} error={error} size={size} />
+        )}
+      </View>
+    </Field>
   );
 }
 
@@ -230,43 +93,46 @@ function IntervalCadenceEditor({
       })),
     [t],
   );
+  const everyMs = (text: string, nextUnit: IntervalUnit) =>
+    /^[1-9]\d*$/.test(text.trim()) ? partsToEveryMs(Number(text), nextUnit) : 0;
   return (
-    <Field label={t("schedules.cadence.interval")} error={error}>
-      <View style={styles.stack}>
-        <FormTextInput
-          size={size}
-          initialValue={amount}
-          keyboardType="number-pad"
-          testID="cadence-interval-amount"
-          accessibilityLabel={t("schedules.cadence.intervalAmount")}
-          onChangeText={(text) => {
-            setAmount(text);
-            onChange({
-              type: "every",
-              everyMs: /^[1-9]\d*$/.test(text.trim()) ? partsToEveryMs(Number(text), unit) : 0,
-            });
-          }}
-        />
-        <SelectField
-          label={t("schedules.cadence.intervalUnit")}
-          value={unit}
-          options={options}
-          searchable={false}
-          size={size}
-          selectedDisplay={options.find((option) => option.value === unit) ?? null}
-          placeholder={t("schedules.cadence.select")}
-          emptyText={t("schedules.cadence.empty")}
-          triggerTestID="cadence-interval-unit"
-          onChange={(next) => {
-            setUnit(next);
-            onChange({
-              type: "every",
-              everyMs: /^[1-9]\d*$/.test(amount.trim()) ? partsToEveryMs(Number(amount), next) : 0,
-            });
-          }}
-        />
+    <View style={styles.stack}>
+      <IntervalSummary everyMs={value.everyMs} error={error ?? null} />
+      <View style={styles.row}>
+        <View style={styles.cell}>
+          <Field label={t("schedules.cadence.intervalAmount")}>
+            <FormTextInput
+              size={size}
+              initialValue={amount}
+              keyboardType="number-pad"
+              testID="cadence-interval-amount"
+              accessibilityLabel={t("schedules.cadence.intervalAmount")}
+              onChangeText={(text) => {
+                setAmount(text);
+                onChange({ type: "every", everyMs: everyMs(text, unit) });
+              }}
+            />
+          </Field>
+        </View>
+        <View style={styles.cell}>
+          <SelectField
+            label={t("schedules.cadence.intervalUnit")}
+            value={unit}
+            options={options}
+            searchable={false}
+            size={size}
+            selectedDisplay={options.find((option) => option.value === unit) ?? null}
+            placeholder={t("schedules.cadence.select")}
+            emptyText={t("schedules.cadence.empty")}
+            triggerTestID="cadence-interval-unit"
+            onChange={(next) => {
+              setUnit(next);
+              onChange({ type: "every", everyMs: everyMs(amount, next) });
+            }}
+          />
+        </View>
       </View>
-    </Field>
+    </View>
   );
 }
 
@@ -274,15 +140,17 @@ const styles = StyleSheet.create((theme) => ({
   stack: {
     gap: theme.spacing[3],
   },
-  cronInput: {
-    fontFamily: theme.fontFamily.mono,
+  kind: {
+    alignSelf: "flex-start",
   },
-  preview: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.foregroundMuted,
+  row: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.spacing[3],
   },
-  error: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.statusDanger,
+  cell: {
+    flexGrow: 1,
+    flexBasis: 160,
+    minWidth: 140,
   },
 }));

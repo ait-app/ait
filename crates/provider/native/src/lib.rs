@@ -2,6 +2,7 @@
 
 pub mod acp_config;
 pub mod acp_permissions;
+pub mod acp_questions;
 pub mod acp_session;
 /// ACP session notifications projected into bounded timeline and progress events.
 pub mod acp_streaming;
@@ -31,3 +32,4 @@ pub mod todo;
 pub mod tool_detail;
 /// Native usage parsing shared by adapters, including per-request ledger segments.
 pub mod usage;
+pub mod workspace;

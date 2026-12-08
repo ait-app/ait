@@ -1,6 +1,6 @@
 //! Provider session registration and recovery for the independent server.
 
-mod attention;
+pub(crate) mod attention;
 pub(crate) mod auto_archive;
 mod child_controls;
 mod child_permissions;
@@ -96,7 +96,7 @@ pub enum AgentManagerError {
     CommandCatalogChanged,
     /// The provider cannot confine its native process inside a sandboxed Workspace.
     #[error(
-        "provider {0} cannot run in a sandboxed worktree: it does not support OS write confinement"
+        "provider {0} cannot run in a sandboxed or read-only workspace: it does not support OS write confinement"
     )]
     ConfinementUnsupported(String),
 }
@@ -112,7 +112,7 @@ pub(crate) struct AgentRegistration {
     pub(crate) labels: BTreeMap<String, String>,
     /// Whether this is an internal runtime Agent.
     pub(crate) internal: bool,
-    /// Durable owner of an internal session; set before registration is published.
+    /// Durable owner of an internal Agent; set before registration is published.
     pub(crate) owner: Option<serde_json::Value>,
     /// Explicit preset and the independent settings it temporarily replaces.
     pub(crate) model_preset: Option<domain::agent_runtime::ModelPresetState>,
@@ -293,6 +293,13 @@ impl AgentManager {
         self
     }
 
+    /// The daemon configuration installed with [`Self::with_daemon_config`], if any.
+    pub(crate) fn daemon_config(
+        &self,
+    ) -> Option<&dyn model::storage::daemon_config::DaemonConfigStore> {
+        self.daemon_config.as_deref()
+    }
+
     /// Install the host's private MCP connection policy before spawning execution lanes.
     #[must_use]
     pub fn with_agent_mcp(mut self, mcp: super::agent_mcp::AgentMcp) -> Self {
@@ -342,6 +349,14 @@ impl AgentManager {
     #[must_use]
     pub fn with_timeline(mut self, timeline: crate::storage::timeline::Timeline) -> Self {
         self.timeline = Some(timeline);
+        self
+    }
+
+    /// Keep discovered Provider catalog entries in the file at `path`, so the catalog answers
+    /// with the models known before a restart while discovery runs. Install before requests.
+    #[must_use]
+    pub fn with_catalog_cache(mut self, path: std::path::PathBuf) -> Self {
+        self.catalog = super::provider_catalog::Catalog::persistent(path);
         self
     }
 
@@ -659,6 +674,7 @@ impl AgentManager {
                 config: effective,
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             })
             .await
             .map_err(|_| AgentManagerError::InvalidRequest)?;
@@ -868,6 +884,7 @@ impl AgentManager {
             config: record.config.clone().unwrap_or_default(),
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         };
         validate_identity(agent_id, &spec)?;
         let purpose = if record.archived_at.is_some() {
@@ -1239,17 +1256,17 @@ impl AgentManager {
             let completed = committed.as_ref().filter(|_| ended && !failed);
             let config = self.daemon_config.as_deref();
             agent.end_turn(suggestions::after_turn(config, origin, completed));
-            if let Some(record) = committed
-                .as_ref()
-                .filter(|record| ended && record.archived_at.is_none() && !record.internal)
-            {
-                publish_terminal_attention(&self.events, record, &now, failed);
-            }
-            if let Some(record) = committed
-                .as_ref()
-                .filter(|record| failed && !record.internal)
-            {
-                publish_failure_activity(&self.events, &id, &now, record);
+            if let Some(record) = committed.as_ref().filter(|record| !record.internal) {
+                if ended && record.archived_at.is_none() {
+                    publish_terminal_attention(&self.events, record, &now, failed);
+                }
+                // Cancelled for newer input is not a stop: the queued input starts the next turn.
+                if cancelled && !queued && !permission {
+                    self.events.publish_agent_stopped(&record.id, &now);
+                }
+                if failed {
+                    publish_failure_activity(&self.events, &id, &now, record);
+                }
             }
             if failed {
                 self.drop_live(&id);
@@ -1467,7 +1484,7 @@ fn name_workspace(
     );
 }
 
-/// Session facts for MCP credential decisions, read from a durable record.
+/// Agent facts for MCP credential decisions, read from a durable record.
 fn mcp_subject(record: &PersistedAgentRuntimeRecord) -> McpSubject<'_> {
     McpSubject {
         agent_id: &record.id,

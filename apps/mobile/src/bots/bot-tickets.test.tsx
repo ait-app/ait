@@ -18,6 +18,7 @@ vi.mock("@/runtime/host-runtime", () => ({
 }));
 vi.mock("@/utils/open-external-url", () => ({ openExternalUrl }));
 vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key} ${JSON.stringify(options)}` : key,

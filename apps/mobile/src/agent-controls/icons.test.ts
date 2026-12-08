@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { Bot, Hammer, Minimize2, RotateCcw, Settings2, Turtle, Zap } from "lucide-react-native";
+import {
+  Bot,
+  Brain,
+  Hammer,
+  Minimize2,
+  RotateCcw,
+  Settings2,
+  Turtle,
+  Zap,
+} from "lucide-react-native";
 import type { AgentProviderDefinition } from "@ait/protocol/provider-manifest";
 import { getAgentFeatureIcon, getAgentFeatureValueIcon, getAgentModeIcon } from "./icons";
 
@@ -59,6 +68,7 @@ describe("OMP semantic icons", () => {
   });
   it("respects a known declared icon and retains the unknown control fallback", () => {
     expect(getAgentFeatureIcon("zap", "autoRetry")).toBe(Zap);
+    expect(getAgentFeatureIcon("brain", "thinking_mode")).toBe(Brain);
     expect(getAgentFeatureIcon(undefined, "custom")).toBe(Settings2);
     expect(getAgentFeatureIcon("unknown", "custom")).toBe(Settings2);
   });

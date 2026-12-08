@@ -107,6 +107,7 @@ fn explicit_parent_project_preserves_exact_child_workspace_placement() {
             workspace_id: Some("wks_child".to_owned()),
             expects_initial_agent: false,
             timestamp: "now",
+            sandbox: None,
         })
         .unwrap();
     assert_eq!(child.project_id, "prj_a");
@@ -237,6 +238,50 @@ fn archived_project_rejects_configuration_reads_and_writes() {
 }
 
 #[test]
+fn explicit_project_rejects_a_directory_outside_its_root_and_repository() {
+    let directory = directory();
+    for path in ["/tmp/beta/app", "/tmp/alpha/beta", "/tmp/plain-notes"] {
+        let result = directory.create_workspace(WorkspaceCreation {
+            path,
+            title: None,
+            project_id: Some("prj_a"),
+            workspace_id: Some("wks_rejected".to_owned()),
+            expects_initial_agent: false,
+            timestamp: "now",
+            sandbox: None,
+        });
+        assert_eq!(result, Err(DirectoryError::ProjectMismatch), "{path}");
+        assert!(directory.workspaces.get("wks_rejected").unwrap().is_none());
+    }
+}
+
+#[test]
+fn explicit_plain_project_accepts_only_directories_inside_its_root() {
+    let directory = directory();
+    let project = directory.add_project("/tmp/plain-project", "one").unwrap();
+    let create = |path, workspace_id: &str| {
+        directory.create_workspace(WorkspaceCreation {
+            path,
+            title: None,
+            project_id: Some(&project.project_id),
+            workspace_id: Some(workspace_id.to_owned()),
+            expects_initial_agent: false,
+            timestamp: "now",
+            sandbox: None,
+        })
+    };
+
+    let child = create("/tmp/plain-project/docs", "wks_child").unwrap();
+
+    assert_eq!(child.project_id, project.project_id);
+    assert_eq!(child.cwd, "/tmp/plain-project/docs");
+    assert_eq!(
+        create("/tmp/plain-project-two", "wks_sibling"),
+        Err(DirectoryError::ProjectMismatch)
+    );
+}
+
+#[test]
 fn explicit_archived_project_rejects_new_workspace_without_creating_a_record() {
     let directory = directory();
     directory.projects.archive("prj_a", "archived").unwrap();
@@ -247,6 +292,7 @@ fn explicit_archived_project_rejects_new_workspace_without_creating_a_record() {
         workspace_id: Some("wks_rejected".to_owned()),
         expects_initial_agent: false,
         timestamp: "now",
+        sandbox: None,
     });
     assert_eq!(result, Err(DirectoryError::ArchivedProject));
     assert!(directory.workspaces.get("wks_rejected").unwrap().is_none());

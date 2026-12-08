@@ -11,6 +11,8 @@ paths:
 
 # ADR-236：GitHub Release 附带 Google 签名的 Android APK
 
+- 后续修订：[ADR-332](adr-332-cos-beta-in-release-workflow.md) 让 Release 工作流把该 APK 镜像到 COS。
+
 ## 背景
 
 [ADR-175](adr-175-android-play-gradle-release.md) 移除 APK 构建后，GitHub Release 只为旧版本保留

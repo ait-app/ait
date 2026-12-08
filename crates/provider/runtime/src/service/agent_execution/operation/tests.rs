@@ -11,12 +11,7 @@ fn every_worker_method_has_a_canonical_operation_and_explicit_ownership() {
         "agent.timeline.export.cancel.request",
     ];
     for spec in crate::capabilities::implemented_methods() {
-        if crate::rpc::agents::METHODS
-            .iter()
-            .any(|preset| preset.name == spec.name)
-            || spec.name.starts_with("agent.skills.")
-            || connection_owned.contains(&spec.name)
-        {
+        if spec.name.starts_with("agent.skills.") || connection_owned.contains(&spec.name) {
             continue;
         }
         let operation =

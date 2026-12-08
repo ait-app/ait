@@ -72,6 +72,7 @@ impl ClaudeClient {
         config::validate_spec(spec)?;
         let spec = &AgentSessionSpec {
             prompt_suggestions: false,
+            workspace_id: None,
             ..spec.clone()
         };
         let mut transport = transport::Transport::spawn(self, spec, None, None)?;
@@ -273,9 +274,13 @@ impl AgentClient for ClaudeClient {
         self.validate_config(&spec.config)
     }
 
+    fn computer_use_available(&self) -> Option<bool> {
+        Some(provider_native::configuration::computer_use_available())
+    }
+
     fn settings(&self, config: &StoredAgentConfig) -> Value {
         json!({"availableModes":config::modes(),"features":config::features(&self.resolved_config(config), &self.cached_models()),"capabilities":{
-            "supportsMcpServers":true,
+            "supportsMcpServers":true,"computerUseConfigured":provider_native::configuration::computer_use_configured(config),
             "supportsDynamicModes":true,"supportsRewindConversation":true,"supportsRewindFiles":true,"supportsRewindBoth":true,
             "supportsStreaming":true,"supportsReasoningStream":true,"supportsSessionListing":true}})
     }
@@ -322,6 +327,7 @@ impl AgentClient for ClaudeClient {
                 config: StoredAgentConfig::default(),
                 confinement: None,
                 prompt_suggestions: false,
+                workspace_id: None,
             })
             .await?;
         let models = config::models(&response)?;

@@ -201,7 +201,7 @@ async fn a_rejected_start_is_a_finished_call_without_requests() {
     let mut harness = harness(
         "normal",
         AgentRegistration {
-            labels: BTreeMap::from([("paseo.schedule-id".to_owned(), "schedule-1".to_owned())]),
+            labels: BTreeMap::from([("ait.schedule-id".to_owned(), "schedule-1".to_owned())]),
             ..AgentRegistration::default()
         },
     )
@@ -370,7 +370,7 @@ fn call_source_comes_from_the_bot_owner_and_schedule_label() {
     let mut scheduled = stored_record();
     scheduled
         .labels
-        .insert("paseo.schedule-id".to_owned(), "schedule-1".to_owned());
+        .insert("ait.schedule-id".to_owned(), "schedule-1".to_owned());
 
     assert_eq!(hooks::source(&user), CallSource::User);
     assert_eq!(hooks::source(&bot), CallSource::Bot);

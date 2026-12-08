@@ -81,6 +81,7 @@ export function createAudioEngine(
   callbacks: AudioEngineCallbacks,
   _options?: { traceLabel?: string },
 ): AudioEngine {
+  let destroyed = false;
   const refs: {
     playbackContext: AudioContext | null;
     captureContext: AudioContext | null;
@@ -272,10 +273,13 @@ export function createAudioEngine(
 
   return {
     async initialize() {
+      if (destroyed) throw new Error("Audio engine destroyed");
       await ensurePlaybackContext();
     },
 
     async destroy() {
+      if (destroyed) return;
+      destroyed = true;
       this.stop();
       this.clearQueue();
       await stopCapture();
@@ -288,6 +292,7 @@ export function createAudioEngine(
     },
 
     async startCapture() {
+      if (destroyed) throw new Error("Audio engine destroyed");
       if (refs.started) {
         return;
       }
@@ -400,6 +405,9 @@ export function createAudioEngine(
     },
 
     async play(audio: AudioPlaybackSource) {
+      if (destroyed) {
+        return Promise.reject(new Error("Audio engine destroyed"));
+      }
       return await new Promise<number>((resolve, reject) => {
         refs.queue.push({ audio, resolve, reject });
         if (!refs.processingQueue) {

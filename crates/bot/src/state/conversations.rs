@@ -310,8 +310,8 @@ impl State {
         self.renew(&mut conversation)?;
         Ok(json!({"conversation":self.project_conversation(&conversation)}))
     }
-    /// Move a running turn's conversation to a new native session and generation, carrying the
-    /// running turn and queued input along; used when the old session cannot reach the Bot's
+    /// Move a running turn's conversation to a new hidden Agent and generation, carrying the
+    /// running turn and queued input along; used when the old Agent cannot reach the Bot's
     /// safe profile. Returns the renewed conversation.
     pub(crate) fn rotate(
         &mut self,
@@ -357,7 +357,7 @@ impl State {
             .map(|(_, id)| *id)
             .collect()
     }
-    /// Close the conversation's native session and start a new generation with the Bot's
+    /// Close the conversation's hidden Agent and start a new generation with the Bot's
     /// current execution settings, whose first input carries the instructions again.
     pub(super) fn renew(&mut self, conversation: &mut Conversation) -> Result<(), ErrorCode> {
         let owner = self.owner(conversation)?;

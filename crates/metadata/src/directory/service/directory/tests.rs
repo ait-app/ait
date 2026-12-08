@@ -12,6 +12,7 @@ use domain::workspace::registry::{
     ActiveProjectInput, ProjectMutation, RegistryError, WorkspaceArchiveContext, WorkspaceMutation,
     WorkspaceMutationContext,
 };
+use domain::workspace::sandbox::WorkspaceSandbox;
 use model::storage::project::{ProjectConfigStore, ProjectIconStore};
 use model::workspace::provisioning::DirectorySource;
 use model::workspace::registry::{
@@ -318,7 +319,13 @@ impl DirectorySource for Source {
             is_git,
             current_branch: is_git.then(|| "main".to_owned()),
             remote_url: is_git.then(|| "git@github.com:Example/Repo.git".to_owned()),
-            worktree_root: is_git.then(|| "/tmp/alpha".to_owned()),
+            worktree_root: is_git.then(|| {
+                if path.contains("beta") {
+                    "/tmp/beta".to_owned()
+                } else {
+                    "/tmp/alpha".to_owned()
+                }
+            }),
             is_paseo_owned_worktree: false,
             main_repo_root: None,
         })
@@ -338,6 +345,11 @@ impl DirectorySource for Source {
 
     fn equivalent(&self, left: &str, right: &str) -> bool {
         left == right
+    }
+
+    fn same_repository(&self, left: &str, right: &str) -> bool {
+        let root = |path| self.inspect(path).ok()?.worktree_root;
+        root(left).is_some_and(|left| Some(left) == root(right))
     }
 
     fn canonical(&self, path: &str) -> Result<String, DirectorySourceError> {
@@ -387,6 +399,10 @@ impl DirectorySource for RacingSource {
 
     fn equivalent(&self, left: &str, right: &str) -> bool {
         Source.equivalent(left, right)
+    }
+
+    fn same_repository(&self, left: &str, right: &str) -> bool {
+        Source.same_repository(left, right)
     }
 
     fn canonical(&self, path: &str) -> Result<String, DirectorySourceError> {
@@ -617,6 +633,7 @@ fn adds_selected_nested_roots_and_creates_fresh_workspaces() {
             workspace_id: Some("wks_first".to_owned()),
             expects_initial_agent: true,
             timestamp: "two",
+            sandbox: None,
         })
         .unwrap();
     let second = directory
@@ -627,6 +644,7 @@ fn adds_selected_nested_roots_and_creates_fresh_workspaces() {
             workspace_id: Some("wks_second".to_owned()),
             expects_initial_agent: false,
             timestamp: "three",
+            sandbox: None,
         })
         .unwrap();
     assert_eq!(first.title.as_deref(), Some("First"));
@@ -647,6 +665,111 @@ fn opening_reuses_active_and_restores_oldest_archived_workspace() {
     let restored = directory.open_workspace("/tmp/alpha", "restored").unwrap();
     assert_eq!(restored.workspace_id, "wks_a");
     assert!(restored.archived_at.is_none());
+}
+
+fn stored(directory: &Directory, id: &str) -> Option<PersistedWorkspaceRecord> {
+    directory
+        .list_workspaces()
+        .unwrap()
+        .into_iter()
+        .find(|workspace| workspace.workspace_id == id)
+}
+
+fn sandboxed_creation(
+    id: &str,
+    sandbox: WorkspaceSandbox,
+) -> domain::workspace::lifecycle::WorkspaceCreation<'_> {
+    domain::workspace::lifecycle::WorkspaceCreation {
+        path: "/tmp/alpha",
+        title: None,
+        project_id: None,
+        workspace_id: Some(id.to_owned()),
+        expects_initial_agent: false,
+        timestamp: "two",
+        sandbox: Some(sandbox),
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn read_only_creation_records_the_level_on_the_existing_directory() {
+    let directory = directory();
+
+    let created = directory
+        .create_workspace(sandboxed_creation("wks_sealed", WorkspaceSandbox::ReadOnly))
+        .unwrap();
+
+    assert_eq!(created.sandbox, Some(WorkspaceSandbox::ReadOnly));
+    assert_eq!(created.kind, PersistedWorkspaceKind::LocalCheckout);
+    assert_eq!(created.cwd, "/tmp/alpha");
+    assert_eq!(stored(&directory, "wks_sealed"), Some(created));
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn read_only_creation_is_rejected_without_an_os_sandbox() {
+    let directory = directory();
+
+    let error = directory
+        .create_workspace(sandboxed_creation("wks_sealed", WorkspaceSandbox::ReadOnly))
+        .unwrap_err();
+
+    assert_eq!(error, DirectoryError::Sandbox(super::READ_ONLY_UNSUPPORTED));
+    assert_eq!(stored(&directory, "wks_sealed"), None);
+}
+
+#[test]
+fn worktree_sandbox_level_is_rejected_on_an_existing_directory() {
+    let directory = directory();
+
+    let error = directory
+        .create_workspace(sandboxed_creation(
+            "wks_sealed",
+            WorkspaceSandbox::WorktreeWrites,
+        ))
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        DirectoryError::Sandbox(super::SANDBOX_NEEDS_WORKTREE)
+    );
+    assert_eq!(
+        error.to_string(),
+        "Sandboxed worktree isolation needs a new worktree, not an existing directory"
+    );
+    assert_eq!(stored(&directory, "wks_sealed"), None);
+}
+
+#[test]
+fn opening_a_directory_never_reuses_or_restores_its_read_only_workspace() {
+    let mut sealed = workspace();
+    sealed.sandbox = Some(WorkspaceSandbox::ReadOnly);
+    let mut archived = workspace();
+    archived.workspace_id = "wks_archived".to_owned();
+    archived.sandbox = Some(WorkspaceSandbox::ReadOnly);
+    archived.archived_at = Some("archived".to_owned());
+    let directory = Directory::new(DirectoryDependencies {
+        projects: Box::new(Projects {
+            records: Mutex::new(vec![project()]),
+            unavailable: false,
+        }),
+        workspaces: Box::new(Workspaces(Mutex::new(vec![sealed, archived]))),
+        source: Box::<Source>::default(),
+        config_store: Box::<ConfigStore>::default(),
+        icon_store: Box::<IconStore>::default(),
+        server_id: "server-test".to_owned(),
+    });
+
+    let opened = directory.open_workspace("/tmp/alpha", "later").unwrap();
+
+    assert!(!["wks_a", "wks_archived"].contains(&opened.workspace_id.as_str()));
+    assert_eq!(opened.sandbox, None);
+    assert_eq!(opened.cwd, "/tmp/alpha");
+    assert_eq!(
+        directory.open_workspace("/tmp/alpha", "again").unwrap(),
+        opened,
+        "the ordinary Workspace is the one reused afterwards"
+    );
 }
 
 #[test]
@@ -692,7 +815,8 @@ fn explicit_project_and_directory_creation_errors_match_paseo_classes() {
             project_id: Some("missing"),
             workspace_id: None,
             expects_initial_agent: false,
-            timestamp: "now"
+            timestamp: "now",
+            sandbox: None,
         }),
         Err(DirectoryError::UnknownProject)
     );

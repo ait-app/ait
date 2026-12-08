@@ -657,6 +657,38 @@ describe("NewWorkspaceScreen form", () => {
     expect(unsandboxed.queryByTestId("workspace-create-isolation-sandboxed-worktree")).toBeNull();
   });
 
+  it("offers read-only only where the host supports it, including non-git projects", () => {
+    h.features = new Map([["local", new Set(["workspaceMultiplicity", "workspaceReadOnly"])]]);
+    h.projects = [project("p1", "Plain", "local", "unsupported")];
+    const view = renderScreen();
+    fireEvent.click(view.getByTestId("workspace-create-isolation-trigger"));
+    const dialog = view.getByRole("dialog", { name: "Isolation" });
+    expect(within(dialog).queryByTestId("workspace-create-isolation-worktree")).toBeNull();
+    fireEvent.click(within(dialog).getByTestId("workspace-create-isolation-readonly"));
+    expect(h.updatePreferences).toHaveBeenCalledWith({ isolation: "readonly" });
+    expect(
+      within(view.getByTestId("workspace-create-isolation-trigger")).getByText("Read-only"),
+    ).toBeTruthy();
+    // Read-only keeps the project directory, so there is no base ref to choose.
+    expect(view.queryByTestId("new-workspace-ref-picker-trigger")).toBeNull();
+
+    cleanup();
+    h.features = new Map([["local", new Set(["workspaceMultiplicity"])]]);
+    h.preferences.current = { isolation: "readonly" };
+    // A non-git project on a host without read-only support has nothing to choose.
+    expect(renderScreen().queryByTestId("workspace-create-isolation-trigger")).toBeNull();
+
+    cleanup();
+    h.projects = [project("p1", "Alpha")];
+    const unsupported = renderScreen();
+    // The remembered read-only level falls back to local where the host cannot confine Agents.
+    expect(
+      within(unsupported.getByTestId("workspace-create-isolation-trigger")).getByText("Local"),
+    ).toBeTruthy();
+    fireEvent.click(unsupported.getByTestId("workspace-create-isolation-trigger"));
+    expect(unsupported.queryByTestId("workspace-create-isolation-readonly")).toBeNull();
+  });
+
   it("locks every control while a draft handoff to a workspace is in flight", () => {
     useCreateFlowStore.getState().setPending({
       serverId: "local",
@@ -893,6 +925,32 @@ describe("NewWorkspaceScreen empty workspace", () => {
     expect(h.setFullscreen).toHaveBeenCalledWith("terminal", false);
     // The screen is about to be replaced; it stays locked rather than accept a second submit.
     expect(composer().isSubmitLoading).toBe(true);
+  });
+
+  it("asks for a read-only directory workspace when the host advertises it", async () => {
+    h.features = new Map([["local", new Set(["workspaceMultiplicity", "workspaceReadOnly"])]]);
+    h.preferences.current = { isolation: "readonly" };
+    renderScreen();
+    await submit();
+    expect(local.createWorkspace.mock.calls[0][0].source).toEqual({
+      kind: "directory",
+      path: "/work/p1",
+      projectId: "p1",
+      sandbox: "read_only",
+    });
+    expect(h.ensureCheckoutStatus).not.toHaveBeenCalled();
+  });
+
+  it("creates a plain local workspace for a remembered read-only choice on older hosts", async () => {
+    h.features = new Map([["local", new Set(["workspaceMultiplicity"])]]);
+    h.preferences.current = { isolation: "readonly" };
+    renderScreen();
+    await submit();
+    expect(local.createWorkspace.mock.calls[0][0].source).toEqual({
+      kind: "directory",
+      path: "/work/p1",
+      projectId: "p1",
+    });
   });
 
   it("creates a worktree from the default base ref with a generated slug", async () => {

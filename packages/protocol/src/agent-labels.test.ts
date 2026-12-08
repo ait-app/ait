@@ -4,6 +4,7 @@ import {
   getOpenAgentTabLabel,
   getRemoteParentFromLabels,
   isOpenAgentTabLabel,
+  LEGACY_PARENT_AGENT_ID_LABEL,
   PARENT_AGENT_ID_LABEL,
   PARENT_SERVER_ID_LABEL,
   REMOTE_PARENT_AGENT_ID_LABEL,
@@ -20,6 +21,17 @@ describe("agent label policy", () => {
     expect(getParentAgentIdFromLabels({})).toBeNull();
     expect(getParentAgentIdFromLabels({ [PARENT_AGENT_ID_LABEL]: "   " })).toBeNull();
     expect(getParentAgentIdFromLabels({ [PARENT_AGENT_ID_LABEL]: 42 })).toBeNull();
+  });
+
+  test("prefers the current label and falls back to the legacy one", () => {
+    expect(PARENT_AGENT_ID_LABEL).toBe("ait.agent.parent-id");
+    expect(LEGACY_PARENT_AGENT_ID_LABEL).toBe("paseo.parent-agent-id");
+    expect(getParentAgentIdFromLabels({ "ait.agent.parent-id": "a" })).toBe("a");
+    expect(getParentAgentIdFromLabels({ "paseo.parent-agent-id": "b" })).toBe("b");
+    expect(
+      getParentAgentIdFromLabels({ "ait.agent.parent-id": "a", "paseo.parent-agent-id": "b" }),
+    ).toBe("a");
+    expect(getParentAgentIdFromLabels({})).toBeNull();
   });
 
   test("reads a remote parent only when both labels are present", () => {

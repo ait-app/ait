@@ -24,5 +24,5 @@ export const modelSelector = {
   searchAllPlaceholder: "ابحث في كل النماذج...",
   searchPlaceholder: "البحث في النماذج...",
   openProviderSettings: "افتح إعدادات {{provider}}",
-  orchestrationConfigHeading: "المنسّق · إعداد AGY",
+  orchestrationConfigHeading: "أدوار المنسّق",
 };

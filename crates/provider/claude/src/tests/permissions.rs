@@ -19,7 +19,7 @@ async fn bot_denies_native_tools_and_questions() {
             .create_internal(
                 "bot-agent",
                 &spec,
-                json!(domain::bot::SessionOwner {
+                json!(domain::bot::AgentOwner {
                     bot_id: domain::BotId::generate(),
                     conversation_id: domain::ConversationId::generate(),
                     workspace_id: "workspace-1".into(),

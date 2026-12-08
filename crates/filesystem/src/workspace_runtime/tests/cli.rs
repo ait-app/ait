@@ -308,3 +308,57 @@ fn workspace_runtime_reports_the_first_pull_request_read_that_succeeds_after_a_f
         "the client's own first read may have failed with the cache's"
     );
 }
+
+#[test]
+fn workspace_runtime_reads_the_forge_again_after_a_push_without_waiting_out_its_backoff() {
+    let fixture = Fixture::new();
+    let requested = fixture.repo.to_str().unwrap().to_owned();
+    let cwd = fixture.repo.canonicalize().unwrap();
+    fixture.read(|forge| forge.pull_request.is_some());
+    assert!(fixture.reported().is_empty());
+    {
+        // Idle long enough to have backed off, and read longer ago than the base interval.
+        let mut cache = fixture.source.inner.cache.lock().unwrap();
+        let forge = &mut cache.get_mut(&cwd).unwrap().forge_read;
+        forge.unchanged = 16;
+        forge.completed_at = Instant::now().checked_sub(FORGE_REFRESH.base);
+        assert!(
+            forge.completed_at.is_some(),
+            "the clock is older than the base"
+        );
+    }
+    age_git_read(&fixture.source, &fixture.repo);
+    fixture.source.snapshot(&requested);
+    assert!(fixture.reported().is_empty());
+    assert_eq!(
+        fixture.calls(),
+        1,
+        "an idle pull request waits out its backoff"
+    );
+
+    // The push moves the tracking ref, and the Forge now reports the checks of the new head.
+    fixture.status(136, "OPEN", "COMPLETED", Some("SUCCESS"));
+    git(
+        &fixture.repo,
+        &["update-ref", "refs/remotes/origin/feature", "HEAD"],
+    );
+    age_git_read(&fixture.source, &fixture.repo);
+    let pushed = fixture.read(|forge| {
+        forge
+            .pull_request
+            .as_ref()
+            .is_some_and(|pr| pr.checks_status == ChecksStatus::Success)
+    });
+    assert_eq!(
+        pushed.forge.unwrap().pull_request.unwrap().number,
+        Some(136)
+    );
+    assert_eq!(fixture.calls(), 2);
+    assert_eq!(fixture.reported(), BTreeMap::from([(requested, Some(136))]));
+    let cache = fixture.source.inner.cache.lock().unwrap();
+    let forge = &cache[&cwd].forge_read;
+    assert!(
+        !forge.dirty && forge.unchanged == 0,
+        "the admitted read took the news and the backoff starts over"
+    );
+}

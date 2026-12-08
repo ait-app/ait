@@ -7,7 +7,6 @@ export const composer = {
   },
   promptSuggestion: {
     use: "提案を使う",
-    tabHint: "Tab で提案を使う",
   },
   input: {
     accessibilityLabel: "エージェントにメッセージ...",

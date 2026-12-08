@@ -51,7 +51,7 @@ pub struct Read {
 /// The scoped credential a read comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reader {
-    /// A Bot session of this conversation.
+    /// The Bot's hidden Agent of this conversation.
     Conversation(ConversationId),
     /// An Agent working on this ticket, from its daemon-written `ait.bot.ticket` label.
     Worker(TicketId),
@@ -60,7 +60,7 @@ pub enum Reader {
 /// Where a scoped MCP caller's work came from, which decides what it reaches (ADR-280 §4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
-    /// A Bot session of this conversation.
+    /// The Bot's hidden Agent of this conversation.
     Conversation(ConversationId),
     /// An Agent of a Bot's subtree, by its daemon-written labels: the ticket it works on
     /// (`ait.bot.ticket`) and the conversation that started it (`ait.bot.conversation`).

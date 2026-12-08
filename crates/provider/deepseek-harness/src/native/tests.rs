@@ -37,6 +37,7 @@ async fn installed_host_discovers_switches_permissions_and_adopts_legacy_session
         config: StoredAgentConfig::default(),
         confinement: None,
         prompt_suggestions: false,
+        workspace_id: None,
     };
     let details = client.discover(&spec.cwd).await.unwrap();
     assert!(

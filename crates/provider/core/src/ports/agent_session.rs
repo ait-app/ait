@@ -63,6 +63,9 @@ pub struct AgentSessionSpec {
     /// An adapter asks its provider for predictions only when this is set, because each one
     /// is a further model request; never persisted with the Agent.
     pub prompt_suggestions: bool,
+    /// Workspace that owns the Agent, exported to its native processes as `AIT_WORKSPACE_ID`
+    /// so the Agent can address its own Workspace; never persisted with the Agent.
+    pub workspace_id: Option<String>,
 }
 
 /// Whether a resumed native session may accept a new foreground turn.
@@ -105,6 +108,9 @@ pub enum AgentTurnEvent {
     Timeline(crate::protocol::timeline::NativeItem),
     /// Complete authoritative native transcript, reconciled atomically before turn settlement.
     History(Vec<crate::protocol::timeline::NativeItem>),
+    /// The native provider discarded output it had already streamed, such as a reply it retries.
+    /// Each string is the `key` of a previously emitted item; unknown keys are ignored.
+    Retracted(Vec<String>),
     /// Complete current usage snapshot; consumers replace rather than sum repeated observations.
     Usage(crate::protocol::usage::AgentUsage),
     /// One additive model request for the usage ledger; consumers sum distinct segments.
@@ -460,7 +466,7 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
-    /// How a Bot's own hidden session is configured on this adapter.
+    /// How a Bot's own hidden Agent is configured on this adapter.
     ///
     /// The default delivers instructions as a turn prefix, uses the provider's default mode
     /// and preapproves nothing, so approval-gated `ait` tools are denied automatically.
@@ -655,6 +661,11 @@ pub trait AgentClient: Debug + Send + Sync {
     /// Describe selectable modes/features and implemented native control flags without I/O.
     fn settings(&self, _config: &StoredAgentConfig) -> serde_json::Value {
         serde_json::json!({"availableModes":[],"features":[],"capabilities":{}})
+    }
+
+    /// Report host desktop-driver availability for adapters that accept the Ait desktop control.
+    fn computer_use_available(&self) -> Option<bool> {
+        None
     }
 
     /// Inspect the proposed configuration's features without registering a durable Agent.

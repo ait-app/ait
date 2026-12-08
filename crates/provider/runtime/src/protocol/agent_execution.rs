@@ -80,6 +80,9 @@ pub(crate) struct CreateRequest {
     pub(crate) workspace_id: Option<String>,
     /// Parent Agent used for inherited Workspace placement and parentage labeling.
     pub(crate) caller_agent_id: Option<String>,
+    /// Register the caller as a waiter on the new Agent's initial turn. Absent for clients;
+    /// after placement, whether the caller was registered.
+    pub(crate) notify_caller: Option<bool>,
     /// Archive this Agent after its first native completed, failed, or cancelled turn.
     #[serde(default)]
     pub(crate) auto_archive: bool,
@@ -112,7 +115,16 @@ pub(crate) enum ActiveTurnBehavior {
     #[default]
     Interrupt,
     /// Ask the provider to admit text into the current turn, without interrupting it.
+    ///
+    /// A provider that refuses or cannot steer, or input already queued ahead of this one, leaves
+    /// it queued until the active turn ends, exactly like [`Self::Queue`]; it never interrupts.
     Steer,
+    /// Queue text behind the active turn and start it as the next turn, never interrupting.
+    Queue,
+    /// Admit text only when no turn is active or pending; otherwise refuse as busy.
+    ///
+    /// Never interrupts, steers or queues, and a refusal leaves no input receipt behind.
+    Idle,
 }
 
 /// Submit text, optionally steering the active native turn.
@@ -123,7 +135,8 @@ pub(crate) struct SendRequest {
     pub(crate) agent_id: String,
     /// Nonempty text, at most 64 KiB.
     text: String,
-    /// Omission interrupts ordinary foreground work; voice-owned turns remain exclusive.
+    /// Omission interrupts ordinary foreground work; voice-owned turns remain exclusive. The MCP
+    /// `agent_prompt` tool fills in `steer` instead, so Agent-to-Agent messages never interrupt.
     pub(crate) active_turn_behavior: Option<ActiveTurnBehavior>,
     /// Client retry identity (Paseo's `messageId`).
     message_id: Option<String>,
@@ -135,6 +148,8 @@ pub(crate) struct SendRequest {
     attachments: Vec<serde_json::Value>,
     /// Optional structured output constraint.
     output_schema: Option<serde_json::Value>,
+    /// The calling Agent, registered as a waiter on the turn this input starts.
+    pub(crate) waiter_agent_id: Option<String>,
 }
 
 impl SendRequest {
@@ -159,4 +174,6 @@ pub(crate) struct WaitRequest {
     pub(crate) agent_id: String,
     /// Positive timeout in milliseconds; omission waits until completion or caller cancellation.
     pub(crate) timeout_ms: Option<u64>,
+    /// The calling Agent: registered as a waiter instead of blocking when it can be woken.
+    pub(crate) waiter_agent_id: Option<String>,
 }

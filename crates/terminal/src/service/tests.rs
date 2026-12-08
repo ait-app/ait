@@ -258,3 +258,4 @@ fn reconciliation_without_terminals_skips_registry_reads() {
     *registry.failure.lock().unwrap() = true;
     assert_eq!(service.reconcile(), Err(Error::Registry));
 }
+mod adoption;

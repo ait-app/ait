@@ -16,6 +16,7 @@ use domain::workspace::records::{
 use domain::workspace::registry::{
     ActiveProjectInput, RegistryError, WorkspaceArchiveContext, WorkspaceMutationContext,
 };
+use domain::workspace::sandbox::WorkspaceSandbox;
 use model::storage::project::{ProjectConfigStore, ProjectIconStore};
 use model::workspace::provisioning::DirectorySource;
 use model::workspace::registry::{MutationSubscription, ProjectRegistry, WorkspaceRegistry};
@@ -65,6 +66,9 @@ pub enum DirectoryError {
     /// An explicitly selected project is archived.
     #[error("archived project")]
     ArchivedProject,
+    /// The selected directory is outside the explicitly selected project and its repository.
+    #[error("directory is outside the selected project and its Git repository")]
+    ProjectMismatch,
     /// The saved project config is invalid JSON or violates its wire schema.
     #[error("invalid project config")]
     InvalidProjectConfig,
@@ -83,6 +87,35 @@ pub enum DirectoryError {
     /// Custom icon persistence or automatic discovery failed.
     #[error("project icon storage failed")]
     ProjectIconStorage,
+    /// The requested sandbox level cannot be recorded on a directory Workspace of this host.
+    #[error("{0}")]
+    Sandbox(&'static str),
+}
+
+/// Business rejection for read-only Workspaces on platforms without an OS write sandbox.
+const READ_ONLY_UNSUPPORTED: &str =
+    "Read-only isolation requires macOS or Linux; this host cannot confine Agent writes";
+/// Business rejection for a worktree sandbox level requested on an existing directory.
+const SANDBOX_NEEDS_WORKTREE: &str =
+    "Sandboxed worktree isolation needs a new worktree, not an existing directory";
+
+/// Check that `sandbox` can confine Agents of a Workspace on an existing directory.
+///
+/// # Errors
+/// Returns `Sandbox` for a level that needs a worktree, and for read-only isolation on a
+/// platform without an OS write sandbox.
+fn directory_sandbox(sandbox: Option<WorkspaceSandbox>) -> Result<(), DirectoryError> {
+    match sandbox {
+        Some(WorkspaceSandbox::WorktreeWrites) => {
+            Err(DirectoryError::Sandbox(SANDBOX_NEEDS_WORKTREE))
+        }
+        Some(WorkspaceSandbox::ReadOnly)
+            if !cfg!(any(target_os = "macos", target_os = "linux")) =>
+        {
+            Err(DirectoryError::Sandbox(READ_ONLY_UNSUPPORTED))
+        }
+        Some(WorkspaceSandbox::ReadOnly) | None => Ok(()),
+    }
 }
 
 /// Application-level project configuration revision.
@@ -422,7 +455,8 @@ impl Directory {
     /// Always create a fresh workspace record for an existing directory.
     ///
     /// # Errors
-    /// Returns a categorized inspection, explicit-project, identity, or registry error.
+    /// Returns a categorized sandbox, inspection, explicit-project, identity, or registry
+    /// error.
     pub fn create_workspace(
         &self,
         creation: WorkspaceCreation<'_>,
@@ -434,7 +468,9 @@ impl Directory {
             workspace_id,
             expects_initial_agent,
             timestamp,
+            sandbox,
         } = creation;
+        directory_sandbox(sandbox)?;
         let workspace_id = match workspace_id {
             Some(id) => id,
             None => generate_workspace_id()?,
@@ -459,6 +495,7 @@ impl Directory {
             normalize_optional_text(title),
             timestamp,
         );
+        workspace.sandbox = sandbox;
         if workspace.title.is_none() {
             workspace.auto_name = Some(domain::workspace::records::PendingWorkspaceName {
                 placeholder_branch: None,
@@ -477,6 +514,9 @@ impl Directory {
 
     /// Reuse, restore, or create the oldest workspace for an existing directory.
     ///
+    /// A read-only Workspace shares its directory with ordinary ones and is entered only by
+    /// identity, so it is never the one reused or restored here.
+    ///
     /// # Errors
     /// Returns a categorized inspection or registry error.
     pub fn open_workspace(
@@ -490,7 +530,10 @@ impl Directory {
             .list()
             .map_err(map_error)?
             .into_iter()
-            .filter(|workspace| self.source.equivalent(&workspace.cwd, &checkout.cwd))
+            .filter(|workspace| {
+                workspace.sandbox != Some(WorkspaceSandbox::ReadOnly)
+                    && self.source.equivalent(&workspace.cwd, &checkout.cwd)
+            })
             .collect::<Vec<_>>();
         matching.sort_by(|left, right| {
             left.created_at
@@ -527,6 +570,7 @@ impl Directory {
             workspace_id: None,
             expects_initial_agent: false,
             timestamp,
+            sandbox: None,
         })
     }
 
@@ -866,12 +910,33 @@ impl Directory {
         {
             workspace_checkout.clone()
         } else {
-            self.source
+            let root = self
+                .source
                 .inspect(&project.root_path)
-                .map_err(map_source)?
+                .map_err(map_source)?;
+            if !self.belongs(workspace_checkout, &root) {
+                return Err(DirectoryError::ProjectMismatch);
+            }
+            root
         };
         self.refresh_project(project, &checkout, timestamp)?
             .ok_or(DirectoryError::UnknownProject)
+    }
+
+    /// Whether `workspace` belongs to the project rooted at `project`: a checkout of the same Git
+    /// repository, which covers its linked worktrees and excludes repositories nested in it, or,
+    /// for a project outside Git, a directory inside the project root.
+    fn belongs(&self, workspace: &Checkout, project: &Checkout) -> bool {
+        if project.is_git {
+            return self.source.same_repository(&workspace.cwd, &project.cwd);
+        }
+        matches!(
+            (
+                self.source.canonical(&workspace.cwd),
+                self.source.canonical(&project.cwd),
+            ),
+            (Ok(directory), Ok(root)) if Path::new(&directory).starts_with(&root)
+        )
     }
 
     fn refresh_project_for_workspace(

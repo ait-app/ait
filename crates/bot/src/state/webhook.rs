@@ -109,7 +109,7 @@ impl State {
         Ok(json!({}))
     }
 
-    /// Forget a Webhook conversation: its queued input is cancelled, its native session closed,
+    /// Forget a Webhook conversation: its queued input is cancelled, its hidden Agent closed,
     /// and its records removed, so it stops counting toward the conversation limit.
     pub(super) fn webhook_close(
         &mut self,

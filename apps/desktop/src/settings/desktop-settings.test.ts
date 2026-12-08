@@ -130,6 +130,7 @@ describe("desktop-settings", () => {
     expect(settings).toEqual({
       releaseChannel: "stable",
       notifications: { enabled: true, playSound: true },
+      remoteDesktop: { unattendedAccess: false },
       daemon: {
         manageBuiltInDaemon: true,
         keepRunningAfterQuit: false,
@@ -153,6 +154,7 @@ describe("desktop-settings", () => {
     expect(next).toEqual({
       releaseChannel: "beta",
       notifications: { enabled: true, playSound: true },
+      remoteDesktop: { unattendedAccess: false },
       daemon: {
         manageBuiltInDaemon: true,
         keepRunningAfterQuit: false,
@@ -160,6 +162,24 @@ describe("desktop-settings", () => {
       },
     });
     expect(files).toEqual(["desktop-settings.json"]);
+  });
+
+  it("requires an explicit boolean to enable unattended access and persists local revocation", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    const open = () => createDesktopSettingsStore({ userDataPath, platform: "linux" });
+    expect(
+      (await open().patch({ remoteDesktop: { unattendedAccess: "true" } })).remoteDesktop
+        .unattendedAccess,
+    ).toBe(false);
+    await open().patch({ remoteDesktop: { unattendedAccess: true } });
+    expect((await open().get()).remoteDesktop.unattendedAccess).toBe(true);
+    expect(
+      (await createDesktopSettingsStore({ userDataPath, platform: "win32" }).get()).remoteDesktop
+        .unattendedAccess,
+    ).toBe(false);
+    await open().patch({ remoteDesktop: { unattendedAccess: false } });
+    expect((await open().get()).remoteDesktop.unattendedAccess).toBe(false);
   });
 
   it("defaults notification sounds on for existing settings documents", async () => {
@@ -372,6 +392,7 @@ describe("desktop-settings", () => {
     expect(persisted.settings.releaseChannel).toBe("beta");
     expect(next).toEqual({
       releaseChannel: "beta",
+      remoteDesktop: { unattendedAccess: false },
       notifications: { enabled: true, playSound: false },
       daemon: {
         manageBuiltInDaemon: true,

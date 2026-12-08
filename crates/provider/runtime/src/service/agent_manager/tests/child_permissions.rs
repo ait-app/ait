@@ -8,7 +8,7 @@ fn child(id: &str) -> PersistedAgentRuntimeRecord {
     record.persistence = None;
     record
         .labels
-        .insert("paseo.parent-agent-id".into(), "agent-1".into());
+        .insert("ait.agent.parent-id".into(), "agent-1".into());
     record.observation = Some(ObservedAgent {
         revision: 3,
         root_agent_id: "agent-1".to_owned(),
@@ -563,7 +563,7 @@ async fn readonly_worker_forks_restore_child_approvals_and_reply_on_the_original
     source.parent_agent_id = owner.to_owned();
     observed
         .labels
-        .insert("paseo.parent-agent-id".into(), owner.to_owned());
+        .insert("ait.agent.parent-id".into(), owner.to_owned());
     registry.upsert(&observed).unwrap();
     execution
         .execute(

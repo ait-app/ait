@@ -737,13 +737,13 @@ async fn rich_input_preserves_images_attachments_identity_and_output_schema_at_n
         .history(&session.persistence().unwrap(), &spec.cwd)
         .await
         .unwrap();
-    assert!(history.iter().any(|entry| {
-        entry.item["messageId"] == identity
-            && entry.item["text"]
-                .as_str()
-                .unwrap()
-                .contains("[Image attachment]")
-    }));
+    let input = history
+        .iter()
+        .find(|entry| entry.item["messageId"] == identity)
+        .unwrap();
+    assert!(!input.item["text"].as_str().unwrap().contains("[Image"));
+    let source = input.item["imageSources"][0].as_str().unwrap();
+    assert_eq!(std::fs::read(source).unwrap(), b"hello");
     session.close().await.unwrap();
 }
 

@@ -368,8 +368,8 @@ export function extractTaskEntriesFromToolCall(
         text: text.length ? text : todo.content,
         status,
         completed: status === "completed",
-        // Legacy TodoWrite items carry no native id; the daemon-side projection assigns
-        // the same position identity, so both paths derive identical task keys.
+        // Legacy TodoWrite items carry no native id. Claude's daemon-side projection assigns
+        // the same position identity; other adapters' snapshots of this list carry no ids.
         id: `legacy:${index}`,
         ...(activeForm ? { activeForm } : {}),
       };

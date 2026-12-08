@@ -300,6 +300,7 @@ export class HubLink implements HubAccountConnection {
   private verification: Promise<boolean> | null = null;
   private readonly sessions = new Map<string, HubSession>();
   private readonly listeners = new Set<() => void>();
+  private readonly desktopListeners = new Set<(signal: unknown) => void>();
   private readonly events = new Set<(event: HubAccountEvent) => void>();
   private readonly calls = new HubCalls();
   /** The account link that opened this link to another DP; null for the account link itself. */
@@ -410,6 +411,14 @@ export class HubLink implements HubAccountConnection {
     return this.calls.request(id, payload, () =>
       this.sendSequenced({ t: "call", id, method }, payload),
     ) as Promise<T>;
+  }
+
+  /** Private signals delivered to the registered Desktop access link. */
+  onDesktopSignal(listener: (signal: unknown) => void): () => void {
+    this.desktopListeners.add(listener);
+    return () => {
+      this.desktopListeners.delete(listener);
+    };
   }
 
   onEvent(listener: (event: HubAccountEvent) => void): () => void {
@@ -962,6 +971,7 @@ export class HubLink implements HubAccountConnection {
       case "close":
       case "groups":
       case "share_presence":
+      case "desktop":
       case "hosts":
       case "reply":
       case "event":
@@ -975,6 +985,24 @@ export class HubLink implements HubAccountConnection {
     this.recv = header.seq;
     if (header.t === "reply") {
       this.calls.reply(header.id, payload);
+      return;
+    }
+    if (header.t === "desktop") {
+      let signal: unknown;
+      try {
+        signal = JSON.parse(new TextDecoder().decode(payload));
+      } catch {
+        this.drop(generation, "invalid_desktop");
+        return;
+      }
+      // A failing consumer is not a malformed frame: it must not close the shared account link.
+      for (const listener of this.desktopListeners) {
+        try {
+          listener(signal);
+        } catch (error) {
+          consoleLogger.warn({ error: String(error) }, "desktop signal listener failed");
+        }
+      }
       return;
     }
     if (header.t === "event") {

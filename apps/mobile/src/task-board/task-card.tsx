@@ -131,7 +131,6 @@ export const TaskCard = memo(function TaskCard({
       style={[
         styles.card,
         observed && styles.observed,
-        task.ownBucket === "failed" && styles.failed,
         hovered && styles.hovered,
         selected && styles.selected,
       ]}
@@ -310,7 +309,6 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
   },
   observed: { borderStyle: "dashed" },
-  failed: { borderColor: theme.colors.statusDanger },
   selected: { borderColor: theme.colors.accent },
   hovered: { borderColor: theme.colors.foregroundMuted },
   summary: { padding: theme.spacing[3], gap: theme.spacing[1.5] },

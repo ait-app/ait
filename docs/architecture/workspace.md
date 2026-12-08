@@ -4,6 +4,100 @@
 侧边栏运行时摘要、沙箱化 worktree 和定时任务的 Workspace 归属，只陈述当前生效的规则。
 决策背景与修订历史见所引 ADR；ADR 被后续 ADR 修订时，本页按修订后的规则陈述并同时引用两者。
 
+## 结构
+
+Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout、一个 linked worktree，或一个普通目录。
+它是 [Agent](agent.md)、[终端](terminal.md)、[定时任务](schedule.md)、[Bot](bot.md) 和记事本的归属单位，
+也是侧边栏里的一行。
+
+### 标识
+
+- `workspaceId`：不透明字符串，新分配的形如 `wks_` 加 16 位十六进制（8 个随机字节），由
+  [`generate_workspace_id`](../../crates/domain/src/workspace/registry.rs) 生成。读取时也接受历史 ID。
+- `workspaceId` 与目录不是一一对应的：同一目录可以登记多个 Workspace。凡是按归属做的事（活动状态、
+  attention、Agent 归属）都以 `workspaceId` 为准，不按路径相等推断。
+
+### 层次
+
+| 层            | 类型                          | 位置                                                                                     |
+| ------------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
+| 持久记录      | `PersistedWorkspaceRecord`    | [`domain::workspace::records`](../../crates/domain/src/workspace/records.rs)             |
+| 登记端口      | `WorkspaceRegistry`           | [`model::workspace::registry`](../../crates/model/src/workspace/registry.rs)             |
+| 文件实现      | `FileBackedWorkspaceRegistry` | [`persistence`](../../crates/persistence/src/storage/registry/workspaces.rs)             |
+| 变更事件      | `WorkspaceMutation`           | [`domain::workspace::registry`](../../crates/domain/src/workspace/registry.rs)           |
+| checkout 快照 | `WorkspaceRuntimeSnapshot`    | [`domain::workspace::runtime`](../../crates/domain/src/workspace/runtime.rs)             |
+| 活动状态      | `WorkspaceStateBucket`        | [`domain::workspace::activity`](../../crates/domain/src/workspace/activity.rs)           |
+| 线路投影      | `WorkspaceDescriptorPayload`  | [`domain::workspace::protocol`](../../crates/domain/src/workspace/protocol/workspace.rs) |
+| 客户端模型    | `WorkspaceDescriptor`         | [`session-store.ts`](../../apps/mobile/src/stores/session-store.ts)                      |
+
+理解这个结构的关键是区分三类来源不同的数据，它们在线路投影里被拼成一个对象：
+
+1. **持久记录**：存在 `projects/workspaces.json`，只有身份、位置、命名和归档等用户或创建流程决定的事实。
+2. **checkout 快照**：Git 与 Forge 的只读观测（当前分支、是否有改动、领先落后、diff 统计、PR 与检查）。
+   它是缓存，不落进 Workspace 记录，字段缺失可能只是还没刷新完。
+3. **活动状态**：由各活动来源即时汇总出的一个桶，同样不落盘。
+
+### 关键字段
+
+持久记录 `PersistedWorkspaceRecord`：
+
+- 归属与位置：`projectId`、`cwd`、`kind`。`kind` 为 `local_checkout`、`worktree` 或 `directory`。
+  `cwd` 是用户选中的目录，可能是仓库的子目录。
+- checkout 事实：`worktreeRoot`（checkout 的准确根，目录被删后仍保留）、`mainRepoRoot`（linked worktree
+  对应的主仓库）、`branch`、`baseBranch`、`isPaseoOwnedWorktree`（worktree 是否由本 daemon 创建和管理；
+  字段名保留 Paseo 拼写以兼容已有文件）。
+- 命名：`displayName` 是创建时推导出的持久名字，`title` 是显式覆盖，空字符串仍算覆盖。
+  `autoName` 表示这个 Workspace 还有资格按首条提示词自动命名，手动改标题后清除。
+- 整理：`pinnedAt`、`labels`。`labels` 区分“字段缺省”和“空数组”，null 不合法。
+- 信任与隔离：`untrustedSource` 记录需要显式信任决定的来源（目前是来自变更请求的 checkout）；
+  操作系统级的写入限制等级记在 `sandbox`（沙箱化 worktree）或 `readOnly`（只读 Workspace）上，
+  未沙箱化和历史记录两个字段都没有。
+- 时间：`createdAt`、`updatedAt`、`archivedAt`；`autoArchivedChangeRequestUrl` 记录已经触发过自动归档的变更请求。
+
+线路投影 `WorkspaceDescriptorPayload` 在此之上增加：
+
+- 内嵌的 Project 字段（名称、根路径、类型）和一份 `ProjectPlacementPayload`，见 [Project](project.md#嵌入其他结构时的形状)。
+- `status`、`statusEnteredAt`、`activityAt`：活动状态及其进入时间。
+- `diffStat`、`gitRuntime`、`githubRuntime`、`forge`：来自 checkout 快照。
+- `scripts`：Workspace 脚本与服务的运行状态。
+
+### 活动状态
+
+`WorkspaceStateBucket` 有五个值，优先级从高到低为 `needs_input`、`failed`、`running`、`attention`、`done`。
+每个活动来源实现 `WorkspaceActivitySource`，报告若干“某个 `workspaceId` 当前处于某个桶”的贡献；
+目录服务对每个 Workspace 取优先级最高的一个，并记住进入该桶的时间。
+
+当前的来源是 Agent（Provider 运行时）和[终端](terminal.md#活动与-attention)。Agent 一侧只看未归档、非内部、非观测的 Agent：
+根 Agent 按自己的状态和 attention 贡献一个桶，子 Agent 只在运行时向根 Agent 所在的 Workspace 贡献
+`running`。所以 Bot 的隐藏 Agent 不影响 Workspace 状态，子 Agent 的完成或失败也不会单独把 Workspace 标成
+`done` 或 `failed`。活动状态与 Agent 记录上的 attention 字段的关系见
+[attention 与通知](attention.md#workspace-活动状态)。
+
+### 不变量与生命周期
+
+- 创建有两种来源：登记一个已有目录，或新建一个 linked worktree。worktree 先执行 Git 再登记记录，
+  登记失败时移除刚建的 worktree。
+- 归档是软删除：记录保留并写入 `archivedAt`，之后才清理托管 worktree 的 checkout。
+  `worktreeRoot`、`baseBranch` 等字段在归档后保留，供恢复时使用。
+- 移除 Project 会归档它名下所有未归档的 Workspace。
+- Workspace 的写入限制等级存在记录里，但真正允许写哪些路径是在每次启动 Session 时由记录推导的
+  （[`domain::workspace::sandbox`](../../crates/domain/src/workspace/sandbox.rs)），不随 Agent 持久化。
+
+### 容易混淆的名称
+
+- **`kind: worktree` 与 `isPaseoOwnedWorktree`**：前者只说这个目录是一个 linked worktree；后者才说它由本 daemon
+  创建和管理。用户自己建好再登记进来的 worktree 是前者而不是后者，归档时不会被清理。
+- **`cwd` 与 `worktreeRoot`**：用户选中的目录和 checkout 的根。选中的是仓库子目录时两者不同。
+- **`baseBranch` 与 `baseRefName`**：记录上的 `baseBranch` 是创建时定下的比较基准；checkout 快照里变更请求的
+  `baseRefName` 是那个变更请求的目标分支。两者可以不同。
+- **`PullSnapshot` 与 `WorkspacePullRequestSnapshot`**：前者是 Forge 适配器对一个变更请求的一次读取，
+  后者是 checkout 快照里“这个 Workspace 当前的变更请求”。
+- **Workspace 标签与 Agent 标签**：Workspace 的 `labels` 是一组标签名，名字和颜色的目录在整台 Host 上共用，
+  存在 `projects/workspace-labels.json`；[Agent 的标签](agent.md#标签)是记录上的键值表，两者没有关系。
+- **脚本的 `terminalId`**：Workspace 脚本运行的逻辑标识，不是[终端](terminal.md#容易混淆的名称)。
+- **活动状态里的 `attention`**：五个桶之一，由 Agent 和终端的提醒汇总而来；它不是 Agent 记录上的
+  attention 字段本身。
+
 ## 归属与依赖
 
 - `metadata` 与 `filesystem` 的生产代码只依赖 `domain`、`model`，`persistence` 仅限测试；两者互不依赖，
@@ -33,6 +127,16 @@
   （[ADR-294](../decisions/daemon/adr-294-sqlite-creation-receipts.md)）。
 - Worktree 创建先执行 Git，再登记 Workspace；调用方预留的 `workspaceId` 已存在时拒绝，登记失败时移除
   刚创建的 worktree（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)）。
+- 创建时显式给出的 `projectId` 必须与来源目录相符。Project 根目录在 Git 仓库中时，来源目录必须属于
+  同一个仓库：包括该仓库的 linked worktree，不包括嵌在根目录里的其他仓库（如子模块）；两处都按共享的
+  Git 目录判断。Project 根目录不在 Git 中时，来源目录必须在根目录之内。不相符时返回 `project_mismatch`，
+  不登记记录。Worktree 来源在任何 Git 操作之前完成这项校验，未知或已归档的 Project 也在此时拒绝，
+  来源目录本身不在 Git 仓库中时仍返回 `not_git_repository`；省略 `cwd` 时使用 Project 根目录。
+  MCP `workspace_create` 不传 `path` 时，`local` 沿用调用者 cwd；worktree 在给出 `projectId` 时不沿用
+  调用者 cwd（它可能属于另一个仓库），没有 `projectId` 时才沿用。
+- 新建托管 worktree 时，Git 之后、登记之前按源 checkout 根目录的 `.worktreeinclude`（gitignore 语法）
+  复制 Git 忽略的本地文件，不覆盖已有文件，目标上级目录是符号链接时创建失败；fork PR 和恢复归档的
+  worktree 不复制（[ADR-342](../decisions/workspace/adr-342-worktreeinclude-local-files.md)）。
 - 只有首次成功创建 worktree 才启动 metadata `workspace_automation` 中的 setup；setup 失败不撤销创建，
   创建完成也不表示 setup 已完成（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)、
   [ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
@@ -107,8 +211,10 @@
   （[ADR-069](../decisions/workspace/adr-069-background-git-fetch.md)）。
 - 两次 fetch 之间，daemon 在两种情况下读取本地 checkout 状态（不 fetch），有变化时发布
   `checkout.status.update`：Agent 一轮以完成或失败结束时读取该 Agent 的 `cwd`；Workspace 运行时缓存
-  发现某个目录的 HEAD、分支、脏状态或领先落后计数变化时读取该目录。同一目录至少间隔 60 秒读取一次，
-  间隔内的请求合并为间隔到期时的一次读取；与后台 fetch 共用“上次发布”记录，任一来源只在状态变化时发布。
+  发现某个目录的 HEAD、分支、脏状态或领先落后计数变化时读取该目录。轮次结束只是推测有变化，
+  距同一目录的上一次读取至少 60 秒；缓存报告的是已经发生的变化，距上一次读取至少 5 秒，
+  因为客户端按推送来的 `isDirty` 选择变更面板的比较方式，除重连和界面内的 Git 操作外不会自行刷新。同一目录待执行的请求合并为
+  一次读取，按其中最早到期的时间执行；与后台 fetch 共用“上次发布”记录，任一来源只在状态变化时发布。
 - 运行时缓存读到的当前 PR 与上一次成功读取不同时，daemon 立即读取该目录的状态，并在同一条
   `checkout.status.update` 中以 `prStatus` 携带新的 PR 状态，Git 控件和 PR 面板据此更新。
   比较时忽略检查的耗时（运行中的检查每次读取都不同）；缓存条目的首次读取和失败的 Forge 读取不触发推送，
@@ -139,6 +245,11 @@
   回到起点；Git 身份变化同时重置 Forge
   （[ADR-068](../decisions/workspace/adr-068-workspace-runtime-summaries.md) 2026-11-07 修订、
   [ADR-217](../decisions/workspace/adr-217-event-driven-workspace-runtime.md)）。
+- 当前分支在 `origin` 上的跟踪引用（`refs/remotes/origin/<分支>`）移动而 Git 身份未变时，即本机推送或
+  fetch 到别人的推送，PR 的头提交和检查随之变化：Forge 距上一次读取满 30 秒即再读一次（上一次读取
+  已超过 30 秒的条目，例如空闲退避中的条目，立即读取），之后从 30 秒重新退避。已显示的 PR 保留到
+  新的读取完成。跟踪引用的提交取自侧边栏已有的那次 `for-each-ref`，不依赖分支是否配置了上游；
+  只跟随 `origin`，推送到其他远端不触发。
 - 只有改变已发布事实的读取（或首次完成）才唤醒，并且只通知 `Directory::workspace_changes`。
   checkout 事实不唤醒 Agent 目录或 Hub 投影
   （[ADR-217](../decisions/workspace/adr-217-event-driven-workspace-runtime.md)）。
@@ -146,18 +257,39 @@
   5 分钟。其他平台只轮询，上限保持 30 秒。侧边栏 Git 读取使用 `--no-optional-locks`，自身不写仓库
   （[ADR-217](../decisions/workspace/adr-217-event-driven-workspace-runtime.md)）。
 
+## Agent 的 Workspace 标识
+
+- 归属某个 Workspace 的 Agent，其原生进程环境里有 `AIT_WORKSPACE_ID`，值为该 Workspace 的 id；
+  不归属任何 Workspace 时该变量被删除。Agent 用它调用 `workspace_rename`、`workspace_archive`
+  等作用于自身 Workspace 的 MCP 工具（[ADR-344](../decisions/workspace/adr-344-agent-workspace-id-environment.md)）。
+- 运行时在每次创建、恢复、BTW 侧会话与 rewind 启动前，由 `provider::service::agent_manager::confinement`
+  按记录的 `workspaceId` 写入 `AgentSessionSpec.workspace_id`，不随 Agent 持久化；adapter 在会话进程上
+  调用 `provider_native::workspace::export`，宿主的值优先于调用方的环境覆盖
+  （[ADR-344](../decisions/workspace/adr-344-agent-workspace-id-environment.md)）。
+- 该变量只用于定位，不是凭据：MCP 调用仍按 `X-Ait-Agent-Id` 与 MCP 令牌鉴别调用者。
+
 ## 沙箱
 
-- 隔离级别是 Workspace 记录、描述符和 worktree source 上的可选字段 `sandbox: worktree_writes`，
-  不新增 Workspace kind；缺省时不序列化
-  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)）。
-- 只有 macOS/Linux 且装有 metadata 的 daemon 声明 `workspace-sandbox-v1`。其他平台上，带 sandbox 的
-  worktree 创建在任何 Git 操作前就被 metadata 拒绝
+- 隔离级别有两个，都不新增 Workspace kind：`worktree_writes` 只用于新建的 worktree，`read_only` 只用于
+  已有目录；错配由 metadata 以业务错误拒绝。创建请求在对应 source 的 `sandbox` 字段上携带级别
   （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
-  [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
-- MCP `workspace_create` 的 `isolation` 只接受 `local`、`worktree`、`sandboxed-worktree`；
-  未知值，或 `local` 搭配 worktree 参数，返回 `InvalidMessage`
-  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)）。
+  [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
+- 记录与描述符把 `worktree_writes` 写在 `sandbox`，把 `read_only` 写成 `readOnly: true`，缺省时都不
+  序列化。已发布的 daemon 和客户端把 `sandbox` 解析为封闭枚举，新取值会让整份 Registry 或 Workspace
+  列表解析失败，所以不能给 `sandbox` 增加取值；新增级别沿用 `domain::workspace::sandbox::split`
+  的做法（[ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
+- 只有 macOS/Linux 且装有 metadata 的 daemon 声明 `workspace-sandbox-v1` 和 `workspace-readonly-v1`。
+  其他平台上，带 sandbox 的创建在任何 Git 操作和记录写入前就被 metadata 拒绝
+  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
+  [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)、
+  [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
+- MCP `workspace_create` 的 `isolation` 只接受 `local`、`worktree`、`sandboxed-worktree`、`readonly`；
+  未知值，或 `local`、`readonly` 搭配 worktree 参数，返回 `InvalidMessage`
+  （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
+  [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
+- 只读 Workspace 与同一目录上的普通 Workspace 共用 `cwd`，只能按 id 进入：`workspace.open`
+  按目录复用或恢复 Workspace 时跳过它
+  （[ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
 - 每次创建、恢复或 rewind 原生进程前，`provider::service::agent_manager::confinement` 从 Registry
   重新推导 confinement（优先 `worktreeRoot`），不随 Agent 持久化。Registry 读取失败或适配器未声明
   `supports_write_confinement` 时拒绝启动；目前声明支持的有 Claude Code、Codex、Pi、Oh My Pi、
@@ -173,6 +305,16 @@
   自身私有 Git 目录在其中重新开放，后端按“保护、重新开放、再保护其中条目”的顺序生效。Provider 配置文件
   另行保护（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
+- `WritePolicy::read_only` 不开放任何项目位置，并保护 Workspace 根，使它在共享临时目录或 Provider
+  状态目录内时仍然只读；严格位于根之内的 Provider 状态目录、`TMPDIR` 和前缀重新开放，与根相等的
+  位置保持只读。后端还要阻止重命名根的祖先目录（macOS 以 `literal` 拒绝，Linux 绑定为挂载点）。
+  Provider 状态目录和临时目录的可写范围与沙箱化 worktree 相同
+  （[ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
+- 只读 Workspace 中的 MCP 调用者只能使用只读工具、写 daemon 协作记录的工具，以及作用于自身
+  Workspace 内 Agent 的工具；终端、脚本、Workspace 与 Schedule 的创建和修改被拒绝，Provider 查询工具
+  不能指定 `cwd`。沙箱化 worktree 和
+  只读 Workspace 的调用者都不能调用其他主机。两者都按 `X-Ait-Agent-Id` 判断，不是权限边界
+  （[ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
 - 受限会话中 Codex sandbox 固定为 `danger-full-access`，Claude Code 合并 `sandbox.enabled: false`，
   Antigravity 传入 `--settings {"enableTerminalSandbox":false}`，以避免嵌套沙箱失败；写入边界由外层沙箱提供
   （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
@@ -201,6 +343,24 @@
 - 客户端提供一个由 `experimentalFeatures` 开关保护的 `notebook` Workspace tab，每个 Workspace 最多一个，tab 布局保留在客户端。
   它用 `get` 取得记事本文件的位置，然后用与打开文件相同的文件面板打开它：实时更新、带条件的保存、冲突提示和 Markdown 预览都来自文件面板。
   Web 与桌面端默认进入编辑，原生移动端的文件面板没有编辑器，只显示渲染后的预览。主机没有 `workspaceNotepad` 特性时提示需要更新主机。
+
+## Workspace 管理者（实验）
+
+客户端在测试功能开启时提供“Workspace 管理者”标签页，与 Bot、定时任务标签页一样从新建菜单按需打开、可以关闭，
+每个 Workspace 至多一个（标签 ID `workspace_manager`，目标 `{ kind: "workspace_manager" }`，设置视图为 `view: "settings"`）。
+
+- 管理者是一个普通 Agent，用户在标签页中选择 Provider、模型、模式与推理强度后经 `agent.create` 创建，
+  带标签 `ait.workspace-manager=true`、标题 `Workspace Manager`，归属当前 Workspace。它与 [Bot](bot.md) 无关：不使用 Bot 的隐藏会话、
+  Channel 或权限规则，权限请求照常由用户审批。
+- 管理者是协调者而非执行者：创建时客户端以 `systemPrompt` 写入协调指令（含 Workspace id 与 Project id），要求它把用户需求交给
+  通过注入的 `ait` MCP 工具启动的 Agent（当前 Workspace 内用 `agent_create`，需要独立分支与检出的工作先用 `workspace_create`
+  在同一 Project 新建 Workspace），用 `agent_list`、`agent_get`、`agent_activity_read`、`agent_wait` 跟进并汇报；归档或删除、推送、
+  合并与开 PR、对外发消息、改动生产环境或以免审批模式启动 Agent 之前先征得用户同意。`mcp.injectIntoAgents` 关闭时它没有这些工具，
+  只能说明情况。指令在创建时固定，修改后需重新启动管理者。
+- 隐藏由客户端按标签完成，Host 无需升级：带该标签的 Agent 不算 Workspace 的根 Agent，因此不会自动打开为 Agent 标签页，
+  也不计入 Workspace 活动状态、任务看板和 Agent 列表；对话只在管理者标签页中显示。早于本功能的客户端仍把它显示为普通 Agent。
+- 当前管理者是该 Workspace 中带标签、未归档、创建时间最新的 Agent。换用其他执行配置时先归档当前管理者再创建新的，
+  因此对话重新开始；旧对话随归档的 Agent 保留。
 
 ## 定时任务归属
 

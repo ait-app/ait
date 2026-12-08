@@ -26,8 +26,9 @@ async function openManualEditor(page: Page) {
   await page.getByTestId("schedule-template-blank").click();
 }
 
+// The editor is one page: bring the section into view instead of switching tabs.
 async function showEditorSection(page: Page, section: "content" | "execution") {
-  await page.getByTestId(`schedule-section-${section}`).click();
+  await page.getByTestId(`schedule-${section}-panel`).scrollIntoViewIfNeeded();
 }
 
 async function selectExistingAgent(page: Page, agentId: string) {
@@ -228,7 +229,6 @@ test.describe("Workspace scheduled tasks", () => {
     await page.getByTestId("schedule-name-input").fill("New agent review");
     await showEditorSection(page, "content");
     await page.getByTestId("schedule-prompt-input").fill("Say hello from a new scheduled agent.");
-    await page.getByTestId("schedule-cadence-kind-trigger").click();
     await expect(page.getByTestId("schedule-cadence-kind-once")).toHaveCount(0);
     await page.getByTestId("schedule-cadence-kind-every").click();
     await showEditorSection(page, "execution");

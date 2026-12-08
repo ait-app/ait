@@ -174,6 +174,50 @@ fn lost_orchestration_facts_remain_relevant_after_the_selected_model_changes() {
     assert!(relevant(&configured, &runtime));
 }
 
+#[tokio::test]
+async fn disconnected_child_calls_are_not_attributed_to_the_child() {
+    let (controls, _commands) = mpsc::channel(1);
+    let (_events, receiver) = mpsc::channel(1);
+    let mut child = children::descriptor(
+        CHILD,
+        children::Parent {
+            id: ROOT,
+            root: ROOT,
+            cwd: "/workspace",
+        },
+        "child",
+        &json!({"metadata": {
+            "parentConversationId": ROOT,
+            "rootConversationId": ROOT,
+            "createdAt": "2026-12-01T00:00:00Z"
+        }}),
+    )
+    .unwrap();
+    child.descriptor["observationState"] = json!("unknown");
+    child.descriptor["observationStale"] = json!(true);
+    let state = Arc::new(Mutex::new(State {
+        children: BTreeMap::from([(CHILD.into(), child)]),
+        connected: true,
+        calls: BTreeMap::from([(CHILD.into(), BTreeSet::from(["call".into()]))]),
+        ..State::default()
+    }));
+    let bridge = Bridge {
+        state,
+        controls,
+        events: receiver,
+        task: tokio::spawn(async {}),
+    };
+
+    assert_eq!(
+        bridge.requester(&format!("{CHILD}:call")),
+        provider_core::ports::controls::PermissionRequester::Unknown
+    );
+    assert_eq!(
+        bridge.control(CHILD, Some("stop")),
+        Err(AgentSessionError::Rejected)
+    );
+}
+
 fn runtime(model: &str) -> StoredAgentRuntimeInfo {
     StoredAgentRuntimeInfo {
         provider: "antigravity".into(),

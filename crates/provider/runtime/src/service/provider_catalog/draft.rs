@@ -28,10 +28,14 @@ pub(super) async fn features(
                     config: config.stored,
                     confinement: None,
                     prompt_suggestions: false,
+                    workspace_id: None,
                 })
                 .await
             {
                 Ok(features) => {
+                    if let Some(available) = client.computer_use_available() {
+                        response["computerUseAvailable"] = json!(available);
+                    }
                     response["features"] = json!(features);
                     None
                 }

@@ -84,6 +84,35 @@ fn structured_codes_take_precedence_and_status_does_not_misclassify_quota() {
 }
 
 #[test]
+fn stream_wrapper_is_refined_by_details_that_stay_out_of_the_diagnostic() {
+    let wrapper = json!({"responseStreamDisconnected":{"httpStatusCode":null}});
+    for (details, expected) in [
+        (
+            Some("Selected model is at capacity. Please try a different model. secret"),
+            Category::Capacity,
+        ),
+        (Some("request timed out"), Category::Timeout),
+        (Some("secret upstream detail"), Category::IncompleteResponse),
+        (None, Category::IncompleteResponse),
+    ] {
+        let mut error = json!({"message":"Reconnecting... 1/5","codexErrorInfo":wrapper});
+        if let Some(details) = details {
+            error["additionalDetails"] = json!(details);
+        }
+        let diagnostic = native(&error, "notification");
+
+        assert_eq!(diagnostic.category, expected, "{details:?}");
+        assert!(!format!("{diagnostic:?}").contains("secret"));
+    }
+    let specific = native(
+        &json!({"message":"rate limit","codexErrorInfo":{"usageLimitExceeded":{}},
+            "additionalDetails":"Selected model is at capacity"}),
+        "notification",
+    );
+    assert_eq!(specific.category, Category::Quota);
+}
+
+#[test]
 fn codex_http_wrapper_preserves_specific_upstream_failures() {
     for (status, message, expected) in [
         (

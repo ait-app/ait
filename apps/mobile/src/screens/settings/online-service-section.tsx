@@ -9,6 +9,8 @@ import { SettingsCard, SettingsRow, SettingsSection } from "@/components/setting
 import { Button } from "@/components/ui/button";
 import { loadAccountInfo, useAccountState } from "@/runtime/account-state";
 import { supportsBrowserAccount } from "@/runtime/browser-account";
+import { DesktopEntry } from "@/remote-desktop/entry";
+import { getIsElectron } from "@/constants/platform";
 import { useAppVisible } from "@/hooks/use-app-visible";
 import { settingsStyles } from "@/styles/settings";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -108,6 +110,7 @@ export function OnlineServiceSection() {
           />
         ) : null}
       </AccountHostPanel>
+      {getIsElectron() ? <DesktopEntry /> : null}
       {account.status !== "logged_out" ? (
         <SettingsCard>
           <SettingsRow

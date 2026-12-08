@@ -19,6 +19,7 @@ use provider_core::ports::agent_session::AgentClient;
 use provider_core::ports::catalog::{CatalogPresentation, DefaultMode};
 use provider_core::protocol::provider::Details;
 
+mod disk;
 mod draft;
 mod loading;
 pub(super) mod scope;
@@ -48,6 +49,10 @@ struct Cache {
     limits: BTreeMap<String, Arc<Semaphore>>,
     generation: u64,
     epoch: String,
+    /// Last ready entries by scope, loaded from and written back to the catalog file.
+    saved: disk::Scopes,
+    /// Sequence of the latest encoding of `saved`, so an older write never replaces a newer one.
+    saves: u64,
 }
 
 impl Default for Cache {
@@ -57,6 +62,8 @@ impl Default for Cache {
             limits: BTreeMap::new(),
             generation: 0,
             epoch: uuid::Uuid::new_v4().to_string(),
+            saved: disk::Scopes::new(),
+            saves: 0,
         }
     }
 }
@@ -69,6 +76,7 @@ pub(crate) struct Catalog {
     pending: Arc<Semaphore>,
     cancellation: CancellationToken,
     tasks: TaskTracker,
+    store: Option<Arc<disk::Store>>,
 }
 
 impl Default for Catalog {
@@ -79,11 +87,35 @@ impl Default for Catalog {
             pending: Arc::new(Semaphore::new(64)),
             cancellation: CancellationToken::new(),
             tasks: TaskTracker::new(),
+            store: None,
         }
     }
 }
 
 impl Catalog {
+    /// A catalog that starts from the ready entries saved in the file at `path` and saves
+    /// every later ready discovery there, so a restarted daemon answers with known models.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The catalog file; it need not exist yet.
+    ///
+    /// # Returns
+    ///
+    /// The catalog; an unreadable file is logged and treated as empty.
+    pub(crate) fn persistent(path: std::path::PathBuf) -> Self {
+        let store = disk::Store::new(path);
+        let cache = Cache {
+            saved: store.load(),
+            ..Cache::default()
+        };
+        Self {
+            cache: Arc::new(Mutex::new(cache)),
+            store: Some(Arc::new(store)),
+            ..Self::default()
+        }
+    }
+
     /// Run a catalog request and wait for discovery when the method requires a snapshot.
     /// # Errors
     /// Rejects invalid scopes, unsupported providers, shutdown and unavailable storage.
@@ -131,7 +163,7 @@ impl Catalog {
             .selected
             .clone()
             .unwrap_or_else(|| clients.keys().cloned().collect());
-        let waits = self.start(
+        let started = self.start(
             clients,
             events,
             loading::Scope {
@@ -139,10 +171,17 @@ impl Catalog {
                 cwd: &cwd,
                 providers: &selected,
                 refresh: scope.refresh,
+                reuse: method == "provider.snapshot.get.request",
             },
         )?;
-        if wait_snapshot || !method.starts_with("provider.snapshot.") {
-            for mut wait in waits {
+        let snapshot_method = method.starts_with("provider.snapshot.");
+        // A snapshot answers with what the scope holds; only a single-Provider query needs
+        // the discovery that the pending bound could not start.
+        if started.busy && !snapshot_method {
+            return Err(ErrorCode::CatalogBusy);
+        }
+        if wait_snapshot || !snapshot_method {
+            for mut wait in started.waits {
                 tokio::select! {
                     () = self.cancellation.cancelled() => return Err(ErrorCode::ServerDraining),
                     _ = wait.wait_for(|done| *done) => {},

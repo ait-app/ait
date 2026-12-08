@@ -1,5 +1,6 @@
 use super::*;
 
+mod daemon_state;
 mod literal_paths;
 mod paseo;
 

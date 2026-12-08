@@ -2,11 +2,229 @@
 
 ## Unreleased
 
+- On macOS, the workspace "Open in" list finds JetBrains IDEs from their application bundles.
+  IntelliJ IDEA, PyCharm, CLion, GoLand, WebStorm and the other JetBrains IDEs now appear when
+  the app is in `/Applications` or `~/Applications`. Before, an IDE appeared only if its
+  command-line launcher, such as `idea`, was on `PATH`.
+
+- Links stand out in what you type and send. On desktop and in the browser, each URL in the
+  message box sits on a tinted chip, so a shortened link reads as one link rather than text with
+  `…` in it. In the conversation, a URL in your own message is a chip with a link icon: clicking it
+  opens the page, a link longer than 64 characters shows its two ends, and selecting and copying it
+  copies the whole URL. A sentence's closing punctuation after a URL, such as `.` or `)`, is no
+  longer counted as part of it. In the mobile apps, a URL in your message is shown shortened in
+  link colour and opens on tap; their message box is unchanged.
+
+- Plan usage says more about a reset that is near. A weekly or other multi-day limit counts days
+  and hours in its last two days, such as `resets 1d 5h`, and adds the local clock time in its last
+  day, such as `resets 5h · at 03:00`. A limit measured in hours, such as the 5-hour one, adds the
+  clock time in its last hour.
+
+- Building the `ait-git` or local `ait` Arch package no longer downloads Electron again after the
+  build directory is cleaned. Both recipes now keep the archive in `~/.cache/electron` (or
+  `$XDG_CACHE_HOME/electron`) and reuse one that is already there. `ait-git` users get this once
+  its AUR recipe is updated.
+
+- Pictures in a conversation load again. Since 0.3.7, a picture that an agent's tool returned, such
+  as a screenshot or an image file the agent read, did not load, and neither did a picture you
+  sent when viewed from another device. The daemon stores these pictures in its data
+  directory, and 0.3.7 closed that directory to the file requests the clients use to load them.
+  Pictures from earlier conversations load too. The Host daemon must be upgraded.
+
+- The workspace Notepad tab opens the notepad again. Since 0.3.7 it could not, because the notepad
+  file is also kept in the daemon's data directory. Agents could still read and write the notepad,
+  and its text is unchanged. The Host daemon must be upgraded.
+
 - Notifications can be turned off. Settings → Notifications on the desktop app has a new
   "Show notifications" switch; turn it off and Ait stops showing desktop notification banners
   for agent results, permission requests and terminal attention until you turn it back on.
   Agents still show as unread, and mobile and push notifications are unaffected. The switch is
   on by default.
+
+## 0.3.10 - 2026-12-07
+
+- The model list in the schedule form opens at the same width as the one in the agent message box.
+  Before, it was only as wide as the model button in the prompt box, which cut off model names.
+
+- A picture sent to a Claude agent now shows on your other devices. Before, only the device that
+  sent it showed the picture, and every other client showed the text `[Image attachment]` in its
+  place. Earlier Claude conversations show their pictures too once the agent is reopened after the
+  upgrade. The Host daemon must be upgraded.
+
+- The desktop "Update available" notice no longer says that upgrading stops running agents and
+  closes terminal sessions. Since 0.3.7, **Install & restart** keeps agents and terminals running.
+
+- A long link no longer fills the message box. On desktop and in the browser, a URL longer than
+  64 characters is shown as its first 32 and last 16 characters with `…` between them. The agent
+  still receives the whole URL, and the draft, copy and cut keep it whole too. Editing the visible
+  start or end of the link edits the link; deleting the `…` deletes the hidden middle with it. The
+  terminal prompt and the mobile apps show links in full as before.
+
+- Codex agents now say why they are waiting when Codex retries a request. Each retry adds a
+  notice to the conversation with the cause, such as the selected model being at capacity, and
+  Codex's own progress text. Before, the agent only showed as running, for minutes at a time
+  when Codex backed off. The Host daemon must be upgraded.
+
+- MiniMax models are listed once each, and **Thinking** is now its own switch next to the thinking
+  effort selector. Turning it off uses the model's non-reasoning variant, and the effort selector
+  only offers that model's native levels. Settings saved by earlier versions keep their meaning.
+  The Host daemon must be upgraded.
+
+- The sidebar's Git status and the changes panel now follow a local file change within about a
+  second, where they could stay stale for up to a minute. The pull request shown for a checkout is
+  read again about half a minute after a push instead of up to two minutes later. The Host daemon
+  must be upgraded.
+
+## 0.3.9 - 2026-12-07
+
+- Claude agents in long conversations can send messages again after the daemon restarts or the
+  agent is reopened. Replaying a conversation no longer stops at the entry limit of a single turn,
+  so `provider session failed` no longer appears for conversations that are still far below the
+  transcript size limits. The Host daemon must be upgraded.
+
+- Experimental **Workspace Manager** tab, a new tab kind next to Bot and Schedule that you open
+  from the new-tab menu and can close again. It starts a hidden coordinator agent in the workspace
+  that takes your requests and delegates them through Ait's tools: agents in this workspace, or a
+  new workspace plus an agent for separate branch-level work. It tracks them and reports back, asks
+  you before anything destructive or outward-facing, and does not edit files or run builds itself.
+  The agents it starts open as ordinary tabs and appear on the task board. It only shows while
+  Experimental features is on, needs no Host daemon upgrade, and older clients still list the
+  manager as an ordinary agent.
+
+## 0.3.8 - 2026-12-06
+
+- Codex and Claude Code workspace drafts can enable **Desktop control** under **Agent features**. The composer shows the workspace host whose macOS or Linux apps the agent can operate through Cua Driver.
+
+- Antigravity plan usage loads faster and fails less often. The Host now remembers the
+  Antigravity account it read, so opening the Usage page reuses that result instead of running
+  `agy` again, several readers share one query, and a failed read keeps showing the last values
+  read for the same account. A refresh no longer runs `agy models` again while the Antigravity
+  login is unchanged. A window whose quota is used up no longer makes the whole card fail, and a
+  window with no reset pending no longer shows a 1970 reset time. The Host daemon must be
+  upgraded.
+
+## 0.3.7 - 2026-12-06
+
+- Claude agents no longer keep showing a reply that Claude Code threw away. When a reply ends
+  with a tool call Claude Code cannot parse, Claude Code drops the reply and asks the model again;
+  Ait now removes the dropped reply from the conversation too, and no longer uses it as the turn's
+  answer. Such replies could contain made-up content, such as fake background task notifications.
+  The Host daemon must be upgraded.
+
+- Model pickers no longer show every provider as an error when several workspaces load at once.
+  Opening a picker keeps the models it already lists while it checks again, and it always
+  re-checks a provider that failed. A provider that waits behind others is no longer reported as
+  timed out, and a workspace with one slow provider now finishes loading instead of checking the
+  others again and again. The Host daemon must be upgraded.
+- Archiving a workspace no longer runs the teardown of a fork's pull request checkout that you
+  never approved. Before, a second workspace opened on the same folder could run it when it was
+  archived last. The Host daemon must be upgraded.
+
+- A message one agent sends another through Ait's `agent_prompt` MCP tool no longer interrupts
+  the receiving agent's turn. It is added to the running turn, or, when the provider cannot do
+  that, waits and starts as the next turn. Pass `activeTurnBehavior: "interrupt"` to interrupt as
+  before, or the new `"queue"` to always wait for the current turn. A steered message that the
+  provider refuses now waits for the turn instead of interrupting it, including messages you send
+  with "steer" from the app. Bots no longer interrupt their own running turn. The Host daemon must
+  be upgraded.
+
+- Terminals now survive daemon restarts, crashes and app updates on macOS and Linux: the programs
+  in them keep running, and open terminal tabs reconnect to the same terminal with its screen. A
+  terminal host process holds them while the daemon is away; if no daemon comes back within a
+  minute, for example after you quit Ait and its daemon stops, the terminals end. Updating the app
+  no longer waits for busy terminals before restarting the daemon. Terminal activity starts unknown
+  after a restart until the shell reports again. Terminals of a systemd-managed daemon still end
+  when the service stops. The Host daemon must be upgraded, and the first upgrade to this version
+  still ends the terminals of the older daemon.
+
+- New worktrees now take your ignored local files, such as `.env`, from the source checkout. List
+  them in a `.worktreeinclude` file at the checkout root, using `.gitignore` syntax; only files Git
+  ignores are copied, existing files are kept, and copying finishes before setup, terminals and the
+  first agent start. Worktrees for pull requests from forks, and restored worktrees, copy nothing.
+  The Host daemon must be upgraded.
+
+- A scheduled run no longer cancels an agent that asks you a question. The question card now
+  appears in the agent's conversation and the run continues once you answer it; until
+  then the run stays in progress and the schedule does not start another one. Requests to approve
+  a tool still fail the run, as before. Affects every provider that asks questions, including
+  MiniMax Code's `ask_user`. The Host daemon must be upgraded.
+
+- An agent in a workspace can now find that workspace: every provider's agent process gets the
+  workspace id in the `AIT_WORKSPACE_ID` environment variable, so the agent can rename or archive
+  its own workspace through Ait's MCP tools. Agents outside a workspace do not get the variable.
+  The Host daemon must be upgraded; running agents get it the next time they start.
+
+## 0.3.6 - 2026-12-05
+
+- New workspaces can be **Read-only**: the workspace uses the existing directory, and on macOS and
+  Linux hosts the operating system keeps every agent process in it from modifying the project or
+  your other files. Agents keep reading everything; the agent tool's own state directory (such as
+  `~/.claude` or `~/.codex`) and the system temporary directories stay writable, so files you keep
+  there are not protected. Use it for review, investigation and questions. Pick it in the isolation
+  menu of the new-workspace screen, or pass `isolation: "readonly"` to the `workspace_create` MCP
+  tool. An agent in a read-only workspace also cannot use Ait's MCP tools to open terminals, run
+  scripts, create workspaces or schedules, or direct agents in other workspaces; that rule stops an agent from working around a refused
+  write, not a program that calls the daemon on its own. The Host daemon
+  must be upgraded; older clients show such a workspace as an ordinary local one.
+
+- An agent that creates, prompts or waits for another agent through Ait's MCP tools no longer has
+  to poll: when that agent finishes, fails, is stopped, is archived or waits for approval, Ait
+  sends the caller an "Agent notice" once the caller is idle, and the caller starts a new turn to
+  follow up. A notice never interrupts a running turn. `agent_wait` from such a caller returns at
+  once with `status: "waiting"`. Notices are batched and limited to 12 turns per agent per hour;
+  set `"agentWaitNotifications": false` in the daemon's `config.json` to turn them off. External
+  MCP clients, Bot sessions and calls to other hosts keep waiting as before. The parent and
+  schedule labels are now `ait.agent.parent-id` and `ait.schedule-*`; existing agents are migrated
+  and clients still receive `paseo.parent-agent-id`. The Host daemon must be upgraded.
+
+- Model pickers no longer sit empty while providers load. The Host discovers its providers as
+  soon as it starts. A workspace opened for the first time shows the models already known and then
+  updates them for that folder in the background. While a restarted Host rediscovers, the app keeps
+  showing the models it had before. Opening a picker re-checks a provider only if it was last
+  checked more than a minute ago; **Retry** always re-checks. Upgrade the Host daemon for startup
+  discovery and per-folder reuse.
+
+## 0.3.5 - 2026-12-04
+
+- View or control another macOS or Linux computer signed in to the same account in Ait Desktop.
+  Enable **Settings → About → Experimental features**, then open **Settings → Online Service →
+  Remote desktop**. Each request needs approval on the target computer unless you enable unattended
+  access in its permission settings.
+
+- Agents can use the workspace browser in Ait Desktop. Enable Browser tools in Host settings to let an agent navigate, inspect a page, interact with it, and return screenshots.
+
+## 0.3.4 - 2026-12-03
+
+- A question Antigravity asks with its `ask_question` tool now opens the same question card as
+  Claude Code and Codex instead of arriving as chat text: pick one or several of AGY's options
+  or type your own answer, and the turn continues with it. Several questions get one tab each.
+  Dismissing the card skips the questions, and a form the card cannot show is still asked in
+  chat. The tool row reads "Ask user". The Host daemon must be upgraded.
+
+- macOS now shows online devices' plan quotas in a menu-bar panel, with remaining percentages,
+  reset times and a pinned plan. Signed builds include small and medium desktop widgets for
+  macOS 14+. Closing the last window keeps quotas updating; choose Quit Ait to exit.
+
+- macOS updates no longer depend on GitHub being reachable. When an update download fails, Ait
+  downloads the same verified files from the mirror at `download.aitapp.cn` before reporting an
+  error.
+
+## 0.3.3 - 2026-12-01
+
+- Antigravity runs its own orchestration inside Ait. AGY's native child agents appear in the same
+  agent list and timeline as the ones you start, and a tool approval from a child is answered in
+  the requester's view instead of a separate writer. The run row reports the stage AGY verified
+  and the model it used, a stage without a label shows only the stage, and a read-only SQLite
+  restore keeps the stages without counting their usage again. A provider tool reports AGY's
+  quota as a percentage with its rate and freshness; a quota that cannot be mapped is reported as
+  unknown instead of a guessed token budget. `/btw` works with Antigravity too: the side question
+  runs in a native AGY branch with tools and MCP disabled, and the model and thinking effort must
+  match exactly in that process's model catalog.
+
+- Antigravity 1.5.16 or newer forwards the approvals of its native subagents. On an older
+  version a native subagent that needs a tool approval can wait without asking anything. Upgrade
+  the CLI and start a new session so the new binary is used; a running session does not pick up
+  the replacement on its own.
 
 - A workspace keeps the base branch you pick. The branch chosen when creating a workspace is now
   the one its changes, commit list, "ahead/behind" counts, local merge, new pull request and
@@ -33,6 +251,12 @@
   to offer. Turn suggestions off in Settings → host → Agents → "Suggest a follow-up prompt".
   Agents started by another agent, a schedule or a Bot never ask for one.
 
+- The message box recalls the prompts of the session. Pressing Up walks the prompts of the
+  loaded conversation, so it works for the first prompt of an agent and after a restart, not only
+  for the prompts one editor had sent. Down past the newest prompt returns your draft, prompts
+  written by a schedule or a bot are left out, and the list stays fixed while you walk it. Recall
+  only reaches the history that is loaded.
+
 - More files are syntax-highlighted in the file editor, file previews and diffs: Terraform/HCL,
   TOML, shell scripts, SQL, Dockerfiles, Ruby (including Gemfile and Rakefile), Lua, Kotlin,
   INI/properties and Protocol Buffers.
@@ -40,6 +264,15 @@
 - Antigravity Local Permissions now asks for approval when AGY needs it. The permission card
   preserves AGY's original allow and refuse choices, and the selected option resumes the tool.
   Cancelling or closing the conversation withdraws pending approvals.
+
+- Long conversations use less renderer CPU and memory. A streaming conversation no longer copies
+  and serializes the whole transcript, the web loader clock only ticks at step boundaries and
+  pauses while the window is hidden, the syntax highlight cache is bounded by source size, and
+  the image preview cache keeps at most 64 MiB of images.
+
+- The MCP agent tools answer with less. `agent_create` returns the agent entry, a phase and an
+  error instead of the full snapshot twice, `agent_get` and `agent_wait` share one compact
+  snapshot, and `agent_list` takes a reach level that scopes it to the workspace that asks.
 
 ## 0.3.2 - 2026-11-30
 

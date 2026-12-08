@@ -21,7 +21,7 @@ pub const PULL_LIMIT_MESSAGE: &str = "This ticket or Workspace already follows t
     merged ones; the Bot frees a place by setting such a done or failed ticket to cancelled with \
     bot_ticket_update, which stops following its pull requests";
 
-/// Open a ticket for the first Agent a Bot session starts for a task.
+/// Open a ticket for the first Agent a Bot starts for a task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenTicket {
     /// Root Workspace of the calling Bot.

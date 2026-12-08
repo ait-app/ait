@@ -19,23 +19,12 @@ const SYSTEM_PROMPT: &str = "Generate only the requested structured metadata. Ne
 /// Preferred auxiliary small models for `MiniMax` Code, highest priority first.
 const SUMMARY_PREFERENCES: [&str; 4] = ["minimax-m3.1-flash", "m3.1-flash", "m3.1 flash", "flash"];
 
+/// Native reasoning variant that `mcode exec` needs in the model name to accept an effort.
+const REASONING: &str = "thinking";
+
 /// Select `MiniMax` Code's auxiliary small model (defaulting to M3.1 Flash) and its lowest effort.
 pub(super) fn select_model(models: &[Value]) -> Option<SummarySelection> {
-    let mut selection =
-        provider_native::summary_model::select(PROVIDER, models, &SUMMARY_PREFERENCES)?;
-    if selection.thinking_option_id.is_none() {
-        selection.thinking_option_id = models
-            .iter()
-            .find(|model| model["id"].as_str() == selection.model.as_deref())
-            .and_then(|model| model["thinkingOptions"].as_array())
-            .and_then(|options| {
-                ["off", "thinking:minimal", "thinking:low"]
-                    .into_iter()
-                    .find(|effort| options.iter().any(|option| option["id"] == *effort))
-            })
-            .map(str::to_owned);
-    }
-    Some(selection)
+    provider_native::summary_model::select(PROVIDER, models, &SUMMARY_PREFERENCES)
 }
 
 /// Run an isolated, tool-off, single-step structured request via `mcode exec`.
@@ -89,6 +78,9 @@ pub(super) async fn generate(
 }
 
 /// Map AIT's `MiniMax` model and thinking IDs into `mcode exec`'s `--model` and `--effort` flags.
+///
+/// A thinking level selects the reasoning variant of a model listed per variant; identities
+/// stored before the thinking toggle (`off`, `thinking`, `thinking:<level>`) keep their variant.
 fn exec_model_args(
     model: Option<&str>,
     thinking: Option<&str>,
@@ -109,7 +101,10 @@ fn exec_model_args(
                 (level != "default").then_some(level),
             ),
             _ => (
-                inline_variant.filter(|v| !v.is_empty()),
+                inline_variant.map_or_else(
+                    || raw_model.starts_with("m:").then_some(REASONING),
+                    |variant| (!variant.is_empty()).then_some(variant),
+                ),
                 (value != "default").then_some(value),
             ),
         },

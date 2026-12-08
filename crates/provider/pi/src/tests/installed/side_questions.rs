@@ -163,6 +163,7 @@ async fn installed_pi_side_questions_isolate_context_and_leave_no_native_state()
             },
             confinement: None,
             prompt_suggestions: false,
+            workspace_id: None,
         },
         directory: root.join("btw"),
         environment: AgentEnvironment::default(),

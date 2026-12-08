@@ -75,15 +75,18 @@ project / workspace / agent 轻量目录。重试记录保存在数据目录的 
 同一数据目录由 `instance.lock` 的 OS 文件锁排他管理。`server-id` 是原子保存的稳定身份，
 `instance_id` 每次启动变化；身份损坏会拒绝启动。Unix 新建目录使用 0700 权限。
 
-当前 Project/Workspace 位于 `projects/`，Agent runtime 与时间线位于 `agents/`，Agent preset
-catalog 使用 `catalog.sqlite3`。具体数据归属由能力包维护，不把目录记录和原生 Provider
-历史视为同一个存储。旧实现的 Project 数据格式不由当前 daemon 自动转换。
+当前 Project/Workspace 位于 `projects/`，Agent runtime 与时间线位于 `agents/`。
+具体数据归属由能力包维护，不把目录记录和原生 Provider 历史视为同一个存储。
+旧版本留下的 `catalog.sqlite3` 与 `catalog-v1-backup-*.sqlite3` 不再被读取，可以删除。旧实现的 Project 数据格式不由当前 daemon 自动转换。
 
 SIGINT、SIGTERM 和关闭 RPC 会停止接纳新连接、释放订阅、回收所属 Provider/终端资源，
 再释放实例锁。重启 RPC 在同一进程中重新组装服务。桌面只停止自己创建的 daemon 子进程。
 开启 **Host → Daemon → Keep daemon running after quit** 后，退出时 daemon 继续运行，连接信息写入
 数据目录的 `desktop-daemon.json`（0600，含访问 token）；下次启动经认证与 PID 校验后重新接管，
 见 [ADR-128](../decisions/clients/adr-128-desktop-daemon-keep-running.md)。
+「立即重启以更新」不受该开关影响，总是把仍存活的 daemon 交给更新后的应用，运行中的 Agent 与终端不会因更新中断；
+新版本接管的若是旧版本启动的 daemon，会每 30 秒确认一次没有 `running`／`initializing` 的 Agent、也没有活动状态为 `working` 的终端，
+确认空闲后才在同一地址与 token 上换用新二进制，查询失败按忙碌处理，见 [ADR-341](../decisions/clients/adr-341-desktop-daemon-survives-app-updates.md)。
 日志使用 `daemon ready listen=...` 表示监听就绪；客户端仍需通过认证握手确认服务可用。
 桌面就绪探测超时或断线不会关闭仍存活的 daemon；重试启动会连接同一进程，显式停止或重启仍有效。
 跨桌面会话接管失败时保留交接记录供重试，不启动竞争进程，见 [ADR-207](../decisions/clients/adr-207-desktop-daemon-readiness-ownership.md)。

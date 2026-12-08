@@ -69,7 +69,7 @@ export function estimateStreamItemHeight({
       return typeof item.metadata?.orchestrationExecutionId === "string" &&
         item.metadata.orchestrationExecutionId.trim().length > 0 &&
         (item.metadata.role === "planner" || item.metadata.role === "executor")
-        ? 44
+        ? COLLAPSED_TOOL_SEQUENCE_ROW_HEIGHT_ESTIMATE
         : 88;
     case "compaction":
       return 72;

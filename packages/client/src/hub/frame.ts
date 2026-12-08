@@ -131,6 +131,7 @@ export type HubInboundHeader =
   | { t: "hosts"; seq: number; ver: number; full?: boolean }
   | { t: "groups"; seq: number }
   | { t: "share_presence"; seq: number }
+  | { t: "desktop"; seq: number }
   | { t: "reply"; seq: number; id: string }
   | {
       t: "event";
@@ -213,6 +214,7 @@ function valid(header: Record<string, unknown>): boolean {
       );
     case "groups":
     case "share_presence":
+    case "desktop":
       return count(header.seq);
     case "reply":
       return count(header.seq) && text(header.id);

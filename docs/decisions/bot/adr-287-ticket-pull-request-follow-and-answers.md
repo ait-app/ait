@@ -41,6 +41,8 @@ paths:
   新增的方法在 [ADR-282](../daemon/adr-282-single-connection-capability-budget.md) 的单连接能力预算之内（第 12 节）。
   [ADR-222](adr-222-single-agent-mode-no-bot-workspaces.md) 与所有者对本阶段的决定不变：Bot 不创建 Workspace，也不为工单创建 worktree，
   Bot 启动的每个 Agent 都在 Bot 自己的检出中工作；工单只因工作者或 Bot 声明才知道哪个 PR 属于它。
+- 后续修订：[ADR-338](../daemon/adr-338-agent-wait-notifications.md) 把 `agent_notice` 加入对旧客户端隐藏的来源（第 10 节），并为 Agent 通知增加只在空闲时准入、忙时报告 `CatalogBusy` 的 `activeTurnBehavior: "idle"`。
+- 后续修订：[ADR-346](../providers/adr-346-agent-messages-steer-by-default.md) 重新引入 `activeTurnBehavior: "queue"`（排在当前轮次之后、从不打断），并让被拒绝的 steer 同样排队而不打断。
 
 ## 背景
 

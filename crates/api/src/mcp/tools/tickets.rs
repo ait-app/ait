@@ -107,7 +107,8 @@ pub(super) async fn execute(
 /// joining another person's ticket would read it. A subtree caller on a ticket passes it on to
 /// the child. The Agent carries
 /// `ait.bot.ticket` and is then assigned; a failed assignment is logged and does not fail the
-/// creation, since the Agent already runs and its first report assigns it again.
+/// creation, since the Agent already runs and its first report assigns it again. A subtree
+/// caller is registered as a waiter on the child; a Bot's hidden Agent never is.
 /// `arguments` are already confined; `context` is a subtree caller's own Agent record.
 /// # Errors
 /// Returns the open-ticket limit, unknown, foreign, closed or full ticket refusals before
@@ -135,13 +136,14 @@ pub(super) async fn create_agent(
         (CallerKind::Subtree { .. }, Some(_)) => return Err(ErrorCode::Forbidden.into()),
         (CallerKind::Subtree { ticket, .. }, None) => ticket.map(Join::Inherited),
     };
+    let notify = super::waiter(Some(scope), context).is_some();
     let Some(joined) = joined else {
-        return Ok(creation::agent(state, arguments, context).await?);
+        return Ok(creation::agent(state, arguments, context, notify).await?);
     };
     let ticket = joined.ticket();
     let workspace = arguments["workspaceId"].clone();
     arguments["labels"][BOT_TICKET_LABEL] = json!(ticket);
-    let created = creation::agent(state, arguments, context).await;
+    let created = creation::agent(state, arguments, context, notify).await;
     let agent = created
         .as_ref()
         .ok()
