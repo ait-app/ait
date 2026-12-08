@@ -30,6 +30,8 @@ import { isNative } from "@/constants/platform";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { panelTargetSupportsHost } from "@/panels/target-host";
 import { ExplorerSidebarDock } from "@/screens/workspace/explorer-sidebar";
+import { ClaimedStatusBarSlot } from "@/status-bar/placement";
+import { StatusBar } from "@/status-bar/status-bar";
 import {
   WorkspaceDesktopTabsRow,
   type WorkspaceDesktopTabRowItem,
@@ -779,60 +781,69 @@ export function SplitContainer({
         onDragEnd={handleDragEnd}
       >
         <View style={styles.workspaceShell} onLayout={handleWorkspaceShellLayout}>
-          <WindowChromeRegion corners={mainColumnWindowChromeCorners}>
-            <FloatingBoundaryProvider boundaryRef={mainColumnRef}>
-              <View ref={mainColumnRef} collapsable={false} style={styles.mainColumn}>
-                {renderMainHeader?.()}
-                {splitRoot.usesFallbackStrip && <WindowChromeSafeArea placement="below" />}
-                {renderRoot ? (
-                  <SplitNodeView
-                    node={renderRoot}
-                    workspaceKey={workspaceKey}
-                    uiTabs={uiTabs}
-                    focusedPaneId={layout.focusedPaneId}
-                    normalizedServerId={normalizedServerId}
-                    normalizedWorkspaceId={normalizedWorkspaceId}
-                    isWorkspaceFocused={isWorkspaceFocused}
-                    hoveredCloseTabKey={hoveredCloseTabKey}
-                    setHoveredCloseTabKey={setHoveredCloseTabKey}
-                    closingTabIds={closingTabIds}
-                    onNavigateTab={onNavigateTab}
-                    onCloseTab={onCloseTab}
-                    onCopyResumeCommand={onCopyResumeCommand}
-                    onCopyAgentId={onCopyAgentId}
-                    onCopyTerminalId={onCopyTerminalId}
-                    onCopyFilePath={onCopyFilePath}
-                    onReloadAgent={onReloadAgent}
-                    onRenameTab={onRenameTab}
-                    onCloseTabsToLeft={onCloseTabsToLeft}
-                    onCloseTabsToRight={onCloseTabsToRight}
-                    onCloseOtherTabs={onCloseOtherTabs}
-                    onCreateNewTab={onCreateNewTab}
-                    buildPaneContentModel={buildPaneContentModel}
-                    onFocusPane={onFocusPane}
-                    onSplitPaneEmpty={onSplitPaneEmpty}
-                    onResizeSplit={onResizeSplit}
-                    onReorderTabsInPane={onReorderTabsInPane}
-                    activeDragTabId={activeDragTabId}
-                    showDropZones={activeDragTabId !== null}
-                    dropPreview={dropPreview}
-                    tabDropPreview={tabDropPreview}
-                    windowChromeCorners={splitRoot.usesFallbackStrip ? "none" : windowChromeCorners}
-                    maximizedPaneId={maximizedPaneId}
-                    workspaceHasMultiplePanes={workspaceHasMultiplePanes}
-                    onTogglePaneMaximized={handleTogglePaneMaximized}
-                    onRegisterPaneView={onRegisterPaneView}
-                    onNativeTabDragStart={handleNativeTabDragStart}
-                    onNativeTabDragMove={handleNativeTabDragMove}
-                    onNativeTabDragEnd={handleNativeTabDragEnd}
-                    onNativeTabDragCancel={handleNativeTabDragCancel}
-                    focusModeEnabled={focusModeEnabled}
-                    onExitFocusMode={onExitFocusMode}
-                  />
-                ) : null}
-              </View>
-            </FloatingBoundaryProvider>
-          </WindowChromeRegion>
+          {/* The panes, with the status bar beneath them and left of the explorer panel, which
+              runs to the window bottom. */}
+          <View style={styles.mainStack}>
+            <WindowChromeRegion corners={mainColumnWindowChromeCorners}>
+              <FloatingBoundaryProvider boundaryRef={mainColumnRef}>
+                <View ref={mainColumnRef} collapsable={false} style={styles.mainColumn}>
+                  {renderMainHeader?.()}
+                  {splitRoot.usesFallbackStrip && <WindowChromeSafeArea placement="below" />}
+                  {renderRoot ? (
+                    <SplitNodeView
+                      node={renderRoot}
+                      workspaceKey={workspaceKey}
+                      uiTabs={uiTabs}
+                      focusedPaneId={layout.focusedPaneId}
+                      normalizedServerId={normalizedServerId}
+                      normalizedWorkspaceId={normalizedWorkspaceId}
+                      isWorkspaceFocused={isWorkspaceFocused}
+                      hoveredCloseTabKey={hoveredCloseTabKey}
+                      setHoveredCloseTabKey={setHoveredCloseTabKey}
+                      closingTabIds={closingTabIds}
+                      onNavigateTab={onNavigateTab}
+                      onCloseTab={onCloseTab}
+                      onCopyResumeCommand={onCopyResumeCommand}
+                      onCopyAgentId={onCopyAgentId}
+                      onCopyTerminalId={onCopyTerminalId}
+                      onCopyFilePath={onCopyFilePath}
+                      onReloadAgent={onReloadAgent}
+                      onRenameTab={onRenameTab}
+                      onCloseTabsToLeft={onCloseTabsToLeft}
+                      onCloseTabsToRight={onCloseTabsToRight}
+                      onCloseOtherTabs={onCloseOtherTabs}
+                      onCreateNewTab={onCreateNewTab}
+                      buildPaneContentModel={buildPaneContentModel}
+                      onFocusPane={onFocusPane}
+                      onSplitPaneEmpty={onSplitPaneEmpty}
+                      onResizeSplit={onResizeSplit}
+                      onReorderTabsInPane={onReorderTabsInPane}
+                      activeDragTabId={activeDragTabId}
+                      showDropZones={activeDragTabId !== null}
+                      dropPreview={dropPreview}
+                      tabDropPreview={tabDropPreview}
+                      windowChromeCorners={
+                        splitRoot.usesFallbackStrip ? "none" : windowChromeCorners
+                      }
+                      maximizedPaneId={maximizedPaneId}
+                      workspaceHasMultiplePanes={workspaceHasMultiplePanes}
+                      onTogglePaneMaximized={handleTogglePaneMaximized}
+                      onRegisterPaneView={onRegisterPaneView}
+                      onNativeTabDragStart={handleNativeTabDragStart}
+                      onNativeTabDragMove={handleNativeTabDragMove}
+                      onNativeTabDragEnd={handleNativeTabDragEnd}
+                      onNativeTabDragCancel={handleNativeTabDragCancel}
+                      focusModeEnabled={focusModeEnabled}
+                      onExitFocusMode={onExitFocusMode}
+                    />
+                  ) : null}
+                </View>
+              </FloatingBoundaryProvider>
+            </WindowChromeRegion>
+            <ClaimedStatusBarSlot active={isWorkspaceFocused}>
+              <StatusBar />
+            </ClaimedStatusBarSlot>
+          </View>
           {renderExplorerSidebarDock && explorerSidebarPane ? (
             <>
               <ResizeHandle
@@ -1426,6 +1437,12 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     minHeight: 0,
     flexDirection: "row",
+  },
+  mainStack: {
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 0,
   },
   mainColumn: {
     flex: 1,

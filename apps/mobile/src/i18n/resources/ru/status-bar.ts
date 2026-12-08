@@ -1,0 +1,92 @@
+export const statusBar = {
+  label: "Строка состояния",
+  menu: {
+    groups: {
+      host: "Хост",
+      workspace: "Текущее рабочее пространство",
+      session: "Текущая сессия",
+      global: "Общее",
+    },
+    items: {
+      host: "Хост",
+      cpu: "Процессор",
+      branch: "Ветка",
+      sync: "Опережение и отставание",
+      diff: "Изменённые строки",
+      pr: "Запрос на включение",
+      sessionCost: "Стоимость сессии",
+      tasks: "Задачи",
+      appVersion: "Версия приложения",
+    },
+  },
+  host: {
+    connected: "{{host}} · Подключён",
+    uptime: "работает {{hours}} ч",
+    offlineDetail: "Ait переподключится сам; задачи на хосте продолжают работать",
+    reconnect: "Переподключиться",
+    action: "Нажмите, чтобы открыть состояние хоста",
+  },
+  cpu: {
+    headline: "Загрузка процессора {{value}}",
+    high: "90 % и выше",
+  },
+  memory: {
+    headline: "Использовано памяти {{value}}",
+  },
+  disk: {
+    headline: "Системный диск занят на {{value}}",
+  },
+  branch: {
+    headline: "Ветка {{name}}",
+  },
+  sync: {
+    headline: "Опережает удалённую ветку на {{ahead}}, отстаёт на {{behind}}",
+  },
+  diff: {
+    lines: "Добавлено {{added}}, удалено {{removed}}",
+  },
+  changesAction: "Нажмите, чтобы открыть изменения",
+  pr: {
+    passed_one: "Все проверки пройдены: {{count}}",
+    passed_few: "Все проверки пройдены: {{count}}",
+    passed_many: "Все проверки пройдены: {{count}}",
+    passed_other: "Все проверки пройдены: {{count}}",
+    failed_one: "Не пройдена {{count}} проверка: {{names}}",
+    failed_few: "Не пройдены {{count}} проверки: {{names}}",
+    failed_many: "Не пройдено {{count}} проверок: {{names}}",
+    failed_other: "Не пройдено {{count}} проверки: {{names}}",
+    failedUnnamed: "Проверки не пройдены",
+    passedAlongside: "пройдено: {{passed}}",
+    pending_one: "Выполняется {{count}} проверка",
+    pending_few: "Выполняются {{count}} проверки",
+    pending_many: "Выполняется {{count}} проверок",
+    pending_other: "Выполняется {{count}} проверки",
+    pendingUnnamed: "Проверки выполняются",
+    action: "Нажмите, чтобы открыть запрос на включение",
+    action_mr: "Нажмите, чтобы открыть запрос на слияние",
+  },
+  context: {
+    high: "Заполняется",
+    critical: "Почти заполнено; старый контекст скоро будет сжат",
+  },
+  tasks: {
+    running_one: "Выполняется {{count}} задача",
+    running_few: "Выполняются {{count}} задачи",
+    running_many: "Выполняется {{count}} задач",
+    running_other: "Выполняется {{count}} задачи",
+    failed_one: "{{count}} задача завершилась ошибкой",
+    failed_few: "{{count}} задачи завершились ошибкой",
+    failed_many: "{{count}} задач завершились ошибкой",
+    failed_other: "{{count}} задачи завершились ошибкой",
+    idle: "Нет выполняемых задач",
+    idleDetail: "Все агенты простаивают",
+    action: "Нажмите, чтобы открыть задачи",
+  },
+  usage: {
+    headline: "Использование тарифа {{source}}",
+    action: "Нажмите, чтобы открыть настройки использования",
+  },
+  appVersion: {
+    headline: "Версия приложения {{version}}",
+  },
+};

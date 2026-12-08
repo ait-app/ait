@@ -49,6 +49,7 @@ export * from "./shell";
 export * from "./sidebar";
 export * from "./sidebar-callout";
 export * from "./startup";
+export * from "./status-bar";
 export * from "./subagents";
 export * from "./task-board";
 export * from "./timeline-export";

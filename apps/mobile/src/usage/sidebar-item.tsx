@@ -25,7 +25,7 @@ import {
 } from "./pinned";
 
 /** Each summary window with data on the usage host, under its source; empty while none has. */
-function useUsageSummary(): readonly PinnedUsageSource[] {
+export function useUsageSummary(): readonly PinnedUsageSource[] {
   const { t } = useTranslation();
   const { preferences } = useUsagePreferences();
   const reports = useUsageHostReports(useUsageHostId());
@@ -33,17 +33,10 @@ function useUsageSummary(): readonly PinnedUsageSource[] {
 }
 
 /**
- * Whether any pinned window has data, so the account menu knows if the usage summary will draw.
- */
-export function useHasPinnedUsage(): boolean {
-  return useUsageSummary().length > 0;
-}
-
-/**
  * The pinned usage summary: each pinned window's source icon and percent. It sits above the
- * sidebar footer on compact layouts, and at the top of the account menu on desktop, signed in
- * or not. Nothing while no pinned window has data, so unpinning every window hides it.
- * Pressing it opens the host's Usage page in Settings.
+ * sidebar footer on compact layouts; desktop shows the same windows in the status bar. Nothing
+ * while no pinned window has data, so unpinning every window hides it. Pressing it opens the
+ * host's Usage page in Settings.
  */
 export function UsageSidebarItem({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   const { t } = useTranslation();
@@ -58,7 +51,7 @@ export function UsageSidebarItem({ onBeforeNavigate }: { onBeforeNavigate?: () =
  * Opens Usage, which lives on each host's settings page: the page of the host the sidebar summary
  * reads, or Settings itself while there is no host. `onBeforeNavigate` closes a compact sidebar.
  */
-function useOpenUsageSettings(onBeforeNavigate?: () => void): () => void {
+export function useOpenUsageSettings(onBeforeNavigate?: () => void): () => void {
   const serverId = useUsageSettingsHostId();
   return useCallback(() => {
     onBeforeNavigate?.();

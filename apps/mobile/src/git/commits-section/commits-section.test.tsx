@@ -9,6 +9,11 @@ import { CommitsSection } from "./commits-section";
 const harness = vi.hoisted(() => ({
   query: { status: "idle" } as CheckoutCommitsQueryResult,
   enabled: [] as boolean[],
+  finePointer: true,
+}));
+
+vi.mock("@/hooks/use-fine-pointer", () => ({
+  useHasFinePointer: () => harness.finePointer,
 }));
 
 vi.mock("react-native-safe-area-context", () => ({
@@ -94,6 +99,20 @@ describe("CommitsSection", () => {
 
     const header = screen.getByTestId("commits-section-header");
     expect(header.parentElement?.getAttribute("style")).toContain("padding-bottom: 34px");
+  });
+
+  // Collapsed, the header is the explorer's bottom row beside the status bar; both share one
+  // height so their top borders line up.
+  it.each([
+    [true, 28],
+    [false, 36],
+  ])("is as tall as a status bar row (fine pointer: %s)", (finePointer, height) => {
+    harness.finePointer = finePointer;
+    renderSection({ collapsed: true });
+
+    const header = screen.getByTestId("commits-section-header");
+    expect(header.getAttribute("style")).toContain(`height: ${height}px`);
+    harness.finePointer = true;
   });
 
   it("renders nothing on a host that cannot list commits", () => {

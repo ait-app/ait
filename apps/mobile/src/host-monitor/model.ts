@@ -1,5 +1,34 @@
 import type { HostSample, HostSnapshot } from "@ait/protocol/host-monitor";
 
+export type HostMonitorState = "offline" | "restricted" | "upgrade" | "failed" | "loading" | null;
+
+/**
+ * Why the monitor has no live numbers, or null while it does. `stale` is true whenever the last
+ * sample must not be read as current: values then show as dashes.
+ */
+export function resolveHostMonitorState(props: {
+  connected: boolean;
+  supported: boolean;
+  restricted: boolean;
+  failed: boolean;
+  snapshot?: HostSnapshot;
+}): { state: HostMonitorState; stale: boolean } {
+  const { connected, supported, restricted, failed, snapshot } = props;
+  const stale = !connected || failed || !supported || restricted;
+  const state = !connected
+    ? "offline"
+    : restricted
+      ? "restricted"
+      : !supported
+        ? "upgrade"
+        : failed
+          ? "failed"
+          : !snapshot?.current
+            ? "loading"
+            : null;
+  return { state, stale };
+}
+
 export interface MonitorHost {
   serverId: string;
   label: string;

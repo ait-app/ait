@@ -16,10 +16,8 @@ import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useToast } from "@/contexts/toast-context";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import { ICON_SIZE } from "@/styles/theme";
-import { useHasPinnedUsage } from "@/usage/sidebar-item";
 import { type AccountExpiry, useAccountExpiry } from "./account-expiry";
 import { SidebarHelpMenuItems } from "./sidebar-help-menu";
-import { SidebarMenuStatus } from "./sidebar-menu-status";
 
 const ThemedChevronsUpDown = withUnistyles(ChevronsUpDown);
 const ThemedCircleUserRound = withUnistyles(CircleUserRound);
@@ -36,44 +34,27 @@ export function useIsAccountSignedIn(): boolean {
 }
 
 /**
- * The signed-in footer button: who is signed in and how long the account has left, stacked so
- * the name keeps the full width. It opens the menu that holds what the three footer buttons it
- * replaces used to do, and signs the account out.
+ * The signed-in footer button: who is signed in and how long the account has left. The compact
+ * footer stacks them so the name keeps the full width; the desktop footer, as tall as the status
+ * bar's row, puts the expiry after the name on one line, and the name gives way first. It opens
+ * the menu that holds what the three footer buttons it replaces used to do, and signs the
+ * account out.
  *
- * With `showStatus` (the desktop sidebar) the usage meters and host monitor that used to stack
- * above the footer open at the top of the menu instead.
+ * Host status and usage are not in the menu: desktop shows them in the status bar, and the
+ * compact sidebar stacks them above its footer.
  */
 export function SidebarAccountMenu({
-  showStatus = false,
-  ...props
-}: AccountMenuProps & { showStatus?: boolean }) {
-  return showStatus ? <AccountMenuWithStatus {...props} /> : <AccountMenu {...props} />;
-}
-
-interface AccountMenuProps {
+  onOpenSettings,
+  onImportSession,
+  onOpenVersions,
+  rowHeight,
+}: {
   onOpenSettings: () => void;
   onImportSession: () => void;
   /** Opens the page listing every host's version; without it the menu lists them inline. */
   onOpenVersions?: () => void;
-}
-
-// Its own component so the usage and host queries run only where the status is shown. It stays
-// mounted with the footer, so reading usage here loads the reports before the menu opens and the
-// popover is measured with its usage line already in it; the menu reads the same query cache.
-function AccountMenuWithStatus(props: AccountMenuProps) {
-  const hasUsage = useHasPinnedUsage();
-  return <AccountMenu {...props} hasUsage={hasUsage} showStatus />;
-}
-
-function AccountMenu({
-  onOpenSettings,
-  onImportSession,
-  onOpenVersions,
-  hasUsage = false,
-  showStatus = false,
-}: AccountMenuProps & {
-  hasUsage?: boolean;
-  showStatus?: boolean;
+  /** Lays the row out on one line this tall, as on the desktop footer; stacked without it. */
+  rowHeight?: number;
 }) {
   const { t } = useTranslation();
   const accountName = useAccountState((state) => state.name);
@@ -85,15 +66,29 @@ function AccountMenu({
   const name = accountName || t("sidebar.account.fallbackName");
   const expiryLabel = useExpiryLabel(expiry);
   const rowLabel = expiryLabel ? `${name}, ${expiryLabel}` : name;
+  const inline = rowHeight !== undefined;
   const rowContent = (
     <>
       <ThemedCircleUserRound size={ICON_SIZE.md} uniProps={mutedIconColorMapping} />
-      <View style={styles.text}>
-        <Text style={styles.name} numberOfLines={1} testID="sidebar-account-name">
+      <View style={inline ? styles.textInline : styles.text}>
+        <Text
+          style={inline ? styles.nameInline : styles.name}
+          numberOfLines={1}
+          testID="sidebar-account-name"
+        >
           {name}
         </Text>
+        {expiryLabel && inline ? (
+          <Text style={styles.separatorInline} numberOfLines={1}>
+            ·
+          </Text>
+        ) : null}
         {expiryLabel ? (
-          <Text style={expiryStyle(expiry)} numberOfLines={1} testID="sidebar-account-expiry">
+          <Text
+            style={[expiryStyle(expiry), inline && styles.expiryInline]}
+            numberOfLines={1}
+            testID="sidebar-account-expiry"
+          >
             {expiryLabel}
           </Text>
         ) : null}
@@ -109,7 +104,6 @@ function AccountMenu({
       width={280}
       testID="sidebar-account-menu"
     >
-      {showStatus ? <SidebarMenuStatus hasUsage={hasUsage} /> : null}
       <DropdownMenuItem
         testID="sidebar-account-settings"
         leading={settingsLeadingIcon}
@@ -143,6 +137,7 @@ function AccountMenu({
       <DropdownMenuTrigger
         style={({ hovered, pressed }) => [
           styles.trigger,
+          inline && [styles.triggerInline, { height: rowHeight }],
           (hovered || pressed || open) && styles.triggerActive,
         ]}
         testID="sidebar-account"
@@ -216,6 +211,11 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.lg,
     userSelect: "none",
   },
+  // The desktop row fills the footer's row exactly; its height comes from the status bar.
+  triggerInline: {
+    minHeight: 0,
+    paddingVertical: 0,
+  },
   triggerActive: {
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
@@ -224,6 +224,31 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     minWidth: 0,
     justifyContent: "center",
+  },
+  // Name, a dot, then the expiry on one line. The name ellipsizes first; the expiry keeps its
+  // width until it would take more than most of the row, then it ellipsizes too.
+  textInline: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: theme.spacing[1],
+  },
+  nameInline: {
+    flexShrink: 1,
+    minWidth: 0,
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.medium,
+  },
+  separatorInline: {
+    flexShrink: 0,
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+  },
+  expiryInline: {
+    flexShrink: 0,
+    maxWidth: "60%",
   },
   name: {
     minWidth: 0,
