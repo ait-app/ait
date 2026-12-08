@@ -18,6 +18,7 @@ use super::*;
 use provider::testing::Lanes;
 
 mod compaction;
+mod rewind;
 mod robustness;
 mod settlement;
 mod side_questions;
@@ -42,24 +43,27 @@ struct Model {
 }
 
 async fn installed(question: bool) -> Installed {
+    installed_at(tempfile::tempdir().unwrap(), None, question).await
+}
+
+/// Native state lives under `root`; the Agent's cwd is `root` or its `project` subdirectory.
+async fn installed_at(root: TempDir, project: Option<&str>, question: bool) -> Installed {
     let binary = std::env::var("AIT_TEST_OPENCODE_BIN").expect("set AIT_TEST_OPENCODE_BIN");
-    let root = tempfile::tempdir().unwrap();
-    let cwd = root
-        .path()
-        .canonicalize()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let base = root.path().canonicalize().unwrap();
+    let state = base.to_string_lossy().into_owned();
+    let directory = project.map_or_else(|| base.clone(), |project| base.join(project));
+    std::fs::create_dir_all(&directory).unwrap();
+    let cwd = directory.to_string_lossy().into_owned();
     let mut client = OpenCodeClient::new(binary.into());
     client.environment = BTreeMap::from([
-        ("XDG_DATA_HOME".into(), format!("{cwd}/data")),
-        ("XDG_CONFIG_HOME".into(), format!("{cwd}/config")),
-        ("XDG_CACHE_HOME".into(), format!("{cwd}/cache")),
-        ("XDG_STATE_HOME".into(), format!("{cwd}/state")),
-        ("OPENCODE_TEST_HOME".into(), cwd.clone()),
-        ("OPENCODE_DB".into(), format!("{cwd}/opencode.db")),
+        ("XDG_DATA_HOME".into(), format!("{state}/data")),
+        ("XDG_CONFIG_HOME".into(), format!("{state}/config")),
+        ("XDG_CACHE_HOME".into(), format!("{state}/cache")),
+        ("XDG_STATE_HOME".into(), format!("{state}/state")),
+        ("OPENCODE_TEST_HOME".into(), state.clone()),
+        ("OPENCODE_DB".into(), format!("{state}/opencode.db")),
         ("OPENCODE_CLI_CONFIG_CONTENT".into(), "{}".into()),
-        ("OPENCODE_CONFIG_DIR".into(), format!("{cwd}/config")),
+        ("OPENCODE_CONFIG_DIR".into(), format!("{state}/config")),
         ("OPENCODE_CONFIG_CONTENT".into(), "{}".into()),
         ("OPENCODE_DISABLE_AUTOUPDATE".into(), "true".into()),
         ("OPENCODE_DISABLE_MODELS_FETCH".into(), "true".into()),
@@ -87,7 +91,7 @@ async fn installed(question: bool) -> Installed {
             "settings":{"baseURL":format!("http://{address}/v1"),"apiKey":"local-only"},
             "models":{"test-model":{"name":"Test","limit":{"context":32000,"output":2000}}}}}})
     };
-    std::fs::write(root.path().join("opencode.json"), configuration.to_string()).unwrap();
+    std::fs::write(directory.join("opencode.json"), configuration.to_string()).unwrap();
     let spec = AgentSessionSpec {
         provider: "opencode".into(),
         cwd,

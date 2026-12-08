@@ -22,6 +22,19 @@ pub(super) fn is_user_message(event: &Value) -> bool {
     event["type"] == "user/message" && event["data"]["source"]["kind"] == "user"
 }
 
+/// Whether [`apply`] adds or updates a display row for a native event; lifecycle, inbox and
+/// injected-context events project no row.
+pub(super) fn displays(event: &Value) -> bool {
+    match event["type"].as_str() {
+        Some("user/message") => is_user_message(event),
+        Some(
+            "assistant/message" | "tool/call" | "tool/result" | "compaction/start"
+            | "compaction/end" | "todo/write",
+        ) => true,
+        _ => false,
+    }
+}
+
 /// Project one ordered native journal event into the supplied stream and tool state.
 /// Session identity scopes stable keys. Malformed event envelopes return an error;
 /// malformed tool arguments remain native tool input rather than transport failures.

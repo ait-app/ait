@@ -224,6 +224,20 @@ impl AgentClient for DeepSeekHarnessClient {
         native::history::read(self, handle, cwd).await
     }
 
+    /// The native Host forks the event prefix before the selected user message into a new
+    /// session; the ACP profile has no fork.
+    async fn rewind(
+        &self,
+        handle: &AgentPersistenceHandle,
+        spec: &AgentSessionSpec,
+        message_id: &str,
+    ) -> Result<provider_core::ports::native_history::SessionHistory, AgentSessionError> {
+        if !self.interactive {
+            return Err(AgentSessionError::Unavailable);
+        }
+        native::rewind::rewind(self, handle, spec, message_id).await
+    }
+
     fn validate_config(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
         if self.interactive {
             native::config::validate(config)
@@ -237,7 +251,7 @@ impl AgentClient for DeepSeekHarnessClient {
             return json!({"availableModes":[],"features":[],"capabilities":{
                 "supportsMcpServers":false,"supportsStreaming":true,"supportsReasoningStream":true,
                 "supportsDynamicModes":true,"supportsSessionListing":true,"supportsSessionPreview":true,
-                "supportsRewindConversation":false,"supportsRewindFiles":false,"supportsRewindBoth":false}});
+                "supportsRewindConversation":true,"supportsRewindFiles":false,"supportsRewindBoth":false}});
         }
         json!({"availableModes":[],"features":[],"capabilities":{
             "supportsMcpServers":true,"supportsStreaming":true,"supportsReasoningStream":true,

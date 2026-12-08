@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 /// A fixed journal cut and its native metadata, shared by replay and import.
 pub(super) struct Journal {
-    pub(super) parent_id: Option<String>,
     pub(super) created_at: String,
     pub(super) values: Value,
     pub(super) entries: Vec<NativeItem>,
@@ -40,30 +39,64 @@ pub(crate) async fn read(
         return Err(AgentSessionError::Rejected);
     }
     let mut runtime = Runtime::open(client, cwd).await?;
-    let result = read_snapshot(&mut runtime, client, &handle.session_id, cwd).await;
+    let result = read_snapshot(&runtime, client, &handle.session_id, cwd).await;
     let closed = runtime.close().await;
     let result = result?;
     closed?;
     Ok(result.entries)
 }
 
+/// A complete, fixed cut of one root session's native events, before display projection.
+pub(super) struct Cut {
+    pub(super) values: Value,
+    /// Every event record from seq 0 through the cut, contiguous and in order.
+    pub(super) records: Vec<Value>,
+    pub(super) active: bool,
+}
+
 /// Read a complete, fixed history cut without activating its native Agent.
 /// Rejects mismatched identities, subagents, and incomplete journals.
 pub(super) async fn read_snapshot(
-    runtime: &mut Runtime,
+    runtime: &Runtime,
     client: &DeepSeekHarnessClient,
     session_id: &str,
     cwd: &str,
 ) -> Result<Journal, AgentSessionError> {
-    let address = json!({"kind":"session","sessionId":session_id});
-    // The Web client's follow endpoint promotes a cold session to an Agent after its snapshot.
-    // Only these non-activating endpoints may be used by history/import readers.
-    let parent_id = root_summary(runtime, session_id, cwd).await?["parentSessionId"]
-        .as_str()
-        .map(str::to_owned);
+    let records = read_records(runtime, session_id, cwd).await?;
+    project_journal(runtime, client, session_id, records).await
+}
+
+/// Project a fixed event cut into the journal that replay and import share.
+/// Returns an error for content that cannot be projected or hydrated.
+pub(super) async fn project_journal(
+    runtime: &Runtime,
+    client: &DeepSeekHarnessClient,
+    session_id: &str,
+    records: Cut,
+) -> Result<Journal, AgentSessionError> {
     // The read-only wire summary omits creation time. The shared import contract permits the
     // observation time in this case; do not fabricate a native header from an event timestamp.
     let created_at = chrono::Utc::now().to_rfc3339();
+    let entries = project_records(runtime, client, session_id, records.records).await?;
+    Ok(Journal {
+        created_at,
+        values: records.values,
+        entries,
+        active: records.active,
+    })
+}
+
+/// Read the raw event records of a complete, fixed cut without activating its native Agent.
+/// Rejects mismatched identities, subagents, and incomplete or non-contiguous journals.
+pub(super) async fn read_records(
+    runtime: &Runtime,
+    session_id: &str,
+    cwd: &str,
+) -> Result<Cut, AgentSessionError> {
+    let address = json!({"kind":"session","sessionId":session_id});
+    // The Web client's follow endpoint promotes a cold session to an Agent after its snapshot.
+    // Only these non-activating endpoints may be used by history/import readers.
+    root_summary(runtime, session_id, cwd).await?;
     let (cut, values) = baseline(runtime, session_id).await?;
     let page = runtime
         .api
@@ -83,12 +116,9 @@ pub(super) async fn read_snapshot(
             )
         })
         .is_some_and(|record| record["event"]["type"] == "turn/start");
-    let entries = project_records(runtime, client, session_id, records).await?;
-    Ok(Journal {
-        parent_id,
-        created_at,
+    Ok(Cut {
         values,
-        entries,
+        records,
         active,
     })
 }
@@ -175,7 +205,8 @@ pub(super) async fn baseline(
         .as_i64()
         .filter(|cut| *cut >= -1 && *cut < i64::MAX)
         .ok_or(AgentSessionError::Failed)?;
-    if value["kind"] != "sequenced" || !value["values"].is_object() {
+    // DSH 0.2.0-rc.2 returns the baseline without the `kind` tag older Hosts sent.
+    if value.get("kind").is_some_and(|kind| kind != "sequenced") || !value["values"].is_object() {
         return Err(AgentSessionError::Failed);
     }
     Ok((cut, value["values"].take()))

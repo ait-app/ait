@@ -2,6 +2,7 @@
 //! [`Stream`] as live output so replay and live rows agree (D17-D20, M6).
 
 pub(super) mod children;
+pub(super) mod cut;
 mod listing;
 pub(super) mod paths;
 mod reader;

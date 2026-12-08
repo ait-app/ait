@@ -19,6 +19,11 @@
   缺失权威投影时失败而不回退 follow。类型化 `provider.sessions.preview.get` 由快照
   `supportsSessionPreview` 逐 Provider 广告，浏览不创建或激活原生写入者
   （[ADR-240](../../decisions/providers/adr-240-dsh-inactive-history-preview.md)）。
+- 原生 Host 支持会话回退（仅 `conversation`），ACP 传输不支持。回退调用 `session/fork`，把所选用户消息
+  入队事件之前的事件前缀复制为新会话，原会话不变；新会话须与该前缀逐事件相同，否则失败。前缀必须结束在
+  回合之外且收件箱为空，因此运行中追加或排队的消息、同一回合认领的第二条及以后的消息不能作为目标。
+  Host 没有该端点时回退失败。根会话的 `parentSessionId` 只表示分叉来源，不作为父会话上报，分叉出的会话
+  与普通会话一样可刷新、导入和恢复（`native/rewind.rs`）。
 
 ## OpenCode
 
@@ -27,6 +32,13 @@
   [ADR-143](../../decisions/providers/adr-143-opencode-2-0-25-compatibility.md) 修订）。
   已验证归属的子会话可只读核对 V2 持久终态，以修复遗漏的完成通知
   （[ADR-237](../../decisions/providers/adr-237-opencode-child-terminal-readback.md)）。
+- OpenCode 2.2.0 及以上且 ACP 提供历史加载与会话列表时支持会话回退（仅 `conversation`）。ACP 的
+  `session/fork` 只能复制整个会话，因此截断由一次固定的
+  `opencode api --standalone session.fork`（带 `before`）完成：该命令自带的私有服务随命令结束，不使用用户的
+  后台服务，并在 Agent 的 confinement 与 Workspace 下运行。这是 ACP 之外唯一的原生写入；没有通用请求入口，
+  1.18 的 HTTP 观测端点仍为只读。目标由 adapter 从 ACP 重放的历史中选定，只接受用户消息；分叉会话的
+  消息 ID 全部更新，其余内容须与所选消息之前的行逐行相同，否则删除分叉并失败。分叉是顶层会话，不是
+  子 Agent（`rewind.rs`、`launcher.rs` 的 `fork`）。
 
 ## Codex
 
@@ -54,3 +66,10 @@
   （[ADR-156](../../decisions/providers/adr-156-pi-native-rpc-provider.md)，已由
   [ADR-211](../../decisions/providers/adr-211-pi-next-turn-reasoning-controls.md)、
   [ADR-219](../../decisions/providers/adr-219-pi-slash-command-discovery.md) 修订）。
+- Pi 支持会话回退（仅 `conversation`）：临时 `pi --mode rpc` 进程打开原会话并调用 `fork`，在同一会话目录
+  生成只含所选用户消息之前历史的新会话文件，原对话不变；新会话的投影须与该前缀完全相同，否则失败。
+  回退到第一条消息之前时 Pi 不写文件，下一条 prompt 以新 ID 创建会话。导入的用户消息以原生条目 ID 寻址；
+  实时发送的用户消息在 `messageId` 中记录 Pi 接受 prompt 之前的会话文件长度
+  （`native:pi:<turn>:user@<sessionId>:<offset>`），回退时取该偏移之后的第一条用户记录，依赖会话文件只追加。
+  只有当前分支上的用户消息可作为目标；扩展命令处理的输入不能回退，
+  扩展可经 `session_before_fork` 否决（`rewind.rs`）。

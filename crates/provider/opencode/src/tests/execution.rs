@@ -20,7 +20,13 @@ fn fixture() -> Workbench {
 }
 
 fn worker(fixture: &Workbench) -> AgentExecution {
-    let client = OpenCodeClient::new(fixture.root.path().join("opencode"));
+    start(
+        fixture,
+        OpenCodeClient::new(fixture.root.path().join("opencode")),
+    )
+}
+
+fn start(fixture: &Workbench, client: OpenCodeClient) -> AgentExecution {
     provider::testing::worker(
         fixture,
         model::creation::Creations::default(),
@@ -180,6 +186,83 @@ async fn discovery_execution_and_restore_preserve_native_history_and_string_hand
     .unwrap();
     assert_eq!(native["seq"], 3);
     assert_eq!(native["history"].as_array().unwrap().len(), 6);
+    assert_helpers_stopped(fixture.root.path()).await;
+}
+
+#[tokio::test]
+async fn conversation_rewind_forks_before_a_live_message_and_continues_on_the_fork() {
+    let fixture = fixture();
+    let mut client = OpenCodeClient::new(fixture.root.path().join("opencode"));
+    client
+        .environment
+        .insert("AIT_ACP_VERSION".into(), "2.4.4".into());
+    let execution = start(&fixture, client);
+    let created = request(
+        &execution,
+        "agent.create.request",
+        json!({"config":{
+            "provider":"opencode","cwd":fixture.cwd,"model":"local/model","modeId":"build"
+        }}),
+    )
+    .await;
+    let id = created["agentId"].as_str().unwrap().to_owned();
+    let source = created["agent"]["persistence"]["sessionId"].clone();
+    for text in ["first", "second"] {
+        send_and_finish(&execution, &id, text, Some(text.to_owned())).await;
+    }
+    let page = request(
+        &execution,
+        "agent.timeline.get.request",
+        json!({"agentId":id}),
+    )
+    .await;
+    let target = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["item"]["clientMessageId"] == "second")
+        .unwrap()["item"]["messageId"]
+        .clone();
+    assert_eq!(target, "user2", "{page}");
+
+    let rewound = request(
+        &execution,
+        "agent.rewind.request",
+        json!({"agentId":id,"messageId":target,"mode":"conversation"}),
+    )
+    .await;
+
+    assert_eq!(rewound["ok"], true, "{rewound}");
+    let snapshot = request(&execution, "agent.get.request", json!({"agentId":id})).await;
+    assert_eq!(
+        snapshot["agent"]["runtimeInfo"]["sessionId"], "ses_fork1",
+        "{snapshot}"
+    );
+    let timeline = request(
+        &execution,
+        "agent.timeline.get.request",
+        json!({"agentId":id}),
+    )
+    .await
+    .to_string();
+    assert!(timeline.contains("\"first\""), "{timeline}");
+    assert!(!timeline.contains("\"second\""), "{timeline}");
+    send_and_finish(&execution, &id, "after rewind", None).await;
+    execution.shutdown().await.unwrap();
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(fixture.root.path().join(name)).unwrap()).unwrap()
+    };
+    let texts = |native: &Value| -> Vec<String> {
+        native["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row["text"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(source, "ses_one");
+    assert_eq!(texts(&read("native-fixture.json")), ["first", "second"]);
+    assert_eq!(texts(&read("ses_fork1.json")), ["first", "after rewind"]);
     assert_helpers_stopped(fixture.root.path()).await;
 }
 

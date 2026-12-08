@@ -11,6 +11,7 @@ pub(super) mod presets;
 pub(super) mod preview;
 mod projection;
 pub(super) mod quota;
+pub(super) mod rewind;
 mod runtime;
 pub(super) mod session;
 mod usage;

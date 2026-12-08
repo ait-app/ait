@@ -24,6 +24,8 @@ paths:
 - 后续修订：[ADR-303](adr-303-native-goal-composer-track.md) 的 Goal 带外操作与 RPC 驱动。
 - 修订说明（2026-12-03）：OMP 19.1 起 `ask` 工具改发整张 HTML `form` 请求，不再逐字段 `select`/`input`；
   回放状态机只服务 OMP 18，表单映射见[规格](../../architecture/providers/omp.md#交互)与 `crates/provider/omp/src/interactions/form.rs`。
+- 修订说明（2026-12-08）：第 8 条暂缓的“经 `branch` 的会话回退”已实现，`supportsRewindConversation` 为 true；
+  其余暂缓项不变，见[规格](../../architecture/providers/omp.md#会话与恢复)。
 
 - 状态说明：Accepted，取代 [ADR-190](adr-190-omp-acp-settlement.md)。
 - 修订：[ADR-180](adr-180-omp-native-rpc-provider.md) 的启动、传输、取消、特性、用量与诊断；

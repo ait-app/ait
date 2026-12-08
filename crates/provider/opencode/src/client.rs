@@ -9,7 +9,7 @@ use std::{
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig};
 use serde_json::{Value, json};
 
-use super::{PROVIDER, config, history, launcher, session};
+use super::{PROVIDER, config, history, launcher, rewind, session};
 use provider_core::{
     ports::{
         agent_session::{
@@ -36,11 +36,15 @@ pub struct OpenCodeClient {
 }
 
 /// Session methods actually advertised by the installed native ACP process.
+// Independent native capability flags, each read on its own; not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Capabilities {
     pub(super) history: bool,
     pub(super) listing: bool,
     pub(super) deletion: bool,
+    /// Release forks before a message and ACP can replay and list the fork.
+    pub(super) rewind: bool,
 }
 
 impl OpenCodeClient {
@@ -228,15 +232,13 @@ impl AgentClient for OpenCodeClient {
             .is_ok_and(|version| launcher::supported(&version)))
     }
     fn settings(&self, selected: &StoredAgentConfig) -> Value {
-        let listing = self
-            .capabilities
-            .read()
-            .ok()
-            .and_then(|caps| *caps)
-            .is_some_and(|caps| caps.listing);
+        let capabilities = self.capabilities.read().ok().and_then(|caps| *caps);
+        let listing = capabilities.is_some_and(|caps| caps.listing);
+        let rewind = capabilities.is_some_and(|caps| caps.rewind);
         json!({"availableModes":[],"features":config::features(selected),
             "capabilities":{"supportsStreaming":true,"supportsSessionListing":listing,
-                "supportsDynamicModes":true,"supportsMcpServers":false}})
+                "supportsDynamicModes":true,"supportsMcpServers":false,
+                "supportsRewindConversation":rewind}})
     }
     async fn discover(&self, cwd: &str) -> Result<Details, AgentSessionError> {
         config::validate_spec(&AgentSessionSpec {
@@ -279,5 +281,13 @@ impl AgentClient for OpenCodeClient {
         cwd: &str,
     ) -> Result<SessionHistory, AgentSessionError> {
         history::inspect(self, handle, cwd).await
+    }
+    async fn rewind(
+        &self,
+        handle: &AgentPersistenceHandle,
+        spec: &AgentSessionSpec,
+        message_id: &str,
+    ) -> Result<SessionHistory, AgentSessionError> {
+        rewind::rewind(self, handle, spec, message_id).await
     }
 }

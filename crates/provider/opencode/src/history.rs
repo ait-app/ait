@@ -186,26 +186,31 @@ pub(super) fn entries(stream: &mut Stream, clients: &BTreeMap<String, String>) -
         .filter_map(|event| {
             if let provider_core::ports::agent_session::AgentTurnEvent::Timeline(mut entry) = event
             {
-                if let Some(turn) = entry.item["compactionId"]
-                    .as_str()
-                    .and_then(|id| clients.get(id))
-                    .or_else(|| entry.turn_id.as_ref().and_then(|id| clients.get(id)))
-                {
-                    entry.turn_id = Some(turn.clone());
-                }
-                if entry.item["type"] == "user_message"
-                    && let Some(client) = entry.item["messageId"]
-                        .as_str()
-                        .and_then(|id| clients.get(id))
-                {
-                    entry.item["clientMessageId"] = json!(client);
-                }
+                correlate(&mut entry, clients);
                 Some(entry)
             } else {
                 None
             }
         })
         .collect()
+}
+
+/// Give one replayed entry the accepted input identity `clients` records for its native IDs.
+pub(super) fn correlate(entry: &mut NativeItem, clients: &BTreeMap<String, String>) {
+    if let Some(turn) = entry.item["compactionId"]
+        .as_str()
+        .and_then(|id| clients.get(id))
+        .or_else(|| entry.turn_id.as_ref().and_then(|id| clients.get(id)))
+    {
+        entry.turn_id = Some(turn.clone());
+    }
+    if entry.item["type"] == "user_message"
+        && let Some(client) = entry.item["messageId"]
+            .as_str()
+            .and_then(|id| clients.get(id))
+    {
+        entry.item["clientMessageId"] = json!(client);
+    }
 }
 
 /// Read bounded native pages for the exact cwd; reject invalid limits or malformed pages.

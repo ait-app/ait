@@ -176,8 +176,37 @@ pub(super) async fn probe(
         ephemeral: true,
         ..config::Launch::default()
     };
-    let args = config::launch_arguments(&StoredAgentConfig::default(), &launch);
-    let mut transport = Transport::spawn(client, cwd, &args, Placement::default(), timeouts)?;
+    start(client, cwd, &launch, Placement::default(), timeouts).await
+}
+
+/// Resume the session file `file` in a bare process placed as `spec` asks, with no Ait
+/// extension or configuration, for one native session command such as `branch`. Returns an
+/// invalid specification or startup failures.
+pub(super) async fn attach(
+    client: &OmpClient,
+    spec: &AgentSessionSpec,
+    file: &str,
+) -> Result<Transport, AgentSessionError> {
+    config::validate_spec(spec)?;
+    let launch = config::Launch {
+        session: Some(file),
+        ..config::Launch::default()
+    };
+    let timeouts = config::timeouts(&spec.config, client.timeouts);
+    start(client, &spec.cwd, &launch, Placement::of(spec), timeouts).await
+}
+
+/// Spawn OMP with default settings and `launch`, and return it once it is ready. A failed
+/// start closes the process.
+async fn start(
+    client: &OmpClient,
+    cwd: &str,
+    launch: &config::Launch<'_>,
+    placement: Placement<'_>,
+    timeouts: Timeouts,
+) -> Result<Transport, AgentSessionError> {
+    let args = config::launch_arguments(&StoredAgentConfig::default(), launch);
+    let mut transport = Transport::spawn(client, cwd, &args, placement, timeouts)?;
     if let Err(error) = transport.initialize().await {
         let _ = transport.close().await;
         return Err(error);

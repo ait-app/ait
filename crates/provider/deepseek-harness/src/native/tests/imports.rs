@@ -150,6 +150,47 @@ async fn history_and_import_reads_do_not_follow_or_activate_an_existing_writer()
 }
 
 #[tokio::test]
+async fn a_fork_made_in_dsh_imports_as_an_ordinary_root_session() {
+    let fixture = Fixture::new().await;
+    fixture.seed_records(records());
+    fixture.set_sessions(
+        json!([{"sessionId":"session","cwd":fixture.spec.cwd,"blank":false,
+        "parentSessionId":"forked-from","updatedAt":1_700_000_000_003_i64}]),
+    );
+    let imported = fixture
+        .client
+        .inspect_session(&handle(), &fixture.spec.cwd)
+        .await
+        .unwrap();
+    assert_eq!(
+        imported.parent_id, None,
+        "fork lineage is not a provider-owned child"
+    );
+    assert_eq!(imported.entries.len(), 2);
+}
+
+#[tokio::test]
+async fn baselines_with_and_without_the_older_sequenced_tag_are_readable() {
+    let fixture = Fixture::new().await;
+    fixture.seed_records(records());
+    let current = fixture
+        .client
+        .inspect_session(&handle(), &fixture.spec.cwd)
+        .await
+        .unwrap();
+    fixture.reply(
+        "session/projections",
+        json!({"kind":"sequenced","asOfSeq":3,"values":{}}),
+    );
+    let older = fixture
+        .client
+        .inspect_session(&handle(), &fixture.spec.cwd)
+        .await
+        .unwrap();
+    assert_eq!(older.entries, current.entries);
+}
+
+#[tokio::test]
 async fn invalid_read_only_baselines_fail_without_activating_fallbacks() {
     for baseline in [
         Value::Null,

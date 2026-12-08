@@ -64,6 +64,8 @@ struct Peer {
     queued_prompts: Vec<Value>,
     queued_steers: Vec<Value>,
     pending_compaction: Option<(Instant, Value)>,
+    /// A session switch's reply, which OMP 19.4.3 writes only after reading its next input.
+    held_reply: Option<(Value, Value)>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -78,6 +80,9 @@ async fn main() {
         PathBuf::from(std::env::var_os("PI_CODING_AGENT_DIR").expect("test agent directory"));
     fs::create_dir_all(&root).expect("create test agent directory");
     metadata::log(&root, &json!({ "args": args }));
+    if let Some(workspace) = std::env::var_os("AIT_WORKSPACE_ID") {
+        metadata::log(&root, &json!({ "workspace": workspace.to_string_lossy() }));
+    }
     if metadata::respond(&args, &root) {
         return;
     }
@@ -193,6 +198,7 @@ impl Peer {
             queued_prompts: Vec::new(),
             queued_steers: Vec::new(),
             pending_compaction: None,
+            held_reply: None,
         };
         if record_model {
             peer.entry("model_change", json!({ "model": model_route(&peer.model) }));

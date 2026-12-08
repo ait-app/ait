@@ -12,6 +12,9 @@ impl Peer {
     /// Answer one RPC command, returning false when a scenario closes the input loop.
     pub(super) async fn dispatch(&mut self, command: &Value) -> bool {
         let kind = command["type"].as_str().expect("fixture command type");
+        if let Some((switch, data)) = self.held_reply.take() {
+            self.response(&switch, data);
+        }
         if self.pending_dialog.is_some() && matches!(kind, "get_state" | "steer") {
             self.dialog_commands.push(command.clone());
             return true;
@@ -78,6 +81,7 @@ impl Peer {
                 self.response(command, Value::Null);
             }
             "get_branch_messages" => self.get_branch_messages(command),
+            "branch" => self.branch(command),
             "get_subagents" => self.response(command, json!({"subagents": []})),
             "get_available_commands" => self.available_commands(command),
             "interactive_control" => {
@@ -275,6 +279,42 @@ impl Peer {
             })
             .collect();
         self.response(command, json!({"messages": messages}));
+    }
+
+    /// Branch before a user message into a new session file, as OMP's `branch` does: the new
+    /// session copies the entries before it and names the source as its parent.
+    fn branch(&mut self, command: &Value) {
+        let Some(position) = self.records.iter().position(|record| {
+            record["id"] == command["entryId"]
+                && record["type"] == "message"
+                && record["message"]["role"] == "user"
+        }) else {
+            self.reject(command, "Invalid entry ID for branching");
+            return;
+        };
+        let text = branch_text(&self.records[position]["message"]["content"]);
+        if env_set("OMP_FIXTURE_BRANCH_CANCELLED") {
+            self.held_reply = Some((command.clone(), json!({"text": text, "cancelled": true})));
+            return;
+        }
+        let (file, mut records, session_id) = new_session(&self.root, &self.cwd, "2026-10-26");
+        records[0]["parentSession"] = json!(self.file);
+        records.extend(
+            self.records[..position]
+                .iter()
+                .filter(|record| record["type"] != "session")
+                .cloned(),
+        );
+        (self.file, self.records, self.session_id) = (file, records, session_id);
+        self.leaf = self
+            .records
+            .last()
+            .and_then(|entry| entry["id"].as_str())
+            .map(str::to_owned);
+        // OMP 19.4.3 records each activation of a session file.
+        self.entry("custom", json!({"customType": "session_activation"}));
+        self.persist();
+        self.held_reply = Some((command.clone(), json!({"text": text, "cancelled": false})));
     }
 
     fn queue_prompt(&mut self, command: &Value) {

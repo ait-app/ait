@@ -161,7 +161,9 @@ async fn follow_snapshot(
     Ok(snapshot)
 }
 
-fn validate_identity(
+/// Validate a launch spec and, when given, that a durable handle names a DSH session recorded
+/// for the same working directory. Returns `Rejected` for any mismatch.
+pub(super) fn validate_identity(
     spec: &AgentSessionSpec,
     handle: Option<&AgentPersistenceHandle>,
 ) -> Result<(), AgentSessionError> {

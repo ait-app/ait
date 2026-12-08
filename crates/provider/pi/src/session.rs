@@ -375,6 +375,8 @@ impl Session {
         }
         let turn = Uuid::new_v4().to_string();
         let submitted = Stream::submitted(&self.images, &turn, prompt, &text)?;
+        // Every earlier native write finished before the readbacks above were answered.
+        let saved_length = self.saved_length().await;
         self.transport.diagnostics.clear();
         self.stream.begin(turn.clone());
         self.stream.admission = true;
@@ -383,6 +385,7 @@ impl Session {
                 &turn,
                 json!({"type":"prompt","message":text,"images":images}),
                 submitted,
+                saved_length,
             )
             .await;
         if result.is_err() && (self.closed || matches!(result, Err(AgentSessionError::Failed))) {
@@ -400,11 +403,23 @@ impl Session {
         Ok(turn)
     }
 
+    /// Return the session file's current length, zero before Pi first saves it, or none when
+    /// Pi reports no file or it cannot be read.
+    async fn saved_length(&self) -> Option<u64> {
+        let path = self.state["sessionFile"].as_str()?;
+        match tokio::fs::symlink_metadata(path).await {
+            Ok(metadata) if metadata.is_file() => Some(metadata.len()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(0),
+            Ok(_) | Err(_) => None,
+        }
+    }
+
     async fn admit(
         &mut self,
         turn: &str,
         request: Value,
-        submitted: Vec<AgentTurnEvent>,
+        mut submitted: Vec<AgentTurnEvent>,
+        saved_length: Option<u64>,
     ) -> Result<(), AgentSessionError> {
         let result = self
             .transport
@@ -429,6 +444,11 @@ impl Session {
             .is_ok_and(|response| response["disposition"] == "started")
         {
             self.persistence_state = PersistenceState::Required;
+            // Only a started run saves this prompt as the next user entry, so only its row
+            // can name a rewind target.
+            if let Some(offset) = saved_length {
+                super::rewind::anchor(&mut submitted, turn, &self.id, offset);
+            }
         } else if observed_work {
             self.observe_native_work();
         }

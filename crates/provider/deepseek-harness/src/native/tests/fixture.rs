@@ -31,6 +31,8 @@ struct Host {
     balance: Arc<Mutex<Value>>,
     replies: Arc<Mutex<BTreeMap<String, Value>>>,
     failure: Arc<Mutex<Option<(String, String)>>>,
+    /// Event logs of sessions forked from the seeded `session`, by id.
+    forks: Arc<Mutex<BTreeMap<String, Vec<Value>>>>,
 }
 
 pub(super) struct Fixture {
@@ -62,6 +64,7 @@ impl Fixture {
                 "bonusWallets":[{"currency":"USD","balance":"0.50"}]}))),
             replies: Arc::default(),
             failure: Arc::default(),
+            forks: Arc::default(),
         };
         let app = Router::new()
             .route("/", get(auth))
@@ -120,6 +123,10 @@ impl Fixture {
     }
     pub(super) fn seed_records(&self, records: Vec<Value>) {
         *self.host.records.lock().unwrap() = records;
+    }
+    /// Serve `records` as the event log of the forked session `id`.
+    pub(super) fn seed_fork(&self, id: &str, records: Vec<Value>) {
+        self.host.forks.lock().unwrap().insert(id.into(), records);
     }
     pub(super) fn set_sessions(&self, rows: Value) {
         *self.host.sessions.lock().unwrap() = rows;
@@ -207,7 +214,7 @@ async fn stream(socket: WebSocket, host: Host) {
                     "method":request["endpoint"],"payload":request["payload"]}));
                 let value=match request["endpoint"].as_str() {
                     Some("$events")=>json!({"type":"ready","clientId":"client"}),
-                    Some("session/follow")=>snapshot(&host),
+                    Some("session/follow")=>snapshot(&host, request["payload"]["args"]["request"]["address"]["sessionId"].as_str().unwrap_or("session")),
                     Some("session/control")=>json!({"type":"baseline","value":{"projections":{}}}),
                     _=>break,
                 };
@@ -269,8 +276,13 @@ async fn rpc(State(host): State<Host>, headers: HeaderMap, Json(request): Json<V
         }
         Some("session/list") => session_list(&host),
         Some("session/projections") => {
-            let snapshot = snapshot(&host);
-            json!({"kind":"sequenced","asOfSeq":snapshot["cursor"],
+            let snapshot = snapshot(
+                &host,
+                request["payload"]["args"]["request"]["sessionId"]
+                    .as_str()
+                    .unwrap(),
+            );
+            json!({"asOfSeq":snapshot["cursor"],
                 "values":snapshot["projections"]["values"]})
         }
         Some("session/modelCatalog") => {
@@ -281,8 +293,12 @@ async fn rpc(State(host): State<Host>, headers: HeaderMap, Json(request): Json<V
             let before = args["beforeSeq"].as_u64().unwrap_or_else(|| {
                 u64::try_from(args["throughSeq"].as_i64().unwrap() + 1).unwrap()
             });
-            page(&host, before)
+            page(
+                &records(&host, args["address"]["sessionId"].as_str().unwrap()),
+                before,
+            )
         }
+        Some("session/fork") => fork(&host, &request["payload"]["args"]["request"]),
         Some("session/create") => {
             let preset = &request["payload"]["args"]["request"]["agentPreset"];
             if preset.is_string() {
@@ -290,7 +306,10 @@ async fn rpc(State(host): State<Host>, headers: HeaderMap, Json(request): Json<V
                     "agentPreset":preset,"permissions":{"currentValue":"workspace-write"},
                     "modelSelection":{"next":null}}});
             }
-            json!({"sessionId":"session","agentPreset":preset})
+            let id = request["payload"]["args"]["request"]["sessionId"]
+                .as_str()
+                .unwrap_or("session");
+            json!({"sessionId":id,"agentPreset":preset})
         }
         Some("session/selectModel") => {
             let mut model = request["payload"]["args"]["request"].clone();
@@ -332,15 +351,44 @@ fn session_list(host: &Host) -> Value {
     if !sessions.is_null() {
         return json!({"items":sessions});
     }
-    let snapshot = snapshot(host);
-    json!({"items":[{"sessionId":snapshot["header"]["id"],
+    let snapshot = snapshot(host, "session");
+    let mut items = vec![json!({"sessionId":snapshot["header"]["id"],
         "cwd":snapshot["header"]["cwd"],"origin":snapshot["header"]["origin"],
         "parentSessionId":snapshot["header"]["parentSession"],
-        "updatedAt":1_700_000_000_000_i64,"blank":false}]})
+        "updatedAt":1_700_000_000_000_i64,"blank":false})];
+    items.extend(host.forks.lock().unwrap().keys().map(|id| {
+        json!({"sessionId":id,"cwd":host.cwd,"parentSessionId":"session",
+            "updatedAt":1_700_000_000_000_i64,"blank":false})
+    }));
+    json!({"items":items})
 }
 
-fn page(host: &Host, before: u64) -> Value {
-    let records = host.records.lock().unwrap();
+/// Fork like DSH: copy the inclusive prefix, then mark its inherited end of seed.
+fn fork(host: &Host, request: &Value) -> Value {
+    let at = request["atSeq"].as_u64().unwrap();
+    let mut child: Vec<Value> = records(host, request["sessionId"].as_str().unwrap())
+        .into_iter()
+        .take_while(|record| record["event"]["seq"].as_u64().unwrap() <= at)
+        .collect();
+    child.push(
+        json!({"type":"event","event":{"seq":at+1,"type":"session/end-seed",
+        "time":child.last().unwrap()["event"]["time"],"data":{"inherited":true}}}),
+    );
+    host.forks.lock().unwrap().insert("fork".into(), child);
+    json!({"sessionId":"fork"})
+}
+
+/// The event log of a forked session, or the seeded log for any other id.
+fn records(host: &Host, id: &str) -> Vec<Value> {
+    host.forks
+        .lock()
+        .unwrap()
+        .get(id)
+        .cloned()
+        .unwrap_or_else(|| host.records.lock().unwrap().clone())
+}
+
+fn page(records: &[Value], before: u64) -> Value {
     let end = records
         .iter()
         .position(|r| r["event"]["seq"].as_u64().unwrap() >= before)
@@ -348,15 +396,13 @@ fn page(host: &Host, before: u64) -> Value {
     let start = end.saturating_sub(2);
     json!({"records":records[start..end],"hasMore":start>0})
 }
-fn snapshot(host: &Host) -> Value {
-    let cut = host
-        .records
-        .lock()
-        .unwrap()
+fn snapshot(host: &Host, id: &str) -> Value {
+    let records = records(host, id);
+    let cut = records
         .last()
         .map_or(-1, |r| r["event"]["seq"].as_i64().unwrap());
-    let page = page(host, u64::try_from(cut + 1).unwrap());
-    let mut snapshot = json!({"type":"snapshot","header":{"id":"session","cwd":host.cwd,"createdAt":1_700_000_000_000_i64},"cursor":cut,"records":page["records"],"hasMore":page["hasMore"],"projections":{"values":{"permissions":{"options":[{"value":"read-only","name":"Read only"},{"value":"workspace-write","name":"Workspace write"},{"value":"danger-full-access","name":"Full access"}],"currentValue":"workspace-write"},"modelSelection":{"next":null}}}});
+    let page = page(&records, u64::try_from(cut + 1).unwrap());
+    let mut snapshot = json!({"type":"snapshot","header":{"id":id,"cwd":host.cwd,"createdAt":1_700_000_000_000_i64},"cursor":cut,"records":page["records"],"hasMore":page["hasMore"],"projections":{"values":{"permissions":{"options":[{"value":"read-only","name":"Read only"},{"value":"workspace-write","name":"Workspace write"},{"value":"danger-full-access","name":"Full access"}],"currentValue":"workspace-write"},"modelSelection":{"next":null}}}});
     snapshot.as_object_mut().unwrap().extend(
         host.snapshot_fields
             .lock()

@@ -123,6 +123,71 @@ def save_history(data):
     else:
         path.write_text(data)
 
+def timestamped_header():
+    return json.dumps({'type': 'session', 'version': 3, 'id': identity, 'cwd': str(root),
+                       'timestamp': '2026-12-08T00:00:00Z'}) + '\n'
+
+def append_records(*records):
+    with path.open('a') as history:
+        for record in records:
+            history.write(json.dumps(record) + '\n')
+
+def transcript(text):
+    """Append one completed turn the way Pi saves it: user message, then the reply."""
+    if not path.exists():
+        path.write_text(timestamped_header())
+    lines = path.read_text().splitlines()
+    parent = json.loads(lines[-1]).get('id') if len(lines) > 1 else None
+    user_id, reply_id = uuid.uuid4().hex[:8], uuid.uuid4().hex[:8]
+    append_records(
+        {'type': 'message', 'id': user_id, 'parentId': parent, 'timestamp': '2026-12-08T00:00:01Z',
+         'message': {'role': 'user', 'content': [{'type': 'text', 'text': text}]}},
+        {'type': 'message', 'id': reply_id, 'parentId': user_id, 'timestamp': '2026-12-08T00:00:02Z',
+         'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Hello'}],
+                     'provider': 'fixture', 'model': 'model', 'stopReason': 'stop'}})
+
+def fork(command):
+    """Copy the branch before a user entry into a new session, saved only with a conversation."""
+    global identity, path
+    probe = os.environ.get('PI_FIXTURE_WRITE_PROBE')
+    if probe:
+        # Record what the confined rewind process may do; root is the writable worktree.
+        try:
+            Path(probe).write_text('escaped')
+            outcome = 'written'
+        except OSError:
+            outcome = 'denied'
+        with (root / 'fork-launches.jsonl').open('a') as log:
+            log.write(json.dumps({'writeProbe': outcome,
+                                  'workspace': os.environ.get('AIT_WORKSPACE_ID')}) + '\n')
+    if scenario in ['fork-cancelled', 'fork-rejected']:
+        if scenario == 'fork-cancelled':
+            response(command, {'cancelled': True})
+        else:
+            response(command, success=False, error='Invalid entry ID for forking')
+        return
+    records = {record['id']: record for record in map(json.loads, path.read_text().splitlines()[1:])}
+    target = records.get(command['entryId'])
+    if target is None or target.get('type') != 'message' or target['message']['role'] != 'user':
+        response(command, success=False, error='Invalid entry ID for forking')
+        return
+    kept = [target] if scenario == 'fork-keeps-target' else []
+    parent = target.get('parentId')
+    while parent:
+        kept.insert(0, records[parent])
+        parent = records[parent].get('parentId')
+    identity = str(uuid.uuid4())
+    directory = Path(args[args.index('--session-dir') + 1])
+    path = directory / f'fork_{identity}.jsonl'
+    if any(record['type'] == 'message' and record['message']['role'] in ['user', 'assistant']
+           for record in kept):
+        directory.mkdir(parents=True, exist_ok=True)
+        path.write_text(timestamped_header())
+        append_records(*kept)
+    content = target['message']['content']
+    text = content if isinstance(content, str) else content[0]['text']
+    response(command, {'text': text, 'cancelled': False})
+
 def finish_history(_signal, _frame):
     if deferred_history is not None:
         path.write_text(deferred_history)
@@ -526,7 +591,10 @@ for line in stdin_lines:
         if text == 'handled':
             response(command, {'disposition': 'handled'})
             continue
-        save_history(session_header)
+        if scenario == 'transcript':
+            transcript(text)
+        else:
+            save_history(session_header)
         # Fast native events may precede the admission response.
         emit({'type': 'agent_start'})
         response(command, {'disposition': 'started'})
@@ -565,6 +633,8 @@ for line in stdin_lines:
         emit({'type': 'agent_end', 'messages': []})
         emit({'type': 'agent_settled', 'aborted': True})
         response(command)
+    elif kind == 'fork':
+        fork(command)
     elif kind == 'extension_ui_response':
         assert command['cancelled'] is True
         if command['id'] == 'admission-barrier':

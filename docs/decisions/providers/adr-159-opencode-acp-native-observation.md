@@ -14,6 +14,10 @@ paths:
 - 范围：`provider::local::opencode`，修订 [ADR-115](adr-115-opencode-acp-provider.md)
   的观测来源，保留 ACP 执行、配置、审批和权威历史边界。
 - 适配器现位于 `crates/provider-opencode`（[ADR-270](adr-270-provider-crate-family.md)）。
+- 修订说明（2026-12-08）：第 1 条“ACP 是唯一写入和控制通道”有一处例外。ACP 的 `session/fork` 不能指定截断点，
+  会话回退因此经一次固定的 `opencode api --standalone session.fork` 写入；HTTP 观测端点仍为只读，
+  见 [OpenCode 规则](../../architecture/providers/README.md#opencode)与
+  [`launcher.rs`](../../../crates/provider/opencode/src/launcher.rs)。
 
 ## 背景
 

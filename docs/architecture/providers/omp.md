@@ -89,6 +89,12 @@ flowchart LR
   在回合之间重启进程：先启动并读取新进程，再关闭旧进程；有会话文件时用 `--session`，并带上
   当前模型、推理级别和 Fast。新进程启动失败时保留旧进程；有待回复的内置命令时拒绝重启。
 - 进程意外退出时，当前回合失败并附带退出原因；下一次输入由运行时从会话文件重新启动 OMP。
+- 会话回退（仅 `conversation`）用原生 `branch`：临时 OMP 进程以默认设置打开原会话文件（不加载 Ait 扩展，
+  带 Agent 的 confinement 与 Workspace），`branch {entryId}` 写出只含所选用户消息之前历史的新会话文件，
+  条目 ID 不变，原会话保留。目标须唯一对应一条原生用户 `message` 条目，按 `messageId` 或行键匹配，
+  否则在启动进程前拒绝。OMP 19.4 在读到下一行输入后才回复会话切换命令，因此紧随其后发送 `get_state`，
+  它同时报告新会话的 ID 与文件。新会话的历史须与原会话截断前的行完全相同，否则失败。
+  `fork` 会保留所选消息，不用于回退（`rewind.rs`、`history/cut.rs`）。
 
 ## 回合与结算
 
@@ -254,7 +260,8 @@ flowchart LR
 
 ## 能力、目录与诊断
 
-- 能力：流式文本与推理、会话持久化与列表、工具调用、动态模式为 true；MCP server 与各类回退为 false。
+- 能力：流式文本与推理、会话持久化与列表、工具调用、动态模式、会话回退（`conversation`）为 true；
+  MCP server、文件回退与 `both` 回退为 false。
   Ait 支持写入 confinement 与会话导入。
 - 模式 `full`/`write`/`ask`/`ask-cached` 对应 `--approval-mode` 的 `yolo`/`write`/`always-ask`/
   `always-ask-cached`；未选择时为 `yolo`。
@@ -274,8 +281,10 @@ flowchart LR
 
 ## 暂缓与已知限制
 
-- 未实现：通用 MCP server 配置、经 `branch` 的会话回退、迟到 steer 拒绝后的重新排队、终端组件 UI。
+- 未实现：通用 MCP server 配置、迟到 steer 拒绝后的重新排队、终端组件 UI。
 - 已知限制：
+  - 会话回退：`/skill:` 输入在 OMP 中不是用户消息条目，不能作为目标；子 Agent 转录不随分支复制，
+    分支中保留的任务卡读不到子历史；运行中追加的消息若使保留的历史停在未完成的工具调用上，回退失败。
   - 同一回合中先 `/follow-up` 后 `/steer` 时，客户端 ID 按写入顺序分配，而 OMP 先投递 steer。
   - 空闲时运行 `/compact` 期间发送的 prompt 不受保护。
   - OMP 18 的 HTML `ask` 中预先勾选的复选项无法回放：OMP 的 `select` 不带勾选状态。

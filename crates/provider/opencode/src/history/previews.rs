@@ -43,7 +43,7 @@ impl Prompts {
 }
 
 /// Return normalized first/last user previews, joining segments belonging to one message.
-pub(super) fn from_entries(entries: &[NativeItem]) -> (Option<String>, Option<String>) {
+pub(crate) fn from_entries(entries: &[NativeItem]) -> (Option<String>, Option<String>) {
     let mut prompts = Prompts::default();
     for entry in entries
         .iter()

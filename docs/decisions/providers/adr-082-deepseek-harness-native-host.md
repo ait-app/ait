@@ -12,6 +12,8 @@ paths:
 # ADR-082：DeepSeek Harness 原生交互 Host
 
 - 适配器现位于 `crates/provider-deepseek-harness`（[ADR-270](adr-270-provider-crate-family.md)）。
+- 修订说明（2026-12-08）：“暂不提供 rewind”不再适用于原生 Host。会话回退经 `session/fork` 实现，
+  ACP 传输仍不提供，见 [DSH 规则](../../architecture/providers/README.md#deepseek-harness)。
 
 ## 背景
 
