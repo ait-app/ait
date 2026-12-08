@@ -1,12 +1,25 @@
-import type { EditorTarget } from "../target.js";
+import type { EditorTarget, EditorTargetRuntime } from "../target.js";
 
 function jetBrainsTarget(input: {
   id: string;
   label: string;
   command: string;
+  /** macOS bundle names without `.app`; the label when the product ships under one name. */
+  macApplications?: readonly string[];
   iconFileName?: string;
 }): EditorTarget {
-  const commands = [input.command, `${input.command}64`];
+  // The launcher inside the bundle takes the same arguments as the one on PATH.
+  function commands(runtime: EditorTargetRuntime): string[] {
+    const candidates = [input.command, `${input.command}64`];
+    if (runtime.platform !== "darwin") return candidates;
+    for (const application of input.macApplications ?? [input.label]) {
+      const launcher = `Applications/${application}.app/Contents/MacOS/${input.command}`;
+      candidates.push(`/${launcher}`);
+      if (runtime.env.HOME) candidates.push(`${runtime.env.HOME}/${launcher}`);
+    }
+    return candidates;
+  }
+
   return {
     id: input.id,
     async describe(runtime) {
@@ -20,10 +33,10 @@ function jetBrainsTarget(input: {
       };
     },
     async isInstalled(runtime) {
-      return runtime.resolveCommand(commands) !== null;
+      return runtime.resolveCommand(commands(runtime)) !== null;
     },
     async launch(launchInput, runtime) {
-      const command = runtime.resolveCommand(commands);
+      const command = runtime.resolveCommand(commands(runtime));
       if (!command) throw new Error(`${input.label} is not installed`);
       if (!launchInput.filePath) {
         await runtime.spawnDetached({ command, args: [launchInput.workspacePath] });
@@ -42,6 +55,12 @@ export const intellijIdeaTarget = jetBrainsTarget({
   id: "intellij-idea",
   label: "IntelliJ IDEA",
   command: "idea",
+  macApplications: [
+    "IntelliJ IDEA",
+    "IntelliJ IDEA Ultimate",
+    "IntelliJ IDEA CE",
+    "IntelliJ IDEA Community Edition",
+  ],
 });
 export const aquaTarget = jetBrainsTarget({ id: "aqua", label: "Aqua", command: "aqua" });
 export const clionTarget = jetBrainsTarget({ id: "clion", label: "CLion", command: "clion" });
@@ -65,6 +84,12 @@ export const pycharmTarget = jetBrainsTarget({
   id: "pycharm",
   label: "PyCharm",
   command: "pycharm",
+  macApplications: [
+    "PyCharm",
+    "PyCharm Professional Edition",
+    "PyCharm CE",
+    "PyCharm Community Edition",
+  ],
 });
 export const riderTarget = jetBrainsTarget({ id: "rider", label: "Rider", command: "rider" });
 export const rubymineTarget = jetBrainsTarget({

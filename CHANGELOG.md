@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- On macOS, the workspace "Open in" list finds JetBrains IDEs from their application bundles.
+  IntelliJ IDEA, PyCharm, CLion, GoLand, WebStorm and the other JetBrains IDEs now appear when
+  the app is in `/Applications` or `~/Applications`. Before, an IDE appeared only if its
+  command-line launcher, such as `idea`, was on `PATH`.
+
 - Links stand out in what you type and send. On desktop and in the browser, each URL in the
   message box sits on a tinted chip, so a shortened link reads as one link rather than text with
   `…` in it. In the conversation, a URL in your own message is a chip with a link icon: clicking it
