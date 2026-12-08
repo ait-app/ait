@@ -69,7 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "الحساب",
-    notSignedIn: "غير مسجّل الدخول",
     expiry: {
       never: "لا تنتهي صلاحيته",
       months: "المتبقي: أشهر",

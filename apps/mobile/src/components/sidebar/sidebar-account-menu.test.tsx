@@ -300,19 +300,20 @@ describe("SidebarAccountMenu", () => {
 });
 
 describe("SidebarAccountMenu with status", () => {
-  it("names the host under the account name", () => {
+  it("keeps the expiry on the second line and never names the host", () => {
     mocks.account.accountExpiresAt = isoIn(40 * DAY);
     mocks.monitorHost = { label: "workstation" };
     mocks.hasUsage = true;
     const view = renderMenu({ showStatus: true });
 
-    expect(view.getByTestId("sidebar-account-status").textContent).toBe("workstation");
-    expect(view.queryByTestId("sidebar-account-expiry")).toBeNull();
+    expect(view.getByTestId("sidebar-account-expiry").textContent).toBe("Months left");
+    expect(view.queryByTestId("sidebar-account-status")).toBeNull();
     expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
-      "Neco, workstation",
+      "Neco, Months left",
     );
-    // The expiry the line gave up, and the meters the footer used to stack, open in the menu.
-    expect(view.getByTestId("sidebar-account-menu-expiry").textContent).toBe("Neco Months left");
+    expect(view.getByTestId("sidebar-account").textContent).not.toContain("workstation");
+    // The meters the footer used to stack open at the top of the menu; no expiry hint there.
+    expect(view.queryByTestId("sidebar-account-menu-expiry")).toBeNull();
     expect(view.getByTestId("sidebar-usage")).toBeTruthy();
     expect(view.getByTestId("sidebar-host-monitor")).toBeTruthy();
   });
@@ -333,15 +334,7 @@ describe("SidebarAccountMenu with status", () => {
     expect(mocks.usageReads).toBe(0);
   });
 
-  it("leaves usage out while nothing is pinned", () => {
-    mocks.monitorHost = { label: "workstation" };
-    mocks.account.accountExpiresAt = null;
-    const view = renderMenu({ showStatus: true });
-
-    expect(view.getByTestId("sidebar-account-status").textContent).toBe("workstation");
-  });
-
-  it("gives the line to an expiry that is counting down", () => {
+  it("keeps the counting-down expiry on the line, with no hint in the menu", () => {
     mocks.monitorHost = { label: "workstation" };
     mocks.hasUsage = true;
     const view = renderMenu({ showStatus: true });
@@ -382,15 +375,13 @@ describe("SidebarAccountMenu signed out", () => {
     mocks.account = { status: "logged_out", center: "", name: "", accountExpiresAt: undefined };
   });
 
-  it("labels the button Not signed in and names the host on the second line", () => {
+  it("labels the row Sign in with no host name under it", () => {
     mocks.monitorHost = { label: "workstation" };
     const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
 
-    expect(view.getByTestId("sidebar-account-name").textContent).toBe("Not signed in");
-    expect(view.getByTestId("sidebar-account-status").textContent).toBe("workstation");
-    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
-      "Not signed in, workstation",
-    );
+    expect(view.getByTestId("sidebar-account-name").textContent).toBe("Sign in");
+    expect(view.queryByTestId("sidebar-account-status")).toBeNull();
+    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe("Sign in");
   });
 
   it("ignores a stale expiry left in the account snapshot", () => {
@@ -401,25 +392,39 @@ describe("SidebarAccountMenu signed out", () => {
     expect(view.queryByTestId("sidebar-account-menu-expiry")).toBeNull();
   });
 
-  it("opens with the status block, then Sign in, and has no Sign out", () => {
+  it("signs in when the row is pressed and does not open the menu", () => {
     const onSignIn = vi.fn();
-    mocks.hasUsage = true;
-    mocks.monitorHost = { label: "workstation" };
+    mocks.menuOpen = false;
     const view = renderMenu({ showStatus: true, onSignIn });
 
-    const status = view.getByTestId("sidebar-usage");
-    const signIn = view.getByTestId("sidebar-account-sign-in");
-    expect(status.compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const items = view.getAllByRole("button").map((item) => item.getAttribute("data-testid"));
-    expect(items.indexOf("sidebar-account-sign-in")).toBe(1);
-    expect(view.queryByTestId("sidebar-account-sign-out")).toBeNull();
-    expect(view.getByTestId("sidebar-help-items")).toBeTruthy();
+    fireEvent.click(view.getByTestId("sidebar-account"));
 
-    fireEvent.click(signIn);
     expect(onSignIn).toHaveBeenCalledOnce();
+    expect(view.queryByTestId("sidebar-account-menu")).toBeNull();
+    expect(view.queryByTestId("sidebar-account-settings")).toBeNull();
   });
 
-  it("keeps Settings and Import session in the menu", () => {
+  it("offers the menu from the more button, status block first, without Sign in or Sign out", () => {
+    mocks.hasUsage = true;
+    mocks.monitorHost = { label: "workstation" };
+    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
+
+    expect(view.getByTestId("sidebar-account-more").getAttribute("aria-label")).toBe(
+      "More actions",
+    );
+    const status = view.getByTestId("sidebar-usage");
+    const settings = view.getByTestId("sidebar-account-settings");
+    expect(
+      status.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(view.getByTestId("sidebar-host-monitor")).toBeTruthy();
+    expect(view.getByTestId("sidebar-account-import-session")).toBeTruthy();
+    expect(view.getByTestId("sidebar-help-items")).toBeTruthy();
+    expect(view.queryByTestId("sidebar-account-sign-in")).toBeNull();
+    expect(view.queryByTestId("sidebar-account-sign-out")).toBeNull();
+  });
+
+  it("keeps Settings and Import session working in the menu", () => {
     const onOpenSettings = vi.fn();
     const onImportSession = vi.fn();
     const view = renderMenu({
@@ -435,7 +440,7 @@ describe("SidebarAccountMenu signed out", () => {
     expect(onImportSession).toHaveBeenCalledOnce();
   });
 
-  it("reads usage from the button while the menu is closed", () => {
+  it("reads usage while the menu is closed", () => {
     mocks.hasUsage = true;
     mocks.menuOpen = false;
     const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
@@ -444,10 +449,11 @@ describe("SidebarAccountMenu signed out", () => {
     expect(view.queryByTestId("sidebar-usage")).toBeNull();
   });
 
-  it("shows no Sign in item when signed in", () => {
+  it("has no more button when signed in", () => {
     mocks.account.status = "online";
     const view = renderMenu({ showStatus: true });
 
+    expect(view.queryByTestId("sidebar-account-more")).toBeNull();
     expect(view.queryByTestId("sidebar-account-sign-in")).toBeNull();
   });
 });

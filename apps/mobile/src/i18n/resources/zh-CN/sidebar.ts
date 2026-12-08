@@ -69,7 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "账户",
-    notSignedIn: "未登录",
     expiry: {
       never: "永不过期",
       months: "剩余数月",

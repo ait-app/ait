@@ -1,38 +1,20 @@
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import {
-  DropdownMenuHint,
-  DropdownMenuSeparator,
-  useDropdownMenuClose,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuSeparator, useDropdownMenuClose } from "@/components/ui/dropdown-menu";
 import { HostMonitorSidebar } from "@/host-monitor/sidebar-item";
 import { useMonitorSelection } from "@/host-monitor/queries";
 import { UsageSidebarItem } from "@/usage/sidebar-item";
 
 /**
- * The top of the desktop account menu: the account's expiry when the footer line is showing
- * status instead, then the pinned usage meters and the host monitor
- * that the footer used to stack. Each part draws only when it has something to show.
+ * The top of the desktop account menu: the pinned usage meters and the host monitor that the
+ * footer used to stack. Each part draws only when it has something to show.
  */
-export function SidebarMenuStatus({
-  name = "",
-  expiryLabel = null,
-  hasUsage,
-}: {
-  name?: string;
-  expiryLabel?: string | null;
-  hasUsage: boolean;
-}) {
+export function SidebarMenuStatus({ hasUsage }: { hasUsage: boolean }) {
   const close = useDropdownMenuClose();
   const hasHost = useMonitorSelection().host !== null;
-  if (!expiryLabel && !hasUsage && !hasHost) return null;
+  if (!hasUsage && !hasHost) return null;
   return (
     <>
-      {expiryLabel ? (
-        <DropdownMenuHint trailing={expiryLabel} testID="sidebar-account-menu-expiry">
-          {name}
-        </DropdownMenuHint>
-      ) : null}
       {hasUsage || hasHost ? (
         <View style={styles.menuStatus} testID="sidebar-account-menu-status">
           <UsageSidebarItem onBeforeNavigate={close} />

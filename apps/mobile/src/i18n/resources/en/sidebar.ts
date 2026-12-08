@@ -69,7 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "Account",
-    notSignedIn: "Not signed in",
     expiry: {
       never: "Never expires",
       months: "Months left",
