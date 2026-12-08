@@ -32,7 +32,7 @@ interface StreamProps {
   routeBottomAnchorRequest: { reason: string; agentId: string; requestKey: string } | null;
   isAuthoritativeHistoryReady: boolean;
   bottomOverlayTailClearance: number;
-  bottomOverlayControlClearance: number;
+  bottomOverlayControlOffset: number;
 }
 
 interface ComposerProps {
@@ -219,7 +219,7 @@ vi.mock("@/composer/draft/workspace-tab", () => ({
 }));
 vi.mock("@/composer/pill-styles", () => ({
   resolveComposerTrackTailClearance: (compact: boolean) => (compact ? 31 : 41),
-  resolveComposerTrackControlClearance: (compact: boolean) => (compact ? 32 : 42),
+  resolveComposerTrackControlOffset: (compact: boolean) => (compact ? 32 : 42),
 }));
 vi.mock("@/constants/layout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/constants/layout")>()),
@@ -912,7 +912,7 @@ describe("AgentConversationPanel conversation", () => {
       streamItems: [],
       isAuthoritativeHistoryReady: true,
       bottomOverlayTailClearance: 0,
-      bottomOverlayControlClearance: 0,
+      bottomOverlayControlOffset: 0,
       routeBottomAnchorRequest: {
         agentId: AGENT,
         reason: "resume",
@@ -961,7 +961,7 @@ describe("AgentConversationPanel conversation", () => {
     await open();
 
     expect(stream().bottomOverlayTailClearance).toBe(31);
-    expect(stream().bottomOverlayControlClearance).toBe(32);
+    expect(stream().bottomOverlayControlOffset).toBe(32);
     expect(composer().isCompactLayout).toBe(true);
   });
 
@@ -971,7 +971,7 @@ describe("AgentConversationPanel conversation", () => {
     await open();
 
     expect(stream().bottomOverlayTailClearance).toBe(41);
-    expect(stream().bottomOverlayControlClearance).toBe(42);
+    expect(stream().bottomOverlayControlOffset).toBe(42);
   });
 
   it("keeps the stream steady when the composer resizes and follows a sent message", async () => {

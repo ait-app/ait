@@ -10,7 +10,7 @@ import { CommandArgumentHint } from "./command-argument-hint-view";
 import { WorkspaceDiffStatPill } from "./diff-stat-pill";
 import { ComposerImportPill } from "./draft/import-pill";
 import {
-  resolveComposerTrackControlClearance,
+  resolveComposerTrackControlOffset,
   resolveComposerTrackTailClearance,
 } from "./pill-styles";
 import { AgentTaskList } from "./task-list";
@@ -126,15 +126,15 @@ describe("ComposerImportPill", () => {
 
 describe("composer pill clearances", () => {
   it("reserves room for a pill above the composer, tighter on compact screens", () => {
-    expect(resolveComposerTrackControlClearance(false)).toBe(52);
-    expect(resolveComposerTrackControlClearance(true)).toBeLessThan(52);
     expect(resolveComposerTrackTailClearance(false)).toBe(62);
-    expect(resolveComposerTrackTailClearance(false)).toBeGreaterThan(
-      resolveComposerTrackControlClearance(false),
-    );
-    expect(resolveComposerTrackTailClearance(true)).toBeGreaterThan(
-      resolveComposerTrackControlClearance(true),
-    );
+    expect(resolveComposerTrackTailClearance(true)).toBe(64);
+  });
+
+  it("centres a floating control on the pill row", () => {
+    // A 48px control on the 32px pill row sits 8px lower than the pill's own clearance.
+    expect(resolveComposerTrackControlOffset(false, 48)).toBe(2);
+    expect(resolveComposerTrackControlOffset(true, 48)).toBe(0);
+    expect(resolveComposerTrackControlOffset(false, 32)).toBe(10);
   });
 });
 

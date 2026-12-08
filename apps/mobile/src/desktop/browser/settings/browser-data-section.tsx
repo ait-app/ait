@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
+import { useUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/contexts/toast-context";
 import { getDesktopHost } from "@/desktop/host";
@@ -11,7 +12,12 @@ import { confirmDialog } from "@/utils/confirm-dialog";
 
 export function BrowserDataSection() {
   const { t } = useTranslation();
+  const { theme } = useUnistyles();
   const toast = useToast();
+  const destructiveTextStyle = useMemo(
+    () => ({ color: theme.colors.destructive }),
+    [theme.colors.destructive],
+  );
   const clearInFlightRef = useRef(false);
   const [isClearing, setIsClearing] = useState(false);
 
@@ -65,8 +71,9 @@ export function BrowserDataSection() {
             </Text>
           </View>
           <Button
-            variant="destructive"
+            variant="outline"
             size="sm"
+            textStyle={destructiveTextStyle}
             loading={isClearing}
             disabled={isClearing}
             onPress={handleClear}

@@ -7,10 +7,11 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import invariant from "tiny-invariant";
 import { useShallow } from "zustand/react/shallow";
+import { SCROLL_TO_BOTTOM_BUTTON_SIZE } from "@/agent-stream/scroll-to-bottom-button-size";
 import { AgentStreamView } from "@/agent-stream/view";
 import { getProviderIcon } from "@/components/provider-icons";
 import {
-  resolveComposerTrackControlClearance,
+  resolveComposerTrackControlOffset,
   resolveComposerTrackTailClearance,
 } from "@/composer/pill-styles";
 import { ComposerTrackBar } from "@/composer/tracks";
@@ -45,7 +46,7 @@ function resolveChildTrackClearance(childCount: number, isCompact: boolean) {
   if (childCount === 0) return { tail: 0, controls: 0 };
   return {
     tail: resolveComposerTrackTailClearance(isCompact),
-    controls: resolveComposerTrackControlClearance(isCompact),
+    controls: resolveComposerTrackControlOffset(isCompact, SCROLL_TO_BOTTOM_BUTTON_SIZE),
   };
 }
 
@@ -309,7 +310,7 @@ function LegacyProviderSubagentPanel() {
         readOnly
         historyPagination={historyPagination}
         bottomOverlayTailClearance={childTrackClearance.tail}
-        bottomOverlayControlClearance={childTrackClearance.controls}
+        bottomOverlayControlOffset={childTrackClearance.controls}
       />
       <ProviderSubagentChildTrack
         serverId={serverId}

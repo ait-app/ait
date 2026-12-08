@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18next";
 import { en } from "@/i18n/translation-resources";
-import { formatCompactTimeAgo } from "@/utils/time";
+import { describeTimeAgo, formatCompactTimeAgo } from "@/utils/time";
 import type { HistoryRange } from "./history-model";
 
 const nativeUsageTextKeys = new Map<string, string>(
@@ -24,6 +24,7 @@ export function formatUsageTimeAgo(
   label: string,
   date?: Date,
   t: TFunction = i18n.t.bind(i18n),
+  now: Date = new Date(),
 ): string {
   if (label === "now") return t("providerUsage.justNow");
   const duration = /^(\d+)([mhd])$/.exec(label);
@@ -32,7 +33,9 @@ export function formatUsageTimeAgo(
     const time = t(`providerUsage.${unit}`, { count: Number(duration[1]) });
     return t("providerUsage.ago", { time });
   }
-  return date ? date.toLocaleDateString(i18n.language, { month: "short", day: "numeric" }) : label;
+  // Compact labels are worded in the active language, so past the English tokens above the date
+  // is the only reliable source for the prose.
+  return date ? describeTimeAgo(date, now).label : label;
 }
 
 function createUsageCopy(t: TFunction) {
@@ -51,7 +54,7 @@ function createUsageCopy(t: TFunction) {
       if (problem.kind === "rejected")
         return t("providerUsage.loginRejected", { status: problem.status, remedy });
       const expiredAt = new Date(problem.expiresAt);
-      const time = formatUsageTimeAgo(formatCompactTimeAgo(expiredAt, now), expiredAt, t);
+      const time = formatUsageTimeAgo(formatCompactTimeAgo(expiredAt, now), expiredAt, t, now);
       return t("providerUsage.loginExpired", { time, remedy });
     },
     get planUsage() {
