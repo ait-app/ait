@@ -64,6 +64,7 @@ import { resolveComposerInputMode, type ComposerInputMode } from "@/composer/inp
 import type { NativePastedFile } from "@/composer/native-pasted-image";
 import type { EditingTextInputProps } from "@/components/ui/text-input";
 import { LinkTextInput, composerDisplayText } from "./link-text-input";
+import { PlaceholderSuffix } from "./placeholder-suffix";
 import type { LinkTextInputHandle as ComposerTextInputHandle } from "./link-text-input.types";
 import {
   accentForegroundIconColorMapping,
@@ -189,6 +190,11 @@ export interface MessageInputProps {
   attachmentSlot?: React.ReactNode;
   /** Non-editable command guidance inside the input surface, above its toolbar. */
   inputHint?: React.ReactNode;
+  /**
+   * Web: decorative content right after the placeholder's last character, shown while the
+   * placeholder shows and the editor has focus, so a key it names is one the editor answers.
+   */
+  placeholderSuffix?: React.ReactNode;
   /** What this composer is for. See `@/composer/input-mode` for what each mode implies. */
   inputMode?: ComposerInputMode;
   /** Renders `value` as static text on the same surface, for content there is nothing to type into. */
@@ -610,6 +616,7 @@ interface ComposerTextSurfaceProps {
   focusHintVisible: boolean;
   focusInputKeys: ShortcutChord | null | undefined;
   focusHintLabel: string;
+  placeholderSuffix: React.ReactNode;
 }
 
 /**
@@ -676,6 +683,7 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         onPasteError={props.onPasteError}
         autoFocus={props.autoFocus}
       />
+      {props.placeholderSuffix}
       <FocusHint
         visible={props.focusHintVisible}
         focusInputKeys={props.focusInputKeys}
@@ -1076,6 +1084,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       inputWrapperStyle,
       attachmentSlot,
       inputHint,
+      placeholderSuffix,
       inputMode = "chat",
       readOnly = false,
       textReplacement,
@@ -1114,11 +1123,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const [webTextArea, setWebTextArea] = useState<HTMLElement | null>(null);
     const appliedTextReplacementKeyRef = useRef(textReplacement.key);
     const webTextareaRef = useRef<HTMLElement | null>(null);
+    // The placeholder shows only while the editor holds nothing at all, not even a space.
+    const [isTextEmpty, setIsTextEmpty] = useState(value === "");
+    const isTextEmptyRef = useRef(value === "");
     const updateLiveTextPresence = useCallback((text: string) => {
       const nextHasLiveText = text.trim().length > 0;
-      if (hasLiveTextRef.current === nextHasLiveText) return;
-      hasLiveTextRef.current = nextHasLiveText;
-      setHasLiveText(nextHasLiveText);
+      if (hasLiveTextRef.current !== nextHasLiveText) {
+        hasLiveTextRef.current = nextHasLiveText;
+        setHasLiveText(nextHasLiveText);
+      }
+      const nextIsTextEmpty = text === "";
+      if (isTextEmptyRef.current !== nextIsTextEmpty) {
+        isTextEmptyRef.current = nextIsTextEmpty;
+        setIsTextEmpty(nextIsTextEmpty);
+      }
     }, []);
 
     // One editor stays mounted through every layout mode, so this ref only follows
@@ -1886,6 +1904,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         sendTooltipLabel,
       ],
     );
+    const shownPlaceholder = placeholder ?? t("composer.placeholders.fallback");
     const textSurface = useMemo(
       () => (
         <RenderProfile id="ComposerTextSurface">
@@ -1904,7 +1923,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             textInputRef={assignTextInput}
             textInputStyle={textInputStyle}
             readOnlyTextStyle={readOnlyTextStyle}
-            placeholder={placeholder ?? t("composer.placeholders.fallback")}
+            placeholder={shownPlaceholder}
             accessibilityLabel={t(mode.accessibilityLabelKey)}
             onChangeText={handleInputChange}
             onFocus={handleInputFocus}
@@ -1925,6 +1944,13 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             focusHintLabel={t("composer.input.focusHint", {
               shortcut: focusInputKeys ? formatShortcut(focusInputKeys[0], getShortcutOs()) : "",
             })}
+            placeholderSuffix={
+              placeholderSuffix && isInputFocused && isTextEmpty ? (
+                <PlaceholderSuffix textArea={webTextArea} placeholder={shownPlaceholder}>
+                  {placeholderSuffix}
+                </PlaceholderSuffix>
+              ) : null
+            }
           />
         </RenderProfile>
       ),
@@ -1934,7 +1960,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         assignTextInput,
         textInputStyle,
         readOnlyTextStyle,
-        placeholder,
+        shownPlaceholder,
         t,
         mode.accessibilityLabelKey,
         handleInputChange,
@@ -1954,6 +1980,9 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         isInputFocused,
         value,
         focusInputKeys,
+        placeholderSuffix,
+        isTextEmpty,
+        webTextArea,
       ],
     );
     const toolbar = useMemo(

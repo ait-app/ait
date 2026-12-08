@@ -14,7 +14,7 @@ export interface LinkHighlights {
 }
 
 /** What decides where the textarea puts each character. */
-const MIRRORED_PROPERTIES = [
+export const MIRRORED_PROPERTIES = [
   "paddingTop",
   "paddingRight",
   "paddingBottom",

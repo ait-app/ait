@@ -14,6 +14,9 @@ paths:
 
 # ADR-327：Provider 预测的后续提示词作为宿主持有的输入建议
 
+- 修订说明（2026-12-08）：第 4 条的“不显示额外提示行”仍成立，但桌面输入框有焦点时，建议文字末尾同一行会显示一个
+  Tab 键帽，见 [Provider 规格](../../architecture/provider.md#后续提示词建议)。
+
 ## 背景
 
 Claude Code 在一轮结束后可以预测用户的下一条提示词（stream-json 的 `prompt_suggestion` 消息），
