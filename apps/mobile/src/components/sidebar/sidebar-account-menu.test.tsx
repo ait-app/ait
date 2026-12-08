@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn<(message: string) => void>(),
   account: {} as Account,
   visible: true,
-  usagePeak: null as number | null,
+  hasUsage: false,
   monitorHost: null as { label: string } | null,
 }));
 
@@ -44,7 +44,7 @@ vi.mock("./sidebar-help-menu", () => ({
   ),
 }));
 vi.mock("@/usage/sidebar-item", () => ({
-  usePinnedUsagePeak: () => mocks.usagePeak,
+  useHasPinnedUsage: () => mocks.hasUsage,
   UsageSidebarItem: () => <div data-testid="sidebar-usage" />,
 }));
 vi.mock("@/host-monitor/sidebar-item", () => ({
@@ -127,7 +127,7 @@ beforeEach(async () => {
   mocks.command.mockResolvedValue(undefined);
   mocks.toastError.mockReset();
   mocks.visible = true;
-  mocks.usagePeak = null;
+  mocks.hasUsage = false;
   mocks.monitorHost = null;
   mocks.account = {
     status: "online",
@@ -289,16 +289,16 @@ describe("SidebarAccountMenu", () => {
 });
 
 describe("SidebarAccountMenu with status", () => {
-  it("names the host and the highest pinned usage under the account name", () => {
+  it("names the host under the account name", () => {
     mocks.account.accountExpiresAt = isoIn(40 * DAY);
     mocks.monitorHost = { label: "workstation" };
-    mocks.usagePeak = 64;
+    mocks.hasUsage = true;
     const view = renderMenu({ showStatus: true });
 
-    expect(view.getByTestId("sidebar-account-status").textContent).toBe("workstation · usage 64%");
+    expect(view.getByTestId("sidebar-account-status").textContent).toBe("workstation");
     expect(view.queryByTestId("sidebar-account-expiry")).toBeNull();
     expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
-      "Neco, workstation · usage 64%",
+      "Neco, workstation",
     );
     // The expiry the line gave up, and the meters the footer used to stack, open in the menu.
     expect(view.getByTestId("sidebar-account-menu-expiry").textContent).toBe("Neco Months left");
@@ -316,7 +316,7 @@ describe("SidebarAccountMenu with status", () => {
 
   it("gives the line to an expiry that is counting down", () => {
     mocks.monitorHost = { label: "workstation" };
-    mocks.usagePeak = 64;
+    mocks.hasUsage = true;
     const view = renderMenu({ showStatus: true });
 
     expect(view.getByTestId("sidebar-account-expiry").textContent).toBe("3 days left");
@@ -334,7 +334,7 @@ describe("SidebarAccountMenu with status", () => {
 
   it("keeps the status out of the compact footer", () => {
     mocks.monitorHost = { label: "workstation" };
-    mocks.usagePeak = 64;
+    mocks.hasUsage = true;
     const view = renderMenu();
 
     expect(view.queryByTestId("sidebar-account-status")).toBeNull();

@@ -69,7 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "账户",
-    usage: "用量 {{percent}}",
     expiry: {
       never: "永不过期",
       months: "剩余数月",

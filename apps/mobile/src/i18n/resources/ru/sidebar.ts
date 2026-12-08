@@ -70,7 +70,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "Аккаунт",
-    usage: "использовано {{percent}}",
     expiry: {
       never: "Не истекает",
       months: "Остались месяцы",

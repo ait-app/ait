@@ -20,8 +20,7 @@ import { HostMonitorSidebar } from "@/host-monitor/sidebar-item";
 import { useMonitorSelection } from "@/host-monitor/queries";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import { ICON_SIZE } from "@/styles/theme";
-import { formatPct } from "@/usage/format";
-import { UsageSidebarItem, usePinnedUsagePeak } from "@/usage/sidebar-item";
+import { UsageSidebarItem, useHasPinnedUsage } from "@/usage/sidebar-item";
 import { type AccountExpiry, useAccountExpiry } from "./account-expiry";
 import { SidebarHelpMenuItems } from "./sidebar-help-menu";
 
@@ -165,7 +164,7 @@ function AccountMenu({
  */
 function AccountMenuStatus({ name, expiryLabel }: { name: string; expiryLabel: string | null }) {
   const close = useDropdownMenuClose();
-  const hasUsage = usePinnedUsagePeak() !== null;
+  const hasUsage = useHasPinnedUsage();
   const hasHost = useMonitorSelection().host !== null;
   if (!expiryLabel && !hasUsage && !hasHost) return null;
   return (
@@ -187,14 +186,9 @@ function AccountMenuStatus({ name, expiryLabel }: { name: string; expiryLabel: s
   );
 }
 
-/** "workstation · usage 64%": the host the sidebar is watching and the highest pinned usage. */
+/** The host the sidebar is watching. */
 function useAccountStatusLabel(): string | null {
-  const { t } = useTranslation();
-  const hostLabel = useMonitorSelection().host?.label ?? null;
-  const peak = usePinnedUsagePeak();
-  const usage = peak === null ? null : t("sidebar.account.usage", { percent: formatPct(peak) });
-  const parts = [hostLabel, usage].filter((part): part is string => Boolean(part));
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return useMonitorSelection().host?.label ?? null;
 }
 
 /** Less than a week left is the part that is counted, and worth the footer's only line. */

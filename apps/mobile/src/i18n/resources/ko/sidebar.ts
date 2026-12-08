@@ -69,7 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "계정",
-    usage: "사용량 {{percent}}",
     expiry: {
       never: "만료되지 않음",
       months: "몇 달 남음",

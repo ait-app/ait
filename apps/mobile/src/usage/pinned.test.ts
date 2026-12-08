@@ -3,7 +3,6 @@ import { i18n } from "@/i18n/i18next";
 import type { UsagePreferences } from "./preferences";
 import {
   choosePinnedUsageLayout,
-  pinnedUsagePeak,
   resolvePinnedUsage,
   type PinnedUsageSource,
   type PinnedUsageWindow,
@@ -164,7 +163,6 @@ describe("resolvePinnedUsage", () => {
           shortLabel: "5h",
           percent: 31,
           percentText: "31%",
-          usedPercent: 31,
           tone: "default",
         },
         {
@@ -173,7 +171,6 @@ describe("resolvePinnedUsage", () => {
           shortLabel: "wk",
           percent: 80,
           percentText: "80%",
-          usedPercent: 80,
           tone: "warning",
         },
       ],
@@ -294,26 +291,4 @@ it("keeps unavailable and error reports out of the sidebar summary even with ret
     report: { status: "error", error: "Store deleted" },
   };
   expect(resolvePinnedUsage([expired, failed], preferences(null))).toEqual([]);
-});
-
-describe("pinnedUsagePeak", () => {
-  const pins = [
-    { sourceId: "claude", windowId: "five-hour" },
-    { sourceId: "claude", windowId: "weekly" },
-    { sourceId: "codex", windowId: "weekly" },
-  ];
-
-  it("is the highest share used across the pinned windows", () => {
-    expect(pinnedUsagePeak(resolvePinnedUsage([claude, codex], preferences(pins)))).toBe(80);
-  });
-
-  it("counts used share even while the sidebar shows what remains", () => {
-    expect(
-      pinnedUsagePeak(resolvePinnedUsage([claude, codex], preferences(pins, "remaining"))),
-    ).toBe(80);
-  });
-
-  it("is null with nothing pinned to read", () => {
-    expect(pinnedUsagePeak([])).toBeNull();
-  });
 });

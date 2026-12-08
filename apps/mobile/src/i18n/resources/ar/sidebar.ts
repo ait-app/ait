@@ -69,7 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "الحساب",
-    usage: "الاستخدام {{percent}}",
     expiry: {
       never: "لا تنتهي صلاحيته",
       months: "المتبقي: أشهر",

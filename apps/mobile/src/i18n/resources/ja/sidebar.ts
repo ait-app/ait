@@ -70,7 +70,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "アカウント",
-    usage: "使用量 {{percent}}",
     expiry: {
       never: "有効期限なし",
       months: "残り数か月",

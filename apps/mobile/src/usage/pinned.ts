@@ -1,7 +1,7 @@
 import { formatPct } from "./format";
 import { i18n } from "@/i18n/i18next";
 import type { TFunction } from "i18next";
-import { displayPercent, usedPercent } from "./model";
+import { displayPercent } from "./model";
 import { effectiveUsagePins, type UsagePreferences } from "./preferences";
 import { windowTone } from "./tone";
 import type { UsageReportEntry, UsageTone } from "./types";
@@ -16,8 +16,6 @@ export interface PinnedUsageWindow {
   /** The share shown, under the user's used/remaining preference. */
   percent: number;
   percentText: string;
-  /** The share used, whatever the display preference; null when the window does not say. */
-  usedPercent: number | null;
   tone: UsageTone;
 }
 
@@ -96,28 +94,10 @@ export function resolvePinnedUsage(
           shortLabel: window.shortLabel ?? window.label,
           percent,
           percentText,
-          usedPercent: usedPercent(window),
           tone: windowTone(window),
         };
       });
     if (windows.length === 0) return [];
     return [{ key: entry.id, icon: entry.icon ?? null, windows }];
   });
-}
-
-/**
- * The highest share used across the pinned windows, for a one-number summary ("usage 64%"). Used,
- * not remaining, whatever the display preference: the number answers "how close am I to a limit".
- * Null while no pinned window reports a used share.
- */
-export function pinnedUsagePeak(sources: readonly PinnedUsageSource[]): number | null {
-  let peak: number | null = null;
-  for (const source of sources) {
-    for (const window of source.windows) {
-      if (window.usedPercent !== null && (peak === null || window.usedPercent > peak)) {
-        peak = window.usedPercent;
-      }
-    }
-  }
-  return peak;
 }

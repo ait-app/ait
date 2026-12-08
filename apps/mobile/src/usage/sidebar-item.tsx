@@ -19,7 +19,6 @@ import {
   choosePinnedUsageLayout,
   METER_GAP,
   MIN_METER_WIDTH,
-  pinnedUsagePeak,
   resolvePinnedUsage,
   type PinnedUsageLayout,
   type PinnedUsageSource,
@@ -34,12 +33,10 @@ function useUsageSummary(): readonly PinnedUsageSource[] {
 }
 
 /**
- * The highest share used among the pinned windows, for the account button's one-line summary.
- * Null while no pinned window has data.
+ * Whether any pinned window has data, so the account menu knows if the usage summary will draw.
  */
-export function usePinnedUsagePeak(): number | null {
-  const sources = useUsageSummary();
-  return useMemo(() => pinnedUsagePeak(sources), [sources]);
+export function useHasPinnedUsage(): boolean {
+  return useUsageSummary().length > 0;
 }
 
 /**
