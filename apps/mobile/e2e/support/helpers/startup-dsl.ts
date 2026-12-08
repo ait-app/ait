@@ -1,6 +1,7 @@
 import type { Route } from "@playwright/test";
 import { expect, type Page } from "../fixtures";
 import { buildCreateAgentPreferences, buildSeededHost } from "./daemon-registry";
+import { expectSidebarFooterVisible } from "./sidebar-menu";
 import { wsRoutePatternForPort } from "./daemon-port";
 
 const DISABLE_DEFAULT_SEED_ONCE_KEY = "@paseo:e2e-disable-default-seed-once";
@@ -163,8 +164,7 @@ class StartupAssertions {
     await expect(hostRow).toBeVisible({ timeout: 15_000 });
     await expect(hostRow).toContainText(input.label);
     await expect(this.page.getByTestId("sidebar-add-project")).toBeVisible();
-    await expect(this.page.getByTestId("sidebar-import-session")).toBeVisible();
-    await expect(this.page.getByTestId("sidebar-settings")).toBeVisible();
+    await expectSidebarFooterVisible(this.page);
     await expect(this.page.getByTestId("welcome-screen")).toHaveCount(0);
     return this;
   }
@@ -191,7 +191,11 @@ class StartupAssertions {
   }
 
   async expectsSidebarHidden(): Promise<this> {
-    await expect(this.page.locator('[data-testid="sidebar-settings"]:visible')).toHaveCount(0);
+    await expect(
+      this.page.locator(
+        '[data-testid="sidebar-settings"]:visible, [data-testid="sidebar-account"]:visible',
+      ),
+    ).toHaveCount(0);
     await expect(this.page.locator('[data-testid="sidebar-project-list"]:visible')).toHaveCount(0);
     return this;
   }

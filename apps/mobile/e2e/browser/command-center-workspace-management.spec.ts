@@ -1,4 +1,5 @@
 import type { Locator } from "@playwright/test";
+import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import { test, expect, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
@@ -199,7 +200,7 @@ test.describe("Command center workspace management", () => {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("command-center-panel")).toHaveCount(0);
 
-      await page.locator('[data-testid="sidebar-settings"]:visible').first().click();
+      await clickSidebarSettings(page);
       await expect(page.getByTestId("settings-sidebar")).toBeVisible({ timeout: 30_000 });
 
       const panel = await openCommandCenter(page);

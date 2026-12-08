@@ -1,4 +1,5 @@
 import { expect, test } from "../support/fixtures";
+import { clickSidebarImportSession } from "../support/helpers/sidebar-menu";
 import { existsSync, readFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -222,7 +223,7 @@ test("previews inactive DSH history read-only with fixed-cut pagination", async 
     // Browser journey: import sheet -> read-only preview -> load older.
     await gotoAppShell(page);
     await page.goto(buildHostWorkspaceRoute(getServerId(), workspace.workspaceId));
-    await page.getByTestId("sidebar-import-session").click();
+    await clickSidebarImportSession(page);
     const row = page.getByTestId(
       `import-session-session-deepseek-harness-${entry.providerHandleId}`,
     );
@@ -307,7 +308,7 @@ test("refreshes reopened previews and observes a long unfinished turn read-only"
 
     await gotoAppShell(page);
     await page.goto(buildHostWorkspaceRoute(getServerId(), workspace.workspaceId));
-    await page.getByTestId("sidebar-import-session").click();
+    await clickSidebarImportSession(page);
     const previewAction = page.getByTestId(
       `import-session-preview-deepseek-harness-${entry.providerHandleId}`,
     );

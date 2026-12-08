@@ -1,4 +1,5 @@
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
+import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { gotoWorkspace } from "../support/helpers/launcher";
@@ -106,7 +107,7 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
     await page.getByTestId("workspace-tab-bot").filter({ visible: true }).click();
     await expect(chat).toBeVisible();
     // A finished hidden session must not claim attention and take the tab's focus on return.
-    await page.getByTestId("sidebar-settings").click();
+    await clickSidebarSettings(page);
     await clickSettingsBackToWorkspace(page);
     await expect(chat).toBeVisible();
 
@@ -167,7 +168,7 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
 
     // Disabling the experiment disables the open tab without touching the server Bot. Toggle
     // in-app: a cold load of a non-workspace route currently drops saved tab layouts.
-    await page.getByTestId("sidebar-settings").click();
+    await clickSidebarSettings(page);
     await openSettingsSection(page, "about");
     const toggle = page.getByTestId("settings-experimental-features");
     await expect(toggle).toHaveAttribute("aria-checked", "true");

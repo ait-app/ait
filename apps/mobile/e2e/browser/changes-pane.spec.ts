@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type Locator, type Page } from "@playwright/test";
@@ -1818,7 +1819,7 @@ async function changeCodeTypographyFromSettings(
   page: Page,
   typography: { fontSize: number; fontFamily: string },
 ): Promise<void> {
-  await page.getByTestId("sidebar-settings").click();
+  await clickSidebarSettings(page);
   await expect(page).toHaveURL(new RegExp(`${buildSettingsSectionRoute("general")}|/settings$`));
   await page.getByRole("button", { name: "Appearance" }).click();
   await page.getByLabel("Code font family").fill(typography.fontFamily);

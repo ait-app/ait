@@ -1,4 +1,5 @@
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
+import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page } from "../support/fixtures";
@@ -88,7 +89,7 @@ test("same-model presets stay distinct across selection, editing and refresh", a
     await expect(defaultRow).toHaveAttribute("aria-selected", "true");
     await secondRow.click();
 
-    await page.locator('[data-testid="sidebar-settings"]:visible').first().click();
+    await clickSidebarSettings(page);
     await page.getByTestId("settings-host-section-providers").click();
     await page.getByRole("button", { name: "Oh My Pi provider details", exact: true }).click();
     const settings = page.getByTestId("provider-settings-sheet");
@@ -215,7 +216,7 @@ for (const mobile of [false, true]) {
       if (mobile) {
         await page.getByRole("button", { name: "Open menu", exact: true }).first().click();
       }
-      await page.locator('[data-testid="sidebar-settings"]:visible').first().click();
+      await clickSidebarSettings(page);
       await expect(page.getByTestId("settings-sidebar")).toBeVisible();
       await page.getByTestId("settings-host-section-providers").click();
       await expect(page.getByTestId("host-page-providers-card")).toBeVisible();

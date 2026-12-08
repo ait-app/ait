@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../support/fixtures";
+import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import { composerLocator, expectComposerVisible } from "../support/helpers/composer";
 import {
   openAgentRoute,
@@ -155,7 +156,7 @@ async function openAppWideNewWorkspace(page: Page): Promise<void> {
 }
 
 async function openSettingsThenBackToWorkspace(page: Page): Promise<void> {
-  await page.getByTestId("sidebar-settings").filter({ visible: true }).first().click();
+  await clickSidebarSettings(page);
   await expect(page).toHaveURL(/\/settings\/general$/, { timeout: 30_000 });
   await page.getByTestId("settings-back-to-workspace").click();
   await page.waitForURL((url) => url.pathname.includes("/workspace/"), { timeout: 30_000 });

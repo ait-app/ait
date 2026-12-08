@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { clickSidebarHelpItem } from "./sidebar-menu";
 
 const CHANGELOG_SOURCE_URL = "https://raw.githubusercontent.com/ait-app/ait/main/CHANGELOG.md";
 
@@ -15,9 +16,7 @@ export async function serveChangelog(page: Page, lines: string[]): Promise<void>
 }
 
 export async function openWhatsNew(page: Page): Promise<Locator> {
-  await page.getByTestId("sidebar-help").click();
-  await expect(page.getByTestId("sidebar-help-menu")).toBeVisible();
-  await page.getByTestId("sidebar-help-changelog").click();
+  await clickSidebarHelpItem(page, "sidebar-help-changelog");
 
   const sheet = page.getByTestId("changelog-sheet");
   await expect(sheet).toBeVisible();
