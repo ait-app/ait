@@ -180,7 +180,7 @@ fn session_decisions_keep_the_legacy_provider_behavior() {
     assert_eq!(
         decisions,
         [
-            ("antigravity", false, false, "read-only"),
+            ("antigravity", false, false, "default"),
             ("claude", false, false, "default"),
             ("codex", true, false, "read-only"),
             ("deepseek-harness", false, false, "read-only"),

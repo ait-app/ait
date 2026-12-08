@@ -95,11 +95,51 @@ for line in sys.stdin:
         elif scenario == 'initialize-timeout':
             continue
         else:
+            if scenario == 'missing-resume':
+                session_caps = {'close': {}}
+                load_session = False
+            elif scenario == 'missing-list':
+                session_caps = {'resume': {}, 'close': {}, 'load': {}}
+                load_session = True
+            elif scenario == 'missing-load':
+                session_caps = {'resume': {}, 'close': {}, 'list': {}}
+                load_session = False
+            else:
+                session_caps = {'resume': {}, 'close': {}, 'list': {}, 'load': {}}
+                load_session = True
             reply(request, {'protocolVersion': 1,
                 'agentInfo': {'name': 'Antigravity ACP Server', 'version': os.environ.get('AGY_ACP_VERSION', '1.5.18')},
                 'agentCapabilities': {
+                'loadSession': load_session,
                 'promptCapabilities': {'image': scenario != 'missing-capability'},
-                'sessionCapabilities': ({'close': {}} if scenario == 'missing-resume' else {'resume': {}, 'close': {}})}})
+                'sessionCapabilities': session_caps}})
+    elif method == 'session/list':
+        history_path = os.environ.get('AGY_HISTORY_JSON')
+        history_data = json.loads(Path(history_path).read_text()) if history_path else {}
+        pages = history_data.get('pages', [{'sessions': []}])
+        cursor = params.get('cursor')
+        page_index = int(cursor) if cursor is not None and str(cursor).isdigit() else 0
+        page = pages[page_index] if page_index < len(pages) else {'sessions': []}
+        reply(request, page)
+    elif method == 'session/load':
+        session = params.get('sessionId', session)
+        history_path = os.environ.get('AGY_HISTORY_JSON')
+        history_data = json.loads(Path(history_path).read_text()) if history_path else {}
+        if history_data.get('loadError'):
+            err = history_data['loadError']
+            emit({'id': request['id'], 'error': err})
+            continue
+        for item in history_data.get('replays', {}).get(session, []):
+            if 'method' in item:
+                emit(item)
+            else:
+                update(item)
+        load_config = history_data.get('loadConfigs', {}).get(session)
+        response_id = history_data.get('wrongLoadSessionId', session)
+        if load_config is not None:
+            reply(request, {'sessionId': response_id, **load_config})
+        else:
+            reply(request, {'sessionId': response_id, 'configOptions': options})
     elif method in ['session/new', 'session/resume']:
         session = params.get('sessionId', session)
         reply(request, {'sessionId': 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' if scenario == 'wrong-session' else session,
