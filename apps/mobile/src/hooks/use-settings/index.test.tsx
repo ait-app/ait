@@ -32,7 +32,7 @@ vi.mock("@react-native-async-storage/async-storage", async () => {
 vi.mock("@/desktop/settings/desktop-settings", () => ({
   DEFAULT_DESKTOP_SETTINGS: {
     releaseChannel: "stable",
-    notifications: { playSound: true },
+    notifications: { enabled: true, playSound: true },
     daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: false, listen: "default" },
   },
   useDesktopSettings: () => env.desktop,

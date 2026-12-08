@@ -104,8 +104,12 @@ export function registerNotificationHandlers(
 
     const body = toTrimmedString(rawInput?.body) ?? undefined;
     const data = toRecord(rawInput?.data);
-    const icon = getNotificationIcon();
     const settings = await getDesktopSettingsStore().get();
+    // Turning notifications off in Settings silences every banner, including attention a
+    // renderer already decided to show. Nothing is claimed for deduplication here, so a
+    // muted attention does not consume its delivery window.
+    if (!settings.notifications.enabled) return false;
+    const icon = getNotificationIcon();
     if (!claimDesktopNotification(data)) return true;
     const notification = new Notification({
       title,

@@ -39,6 +39,15 @@ export function DesktopNotificationsSection() {
     void requestPermission("notifications");
   }, [requestPermission]);
 
+  const handleEnabledChange = useCallback(
+    (enabled: boolean) => {
+      void updateSettings({ notifications: { enabled } }).catch(() => {
+        // useDesktopSettings owns the user-visible IPC error.
+      });
+    },
+    [updateSettings],
+  );
+
   const handlePlaySoundChange = useCallback(
     (playSound: boolean) => {
       void updateSettings({ notifications: { playSound } }).catch(() => {
@@ -84,16 +93,31 @@ export function DesktopNotificationsSection() {
   }
 
   const notificationsGranted = snapshot?.notifications.state === "granted";
+  const notificationsEnabled = settings.notifications.enabled;
 
   return (
     <SettingsSection title={t("settings.notifications.title")} trailing={refreshButton}>
       <View style={settingsStyles.card}>
+        <View style={settingsStyles.row}>
+          <View style={settingsStyles.rowContent}>
+            <Text style={settingsStyles.rowTitle}>{t("settings.notifications.enabled")}</Text>
+            <Text style={settingsStyles.rowHint}>{t("settings.notifications.enabledHint")}</Text>
+          </View>
+          <Switch
+            value={notificationsEnabled}
+            onValueChange={handleEnabledChange}
+            disabled={isSaving}
+            accessibilityLabel={t("settings.notifications.enabled")}
+            testID="desktop-notifications-enabled-switch"
+          />
+        </View>
         <DesktopPermissionRow
           title={t("settings.notifications.permission")}
           status={snapshot?.notifications ?? null}
           isRequesting={requestingPermission === "notifications"}
           onRequest={handleRequestNotifications}
           labels={permissionLabels}
+          showBorder
         />
         <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
           <View style={settingsStyles.rowContent}>
@@ -112,16 +136,25 @@ export function DesktopNotificationsSection() {
           <View style={settingsStyles.rowContent}>
             <Text style={settingsStyles.rowTitle}>{t("settings.notifications.test")}</Text>
             <Text style={settingsStyles.rowHint}>
-              {notificationsGranted
-                ? t("settings.notifications.testHint")
-                : t("settings.notifications.permissionRequired")}
+              {notificationsEnabled
+                ? t(
+                    notificationsGranted
+                      ? "settings.notifications.testHint"
+                      : "settings.notifications.permissionRequired",
+                  )
+                : t("settings.notifications.testDisabledHint")}
             </Text>
           </View>
           <Button
             variant="outline"
             size="sm"
             onPress={handleSendTestNotification}
-            disabled={!notificationsGranted || isPermissionBusy || isSendingTestNotification}
+            disabled={
+              !notificationsEnabled ||
+              !notificationsGranted ||
+              isPermissionBusy ||
+              isSendingTestNotification
+            }
           >
             {isSendingTestNotification
               ? t("settings.notifications.sending")

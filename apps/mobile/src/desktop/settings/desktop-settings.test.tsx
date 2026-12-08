@@ -32,7 +32,7 @@ function installDesktop(): void {
   invocations = [];
   stored = {
     releaseChannel: "beta",
-    notifications: { playSound: false },
+    notifications: { enabled: true, playSound: false },
     daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: true, listen: "0.0.0.0:7316" },
   };
   respondToPatch = async () => stored;
@@ -79,7 +79,7 @@ describe("loadDesktopSettings", () => {
     await expect(loadDesktopSettings()).resolves.toEqual({
       releaseChannel: "beta",
       remoteDesktop: { unattendedAccess: false },
-      notifications: { playSound: false },
+      notifications: { enabled: true, playSound: false },
       daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: true, listen: "0.0.0.0:7316" },
     });
   });
@@ -92,7 +92,7 @@ describe("loadDesktopSettings", () => {
       {
         releaseChannel: "nightly",
         remoteDesktop: { unattendedAccess: "true" },
-        notifications: { playSound: "yes" },
+        notifications: { enabled: "no", playSound: "yes" },
         daemon: { manageBuiltInDaemon: 1, keepRunningAfterQuit: null, listen: "not an address" },
       },
     ],
@@ -142,7 +142,7 @@ describe("useDesktopSettings", () => {
     expect(result.current.settings).toEqual({
       releaseChannel: "stable",
       remoteDesktop: { unattendedAccess: true },
-      notifications: { playSound: true },
+      notifications: { enabled: true, playSound: true },
       daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false, listen: "0.0.0.0:7316" },
     });
     expect(invocations.at(-1)).toEqual([

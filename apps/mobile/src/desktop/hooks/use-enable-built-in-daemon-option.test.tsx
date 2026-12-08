@@ -53,7 +53,7 @@ function installDesktop(platform = "darwin"): void {
   statusFailure = null;
   const settings = {
     releaseChannel: "stable",
-    notifications: { playSound: true },
+    notifications: { enabled: true, playSound: true },
     daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false, listen: "127.0.0.1:0" },
   };
   window.paseoDesktop = {

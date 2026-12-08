@@ -1,11 +1,21 @@
 import { EventEmitter } from "node:events";
 import { beforeEach, expect, it, vi } from "vitest";
 
+interface ShownNotification {
+  title: string;
+  body?: string;
+  silent?: boolean;
+}
+
+type FakeNotification = EventEmitter & { options: ShownNotification };
+
 const state = vi.hoisted(() => ({
   handle: vi.fn(),
   fromWebContents: vi.fn(),
   getAllWindows: vi.fn(),
-  notifications: [] as EventEmitter[],
+  notifications: [] as unknown[],
+  notificationsEnabled: true,
+  playSound: true,
 }));
 
 vi.mock("electron", async () => {
@@ -15,6 +25,9 @@ vi.mock("electron", async () => {
     ipcMain: { handle: state.handle },
     Notification: class extends EventEmitter {
       static isSupported = () => true;
+      constructor(readonly options: ShownNotification) {
+        super();
+      }
       show() {
         state.notifications.push(this);
       }
@@ -23,7 +36,11 @@ vi.mock("electron", async () => {
   };
 });
 vi.mock("../settings/desktop-settings-electron.js", () => ({
-  getDesktopSettingsStore: () => ({ get: async () => ({ notifications: { playSound: true } }) }),
+  getDesktopSettingsStore: () => ({
+    get: async () => ({
+      notifications: { enabled: state.notificationsEnabled, playSound: state.playSound },
+    }),
+  }),
 }));
 
 import { registerNotificationHandlers } from "./notifications.js";
@@ -38,8 +55,24 @@ function makeWindow() {
   };
 }
 
+function shownNotifications(): FakeNotification[] {
+  return state.notifications as FakeNotification[];
+}
+
+/** Uses the most recent registration so a test can replace the one before it. */
+async function send(input: unknown): Promise<boolean> {
+  const registered = [...state.handle.mock.calls]
+    .reverse()
+    .find(([name]) => name === "paseo:notification:send");
+  if (!registered) throw new Error("The notification handler was not registered");
+  const [, handler] = registered;
+  return await handler({ sender: { isDestroyed: () => true } }, input);
+}
+
 beforeEach(() => {
   state.notifications.length = 0;
+  state.notificationsEnabled = true;
+  state.playSound = true;
   vi.resetAllMocks();
 });
 
@@ -59,4 +92,48 @@ it("delivers a notification from a closed window to a workspace even when the qu
     { data },
   );
   expect(panel.show).not.toHaveBeenCalled();
+});
+
+it("shows a notification while notifications are turned on", async () => {
+  registerNotificationHandlers(() => true);
+
+  await expect(send({ title: "Agent finished", body: "Done" })).resolves.toBe(true);
+
+  expect(shownNotifications().map((notification) => notification.options)).toEqual([
+    { title: "Agent finished", body: "Done", silent: false },
+  ]);
+});
+
+it("shows nothing while notifications are turned off", async () => {
+  registerNotificationHandlers(() => true);
+  state.notificationsEnabled = false;
+
+  await expect(send({ title: "Agent finished", body: "Done" })).resolves.toBe(false);
+
+  expect(state.notifications).toEqual([]);
+});
+
+it("leaves an attention muted while turned off deliverable after it is turned back on", async () => {
+  registerNotificationHandlers(() => true);
+  const data = { attentionKey: "agent-a-at-time" };
+  state.notificationsEnabled = false;
+  await expect(send({ title: "Agent finished", data })).resolves.toBe(false);
+
+  state.notificationsEnabled = true;
+  await expect(send({ title: "Agent finished", data })).resolves.toBe(true);
+
+  expect(shownNotifications().map((notification) => notification.options)).toEqual([
+    { title: "Agent finished", silent: false },
+  ]);
+});
+
+it("keeps a notification silent when the sound preference is off", async () => {
+  registerNotificationHandlers(() => true);
+  state.playSound = false;
+
+  await expect(send({ title: "Agent finished" })).resolves.toBe(true);
+
+  expect(shownNotifications().map((notification) => notification.options)).toEqual([
+    { title: "Agent finished", silent: true },
+  ]);
 });

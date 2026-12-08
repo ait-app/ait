@@ -48,6 +48,12 @@
   file is also kept in the daemon's data directory. Agents could still read and write the notepad,
   and its text is unchanged. The Host daemon must be upgraded.
 
+- Notifications can be turned off. Settings → Notifications on the desktop app has a new
+  "Show notifications" switch; turn it off and Ait stops showing desktop notification banners
+  for agent results, permission requests and terminal attention until you turn it back on.
+  Agents still show as unread, and mobile and push notifications are unaffected. The switch is
+  on by default.
+
 ## 0.3.10 - 2026-12-07
 
 - The model list in the schedule form opens at the same width as the one in the agent message box.

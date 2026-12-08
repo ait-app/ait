@@ -18,6 +18,7 @@ export interface DesktopSettings {
   releaseChannel: ReleaseChannel;
   remoteDesktop: { unattendedAccess: boolean };
   notifications: {
+    enabled: boolean;
     playSound: boolean;
   };
   daemon: {
@@ -38,6 +39,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   releaseChannel: "stable",
   remoteDesktop: { unattendedAccess: false },
   notifications: {
+    enabled: true,
     playSound: true,
   },
   daemon: {
@@ -179,6 +181,10 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
     releaseChannel: record.releaseChannel === "beta" ? "beta" : "stable",
     remoteDesktop: { unattendedAccess: remoteDesktop.unattendedAccess === true },
     notifications: {
+      enabled:
+        typeof notifications.enabled === "boolean"
+          ? notifications.enabled
+          : DEFAULT_DESKTOP_SETTINGS.notifications.enabled,
       playSound:
         typeof notifications.playSound === "boolean"
           ? notifications.playSound
