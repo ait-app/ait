@@ -20,6 +20,10 @@ dependencies. Rustup users automatically use upstream's `rust-toolchain.toml`;
 users of Arch's `rust` package need a sufficiently recent compiler. Use the
 system Node.js or another current version that meets the build dependencies.
 
+The Electron archive is cached in `${XDG_CACHE_HOME:-$HOME/.cache}/electron`, so
+clean builds reuse it. If its download keeps failing, place
+`electron-v<version>-linux-x64.zip` in that directory yourself.
+
 The package version is `YYYYMMDD.g<8-digit hash>`; the app and daemon display `git-YYYY-MM-DD-<8-digit hash>`.
 Run `makepkg -si` again, or enable development-package updates in your AUR
 helper, to fetch and build later commits. AUR itself stores the build recipe;

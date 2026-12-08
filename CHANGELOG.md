@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Building the `ait-git` or local `ait` Arch package no longer downloads Electron again after the
+  build directory is cleaned. Both recipes now keep the archive in `~/.cache/electron` (or
+  `$XDG_CACHE_HOME/electron`) and reuse one that is already there. `ait-git` users get this once
+  its AUR recipe is updated.
+
 - Pictures in a conversation load again. Since 0.3.7, a picture that an agent's tool returned, such
   as a screenshot or an image file the agent read, did not load, and neither did a picture you
   sent when viewed from another device. The daemon stores these pictures in its data
