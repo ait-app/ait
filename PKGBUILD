@@ -56,7 +56,8 @@ prepare() {
 build() {
   cd "$srcdir/ait"
   local -x npm_config_cache="$_ait_cache/npm"
-  local -x ELECTRON_CACHE="$_ait_cache/electron"
+  # The user's shared Electron cache. Read XDG_CACHE_HOME before it is overridden below.
+  local -x ELECTRON_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/electron"
   local -x ELECTRON_BUILDER_CACHE="$_ait_cache/electron-builder"
   local -x XDG_CACHE_HOME="$_ait_cache/tools"
   local -x TMPDIR="$_ait_cache/tmp"

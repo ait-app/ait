@@ -146,6 +146,10 @@ makepkg -si
 Cargo 的下载缓存沿用用户配置。可用 `AIT_MAKEPKG_DIR=/外部目录 makepkg -si` 更换构建位置；
 路径指向仓库内部时会拒绝执行。`makepkg --packagelist` 可查看安装包的完整路径。
 
+Electron 压缩包是例外：本地配方和 `ait-git` 都缓存在
+`${XDG_CACHE_HOME:-$HOME/.cache}/electron`，清理构建目录后仍可复用。下载反复失败时，可手动把
+`electron-v<版本>-linux-x64.zip` 放进该目录。
+
 修改源码后同版本重建安装使用 `makepkg -sif`，避免复用之前的安装包。此配方依赖当前
 Git 工作区，不用于 `makepkg --source` 或单独发布到 AUR；AUR 二进制配方见下节。
 `packaging/` 是需要提交的打包源文件，不在 `.gitignore` 中。

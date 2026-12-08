@@ -33,7 +33,8 @@ pkgver() {
 
 _build_env() {
   export npm_config_cache="$srcdir/npm-cache"
-  export ELECTRON_CACHE="$srcdir/electron-cache"
+  # Outside $srcdir so that clean builds reuse the downloaded Electron archive.
+  export ELECTRON_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/electron"
   export ELECTRON_BUILDER_CACHE="$srcdir/electron-builder-cache"
   export CARGO_TARGET_DIR="$srcdir/target"
   export AITD_BIN="$CARGO_TARGET_DIR/release/daemon"
