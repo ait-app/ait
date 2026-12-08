@@ -4,6 +4,8 @@ import type { TextSelection } from "./collapsed-links";
 export interface LinkTextInputProps extends EditingTextInputProps {
   /** Fixed for a mounted editor: its text is either shown collapsed or it is not. */
   collapseLongUrls: boolean;
+  /** Painted behind each URL where the platform's input can mark one. */
+  linkChipColor?: string;
 }
 
 export interface LinkTextInputHandle extends EditingTextInputHandle {

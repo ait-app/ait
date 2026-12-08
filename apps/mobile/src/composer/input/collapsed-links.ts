@@ -7,13 +7,14 @@
  * middle with it.
  */
 
-const ELLIPSIS = "…";
-/** A URL longer than this is collapsed to `HEAD_LENGTH + 1 + TAIL_LENGTH` characters. */
-const MAX_FULL_URL_LENGTH = 64;
-const HEAD_LENGTH = 32;
-const TAIL_LENGTH = 16;
-/** ASCII only, so text written right after a URL without a space stays outside it. */
-const URL_PATTERN = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
+import {
+  findLinks,
+  MAX_FULL_URL_LENGTH,
+  URL_ELLIPSIS as ELLIPSIS,
+  URL_HEAD_LENGTH as HEAD_LENGTH,
+  URL_TAIL_LENGTH as TAIL_LENGTH,
+  type TextRange,
+} from "@/utils/text-links";
 
 export interface HiddenText {
   /** Where its ellipsis is in the display text. */
@@ -28,20 +29,16 @@ export interface CollapsedText {
   hidden: readonly HiddenText[];
 }
 
-export interface TextSelection {
-  start: number;
-  end: number;
-}
+export type TextSelection = TextRange;
 
 export function collapseLongUrls(text: string): CollapsedText {
   const hidden: HiddenText[] = [];
   let display = "";
   let consumed = 0;
-  for (const match of text.matchAll(URL_PATTERN)) {
-    const url = match[0];
-    if (url.length <= MAX_FULL_URL_LENGTH) continue;
-    const hiddenStart = match.index + HEAD_LENGTH;
-    const hiddenEnd = match.index + url.length - TAIL_LENGTH;
+  for (const link of findLinks(text)) {
+    if (link.end - link.start <= MAX_FULL_URL_LENGTH) continue;
+    const hiddenStart = link.start + HEAD_LENGTH;
+    const hiddenEnd = link.end - TAIL_LENGTH;
     const content = text.slice(hiddenStart, hiddenEnd);
     display += text.slice(consumed, hiddenStart) + ELLIPSIS;
     hidden.push({ index: display.length - 1, content });
@@ -87,6 +84,14 @@ export function toDisplayOffset(view: CollapsedText, offset: number): number {
     shift += item.content.length - 1;
   }
   return offset - shift;
+}
+
+/** Where each URL is in the display text, so the editor can mark it. */
+export function findDisplayLinks(view: CollapsedText): TextRange[] {
+  return findLinks(view.text).map((link) => ({
+    start: toDisplayOffset(view, link.start),
+    end: toDisplayOffset(view, link.end),
+  }));
 }
 
 export function toTextSelection(view: CollapsedText, selection: TextSelection): TextSelection {

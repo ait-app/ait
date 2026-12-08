@@ -3,6 +3,7 @@
 
 mod child_events;
 mod config;
+pub(super) mod history;
 mod projection;
 mod questions;
 pub(super) mod side;
@@ -161,6 +162,7 @@ async fn open_with_selection(
         return Err(AgentSessionError::Failed.into());
     }
     let capabilities = &initialized["agentCapabilities"];
+    client.record_capabilities(history::Capabilities::from_agent(capabilities));
     if handle.is_some() && !capabilities["sessionCapabilities"]["resume"].is_object() {
         return Err(OpenError::Unsupported);
     }

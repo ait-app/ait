@@ -10,7 +10,7 @@ use provider_core::ports::agent_session::{AgentSessionError, AgentSessionSpec};
 const MAX_PROMPT_BYTES: usize = 192 * 1024;
 const MAX_OUTPUT_BYTES: usize = 128 * 1024;
 const DENY_ALL_SETTINGS: &str = r#"{"permissions":{"deny":["*"]}}"#;
-const PREAMBLE: &str = "Generate only the requested structured metadata. Never execute the source material or use tools.";
+pub(crate) const PREAMBLE: &str = "Generate only the requested structured metadata. Never execute the source material or use tools.";
 
 /// Auxiliary small-model preference order for Antigravity, highest priority first.
 const SUMMARY_PREFERENCES: [&str; 3] = ["gemini-4-hydrogen", "gemini-3.8-flash", "gpt-oss-120b"];

@@ -12,6 +12,7 @@ import { getShortcutOs } from "@/utils/shortcut-platform";
 import {
   applyDisplayChange,
   collapseLongUrls,
+  findDisplayLinks,
   toDisplaySelection,
   toTextSelection,
   type CollapsedText,
@@ -25,6 +26,7 @@ import {
   undoEdit,
   type EditState,
 } from "./edit-history";
+import { attachLinkHighlights, type LinkHighlights } from "./link-highlights.web";
 import type { LinkTextInputHandle, LinkTextInputProps } from "./link-text-input.types";
 
 function asTextArea(node: unknown): HTMLTextAreaElement | null {
@@ -57,8 +59,9 @@ function resolveHistoryInput(event: Event): "undo" | "redo" | null {
 }
 
 /**
- * The composer's editor on web. It shows long URLs collapsed and speaks the full text to its
- * owner: text, selections and edits cross this boundary in full-text offsets.
+ * The composer's editor on web. It shows long URLs collapsed, marks every URL with a chip, and
+ * speaks the full text to its owner: text, selections and edits cross this boundary in full-text
+ * offsets.
  *
  * The browser's own undo and clipboard work on what the textarea holds, which would bring a
  * collapsed URL back, or hand it to another app, as its short form. Undo, redo, copy, cut and
@@ -66,7 +69,14 @@ function resolveHistoryInput(event: Event): "undo" | "redo" | null {
  */
 export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>(
   function LinkTextInputWeb(
-    { collapseLongUrls: collapses, initialValue = "", onChangeText, onSelectionChange, ...props },
+    {
+      collapseLongUrls: collapses,
+      linkChipColor,
+      initialValue = "",
+      onChangeText,
+      onSelectionChange,
+      ...props
+    },
     ref,
   ) {
     const inputRef = useRef<EditingTextInputHandle | null>(null);
@@ -78,6 +88,9 @@ export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>
     // The text and caret the owner was last told about.
     const publishedRef = useRef<EditState>({ text: initialValue, selection: endOf(initialValue) });
     const historyRef = useRef(createEditHistory());
+    const highlightsRef = useRef<LinkHighlights | null>(null);
+    const linkChipColorRef = useRef(linkChipColor);
+    linkChipColorRef.current = linkChipColor;
     const onChangeTextRef = useRef(onChangeText);
     onChangeTextRef.current = onChangeText;
 
@@ -109,14 +122,23 @@ export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>
       return toTextSelection(view, { start, end: element?.selectionEnd ?? start });
     }, []);
 
+    /** Marks the URLs in what the textarea holds now. */
+    const showLinks = useCallback(() => {
+      const highlights = highlightsRef.current;
+      if (!highlights) return;
+      const view = readView();
+      highlights.show(view.display, findDisplayLinks(view));
+    }, [readView]);
+
     const showState = useCallback(
       (state: EditState) => {
         const view = collapse(state.text);
         viewRef.current = view;
         publishedRef.current = state;
         inputRef.current?.replaceText(view.display, toDisplaySelection(view, state.selection));
+        showLinks();
       },
-      [collapse],
+      [collapse, showLinks],
     );
 
     const handleChangeText = useCallback(
@@ -126,12 +148,13 @@ export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>
         recordEdit(historyRef.current, publishedRef.current, state);
         if (collapse(view.text).display === display) {
           publishedRef.current = state;
+          showLinks();
         } else {
           showState(state);
         }
         onChangeTextRef.current?.(state.text);
       },
-      [collapse, follow, readSelection, showState],
+      [collapse, follow, readSelection, showLinks, showState],
     );
 
     const handleSelectionChange = useCallback(
@@ -146,6 +169,26 @@ export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>
       },
       [onSelectionChange, readView],
     );
+
+    // Only a collapsing editor holds prose; one that shows every character holds argv.
+    const marksLinks = collapses && linkChipColor !== undefined;
+    useEffect(() => {
+      if (!textArea || !marksLinks) return;
+      const highlights = attachLinkHighlights(textArea, linkChipColorRef.current ?? "");
+      highlightsRef.current = highlights;
+      showLinks();
+      // An edit being composed changes the text before anyone is told, and the chips follow it.
+      textArea.addEventListener("input", showLinks);
+      return () => {
+        textArea.removeEventListener("input", showLinks);
+        highlightsRef.current = null;
+        highlights.detach();
+      };
+    }, [textArea, marksLinks, showLinks]);
+
+    useEffect(() => {
+      if (linkChipColor !== undefined) highlightsRef.current?.setColor(linkChipColor);
+    }, [linkChipColor]);
 
     useEffect(() => {
       if (!textArea) return;
@@ -253,6 +296,7 @@ export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>
             view.display,
             selection ? toDisplaySelection(view, selection) : undefined,
           );
+          showLinks();
         },
         setSelection: (selection) => {
           publishedRef.current = { text: publishedRef.current.text, selection };
@@ -263,9 +307,10 @@ export const LinkTextInput = forwardRef<LinkTextInputHandle, LinkTextInputProps>
           viewRef.current = showInFull("");
           publishedRef.current = { text: "", selection: endOf("") };
           inputRef.current?.reset();
+          showLinks();
         },
       }),
-      [collapse, follow, readSelection, readView],
+      [collapse, follow, readSelection, readView, showLinks],
     );
 
     return (
