@@ -63,10 +63,13 @@ interface AccountMenuProps {
   onOpenVersions?: () => void;
 }
 
-// Its own component so the usage and host queries run only where the status is shown.
+// Its own component so the usage and host queries run only where the status is shown. It stays
+// mounted with the footer, so reading usage here loads the reports before the menu opens and the
+// popover is measured with its usage line already in it; the menu reads the same query cache.
 function AccountMenuWithStatus(props: AccountMenuProps) {
   const statusLabel = useAccountStatusLabel();
-  return <AccountMenu {...props} statusLabel={statusLabel} showStatus />;
+  const hasUsage = useHasPinnedUsage();
+  return <AccountMenu {...props} statusLabel={statusLabel} hasUsage={hasUsage} showStatus />;
 }
 
 function AccountMenu({
@@ -74,8 +77,13 @@ function AccountMenu({
   onImportSession,
   onOpenVersions,
   statusLabel = null,
+  hasUsage = false,
   showStatus = false,
-}: AccountMenuProps & { statusLabel?: string | null; showStatus?: boolean }) {
+}: AccountMenuProps & {
+  statusLabel?: string | null;
+  hasUsage?: boolean;
+  showStatus?: boolean;
+}) {
   const { t } = useTranslation();
   const accountName = useAccountState((state) => state.name);
   const expiry = useAccountExpiry();
@@ -125,7 +133,11 @@ function AccountMenu({
         testID="sidebar-account-menu"
       >
         {showStatus ? (
-          <AccountMenuStatus name={name} expiryLabel={lineShowsStatus ? expiryLabel : null} />
+          <AccountMenuStatus
+            name={name}
+            expiryLabel={lineShowsStatus ? expiryLabel : null}
+            hasUsage={hasUsage}
+          />
         ) : null}
         <DropdownMenuItem
           testID="sidebar-account-settings"
@@ -162,9 +174,16 @@ function AccountMenu({
  * status instead, then the pinned usage meters and the host monitor that the footer used to
  * stack. Each part draws only when it has something to show.
  */
-function AccountMenuStatus({ name, expiryLabel }: { name: string; expiryLabel: string | null }) {
+function AccountMenuStatus({
+  name,
+  expiryLabel,
+  hasUsage,
+}: {
+  name: string;
+  expiryLabel: string | null;
+  hasUsage: boolean;
+}) {
   const close = useDropdownMenuClose();
-  const hasUsage = useHasPinnedUsage();
   const hasHost = useMonitorSelection().host !== null;
   if (!expiryLabel && !hasUsage && !hasHost) return null;
   return (

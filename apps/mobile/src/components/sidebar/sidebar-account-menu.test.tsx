@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   account: {} as Account,
   visible: true,
   hasUsage: false,
+  usageReads: 0,
+  menuOpen: true,
   monitorHost: null as { label: string } | null,
 }));
 
@@ -44,7 +46,10 @@ vi.mock("./sidebar-help-menu", () => ({
   ),
 }));
 vi.mock("@/usage/sidebar-item", () => ({
-  useHasPinnedUsage: () => mocks.hasUsage,
+  useHasPinnedUsage: () => {
+    mocks.usageReads += 1;
+    return mocks.hasUsage;
+  },
   UsageSidebarItem: () => <div data-testid="sidebar-usage" />,
 }));
 vi.mock("@/host-monitor/sidebar-item", () => ({
@@ -55,7 +60,9 @@ vi.mock("@/host-monitor/queries", () => ({
 }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  // Like the real menu, content mounts only while the menu is open.
+  DropdownMenuContent: ({ children }: { children: ReactNode }) =>
+    mocks.menuOpen ? <div>{children}</div> : null,
   DropdownMenuTrigger: ({
     children,
     testID,
@@ -128,6 +135,8 @@ beforeEach(async () => {
   mocks.toastError.mockReset();
   mocks.visible = true;
   mocks.hasUsage = false;
+  mocks.usageReads = 0;
+  mocks.menuOpen = true;
   mocks.monitorHost = null;
   mocks.account = {
     status: "online",
@@ -304,6 +313,22 @@ describe("SidebarAccountMenu with status", () => {
     expect(view.getByTestId("sidebar-account-menu-expiry").textContent).toBe("Neco Months left");
     expect(view.getByTestId("sidebar-usage")).toBeTruthy();
     expect(view.getByTestId("sidebar-host-monitor")).toBeTruthy();
+  });
+
+  it("reads usage from the footer button, before the menu is opened", () => {
+    mocks.hasUsage = true;
+    mocks.menuOpen = false;
+    const view = renderMenu({ showStatus: true });
+
+    expect(mocks.usageReads).toBeGreaterThan(0);
+    expect(view.queryByTestId("sidebar-usage")).toBeNull();
+  });
+
+  it("does not read usage in the compact footer", () => {
+    mocks.hasUsage = true;
+    renderMenu();
+
+    expect(mocks.usageReads).toBe(0);
   });
 
   it("leaves usage out while nothing is pinned", () => {
