@@ -1384,6 +1384,8 @@ describe("workspace-layout-store actions", () => {
     });
   });
 
+  // @deprecated Covers the compatibility shim evictUnsupportedExplorerSidebarTabs.
+  // TODO(0.4.0): remove together with that shim.
   it("moves a saved workspace manager tab out of the Explorer sidebar on restore", async () => {
     const workspaceKey = createWorkspaceKey();
     const root: SplitNode = {

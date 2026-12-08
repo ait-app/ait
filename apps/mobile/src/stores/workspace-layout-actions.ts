@@ -1167,6 +1167,9 @@ function findOrdinaryPane(
  * Moves tabs out of the Explorer sidebar when their panel no longer supports that host, such as
  * a workspace manager tab saved there by an older build. They land in the first visible ordinary
  * pane; focus stays where it was.
+ *
+ * @deprecated Compatibility shim for layouts saved before the workspace manager became main-only.
+ * TODO(0.4.0): remove this function, its call in workspace-layout-store and its test.
  */
 export function evictUnsupportedExplorerSidebarTabs(
   layout: WorkspaceLayout,

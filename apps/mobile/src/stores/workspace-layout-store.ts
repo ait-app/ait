@@ -2067,6 +2067,8 @@ export function createWorkspaceLayoutStore(
               registeredPaneId: explorerSidebarPaneIdByWorkspace[workspaceKey],
               ids,
             });
+            // @deprecated Compatibility for layouts that saved a workspace manager tab in the
+            // Explorer sidebar. TODO(0.4.0): remove and assign the layout directly.
             layoutByWorkspace[workspaceKey] = evictUnsupportedExplorerSidebarTabs(
               explorerSidebar?.layout ?? restoredLayout,
               explorerSidebar?.paneId ?? null,
