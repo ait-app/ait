@@ -2,7 +2,7 @@ use super::*;
 use crate::testing::Fixture;
 
 /// A session of the fake in `mode`, opened to predict prompts or not.
-async fn session(
+async fn open_session(
     fixture: &Fixture,
     mode: &str,
     predicting: bool,
@@ -14,13 +14,14 @@ async fn session(
     (session, spec)
 }
 
-/// Run one turn of `text` to its end and let the session make the requests due after it.
+/// Run one turn of `text` to its end and let the session dispatch any due sample.
 async fn turn(
     session: &mut dyn AgentSession,
     spec: &AgentSessionSpec,
     text: &str,
 ) -> AgentTurnEvent {
-    session.start_turn(text, &spec.config).await.unwrap();
+    let turn_id = session.start_turn(text, &spec.config).await.unwrap();
+    assert!(!turn_id.is_empty());
     let terminal = terminal(session).await.unwrap();
     session.service_realtime().await.unwrap();
     terminal
@@ -35,44 +36,37 @@ fn requests(fixture: &Fixture, method: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn a_session_opened_to_predict_reports_what_its_fork_predicts_after_a_completed_turn() {
+async fn a_session_opened_to_predict_samples_the_completed_turn_and_reports_the_suggestion() {
     let fixture = Fixture::new();
-    let (mut session, spec) = session(&fixture, "prediction", true).await;
+    let (mut session, spec) = open_session(&fixture, "prediction", true).await;
+    let turn_id = session.start_turn("hello", &spec.config).await.unwrap();
     assert_eq!(
-        turn(session.as_mut(), &spec, "hello").await,
+        terminal(session.as_mut()).await.unwrap(),
         AgentTurnEvent::Completed(Some("Echo: hello".into()))
     );
-    // The fork's thread, items, usage and command request never reach the session's stream.
+    session.service_realtime().await.unwrap();
     assert_eq!(
         terminal(session.as_mut()).await.unwrap(),
         AgentTurnEvent::PromptSuggestion("run the tests".into())
     );
     let thread = session.persistence().unwrap().session_id;
-    let forks = requests(&fixture, "thread/fork");
-    assert_eq!(forks.len(), 1);
+    let samples = requests(&fixture, "thread/sample");
+    assert_eq!(samples.len(), 1);
+    let params = &samples[0]["params"];
+    assert_eq!(params["threadId"], thread);
+    assert_eq!(params["expectedTurnId"], turn_id);
+    assert_eq!(params["effort"], "low");
+    assert_eq!(params["threadSource"], "composer_predictions");
+    assert_eq!(params["turnTrigger"], "composer_predictions");
     assert_eq!(
-        forks[0]["params"],
-        json!({"threadId":thread,"ephemeral":true,"excludeTurns":true,
-            "experimentalPredictionMode":true,"experimentalDisablePredictionMcp":true})
+        params["responsesapiClientMetadata"],
+        json!({"generation_trigger": "composer_prediction"})
     );
-    let started = requests(&fixture, "turn/start");
-    let asked = &started.last().unwrap()["params"];
-    assert_ne!(asked["threadId"], json!(thread));
-    // The fork keeps the parent's tools; its turn can neither write nor run anything unasked.
-    assert_eq!(asked["approvalPolicy"], "untrusted");
-    assert_eq!(asked["sandboxPolicy"], json!({"type":"readOnly"}));
-    assert!(
-        asked["input"][0]["text"]
-            .as_str()
-            .unwrap()
-            .starts_with("Predict the next message the user will send")
-    );
-    assert!(fixture.requests().iter().any(|reply| {
-        reply["id"] == "fork-approval" && reply["result"] == json!({"decision":"decline"})
-    }));
+    assert!(params["prompt"].as_str().unwrap().contains("NO_PREDICTION"));
+    assert!(requests(&fixture, "thread/fork").is_empty());
     assert!(session.pending_permissions().is_empty());
 
-    // The next turn still belongs to the session's own thread.
+    // The next turn still runs normally on the session's own thread.
     assert_eq!(
         turn(session.as_mut(), &spec, "next").await,
         AgentTurnEvent::Completed(Some("Echo: next".into()))
@@ -81,33 +75,64 @@ async fn a_session_opened_to_predict_reports_what_its_fork_predicts_after_a_comp
 }
 
 #[tokio::test]
-async fn a_prediction_that_ends_after_the_next_turn_started_is_dropped() {
+async fn starting_the_next_turn_cancels_an_in_flight_sample_and_drops_its_late_reply() {
     let fixture = Fixture::new();
-    let (mut session, spec) = session(&fixture, "prediction-held", true).await;
+    let (mut session, spec) = open_session(&fixture, "prediction-held", true).await;
     turn(session.as_mut(), &spec, "hello").await;
-    assert_eq!(requests(&fixture, "thread/fork").len(), 1);
-    // The fork answers right after the next turn starts, which makes its answer stale.
+
+    // Starting the next turn cancels the pending sample and discards the reply emitted after it.
     session.start_turn("next", &spec.config).await.unwrap();
     assert_eq!(
         terminal(session.as_mut()).await.unwrap(),
         AgentTurnEvent::Completed(Some("Echo: next".into()))
     );
+    let samples = requests(&fixture, "thread/sample");
+    assert_eq!(samples.len(), 1);
+    let cancels = requests(&fixture, "thread/sample/cancel");
+    assert_eq!(cancels.len(), 1);
+    assert_eq!(cancels[0]["params"], json!({"requestId": samples[0]["id"]}));
     session.close().await.unwrap();
 }
 
 #[tokio::test]
-async fn no_fork_follows_a_session_not_opened_to_predict_a_failed_turn_or_an_older_codex() {
-    for (mode, predicting, text) in [
-        ("prediction", false, "hello"),
-        ("prediction", true, "fail"),
-        ("normal", true, "hello"),
-    ] {
+async fn unsupported_method_refusal_disables_sampling_for_that_process() {
+    let fixture = Fixture::new();
+    let (mut session, spec) = open_session(&fixture, "prediction-unsupported", true).await;
+    assert_eq!(
+        turn(session.as_mut(), &spec, "first").await,
+        AgentTurnEvent::Completed(Some("Echo: first".into()))
+    );
+    // Starting and finishing a second turn observes the refusal (even if buffered behind
+    // `turn/start`) and ensures the process is not asked again.
+    assert_eq!(
+        turn(session.as_mut(), &spec, "second").await,
+        AgentTurnEvent::Completed(Some("Echo: second".into()))
+    );
+    // Flush one more foreground round-trip so any erroneous second sample would have been logged.
+    session.runtime_info().await.unwrap();
+    assert_eq!(requests(&fixture, "thread/sample").len(), 1);
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn no_prediction_sentinel_and_disabled_or_failed_turns_emit_no_suggestion() {
+    let fixture = Fixture::new();
+    let (mut session, spec) = open_session(&fixture, "prediction-empty", true).await;
+    turn(session.as_mut(), &spec, "done").await;
+    assert_eq!(
+        turn(session.as_mut(), &spec, "after").await,
+        AgentTurnEvent::Completed(Some("Echo: after".into()))
+    );
+    assert!(!requests(&fixture, "thread/sample").is_empty());
+    session.close().await.unwrap();
+
+    for (mode, predicting, text) in [("prediction", false, "hello"), ("prediction", true, "fail")] {
         let fixture = Fixture::new();
-        let (mut session, spec) = session(&fixture, mode, predicting).await;
+        let (mut session, spec) = open_session(&fixture, mode, predicting).await;
         turn(session.as_mut(), &spec, text).await;
         assert!(
-            requests(&fixture, "thread/fork").is_empty(),
-            "{mode} {predicting} {text}"
+            requests(&fixture, "thread/sample").is_empty(),
+            "mode={mode}, predicting={predicting}, text={text}"
         );
         session.close().await.unwrap();
     }

@@ -501,6 +501,11 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
+    /// Whether this adapter natively predicts a follow-up prompt after a turn.
+    fn supports_prompt_suggestions(&self) -> bool {
+        false
+    }
+
     /// Whether native history can be replayed as a complete authoritative transcript.
     /// Adapters without replay retain the server's already persisted display timeline.
     fn supports_history_replay(&self) -> bool {

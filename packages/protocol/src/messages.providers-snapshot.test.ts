@@ -22,9 +22,12 @@ describe("provider snapshot message schemas", () => {
       },
     });
     expect(entry.botSession?.toolPreapproval).toBe(false);
-    expect(ProviderSnapshotEntrySchema.parse({ provider: "x", status: "ready" }).botSession).toBe(
-      undefined,
-    );
+    expect(
+      ProviderSnapshotEntrySchema.parse({
+        provider: "x",
+        status: "ready",
+      }).botSession,
+    ).toBe(undefined);
   });
 
   test("preserves explicit native session import support", () => {
@@ -36,6 +39,18 @@ describe("provider snapshot message schemas", () => {
           supportsSessionImport,
         }).supportsSessionImport,
       ).toBe(supportsSessionImport);
+    }
+  });
+
+  test("preserves native prompt suggestion support", () => {
+    for (const supportsPromptSuggestions of [true, false]) {
+      expect(
+        ProviderSnapshotEntrySchema.parse({
+          provider: "codex",
+          status: "ready",
+          supportsPromptSuggestions,
+        }).supportsPromptSuggestions,
+      ).toBe(supportsPromptSuggestions);
     }
   });
 
@@ -130,8 +145,16 @@ describe("provider snapshot message schemas", () => {
 
 test("preserves background refresh revisions in responses, pushes and generated validators", async () => {
   const { validateWSOutboundMessage } = await import("./validation/ws-outbound.js");
-  const fields = { generation: "daemon-generation", revision: 7, refreshing: ["codex"] };
-  const payload = { ...fields, entries: [], generatedAt: "2026-10-06T00:00:00Z" };
+  const fields = {
+    generation: "daemon-generation",
+    revision: 7,
+    refreshing: ["codex"],
+  };
+  const payload = {
+    ...fields,
+    entries: [],
+    generatedAt: "2026-10-06T00:00:00Z",
+  };
   const response = {
     type: "provider.snapshot.get.response",
     payload: { ...payload, requestId: "snapshot" },
@@ -193,7 +216,12 @@ test("preserves models without an optional description", () => {
 });
 
 test("normalizes null model descriptions from native providers", () => {
-  const model = { provider: "opencode", id: "model", label: "Model", description: null };
+  const model = {
+    provider: "opencode",
+    id: "model",
+    label: "Model",
+    description: null,
+  };
   const entry = ProviderSnapshotEntrySchema.parse({
     provider: "opencode",
     status: "ready",
@@ -213,7 +241,10 @@ test("normalizes null model descriptions from native providers", () => {
   expect(response.payload.models?.[0]?.description).toBeUndefined();
   const validated = validateWSOutboundMessage({
     type: "session",
-    message: { ...response, payload: { ...response.payload, models: [model] } },
+    message: {
+      ...response,
+      payload: { ...response.payload, models: [model] },
+    },
   });
   expect(validated.success).toBe(true);
   expect(

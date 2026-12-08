@@ -286,6 +286,7 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
     let mut value = json!({"provider":client.provider(),"status":status,"enabled":true,"source":"builtin",
         "supportsSessionImport":client.supports_session_import(),
         "supportsSessionPreview":client.supports_session_preview(),
+        "supportsPromptSuggestions":client.supports_prompt_suggestions(),
         "botSession":client.bot_session_support(),
         "supportsRealtimeVoice":client.settings(&domain::agent_runtime::StoredAgentConfig::default())["capabilities"]["supportsRealtimeVoice"] == true,
         "models":details.models,"modes":details.modes,"fetchedAt":Utc::now().to_rfc3339()});

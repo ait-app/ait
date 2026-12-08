@@ -200,6 +200,9 @@ struct MutableProviderConfig {
     /// Explicit provider enablement.
     #[serde(skip_serializing_if = "Option::is_none")]
     enabled: Option<bool>,
+    /// Per-provider prompt suggestion switch; absent inherits the host setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_suggestions: Option<bool>,
     /// User-defined models.
     #[serde(skip_serializing_if = "Option::is_none")]
     additional_models: Option<Vec<MutableProviderModel>>,
@@ -523,6 +526,9 @@ fn invalid_provider_patch(value: &Value) -> bool {
     if provider
         .get("enabled")
         .is_some_and(|value| !value.is_boolean())
+        || provider
+            .get("promptSuggestions")
+            .is_some_and(|value| !value.is_boolean())
     {
         return true;
     }

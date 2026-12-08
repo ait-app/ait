@@ -30,9 +30,8 @@ stream_items = []
 steered_inputs = []
 voice_history = []
 agent_mcp = None
-# Prediction-mode forks of the session's thread, and fork events held for the next session turn.
-prediction_forks = set()
-held_prediction = []
+# In-flight `thread/sample` held until cancelled or until the next session turn starts.
+held_sample = None
 
 def bot_message_body(text):
     # Act on the message body while the recorded native input keeps Ait's source envelope.
@@ -138,22 +137,6 @@ def voice_item(item, completed=True):
         (root / "timeline-pages.json").write_text(json.dumps({"first":{"data":voice_history,"nextCursor":None,"activeRealtimeSessionAtPageStart":None}}))
     emit({"method":"thread/realtime/item/" + ("completed" if completed else "started"),"params":{"threadId":thread_id,"item":item}})
 
-def prediction_events(fork, turn):
-    # A fork's own stream: what it reads, what it bills and a command it tries before answering.
-    return [
-        {"method":"turn/started","params":{"threadId":fork,"turn":{"id":turn}}},
-        {"method":"item/completed","params":{"threadId":fork,"turnId":turn,"item":{
-            "type":"userMessage","id":turn + "-user","content":[{"type":"text","text":"predict"}]}}},
-        {"method":"thread/tokenUsage/updated","params":{"threadId":fork,"turnId":turn,"tokenUsage":{
-            "last":{"inputTokens":18626,"cachedInputTokens":16256,"outputTokens":18,"totalTokens":18644},
-            "modelContextWindow":200000}}},
-        {"id":"fork-approval","method":"item/commandExecution/requestApproval","params":{
-            "threadId":fork,"turnId":turn,"itemId":"fork-command","command":"touch forked"}},
-        {"method":"item/completed","params":{"threadId":fork,"turnId":turn,"item":{
-            "type":"agentMessage","id":turn + "-answer","text":"run the tests"}}},
-        {"method":"turn/completed","params":{"threadId":fork,"turn":{"id":turn,"status":"completed"}}},
-    ]
-
 def emit(value):
     with output_lock:
         sys.stdout.write(json.dumps(value) + "\n")
@@ -229,7 +212,7 @@ for line in sys.stdin:
         log.write(json.dumps({"pid": os.getpid(), "argv":sys.argv[1:], **request}) + "\n")
     method = request.get("method")
     if method is None and "result" in request:
-        if pending and request.get("id") != "fork-approval":
+        if pending:
             approved = (request["result"].get("decision") == "accept"
                         or request["result"].get("action") == "accept"
                         or request["result"].get("answers"))
@@ -281,25 +264,28 @@ for line in sys.stdin:
     if method == "turn/start" and any(item.get("text") == "reject-before-admission" for item in params.get("input", [])):
         emit({"id":request["id"],"error":{"code":-32600,"message":"Offline input rejected before admission"}})
         continue
-    if method == "thread/fork" and params.get("experimentalPredictionMode"):
-        fork = str(uuid.uuid4())
-        prediction_forks.add(fork)
-        source = params["threadId"]
-        emit({"id": request["id"], "result": {"thread": {**thread_metadata(source), "id": fork, "turns": []}}})
-        # Whether Codex names the parent of a prediction fork is not documented. The fake does,
-        # so a fork that reached sub-agent discovery would show up as a child.
-        emit({"method":"thread/started","params":{"thread":{**thread_metadata(source), "id": fork,
-            "parentThreadId": source}}})
-        continue
-    if method == "turn/start" and params.get("threadId") in prediction_forks:
-        fork_turn = str(uuid.uuid4())
-        emit({"id": request["id"], "result": {"turn": {"id": fork_turn}}})
-        events = prediction_events(params["threadId"], fork_turn)
+    if method == "thread/sample":
+        if mode == "prediction-unsupported":
+            emit({"id":request["id"],"error":{"code":-32601,"message":"Method not found: thread/sample"}})
+            continue
+        reply = {
+            "id": request["id"],
+            "result": {
+                "responseId": f"resp-{request['id']}",
+                "sourceTurnId": params.get("expectedTurnId", ""),
+                "text": "NO_PREDICTION" if mode == "prediction-empty" else "run the tests",
+                "inputTokens": 18626,
+                "cachedInputTokens": 16256,
+                "outputTokens": 18,
+            },
+        }
         if mode == "prediction-held":
-            held_prediction.extend(event for event in events if "id" not in event)
+            held_sample = reply
         else:
-            for event in events:
-                emit(event)
+            emit(reply)
+        continue
+    if method == "thread/sample/cancel":
+        emit({"id":request["id"],"result":{}})
         continue
     result = {}
     if method == "thread/timeline/list":
@@ -326,8 +312,6 @@ for line in sys.stdin:
         continue
     if method == "initialize":
         result = {"userAgent":"codex_cli_rs/0.153.4"} if mode == "workflows" else {}
-        if mode.startswith("prediction"):
-            result = {"userAgent":"codex_cli_rs/0.174.0"}
     elif method == "thread/items/read" and mode == "realtime-canonical":
         result = {"data":[{"turnId":"delegated","item":{"type":"agentMessage","id":"rich","text":"**Structured response**"},"startedAtMs":None,"completedAtMs":None}]}
     elif method == "config/read":
@@ -466,11 +450,10 @@ for line in sys.stdin:
             sys.exit(0)
         result = {"turnId": "wrong-turn" if mode == "steer-wrong-id" else pending}
     emit({"id": request["id"], "result": result})
-    if method == "turn/start" and held_prediction:
-        # A fork that answers only once the next session turn has started.
-        for event in held_prediction:
-            emit(event)
-        held_prediction.clear()
+    if method == "turn/start" and held_sample is not None:
+        # A sample that answers only once the next session turn has started.
+        emit(held_sample)
+        held_sample = None
     if method == "thread/resume" and mode == "replay-usage":
         replayed_usage = resumed_usage()
     if method == "turn/start" and replayed_usage:

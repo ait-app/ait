@@ -654,6 +654,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "Suggest a follow-up prompt",
+      hint: "After a turn finishes, predict your next prompt in the empty message box. Each suggestion uses one more model request on your plan.",
+      hostDisabledHint:
+        "Turned off in Host → Agents settings. Turn it back on there to use suggestions for this provider.",
+      accessibilityLabel: "Suggest a follow-up prompt for {{name}}",
+      updateFailed: "Unable to update prompt suggestions",
+    },
     presets: {
       create: "New preset",
       createTitle: "New model preset",

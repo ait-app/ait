@@ -39,12 +39,21 @@ export function usePromptSuggestion(
   agentId: string,
   enabled: boolean,
 ): string | null {
-  const shown = useDaemonConfig(serverId).config?.promptSuggestions !== false && enabled;
+  const config = useDaemonConfig(serverId).config;
   const raw = useSessionStore((state) => {
     const session = state.sessions[serverId];
-    if (!shown || selectAgentTurnPresentation(session, agentId).isActive) return undefined;
-    return (session?.agents.get(agentId) ?? session?.agentDetails.get(agentId))?.runtimeInfo?.extra
-      ?.promptSuggestion;
+    if (
+      !enabled ||
+      config?.promptSuggestions === false ||
+      selectAgentTurnPresentation(session, agentId).isActive
+    ) {
+      return undefined;
+    }
+    const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+    if (agent?.provider && config?.providers?.[agent.provider]?.promptSuggestions === false) {
+      return undefined;
+    }
+    return agent?.runtimeInfo?.extra?.promptSuggestion;
   });
   return useMemo(() => readPromptSuggestion(raw), [raw]);
 }
@@ -70,7 +79,9 @@ export function PromptSuggestionHint({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${t("composer.promptSuggestion.use")}: ${promptSuggestionGhost(suggestion)}`}
+      accessibilityLabel={`${t(
+        "composer.promptSuggestion.use",
+      )}: ${promptSuggestionGhost(suggestion)}`}
       onPress={onAccept}
       style={styles.hint}
       testID="composer-prompt-suggestion-hint"

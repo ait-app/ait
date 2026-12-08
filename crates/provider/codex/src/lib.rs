@@ -328,6 +328,10 @@ impl AgentClient for CodexClient {
         true
     }
 
+    fn supports_prompt_suggestions(&self) -> bool {
+        true
+    }
+
     async fn create_session_with_environment(
         &self,
         spec: &AgentSessionSpec,
@@ -792,8 +796,14 @@ impl CodexSession {
         let completed = matches!(terminal, AgentTurnEvent::Completed(_));
         self.finish_plan(completed)?;
         // A prediction follows a turn that completed without leaving the user a question.
-        self.prediction
-            .turn_ended(completed && self.pending_permissions().is_empty());
+        let completed_turn = (completed && self.pending_permissions().is_empty())
+            .then(|| {
+                self.last_anchor
+                    .as_deref()
+                    .or_else(|| params.pointer("/turn/id").and_then(Value::as_str))
+            })
+            .flatten();
+        self.prediction.turn_ended(completed_turn);
         self.stream.events.push_back(terminal);
         Ok(self.stream.events.pop_front())
     }
@@ -900,6 +910,7 @@ impl CodexSession {
         // The new process may restart the thread's running total; ledger ids stay idempotent.
         self.requests = provider_native::usage::requests::CodexRequests::default();
         self.child_requests.clear();
+        self.prediction.reset_transport();
         Ok(())
     }
 }
@@ -919,7 +930,7 @@ impl AgentSession for CodexSession {
 
     async fn service_realtime(&mut self) -> Result<(), AgentSessionError> {
         self.drive_realtime().await?;
-        self.request_prediction().await;
+        self.service_prediction().await;
         Ok(())
     }
 
@@ -1111,6 +1122,8 @@ impl AgentSession for CodexSession {
         }
 
         self.apply_configuration(config).await?;
+        self.prediction.invalidate();
+        self.cancel_prediction().await;
         let (approval, _, _) = controls::policy(config, self.confinement.is_some());
         let sandbox = self.sandbox.policy(config);
         let transport = self.transport.as_mut().ok_or(AgentSessionError::Failed)?;
@@ -1233,16 +1246,15 @@ impl AgentSession for CodexSession {
             else {
                 return Ok(None);
             };
+            if self.observe_prediction_response(&message)? {
+                continue;
+            }
             let method = message
                 .get("method")
                 .and_then(Value::as_str)
                 .ok_or(AgentSessionError::Failed)?;
             if method == "server/unsupportedRequest" {
                 return Err(AgentSessionError::Unavailable);
-            }
-            // A prediction fork's events never reach the session's own stream.
-            if self.observe_prediction(method, &message)? {
-                continue;
             }
             if message.get("id").is_some() {
                 let event = self.capture_permission(&message)?;

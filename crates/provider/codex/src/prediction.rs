@@ -1,59 +1,57 @@
 //! The next prompt Codex predicts after a completed turn of the session.
 //!
-//! Codex answers `thread/prediction/request` with `-32601`, but predicts in an ephemeral
-//! prediction-mode fork of a loaded thread: `thread/fork` with `ephemeral`, `excludeTurns` and
-//! `experimentalPredictionMode`, then one turn on the fork that asks for the prediction; that
-//! turn runs read-only with `untrusted` approvals, because the fork keeps the parent's tools. The
-//! parent must be loaded in the same app-server, so the fork runs on the session's own
-//! transport. Its events belong to the fork alone: none reaches the session's stream,
-//! timeline, usage or permissions, and a native request it makes is declined.
+//! Codex samples the loaded source thread through `thread/sample` with `effort: "low"` and the
+//! `composer_predictions` source metadata, reusing the conversation's prompt cache without
+//! creating another thread, mutating history, or executing tools. The request runs in the
+//! background on the session's transport; starting a new turn cancels any in-flight sample with
+//! `thread/sample/cancel` and discards stale replies.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 use super::CodexSession;
-use provider_core::ports::agent_session::{AgentSessionError, AgentTurnEvent};
+use provider_core::ports::agent_session::{AgentSession, AgentTurnEvent};
 
-/// What the fork's turn asks. Codex has no prediction prompt of its own, so the client supplies
-/// it, as the Codex app does.
-const INSTRUCTION: &str = "Predict the next message the user will send to their coding agent \
-in this conversation. Predict what the user would type, not what you think they should do. For \
-example: the task is done, so \"commit this\"; the agent offers options, so the option the user \
-would pick; the agent asks whether to continue, so \"yes\" or \"go ahead\"; after an error or a \
-misunderstanding, stay silent. Never evaluate (\"thanks\", \"looks good\"), never ask a \
-question, never speak as the agent (\"Let me...\"), and add no new ideas. Write one sentence of \
-2 to 12 words in the user's language and style. Stay silent when the next step is not obvious or \
-the topic is sensitive. Reply with only the message the user would send, without quotes or \
-explanation, and use no tools. To stay silent, reply with nothing.";
-/// Oldest Codex whose app-server is known to fork in prediction mode.
-const PREDICTION_MODE: (u64, u64, u64) = (0, 174, 0);
-/// Forks whose late events are still told apart from the session's own; a fork answers within
-/// seconds, so older ones have long ended.
-const FORKS: usize = 8;
+/// Sentinel returned by the model when the user has ended the conversation.
+const NO_PREDICTION: &str = "NO_PREDICTION";
+/// Codex bounds a sample at 30 s itself; this covers a reply that never comes.
+const SAMPLE_TIMEOUT: Duration = Duration::from_secs(45);
+/// Instruction sent to `thread/sample`; Codex has no built-in prediction prompt.
+const PREDICTION_PROMPT: &str = "Do not call any tools and do not continue the task. \
+Write the message the user is most likely to send you next, worded the way they write to \
+you: a short, direct request of at most 20 words. Prefer a concrete next step that follows \
+from your last reply. Reply with only that message, no quotes or preamble. \
+Reply NO_PREDICTION only if the user has said they are done.";
+
+/// Maximum number of dispatched `thread/sample` request ids remembered for late refusal detection.
+const MAX_TRACKED_SAMPLES: usize = 8;
+
+/// One `thread/sample` request currently awaiting a response on the session's transport.
+#[derive(Debug)]
+struct InFlight {
+    request_id: u64,
+    turn_id: String,
+    started_at: Instant,
+}
 
 /// The predictions of one session.
 #[derive(Debug, Default)]
 pub(super) struct Prediction {
     /// Whether the session was opened to predict prompts.
     enabled: bool,
-    /// Whether a completed turn still waits for its prediction to be requested.
-    due: bool,
-    /// The fork predicting for the turn that completed last, and its answer so far.
-    wanted: Option<(String, Option<String>)>,
-    /// The session's latest forks, oldest first.
-    forks: VecDeque<String>,
-}
-
-/// What the session does with a message of one of its prediction forks.
-#[derive(Debug, Clone, PartialEq)]
-enum Routed {
-    /// Nothing: the message concerns the fork alone.
-    Consumed,
-    /// Answer the fork's native request with this reply, which declines it.
-    Decline(Value),
-    /// Report this prediction.
-    Predicted(String),
+    /// Whether the running Codex process refused `thread/sample` as unsupported.
+    unsupported: bool,
+    /// Completed turn waiting for its `thread/sample` request to be dispatched.
+    due: Option<String>,
+    /// In-flight `thread/sample` request for the latest completed turn.
+    in_flight: Option<InFlight>,
+    /// Dispatched `thread/sample` request ids whose late method refusal still disables sampling.
+    sample_ids: VecDeque<u64>,
+    /// Superseded `thread/sample` request awaiting `thread/sample/cancel`.
+    pending_cancel: Option<u64>,
 }
 
 impl Prediction {
@@ -65,142 +63,203 @@ impl Prediction {
         }
     }
 
-    /// A turn of the session ended; one that `completed` and left nothing to answer is
-    /// followed by a prediction. Whatever a fork still predicts for an earlier turn is stale.
-    pub(super) fn turn_ended(&mut self, completed: bool) {
-        self.due = self.enabled && completed;
-        self.wanted = None;
+    /// A turn of the session ended. When `completed_turn_id` is `Some`, a completed turn left
+    /// nothing to answer and is followed by a sample; any older sample becomes stale.
+    pub(super) fn turn_ended(&mut self, completed_turn_id: Option<&str>) {
+        self.cancel_in_flight();
+        self.due = completed_turn_id
+            .filter(|id| self.enabled && !self.unsupported && !id.is_empty())
+            .map(str::to_owned);
     }
 
-    /// Take the request of the prediction that is due, which only an `idle` session makes.
-    fn take_due(&mut self, idle: bool) -> bool {
-        std::mem::take(&mut self.due) && idle
+    /// Invalidate any pending or in-flight prediction because the session is no longer idle.
+    pub(super) fn invalidate(&mut self) {
+        self.due = None;
+        self.cancel_in_flight();
     }
 
-    /// Remember fork `thread`, which predicts for the turn that completed last.
-    fn forked(&mut self, thread: &str) {
-        if self.forks.len() == FORKS {
-            self.forks.pop_front();
+    /// Clear process-scoped prediction state when the transport is replaced by a fresh process.
+    pub(super) fn reset_transport(&mut self) {
+        self.unsupported = false;
+        self.due = None;
+        self.in_flight = None;
+        self.sample_ids.clear();
+        self.pending_cancel = None;
+    }
+
+    fn cancel_in_flight(&mut self) {
+        if let Some(flight) = self.in_flight.take() {
+            self.pending_cancel = Some(flight.request_id);
         }
-        self.forks.push_back(thread.to_owned());
-        self.wanted = Some((thread.to_owned(), None));
     }
 
-    /// Take `message` of native `method` when it belongs to one of the session's forks.
-    /// `idle` says whether no turn of the session runs, which a prediction requires.
-    fn route(&mut self, method: &str, message: &Value, idle: bool) -> Option<Routed> {
-        let params = &message["params"];
-        let thread = params["threadId"].as_str().or_else(|| {
-            params["thread"]["id"]
-                .as_str()
-                .filter(|_| method == "thread/started")
-        })?;
-        if !self.forks.iter().any(|fork| fork == thread) {
+    /// Take a `thread/sample` request id that needs `thread/sample/cancel`, including a sample
+    /// that exceeded [`SAMPLE_TIMEOUT`].
+    fn take_cancel(&mut self, now: Instant) -> Option<u64> {
+        if let Some(request_id) = self.pending_cancel.take() {
+            return Some(request_id);
+        }
+        if self.in_flight.as_ref().is_some_and(|flight| {
+            now.saturating_duration_since(flight.started_at) >= SAMPLE_TIMEOUT
+        }) {
+            return self.in_flight.take().map(|flight| flight.request_id);
+        }
+        None
+    }
+
+    /// Take the completed turn id due for sampling, which only an `idle` session dispatches.
+    fn take_due(&mut self, idle: bool) -> Option<String> {
+        let due = self.due.take();
+        due.filter(|_| self.enabled && !self.unsupported && idle)
+    }
+
+    /// Record the dispatched `thread/sample` request.
+    fn requested(&mut self, request_id: u64, turn_id: String, now: Instant) {
+        if self.sample_ids.len() == MAX_TRACKED_SAMPLES {
+            self.sample_ids.pop_front();
+        }
+        self.sample_ids.push_back(request_id);
+        self.in_flight = Some(InFlight {
+            request_id,
+            turn_id,
+            started_at: now,
+        });
+    }
+
+    /// Handle one background JSON-RPC response for `request_id`.
+    ///
+    /// Returns the predicted prompt when it belongs to the active sample, the session is still
+    /// `idle`, and the response carries a usable suggestion.
+    fn observe_response(
+        &mut self,
+        request_id: u64,
+        message: &Value,
+        idle: bool,
+        now: Instant,
+    ) -> Option<String> {
+        let was_sample = self.sample_ids.contains(&request_id);
+        self.sample_ids.retain(|&tracked| tracked != request_id);
+        let active = self
+            .in_flight
+            .as_ref()
+            .is_some_and(|flight| flight.request_id == request_id);
+        if let Some(error) = message.get("error") {
+            if active {
+                self.in_flight = None;
+            }
+            if was_sample && is_method_refusal(error) {
+                self.unsupported = true;
+                self.due = None;
+            }
             return None;
         }
-        if message.get("id").is_some() {
-            return Some(
-                super::permissions::declined(method).map_or(Routed::Consumed, Routed::Decline),
-            );
+        if !active {
+            return None;
         }
-        let Some((_, answer)) = self.wanted.as_mut().filter(|(fork, _)| fork == thread) else {
-            return Some(Routed::Consumed);
-        };
-        match method {
-            "item/completed" if params["item"]["type"] == "agentMessage" => {
-                *answer = params["item"]["text"].as_str().map(str::to_owned);
-            }
-            "turn/completed" => {
-                let answer = self.wanted.take().and_then(|(_, answer)| answer);
-                if let Some(text) = answer.as_deref().map(str::trim).filter(|text| {
-                    idle && params["turn"]["status"] == "completed" && !text.is_empty()
-                }) {
-                    return Some(Routed::Predicted(text.to_owned()));
-                }
-            }
-            _ => {}
+        let flight = self.in_flight.take()?;
+        if !idle || now.saturating_duration_since(flight.started_at) >= SAMPLE_TIMEOUT {
+            return None;
         }
-        Some(Routed::Consumed)
+        read_sample_text(&message["result"], &flight.turn_id)
     }
 }
 
+/// Whether `error` indicates this Codex process does not implement `thread/sample`.
+fn is_method_refusal(error: &Value) -> bool {
+    match error["code"].as_i64() {
+        Some(-32601) => true,
+        Some(-32600) => error["message"].as_str().is_some_and(|message| {
+            message.contains("unknown variant `thread/sample`")
+                || message.contains("Method not found")
+        }),
+        _ => false,
+    }
+}
+
+/// Extract a usable suggestion from a `ThreadSampleResponse` for `expected_turn_id`.
+fn read_sample_text(result: &Value, expected_turn_id: &str) -> Option<String> {
+    let response_id = result["responseId"].as_str()?;
+    if response_id.is_empty() {
+        return None;
+    }
+    if let Some(source_turn_id) = result["sourceTurnId"].as_str()
+        && source_turn_id != expected_turn_id
+    {
+        return None;
+    }
+    let text = result["text"].as_str()?.trim();
+    if text.is_empty() || text == NO_PREDICTION {
+        return None;
+    }
+    Some(text.to_owned())
+}
+
 impl CodexSession {
-    /// Take `message` of native `method` when it belongs to one of the session's prediction
-    /// forks: decline the fork's native request, or queue the prediction its turn completes.
-    /// Returns whether the message was the fork's.
-    ///
-    /// # Errors
-    /// Returns `Failed` when the reply to the fork's request cannot be queued.
-    pub(super) fn observe_prediction(
-        &mut self,
-        method: &str,
-        message: &Value,
-    ) -> Result<bool, AgentSessionError> {
-        let idle = self.active_turn.is_none();
-        let Some(routed) = self.prediction.route(method, message, idle) else {
-            return Ok(false);
+    /// Cancel any superseded or expired `thread/sample` request on the transport.
+    pub(super) async fn cancel_prediction(&mut self) {
+        let Some(request_id) = self.prediction.take_cancel(Instant::now()) else {
+            return;
         };
-        match routed {
-            Routed::Consumed => {}
-            Routed::Decline(reply) => self
-                .transport
-                .as_mut()
-                .ok_or(AgentSessionError::Failed)?
-                .queue_response(&message["id"], reply)?,
-            Routed::Predicted(text) => self
-                .stream
-                .events
-                .push_back(AgentTurnEvent::PromptSuggestion(text)),
+        if let Some(transport) = &mut self.transport {
+            let _ = transport
+                .send_background("thread/sample/cancel", json!({"requestId": request_id}))
+                .await;
         }
-        Ok(true)
     }
 
-    /// Ask Codex for the prediction due after the turn that completed last, in a fork of the
-    /// session's thread. A refusal leaves that turn without one and the session as it was.
-    pub(super) async fn request_prediction(&mut self) {
-        if !self.prediction.take_due(self.active_turn.is_none()) {
+    /// Dispatch pending cancellations and any `thread/sample` due after the latest completed turn.
+    pub(super) async fn service_prediction(&mut self) {
+        self.cancel_prediction().await;
+        let idle = self.active_turn.is_none() && self.pending_permissions().is_empty();
+        let Some(turn_id) = self.prediction.take_due(idle) else {
             return;
-        }
+        };
         let Some(transport) = &mut self.transport else {
             return;
         };
-        if transport
-            .user_agent
-            .as_deref()
-            .and_then(super::workflows::version)
-            .is_none_or(|version| version < PREDICTION_MODE)
+        let params = json!({
+            "threadId": self.id,
+            "expectedTurnId": turn_id,
+            "prompt": PREDICTION_PROMPT,
+            "effort": "low",
+            "threadSource": "composer_predictions",
+            "turnTrigger": "composer_predictions",
+            "responsesapiClientMetadata": { "generation_trigger": "composer_prediction" },
+        });
+        if let Ok(request_id) = transport.send_background("thread/sample", params).await {
+            self.prediction
+                .requested(request_id, turn_id, Instant::now());
+        }
+    }
+
+    /// Consume a background response arriving on the transport and queue any valid prediction.
+    ///
+    /// # Errors
+    /// Returns `Failed` when a response frame has no numeric request id.
+    pub(super) fn observe_prediction_response(
+        &mut self,
+        message: &Value,
+    ) -> Result<bool, provider_core::ports::agent_session::AgentSessionError> {
+        if message.get("method").is_some() {
+            return Ok(false);
+        }
+        let id = message
+            .get("id")
+            .and_then(Value::as_u64)
+            .ok_or(provider_core::ports::agent_session::AgentSessionError::Failed)?;
+        if let Some(transport) = &mut self.transport {
+            transport.finish_background(id);
+        }
+        let idle = self.active_turn.is_none() && self.pending_permissions().is_empty();
+        if let Some(text) = self
+            .prediction
+            .observe_response(id, message, idle, Instant::now())
         {
-            return;
+            self.stream
+                .events
+                .push_back(AgentTurnEvent::PromptSuggestion(text));
         }
-        let forked = transport
-            .request(
-                "thread/fork",
-                json!({"threadId":self.id,"ephemeral":true,"excludeTurns":true,
-                    "experimentalPredictionMode":true,"experimentalDisablePredictionMcp":true}),
-            )
-            .await;
-        let Some(thread) = forked
-            .as_ref()
-            .ok()
-            .and_then(|forked| forked["thread"]["id"].as_str())
-            .filter(|thread| !thread.is_empty() && *thread != self.id)
-        else {
-            return;
-        };
-        self.prediction.forked(thread);
-        // The fork keeps the parent's tools, so its turn runs read-only and asks before any
-        // command; `observe_prediction` declines every request it makes.
-        let started = transport
-            .request(
-                "turn/start",
-                json!({"threadId":thread,"approvalPolicy":"untrusted",
-                    "sandboxPolicy":{"type":"readOnly"},
-                    "input":[{"type":"text","text":INSTRUCTION,"text_elements":[]}]}),
-            )
-            .await;
-        if started.is_err() {
-            self.prediction.wanted = None;
-        }
+        Ok(true)
     }
 }
 

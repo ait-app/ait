@@ -7,7 +7,12 @@ const base: MutableDaemonConfig = {
   mcp: { injectIntoAgents: true },
   browserTools: { enabled: false },
   providers: {
-    codex: { enabled: true, label: "Codex", env: { AIT: "1" }, params: { model: "gpt" } },
+    codex: {
+      enabled: true,
+      label: "Codex",
+      env: { AIT: "1" },
+      params: { model: "gpt" },
+    },
   },
   metadataGeneration: {
     providers: [{ provider: "codex", enabled: true }],
@@ -20,7 +25,9 @@ const base: MutableDaemonConfig = {
 
 describe("applyDaemonConfigPatch", () => {
   it("deep-merges a provider patch and keeps the fields the patch omits", () => {
-    const next = applyDaemonConfigPatch(base, { providers: { codex: { enabled: false } } });
+    const next = applyDaemonConfigPatch(base, {
+      providers: { codex: { enabled: false } },
+    });
 
     expect(next.providers.codex).toEqual({
       enabled: false,
@@ -43,12 +50,17 @@ describe("applyDaemonConfigPatch", () => {
       providers: { claude: { enabled: true, label: "Claude" } },
     });
 
-    expect(next.providers.claude).toEqual({ enabled: true, label: "Claude" });
+    expect(next.providers.claude).toEqual({
+      enabled: true,
+      label: "Claude",
+    });
     expect(next.providers.codex).toBe(base.providers.codex);
   });
 
   it("deep-merges browser tools over the existing object", () => {
-    const next = applyDaemonConfigPatch(base, { browserTools: { enabled: true } });
+    const next = applyDaemonConfigPatch(base, {
+      browserTools: { enabled: true },
+    });
 
     expect(next.browserTools).toEqual({ enabled: true });
   });
@@ -68,7 +80,9 @@ describe("applyDaemonConfigPatch", () => {
 
   it("applies false without treating it as an absent field", () => {
     const config = { ...base, enableTerminalAgentHooks: true };
-    const next = applyDaemonConfigPatch(config, { enableTerminalAgentHooks: false });
+    const next = applyDaemonConfigPatch(config, {
+      enableTerminalAgentHooks: false,
+    });
 
     expect(next.enableTerminalAgentHooks).toBe(false);
   });
@@ -92,6 +106,13 @@ describe("applyDaemonConfigPatch", () => {
     );
     expect(off.promptSuggestions).toBe(false);
     expect(applyDaemonConfigPatch(off, { promptSuggestions: true }).promptSuggestions).toBe(true);
+
+    const providerOff = applyDaemonConfigPatch(
+      { ...base, promptSuggestions: true },
+      { providers: { codex: { promptSuggestions: false } } },
+    );
+    expect(providerOff.providers.codex?.promptSuggestions).toBe(false);
+    expect(providerOff.providers.codex?.enabled).toBe(true);
   });
 
   it("removes a provider from the config and from metadata generation targets", () => {
@@ -105,7 +126,9 @@ describe("applyDaemonConfigPatch", () => {
         ],
       },
     };
-    const next = applyDaemonConfigPatch(config, { removeProviders: ["claude"] });
+    const next = applyDaemonConfigPatch(config, {
+      removeProviders: ["claude"],
+    });
 
     expect(next.providers).not.toHaveProperty("claude");
     expect(next.providers.codex).toEqual(config.providers.codex);

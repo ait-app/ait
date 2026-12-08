@@ -629,6 +629,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "Sugerir a próxima mensagem",
+      hint: "Ao final de um turno, prevê sua próxima mensagem na caixa de texto vazia. Cada sugestão usa mais uma solicitação ao modelo no seu plano.",
+      hostDisabledHint:
+        "Desativado em Host → Agentes. Reative lá para usar sugestões neste provedor.",
+      accessibilityLabel: "Sugerir a próxima mensagem para {{name}}",
+      updateFailed: "Não foi possível atualizar as sugestões de mensagens",
+    },
     presets: {
       create: "Nova predefinição",
       createTitle: "Nova predefinição de modelo",

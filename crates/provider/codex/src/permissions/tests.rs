@@ -65,21 +65,3 @@ fn approvals_reject_policy_amendments_mismatched_actions_and_unrequested_answers
     assert!(question_ids(&json!([{"id":"same"},{"id":"same"}])).is_err());
     assert!(!supported("item/permissions/requestApproval"));
 }
-
-#[test]
-fn a_request_nobody_answers_for_is_declined_as_a_person_would_deny_it() {
-    for (method, kind) in [
-        ("item/commandExecution/requestApproval", Kind::Command),
-        ("item/fileChange/requestApproval", Kind::File),
-        ("item/tool/requestUserInput", Kind::Question),
-        ("tool/requestUserInput", Kind::Question),
-        ("mcpServer/elicitation/request", Kind::Mcp),
-    ] {
-        assert_eq!(
-            declined(method),
-            Some(resolution(&pending(kind), &json!({"behavior":"deny"})).unwrap()),
-            "{method}"
-        );
-    }
-    assert_eq!(declined("item/unknown/request"), None);
-}

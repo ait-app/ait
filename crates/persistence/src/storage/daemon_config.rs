@@ -193,10 +193,14 @@ fn validate_config(value: &Value) -> Result<(), DaemonConfigStoreError> {
     let browser = object_field(config, "browserTools")?;
     boolean_field(browser, "enabled", true)?;
     let providers = object_field(config, "providers")?;
-    if providers
-        .iter()
-        .any(|(id, provider)| id.is_empty() || !provider.is_object() || invalid_presets(provider))
-    {
+    if providers.iter().any(|(id, provider)| {
+        id.is_empty()
+            || !provider.is_object()
+            || provider
+                .get("promptSuggestions")
+                .is_some_and(|value| !value.is_boolean())
+            || invalid_presets(provider)
+    }) {
         return Err(DaemonConfigStoreError::Invalid);
     }
     let metadata = object_field(config, "metadataGeneration")?;

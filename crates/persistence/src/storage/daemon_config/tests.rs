@@ -266,6 +266,18 @@ fn prompt_suggestions_are_optional_patchable_and_boolean() {
         store.reload().unwrap().applied_paths,
         ["daemon.promptSuggestions"]
     );
+
+    let per_provider = store
+        .patch(&json!({"providers":{"codex":{"promptSuggestions":false}}}))
+        .unwrap();
+    assert_eq!(
+        per_provider["providers"]["codex"]["promptSuggestions"],
+        false
+    );
+    assert_eq!(
+        store.patch(&json!({"providers":{"codex":{"promptSuggestions":"off"}}})),
+        Err(DaemonConfigStoreError::Invalid)
+    );
 }
 
 #[test]

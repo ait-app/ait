@@ -527,24 +527,27 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   Provider 再次上报运行时信息时保留（[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)）。
 - 只有 `AgentSessionSpec.prompt_suggestions` 为真时 adapter 才向原生程序索取预测，因为每条预测是一次额外的
   模型请求。运行时在会话启动时判定：交互式启动、非内部会话、Agent 不是由其他 Agent、定时任务运行或 Bot 启动，
-  且 daemon 配置 `promptSuggestions`（缺省开启）未关闭。
+  且 daemon 总配置 `promptSuggestions`（缺省开启）与对应 Provider 的 `providers.<id>.promptSuggestions`
+  （缺省继承主机配置）均未关闭。
 - 不展示的预测直接丢弃，不使会话失败：被后续轮次取代、由定时任务发起的轮次、失败或取消的轮次、
   设置已关闭、空文本、超过 2000 字符或含控制字符。
-- 只有 Claude Code 与 Codex 产生预测；其余 Provider 不显示建议，Ait 也不用其他模型替它们生成
+- 只有声明 `supports_prompt_suggestions` 的 adapter（当前为 Claude Code 与 Codex）产生预测，并在 Provider
+  快照中发布 `supportsPromptSuggestions`；其余 Provider 不显示建议，Ait 也不用其他模型替它们生成
   （[ADR-995](../decisions/providers/adr-995-codex-prompt-prediction.md)）。
 - Claude Code 需要初始化请求的 `promptSuggestions` 与环境变量 `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`
   同时存在；它在对话不足两轮回复、提示缓存未命中或预测未通过自身过滤时不发出，因此并非每轮都有结果。
   环境变量只跳过它的用户设置和未采纳退避，不跳过下列条件：规划模式、有待确认的权限请求、限额状态为拒绝，
   以及该请求按额外用量（overage）计费（Claude Code 2.1.331）。按模型计费不同，同一账号可能一个模型有建议、
   另一个模型始终没有。
-- Codex 不实现 `thread/prediction/request`（0.174.0 仍返回 `-32601`），adapter 在同一 app-server 上用预测模式的
-  临时分叉预测，复用同一模型和提示缓存，计入用户的 Codex 套餐但不进入 Ait 的用量记录。分叉保留父线程的工具，
-  预测轮次因此以只读 sandbox 和 `untrusted` 审批运行，它请求的每一次审批都被拒绝；规则见
+- Codex 通过原生 `thread/sample`（`effort: "low"` 与 `composer_predictions` 来源标记）在原线程上异步采样，
+  复用同一模型和提示缓存、不修改对话历史也不执行工具，计入用户的 Codex 套餐但不进入 Ait 的逐轮用量账本；
+  新轮次开始时发 `thread/sample/cancel` 取消在途采样，旧版不支持该方法时在该进程内静默停用。规则见
   [Codex 规格](providers/README.md#codex)。
 - 客户端在草稿为空且没有活动轮次或在途提交时，用建议的首行代替输入框占位文字；桌面按 Tab、紧凑布局点按「使用建议」
   把完整建议填入草稿，不自动发送。桌面不另起提示行：输入框有焦点时（失焦时 Tab 到不了输入框），建议文字末尾同一行跟一个
   装饰性的 Tab 键帽，该行放不下或被输入框裁掉时不显示，读屏仍只读占位文字。
-  主机设置关闭时客户端立即不再展示已保存的建议。其他 adapter 上报同一事件后无需客户端改动。
+  主机总开关或对应 Provider 开关关闭时，客户端立即不再展示已保存的建议。Provider 设置详情仅为
+  `supportsPromptSuggestions` 为真的 Provider 显示独立开关。其他 adapter 上报同一事件后无需客户端改动。
 
 ## 技能与 MCP 注入
 

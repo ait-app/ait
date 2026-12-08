@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ScrollableCodeSurface, SurfaceCard } from "@/components/ui/scrollable-code-surface";
+import { Switch } from "@/components/ui/switch";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
@@ -118,7 +119,9 @@ function CustomModelRow({
         hitSlop={8}
         style={deleteButtonStyle}
         accessibilityRole="button"
-        accessibilityLabel={t("settings.providers.models.removeModel", { id: model.id })}
+        accessibilityLabel={t("settings.providers.models.removeModel", {
+          id: model.id,
+        })}
       >
         <Trash2 size={theme.iconSize.sm} color={theme.colors.destructive} />
       </Pressable>
@@ -439,7 +442,11 @@ function renderProviderSheetFooter({
     <View style={contentStyle}>
       {fetchedAtLabel || !isCompact ? (
         <Text style={metaStyle} numberOfLines={1}>
-          {fetchedAtLabel ? t("settings.providers.models.updated", { time: fetchedAtLabel }) : ""}
+          {fetchedAtLabel
+            ? t("settings.providers.models.updated", {
+                time: fetchedAtLabel,
+              })
+            : ""}
         </Text>
       ) : null}
       <View style={actionsStyle}>
@@ -475,6 +482,49 @@ function renderProviderSheetFooter({
             ? t("settings.providers.diagnostic.refreshing")
             : t("settings.providers.diagnostic.refresh")}
         </Button>
+      </View>
+    </View>
+  );
+}
+
+function ProviderPromptSuggestionsSection({
+  provider,
+  providerLabel,
+  hostEnabled,
+  providerEnabled,
+  onToggle,
+}: {
+  provider: string;
+  providerLabel: string;
+  hostEnabled: boolean;
+  providerEnabled: boolean;
+  onToggle: (next: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <View style={sheetStyles.section} testID={`provider-prompt-suggestions-card-${provider}`}>
+      <View style={settingsStyles.panel}>
+        <View style={sheetStyles.settingRow}>
+          <View style={settingsStyles.rowContent}>
+            <Text style={settingsStyles.rowTitle}>
+              {t("settings.providers.promptSuggestions.title")}
+            </Text>
+            <Text style={settingsStyles.rowHint}>
+              {hostEnabled
+                ? t("settings.providers.promptSuggestions.hint")
+                : t("settings.providers.promptSuggestions.hostDisabledHint")}
+            </Text>
+          </View>
+          <Switch
+            value={hostEnabled && providerEnabled}
+            onValueChange={onToggle}
+            disabled={!hostEnabled}
+            accessibilityLabel={t("settings.providers.promptSuggestions.accessibilityLabel", {
+              name: providerLabel,
+            })}
+            testID={`provider-prompt-suggestions-switch-${provider}`}
+          />
+        </View>
       </View>
     </View>
   );
@@ -605,6 +655,11 @@ export function ProviderDiagnosticSheet({
     () => config?.providers?.[provider]?.additionalModels ?? [],
     [config?.providers, provider],
   );
+  const hostPromptSuggestionsEnabled = config?.promptSuggestions !== false;
+  const providerPromptSuggestionsEnabled =
+    config?.providers?.[provider]?.promptSuggestions !== false;
+  const showPromptSuggestionsToggle =
+    canConfigure && providerEntry?.supportsPromptSuggestions === true && config !== undefined;
   const providerSnapshotRefreshing = providerEntry?.status === "loading";
   const providerErrorMessage =
     providerEntry?.status === "error"
@@ -678,6 +733,25 @@ export function ProviderDiagnosticSheet({
   const handleOpenDiagSheet = useCallback(() => setDiagSheetOpen(true), []);
   const handleCloseDiagSheet = useCallback(() => setDiagSheetOpen(false), []);
 
+  const handleTogglePromptSuggestions = useCallback(
+    (next: boolean) => {
+      void patchConfig({
+        providers: {
+          [provider]: {
+            promptSuggestions: next,
+          },
+        },
+      }).catch((err) => {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : t("settings.providers.promptSuggestions.updateFailed"),
+        );
+      });
+    },
+    [patchConfig, provider, t, toast],
+  );
+
   const handleDeleteCustom = useCallback(
     (modelId: string) => {
       setDeletingModelId(modelId);
@@ -732,6 +806,15 @@ export function ProviderDiagnosticSheet({
         })}
         snapPoints={MAIN_SNAP_POINTS}
       >
+        {showPromptSuggestionsToggle ? (
+          <ProviderPromptSuggestionsSection
+            provider={provider}
+            providerLabel={providerLabel}
+            hostEnabled={hostPromptSuggestionsEnabled}
+            providerEnabled={providerPromptSuggestionsEnabled}
+            onToggle={handleTogglePromptSuggestions}
+          />
+        ) : null}
         <ProviderPresetsSection
           provider={provider}
           serverId={serverId}
@@ -833,6 +916,13 @@ const sheetStyles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
+  },
+  settingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: theme.spacing[3],
+    paddingHorizontal: theme.spacing[4],
   },
   modelRow: {
     flexDirection: "row",

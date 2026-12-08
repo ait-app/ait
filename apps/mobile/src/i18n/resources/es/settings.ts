@@ -631,6 +631,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "Sugerir el siguiente mensaje",
+      hint: "Al terminar un turno, predice tu siguiente mensaje en el cuadro vacío. Cada sugerencia consume una solicitud más al modelo de tu plan.",
+      hostDisabledHint:
+        "Desactivado en Host → Agentes. Vuelve a activarlo allí para usar sugerencias con este proveedor.",
+      accessibilityLabel: "Sugerir el siguiente mensaje para {{name}}",
+      updateFailed: "No se pueden actualizar las sugerencias de mensajes",
+    },
     presets: {
       create: "Nuevo ajuste",
       createTitle: "Nuevo ajuste predefinido de modelo",

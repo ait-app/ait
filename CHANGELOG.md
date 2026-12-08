@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- Codex chats now suggest a follow-up prompt, the way the Codex app does. After a turn, Codex
-  predicts the next prompt with the chat's own model, and each suggestion counts as one more
-  request on your Codex plan. Claude Code still makes none in plan mode or while your requests are
-  billed to extra usage, so a Claude Code chat on a model that bills to extra usage shows no
-  suggestions even with the setting on. Turn suggestions off in Settings → host → Agents →
-  "Suggest a follow-up prompt".
+- Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way
+  the Codex app does. After a turn, Codex predicts the next prompt with the chat's own model at low
+  reasoning effort, and each suggestion counts as one more request on your Codex plan. Claude Code
+  still makes none in plan mode or while your requests are billed to extra usage, so a Claude Code
+  chat on a model that bills to extra usage shows no suggestions even with the setting on. Turn
+  suggestions on or off per provider in Settings → host → Providers → Claude Code / Codex, or
+  globally in Settings → host → Agents → "Suggest a follow-up prompt".
 
 - A follow-up prompt suggestion in the message box now ends with a small Tab keycap on desktop
   and in the browser, so it no longer looks like the usual placeholder and shows which key puts

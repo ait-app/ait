@@ -23,20 +23,51 @@ fn a_session_predicts_only_for_an_agent_a_person_started_while_the_host_shows_su
     let config = |value: Value| Policy(Mutex::new(value));
     let own = BTreeMap::new();
     let child = BTreeMap::from([(CHILD.to_owned(), "parent-1".to_owned())]);
-    assert!(launched(None, &subject(false, &own)));
+    assert!(launched(None, &subject(false, &own), "codex"));
     // A null policy is an unreadable configuration.
-    assert!(launched(Some(&config(Value::Null)), &subject(false, &own)));
-    assert!(launched(Some(&config(json!({}))), &subject(false, &own)));
+    assert!(launched(
+        Some(&config(Value::Null)),
+        &subject(false, &own),
+        "codex"
+    ));
+    assert!(launched(
+        Some(&config(json!({}))),
+        &subject(false, &own),
+        "codex"
+    ));
     assert!(launched(
         Some(&config(json!({SETTING: true}))),
-        &subject(false, &own)
+        &subject(false, &own),
+        "codex"
     ));
     assert!(!launched(
         Some(&config(json!({SETTING: false}))),
-        &subject(false, &own)
+        &subject(false, &own),
+        "codex"
     ));
-    assert!(!launched(None, &subject(true, &own)));
-    assert!(!launched(None, &subject(false, &child)));
+    assert!(!launched(
+        Some(&config(
+            json!({SETTING: true, "providers": {"codex": {SETTING: false}}})
+        )),
+        &subject(false, &own),
+        "codex"
+    ));
+    assert!(launched(
+        Some(&config(
+            json!({SETTING: true, "providers": {"codex": {SETTING: false}}})
+        )),
+        &subject(false, &own),
+        "claude"
+    ));
+    assert!(!launched(
+        Some(&config(
+            json!({SETTING: false, "providers": {"codex": {SETTING: true}}})
+        )),
+        &subject(false, &own),
+        "codex"
+    ));
+    assert!(!launched(None, &subject(true, &own), "codex"));
+    assert!(!launched(None, &subject(false, &child), "codex"));
 }
 
 #[test]
@@ -59,6 +90,19 @@ fn a_prediction_is_kept_only_after_a_completed_turn_a_person_started_on_their_ow
     assert_eq!(
         after_turn(Some(&off), TurnOrigin::Direct, Some(&own)),
         Predictions::Dropped
+    );
+    let provider_off = Policy(Mutex::new(
+        json!({SETTING: true, "providers": {"codex": {SETTING: false}}}),
+    ));
+    assert_eq!(
+        after_turn(Some(&provider_off), TurnOrigin::Direct, Some(&own)),
+        Predictions::Dropped
+    );
+    let mut claude = stored_record();
+    claude.provider = "claude".to_owned();
+    assert_eq!(
+        after_turn(Some(&provider_off), TurnOrigin::Direct, Some(&claude)),
+        Predictions::Kept
     );
     let mut child = stored_record();
     child.labels.insert(CHILD.to_owned(), "parent-1".to_owned());

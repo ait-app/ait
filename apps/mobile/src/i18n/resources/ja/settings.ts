@@ -627,6 +627,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "次のプロンプトを提案する",
+      hint: "ターンの終了後、空の入力欄に次に送りそうなプロンプトを予測して表示します。提案 1 件ごとにプランのモデルリクエストを 1 回多く消費します。",
+      hostDisabledHint:
+        "ホスト → エージェント設定でオフになっています。このプロバイダーで使うにはそちらでオンにしてください。",
+      accessibilityLabel: "{{name}} のプロンプト提案",
+      updateFailed: "プロンプトの提案を更新できません",
+    },
     presets: {
       create: "プリセットを作成",
       createTitle: "モデルプリセットを作成",

@@ -646,6 +646,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "建议后续提示词",
+      hint: "一轮结束后，在空输入框中预测你接下来可能发送的提示词。每条建议会多消耗一次套餐内的模型请求。",
+      hostDisabledHint:
+        "已在主机 → 智能体设置中全局关闭。在那里重新开启后，此 Provider 的建议才会生效。",
+      accessibilityLabel: "为 {{name}} 启用后续提示词建议",
+      updateFailed: "无法更新提示词建议",
+    },
     presets: {
       create: "新建预设",
       createTitle: "新建模型预设",

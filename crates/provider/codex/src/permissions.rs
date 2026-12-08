@@ -21,31 +21,15 @@ enum Kind {
     Mcp,
 }
 
-impl Kind {
-    /// The kind of native request `method`, or `None` for a request Ait does not answer.
-    fn of(method: &str) -> Option<Self> {
-        match method {
-            "item/commandExecution/requestApproval" => Some(Self::Command),
-            "item/fileChange/requestApproval" => Some(Self::File),
-            "mcpServer/elicitation/request" => Some(Self::Mcp),
-            "item/tool/requestUserInput" | "tool/requestUserInput" => Some(Self::Question),
-            _ => None,
-        }
-    }
-}
-
 pub(super) fn supported(method: &str) -> bool {
-    Kind::of(method).is_some()
-}
-
-/// The reply that declines native request `method` without asking anyone, for a thread that
-/// nobody answers for; `None` for a request Ait does not answer.
-pub(super) fn declined(method: &str) -> Option<Value> {
-    Some(match Kind::of(method)? {
-        Kind::Command | Kind::File => json!({"decision":"decline"}),
-        Kind::Question => json!({"answers":{}}),
-        Kind::Mcp => json!({"action":"decline","content":null,"_meta":null}),
-    })
+    matches!(
+        method,
+        "item/commandExecution/requestApproval"
+            | "item/fileChange/requestApproval"
+            | "item/tool/requestUserInput"
+            | "tool/requestUserInput"
+            | "mcpServer/elicitation/request"
+    )
 }
 
 impl CodexSession {
@@ -118,15 +102,16 @@ impl CodexSession {
         {
             return Err(AgentSessionError::Failed);
         }
-        let kind = message["method"]
-            .as_str()
-            .and_then(Kind::of)
-            .ok_or(AgentSessionError::Unavailable)?;
-        let (name, label) = match kind {
-            Kind::Command => ("commandExecution", "tool"),
-            Kind::File => ("fileChange", "tool"),
-            Kind::Mcp => ("McpElicitation", "tool"),
-            Kind::Question => ("request_user_input", "question"),
+        let (kind, name, label) = match message["method"].as_str() {
+            Some("item/commandExecution/requestApproval") => {
+                (Kind::Command, "commandExecution", "tool")
+            }
+            Some("item/fileChange/requestApproval") => (Kind::File, "fileChange", "tool"),
+            Some("mcpServer/elicitation/request") => (Kind::Mcp, "McpElicitation", "tool"),
+            Some("item/tool/requestUserInput" | "tool/requestUserInput") => {
+                (Kind::Question, "request_user_input", "question")
+            }
+            _ => return Err(AgentSessionError::Unavailable),
         };
         if kind == Kind::Question {
             question_ids(&params["questions"])?;

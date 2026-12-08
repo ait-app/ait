@@ -217,3 +217,43 @@ async fn a_prediction_the_host_does_not_show_is_dropped_without_failing_the_sess
         host.manager.close_all().await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn per_provider_setting_turns_off_suggestions_only_for_that_provider() {
+    let (manager, registry, client) = make_manager();
+    let policy = Arc::new(Policy(Mutex::new(json!({
+        "promptSuggestions": true,
+        "providers": { "codex": { "promptSuggestions": false } }
+    }))));
+    let mut manager = manager.with_daemon_config(policy.clone());
+    manager
+        .create("agent-1", &spec(), AgentRegistration::default())
+        .await
+        .unwrap();
+    let mut host = Host {
+        manager,
+        registry,
+        client,
+    };
+    assert_eq!(host.launched_to_predict().0, [false]);
+    assert_eq!(
+        host.predict_after("hello", COMPLETED, "run the tests")
+            .await,
+        None
+    );
+
+    // Re-enabling the provider keeps suggestions for subsequent turns.
+    *policy.0.lock().unwrap() = json!({
+        "promptSuggestions": true,
+        "providers": {
+            "codex": { "promptSuggestions": true },
+            "claude": { "promptSuggestions": false }
+        }
+    });
+    assert_eq!(
+        host.predict_after("hello again", COMPLETED, "run the tests")
+            .await,
+        Some(json!("run the tests"))
+    );
+    host.manager.close_all().await.unwrap();
+}

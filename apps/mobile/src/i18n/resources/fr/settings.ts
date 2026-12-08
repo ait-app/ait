@@ -637,6 +637,14 @@ export const settings = {
     },
   },
   providers: {
+    promptSuggestions: {
+      title: "Suggérer le message suivant",
+      hint: "À la fin d’un tour, prédit votre prochain message dans la zone de saisie vide. Chaque suggestion utilise une requête supplémentaire sur votre forfait.",
+      hostDisabledHint:
+        "Désactivé dans Hôte → Agents. Réactivez-le à cet endroit pour utiliser les suggestions avec ce fournisseur.",
+      accessibilityLabel: "Suggérer le message suivant pour {{name}}",
+      updateFailed: "Impossible de mettre à jour les suggestions de messages",
+    },
     presets: {
       create: "Nouveau préréglage",
       createTitle: "Nouveau préréglage de modèle",
