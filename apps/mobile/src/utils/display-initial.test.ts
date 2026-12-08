@@ -25,6 +25,13 @@ describe("projectMonogram", () => {
     expect(projectMonogram("docs_site v2")).toBe("DS");
   });
 
+  it("takes the second character from the next word that starts with a letter", () => {
+    expect(projectMonogram("storefront-9ptnzU")).toBe("ST");
+    expect(projectMonogram("app-2-web")).toBe("AW");
+    expect(projectMonogram("9lives-cat")).toBe("9C");
+    expect(projectMonogram("9lives")).toBe("9L");
+  });
+
   it("shows one character for a name starting with CJK", () => {
     expect(projectMonogram("项目管理")).toBe("项");
     expect(projectMonogram("プロジェクト")).toBe("プ");
