@@ -20,21 +20,22 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Combobox, ComboboxItem } from "@/components/ui/combobox";
+import type { Alignment, Placement } from "@/components/ui/menu/menu-anchor";
 import {
   bytes,
   historyPath,
   memoryPercent,
   networkHistory,
   percent,
+  resolveHostMonitorState,
   type MonitorHost,
 } from "./model";
 
-export interface HostMonitorViewProps {
+export interface HostMonitorDetailsProps {
   host: MonitorHost;
   hosts: readonly MonitorHost[];
   picked: string | null;
   onSelect: (serverId: string | null) => void;
-  open: boolean;
   onOpenChange: (open: boolean) => void;
   connected: boolean;
   supported: boolean;
@@ -44,24 +45,17 @@ export interface HostMonitorViewProps {
   onRetry: () => void;
 }
 
+export interface HostMonitorViewProps extends HostMonitorDetailsProps {
+  open: boolean;
+}
+
+/** The compact sidebar's host row: name, CPU and memory, opening the details beside it. */
 export function HostMonitorView(props: HostMonitorViewProps) {
-  const { host, snapshot, connected, supported, restricted, failed, open, onOpenChange } = props;
+  const { host, snapshot, open, onOpenChange } = props;
   const { t } = useTranslation();
   const { theme } = useUnistyles();
-  const { height: viewportHeight } = useWindowDimensions();
   const current = snapshot?.current;
-  const stale = !connected || failed || !supported || restricted;
-  const state = !connected
-    ? "offline"
-    : restricted
-      ? "restricted"
-      : !supported
-        ? "upgrade"
-        : failed
-          ? "failed"
-          : !current
-            ? "loading"
-            : null;
+  const { state, stale } = resolveHostMonitorState(props);
   const statusColor = state ? theme.colors.foregroundMuted : theme.colors.statusDotSuccess;
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} compactMode="sheet">
@@ -94,73 +88,91 @@ export function HostMonitorView(props: HostMonitorViewProps) {
           />
         </View>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side="right"
-        align="end"
-        offset={12}
-        width={420}
-        maxHeight={Math.max(240, viewportHeight - 32)}
-        sheetTitle={t("hostMonitor.title")}
-        scrollable
-        testID="host-monitor-details"
-      >
-        <View style={styles.detail}>
-          <View style={styles.identity}>
-            <View style={styles.hostIcon}>
-              <Monitor size={18} strokeWidth={1.5} color={theme.colors.foregroundMuted} />
-            </View>
-            <View style={styles.grow}>
-              <Text style={styles.title} numberOfLines={1}>
-                {host.label}
-              </Text>
-              <Text style={styles.caption} numberOfLines={1}>
-                {snapshot
-                  ? `${snapshot.platform} · ${t("hostMonitor.cores", { count: snapshot.cpuCount })}`
-                  : t("hostMonitor.selectHost")}
-              </Text>
-            </View>
-            <View style={styles.status}>
-              <View style={[styles.dot, { backgroundColor: statusColor }]} />
-              <Text
-                style={styles.caption}
-                numberOfLines={1}
-                testID={state === "offline" ? "host-monitor-state" : undefined}
-              >
-                {t(
-                  state === "offline"
-                    ? "hostMonitor.offline"
-                    : state
-                      ? "hostMonitor.paused"
-                      : "hostMonitor.live",
-                )}
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => onOpenChange(false)}
-              accessibilityRole="button"
-              accessibilityLabel={t("hostMonitor.close")}
-              style={({ hovered }) => [styles.close, hovered && styles.triggerActive]}
-            >
-              <X size={15} color={theme.colors.foregroundMuted} />
-            </Pressable>
-          </View>
-          {props.hosts.length > 1 ? (
-            <HostSelection hosts={props.hosts} picked={props.picked} onSelect={props.onSelect} />
-          ) : null}
-          {state && state !== "offline" ? (
-            <View style={styles.notice} testID="host-monitor-state">
-              <Text style={[styles.caption, styles.grow]}>{t(`hostMonitor.${state}`)}</Text>
-              {failed && connected && supported && !restricted ? (
-                <Pressable accessibilityRole="button" onPress={props.onRetry}>
-                  <Text style={styles.retry}>{t("hostMonitor.retry")}</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-          {snapshot ? <HostDetails snapshot={snapshot} stale={stale} /> : null}
-        </View>
-      </DropdownMenuContent>
+      <HostMonitorDetailsMenu {...props} side="right" align="end" offset={12} />
     </DropdownMenu>
+  );
+}
+
+/**
+ * The host details as the content of a `DropdownMenu`, so any trigger can open them: the compact
+ * sidebar's row opens them beside it, the desktop status bar above it.
+ */
+export function HostMonitorDetailsMenu(
+  props: HostMonitorDetailsProps & { side: Placement; align: Alignment; offset: number },
+) {
+  const { host, snapshot, connected, supported, restricted, failed, onOpenChange } = props;
+  const { t } = useTranslation();
+  const { theme } = useUnistyles();
+  const { height: viewportHeight } = useWindowDimensions();
+  const { state, stale } = resolveHostMonitorState(props);
+  const statusColor = state ? theme.colors.foregroundMuted : theme.colors.statusDotSuccess;
+  return (
+    <DropdownMenuContent
+      side={props.side}
+      align={props.align}
+      offset={props.offset}
+      width={420}
+      maxHeight={Math.max(240, viewportHeight - 32)}
+      sheetTitle={t("hostMonitor.title")}
+      scrollable
+      testID="host-monitor-details"
+    >
+      <View style={styles.detail}>
+        <View style={styles.identity}>
+          <View style={styles.hostIcon}>
+            <Monitor size={18} strokeWidth={1.5} color={theme.colors.foregroundMuted} />
+          </View>
+          <View style={styles.grow}>
+            <Text style={styles.title} numberOfLines={1}>
+              {host.label}
+            </Text>
+            <Text style={styles.caption} numberOfLines={1}>
+              {snapshot
+                ? `${snapshot.platform} · ${t("hostMonitor.cores", { count: snapshot.cpuCount })}`
+                : t("hostMonitor.selectHost")}
+            </Text>
+          </View>
+          <View style={styles.status}>
+            <View style={[styles.dot, { backgroundColor: statusColor }]} />
+            <Text
+              style={styles.caption}
+              numberOfLines={1}
+              testID={state === "offline" ? "host-monitor-state" : undefined}
+            >
+              {t(
+                state === "offline"
+                  ? "hostMonitor.offline"
+                  : state
+                    ? "hostMonitor.paused"
+                    : "hostMonitor.live",
+              )}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => onOpenChange(false)}
+            accessibilityRole="button"
+            accessibilityLabel={t("hostMonitor.close")}
+            style={({ hovered }) => [styles.close, hovered && styles.triggerActive]}
+          >
+            <X size={15} color={theme.colors.foregroundMuted} />
+          </Pressable>
+        </View>
+        {props.hosts.length > 1 ? (
+          <HostSelection hosts={props.hosts} picked={props.picked} onSelect={props.onSelect} />
+        ) : null}
+        {state && state !== "offline" ? (
+          <View style={styles.notice} testID="host-monitor-state">
+            <Text style={[styles.caption, styles.grow]}>{t(`hostMonitor.${state}`)}</Text>
+            {failed && connected && supported && !restricted ? (
+              <Pressable accessibilityRole="button" onPress={props.onRetry}>
+                <Text style={styles.retry}>{t("hostMonitor.retry")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {snapshot ? <HostDetails snapshot={snapshot} stale={stale} /> : null}
+      </View>
+    </DropdownMenuContent>
   );
 }
 

@@ -76,12 +76,14 @@ export async function migrateAppSettings(
 
   if (migrated !== settings) {
     const storedSidebarRowItems = stored?.sidebarRowItems ?? {};
+    const storedStatusBarItems = stored?.statusBarItems ?? {};
     await storage.setItem(
       APP_SETTINGS_KEY,
       JSON.stringify({
         ...stored,
         ...migrated,
         sidebarRowItems: { ...storedSidebarRowItems, ...migrated.sidebarRowItems },
+        statusBarItems: { ...storedStatusBarItems, ...migrated.statusBarItems },
       }),
     );
   }

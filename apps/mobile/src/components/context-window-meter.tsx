@@ -33,7 +33,7 @@ function isValidUsedTokens(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }
 
-function getUsagePercentage(maxTokens: number, usedTokens: number): number | null {
+export function getUsagePercentage(maxTokens: number, usedTokens: number): number | null {
   if (!isValidMaxTokens(maxTokens) || !isValidUsedTokens(usedTokens)) {
     return null;
   }
@@ -44,7 +44,7 @@ function clampPercentage(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
-function formatSessionCost(value: number): string | null {
+export function formatSessionCost(value: number): string | null {
   if (!Number.isFinite(value) || value <= 0) {
     return null;
   }
@@ -54,10 +54,10 @@ function formatSessionCost(value: number): string | null {
   return `$${value.toFixed(2)}`;
 }
 
-type UsageLevel = "normal" | "high" | "critical";
+export type UsageLevel = "normal" | "high" | "critical";
 
 /** The ring's colour thresholds, named so the desktop label can use the matching text colours. */
-function getUsageLevel(percentage: number): UsageLevel {
+export function getUsageLevel(percentage: number): UsageLevel {
   if (percentage > 90) {
     return "critical";
   }
@@ -67,7 +67,7 @@ function getUsageLevel(percentage: number): UsageLevel {
   return "normal";
 }
 
-function getProgressColor(percentage: number, theme: Theme): string {
+export function getProgressColor(percentage: number, theme: Theme): string {
   const level = getUsageLevel(percentage);
   if (level === "critical") {
     return theme.colors.destructive;
@@ -96,7 +96,7 @@ function getMeterGeometry(glyphSize?: number) {
 }
 
 // Wrap the whole SVG: withUnistyles adds a div on web, which cannot sit inside an SVG.
-const ContextWindowRing = withUnistyles(function ContextWindowRing({
+export const ContextWindowRing = withUnistyles(function ContextWindowRing({
   size,
   radius,
   strokeWidth,

@@ -145,14 +145,12 @@ vi.mock("@/components/sidebar/sidebar-account-menu", () => ({
     onOpenSettings,
     onImportSession,
     onOpenVersions,
-    showStatus,
   }: {
     onOpenSettings: () => void;
     onImportSession: () => void;
     onOpenVersions: () => void;
-    showStatus: boolean;
   }) => (
-    <div data-testid="account-menu" data-show-status={String(showStatus)}>
+    <div data-testid="account-menu">
       <button type="button" onClick={onOpenVersions}>
         Account versions
       </button>
@@ -393,26 +391,26 @@ describe("LeftSidebar on a desktop layout", () => {
     expect(shell.openImportSession).toHaveBeenCalledTimes(1);
   });
 
-  it("folds usage and the host monitor into the account row once signed in", () => {
+  it("leaves usage and the host monitor to the status bar once signed in", () => {
     shell.signedIn = true;
     shell.hostMonitorActive = null;
     render(<LeftSidebar active />);
 
-    expect(screen.getByTestId("account-menu").getAttribute("data-show-status")).toBe("true");
+    expect(screen.getByTestId("account-menu")).toBeTruthy();
     expect(screen.queryByText("Usage")).toBeNull();
     expect(shell.hostMonitorActive).toBeNull();
     fireEvent.click(screen.getByText("Account versions"));
     expect(router.push).toHaveBeenCalledWith("/settings/about");
   });
 
-  it("keeps the usage line, the host monitor and the icon row above and in the footer when signed out", () => {
+  it("keeps the icon row when signed out and leaves usage and host status to the status bar", () => {
     shell.hostMonitorActive = null;
     render(<LeftSidebar active />);
 
-    expect(screen.getByText("Usage")).toBeTruthy();
-    expect(shell.hostMonitorActive).toBe(true);
     expect(screen.queryByTestId("account-menu")).toBeNull();
     expect(screen.getByTestId("help-menu")).toBeTruthy();
+    expect(screen.queryByText("Usage")).toBeNull();
+    expect(shell.hostMonitorActive).toBeNull();
     expect(screen.getByTestId("sidebar-add-project")).toBeTruthy();
     expect(screen.getByTestId("sidebar-import-session")).toBeTruthy();
     expect(screen.getByTestId("sidebar-settings")).toBeTruthy();
@@ -486,14 +484,12 @@ describe("LeftSidebar on a desktop layout", () => {
 
   it("stays mounted but inert while another panel covers it", () => {
     const view = render(<LeftSidebar active />);
-    expect(shell.hostMonitorActive).toBe(true);
     expect(shell.retainedActive).toBe(true);
     const root = () =>
       screen.getByTestId("workspace-list").parentElement?.parentElement as HTMLElement;
     expect(getComputedStyle(root()).display).not.toBe("none");
 
     view.rerender(<LeftSidebar active={false} />);
-    expect(shell.hostMonitorActive).toBe(false);
     expect(shell.retainedActive).toBe(false);
     expect(screen.getByTestId("workspace-list")).toBeTruthy();
     expect(getComputedStyle(root()).display).toBe("none");
@@ -593,12 +589,14 @@ describe("LeftSidebar on a compact layout", () => {
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
-  it("keeps the usage line and a status-free account row on the compact footer", () => {
+  it("keeps the usage line and host monitor above the compact footer's account row", () => {
     shell.signedIn = true;
+    shell.hostMonitorActive = null;
     render(<LeftSidebar active />);
 
     expect(screen.getByText("Usage")).toBeTruthy();
-    expect(screen.getByTestId("account-menu").getAttribute("data-show-status")).toBe("false");
+    expect(shell.hostMonitorActive).toBe(true);
+    expect(screen.getByTestId("account-menu")).toBeTruthy();
     fireEvent.click(screen.getByText("Account versions"));
     expect(shell.showMobileAgent).toHaveBeenCalledTimes(1);
     expect(router.push).toHaveBeenCalledWith("/settings/about");

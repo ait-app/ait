@@ -24,10 +24,9 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn<(message: string) => void>(),
   account: {} as Account,
   visible: true,
-  hasUsage: false,
   usageReads: 0,
+  monitorReads: 0,
   menuOpen: true,
-  monitorHost: null as { label: string } | null,
 }));
 
 vi.mock("@/runtime/account-state", () => ({
@@ -45,18 +44,22 @@ vi.mock("./sidebar-help-menu", () => ({
     </div>
   ),
 }));
+// The menu must not read usage or host status: desktop shows both in the status bar.
 vi.mock("@/usage/sidebar-item", () => ({
-  useHasPinnedUsage: () => {
+  useUsageSummary: () => {
     mocks.usageReads += 1;
-    return mocks.hasUsage;
+    return [];
   },
-  UsageSidebarItem: () => <div data-testid="sidebar-usage" />,
+  UsageSidebarItem: () => {
+    mocks.usageReads += 1;
+    return <div data-testid="sidebar-usage" />;
+  },
 }));
 vi.mock("@/host-monitor/sidebar-item", () => ({
-  HostMonitorSidebar: () => <div data-testid="sidebar-host-monitor" />,
-}));
-vi.mock("@/host-monitor/queries", () => ({
-  useMonitorSelection: () => ({ host: mocks.monitorHost }),
+  HostMonitorSidebar: () => {
+    mocks.monitorReads += 1;
+    return <div data-testid="sidebar-host-monitor" />;
+  },
 }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -114,14 +117,12 @@ function renderMenu(handlers?: {
   onOpenSettings?: () => void;
   onImportSession?: () => void;
   onOpenVersions?: () => void;
-  showStatus?: boolean;
 }) {
   return render(
     <SidebarAccountMenu
       onOpenSettings={handlers?.onOpenSettings ?? vi.fn()}
       onImportSession={handlers?.onImportSession ?? vi.fn()}
       onOpenVersions={handlers?.onOpenVersions}
-      showStatus={handlers?.showStatus}
     />,
   );
 }
@@ -134,10 +135,9 @@ beforeEach(async () => {
   mocks.command.mockResolvedValue(undefined);
   mocks.toastError.mockReset();
   mocks.visible = true;
-  mocks.hasUsage = false;
   mocks.usageReads = 0;
+  mocks.monitorReads = 0;
   mocks.menuOpen = true;
-  mocks.monitorHost = null;
   mocks.account = {
     status: "online",
     center: "https://example.test/api",
@@ -297,66 +297,27 @@ describe("SidebarAccountMenu", () => {
   });
 });
 
-describe("SidebarAccountMenu with status", () => {
+describe("SidebarAccountMenu without a status block", () => {
   it("keeps the expiry on the second line and never names the host", () => {
     mocks.account.accountExpiresAt = isoIn(40 * DAY);
-    mocks.monitorHost = { label: "workstation" };
-    mocks.hasUsage = true;
-    const view = renderMenu({ showStatus: true });
+    const view = renderMenu();
 
     expect(view.getByTestId("sidebar-account-expiry").textContent).toBe("Months left");
     expect(view.queryByTestId("sidebar-account-status")).toBeNull();
     expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
       "Neco, Months left",
     );
-    expect(view.getByTestId("sidebar-account").textContent).not.toContain("workstation");
-    // The meters the footer used to stack open at the top of the menu; no expiry hint there.
-    expect(view.queryByTestId("sidebar-account-menu-expiry")).toBeNull();
-    expect(view.getByTestId("sidebar-usage")).toBeTruthy();
-    expect(view.getByTestId("sidebar-host-monitor")).toBeTruthy();
-  });
-
-  it("reads usage from the footer button, before the menu is opened", () => {
-    mocks.hasUsage = true;
-    mocks.menuOpen = false;
-    const view = renderMenu({ showStatus: true });
-
-    expect(mocks.usageReads).toBeGreaterThan(0);
-    expect(view.queryByTestId("sidebar-usage")).toBeNull();
-  });
-
-  it("does not read usage in the compact footer", () => {
-    mocks.hasUsage = true;
-    renderMenu();
-
-    expect(mocks.usageReads).toBe(0);
-  });
-
-  it("keeps the counting-down expiry on the line, with no hint in the menu", () => {
-    mocks.monitorHost = { label: "workstation" };
-    mocks.hasUsage = true;
-    const view = renderMenu({ showStatus: true });
-
-    expect(view.getByTestId("sidebar-account-expiry").textContent).toBe("3 days left");
-    expect(view.queryByTestId("sidebar-account-status")).toBeNull();
     expect(view.queryByTestId("sidebar-account-menu-expiry")).toBeNull();
   });
 
-  it("shows the expiry, and no status block, with no host and no usage", () => {
-    mocks.account.accountExpiresAt = null;
-    const view = renderMenu({ showStatus: true });
-
-    expect(view.getByTestId("sidebar-account-expiry").textContent).toBe("Never expires");
-    expect(view.queryByTestId("sidebar-account-menu-status")).toBeNull();
-  });
-
-  it("keeps the status out of the compact footer", () => {
-    mocks.monitorHost = { label: "workstation" };
-    mocks.hasUsage = true;
+  it("opens straight onto Settings, with no usage or host monitor in the menu", () => {
     const view = renderMenu();
 
-    expect(view.queryByTestId("sidebar-account-status")).toBeNull();
+    expect(view.queryByTestId("sidebar-account-menu-status")).toBeNull();
     expect(view.queryByTestId("sidebar-usage")).toBeNull();
+    expect(view.queryByTestId("sidebar-host-monitor")).toBeNull();
+    expect(mocks.usageReads).toBe(0);
+    expect(mocks.monitorReads).toBe(0);
   });
 
   it("hands the versions entry its destination", () => {
@@ -372,7 +333,7 @@ describe("SidebarAccountMenu actions", () => {
   it("keeps Settings and Import session working in the menu", () => {
     const onOpenSettings = vi.fn();
     const onImportSession = vi.fn();
-    const view = renderMenu({ showStatus: true, onOpenSettings, onImportSession });
+    const view = renderMenu({ onOpenSettings, onImportSession });
 
     fireEvent.click(view.getByTestId("sidebar-account-settings"));
     fireEvent.click(view.getByTestId("sidebar-account-import-session"));

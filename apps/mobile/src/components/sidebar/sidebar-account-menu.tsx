@@ -16,10 +16,8 @@ import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useToast } from "@/contexts/toast-context";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import { ICON_SIZE } from "@/styles/theme";
-import { useHasPinnedUsage } from "@/usage/sidebar-item";
 import { type AccountExpiry, useAccountExpiry } from "./account-expiry";
 import { SidebarHelpMenuItems } from "./sidebar-help-menu";
-import { SidebarMenuStatus } from "./sidebar-menu-status";
 
 const ThemedChevronsUpDown = withUnistyles(ChevronsUpDown);
 const ThemedCircleUserRound = withUnistyles(CircleUserRound);
@@ -40,40 +38,18 @@ export function useIsAccountSignedIn(): boolean {
  * the name keeps the full width. It opens the menu that holds what the three footer buttons it
  * replaces used to do, and signs the account out.
  *
- * With `showStatus` (the desktop sidebar) the usage meters and host monitor that used to stack
- * above the footer open at the top of the menu instead.
+ * Host status and usage are not in the menu: desktop shows them in the status bar, and the
+ * compact sidebar stacks them above its footer.
  */
 export function SidebarAccountMenu({
-  showStatus = false,
-  ...props
-}: AccountMenuProps & { showStatus?: boolean }) {
-  return showStatus ? <AccountMenuWithStatus {...props} /> : <AccountMenu {...props} />;
-}
-
-interface AccountMenuProps {
+  onOpenSettings,
+  onImportSession,
+  onOpenVersions,
+}: {
   onOpenSettings: () => void;
   onImportSession: () => void;
   /** Opens the page listing every host's version; without it the menu lists them inline. */
   onOpenVersions?: () => void;
-}
-
-// Its own component so the usage and host queries run only where the status is shown. It stays
-// mounted with the footer, so reading usage here loads the reports before the menu opens and the
-// popover is measured with its usage line already in it; the menu reads the same query cache.
-function AccountMenuWithStatus(props: AccountMenuProps) {
-  const hasUsage = useHasPinnedUsage();
-  return <AccountMenu {...props} hasUsage={hasUsage} showStatus />;
-}
-
-function AccountMenu({
-  onOpenSettings,
-  onImportSession,
-  onOpenVersions,
-  hasUsage = false,
-  showStatus = false,
-}: AccountMenuProps & {
-  hasUsage?: boolean;
-  showStatus?: boolean;
 }) {
   const { t } = useTranslation();
   const accountName = useAccountState((state) => state.name);
@@ -109,7 +85,6 @@ function AccountMenu({
       width={280}
       testID="sidebar-account-menu"
     >
-      {showStatus ? <SidebarMenuStatus hasUsage={hasUsage} /> : null}
       <DropdownMenuItem
         testID="sidebar-account-settings"
         leading={settingsLeadingIcon}

@@ -1,0 +1,423 @@
+/** @vitest-environment jsdom */
+import React, { type ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { router } from "expo-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HostSnapshot } from "@ait/protocol/host-monitor";
+import { i18n } from "@/i18n/i18next";
+import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItems } from "./items";
+import { StatusBar } from "./status-bar";
+
+interface FakeWorkspace {
+  projectKind: "git" | "directory";
+  workspaceDirectory: string;
+  gitRuntime?: { currentBranch?: string; aheadOfOrigin?: number; behindOfOrigin?: number };
+  diffStat: { additions: number; deletions: number } | null;
+  githubRuntime?: { pullRequest: unknown };
+  forge?: string;
+}
+
+const h = vi.hoisted(() => ({
+  items: {} as StatusBarItems,
+  updateSettings: vi.fn(async (_update: unknown) => {}),
+  monitor: null as Record<string, unknown> | null,
+  connection: "online" as string,
+  retryConnection: vi.fn(),
+  selection: null as { serverId: string; workspaceId: string } | null,
+  workspace: null as FakeWorkspace | null,
+  sessions: {} as Record<string, unknown>,
+  roots: [] as { bucket: string; agent: { title: string } }[],
+  usage: [] as unknown[],
+  openUsage: vi.fn(),
+  openChanges: vi.fn(),
+  openPullRequest: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-settings", () => ({
+  useAppSettings: () => ({
+    settings: { statusBarItems: h.items },
+    updateSettings: h.updateSettings,
+  }),
+  useSettings: (select: (settings: Record<string, unknown>) => unknown) =>
+    select({ openInSidePane: { diffs: false }, pullRequestOpenLocation: "explorer" }),
+}));
+vi.mock("@/host-monitor/use-host-monitor", () => ({ useHostMonitor: () => h.monitor }));
+vi.mock("@/host-monitor/view", () => ({
+  HostMonitorDetailsMenu: ({ side, align }: { side: string; align: string }) => (
+    <div data-testid="host-monitor-details" data-side={side} data-align={align} />
+  ),
+}));
+vi.mock("@/runtime/host-runtime", () => ({
+  getHostRuntimeStore: () => ({ retryConnection: h.retryConnection }),
+  useHostRuntimeConnectionStatus: () => h.connection,
+}));
+vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  useActiveWorkspaceSelection: () => h.selection,
+}));
+vi.mock("@/stores/session-store-hooks", () => ({
+  useWorkspaceFields: (_s: string, _w: string, project: (workspace: FakeWorkspace) => unknown) =>
+    h.workspace ? project(h.workspace) : null,
+}));
+vi.mock("@/stores/session-store", () => ({
+  useSessionStore: (select: (state: { sessions: Record<string, unknown> }) => unknown) =>
+    select({ sessions: h.sessions }),
+}));
+vi.mock("@/task-board/use-task-board", () => ({
+  useTaskBoardModel: () => ({ roots: h.roots }),
+}));
+vi.mock("@/usage/sidebar-item", () => ({
+  useUsageSummary: () => h.usage,
+  useOpenUsageSettings: () => h.openUsage,
+  UsageSidebarItem: () => null,
+}));
+vi.mock("@/workspace-tabs/open-supporting-view", () => ({
+  openComposerChanges: h.openChanges,
+  openWorkspacePullRequest: h.openPullRequest,
+}));
+// Cards render inline so their words can be read without hovering.
+vi.mock("@/components/ui/hover-card", () => ({
+  HoverCard: ({ children }: { children: ReactNode }) => <>{children}</>,
+  HoverCardTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
+  HoverCardContent: ({ children, testID }: { children: ReactNode; testID: string }) => (
+    <div data-testid={testID}>{children}</div>
+  ),
+}));
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DropdownMenuTrigger: ({
+    children,
+    testID,
+    accessibilityLabel,
+  }: {
+    children: ReactNode;
+    testID: string;
+    accessibilityLabel: string;
+  }) => (
+    <button type="button" data-testid={testID} aria-label={accessibilityLabel}>
+      {children}
+    </button>
+  ),
+}));
+vi.mock("@/components/ui/context-menu", () => ({
+  ContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
+  ContextMenuTrigger: ({ children, testID }: { children: ReactNode; testID: string }) => (
+    <div data-testid={testID}>{children}</div>
+  ),
+  ContextMenuContent: ({ children, testID }: { children: ReactNode; testID: string }) => (
+    <div data-testid={testID}>{children}</div>
+  ),
+  ContextMenuItem: ({
+    children,
+    testID,
+    selected,
+    disabled,
+    onSelect,
+  }: {
+    children: ReactNode;
+    testID: string;
+    selected: boolean;
+    disabled: boolean;
+    onSelect: () => void;
+  }) => (
+    <button
+      type="button"
+      role="menuitemcheckbox"
+      data-testid={testID}
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onSelect}
+    >
+      {children}
+    </button>
+  ),
+  ContextMenuSeparator: () => <hr />,
+}));
+vi.mock("@/components/ui/menu", () => ({
+  MenuLabel: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+}));
+
+function snapshot(patch: Partial<HostSnapshot["current"]> = {}): HostSnapshot {
+  return {
+    platform: "linux",
+    cpuCount: 32,
+    uptimeSeconds: 25 * 3600,
+    current: {
+      at: 1,
+      cpuPercent: 4,
+      memoryUsedBytes: 46 * 1024 ** 3,
+      memoryTotalBytes: 60.5 * 1024 ** 3,
+      rxBytesPerSecond: 2048,
+      txBytesPerSecond: 1024,
+      ...patch,
+    },
+    history: [],
+    disks: [{ mount: "/", totalBytes: 100, availableBytes: 56 }],
+  };
+}
+
+function monitor(patch: Record<string, unknown> = {}) {
+  return {
+    host: { serverId: "local", label: "localhost" },
+    hosts: [{ serverId: "local", label: "localhost" }],
+    picked: null,
+    onSelect: vi.fn(),
+    open: false,
+    onOpenChange: vi.fn(),
+    connected: true,
+    supported: true,
+    restricted: false,
+    failed: false,
+    snapshot: snapshot(),
+    onRetry: vi.fn(),
+    ...patch,
+  };
+}
+
+function task(bucket: string, title: string) {
+  return { bucket, agent: { title } };
+}
+
+const text = (testID: string) => screen.getByTestId(testID).textContent;
+
+beforeEach(async () => {
+  await i18n.changeLanguage("en");
+  vi.stubGlobal("React", React);
+  h.items = { ...DEFAULT_STATUS_BAR_ITEMS };
+  h.monitor = monitor();
+  h.connection = "online";
+  h.selection = { serverId: "local", workspaceId: "ws-1" };
+  h.workspace = {
+    projectKind: "git",
+    workspaceDirectory: "/repo",
+    gitRuntime: { currentBranch: "checkout-rounding", aheadOfOrigin: 2, behindOfOrigin: 0 },
+    diffStat: { additions: 12, deletions: 0 },
+    githubRuntime: {
+      pullRequest: {
+        url: "https://github.com/acme/shop/pull/128",
+        title: "Rounding",
+        state: "open",
+        baseRefName: "main",
+        headRefName: "checkout-rounding",
+        isMerged: false,
+        checks: [
+          { name: "lint", status: "success", url: null },
+          { name: "unit", status: "success", url: null },
+        ],
+      },
+    },
+    forge: "github",
+  };
+  h.sessions = {
+    local: {
+      focusedAgentId: "agent-1",
+      agents: new Map([
+        [
+          "agent-1",
+          {
+            lastUsage: {
+              contextWindowMaxTokens: 200_000,
+              contextWindowUsedTokens: 84_000,
+              totalCostUsd: 0.38,
+            },
+          },
+        ],
+      ]),
+    },
+  };
+  h.roots = [];
+  h.usage = [];
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("StatusBar", () => {
+  it("shows the host, the workspace and the session when idle", () => {
+    render(<StatusBar />);
+
+    expect(text("status-bar-host")).toBe("localhost");
+    expect(text("status-bar-cpu")).toBe("4%");
+    expect(text("status-bar-memory")).toBe("76%");
+    expect(text("status-bar-disk")).toBe("44%");
+    expect(text("status-bar-branch")).toBe("checkout-rounding");
+    expect(text("status-bar-sync")).toBe("2");
+    expect(text("status-bar-diff")).toBe("+12−0");
+    expect(text("status-bar-pr")).toBe("#128");
+    expect(screen.getByTestId("status-bar-pr-checks-passed")).toBeTruthy();
+    expect(text("status-bar-context")).toBe("42%");
+    expect(text("status-bar-tasks-idle")).toBe("0");
+    expect(screen.queryByTestId("status-bar-tasks-running")).toBeNull();
+    // Off by default.
+    expect(screen.queryByTestId("status-bar-network")).toBeNull();
+    expect(screen.queryByTestId("status-bar-session-cost")).toBeNull();
+    expect(screen.queryByTestId("status-bar-app-version")).toBeNull();
+
+    expect(text("status-bar-card-host")).toBe(
+      "localhost · Connectedlinux · 32 logical CPUs · up 25 hClick to view host status",
+    );
+    expect(text("status-bar-card-pr")).toContain("Pull request #128 · Open");
+    expect(text("status-bar-card-pr")).toContain("All 2 checks passed");
+    expect(text("status-bar-card-pr")).toContain("checkout-rounding → main");
+    expect(text("status-bar-card-context")).toContain("84k / 200k tokens · Session cost $0.38");
+    expect(text("status-bar-card-tasks-idle")).toContain("No tasks running");
+  });
+
+  it("counts running, waiting and failed tasks, and names them in the cards", () => {
+    h.roots = [
+      task("running", "Checkout flow review"),
+      task("running", "Refund rounding"),
+      task("needs_input", "Invoice numbers"),
+      task("failed", "Import price list"),
+      task("done", "Old work"),
+    ];
+    render(<StatusBar />);
+
+    expect(text("status-bar-tasks-running")).toBe("2");
+    expect(text("status-bar-tasks-attention")).toBe("1");
+    expect(text("status-bar-tasks-failed")).toBe("1");
+    expect(screen.queryByTestId("status-bar-tasks-idle")).toBeNull();
+    expect(text("status-bar-card-tasks-running")).toBe(
+      "2 tasks runningCheckout flow reviewRefund roundingClick to open Tasks",
+    );
+    expect(text("status-bar-card-tasks-attention")).toContain("1 task needs you");
+    expect(text("status-bar-card-tasks-failed")).toContain("1 task failed");
+
+    fireEvent.click(screen.getByTestId("status-bar-tasks-failed"));
+    expect(router.push).toHaveBeenCalledWith("/tasks");
+  });
+
+  it("marks the problems that need attention", () => {
+    h.monitor = monitor({ snapshot: snapshot({ cpuPercent: 94 }) });
+    h.workspace!.githubRuntime = {
+      pullRequest: {
+        url: "https://github.com/acme/shop/pull/128",
+        title: "Rounding",
+        state: "open",
+        baseRefName: "main",
+        headRefName: "checkout-rounding",
+        isMerged: false,
+        checks: [
+          { name: "lint", status: "failure", url: null },
+          { name: "web-client-e2e", status: "failure", url: null },
+          { name: "unit", status: "success", url: null },
+        ],
+      },
+    };
+    render(<StatusBar />);
+
+    expect(text("status-bar-cpu")).toBe("94%");
+    expect(text("status-bar-card-cpu")).toContain("At or above 90%");
+    expect(text("status-bar-pr-checks-failed")).toBe("2");
+    expect(text("status-bar-card-pr")).toContain("2 checks failed: lint, web-client-e2e");
+    expect(text("status-bar-card-pr")).toContain("1 passed");
+  });
+
+  it("dashes the numbers and offers a reconnect while the host is offline", () => {
+    h.monitor = monitor({ connected: false });
+    h.connection = "offline";
+    render(<StatusBar />);
+
+    expect(text("status-bar-cpu")).toBe("—");
+    expect(text("status-bar-memory")).toBe("—");
+    expect(text("status-bar-disk")).toBe("—");
+    expect(text("status-bar-card-host")).toContain("localhost is offline");
+    expect(text("status-bar-card-cpu")).toContain("Host offline");
+
+    fireEvent.click(screen.getByTestId("status-bar-host-reconnect"));
+    expect(h.retryConnection).toHaveBeenCalledWith("local");
+  });
+
+  it("does not call a host that is still connecting offline", () => {
+    h.monitor = monitor({ connected: false });
+    h.connection = "connecting";
+    render(<StatusBar />);
+
+    expect(screen.queryByTestId("status-bar-host-reconnect")).toBeNull();
+    expect(text("status-bar-card-host")).toContain("localhost · Connecting");
+  });
+
+  it("has no workspace or session items without an active workspace", () => {
+    h.selection = null;
+    render(<StatusBar />);
+
+    expect(text("status-bar-host")).toBe("localhost");
+    for (const id of ["branch", "sync", "diff", "pr", "context"]) {
+      expect(screen.queryByTestId(`status-bar-${id}`)).toBeNull();
+    }
+    expect(screen.getByTestId("status-bar-tasks-idle")).toBeTruthy();
+  });
+
+  it("has no workspace items for a directory that is not a Git checkout", () => {
+    h.workspace!.projectKind = "directory";
+    render(<StatusBar />);
+
+    expect(screen.queryByTestId("status-bar-branch")).toBeNull();
+    expect(screen.queryByTestId("status-bar-pr")).toBeNull();
+  });
+
+  it("opens Changes, the pull request and the host details from their items", () => {
+    render(<StatusBar />);
+
+    fireEvent.click(screen.getByTestId("status-bar-diff"));
+    expect(h.openChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ checkout: { serverId: "local", cwd: "/repo", isGit: true } }),
+    );
+    fireEvent.click(screen.getByTestId("status-bar-pr"));
+    expect(h.openPullRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: "explorer" }),
+    );
+    fireEvent.click(screen.getByTestId("status-bar-cpu"));
+    expect(h.monitor!.onOpenChange).toHaveBeenCalledWith(true);
+    const details = screen.getByTestId("host-monitor-details");
+    expect([details.dataset.side, details.dataset.align]).toEqual(["top", "start"]);
+  });
+
+  it("shows each pinned usage source, coloured only where it runs low", () => {
+    h.usage = [
+      {
+        key: "codex:default",
+        label: "Codex",
+        icon: null,
+        windows: [
+          {
+            key: "codex:default/5h",
+            label: "Codex 5-hour 86% used",
+            shortLabel: "5h",
+            summary: "5-hour 86% used",
+            resetsAt: null,
+            percent: 86,
+            percentText: "86%",
+            tone: "warning",
+          },
+        ],
+      },
+    ];
+    render(<StatusBar />);
+
+    expect(text("status-bar-usage")).toBe("86%");
+    expect(text("status-bar-card-usage")).toBe(
+      "Codex plan usage5-hour 86% usedClick to open usage settings",
+    );
+    fireEvent.click(screen.getByTestId("status-bar-usage"));
+    expect(h.openUsage).toHaveBeenCalledOnce();
+  });
+
+  it("lists every item in its right-click menu and keeps the host on", () => {
+    h.items = { ...DEFAULT_STATUS_BAR_ITEMS, network: true };
+    render(<StatusBar />);
+    const menu = within(screen.getByTestId("status-bar-menu"));
+
+    expect(menu.getByText("Current workspace")).toBeTruthy();
+    expect(menu.getByTestId("status-bar-menu-host").hasAttribute("disabled")).toBe(true);
+    expect(menu.getByTestId("status-bar-menu-network").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("status-bar-network")).toBeTruthy();
+
+    fireEvent.click(menu.getByTestId("status-bar-menu-disk"));
+    expect(h.updateSettings).toHaveBeenCalledWith({
+      statusBarItems: expect.objectContaining({ disk: false, network: true }),
+    });
+  });
+});

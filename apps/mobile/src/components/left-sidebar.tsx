@@ -385,7 +385,6 @@ function SidebarFooter({
   handleImportSession,
   handleSettings,
   handleOpenVersions,
-  showStatus,
   labels,
   handleAddHost,
   handleOpenHostSettings,
@@ -395,8 +394,6 @@ function SidebarFooter({
   handleImportSession: () => void;
   handleSettings: () => void;
   handleOpenVersions: () => void;
-  /** Desktop: signed in, the usage meters and host monitor sit at the top of the account menu. */
-  showStatus: boolean;
   labels: {
     addProject: string;
     hosts: string;
@@ -437,7 +434,6 @@ function SidebarFooter({
           onOpenSettings={handleSettings}
           onImportSession={handleImportSession}
           onOpenVersions={handleOpenVersions}
-          showStatus={showStatus}
         />
         {hostAndProjectButtons}
       </View>
@@ -570,7 +566,6 @@ function MobileSidebar({
           handleImportSession={handleImportSession}
           handleSettings={handleSettings}
           handleOpenVersions={handleOpenVersions}
-          showStatus={false}
           labels={labels}
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}
@@ -606,7 +601,6 @@ function DesktopSidebar({
   insetsTop,
   active,
 }: DesktopSidebarProps) {
-  const signedIn = useIsAccountSignedIn();
   const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
@@ -743,19 +737,12 @@ function DesktopSidebar({
 
         <SidebarCalloutSlot />
 
-        {signedIn ? null : (
-          <>
-            <UsageSidebarItem />
-            <HostMonitorSidebar active={active} />
-          </>
-        )}
         <SidebarFooter
           theme={theme}
           handleOpenProject={handleOpenProject}
           handleImportSession={handleImportSession}
           handleSettings={handleSettings}
           handleOpenVersions={handleOpenVersions}
-          showStatus
           labels={labels}
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}

@@ -17,6 +17,7 @@ import { CommandCenterWorkspaceActions } from "@/command-center/workspace-regist
 import { AddProjectFlowHost } from "@/components/add-project-flow-host";
 import { AppDiagnosticHost } from "@/components/app-diagnostic-host";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
+import { StatusBar } from "@/status-bar/status-bar";
 import { CompactExplorerSidebarHost } from "@/components/compact-explorer-sidebar-host";
 import {
   canDesktopAppSidebarShare,
@@ -572,6 +573,16 @@ function AppContainer({ children, chromeEnabled }: AppContainerProps) {
   if (isWeb) {
     themedSidebarChrome = <AppearanceStyleBoundary>{sidebarChrome}</AppearanceStyleBoundary>;
   }
+  const statusBar =
+    !isCompactLayout && chromeEnabled ? (
+      isWeb ? (
+        <AppearanceStyleBoundary>
+          <StatusBar />
+        </AppearanceStyleBoundary>
+      ) : (
+        <StatusBar />
+      )
+    ) : null;
   const workspaceChrome = (
     <View style={rowStyle}>
       <WorkspaceLayoutModePublisher />
@@ -602,6 +613,7 @@ function AppContainer({ children, chromeEnabled }: AppContainerProps) {
   const surface = (
     <View style={layoutStyles.surfaceFill}>
       {workspaceChrome}
+      {statusBar}
       <AppearanceStyleBoundary>
         {!isCompactLayout && appChromeLayout.sidebarToggleOwner === "window" ? (
           <WindowChromeRegion corners="top-left">
