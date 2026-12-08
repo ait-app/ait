@@ -6,6 +6,12 @@
   and in the browser, so it no longer looks like the usual placeholder and shows which key puts
   it in the box. The keycap shows while the empty box has focus and goes away as soon as you type.
 
+- Each agent turn that changes files ends with a card listing them. Its header shows how many files
+  the turn changed and the lines it added and removed, and it updates while the turn is still
+  running. Expand it to see each file with its own counts; pressing a file opens the workspace's
+  diff beside the conversation, scrolled to that file. The list comes from the turn's own edit and
+  write tool calls, so changes made outside the turn do not appear in it.
+
 - Rewind now works with four more providers: Pi, Oh My Pi, OpenCode (2.2.0 or newer) and DeepSeek
   Harness. The rewind menu on one of your messages takes the conversation back to before that
   message, as it already did for Claude Code and Codex. The agent continues in a new native session

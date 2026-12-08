@@ -1,0 +1,116 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TurnChangesCard, TurnChangesProvider, TurnChangesSlot } from "./card";
+import type { TurnChanges } from "./model";
+
+vi.mock("react-i18next", () => {
+  const translation = {
+    t: (key: string, values?: { count: number }) => (values ? `${key}(${values.count})` : key),
+  };
+  return { useTranslation: () => translation };
+});
+vi.mock("@/components/diff-stat", () => ({
+  DiffStat: (props: { additions: number; deletions: number }) => (
+    <span data-testid="diff-stat">{`+${props.additions} -${props.deletions}`}</span>
+  ),
+}));
+
+const changes: TurnChanges = {
+  key: "u1",
+  files: [
+    { filePath: "/repo/src/a.ts", kind: "edited", additions: 3, deletions: 2 },
+    { filePath: "/elsewhere/b.ts", kind: "added", additions: 4, deletions: 0 },
+  ],
+  additions: 7,
+  deletions: 2,
+};
+
+function ControlledCard({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <TurnChangesCard
+      changes={changes}
+      cwd="/repo"
+      expanded={expanded}
+      onExpandedChange={(_key, next) => setExpanded(next)}
+      onOpenFile={onOpenFile}
+    />
+  );
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("TurnChangesCard", () => {
+  it("summarises the turn collapsed and lists its files once expanded", () => {
+    render(<ControlledCard onOpenFile={vi.fn()} />);
+
+    expect(screen.getByText("turnChanges.title(2)")).toBeTruthy();
+    expect(screen.getByTestId("diff-stat").textContent).toBe("+7 -2");
+    expect(screen.queryByTestId("turn-changes-file")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("turn-changes-header"));
+
+    const rows = screen.getAllByTestId("turn-changes-file");
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      "turnChanges.edited: src/a.ts",
+      "turnChanges.added: /elsewhere/b.ts",
+    ]);
+    expect(screen.getAllByTestId("diff-stat").map((stat) => stat.textContent)).toEqual([
+      "+7 -2",
+      "+3 -2",
+      "+4 -0",
+    ]);
+  });
+
+  it("opens a file by its reported path", () => {
+    const onOpenFile = vi.fn();
+    render(<ControlledCard onOpenFile={onOpenFile} />);
+
+    fireEvent.click(screen.getByTestId("turn-changes-header"));
+    fireEvent.click(screen.getAllByTestId("turn-changes-file")[0]!);
+
+    expect(onOpenFile).toHaveBeenCalledWith("/repo/src/a.ts");
+  });
+});
+
+describe("TurnChangesSlot", () => {
+  it("renders nothing for a turn without file changes", () => {
+    const actions = {
+      cwd: "/repo",
+      expandedKeys: new Set<string>(),
+      onExpandedChange: vi.fn(),
+      onOpenFile: vi.fn(),
+    };
+    render(
+      <TurnChangesProvider value={actions}>
+        <TurnChangesSlot changes={null} />
+      </TurnChangesProvider>,
+    );
+
+    expect(screen.queryByTestId("turn-changes-card")).toBeNull();
+  });
+
+  it("reads the turn's expansion from the stream", () => {
+    const onExpandedChange = vi.fn();
+    render(
+      <TurnChangesProvider
+        value={{
+          cwd: "/repo",
+          expandedKeys: new Set(["u1"]),
+          onExpandedChange,
+          onOpenFile: vi.fn(),
+        }}
+      >
+        <TurnChangesSlot changes={changes} />
+      </TurnChangesProvider>,
+    );
+
+    expect(screen.getAllByTestId("turn-changes-file")).toHaveLength(2);
+    fireEvent.click(screen.getByTestId("turn-changes-header"));
+    expect(onExpandedChange).toHaveBeenCalledWith("u1", false);
+  });
+});

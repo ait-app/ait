@@ -56,6 +56,7 @@ const h = vi.hoisted(() => ({
     loadOlder: vi.fn(),
   },
   navigateToWorkspace: vi.fn(),
+  openWorkspaceTargetAtLocation: vi.fn(),
   openExplorerSidebarView: vi.fn(),
   fetchAgentTimeline: vi.fn(),
   chatOutlineInputs: [] as Record<string, unknown>[],
@@ -171,6 +172,9 @@ vi.mock("@/utils/render-profiler", () => ({
 }));
 vi.mock("@/workspace-tabs/explorer-sidebar", () => ({
   openExplorerSidebarView: h.openExplorerSidebarView,
+}));
+vi.mock("@/workspace-tabs/open-beside", () => ({
+  openWorkspaceTargetAtLocation: h.openWorkspaceTargetAtLocation,
 }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "div" },
@@ -296,6 +300,25 @@ function shellCall(id: string, second: number, status = "completed"): ToolCallIt
         status,
         error: null,
         detail: { type: "shell", command: `run ${id}` },
+      },
+    },
+  } as ToolCallItem;
+}
+
+function writeCall(id: string, second: number, filePath: string, content: string): ToolCallItem {
+  return {
+    kind: "tool_call",
+    id,
+    timestamp: at(second),
+    payload: {
+      source: "agent",
+      data: {
+        provider: "claude",
+        callId: id,
+        name: "write",
+        status: "completed",
+        error: null,
+        detail: { type: "write", filePath, content },
       },
     },
   } as ToolCallItem;
@@ -889,6 +912,99 @@ describe("AgentStreamView turn footers", () => {
     );
     expect(container?.querySelector('[data-testid="turn-working-indicator"]')).not.toBeNull();
     expect(propsOf("AssistantForkMenu")).toEqual([]);
+  });
+});
+
+describe("AgentStreamView turn changes", () => {
+  const cards = () =>
+    Array.from(container?.querySelectorAll('[data-testid="turn-changes-card"]') ?? []);
+  const press = (element: Element | null | undefined) => {
+    if (!(element instanceof HTMLElement)) throw new Error("Nothing to press");
+    act(() => element.click());
+  };
+  const pressHeader = (scope: string) =>
+    press(container?.querySelector(`${scope} [data-testid="turn-changes-header"]`));
+  const pressFile = (index: number) =>
+    press(container?.querySelectorAll('[data-testid="turn-changes-file"]')[index]);
+  const twoTurns = [
+    userMessage("u1", 1),
+    writeCall("w1", 2, "/repo/src/a.ts", "one\ntwo\n"),
+    writeCall("w2", 3, "/tmp/outside.txt", "x"),
+    assistantMessage("a1", 4),
+    userMessage("u2", 5),
+    assistantMessage("a2", 6),
+  ];
+
+  it.each(["detailed", "overview"] as const)(
+    "adds the files a completed turn changed to its footer at the %s level",
+    (level) => {
+      h.settings.toolCallDetailLevel = level;
+      render(createProps({ streamItems: twoTurns }));
+
+      expect(cards()).toHaveLength(1);
+      expect(
+        container?.querySelector('[data-row="a1:block:0"] [data-testid="turn-changes-card"]'),
+      ).not.toBeNull();
+      // Two lines from one file and one from the other, collapsed.
+      expect(cards()[0]?.textContent).toContain("+3-0");
+      expect(container?.querySelector('[data-testid="turn-changes-file"]')).toBeNull();
+    },
+  );
+
+  it("updates the running turn's card as its calls arrive", () => {
+    const tail = [userMessage("u1", 1), writeCall("w1", 2, "/repo/a.ts", "a")];
+    render(createProps({ streamItems: tail, turnPresentation: RUNNING_TURN }));
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]?.textContent).toContain("+1-0");
+
+    pressHeader('[data-testid="live-auxiliary"]');
+    render(
+      createProps({
+        streamItems: [...tail, writeCall("w2", 3, "/repo/b.ts", "b")],
+        turnPresentation: RUNNING_TURN,
+      }),
+    );
+
+    expect(cards()[0]?.textContent).toContain("+2-0");
+    expect(container?.querySelectorAll('[data-testid="turn-changes-file"]')).toHaveLength(2);
+  });
+
+  it("opens a changed file focused in the working diff beside the conversation on desktop", () => {
+    render(createProps({ streamItems: twoTurns }));
+    pressHeader('[data-row="a1:block:0"]');
+    pressFile(0);
+
+    expect(h.openWorkspaceTargetAtLocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: expect.objectContaining({ kind: "working_diff", focusPath: "src/a.ts" }),
+        location: "side",
+      }),
+    );
+  });
+
+  it("navigates to the working diff on a compact layout", () => {
+    h.compact = true;
+    render(createProps({ streamItems: twoTurns }));
+    pressHeader('[data-row="a1:block:0"]');
+    pressFile(0);
+
+    expect(h.navigateToWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "workspace-1",
+        target: expect.objectContaining({ kind: "working_diff", focusPath: "src/a.ts" }),
+      }),
+    );
+  });
+
+  it("opens a file outside the agent's directory as a file", () => {
+    render(createProps({ streamItems: twoTurns }));
+    pressHeader('[data-row="a1:block:0"]');
+    pressFile(1);
+
+    expect(h.openWorkspaceTargetAtLocation).not.toHaveBeenCalled();
+    expect(h.navigateToWorkspace.mock.calls[0]![0]).toMatchObject({
+      target: { kind: "file" },
+    });
   });
 });
 
