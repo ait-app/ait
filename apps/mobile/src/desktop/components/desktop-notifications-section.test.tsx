@@ -55,7 +55,7 @@ function installDesktop(): void {
   isSupported = vi.fn(async () => true);
   const settings = {
     releaseChannel: "stable",
-    notifications: { playSound: true },
+    notifications: { enabled: true, playSound: true },
     daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: false, listen: "127.0.0.1:0" },
   };
   window.paseoDesktop = {
@@ -228,6 +228,44 @@ describe("DesktopNotificationsSection", () => {
       ]),
     );
     await waitFor(() => expect(playSound.getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("saves turning notifications off and blocks the test notification", async () => {
+    renderSection();
+    const enabled = await screen.findByTestId("desktop-notifications-enabled-switch");
+    await waitFor(() =>
+      expect(invocations.map(([command]) => command)).toContain("get_desktop_settings"),
+    );
+    await waitFor(() => expect(enabled.getAttribute("aria-checked")).toBe("true"));
+    await screen.findByText("settings.notifications.testHint");
+
+    fireEvent.click(enabled);
+
+    await waitFor(() =>
+      expect(invocations.at(-1)).toEqual([
+        "patch_desktop_settings",
+        { notifications: { enabled: false } },
+      ]),
+    );
+    await waitFor(() => expect(enabled.getAttribute("aria-checked")).toBe("false"));
+    await screen.findByText("settings.notifications.testDisabledHint");
+    expect(isDisabled(button("settings.notifications.send"))).toBe(true);
+  });
+
+  it("restores the notification switch when saving fails", async () => {
+    renderSection();
+    const enabled = await screen.findByTestId("desktop-notifications-enabled-switch");
+    await waitFor(() =>
+      expect(invocations.map(([command]) => command)).toContain("get_desktop_settings"),
+    );
+    saveFailure = new Error("disk full");
+
+    fireEvent.click(enabled);
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(i18n.t("desktop.settings.saveFailed")),
+    );
+    await waitFor(() => expect(enabled.getAttribute("aria-checked")).toBe("true"));
   });
 
   it("restores the sound preference when saving fails", async () => {

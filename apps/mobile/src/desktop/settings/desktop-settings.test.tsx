@@ -32,7 +32,7 @@ function installDesktop(): void {
   invocations = [];
   stored = {
     releaseChannel: "beta",
-    notifications: { playSound: false },
+    notifications: { enabled: true, playSound: false },
     daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: true, listen: "0.0.0.0:7316" },
   };
   respondToPatch = async () => stored;
@@ -78,7 +78,7 @@ describe("loadDesktopSettings", () => {
   it("returns the settings persisted by the main process", async () => {
     await expect(loadDesktopSettings()).resolves.toEqual({
       releaseChannel: "beta",
-      notifications: { playSound: false },
+      notifications: { enabled: true, playSound: false },
       daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: true, listen: "0.0.0.0:7316" },
     });
   });
@@ -90,7 +90,7 @@ describe("loadDesktopSettings", () => {
       "fields of the wrong type",
       {
         releaseChannel: "nightly",
-        notifications: { playSound: "yes" },
+        notifications: { enabled: "no", playSound: "yes" },
         daemon: { manageBuiltInDaemon: 1, keepRunningAfterQuit: null, listen: "not an address" },
       },
     ],
@@ -138,7 +138,7 @@ describe("useDesktopSettings", () => {
     await waitFor(() => expect(result.current.isSaving).toBe(true));
     expect(result.current.settings).toEqual({
       releaseChannel: "stable",
-      notifications: { playSound: true },
+      notifications: { enabled: true, playSound: true },
       daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false, listen: "0.0.0.0:7316" },
     });
     expect(invocations.at(-1)).toEqual([

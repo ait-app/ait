@@ -129,7 +129,7 @@ describe("desktop-settings", () => {
 
     expect(settings).toEqual({
       releaseChannel: "stable",
-      notifications: { playSound: true },
+      notifications: { enabled: true, playSound: true },
       daemon: {
         manageBuiltInDaemon: true,
         keepRunningAfterQuit: false,
@@ -152,7 +152,7 @@ describe("desktop-settings", () => {
 
     expect(next).toEqual({
       releaseChannel: "beta",
-      notifications: { playSound: true },
+      notifications: { enabled: true, playSound: true },
       daemon: {
         manageBuiltInDaemon: true,
         keepRunningAfterQuit: false,
@@ -186,6 +186,67 @@ describe("desktop-settings", () => {
     const settings = await createDesktopSettingsStore({ userDataPath }).get();
 
     expect(settings.notifications.playSound).toBe(true);
+  });
+
+  it("keeps notifications on for existing settings documents", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    await writeFile(
+      settingsFilePath(userDataPath),
+      JSON.stringify({
+        version: 1,
+        settings: {
+          releaseChannel: "stable",
+          notifications: { playSound: false },
+          daemon: {
+            manageBuiltInDaemon: true,
+            keepRunningAfterQuit: false,
+          },
+        },
+        migrations: {
+          legacyRendererSettingsImported: true,
+          daemonStopOnQuitDefaultApplied: true,
+        },
+      }),
+    );
+
+    const settings = await createDesktopSettingsStore({ userDataPath }).get();
+
+    expect(settings.notifications).toEqual({ enabled: true, playSound: false });
+  });
+
+  it("keeps notifications turned off across restarts", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+
+    const patched = await createDesktopSettingsStore({ userDataPath }).patch({
+      notifications: { enabled: false },
+    });
+    const settings = await createDesktopSettingsStore({ userDataPath }).get();
+
+    expect(patched.notifications).toEqual({ enabled: false, playSound: true });
+    expect(settings.notifications).toEqual({ enabled: false, playSound: true });
+  });
+
+  it("keeps the sound choice when only the notification switch changes", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    const store = createDesktopSettingsStore({ userDataPath });
+    await store.patch({ notifications: { playSound: false } });
+
+    const settings = await store.patch({ notifications: { enabled: false } });
+
+    expect(settings.notifications).toEqual({ enabled: false, playSound: false });
+  });
+
+  it("ignores a notification switch patch that is not a boolean", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    const store = createDesktopSettingsStore({ userDataPath });
+
+    const settings = await store.patch({ notifications: { enabled: "no" } });
+
+    expect(settings.notifications).toEqual({ enabled: true, playSound: true });
   });
 
   it("keeps an explicit notification sound choice across restarts", async () => {
@@ -311,7 +372,7 @@ describe("desktop-settings", () => {
     expect(persisted.settings.releaseChannel).toBe("beta");
     expect(next).toEqual({
       releaseChannel: "beta",
-      notifications: { playSound: false },
+      notifications: { enabled: true, playSound: false },
       daemon: {
         manageBuiltInDaemon: true,
         keepRunningAfterQuit: false,

@@ -11,6 +11,7 @@ import { isRecord } from "../is-record.js";
 export interface DesktopSettings {
   releaseChannel: AppReleaseChannel;
   notifications: {
+    enabled: boolean;
     playSound: boolean;
   };
   daemon: {
@@ -34,6 +35,7 @@ export interface DesktopSettingsStore {
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   releaseChannel: "stable",
   notifications: {
+    enabled: true,
     playSound: true,
   },
   daemon: {
@@ -49,6 +51,7 @@ const ReleaseChannelSchema = z.enum(["stable", "beta"]);
 
 const NotificationsSchema = z
   .looseObject({
+    enabled: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.notifications.enabled),
     playSound: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.notifications.playSound),
   })
   .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.notifications }));
@@ -125,7 +128,10 @@ function toDesktopSettings(
 ): DesktopSettings {
   return {
     releaseChannel: stored.releaseChannel,
-    notifications: { playSound: stored.notifications.playSound },
+    notifications: {
+      enabled: stored.notifications.enabled,
+      playSound: stored.notifications.playSound,
+    },
     daemon: {
       listen: stored.daemon.listen,
       manageBuiltInDaemon: platform !== "win32" && stored.daemon.manageBuiltInDaemon,
@@ -146,9 +152,17 @@ function coerceDesktopSettingsPatch(input: unknown): DesktopSettingsPatch {
   }
 
   if (isRecord(input.notifications)) {
+    const notificationsPatch: Partial<DesktopSettings["notifications"]> = {};
+    const enabled = coerceBoolean(input.notifications.enabled);
+    if (enabled !== null) {
+      notificationsPatch.enabled = enabled;
+    }
     const playSound = coerceBoolean(input.notifications.playSound);
     if (playSound !== null) {
-      patch.notifications = { playSound };
+      notificationsPatch.playSound = playSound;
+    }
+    if (Object.keys(notificationsPatch).length > 0) {
+      patch.notifications = notificationsPatch;
     }
   }
 

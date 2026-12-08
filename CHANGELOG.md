@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Notifications can be turned off. Settings → Notifications on the desktop app has a new
+  "Show notifications" switch; turn it off and Ait stops showing desktop notification banners
+  for agent results, permission requests and terminal attention until you turn it back on.
+  Agents still show as unread, and mobile and push notifications are unaffected. The switch is
+  on by default.
+
 - A workspace keeps the base branch you pick. The branch chosen when creating a workspace is now
   the one its changes, commit list, "ahead/behind" counts, local merge, new pull request and
   Reset workspace use, instead of the repository's default branch. Change it at any time from
