@@ -1163,6 +1163,47 @@ function findOrdinaryPane(
   return null;
 }
 
+/**
+ * Moves tabs out of the Explorer sidebar when their panel no longer supports that host, such as
+ * a workspace manager tab saved there by an older build. They land in the first visible ordinary
+ * pane; focus stays where it was.
+ *
+ * @deprecated Compatibility shim for layouts saved before the workspace manager became main-only.
+ * TODO(0.4.0): remove this function, its call in workspace-layout-store and its test.
+ */
+export function evictUnsupportedExplorerSidebarTabs(
+  layout: WorkspaceLayout,
+  explorerSidebarPaneId: string | null,
+): WorkspaceLayout {
+  const explorerPane = findPaneById(layout.root, explorerSidebarPaneId);
+  if (!explorerPane || explorerSidebarPaneId === null) return layout;
+  const tabsById = new Map(collectAllTabs(layout.root).map((tab) => [tab.tabId, tab]));
+  const evictedTabIds = explorerPane.tabIds.filter((tabId) => {
+    const target = tabsById.get(tabId)?.target;
+    return (
+      target !== undefined &&
+      target.kind !== "plugin" &&
+      !panelSupportsHost(target.kind, "explorer")
+    );
+  });
+  if (evictedTabIds.length === 0) return layout;
+  const destination = collectAllPanes(layout.root).find(
+    (pane) => pane.id !== explorerSidebarPaneId && pane.hidden !== true,
+  );
+  if (!destination) return layout;
+  let next = layout;
+  for (const tabId of evictedTabIds) {
+    next =
+      moveTabToPaneInLayout({
+        layout: next,
+        tabId,
+        toPaneId: destination.id,
+        explorerSidebarPaneId,
+      }) ?? next;
+  }
+  return next === layout ? layout : { ...next, focusedPaneId: layout.focusedPaneId };
+}
+
 /** Restores the workspace canvas and empty tabs without changing Explorer or saved content. */
 export function restoreWorkspaceLayout(
   layout: WorkspaceLayout,
