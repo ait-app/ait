@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.11 - 2026-12-09
 
 - Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way
   the Codex app does. After a turn, Codex predicts the next prompt with the chat's own model at low
