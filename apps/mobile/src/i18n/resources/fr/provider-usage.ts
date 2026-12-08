@@ -49,6 +49,7 @@ export const providerUsage = {
   remaining: "{{amount}} restants",
   resettingNow: "réinitialisation en cours",
   resets: "réinitialisation dans {{time}}",
+  resetsAtClock: "réinitialisation dans {{time}} · à {{clock}}",
   runsOutNow: "épuisement imminent",
   runsOut: "épuisement dans {{time}}",
   justNow: "à l’instant",

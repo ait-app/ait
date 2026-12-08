@@ -49,6 +49,7 @@ export const providerUsage = {
   remaining: "残り {{amount}}",
   resettingNow: "リセット中",
   resets: "{{time}}後にリセット",
+  resetsAtClock: "{{time}}後 · {{clock}}にリセット",
   runsOutNow: "まもなく枯渇",
   runsOut: "{{time}}後に枯渇",
   justNow: "たった今",

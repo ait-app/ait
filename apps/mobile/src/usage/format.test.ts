@@ -23,11 +23,36 @@ it("localizes remaining percentages, reset times and exhaustion times", async ()
   await i18n.changeLanguage("zh-CN");
   expect(formatDisplayPct(75, "remaining")).toBe("剩余 75%");
   expect(formatDisplayPct(25, "used")).toBe("25%");
-  expect(formatResetLabel("2026-10-10T14:00:00Z")).toBe("2 小时后重置");
+  expect(formatResetLabel("2026-10-10T14:00:00Z", undefined, false, "5h")).toBe("2 小时后重置");
   expect(formatRunOutLabel("2026-10-10T12:30:00Z")).toBe("30 分钟后耗尽");
   expect(formatResetLabel("2026-10-10T11:00:00Z")).toBe("正在重置");
   expect(formatResetLabel("invalid")).toBeNull();
   expect(formatRunOutLabel(null)).toBeNull();
+});
+
+it("adds the clock time near a reset, on a scale that follows the window's period", async () => {
+  vi.useFakeTimers();
+  // Local times, so the clock reads the same in every time zone.
+  const now = new Date(2026, 9, 10, 22, 0);
+  vi.setSystemTime(now);
+  await i18n.changeLanguage("zh-CN");
+  const after = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
+  const label = (hours: number, shortLabel?: string) =>
+    formatResetLabel(after(hours), undefined, false, shortLabel);
+
+  expect(label(53, "wk")).toBe("2 天后重置");
+  expect(label(48, "7d")).toBe("2 天后重置");
+  expect(label(47.5, "wk")).toBe("1 天 23 小时后重置");
+  expect(label(29)).toBe("1 天 5 小时后重置");
+  expect(label(24, "wk")).toBe("1 天后重置");
+  expect(label(5, "wk")).toBe("5 小时后 · 03:00 重置");
+  expect(label(2, "wk")).toBe("2 小时后 · 00:00 重置");
+  expect(label(0.5)).toBe("30 分钟后 · 22:30 重置");
+  expect(label(30, "5h")).toBe("1 天后重置");
+  expect(label(5, "5h")).toBe("5 小时后重置");
+  expect(label(1, "5h")).toBe("1 小时后重置");
+  expect(label(0.5, "5h")).toBe("30 分钟后 · 22:30 重置");
+  expect(label(0.25, "90m")).toBe("15 分钟后 · 22:15 重置");
 });
 
 describe("formatAmount", () => {

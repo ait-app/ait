@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Plan usage says more about a reset that is near. A weekly or other multi-day limit counts days
+  and hours in its last two days, such as `resets 1d 5h`, and adds the local clock time in its last
+  day, such as `resets 5h · at 03:00`. A limit measured in hours, such as the 5-hour one, adds the
+  clock time in its last hour.
+
 - Building the `ait-git` or local `ait` Arch package no longer downloads Electron again after the
   build directory is cleaned. Both recipes now keep the archive in `~/.cache/electron` (or
   `$XDG_CACHE_HOME/electron`) and reuse one that is already there. `ait-git` users get this once

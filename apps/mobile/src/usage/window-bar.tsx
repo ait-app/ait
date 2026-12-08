@@ -53,7 +53,7 @@ export function UsageWindowBar({
     (!retained || Date.parse(window.runsOutAt) > Date.now());
   const trailing = isAtRisk
     ? formatRunOutLabel(window.runsOutAt, t)
-    : formatResetLabel(window.resetsAt, t, retained);
+    : formatResetLabel(window.resetsAt, t, retained, window.shortLabel);
 
   const value = shownPct != null ? formatDisplayPct(shownPct, displayAs, t) : "—";
   const accessibilityState = useMemo(() => ({ checked: pinned }), [pinned]);

@@ -70,6 +70,7 @@ describe("UsageWindowBar", () => {
     renderWindow({
       id: "primary",
       label: "Session",
+      shortLabel: "5h",
       usedPct: 31,
       resetsAt: "2026-10-10T14:00:00Z",
     });
