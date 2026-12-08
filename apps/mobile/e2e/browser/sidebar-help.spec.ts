@@ -46,7 +46,6 @@ test("opens troubleshooting dialogs", async ({ page }) => {
 
   await test.step("opens diagnostics and keyboard shortcuts", async () => {
     await openHelpMenu(page);
-    await expect(page.getByTestId("sidebar-help-sign-in")).toBeVisible();
     await expect(page.getByText("Help", { exact: true })).toBeVisible();
     await expect(page.getByText("Report an issue", { exact: true })).toBeVisible();
     await expect(page.getByText("What's new", { exact: true })).toBeVisible();

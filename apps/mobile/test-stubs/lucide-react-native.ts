@@ -168,7 +168,6 @@ export const RotateCcw = StubIcon;
 export const Turtle = StubIcon;
 export const Hammer = StubIcon;
 export const ListTodo = StubIcon;
-export const LogIn = StubIcon;
 export const LogOut = StubIcon;
 export const Shield = StubIcon;
 export const ShieldEllipsis = StubIcon;

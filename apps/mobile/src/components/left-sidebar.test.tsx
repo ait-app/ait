@@ -241,15 +241,7 @@ vi.mock("@/components/sidebar/sidebar-nav-rows", () => ({
   ),
 }));
 vi.mock("@/components/sidebar/sidebar-help-menu", () => ({
-  SidebarHelpMenu: ({ onSignIn }: { onSignIn?: () => void }) => (
-    <div data-testid="help-menu">
-      {onSignIn ? (
-        <button type="button" onClick={onSignIn}>
-          Help sign in
-        </button>
-      ) : null}
-    </div>
-  ),
+  SidebarHelpMenu: () => <div data-testid="help-menu" />,
 }));
 vi.mock("@/components/sidebar-resize-handle", () => ({
   SidebarResizeHandle: ({
@@ -411,14 +403,6 @@ describe("LeftSidebar on a desktop layout", () => {
     expect(shell.hostMonitorActive).toBeNull();
     fireEvent.click(screen.getByText("Account versions"));
     expect(router.push).toHaveBeenCalledWith("/settings/about");
-  });
-
-  it("offers sign in from the signed-out help menu without touching the mobile panel", () => {
-    render(<LeftSidebar active />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Help sign in" }));
-    expect(router.push).toHaveBeenCalledWith("/settings/online-service");
-    expect(shell.showMobileAgent).not.toHaveBeenCalled();
   });
 
   it("keeps the usage line, the host monitor and the icon row above and in the footer when signed out", () => {
@@ -607,14 +591,6 @@ describe("LeftSidebar on a compact layout", () => {
     expect(screen.queryByTestId("account-menu")).toBeNull();
     expect(screen.getByTestId("help-menu")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
-  });
-
-  it("closes the sheet before opening sign in from the signed-out help menu", () => {
-    render(<LeftSidebar active />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Help sign in" }));
-    expect(shell.showMobileAgent).toHaveBeenCalledTimes(1);
-    expect(router.push).toHaveBeenCalledWith("/settings/online-service");
   });
 
   it("keeps the usage line and a status-free account row on the compact footer", () => {

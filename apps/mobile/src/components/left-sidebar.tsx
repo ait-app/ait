@@ -88,7 +88,6 @@ interface SidebarSharedProps {
   handleSettings: () => void;
   /** Opens Settings › About, where every host's version is listed. */
   handleOpenVersions: () => void;
-  handleSignIn: () => void;
   labels: SidebarLabels;
   handleAddHost: () => void;
   handleOpenHostSettings: (serverId: string) => void;
@@ -169,15 +168,6 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
     router.push(buildSettingsSectionRoute("about"));
   }, []);
 
-  const handleSignInMobile = useCallback(() => {
-    showMobileAgent();
-    router.push(buildSettingsSectionRoute("online-service"));
-  }, [showMobileAgent]);
-
-  const handleSignInDesktop = useCallback(() => {
-    router.push(buildSettingsSectionRoute("online-service"));
-  }, []);
-
   const handleAddHostMobile = useCallback(() => {
     showMobileAgent();
     router.push(buildSettingsAddHostRoute(Date.now()));
@@ -247,7 +237,6 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
             handleImportSession={handleImportSessionMobile}
             handleSettings={handleSettingsMobile}
             handleOpenVersions={handleOpenVersionsMobile}
-            handleSignIn={handleSignInMobile}
             handleAddHost={handleAddHostMobile}
             handleOpenHostSettings={handleOpenHostSettingsMobile}
           />
@@ -268,7 +257,6 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
           handleImportSession={openImportSession}
           handleSettings={handleSettingsDesktop}
           handleOpenVersions={handleOpenVersionsDesktop}
-          handleSignIn={handleSignInDesktop}
           handleAddHost={handleAddHostDesktop}
           handleOpenHostSettings={handleOpenHostSettingsDesktop}
         />
@@ -397,7 +385,6 @@ function SidebarFooter({
   handleImportSession,
   handleSettings,
   handleOpenVersions,
-  handleSignIn,
   showStatus,
   labels,
   handleAddHost,
@@ -408,7 +395,6 @@ function SidebarFooter({
   handleImportSession: () => void;
   handleSettings: () => void;
   handleOpenVersions: () => void;
-  handleSignIn: () => void;
   /** Desktop: signed in, the usage meters and host monitor sit at the top of the account menu. */
   showStatus: boolean;
   labels: {
@@ -469,7 +455,7 @@ function SidebarFooter({
           icon={Import}
           theme={theme}
         />
-        <SidebarHelpMenu onSignIn={handleSignIn} />
+        <SidebarHelpMenu />
         <FooterIconButton
           onPress={handleSettings}
           testID="sidebar-settings"
@@ -503,7 +489,6 @@ function MobileSidebar({
   handleImportSession,
   handleSettings,
   handleOpenVersions,
-  handleSignIn,
   labels,
   handleAddHost,
   handleOpenHostSettings,
@@ -585,7 +570,6 @@ function MobileSidebar({
           handleImportSession={handleImportSession}
           handleSettings={handleSettings}
           handleOpenVersions={handleOpenVersions}
-          handleSignIn={handleSignIn}
           showStatus={false}
           labels={labels}
           handleAddHost={handleAddHost}
@@ -616,7 +600,6 @@ function DesktopSidebar({
   handleImportSession,
   handleSettings,
   handleOpenVersions,
-  handleSignIn,
   labels,
   handleAddHost,
   handleOpenHostSettings,
@@ -772,7 +755,6 @@ function DesktopSidebar({
           handleImportSession={handleImportSession}
           handleSettings={handleSettings}
           handleOpenVersions={handleOpenVersions}
-          handleSignIn={handleSignIn}
           showStatus
           labels={labels}
           handleAddHost={handleAddHost}
