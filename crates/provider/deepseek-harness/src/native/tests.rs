@@ -16,6 +16,7 @@ mod preview;
 mod questions;
 mod quota;
 mod recovery;
+mod rewind;
 mod session;
 mod sources;
 mod validation;

@@ -55,7 +55,7 @@ still applies before decoding. Other notification-only extension UI records
 (`setStatus`, `setWidget`, `setTitle`, `set_editor_text`) are ignored. Unknown
 UI methods fail immediately with a protocol diagnostic (`extension_method`). This can cause extensions requiring interaction to decline their operation.
 
-Rewind, live steering, host-provided tool policies,
+Live steering, host-provided tool policies,
 custom system prompts, structured output and auxiliary summaries
 are not exposed by this adapter. Unsupported settings are rejected instead of ignored.
 
@@ -278,6 +278,14 @@ non-tilde `PI_CODING_AGENT_DIR` or `PI_CODING_AGENT_SESSION_DIR`. Creation and r
 in that fallback only, the child environment can affect Pi's native storage resolution.
 
 ## Session lifecycle and limits
+
+The rewind menu on a user message takes the conversation back to before that message. Pi's
+`fork` writes a new session file with the earlier history and the agent continues there; the
+original session stays in Pi's session directory and can be imported again. Only the
+conversation is rewound, files are not restored. Rewinding to before the first message gives an
+empty session that Pi saves on the next prompt. A message that an extension command handled, and
+a message sent before this feature was available, can be rewound only after the agent's history
+is refreshed from Pi. An extension that cancels `session_before_fork` makes the rewind fail.
 
 Do not run another writer against the same native session while it is active in Ait.
 A missing native file for a previously used session fails resume instead of creating a new

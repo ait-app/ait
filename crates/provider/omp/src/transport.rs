@@ -813,6 +813,32 @@ impl Transport {
         self.settle(kind, response).await
     }
 
+    /// Send `kind`, a command that moves OMP to another session such as `branch`, then
+    /// `get_state`, and return both replies within the request timeout.
+    ///
+    /// OMP 19.4.3 holds its reply to a session switch until it reads another input line, so
+    /// the state read written behind the switch releases that reply and then reports the
+    /// session OMP moved to.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentSessionError::Rejected` when OMP refuses either command; after a refused
+    /// switch, the state reply arrives later as an uncorrelated event. Any other failure
+    /// closes the connection and returns `AgentSessionError::Failed`.
+    pub(super) async fn switch_session(
+        &mut self,
+        kind: &str,
+        fields: Value,
+    ) -> Result<(Value, Value), AgentSessionError> {
+        let switch = self.begin(kind, fields).await?;
+        let state = self.begin("get_state", json!({})).await?;
+        let limit = self.timeouts.request;
+        let switched = tokio::time::timeout(limit, self.response(&switch, kind)).await;
+        let switched = self.settle(kind, switched).await?;
+        let state = tokio::time::timeout(limit, self.response(&state, "get_state")).await;
+        Ok((switched, self.settle("get_state", state).await?))
+    }
+
     /// Send `kind` and wait up to `limit` for its correlated response, for an optional read
     /// whose absence the caller tolerates. Returns `None` when `limit` elapses; the connection
     /// stays open and the late response arrives as an uncorrelated event.

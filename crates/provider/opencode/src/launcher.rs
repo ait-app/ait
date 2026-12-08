@@ -87,6 +87,16 @@ pub(super) fn supported(version: &str) -> bool {
     )
 }
 
+/// Whether the native release forks a session before a chosen message (`session.fork` with
+/// `before`, `OpenCode` 2.2.0) through the `api` command's private `--standalone` server.
+pub(super) fn forks(version: &str) -> bool {
+    let mut numbers = version.split(['.', '-', '+']).map(str::parse::<u32>);
+    matches!(
+        (numbers.next(), numbers.next()),
+        (Some(Ok(2)), Some(Ok(2..)))
+    )
+}
+
 /// Initialize an owned ACP child in cwd; propagate launch and protocol failures.
 pub(super) async fn spawn(
     client: &OpenCodeClient,
@@ -154,6 +164,90 @@ pub(super) async fn auxiliary(
     Ok((transport, capabilities))
 }
 
+/// Initialize an Agent's confined ACP child for a control that needs no metadata supplement.
+pub(super) async fn control(
+    client: &OpenCodeClient,
+    spec: &AgentSessionSpec,
+) -> Result<(Transport, Value), AgentSessionError> {
+    let (transport, capabilities, _) = launch(
+        client,
+        &spec.cwd,
+        &StoredAgentConfig::default(),
+        Launch {
+            confinement: spec.confinement.as_ref(),
+            workspace_id: spec.workspace_id.as_deref(),
+            ..Launch::default()
+        },
+    )
+    .await?;
+    Ok((transport, capabilities))
+}
+
+/// Fork native session `session` before its message `before` and return the new `Session.Info`.
+///
+/// The only native write outside ACP: one `session.fork` request through `opencode api
+/// --standalone`, whose private server lives and ends with this command. It runs in `cwd`
+/// with the Agent's confinement and Workspace; the source session is not modified.
+///
+/// # Errors
+///
+/// Returns `Unavailable` when the command cannot start or confinement is unavailable, and
+/// `Failed` for a native error, a timeout, oversized output or a response without `data`.
+pub(super) async fn fork(
+    client: &OpenCodeClient,
+    spec: &AgentSessionSpec,
+    cwd: &str,
+    session: &str,
+    before: &str,
+) -> Result<Value, AgentSessionError> {
+    let mut command = native(client, spec.confinement.as_ref())?;
+    command
+        .args(["api", "--standalone", "session.fork", "--param"])
+        .arg(format!("sessionID={session}"))
+        .arg("--data")
+        .arg(json!({"before":before}).to_string())
+        .envs(&client.environment)
+        .current_dir(cwd);
+    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
+    let (status, output) = tokio::time::timeout(client.startup_timeout, async {
+        // The private server bootstraps the shared native database like an ACP child does.
+        let _startup = client.startup.lock().await;
+        provider_native::metadata_process::bounded_output(&mut command, MAX_QUERY_BYTES).await
+    })
+    .await
+    .map_err(|_| AgentSessionError::Failed)??;
+    if !status.success() {
+        // Native error bodies can echo session content; only the classification is kept.
+        tracing::warn!(code = status.code(), "OpenCode session fork failed");
+        return Err(AgentSessionError::Failed);
+    }
+    let mut response: Value =
+        serde_json::from_slice(&output).map_err(|_| AgentSessionError::Failed)?;
+    match response.get_mut("data").map(Value::take) {
+        Some(info @ Value::Object(_)) => Ok(info),
+        _ => Err(AgentSessionError::Failed),
+    }
+}
+
+/// The native executable, confined when the Agent's Workspace is sandboxed.
+fn native(
+    client: &OpenCodeClient,
+    confinement: Option<&domain::workspace::sandbox::WriteConfinement>,
+) -> Result<Command, AgentSessionError> {
+    provider_native::sandbox::command(
+        &client.program,
+        confinement,
+        provider_native::sandbox::OPENCODE_STATE,
+        &|name| {
+            client
+                .environment
+                .get(name)
+                .cloned()
+                .or_else(|| std::env::var(name).ok())
+        },
+    )
+}
+
 /// Role, Workspace and confinement of one native ACP child.
 #[derive(Debug, Clone, Copy, Default)]
 struct Launch<'a> {
@@ -187,18 +281,7 @@ async fn launch(
         "opencode.startup.version"
     );
     let legacy = version.starts_with("1.");
-    let mut command = provider_native::sandbox::command(
-        &client.program,
-        role.confinement,
-        provider_native::sandbox::OPENCODE_STATE,
-        &|name| {
-            client
-                .environment
-                .get(name)
-                .cloned()
-                .or_else(|| std::env::var(name).ok())
-        },
-    )?;
+    let mut command = native(client, role.confinement)?;
     command.arg("acp").envs(&client.environment);
     provider_native::workspace::export(&mut command, role.workspace_id);
     let mut observation = if role.observe {
@@ -268,6 +351,10 @@ async fn launch(
         history: capabilities["loadSession"] == true,
         listing: capabilities["sessionCapabilities"]["list"].is_object(),
         deletion: capabilities["sessionCapabilities"]["delete"].is_object(),
+        // Rewind replays the source and lists the fork through ACP.
+        rewind: forks(&version)
+            && capabilities["loadSession"] == true
+            && capabilities["sessionCapabilities"]["list"].is_object(),
     });
     Ok((
         transport,

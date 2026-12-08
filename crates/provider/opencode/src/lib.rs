@@ -6,6 +6,7 @@ mod discovery;
 mod history;
 mod launcher;
 mod observation;
+mod rewind;
 mod session;
 mod side;
 mod streaming;

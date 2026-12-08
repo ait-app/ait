@@ -9,6 +9,7 @@ mod goals;
 mod images;
 mod interactions;
 mod mcp;
+mod rewind;
 mod settlement;
 mod side_questions;
 mod subagents;

@@ -16,6 +16,9 @@ paths:
 - Amended by: [ADR-211](adr-211-pi-next-turn-reasoning-controls.md) for imported thinking preferences
   and next-prompt reasoning controls.
 - The adapter now lives in `crates/provider-pi` ([ADR-270](adr-270-provider-crate-family.md)).
+- Revision note (2026-12-08): "rewind remains unsupported" no longer holds. Conversation rewind forks the
+  imported or live session into a new session file; see the
+  [Pi rules](../../architecture/providers/README.md#pi).
 
 ## Context
 

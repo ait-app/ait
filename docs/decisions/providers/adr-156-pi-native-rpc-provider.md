@@ -18,6 +18,9 @@ paths:
 - Amended by: [ADR-220](adr-220-pi-extension-notifications.md) for persisted extension notifications.
 - Amended by: [ADR-219](adr-219-pi-slash-command-discovery.md) for per-request native command discovery.
 - The adapter now lives in `crates/provider-pi` ([ADR-270](adr-270-provider-crate-family.md)).
+- Revision note (2026-12-08): rewind is no longer unsupported. The adapter offers conversation rewind through
+  Pi's `fork` RPC; see the [Pi rules](../../architecture/providers/README.md#pi) and
+  [`rewind.rs`](../../../crates/provider/pi/src/rewind.rs).
 
 ## Context
 

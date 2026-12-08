@@ -12,6 +12,7 @@ mod history;
 mod interactions;
 mod mcp;
 mod prompt;
+mod rewind;
 mod roles;
 mod sandbox;
 mod session;
@@ -330,13 +331,14 @@ impl AgentClient for OmpClient {
 
     fn settings(&self, config: &StoredAgentConfig) -> Value {
         // Fast is the only feature, and only a live session's native state can offer it. A mode
-        // change relaunches OMP between turns (D23); MCP servers and rewind are not offered yet.
+        // change relaunches OMP between turns (D23); MCP servers are not offered yet. Rewind
+        // branches the conversation natively; OMP restores no files.
         json!({"availableModes":config::modes(),"features":roles::stored_features(config),"capabilities":{
             "supportsStreaming":true,"supportsReasoningStream":true,
             "supportsSessionPersistence":true,"supportsSessionListing":true,
             "supportsToolInvocations":true,"supportsMcpServers":false,
             "supportsDynamicModes":true,"supportsChildGuide":true,"supportsChildStop":true,
-            "supportsRewindConversation":false,
+            "supportsRewindConversation":true,
             "supportsRewindFiles":false,"supportsRewindBoth":false}})
     }
 
@@ -424,6 +426,15 @@ impl AgentClient for OmpClient {
         cwd: &str,
     ) -> Result<SessionHistory, AgentSessionError> {
         history::inspect(self, handle, cwd).await
+    }
+
+    async fn rewind(
+        &self,
+        handle: &AgentPersistenceHandle,
+        spec: &AgentSessionSpec,
+        message: &str,
+    ) -> Result<SessionHistory, AgentSessionError> {
+        rewind::conversation(self, handle, spec, message).await
     }
 
     async fn list_sessions(

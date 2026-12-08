@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Rewind now works with four more providers: Pi, Oh My Pi, OpenCode (2.2.0 or newer) and DeepSeek
+  Harness. The rewind menu on one of your messages takes the conversation back to before that
+  message, as it already did for Claude Code and Codex. The agent continues in a new native session
+  and the original one is kept, so it can still be opened in the provider's own app or imported
+  again. For these four providers only the conversation is rewound; files are not restored. MiniMax
+  Code and Antigravity still have no rewind, because their current releases cannot copy a session
+  up to a chosen message.
+
+- DeepSeek Harness 0.2.0-rc.2 conversations load and import again. Reading an agent's history, or
+  importing a session, failed against that release because its reply had dropped a field Ait
+  required. A session you forked in DeepSeek Harness's own app can now be imported too; before, it
+  was listed but the import failed.
+
 - On macOS, the workspace "Open in" list finds JetBrains IDEs from their application bundles.
   IntelliJ IDEA, PyCharm, CLion, GoLand, WebStorm and the other JetBrains IDEs now appear when
   the app is in `/Applications` or `~/Applications`. Before, an IDE appeared only if its

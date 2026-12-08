@@ -5,6 +5,7 @@ mod config;
 mod history;
 mod mcp;
 mod probe;
+mod rewind;
 mod session;
 mod side;
 mod streaming;
@@ -189,6 +190,16 @@ impl AgentClient for PiClient {
         false
     }
 
+    /// Fork the current branch before the selected user message with Pi's `fork` RPC.
+    async fn rewind(
+        &self,
+        handle: &AgentPersistenceHandle,
+        spec: &AgentSessionSpec,
+        message_id: &str,
+    ) -> Result<provider_core::ports::native_history::SessionHistory, AgentSessionError> {
+        rewind::rewind(self, handle, spec, message_id).await
+    }
+
     fn validate_config(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
         config::validate(config)
     }
@@ -197,7 +208,7 @@ impl AgentClient for PiClient {
         json!({"availableModes":[],"features":[],"capabilities":{
             "supportsStreaming":true,"supportsReasoningStream":true,
             "supportsMcpServers":false,"supportsDynamicModes":false,
-            "supportsSessionListing":true,"supportsRewindConversation":false,
+            "supportsSessionListing":true,"supportsRewindConversation":true,
             "supportsRewindFiles":false,"supportsRewindBoth":false}})
     }
 

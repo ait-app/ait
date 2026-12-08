@@ -17,6 +17,8 @@ paths:
 - 后续修订：[ADR-135](adr-135-opencode-catalog-readiness.md) 更新目录就绪与异步配置确认规则；[ADR-143](adr-143-opencode-2-0-25-compatibility.md) 将已验证的 2.x 最低版本修正为 2.0.25。
 - 观测修订：[ADR-159](adr-159-opencode-acp-native-observation.md) 在已验证的 1.18 profile 中补充 ACP 缺失的原生只读事实。
 - 取消修订：[ADR-195](adr-195-opencode-independent-cancellation.md) 将停止准入与输出消费隔离，并限制确认等待。
+- 修订说明（2026-12-08）：“仍不宣称支持原生 rewind”不再适用于 OpenCode 2.2.0 及以上，
+  见 [OpenCode 规则](../../architecture/providers/README.md#opencode)。
 - 约束：Rust、现有 `AgentClient` / `AgentSession` ports、原生认证与原生历史所有权保持不变。
 
 ## 背景

@@ -17,6 +17,7 @@ mod installed;
 mod interactions;
 mod native_history;
 mod real;
+mod rewind;
 mod settlement;
 mod transport;
 

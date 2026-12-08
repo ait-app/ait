@@ -37,11 +37,47 @@ if sys.argv[1:] == ["agent", "list"]:
 if sys.argv[1:3] == ["debug", "agent"]:
     print(json.dumps({"name": sys.argv[-1], "hidden": sys.argv[-1] == "summary", "description": "Native agent"}))
     sys.exit(0)
+def confinement():
+    """Workspace and write-confinement evidence of this native process."""
+    evidence = {"workspace": os.environ.get("AIT_WORKSPACE_ID")}
+    outside = os.environ.get("AIT_ACP_WRITE_PROBE")
+    if outside:
+        try:
+            pathlib.Path(outside).write_text("written")
+            pathlib.Path(outside).unlink()
+            evidence["writeProbe"] = "written"
+        except OSError:
+            evidence["writeProbe"] = "denied"
+    return evidence
+
+
+if sys.argv[1:4] == ["api", "--standalone", "session.fork"]:
+    # Native 2.2 forks a session before a message through a private standalone server.
+    with (root / "api.jsonl").open("a") as output:
+        output.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), **confinement()}) + "\n")
+    fork_scenario = os.environ.get("AIT_ACP_SCENARIO")
+    source = sys.argv[sys.argv.index("--param") + 1].removeprefix("sessionID=")
+    before = json.loads(sys.argv[sys.argv.index("--data") + 1])["before"]
+    source_path = root / "native-fixture.json" if source == "ses_one" else root / (source + ".json")
+    value = json.loads(source_path.read_text())
+    ids = [row["id"] for row in value["history"]]
+    if fork_scenario == "fork-failed" or before not in ids:
+        print(json.dumps({"_tag": "MessageNotFoundError", "message": "Message not found: " + before}))
+        sys.exit(1)
+    kept = value["history"] if fork_scenario == "fork-ignores-before" else value["history"][:ids.index(before)]
+    fork = "ses_fork" + str(len(list(root.glob("ses_fork*.json"))) + 1)
+    copy = {"seq": value["seq"], "history": [{**row, "id": row["id"] + "_" + fork} for row in kept]}
+    (root / (fork + ".json")).write_text(json.dumps(copy))
+    print(json.dumps({"data": {"id": fork, "fork": {"sessionID": source, "boundary": {
+        "type": "before", "messageID": before}}, "location": {"directory": os.getcwd()},
+        "title": "External session (fork #1)"}}))
+    sys.exit(0)
 assert sys.argv[1:2] == ["acp"], sys.argv
 assert len(sys.argv) == 2 or sys.argv[2:4] == ["--hostname", "127.0.0.1"], sys.argv
 with (root / "launch.jsonl").open("a") as output:
     output.write(json.dumps({"config": json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{}")),
-                             "question": os.environ.get("OPENCODE_ENABLE_QUESTION_TOOL")}) + "\n")
+                             "question": os.environ.get("OPENCODE_ENABLE_QUESTION_TOOL"),
+                             **confinement()}) + "\n")
 scenario_file = root / "scenario"
 scenario = os.environ.get("AIT_ACP_SCENARIO", scenario_file.read_text().strip() if scenario_file.exists() else "normal")
 session_id = "ses_one"
@@ -282,6 +318,9 @@ for line in sys.stdin:
         rows = [] if not (root / "native-fixture.json").exists() or moved not in [None, params.get("cwd", moved)] else [{
             "sessionId": "ses_one", "cwd": moved or params.get("cwd", str(pathlib.Path.cwd())),
             "title": "External session", "updatedAt": "2026-10-09T06:00:00Z"}]
+        rows += [{"sessionId": path.stem, "cwd": params.get("cwd", str(pathlib.Path.cwd())),
+                  "title": "External session (fork #1)", "updatedAt": "2026-10-09T07:00:00Z"}
+                 for path in sorted(root.glob("ses_fork*.json"))]
         reply(identity, {"sessions": rows})
     elif method == "session/set_config_option":
         previous = options()
@@ -408,7 +447,7 @@ for line in sys.stdin:
     elif method == "session/close":
         reply(identity, {})
     elif method == "session/delete":
-        state_path.unlink(missing_ok=True)
+        session_path(params["sessionId"]).unlink(missing_ok=True)
         reply(identity, {})
     else:
         raise AssertionError(method)

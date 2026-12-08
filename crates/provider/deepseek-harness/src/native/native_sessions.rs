@@ -128,20 +128,25 @@ pub(crate) async fn inspect(
         return Err(AgentSessionError::Rejected);
     }
     let mut runtime = Runtime::open(client, cwd).await?;
-    let result = inspect_owned(&mut runtime, client, &handle.session_id, cwd).await;
+    let result = async {
+        let journal = history::read_snapshot(&runtime, client, &handle.session_id, cwd).await?;
+        describe(&runtime, &handle.session_id, cwd, journal).await
+    }
+    .await;
     let closed = runtime.close().await;
     let history = result?;
     closed?;
     Ok(history)
 }
 
-async fn inspect_owned(
-    runtime: &mut Runtime,
-    client: &DeepSeekHarnessClient,
+/// Describe a read journal as importable history with its next-turn configuration and
+/// non-secret resume metadata. Returns an error for an invalid native model selection.
+pub(super) async fn describe(
+    runtime: &Runtime,
     id: &str,
     cwd: &str,
+    journal: history::Journal,
 ) -> Result<SessionHistory, AgentSessionError> {
-    let journal = history::read_snapshot(runtime, client, id, cwd).await?;
     let model = match journal
         .values
         .pointer("/modelSelection/next")
@@ -180,7 +185,10 @@ async fn inspect_owned(
             ("cwd".into(), json!(cwd)),
             ("transport".into(), json!("native-host")),
         ]),
-        parent_id: journal.parent_id,
+        // Readers accept only root sessions (`root_summary` refuses subagents). A root's
+        // `parentSessionId` is fork lineage, such as a rewind or a fork made in DSH's own UI,
+        // not ownership: the session stays an ordinary, importable agent session.
+        parent_id: None,
         descriptor: SessionDescriptor {
             provider_id: PROVIDER.into(),
             provider_label: "DeepSeek Harness".into(),

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use tokio_util::task::AbortOnDropHandle;
 
 mod commands;
+mod rewind;
 mod side_questions;
 mod thinking_clamping;
 mod thinking_delivery;
@@ -17,39 +18,12 @@ async fn installed_pi_streams_and_resumes_with_loopback_model() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     let (address, requests, _server) = loopback_model().await;
-    let native = root.join("native");
-    std::fs::create_dir(&native).unwrap();
-    std::fs::write(native.join("models.json"), json!({"providers":{"ait-fixture":{
-        "baseUrl":format!("http://{address}/v1"),"api":"openai-completions","apiKey":"fixture-only",
-        "models":[{"id":"fixture-model","name":"Fixture model","reasoning":false,"input":["text","image"],
-            "cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":8192,"maxTokens":128}]
-    }}}).to_string()).unwrap();
     // An undecided project must not execute local extensions during discovery/startup.
     let extensions = root.join(".pi/extensions");
     std::fs::create_dir_all(&extensions).unwrap();
     std::fs::write(extensions.join("trust.js"),
         "import {writeFileSync} from 'node:fs'; writeFileSync('project-executed', 'yes'); export default function() {};").unwrap();
-    let mut client = PiClient::new("pi".into());
-    client.environment = AgentEnvironment::try_from(BTreeMap::from([
-        (
-            "PI_CODING_AGENT_DIR".into(),
-            native.to_str().unwrap().into(),
-        ),
-        ("HOME".into(), root.to_str().unwrap().into()),
-    ]))
-    .unwrap();
-    client.session_environment = history::SessionEnvironment::isolated(&root, &native);
-    let spec = AgentSessionSpec {
-        provider: PROVIDER.into(),
-        cwd: root.to_str().unwrap().into(),
-        config: StoredAgentConfig {
-            model: Some("ait-fixture/fixture-model".into()),
-            ..StoredAgentConfig::default()
-        },
-        confinement: None,
-        prompt_suggestions: false,
-        workspace_id: None,
-    };
+    let (client, spec) = loopback_client(&root, address);
     let details = client.discover(&spec.cwd).await.unwrap();
     assert!(
         details
@@ -57,7 +31,7 @@ async fn installed_pi_streams_and_resumes_with_loopback_model() {
             .iter()
             .any(|model| model["id"] == "ait-fixture/fixture-model")
     );
-    assert!(!native.join("sessions").exists());
+    assert!(!root.join("native/sessions").exists());
     let mut session = fresh_resumed_session(&client, &spec).await;
     session
         .start_turn("Exercise the tool cards", &spec.config)
@@ -110,6 +84,42 @@ async fn installed_pi_streams_and_resumes_with_loopback_model() {
         rich.contains("data:image/png;base64,"),
         "Model request omitted the valid PNG image"
     );
+}
+
+/// Configure Pi from `PATH` with an isolated agent directory whose only model is `address`.
+fn loopback_client(
+    root: &std::path::Path,
+    address: std::net::SocketAddr,
+) -> (PiClient, AgentSessionSpec) {
+    let native = root.join("native");
+    std::fs::create_dir(&native).unwrap();
+    std::fs::write(native.join("models.json"), json!({"providers":{"ait-fixture":{
+        "baseUrl":format!("http://{address}/v1"),"api":"openai-completions","apiKey":"fixture-only",
+        "models":[{"id":"fixture-model","name":"Fixture model","reasoning":false,"input":["text","image"],
+            "cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":8192,"maxTokens":128}]
+    }}}).to_string()).unwrap();
+    let mut client = PiClient::new("pi".into());
+    client.environment = AgentEnvironment::try_from(BTreeMap::from([
+        (
+            "PI_CODING_AGENT_DIR".into(),
+            native.to_str().unwrap().into(),
+        ),
+        ("HOME".into(), root.to_str().unwrap().into()),
+    ]))
+    .unwrap();
+    client.session_environment = history::SessionEnvironment::isolated(root, &native);
+    let spec = AgentSessionSpec {
+        provider: PROVIDER.into(),
+        cwd: root.to_str().unwrap().into(),
+        config: StoredAgentConfig {
+            model: Some("ait-fixture/fixture-model".into()),
+            ..StoredAgentConfig::default()
+        },
+        confinement: None,
+        prompt_suggestions: false,
+        workspace_id: None,
+    };
+    (client, spec)
 }
 
 async fn import_handle(

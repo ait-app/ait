@@ -155,6 +155,20 @@ pub(super) fn fixture(scenario: &str) -> (TempDir, OpenCodeClient, AgentSessionS
     (root, client, spec)
 }
 
+/// Write confinement of an Agent whose sandboxed worktree is `root`; `root` must hold `.git`.
+pub(super) fn confinement(
+    root: &std::path::Path,
+) -> Option<domain::workspace::sandbox::WriteConfinement> {
+    let workspace = serde_json::from_value(json!({
+        "workspaceId": "wks_00000000000000a1", "projectId": "prj_1", "kind": "worktree",
+        "cwd": root, "worktreeRoot": root, "displayName": "sandbox",
+        "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        "archivedAt": null, "sandbox": "worktree_writes"
+    }))
+    .unwrap();
+    domain::workspace::sandbox::WriteConfinement::for_workspace(&workspace)
+}
+
 /// Read the fixture's captured ACP frames from `root`; missing or malformed test records panic.
 pub(super) fn requests(root: &TempDir) -> Vec<Value> {
     std::fs::read_to_string(root.path().join("requests.jsonl"))

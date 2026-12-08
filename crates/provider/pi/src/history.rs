@@ -498,7 +498,29 @@ impl HistoryReader {
         }))
     }
 
-    fn records(mut self) -> Result<Vec<Value>, AgentSessionError> {
+    fn records(self) -> Result<Vec<Value>, AgentSessionError> {
+        self.read().map(|(records, _)| records)
+    }
+
+    /// Return the records with the byte offset at which each one starts; the header is at zero.
+    fn records_with_starts(self) -> Result<(Vec<Value>, Vec<u64>), AgentSessionError> {
+        let header_bytes = self.header_bytes as u64;
+        let (records, data) = self.read()?;
+        let starts = std::iter::once(0)
+            .chain(
+                data.split_terminator('\n')
+                    .scan(header_bytes, |next, line| {
+                        let start = *next;
+                        *next += line.len() as u64 + 1;
+                        Some(start)
+                    }),
+            )
+            .collect();
+        Ok((records, starts))
+    }
+
+    /// Read the validated body and parse every record, returning the body text alongside them.
+    fn read(mut self) -> Result<(Vec<Value>, String), AgentSessionError> {
         let mut data = String::new();
         self.reader
             .read_to_string(&mut data)
@@ -525,7 +547,7 @@ impl HistoryReader {
             chrono::DateTime::parse_from_rfc3339(field(record, "timestamp")?)
                 .map_err(|_| AgentSessionError::Failed)?;
         }
-        Ok(records)
+        Ok((records, data))
     }
 }
 
@@ -828,12 +850,116 @@ fn inspect_file(
 ) -> Result<SessionHistory, AgentSessionError> {
     let records = history.records()?;
     let branch = branch(&records)?;
-    let mut descriptor = descriptor(&records, &branch)?;
+    let descriptor = located_descriptor(&records, &branch, cwd)?;
+    project(client, path, &records, &branch, descriptor)
+}
+
+/// Describe `branch` at the supplied `cwd` spelling once it names the header's directory.
+fn located_descriptor(
+    records: &[Value],
+    branch: &[&Value],
+    cwd: &str,
+) -> Result<SessionDescriptor, AgentSessionError> {
+    let mut descriptor = descriptor(records, branch)?;
     if !same_directory(cwd, &descriptor.cwd) {
         return Err(AgentSessionError::Rejected);
     }
     cwd.clone_into(&mut descriptor.cwd);
-    project(client, path, &records, &branch, descriptor)
+    Ok(descriptor)
+}
+
+/// Project the session file at `path`, which must carry identity `session_id`, at `cwd`.
+/// Returns `Rejected` for another identity or directory and `Failed` for unreadable history.
+pub(super) fn inspect_path(
+    client: &PiClient,
+    path: &Path,
+    session_id: &str,
+    cwd: &str,
+) -> Result<SessionHistory, AgentSessionError> {
+    let history = HistoryReader::open(path)?;
+    if history.header["id"].as_str() != Some(session_id) {
+        return Err(AgentSessionError::Rejected);
+    }
+    inspect_file(client, path, history, cwd)
+}
+
+/// A native cut point before one user message on a session's current branch.
+#[derive(Debug)]
+pub(super) struct Cut {
+    /// The source session file that Pi forks.
+    pub(super) source: PathBuf,
+    /// The cwd spelling the source was found under, used for the new session's descriptor.
+    pub(super) native_cwd: String,
+    /// Native entry id of the selected user message.
+    pub(super) entry: String,
+    /// Whether the retained branch holds a user or assistant message, so Pi saves it to a file.
+    pub(super) conversation: bool,
+    /// The display projection of the retained branch, as a new session would show it.
+    pub(super) retained: SessionHistory,
+}
+
+/// Where a rewind target sits in a session file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum CutTarget {
+    /// The user message with this native entry id.
+    Entry(String),
+    /// The first user message Pi appended at or after byte `offset` of session `session`.
+    Appended { session: String, offset: u64 },
+}
+
+/// Locate `target` on the current branch of `handle`'s session and project what precedes it.
+/// Returns `Rejected` for an unknown, non-user or off-branch target, or when the retained branch
+/// ends with an incomplete turn; history lookup errors are returned as `inspect` reports them.
+pub(super) fn cut(
+    client: &PiClient,
+    handle: &AgentPersistenceHandle,
+    cwd: &str,
+    target: &CutTarget,
+) -> Result<Cut, AgentSessionError> {
+    let (path, history, cwd) = locate(client, handle, cwd)?;
+    let (records, starts) = history.records_with_starts()?;
+    let branch = branch(&records)?;
+    let entry = match target {
+        CutTarget::Entry(entry) => entry.as_str(),
+        CutTarget::Appended { session, offset } => {
+            if *session != handle.session_id {
+                return Err(AgentSessionError::Rejected);
+            }
+            records
+                .iter()
+                .zip(&starts)
+                .find(|(record, start)| **start >= *offset && is_user_message(record))
+                .and_then(|(record, _)| record["id"].as_str())
+                .ok_or(AgentSessionError::Rejected)?
+        }
+    };
+    let index = branch
+        .iter()
+        .position(|record| record["id"] == entry && is_user_message(record))
+        .ok_or(AgentSessionError::Rejected)?;
+    let retained = &branch[..index];
+    let descriptor = located_descriptor(&records, retained, cwd)?;
+    let projection = project(client, &path, &records, retained, descriptor)?;
+    if projection.active {
+        return Err(AgentSessionError::Rejected);
+    }
+    Ok(Cut {
+        native_cwd: cwd.to_owned(),
+        entry: entry.to_owned(),
+        conversation: retained.iter().any(|record| {
+            record["type"] == "message"
+                && matches!(
+                    record["message"]["role"].as_str(),
+                    Some("user" | "assistant")
+                )
+        }),
+        retained: projection,
+        source: path,
+    })
+}
+
+fn is_user_message(record: &Value) -> bool {
+    record["type"] == "message" && record["message"]["role"] == "user"
 }
 
 fn context_branch<'a>(branch: &[&'a Value]) -> Result<Vec<&'a Value>, AgentSessionError> {
@@ -932,6 +1058,17 @@ pub(super) fn inspect(
     handle: &AgentPersistenceHandle,
     cwd: &str,
 ) -> Result<SessionHistory, AgentSessionError> {
+    let (path, history, cwd) = locate(client, handle, cwd)?;
+    inspect_file(client, &path, history, cwd)
+}
+
+/// Find the one session file holding `handle`'s identity, preferring its saved file.
+/// Returns the file, its opened reader and the cwd spelling it was found under.
+fn locate<'a>(
+    client: &PiClient,
+    handle: &'a AgentPersistenceHandle,
+    cwd: &'a str,
+) -> Result<(PathBuf, HistoryReader, &'a str), AgentSessionError> {
     if handle.provider != PROVIDER || Uuid::parse_str(&handle.session_id).is_err() {
         return Err(AgentSessionError::Rejected);
     }
@@ -950,7 +1087,7 @@ pub(super) fn inspect(
         if history.header["id"].as_str() != Some(&handle.session_id) {
             return Err(AgentSessionError::Rejected);
         }
-        return inspect_file(client, &path, history, cwd);
+        return Ok((path, history, cwd));
     }
     // Validate the cwd canonically, but retain its spelling for Pi's directory encoding.
     let cwd_path = Path::new(cwd);
@@ -970,7 +1107,7 @@ pub(super) fn inspect(
         }
     }
     let (path, history) = candidate.ok_or(AgentSessionError::Unavailable)?;
-    inspect_file(client, &path, history, cwd)
+    Ok((path, history, cwd))
 }
 
 fn project(
