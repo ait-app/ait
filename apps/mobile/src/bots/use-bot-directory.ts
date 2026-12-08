@@ -57,7 +57,9 @@ const DISABLED: BotDirectory = {
  * mount it only while its page is on screen (`enabled`).
  */
 export function useBotDirectory(enabled: boolean): BotDirectory {
-  const allHosts = useHosts();
+  // Only available hosts contribute to the directory: a saved relay host while signed out
+  // or no longer reported by the account must not show up as an unreachable Host.
+  const allHosts = useHosts({ availableOnly: true });
   // A project or workspace share is refused `bot.get`; only the owner and node guests may read.
   const readable = useMemo(
     () =>
