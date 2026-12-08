@@ -140,6 +140,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-995：Codex 使用 `thread/sample` 预测后续提示词与按 Provider 开关](providers/adr-995-codex-prompt-prediction.md)
 - [ADR-965：工作区 Agent 操作所属主机的桌面](providers/adr-965-workspace-host-computer-use.md)
 - [ADR-958：Provider 撤回已流出的输出](providers/adr-958-retract-discarded-provider-output.md)
 - [ADR-346：Agent 间消息默认 steer，steer 失败改为排队而不打断](providers/adr-346-agent-messages-steer-by-default.md)
@@ -148,7 +149,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-337：删除 Agent 预设目录](providers/adr-337-remove-agent-preset-catalog.md)
 - [ADR-331：AGY 同进程观测与经过验证的后代控制](providers/adr-331-agy-owned-harness-observation.md)
 - [ADR-329：OMP 与 DeepSeek Harness 的模型 ID 改为 `provider/model`](providers/adr-329-provider-slash-model-ids.md)
-- [ADR-327：Provider 预测的后续提示词作为宿主持有的输入建议](providers/adr-327-provider-prompt-suggestions.md)
+- [ADR-327：Provider 预测的后续提示词作为宿主持有的输入建议](providers/adr-327-provider-prompt-suggestions.md)（经 [ADR-995](providers/adr-995-codex-prompt-prediction.md) 修订）
 - [ADR-325：Antigravity 原生交互审批](providers/adr-325-antigravity-interactive-permissions.md)
 - [ADR-320：Antigravity 经 ACP 接收会话级 HTTP MCP](providers/adr-320-antigravity-agent-mcp-over-acp.md)
 - [ADR-312：Antigravity 主会话统一使用官方 ACP](providers/adr-312-antigravity-acp-migration.md)（经 [ADR-320](providers/adr-320-antigravity-agent-mcp-over-acp.md)、[ADR-325](providers/adr-325-antigravity-interactive-permissions.md)、[ADR-331](providers/adr-331-agy-owned-harness-observation.md) 修订）
