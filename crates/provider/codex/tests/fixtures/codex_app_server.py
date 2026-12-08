@@ -359,7 +359,12 @@ for line in sys.stdin:
         write_history(turns)
         result = {"thread": {**thread_metadata(thread_id), "turns": turns}}
     elif method == "account/read":
-        result = {"account": {"type": "chatgpt", "email": os.environ.get("AIT_TEST_USAGE_ACCOUNT", "private@example.test"), "planType": "plus"}, "requiresOpenaiAuth": True}
+        if mode == "unauthenticated":
+            result = {"account": None, "userId": None, "requiresOpenaiAuth": True}
+        elif mode == "api-key-account":
+            result = {"account": {"type": "apiKey"}, "userId": None, "requiresOpenaiAuth": True}
+        else:
+            result = {"account": {"type": "chatgpt", "email": os.environ.get("AIT_TEST_USAGE_ACCOUNT", "private@example.test"), "planType": "plus"}, "requiresOpenaiAuth": True}
     elif method == "account/rateLimits/read":
         refusal = root / "refuse-usage"
         if refusal.exists():
