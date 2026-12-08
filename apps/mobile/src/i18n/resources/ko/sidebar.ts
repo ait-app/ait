@@ -69,6 +69,7 @@ export const sidebar = {
   },
   account: {
     fallbackName: "계정",
+    notSignedIn: "로그인하지 않음",
     expiry: {
       never: "만료되지 않음",
       months: "몇 달 남음",

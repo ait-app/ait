@@ -70,6 +70,7 @@ export const sidebar = {
   },
   account: {
     fallbackName: "Compte",
+    notSignedIn: "Non connecté",
     expiry: {
       never: "N’expire jamais",
       months: "Des mois restants",

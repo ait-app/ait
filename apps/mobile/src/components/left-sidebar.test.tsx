@@ -145,14 +145,25 @@ vi.mock("@/components/sidebar/sidebar-account-menu", () => ({
     onOpenSettings,
     onImportSession,
     onOpenVersions,
+    onSignIn,
     showStatus,
   }: {
     onOpenSettings: () => void;
     onImportSession: () => void;
     onOpenVersions: () => void;
+    onSignIn?: () => void;
     showStatus: boolean;
   }) => (
-    <div data-testid="account-menu" data-show-status={String(showStatus)}>
+    <div
+      data-testid="account-menu"
+      data-show-status={String(showStatus)}
+      data-signed-out={String(onSignIn !== undefined)}
+    >
+      {onSignIn ? (
+        <button type="button" onClick={onSignIn}>
+          Account sign in
+        </button>
+      ) : null}
       <button type="button" onClick={onOpenVersions}>
         Account versions
       </button>
@@ -355,11 +366,11 @@ describe("LeftSidebar on a desktop layout", () => {
   it("opens settings, the project picker and session import without touching the mobile panel", () => {
     render(<LeftSidebar active />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByText("Account settings"));
     expect(router.push).toHaveBeenCalledWith("/settings");
     fireEvent.click(screen.getByRole("button", { name: "Add project" }));
     expect(shell.openProjectPicker).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Import session" }));
+    fireEvent.click(screen.getByText("Account import"));
     expect(shell.openImportSession).toHaveBeenCalledTimes(1);
 
     expect(shell.showMobileAgent).not.toHaveBeenCalled();
@@ -370,12 +381,7 @@ describe("LeftSidebar on a desktop layout", () => {
   it("names each footer action with its keyboard shortcut in the tooltip", () => {
     render(<LeftSidebar active />);
     const tooltips = screen.getAllByTestId("tooltip").map((node) => node.textContent);
-    expect(tooltips).toEqual([
-      "Hosts",
-      "Add projectkey:new-agent",
-      "Import session",
-      "Settingskey:toggle-settings",
-    ]);
+    expect(tooltips).toEqual(["Hosts", "Add projectkey:new-agent"]);
   });
 
   it("moves settings and import into the account menu once signed in", () => {
@@ -403,6 +409,32 @@ describe("LeftSidebar on a desktop layout", () => {
     expect(shell.hostMonitorActive).toBeNull();
     fireEvent.click(screen.getByText("Account versions"));
     expect(router.push).toHaveBeenCalledWith("/settings/about");
+  });
+
+  it("shows the same one-row account footer when signed out, with a Sign in item", () => {
+    shell.hostMonitorActive = null;
+    render(<LeftSidebar active />);
+
+    const menu = screen.getByTestId("account-menu");
+    expect(menu.getAttribute("data-signed-out")).toBe("true");
+    expect(menu.getAttribute("data-show-status")).toBe("true");
+    expect(screen.queryByTestId("sidebar-settings")).toBeNull();
+    expect(screen.queryByTestId("sidebar-import-session")).toBeNull();
+    expect(screen.queryByTestId("help-menu")).toBeNull();
+    expect(screen.queryByText("Usage")).toBeNull();
+    expect(shell.hostMonitorActive).toBeNull();
+    expect(screen.getByTestId("sidebar-add-project")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Account sign in"));
+    expect(router.push).toHaveBeenCalledWith("/settings/online-service");
+  });
+
+  it("offers no Sign in item once signed in", () => {
+    shell.signedIn = true;
+    render(<LeftSidebar active />);
+
+    expect(screen.getByTestId("account-menu").getAttribute("data-signed-out")).toBe("false");
+    expect(screen.queryByText("Account sign in")).toBeNull();
   });
 
   it("opens the host picker from the footer and routes its choices", () => {
@@ -473,14 +505,12 @@ describe("LeftSidebar on a desktop layout", () => {
 
   it("stays mounted but inert while another panel covers it", () => {
     const view = render(<LeftSidebar active />);
-    expect(shell.hostMonitorActive).toBe(true);
     expect(shell.retainedActive).toBe(true);
     const root = () =>
       screen.getByTestId("workspace-list").parentElement?.parentElement as HTMLElement;
     expect(getComputedStyle(root()).display).not.toBe("none");
 
     view.rerender(<LeftSidebar active={false} />);
-    expect(shell.hostMonitorActive).toBe(false);
     expect(shell.retainedActive).toBe(false);
     expect(screen.getByTestId("workspace-list")).toBeTruthy();
     expect(getComputedStyle(root()).display).toBe("none");
@@ -570,6 +600,14 @@ describe("LeftSidebar on a compact layout", () => {
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(shell.showMobileAgent).toHaveBeenCalledTimes(1);
     expectAction();
+  });
+
+  it("keeps the signed-out compact footer as the row of icon buttons", () => {
+    render(<LeftSidebar active />);
+
+    expect(screen.queryByTestId("account-menu")).toBeNull();
+    expect(screen.getByTestId("help-menu")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
   it("keeps the usage line and a status-free account row on the compact footer", () => {

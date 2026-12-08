@@ -110,6 +110,8 @@ interface MobileSidebarProps extends SidebarSharedProps {
 interface DesktopSidebarProps extends SidebarSharedProps {
   insetsTop: number;
   active: boolean;
+  /** Opens Settings › Online service, where signing in lives (as the open-project tile does). */
+  handleSignIn: () => void;
 }
 
 export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boolean }) {
@@ -163,6 +165,10 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
     showMobileAgent();
     router.push(buildSettingsSectionRoute("about"));
   }, [showMobileAgent]);
+
+  const handleSignInDesktop = useCallback(() => {
+    router.push(buildSettingsSectionRoute("online-service"));
+  }, []);
 
   const handleOpenVersionsDesktop = useCallback(() => {
     router.push(buildSettingsSectionRoute("about"));
@@ -256,6 +262,7 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
           handleOpenProject={handleOpenProjectDesktop}
           handleImportSession={openImportSession}
           handleSettings={handleSettingsDesktop}
+          handleSignIn={handleSignInDesktop}
           handleOpenVersions={handleOpenVersionsDesktop}
           handleAddHost={handleAddHostDesktop}
           handleOpenHostSettings={handleOpenHostSettingsDesktop}
@@ -385,6 +392,7 @@ function SidebarFooter({
   handleImportSession,
   handleSettings,
   handleOpenVersions,
+  handleSignIn,
   showStatus,
   labels,
   handleAddHost,
@@ -395,8 +403,10 @@ function SidebarFooter({
   handleImportSession: () => void;
   handleSettings: () => void;
   handleOpenVersions: () => void;
-  /** The account row carries host and usage, and its menu the meters (desktop only). */
+  /** Desktop: the footer is always the account row, with the usage meters and host monitor at the top of its menu. */
   showStatus: boolean;
+  /** Desktop only: what the signed-out account menu's Sign in item does. */
+  handleSignIn?: () => void;
   labels: {
     addProject: string;
     hosts: string;
@@ -430,13 +440,14 @@ function SidebarFooter({
     </>
   );
 
-  if (signedIn) {
+  if (signedIn || showStatus) {
     return (
       <View style={styles.sidebarFooter}>
         <SidebarAccountMenu
           onOpenSettings={handleSettings}
           onImportSession={handleImportSession}
           onOpenVersions={handleOpenVersions}
+          onSignIn={signedIn ? undefined : handleSignIn}
           showStatus={showStatus}
         />
         {hostAndProjectButtons}
@@ -600,6 +611,7 @@ function DesktopSidebar({
   handleImportSession,
   handleSettings,
   handleOpenVersions,
+  handleSignIn,
   labels,
   handleAddHost,
   handleOpenHostSettings,
@@ -607,9 +619,6 @@ function DesktopSidebar({
   active,
 }: DesktopSidebarProps) {
   const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
-  // Signed in, the footer is one row and the account menu holds the usage meters and the host
-  // monitor. Signed out there is no account menu, so they keep their own lines above the footer.
-  const signedIn = useIsAccountSignedIn();
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
@@ -745,18 +754,13 @@ function DesktopSidebar({
 
         <SidebarCalloutSlot />
 
-        {signedIn ? null : (
-          <>
-            <UsageSidebarItem />
-            <HostMonitorSidebar active={active} />
-          </>
-        )}
         <SidebarFooter
           theme={theme}
           handleOpenProject={handleOpenProject}
           handleImportSession={handleImportSession}
           handleSettings={handleSettings}
           handleOpenVersions={handleOpenVersions}
+          handleSignIn={handleSignIn}
           showStatus
           labels={labels}
           handleAddHost={handleAddHost}

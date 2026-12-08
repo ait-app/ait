@@ -41,8 +41,8 @@ export function useHasPinnedUsage(): boolean {
 
 /**
  * The pinned usage summary: each pinned window's source icon and percent. It sits above the
- * sidebar footer on compact layouts and while signed out, and at the top of the account menu
- * otherwise. Nothing while no pinned window has data, so unpinning every window hides it.
+ * sidebar footer on compact layouts, and at the top of the account menu on desktop, signed in
+ * or not. Nothing while no pinned window has data, so unpinning every window hides it.
  * Pressing it opens the host's Usage page in Settings.
  */
 export function UsageSidebarItem({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {

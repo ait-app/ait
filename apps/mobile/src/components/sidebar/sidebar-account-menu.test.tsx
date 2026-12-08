@@ -115,6 +115,7 @@ function renderMenu(handlers?: {
   onImportSession?: () => void;
   onOpenVersions?: () => void;
   showStatus?: boolean;
+  onSignIn?: () => void;
 }) {
   return render(
     <SidebarAccountMenu
@@ -122,6 +123,7 @@ function renderMenu(handlers?: {
       onImportSession={handlers?.onImportSession ?? vi.fn()}
       onOpenVersions={handlers?.onOpenVersions}
       showStatus={handlers?.showStatus}
+      onSignIn={handlers?.onSignIn}
     />,
   );
 }
@@ -372,6 +374,81 @@ describe("SidebarAccountMenu with status", () => {
 
     fireEvent.click(view.getByTestId("sidebar-help-versions"));
     expect(onOpenVersions).toHaveBeenCalledOnce();
+  });
+});
+
+describe("SidebarAccountMenu signed out", () => {
+  beforeEach(() => {
+    mocks.account = { status: "logged_out", center: "", name: "", accountExpiresAt: undefined };
+  });
+
+  it("labels the button Not signed in and names the host on the second line", () => {
+    mocks.monitorHost = { label: "workstation" };
+    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
+
+    expect(view.getByTestId("sidebar-account-name").textContent).toBe("Not signed in");
+    expect(view.getByTestId("sidebar-account-status").textContent).toBe("workstation");
+    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
+      "Not signed in, workstation",
+    );
+  });
+
+  it("ignores a stale expiry left in the account snapshot", () => {
+    mocks.account.accountExpiresAt = isoIn(-HOUR);
+    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
+
+    expect(view.queryByTestId("sidebar-account-expiry")).toBeNull();
+    expect(view.queryByTestId("sidebar-account-menu-expiry")).toBeNull();
+  });
+
+  it("opens with the status block, then Sign in, and has no Sign out", () => {
+    const onSignIn = vi.fn();
+    mocks.hasUsage = true;
+    mocks.monitorHost = { label: "workstation" };
+    const view = renderMenu({ showStatus: true, onSignIn });
+
+    const status = view.getByTestId("sidebar-usage");
+    const signIn = view.getByTestId("sidebar-account-sign-in");
+    expect(status.compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const items = view.getAllByRole("button").map((item) => item.getAttribute("data-testid"));
+    expect(items.indexOf("sidebar-account-sign-in")).toBe(1);
+    expect(view.queryByTestId("sidebar-account-sign-out")).toBeNull();
+    expect(view.getByTestId("sidebar-help-items")).toBeTruthy();
+
+    fireEvent.click(signIn);
+    expect(onSignIn).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Settings and Import session in the menu", () => {
+    const onOpenSettings = vi.fn();
+    const onImportSession = vi.fn();
+    const view = renderMenu({
+      showStatus: true,
+      onSignIn: vi.fn(),
+      onOpenSettings,
+      onImportSession,
+    });
+
+    fireEvent.click(view.getByTestId("sidebar-account-settings"));
+    fireEvent.click(view.getByTestId("sidebar-account-import-session"));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onImportSession).toHaveBeenCalledOnce();
+  });
+
+  it("reads usage from the button while the menu is closed", () => {
+    mocks.hasUsage = true;
+    mocks.menuOpen = false;
+    const view = renderMenu({ showStatus: true, onSignIn: vi.fn() });
+
+    expect(mocks.usageReads).toBeGreaterThan(0);
+    expect(view.queryByTestId("sidebar-usage")).toBeNull();
+  });
+
+  it("shows no Sign in item when signed in", () => {
+    mocks.account.status = "online";
+    const view = renderMenu({ showStatus: true });
+
+    expect(view.queryByTestId("sidebar-account-sign-in")).toBeNull();
   });
 });
 
