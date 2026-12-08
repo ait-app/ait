@@ -14,6 +14,7 @@ import {
   createDefaultLayout,
   createTabInLayout,
   createWorkspaceLayoutWithExplorerSidebar,
+  evictUnsupportedExplorerSidebarTabs,
   DEFAULT_PANE_ID,
   EXPLORER_SIDEBAR_PANE_ID,
   findPaneById,
@@ -2066,7 +2067,10 @@ export function createWorkspaceLayoutStore(
               registeredPaneId: explorerSidebarPaneIdByWorkspace[workspaceKey],
               ids,
             });
-            layoutByWorkspace[workspaceKey] = explorerSidebar?.layout ?? restoredLayout;
+            layoutByWorkspace[workspaceKey] = evictUnsupportedExplorerSidebarTabs(
+              explorerSidebar?.layout ?? restoredLayout,
+              explorerSidebar?.paneId ?? null,
+            );
             if (explorerSidebar) {
               explorerSidebarPaneIdByWorkspace[workspaceKey] = explorerSidebar.paneId;
             }

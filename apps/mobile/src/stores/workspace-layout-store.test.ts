@@ -1384,6 +1384,46 @@ describe("workspace-layout-store actions", () => {
     });
   });
 
+  it("moves a saved workspace manager tab out of the Explorer sidebar on restore", async () => {
+    const workspaceKey = createWorkspaceKey();
+    const root: SplitNode = {
+      kind: "group",
+      group: {
+        id: "group_saved",
+        direction: "horizontal",
+        children: [
+          createPane({ id: "main", tabIds: ["draft_main"] }),
+          createPane({
+            id: "explorer",
+            tabIds: ["files", "workspace_manager"],
+            targetsByTabId: {
+              files: { kind: "files" },
+              workspace_manager: { kind: "workspace_manager" },
+            },
+          }),
+        ],
+        sizes: [0.7, 0.3],
+      },
+    } as SplitNode;
+    await flushPersistQueue();
+    await AsyncStorage.setItem(
+      "workspace-layout-state",
+      JSON.stringify({
+        version: 2,
+        state: {
+          layoutByWorkspace: { [workspaceKey]: { root, focusedPaneId: "main" } },
+          explorerSidebarPaneIdByWorkspace: { [workspaceKey]: "explorer" },
+        },
+      }),
+    );
+    const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await restored.persist.rehydrate();
+    const layout = restored.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual(["files"]);
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["draft_main", "workspace_manager"]);
+    expect(layout.focusedPaneId).toBe("main");
+  });
+
   it("migrates legacy layouts to include the hidden registered explorer pane", async () => {
     const legacyLayout = createDefaultLayout();
     await flushPersistQueue();
