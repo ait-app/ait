@@ -26,7 +26,10 @@ interface Mounted {
 
 const mounted: Mounted[] = [];
 
-function mount(initialValue = ""): Mounted {
+function mount(
+  initialValue = "",
+  extra: Partial<React.ComponentProps<typeof LinkTextInput>> = {},
+): Mounted {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -40,6 +43,7 @@ function mount(initialValue = ""): Mounted {
         collapseLongUrls
         multiline
         onChangeText={(text) => changes.push(text)}
+        {...extra}
       />,
     );
   });
@@ -169,5 +173,86 @@ describe("LinkTextInput in a browser", () => {
     expect(editor.textarea.value).toBe("a b");
     expect(editor.handle.getText()).toBe("a b");
     expect(editor.textarea.selectionStart).toBe(2);
+  });
+});
+
+const CHIP_COLOR = "rgb(1, 2, 3)";
+
+function chips(editor: Mounted): HTMLElement[] {
+  const layer = editor.container.querySelector<HTMLElement>("[data-composer-link-highlights]");
+  if (!layer || layer.style.display === "none") return [];
+  return [...layer.querySelectorAll("span")];
+}
+
+/** Where `before` ends on the textarea's first line: where the next character starts. */
+function firstLineOffset(textarea: HTMLTextAreaElement, before: string): number {
+  const style = getComputedStyle(textarea);
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) throw new Error("no canvas to measure text with");
+  context.font = style.font;
+  const box = textarea.getBoundingClientRect();
+  return (
+    box.left +
+    textarea.clientLeft +
+    Number.parseFloat(style.paddingLeft) +
+    context.measureText(before).width
+  );
+}
+
+describe("LinkTextInput link chips", () => {
+  it("puts a chip under each URL's text, behind the textarea", async () => {
+    const editor = mount("", { linkChipColor: CHIP_COLOR, style: { width: 600, padding: 8 } });
+    await userEvent.keyboard("read ");
+    paste(URL);
+    await userEvent.keyboard(" and https://a.io/b.");
+
+    const [long, short] = chips(editor);
+    expect(long.textContent).toBe(SHORT);
+    expect(short.textContent).toBe("https://a.io/b");
+    expect(getComputedStyle(long).backgroundColor).toBe(CHIP_COLOR);
+    const chip = long.getBoundingClientRect();
+    expect(chip.left).toBeCloseTo(firstLineOffset(editor.textarea, "read "), 0);
+    const line = editor.textarea.getBoundingClientRect();
+    expect(chip.top).toBeGreaterThanOrEqual(line.top);
+    expect(chip.bottom).toBeLessThanOrEqual(line.bottom);
+
+    const layer = long.parentElement as HTMLElement;
+    expect(layer.nextElementSibling).toBe(editor.textarea);
+    expect(getComputedStyle(layer).pointerEvents).toBe("none");
+  });
+
+  it("moves the chips with an edit and drops them with the URL", async () => {
+    const editor = mount(`x ${URL}`, { linkChipColor: CHIP_COLOR, style: { width: 600 } });
+    editor.textarea.setSelectionRange(0, 0);
+    await userEvent.keyboard("wide words ");
+    expect(chips(editor)[0].getBoundingClientRect().left).toBeCloseTo(
+      firstLineOffset(editor.textarea, "wide words x "),
+      0,
+    );
+
+    editor.handle.replaceText("nothing to mark");
+    expect(chips(editor)).toEqual([]);
+    editor.handle.replaceText(`again ${URL}`);
+    expect(chips(editor).map((chip) => chip.textContent)).toEqual([SHORT]);
+    editor.handle.reset();
+    expect(chips(editor)).toEqual([]);
+  });
+
+  it("scrolls the chips with the text", async () => {
+    const lines = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
+    const editor = mount(`${lines}\n${URL}`, {
+      linkChipColor: CHIP_COLOR,
+      style: { height: 80 },
+    });
+    editor.textarea.scrollTop = editor.textarea.scrollHeight;
+    editor.textarea.dispatchEvent(new Event("scroll"));
+    const layer = chips(editor)[0].parentElement as HTMLElement;
+    expect(layer.scrollTop).toBe(editor.textarea.scrollTop);
+    expect(layer.scrollTop).toBeGreaterThan(0);
+  });
+
+  it("marks nothing in an editor that shows every character", () => {
+    const editor = mount(URL, { linkChipColor: CHIP_COLOR, collapseLongUrls: false });
+    expect(editor.container.querySelector("[data-composer-link-highlights]")).toBeNull();
   });
 });

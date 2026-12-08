@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyDisplayChange,
   collapseLongUrls,
+  findDisplayLinks,
   toDisplayOffset,
   toDisplaySelection,
   toTextOffset,
@@ -196,5 +197,20 @@ describe("applyDisplayChange", () => {
     const next = applyDisplayChange(view, `go read ${SHORT} now`);
     expect(next.hidden).toEqual([{ index: 8 + HEAD.length, content: MIDDLE }]);
     expect(toTextOffset(next, next.display.length)).toBe(next.text.length);
+  });
+});
+
+describe("findDisplayLinks", () => {
+  it("marks a collapsed URL from its head to its tail, ellipsis included", () => {
+    const view = collapseLongUrls(`read ${URL}, then https://a.io/b.`);
+    const links = findDisplayLinks(view);
+    expect(links.map((link) => view.display.slice(link.start, link.end))).toEqual([
+      SHORT,
+      "https://a.io/b",
+    ]);
+  });
+
+  it("marks nothing in text without a URL", () => {
+    expect(findDisplayLinks(collapseLongUrls("no links here"))).toEqual([]);
   });
 });

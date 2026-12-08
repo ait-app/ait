@@ -73,6 +73,7 @@ import {
 
 const ComposerTextInput = withUnistyles(LinkTextInput, (theme) => ({
   placeholderTextColor: theme.colors.surface4,
+  linkChipColor: theme.colors.linkChip,
 }));
 import {
   resolveSendTooltipLabel,

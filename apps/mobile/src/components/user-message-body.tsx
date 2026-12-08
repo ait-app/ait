@@ -5,6 +5,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
 import { isWeb } from "@/constants/platform";
 import { ICON_SIZE } from "@/styles/theme";
+import { LinkedText } from "./linked-text";
 import { splitUserMessageTags } from "./user-message-tags";
 
 interface UserMessageBodyProps {
@@ -14,7 +15,7 @@ interface UserMessageBodyProps {
   textDataSet?: Record<string, string>;
 }
 
-/** Renders user-message text with harness-injected tag blocks collapsed. */
+/** Renders user-message text with harness-injected tag blocks collapsed and URLs as chips. */
 export const UserMessageBody = memo(function UserMessageBody({
   message,
   textStyle,
@@ -22,11 +23,7 @@ export const UserMessageBody = memo(function UserMessageBody({
 }: UserMessageBodyProps) {
   const segments = useMemo(() => splitUserMessageTags(message), [message]);
   if (segments.length === 1 && segments[0].kind === "text") {
-    return (
-      <Text selectable style={textStyle} dataSet={textDataSet}>
-        {segments[0].text}
-      </Text>
-    );
+    return <LinkedText text={segments[0].text} style={textStyle} dataSet={textDataSet} />;
   }
   return (
     <View style={styles.segments}>
@@ -34,9 +31,7 @@ export const UserMessageBody = memo(function UserMessageBody({
         segment.kind === "tag" ? (
           <TagBlock key={index} name={segment.name} body={segment.body} />
         ) : (
-          <Text key={index} selectable style={textStyle} dataSet={textDataSet}>
-            {segment.text}
-          </Text>
+          <LinkedText key={index} text={segment.text} style={textStyle} dataSet={textDataSet} />
         ),
       )}
     </View>
