@@ -101,6 +101,7 @@ vi.mock("./input/input", async () => {
           <div data-testid="slot-error">{props.submissionError}</div>
           <div data-testid="slot-attachments">{props.attachmentSlot}</div>
           <div data-testid="slot-hint">{props.inputHint}</div>
+          <div data-testid="slot-placeholder-suffix">{props.placeholderSuffix}</div>
           <div data-testid="slot-left">{props.leftContent}</div>
           <div data-testid="slot-before-voice">{props.beforeVoiceContent}</div>
           <div data-testid="slot-right">{props.rightContent}</div>
@@ -2387,6 +2388,8 @@ describe("Composer surface", () => {
     expect(harness.input().placeholder).toBe(
       "Message the agent, tag @files, or use /commands and /skills",
     );
+    // Without a suggestion there is no key to name.
+    expect(harness.input().placeholderSuffix).toBeNull();
 
     harness.rerender({ isCompactLayout: true });
     expect(harness.input().placeholder).toBe("Message, @files, /commands");
@@ -2423,6 +2426,8 @@ describe("Composer surface", () => {
 
     expect(harness.input().placeholder).toBe("run the tests…");
     expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
+    // The input shows the keycap after the ghost text while its draft is empty.
+    expect(screen.getByTestId("composer-prompt-suggestion-keycap").textContent).toBe("Tab");
     // Shift+Tab still moves focus, and other keys type.
     expect(press("Tab", true)).toEqual({ handled: false, prevented: false });
     expect(press("a")).toEqual({ handled: false, prevented: false });
@@ -2449,6 +2454,7 @@ describe("Composer surface", () => {
     expect(screen.getByTestId("composer-prompt-suggestion-hint").textContent).toBe(
       "Use suggestion",
     );
+    expect(harness.input().placeholderSuffix).toBeNull();
 
     (h.autocompleteResult as { onKeyPress: ReturnType<typeof vi.fn> }).onKeyPress = vi.fn(
       () => true,
@@ -2485,12 +2491,14 @@ describe("Composer surface", () => {
       "Message the agent, tag @files, or use /commands and /skills",
     );
     expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
+    expect(harness.input().placeholderSuffix).toBeNull();
     harness.unmount();
 
     seedAgent(suggested);
     const readOnly = mount({ readOnly: true });
     expect(readOnly.input().placeholder).not.toBe("commit it");
     expect(screen.queryByTestId("composer-prompt-suggestion-hint")).toBeNull();
+    expect(readOnly.input().placeholderSuffix).toBeNull();
   });
 
   it("shows read-only content without command hints or side questions", () => {

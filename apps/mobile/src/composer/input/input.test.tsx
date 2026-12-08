@@ -1276,6 +1276,38 @@ describe("MessageInput presentation", () => {
     expect(harness.textarea().getAttribute("aria-label")).toBe("Message agent...");
   });
 
+  it("follows the placeholder with its suffix only while the focused editor is empty", () => {
+    const harness = mount({
+      placeholder: "run the tests",
+      placeholderSuffix: <i data-testid="suffix" />,
+    });
+    const suffix = () => screen.queryByTestId("suffix");
+    // Unfocused, the key it names would not reach the editor.
+    expect(suffix()).toBeNull();
+    fireEvent.focus(harness.textarea());
+    expect(suffix()).not.toBeNull();
+    expect(suffix()?.parentElement?.getAttribute("aria-hidden")).toBe("true");
+
+    // Any text hides the placeholder, a space included; clearing it brings both back.
+    type(harness, " ");
+    expect(suffix()).toBeNull();
+    type(harness, "");
+    expect(suffix()).not.toBeNull();
+    act(() => harness.ref.current?.replaceText("run the tests"));
+    expect(suffix()).toBeNull();
+    act(() => harness.ref.current?.replaceText(""));
+    expect(suffix()).not.toBeNull();
+
+    // Text being composed hides the placeholder before the editor reports it.
+    fireEvent.compositionStart(harness.textarea());
+    expect(suffix()).toBeNull();
+    fireEvent.compositionEnd(harness.textarea());
+    expect(suffix()).not.toBeNull();
+
+    fireEvent.blur(harness.textarea());
+    expect(suffix()).toBeNull();
+  });
+
   it("renders the host's toolbar content, attachments and command hint around the editor", () => {
     mount({
       leftContent: <i data-testid="left" />,

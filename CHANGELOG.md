@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A follow-up prompt suggestion in the message box now ends with a small Tab keycap on desktop
+  and in the browser, so it no longer looks like the usual placeholder and shows which key puts
+  it in the box. The keycap shows while the empty box has focus and goes away as soon as you type.
+
 - Rewind now works with four more providers: Pi, Oh My Pi, OpenCode (2.2.0 or newer) and DeepSeek
   Harness. The rewind menu on one of your messages takes the conversation back to before that
   message, as it already did for Claude Code and Codex. The agent continues in a new native session
