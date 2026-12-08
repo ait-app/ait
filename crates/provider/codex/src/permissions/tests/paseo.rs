@@ -12,6 +12,7 @@ fn session() -> CodexSession {
         pending_goal_start: false,
         requests: provider_native::usage::requests::CodexRequests::default(),
         child_requests: std::collections::BTreeMap::new(),
+        prediction: crate::prediction::Prediction::default(),
         notes: provider_native::notes::Notes::default(),
         plan_updates: std::collections::BTreeMap::new(),
         last_anchor: None,

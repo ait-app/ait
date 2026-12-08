@@ -28,6 +28,25 @@ fn first_user_text_reads_only_current_history_without_creating_a_generation() {
     );
 }
 
+#[test]
+fn last_user_text_reads_the_newest_nonempty_user_message() {
+    let timeline = Timeline::memory().unwrap();
+    assert_eq!(timeline.last_user_text("agent").unwrap(), None);
+    let mut assistant = item("assistant", "Not a prompt");
+    assistant.item["type"] = json!("assistant_message");
+    let entries = [
+        item("first", "Question"),
+        item("second", "Later"),
+        item("empty", "\n\t\0"),
+        assistant,
+    ];
+    timeline.append("agent", "codex", &entries).unwrap();
+    assert_eq!(
+        timeline.last_user_text("agent").unwrap().as_deref(),
+        Some("Later")
+    );
+}
+
 fn item(key: &str, text: &str) -> NativeItem {
     NativeItem {
         key: key.to_owned(),

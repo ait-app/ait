@@ -130,6 +130,41 @@ async fn repairs_invalid_json_then_falls_back_and_reads_live_configuration() {
 }
 
 #[tokio::test]
+async fn a_prediction_asks_each_candidate_once_and_silence_is_an_answer() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Arc::new(Configuration::default());
+    config
+        .patch(
+            &json!({"metadataGeneration":{"providers":[{"provider":"codex","model":"preferred"}]}}),
+        )
+        .unwrap();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let client = Arc::new(Client {
+        provider: "codex".into(),
+        outputs: Mutex::new(VecDeque::from([
+            Ok("invalid".into()),
+            Ok("{\"suggestion\":null}".into()),
+        ])),
+        calls: calls.clone(),
+        wait: false,
+    });
+    let service = Generation::new(config, vec![client]);
+    let generated = service
+        .generate(SummaryRequest {
+            kind: SummaryKind::PromptSuggestion,
+            ..request(root.path())
+        })
+        .await;
+    assert_eq!(generated, Ok(json!({"suggestion":null})));
+    let recorded = calls.lock().unwrap().clone();
+    assert_eq!(
+        recorded.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(),
+        ["preferred", "small"]
+    );
+    assert!(!recorded[1].1.contains("previous response was invalid"));
+}
+
+#[tokio::test]
 async fn deadlines_shutdown_and_admission_are_bounded() {
     let root = tempfile::tempdir().unwrap();
     let config = Arc::new(Configuration::default());

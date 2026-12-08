@@ -504,7 +504,7 @@ export const settings = {
       },
       promptSuggestions: {
         title: "Suggérer le message suivant",
-        hint: "Après un tour, affiche en gris, dans la zone de message vide des agents que vous avez démarrés, le prochain message prédit par le fournisseur. Chaque suggestion est une requête de plus au modèle sur votre forfait. Seuls les fournisseurs qui prédisent le message suivant en affichent une, actuellement Claude Code.",
+        hint: "Après un tour, affiche en gris, dans la zone de message vide des agents que vous avez démarrés, le prochain message que vous enverrez probablement. Chaque suggestion est une requête de plus au modèle. Claude Code et Codex le prédisent avec le modèle de la conversation, sur votre forfait. Pour les autres fournisseurs, il est rédigé par le modèle choisi dans « Génération de métadonnées ». Claude Code n’en prédit aucun en mode planification ni tant que vos requêtes sont facturées en utilisation supplémentaire.",
         accessibilityLabel: "Suggérer le message suivant",
         updateFailed: "Impossible de mettre à jour les suggestions de messages",
       },

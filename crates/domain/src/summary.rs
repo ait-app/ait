@@ -15,6 +15,11 @@ pub enum SummaryKind {
     CommitMessage,
     /// A pull request title and Markdown body.
     PullRequest,
+    /// The next prompt the user would send after a turn, or silence when it is not obvious.
+    ///
+    /// Only the runtime asks for it, for an Agent whose provider predicts none itself; no
+    /// client request names a kind.
+    PromptSuggestion,
 }
 
 /// An ordered provider/model selection without credentials or foreground permissions.

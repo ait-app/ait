@@ -6,6 +6,7 @@ mod diagnostics;
 mod input_envelope;
 mod installed;
 mod persistence;
+mod predictions;
 mod progress;
 mod replay;
 

@@ -499,7 +499,7 @@ export const settings = {
       },
       promptSuggestions: {
         title: "Sugerir a próxima mensagem",
-        hint: "Depois de um turno, mostra em cinza, na caixa de mensagem vazia dos agentes que você iniciou, a próxima mensagem prevista pelo provedor. Cada sugestão é mais uma solicitação ao modelo no seu plano. Só os provedores que preveem a próxima mensagem mostram uma, atualmente o Claude Code.",
+        hint: "Depois de um turno, mostra em cinza, na caixa de mensagem vazia dos agentes que você iniciou, a próxima mensagem que você provavelmente enviará. Cada sugestão é mais uma solicitação ao modelo. O Claude Code e o Codex a preveem com o modelo da própria conversa no seu plano; para os outros provedores, ela é escrita pelo modelo escolhido em Geração de metadados. O Claude Code não prevê nenhuma no modo de planejamento nem enquanto suas solicitações são cobradas como uso extra.",
         accessibilityLabel: "Sugerir a próxima mensagem",
         updateFailed: "Não foi possível atualizar as sugestões de mensagens",
       },

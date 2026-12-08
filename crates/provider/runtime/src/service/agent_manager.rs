@@ -8,6 +8,7 @@ mod confinement;
 mod controls;
 mod delivery;
 mod execution;
+mod generated_suggestions;
 mod generated_titles;
 mod ledger;
 mod mcp;
@@ -137,6 +138,8 @@ struct LiveAgent {
     origin: attention::TurnOrigin,
     /// What happens to a prompt the provider predicts for the turn that ended last.
     predictions: suggestions::Predictions,
+    /// The prompt Ait predicts for the turn that ended last, while it is generated.
+    suggestion: Option<generated_suggestions::Pending>,
     failure_diagnostic: Option<provider_core::ports::diagnostics::Diagnostic>,
     failure_entry: Option<provider_core::protocol::timeline::NativeItem>,
     exclusive: bool,
@@ -171,6 +174,7 @@ impl LiveAgent {
             pending_input_at: None,
             origin: attention::TurnOrigin::default(),
             predictions: suggestions::Predictions::default(),
+            suggestion: None,
             failure_diagnostic: None,
             failure_entry: None,
             exclusive: false,
@@ -225,6 +229,8 @@ pub struct AgentManager {
     history_budget: Arc<tokio::sync::Semaphore>,
     owner: Option<ownership::Owner>,
     generated_titles: generated_titles::Titles,
+    /// Prompts Ait predicts for Agents whose adapter predicts none.
+    generated_suggestions: generated_suggestions::Generator,
     workspace_names: Option<Arc<dyn model::workspace::lifecycle::WorkspaceNaming>>,
     workspaces: Option<Arc<dyn model::workspace::registry::WorkspaceRegistry>>,
     auto_archives: auto_archive::AutoArchives,
@@ -273,6 +279,7 @@ impl AgentManager {
             history_budget: Arc::new(tokio::sync::Semaphore::new(8)),
             owner: None,
             generated_titles: generated_titles::Titles::default(),
+            generated_suggestions: generated_suggestions::Generator::default(),
             workspace_names: None,
             workspaces: None,
             auto_archives: auto_archive::AutoArchives::default(),
@@ -367,12 +374,14 @@ impl AgentManager {
         self
     }
 
-    /// Install shared auxiliary generation; foreground sessions retain their own lifecycle.
+    /// Install shared auxiliary generation of titles and of the prompts adapters predict none
+    /// for; foreground sessions retain their own lifecycle.
     #[must_use]
     pub fn with_summary_generation(
         mut self,
         generator: Arc<dyn model::summary::SummaryGenerator>,
     ) -> Self {
+        self.generated_suggestions.install(generator.clone());
         self.generated_titles.generator = Some(generator);
         self
     }
@@ -1100,6 +1109,8 @@ impl AgentManager {
             );
         }
         if let Ok(turn) = admission {
+            // The prompt predicted for the turn before is stale once this one runs.
+            agent.suggestion = None;
             let runtime = agent.session.runtime_info().await;
             agent
                 .calls
@@ -1176,6 +1187,7 @@ impl AgentManager {
     /// Returns the first storage or close failure; later calls retry pending work.
     pub(crate) async fn poll(&mut self) -> Result<(), AgentManagerError> {
         self.poll_side_runners().await?;
+        self.collect_suggestions().await;
         let ids = self.live.keys().cloned().collect::<Vec<_>>();
         for id in ids {
             let Some(agent) = self.live.get_mut(&id) else {
@@ -1200,13 +1212,7 @@ impl AgentManager {
             let cancelled = matches!(event, AgentTurnEvent::Cancelled);
             let permission = !agent.session.pending_permissions().is_empty();
             let session_permission = !child_permissions::session_permissions(agent).is_empty();
-            let queued = self
-                .timeline
-                .as_ref()
-                .map(|timeline| timeline.has_queued_input(&id))
-                .transpose()
-                .map_err(|_| AgentManagerError::Registry)?
-                .unwrap_or(false);
+            let queued = queued_input(self.timeline.as_ref(), &id)?;
             let now = now_timestamp();
             let ended = !(permission || cancelled || queued);
             let origin = agent.origin;
@@ -1256,6 +1262,7 @@ impl AgentManager {
             let completed = committed.as_ref().filter(|_| ended && !failed);
             let config = self.daemon_config.as_deref();
             agent.end_turn(suggestions::after_turn(config, origin, completed));
+            self.start_suggestion(&id, completed);
             if let Some(record) = committed.as_ref().filter(|record| !record.internal) {
                 if ended && record.archived_at.is_none() {
                     publish_terminal_attention(&self.events, record, &now, failed);
@@ -1472,16 +1479,30 @@ fn name_workspace(
     let context = timeline
         .and_then(|timeline| timeline.first_user_text(&record.id).ok().flatten())
         .unwrap_or_else(|| prompt.to_owned());
+    names.schedule(workspace, context, Some(summary_selection(record)));
+}
+
+/// The provider, model and reasoning of `record`'s Agent, which its auxiliary generation
+/// prefers.
+fn summary_selection(record: &PersistedAgentRuntimeRecord) -> domain::summary::SummarySelection {
     let config = record.config.as_ref();
-    names.schedule(
-        workspace,
-        context,
-        Some(domain::summary::SummarySelection {
-            provider: record.provider.clone(),
-            model: config.and_then(|config| config.model.clone()),
-            thinking_option_id: config.and_then(|config| config.thinking_option_id.clone()),
-        }),
-    );
+    domain::summary::SummarySelection {
+        provider: record.provider.clone(),
+        model: config.and_then(|config| config.model.clone()),
+        thinking_option_id: config.and_then(|config| config.thinking_option_id.clone()),
+    }
+}
+
+/// Whether input waits in `timeline` for the next turn of Agent `id`.
+fn queued_input(
+    timeline: Option<&crate::storage::timeline::Timeline>,
+    id: &str,
+) -> Result<bool, AgentManagerError> {
+    timeline
+        .map(|timeline| timeline.has_queued_input(id))
+        .transpose()
+        .map(Option::unwrap_or_default)
+        .map_err(|_| AgentManagerError::Registry)
 }
 
 /// Agent facts for MCP credential decisions, read from a durable record.

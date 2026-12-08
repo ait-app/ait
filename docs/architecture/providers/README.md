@@ -48,6 +48,15 @@
   [ADR-192](../../decisions/providers/adr-192-codex-incremental-history-projection.md) 修订）。
   交互恢复前先用独立只读连接发现可信子会话；目录读取或校验失败只记录告警，不拒绝主会话恢复。
   查询在原生 writer 恢复之前完成，避免 Goal 已自动续跑后被辅助查询失败中断；只读历史访问不查询子目录。
+- 后续提示词由 Codex 在预测模式的临时分叉中给出（`prediction.rs`）。会话以 `prompt_suggestions` 打开、主线程轮次完成
+  且没有待回答的权限、问题或计划时，adapter 在下一次服务会话时对会话自己的 app-server 发 `thread/fork`
+  （`ephemeral`、`excludeTurns`、`experimentalPredictionMode`、`experimentalDisablePredictionMcp` 均为真；预测模式要求
+  父线程已在同一进程加载，不能另带配置覆盖、`path`、`lastTurnId` 或 `beforeTurnId`，缺 `excludeTurns` 返回 `-32600`），
+  再在分叉上以共享预测指令开始一轮，取该轮最后一条 `agentMessage`。分叉保留父线程的工具与审批策略，因此这一轮带
+  `approvalPolicy: untrusted` 与 `sandboxPolicy: readOnly`，不覆盖推理强度。分叉线程的通知在子会话发现、权限、用量与
+  Timeline 之前截下，它请求的每一次审批都直接拒绝，它的 token 用量也因此不进入 Ait 的用量记录；只有会话仍空闲、预测轮次完成且回答非空时上报，期间会话的新轮次开始或
+  结束都使其作废，被放弃的分叉不中断、自行结束。只对用户代理报告 0.174.0 及以上的 Codex 分叉
+  （[ADR-NNN](../../decisions/providers/adr-NNN-generated-prompt-suggestions.md)）。
 
 ## Oh My Pi
 

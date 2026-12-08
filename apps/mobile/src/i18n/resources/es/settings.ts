@@ -501,7 +501,7 @@ export const settings = {
       },
       promptSuggestions: {
         title: "Sugerir el siguiente mensaje",
-        hint: "Después de un turno, muestra en gris, en el cuadro de mensaje vacío de los agentes que iniciaste, el siguiente mensaje que predice el proveedor. Cada sugerencia es una solicitud más al modelo en tu plan. Solo la muestran los proveedores que predicen el siguiente mensaje, actualmente Claude Code.",
+        hint: "Después de un turno, muestra en gris, en el cuadro de mensaje vacío de los agentes que iniciaste, el siguiente mensaje que probablemente enviarás. Cada sugerencia es una solicitud más al modelo. Claude Code y Codex lo predicen con el modelo del propio chat en tu plan; para los demás proveedores lo escribe el modelo elegido en Generación de metadatos. Claude Code no predice ninguno en el modo de planificación ni mientras tus solicitudes se cobran como uso adicional.",
         accessibilityLabel: "Sugerir el siguiente mensaje",
         updateFailed: "No se pueden actualizar las sugerencias de mensajes",
       },

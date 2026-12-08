@@ -12,6 +12,18 @@ use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig, StoredAge
 use crate::ports::bot_session::{BotSessionSupport, InstructionDelivery};
 use crate::ports::native_history::CwdLookup;
 
+/// What makes a good prediction of the user's next prompt, shared by every predictor that Ait
+/// instructs itself: an adapter whose provider predicts on request and the runtime's own
+/// generation. Each adds how to answer and how to stay silent.
+pub const PROMPT_PREDICTION: &str = "Predict the next message the user will send to their \
+coding agent in this conversation. Predict what the user would type, not what you think they \
+should do. For example: the task is done, so \"commit this\"; the agent offers options, so the \
+option the user would pick; the agent asks whether to continue, so \"yes\" or \"go ahead\"; \
+after an error or a misunderstanding, stay silent. Never evaluate (\"thanks\", \"looks good\"), \
+never ask a question, never speak as the agent (\"Let me...\"), and add no new ideas. Write one \
+sentence of 2 to 12 words in the user's language and style. Stay silent when the next step is \
+not obvious or the topic is sensitive.";
+
 /// Provider failure safe to expose at the application boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AgentSessionError {
@@ -183,7 +195,8 @@ pub trait AgentSession: Debug + Send + Sync {
         false
     }
 
-    /// Drain bounded microphone input and perform native cancellation before observing events.
+    /// Perform the native requests due before observing events, such as draining bounded
+    /// microphone input, native cancellation, or asking for the prediction of the next prompt.
     async fn service_realtime(&mut self) -> Result<(), AgentSessionError> {
         Ok(())
     }
@@ -446,6 +459,15 @@ pub trait AgentClient: Debug + Send + Sync {
 
     /// Whether this adapter accepts a session-private HTTP MCP connection.
     fn supports_agent_mcp(&self) -> bool {
+        false
+    }
+
+    /// Whether this adapter reports [`AgentTurnEvent::PromptSuggestion`] itself after a turn
+    /// of a session opened with `AgentSessionSpec::prompt_suggestions`.
+    ///
+    /// For an adapter that keeps the default, the runtime writes the prediction with the
+    /// metadata generation model instead.
+    fn predicts_prompts(&self) -> bool {
         false
     }
 

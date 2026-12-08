@@ -17,6 +17,7 @@ mod child_controls;
 mod child_permissions;
 mod delivery;
 mod environment;
+mod generated_suggestions;
 mod generated_titles;
 mod idle_delivery;
 mod ledger;
@@ -186,6 +187,17 @@ struct FakeState {
     interrupted_turns: InterruptedTurns,
     child_control_requests: Vec<(String, Option<String>)>,
     child_control_supported: ChildControlSupport,
+    /// Who predicts the next prompt after the fake adapter's turns.
+    predictor: PromptPredictor,
+}
+
+/// Who predicts the next prompt after the fake adapter's turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptPredictor {
+    /// The runtime, because the adapter predicts nothing.
+    Runtime,
+    /// The adapter itself.
+    Adapter,
 }
 
 /// What the fake adapter declares for turns interrupted by a host restart.
@@ -239,6 +251,7 @@ impl Default for FakeState {
             interrupted_turns: InterruptedTurns::Continue,
             child_control_requests: Vec::new(),
             child_control_supported: ChildControlSupport::Unsupported,
+            predictor: PromptPredictor::Runtime,
         }
     }
 }
@@ -279,6 +292,10 @@ impl AgentClient for FakeClient {
             self.0.lock().unwrap().mcp_support,
             mcp::Support::AdditiveHttp
         )
+    }
+
+    fn predicts_prompts(&self) -> bool {
+        self.0.lock().unwrap().predictor == PromptPredictor::Adapter
     }
 
     async fn commands(&self, _spec: &AgentSessionSpec) -> Result<Vec<Value>, AgentSessionError> {

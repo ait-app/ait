@@ -522,20 +522,34 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 
 ## 后续提示词建议
 
-- Provider 为刚结束的轮次预测的下一条用户提示词经 `AgentTurnEvent::PromptSuggestion` 上报，
-  运行时写入 `runtimeInfo.extra.promptSuggestion`，下一轮开始时清除；它不进入 Timeline，
-  Provider 再次上报运行时信息时保留（[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)）。
-- 只有 `AgentSessionSpec.prompt_suggestions` 为真时 adapter 才向原生程序索取预测，因为每条预测是一次额外的
-  模型请求。运行时在会话启动时判定：交互式启动、非内部会话、Agent 不是由其他 Agent、定时任务运行或 Bot 启动，
-  且 daemon 配置 `promptSuggestions`（缺省开启）未关闭。
+- 刚结束的轮次之后用户可能发送的下一条提示词，由声明 `predicts_prompts` 的 adapter 经
+  `AgentTurnEvent::PromptSuggestion` 上报（Claude Code、Codex），其余由运行时生成；两者都写入
+  `runtimeInfo.extra.promptSuggestion`，下一轮开始时清除，不进入 Timeline，Provider 再次上报运行时信息时保留
+  （[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)、
+  [ADR-NNN](../decisions/providers/adr-NNN-generated-prompt-suggestions.md)）。每条建议都是一次额外的模型请求。
+- 只有 `AgentSessionSpec.prompt_suggestions` 为真时 adapter 才预测。运行时在会话启动时判定：交互式启动、非内部会话、
+  Agent 不是由其他 Agent、定时任务运行或 Bot 启动，且 daemon 配置 `promptSuggestions`（缺省开启）未关闭。
 - 不展示的预测直接丢弃，不使会话失败：被后续轮次取代、由定时任务发起的轮次、失败或取消的轮次、
   设置已关闭、空文本、超过 2000 字符或含控制字符。
-- 目前只有 Claude Code 产生预测：需要初始化请求的 `promptSuggestions` 与环境变量
-  `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true` 同时存在；Claude Code 在对话不足两轮回复、提示缓存未命中
-  或预测未通过自身过滤时不发出，因此并非每轮都有结果。
-  Codex 0.172.0 声明了 `thread/prediction/request` 但返回 `-32601`，尚未接入。
+- Claude Code 需要初始化请求的 `promptSuggestions` 与环境变量 `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`
+  同时存在；它在对话不足两轮回复、提示缓存未命中或预测未通过自身过滤时不发出，因此并非每轮都有结果。
+  环境变量只跳过它的用户设置和未采纳退避，不跳过下列条件：规划模式、有待确认的权限请求、限额状态为拒绝，
+  以及该请求按额外用量（overage）计费（Claude Code 2.1.331）。按模型计费不同，同一账号可能一个模型有建议、
+  另一个模型始终没有。运行时不替它补生成。
+- Codex 不实现 `thread/prediction/request`（0.174.0 仍返回 `-32601`），adapter 在同一 app-server 上用预测模式的
+  临时分叉预测，复用同一模型和提示缓存，计入用户的 Codex 套餐但不进入 Ait 的用量记录。分叉保留父线程的工具，
+  预测轮次因此以只读 sandbox 和 `untrusted` 审批运行，它请求的每一次审批都被拒绝；规则见
+  [Codex 规格](providers/README.md#codex)。
+- 其余 adapter 不自己预测。轮次完成且按上述规则保留预测时，运行时以 `SummaryKind::PromptSuggestion` 请求共享的
+  metadata 生成器：源材料是用户最后一条消息的前 2000 个字符和最终回复的后 4000 个字符（输入信封只取正文，
+  遮蔽凭据形态的文本），没有最终回复时不生成；候选顺序与标题相同（用户配置的 metadata 生成 Provider、该 Agent
+  自身 Provider 的便宜模型、其他 Provider），每个候选只请求一次，`null` 或空串表示不建议。全主机同时最多生成两条，
+  满额时该轮不生成。生成不占用会话的执行通道，下一轮开始或会话关闭时取消；完成时仍无活动轮次且设置仍开启才保存，
+  失败只记日志（`agent_manager/generated_suggestions.rs`）。
+- 判断好预测的共享指令是 `provider_core::ports::agent_session::PROMPT_PREDICTION`，运行时与 Codex 各自只补充回答和
+  沉默的方式。客户端不能请求这一生成种类：`SummaryKind` 不经过线路协议。
 - 客户端在草稿为空且没有活动轮次或在途提交时，用建议的首行代替输入框占位文字；桌面按 Tab（不显示额外提示行），紧凑布局点按「使用建议」
-  把完整建议填入草稿，不自动发送。主机设置关闭时客户端立即不再展示已保存的建议。其他 adapter 上报同一事件后无需客户端改动。
+  把完整建议填入草稿，不自动发送。主机设置关闭时客户端立即不再展示已保存的建议。客户端不区分建议的来源。
 
 ## 技能与 MCP 注入
 

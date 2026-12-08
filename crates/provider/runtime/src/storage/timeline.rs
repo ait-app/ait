@@ -23,6 +23,15 @@ use provider_core::protocol::timeline::NativeItem;
 /// Maximum serialized native display entry, shared by completed and incremental storage.
 pub(crate) const MAX_ENTRY_BYTES: usize = 768 * 1024;
 
+/// User message texts of one Agent's committed rows, oldest first.
+const FIRST_USER_TEXTS: &str = "SELECT json_extract(entry, '$.item.text') FROM entries
+    WHERE agent = ?1 AND json_extract(entry, '$.item.type') = 'user_message'
+    AND json_type(entry, '$.item.text') = 'text' ORDER BY seq";
+/// User message texts of one Agent's committed rows, newest first.
+const LAST_USER_TEXTS: &str = "SELECT json_extract(entry, '$.item.text') FROM entries
+    WHERE agent = ?1 AND json_extract(entry, '$.item.type') = 'user_message'
+    AND json_type(entry, '$.item.text') = 'text' ORDER BY seq DESC";
+
 /// Immutable timeline row with a stable sequence in a durable generation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -208,14 +217,19 @@ impl Timeline {
     /// Read the first nonempty user text for `agent` from the current durable generation.
     /// Returns `None` for absent text and an I/O error for unreadable storage.
     pub(crate) fn first_user_text(&self, agent: &str) -> Result<Option<String>, ErrorCode> {
+        self.user_text(agent, FIRST_USER_TEXTS)
+    }
+
+    /// Read the latest nonempty user text for `agent` from the current durable generation.
+    /// Returns `None` for absent text and an I/O error for unreadable storage.
+    pub(crate) fn last_user_text(&self, agent: &str) -> Result<Option<String>, ErrorCode> {
+        self.user_text(agent, LAST_USER_TEXTS)
+    }
+
+    /// The first nonempty text of `agent`'s user messages in the order `query` reads them.
+    fn user_text(&self, agent: &str, query: &str) -> Result<Option<String>, ErrorCode> {
         let database = self.database.lock().map_err(io)?;
-        let mut statement = database
-            .prepare(
-                "SELECT json_extract(entry, '$.item.text') FROM entries
-                 WHERE agent = ?1 AND json_extract(entry, '$.item.type') = 'user_message'
-                 AND json_type(entry, '$.item.text') = 'text' ORDER BY seq",
-            )
-            .map_err(io)?;
+        let mut statement = database.prepare(query).map_err(io)?;
         let mut rows = statement.query([agent]).map_err(io)?;
         while let Some(row) = rows.next().map_err(io)? {
             let text: String = row.get(0).map_err(io)?;

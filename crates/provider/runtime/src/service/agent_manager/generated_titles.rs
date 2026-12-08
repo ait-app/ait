@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use domain::agent_runtime::{PersistedAgentRuntimeRecord, TitleOrigin};
-use domain::summary::{SummaryError, SummaryKind, SummaryRequest, SummarySelection};
+use domain::summary::{SummaryError, SummaryKind, SummaryRequest};
 use model::ErrorCode;
 use serde_json::Value;
 use tokio::task::JoinHandle;
@@ -109,16 +109,11 @@ impl AgentManager {
             else {
                 continue;
             };
-            let config = record.config.as_ref();
             let request = SummaryRequest {
                 kind: SummaryKind::Title,
+                selection: Some(super::summary_selection(&record)),
                 cwd: record.cwd,
                 context,
-                selection: Some(SummarySelection {
-                    provider: record.provider,
-                    model: config.and_then(|config| config.model.clone()),
-                    thinking_option_id: config.and_then(|config| config.thinking_option_id.clone()),
-                }),
             };
             let generator = generator.clone();
             self.generated_titles.attempted.insert(record.id.clone());
