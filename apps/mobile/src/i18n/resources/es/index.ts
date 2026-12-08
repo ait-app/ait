@@ -55,6 +55,7 @@ export * from "./task-board";
 export * from "./timeline-export";
 export * from "./tool-call-details";
 export * from "./tool-call-group";
+export * from "./turn-changes";
 export * from "./voice-timeline";
 export * from "./workspace";
 export * from "./workspace-labels";

@@ -17,6 +17,8 @@ import type { TurnFooterHost } from "./layout";
 import { AssistantForkMenu } from "@/components/assistant-fork-menu";
 import { SyncedLoader } from "@/components/synced-loader";
 import { useRetainedPanelActive } from "@/hooks/use-retained-panel-active";
+import { TurnChangesSlot } from "./turn-changes/card";
+import type { TurnChanges } from "./turn-changes/model";
 
 const ThemedSyncedLoader = withUnistyles(SyncedLoader);
 export const TURN_FOOTER_BOTTOM_SPACING = SPACING[8];
@@ -43,6 +45,7 @@ export const TurnFooter = memo(function TurnFooter({
   inFlightTurnStartedAt,
   orchestrationPhaseLabel,
   host,
+  changes = null,
   strategy,
   supportsTimelineCursor,
   onForkAssistantTurn,
@@ -52,6 +55,8 @@ export const TurnFooter = memo(function TurnFooter({
   inFlightTurnStartedAt: Date | null;
   orchestrationPhaseLabel?: string | null;
   host: TurnFooterHost | null;
+  /** Files this turn changed: the in-flight turn while running, otherwise the host's turn. */
+  changes?: TurnChanges | null;
   strategy: TurnContentStrategy;
   supportsTimelineCursor: boolean;
   onForkAssistantTurn?: AssistantTurnForkHandler;
@@ -60,6 +65,7 @@ export const TurnFooter = memo(function TurnFooter({
   if (isRunning) {
     return (
       <TurnFooterRow>
+        <TurnChangesSlot changes={changes} />
         <RunningTurnFooter
           inFlightTurnStartedAt={inFlightTurnStartedAt}
           orchestrationPhaseLabel={orchestrationPhaseLabel}
@@ -88,6 +94,7 @@ export const TurnFooter = memo(function TurnFooter({
   }
   return (
     <TurnFooterRow>
+      <TurnChangesSlot changes={changes} />
       <View style={stylesheet.turnFooterWithPhase}>
         <CompletedTurnFooter
           strategy={strategy}
@@ -116,6 +123,7 @@ export const CompletedTurnFooterRow = memo(function CompletedTurnFooterRow({
   items,
   timing,
   startIndex,
+  changes = null,
   supportsTimelineCursor,
   onForkAssistantTurn,
 }: {
@@ -123,11 +131,13 @@ export const CompletedTurnFooterRow = memo(function CompletedTurnFooterRow({
   items: StreamItem[];
   timing?: TurnTiming;
   startIndex: number;
+  changes?: TurnChanges | null;
   supportsTimelineCursor: boolean;
   onForkAssistantTurn?: AssistantTurnForkHandler;
 }) {
   return (
     <TurnFooterRow>
+      <TurnChangesSlot changes={changes} />
       <CompletedTurnFooter
         strategy={strategy}
         items={items}

@@ -50,6 +50,7 @@ import type { StreamItem } from "@/types/stream";
 import { recordRenderProfileReasons } from "@/utils/render-profiler";
 import { openExplorerSidebarView } from "@/workspace-tabs/explorer-sidebar";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { openWorkspaceTargetAtLocation } from "@/workspace-tabs/open-beside";
 import {
   createWorkspaceFileTabTarget,
   normalizeWorkspaceFileLocation,
@@ -58,6 +59,7 @@ import {
 } from "@/workspace/file-open";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { AgentCapabilityFlags } from "@ait/protocol/agent-types";
+import { stripCwdPrefix } from "@ait/protocol/path-utils";
 import { ChevronDown } from "lucide-react-native";
 import { EdgeFade } from "@/components/ui/edge-fade";
 import React, {
@@ -82,7 +84,7 @@ import {
 } from "./bottom-anchor-controller";
 import { resolveBottomOverlayTailInset } from "./bottom-overlay-inset";
 import { SCROLL_TO_BOTTOM_BUTTON_SIZE } from "./scroll-to-bottom-button-size";
-import { layoutStream, type StreamLayoutItem } from "./layout";
+import { layoutStream, type StreamLayoutItem, type TurnFooterHost } from "./layout";
 import { buildAgentStreamRenderModel, type AgentStreamRenderModel } from "./model";
 import { createStreamPresentation, getStreamItemMessageId } from "./presentation";
 import { type StreamSegmentRenderers, type StreamViewportHandle } from "./strategy";
@@ -96,6 +98,8 @@ import {
   type InFlightTurnForkHandler,
   type TurnContentStrategy,
 } from "./turn-footer";
+import { TurnChangesProvider, type TurnChangesActions } from "./turn-changes/card";
+import { createTurnChangesIndexer, type TurnChanges } from "./turn-changes/model";
 import { useStreamHistoryWindow } from "./use-stream-history-window";
 
 function renderLiveAuxiliaryNode(input: {
@@ -146,6 +150,7 @@ function renderStreamItemWithTurnFooter(input: {
   content: ReactNode;
   layoutItem: StreamLayoutItem;
   strategy: TurnContentStrategy;
+  getTurnChanges: (host: TurnFooterHost) => TurnChanges | null;
   supportsTimelineCursor: boolean;
   onForkAssistantTurn?: AssistantTurnForkHandler;
 }): ReactNode {
@@ -160,6 +165,7 @@ function renderStreamItemWithTurnFooter(input: {
       items={footerHost.items}
       timing={footerHost.timing}
       startIndex={footerHost.startIndex}
+      changes={input.getTurnChanges(footerHost)}
       supportsTimelineCursor={input.supportsTimelineCursor}
       onForkAssistantTurn={input.onForkAssistantTurn}
     />
@@ -360,6 +366,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const [expandedToolCallGroupIds, setExpandedToolCallGroupIds] = useState<Set<string>>(
       new Set(),
     );
+    const [expandedTurnChangeKeys, setExpandedTurnChangeKeys] = useState<ReadonlySet<string>>(
+      new Set(),
+    );
 
     // Get serverId (fallback to agent's serverId if not provided)
     const resolvedServerId = serverId ?? context.serverId ?? "";
@@ -422,6 +431,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     useEffect(() => {
       setIsNearBottom(true);
       setExpandedToolCallGroupIds(new Set());
+      setExpandedTurnChangeKeys(new Set());
     }, [agentId]);
 
     const handleInlinePathPress = useStableEvent(
@@ -488,6 +498,57 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       handleInlinePathPress({ raw: filePath, path: filePath }, "preferred");
     });
 
+    // A changed file opens focused in the workspace's working diff, as a Changes tree row
+    // does. Without a workspace, or for a file outside the agent's directory, it opens the
+    // file itself the way a tool-call row does.
+    const handleOpenTurnChangedFile = useStableEvent((filePath: string) => {
+      const focusPath = stripCwdPrefix(filePath, context.cwd).replace(/\\/g, "/");
+      const isWorkspaceRelative =
+        focusPath !== "." && !/^(?:\/|\.\.\/|[A-Za-z]:\/)/.test(focusPath);
+      if (!context.workspaceId || !isWorkspaceRelative) {
+        handleToolCallOpenFile(filePath);
+        return;
+      }
+      const target = { kind: "working_diff" as const, focusPath, focusRequestId: Date.now() };
+      if (isMobile) {
+        navigateToWorkspace({
+          serverId: resolvedServerId,
+          workspaceId: context.workspaceId,
+          target,
+        });
+        return;
+      }
+      // The diff opens beside the conversation, so the turn that changed the file stays visible.
+      openWorkspaceTargetAtLocation({
+        workspaceKey: buildWorkspaceTabPersistenceKey({
+          serverId: resolvedServerId,
+          workspaceId: context.workspaceId,
+        }),
+        target,
+        location: "side",
+      });
+    });
+    const setTurnChangesExpanded = useCallback((key: string, expanded: boolean) => {
+      setExpandedTurnChangeKeys((previous) => {
+        const next = new Set(previous);
+        if (expanded) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+        return next;
+      });
+    }, []);
+    const turnChangesActions = useMemo<TurnChangesActions>(
+      () => ({
+        cwd: context.cwd,
+        expandedKeys: expandedTurnChangeKeys,
+        onExpandedChange: setTurnChangesExpanded,
+        onOpenFile: handleOpenTurnChangedFile,
+      }),
+      [context.cwd, expandedTurnChangeKeys, handleOpenTurnChangedFile, setTurnChangesExpanded],
+    );
+
     const handleForkAssistantTurn: AssistantTurnForkHandler = useStableEvent(
       async ({ target, boundary }) => {
         await forkAgent({
@@ -533,6 +594,21 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         }),
       [presentStream, effectiveStreamItems, effectiveStreamHead, toolCallDetailLevel, isTurnActive],
     );
+    // Derived from the raw stream, not the presented rows, so both tool-call detail levels see
+    // every call. The tail is indexed once per tail change; each delta rescans only the head.
+    const indexTurnChanges = useMemo(() => createTurnChangesIndexer(), []);
+    const turnChangesIndex = useMemo(
+      () =>
+        indexTurnChanges({
+          tail: effectiveStreamItems,
+          head: effectiveStreamHead ?? EMPTY_STREAM_HEAD,
+        }),
+      [indexTurnChanges, effectiveStreamItems, effectiveStreamHead],
+    );
+    const getTurnChanges = useStableEvent((host: TurnFooterHost) => {
+      const assistant = host.items[host.startIndex];
+      return assistant ? turnChangesIndex.get(getStreamItemMessageId(assistant)) : null;
+    });
     const {
       start: historyWindowStart,
       hasLocalHistory,
@@ -913,11 +989,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           content,
           layoutItem,
           strategy: streamRenderStrategy,
+          getTurnChanges,
           supportsTimelineCursor: supportsAgentForkContextCursor,
           onForkAssistantTurn: readOnly ? undefined : handleForkAssistantTurn,
         });
       },
       [
+        getTurnChanges,
         handleForkAssistantTurn,
         readOnly,
         renderStreamItemContent,
@@ -989,6 +1067,12 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         }),
       [isHostDisconnected, orchestration, orchestrationSelection, t],
     );
+    let bottomTurnChanges: TurnChanges | null = null;
+    if (isTurnActive) {
+      bottomTurnChanges = turnChangesIndex.latest;
+    } else if (bottomTurnFooterHost) {
+      bottomTurnChanges = getTurnChanges(bottomTurnFooterHost);
+    }
     const turnFooterNode = useMemo(
       () =>
         isTurnActive || bottomTurnFooterHost || orchestrationPhaseLabel ? (
@@ -997,6 +1081,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             inFlightTurnStartedAt={baseRenderModel.turnTiming.runningStartedAt}
             orchestrationPhaseLabel={orchestrationPhaseLabel}
             host={bottomTurnFooterHost}
+            changes={bottomTurnChanges}
             strategy={streamRenderStrategy}
             supportsTimelineCursor={supportsAgentForkContextCursor}
             onForkAssistantTurn={readOnly ? undefined : handleForkAssistantTurn}
@@ -1011,6 +1096,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         baseRenderModel.turnTiming.runningStartedAt,
         orchestrationPhaseLabel,
         bottomTurnFooterHost,
+        bottomTurnChanges,
         streamRenderStrategy,
         supportsAgentForkContextCursor,
       ],
@@ -1139,63 +1225,65 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         visibleMessageIds={mountedMessageIds}
       >
         <ToolCallSheetProvider>
-          <AssistantSelectionCopySurface style={stylesheet.container}>
-            <MessageOuterSpacingProvider disableOuterSpacing>
-              {streamRenderStrategy.render({
-                agentId,
-                segments: renderModel.segments,
-                historyRowRevision,
-                liveHeadRowRevision: expandedToolCallGroupIds,
-                boundary,
-                renderers,
-                listEmptyComponent,
-                viewportRef,
-                routeBottomAnchorRequest,
-                isAuthoritativeHistoryReady,
-                onNearBottomChange: setIsNearBottom,
-                onReadingPositionChange: handleReadingPositionChange,
-                onNearHistoryStart: loadOlder,
-                isLoadingOlderHistory: isLoadingOlder,
-                hasOlderHistory: hasOlder,
-                olderHistoryProgressKey: progressKey,
-                listStyle: stylesheet.list,
-                baseListContentContainerStyle: stylesheet.listContentContainer,
-                contentMaxWidth,
-                imageContext: { serverId: resolvedServerId, workspaceRoot },
-              })}
-            </MessageOuterSpacingProvider>
-            {bottomOverlayTailClearance > 0 ? (
-              // Rows dissolve into the surface under the floating pills and button instead of
-              // running straight beneath them. It ends where the resting tail ends, so it never
-              // touches text at the bottom of the timeline.
-              <EdgeFade
-                edge="bottom"
-                solidFraction={0.7}
-                backdrop="surface0"
-                style={[stylesheet.bottomOverlayFade, { height: bottomOverlayTailClearance }]}
+          <TurnChangesProvider value={turnChangesActions}>
+            <AssistantSelectionCopySurface style={stylesheet.container}>
+              <MessageOuterSpacingProvider disableOuterSpacing>
+                {streamRenderStrategy.render({
+                  agentId,
+                  segments: renderModel.segments,
+                  historyRowRevision,
+                  liveHeadRowRevision: expandedToolCallGroupIds,
+                  boundary,
+                  renderers,
+                  listEmptyComponent,
+                  viewportRef,
+                  routeBottomAnchorRequest,
+                  isAuthoritativeHistoryReady,
+                  onNearBottomChange: setIsNearBottom,
+                  onReadingPositionChange: handleReadingPositionChange,
+                  onNearHistoryStart: loadOlder,
+                  isLoadingOlderHistory: isLoadingOlder,
+                  hasOlderHistory: hasOlder,
+                  olderHistoryProgressKey: progressKey,
+                  listStyle: stylesheet.list,
+                  baseListContentContainerStyle: stylesheet.listContentContainer,
+                  contentMaxWidth,
+                  imageContext: { serverId: resolvedServerId, workspaceRoot },
+                })}
+              </MessageOuterSpacingProvider>
+              {bottomOverlayTailClearance > 0 ? (
+                // Rows dissolve into the surface under the floating pills and button instead of
+                // running straight beneath them. It ends where the resting tail ends, so it never
+                // touches text at the bottom of the timeline.
+                <EdgeFade
+                  edge="bottom"
+                  solidFraction={0.7}
+                  backdrop="surface0"
+                  style={[stylesheet.bottomOverlayFade, { height: bottomOverlayTailClearance }]}
+                />
+              ) : null}
+              <ChatOutlineRail
+                prompts={chatOutline.prompts}
+                activePrompt={chatOutline.activePrompt}
+                onJumpToPrompt={chatOutline.jumpToPrompt}
               />
-            ) : null}
-            <ChatOutlineRail
-              prompts={chatOutline.prompts}
-              activePrompt={chatOutline.activePrompt}
-              onJumpToPrompt={chatOutline.jumpToPrompt}
-            />
-            {(!isNearBottom || isTimelineDetached) && (
-              <View style={scrollToBottomContainerStyle} pointerEvents="box-none">
-                <Animated.View entering={scrollIndicatorFadeIn} exiting={scrollIndicatorFadeOut}>
-                  <Pressable
-                    style={stylesheet.scrollToBottomButton}
-                    onPress={scrollToBottom}
-                    accessibilityRole="button"
-                    accessibilityLabel={t("agentStream.scrollToBottom")}
-                    testID="scroll-to-bottom-button"
-                  >
-                    <ChevronDown size={24} color={stylesheet.scrollToBottomIcon.color} />
-                  </Pressable>
-                </Animated.View>
-              </View>
-            )}
-          </AssistantSelectionCopySurface>
+              {(!isNearBottom || isTimelineDetached) && (
+                <View style={scrollToBottomContainerStyle} pointerEvents="box-none">
+                  <Animated.View entering={scrollIndicatorFadeIn} exiting={scrollIndicatorFadeOut}>
+                    <Pressable
+                      style={stylesheet.scrollToBottomButton}
+                      onPress={scrollToBottom}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("agentStream.scrollToBottom")}
+                      testID="scroll-to-bottom-button"
+                    >
+                      <ChevronDown size={24} color={stylesheet.scrollToBottomIcon.color} />
+                    </Pressable>
+                  </Animated.View>
+                </View>
+              )}
+            </AssistantSelectionCopySurface>
+          </TurnChangesProvider>
         </ToolCallSheetProvider>
       </ChatFind>
     );
