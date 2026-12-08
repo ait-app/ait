@@ -639,4 +639,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "Открыть во вкладке" },
+  headerStatus: {
+    running: "Выполняется",
+    needs_input: "Ждёт вас",
+    failed: "Ошибка",
+  },
 };

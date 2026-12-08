@@ -395,6 +395,45 @@ describe("TasksScreen board", () => {
     expect(cardIds(view.getByTestId("task-lane-done"))).toEqual(["new", "old"]);
   });
 
+  it("summarizes the lanes in the page header", () => {
+    setBoard([
+      task("local", "a1", "needs_input"),
+      task("local", "a2", "needs_input"),
+      task("local", "r1", "running"),
+    ]);
+    const view = renderBoard();
+    expect(view.getByTestId("task-board-page-header-description").textContent).toBe(
+      "2 tasks need you, 1 running.",
+    );
+  });
+
+  it("uses a neutral sentence when nothing needs the user or runs", () => {
+    setBoard([task("local", "d1", "done")]);
+    const view = renderBoard();
+    expect(view.getByTestId("task-board-page-header-description").textContent).toBe(
+      "Nothing needs you right now.",
+    );
+  });
+
+  it("caps the done lane at five tasks until the user shows all", () => {
+    setBoard(
+      Array.from({ length: 7 }, (_, index) =>
+        task("local", `d${index}`, "done", { activityAt: 100 - index }),
+      ),
+    );
+    const view = renderBoard();
+    expect(cardIds(view.getByTestId("task-lane-done"))).toHaveLength(5);
+    fireEvent.click(view.getByText("Show all 7"));
+    expect(cardIds(view.getByTestId("task-lane-done"))).toHaveLength(7);
+    fireEvent.click(view.getByText("Show fewer"));
+    expect(cardIds(view.getByTestId("task-lane-done"))).toHaveLength(5);
+  });
+
+  it("offers no done toggle when the lane fits", () => {
+    const view = renderBoard();
+    expect(view.queryByTestId("task-done-toggle")).toBeNull();
+  });
+
   it("passes each card its project icon", () => {
     h.icons = new Map([[taskKey("local", "p1"), "data:image/png;base64,AA"]]);
     const view = renderBoard();

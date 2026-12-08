@@ -630,4 +630,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "Open as tab" },
+  headerStatus: {
+    running: "Running",
+    needs_input: "Waiting for you",
+    failed: "Failed",
+  },
 };

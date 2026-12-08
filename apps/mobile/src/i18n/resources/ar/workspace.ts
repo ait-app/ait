@@ -636,4 +636,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "فتح كعلامة تبويب" },
+  headerStatus: {
+    running: "قيد التشغيل",
+    needs_input: "بانتظارك",
+    failed: "فشل",
+  },
 };

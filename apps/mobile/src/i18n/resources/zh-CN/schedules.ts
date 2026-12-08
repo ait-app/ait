@@ -1,4 +1,6 @@
 export const schedules = {
+  pageDescription: "按设定的时间自动运行 Agent。",
+  activeToggle: "启用：{{title}}",
   workspaceUnavailable: "计划所属工作区不可用，请恢复工作区后再编辑。",
   browse: "工作区计划",
   timeline: {

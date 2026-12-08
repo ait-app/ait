@@ -133,15 +133,17 @@ describe("workspace row trailing slot", () => {
   });
 
   it.each([
-    ["diff", workspace, true],
-    ["diff", bare, false],
-    ["timestamp", workspace, true],
-    ["timestamp", bare, false],
-    ["none", workspace, false],
+    ["diff", workspace, true, true],
+    ["diff", workspace, false, false],
+    ["diff", bare, true, false],
+    ["timestamp", workspace, true, true],
+    ["timestamp", workspace, false, true],
+    ["timestamp", bare, true, false],
+    ["none", workspace, true, false],
   ] as const)(
     "with %s chosen, knows whether there is anything to draw",
-    (trailing, entry, expected) => {
-      expect(hasSidebarWorkspaceTrailing({ workspace: entry, trailing })).toBe(expected);
+    (trailing, entry, selected, expected) => {
+      expect(hasSidebarWorkspaceTrailing({ workspace: entry, trailing, selected })).toBe(expected);
     },
   );
 

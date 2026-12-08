@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -61,6 +61,10 @@ interface CombinedModelSelectorProps {
     glyphSize: number;
     showCaret: boolean;
   };
+  /** Shown after the model on the toolbar trigger, as "<model> · <detail>". */
+  triggerDetail?: string | null;
+  /** A row under the picker's list, for settings that belong with the model (its effort). */
+  footer?: ReactNode;
 }
 
 export function CombinedModelSelector({
@@ -85,6 +89,8 @@ export function CombinedModelSelector({
   desktopMinWidth,
   triggerFill = false,
   toolbar,
+  triggerDetail = null,
+  footer,
 }: CombinedModelSelectorProps) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
@@ -263,6 +269,11 @@ export function CombinedModelSelector({
           <Text style={styles.triggerText} numberOfLines={1} ellipsizeMode="middle">
             {browser.triggerLabel}
           </Text>
+          {triggerDetail ? (
+            <Text style={styles.triggerDetail} numberOfLines={1} testID="combined-model-detail">
+              {`· ${triggerDetail}`}
+            </Text>
+          ) : null}
         </ComboboxTrigger>
       )}
       <Combobox
@@ -278,6 +289,7 @@ export function CombinedModelSelector({
         desktopFixedHeight={browser.desktopFixedHeight}
         desktopChildrenScrollEnabled={false}
         header={browser.header}
+        footer={footer}
         mobileChildrenScrollEnabled={!browser.isProviderView || !isNative}
         mobileChildrenContentContainerStyle={styles.mobileBrowserContent}
       >
@@ -324,6 +336,12 @@ const styles = StyleSheet.create((theme) => ({
   triggerText: {
     minWidth: 0,
     flexShrink: 1,
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.normal,
+  },
+  triggerDetail: {
+    flexShrink: 0,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,

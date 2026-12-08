@@ -66,9 +66,11 @@ export const sidebar = {
     github: "GitHub Issueを作成",
     whatsNew: "新着情報",
     appName: "Ait",
+    versions: "ホストとバージョン",
   },
   account: {
     fallbackName: "アカウント",
+    usage: "使用量 {{percent}}",
     expiry: {
       never: "有効期限なし",
       months: "残り数か月",
@@ -79,6 +81,10 @@ export const sidebar = {
       hours_other: "残り {{count}} 時間",
       expired: "期限切れ",
     },
+  },
+  tasks: {
+    needYou_one: "対応が必要なタスク {{count}} 件",
+    needYou_other: "対応が必要なタスク {{count}} 件",
   },
   sections: {
     usage: "使用量",

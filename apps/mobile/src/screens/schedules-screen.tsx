@@ -19,6 +19,7 @@ import { HostFilter } from "@/components/hosts/host-filter";
 import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker-constants";
 import { ScheduleFormSheet } from "@/components/schedules/schedule-form-sheet";
 import { SchedulesTable, type ScheduleRowView } from "@/components/schedules/schedules-table";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useAggregatedAgents } from "@/hooks/use-aggregated-agents";
@@ -264,29 +265,34 @@ function SchedulesScreenBody({
 
   return (
     <View style={styles.body}>
-      <View style={styles.filterRow}>
-        <View style={styles.filterRowControls}>
-          {showHostFilter ? (
-            <HostFilter
-              hosts={hosts}
-              selectedHost={selectedHost}
-              onSelectHost={onSelectHost}
-              triggerTestID="schedules-host-filter-trigger"
-            />
-          ) : null}
+      <PageHeader
+        title={t("schedules.title")}
+        description={t("schedules.pageDescription")}
+        testID="schedules-page-header"
+        actions={
+          canCreate ? (
+            <Button
+              variant="outline"
+              leftIcon={Plus}
+              onPress={onCreate}
+              size="sm"
+              testID="schedules-new"
+            >
+              {t("schedules.new")}
+            </Button>
+          ) : null
+        }
+      />
+      {showHostFilter ? (
+        <View style={styles.filterRow}>
+          <HostFilter
+            hosts={hosts}
+            selectedHost={selectedHost}
+            onSelectHost={onSelectHost}
+            triggerTestID="schedules-host-filter-trigger"
+          />
         </View>
-        {canCreate ? (
-          <Button
-            variant="outline"
-            leftIcon={Plus}
-            onPress={onCreate}
-            size="sm"
-            testID="schedules-new"
-          >
-            {t("schedules.new")}
-          </Button>
-        ) : null}
-      </View>
+      ) : null}
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -376,15 +382,9 @@ const styles = StyleSheet.create((theme) => ({
   filterRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: theme.spacing[3],
-  },
-  filterRowControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[3],
-    flexShrink: 1,
     flexWrap: "wrap",
+    gap: theme.spacing[3],
+    marginTop: theme.spacing[4],
   },
   scroll: {
     flex: 1,

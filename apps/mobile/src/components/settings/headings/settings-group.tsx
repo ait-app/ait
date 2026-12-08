@@ -6,6 +6,8 @@ import { SettingsInfoTip } from "./settings-info-tip";
 interface SettingsGroupProps {
   title: string;
   info?: ReactNode;
+  /** One sentence under the title. */
+  description?: string;
   trailing?: ReactNode;
   testID?: string;
   children: ReactNode;
@@ -17,7 +19,14 @@ interface SettingsGroupProps {
  * category, the optional info tooltip explains it, and the inner sections keep
  * their muted iOS-style labels.
  */
-export function SettingsGroup({ title, info, trailing, testID, children }: SettingsGroupProps) {
+export function SettingsGroup({
+  title,
+  info,
+  description,
+  trailing,
+  testID,
+  children,
+}: SettingsGroupProps) {
   return (
     <View style={styles.group} testID={testID}>
       <View style={styles.header}>
@@ -33,6 +42,7 @@ export function SettingsGroup({ title, info, trailing, testID, children }: Setti
         </View>
         {trailing}
       </View>
+      {description ? <Text style={styles.description}>{description}</Text> : null}
       {children}
     </View>
   );
@@ -53,6 +63,12 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
+  },
+  description: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    marginTop: -theme.spacing[2],
+    marginBottom: theme.spacing[4],
   },
   title: {
     color: theme.colors.foreground,

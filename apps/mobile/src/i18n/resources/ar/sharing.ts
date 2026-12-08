@@ -57,6 +57,8 @@ const sharedSharing = {
 } as const;
 
 export const sharing = {
+  pageDescription:
+    "شارك المضيفين أو المشاريع أو مساحات العمل مع زملائك، أو اطّلع على ما شاركه الآخرون معك.",
   ...sharedSharing,
   title: "المشاركة",
   listError: "تعذر تحميل الموارد المشتركة.",

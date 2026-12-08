@@ -1,4 +1,12 @@
 export const agentList = {
+  pageDescription: "すべてのホストのセッションを、最近の活動順に表示します。",
+  columns: {
+    session: "セッション",
+    project: "プロジェクト",
+    host: "ホスト",
+    branch: "ブランチ",
+    lastActive: "最終アクティビティ",
+  },
   fallbackTitle: "新しいセッション",
   dateSections: {
     today: "今日",

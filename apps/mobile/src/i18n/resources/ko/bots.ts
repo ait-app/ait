@@ -375,6 +375,8 @@ export const bots = {
     cancelled: "취소됨",
   },
   directory: {
+    pageDescription:
+      "채팅 메시지를 에이전트에게 맡깁니다. 각 Bot은 하나의 워크스페이스에 속하고 하나의 모델을 사용합니다.",
     title: "Bot",
     empty: "아직 Bot이 없습니다",
     emptyDescription: "워크스페이스를 열고 Bot 탭을 추가해 설정하세요.",

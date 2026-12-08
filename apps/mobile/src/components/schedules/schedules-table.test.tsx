@@ -19,6 +19,32 @@ vi.mock("@/contexts/toast-context", () => ({
   useToast: () => ({ show: vi.fn(), copied: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: confirm }));
+// The real switch animates through reanimated, which jsdom cannot run.
+vi.mock("@/components/ui/switch", () => ({
+  Switch: ({
+    value,
+    onValueChange,
+    disabled,
+    accessibilityLabel,
+    testID,
+  }: {
+    value: boolean;
+    onValueChange: (value: boolean) => void;
+    disabled?: boolean;
+    accessibilityLabel?: string;
+    testID?: string;
+  }) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={value}
+      aria-label={accessibilityLabel}
+      disabled={disabled}
+      data-testid={testID}
+      onClick={() => onValueChange(!value)}
+    />
+  ),
+}));
 
 function row(): ScheduleRowView {
   return {
@@ -78,6 +104,38 @@ describe("SchedulesTable delete", () => {
     await chooseDelete();
     await waitFor(() => expect(mutations.deleteSchedule).toHaveBeenCalledWith("nightly"));
     expect(confirm.mock.calls[1]?.[0]).toMatchObject({ destructive: true });
+  });
+});
+
+describe("ScheduleRow status switch", () => {
+  it("pauses an active schedule from its switch and names it for assistive tech", () => {
+    mutations.pauseSchedule.mockResolvedValue(undefined);
+    render(<SchedulesTable rows={[row()]} onEditSchedule={vi.fn()} />);
+    const toggle = screen.getByTestId("schedule-toggle-status-nightly");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.getAttribute("aria-label")).toBe("Active: Nightly");
+    fireEvent.click(toggle);
+    expect(mutations.pauseSchedule).toHaveBeenCalledWith("nightly");
+  });
+
+  it("resumes a paused schedule from its switch", () => {
+    mutations.resumeSchedule.mockResolvedValue(undefined);
+    const paused = row();
+    paused.schedule.status = "paused";
+    paused.state = "paused";
+    render(<SchedulesTable rows={[paused]} onEditSchedule={vi.fn()} />);
+    const toggle = screen.getByTestId("schedule-toggle-status-nightly");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(mutations.resumeSchedule).toHaveBeenCalledWith("nightly");
+  });
+
+  it("keeps the badge for a state the switch cannot show", () => {
+    const gone = row();
+    gone.state = "targetGone";
+    render(<SchedulesTable rows={[gone]} onEditSchedule={vi.fn()} />);
+    expect(screen.queryByTestId("schedule-toggle-status-nightly")).toBeNull();
+    expect(screen.getByText("Target gone")).toBeTruthy();
   });
 });
 

@@ -1,4 +1,12 @@
 export const agentList = {
+  pageDescription: "모든 호스트의 세션을 최근 활동 순으로 보여줍니다.",
+  columns: {
+    session: "세션",
+    project: "프로젝트",
+    host: "호스트",
+    branch: "브랜치",
+    lastActive: "최근 활동",
+  },
   fallbackTitle: "새 세션",
   dateSections: {
     today: "오늘",

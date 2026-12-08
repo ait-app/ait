@@ -55,7 +55,7 @@ import {
   type ProjectHostEntry,
   type ProjectSummary,
 } from "@/utils/projects";
-import { displayInitial } from "@/utils/display-initial";
+import { projectMonogram } from "@/utils/display-initial";
 
 const SCRIPT_SERVICE_TYPE = "service";
 
@@ -832,7 +832,7 @@ function ProjectTitleIcon({
   projectName: string;
   projectViewKey: string;
 }) {
-  const initial = displayInitial(projectName.trim()) || "?";
+  const initial = projectMonogram(projectName) || "?";
   return (
     <ProjectIconView
       iconDataUri={iconDataUri}

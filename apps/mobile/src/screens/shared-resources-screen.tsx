@@ -4,6 +4,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { RefreshCw, X } from "lucide-react-native";
 import type { ShareSetting } from "@ait/protocol/messages";
 import { MenuHeader } from "@/components/headers/menu-header";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
@@ -78,6 +79,13 @@ export function SharedResourcesScreen() {
       <MenuHeader title={t("sharing.title")} />
       <ScrollView>
         <View style={styles.content}>
+          <View style={styles.pageHeader}>
+            <PageHeader
+              title={t("sharing.title")}
+              description={t("sharing.pageDescription")}
+              testID="sharing-page-header"
+            />
+          </View>
           <SettingsSection
             title={t("sharing.sharedWithMeCount", { count: incomingHosts.length })}
             info={t("sharing.incomingHostHint")}
@@ -193,6 +201,7 @@ const styles = StyleSheet.create((theme) => ({
     maxWidth: 720,
     alignSelf: "center",
   },
+  pageHeader: { paddingBottom: theme.spacing[2] },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
   loading: {
     flexDirection: "row",

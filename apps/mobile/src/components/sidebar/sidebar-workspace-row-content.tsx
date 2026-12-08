@@ -81,6 +81,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   isLoading,
   shortcutNumber = null,
   showShortcutBadge = false,
+  inPinnedSection = false,
   children,
 }: {
   workspace: SidebarWorkspaceEntry;
@@ -95,6 +96,8 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   isLoading: boolean;
   shortcutNumber?: number | null;
   showShortcutBadge?: boolean;
+  /** The row is listed under the Pinned header, which already says it is pinned. */
+  inPinnedSection?: boolean;
   children?: ReactNode;
 }) {
   const {
@@ -104,6 +107,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);
+  const showPinIndicator = workspace.pinnedAt != null && !inPinnedSection;
   const workspaceBranchTextStyle = useMemo(
     () => [styles.workspaceBranchText, isHovered && styles.workspaceBranchTextHovered],
     [isHovered],
@@ -135,7 +139,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
               <Text style={workspaceBranchTextStyle} numberOfLines={1}>
                 {workspaceLabel}
               </Text>
-              {workspace.pinnedAt != null ? (
+              {showPinIndicator ? (
                 <SidebarPinIndicator
                   testID={`sidebar-workspace-pin-indicator-${workspace.workspaceKey}`}
                 />
@@ -144,7 +148,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             <View
               style={[
                 sidebarWorkspaceRowStyles.rowRight,
-                workspace.pinnedAt != null && styles.pinnedRowActions,
+                showPinIndicator && styles.pinnedRowActions,
               ]}
             >
               {children}
@@ -343,12 +347,15 @@ export type SidebarWorkspaceTrailingPresentation = "visible" | "hidden" | "absen
 export function resolveTrailingActionVisibility({
   workspace,
   trailing,
+  selected,
   isHovered,
   isTouchPlatform,
   showShortcut,
 }: {
   workspace: SidebarWorkspaceEntry;
   trailing: SidebarWorkspaceTrailing;
+  /** The row is the active workspace; only that row shows the diff. */
+  selected: boolean;
   isHovered: boolean;
   isTouchPlatform: boolean;
   showShortcut: boolean;
@@ -358,7 +365,7 @@ export function resolveTrailingActionVisibility({
   showScrim: boolean;
   reserveSlotWidth: boolean;
 } {
-  const hasTrailing = hasSidebarWorkspaceTrailing({ workspace, trailing });
+  const hasTrailing = hasSidebarWorkspaceTrailing({ workspace, trailing, selected });
   const showKebab = (isHovered || isTouchPlatform) && !showShortcut;
   // Touch permanently replaces the stats with the menu. Only temporary shortcut hints
   // conceal content while retaining its width, so desktop rows do not shift.

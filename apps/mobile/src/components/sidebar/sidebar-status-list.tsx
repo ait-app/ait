@@ -526,6 +526,7 @@ const StatusWorkspaceRow = memo(function StatusWorkspaceRow({
           } = resolveTrailingActionVisibility({
             workspace,
             trailing,
+            selected,
             isHovered,
             isTouchPlatform,
             showShortcut,
@@ -574,6 +575,7 @@ const StatusWorkspaceRow = memo(function StatusWorkspaceRow({
                   isLoading={isArchiving}
                   shortcutNumber={shortcutNumber}
                   showShortcutBadge={showShortcutBadge}
+                  inPinnedSection={!inStatusGroup}
                 >
                   <SidebarWorkspaceActionSlot
                     workspace={workspace}

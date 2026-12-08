@@ -19,6 +19,7 @@ import {
   choosePinnedUsageLayout,
   METER_GAP,
   MIN_METER_WIDTH,
+  pinnedUsagePeak,
   resolvePinnedUsage,
   type PinnedUsageLayout,
   type PinnedUsageSource,
@@ -33,9 +34,19 @@ function useUsageSummary(): readonly PinnedUsageSource[] {
 }
 
 /**
- * The sidebar footer's usage summary: each pinned window's source icon and percent. Nothing while
- * no pinned window has data, so unpinning every window hides it. Pressing it opens the host's
- * Usage page in Settings.
+ * The highest share used among the pinned windows, for the account button's one-line summary.
+ * Null while no pinned window has data.
+ */
+export function usePinnedUsagePeak(): number | null {
+  const sources = useUsageSummary();
+  return useMemo(() => pinnedUsagePeak(sources), [sources]);
+}
+
+/**
+ * The pinned usage summary: each pinned window's source icon and percent. It sits above the
+ * sidebar footer on compact layouts and while signed out, and at the top of the account menu
+ * otherwise. Nothing while no pinned window has data, so unpinning every window hides it.
+ * Pressing it opens the host's Usage page in Settings.
  */
 export function UsageSidebarItem({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   const { t } = useTranslation();

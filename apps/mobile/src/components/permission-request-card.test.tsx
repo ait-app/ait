@@ -43,13 +43,15 @@ vi.mock("@/components/ui/button", () => ({
     children,
     disabled,
     testID,
+    variant,
   }: {
     onPress: () => void;
     children: React.ReactNode;
     disabled: boolean;
     testID: string;
+    variant?: string;
   }) => (
-    <button data-testid={testID} onClick={onPress} disabled={disabled}>
+    <button data-testid={testID} data-variant={variant} onClick={onPress} disabled={disabled}>
       {children}
     </button>
   ),
@@ -334,8 +336,47 @@ describe("shared permission card", () => {
     mount(null, permission, { panel: false });
     const buttons = screen.getAllByRole("button");
     expect(buttons.map((button) => button.textContent)).toEqual(["Allow once", "Deny"]);
-    expect(buttons[0].style.backgroundColor).toBe("rgb(37, 99, 235)");
-    expect(buttons[1].style.backgroundColor).not.toBe("rgb(37, 99, 235)");
+    expect(buttons[0].style.backgroundColor).toBe("rgb(24, 24, 27)");
+    expect(buttons[1].style.backgroundColor).not.toBe("rgb(24, 24, 27)");
+  });
+
+  it("outlines other allow actions and leaves deny actions unframed, in the provider's order", () => {
+    const actions = [
+      { id: "accept", label: "Allow once", behavior: "allow", variant: "primary" },
+      { id: "always", label: "Allow for session", behavior: "allow", variant: "secondary" },
+      { id: "reject", label: "Deny", behavior: "deny", variant: "danger" },
+    ] as const;
+    const request = { ...permission, request: { ...permission.request, actions: [...actions] } };
+    mount(null, request, { panel: false });
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Allow once",
+      "Allow for session",
+      "Deny",
+    ]);
+    expect(buttons[0].style.backgroundColor).toBe("rgb(24, 24, 27)");
+    expect(buttons[1].style.borderTopColor).toBe("rgba(161,161,170,1.00)");
+    expect(buttons[2].style.borderTopColor).toBe("rgba(0,0,0,0.00)");
+    for (const button of buttons.slice(1)) {
+      expect(button.style.backgroundColor).not.toBe("rgb(24, 24, 27)");
+    }
+  });
+
+  it("fills the primary action in the detail panel and no action on a compact card", () => {
+    mount(null, permission, { panel: true });
+    expect(screen.getAllByRole("button").map((button) => button.dataset.variant)).toEqual([
+      "default",
+      "ghost",
+    ]);
+    cleanup();
+
+    mount(null, permission, { compact: true });
+    expect(
+      screen
+        .getAllByRole("button")
+        .slice(-2)
+        .map((button) => button.dataset.variant),
+    ).toEqual(["outline", "ghost"]);
   });
 
   it("keeps additional command arguments visible in the chat request", () => {

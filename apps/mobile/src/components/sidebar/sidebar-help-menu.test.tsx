@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppDiagnosticStore } from "@/diagnostics/store";
 import { i18n } from "@/i18n/i18next";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
-import { SidebarHelpMenu } from "./sidebar-help-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { SidebarHelpMenu, SidebarHelpMenuItems } from "./sidebar-help-menu";
 
 const app = vi.hoisted(() => ({
   hosts: [] as { serverId: string; label: string }[],
@@ -119,5 +124,26 @@ describe("sidebar help menu", () => {
     expect(screen.getByTestId("sidebar-help-host-version-server").textContent).toBe(
       "Build serverOffline",
     );
+  });
+
+  it("offers one entry that opens the versions page instead of the list, when given one", async () => {
+    app.hosts = [{ serverId: "laptop", label: "Laptop" }];
+    const onOpenVersions = vi.fn();
+    render(
+      <DropdownMenu open onOpenChange={() => {}}>
+        <DropdownMenuTrigger testID="trigger">
+          <span />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent testID="menu">
+          <SidebarHelpMenuItems onOpenVersions={onOpenVersions} />
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+    await screen.findByTestId("menu");
+
+    expect(screen.queryByTestId("sidebar-help-version")).toBeNull();
+    expect(screen.queryByTestId("sidebar-help-host-version-laptop")).toBeNull();
+    fireEvent.click(screen.getByTestId("sidebar-help-versions"));
+    expect(onOpenVersions).toHaveBeenCalledTimes(1);
   });
 });

@@ -306,6 +306,36 @@ function SessionRow({
   );
 }
 
+/** Column labels for the wide row, laid out with the same widths as the row's columns. */
+function WideColumnHeader({ showHostColumn }: { showHostColumn: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.columnHeader} testID="agent-list-column-header">
+      <View style={styles.columnHeaderMain}>
+        <Text style={styles.columnHeaderText} numberOfLines={1}>
+          {t("agentList.columns.session")}
+        </Text>
+      </View>
+      <View style={styles.rowColumns}>
+        <Text style={[styles.columnMeta, styles.columnHeaderText]} numberOfLines={1}>
+          {t("agentList.columns.project")}
+        </Text>
+        {showHostColumn ? (
+          <Text style={[styles.columnMetaHost, styles.columnHeaderText]} numberOfLines={1}>
+            {t("agentList.columns.host")}
+          </Text>
+        ) : null}
+        <Text style={[styles.columnMeta, styles.columnHeaderText]} numberOfLines={1}>
+          {t("agentList.columns.branch")}
+        </Text>
+        <Text style={[styles.columnMetaFixed, styles.columnHeaderText]} numberOfLines={1}>
+          {t("agentList.columns.lastActive")}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function rowPressableStyle({
   pressed,
   hovered = false,
@@ -475,6 +505,7 @@ export function AgentList({
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={isMobile ? null : <WideColumnHeader showHostColumn={showHostColumn} />}
         ListFooterComponent={listFooterComponent}
         refreshControl={refreshControl}
       />
@@ -544,6 +575,19 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.medium,
     color: theme.colors.foregroundMuted,
+  },
+  columnHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: theme.spacing[3],
+  },
+  columnHeaderMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  columnHeaderText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundExtraMuted,
   },
   row: {
     flexDirection: "row",

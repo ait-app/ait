@@ -267,7 +267,7 @@ describe("ProjectEditSheet", () => {
     };
     env.pickFiles.mockResolvedValueOnce([file]);
     const { client, onClose } = renderSheet();
-    expect(preview().textContent).toBe("A");
+    expect(preview().textContent).toBe("AI");
     expect(screen.queryByTestId("project-edit-use-automatic")).toBeNull();
 
     fireEvent.click(screen.getByTestId("project-edit-choose-image"));

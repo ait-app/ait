@@ -58,6 +58,8 @@ const sharedSharing = {
 } as const;
 
 export const sharing = {
+  pageDescription:
+    "호스트, 프로젝트, 워크스페이스를 동료와 공유하거나 다른 사람이 공유한 항목을 확인하세요.",
   ...sharedSharing,
   title: "공유",
   listError: "공유 리소스를 불러올 수 없습니다.",

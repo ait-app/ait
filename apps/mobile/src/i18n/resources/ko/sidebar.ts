@@ -65,9 +65,11 @@ export const sidebar = {
     github: "GitHub 이슈 만들기",
     whatsNew: "새로운 소식",
     appName: "Ait",
+    versions: "호스트 및 버전",
   },
   account: {
     fallbackName: "계정",
+    usage: "사용량 {{percent}}",
     expiry: {
       never: "만료되지 않음",
       months: "몇 달 남음",
@@ -78,6 +80,10 @@ export const sidebar = {
       hours_other: "{{count}}시간 남음",
       expired: "만료됨",
     },
+  },
+  tasks: {
+    needYou_one: "확인이 필요한 작업 {{count}}개",
+    needYou_other: "확인이 필요한 작업 {{count}}개",
   },
   sections: {
     usage: "사용량",

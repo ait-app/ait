@@ -65,9 +65,11 @@ export const sidebar = {
     github: "إنشاء مشكلة على GitHub",
     whatsNew: "ما الجديد",
     appName: "Ait",
+    versions: "المضيفون والإصدارات",
   },
   account: {
     fallbackName: "الحساب",
+    usage: "الاستخدام {{percent}}",
     expiry: {
       never: "لا تنتهي صلاحيته",
       months: "المتبقي: أشهر",
@@ -86,6 +88,14 @@ export const sidebar = {
       hours_other: "المتبقي: {{count}} ساعة",
       expired: "انتهت الصلاحية",
     },
+  },
+  tasks: {
+    needYou_zero: "لا توجد مهام بانتظارك",
+    needYou_one: "مهمة واحدة بانتظارك",
+    needYou_two: "مهمتان بانتظارك",
+    needYou_few: "{{count}} مهام بانتظارك",
+    needYou_many: "{{count}} مهمة بانتظارك",
+    needYou_other: "{{count}} مهمة بانتظارك",
   },
   sections: {
     usage: "الاستخدام",

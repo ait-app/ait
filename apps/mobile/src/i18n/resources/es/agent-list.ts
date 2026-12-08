@@ -1,4 +1,12 @@
 export const agentList = {
+  pageDescription: "Sesiones de todos tus hosts, de más reciente a más antigua.",
+  columns: {
+    session: "Sesión",
+    project: "Proyecto",
+    host: "Host",
+    branch: "Rama",
+    lastActive: "Última actividad",
+  },
   fallbackTitle: "Nueva sesión",
   dateSections: {
     today: "Hoy",

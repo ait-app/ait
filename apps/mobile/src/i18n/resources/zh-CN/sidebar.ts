@@ -65,9 +65,11 @@ export const sidebar = {
     github: "创建 GitHub 议题",
     whatsNew: "新功能",
     appName: "Ait",
+    versions: "主机与版本",
   },
   account: {
     fallbackName: "账户",
+    usage: "用量 {{percent}}",
     expiry: {
       never: "永不过期",
       months: "剩余数月",
@@ -78,6 +80,10 @@ export const sidebar = {
       hours_other: "剩余 {{count}} 小时",
       expired: "已过期",
     },
+  },
+  tasks: {
+    needYou_one: "{{count}} 个任务待你处理",
+    needYou_other: "{{count}} 个任务待你处理",
   },
   sections: {
     usage: "用量",

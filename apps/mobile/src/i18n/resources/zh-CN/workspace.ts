@@ -625,4 +625,9 @@ export const workspace = {
   },
 
   sheet: { openAsTab: "作为标签页打开" },
+  headerStatus: {
+    running: "运行中",
+    needs_input: "等你确认",
+    failed: "失败",
+  },
 };

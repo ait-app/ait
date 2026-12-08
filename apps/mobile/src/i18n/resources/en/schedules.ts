@@ -1,4 +1,6 @@
 export const schedules = {
+  pageDescription: "Run agents automatically on a schedule.",
+  activeToggle: "Active: {{title}}",
   workspaceUnavailable:
     "The owning workspace is unavailable. Restore it before editing this schedule.",
   browse: "Workspace schedules",

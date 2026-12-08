@@ -1,4 +1,12 @@
 export const agentList = {
+  pageDescription: "جلسات من جميع المضيفين لديك، الأحدث أولًا.",
+  columns: {
+    session: "الجلسة",
+    project: "المشروع",
+    host: "المضيف",
+    branch: "الفرع",
+    lastActive: "آخر نشاط",
+  },
   fallbackTitle: "جلسة جديدة",
   dateSections: {
     today: "اليوم",

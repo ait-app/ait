@@ -39,7 +39,7 @@ describe("ProjectLeadingVisual", () => {
   it("shows the project icon alone when nothing needs attention", () => {
     render(<ProjectLeadingVisual {...project} statusBucket="done" />);
     expect(screen.getByTestId("project-icon-only")).toBeTruthy();
-    expect(screen.getByTestId("project-icon").dataset.initial).toBe("A");
+    expect(screen.getByTestId("project-icon").dataset.initial).toBe("AI");
     expect(screen.queryByTestId("project-status-badge")).toBeNull();
   });
 

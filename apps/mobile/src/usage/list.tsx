@@ -34,7 +34,10 @@ export function UsageList({
       {reports.map((entry) => (
         <View
           key={entry.id}
-          style={[settingsStyles.card, columnWidth === null ? styles.full : { width: columnWidth }]}
+          style={[
+            settingsStyles.panel,
+            columnWidth === null ? styles.full : { width: columnWidth },
+          ]}
         >
           <UsageCard serverId={serverId} entry={entry} display={display} pinnable refreshable />
         </View>

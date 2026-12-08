@@ -6,16 +6,22 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuHint,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  useDropdownMenuClose,
 } from "@/components/ui/dropdown-menu";
 import { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useToast } from "@/contexts/toast-context";
+import { HostMonitorSidebar } from "@/host-monitor/sidebar-item";
+import { useMonitorSelection } from "@/host-monitor/queries";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import { ICON_SIZE } from "@/styles/theme";
+import { formatPct } from "@/usage/format";
+import { UsageSidebarItem, usePinnedUsagePeak } from "@/usage/sidebar-item";
 import { type AccountExpiry, useAccountExpiry } from "./account-expiry";
 import { SidebarHelpMenuItems } from "./sidebar-help-menu";
 
@@ -34,18 +40,43 @@ export function useIsAccountSignedIn(): boolean {
 }
 
 /**
- * The signed-in footer button: who is signed in and how long the account has left,
- * stacked so the name keeps the full width.
- * It opens the menu that holds what the three footer buttons it replaces used to do, and signs
- * the account out.
+ * The signed-in footer button: who is signed in and, beneath the name so it keeps the full
+ * width, one line of status. It opens the menu that holds what the three footer buttons it
+ * replaces used to do, and signs the account out.
+ *
+ * With `showStatus` (the desktop sidebar) the footer is this one row: the status line names the
+ * host and the highest pinned usage, and the usage meters and host monitor that used to stack
+ * above the footer open at the top of the menu instead. An expiry close enough to count down
+ * still takes the line, in its warning colour. Without it (compact) the line is the expiry, and
+ * the meters stay in the sidebar where the caller puts them.
  */
 export function SidebarAccountMenu({
-  onOpenSettings,
-  onImportSession,
-}: {
+  showStatus = false,
+  ...props
+}: AccountMenuProps & { showStatus?: boolean }) {
+  return showStatus ? <AccountMenuWithStatus {...props} /> : <AccountMenu {...props} />;
+}
+
+interface AccountMenuProps {
   onOpenSettings: () => void;
   onImportSession: () => void;
-}) {
+  /** Opens the page listing every host's version; without it the menu lists them inline. */
+  onOpenVersions?: () => void;
+}
+
+// Its own component so the usage and host queries run only where the status is shown.
+function AccountMenuWithStatus(props: AccountMenuProps) {
+  const statusLabel = useAccountStatusLabel();
+  return <AccountMenu {...props} statusLabel={statusLabel} showStatus />;
+}
+
+function AccountMenu({
+  onOpenSettings,
+  onImportSession,
+  onOpenVersions,
+  statusLabel = null,
+  showStatus = false,
+}: AccountMenuProps & { statusLabel?: string | null; showStatus?: boolean }) {
   const { t } = useTranslation();
   const accountName = useAccountState((state) => state.name);
   const expiry = useAccountExpiry();
@@ -55,6 +86,13 @@ export function SidebarAccountMenu({
 
   const name = accountName || t("sidebar.account.fallbackName");
   const expiryLabel = useExpiryLabel(expiry);
+  const lineShowsStatus = statusLabel !== null && !isExpiryUrgent(expiry);
+  const secondLine =
+    lineShowsStatus && statusLabel !== null
+      ? { text: statusLabel, style: styles.status, testID: "sidebar-account-status" }
+      : expiryLabel
+        ? { text: expiryLabel, style: expiryStyle(expiry), testID: "sidebar-account-expiry" }
+        : null;
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -65,16 +103,16 @@ export function SidebarAccountMenu({
         ]}
         testID="sidebar-account"
         accessibilityRole="button"
-        accessibilityLabel={expiryLabel ? `${name}, ${expiryLabel}` : name}
+        accessibilityLabel={secondLine ? `${name}, ${secondLine.text}` : name}
       >
         <ThemedCircleUserRound size={ICON_SIZE.md} uniProps={mutedIconColorMapping} />
         <View style={styles.text}>
           <Text style={styles.name} numberOfLines={1} testID="sidebar-account-name">
             {name}
           </Text>
-          {expiryLabel ? (
-            <Text style={expiryStyle(expiry)} numberOfLines={1} testID="sidebar-account-expiry">
-              {expiryLabel}
+          {secondLine ? (
+            <Text style={secondLine.style} numberOfLines={1} testID={secondLine.testID}>
+              {secondLine.text}
             </Text>
           ) : null}
         </View>
@@ -87,6 +125,9 @@ export function SidebarAccountMenu({
         width={280}
         testID="sidebar-account-menu"
       >
+        {showStatus ? (
+          <AccountMenuStatus name={name} expiryLabel={lineShowsStatus ? expiryLabel : null} />
+        ) : null}
         <DropdownMenuItem
           testID="sidebar-account-settings"
           leading={settingsLeadingIcon}
@@ -103,7 +144,7 @@ export function SidebarAccountMenu({
           {t("importSession.title")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <SidebarHelpMenuItems />
+        <SidebarHelpMenuItems onOpenVersions={onOpenVersions} />
         <DropdownMenuSeparator />
         <DropdownMenuItem
           testID="sidebar-account-sign-out"
@@ -115,6 +156,50 @@ export function SidebarAccountMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/**
+ * The top of the desktop account menu: the account's expiry when the footer line is showing
+ * status instead, then the pinned usage meters and the host monitor that the footer used to
+ * stack. Each part draws only when it has something to show.
+ */
+function AccountMenuStatus({ name, expiryLabel }: { name: string; expiryLabel: string | null }) {
+  const close = useDropdownMenuClose();
+  const hasUsage = usePinnedUsagePeak() !== null;
+  const hasHost = useMonitorSelection().host !== null;
+  if (!expiryLabel && !hasUsage && !hasHost) return null;
+  return (
+    <>
+      {expiryLabel ? (
+        <DropdownMenuHint trailing={expiryLabel} testID="sidebar-account-menu-expiry">
+          {name}
+        </DropdownMenuHint>
+      ) : null}
+      {hasUsage || hasHost ? (
+        <View style={styles.menuStatus} testID="sidebar-account-menu-status">
+          <UsageSidebarItem onBeforeNavigate={close} />
+          {/* Mounted only while the menu is open, so it polls only while it can be seen. */}
+          <HostMonitorSidebar active />
+        </View>
+      ) : null}
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
+/** "workstation · usage 64%": the host the sidebar is watching and the highest pinned usage. */
+function useAccountStatusLabel(): string | null {
+  const { t } = useTranslation();
+  const hostLabel = useMonitorSelection().host?.label ?? null;
+  const peak = usePinnedUsagePeak();
+  const usage = peak === null ? null : t("sidebar.account.usage", { percent: formatPct(peak) });
+  const parts = [hostLabel, usage].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/** Less than a week left is the part that is counted, and worth the footer's only line. */
+function isExpiryUrgent(expiry: AccountExpiry): boolean {
+  return expiry.kind === "expired" || expiry.kind === "days" || expiry.kind === "hours";
 }
 
 /** Signs out the way Settings does; the menu has closed by then, so a failure is reported as a toast. */
@@ -158,8 +243,7 @@ function useExpiryLabel(expiry: AccountExpiry): string | null {
 
 function expiryStyle(expiry: AccountExpiry) {
   if (expiry.kind === "expired") return styles.expiryExpired;
-  // Less than a week left is the part that is counted.
-  if (expiry.kind === "days" || expiry.kind === "hours") return styles.expirySoon;
+  if (isExpiryUrgent(expiry)) return styles.expirySoon;
   return styles.expiry;
 }
 
@@ -197,6 +281,17 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 15,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
+  },
+  status: {
+    minWidth: 0,
+    lineHeight: 15,
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+  },
+  menuStatus: {
+    gap: theme.spacing[1],
+    paddingBottom: theme.spacing[1],
   },
   expirySoon: {
     minWidth: 0,

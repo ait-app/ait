@@ -1,4 +1,12 @@
 export const taskBoard = {
+  summaryRunning: "{{count}} 个正在运行",
+  summaryJoin: "{{first}}，{{second}}",
+  summarySentence: "{{summary}}。",
+  summaryIdle: "目前没有需要你处理的任务。",
+  showAll: "显示全部 {{count}} 个",
+  showFewer: "收起",
+  summaryNeedsYou_one: "{{count}} 个任务等你查看",
+  summaryNeedsYou_other: "{{count}} 个任务等你查看",
   totalTaskCount: "共 {{count}} 个任务",
   scopedTaskCount: "{{scope}} {{count}} 个任务",
   filters: "筛选",

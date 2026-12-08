@@ -540,7 +540,7 @@ function ProviderModalBody(props: ProviderModalBodyProps) {
             title={t("settings.providers.models.discovered")}
             count={filteredDiscovered.length}
           />
-          <View style={settingsStyles.card}>
+          <View style={settingsStyles.panel}>
             {filteredDiscovered.map((model) => (
               <DiscoveredModelRow key={model.id} model={model} />
             ))}
@@ -553,7 +553,7 @@ function ProviderModalBody(props: ProviderModalBodyProps) {
             title={t("settings.providers.models.custom")}
             count={filteredCustom.length}
           />
-          <View style={settingsStyles.card}>
+          <View style={settingsStyles.panel}>
             {filteredCustom.map((model) => (
               <CustomModelRow
                 key={model.id}
