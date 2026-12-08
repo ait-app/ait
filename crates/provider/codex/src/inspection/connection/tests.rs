@@ -297,3 +297,68 @@ async fn cancelled_initialization_retains_child_for_explicit_reaping() {
     client.close_usage().await.unwrap();
     assert_reaped(pid);
 }
+
+#[tokio::test]
+async fn signed_out_or_non_chatgpt_accounts_report_unavailable_reap_process_and_hide_from_list() {
+    for mode in ["unauthenticated", "api-key-account"] {
+        let fixture = Fixture::new();
+        fixture.mode(mode);
+        let client = fixture.client();
+        std::fs::write(
+            fixture.program.with_extension("cwd"),
+            fixture.cwd.to_str().unwrap(),
+        )
+        .unwrap();
+        let cwd = fixture.cwd.to_str().unwrap();
+
+        assert_eq!(
+            client.prepare_native_usage_in(cwd).await.err(),
+            Some(AgentSessionError::Unavailable),
+            "{mode}"
+        );
+        let requests = fixture.requests();
+        assert!(requests.iter().any(|r| r["method"] == "account/read"));
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r["method"] == "account/rateLimits/read")
+        );
+        let pid = requests.last().unwrap()["pid"].as_i64().unwrap();
+        assert_reaped(pid);
+        assert!(client.usage_connection.process.lock().await.is_none());
+
+        let (execution, _) = provider::testing::worker_at(
+            fixture.root.path(),
+            &fixture.cwd,
+            model::creation::Creations::default(),
+            Box::new(client),
+        );
+        let report = execution
+            .execute("provider.usage.list.request", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(report["providers"], json!([]), "{mode}");
+        execution.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn authentication_rejection_during_quota_poll_reports_unavailable_and_reaps_process() {
+    let fixture = Fixture::new();
+    let client = client(&fixture);
+    let cwd = fixture.cwd.to_str().unwrap();
+    std::fs::write(
+        fixture.cwd.join("refuse-usage"),
+        "codex account authentication required to read rate limits",
+    )
+    .unwrap();
+
+    assert_eq!(
+        client.native_usage_in(cwd).await,
+        Err(AgentSessionError::Unavailable)
+    );
+    let pid = fixture.requests().last().unwrap()["pid"].as_i64().unwrap();
+    assert_reaped(pid);
+    assert!(client.usage_connection.account.lock().unwrap().is_none());
+    assert!(client.usage_connection.process.lock().await.is_none());
+}

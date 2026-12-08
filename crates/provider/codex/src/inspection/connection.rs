@@ -81,6 +81,11 @@ impl Shared {
             .transport
             .request("account/read", json!({"refreshToken":false}))
             .await?;
+        if response.pointer("/account/type").and_then(Value::as_str) != Some("chatgpt") {
+            process.transport.close().await?;
+            *slot = None;
+            return Err(AgentSessionError::Unavailable);
+        }
         let email = response
             .pointer("/account/email")
             .and_then(Value::as_str)
@@ -158,6 +163,14 @@ impl Shared {
             {
                 attempt.completed = true;
                 return Err(AgentSessionError::Rejected);
+            }
+            // A signed-out or expired login reports no plan usage instead of a transport error.
+            Err(AgentSessionError::Rejected)
+                if process.transport.rpc_category == Some(Category::Authentication) =>
+            {
+                process.transport.close().await?;
+                *slot = None;
+                return Err(AgentSessionError::Unavailable);
             }
             response => response?,
         };

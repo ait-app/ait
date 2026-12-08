@@ -29,6 +29,14 @@ fn native_reason_overrides_an_earlier_transport_fallback() {
 fn classifies_common_failures_without_retaining_native_text() {
     for (text, expected) in [
         ("invalid_api_key secret", Category::Authentication),
+        (
+            "codex account authentication required to read rate limits",
+            Category::Authentication,
+        ),
+        (
+            "chatgpt authentication required to read rate limits",
+            Category::Authentication,
+        ),
         ("permission denied /private/path", Category::Permission),
         ("too many requests", Category::RateLimit),
         ("insufficient_quota", Category::Quota),

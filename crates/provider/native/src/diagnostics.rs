@@ -39,11 +39,6 @@ pub fn classify(text: &str) -> Category {
         || text.contains("model is overloaded")
     {
         Category::Capacity
-    } else if text.contains("rate_limit")
-        || text.contains("rate limit")
-        || text.contains("too many requests")
-    {
-        Category::RateLimit
     } else if text.contains("authentication failed")
         || text.contains("authentication required")
         || text.contains("not logged in")
@@ -59,6 +54,11 @@ pub fn classify(text: &str) -> Category {
         || text.contains("credentials expired")
     {
         Category::Authentication
+    } else if text.contains("rate_limit")
+        || text.contains("rate limit")
+        || text.contains("too many requests")
+    {
+        Category::RateLimit
     } else if text.contains("model_not_found")
         || text.contains("model not found")
         || text.contains("model does not exist")
