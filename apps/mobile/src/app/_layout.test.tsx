@@ -415,6 +415,9 @@ vi.mock("@/components/workspace-rename-host", () => ({ WorkspaceRenameHost: () =
 vi.mock("@/desktop/agent-navigation", () => ({ AgentNavigationListener: () => null }));
 vi.mock("@/desktop/updates/rosetta-callout-source", () => ({ RosettaCalloutSource: () => null }));
 vi.mock("@/desktop/updates/update-callout-source", () => ({ UpdateCalloutSource: () => null }));
+vi.mock("@/status-bar/status-bar", () => ({
+  StatusBar: () => <footer data-testid="status-bar" />,
+}));
 vi.mock("@/workspace-tabs/layout-mode-publisher", () => ({
   WorkspaceLayoutModePublisher: () => null,
 }));
@@ -660,6 +663,28 @@ describe("RootLayout app chrome", () => {
       expect(shortcuts().enabled).toBe(true);
     },
   );
+
+  it("puts the one status bar beneath the routes, beside the sidebar rather than under it", async () => {
+    h.pathname.current = "/tasks";
+    const view = await renderLayout();
+    const bars = view.getAllByTestId("status-bar");
+    expect(bars).toHaveLength(1);
+    const column = bars[0]!.parentElement!;
+    expect(column.contains(view.getByTestId("root-stack"))).toBe(true);
+    expect(column.contains(view.getByTestId("left-sidebar"))).toBe(false);
+  });
+
+  it("shows no status bar without app chrome or on a compact layout", async () => {
+    h.pathname.current = "/settings/general";
+    const settings = await renderLayout();
+    expect(settings.queryByTestId("status-bar")).toBeNull();
+    cleanup();
+
+    h.pathname.current = "/tasks";
+    h.compact.current = true;
+    const compact = await renderLayout();
+    expect(compact.queryByTestId("status-bar")).toBeNull();
+  });
 
   it("shows chrome on a known host's routes but not for an unknown host", async () => {
     h.hosts = [{ serverId: "host-a", label: "A" }];

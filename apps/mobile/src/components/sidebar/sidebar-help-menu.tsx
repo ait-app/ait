@@ -155,7 +155,8 @@ export function SidebarHelpMenuItems({ onOpenVersions }: { onOpenVersions?: () =
   );
 }
 
-export function SidebarHelpMenu() {
+/** The footer's Help button; `rowHeight` makes it fill a taller row, as on the desktop footer. */
+export function SidebarHelpMenu({ rowHeight }: { rowHeight?: number } = {}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
@@ -165,7 +166,11 @@ export function SidebarHelpMenu() {
         <TooltipTrigger asChild>
           <View>
             <DropdownMenuTrigger
-              style={styles.trigger}
+              style={
+                rowHeight === undefined
+                  ? styles.trigger
+                  : [styles.trigger, { width: rowHeight, height: rowHeight }]
+              }
               testID="sidebar-help"
               accessibilityRole="button"
               accessibilityLabel={t("sidebar.help.trigger")}

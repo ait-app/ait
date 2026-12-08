@@ -15,6 +15,7 @@ import {
   type WorkspaceLayout,
 } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
+import { ContentStatusBarSlot, StatusBarPlacementProvider } from "@/status-bar/placement";
 import { SplitContainer } from "./split-container";
 
 interface TabsRowProps {
@@ -191,6 +192,9 @@ vi.mock("@/screens/workspace/workspace-tab-presentation", () => ({
   }) => <>{children({ label: `Title of ${tab.tabId}`, titleState: h.titleState })}</>,
 }));
 vi.mock("@/screens/workspace/workspace-tab-icon", () => ({ WorkspaceTabIcon: () => null }));
+vi.mock("@/status-bar/status-bar", () => ({
+  StatusBar: () => <footer data-testid="status-bar" />,
+}));
 
 const WORKSPACE_KEY = "host-1:workspace-1";
 
@@ -269,7 +273,23 @@ function createHandlers() {
 
 type Extra = Partial<React.ComponentProps<typeof SplitContainer>>;
 
-function mount(layout: WorkspaceLayout, extra: Extra = {}) {
+/** The app shell around the workspace: it holds the status bar unless the workspace claims it. */
+function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <StatusBarPlacementProvider enabled>
+      {children}
+      <ContentStatusBarSlot>
+        <footer data-testid="content-status-bar" />
+      </ContentStatusBarSlot>
+    </StatusBarPlacementProvider>
+  );
+}
+
+function mount(
+  layout: WorkspaceLayout,
+  extra: Extra = {},
+  wrapper?: React.ComponentType<{ children: React.ReactNode }>,
+) {
   const handlers = createHandlers();
   const element = (nextLayout: WorkspaceLayout, nextExtra: Extra) => (
     <SplitContainer
@@ -285,7 +305,7 @@ function mount(layout: WorkspaceLayout, extra: Extra = {}) {
       {...nextExtra}
     />
   );
-  const view = render(element(layout, extra));
+  const view = render(element(layout, extra), { wrapper });
   return {
     handlers,
     rerender: (nextLayout: WorkspaceLayout, nextExtra: Extra = extra) =>
@@ -613,6 +633,56 @@ describe("split container explorer sidebar", () => {
     // A composer that lives in the dock keeps the window edge: it opens above its own pane.
     expect(boundaries.has("dock")).toBe(true);
     expect(boundaries.get("dock")).toBeUndefined();
+  });
+
+  it("puts the status bar beneath the main panes and leaves the dock the full height", () => {
+    mount(withExplorer(), {}, AppShell);
+    const bar = screen.getByTestId("status-bar");
+    expect(screen.queryByTestId("content-status-bar")).toBeNull();
+
+    const mainStack = bar.parentElement!;
+    const pane = screen.getByTestId("workspace-pane-a");
+    const dock = screen.getByTestId("explorer-dock");
+    expect(mainStack.contains(pane)).toBe(true);
+    expect(mainStack.contains(dock)).toBe(false);
+    expect(bar.previousElementSibling?.contains(pane)).toBe(true);
+    expect(mainStack.parentElement?.contains(dock)).toBe(true);
+  });
+
+  it("keeps the status bar in the main column with the dock hidden and in focus mode", () => {
+    const view = mount(
+      {
+        root: group("g0", "horizontal", [
+          pane("a", ["t1"]),
+          pane("explorer", ["files"], { hidden: true }),
+        ]),
+        focusedPaneId: "a",
+      },
+      {},
+      AppShell,
+    );
+    expect(screen.queryByTestId("explorer-dock")).toBeNull();
+    expect(screen.getAllByTestId("status-bar")).toHaveLength(1);
+    expect(screen.queryByTestId("content-status-bar")).toBeNull();
+
+    view.rerender(withExplorer(), { focusModeEnabled: true });
+    expect(screen.getAllByTestId("status-bar")).toHaveLength(1);
+    expect(screen.queryByTestId("content-status-bar")).toBeNull();
+  });
+
+  it("leaves the status bar to the app shell while the workspace is in the background", () => {
+    const view = mount(withExplorer(), { isWorkspaceFocused: false }, AppShell);
+    expect(screen.queryByTestId("status-bar")).toBeNull();
+    expect(screen.getByTestId("content-status-bar")).toBeTruthy();
+
+    view.rerender(withExplorer(), { isWorkspaceFocused: true });
+    expect(screen.getByTestId("status-bar")).toBeTruthy();
+    expect(screen.queryByTestId("content-status-bar")).toBeNull();
+  });
+
+  it("renders no status bar of its own outside the app shell", () => {
+    mount(withExplorer());
+    expect(screen.queryByTestId("status-bar")).toBeNull();
   });
 
   it("routes explorer tab selection to the pane tab selection handler", () => {

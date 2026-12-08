@@ -61,6 +61,7 @@ import {
 import { openHostOverview } from "@/navigation/settings-navigation";
 import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
+import { BAR_BORDER_WIDTH, useStatusBarMetrics } from "@/status-bar/metrics";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 
 type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
@@ -279,6 +280,7 @@ function FooterIconButton({
   iconSize,
   shortcutKeys,
   theme,
+  rowHeight,
 }: {
   onPress: () => void;
   testID: string;
@@ -288,13 +290,15 @@ function FooterIconButton({
   shortcutKeys?: ReturnType<typeof useShortcutKeys>;
   theme: SidebarTheme;
   buttonRef?: RefObject<View | null>;
+  /** Fills a row this tall, as the desktop footer's buttons fill the status bar's row. */
+  rowHeight?: number;
 }) {
   return (
     <Tooltip delayDuration={300}>
       <TooltipTrigger asChild>
         <Pressable
           ref={buttonRef}
-          style={styles.footerIconButton}
+          style={[styles.footerIconButton, squareStyle(rowHeight)]}
           testID={testID}
           nativeID={testID}
           collapsable={false}
@@ -318,16 +322,22 @@ function FooterIconButton({
   );
 }
 
+function squareStyle(size: number | undefined) {
+  return size === undefined ? null : { width: size, height: size };
+}
+
 function SidebarHostPicker({
   theme,
   label,
   onAddHost,
   onOpenHostSettings,
+  rowHeight,
 }: {
   theme: SidebarTheme;
   label: string;
   onAddHost: () => void;
   onOpenHostSettings: (serverId: string) => void;
+  rowHeight: number | undefined;
 }) {
   const triggerRef = useRef<View | null>(null);
   const { hosts, handleOpenChange, openHostSettings } = useSidebarHostPicker(onOpenHostSettings);
@@ -359,6 +369,7 @@ function SidebarHostPicker({
         icon={Server}
         iconSize={theme.iconSize.sm}
         theme={theme}
+        rowHeight={rowHeight}
       />
     </HostPicker>
   );
@@ -379,7 +390,13 @@ function IconTooltipContent({
   );
 }
 
+/**
+ * The sidebar's bottom row. On desktop it is exactly as tall as the status bar beside it, so
+ * their top borders run as one line along the window bottom, and the account shows on one line.
+ * The compact sidebar keeps its taller footer and the two-line account row.
+ */
 function SidebarFooter({
+  layout,
   theme,
   handleOpenProject,
   handleImportSession,
@@ -389,6 +406,7 @@ function SidebarFooter({
   handleAddHost,
   handleOpenHostSettings,
 }: {
+  layout: "desktop" | "compact";
   theme: SidebarTheme;
   handleOpenProject: () => void;
   handleImportSession: () => void;
@@ -406,6 +424,13 @@ function SidebarFooter({
   const newAgentKeys = useShortcutKeys("new-agent");
   const settingsKeys = useShortcutKeys("toggle-settings");
   const signedIn = useIsAccountSignedIn();
+  const statusBar = useStatusBarMetrics();
+  const desktop = layout === "desktop";
+  // Desktop buttons fill the status bar's row, which grows under a touch pointer.
+  const rowHeight = desktop ? statusBar.rowHeight : undefined;
+  const footerStyle = desktop
+    ? [styles.sidebarFooter, styles.sidebarFooterDesktop, { height: statusBar.height }]
+    : styles.sidebarFooter;
 
   const hostAndProjectButtons = (
     <>
@@ -414,6 +439,7 @@ function SidebarFooter({
         label={labels.hosts}
         onAddHost={handleAddHost}
         onOpenHostSettings={handleOpenHostSettings}
+        rowHeight={rowHeight}
       />
       <FooterIconButton
         onPress={handleOpenProject}
@@ -423,17 +449,19 @@ function SidebarFooter({
         iconSize={theme.iconSize.sm}
         shortcutKeys={newAgentKeys}
         theme={theme}
+        rowHeight={rowHeight}
       />
     </>
   );
 
   if (signedIn) {
     return (
-      <View style={styles.sidebarFooter}>
+      <View style={footerStyle} testID="sidebar-footer">
         <SidebarAccountMenu
           onOpenSettings={handleSettings}
           onImportSession={handleImportSession}
           onOpenVersions={handleOpenVersions}
+          rowHeight={rowHeight}
         />
         {hostAndProjectButtons}
       </View>
@@ -441,7 +469,7 @@ function SidebarFooter({
   }
 
   return (
-    <View style={styles.sidebarFooter}>
+    <View style={footerStyle} testID="sidebar-footer">
       {hostAndProjectButtons}
       <View style={styles.footerIconRow}>
         <FooterIconButton
@@ -450,8 +478,9 @@ function SidebarFooter({
           label={labels.importSession}
           icon={Import}
           theme={theme}
+          rowHeight={rowHeight}
         />
-        <SidebarHelpMenu />
+        <SidebarHelpMenu rowHeight={rowHeight} />
         <FooterIconButton
           onPress={handleSettings}
           testID="sidebar-settings"
@@ -459,6 +488,7 @@ function SidebarFooter({
           icon={Settings}
           shortcutKeys={settingsKeys}
           theme={theme}
+          rowHeight={rowHeight}
         />
       </View>
     </View>
@@ -561,6 +591,7 @@ function MobileSidebar({
         <UsageSidebarItem onBeforeNavigate={closeSidebar} />
         <HostMonitorSidebar active={active} />
         <SidebarFooter
+          layout="compact"
           theme={theme}
           handleOpenProject={handleOpenProject}
           handleImportSession={handleImportSession}
@@ -738,6 +769,7 @@ function DesktopSidebar({
         <SidebarCalloutSlot />
 
         <SidebarFooter
+          layout="desktop"
           theme={theme}
           handleOpenProject={handleOpenProject}
           handleImportSession={handleImportSession}
@@ -850,6 +882,12 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[3],
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
+  },
+  // Its height is the status bar's, top border included; the buttons fill the row.
+  sidebarFooterDesktop: {
+    minHeight: 0,
+    paddingVertical: 0,
+    borderTopWidth: BAR_BORDER_WIDTH,
   },
   footerIconRow: {
     marginLeft: "auto",

@@ -1,0 +1,30 @@
+import { useHasFinePointer } from "@/hooks/use-fine-pointer";
+
+/** One row of the bar under a fine pointer: every item is this tall. */
+export const BAR_HEIGHT = 28;
+/** The row under a touch pointer, so each item stays a comfortable target. */
+export const BAR_HEIGHT_COARSE = 36;
+/** The hairline along the bar's top edge, counted in its height. */
+export const BAR_BORDER_WIDTH = 1;
+
+/**
+ * The bar's height, which anything lined up with it shares: the desktop sidebar footer beside
+ * it is exactly this tall so their top borders run as one line along the window bottom.
+ */
+export interface StatusBarMetrics {
+  coarse: boolean;
+  /** The height of one row of items, without the border. */
+  rowHeight: number;
+  /** The full height, top border included. */
+  height: number;
+}
+
+export function resolveStatusBarMetrics(coarse: boolean): StatusBarMetrics {
+  const rowHeight = coarse ? BAR_HEIGHT_COARSE : BAR_HEIGHT;
+  return { coarse, rowHeight, height: rowHeight + BAR_BORDER_WIDTH };
+}
+
+/** The bar's metrics for the current pointer; a touch pointer makes the bar taller. */
+export function useStatusBarMetrics(): StatusBarMetrics {
+  return resolveStatusBarMetrics(!useHasFinePointer());
+}

@@ -55,9 +55,9 @@ export interface StatusBarDensity {
 }
 
 /** Below this width the usage meters go, leaving each window's percent. */
-export const USAGE_METERS_MIN_WIDTH = 1200;
+export const USAGE_METERS_MIN_WIDTH = 860;
 /** Below this width disk and ahead/behind go too. The branch name truncates on its own. */
-export const SECONDARY_ITEMS_MIN_WIDTH = 1040;
+export const SECONDARY_ITEMS_MIN_WIDTH = 640;
 
 /** What fits in a bar this wide. Before the first layout it assumes everything does. */
 export function resolveStatusBarDensity(width: number | null): StatusBarDensity {

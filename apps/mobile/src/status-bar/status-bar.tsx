@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/context-menu";
 import { MenuLabel } from "@/components/ui/menu";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
-import { useHasFinePointer } from "@/hooks/use-fine-pointer";
 import { useAppSettings } from "@/hooks/use-settings";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useUsageSummary } from "@/usage/sidebar-item";
@@ -23,9 +22,8 @@ import {
   type StatusBarItem as StatusBarItemKey,
 } from "./items";
 import { resolveStatusBarDensity } from "./model";
+import { BAR_BORDER_WIDTH, resolveStatusBarMetrics, useStatusBarMetrics } from "./metrics";
 import {
-  BAR_HEIGHT,
-  BAR_HEIGHT_COARSE,
   StatusBarCard,
   StatusBarCoarseContext,
   StatusBarItem,
@@ -38,7 +36,8 @@ import { UsageItems } from "./usage-items";
 import { WorkspaceGroup } from "./workspace-group";
 
 /**
- * The window-wide bar along the bottom of the desktop app, beneath the sidebar and the content.
+ * The bar along the bottom of the desktop app's content area: beside the sidebar, and left of
+ * the explorer panel when that is open. `placement.tsx` decides which column mounts it.
  * Left: the host and the active workspace. Right: the focused session, every task, plan usage.
  * Right-clicking it chooses which items show. The app does not mount it on compact layouts.
  */
@@ -46,7 +45,7 @@ export function StatusBar() {
   const { t } = useTranslation();
   const { settings, updateSettings } = useAppSettings();
   const items = settings.statusBarItems;
-  const coarse = !useHasFinePointer();
+  const { coarse } = useStatusBarMetrics();
   const [width, setWidth] = useState<number | null>(null);
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
     setWidth(event.nativeEvent.layout.width);
@@ -187,17 +186,17 @@ function AppVersionItem({ leadingSeparator }: { leadingSeparator: boolean }) {
 
 const styles = StyleSheet.create((theme) => ({
   bar: {
-    height: BAR_HEIGHT + 1,
+    height: resolveStatusBarMetrics(false).height,
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: theme.spacing[1],
-    borderTopWidth: 1,
+    borderTopWidth: BAR_BORDER_WIDTH,
     borderTopColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSidebar,
     overflow: "hidden",
   },
-  barCoarse: { height: BAR_HEIGHT_COARSE + 1 },
+  barCoarse: { height: resolveStatusBarMetrics(true).height },
   // The left zone gives way first: the branch name ellipsizes before anything on the right moves.
   zone: {
     flexShrink: 1,

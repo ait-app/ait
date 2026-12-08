@@ -113,3 +113,48 @@ it("keeps the account name readable and the expiry beneath it in a narrow footer
     container.remove();
   }
 });
+
+it("fits the desktop footer's row: name then expiry on one line, the name giving way first", async () => {
+  await i18n.changeLanguage("en");
+  const container = document.createElement("div");
+  container.style.cssText = "position:fixed;bottom:0;left:0;width:260px;display:flex";
+  document.body.append(container);
+  const root = createRoot(container);
+  const measure = () => ({
+    trigger: element("sidebar-account").getBoundingClientRect(),
+    name: element("sidebar-account-name").getBoundingClientRect(),
+    expiry: element("sidebar-account-expiry").getBoundingClientRect(),
+  });
+  try {
+    flushSync(() =>
+      root.render(
+        <SidebarAccountMenu onOpenSettings={vi.fn()} onImportSession={vi.fn()} rowHeight={28} />,
+      ),
+    );
+    const wide = measure();
+    expect(wide.trigger.height).toBe(28);
+    expect(element("sidebar-account-expiry").textContent).toBe("Never expires");
+    // One line: the expiry sits after the name, not beneath it, and neither wraps.
+    expect(wide.expiry.left).toBeGreaterThan(wide.name.right);
+    expect(Math.abs(wide.expiry.bottom - wide.name.bottom)).toBeLessThanOrEqual(3);
+    expect(wide.name.height).toBeLessThanOrEqual(20);
+    expect(wide.expiry.height).toBeLessThanOrEqual(20);
+
+    container.style.width = "180px";
+    const narrow = measure();
+    // The name ellipsizes while the expiry keeps its full width.
+    expect(narrow.name.width).toBeLessThan(wide.name.width);
+    expect(narrow.expiry.width).toBe(wide.expiry.width);
+    for (const { trigger, name, expiry } of [wide, narrow]) {
+      for (const box of [name, expiry]) {
+        expect(box.left).toBeGreaterThanOrEqual(trigger.left);
+        expect(box.right).toBeLessThanOrEqual(trigger.right);
+        expect(box.top).toBeGreaterThanOrEqual(trigger.top);
+        expect(box.bottom).toBeLessThanOrEqual(trigger.bottom);
+      }
+    }
+  } finally {
+    flushSync(() => root.unmount());
+    container.remove();
+  }
+});

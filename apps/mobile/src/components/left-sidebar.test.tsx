@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRetainedPanelActive } from "@/hooks/use-retained-panel-active";
 import { i18n } from "@/i18n/i18next";
+import { resolveStatusBarMetrics } from "@/status-bar/metrics";
 import { LeftSidebar } from "./left-sidebar";
 
 interface PanGesture {
@@ -19,6 +20,7 @@ interface PanGesture {
 
 const shell = vi.hoisted(() => ({
   isCompact: false,
+  finePointer: true,
   signedIn: false,
   ownsTopLeft: false,
   hostFilters: [] as string[],
@@ -86,6 +88,7 @@ vi.mock("react-native-worklets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-native-worklets")>()),
   scheduleOnRN: (callback: () => void) => callback(),
 }));
+vi.mock("@/hooks/use-fine-pointer", () => ({ useHasFinePointer: () => shell.finePointer }));
 vi.mock("@/constants/layout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/constants/layout")>()),
   useIsCompactFormFactor: () => shell.isCompact,
@@ -145,12 +148,14 @@ vi.mock("@/components/sidebar/sidebar-account-menu", () => ({
     onOpenSettings,
     onImportSession,
     onOpenVersions,
+    rowHeight,
   }: {
     onOpenSettings: () => void;
     onImportSession: () => void;
     onOpenVersions: () => void;
+    rowHeight?: number;
   }) => (
-    <div data-testid="account-menu">
+    <div data-testid="account-menu" data-row-height={String(rowHeight)}>
       <button type="button" onClick={onOpenVersions}>
         Account versions
       </button>
@@ -239,7 +244,9 @@ vi.mock("@/components/sidebar/sidebar-nav-rows", () => ({
   ),
 }));
 vi.mock("@/components/sidebar/sidebar-help-menu", () => ({
-  SidebarHelpMenu: () => <div data-testid="help-menu" />,
+  SidebarHelpMenu: ({ rowHeight }: { rowHeight?: number }) => (
+    <div data-testid="help-menu" data-row-height={String(rowHeight)} />
+  ),
 }));
 vi.mock("@/components/sidebar-resize-handle", () => ({
   SidebarResizeHandle: ({
@@ -327,9 +334,15 @@ function setViewportWidth(width: number) {
   });
 }
 
+/** The rendered height of a node's own style, which jsdom reads without laying anything out. */
+function styleHeight(testId: string): string {
+  return getComputedStyle(screen.getByTestId(testId)).height;
+}
+
 beforeEach(async () => {
   vi.stubGlobal("React", React);
   shell.isCompact = false;
+  shell.finePointer = true;
   shell.signedIn = false;
   shell.ownsTopLeft = false;
   shell.hostFilters = [];
@@ -414,6 +427,33 @@ describe("LeftSidebar on a desktop layout", () => {
     expect(screen.getByTestId("sidebar-add-project")).toBeTruthy();
     expect(screen.getByTestId("sidebar-import-session")).toBeTruthy();
     expect(screen.getByTestId("sidebar-settings")).toBeTruthy();
+  });
+
+  it.each([
+    ["a fine pointer", true],
+    ["a touch pointer", false],
+  ])("makes the footer exactly as tall as the status bar under %s", (_label, finePointer) => {
+    shell.finePointer = finePointer;
+    const bar = resolveStatusBarMetrics(!finePointer);
+    render(<LeftSidebar active />);
+
+    expect(styleHeight("sidebar-footer")).toBe(`${bar.height}px`);
+    expect(getComputedStyle(screen.getByTestId("sidebar-footer")).borderTopWidth).toBe("1px");
+    for (const id of ["sidebar-hosts-trigger", "sidebar-add-project", "sidebar-settings"]) {
+      expect(styleHeight(id)).toBe(`${bar.rowHeight}px`);
+    }
+    expect(screen.getByTestId("help-menu").getAttribute("data-row-height")).toBe(
+      String(bar.rowHeight),
+    );
+  });
+
+  it("lays the signed-in account out on one line of the status bar's row", () => {
+    shell.signedIn = true;
+    render(<LeftSidebar active />);
+    expect(styleHeight("sidebar-footer")).toBe(`${resolveStatusBarMetrics(false).height}px`);
+    expect(screen.getByTestId("account-menu").getAttribute("data-row-height")).toBe(
+      String(resolveStatusBarMetrics(false).rowHeight),
+    );
   });
 
   it("opens the host picker from the footer and routes its choices", () => {
@@ -582,8 +622,13 @@ describe("LeftSidebar on a compact layout", () => {
   });
 
   it("keeps the signed-out compact footer as the row of icon buttons", () => {
+    shell.finePointer = false;
     render(<LeftSidebar active />);
 
+    // The compact footer keeps its own height and button size whatever the pointer.
+    expect(styleHeight("sidebar-footer")).not.toBe(`${resolveStatusBarMetrics(true).height}px`);
+    expect(styleHeight("sidebar-settings")).toBe("28px");
+    expect(screen.getByTestId("help-menu").getAttribute("data-row-height")).toBe("undefined");
     expect(screen.queryByTestId("account-menu")).toBeNull();
     expect(screen.getByTestId("help-menu")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
@@ -596,7 +641,8 @@ describe("LeftSidebar on a compact layout", () => {
 
     expect(screen.getByText("Usage")).toBeTruthy();
     expect(shell.hostMonitorActive).toBe(true);
-    expect(screen.getByTestId("account-menu")).toBeTruthy();
+    // The compact account row stays two lines.
+    expect(screen.getByTestId("account-menu").getAttribute("data-row-height")).toBe("undefined");
     fireEvent.click(screen.getByText("Account versions"));
     expect(shell.showMobileAgent).toHaveBeenCalledTimes(1);
     expect(router.push).toHaveBeenCalledWith("/settings/about");

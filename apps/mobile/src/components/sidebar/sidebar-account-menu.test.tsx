@@ -117,12 +117,14 @@ function renderMenu(handlers?: {
   onOpenSettings?: () => void;
   onImportSession?: () => void;
   onOpenVersions?: () => void;
+  rowHeight?: number;
 }) {
   return render(
     <SidebarAccountMenu
       onOpenSettings={handlers?.onOpenSettings ?? vi.fn()}
       onImportSession={handlers?.onImportSession ?? vi.fn()}
       onOpenVersions={handlers?.onOpenVersions}
+      rowHeight={handlers?.rowHeight}
     />,
   );
 }
@@ -161,6 +163,41 @@ describe("SidebarAccountMenu", () => {
     expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
       "Neco, 3 days left",
     );
+  });
+
+  it("stacks the expiry beneath the name in the compact footer", () => {
+    const view = renderMenu();
+    const text = view.getByTestId("sidebar-account-name").parentElement as HTMLElement;
+
+    expect(getComputedStyle(text).flexDirection).toBe("column");
+    expect(text.textContent).toBe("Neco3 days left");
+  });
+
+  it("puts the expiry after the name on one line in the desktop footer's row", () => {
+    mocks.account.accountExpiresAt = null;
+    const view = renderMenu({ rowHeight: 28 });
+    const name = view.getByTestId("sidebar-account-name");
+    const expiry = view.getByTestId("sidebar-account-expiry");
+    const text = name.parentElement as HTMLElement;
+
+    expect(getComputedStyle(text).flexDirection).toBe("row");
+    expect(expiry.parentElement).toBe(text);
+    expect(text.textContent).toBe("Neco·Never expires");
+    expect(expiry.textContent).toBe("Never expires");
+    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe(
+      "Neco, Never expires",
+    );
+    // The name gives way first; the expiry keeps its width up to a cap, then ellipsizes.
+    expect(getComputedStyle(name).flexShrink).toBe("1");
+    expect(getComputedStyle(expiry).flexShrink).toBe("0");
+    expect(getComputedStyle(expiry).maxWidth).toBe("60%");
+  });
+
+  it("keeps the desktop row to the name alone while the expiry is unknown", () => {
+    mocks.account.accountExpiresAt = undefined;
+    const view = renderMenu({ rowHeight: 28 });
+
+    expect(view.getByTestId("sidebar-account-name").parentElement?.textContent).toBe("Neco");
   });
 
   it.each([

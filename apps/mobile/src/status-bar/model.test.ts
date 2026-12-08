@@ -49,11 +49,11 @@ describe("resolveStatusBarDensity", () => {
   it.each([
     [null, { usageMeters: true, disk: true, sync: true }],
     [1400, { usageMeters: true, disk: true, sync: true }],
-    [1200, { usageMeters: true, disk: true, sync: true }],
-    [1199, { usageMeters: false, disk: true, sync: true }],
-    [1040, { usageMeters: false, disk: true, sync: true }],
-    [1039, { usageMeters: false, disk: false, sync: false }],
-    [800, { usageMeters: false, disk: false, sync: false }],
+    [860, { usageMeters: true, disk: true, sync: true }],
+    [859, { usageMeters: false, disk: true, sync: true }],
+    [640, { usageMeters: false, disk: true, sync: true }],
+    [639, { usageMeters: false, disk: false, sync: false }],
+    [480, { usageMeters: false, disk: false, sync: false }],
   ])("fits a %s px bar as %o", (width, density) => {
     expect(resolveStatusBarDensity(width)).toEqual(density);
   });

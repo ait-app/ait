@@ -3,6 +3,7 @@ import { Pressable, Text, View, type PressableStateCallbackType } from "react-na
 import { StyleSheet } from "react-native-unistyles";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { DropdownMenuTrigger, type DropdownMenuTriggerProps } from "@/components/ui/dropdown-menu";
+import { BAR_HEIGHT, BAR_HEIGHT_COARSE } from "./metrics";
 
 /** The bar is taller under a touch pointer, so each item stays a comfortable target. */
 export const StatusBarCoarseContext = createContext(false);
@@ -162,8 +163,6 @@ export function StatusBarValue({
   );
 }
 
-export const BAR_HEIGHT = 28;
-export const BAR_HEIGHT_COARSE = 36;
 export const ICON_SIZE = 13;
 
 const styles = StyleSheet.create((theme) => ({

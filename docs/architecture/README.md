@@ -356,7 +356,7 @@ node 分享允许更广的节点操作，分享和账号授权保留给所有者
 保留协议兼容拼写。旧 CLI、独立 worker 和旧 Project SQLite 架构已退役，不属于当前 workspace。
 历史边界应按 ADR 的修订关系阅读；早期移植和已完成方案见[归档](../archive/README.md)。
 
-主机资源监控归 `metadata::daemon`，按需采样并由共享客户端展示（桌面为窗口底部状态栏，紧凑布局在侧栏）；缓存、历史和停刷规则见
+主机资源监控归 `metadata::daemon`，按需采样并由共享客户端展示（桌面为内容区底部状态栏，紧凑布局在侧栏）；缓存、历史和停刷规则见
 [连接规格](connection.md#主机资源监控)与 [ADR-247](../decisions/daemon/adr-247-host-resource-monitor.md)。
 
 Bot 的所有入口共用原生执行上下文，外部会话独立配置接收方式；消息来源与回复路由保留在轮次及工单上。详见 [Bot 规格](bot.md)和 [ADR-306](../decisions/bot/adr-306-shared-bot-context-and-chat-reception.md)。

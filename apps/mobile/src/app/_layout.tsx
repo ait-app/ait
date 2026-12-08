@@ -17,6 +17,11 @@ import { CommandCenterWorkspaceActions } from "@/command-center/workspace-regist
 import { AddProjectFlowHost } from "@/components/add-project-flow-host";
 import { AppDiagnosticHost } from "@/components/app-diagnostic-host";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
+import {
+  ContentStatusBarSlot,
+  resolveStatusBarEnabled,
+  StatusBarPlacementProvider,
+} from "@/status-bar/placement";
 import { StatusBar } from "@/status-bar/status-bar";
 import { CompactExplorerSidebarHost } from "@/components/compact-explorer-sidebar-host";
 import {
@@ -573,16 +578,23 @@ function AppContainer({ children, chromeEnabled }: AppContainerProps) {
   if (isWeb) {
     themedSidebarChrome = <AppearanceStyleBoundary>{sidebarChrome}</AppearanceStyleBoundary>;
   }
-  const statusBar =
-    !isCompactLayout && chromeEnabled ? (
-      isWeb ? (
-        <AppearanceStyleBoundary>
+  const statusBarEnabled = resolveStatusBarEnabled({ isCompactLayout, chromeEnabled });
+  // The bar sits beneath the content, beside the sidebar. A workspace shell with an explorer
+  // pane claims it for the bottom of its panes instead; see `status-bar/placement.tsx`.
+  const contentColumn = (
+    <View style={flexStyle}>
+      <View style={flexStyle}>{children}</View>
+      <ContentStatusBarSlot>
+        {isWeb ? (
+          <AppearanceStyleBoundary>
+            <StatusBar />
+          </AppearanceStyleBoundary>
+        ) : (
           <StatusBar />
-        </AppearanceStyleBoundary>
-      ) : (
-        <StatusBar />
-      )
-    ) : null;
+        )}
+      </ContentStatusBarSlot>
+    </View>
+  );
   const workspaceChrome = (
     <View style={rowStyle}>
       <WorkspaceLayoutModePublisher />
@@ -597,12 +609,12 @@ function AppContainer({ children, chromeEnabled }: AppContainerProps) {
           presentation={explorerSidebarPresentation === "dock" ? "dock" : "overlay"}
         >
           <WindowChromeRegion corners={chromeEnabled ? "both" : appChromeLayout.contentCorners}>
-            <View style={flexStyle}>{children}</View>
+            {contentColumn}
           </WindowChromeRegion>
         </CompactExplorerSidebarHost>
       ) : (
         <WindowChromeRegion corners={appChromeLayout.contentCorners}>
-          <View style={flexStyle}>{children}</View>
+          {contentColumn}
         </WindowChromeRegion>
       )}
     </View>
@@ -613,7 +625,6 @@ function AppContainer({ children, chromeEnabled }: AppContainerProps) {
   const surface = (
     <View style={layoutStyles.surfaceFill}>
       {workspaceChrome}
-      {statusBar}
       <AppearanceStyleBoundary>
         {!isCompactLayout && appChromeLayout.sidebarToggleOwner === "window" ? (
           <WindowChromeRegion corners="top-left">
@@ -661,7 +672,11 @@ function AppContainer({ children, chromeEnabled }: AppContainerProps) {
 
   return (
     <ComposerEditingSessionsProvider>
-      <CommandCenterProvider>{content}</CommandCenterProvider>
+      <CommandCenterProvider>
+        <StatusBarPlacementProvider enabled={statusBarEnabled}>
+          {content}
+        </StatusBarPlacementProvider>
+      </CommandCenterProvider>
     </ComposerEditingSessionsProvider>
   );
 }
