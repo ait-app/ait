@@ -225,12 +225,55 @@ test("Play job exposes its submission so the APK job can follow it", () => {
     version: "${{ steps.plan.outputs.version }}",
     version_code: "${{ steps.plan.outputs.version_code }}",
     submitted: "${{ steps.submit.outcome }}",
+    ccache_handoff: "${{ steps.ccache-handoff.outputs.artifact-id }}",
   });
   assert.equal(
     play.steps.find((step) => step.id === "submit").name,
     "Submit this verified AAB to Google Play",
   );
   assert(!JSON.stringify(play).includes("android-play-apk"));
+});
+
+test("each release hands its Android ccache to main, where later tags can restore it", () => {
+  const handoff = workflow.jobs["android-ccache"];
+  assert.equal(handoff.needs, "android-play");
+  assert.equal(
+    handoff.if,
+    "${{ !cancelled() && needs.android-play.outputs.ccache_handoff != '' }}",
+  );
+  assert.equal(handoff["continue-on-error"], true);
+  assert.deepEqual(handoff.permissions, { actions: "write" });
+  assert.match(
+    handoff.steps[0].run,
+    /gh workflow run android-ccache\.yml .*--ref main -f run_id="\$GITHUB_RUN_ID"$/,
+  );
+
+  const upload = play.steps.find((step) => step.id === "ccache-handoff");
+  assert.equal(upload.with.name, "android-ccache");
+  assert.equal(upload.with.path, "${{ env.CCACHE_DIR }}");
+  assert.equal(
+    play.steps.find((step) => step.uses?.startsWith("gradle/actions/setup-gradle")).with[
+      "cache-read-only"
+    ],
+    true,
+  );
+
+  const saver = parse(
+    readFileSync(new URL("../.github/workflows/android-ccache.yml", import.meta.url), "utf8"),
+  );
+  assert.deepEqual(Object.keys(saver.on), ["workflow_dispatch"]);
+  const save = saver.jobs.save;
+  assert.equal(save.if, "github.ref == 'refs/heads/main'");
+  assert.deepEqual(save.permissions, { actions: "read" });
+  assert.match(save.steps[0].run, /\.github\/workflows\/release\.yml/);
+  const restoreKeys = play.steps.find((step) => step.id === "ccache").with["restore-keys"];
+  const key = save.steps.find((step) => step.uses?.startsWith("actions/cache/save")).with.key;
+  const prefix = restoreKeys.trim().split("\n").at(-1);
+  assert.ok(key.startsWith(prefix), `${key} must match ${prefix}`);
+  assert.equal(
+    save.steps.find((step) => step.uses?.startsWith("actions/cache/save")).with.path,
+    "${{ runner.temp }}/android-ccache",
+  );
 });
 
 test("APK job downloads from Play and only writes to the draft release", () => {
