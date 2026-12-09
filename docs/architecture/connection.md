@@ -65,8 +65,8 @@
   应答固定为 `server_no_context_takeover; client_no_context_takeover`，每条消息独立压缩。daemon 只压缩不小于 1 KiB、
   不超过帧上限且压缩后变小的完整数据帧。回环来源、未提出扩展或 offer 带 `server_max_window_bits` 的客户端按未压缩连接处理，
   握手与帧行为不变；应用协议没有压缩开关。1 MiB 上限对线上帧和解压后的消息分别生效，超限、非法帧与未压缩连接走同一条
-  tungstenite 错误路径。Hub 链路不压缩，见[未完成工作](../plans/README.md)
-  （[ADR-1002](../decisions/daemon/adr-1002-direct-websocket-permessage-deflate.md)）。
+  tungstenite 错误路径。Hub 会话另在会话层压缩，见[在线连接](#在线连接hub)
+  （[ADR-1002](../decisions/daemon/adr-1002-websocket-frame-compression.md)）。
 
 ## 准入与分发
 
@@ -130,6 +130,11 @@
   （[ADR-204](../decisions/clients/adr-204-hub-only-online-business-transport.md)，修订
   [ADR-074](../decisions/clients/adr-074-account-host-relay.md)、
   [ADR-180](../decisions/daemon/adr-180-hub-serve-endpoint.md)）。
+- Hub `rpc` 会话的 payload 端到端压缩：三方都启用可选 feature `deflate` 且 access 端点在 `open` 里声明 `za` 时，
+  daemon 把不小于 1 KiB、压缩后变小的 `accept` 和 `msg` payload 作为独立的 raw DEFLATE 流发送（`z`），客户端解压；
+  中心原样转发。窗口与 `credit` 按压缩后的字节计，解压结果仍受 1 MiB 上限约束，坏帧只结束所在会话。
+  没有 `DecompressionStream` 的客户端（React Native）、旧中心和旧端点不参与，收发的字节不变。规则见
+  [Hub 规格](hub.md#会话负载压缩)（[ADR-1002](../decisions/daemon/adr-1002-websocket-frame-compression.md)）。
 - Host 端每个 Hub 会话由 API 在进程内服务，与本机 WebSocket 共用 `serve_frames`、连接准入和访客
   约束，不再拨本地 WebSocket；访客身份直接传入，不经 `x-ait-guest` 请求头
   （[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)，修订

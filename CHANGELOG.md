@@ -6,11 +6,13 @@
   each line Codex printed in full, however long it was. A line longer than 256 MiB now fails that
   chat alone, and other chats keep running. Ordinary large replies, such as a long conversation
   with many pictures, are well under that size and load as before.
-- Connecting straight to a host over the network (a LAN, Tailscale or another direct address) now
-  uses less bandwidth: large WebSocket frames such as file contents, diffs and timeline pages are
-  compressed when the client's platform supports it. In local measurements, file reads, directory
-  listings and diffs took 74–92% fewer bytes on the wire. Connections to a host on the same machine
-  and connections through the online service are unchanged.
+- Connecting to a host over the network now uses less bandwidth: large messages such as file
+  contents, diffs and timeline pages are compressed. On a direct connection (a LAN, Tailscale or
+  another direct address) this happens when the client's platform supports it; in local
+  measurements, file reads, directory listings and diffs took 74–92% fewer bytes on the wire.
+  Through the online service, the desktop app and the web client receive the same data compressed
+  once the service supports it; the mobile apps do not yet. Connections to a host on the same
+  machine are unchanged.
 
 ## 0.3.11 - 2026-12-09
 
