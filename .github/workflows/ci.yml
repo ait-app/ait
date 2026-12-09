@@ -126,8 +126,26 @@ jobs:
       - uses: actions/checkout@v5
       - *setup-node
       - run: npm ci
+      # Metro's transform cache, keyed in metro.config.cjs on the inlined settings. Only main saves it,
+      # so pull requests restore main's entries without adding their own.
+      - name: Locate Metro cache
+        id: metro
+        run: echo "dir=$(node -p 'require("node:path").join(require("node:os").tmpdir(), "metro-cache")')" >> "$GITHUB_OUTPUT"
+      - name: Restore Metro cache
+        id: metro-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: metro-web-client-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: metro-web-client-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Build web client
         run: npm run build:web-console --workspace=@ait/mobile
+      - name: Save Metro cache
+        if: github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: ${{ steps.metro-cache.outputs.cache-primary-key }}
       - name: Build and check web client image
         run: |
           docker build --tag ait-web-client:ci apps/mobile/web-console
@@ -175,12 +193,30 @@ jobs:
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
+      # Metro's transform cache, keyed in metro.config.cjs on the inlined settings. Only main saves it,
+      # so pull requests restore main's entries without adding their own.
+      - name: Locate Metro cache
+        id: metro
+        run: echo "dir=$(node -p 'require("node:path").join(require("node:os").tmpdir(), "metro-cache")')" >> "$GITHUB_OUTPUT"
+      - name: Restore Metro cache
+        id: metro-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: metro-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: metro-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Run web client smoke test
         env:
           E2E_AITD_BIN: ${{ github.workspace }}/target/debug/daemon
           # A selected root survives worker teardown, which keeps server.log for the next step.
           E2E_AIT_DATA_ROOT: ${{ runner.temp }}/ait-e2e
         run: npm run test:e2e:smoke --workspace=@ait/mobile
+      - name: Save Metro cache
+        if: github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: ${{ steps.metro-cache.outputs.cache-primary-key }}
       # CI never uploads artifacts, so the daemon's side of a failure goes to the job log.
       - name: Show daemon log
         if: failure()
