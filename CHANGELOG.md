@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A Codex chat no longer lets one endless line of Codex output use up the Host's memory. Ait read
+  each line Codex printed in full, however long it was. A line longer than 256 MiB now fails that
+  chat alone, and other chats keep running. Ordinary large replies, such as a long conversation
+  with many pictures, are well under that size and load as before.
 - Connecting straight to a host over the network (a LAN, Tailscale or another direct address) now
   uses less bandwidth: large WebSocket frames such as file contents, diffs and timeline pages are
   compressed when the client's platform supports it. In local measurements, file reads, directory

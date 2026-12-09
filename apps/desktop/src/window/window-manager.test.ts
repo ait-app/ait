@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("electron", () => ({}));
+const { openExternal } = vi.hoisted(() => ({ openExternal: vi.fn() }));
+
+vi.mock("electron", () => ({ shell: { openExternal } }));
 
 import {
   applyMacWindowControlsUpdate,
+  buildStandardContextMenuItems,
   DEFAULT_WINDOW_HEIGHT,
   DEFAULT_WINDOW_WIDTH,
   getMainWindowChromeOptions,
@@ -192,5 +195,40 @@ describe("window-manager", () => {
         height: 720,
       });
     });
+  });
+
+  describe("buildStandardContextMenuItems", () => {
+    type ContextMenuInput = Parameters<typeof buildStandardContextMenuItems>;
+    const itemsFor = (linkURL: string) =>
+      buildStandardContextMenuItems(
+        {} as ContextMenuInput[0],
+        {
+          linkURL,
+          misspelledWord: "",
+          dictionarySuggestions: [],
+          hasImageContents: false,
+          isEditable: false,
+          selectionText: "",
+        } as unknown as ContextMenuInput[1],
+      );
+    const openLinkItem = (linkURL: string) =>
+      itemsFor(linkURL).find((item) => item.label === "Open Link in Browser");
+
+    it("opens a page link through the shared external URL allowlist", async () => {
+      openExternal.mockReset();
+      openExternal.mockResolvedValue(undefined);
+
+      (openLinkItem("HTTPS://Example.com/docs")?.click as (() => void) | undefined)?.();
+      await Promise.resolve();
+
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://example.com/docs");
+    });
+
+    it.each(["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ait://app/"])(
+      "offers no external open for %s",
+      (linkURL) => {
+        expect(openLinkItem(linkURL)).toBeUndefined();
+      },
+    );
   });
 });

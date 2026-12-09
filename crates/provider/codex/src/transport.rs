@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Mutex, mpsc};
 use tokio::task::JoinHandle;
@@ -19,6 +19,10 @@ use provider_native::process_group::{self, Signal};
 use tokio_util::task::AbortOnDropHandle;
 
 const MAX_OUTBOUND_FRAME: usize = 64 * 1024 * 1024;
+/// Longest stdout line, newline included. `thread/resume`, `thread/read` and a history page put
+/// the inline images of many prompts on one line, so this is a multiple of the largest prompt
+/// rather than the 8 MiB ACP limit: it stops a line that never ends, not a large history.
+const MAX_INBOUND_FRAME: usize = 4 * MAX_OUTBOUND_FRAME;
 const MAX_EVENTS: usize = 128;
 const MAX_BACKGROUND_REQUESTS: usize = 16;
 
@@ -96,10 +100,19 @@ impl Transport {
             let mut output = BufReader::new(output);
             loop {
                 let mut bytes = Vec::new();
-                // Paseo's Codex transport uses readline without a frame-size cap. Native
-                // images and thread/read history can exceed the client request budget.
-                let read = output.read_until(b'\n', &mut bytes).await;
+                // A line that fills the limit without a newline has unread bytes behind it and
+                // fails like a truncated frame, instead of growing until memory runs out.
+                let read = (&mut output)
+                    .take(MAX_INBOUND_FRAME as u64)
+                    .read_until(b'\n', &mut bytes)
+                    .await;
                 if !matches!(read, Ok(1..)) || bytes.last() != Some(&b'\n') {
+                    if bytes.len() == MAX_INBOUND_FRAME {
+                        tracing::warn!(
+                            limit_bytes = MAX_INBOUND_FRAME,
+                            "Codex app-server inbound frame exceeds size limit"
+                        );
+                    }
                     let category = if matches!(read, Ok(0)) {
                         Category::Closed
                     } else {

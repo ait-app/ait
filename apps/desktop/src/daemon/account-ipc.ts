@@ -1,5 +1,5 @@
 import { displayAppVersion } from "../app-version.js";
-import { app, BrowserWindow, safeStorage, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, safeStorage, type IpcMainInvokeEvent } from "electron";
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { HubLink, formatDiagnosticFields } from "@ait/client/internal/hub";
@@ -27,6 +27,7 @@ import { AccountDownloadManager } from "./account-download.js";
 import type { RustDaemonManager } from "./rust-daemon.js";
 import { desktopBrowserLogin } from "./account-browser-login.js";
 import { AccountBrowserProfiles } from "../features/account-browser-profiles.js";
+import { openExternalUrl } from "../features/external-url.js";
 
 /**
  * Opens a Hub link socket. It offers permessage-deflate (the `ws` default), so a center that
@@ -149,8 +150,8 @@ export function createAccountIpc(
   const manager = new AccountSessionManager({
     installationId,
     appVersion: displayAppVersion(),
-    browserLogin: desktopBrowserLogin((url) => shell.openExternal(url)),
-    openUrl: (url) => shell.openExternal(url),
+    browserLogin: desktopBrowserLogin(openExternalUrl),
+    openUrl: openExternalUrl,
     save,
     savedEntry,
     saveEntry: async (entry) => {

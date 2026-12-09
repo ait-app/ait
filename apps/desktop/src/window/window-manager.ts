@@ -7,9 +7,9 @@ import {
   clipboard,
   ipcMain,
   nativeTheme,
-  shell,
 } from "electron";
 
+import { openExternalUrl } from "../features/external-url.js";
 import type { WindowState, WindowStateStore } from "../settings/window-state.js";
 import type { DesktopWindowChromeMode } from "./chrome.js";
 
@@ -349,7 +349,9 @@ export function buildStandardContextMenuItems(
     items.push({
       label: "Open Link in Browser",
       click: () => {
-        void shell.openExternal(params.linkURL);
+        void openExternalUrl(params.linkURL).catch((error: unknown) => {
+          console.warn("[window-manager] Failed to open link externally", error);
+        });
       },
     });
     items.push({
