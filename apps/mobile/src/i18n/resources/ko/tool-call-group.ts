@@ -24,16 +24,4 @@ export const toolCallGroup = {
     other: "Ait를 {{count}}회 호출함",
   },
   and: "그리고",
-  steps: {
-    one: "{{count}}단계",
-    other: "{{count}}단계",
-  },
-  verbs: {
-    read: "읽기",
-    edit: "편집",
-    write: "쓰기",
-    run: "실행",
-    search: "검색",
-    fetch: "가져오기",
-  },
 };

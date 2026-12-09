@@ -24,16 +24,4 @@ export const toolCallGroup = {
     other: "a appelé Ait {{count}} fois",
   },
   and: "et",
-  steps: {
-    one: "{{count}} étape",
-    other: "{{count}} étapes",
-  },
-  verbs: {
-    read: "Lire",
-    edit: "Modifier",
-    write: "Écrire",
-    run: "Exécuter",
-    search: "Rechercher",
-    fetch: "Récupérer",
-  },
 };
