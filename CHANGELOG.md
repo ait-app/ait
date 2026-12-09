@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- A Codex chat no longer lets one endless line of Codex output use up the Host's memory. Ait read
+  each line Codex printed in full, however long it was. A line longer than 256 MiB now fails that
+  chat alone, and other chats keep running. Ordinary large replies, such as a long conversation
+  with many pictures, are well under that size and load as before.
+
 ## 0.3.11 - 2026-12-09
 
 - Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way
