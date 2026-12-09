@@ -202,7 +202,6 @@ export const workspace = {
       searchPlaceholder: "البحث في علامات التبويب",
       closeTab: "إغلاق {{label}}",
       closeHint: "إغلاق علامة التبويب",
-      switchHint: "تبديل",
     },
     menu: {
       openFor: "فتح القائمة لـ{{label}}",

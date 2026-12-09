@@ -203,7 +203,6 @@ export const workspace = {
       searchPlaceholder: "Buscar abas",
       closeTab: "Fechar {{label}}",
       closeHint: "Fechar aba",
-      switchHint: "Alternar",
     },
     menu: {
       openFor: "Abrir menu de {{label}}",

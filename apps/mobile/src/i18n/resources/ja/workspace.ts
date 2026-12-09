@@ -204,7 +204,6 @@ export const workspace = {
       searchPlaceholder: "タブを検索",
       closeTab: "{{label}}を閉じる",
       closeHint: "タブを閉じる",
-      switchHint: "切り替え",
     },
     menu: {
       openFor: "{{label}}のメニューを開く",

@@ -202,7 +202,6 @@ export const workspace = {
       searchPlaceholder: "탭 검색",
       closeTab: "{{label}} 닫기",
       closeHint: "탭 닫기",
-      switchHint: "전환",
     },
     menu: {
       openFor: "{{label}}의 메뉴 열기",

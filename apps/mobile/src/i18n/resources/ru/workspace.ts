@@ -205,7 +205,6 @@ export const workspace = {
       searchPlaceholder: "Поиск вкладок",
       closeTab: "Закрыть {{label}}",
       closeHint: "Закрыть вкладку",
-      switchHint: "Перейти",
     },
     menu: {
       openFor: "Открыть меню для {{label}}",

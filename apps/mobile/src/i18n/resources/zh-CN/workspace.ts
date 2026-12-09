@@ -201,7 +201,6 @@ export const workspace = {
       searchPlaceholder: "搜索标签",
       closeTab: "关闭 {{label}}",
       closeHint: "关闭标签",
-      switchHint: "切换",
     },
     menu: {
       openFor: "打开 {{label}} 的菜单",

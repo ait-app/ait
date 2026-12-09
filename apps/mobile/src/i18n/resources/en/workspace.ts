@@ -202,7 +202,6 @@ export const workspace = {
       searchPlaceholder: "Search tabs",
       closeTab: "Close {{label}}",
       closeHint: "Close tab",
-      switchHint: "Switch",
     },
     menu: {
       openFor: "Open menu for {{label}}",
