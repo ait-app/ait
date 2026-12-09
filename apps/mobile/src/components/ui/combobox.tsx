@@ -64,7 +64,7 @@ import {
   useOverlayLayer,
   useWebOverlayRegistration,
 } from "@/lib/overlay-root";
-import { buildDesktopFrameStyle } from "./combobox-frame-style";
+import { buildDesktopFrameStyle, COMBOBOX_DESKTOP_MAX_HEIGHT } from "./combobox-frame-style";
 
 export type ComboboxOption = ComboboxOptionModel;
 type ComboboxDesktopPlacement = "top-start" | "bottom-start" | "bottom-end";
@@ -367,10 +367,13 @@ function OptionsList({
   );
 }
 
+type VerticalBounds = { top: number; bottom: number };
+
 interface DesktopPositionInput {
   isMobile: boolean;
   desktopPlacement: ComboboxDesktopPlacement;
-  referenceTop: number | null;
+  preferredHeight: number | undefined;
+  referenceVerticalBounds: VerticalBounds | null;
   referenceLeft: number | null;
   referenceAtOrigin: boolean;
   desktopContentWidth: number | null;
@@ -385,6 +388,7 @@ interface DesktopPositionInput {
 
 interface DesktopPositionResult {
   desktopPositionStyle:
+    | { left: number; top: number }
     | { left: number; bottom: number }
     | ReturnType<typeof useFloating>["floatingStyles"];
   hasResolvedDesktopPosition: boolean;
@@ -394,7 +398,8 @@ interface DesktopPositionResult {
 
 function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionResult {
   const {
-    referenceTop,
+    referenceVerticalBounds,
+    preferredHeight,
     referenceLeft,
     desktopContentWidth,
     windowWidth,
@@ -410,23 +415,30 @@ function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionRes
   const shouldMeasureTopStart = isWeb && !input.isMobile && input.desktopPlacement === "top-start";
   if (
     shouldMeasureTopStart &&
-    referenceTop !== null &&
+    referenceVerticalBounds !== null &&
     referenceLeft !== null &&
     desktopContentWidth !== null
   ) {
-    const bottom = Math.max(windowHeight - referenceTop + WEB_ANCHOR_GAP, collisionPadding);
+    const bottom = Math.max(
+      windowHeight - referenceVerticalBounds.top + WEB_ANCHOR_GAP,
+      collisionPadding,
+    );
+    const top = Math.max(referenceVerticalBounds.bottom + WEB_ANCHOR_GAP, collisionPadding);
+    const spaceAbove = Math.max(0, windowHeight - bottom - collisionPadding);
+    const spaceBelow = Math.max(0, windowHeight - top - collisionPadding);
+    // Compare against the requested height, not the frame already constrained by its side.
+    const openBelow =
+      preferredHeight !== undefined && spaceAbove < preferredHeight && spaceBelow > spaceAbove;
+    const left = Math.max(
+      collisionPadding,
+      Math.min(windowWidth - desktopContentWidth - collisionPadding, referenceLeft),
+    );
     return {
-      desktopPositionStyle: {
-        left: Math.max(
-          collisionPadding,
-          Math.min(windowWidth - desktopContentWidth - collisionPadding, referenceLeft),
-        ),
-        bottom,
-      },
+      desktopPositionStyle: openBelow ? { left, top } : { left, bottom },
       hasResolvedDesktopPosition: referenceWidth !== null && referenceWidth > 0,
       useMeasuredTopStartPosition: true,
       // Position and height must use the same anchor measurement, including during reflow.
-      measuredAvailableHeight: Math.max(0, windowHeight - bottom - collisionPadding),
+      measuredAvailableHeight: openBelow ? spaceBelow : spaceAbove,
     };
   }
 
@@ -466,7 +478,7 @@ function updateReferenceWidth(
 
 interface MeasuredAnchorSetters {
   setReferenceLeft: React.Dispatch<React.SetStateAction<number | null>>;
-  setReferenceTop: React.Dispatch<React.SetStateAction<number | null>>;
+  setReferenceVerticalBounds: React.Dispatch<React.SetStateAction<VerticalBounds | null>>;
   setReferenceWidth: React.Dispatch<React.SetStateAction<number | null>>;
   setReferenceAtOrigin: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -594,29 +606,33 @@ function useAnchorMeasure(
   viewportRevision: string,
   setters: MeasuredAnchorSetters,
 ) {
-  const { setReferenceLeft, setReferenceTop, setReferenceWidth, setReferenceAtOrigin } = setters;
+  const { setReferenceLeft, setReferenceVerticalBounds, setReferenceWidth, setReferenceAtOrigin } =
+    setters;
   useEffect(() => {
     if (!isOpen || isMobile) {
       setReferenceLeft(null);
       setReferenceAtOrigin(false);
-      setReferenceTop(null);
+      setReferenceVerticalBounds(null);
       return;
     }
 
     const referenceEl = anchorRef.current;
     if (!referenceEl) {
       setReferenceAtOrigin(false);
-      setReferenceTop(null);
+      setReferenceVerticalBounds(null);
       return;
     }
 
     let cancelled = false;
     const measure = () => {
-      referenceEl.measureInWindow((x, y, width) => {
+      referenceEl.measureInWindow((x, y, width, height) => {
         if (cancelled) return;
         setReferenceLeft((prev) => (prev === x ? prev : x));
         setReferenceAtOrigin(Math.abs(x) <= 1 && Math.abs(y) <= 1);
-        setReferenceTop((prev) => (prev === y ? prev : y));
+        const bottom = y + height;
+        setReferenceVerticalBounds((prev) =>
+          prev?.top === y && prev.bottom === bottom ? prev : { top: y, bottom },
+        );
         updateReferenceWidth(setReferenceWidth, width);
       });
     };
@@ -634,7 +650,7 @@ function useAnchorMeasure(
     searchQuery,
     viewportRevision,
     setReferenceLeft,
-    setReferenceTop,
+    setReferenceVerticalBounds,
     setReferenceWidth,
     setReferenceAtOrigin,
   ]);
@@ -847,6 +863,7 @@ interface DesktopBodyProps {
   handleDesktopContentLayout: (event: LayoutChangeEvent) => void;
   header: SheetHeader | undefined;
   footer: ReactNode;
+  onFooterLayout: ((event: LayoutChangeEvent) => void) | undefined;
   fixedHeight: number | undefined;
   searchable: boolean;
   searchPlaceholder: string;
@@ -1000,7 +1017,11 @@ function DesktopComboboxBody(props: DesktopBodyProps): ReactElement {
           ) : (
             <View style={[styles.desktopFixedBody, { height: props.fixedHeight }]}>{body}</View>
           )}
-          {props.footer ? <View style={styles.footer}>{props.footer}</View> : null}
+          {props.footer ? (
+            <View style={styles.footer} onLayout={props.onFooterLayout}>
+              {props.footer}
+            </View>
+          ) : null}
         </FloatingSurface>
       </View>
     </OverlayLayerProvider>
@@ -1060,7 +1081,10 @@ export function Combobox({
   const [availableSize, setAvailableSize] = useState<AvailableSize>(null);
   const [referenceWidth, setReferenceWidth] = useState<number | null>(null);
   const [referenceLeft, setReferenceLeft] = useState<number | null>(null);
-  const [referenceTop, setReferenceTop] = useState<number | null>(null);
+  const [referenceVerticalBounds, setReferenceVerticalBounds] = useState<VerticalBounds | null>(
+    null,
+  );
+  const [desktopFooterHeight, setDesktopFooterHeight] = useState(0);
   const [referenceAtOrigin, setReferenceAtOrigin] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResetKey, bumpSearchResetKey] = useReducer((key: number) => key + 1, 0);
@@ -1155,10 +1179,21 @@ export function Combobox({
 
   useAnchorMeasure(isOpen, isMobile, anchorRef, searchQuery, `${windowWidth}:${windowHeight}`, {
     setReferenceLeft,
-    setReferenceTop,
+    setReferenceVerticalBounds,
     setReferenceWidth,
     setReferenceAtOrigin,
   });
+
+  const handleDesktopFooterLayout = useCallback((event: LayoutChangeEvent) => {
+    setDesktopFooterHeight(event.nativeEvent.layout.height);
+  }, []);
+  const preferredHeight =
+    desktopFixedHeight === undefined
+      ? undefined
+      : Math.min(
+          desktopFixedHeight + (footer ? desktopFooterHeight : 0) + 2, // frame borders
+          COMBOBOX_DESKTOP_MAX_HEIGHT,
+        );
 
   const {
     desktopPositionStyle,
@@ -1168,7 +1203,8 @@ export function Combobox({
   } = computeDesktopPosition({
     isMobile,
     desktopPlacement,
-    referenceTop,
+    preferredHeight,
+    referenceVerticalBounds,
     referenceLeft,
     referenceAtOrigin,
     desktopContentWidth,
@@ -1348,6 +1384,9 @@ export function Combobox({
       handleDesktopContentLayout={handleDesktopContentLayout}
       header={header}
       footer={footer}
+      onFooterLayout={
+        isWeb && desktopPlacement === "top-start" ? handleDesktopFooterLayout : undefined
+      }
       fixedHeight={desktopFixedHeight}
       searchable={searchable}
       searchPlaceholder={effectiveSearchPlaceholder}
@@ -1504,7 +1543,7 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     borderColor: theme.colors.border,
     ...theme.shadow.md,
-    maxHeight: 400,
+    maxHeight: COMBOBOX_DESKTOP_MAX_HEIGHT,
     overflow: "hidden",
   },
   desktopScroll: {

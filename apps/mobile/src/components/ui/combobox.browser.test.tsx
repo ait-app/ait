@@ -17,7 +17,13 @@ const options = Array.from({ length: 20 }, (_, index) => ({
   label: `Model ${index + 1}`,
 }));
 
-function Picker({ onSelect }: { onSelect: (id: string) => void }) {
+function Picker({
+  onSelect,
+  fixedHeight,
+}: {
+  onSelect: (id: string) => void;
+  fixedHeight: number;
+}) {
   const anchorRef = useRef<View>(null);
   return (
     <>
@@ -26,7 +32,7 @@ function Picker({ onSelect }: { onSelect: (id: string) => void }) {
         anchorRef={anchorRef}
         open
         desktopPlacement="top-start"
-        desktopFixedHeight={400}
+        desktopFixedHeight={fixedHeight}
         options={options}
         value=""
         onSelect={onSelect}
@@ -36,7 +42,7 @@ function Picker({ onSelect }: { onSelect: (id: string) => void }) {
   );
 }
 
-it("keeps an upward picker inside the window as the composer reflows", async () => {
+it("uses the roomier side only when the full picker cannot fit above the composer", async () => {
   await i18n.changeLanguage("en");
   await page.viewport(900, 600);
   const container = document.createElement("div");
@@ -46,23 +52,45 @@ it("keeps an upward picker inside the window as the composer reflows", async () 
   const root = createRoot(container);
   try {
     const onSelect = vi.fn();
-    flushSync(() => root.render(<Picker onSelect={onSelect} />));
+    const render = (fixedHeight: number) =>
+      flushSync(() => root.render(<Picker onSelect={onSelect} fixedHeight={fixedHeight} />));
+    render(170);
     const trigger = page.getByTestId("trigger").element();
     const panel = page.getByTestId("combobox-desktop-container");
     const search = panel.getByRole("textbox");
     const footer = panel.getByText("Reasoning effort");
     const lastOption = panel.getByRole("button", { name: "Model 20" });
 
-    const anchorGap = () =>
-      trigger.getBoundingClientRect().top - panel.element().getBoundingClientRect().bottom;
-    for (const width of [900, 1200, 900]) {
-      await page.viewport(width, 600);
-      await expect.poll(anchorGap).toBeCloseTo(5);
+    async function expectPlacement(side: "above" | "below") {
+      await expect
+        .poll(() => {
+          const anchor = trigger.getBoundingClientRect();
+          const bounds = panel.element().getBoundingClientRect();
+          return side === "above" ? anchor.top - bounds.bottom : bounds.top - anchor.bottom;
+        })
+        .toBeCloseTo(5);
       const bounds = panel.element().getBoundingClientRect();
       expect(bounds.top).toBeGreaterThanOrEqual(16);
+      expect(bounds.bottom).toBeLessThanOrEqual(584);
       expect(search.element().getBoundingClientRect().top).toBeGreaterThan(bounds.top);
       expect(footer.element().getBoundingClientRect().bottom).toBeLessThan(bounds.bottom);
+      return bounds;
     }
+
+    // A short menu fits above even though there is more room below.
+    await expectPlacement("above");
+    // The body alone fits above, but its footer must be counted too.
+    render(215);
+    await expectPlacement("below");
+
+    render(400);
+    expect((await expectPlacement("below")).bottom).toBe(584);
+    await page.viewport(1200, 600);
+    expect((await expectPlacement("above")).height).toBe(400);
+    await page.viewport(1000, 600);
+    expect((await expectPlacement("above")).top).toBe(16);
+    await page.viewport(900, 600);
+    await expectPlacement("below");
     await lastOption.click();
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("19");
   } finally {

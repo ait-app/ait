@@ -1,5 +1,7 @@
 import type { StyleProp, ViewStyle } from "react-native";
 
+export const COMBOBOX_DESKTOP_MAX_HEIGHT = 400;
+
 export interface DesktopFrameStyleInput {
   desktopMinWidth: number | undefined;
   desktopLockWidth: boolean;
@@ -22,7 +24,9 @@ export function buildDesktopFrameStyle(input: DesktopFrameStyleInput): StyleProp
   } = input;
   const hiddenStyle = shouldHideDesktopContent ? { opacity: 0 } : null;
   const availableHeightStyle =
-    typeof availableHeight === "number" ? { maxHeight: Math.min(availableHeight, 400) } : null;
+    typeof availableHeight === "number"
+      ? { maxHeight: Math.min(availableHeight, COMBOBOX_DESKTOP_MAX_HEIGHT) }
+      : null;
   const availableWidth = Math.max(0, input.availableWidth ?? Number.POSITIVE_INFINITY);
   const floor = Math.min(Math.max(desktopMinWidth ?? 0, referenceWidth ?? 200), availableWidth);
   // Native flex rows do not provide an intrinsic popover width. In particular,
