@@ -1,21 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overviewEditLineCounts, overviewStepVerb } from "./model";
-
-describe("overviewStepVerb", () => {
-  it("gives the canonical calls a short verb", () => {
-    expect(overviewStepVerb("Read", { type: "read", filePath: "a.ts" })).toBe("read");
-    expect(overviewStepVerb("Edit", { type: "edit", filePath: "a.ts" })).toBe("edit");
-    expect(overviewStepVerb("Write", { type: "write", filePath: "a.ts" })).toBe("write");
-    expect(overviewStepVerb("Bash", { type: "shell", command: "ls" })).toBe("run");
-    expect(overviewStepVerb("Grep", { type: "search", query: "x" })).toBe("search");
-    expect(overviewStepVerb("WebFetch", { type: "fetch", url: "https://a.b" })).toBe("fetch");
-  });
-
-  it("leaves other calls and daemon calls to their own name", () => {
-    expect(overviewStepVerb("Lint", { type: "unknown", input: null, output: null })).toBeNull();
-    expect(overviewStepVerb("ait_agent_list", { type: "shell", command: "ls" })).toBeNull();
-  });
-});
+import { overviewEditLineCounts } from "./model";
 
 describe("overviewEditLineCounts", () => {
   it("counts the added and removed lines of a reported unified diff", () => {

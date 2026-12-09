@@ -24,16 +24,4 @@ export const toolCallGroup = {
     other: "выполнены вызовы Ait ({{count}})",
   },
   and: "и",
-  steps: {
-    one: "{{count}} шаг",
-    other: "Шаги: {{count}}",
-  },
-  verbs: {
-    read: "Чтение",
-    edit: "Правка",
-    write: "Запись",
-    run: "Запуск",
-    search: "Поиск",
-    fetch: "Загрузка",
-  },
 };

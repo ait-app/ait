@@ -873,9 +873,6 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             expanded={expanded}
             isLastInSequence={layoutItem.isLastInToolSequence}
             onExpandedChange={setToolCallGroupExpanded}
-            serverId={resolvedServerId}
-            cwd={context.cwd}
-            onOpenFilePath={handleToolCallOpenFile}
           >
             {expanded
               ? group.run.calls.map((call, index) => (
@@ -892,12 +889,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         );
       },
       [
-        context.cwd,
         expandedToolCallGroupIds,
         getToolCallGroup,
-        handleToolCallOpenFile,
         renderSingleToolCallItem,
-        resolvedServerId,
         setToolCallGroupExpanded,
       ],
     );
