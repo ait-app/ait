@@ -42,6 +42,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Daemon 与协议
 
+- [ADR-1002：WebSocket 帧压缩——直连用 permessage-deflate，Hub 用会话层 deflate](daemon/adr-1002-websocket-frame-compression.md)
 - [ADR-345：终端由独立的终端宿主进程持有，跨 daemon 重启存活](daemon/adr-345-terminal-host-outlives-daemon.md)
 - [ADR-338：等待者登记与 Agent 状态通知](daemon/adr-338-agent-wait-notifications.md)
 - [ADR-335：Agent 通过 MCP 操作桌面工作区浏览器](daemon/adr-335-agent-browser-tools.md)
@@ -268,7 +269,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-235：稳定版 Release 通过 API 启动 iOS 内部 TestFlight 构建](clients/adr-235-ios-testflight-in-release-workflow.md)
 - [ADR-234：稳定版 Release 自动提交 Google Play 内部测试](clients/adr-234-play-internal-in-release-workflow.md)（经 [ADR-236](clients/adr-236-google-signed-apk-release-asset.md) 修订）
 - [ADR-223：桌面多窗口与 Workspace 状态归属](clients/adr-223-desktop-workspace-windows.md)（经 [ADR-333](clients/adr-333-macos-usage-tray.md) 修订）
-- [ADR-218：Hub feature 协商收敛在线连接](clients/adr-218-hub-feature-negotiation.md)（经 [ADR-305](daemon/adr-305-cross-host-mcp-peer-sessions.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-314](clients/adr-314-hub-cross-dp-routing.md)、[ADR-326](clients/adr-326-hub-only-account-downloads.md) 修订）
+- [ADR-218：Hub feature 协商收敛在线连接](clients/adr-218-hub-feature-negotiation.md)（经 [ADR-305](daemon/adr-305-cross-host-mcp-peer-sessions.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-314](clients/adr-314-hub-cross-dp-routing.md)、[ADR-326](clients/adr-326-hub-only-account-downloads.md)、[ADR-1002](daemon/adr-1002-websocket-frame-compression.md) 修订）
 - [ADR-216：默认数据目录统一为 `~/.ait`](clients/adr-216-default-data-directory-ait.md)
 - [ADR-214：客户端 Workspace Bot 标签页 v2](clients/adr-214-workspace-bot-tab-v2.md)（经 [ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-221](bot/adr-221-read-only-bot-session-inspection.md) 修订）
 - [ADR-212：打包的 daemon 可执行文件统一命名为 aitd](clients/adr-212-packaged-daemon-name-aitd.md)
