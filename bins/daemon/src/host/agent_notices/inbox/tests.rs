@@ -446,3 +446,85 @@ fn waiters_names_each_waiter_with_state_until_it_is_forgotten() {
     inbox.forget(WAITER);
     assert_eq!(inbox.waiters().collect::<Vec<_>>(), ["reader"]);
 }
+
+#[test]
+fn held_notices_go_back_while_the_rest_of_the_batch_stays_taken() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, finished("a", 1), start);
+    inbox.offer(WAITER, finished("b", 2), start + SECOND);
+    let batch = inbox.take(WAITER);
+
+    inbox.held(WAITER, vec![batch[0].clone()]);
+
+    // The other notice can still fail and come back; both keep their arrival order.
+    assert!(!inbox.failed(WAITER, vec![batch[1].clone()]));
+    assert_eq!(targets(&inbox.take(WAITER)), ["a", "b"]);
+}
+
+#[test]
+fn holding_a_notice_counts_no_failure_and_spends_no_budget() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, finished("a", 1), start);
+    for second in 4..40 {
+        let now = start + second * SECOND;
+        assert!(is_due(&mut inbox, now), "held notices stay due");
+        let batch = inbox.take(WAITER);
+        inbox.held(WAITER, batch);
+        inbox.deferred(WAITER, Vec::new());
+        assert!(inbox.newly_held(now).is_empty());
+    }
+
+    // Four failures after all that holding still leave the notice pending.
+    for _ in 0..4 {
+        let batch = inbox.take(WAITER);
+        assert!(!inbox.failed(WAITER, batch));
+    }
+    assert_eq!(targets(&inbox.take(WAITER)), ["a"]);
+}
+
+#[test]
+fn a_held_notice_yields_to_a_newer_one_about_its_target() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, finished("a", 1), start);
+    let batch = inbox.take(WAITER);
+    inbox.offer(WAITER, finished("a", 9), start + SECOND);
+
+    inbox.held(WAITER, batch);
+
+    assert_eq!(inbox.take(WAITER), [finished("a", 9)]);
+}
+
+#[test]
+fn a_cycle_hold_lasts_from_its_start_until_it_is_released_or_the_notice_is_replaced() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    assert_eq!(inbox.hold(WAITER, "a", start), None, "nothing is taken");
+    inbox.offer(WAITER, finished("a", 1), start);
+
+    // The hold starts when the cycle is first seen, not when the notice arrived.
+    let batch = inbox.take(WAITER);
+    let first = start + 10 * SECOND;
+    assert_eq!(inbox.hold(WAITER, "a", first), Some((first, true)));
+    assert_eq!(inbox.hold(WAITER, "b", first), None);
+    inbox.held(WAITER, batch);
+    let batch = inbox.take(WAITER);
+    assert_eq!(
+        inbox.hold(WAITER, "a", first + SECOND),
+        Some((first, false))
+    );
+
+    // A cycle that broke and formed again holds anew.
+    inbox.release_hold(WAITER, "a");
+    let again = first + 2 * SECOND;
+    assert_eq!(inbox.hold(WAITER, "a", again), Some((again, true)));
+    inbox.held(WAITER, batch);
+
+    // So does a newer end of the target.
+    inbox.offer(WAITER, finished("a", 5), again + SECOND);
+    inbox.take(WAITER);
+    let newer = again + 2 * SECOND;
+    assert_eq!(inbox.hold(WAITER, "a", newer), Some((newer, true)));
+}

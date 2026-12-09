@@ -1,5 +1,7 @@
 //! Serialized message admission, native interruption and durable retry receipts.
 
+pub(crate) mod retry;
+
 use std::time::Duration;
 
 use super::{AgentManager, AgentManagerError};
@@ -192,7 +194,8 @@ impl AgentManager {
             return Err(error);
         }
         // Native terminal acknowledgement may arrive later; the durable FIFO owns the input.
-        Box::pin(self.dispatch_inputs(Some(agent))).await
+        // Idle input never waits in the queue: its sender retries a failed start itself.
+        Box::pin(self.dispatch_inputs(Some(agent), !idle)).await
     }
 
     /// Resolve routing from the current session; `None` means an input was already accepted.
@@ -387,10 +390,16 @@ impl AgentManager {
 
     /// Submit one FIFO head per idle Agent. Claim commits precede every native write.
     pub(crate) async fn dispatch_pending_inputs(&mut self) -> Result<(), ErrorCode> {
-        self.dispatch_inputs(None).await
+        self.dispatch_inputs(None, true).await
     }
 
-    async fn dispatch_inputs(&mut self, selected: Option<&str>) -> Result<(), ErrorCode> {
+    /// Dispatch the queue head of `selected`, or of every idle Agent. `retry_start` keeps an
+    /// input queued when its session cannot start for now (see [`Self::session_started`]).
+    async fn dispatch_inputs(
+        &mut self,
+        selected: Option<&str>,
+        retry_start: bool,
+    ) -> Result<(), ErrorCode> {
         let Some(timeline) = self.timeline.clone() else {
             return Ok(());
         };
@@ -436,6 +445,12 @@ impl AgentManager {
                     continue;
                 }
             }
+            if !self
+                .session_started(&timeline, &input, selected, retry_start)
+                .await?
+            {
+                continue;
+            }
             let provider = record
                 .as_ref()
                 .map_or("unknown", |entry| entry.provider.as_str());
@@ -468,6 +483,71 @@ impl AgentManager {
             }
         }
         Ok(())
+    }
+
+    /// Start the native session that the queued `input` runs in, before the input is claimed.
+    ///
+    /// Nothing of the input has reached the provider while its session is still starting, so
+    /// with `retry_start` a start failure that may pass (see [`retry::transient`]) leaves the
+    /// input queued for a later drain, a bounded number of times and with a growing wait in
+    /// between. Any other start failure, and the last transient one, fails the input as before.
+    /// An input that continues a turn after a host restart is left to its recovering resume,
+    /// which is not repeated.
+    ///
+    /// # Returns
+    ///
+    /// Whether the input can be claimed now; `false` when it stays queued or was failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the failed input was the one a request is waiting for, and
+    /// receipt or registry failures.
+    async fn session_started(
+        &mut self,
+        timeline: &Timeline,
+        input: &QueuedInput,
+        selected: Option<&str>,
+        retry_start: bool,
+    ) -> Result<bool, ErrorCode> {
+        if self.live.contains_key(&input.agent)
+            || input
+                .message
+                .starts_with(super::recovery::RESTART_INPUT_PREFIX)
+        {
+            return Ok(true);
+        }
+        let now = tokio::time::Instant::now();
+        if self
+            .start_retries
+            .waiting(&input.agent, &input.message, now)
+        {
+            return Ok(false);
+        }
+        let Err(error) = self.resume(&input.agent).await else {
+            self.start_retries.clear(&input.agent);
+            return Ok(true);
+        };
+        if retry_start
+            && retry::transient(&error)
+            && let Some((attempt, delay)) =
+                self.start_retries.failed(&input.agent, &input.message, now)
+        {
+            tracing::warn!(
+                agent_id = %input.agent,
+                attempt,
+                retry_in_ms = delay.as_millis(),
+                error_kind = %error,
+                "Queued Agent input kept: its session could not start"
+            );
+            return Ok(false);
+        }
+        self.start_retries.clear(&input.agent);
+        timeline.claim_input(&input.agent, &input.message)?;
+        self.fail_queued_input(timeline, input, &error)?;
+        if selected.is_some() {
+            return Err(ErrorCode::AgentIo);
+        }
+        Ok(false)
     }
 
     /// Recheck queued command ownership without consuming a pending catalog lookup.

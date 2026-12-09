@@ -3,9 +3,11 @@
 //! Committed attention (`finished`, `error`, `permission`) and stopped turns of a target are
 //! offered to every waiter registered on it under its waiters label; a scan every second offers
 //! archived targets, and the start-up and lag rescans requeue the current state of settled
-//! targets. Waiters whose notices are due are delivered to in [`deliver`]. Nothing here is
-//! persisted: the registrations live in the target's labels.
+//! targets. Waiters whose notices are due are delivered to in [`deliver`], which holds a notice
+//! back while its target has not really finished for that waiter: see [`cycle`]. Nothing here
+//! is persisted: the registrations live in the target's labels.
 
+mod cycle;
 mod deliver;
 mod inbox;
 mod text;
@@ -361,8 +363,8 @@ impl Notices {
     }
 
     /// Remove `waiter`, which read `target` settled, from the waiters of `target` unless the
-    /// target is in a turn again, logging a failure. The read may report after `waiter`
-    /// prompted `target` and registered for the turn that started.
+    /// target is in a turn again or has input that waits to run, logging a failure. The read
+    /// may report after `waiter` prompted `target` and registered for the turn that follows.
     async fn release_settled(&self, target: &str, waiter: &str) {
         if let Err(error) = self.execution.release_settled_waiter(target, waiter).await {
             tracing::warn!(?error, target, waiter, "cannot remove an Agent waiter");

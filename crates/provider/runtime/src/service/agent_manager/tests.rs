@@ -29,6 +29,7 @@ mod queued_delivery;
 mod recovery;
 mod resume;
 mod side_questions;
+mod start_retry;
 mod stopped;
 mod suggestions;
 mod titles;
@@ -159,6 +160,7 @@ struct FakeState {
     create_error: Option<AgentSessionError>,
     resume_purposes: Vec<AgentResumePurpose>,
     resume_specs: Vec<AgentSessionSpec>,
+    resume_error: Option<AgentSessionError>,
     close_calls: usize,
     subagents: Vec<provider_core::ports::controls::NativeSubagent>,
     inspected_history: Option<provider_core::ports::native_history::SessionHistory>,
@@ -212,6 +214,7 @@ impl Default for FakeState {
             create_error: None,
             resume_purposes: Vec::new(),
             resume_specs: Vec::new(),
+            resume_error: None,
             close_calls: 0,
             subagents: Vec::new(),
             inspected_history: None,
@@ -336,6 +339,9 @@ impl AgentClient for FakeClient {
                     next
                 })
                 .unwrap();
+        }
+        if let Some(error) = self.0.lock().expect("state").resume_error {
+            return Err(error);
         }
         Ok(Box::new(FakeSession(self.0.clone())) as Box<dyn AgentSession>)
     }
