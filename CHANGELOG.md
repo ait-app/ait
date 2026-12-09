@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Oh My Pi file changes now show every file in the card under a reply that lists the files the
+  turn changed. An edit of several files lists each file with its own added and removed lines, an
+  edit with several changes counts all of them while it runs, and a new file that is later edited
+  is listed once. Writes to `local://` files, archive entries and database rows are no longer
+  listed as changed workspace files. Before, a multi-file edit showed one row named after its
+  first file, only the first change of an edit was counted, and a written file appeared twice once
+  it was edited.
+
 - The card under a reply that lists the files the turn changed now shows every file an OpenCode
   patch changed. A patch that touched several files used to show only the first one, a patch that
   added a file showed +0 -0, and the line counts of an edit could be off when unchanged lines sat

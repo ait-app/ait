@@ -353,3 +353,163 @@ fn failure_messages_prefer_the_reported_error_then_output_then_exit_code() {
     assert_eq!(exit_line("exited with code 1"), None);
     assert_eq!(exit_line("command exited with code x"), None);
 }
+
+#[test]
+fn a_multi_file_edit_shows_one_row_per_reported_file() {
+    let arguments =
+        json!({"i":"e","input":"[a.txt#0001]\nPUT 1.=1:\n+x\n[b.txt#0002]\nPUT 1.=1:\n+y\n"});
+    let running = item(&call("edit", arguments.clone()), None, Status::Running).unwrap();
+    assert_eq!(running["detail"]["filePath"], "a.txt");
+    let result = json!({"details":{"diff":"joined","firstChangedLine":1,"perFileResults":[
+        {"path":"/work/a.txt","diff":"-1|a\n+1|x"},
+        {"path":"/work/b.txt","diff":"-1|b\n+1|y\n+2|z"},
+        {"diff":"no path"}]}});
+    let rows = items(
+        &call("edit", arguments),
+        Some(Report {
+            result: &result,
+            text: Some("ok"),
+        }),
+        Status::Completed,
+    );
+    let shown: Vec<_> = rows
+        .iter()
+        .map(|row| (row["callId"].clone(), row["detail"].clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (
+                json!("call-1"),
+                json!({"type":"edit","filePath":"/work/a.txt","unifiedDiff":"-1|a\n+1|x"})
+            ),
+            (
+                json!("call-1:file:1"),
+                json!({"type":"edit","filePath":"/work/b.txt",
+                    "unifiedDiff":"-1|b\n+1|y\n+2|z"})
+            ),
+        ]
+    );
+    // An apply_patch input without a parsable header still lists every reported file.
+    let patch = call(
+        "edit",
+        json!({"input":"*** Begin Patch\n*** Add File: n.txt\n"}),
+    );
+    let report = Report {
+        result: &result,
+        text: None,
+    };
+    assert_eq!(items(&patch, Some(report), Status::Completed).len(), 2);
+}
+
+#[test]
+fn an_edits_array_shows_every_edit_as_a_hunk_with_shared_lines_as_context() {
+    let arguments = json!({"path":"b.rs","edits":[
+        {"oldText":"keep\nold\nend","newText":"keep\nnew\nmore\nend"},
+        {"oldText":"x","newText":"y"}]});
+    let running = item(&call("edit", arguments.clone()), None, Status::Running).unwrap();
+    assert_eq!(
+        running["detail"],
+        json!({"type":"edit","filePath":"b.rs",
+            "unifiedDiff":"@@ @@\n keep\n-old\n+new\n+more\n end\n@@ @@\n-x\n+y"})
+    );
+    let result = json!({"details":{"diff":"-1|x\n+1|y"}});
+    let done = completed("edit", arguments, &result, None);
+    assert_eq!(done["detail"]["unifiedDiff"], "-1|x\n+1|y");
+}
+
+#[test]
+fn a_write_names_the_resolved_file_and_skips_targets_that_are_not_files() {
+    let arguments = json!({"path":"probe.txt","content":"a\nb\n"});
+    let result = json!({"details":{"resolvedPath":"/work/probe.txt"}});
+    let written = completed("write", arguments.clone(), &result, None);
+    assert_eq!(written["detail"]["filePath"], "/work/probe.txt");
+    let edited = completed(
+        "edit",
+        json!({"input":"[probe.txt#0001]\n"}),
+        &json!({"details":{"path":"/work/probe.txt","diff":"+1|a"}}),
+        None,
+    );
+    assert_eq!(edited["detail"]["filePath"], written["detail"]["filePath"]);
+    for (path, details) in [
+        (
+            "local://notes.md",
+            json!({"resolvedPath":"/s/local/notes.md"}),
+        ),
+        ("conflict://1", json!({})),
+        ("app.db:users/42", json!({"resolvedPath":"/work/app.db"})),
+        ("foo.zip:dir/a.txt", json!({"resolvedPath":"/work/foo.zip"})),
+        (
+            "foo.jar:META-INF/MANIFEST.MF",
+            json!({"resolvedPath":"/work/foo.jar"}),
+        ),
+        (
+            "app.asar:index.js",
+            json!({"resolvedPath":"/work/app.asar"}),
+        ),
+        ("x.tar.zst:a.txt", json!({"resolvedPath":"/work/x.tar.zst"})),
+        ("./app.db:users/42", json!({"resolvedPath":"/work/app.db"})),
+        (
+            "../data/foo.zip:a.txt",
+            json!({"resolvedPath":"/data/foo.zip"}),
+        ),
+        (
+            "x.txt",
+            json!({"touchesNoFiles":true,"resolvedPath":"/work/x.txt"}),
+        ),
+    ] {
+        let arguments = json!({"path":path,"content":"x"});
+        let shown = completed("write", arguments, &json!({"details":details}), None);
+        assert_eq!(shown["detail"]["type"], "unknown", "{path}");
+        // `touchesNoFiles` arrives only in the result, so a running row cannot know it.
+        if details.get("touchesNoFiles").is_some() {
+            continue;
+        }
+        let running = item(
+            &call("write", json!({"path":path,"content":"x"})),
+            None,
+            Status::Running,
+        );
+        assert_eq!(
+            running.unwrap()["detail"]["type"],
+            "unknown",
+            "{path} running"
+        );
+    }
+    let prefixed = completed(
+        "write",
+        json!({"path":"src/f.rs:conflict://1","content":"x"}),
+        &json!({"details":{"resolvedPath":"/work/src/f.rs"}}),
+        None,
+    );
+    assert_eq!(prefixed["detail"]["filePath"], "/work/src/f.rs");
+    let conflict = completed(
+        "write",
+        json!({"path":"conflict://1","content":"x"}),
+        &json!({"details":{"resolvedPath":"/work/f.rs"}}),
+        None,
+    );
+    assert_eq!(conflict["detail"]["filePath"], "/work/f.rs");
+}
+
+#[test]
+fn a_running_edits_array_of_patch_or_replace_entries_shows_hunks_else_names_the_file() {
+    let patch = json!({"path":"src/a.txt","edits":[
+        {"op":"update","diff":"@@\n-a\n+A"},{"op":"create","diff":"n\nm"}]});
+    let running = item(&call("edit", patch), None, Status::Running).unwrap();
+    assert_eq!(
+        running["detail"],
+        json!({"type":"edit","filePath":"src/a.txt",
+            "unifiedDiff":"@@\n-a\n+A\n@@ @@\n+n\n+m"})
+    );
+    let replace = json!({"path":"b.rs","edits":[
+        {"old_string":"x","new_string":"y"},{"old_string":"p","new_string":"q"}]});
+    let running = item(&call("edit", replace), None, Status::Running).unwrap();
+    assert_eq!(
+        running["detail"]["unifiedDiff"],
+        "@@ @@\n-x\n+y\n@@ @@\n-p\n+q"
+    );
+    let bare = json!({"path":"c.rs","edits":[{"rename":"d.rs"},{"rename":"e.rs"}]});
+    let running = item(&call("edit", bare), None, Status::Running).unwrap();
+    assert_eq!(running["detail"], json!({"type":"edit","filePath":"c.rs"}));
+}

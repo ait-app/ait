@@ -100,6 +100,62 @@ pub(super) fn item(call: &Value, report: Option<Report<'_>>, status: Status) -> 
     )
 }
 
+/// Like [`item`], but a completed edit of several files shows one row per file: OMP reports
+/// them in `details.perFileResults`. The first row keeps the native call id and later rows use
+/// `<id>:file:N`, so the row the running call showed is replaced by the first file's.
+pub(super) fn items(call: &Value, report: Option<Report<'_>>, status: Status) -> Vec<Value> {
+    let Some(mut first) = item(call, report, status) else {
+        return Vec::new();
+    };
+    // An oversized call's detail carries its input as a truncated string.
+    let oversized = first["detail"]["input"].is_string();
+    let files = report
+        .filter(|_| !oversized)
+        .and_then(|report| per_file_details(call, report));
+    let Some(files) = files else {
+        return vec![first];
+    };
+    first["detail"].take();
+    let id = first["callId"].as_str().unwrap_or_default().to_owned();
+    files
+        .into_iter()
+        .enumerate()
+        .map(|(index, detail)| {
+            let mut row = first.clone();
+            row["detail"] = detail;
+            if index > 0 {
+                row["callId"] = json!(format!("{id}:file:{index}"));
+            }
+            row
+        })
+        .collect()
+}
+
+/// The edit rows of OMP's `details.perFileResults`, one per entry naming a path.
+fn per_file_details(call: &Value, report: Report<'_>) -> Option<Vec<Value>> {
+    let arguments = &call["arguments"];
+    if call["name"] != "edit"
+        || arguments["path"]
+            .as_str()
+            .is_some_and(|path| path.starts_with("proc://"))
+    {
+        return None;
+    }
+    let rows: Vec<Value> = report.details()["perFileResults"]
+        .as_array()?
+        .iter()
+        .filter_map(|entry| {
+            let path = first_text(&[&entry["path"]])?;
+            let mut detail = json!({"type":"edit","filePath":path});
+            if let Some(diff) = first_text(&[&entry["diff"]]) {
+                detail["unifiedDiff"] = json!(preview(diff));
+            }
+            Some(detail)
+        })
+        .collect();
+    (!rows.is_empty()).then_some(rows)
+}
+
 /// Whether OMP's `report` is a failure, as Paseo's `isOmpToolFailure`: OMP flagged an error,
 /// or `web_search` reported one in its details without flagging it.
 pub(super) fn failed(name: &str, report: Report<'_>, is_error: bool) -> bool {
@@ -563,31 +619,109 @@ fn read_path(arguments: &Value, text: Option<&str>) -> Value {
     detail
 }
 
-/// An edit from pi's `{path, edits:[{oldText,newText}]}` or legacy single-edit arguments.
+/// An edit from `{path, edits:[...]}` or legacy single-edit arguments. An entry is pi's
+/// `{oldText,newText}`, a replace batch's `{old_string,new_string}` or a patch entry's `{op,
+/// diff}`. Several edits show as one diff with a hunk per edit until the completed report's
+/// diff replaces it; with no usable entry the row names only the file.
 fn edit_arguments(arguments: &Value, report: Option<Report<'_>>) -> Option<Value> {
     let path = arguments["path"].as_str()?;
-    let (old, new) = match arguments["edits"].as_array() {
-        Some(edits) => (&edits.first()?["oldText"], &edits.first()?["newText"]),
-        None => (
-            [&arguments["old_string"], &arguments["oldString"]]
-                .into_iter()
-                .find(|value| value.as_str().is_some_and(|text| !text.is_empty()))?,
-            [&arguments["new_string"], &arguments["newString"]]
-                .into_iter()
-                .find(|value| value.is_string())?,
-        ),
-    };
     let mut detail = json!({"type":"edit","filePath":path});
+    match arguments["edits"].as_array() {
+        Some(edits) if edits.len() > 1 => {
+            let hunks: Vec<String> = edits.iter().filter_map(entry_hunk).collect();
+            if !hunks.is_empty() {
+                detail["unifiedDiff"] = json!(preview(&hunks.join("\n")));
+            }
+        }
+        Some(edits) => {
+            let edit = edits.first()?;
+            let old = first_value(edit, &["oldText", "old_string"]);
+            let new = first_value(edit, &["newText", "new_string"]);
+            set_strings(&mut detail, old, new);
+            if let Some(diff) = edit["diff"].as_str() {
+                detail["unifiedDiff"] = json!(preview(
+                    &entry_hunk(edit).unwrap_or_else(|| diff.to_owned())
+                ));
+            }
+        }
+        None => {
+            let old = [&arguments["old_string"], &arguments["oldString"]]
+                .into_iter()
+                .find(|value| value.as_str().is_some_and(|text| !text.is_empty()))?;
+            let new = [&arguments["new_string"], &arguments["newString"]]
+                .into_iter()
+                .find(|value| value.is_string())?;
+            set_strings(&mut detail, old, new);
+        }
+    }
+    if let Some(diff) = report.and_then(|report| report.details()["diff"].as_str()) {
+        detail["unifiedDiff"] = json!(preview(diff));
+    }
+    Some(detail)
+}
+
+fn first_value<'a>(entry: &'a Value, keys: &[&str]) -> &'a Value {
+    keys.iter()
+        .map(|key| &entry[*key])
+        .find(|value| value.is_string())
+        .unwrap_or(&Value::Null)
+}
+
+/// The hunk of one `edits` entry: its old and new text, or a patch entry's `diff` (a create
+/// entry's lines are all additions).
+fn entry_hunk(entry: &Value) -> Option<String> {
+    let old = first_value(entry, &["oldText", "old_string"]).as_str();
+    let new = first_value(entry, &["newText", "new_string"]).as_str();
+    if let (Some(old), Some(new)) = (old, new) {
+        return Some(edit_hunk(old, new));
+    }
+    let diff = entry["diff"].as_str()?;
+    if entry["op"] == "create" {
+        let added: Vec<String> = diff.lines().map(|line| format!("+{line}")).collect();
+        return Some(format!("@@ @@\n{}", added.join("\n")));
+    }
+    Some(diff.to_owned())
+}
+
+fn set_strings(detail: &mut Value, old: &Value, new: &Value) {
     if let Some(old) = old.as_str() {
         detail["oldString"] = json!(preview(old));
     }
     if let Some(new) = new.as_str() {
         detail["newString"] = json!(preview(new));
     }
-    if let Some(diff) = report.and_then(|report| report.details()["diff"].as_str()) {
-        detail["unifiedDiff"] = json!(preview(diff));
-    }
-    Some(detail)
+}
+
+/// One `@@ @@` hunk replacing `old` with `new`; the lines both share at either end are
+/// context, so only the changed lines count as added and removed.
+fn edit_hunk(old: &str, new: &str) -> String {
+    let old: Vec<&str> = old.lines().collect();
+    let new: Vec<&str> = new.lines().collect();
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut lines = vec!["@@ @@".to_owned()];
+    lines.extend(old[..head].iter().map(|line| format!(" {line}")));
+    lines.extend(
+        old[head..old.len() - tail]
+            .iter()
+            .map(|line| format!("-{line}")),
+    );
+    lines.extend(
+        new[head..new.len() - tail]
+            .iter()
+            .map(|line| format!("+{line}")),
+    );
+    lines.extend(
+        old[old.len() - tail..]
+            .iter()
+            .map(|line| format!(" {line}")),
+    );
+    lines.join("\n")
 }
 
 /// A write row; a device execution OMP reported shows the executed tool's input instead.
@@ -606,8 +740,42 @@ fn write(arguments: &Value, report: Option<Report<'_>>) -> Value {
     if let Some(tool) = device_name("write", arguments) {
         return plain_text(Some(tool), report.and_then(|report| report.text));
     }
-    json!({"type":"write","filePath":arguments["path"],
+    let details = report.map_or(&Value::Null, |report| report.details());
+    let path = arguments["path"].as_str().unwrap_or_default();
+    let resolved = first_text(&[&details["resolvedPath"]]);
+    // A write to `local://`, an archive entry or a database row touches no file the workspace
+    // holds, though OMP reports the sandbox, archive or database file as `resolvedPath`; a
+    // `conflict://N` write (also as `<file>:conflict://N`) edits the file `resolvedPath` names.
+    // The typed path decides, so a running row is as unknown as the completed one.
+    let non_file = if path.contains("://") {
+        !path.contains("conflict://") || resolved.is_none()
+    } else {
+        names_selector(path)
+    };
+    if details["touchesNoFiles"] == true || non_file {
+        return unknown(arguments, report);
+    }
+    json!({"type":"write","filePath":resolved.unwrap_or(path),
         "content":preview(text_of(&arguments["content"]))})
+}
+
+/// Whether `path` is `<file>:<selector>` for an archive or SQLite file, so an archive entry or
+/// database row rather than a plain file path.
+fn names_selector(path: &str) -> bool {
+    const EXTENSIONS: [&str; 21] = [
+        "zip", "jar", "war", "ear", "apk", "whl", "ipa", "xpi", "vsix", "nupkg", "cbz", "tar",
+        "tgz", "gz", "zst", "tzst", "asar", "db", "db3", "sqlite", "sqlite3",
+    ];
+    path.split_once(':').is_some_and(|(file, _)| {
+        std::path::Path::new(file)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                EXTENSIONS
+                    .iter()
+                    .any(|known| extension.eq_ignore_ascii_case(known))
+            })
+    })
 }
 
 fn search(query: &str, tool: Option<&str>, text: Option<&str>) -> Value {
