@@ -446,6 +446,12 @@ describe("Ait host capabilities", () => {
     expect(info([...methods])?.features?.forgeProviders).toBe(false);
     expect(info([])?.features?.forgeCheckDetails).toBe(false);
   });
+  it("enables forge providers when the server advertises the CNB adapter", () => {
+    const envelope = serverInfo({ server_id: "ait", features: ["forge-cnb-v1"] }, new Set());
+    const value = parseServerInfoStatusPayload(object(object(envelope).payload));
+    expect(value?.features?.forgeProviders).toBe(true);
+    expect(info([])?.features?.forgeProviders).toBe(false);
+  });
   it("exposes working settings and directory features without unsupported transports", () => {
     const value = info(Object.values(METHODS).map((method) => method.method));
     expect(value?.features).toMatchObject({

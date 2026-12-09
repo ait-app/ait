@@ -1,4 +1,5 @@
 import type { ClientForgeViewModule } from "@/git/client-forge-module";
+import { cnbForgeView } from "./cnb.view";
 import { codebergForgeView } from "./codeberg.view";
 import { forgejoForgeView } from "./forgejo.view";
 import { giteaForgeView } from "./gitea.view";
@@ -16,4 +17,5 @@ export const CLIENT_FORGE_VIEW_MODULES: readonly ClientForgeViewModule[] = [
   giteaForgeView,
   forgejoForgeView,
   codebergForgeView,
+  cnbForgeView,
 ];

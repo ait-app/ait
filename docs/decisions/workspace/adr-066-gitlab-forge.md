@@ -8,6 +8,8 @@ paths:
 
 # ADR-066：通过 glab 支持 GitLab Forge
 
+- 后续修订：[ADR-1008](adr-1008-cnb-forge.md) 在同一 resolver 与 ForgeRuntime port 中增加 CNB 的识别、探测与 adapter。
+
 ## 背景
 
 Desktop 0.0.8 的 PR 面板会对 GitLab origin 调用 `gh pr view`，并把 GitLab 域名写入

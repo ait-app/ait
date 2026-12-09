@@ -175,11 +175,11 @@ impl PullRefusal {
                 "This host cannot follow pull requests; report without pullRequest"
             }
             Self::Unavailable => {
-                "Ait could not read pull requests in this Workspace: the gh (GitHub) or glab \
-                 (GitLab) CLI must be installed and signed in on this host (check gh auth \
-                 status or glab auth status) and the checkout needs an origin remote on that \
-                 forge. The report was not recorded; report without pullRequest, or tell the \
-                 user what to set up"
+                "Ait could not read pull requests in this Workspace: the gh (GitHub), glab \
+                 (GitLab) or cnb (CNB) CLI must be installed and signed in on this host (check \
+                 gh auth status, glab auth status or cnb status --host) and the checkout needs \
+                 an origin remote on that forge. The report was not recorded; report without \
+                 pullRequest, or tell the user what to set up"
             }
             Self::NotFound => {
                 "This Workspace's repository has no such pull request; check the number. The \

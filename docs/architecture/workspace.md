@@ -176,7 +176,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   推送到该提交，不创建远端分支。推送失败时本地重置不回滚，错误说明远端未完成；只有完整成功才更新
   记录中的分支（[ADR-092](../decisions/workspace/adr-092-reset-same-named-remote-branch.md)）。
 - 重置成功后写入 `branch.<initial>.ait-reset-at`，并清除该分支的 `remote`、`merge`、`pushRemote`、
-  `gh-merge-base`。Forge 读取（GitHub `createdAt`、GitLab `created_at`）不再关联创建时间早于或等于
+  `gh-merge-base`。Forge 读取（GitHub `createdAt`、GitLab 与 CNB `created_at`）不再关联创建时间早于或等于
   该时间、或缺少创建时间的 PR/MR
   （[ADR-146](../decisions/workspace/adr-146-reset-workspace-change-request-association.md)）。
 - 客户端右上角的 Git 控制是一个分体按钮，下拉面板同时是变更面板的 Git 菜单
@@ -197,14 +197,15 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   状态（合并、关闭、打开；GitLab 的 `locked` 为打开）、头提交、至多 100 个检查与最新的审查活动，本账号写的条目带标记，
   每个条目带作者在仓库中的权限（能写入、其他人、机器人）；结果为中性的 `domain::forge::PullSnapshot`。
   GitHub 为一次 `gh api graphql`，GitLab 为一次 `glab mr view`、流水线、按 `sort=desc` 的最新备注、`glab api user` 与备注作者的成员权限，
+  CNB 为 `cnb pulls get-pull`、提交状态、评论与审查、`cnb users get-user-info` 与 `cnb members list-all-members`（成员读取失败只让作者权限保持未确认）。
   其中任何一次失败都使整次读取失败。PR 不存在为 `NotFound`，
   CLI 缺失、未登录或没有支持的远端为“不可用”；调用会阻塞，调用方在阻塞线程上执行。该读取不受 ADR-146 的重置时间过滤，
   因为调用方点名了编号（[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 2 节）。
 - `forge.search.request` 在 `cwd` 的 origin 仓库中搜索 Issue 与 PR/MR，默认只返回打开的条目（输入区的选择器与链接
-  自动附加使用）。可选的 `state: "all"` 同时返回已合并和已关闭的条目（GitHub 为 `--state all`，GitLab 为 `--all`），
+  自动附加使用）。可选的 `state: "all"` 同时返回已合并和已关闭的条目（GitHub 为 `--state all`，GitLab 为 `--all`，CNB 为 `--state all`），
   供客户端按编号查找对话中链接指向的条目；不识别该字段的旧 daemon 仍只搜索打开的条目。条目可带作者登录名与头像地址，
   PR 另带增删行数与变更文件数（GitHub 取自 `gh` 列表字段，头像为 `https://<host>/<login>.png`，应用账号无头像；
-  GitLab 列表不提供行数与文件数）。这些字段均可缺省，旧客户端忽略它们。
+  GitLab 与 CNB 列表不提供行数与文件数）。CNB 的 Issue 由 `--keyword` 搜索，变更请求没有服务端关键字过滤，由 daemon 按标题、正文与编号过滤（带关键字时按最近更新最多读 3 页、每页 100 条）。这些字段均可缺省，旧客户端忽略它们。
 - 后台 fetch 只服务于已激活的目录订阅，按规范化 `git-common-dir` 合并仓库，每 180 秒执行一次
   `git fetch origin --prune --quiet`。全进程最多两个并发，单次限 120 秒并禁用凭据提示；
   它从不修改 HEAD、索引或工作树。无 origin 的目录跳过

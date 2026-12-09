@@ -296,11 +296,12 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 
 - 工单记录它跟随的拉取请求（`Ticket.pulls`，`domain::bot::follow::PullBinding`）：编号、URL、标题、绑定者（工作者经 `ticket_report` 的 `pullRequest`，
   或 Bot 经 `bot_ticket_update` 的 `pullRequest`）、最近读到的状态、检查与已处理条目 id。绑定前经 `Bots::read_pull` 用跟随端口读取并校验：
-  引用为编号、`#编号` 或 PR URL，读取总在 Bot 根 Workspace 的检出中按编号进行，URL 须与读到的一致；读不到时工具返回可操作的引导文本，汇报与更新都不记录。
+  引用为编号、`#编号` 或 PR URL（GitHub `…/pull/12`、GitLab `…/-/merge_requests/12`、CNB `…/-/pulls/12`），读取总在 Bot 根 Workspace 的检出中按编号进行，URL 须与读到的一致；读不到时工具返回可操作的引导文本，汇报与更新都不记录。
   每个工单至多 4 个、每个 Bot 同时跟随至多 16 个（[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 3 节）。
 - Forge 端口 `ForgeRuntime::pull_request` 按编号读取 PR，返回中性的 `domain::forge::PullSnapshot`：GitHub 一次 GraphQL（`viewer`、状态、
   最后一个提交的至多 100 个检查、最新 30 条审查、50 条评论、30 个审查线程各 10 条评论，每条带 `viewerDidAuthor`、`authorAssociation` 与作者类型），
-  GitLab 为一次 `mr view`、流水线、按 `sort=desc` 的最新 100 条备注、`api user` 与备注作者的项目成员权限；任何一次调用失败都使整次读取失败。
+  GitLab 为一次 `mr view`、流水线、按 `sort=desc` 的最新 100 条备注、`api user` 与备注作者的项目成员权限；
+  CNB 为 `cnb pulls get-pull`、提交状态、评论与审查、`cnb users get-user-info` 与 `cnb members list-all-members`，成员读取失败只让作者权限保持未确认；任何一次调用失败都使整次读取失败。
   每个条目带作者权限 `AuthorAccess`（能写入仓库、待确认、其他人、机器人）：GitHub 的 `OWNER` 能写入，`MEMBER` 与 `COLLABORATOR` 待确认，
   由 `ForgeRuntime::can_write`（`repos/<o>/<r>/collaborators/<login>/permission`，`admin`、`maintain`、`write` 能写入）确认；未提交审查（`PENDING` 或没有 `publishedAt`）的评论不读出
   （[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 1、2 节）。

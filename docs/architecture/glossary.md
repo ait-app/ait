@@ -34,7 +34,7 @@ Ait 文档与源码中反复出现的名词。每条只给一句定义和进一�
 | checkout       | 一个目录的 Git 状态：仓库根、当前分支、远端，以及相对基础分支的差异。                                            |
 | worktree       | Git 的 linked worktree。由 daemon 创建并管理的称为托管 worktree，放在数据目录的 `worktrees/` 下。                |
 | 基础分支       | 一个 worktree 用来比较和合并的目标分支，是 worktree 自身的属性。                                                 |
-| Forge          | 代码托管平台（GitHub、GitLab 等）的统称；变更请求指其上的 PR 或 MR，由所在仓库加编号确定。                       |
+| Forge          | 代码托管平台（GitHub、GitLab、CNB 等）的统称；变更请求指其上的 PR 或 MR，由所在仓库加编号确定。                  |
 | 沙箱 Workspace | 启用了操作系统级写入限制的 worktree Workspace，其中的 Agent 进程只能写受允许的路径。                             |
 | 记事本         | 每个 Workspace 一份的 Markdown 文件，人和模型读写同一份。                                                        |
 | 终端           | daemon 在一个 Workspace 里托管的 PTY 进程，不跨 daemon 重启。见 [终端](terminal.md)。                            |

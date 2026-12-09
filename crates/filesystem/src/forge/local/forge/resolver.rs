@@ -7,18 +7,21 @@ use std::time::{Duration, Instant};
 
 use super::{
     CommandFamily, ForgeContext, ForgeFailureKind, ForgeRuntimeError, LocalForge, READ_TIMEOUT,
-    forge_error, git_optional, parse_remote, run_command,
+    cnb, forge_error, git_optional, parse_remote, run_command,
 };
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const NEGATIVE_TTL: Duration = Duration::from_secs(30);
 const MAX_HOSTS: usize = 128;
+/// A host nobody can sign in to: a CNB login reported for it comes from the environment.
+const NO_LOGIN_HOST: &str = "cnb.invalid";
 
 /// Installed CLI adapter selected for a remote host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ForgeKind {
     Github,
     Gitlab,
+    Cnb,
 }
 
 #[derive(Debug)]
@@ -48,7 +51,7 @@ pub(super) fn resolve(forge: &LocalForge, cwd: &Path) -> Result<ForgeContext, Fo
     let kind = cloud_forge(&host).or_else(|| probe(forge, cwd, &host)).ok_or_else(|| {
         forge_error(
             ForgeFailureKind::NoRemote,
-            "No supported forge is authenticated for this host; use gh or glab auth login --hostname <host>",
+            "No supported forge is authenticated for this host; use gh auth login, glab auth login --hostname <host> or cnb login --host <host>",
         )
     })?;
     Ok(ForgeContext {
@@ -62,9 +65,46 @@ fn cloud_forge(host: &str) -> Option<ForgeKind> {
     match host {
         "github.com" => Some(ForgeKind::Github),
         "gitlab.com" => Some(ForgeKind::Gitlab),
+        "cnb.cool" => Some(ForgeKind::Cnb),
         _ if host.ends_with(".ghe.com") => Some(ForgeKind::Github),
         _ => None,
     }
+}
+
+/// Whether the CNB CLI reports a usable login in its status output.
+fn signed_in(output: &str) -> bool {
+    let lower = output.to_lowercase();
+    let signed_out = lower.contains("未登录") || lower.contains("not logged");
+    let signed_in = lower.contains("已登录") || lower.contains("logged in");
+    signed_in && !signed_out
+}
+
+/// Whether `gh` or `glab` at `executable` holds a login for `host`.
+fn authenticated(executable: &Path, cwd: &Path, host: &str) -> bool {
+    let mut command = Command::new(executable);
+    command
+        .args(["auth", "status", "--hostname", host])
+        .current_dir(cwd)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GLAB_CHECK_UPDATE", "0");
+    run_command(command, PROBE_TIMEOUT, CommandFamily::Forge).is_ok()
+}
+
+/// Whether the CNB CLI holds a login for `host`. Its status command always exits 0, so the
+/// answer is in the text. A token from the environment answers for every host but reaches
+/// only the instance of `CNB_API_ENDPOINT`, so it vouches for that host alone; a status the
+/// CLI could not give vouches for none.
+fn cnb_login(forge: &LocalForge, cwd: &Path, host: &str) -> bool {
+    let status = |host: &str| {
+        let mut command = Command::new(&forge.cnb_executable);
+        command.args(["status", "--host", host]).current_dir(cwd);
+        run_command(command, PROBE_TIMEOUT, CommandFamily::Forge)
+            .ok()
+            .map(|output| signed_in(&output.stdout))
+    };
+    status(host) == Some(true)
+        && (status(NO_LOGIN_HOST) == Some(false) || cnb::endpoint_host().as_deref() == Some(host))
 }
 
 fn valid_host(host: &str) -> bool {
@@ -94,21 +134,12 @@ fn probe(forge: &LocalForge, cwd: &Path, host: &str) -> Option<ForgeKind> {
     {
         return cached.kind;
     }
-    let kind = [ForgeKind::Github, ForgeKind::Gitlab]
+    let kind = [ForgeKind::Github, ForgeKind::Gitlab, ForgeKind::Cnb]
         .into_iter()
-        .find(|kind| {
-            let executable = match kind {
-                ForgeKind::Github => &forge.executable,
-                ForgeKind::Gitlab => &forge.gitlab_executable,
-            };
-            let mut command = Command::new(executable);
-            command
-                .args(["auth", "status", "--hostname", host])
-                .current_dir(cwd)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .env("GH_PROMPT_DISABLED", "1")
-                .env("GLAB_CHECK_UPDATE", "0");
-            run_command(command, PROBE_TIMEOUT, CommandFamily::Forge).is_ok()
+        .find(|kind| match kind {
+            ForgeKind::Github => authenticated(&forge.executable, cwd, host),
+            ForgeKind::Gitlab => authenticated(&forge.gitlab_executable, cwd, host),
+            ForgeKind::Cnb => cnb_login(forge, cwd, host),
         });
     if let Ok(mut cache) = forge.hosts.lock() {
         if cache.0.len() >= MAX_HOSTS {

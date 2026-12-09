@@ -21,7 +21,7 @@ impl ChangeRequestResolver for LocalForge {
         if source
             .forge
             .as_deref()
-            .is_some_and(|forge| !matches!(forge, "github" | "gitlab"))
+            .is_some_and(|forge| !matches!(forge, "github" | "gitlab" | "cnb"))
         {
             return Err(WorktreeError::ForgeUnavailable);
         }
@@ -48,9 +48,13 @@ impl ChangeRequestResolver for LocalForge {
         let name = match context.kind {
             ForgeKind::Github => "github",
             ForgeKind::Gitlab => "gitlab",
+            ForgeKind::Cnb => "cnb",
         };
         if source.forge.as_deref().is_some_and(|forge| forge != name) {
             return Err(WorktreeError::ForgeUnavailable);
+        }
+        if context.kind == ForgeKind::Cnb {
+            return super::cnb::checkout::checkout(self, &cwd, &context, source.number, head_ref);
         }
         if context.kind == ForgeKind::Gitlab {
             return super::gitlab::checkout::checkout(

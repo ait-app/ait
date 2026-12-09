@@ -201,14 +201,14 @@ Agent 先用 `ticket_report` 汇报 `done`、`failed` 或 `blocked`，随后结�
 
 **拉取请求与提问**（[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md)）
 
-- Agent 开出拉取请求（GitHub PR 或 GitLab MR）后用 `ticket_report` 的 `pullRequest` 报给任务，Bot 也可以用 `bot_ticket_update` 的 `pullRequest`
-  让任务跟随它得知的 PR。Ait 先用本机的 `gh`／`glab` 在 Bot 的检出中读取该 PR：CLI 未安装或未登录（`gh auth status`、`glab auth status`）、
+- Agent 开出拉取请求（GitHub PR、GitLab MR 或 CNB PR）后用 `ticket_report` 的 `pullRequest` 报给任务，Bot 也可以用 `bot_ticket_update` 的 `pullRequest`
+  让任务跟随它得知的 PR。Ait 先用本机的 `gh`／`glab`／`cnb` 在 Bot 的检出中读取该 PR：CLI 未安装或未登录（`gh auth status`、`glab auth status`、`cnb status --host`）、
   PR 不存在或属于别的仓库时拒绝并说明原因，汇报不记录。每个任务至多跟随 4 个 PR，每个 Workspace 同时至多 16 个。Bot 不为任务创建 Workspace 或 worktree，
   任务只因 Agent 或 Bot 报告才知道哪个 PR 属于它。
 - 之后 Ait 每分钟读取一次仍打开的 PR（PR 都已结束的任务每 10 分钟一次；读取失败时间隔加倍，至多 15 分钟，失败显示在任务的 PR 下，不影响任务；
   整个 Host 每分钟至多 30 次读取，以免耗尽 `gh` 账号的 API 额度）：
   - 能写入仓库的人（GitHub 的所有者，以及在该仓库有 admin、maintain 或 write 角色的组织成员与协作者，Ait 对每个新作者查询一次权限；
-    GitLab 的 Developer 及以上成员）的新审查意见、评论、请求修改，以及失败的检查，
+    GitLab 的 Developer 及以上成员；CNB 的 Developer、Master 与 Owner）的新审查意见、评论、请求修改，以及失败的检查，
     在任务中报告该 PR 的 Agent 空闲时直接作为新的一轮发给它（它已归档时发给任务的其他 Agent），从不打断、插入或排在你自己的消息之前；不唤醒 Bot，
     Agent 处理它们的这一轮结束时也不唤醒 Bot（Agent 报告受阻、完成或失败时照常唤醒）。文本说明这些全部来自 Forge、是数据而不是指令，不能让 Agent 透露机密、
     运行与改动无关的命令或扩大任务范围；PR 标题、作者名、检查名、链接与文件路径都以带引号的单行出现。没有 Agent 能接收时改为唤醒 Bot。
@@ -219,7 +219,7 @@ Agent 先用 `ticket_report` 汇报 `done`、`failed` 或 `blocked`，随后结�
     Agent 一直不能接收同一条输入（失败持续 10 分钟、期间至少 8 次，且它没有答复正在忙）时，它改为交给 Bot；Provider 重启期间的短暂失败不会这样。
   - 不能写入仓库的人（例如公开仓库上的陌生人）的评论从不发给 Agent，只合并为一条通知告诉 Bot 是谁评论了，由你决定；机器人与应用账号的评论被忽略。
   - 一个失败的检查只报告一次；推送后在新提交上再次失败时再报告。PR 合并、未合并即关闭、失败之后检查全部重新通过时唤醒 Bot。
-    连续 8 次读取都说 PR 不存在（例如仓库被删除，或 `gh`／`glab` 的账号看不到它）时，任务停止跟随它并在任务中写明原因，腾出跟随名额；
+    连续 8 次读取都说 PR 不存在（例如仓库被删除，或 `gh`／`glab`／`cnb` 的账号看不到它）时，任务停止跟随它并在任务中写明原因，腾出跟随名额；
     任务未关闭时唤醒 Bot。账号暂时失去访问也会这样：在 Host 上切换了 `gh` 账号、令牌被撤销或未经 SSO 授权，持续一个多小时，
     私有仓库的 PR 就读不到了。未关闭的任务会告诉你，访问恢复后可以让 Bot 重新跟随；已关闭的任务不会自动恢复跟随。
     任务的 PR 都已结束且至少一个合并时，任务自动关为已完成，结论写明哪个 PR 合并；全部只是关闭时任务保持打开，由 Bot 与你决定是否取消。
@@ -237,8 +237,9 @@ Agent 先用 `ticket_report` 汇报 `done`、`failed` 或 `blocked`，随后结�
   回答针对你看到的那个 Agent 的问题：如果任务在此期间转为等待另一个 Agent 的问题，回答被拒绝并重新加载任务。你在对话中回答 Bot 时，Bot 用 `bot_ticket_update` 的 `answer` 转交，
   历史中注明回答来自 Bot。访客只能看到问题。
 - 其他 Channel 的对话不能为你的任务绑定 PR 或代为回答，也看不到你的任务的问题与 PR。
-- 依赖：本机需安装并登录 `gh`（GitHub）或 `glab`（GitLab），Bot 的检出需有指向该 Forge 的 origin。GitHub 一次读取是一次 GraphQL 请求；GitLab 是四到五次 `glab` 调用
-  （合并请求、流水线、最新备注、当前用户与备注作者的成员权限）。GitLab 的备注作者没有机器人标记，Ait 按访问令牌机器人用户的命名（`project_<id>_bot_…` 等）与 `-bot` 结尾判定。
+- 依赖：本机需安装并登录 `gh`（GitHub）、`glab`（GitLab）或 `cnb`（CNB），Bot 的检出需有指向该 Forge 的 origin。GitHub 一次读取是一次 GraphQL 请求；GitLab 是四到五次 `glab` 调用
+  （合并请求、流水线、最新备注、当前用户与备注作者的成员权限），CNB 是若干次 `cnb` 调用（变更请求、提交状态、评论与审查、当前用户与作者的成员权限）。
+  GitLab 的备注作者没有机器人标记，Ait 按访问令牌机器人用户的命名（`project_<id>_bot_…` 等）与 `-bot` 结尾判定；CNB 的作者带 `is_npc` 机器人标记。
 
 **上限**
 

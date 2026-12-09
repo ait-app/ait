@@ -72,6 +72,11 @@ fn references_parse_numbers_and_forge_urls() {
         (gitlab.number, gitlab.url.as_deref()),
         (7, Some("https://gitlab.com/g/s/p/-/merge_requests/7"))
     );
+    let cnb = PullReference::parse("https://cnb.cool/group/team/project/-/pulls/42#note").unwrap();
+    assert_eq!(
+        (cnb.number, cnb.url.as_deref()),
+        (42, Some("https://cnb.cool/group/team/project/-/pulls/42"))
+    );
     for refused in [
         "0",
         "#",

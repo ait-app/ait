@@ -206,7 +206,7 @@ Workspace Bot 的隐藏 Agent，以及 Bot 通过 `agent_create` 启动的 Agent
   在会请求审批的模式中调用 `ticket_report` 可能先请求审批，见 [Workspace Bot](bots.md#任务)。
 - 拉取请求与提问（[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md)）：`ticket_report` 另接受可选 `pullRequest`
   （PR 编号、`#编号` 或 URL，1–512 字符）与只配 `blocked` 的 `question`（1–512 字符）；`bot_ticket_update` 另接受 `pullRequest` 与 `answer`（`{agentId,text}`，`text` 1–2048 字符，不能与 `status` 同用）。
-  `pullRequest` 先用主机的 `gh`／`glab` 在 Bot 的检出中读取，读不到（CLI 缺失或未登录、PR 不存在、属于别的仓库、超过每工单 4 个或每 Workspace 16 个）时返回说明，
+  `pullRequest` 先用主机的 `gh`／`glab`／`cnb` 在 Bot 的检出中读取，读不到（CLI 缺失或未登录、PR 不存在、属于别的仓库、超过每工单 4 个或每 Workspace 16 个）时返回说明，
   汇报或更新都不记录；超过跟随上限时的说明写明把仍跟随的 `done` 或 `failed` 工单改为 `cancelled` 可以腾出名额。之后 Ait 跟随该 PR：
   能写入仓库的人（GitHub 上所有者或经权限查询确认的 admin、maintain、write 角色）的审查意见、请求修改与失败的检查在 Agent 空闲时作为新的一轮直接发给工单的 Agent
   （全部标为来自 Forge 的数据而不是指令，Forge 提供的字段以带引号的单行出现），其他人的评论只通知 Bot，合并、关闭与检查恢复唤醒 Bot。PR 仍打开的工单在合并时自行关闭，Bot 以 `done` 或 `failed`

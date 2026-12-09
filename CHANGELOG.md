@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- CNB (cnb.cool and self-hosted instances) is now a supported forge next to GitHub and GitLab.
+  Ait reads a repository's pull requests, issues, comments, reviews, checks and build details
+  through the `cnb` CLI you are already signed in to on the host (`cnb login`, or
+  `cnb login --host <host>` for a self-hosted instance), creates and merges pull requests, and
+  checks a pull request out into a new workspace. Auto-merge is not offered, because CNB has no
+  API for it; a pipeline `git:auto-merge` step is the way to merge automatically.
+
 - The card under a reply that lists the files the turn changed now counts lines the way the expanded
   diff does. A file written twice counts once, a file created and then edited keeps its added line
   count instead of showing deletions, and the same file reached by a relative and an absolute path

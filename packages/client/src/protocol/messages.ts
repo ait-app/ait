@@ -214,7 +214,7 @@ export function serverInfo(
     importSessionWorkspaceTarget: has("agent.import.request"),
     importSessionSearch: has("provider.sessions.recent.list.request"),
     importSessionPreview: has("provider.sessions.preview.get.request"),
-    forgeProviders: serverFeatures.has("forge-gitlab-v1"),
+    forgeProviders: serverFeatures.has("forge-gitlab-v1") || serverFeatures.has("forge-cnb-v1"),
     workspaceSandbox: serverFeatures.has("workspace-sandbox-v1") && has("workspace.create.request"),
     workspaceReadOnly:
       serverFeatures.has("workspace-readonly-v1") && has("workspace.create.request"),

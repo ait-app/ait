@@ -110,6 +110,17 @@ export const FORGE_DEFINITIONS: ForgeDefinition[] = [
     signIn: { cli: "tea", command: "tea login add" },
     cloudHosts: ["codeberg.org"],
   },
+  {
+    id: "cnb",
+    displayName: "CNB",
+    changeRequestAbbrev: "PR",
+    changeRequestNoun: "pull request",
+    changeRequestNumberPrefix: "#",
+    issueNumberPrefix: "#",
+    iconKind: "cnb",
+    signIn: { cli: "cnb", command: "cnb login", hostnameFlag: "--host" },
+    cloudHosts: ["cnb.cool"],
+  },
 ];
 
 export function getForgeDefinition(id: string): ForgeDefinition | null {

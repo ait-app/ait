@@ -67,6 +67,19 @@ describe("getForgePresentation", () => {
       signInCli: "tea",
     });
   });
+
+  it("presents CNB with the pull-request nouns and the cnb CLI", () => {
+    expect(getForgePresentation("cnb")).toMatchObject({
+      forge: "cnb",
+      icon: "cnb",
+      brandLabel: "CNB",
+      changeRequestAbbrev: "PR",
+      changeRequestNoun: "pull request",
+      numberPrefix: "#",
+      issueNumberPrefix: "#",
+      signInCli: "cnb",
+    });
+  });
 });
 
 describe("forgeFromRemoteUrl", () => {
@@ -74,6 +87,7 @@ describe("forgeFromRemoteUrl", () => {
     expect(forgeFromRemoteUrl("https://codeberg.org/example/repo.git")).toBe("codeberg");
     expect(forgeFromRemoteUrl("https://gitlab.com/example/repo.git")).toBe("gitlab");
     expect(forgeFromRemoteUrl("https://gitea.com/example/repo.git")).toBe("gitea");
+    expect(forgeFromRemoteUrl("https://cnb.cool/cnb/feedback.git")).toBe("cnb");
   });
 
   it("does not classify self-managed hosts by substring", () => {
@@ -99,6 +113,10 @@ describe("buildForgeSignInCommand", () => {
     expect(buildForgeSignInCommand("gitlab", "gitlab.acme.com")).toBe(
       "glab auth login --hostname gitlab.acme.com",
     );
+  });
+
+  it("targets the workspace host for self-hosted CNB", () => {
+    expect(buildForgeSignInCommand("cnb", "cnb.cool")).toBe("cnb login --host cnb.cool");
   });
 
   it("returns no sign-in command for an unknown forge with no known CLI", () => {
