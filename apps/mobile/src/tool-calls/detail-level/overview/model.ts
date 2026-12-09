@@ -85,7 +85,10 @@ const TRUNCATION_MARKER = "\n[Output truncated; full output remains in the nativ
 
 /** Text without the trailing truncation marker line, which is not part of the file. */
 export function stripTruncationMarker(text: string): string {
-  return text.endsWith(TRUNCATION_MARKER) ? text.slice(0, -TRUNCATION_MARKER.length) : text;
+  for (const marker of [TRUNCATION_MARKER, "\n[Truncated; full output remains in OMP.]"]) {
+    if (text.endsWith(marker)) return text.slice(0, -marker.length);
+  }
+  return text;
 }
 
 function countUnifiedDiff(unifiedDiff: string): OverviewLineCounts {

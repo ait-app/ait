@@ -61,7 +61,7 @@ function getFallbackTabOptionLabel(
   if (tab.target.kind === "browser") {
     return labels.browser;
   }
-  if (tab.target.kind === "file") {
+  if (tab.target.kind === "file" || tab.target.kind === "turn_file_diff") {
     return tab.target.path.split("/").findLast(Boolean) ?? tab.target.path;
   }
   if (tab.target.kind === "working_diff" || tab.target.kind === "changes_tree") {
@@ -119,6 +119,7 @@ function getFallbackTabOptionDescription(
   if (tab.target.kind === "browser") {
     return labels.browser;
   }
+  if (tab.target.kind === "turn_file_diff") return tab.target.path;
   if (tab.target.kind === "provider_subagent") {
     return labels.agent;
   }

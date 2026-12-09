@@ -81,6 +81,14 @@ function normalizeSimpleWorkspaceTabTarget(value: WorkspaceTabTarget): Workspace
       const workspaceId = trimNonEmpty(value.workspaceId);
       return workspaceId ? { kind: "setup", workspaceId } : null;
     }
+    case "turn_file_diff": {
+      const path = trimNonEmpty(value.path);
+      const agentId = trimNonEmpty(value.agentId);
+      const anchorCallId = trimNonEmpty(value.anchorCallId);
+      return path && agentId && anchorCallId
+        ? { kind: value.kind, path, agentId, anchorCallId }
+        : null;
+    }
     case "commit_diff": {
       const sha = trimNonEmpty(value.sha);
       return sha ? { kind: "commit_diff", sha } : null;
@@ -186,6 +194,13 @@ function secondaryWorkspaceTabTargetsEqual(
   if (left.kind === "setup" && right.kind === "setup") {
     return left.workspaceId === right.workspaceId;
   }
+  if (left.kind === "turn_file_diff" && right.kind === "turn_file_diff") {
+    return (
+      left.agentId === right.agentId &&
+      left.path === right.path &&
+      left.anchorCallId === right.anchorCallId
+    );
+  }
   if (left.kind === "commit_diff" && right.kind === "commit_diff") {
     return left.sha === right.sha;
   }
@@ -256,6 +271,9 @@ export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): st
   }
   if (target.kind === "setup") {
     return `setup_${target.workspaceId}`;
+  }
+  if (target.kind === "turn_file_diff") {
+    return `turn_file_diff_${target.agentId.length}_${target.agentId}_${target.path}`;
   }
   if (target.kind === "commit_diff") {
     return `commit_diff_${target.sha}`;

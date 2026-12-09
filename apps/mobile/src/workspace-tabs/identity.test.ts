@@ -118,6 +118,24 @@ describe("workspace notebook identity", () => {
   });
 });
 
+describe("turn file diff identity", () => {
+  it("reuses the agent's file tab but updates its target for another turn", () => {
+    const first = {
+      kind: "turn_file_diff",
+      path: "/tmp/file",
+      agentId: "agent",
+      anchorCallId: "w1",
+    } as const;
+    const second = { ...first, anchorCallId: "w2" };
+    expect(normalizeWorkspaceTabTarget(first)).toEqual(first);
+    expect(normalizeWorkspaceTabTarget({ ...first, anchorCallId: "" })).toBeNull();
+    expect(workspaceTabTargetsEqual(first, second)).toBe(false);
+    expect(buildDeterministicWorkspaceTabId(first)).toBe(buildDeterministicWorkspaceTabId(second));
+    expect(panelResourceKey(first)).toBe(panelResourceKey(second));
+    expect(panelResourceKey({ ...first, agentId: "other" })).not.toBe(panelResourceKey(first));
+  });
+});
+
 describe("commit diff tab identity", () => {
   it("keys a commit diff tab by its sha", () => {
     expect(buildDeterministicWorkspaceTabId({ kind: "commit_diff", sha: "abc123" })).toBe(

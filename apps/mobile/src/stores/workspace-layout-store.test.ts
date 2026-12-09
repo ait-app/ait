@@ -3163,7 +3163,7 @@ describe("workspace-layout-store actions", () => {
     ]);
   });
 
-  it("persists working diff tabs while stripping commit diff tabs", () => {
+  it("persists working diff tabs while stripping transient diff tabs", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
 
@@ -3177,6 +3177,11 @@ describe("workspace-layout-store actions", () => {
     });
     store.openTab({
       workspaceKey: workspaceKey,
+      target: { kind: "turn_file_diff", agentId: "a", path: "/tmp/f", anchorCallId: "w" },
+      intent: "reveal",
+    });
+    store.openTab({
+      workspaceKey,
       target: { kind: "commit_diff", sha: "abc123" },
       intent: "reveal",
     });

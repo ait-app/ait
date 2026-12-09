@@ -53,13 +53,13 @@ import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { openWorkspaceTargetAtLocation } from "@/workspace-tabs/open-beside";
 import {
   createWorkspaceFileTabTarget,
+  resolveWorkspaceFilePaths,
   normalizeWorkspaceFileLocation,
   type OpenFileDisposition,
   type WorkspaceFileOpenRequest,
 } from "@/workspace/file-open";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { AgentCapabilityFlags } from "@ait/protocol/agent-types";
-import { stripCwdPrefix } from "@ait/protocol/path-utils";
 import { ChevronDown } from "lucide-react-native";
 import { EdgeFade } from "@/components/ui/edge-fade";
 import React, {
@@ -99,7 +99,11 @@ import {
   type TurnContentStrategy,
 } from "./turn-footer";
 import { TurnChangesProvider, type TurnChangesActions } from "./turn-changes/card";
-import { createTurnChangesIndexer, type TurnChanges } from "./turn-changes/model";
+import {
+  createTurnChangesIndexer,
+  type TurnChanges,
+  type TurnFileChange,
+} from "./turn-changes/model";
 import { useStreamHistoryWindow } from "./use-stream-history-window";
 
 function renderLiveAuxiliaryNode(input: {
@@ -498,36 +502,39 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       handleInlinePathPress({ raw: filePath, path: filePath }, "preferred");
     });
 
-    // A changed file opens focused in the workspace's working diff, as a Changes tree row
-    // does. Without a workspace, or for a file outside the agent's directory, it opens the
-    // file itself the way a tool-call row does.
-    const handleOpenTurnChangedFile = useStableEvent((filePath: string) => {
-      const focusPath = stripCwdPrefix(filePath, context.cwd).replace(/\\/g, "/");
-      const isWorkspaceRelative =
-        focusPath !== "." && !/^(?:\/|\.\.\/|[A-Za-z]:\/)/.test(focusPath);
-      if (!context.workspaceId || !isWorkspaceRelative) {
-        handleToolCallOpenFile(filePath);
-        return;
-      }
-      const target = { kind: "working_diff" as const, focusPath, focusRequestId: Date.now() };
-      if (isMobile) {
-        navigateToWorkspace({
-          serverId: resolvedServerId,
-          workspaceId: context.workspaceId,
+    const handleOpenTurnChangedFile = useStableEvent(
+      ({ filePath, anchorCallId }: TurnFileChange) => {
+        const focusPath = resolveWorkspaceFilePaths({
+          path: filePath,
+          workspaceRoot,
+        })?.relativePath;
+        // A provided stream (e.g. a provider subagent) is not in this agent's session timeline.
+        if (!context.workspaceId || (!focusPath && providedStreamHead !== undefined)) {
+          handleToolCallOpenFile(filePath);
+          return;
+        }
+        const target = focusPath
+          ? { kind: "working_diff" as const, focusPath, focusRequestId: Date.now() }
+          : { kind: "turn_file_diff" as const, path: filePath, agentId, anchorCallId };
+        if (isMobile) {
+          navigateToWorkspace({
+            serverId: resolvedServerId,
+            workspaceId: context.workspaceId,
+            target,
+          });
+          return;
+        }
+        // The diff opens beside the conversation, so the turn that changed the file stays visible.
+        openWorkspaceTargetAtLocation({
+          workspaceKey: buildWorkspaceTabPersistenceKey({
+            serverId: resolvedServerId,
+            workspaceId: context.workspaceId,
+          }),
           target,
+          location: "side",
         });
-        return;
-      }
-      // The diff opens beside the conversation, so the turn that changed the file stays visible.
-      openWorkspaceTargetAtLocation({
-        workspaceKey: buildWorkspaceTabPersistenceKey({
-          serverId: resolvedServerId,
-          workspaceId: context.workspaceId,
-        }),
-        target,
-        location: "side",
-      });
-    });
+      },
+    );
     const setTurnChangesExpanded = useCallback((key: string, expanded: boolean) => {
       setExpandedTurnChangeKeys((previous) => {
         const next = new Set(previous);

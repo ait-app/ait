@@ -11,6 +11,8 @@ export type TurnFileChangeKind = "added" | "edited";
 
 export interface TurnFileChange {
   filePath: string;
+  /** First call on this path, used to locate its response even after older history loads. */
+  anchorCallId: string;
   /** How the turn first touched the file. */
   kind: TurnFileChangeKind;
   additions: number;
@@ -60,12 +62,19 @@ function computeFileChange(call: ToolCallItem): TurnFileChange | null {
     return null;
   }
   if (detail.type === "write") {
-    return { filePath, kind: "added", additions: countContentLines(detail.content), deletions: 0 };
+    return {
+      filePath,
+      anchorCallId: call.id,
+      kind: "added",
+      additions: countContentLines(detail.content),
+      deletions: 0,
+    };
   }
   // An edit whose lines cannot be counted still changed the file.
   const counts = overviewEditLineCounts(detail);
   return {
     filePath,
+    anchorCallId: call.id,
     kind: "edited",
     additions: counts?.additions ?? 0,
     deletions: counts?.deletions ?? 0,

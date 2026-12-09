@@ -20,14 +20,18 @@ vi.mock("@/components/diff-stat", () => ({
 const changes: TurnChanges = {
   key: "u1",
   files: [
-    { filePath: "/repo/src/a.ts", kind: "edited", additions: 3, deletions: 2 },
-    { filePath: "/elsewhere/b.ts", kind: "added", additions: 4, deletions: 0 },
+    { filePath: "/repo/src/a.ts", anchorCallId: "e1", kind: "edited", additions: 3, deletions: 2 },
+    { filePath: "/elsewhere/b.ts", anchorCallId: "w1", kind: "added", additions: 4, deletions: 0 },
   ],
   additions: 7,
   deletions: 2,
 };
 
-function ControlledCard({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
+function ControlledCard({
+  onOpenFile,
+}: {
+  onOpenFile: (file: TurnChanges["files"][number]) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   return (
     <TurnChangesCard
@@ -73,7 +77,7 @@ describe("TurnChangesCard", () => {
     fireEvent.click(screen.getByTestId("turn-changes-header"));
     fireEvent.click(screen.getAllByTestId("turn-changes-file")[0]!);
 
-    expect(onOpenFile).toHaveBeenCalledWith("/repo/src/a.ts");
+    expect(onOpenFile).toHaveBeenCalledWith(changes.files[0]);
   });
 });
 
