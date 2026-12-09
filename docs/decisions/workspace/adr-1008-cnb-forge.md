@@ -1,5 +1,5 @@
 ---
-id: ADR-000
+id: ADR-1008
 status: accepted
 date: 2026-12-09
 amends:
@@ -14,9 +14,7 @@ paths:
   - apps/mobile
 ---
 
-# ADR-000：通过 cnb CLI 支持 CNB Forge
-
-- 状态说明：编号为占位，合并前改为引入本 ADR 的 PR 编号（文件名与 `id` 一起改）。
+# ADR-1008：通过 cnb CLI 支持 CNB Forge
 
 ## 背景
 

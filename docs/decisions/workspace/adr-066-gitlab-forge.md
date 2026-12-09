@@ -8,7 +8,7 @@ paths:
 
 # ADR-066：通过 glab 支持 GitLab Forge
 
-- 后续修订：[ADR-000](adr-000-cnb-forge.md) 在同一 resolver 与 ForgeRuntime port 中增加 CNB 的识别、探测与 adapter。
+- 后续修订：[ADR-1008](adr-1008-cnb-forge.md) 在同一 resolver 与 ForgeRuntime port 中增加 CNB 的识别、探测与 adapter。
 
 ## 背景
 
