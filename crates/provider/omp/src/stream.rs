@@ -90,9 +90,9 @@ struct Compactions {
 pub(super) struct Tool {
     /// The assistant's call block, `{id, name, arguments}`.
     call: Value,
-    /// The item OMP's `tool_execution_end` completed, shown if the turn ends before the
+    /// The rows OMP's `tool_execution_end` completed, shown if the turn ends before the
     /// result message.
-    ended: Option<Value>,
+    ended: Option<Vec<Value>>,
 }
 
 impl Tool {
@@ -400,23 +400,37 @@ impl Stream {
         self.cards.clear();
         let timestamp = Utc::now().to_rfc3339();
         for (id, tool) in std::mem::take(&mut self.tools) {
-            let Some(item) = tool
+            let items = tool
                 .ended
-                .or_else(|| tool_detail::item(&tool.call, None, Status::Canceled))
-            else {
-                continue;
-            };
-            self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
-                key: self.tool_key(&id),
-                turn_id: None,
-                timestamp: timestamp.clone(),
-                item,
-            }));
+                .unwrap_or_else(|| tool_detail::items(&tool.call, None, Status::Canceled));
+            for item in items {
+                self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
+                    key: self.row_key(&id, &item),
+                    turn_id: None,
+                    timestamp: timestamp.clone(),
+                    item,
+                }));
+            }
         }
     }
 
     fn tool_key(&self, id: &str) -> String {
         format!("native:omp:{}:tool:{id}", self.session)
+    }
+
+    /// The key of one row of tool call `id`: the call's own for its first row, else the row's
+    /// derived call id (`<id>:file:N`).
+    fn row_key(&self, id: &str, item: &Value) -> String {
+        match item["callId"].as_str() {
+            Some(call)
+                if call
+                    .strip_prefix(id)
+                    .is_some_and(|rest| rest.starts_with(":file:")) =>
+            {
+                self.tool_key(call)
+            }
+            _ => self.tool_key(id),
+        }
     }
 
     fn anchor(&self, message: &Value) -> Result<String, Error> {
@@ -849,9 +863,14 @@ impl Stream {
             Status::Completed
         };
         self.cards.remove(id);
-        if let Some(mut item) = tool_detail::item(&call, Some(report), status) {
-            self.task_card(id, &mut item, Some(report));
-            let entry = Self::item(self.tool_key(id), message, item)?;
+        for (index, mut item) in tool_detail::items(&call, Some(report), status)
+            .into_iter()
+            .enumerate()
+        {
+            if index == 0 {
+                self.task_card(id, &mut item, Some(report));
+            }
+            let entry = Self::item(self.row_key(id, &item), message, item)?;
             self.events.push_back(AgentTurnEvent::Timeline(entry));
         }
         Ok(())
@@ -903,19 +922,22 @@ impl Stream {
             _ if end => Status::Completed,
             _ => Status::Running,
         };
-        let Some(mut item) = tool_detail::item(&tool.call, report, status) else {
+        let mut items = tool_detail::items(&tool.call, report, status);
+        let Some(first) = items.first_mut() else {
             return Ok(());
         };
-        self.task_card(id, &mut item, report);
+        self.task_card(id, first, report);
         if let Some(tool) = self.tools.get_mut(id).filter(|_| end) {
-            tool.ended = Some(item.clone());
+            tool.ended = Some(items.clone());
         }
-        self.progress(NativeItem {
-            key: self.tool_key(id),
-            turn_id: None,
-            timestamp: Utc::now().to_rfc3339(),
-            item,
-        });
+        for item in items {
+            self.progress(NativeItem {
+                key: self.row_key(id, &item),
+                turn_id: None,
+                timestamp: Utc::now().to_rfc3339(),
+                item,
+            });
+        }
         Ok(())
     }
 
