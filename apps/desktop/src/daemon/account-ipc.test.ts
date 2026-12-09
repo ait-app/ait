@@ -255,6 +255,29 @@ describe("desktop account login commands", () => {
     );
   });
 
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "file:///etc/passwd",
+    " FILE:///etc/passwd",
+    "java%73cript:alert(1)",
+  ])("refuses to hand %j to the system browser", async (url) => {
+    invoke();
+    const { shell } = await import("electron");
+    vi.mocked(shell.openExternal).mockClear();
+
+    const { desktopBrowserLogin } = await import("./account-browser-login.js");
+    const openForLogin = vi.mocked(desktopBrowserLogin).mock.lastCall?.[0];
+
+    for (const open of [mocks.deps?.openUrl, openForLogin]) {
+      await expect(open?.(url)).rejects.toThrow(
+        "Only HTTP(S) and mailto URLs can open externally.",
+      );
+    }
+
+    expect(shell.openExternal).not.toHaveBeenCalled();
+  });
+
   it("retains credentials when deletion is rejected", async () => {
     const command = invoke();
     await command(event, "account_login_hosted");
