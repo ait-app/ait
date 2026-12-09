@@ -106,7 +106,7 @@ export interface ComboboxProps {
   desktopMinWidth?: number;
   /** Keep the desktop popover at its opening width as its content changes. */
   desktopLockWidth?: boolean;
-  /** Fixed height for the desktop popover (overrides default 400px max). */
+  /** Fixed height for the desktop popover's header and content; a footer adds its own. */
   desktopFixedHeight?: number;
   /** Content rendered below the scroll area. */
   footer?: ReactNode;
@@ -778,6 +778,7 @@ interface DesktopBodyProps {
   handleDesktopContentLayout: (event: LayoutChangeEvent) => void;
   header: SheetHeader | undefined;
   footer: ReactNode;
+  fixedHeight: number | undefined;
   searchable: boolean;
   searchPlaceholder: string;
   setSearchQueryWithCallback: (query: string) => void;
@@ -884,6 +885,24 @@ function DesktopComboboxBody(props: DesktopBodyProps): ReactElement {
     [props.refs, setWebOverlayScope],
   );
 
+  const body = props.hasChildren ? (
+    <DesktopComboboxChildrenBody header={props.header} scrollEnabled={props.childrenScrollEnabled}>
+      {props.children}
+    </DesktopComboboxChildrenBody>
+  ) : (
+    <DesktopComboboxOptionsBody
+      header={props.header}
+      searchable={props.searchable}
+      searchPlaceholder={props.searchPlaceholder}
+      setSearchQueryWithCallback={props.setSearchQueryWithCallback}
+      orderedVisibleOptions={props.orderedVisibleOptions}
+      value={props.value}
+      activeIndex={props.activeIndex}
+      emptyText={props.emptyText}
+      handleSelect={props.handleSelect}
+      renderOption={props.renderOption}
+    />
+  );
   const overlay = (
     <OverlayLayerProvider layer={props.overlayLayer}>
       <View
@@ -907,26 +926,10 @@ function DesktopComboboxBody(props: DesktopBodyProps): ReactElement {
           tabIndex={-1}
           onLayout={props.handleDesktopContentLayout}
         >
-          {props.hasChildren ? (
-            <DesktopComboboxChildrenBody
-              header={props.header}
-              scrollEnabled={props.childrenScrollEnabled}
-            >
-              {props.children}
-            </DesktopComboboxChildrenBody>
+          {props.fixedHeight == null ? (
+            body
           ) : (
-            <DesktopComboboxOptionsBody
-              header={props.header}
-              searchable={props.searchable}
-              searchPlaceholder={props.searchPlaceholder}
-              setSearchQueryWithCallback={props.setSearchQueryWithCallback}
-              orderedVisibleOptions={props.orderedVisibleOptions}
-              value={props.value}
-              activeIndex={props.activeIndex}
-              emptyText={props.emptyText}
-              handleSelect={props.handleSelect}
-              renderOption={props.renderOption}
-            />
+            <View style={[styles.desktopFixedBody, { height: props.fixedHeight }]}>{body}</View>
           )}
           {props.footer ? <View style={styles.footer}>{props.footer}</View> : null}
         </FloatingSurface>
@@ -1185,7 +1188,6 @@ export function Combobox({
         desktopMinWidth,
         desktopLockWidth: Boolean(desktopLockWidth),
         referenceWidth,
-        desktopFixedHeight,
         desktopPositionStyle,
         shouldHideDesktopContent: !hasResolvedDesktopPosition,
         availableHeight: availableSize?.height,
@@ -1199,7 +1201,6 @@ export function Combobox({
       desktopMinWidth,
       desktopLockWidth,
       referenceWidth,
-      desktopFixedHeight,
       desktopPositionStyle,
       hasResolvedDesktopPosition,
       availableSize?.height,
@@ -1259,6 +1260,7 @@ export function Combobox({
       handleDesktopContentLayout={handleDesktopContentLayout}
       header={header}
       footer={footer}
+      fixedHeight={desktopFixedHeight}
       searchable={searchable}
       searchPlaceholder={effectiveSearchPlaceholder}
       setSearchQueryWithCallback={setSearchQueryWithCallback}
@@ -1429,6 +1431,11 @@ const styles = StyleSheet.create((theme) => ({
   },
   desktopChildrenBody: {
     flex: 1,
+    minHeight: 0,
+  },
+  // Gives way before the footer when the popover has less room than it asks for.
+  desktopFixedBody: {
+    flexShrink: 1,
     minHeight: 0,
   },
 }));

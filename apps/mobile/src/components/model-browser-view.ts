@@ -83,56 +83,80 @@ export function resolveInitialModelBrowserView({
 
 const DESKTOP_MIN_HEIGHT = 220;
 const DESKTOP_MAX_HEIGHT = 400;
-const DESKTOP_BASE_HEIGHT = 80;
-const DESKTOP_ROW_HEIGHT = 40;
+// Rendered heights of the desktop browser's parts, from the styles in model-browser.tsx
+// and the sheet header.
+const DESKTOP_TITLE_HEIGHT = 32;
+const DESKTOP_SEARCH_HEIGHT = 50;
+const DESKTOP_HEADING_HEIGHT = 28;
+const DESKTOP_ROW_HEIGHT = 36;
+const DESKTOP_ROW_SEPARATOR_HEIGHT = 1;
+/** The list pads its rows by 4 above and 32 below. */
+const DESKTOP_LIST_PADDING = 36;
 
 /**
- * Fixed desktop popover height, sized to the rows the current view renders.
- * The root browse view lists providers (plus the profiles section), not every
- * model, so it must not grow with the total model count.
+ * Fixed height of the desktop popover's header and list, sized so the rows the current
+ * view renders fit without scrolling until the cap. The root browse view lists providers
+ * (plus the profiles section), not every model, so it must not grow with the total
+ * model count. A footer under the list is not part of this height.
  */
 export function resolveDesktopFixedHeight({
   view,
   providers,
-  profileRowCount,
+  profileRows,
   isSearching,
 }: {
   view: ModelBrowserView;
   providers: ProviderSelectorProvider[];
   /** Saved profile rows, or null when the picker has no profiles section. */
-  profileRowCount: number | null;
+  profileRows: readonly { provider: string }[] | null;
   isSearching: boolean;
 }): number {
-  const rowCount = countDesktopRowsInView({ view, providers, profileRowCount, isSearching });
+  const header =
+    view.kind === "provider" ? DESKTOP_TITLE_HEIGHT + DESKTOP_SEARCH_HEIGHT : DESKTOP_SEARCH_HEIGHT;
+  const list = measureDesktopList({ view, providers, profileRows, isSearching });
   return Math.min(
-    Math.max(DESKTOP_MIN_HEIGHT, DESKTOP_BASE_HEIGHT + rowCount * DESKTOP_ROW_HEIGHT),
+    Math.max(DESKTOP_MIN_HEIGHT, header + DESKTOP_LIST_PADDING + list),
     DESKTOP_MAX_HEIGHT,
   );
 }
 
-function countDesktopRowsInView({
+function measureDesktopList({
   view,
   providers,
-  profileRowCount,
+  profileRows,
   isSearching,
 }: {
   view: ModelBrowserView;
   providers: ProviderSelectorProvider[];
-  profileRowCount: number | null;
+  profileRows: readonly { provider: string }[] | null;
   isSearching: boolean;
 }): number {
   if (view.kind === "provider") {
     const provider = providers.find((entry) => entry.id === view.providerId);
-    return provider ? getProviderModelRows(provider).length : 0;
+    const modelRows = provider ? getProviderModelRows(provider).length : 0;
+    // The provider's own profiles sit under a heading above its models.
+    const profiles =
+      profileRows === null
+        ? 0
+        : DESKTOP_HEADING_HEIGHT +
+          profileRows.filter((row) => row.provider === view.providerId).length * DESKTOP_ROW_HEIGHT;
+    return profiles + modelRows * DESKTOP_ROW_HEIGHT;
   }
   // Keep the search frame stable while typing instead of resizing per keystroke.
   if (isSearching) {
-    return getAllProviderModelRows(providers).length;
+    return getAllProviderModelRows(providers).length * DESKTOP_ROW_HEIGHT;
   }
-  if (profileRowCount === null) {
-    return providers.length;
+  const providerRows =
+    providers.length * DESKTOP_ROW_HEIGHT +
+    Math.max(0, providers.length - 1) * DESKTOP_ROW_SEPARATOR_HEIGHT;
+  if (profileRows === null) {
+    return providerRows;
   }
-  // Profiles heading + rows (or the lone "Create profile" row), then the "Providers" heading.
-  const profileSectionRows = profileRowCount === 0 ? 1 : profileRowCount + 1;
-  return profileSectionRows + 1 + providers.length;
+  // The profiles heading and rows, then the "Providers" heading.
+  return (
+    DESKTOP_HEADING_HEIGHT +
+    profileRows.length * DESKTOP_ROW_HEIGHT +
+    DESKTOP_HEADING_HEIGHT +
+    providerRows
+  );
 }

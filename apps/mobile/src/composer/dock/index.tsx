@@ -7,7 +7,13 @@ import { StyleSheet } from "react-native-unistyles";
 import { resolveInlineComposerCapacity } from "./internal/capacity";
 import { useFullscreenSlotFrame } from "./internal/fullscreen";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { HEADER_INNER_HEIGHT } from "@/constants/layout";
+
+/**
+ * The least space kept above a centred form while the surface has room for it. A menu
+ * that opens upward from the composer's bottom bar (the model browser is up to 400 tall)
+ * then stays inside the window.
+ */
+const CENTERED_GAP_ABOVE = 256;
 
 interface ComposerDockProps {
   children: [ReactNode, ReactNode, ReactNode?];
@@ -36,6 +42,7 @@ export function ComposerDock({
   if (centered) {
     return (
       <View ref={surfaceRef} style={styles.centered} onLayout={measureViewport}>
+        <View style={styles.centeredGapAbove} />
         <View style={styles.form}>
           <ScrollView style={styles.setup} keyboardShouldPersistTaps="handled">
             {content}
@@ -51,6 +58,7 @@ export function ComposerDock({
           </View>
           {overlay}
         </View>
+        <View style={styles.centeredGapBelow} />
       </View>
     );
   }
@@ -77,12 +85,11 @@ const styles = StyleSheet.create((theme) => ({
   // never reaches the zoomed visual viewport, while a fixed box chains to the viewport
   // directly. React Native Web renders `fixed`; React Native's style type omits it.
   fullscreenComposer: { position: "fixed" as "absolute" },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingBottom: HEADER_INNER_HEIGHT + 24,
-  },
+  centered: { flex: 1, alignItems: "center" },
+  // Equal gaps centre the form. On a surface too short for both, the gap below gives way
+  // first, then the gap above, and the form last: the shrink factors set that order.
+  centeredGapAbove: { flexGrow: 1, flexShrink: 1e4, flexBasis: CENTERED_GAP_ABOVE },
+  centeredGapBelow: { flexGrow: 1, flexShrink: 1e8, flexBasis: CENTERED_GAP_ABOVE },
   form: { flexShrink: 1, width: "100%", maxWidth: theme.contentMaxWidth },
   centeredComposer: { flexShrink: 0 },
   setup: { flexGrow: 0, flexShrink: 1, minHeight: 0 },

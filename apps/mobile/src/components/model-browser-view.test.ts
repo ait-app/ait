@@ -232,39 +232,34 @@ describe("model browser desktop height", () => {
     provider("opencode", "OpenCode", manyModels("opencode", 28)),
   ];
 
+  const browse = { kind: "all" } as const;
+  const claude = { kind: "provider", providerId: "claude", providerLabel: "Claude" } as const;
+  const profile = (providerId: string) => ({ provider: providerId });
+
   it("sizes the browse view to its provider rows, not the total model count", () => {
+    // Search 50, list padding 36, two headings of 28, three rows of 36 and two separators.
     expect(
-      resolveDesktopFixedHeight({
-        view: { kind: "all" },
-        providers,
-        profileRowCount: 0,
-        isSearching: false,
-      }),
-    ).toBe(280);
+      resolveDesktopFixedHeight({ view: browse, providers, profileRows: [], isSearching: false }),
+    ).toBe(252);
     expect(
-      resolveDesktopFixedHeight({
-        view: { kind: "all" },
-        providers,
-        profileRowCount: null,
-        isSearching: false,
-      }),
+      resolveDesktopFixedHeight({ view: browse, providers, profileRows: null, isSearching: false }),
     ).toBe(220);
   });
 
   it("grows the browse view with saved profiles up to the cap", () => {
     expect(
       resolveDesktopFixedHeight({
-        view: { kind: "all" },
+        view: browse,
         providers,
-        profileRowCount: 2,
+        profileRows: [profile("claude"), profile("codex")],
         isSearching: false,
       }),
-    ).toBe(360);
+    ).toBe(324);
     expect(
       resolveDesktopFixedHeight({
-        view: { kind: "all" },
+        view: browse,
         providers,
-        profileRowCount: 10,
+        profileRows: Array.from({ length: 10 }, () => profile("claude")),
         isSearching: false,
       }),
     ).toBe(400);
@@ -272,23 +267,28 @@ describe("model browser desktop height", () => {
 
   it("keeps the full-height frame while searching all models", () => {
     expect(
-      resolveDesktopFixedHeight({
-        view: { kind: "all" },
-        providers,
-        profileRowCount: 0,
-        isSearching: true,
-      }),
+      resolveDesktopFixedHeight({ view: browse, providers, profileRows: [], isSearching: true }),
     ).toBe(400);
   });
 
-  it("sizes a provider view to its model rows", () => {
+  it("fits a provider view's title, search, heading and every model row", () => {
+    // Title 32, search 50, list padding 36, the profiles heading 28 and four rows of 36.
+    expect(
+      resolveDesktopFixedHeight({ view: claude, providers, profileRows: [], isSearching: false }),
+    ).toBe(290);
+    expect(
+      resolveDesktopFixedHeight({ view: claude, providers, profileRows: null, isSearching: false }),
+    ).toBe(262);
+  });
+
+  it("counts only the viewed provider's profiles in a provider view", () => {
     expect(
       resolveDesktopFixedHeight({
-        view: { kind: "provider", providerId: "claude", providerLabel: "Claude" },
+        view: claude,
         providers,
-        profileRowCount: 0,
+        profileRows: [profile("claude"), profile("codex")],
         isSearching: false,
       }),
-    ).toBe(240);
+    ).toBe(326);
   });
 });
