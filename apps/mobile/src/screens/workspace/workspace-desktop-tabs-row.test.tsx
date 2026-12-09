@@ -764,12 +764,14 @@ describe("WorkspaceDesktopTabsRow", () => {
     renderRow([item(agentA), item(terminal), item(file)]);
 
     measure(360, 100);
-    // 360 wide minus the inline button (36), padding (8) and gaps (8) leaves 308 for three tabs.
+    // Reserve the fixed switcher as well as the inline add button before sizing the chips.
     expect(
       [agentA, terminal, file].map((descriptor) => chip(descriptor).getAttribute("data-width")),
-    ).toEqual(["103", "103", "103"]);
+    ).toEqual(["94", "94", "94"]);
     expect(screen.getByTestId("tabs-scroll-shades").getAttribute("data-visible")).toBe("false");
-    expect(screen.queryByTestId("pane-toolbar-actions")).toBeNull();
+    const actions = within(screen.getByTestId("pane-toolbar-actions"));
+    expect(actions.getByTestId("workspace-desktop-tab-switcher").textContent).toBe("3");
+    expect(actions.queryByTestId("workspace-new-tab-button")).toBeNull();
     expect(screen.getByTestId("workspace-new-tab-button")).toBeTruthy();
 
     measure(200, 100);
@@ -792,9 +794,9 @@ describe("WorkspaceDesktopTabsRow", () => {
     expect(exit.getAttribute("data-shortcut")).toBe(JSON.stringify(h.shortcutKeys));
 
     measure(360, 100);
-    expect(chip(agentA).getAttribute("data-width")).toBe("103");
+    expect(chip(agentA).getAttribute("data-width")).toBe("94");
     fireLayout(exit.parentElement as HTMLElement, 60);
-    expect(chip(agentA).getAttribute("data-width")).toBe("83");
+    expect(chip(agentA).getAttribute("data-width")).toBe("74");
 
     fireEvent.click(exit);
     expect(handlers.onExitFocusMode).toHaveBeenCalledOnce();
@@ -846,10 +848,13 @@ describe("WorkspaceDesktopTabsRow", () => {
     expect(restore.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("shows no pane actions without handlers for them", () => {
+  it("keeps the tab switcher without split or maximize handlers", () => {
     renderRow([item(agentA)], { showPaneSplitActions: true, showPaneMaximizeAction: true });
 
-    expect(screen.queryByTestId("pane-toolbar-actions")).toBeNull();
+    const actions = within(screen.getByTestId("pane-toolbar-actions"));
+    expect(actions.getByTestId("workspace-desktop-tab-switcher")).toBeTruthy();
+    expect(actions.queryByTestId("workspace-maximize-pane")).toBeNull();
+    expect(actions.queryByTestId("workspace-split-pane-menu")).toBeNull();
   });
 
   it("opens a new tab on the shortcut only in the pane that owns shortcuts", () => {
