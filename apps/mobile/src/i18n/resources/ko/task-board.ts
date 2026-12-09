@@ -1,12 +1,6 @@
 export const taskBoard = {
-  summaryRunning: "{{count}}개 실행 중",
-  summaryJoin: "{{first}}, {{second}}",
-  summarySentence: "{{summary}}.",
-  summaryIdle: "지금 확인할 작업이 없습니다.",
   showAll: "모두 보기 ({{count}})",
   showFewer: "간단히 보기",
-  summaryNeedsYou_one: "{{count}}개 작업이 확인을 기다립니다",
-  summaryNeedsYou_other: "{{count}}개 작업이 확인을 기다립니다",
   totalTaskCount: "총 {{count}}개 작업",
   scopedTaskCount: "{{scope}} {{count}}개 작업",
   filters: "필터",

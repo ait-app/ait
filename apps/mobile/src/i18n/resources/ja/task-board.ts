@@ -1,12 +1,6 @@
 export const taskBoard = {
-  summaryRunning: "{{count}} 件が実行中",
-  summaryJoin: "{{first}}、{{second}}",
-  summarySentence: "{{summary}}。",
-  summaryIdle: "今、対応が必要なタスクはありません。",
   showAll: "すべて表示 ({{count}})",
   showFewer: "表示を減らす",
-  summaryNeedsYou_one: "{{count}} 件のタスクが対応待ち",
-  summaryNeedsYou_other: "{{count}} 件のタスクが対応待ち",
   totalTaskCount: "合計 {{count}} 件のタスク",
   scopedTaskCount: "{{scope}} {{count}} 件のタスク",
   filters: "フィルター",

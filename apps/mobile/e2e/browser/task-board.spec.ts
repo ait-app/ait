@@ -83,6 +83,12 @@ test.describe("Task overview", () => {
     await expect(page.getByTestId("sidebar-task-counts")).toHaveText("4");
     await expect(card(0).getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
     await expect(card(2).getByTestId("task-inline-stop")).toBeVisible();
+    const toolbarBounds = await page.getByTestId("task-board-toolbar").boundingBox();
+    const newTaskBounds = await page.getByTestId("task-board-new").boundingBox();
+    const trailingGap =
+      toolbarBounds!.x + toolbarBounds!.width - (newTaskBounds!.x + newTaskBounds!.width);
+    expect(trailingGap).toBeGreaterThanOrEqual(0);
+    expect(trailingGap).toBeLessThanOrEqual(16);
     await page.screenshot({ path: testInfo.outputPath("task-board-inline-desktop.png") });
     await page.getByTestId("task-collapse-running").click();
     await expect(page.getByTestId("task-lane-running").getByTestId(/^task-card-/)).toHaveCount(0);

@@ -63,6 +63,9 @@
 - Pi chats no longer fail with `IdempotencyConflict` when a streamed reasoning summary ends
   with a separator that Pi omits from the final message.
 
+- Task overview no longer repeats its title and running count above the board. The search field
+  stays on the left of the desktop toolbar and its three action buttons stay on the right.
+
 - The per-provider "Suggest a follow-up prompt" switch now shows in Settings → host → Providers →
   Claude Code / Codex. 0.3.11 added it but hid it on every Ait host, because it showed only on
   hosts that offer the provider editor for adding models, which Ait hosts do not. It now shows
