@@ -67,7 +67,7 @@ import {
 import { buildDesktopFrameStyle, COMBOBOX_DESKTOP_MAX_HEIGHT } from "./combobox-frame-style";
 
 export type ComboboxOption = ComboboxOptionModel;
-type ComboboxDesktopPlacement = "top-start" | "bottom-start" | "bottom-end";
+type ComboboxDesktopPlacement = "top-start" | "bottom-start";
 const WEB_ANCHOR_GAP = 5;
 
 export interface ComboboxProps {
@@ -177,7 +177,6 @@ interface ComboboxItemProps {
   label: string;
   description?: string;
   descriptionBelow?: boolean;
-  labelLines?: number;
   kind?: "directory" | "file";
   leadingSlot?: ReactNode;
   trailingSlot?: ReactNode;
@@ -193,7 +192,6 @@ export function ComboboxItem({
   label,
   description,
   descriptionBelow = false,
-  labelLines = 1,
   kind,
   leadingSlot,
   trailingSlot,
@@ -255,7 +253,7 @@ export function ComboboxItem({
       {leadingContent}
       <View style={itemContentStyle}>
         <Text
-          numberOfLines={labelLines}
+          numberOfLines={1}
           style={[
             styles.comboboxItemLabel,
             description && !descriptionBelow && styles.labelWithDescription,
@@ -866,7 +864,7 @@ function DesktopComboboxOptionsBody(props: {
   return (
     <>
       {props.header ? <InlineHeaderView header={props.header} /> : null}
-      {props.header?.search || !props.searchable ? null : (
+      {props.header || !props.searchable ? null : (
         <SearchInput
           placeholder={props.searchPlaceholder}
           onChangeText={props.setSearchQueryWithCallback}

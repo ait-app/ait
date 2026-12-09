@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- The desktop tab switcher fits its key hints, Esc included, on one line and shows the keys as
-  badges like the rest of the app. The list is wider and opens on the search field, without the
-  title row that repeated the tab count.
+- Desktop workspace panes no longer have the tab-count button at the right of the tab bar, nor
+  its list for searching, switching and closing tabs, which 0.3.12 added. Tabs are switched from
+  the tab bar as before. The phone layout's tab switcher is unchanged.
 
 ## 0.3.12 - 2026-12-09
 

@@ -54,7 +54,6 @@ import {
   WorkspaceTabPresentationResolver,
   type WorkspaceTabPresentation,
 } from "@/screens/workspace/workspace-tab-presentation";
-import { WorkspaceDesktopTabSwitcher } from "./workspace-desktop-tab-switcher";
 import { WorkspaceTabIcon } from "@/screens/workspace/workspace-tab-icon";
 import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import {
@@ -96,7 +95,7 @@ const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
 const PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING = 2;
 const PANE_SPLIT_ACTIONS_OUTER_MARGIN =
   paneContentToolbarTrailingPadding(false, "glyph") - PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING;
-const PANE_SWITCHER_RESERVED_WIDTH =
+const PANE_SPLIT_ACTIONS_RESERVED_WIDTH =
   smallIconButtonChromeFrameSize(false) +
   PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING * 2 +
   PANE_SPLIT_ACTIONS_OUTER_MARGIN;
@@ -270,7 +269,6 @@ function WorkspacePaneToolbarActions({
   host,
   launchPurpose,
   showNewTabButton,
-  switcher,
   showSplitActions,
   showMaximizeAction,
   paneMaximized,
@@ -285,7 +283,6 @@ function WorkspacePaneToolbarActions({
   host: PaneHost;
   launchPurpose: WorkspaceTabLaunchPurpose;
   showNewTabButton: boolean;
-  switcher: React.ReactNode;
   showSplitActions: boolean;
   showMaximizeAction: boolean;
   paneMaximized: boolean;
@@ -317,6 +314,7 @@ function WorkspacePaneToolbarActions({
     [splitDownKeys],
   );
   const maximizeActionVisible = showMaximizeAction && Boolean(onTogglePaneMaximized);
+  if (!showNewTabButton && !splitActionsVisible && !maximizeActionVisible) return null;
 
   return (
     <ToolbarControls style={styles.paneSplitActions}>
@@ -331,7 +329,6 @@ function WorkspacePaneToolbarActions({
           shortcutKeys={newTabShortcutKeys}
         />
       ) : null}
-      {switcher}
       {maximizeActionVisible && onTogglePaneMaximized ? (
         <ToolbarButton
           label={t(
@@ -1099,8 +1096,7 @@ function ResolvedWorkspaceDesktopTabsRow({
         0,
         DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH +
           (focusModeEnabled ? exitFocusModeWidth : 0) +
-          PANE_SWITCHER_RESERVED_WIDTH +
-          (showPaneSplitActions ? smallIconButtonChromeFrameSize(false) + 1 : 0) +
+          (showPaneSplitActions ? PANE_SPLIT_ACTIONS_RESERVED_WIDTH : 0) +
           (showPaneMaximizeAction ? PANE_MAXIMIZE_ACTION_RESERVED_WIDTH : 0),
       ),
       rowPaddingHorizontal: TAB_ROW_PADDING_HORIZONTAL,
@@ -1486,13 +1482,6 @@ function ResolvedWorkspaceDesktopTabsRow({
         host={host}
         launchPurpose={launchPurpose}
         showNewTabButton={layout.requiresHorizontalScrollFallback}
-        switcher={
-          <WorkspaceDesktopTabSwitcher
-            tabs={tabs}
-            labels={tabLabels}
-            onNavigateTab={onNavigateTab}
-          />
-        }
         showSplitActions={showPaneSplitActions}
         showMaximizeAction={showPaneMaximizeAction}
         paneMaximized={paneMaximized}
