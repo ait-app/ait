@@ -35,7 +35,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-224：飞书扫码接入与 daemon 保存的 Channel 凭据](bot/adr-224-feishu-scan-onboarding-and-stored-secrets.md)（经 [ADR-272](bot/adr-272-lark-channel.md)、[ADR-290](bot/adr-290-open-channel-senders.md) 修订）
 - [ADR-222：每个 Provider 单一 Agent 模式，Bot 不创建 Workspace](bot/adr-222-single-agent-mode-no-bot-workspaces.md)
 - [ADR-221：以子 Agent 形式只读查看 Bot 内部会话](bot/adr-221-read-only-bot-session-inspection.md)
-- [ADR-215：Bot 权限与作用域 MCP 凭据](bot/adr-215-bot-permissions-and-scoped-mcp.md)（经 [ADR-222](bot/adr-222-single-agent-mode-no-bot-workspaces.md)、[ADR-271](bot/adr-271-bot-notification-inbox-and-wake-turns.md)、[ADR-274](bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](bot/adr-280-bot-recall-reads-and-spill.md)、[ADR-296](workspace/adr-296-workspace-notepad.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md) 修订）
+- [ADR-215：Bot 权限与作用域 MCP 凭据](bot/adr-215-bot-permissions-and-scoped-mcp.md)（经 [ADR-222](bot/adr-222-single-agent-mode-no-bot-workspaces.md)、[ADR-271](bot/adr-271-bot-notification-inbox-and-wake-turns.md)、[ADR-274](bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](bot/adr-280-bot-recall-reads-and-spill.md)、[ADR-296](workspace/adr-296-workspace-notepad.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-1001](daemon/adr-1001-mcp-caller-escalation-guard.md) 修订）
 - [ADR-213：单 Workspace 管理者 Bot 与 v2 接口](bot/adr-213-single-workspace-manager-bot.md)（经 [ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-221](bot/adr-221-read-only-bot-session-inspection.md)、[ADR-227](bot/adr-227-bot-multi-message-output.md)、[ADR-233](bot/adr-233-webhook-channel-center-endpoints.md)、[ADR-271](bot/adr-271-bot-notification-inbox-and-wake-turns.md)、[ADR-274](bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](bot/adr-280-bot-recall-reads-and-spill.md)、[ADR-321](bot/adr-321-github-app-review-channel.md) 修订）
 - [ADR-145：Bot 执行期间自动拒绝权限请求](bot/adr-145-bot-permission-denial.md)（经 [ADR-213](bot/adr-213-single-workspace-manager-bot.md)、[ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md) 修订）
 - [ADR-139：Workspace Bot 与独占 Channel](bot/adr-139-workspace-bots-and-owned-channels.md)（经 [ADR-145](bot/adr-145-bot-permission-denial.md)、[ADR-213](bot/adr-213-single-workspace-manager-bot.md)、[ADR-224](bot/adr-224-feishu-scan-onboarding-and-stored-secrets.md)、[ADR-226](bot/adr-226-photon-imessage-channel.md)、[ADR-233](bot/adr-233-webhook-channel-center-endpoints.md)、[ADR-272](bot/adr-272-lark-channel.md)、[ADR-289](bot/adr-289-qq-group-mention-admission.md)、[ADR-290](bot/adr-290-open-channel-senders.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-307](bot/adr-307-bot-restart-recovery-and-delivery-drain.md)、[ADR-321](bot/adr-321-github-app-review-channel.md) 修订）
@@ -43,8 +43,9 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 ## Daemon 与协议
 
 - [ADR-1002：WebSocket 帧压缩——直连用 permessage-deflate，Hub 用会话层 deflate](daemon/adr-1002-websocket-frame-compression.md)
+- [ADR-1001：MCP 调用者 Agent 不能自行提权，`ait.`／`paseo.` 标签对全部调用者保留](daemon/adr-1001-mcp-caller-escalation-guard.md)
 - [ADR-345：终端由独立的终端宿主进程持有，跨 daemon 重启存活](daemon/adr-345-terminal-host-outlives-daemon.md)
-- [ADR-338：等待者登记与 Agent 状态通知](daemon/adr-338-agent-wait-notifications.md)
+- [ADR-338：等待者登记与 Agent 状态通知](daemon/adr-338-agent-wait-notifications.md)（经 [ADR-1001](daemon/adr-1001-mcp-caller-escalation-guard.md) 修订）
 - [ADR-335：Agent 通过 MCP 操作桌面工作区浏览器](daemon/adr-335-agent-browser-tools.md)
 - [ADR-319：daemon 自主选择官方入口](daemon/adr-319-daemon-official-entry.md)
 - [ADR-315：中心授权直接分享的接收人](daemon/adr-315-direct-share-recipients.md)（经 [ADR-316](clients/adr-316-ait-share-invitations.md) 修订）
@@ -63,7 +64,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-181：Host 向 Hub 发布事件与目录摘要](daemon/adr-181-hub-host-publication.md)
 - [ADR-180：消息 Hub 服务端点（ait-hub-v1）](daemon/adr-180-hub-serve-endpoint.md)（经 [ADR-181](daemon/adr-181-hub-host-publication.md)、[ADR-200](daemon/adr-200-headless-independent-transports.md)、[ADR-201](daemon/adr-201-daemon-owned-publication.md)、[ADR-204](clients/adr-204-hub-only-online-business-transport.md)、[ADR-218](clients/adr-218-hub-feature-negotiation.md) 修订）
 - [ADR-155：可协商的持久 Relay 数据隧道](daemon/adr-155-persistent-relay-data-tunnel.md)（经 [ADR-204](clients/adr-204-hub-only-online-business-transport.md) 修订）
-- [ADR-148：daemon 的无状态 MCP 编排接口](daemon/adr-148-daemon-mcp.md)（经 [ADR-202](providers/adr-202-agent-mcp-injection.md)、[ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-295](daemon/adr-295-mcp-tool-naming-and-aliases.md)、[ADR-305](daemon/adr-305-cross-host-mcp-peer-sessions.md)、[ADR-329](providers/adr-329-provider-slash-model-ids.md)、[ADR-338](daemon/adr-338-agent-wait-notifications.md) 修订）
+- [ADR-148：daemon 的无状态 MCP 编排接口](daemon/adr-148-daemon-mcp.md)（经 [ADR-202](providers/adr-202-agent-mcp-injection.md)、[ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-295](daemon/adr-295-mcp-tool-naming-and-aliases.md)、[ADR-305](daemon/adr-305-cross-host-mcp-peer-sessions.md)、[ADR-329](providers/adr-329-provider-slash-model-ids.md)、[ADR-338](daemon/adr-338-agent-wait-notifications.md)、[ADR-1001](daemon/adr-1001-mcp-caller-escalation-guard.md) 修订）
 - [ADR-142：PTY 拥有基础终端设备属性回复](daemon/adr-142-terminal-primary-device-attributes.md)
 - [ADR-140：Headless daemon 自动保存本地 API 凭据](daemon/adr-140-headless-local-api-token.md)（经 [ADR-201](daemon/adr-201-daemon-owned-publication.md)、[ADR-218](clients/adr-218-hub-feature-negotiation.md) 修订）
 - [ADR-134：已接纳的普通 RPC 等待共享任务额度](daemon/adr-134-admitted-rpc-job-waiting.md)
