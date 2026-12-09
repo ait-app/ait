@@ -8,7 +8,10 @@ import {
   readSavedAccountEntry,
   type SavedAccountEntry,
 } from "@ait/client/internal/account-session";
-import type { WebSocketLike } from "@ait/client/internal/daemon-client-transport-types";
+import type {
+  WebSocketFactory,
+  WebSocketLike,
+} from "@ait/client/internal/daemon-client-transport-types";
 import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,6 +28,17 @@ import type { RustDaemonManager } from "./rust-daemon.js";
 import { desktopBrowserLogin } from "./account-browser-login.js";
 import { AccountBrowserProfiles } from "../features/account-browser-profiles.js";
 import { openExternalUrl } from "../features/external-url.js";
+
+/**
+ * Opens a Hub link socket. It offers permessage-deflate (the `ws` default), so a center that
+ * negotiates the extension exchanges compressed frames; `maxPayload` then bounds each inflated
+ * frame.
+ */
+export const createHubWebSocket: WebSocketFactory = (url, options) =>
+  new WebSocket(url, options?.protocols, {
+    headers: options?.headers,
+    maxPayload: 1024 * 1024 + 4098,
+  }) as unknown as WebSocketLike;
 
 let account: AccountSessionManager | null = null;
 let browserProfiles: AccountBrowserProfiles | null = null;
@@ -177,12 +191,7 @@ export function createAccountIpc(
       warn: (fields, message) => log.warn(message, formatDiagnosticFields(fields)),
     },
     ticket: () => manager.openHubTicket(),
-    webSocketFactory: (url, options) =>
-      new WebSocket(url, options?.protocols, {
-        headers: options?.headers,
-        maxPayload: 1024 * 1024 + 4098,
-        perMessageDeflate: false,
-      }) as unknown as WebSocketLike,
+    webSocketFactory: createHubWebSocket,
     authentication: "bearer",
     randomUUID,
   });

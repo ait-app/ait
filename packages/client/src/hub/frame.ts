@@ -31,6 +31,14 @@ export const HUB_BULK_FEATURES: readonly HubFeature[] = ["credit", "download"];
  */
 export const HUB_REDIRECT = "redirect";
 
+/**
+ * Optional main-link feature: session payloads may travel as raw DEFLATE streams end to end. A
+ * main link announces it when the center lists it in `hub_features` and the runtime can inflate
+ * (`DecompressionStream("deflate-raw")`); it is enabled when `welcome.f` echoes it. This client
+ * inflates and never compresses.
+ */
+export const HUB_DEFLATE = "deflate";
+
 /** `main` links carry everything; `bulk` links carry only download sessions. */
 export type HubLane = "main" | "bulk";
 
@@ -62,6 +70,8 @@ export type HubOutboundHeader =
       share?: string;
       k?: HubSessionKind;
       w?: number;
+      /** `deflate`: this endpoint inflates `z` frames of the session. */
+      za?: true;
     }
   | { t: "msg"; seq: number; s: string; pt: HubPayloadType }
   | { t: "close"; seq: number; s: string; code: string };
@@ -114,8 +124,20 @@ export type HubInboundHeader =
   | { t: "pong"; n: number }
   | { t: "error"; code: string }
   | { t: "open"; seq: number; s: string; from: string }
-  | { t: "accept"; seq: number; s: string; w?: number }
-  | { t: "msg"; seq: number; s?: string; from?: string; pt: HubPayloadType; ck?: string }
+  /**
+   * `deflate`: `za` means the peer inflates `z` frames of the session; `z` means the payload is
+   * one complete raw DEFLATE stream, and `pt` describes it inflated.
+   */
+  | { t: "accept"; seq: number; s: string; w?: number; za?: boolean; z?: boolean }
+  | {
+      t: "msg";
+      seq: number;
+      s?: string;
+      from?: string;
+      pt: HubPayloadType;
+      ck?: string;
+      z?: boolean;
+    }
   | {
       t: "close";
       seq: number;

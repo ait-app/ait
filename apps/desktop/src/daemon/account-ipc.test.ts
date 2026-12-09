@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountDependencies, AccountSnapshot, SavedAccount } from "./account-session";
 import type { RustDaemonManager } from "./rust-daemon";
-import { createAccountIpc } from "./account-ipc";
+import { WebSocketServer, type WebSocket } from "ws";
+import { createAccountIpc, createHubWebSocket } from "./account-ipc";
 
 const mocks = vi.hoisted(() => ({
   userDataPath: "",
@@ -380,6 +381,57 @@ describe("desktop account credential persistence", () => {
     const command = invoke();
     await expect(command(event, "account_status")).resolves.toMatchObject({
       status: "logged_out",
+    });
+  });
+});
+
+describe("createHubWebSocket", () => {
+  const servers: WebSocketServer[] = [];
+  const serve = async (perMessageDeflate: boolean, frame: Buffer) => {
+    const server = new WebSocketServer({ host: "127.0.0.1", port: 0, perMessageDeflate });
+    servers.push(server);
+    server.on("connection", (socket) => socket.send(frame));
+    await new Promise((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as { port: number };
+    return createHubWebSocket(`ws://127.0.0.1:${port}`) as unknown as WebSocket;
+  };
+  const settled = (socket: WebSocket) =>
+    new Promise<{ extensions: string; frame?: Buffer; error?: string }>((resolve) => {
+      socket.once("message", (frame) => {
+        resolve({ extensions: socket.extensions, frame: frame as Buffer });
+      });
+      socket.once("error", (error: Error & { code?: string }) => {
+        resolve({ extensions: socket.extensions, error: error.code });
+      });
+    });
+
+  afterEach(() => {
+    for (const server of servers.splice(0)) {
+      for (const client of server.clients) client.terminate();
+      server.close();
+    }
+  });
+
+  it("exchanges compressed frames with a center that negotiates permessage-deflate", async () => {
+    const frame = Buffer.from(JSON.stringify({ t: "data", payload: "hub ".repeat(64 * 1024) }));
+    const received = await settled(await serve(true, frame));
+    expect(received.extensions).toContain("permessage-deflate");
+    expect(received.frame?.equals(frame)).toBe(true);
+  });
+
+  it("stays uncompressed with a center that does not", async () => {
+    const frame = Buffer.from("hub ".repeat(1024));
+    const received = await settled(await serve(false, frame));
+    expect(received.extensions).toBe("");
+    expect(received.frame?.equals(frame)).toBe(true);
+  });
+
+  it("refuses a compressed frame that inflates past the Hub frame budget", async () => {
+    // About 1 KiB on the wire, one byte over the budget once inflated.
+    const received = await settled(await serve(true, Buffer.alloc(1024 * 1024 + 4099)));
+    expect(received).toEqual({
+      extensions: "permessage-deflate",
+      error: "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH",
     });
   });
 });

@@ -631,7 +631,17 @@ impl Opened {
                 continue;
             }
             let pt = PayloadKind::Text;
-            push(link, frames, |seq| Outbound::Msg { seq, s, pt }, &held.body)?;
+            push(
+                link,
+                frames,
+                |seq| Outbound::Msg {
+                    seq,
+                    s,
+                    pt,
+                    z: false,
+                },
+                &held.body,
+            )?;
             if let Some(window) = self.window.as_mut() {
                 window.sent += length;
             }

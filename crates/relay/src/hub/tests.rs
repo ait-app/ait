@@ -6,10 +6,12 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::{WebSocketStream, accept_hdr_async};
 
+use super::bridge::Frame;
 use super::*;
 
 mod bulk_lane;
 mod center_calls;
+mod compression;
 mod features;
 mod peer;
 
