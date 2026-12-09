@@ -60,6 +60,9 @@
   and deleted files showed +0 -0 or invented removed lines, a new file was marked Edited, and a
   rename was listed under the old name.
 
+- Desktop workspace panes now have a tab-count button at the right of the tab bar. Open it to
+  search and switch tabs without scrolling the horizontal strip.
+
 - Pi chats no longer fail with `IdempotencyConflict` when a streamed reasoning summary ends
   with a separator that Pi omits from the final message.
 
