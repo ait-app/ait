@@ -200,9 +200,6 @@ export const workspace = {
       trigger: "Switch tabs ({{count}} open)",
       title: "Switch tab",
       searchPlaceholder: "Search tabs",
-      closeTab: "Close {{label}}",
-      closeHint: "Close tab",
-      switchHint: "Switch",
     },
     menu: {
       openFor: "Open menu for {{label}}",

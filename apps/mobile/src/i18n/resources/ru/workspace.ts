@@ -203,9 +203,6 @@ export const workspace = {
       trigger: "Переключить вкладки (открыто: {{count}})",
       title: "Переключить вкладку",
       searchPlaceholder: "Поиск вкладок",
-      closeTab: "Закрыть {{label}}",
-      closeHint: "Закрыть вкладку",
-      switchHint: "Перейти",
     },
     menu: {
       openFor: "Открыть меню для {{label}}",

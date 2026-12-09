@@ -7,7 +7,6 @@ import {
   getDefaultKeysForAction,
   getWorkspaceIndexJumpModifierKey,
   matchesKeyboardShortcutContext,
-  matchesShortcutForAction,
   parseBindingChord,
   resolveKeyboardShortcut,
   resolveShortcutKeysForAction,
@@ -1113,78 +1112,6 @@ describe("unassigned shortcuts", () => {
 
     it("returns null for an action with no binding on this platform", () => {
       expect(resolveShortcutKeysForAction("message-input-send", {}, desktopNonMac)).toBeNull();
-    });
-  });
-
-  describe("matchesShortcutForAction", () => {
-    const CLOSE_TAB = "workspace-tab-close-current";
-    const closeTabW = (modifiers: Partial<KeyboardShortcutInput>) =>
-      keyboardInput({ key: "w", code: "KeyW", ...modifiers });
-
-    it("matches the keys that close the current tab on each platform", () => {
-      const desktopMac = { isMac: true, isDesktop: true };
-      const browser = { isMac: false, isDesktop: false };
-
-      expect(matchesShortcutForAction(closeTabW({ metaKey: true }), CLOSE_TAB, desktopMac)).toBe(
-        true,
-      );
-      expect(matchesShortcutForAction(closeTabW({ ctrlKey: true }), CLOSE_TAB, desktopMac)).toBe(
-        false,
-      );
-      expect(matchesShortcutForAction(closeTabW({ ctrlKey: true }), CLOSE_TAB, desktopNonMac)).toBe(
-        true,
-      );
-      // A browser keeps Ctrl+W for itself, so the web build closes tabs on Alt+Shift+W.
-      expect(matchesShortcutForAction(closeTabW({ ctrlKey: true }), CLOSE_TAB, browser)).toBe(
-        false,
-      );
-      expect(
-        matchesShortcutForAction(closeTabW({ altKey: true, shiftKey: true }), CLOSE_TAB, browser),
-      ).toBe(true);
-      expect(
-        matchesShortcutForAction(closeTabW({ ctrlKey: true }), "workspace-tab-new", desktopNonMac),
-      ).toBe(false);
-    });
-
-    it("follows a rebound or unassigned shortcut", () => {
-      const binding = "workspace-tab-close-current-ctrl-w-non-mac";
-      const rebound = buildEffectiveBindings({ [binding]: "Ctrl+Shift+X" });
-      const unassigned = buildEffectiveBindings({ [binding]: UNASSIGNED_COMBO });
-
-      expect(
-        matchesShortcutForAction(
-          keyboardInput({ key: "X", code: "KeyX", ctrlKey: true, shiftKey: true }),
-          CLOSE_TAB,
-          desktopNonMac,
-          rebound,
-        ),
-      ).toBe(true);
-      expect(
-        matchesShortcutForAction(closeTabW({ ctrlKey: true }), CLOSE_TAB, desktopNonMac, rebound),
-      ).toBe(false);
-      expect(
-        matchesShortcutForAction(
-          closeTabW({ ctrlKey: true }),
-          CLOSE_TAB,
-          desktopNonMac,
-          unassigned,
-        ),
-      ).toBe(false);
-    });
-
-    it("never matches the first step of a chord", () => {
-      const bindings = buildEffectiveBindings({
-        "workspace-tab-close-current-ctrl-w-non-mac": "Ctrl+K W",
-      });
-
-      expect(
-        matchesShortcutForAction(
-          keyboardInput({ key: "k", code: "KeyK", ctrlKey: true }),
-          CLOSE_TAB,
-          desktopNonMac,
-          bindings,
-        ),
-      ).toBe(false);
     });
   });
 

@@ -200,9 +200,6 @@ export const workspace = {
       trigger: "탭 전환 ({{count}}개 열림)",
       title: "탭 전환",
       searchPlaceholder: "탭 검색",
-      closeTab: "{{label}} 닫기",
-      closeHint: "탭 닫기",
-      switchHint: "전환",
     },
     menu: {
       openFor: "{{label}}의 메뉴 열기",
