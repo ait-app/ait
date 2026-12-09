@@ -201,6 +201,8 @@ export const workspace = {
       trigger: "Changer d'onglet ({{count}} ouverts)",
       title: "Changer d'onglet",
       searchPlaceholder: "Rechercher des onglets",
+      closeTab: "Fermer {{label}}",
+      closeHint: "Fermer l'onglet",
     },
     menu: {
       openFor: "Ouvrir le menu pour {{label}}",

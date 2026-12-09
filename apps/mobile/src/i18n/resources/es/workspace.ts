@@ -201,6 +201,8 @@ export const workspace = {
       trigger: "Cambiar pestañas ({{count}} abiertas)",
       title: "Cambiar pestaña",
       searchPlaceholder: "Buscar pestañas",
+      closeTab: "Cerrar {{label}}",
+      closeHint: "Cerrar pestaña",
     },
     menu: {
       openFor: "Abrir el menú de {{label}}",

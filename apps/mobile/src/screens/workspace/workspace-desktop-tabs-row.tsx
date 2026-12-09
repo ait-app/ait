@@ -1491,6 +1491,7 @@ function ResolvedWorkspaceDesktopTabsRow({
             tabs={tabs}
             labels={tabLabels}
             onNavigateTab={onNavigateTab}
+            onCloseTab={onCloseTab}
           />
         }
         showSplitActions={showPaneSplitActions}

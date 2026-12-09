@@ -199,6 +199,8 @@ export const workspace = {
       trigger: "切换标签（已打开 {{count}} 个）",
       title: "切换标签",
       searchPlaceholder: "搜索标签",
+      closeTab: "关闭 {{label}}",
+      closeHint: "关闭标签",
     },
     menu: {
       openFor: "打开 {{label}} 的菜单",
