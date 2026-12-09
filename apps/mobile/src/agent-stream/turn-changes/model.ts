@@ -1,5 +1,8 @@
 import { describeToolCall } from "@/tool-calls/detail-level/grouping";
-import { overviewEditLineCounts } from "@/tool-calls/detail-level/overview/model";
+import {
+  overviewEditLineCounts,
+  stripTruncationMarker,
+} from "@/tool-calls/detail-level/overview/model";
 import type { StreamItem, ToolCallItem } from "@/types/stream";
 import { continuesResponse } from "@/types/turn-membership";
 
@@ -30,10 +33,13 @@ export interface TurnChangesIndex {
 }
 
 const IGNORED_PATH_PREFIX = "proc://";
+/** Older daemons stored this display label in place of the actual changed paths. */
+const MULTIPLE_FILES_LABEL = "Multiple files";
 
 const fileChangeByCall = new WeakMap<ToolCallItem, TurnFileChange | null>();
 
-function countContentLines(content: string | undefined): number {
+function countContentLines(rawContent: string | undefined): number {
+  const content = rawContent && stripTruncationMarker(rawContent);
   if (!content) {
     return 0;
   }
@@ -50,7 +56,7 @@ function computeFileChange(call: ToolCallItem): TurnFileChange | null {
     return null;
   }
   const filePath = detail.filePath.trim();
-  if (!filePath || filePath.startsWith(IGNORED_PATH_PREFIX)) {
+  if (!filePath || filePath.startsWith(IGNORED_PATH_PREFIX) || filePath === MULTIPLE_FILES_LABEL) {
     return null;
   }
   if (detail.type === "write") {
@@ -77,40 +83,74 @@ export function readToolCallFileChange(call: ToolCallItem): TurnFileChange | nul
   return change;
 }
 
+const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:[\\/]/;
+
 /**
- * Merges the turn's own edit and write calls by file path, in first-touch order. Git is not
- * consulted, so working-tree changes made outside the turn never appear here.
+ * The key a file is merged under: no leading `./`, no repeated slashes, and a relative path
+ * resolved against the agent's working directory when that is known.
+ */
+export function normalizeChangedFilePath(filePath: string, cwd?: string): string {
+  let path = filePath.replace(/\/{2,}/g, "/");
+  while (path.startsWith("./")) {
+    path = path.slice(2);
+  }
+  const root = cwd
+    ?.trim()
+    .replace(/\/{2,}/g, "/")
+    .replace(/\/+$/, "");
+  if (root && !path.startsWith("/") && !WINDOWS_DRIVE_PATTERN.test(path)) {
+    return `${root}/${path}`;
+  }
+  return path;
+}
+
+/**
+ * Merges the turn's own edit and write calls by file, in first-touch order. A write replaces the
+ * file's counts with its own line count, so a file written twice counts once; an edit to a file
+ * the turn created nets into its added lines. Git is not consulted, so working-tree changes made
+ * outside the turn never appear here.
  */
 export function summarizeTurnChanges(
   key: string,
   calls: readonly ToolCallItem[],
+  cwd?: string,
 ): TurnChanges | null {
   const byPath = new Map<string, TurnFileChange>();
-  let additions = 0;
-  let deletions = 0;
   for (const call of calls) {
     const change = readToolCallFileChange(call);
     if (!change) {
       continue;
     }
-    additions += change.additions;
-    deletions += change.deletions;
-    const existing = byPath.get(change.filePath);
-    byPath.set(
-      change.filePath,
-      existing
-        ? {
-            ...existing,
-            additions: existing.additions + change.additions,
-            deletions: existing.deletions + change.deletions,
-          }
-        : change,
-    );
+    const filePath = normalizeChangedFilePath(change.filePath, cwd);
+    const existing = byPath.get(filePath);
+    if (!existing) {
+      byPath.set(filePath, { ...change, filePath });
+    } else if (change.kind === "added") {
+      byPath.set(filePath, { ...existing, additions: change.additions, deletions: 0 });
+    } else if (existing.kind === "added") {
+      byPath.set(filePath, {
+        ...existing,
+        additions: Math.max(0, existing.additions + change.additions - change.deletions),
+        deletions: 0,
+      });
+    } else {
+      byPath.set(filePath, {
+        ...existing,
+        additions: existing.additions + change.additions,
+        deletions: existing.deletions + change.deletions,
+      });
+    }
   }
   if (byPath.size === 0) {
     return null;
   }
-  return { key, files: [...byPath.values()], additions, deletions };
+  const files = [...byPath.values()];
+  return {
+    key,
+    files,
+    additions: files.reduce((sum, file) => sum + file.additions, 0),
+    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+  };
 }
 
 interface ResponseSegment {
@@ -159,6 +199,7 @@ function sameCalls(left: readonly ToolCallItem[], right: readonly ToolCallItem[]
 
 interface CachedChanges {
   calls: readonly ToolCallItem[];
+  cwd: string | undefined;
   changes: TurnChanges | null;
 }
 
@@ -173,15 +214,24 @@ const EMPTY_INDEX: TurnChangesIndex = { get: () => null, latest: null };
 export function createTurnChangesIndexer() {
   let cache = new Map<string, CachedChanges>();
   let scannedTail: readonly StreamItem[] | null = null;
+  let scannedCwd: string | undefined;
   let tailScan: SegmentScan = { closed: [], open: null, lastItem: null };
   let tailMessages = new Map<string, TurnChanges>();
 
-  function resolve(segment: ResponseSegment, next: Map<string, CachedChanges>): TurnChanges | null {
+  function resolve(
+    segment: ResponseSegment,
+    next: Map<string, CachedChanges>,
+    cwd: string | undefined,
+  ): TurnChanges | null {
     const previous = cache.get(segment.key);
     const entry =
-      previous && sameCalls(previous.calls, segment.calls)
+      previous && previous.cwd === cwd && sameCalls(previous.calls, segment.calls)
         ? previous
-        : { calls: segment.calls, changes: summarizeTurnChanges(segment.key, segment.calls) };
+        : {
+            calls: segment.calls,
+            cwd,
+            changes: summarizeTurnChanges(segment.key, segment.calls, cwd),
+          };
     next.set(segment.key, entry);
     return entry.changes;
   }
@@ -189,14 +239,16 @@ export function createTurnChangesIndexer() {
   return (input: {
     tail: readonly StreamItem[];
     head: readonly StreamItem[];
+    cwd?: string;
   }): TurnChangesIndex => {
     const next = new Map<string, CachedChanges>();
-    if (input.tail !== scannedTail) {
+    if (input.tail !== scannedTail || input.cwd !== scannedCwd) {
       scannedTail = input.tail;
+      scannedCwd = input.cwd;
       tailScan = scanResponses(input.tail, { open: null, lastItem: null });
       tailMessages = new Map();
       for (const segment of tailScan.closed) {
-        const changes = resolve(segment, next);
+        const changes = resolve(segment, next, input.cwd);
         if (changes) {
           for (const messageId of segment.messageIds) {
             tailMessages.set(messageId, changes);
@@ -216,7 +268,7 @@ export function createTurnChangesIndexer() {
     const liveMessages = new Map<string, TurnChanges>();
     let latest: TurnChanges | null = null;
     for (const segment of headScan.open ? [...headScan.closed, headScan.open] : headScan.closed) {
-      latest = resolve(segment, next);
+      latest = resolve(segment, next, input.cwd);
       if (latest) {
         for (const messageId of segment.messageIds) {
           liveMessages.set(messageId, latest);

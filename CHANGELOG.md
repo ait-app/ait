@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The card under a reply that lists the files the turn changed now counts lines the way the expanded
+  diff does. A file written twice counts once, a file created and then edited keeps its added line
+  count instead of showing deletions, and the same file reached by a relative and an absolute path
+  is one row. An edit's counts follow a real line diff, ignore the "output truncated" marker line,
+  and fall back to the old and new text when the reported diff has no changed line. Before, the card
+  could double a file's lines, overcount edits that moved lines, count the truncation marker as a
+  line and list one file twice, and old "Multiple files" entries showed up as a file.
+
 - The card under a reply that lists the files the turn changed now includes the files that DeepSeek
   harness and MiniMax Code agents write, edit, patch or delete, with their added and removed line
   counts. DeepSeek harness `write`, `edit`, `apply_patch` and `str_replace_editor` calls, and
