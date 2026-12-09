@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- The desktop tab switcher fits its key hints, Esc included, on one line and shows the keys as
+  badges like the rest of the app. The list is wider and opens on the search field, without the
+  title row that repeated the tab count.
+
 ## 0.3.12 - 2026-12-09
 
 - Opening a file outside the workspace from a reply’s changed-files card shows the edits recorded

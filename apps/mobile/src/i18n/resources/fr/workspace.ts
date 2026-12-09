@@ -203,6 +203,7 @@ export const workspace = {
       searchPlaceholder: "Rechercher des onglets",
       closeTab: "Fermer {{label}}",
       closeHint: "Fermer l'onglet",
+      switchHint: "Basculer",
     },
     menu: {
       openFor: "Ouvrir le menu pour {{label}}",

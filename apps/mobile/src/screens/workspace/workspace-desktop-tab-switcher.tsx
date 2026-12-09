@@ -9,6 +9,7 @@ import {
   type ComboboxOption,
   type ComboboxProps,
 } from "@/components/ui/combobox";
+import { Shortcut } from "@/components/ui/shortcut";
 import { foregroundIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
@@ -21,11 +22,15 @@ import {
   matchesShortcutForAction,
   resolveShortcutKeysForAction,
 } from "@/keyboard/keyboard-shortcuts";
-import { formatShortcut } from "@/utils/format-shortcut";
+import type { ShortcutKey } from "@/utils/format-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { WorkspaceTabCountBadge } from "./workspace-tab-count-badge";
 import { WorkspaceTabIcon } from "./workspace-tab-icon";
 import type { WorkspaceTabPresentation } from "./workspace-tab-presentation";
+
+// Wide enough for the four key hints to share one line in English and Chinese, even with the web
+// build's Alt+Shift+W.
+const SWITCHER_MIN_WIDTH = 400;
 
 const ThemedX = withUnistyles(X);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
@@ -48,6 +53,27 @@ interface SwitcherTab {
 
 type RenderOption = NonNullable<ComboboxProps["renderOption"]>;
 
+function KeyHint({
+  testID,
+  keys,
+  label,
+}: {
+  testID: string;
+  keys: ShortcutKey[][];
+  label: string;
+}) {
+  return (
+    <View style={styles.hint} testID={testID}>
+      {keys.map((combo) => (
+        <Shortcut key={combo.join("+")} keys={combo} />
+      ))}
+      <Text style={styles.hintLabel} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 function useCloseTabShortcut() {
   const { overrides } = useKeyboardShortcutOverrides();
   const shortcutsAvailable = useKeyboardShortcutsAvailable();
@@ -59,7 +85,7 @@ function useCloseTabShortcut() {
     const keys = resolveShortcutKeysForAction(CLOSE_TAB_SHORTCUT, overrides, platform);
     return {
       // Only a single keystroke reaches the list; a chord's first steps would go elsewhere.
-      label: shortcutsAvailable && keys?.length === 1 ? formatShortcut(keys[0], shortcutOs) : null,
+      chord: shortcutsAvailable && keys?.length === 1 ? keys : null,
       matches: (event: KeyboardEvent) =>
         matchesShortcutForAction(event, CLOSE_TAB_SHORTCUT, platform, bindings),
     };
@@ -158,6 +184,40 @@ function TabOption({
   );
 }
 
+function SwitcherHints({ closeChord }: { closeChord: ShortcutKey[][] | null }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.hints} testID="workspace-tab-switcher-hints">
+      <View style={styles.hintGroup}>
+        <KeyHint
+          testID="workspace-tab-switcher-hint-select"
+          keys={[["Up"], ["Down"]]}
+          label={t("common.actions.select")}
+        />
+        <KeyHint
+          testID="workspace-tab-switcher-hint-switch"
+          keys={[["Enter"]]}
+          label={t("workspace.tabs.switcher.switchHint")}
+        />
+      </View>
+      <View style={styles.hintGroup}>
+        {closeChord ? (
+          <KeyHint
+            testID="workspace-tab-switcher-hint-close"
+            keys={closeChord}
+            label={t("workspace.tabs.switcher.closeHint")}
+          />
+        ) : null}
+        <KeyHint
+          testID="workspace-tab-switcher-hint-dismiss"
+          keys={[["Esc"]]}
+          label={t("common.actions.close")}
+        />
+      </View>
+    </View>
+  );
+}
+
 interface TabSwitcherListProps {
   anchor: React.RefObject<View | null>;
   tabs: readonly SwitcherTab[];
@@ -177,6 +237,7 @@ function TabSwitcherList({
 }: TabSwitcherListProps) {
   const { t } = useTranslation();
   const closeShortcut = useCloseTabShortcut();
+  const shortcutsAvailable = useKeyboardShortcutsAvailable();
   const options = useMemo(
     () =>
       tabs.map(({ tab, presentation }, index) => ({
@@ -215,7 +276,7 @@ function TabSwitcherList({
       anchorRef={anchor}
       onOpenChange={onOpenChange}
       desktopPlacement="bottom-end"
-      desktopMinWidth={352}
+      desktopMinWidth={SWITCHER_MIN_WIDTH}
       desktopLockWidth
       keepActiveIndexOnOptionsChange
       onDesktopKeyDown={handleKeyDown}
@@ -224,22 +285,7 @@ function TabSwitcherList({
       onSelect={onNavigateTab}
       renderOption={renderOption}
       searchPlaceholder={t("workspace.tabs.switcher.searchPlaceholder")}
-      header={{
-        title: t("workspace.tabs.switcher.title"),
-        actions: <WorkspaceTabCountBadge count={tabs.length} />,
-      }}
-      footer={
-        <View style={styles.hints}>
-          <Text style={styles.hint}>↑ ↓　{t("common.actions.select")}</Text>
-          <Text style={styles.hint}>Enter　{t("workspace.tabs.switcher.title")}</Text>
-          {closeShortcut.label ? (
-            <Text style={styles.hint}>
-              {closeShortcut.label}　{t("workspace.tabs.switcher.closeHint")}
-            </Text>
-          ) : null}
-          <Text style={styles.hint}>Esc　{t("common.actions.close")}</Text>
-        </View>
-      }
+      footer={shortcutsAvailable ? <SwitcherHints closeChord={closeShortcut.chord} /> : null}
     />
   );
 }
@@ -315,15 +361,30 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // Wraps between whole hints, two full-width spaces (24px at this size) apart as before.
+  // Two groups, so that when a line is too narrow (a longer language, a larger interface font) the
+  // hints break between moving and closing instead of leaving one hint alone on a line.
   hints: {
     flexDirection: "row",
     flexWrap: "wrap",
-    columnGap: theme.spacing[6],
+    alignItems: "center",
+    columnGap: theme.spacing[3],
+    rowGap: theme.spacing[1],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
   },
+  hintGroup: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: theme.spacing[3],
+    rowGap: theme.spacing[1],
+  },
   hint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+  },
+  hintLabel: {
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },

@@ -9,7 +9,12 @@ import { dispatchTopWebOverlayKeyDown } from "@/lib/overlay-root";
 import type { WorkspaceTabPresentation } from "./workspace-tab-presentation";
 import { WorkspaceDesktopTabSwitcher } from "./workspace-desktop-tab-switcher";
 
-const h = vi.hoisted(() => ({ isMac: false, isDesktop: true }));
+const h = vi.hoisted(() => ({ isMac: false, isDesktop: true, shortcutsAvailable: true }));
+
+vi.mock("@/keyboard/availability", async () => ({
+  ...(await vi.importActual<Record<string, unknown>>("@/keyboard/availability")),
+  useKeyboardShortcutsAvailable: () => h.shortcutsAvailable,
+}));
 
 vi.mock("@/constants/layout", async () => ({
   ...(await vi.importActual<Record<string, unknown>>("@/constants/layout")),
@@ -149,6 +154,7 @@ beforeEach(async () => {
   vi.stubGlobal("React", React);
   h.isMac = false;
   h.isDesktop = true;
+  h.shortcutsAvailable = true;
   // JSDOM has no layout, so it leaves this out.
   HTMLElement.prototype.scrollIntoView = vi.fn();
   window.addEventListener("keydown", appShortcuts, true);
@@ -259,16 +265,17 @@ describe("WorkspaceDesktopTabSwitcher", () => {
   });
 
   it("names the close-tab keys of the platform in the footer", () => {
-    const hint = (keys: string) => `${keys}　${t("workspace.tabs.switcher.closeHint")}`;
+    const hint = (keys: string) => `${keys}${t("workspace.tabs.switcher.closeHint")}`;
+    const closeHint = () => screen.getByTestId("workspace-tab-switcher-hint-close").textContent;
     renderSwitcher([{ id: "alpha", current: true }]);
     openList();
-    expect(list()?.textContent).toContain(hint("Ctrl+W"));
+    expect(closeHint()).toBe(hint("Ctrl+W"));
     cleanup();
 
     h.isMac = true;
     renderSwitcher([{ id: "alpha", current: true }]);
     openList();
-    expect(list()?.textContent).toContain(hint("⌘W"));
+    expect(closeHint()).toBe(hint("⌘W"));
     cleanup();
 
     // A browser keeps Ctrl+W and ⌘W for itself, so the web build uses its own keys.
@@ -276,6 +283,25 @@ describe("WorkspaceDesktopTabSwitcher", () => {
     h.isDesktop = false;
     renderSwitcher([{ id: "alpha", current: true }]);
     openList();
-    expect(list()?.textContent).toContain(hint("Alt+Shift+W"));
+    expect(closeHint()).toBe(hint("Alt+Shift+W"));
+  });
+
+  it("lists every key hint in the footer", () => {
+    renderSwitcher([{ id: "alpha", current: true }]);
+    openList();
+    const hint = (name: string) =>
+      screen.getByTestId(`workspace-tab-switcher-hint-${name}`).textContent;
+    expect(hint("select")).toBe(`↑↓${t("common.actions.select")}`);
+    expect(hint("switch")).toBe(`⏎${t("workspace.tabs.switcher.switchHint")}`);
+    expect(hint("close")).toBe(`Ctrl+W${t("workspace.tabs.switcher.closeHint")}`);
+    expect(hint("dismiss")).toBe(`Esc${t("common.actions.close")}`);
+  });
+
+  it("has no footer where keyboard shortcuts are unavailable", () => {
+    h.shortcutsAvailable = false;
+    renderSwitcher([{ id: "alpha", current: true }]);
+    openList();
+    expect(list()).not.toBeNull();
+    expect(screen.queryByTestId("workspace-tab-switcher-hints")).toBeNull();
   });
 });
