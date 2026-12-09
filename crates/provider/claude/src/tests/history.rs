@@ -274,3 +274,23 @@ fn picture_only_prompts_are_kept_as_rows_and_skipped_in_previews() {
         Some("What is this?")
     );
 }
+
+#[test]
+fn history_replays_edit_patches_from_transcript_tool_results() {
+    let root = tempfile::tempdir().unwrap();
+    let images = provider_native::images::ImageStore::new(root.path().join("images"));
+    let id = uuid::Uuid::new_v4().to_string();
+    let records = [
+        json!({"type":"assistant","uuid":"a","sessionId":id,"cwd":"/tmp","timestamp":"2026-12-07T00:00:00Z",
+            "message":{"id":"api","content":[{"type":"tool_use","id":"w","name":"Write",
+            "input":{"file_path":"/tmp/a.rs","content":"new"}}]}}),
+        json!({"type":"user","uuid":"u","sessionId":id,"timestamp":"2026-12-07T00:00:01Z",
+            "message":{"content":[{"type":"tool_result","tool_use_id":"w","content":"ok"}]},
+            "toolUseResult":{"type":"update","filePath":"/tmp/a.rs","structuredPatch":[
+                {"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+new"]}]}}),
+    ];
+    let history = history::parse(&records, &id, &images).unwrap();
+    let detail = &history.entries.last().unwrap().item["detail"];
+    assert_eq!(detail["type"], "edit");
+    assert_eq!(detail["unifiedDiff"], "@@ -1,1 +1,1 @@\n-old\n+new");
+}

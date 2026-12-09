@@ -301,3 +301,71 @@ fn codex_add_and_delete_larger_than_the_preview_budget_are_truncated() {
         assert!(text.ends_with(MARKER), "{kind} lacks the truncation marker");
     }
 }
+
+fn patch_result(kind: &str) -> Value {
+    json!({"type":kind,"filePath":"a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":2,"newStart":1,"newLines":2,"lines":[" keep","-old","+new"]},
+        {"oldStart":9,"oldLines":1,"newStart":9,"newLines":1,"lines":["-x","+y"]}]})
+}
+
+#[test]
+fn claude_patches_render_exact_unified_diffs_for_edits_and_overwrites() {
+    let mut edit = claude(
+        "Edit",
+        &json!({"file_path":"a.rs","old_string":"o","new_string":"n"}),
+    );
+    claude_patch(&mut edit, &patch_result("update"));
+    assert_eq!(
+        edit["unifiedDiff"],
+        "@@ -1,2 +1,2 @@\n keep\n-old\n+new\n@@ -9,1 +9,1 @@\n-x\n+y"
+    );
+    assert!(edit.get("oldString").is_none() && edit.get("newString").is_none());
+
+    let mut write = claude("Write", &json!({"file_path":"a.rs","content":"abc"}));
+    claude_patch(&mut write, &patch_result("update"));
+    assert_eq!(write["type"], "edit");
+    assert_eq!(write["filePath"], "a.rs");
+    assert!(write["unifiedDiff"].is_string());
+    assert!(write.get("content").is_none());
+}
+
+#[test]
+fn claude_patches_never_invent_a_diff() {
+    let input = json!({"file_path":"a.rs","content":"abc"});
+    for result in [
+        patch_result("create"),
+        json!({"type":"update","filePath":"a.rs"}),
+        json!({"type":"update","filePath":"a.rs","structuredPatch":[]}),
+        json!({"type":"update","filePath":"a.rs","structuredPatch":[{"oldStart":1}]}),
+        json!({"type":"update","filePath":"other.rs","structuredPatch":[
+            {"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-a","+b"]}]}),
+        json!("error text"),
+    ] {
+        let mut detail = claude("Write", &input);
+        claude_patch(&mut detail, &result);
+        assert_eq!(detail, claude("Write", &input), "{result}");
+    }
+}
+
+#[test]
+fn claude_patches_are_bounded() {
+    let line = format!("+{}", "x".repeat(1000));
+    let lines = vec![line; 200];
+    let result = json!({"type":"update","filePath":"a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":0,"newStart":1,"newLines":200,"lines":lines}]});
+    let mut detail = claude("Edit", &json!({"file_path":"a.rs"}));
+    claude_patch(&mut detail, &result);
+    let diff = detail["unifiedDiff"].as_str().unwrap();
+    assert!(diff.len() <= CLAUDE_PATCH_BYTES);
+    assert!(diff.ends_with(MARKER));
+}
+
+#[test]
+fn claude_patches_are_bounded_after_json_escaping() {
+    let lines = vec![format!("+{}", "\"\t\\\u{1}".repeat(300)); 200];
+    let result = json!({"type":"update","filePath":"a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":0,"newStart":1,"newLines":200,"lines":lines}]});
+    let mut detail = claude("Edit", &json!({"file_path":"a.rs"}));
+    claude_patch(&mut detail, &result);
+    assert!(detail["unifiedDiff"].to_string().len() <= CLAUDE_PATCH_BYTES + 2);
+}

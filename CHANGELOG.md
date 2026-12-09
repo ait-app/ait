@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Claude Code file edits now show exact line counts in the card under a reply that lists the
+  files the turn changed. Ait now reads the patch Claude Code reports for each Edit and Write, so
+  edits with unchanged lines in between, replace-all edits and edits larger than 32 KiB count the
+  lines that really changed (up to 96 KiB of diff), and a Write that overwrites an existing file
+  shows as an edit with its real additions and removals. Before, the counts were guessed from the
+  old and new text, and an overwrite showed every line as added.
+
 - Codex file changes now show the right counts in the card under a reply that lists the files
   the turn changed. A new file is marked Added and counts all its lines as added, a deleted file
   counts all its lines as removed, and a renamed file is listed under its new name. Before, new

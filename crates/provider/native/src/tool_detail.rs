@@ -1,6 +1,7 @@
 //! Native tool display projections. Execution and the complete raw output stay provider-owned.
 
 use std::borrow::Cow;
+use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 
@@ -10,6 +11,10 @@ const PREVIEW_BYTES: usize = 128 * 1024;
 const CLAUDE_FIELD_BYTES: usize = 32 * 1024;
 /// Budget for unrecognized Claude tool arguments and for their results.
 const CLAUDE_UNKNOWN_BYTES: usize = 64 * 1024;
+/// Budget for a unified diff rendered from Claude's structured patch, measured as serialized JSON
+/// because the Claude stream's 192 KiB item limit counts escaped bytes. The diff replaces the
+/// edit strings, so it is the only large field of the item.
+const CLAUDE_PATCH_BYTES: usize = 96 * 1024;
 /// Permission prompt arguments that fit this budget are shown unchanged.
 const PERMISSION_INPUT_BYTES: usize = 64 * 1024;
 /// Per-field budget once permission prompt arguments exceed their budget.
@@ -173,6 +178,75 @@ pub fn claude_result(detail: &mut Value, result: &Value) {
         _ => return,
     };
     detail[field] = json!(output_text(result));
+}
+
+/// Add the exact patch of a completed Claude `Edit` or `Write` to its typed `detail`.
+///
+/// `result` is the native tool result object (`toolUseResult` in transcripts, `tool_use_result`
+/// on the live stream). An edit gains a bounded `unifiedDiff` in place of its old and new text;
+/// an overwriting `Write` (`type: "update"`) becomes an edit carrying only that diff. Anything
+/// else, including a result that lacks `structuredPatch` or names another file, leaves `detail`
+/// unchanged.
+pub fn claude_patch(detail: &mut Value, result: &Value) {
+    let Some(diff) = unified_diff(result) else {
+        return;
+    };
+    if result["filePath"] != detail["filePath"] {
+        return;
+    }
+    let diff = bounded_diff(&diff);
+    match (detail["type"].as_str(), result["type"].as_str()) {
+        (Some("edit"), _) => {
+            // The client prefers the diff, so the previews would only add bytes.
+            if let Some(fields) = detail.as_object_mut() {
+                fields.remove("oldString");
+                fields.remove("newString");
+            }
+            detail["unifiedDiff"] = json!(diff);
+        }
+        (Some("write"), Some("update")) => {
+            *detail = json!({"type":"edit","filePath":detail["filePath"],"unifiedDiff":diff});
+        }
+        _ => {}
+    }
+}
+
+/// Truncate `diff` until its JSON-escaped form fits `CLAUDE_PATCH_BYTES`.
+fn bounded_diff(diff: &str) -> Cow<'_, str> {
+    let mut limit = CLAUDE_PATCH_BYTES;
+    loop {
+        let bounded = truncate(diff, limit, MARKER);
+        let escaped = json!(bounded).to_string().len().saturating_sub(2);
+        if escaped <= CLAUDE_PATCH_BYTES || limit <= MARKER.len() {
+            return bounded;
+        }
+        // Escapes are roughly proportional, so shrink by the overshoot and always make progress.
+        limit = (limit * CLAUDE_PATCH_BYTES / escaped).min(limit - 1);
+    }
+}
+
+/// Render `structuredPatch` hunks as a unified diff, or `None` when absent or malformed.
+fn unified_diff(result: &Value) -> Option<String> {
+    let hunks = result["structuredPatch"].as_array()?;
+    let mut diff = String::new();
+    for hunk in hunks {
+        let [old_start, old_lines, new_start, new_lines] =
+            ["oldStart", "oldLines", "newStart", "newLines"].map(|key| hunk[key].as_u64());
+        let (Some(a), Some(b), Some(c), Some(d)) = (old_start, old_lines, new_start, new_lines)
+        else {
+            return None;
+        };
+        if !diff.is_empty() {
+            diff.push('\n');
+        }
+        // Writing to a `String` cannot fail.
+        let _ = write!(diff, "@@ -{a},{b} +{c},{d} @@");
+        for line in hunk["lines"].as_array()? {
+            diff.push('\n');
+            diff.push_str(line.as_str()?);
+        }
+    }
+    (!diff.is_empty()).then_some(diff)
 }
 
 /// Project native tool arguments for a host permission prompt within a display budget.
