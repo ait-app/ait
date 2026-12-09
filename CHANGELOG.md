@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The per-provider "Suggest a follow-up prompt" switch now shows in Settings → host → Providers →
+  Claude Code / Codex. 0.3.11 added it but hid it on every Ait host, because it showed only on
+  hosts that offer the provider editor for adding models, which Ait hosts do not. It now shows
+  once the host's settings have loaded. After a host update it also shows straight away, not only
+  once the host has checked the provider again: provider details saved by the previous version
+  now carry what the new version supports.
+
 - Agents that wait on each other no longer wake each other for nothing. When two agents each
   wait for the other, or several wait in a ring, Ait now tells only the result of the agent that
   stopped last and holds the other notices until the ring is broken, for at most five minutes.

@@ -658,8 +658,10 @@ export function ProviderDiagnosticSheet({
   const hostPromptSuggestionsEnabled = config?.promptSuggestions !== false;
   const providerPromptSuggestionsEnabled =
     config?.providers?.[provider]?.promptSuggestions !== false;
+  // A daemon-config setting, shown once the loaded config carries the key. It must not use
+  // `providerConfiguration`: that flags the generic provider editor, false on every Ait host.
   const showPromptSuggestionsToggle =
-    canConfigure && providerEntry?.supportsPromptSuggestions === true && config !== undefined;
+    providerEntry?.supportsPromptSuggestions === true && config?.promptSuggestions !== undefined;
   const providerSnapshotRefreshing = providerEntry?.status === "loading";
   const providerErrorMessage =
     providerEntry?.status === "error"

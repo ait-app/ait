@@ -135,7 +135,10 @@ fn prepare(
             let entry = disk::entry(cache.saved.get(&key), provider)
                 .or_else(|| seed(&cache.snapshots, provider))
                 .or_else(|| disk::entry(cache.saved.get(&None), provider))
-                .map_or_else(|| initial(provider, client.as_ref()), borrowed);
+                .map_or_else(
+                    || initial(provider, client.as_ref()),
+                    |value| borrowed(value, client.as_ref()),
+                );
             (provider.clone(), entry)
         })
         .collect();
@@ -169,9 +172,28 @@ fn seed<'a>(
 
 /// An entry that answers with `value` but is never marked fetched: the caller always starts
 /// the scope's own discovery, and single-Provider queries wait for it.
-fn borrowed(value: &Value) -> Entry {
+///
+/// Static adapter capabilities come from the running `client`, so an entry loaded from a disk
+/// cache written by an older daemon immediately advertises the current binary's capabilities.
+fn borrowed(value: &Value, client: &dyn AgentClient) -> Entry {
+    let mut value = value.clone();
+    if let Some(object) = value.as_object_mut() {
+        object.insert(
+            "supportsSessionImport".to_owned(),
+            json!(client.supports_session_import()),
+        );
+        object.insert(
+            "supportsSessionPreview".to_owned(),
+            json!(client.supports_session_preview()),
+        );
+        object.insert(
+            "supportsPromptSuggestions".to_owned(),
+            json!(client.supports_prompt_suggestions()),
+        );
+        object.insert("botSession".to_owned(), json!(client.bot_session_support()));
+    }
     Entry {
-        value: value.clone(),
+        value,
         features: Vec::new(),
         fetched: None,
         generation: 0,

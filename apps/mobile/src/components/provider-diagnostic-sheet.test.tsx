@@ -60,7 +60,7 @@ vi.mock("@/hooks/use-daemon-config", () => ({
               codex: { additionalModels: host.additionalModels },
             },
           }
-        : undefined),
+        : null),
     patchConfig: host.patchConfig,
   }),
 }));
@@ -725,6 +725,11 @@ describe("ProviderDiagnosticSheet diagnostic", () => {
 });
 
 describe("ProviderDiagnosticSheet prompt suggestions toggle", () => {
+  beforeEach(() => {
+    // What every Ait host reports: it has no generic provider editor.
+    host.providerConfiguration = false;
+  });
+
   it("toggles prompt suggestions for a provider that natively supports them", () => {
     host.entries = [entry({ supportsPromptSuggestions: true })];
     host.daemonConfig = {
@@ -735,6 +740,7 @@ describe("ProviderDiagnosticSheet prompt suggestions toggle", () => {
 
     const toggle = main().getByTestId("provider-prompt-suggestions-switch-codex");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(main().queryByText("Add model")).toBeNull();
     fireEvent.click(toggle);
     expect(host.patchConfig).toHaveBeenCalledExactlyOnceWith({
       providers: { codex: { promptSuggestions: false } },
@@ -755,12 +761,26 @@ describe("ProviderDiagnosticSheet prompt suggestions toggle", () => {
     expect(main().getByText(/Host → Agents/i)).toBeTruthy();
   });
 
-  it("hides the toggle when the provider does not support native prompt suggestions", () => {
-    host.entries = [entry({ supportsPromptSuggestions: false })];
-    host.daemonConfig = {
-      promptSuggestions: true,
-      providers: { codex: { enabled: true } },
-    };
+  it.each([false, undefined])(
+    "hides the toggle when the provider does not support native prompt suggestions: %s",
+    (supportsPromptSuggestions) => {
+      host.entries = [entry({ supportsPromptSuggestions })];
+      host.daemonConfig = {
+        promptSuggestions: true,
+        providers: { codex: { enabled: true } },
+      };
+      renderSheet();
+
+      expect(main().queryByTestId("provider-prompt-suggestions-card-codex")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["before the host config loads", undefined],
+    ["when the host config has no promptSuggestions key", { providers: { codex: {} } }],
+  ])("hides the toggle %s", (_case, daemonConfig) => {
+    host.entries = [entry({ supportsPromptSuggestions: true })];
+    host.daemonConfig = daemonConfig;
     renderSheet();
 
     expect(main().queryByTestId("provider-prompt-suggestions-card-codex")).toBeNull();
