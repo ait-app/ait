@@ -101,3 +101,31 @@ fn file_changes_reuse_the_initial_placeholder_when_paths_arrive_on_completion() 
     assert_eq!(stored.len(), 2);
     assert!(stored.iter().all(|item| item["status"] == "completed"));
 }
+
+#[test]
+fn live_add_delete_and_rename_cards_use_write_and_removal_details() {
+    let mut stream = Stream::default();
+    let native = json!({"type":"fileChange","id":"patch","status":"inProgress","changes":[
+        {"path":"/repo/a.md","kind":{"type":"add"},"diff":"one\ntwo\n"},
+        {"path":"/repo/b.md","kind":{"type":"delete"},"diff":"gone\n"},
+        {"path":"/repo/c.md","kind":{"type":"update","move_path":"/repo/d.md"},
+            "diff":"\n\nMoved to: /repo/d.md"}
+    ]});
+    let first = stream
+        .progress("item/started", &json!({"turnId":"turn","item":native}))
+        .unwrap();
+    let details: Vec<_> = first
+        .into_iter()
+        .chain(stream.events.drain(..))
+        .map(|event| item(Some(event)).item["detail"].clone())
+        .collect();
+
+    assert_eq!(
+        details,
+        [
+            json!({"type":"write","filePath":"/repo/a.md","content":"one\ntwo\n"}),
+            json!({"type":"edit","filePath":"/repo/b.md","unifiedDiff":"@@ -1,1 +0,0 @@\n-gone\n"}),
+            json!({"type":"edit","filePath":"/repo/d.md","unifiedDiff":""}),
+        ]
+    );
+}

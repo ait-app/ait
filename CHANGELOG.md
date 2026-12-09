@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Codex file changes now show the right counts in the card under a reply that lists the files
+  the turn changed. A new file is marked Added and counts all its lines as added, a deleted file
+  counts all its lines as removed, and a renamed file is listed under its new name. Before, new
+  and deleted files showed +0 -0 or invented removed lines, a new file was marked Edited, and a
+  rename was listed under the old name.
+
 - Pi chats no longer fail with `IdempotencyConflict` when a streamed reasoning summary ends
   with a separator that Pi omits from the final message.
 
