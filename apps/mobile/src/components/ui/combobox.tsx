@@ -605,8 +605,10 @@ function useAnchorMeasure(
       return;
     }
 
+    let cancelled = false;
     const measure = () => {
       referenceEl.measureInWindow((x, y, width) => {
+        if (cancelled) return;
         setReferenceLeft((prev) => (prev === x ? prev : x));
         setReferenceAtOrigin(Math.abs(x) <= 1 && Math.abs(y) <= 1);
         setReferenceTop((prev) => (prev === y ? prev : y));
@@ -616,7 +618,10 @@ function useAnchorMeasure(
 
     measure();
     const raf = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
   }, [
     anchorRef,
     isMobile,
