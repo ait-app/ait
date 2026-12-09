@@ -7,6 +7,7 @@ mod capabilities;
 mod composition;
 pub use composition::summary_source;
 mod connection;
+mod deflate;
 mod files;
 mod guest;
 mod listener;
@@ -825,6 +826,7 @@ async fn info(State(state): State<Arc<Shared>>) -> Result<Response, ApiError> {
 async fn upgrade(
     State(state): State<Arc<Shared>>,
     headers: HeaderMap,
+    deflate::Offer(deflate): deflate::Offer,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let guest = match auth::single_header(&headers, model::share::GUEST_HEADER)? {
@@ -840,8 +842,15 @@ async fn upgrade(
         .get("sec-websocket-protocol")
         .and_then(|value| value.to_str().ok())
         .filter(|value| value.starts_with(browser_auth::TICKET_PROTOCOL));
+    let ws = ws.protocols(protocol.map(str::to_owned));
+    if let Some(deflate) = deflate {
+        let protocol = ws.selected_protocol().cloned();
+        return Ok(deflate.respond(protocol, move |socket| async move {
+            let _admitted = admitted;
+            Box::pin(connection::serve(socket, state, guest)).await;
+        }));
+    }
     Ok(ws
-        .protocols(protocol.map(str::to_owned))
         .max_message_size(model::server::MAX_MESSAGE_BYTES)
         .max_frame_size(model::server::MAX_MESSAGE_BYTES)
         .write_buffer_size(0)

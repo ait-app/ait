@@ -20,13 +20,20 @@ filesystem.workspace = true
 metadata.workspace = true
 
 axum.workspace = true
+# Raw deflate for the permessage-deflate WebSocket extension.
+flate2.workspace = true
 futures-util.workspace = true
+# The connection upgrade handle axum leaves in a request, and its Tokio I/O adapter.
+hyper.workspace = true
+hyper-util.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+# The WebSocket engine axum uses, run directly over a compressing socket.
+tokio-tungstenite.workspace = true
 tokio-util.workspace = true
 tower-http.workspace = true
 tower-http.features = ["trace", "timeout"]
@@ -51,4 +58,3 @@ tokio.features = ["test-util"]
 tempfile.workspace = true
 reqwest.workspace = true
 reqwest.features = ["json"]
-tokio-tungstenite.workspace = true

@@ -1,5 +1,13 @@
 # Ait changelog
 
+## Unreleased
+
+- Connecting straight to a host over the network (a LAN, Tailscale or another direct address) now
+  uses less bandwidth: large WebSocket frames such as file contents, diffs and timeline pages are
+  compressed when the client's platform supports it. In local measurements, file reads, directory
+  listings and diffs took 74–92% fewer bytes on the wire. Connections to a host on the same machine
+  and connections through the online service are unchanged.
+
 ## 0.3.11 - 2026-12-09
 
 - Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way
