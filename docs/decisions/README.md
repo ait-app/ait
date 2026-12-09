@@ -97,6 +97,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## 工作区、文件与 Git
 
+- [ADR-1008：通过 cnb CLI 支持 CNB Forge](workspace/adr-1008-cnb-forge.md)
 - [ADR-956：文件工具拒绝访问 daemon 数据目录](workspace/adr-956-file-access-excludes-daemon-state.md)
 - [ADR-344：Agent 进程通过 `AIT_WORKSPACE_ID` 得知自己的 Workspace](workspace/adr-344-agent-workspace-id-environment.md)
 - [ADR-342：新建 worktree 按 `.worktreeinclude` 复制被忽略的本地文件](workspace/adr-342-worktreeinclude-local-files.md)
@@ -131,7 +132,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-071：在 Rust checkout adapter 生成 Diff 语法 token](workspace/adr-071-checkout-diff-syntax-highlighting.md)
 - [ADR-069：活跃工作区的后台 Git fetch](workspace/adr-069-background-git-fetch.md)（经 [ADR-083](workspace/adr-083-reset-workspace-to-origin-default.md)、[ADR-104](workspace/adr-104-filesystem-model-collaboration.md)、[ADR-324](workspace/adr-324-checkout-status-push-from-runtime-cache.md) 修订）
 - [ADR-068：Workspace 侧边栏运行时摘要](workspace/adr-068-workspace-runtime-summaries.md)（经 [ADR-104](workspace/adr-104-filesystem-model-collaboration.md)、[ADR-113](workspace/adr-113-filesystem-capability-groups.md)、[ADR-217](workspace/adr-217-event-driven-workspace-runtime.md) 修订）
-- [ADR-066：通过 glab 支持 GitLab Forge](workspace/adr-066-gitlab-forge.md)（经 [ADR-287](bot/adr-287-ticket-pull-request-follow-and-answers.md) 修订）
+- [ADR-066：通过 glab 支持 GitLab Forge](workspace/adr-066-gitlab-forge.md)（经 [ADR-287](bot/adr-287-ticket-pull-request-follow-and-answers.md)、[ADR-1008](workspace/adr-1008-cnb-forge.md) 修订）
 - [ADR-065：Paseo 目录、时间线与会话 API 兼容行为](workspace/adr-065-paseo-directory-and-timeline-projections.md)（经 [ADR-082](workspace/adr-082-canonical-nullable-workspace-fields.md) 修订）
 - [ADR-060：统一 Workspace 创建入口支持 Worktree](workspace/adr-060-workspace-create-worktree.md)
 - [ADR-043：独立 server 的 Skills 选择与文件安装](workspace/adr-043-daemon-skills.md)（经 [ADR-056](clients/adr-056-paseo-coexistence.md)、[ADR-129](providers/adr-129-provider-owned-skills.md)、[ADR-199](providers/adr-199-bundled-skill-distribution.md) 修订）
