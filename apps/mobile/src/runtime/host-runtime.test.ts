@@ -2114,6 +2114,90 @@ describe("HostRuntimeStore", () => {
     }
   });
 
+  it("hides a host from the available list once it settles offline and shows it when online", async () => {
+    useHostRuntimeClock();
+    const connection = makeHost().connections[0]!;
+    const down = makeHost({ serverId: "down", connections: [connection] });
+    const upConnection = { ...connection, id: "direct:up:6767", endpoint: "up:6767" };
+    const up = makeHost({
+      serverId: "up",
+      connections: [upConnection],
+      preferredConnectionId: upConnection.id,
+    });
+    const latencies: Record<string, number | Error> = {
+      [connection.id]: new Error("Connection timed out"),
+      [upConnection.id]: 20,
+    };
+    const clients: FakeDaemonClient[] = [];
+    const store = new HostRuntimeStore({
+      storage: createMemoryHostRuntimeStorage({
+        "@paseo:daemon-registry": JSON.stringify([down, up]),
+        "@paseo:e2e": "1",
+      }),
+      deps: makeDeps(latencies, clients),
+    });
+    try {
+      await store.boot();
+      await store.runProbeCycleNow(down.serverId);
+      await waitForHostOnline(store, up.serverId);
+      expect(store.getSnapshot(down.serverId)?.connectionStatus).toBe("error");
+      expect(store.getAvailableHosts().map((host) => host.serverId)).toEqual(["up"]);
+      // Settings still manages the saved offline host.
+      expect(store.getRoutableHosts().map((host) => host.serverId)).toEqual(["down", "up"]);
+
+      latencies[connection.id] = 20;
+      store.retryConnection(down.serverId);
+      await store.runProbeCycleNow(down.serverId);
+      await waitForHostOnline(store, down.serverId);
+      expect(store.getAvailableHosts().map((host) => host.serverId)).toEqual(["down", "up"]);
+
+      const upClient = store.getClient(up.serverId) as unknown as FakeDaemonClient;
+      upClient.setConnectionState({ status: "disconnected", reason: "network lost" });
+      expect(store.getAvailableHosts().map((host) => host.serverId)).toEqual(["down"]);
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
+  it("removes online account relay hosts from every host list as soon as the account signs out", async () => {
+    useHostRuntimeClock();
+    const center = "https://center.test/api";
+    const relay = createAccountRelayHostConnection({
+      hostId: "11111111-1111-4111-8111-111111111111",
+      center,
+    });
+    const remote = makeHost({ serverId: "remote", connections: [relay] });
+    const direct = makeHost({ serverId: "direct", connections: [makeHost().connections[0]!] });
+    const deps = makeDeps({ [relay.id]: 1, [direct.connections[0]!.id]: 5 }, []);
+    const store = new HostRuntimeStore({
+      storage: createMemoryHostRuntimeStorage({
+        "@paseo:daemon-registry": JSON.stringify([remote, direct]),
+        "@paseo:e2e": "1",
+      }),
+      deps,
+    });
+    try {
+      await store.boot();
+      store.setAccountRelayCenter(center);
+      store.setAvailableAccountRelayHosts([remote.serverId]);
+      await waitForHostOnline(store, remote.serverId);
+      await waitForHostOnline(store, direct.serverId);
+      expect(store.getAvailableHosts().map((host) => host.serverId)).toEqual(["remote", "direct"]);
+
+      const listener = vi.fn();
+      const unsubscribe = store.subscribeHostList(listener);
+      store.setAccountRelayCenter(null);
+      expect(listener).toHaveBeenCalled();
+      expect(store.getAvailableHosts().map((host) => host.serverId)).toEqual(["direct"]);
+      expect(store.getRoutableHosts().map((host) => host.serverId)).toEqual(["direct"]);
+      // The saved record is kept for the next sign-in.
+      expect(store.getHosts()).toHaveLength(2);
+      unsubscribe();
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
   it("manual retry reconnects an existing disconnected client", async () => {
     useHostRuntimeClock();
     const connection = makeHost().connections[0]!;

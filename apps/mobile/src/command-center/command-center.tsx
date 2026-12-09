@@ -114,7 +114,8 @@ function useBuiltInRows(open: boolean): {
 } {
   const { t } = useTranslation();
   const { agents } = useAggregatedAgents({ demand: open });
-  const { projects } = useProjects({ enabled: open });
+  // Workspaces on an offline host are hidden here as in the sidebar.
+  const { projects } = useProjects({ enabled: open, availableOnly: true });
   const showHost = useHosts().length > 1;
   const iconTargets = useMemo(
     () =>

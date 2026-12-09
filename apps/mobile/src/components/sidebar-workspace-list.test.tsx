@@ -165,6 +165,15 @@ function setHostProfiles(hosts: HostProfile[]): void {
   ).setHostsAndSync(hosts);
 }
 
+/**
+ * The test hosts never reach a daemon, so they would settle offline and drop out of the
+ * available list. Tests about rendering and account availability list them regardless.
+ */
+function ignoreHostReachability(): void {
+  const runtime = getHostRuntimeStore();
+  vi.spyOn(runtime, "getAvailableHosts").mockImplementation(() => runtime.getRoutableHosts());
+}
+
 function initializeSidebarState(workspaces: WorkspaceDescriptor[]): void {
   act(() => {
     setHostProfiles([makeHost()]);
@@ -325,10 +334,12 @@ describe("sidebar workspace render isolation", () => {
   let container: HTMLElement | null = null;
 
   beforeEach(async () => {
+    ignoreHostReachability();
     initializeSidebarState(createWorkspaces());
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     if (root) {
       act(() => {
         root?.unmount();
@@ -612,13 +623,38 @@ describe("unavailable hosts in the sidebar workspace list", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     setHostProfiles([]);
     getHostRuntimeStore().setAccountRelayCenter(null);
     useSessionStore.getState().clearSession(SERVER_ID);
     useSessionStore.getState().clearSession(RELAY_SERVER_ID);
   });
 
+  it("hides cached workspaces of a host that is offline until it is online again", () => {
+    initializeSidebarState(createWorkspaces());
+    const { result } = renderHook(() => useSidebarWorkspacesList({ hostFilters: [] }));
+
+    act(() => updateControllerSnapshot({ connectionStatus: "error" }));
+    expect(result.current.workspacePlacements).toEqual([]);
+    expect(
+      getHostRuntimeStore()
+        .getRoutableHosts()
+        .map((host) => host.serverId),
+    ).toEqual([SERVER_ID]);
+
+    // A reconnect attempt keeps the host hidden; only a live connection shows it again.
+    act(() => updateControllerSnapshot({ connectionStatus: "connecting" }));
+    expect(result.current.workspacePlacements).toEqual([]);
+    act(() => updateControllerSnapshot({ connectionStatus: "online" }));
+    expect(result.current.workspacePlacements.map((entry) => entry.workspaceId).sort()).toEqual(
+      createWorkspaces()
+        .map((entry) => entry.id)
+        .sort(),
+    );
+  });
+
   it("hides cached workspaces of a saved relay host the account no longer reports", () => {
+    ignoreHostReachability();
     const runtime = getHostRuntimeStore();
     const connection = createAccountRelayHostConnection({
       hostId: "33333333-3333-4333-8333-333333333333",

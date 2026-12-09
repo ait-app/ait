@@ -1412,6 +1412,11 @@ function withoutAccountRelayConnections(
   return changed ? next : hosts;
 }
 
+/** Keep list identity stable so subscribers re-render only when membership changes. */
+function sameHostList(next: readonly HostProfile[], previous: readonly HostProfile[]): boolean {
+  return next.length === previous.length && next.every((host, index) => host === previous[index]);
+}
+
 /** The built-in desktop daemon's Host; its connection id names the local server id. */
 function hasDesktopManagedConnection(host: HostProfile): boolean {
   const id = `desktop-managed-${host.serverId}`;
@@ -1501,6 +1506,7 @@ export class HostRuntimeStore {
   private hostRegistryLoaded = false;
   private hosts: HostProfile[] = [];
   private availableHosts: HostProfile[] = [];
+  private routableHosts: HostProfile[] = [];
   private pendingDesktopConnections = new Set<string>();
   private accountRelayCenter: string | null = null;
   private availableAccountRelayServers = new Set<string>();
@@ -1513,6 +1519,12 @@ export class HostRuntimeStore {
   private hostRegistryStatus: HostRegistryStatus = "loading";
   private deps: HostRuntimeControllerDeps;
   private lastConnectionStatusByServer = new Map<string, HostRuntimeConnectionStatus>();
+  /**
+   * Hosts whose latest settled connection outcome is offline or error. A host that is still
+   * on its first attempt is not in here, so a cold start keeps cached hosts listed until they
+   * either come online or fail; a reconnecting host stays where its last outcome put it.
+   */
+  private unreachableServers = new Set<string>();
   private queuedAgentDrainInFlight = new Set<string>();
   private directorySyncByServer = new Map<string, DirectorySync>();
   private nextCancellationRequestId = 0;
@@ -1545,9 +1557,20 @@ export class HostRuntimeStore {
     return this.hosts;
   }
 
-  /** Hosts suitable for normal pickers; saved relay records remain accessible in Settings. */
+  /**
+   * Hosts suitable for normal pickers and the workspace list: routable under the current
+   * account and not settled offline. Saved records remain accessible in Settings.
+   */
   getAvailableHosts(): HostProfile[] {
     return this.availableHosts;
+  }
+
+  /**
+   * Hosts with a connection the current account can use, offline or not: Settings manages
+   * these. Account relay hosts leave this list as soon as the account signs out.
+   */
+  getRoutableHosts(): HostProfile[] {
+    return this.routableHosts;
   }
 
   getHostRegistryStatus(): HostRegistryStatus {
@@ -2413,7 +2436,7 @@ export class HostRuntimeStore {
   }
 
   private emitHostList(): void {
-    const available = this.hosts.filter((host) =>
+    const routable = this.hosts.filter((host) =>
       host.connections.some(
         (connection) =>
           connection.type !== "accountRelay" ||
@@ -2422,11 +2445,9 @@ export class HostRuntimeStore {
             this.availableAccountRelayServers.has(host.serverId)),
       ),
     );
-    if (
-      available.length !== this.availableHosts.length ||
-      available.some((host, index) => host !== this.availableHosts[index])
-    )
-      this.availableHosts = available;
+    const available = routable.filter((host) => !this.unreachableServers.has(host.serverId));
+    if (!sameHostList(routable, this.routableHosts)) this.routableHosts = routable;
+    if (!sameHostList(available, this.availableHosts)) this.availableHosts = available;
     for (const listener of this.hostListListeners) {
       listener();
     }
@@ -2450,6 +2471,7 @@ export class HostRuntimeStore {
       }
       this.controllers.delete(serverId);
       this.lastConnectionStatusByServer.delete(serverId);
+      this.unreachableServers.delete(serverId);
       this.directorySyncByServer.get(serverId)?.dispose();
       this.directorySyncByServer.delete(serverId);
       this.timelineReplicaByServer.delete(serverId);
@@ -2566,6 +2588,7 @@ export class HostRuntimeStore {
     const controller = this.controllers.get(serverId);
     if (!controller) {
       this.lastConnectionStatusByServer.delete(serverId);
+      this.unreachableServers.delete(serverId);
       return;
     }
     const snapshot = controller.getSnapshot();
@@ -2580,6 +2603,7 @@ export class HostRuntimeStore {
     });
     const previousStatus = this.lastConnectionStatusByServer.get(serverId);
     this.lastConnectionStatusByServer.set(serverId, snapshot.connectionStatus);
+    this.trackReachability(serverId, snapshot.connectionStatus);
     if (snapshot.connectionStatus === "connecting" && snapshot.activeConnection) {
       markStartupPhase("host_connecting");
     }
@@ -2596,6 +2620,18 @@ export class HostRuntimeStore {
       invalidateServerDataQueriesAfterReconnect({ queryClient, serverId });
       void queryClient.invalidateQueries({ queryKey: schedulesQueryBaseKey });
     }
+  }
+
+  /** Offline hosts leave the available list, and with it the workspace list, until online. */
+  private trackReachability(serverId: string, status: HostRuntimeConnectionStatus): void {
+    const wasUnreachable = this.unreachableServers.has(serverId);
+    // Connecting keeps the last settled outcome, so retries neither show nor hide a host.
+    const unreachable =
+      status === "offline" || status === "error" || (status !== "online" && wasUnreachable);
+    if (unreachable === wasUnreachable) return;
+    if (unreachable) this.unreachableServers.add(serverId);
+    else this.unreachableServers.delete(serverId);
+    this.emitHostList();
   }
 
   // The directory can report a finished turn after a reconnect catch-up has already completed.
@@ -3048,12 +3084,24 @@ export function useHostRuntimeAgentDirectoryStatus(
   );
 }
 
-export function useHosts(options?: { availableOnly?: boolean }): HostProfile[] {
+/**
+ * `availableOnly`: routable and not offline (pickers, workspace lists).
+ * `routableOnly`: routable under the current account, offline included (Settings).
+ */
+export function useHosts(options?: {
+  availableOnly?: boolean;
+  routableOnly?: boolean;
+}): HostProfile[] {
   const store = getHostRuntimeStore();
+  const read = () => {
+    if (options?.availableOnly) return store.getAvailableHosts();
+    if (options?.routableOnly) return store.getRoutableHosts();
+    return store.getHosts();
+  };
   return useSyncExternalStore(
     (onStoreChange) => store.subscribeHostList(onStoreChange),
-    () => (options?.availableOnly ? store.getAvailableHosts() : store.getHosts()),
-    () => (options?.availableOnly ? store.getAvailableHosts() : store.getHosts()),
+    read,
+    read,
   );
 }
 
