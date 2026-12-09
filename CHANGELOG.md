@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.12 - 2026-12-09
 
 - Opening a file outside the workspace from a reply’s changed-files card shows the edits recorded
   in that turn instead of the current file. The diff still works after a temporary file is deleted.
