@@ -68,6 +68,7 @@ import { buildDesktopFrameStyle } from "./combobox-frame-style";
 
 export type ComboboxOption = ComboboxOptionModel;
 type ComboboxDesktopPlacement = "top-start" | "bottom-start" | "bottom-end";
+const WEB_ANCHOR_GAP = 5;
 
 export interface ComboboxProps {
   options: ComboboxOption[];
@@ -388,6 +389,7 @@ interface DesktopPositionResult {
     | ReturnType<typeof useFloating>["floatingStyles"];
   hasResolvedDesktopPosition: boolean;
   useMeasuredTopStartPosition: boolean;
+  measuredAvailableHeight?: number;
 }
 
 function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionResult {
@@ -405,24 +407,26 @@ function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionRes
     referenceWidth,
   } = input;
 
+  const shouldMeasureTopStart = isWeb && !input.isMobile && input.desktopPlacement === "top-start";
   if (
-    isWeb &&
-    !input.isMobile &&
-    input.desktopPlacement === "top-start" &&
+    shouldMeasureTopStart &&
     referenceTop !== null &&
     referenceLeft !== null &&
     desktopContentWidth !== null
   ) {
+    const bottom = Math.max(windowHeight - referenceTop + WEB_ANCHOR_GAP, collisionPadding);
     return {
       desktopPositionStyle: {
         left: Math.max(
           collisionPadding,
           Math.min(windowWidth - desktopContentWidth - collisionPadding, referenceLeft),
         ),
-        bottom: Math.max(windowHeight - referenceTop + 5, collisionPadding),
+        bottom,
       },
       hasResolvedDesktopPosition: referenceWidth !== null && referenceWidth > 0,
       useMeasuredTopStartPosition: true,
+      // Position and height must use the same anchor measurement, including during reflow.
+      measuredAvailableHeight: Math.max(0, windowHeight - bottom - collisionPadding),
     };
   }
 
@@ -431,7 +435,8 @@ function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionRes
     floatingLeft !== null && floatingTop !== null && (hasNonZeroFloating || referenceAtOrigin);
   return {
     desktopPositionStyle: floatingStyles,
-    hasResolvedDesktopPosition: referenceWidth !== null && referenceWidth > 0 && floatingReady,
+    hasResolvedDesktopPosition:
+      !shouldMeasureTopStart && referenceWidth !== null && referenceWidth > 0 && floatingReady,
     useMeasuredTopStartPosition: false,
   };
 }
@@ -586,7 +591,7 @@ function useAnchorMeasure(
   isMobile: boolean,
   anchorRef: React.RefObject<View | null>,
   searchQuery: string,
-  windowHeight: number,
+  viewportRevision: string,
   setters: MeasuredAnchorSetters,
 ) {
   const { setReferenceLeft, setReferenceTop, setReferenceWidth, setReferenceAtOrigin } = setters;
@@ -627,7 +632,7 @@ function useAnchorMeasure(
     isMobile,
     isOpen,
     searchQuery,
-    windowHeight,
+    viewportRevision,
     setReferenceLeft,
     setReferenceTop,
     setReferenceWidth,
@@ -651,7 +656,7 @@ interface FloatingMiddlewareInput {
 function buildFloatingMiddleware(input: FloatingMiddlewareInput) {
   const { collisionPadding, setAvailableSize, setReferenceWidth } = input;
   return [
-    floatingOffset(isWeb ? 5 : 4),
+    floatingOffset(isWeb ? WEB_ANCHOR_GAP : 4),
     ...(isWeb ? [] : [flip({ padding: collisionPadding })]),
     shift({ padding: collisionPadding }),
     floatingSize({
@@ -1148,29 +1153,33 @@ export function Combobox({
     setReferenceWidth,
   });
 
-  useAnchorMeasure(isOpen, isMobile, anchorRef, searchQuery, windowHeight, {
+  useAnchorMeasure(isOpen, isMobile, anchorRef, searchQuery, `${windowWidth}:${windowHeight}`, {
     setReferenceLeft,
     setReferenceTop,
     setReferenceWidth,
     setReferenceAtOrigin,
   });
 
-  const { desktopPositionStyle, hasResolvedDesktopPosition, useMeasuredTopStartPosition } =
-    computeDesktopPosition({
-      isMobile,
-      desktopPlacement,
-      referenceTop,
-      referenceLeft,
-      referenceAtOrigin,
-      desktopContentWidth,
-      windowWidth,
-      windowHeight,
-      collisionPadding,
-      floatingTop: toNumericStyleValue(floatingStyles.top),
-      floatingLeft: toNumericStyleValue(floatingStyles.left),
-      floatingStyles,
-      referenceWidth,
-    });
+  const {
+    desktopPositionStyle,
+    hasResolvedDesktopPosition,
+    useMeasuredTopStartPosition,
+    measuredAvailableHeight,
+  } = computeDesktopPosition({
+    isMobile,
+    desktopPlacement,
+    referenceTop,
+    referenceLeft,
+    referenceAtOrigin,
+    desktopContentWidth,
+    windowWidth,
+    windowHeight,
+    collisionPadding,
+    floatingTop: toNumericStyleValue(floatingStyles.top),
+    floatingLeft: toNumericStyleValue(floatingStyles.left),
+    floatingStyles,
+    referenceWidth,
+  });
 
   const {
     sheetRef: bottomSheetRef,
@@ -1267,7 +1276,7 @@ export function Combobox({
         referenceWidth,
         desktopPositionStyle,
         shouldHideDesktopContent: !hasResolvedDesktopPosition,
-        availableHeight: availableSize?.height,
+        availableHeight: measuredAvailableHeight ?? availableSize?.height,
         nativePopover: !isWeb,
         availableWidth: Math.min(
           windowWidth - collisionPadding * 2,
@@ -1280,6 +1289,7 @@ export function Combobox({
       referenceWidth,
       desktopPositionStyle,
       hasResolvedDesktopPosition,
+      measuredAvailableHeight,
       availableSize?.height,
       availableSize?.width,
       windowWidth,
