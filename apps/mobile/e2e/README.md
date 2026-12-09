@@ -59,7 +59,7 @@ project. `E2E_AITD_BIN` skips the Cargo build here too.
 - `aitd login` prints the official approval URL whatever `AIT_CENTER_URL` is, so the spec opens the
   same path on the stand-in.
 - The client comes from the development Metro behind a reverse proxy, like the other specs, not
-  from `npm run build:web-console`: the export needs a cold single-worker build. The development
+  from `npm run build:web-console`: the export needs a cold build with no shared cache. The development
   server injects `EXPO_PUBLIC_*` when it serves a bundle, so a transform cached by an ordinary
   Metro cannot leak the other value.
 - `E2E_ONBOARDING_METRO_PORT` reuses a console-mode Metro you started yourself.
