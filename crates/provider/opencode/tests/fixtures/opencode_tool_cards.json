@@ -129,5 +129,57 @@
       "input": { "key": "value" },
       "output": { "output": { "result": true }, "metadata": {} }
     }
+  },
+  {
+    "name": "patch Add File with a null old text is a written file",
+    "snapshot": {
+      "kind": "edit",
+      "rawInput": { "patchText": "*** Begin Patch" },
+      "content": [{ "type": "diff", "path": "/work/new.txt", "oldText": null, "newText": "1\n2\n" }]
+    },
+    "detail": { "type": "write", "filePath": "/work/new.txt", "content": "1\n2\n" }
+  },
+  {
+    "name": "multi-file patch first file is an edit with its own text",
+    "snapshot": {
+      "kind": "edit",
+      "rawInput": { "patchText": "*** Begin Patch" },
+      "content": [
+        { "type": "diff", "path": "/work/a.txt", "oldText": "a\n", "newText": "b\n" },
+        { "type": "diff", "path": "/work/b.txt", "oldText": null, "newText": "c\n" }
+      ]
+    },
+    "detail": { "type": "edit", "filePath": "/work/a.txt", "oldString": "a\n", "newString": "b\n" }
+  },
+  {
+    "name": "native metadata patch becomes the unified diff",
+    "snapshot": {
+      "kind": "edit",
+      "rawInput": { "path": "a.txt", "oldString": "x", "newString": "z" },
+      "content": [
+        { "type": "diff", "path": "/work/a.txt", "oldText": "x\ny\nz\n", "newText": "x\nz\n" }
+      ],
+      "rawOutput": {
+        "output": "ok",
+        "metadata": {
+          "files": [
+            {
+              "file": "a.txt",
+              "patch": "@@ -1,3 +1,2 @@\n x\n-y\n z\n",
+              "additions": 0,
+              "deletions": 1,
+              "status": "modified"
+            }
+          ]
+        }
+      }
+    },
+    "detail": {
+      "type": "edit",
+      "filePath": "/work/a.txt",
+      "unifiedDiff": "@@ -1,3 +1,2 @@\n x\n-y\n z\n",
+      "oldString": "x\ny\nz\n",
+      "newString": "x\nz\n"
+    }
   }
 ]

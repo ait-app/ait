@@ -102,7 +102,7 @@ async fn load(
     timeout: std::time::Duration,
 ) -> Result<(Value, Stream), AgentSessionError> {
     let Attachment { id, cwd, servers } = *attachment;
-    let mut stream = Stream::new(images);
+    let mut stream = Stream::new(images).with_cwd(cwd);
     let mut completed = VecDeque::new();
     let mut child_bytes = 0usize;
     let ordinary_timeout = transport.control_deadline();

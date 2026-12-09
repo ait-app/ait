@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The card under a reply that lists the files the turn changed now shows every file an OpenCode
+  patch changed. A patch that touched several files used to show only the first one, a patch that
+  added a file showed +0 -0, and the line counts of an edit could be off when unchanged lines sat
+  between the changes. Ait now lists one row per file and takes the counts from OpenCode's own
+  diff of each file. A large file write or patch no longer drops out of the card, and a relative
+  path is shown under its full location.
+
 - Antigravity file edits now show their changed lines in the card under a reply that lists the
   files the turn changed, and in the edit card. Before, every file Antigravity edited was listed
   as "+0 -0" because the edit card dropped the replaced text; it now uses the old and new text

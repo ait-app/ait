@@ -399,3 +399,128 @@ fn json_escaped_text_segments_fit_the_persisted_timeline_budget() {
     }
     assert_eq!(count, 2);
 }
+
+fn tool_rows(stream: Stream) -> Vec<(String, Value)> {
+    stream
+        .events
+        .into_iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["type"] == "tool_call" => {
+                Some((entry.key, entry.item))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_patch_over_the_preview_budget_lists_every_file_with_stable_ids() {
+    let big = "line\n".repeat(20_000);
+    let mut stream = Stream::default().with_cwd("/work");
+    for update in [
+        json!({"sessionUpdate":"tool_call","toolCallId":"p","kind":"edit",
+            "title":"apply_patch","status":"in_progress","rawInput":{"patchText":"x"}}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"p","status":"completed",
+            "content":[
+                {"type":"diff","path":"/work/a","oldText":big,"newText":big.replace("line","LINE")},
+                {"type":"diff","path":"/work/b","oldText":null,"newText":"1\n"}],
+            "rawOutput":{"metadata":{"files":[
+                {"file":"a","patch":"@@ -1 +1 @@\n-line\n+LINE\n","status":"modified"},
+                {"file":"b","patch":"@@ -0,0 +1 @@\n+1\n","status":"added"}]}}}),
+    ] {
+        stream.update(&update).unwrap();
+    }
+    let observed: Vec<_> = stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Progress { entry, .. } => Some(entry.key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(observed.len(), 3);
+    let rows = tool_rows(stream);
+    let keys: Vec<_> = rows.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "native:opencode:acp-v1:tool:p",
+            "native:opencode:acp-v1:tool:p:file:1"
+        ]
+    );
+    assert_eq!(observed[0], keys[0]);
+    assert_eq!(rows[0].1["callId"], "p");
+    assert_eq!(rows[0].1["detail"]["type"], "edit");
+    assert!(rows[0].1["detail"]["unifiedDiff"].is_string());
+    assert_eq!(rows[1].1["callId"], "p:file:1");
+    assert_eq!(rows[1].1["detail"]["type"], "write");
+}
+
+#[test]
+fn a_replayed_patch_without_diff_blocks_keeps_every_file_and_id() {
+    let mut stream = Stream::default().with_cwd("/work");
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"p","kind":"edit",
+            "title":"apply_patch","status":"completed","locations":[{"path":"/work/a"}],
+            "rawInput":{"patchText":"x"},
+            "rawOutput":{"metadata":{"files":[
+                {"file":"a","patch":"@@ -1 +1 @@\n-1\n+2\n","status":"modified"},
+                {"file":"b","patch":"@@ -0,0 +1 @@\n+1\n","status":"added"}]}}}),
+        )
+        .unwrap();
+    let rows = tool_rows(stream);
+    let ids: Vec<_> = rows
+        .iter()
+        .map(|(_, item)| item["callId"].clone())
+        .collect();
+    assert_eq!(ids, ["p", "p:file:1"]);
+    assert_eq!(rows[0].1["detail"]["filePath"], "/work/a");
+    assert_eq!(rows[1].1["detail"]["filePath"], "/work/b");
+    assert_eq!(rows[1].1["detail"]["type"], "write");
+    assert_eq!(rows[1].1["detail"]["content"], "1\n");
+}
+
+#[test]
+fn escaped_control_bytes_in_file_rows_fit_the_persisted_timeline_budget() {
+    let dense = "\u{1}".repeat(200_000);
+    let mut stream = Stream::default().with_cwd("/w");
+    for update in [
+        json!({"sessionUpdate":"tool_call","toolCallId":"w","kind":"edit","title":"write",
+            "status":"completed","rawInput":{"path":"/w/f","content":dense}}),
+        json!({"sessionUpdate":"tool_call","toolCallId":"e","kind":"edit","title":"edit",
+            "status":"completed",
+            "content":[{"type":"diff","path":"/w/f",
+                "oldText":"\u{1}".repeat(20_000),"newText":"\u{2}".repeat(20_000)}],
+            "rawOutput":{"metadata":{"files":[{"file":"f","patch":dense}]}}}),
+    ] {
+        stream.update(&update).unwrap();
+    }
+    let timeline = provider::testing::memory_timeline().unwrap();
+    let mut count = 0;
+    for event in stream.events {
+        if let AgentTurnEvent::Timeline(entry) = event {
+            provider::testing::append_timeline(&timeline, "escaped-file", "opencode", &[entry])
+                .unwrap();
+            count += 1;
+        }
+    }
+    assert_eq!(count, 2);
+}
+
+#[test]
+fn a_write_over_the_preview_budget_keeps_its_path_across_running_and_completed_updates() {
+    let content = "x".repeat(100_000);
+    let mut stream = Stream::default();
+    for update in [
+        json!({"sessionUpdate":"tool_call","toolCallId":"w","kind":"edit","title":"write",
+            "status":"pending","rawInput":{"path":"/w/f","content":content}}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"w","status":"completed"}),
+    ] {
+        stream.update(&update).unwrap();
+    }
+    let rows = tool_rows(stream);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1["detail"]["type"], "write");
+    assert_eq!(rows[0].1["detail"]["filePath"], "/w/f");
+}
