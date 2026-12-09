@@ -2,12 +2,12 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
-use super::super::{SessionKind, credit, run};
+use super::super::{Delivery, SessionKind, credit, run};
 use super::*;
 use crate::test_support::{FILE_SIZE, local, local_file};
 
 struct Download {
-    inbound: mpsc::Sender<Frame>,
+    inbound: mpsc::Sender<Delivery>,
     output: mpsc::Receiver<(Uuid, Output)>,
 }
 
@@ -28,6 +28,7 @@ fn start(
         inbound: inbound_rx,
         output: output_tx,
         credit,
+        deflate: false,
     };
     tokio::spawn(run(
         session,
@@ -48,13 +49,15 @@ impl Download {
 
     /// Read the accept and the whole stream; returns the body and the payload bytes sent.
     async fn receive(&mut self, credit: Option<&watch::Sender<u64>>) -> (Vec<u8>, u64) {
-        assert_eq!(self.next().await, Output::Accept(Bytes::new()));
+        assert_eq!(self.next().await, Output::Accept(Bytes::new().into()));
         let mut body = Vec::new();
         let mut sent = 0_u64;
         loop {
             let Output::Message(kind, payload) = self.next().await else {
                 std::panic!("download messages only");
             };
+            assert!(!payload.deflated, "downloads are never compressed");
+            let payload = payload.bytes;
             sent += payload.len() as u64;
             if let Some(credit) = credit {
                 credit.send_replace(sent);
@@ -82,7 +85,7 @@ impl Download {
 
     async fn complete(&self) {
         self.inbound
-            .send(Frame::Text(r#"{"type":"download.complete"}"#.into()))
+            .send(Frame::Text(r#"{"type":"download.complete"}"#.into()).into())
             .await
             .expect("complete");
     }
@@ -123,7 +126,7 @@ async fn acknowledged_download_stays_done_when_the_peer_immediately_disconnects(
         mut output,
     } = download;
     inbound
-        .try_send(Frame::Text(r#"{"type":"download.complete"}"#.into()))
+        .try_send(Frame::Text(r#"{"type":"download.complete"}"#.into()).into())
         .unwrap();
     drop(inbound);
     let (_, closed) = timeout(Duration::from_secs(3), output.recv())
@@ -183,7 +186,7 @@ async fn a_wrong_acknowledgement_or_a_cancelled_session_ends_the_download() {
     download.receive(None).await;
     download
         .inbound
-        .send(Frame::Text(r#"{"type":"download.end"}"#.into()))
+        .send(Frame::Text(r#"{"type":"download.end"}"#.into()).into())
         .await
         .expect("wrong ack");
     assert_eq!(download.next().await, Output::Closed("invalid_message"));
@@ -196,7 +199,7 @@ async fn a_wrong_acknowledgement_or_a_cancelled_session_ends_the_download() {
         None,
         Some(credit::Outgoing::new(credit, 65_536)),
     );
-    assert_eq!(cancelled.next().await, Output::Accept(Bytes::new()));
+    assert_eq!(cancelled.next().await, Output::Accept(Bytes::new().into()));
     // The peer goes away while the stream waits for credit it never grants.
     let Download {
         inbound,

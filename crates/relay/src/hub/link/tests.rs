@@ -10,6 +10,7 @@ fn header(frame: &Bytes) -> serde_json::Value {
 
 fn msg(s: Uuid) -> impl FnOnce(u64) -> Outbound {
     move |seq| Outbound::Msg {
+        z: false,
         seq,
         s,
         pt: PayloadKind::Text,

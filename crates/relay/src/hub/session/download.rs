@@ -45,7 +45,7 @@ pub(super) async fn serve(session: &mut Session, request: &[u8]) -> Result<(), &
             .map_err(|_| "unavailable")?;
     if session
         .output
-        .send((session.id, Output::Accept(Bytes::new())))
+        .send((session.id, Output::Accept(Bytes::new().into())))
         .await
         .is_err()
     {
@@ -54,7 +54,7 @@ pub(super) async fn serve(session: &mut Session, request: &[u8]) -> Result<(), &
     let (complete_tx, complete_rx) = oneshot::channel();
     let inbound = &mut session.inbound;
     let reader = async {
-        match inbound.recv().await {
+        match inbound.recv().await.map(|delivery| delivery.frame) {
             Some(Frame::Text(text))
                 if std::str::from_utf8(&text).is_ok_and(download::completed) =>
             {
@@ -71,6 +71,8 @@ pub(super) async fn serve(session: &mut Session, request: &[u8]) -> Result<(), &
         id: session.id,
         output: &session.output,
         credit: session.credit.as_mut(),
+        // Downloads are never compressed.
+        deflate: false,
     };
     let writer = async {
         outlet.send(PayloadKind::Text, headers.into()).await?;

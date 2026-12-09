@@ -1,6 +1,7 @@
 use tokio::sync::watch;
 use tokio::time::timeout;
 
+use super::super::deflate;
 use super::*;
 use crate::test_support::{Accepted, FakeApi, local};
 
@@ -20,7 +21,7 @@ async fn next(output: &mut mpsc::Receiver<(Uuid, Output)>) -> Output {
 
 /// Channels of one session task: send peer messages on `inbound`, read its `output`.
 struct Harness {
-    inbound: mpsc::Sender<Frame>,
+    inbound: mpsc::Sender<Delivery>,
     output: mpsc::Receiver<(Uuid, Output)>,
     connections: mpsc::UnboundedReceiver<Accepted>,
 }
@@ -28,6 +29,20 @@ struct Harness {
 impl Harness {
     /// Start an RPC session served by a fake API; `credit` makes it flow-controlled.
     fn start(guest: Option<Visitor>, credit: Option<credit::Outgoing>, refuse: bool) -> Self {
+        Self::spawn(guest, credit, refuse, false)
+    }
+
+    /// Start an RPC session whose opener inflates compressed payloads.
+    fn deflating(credit: Option<credit::Outgoing>) -> Self {
+        Self::spawn(None, credit, false, true)
+    }
+
+    fn spawn(
+        guest: Option<Visitor>,
+        credit: Option<credit::Outgoing>,
+        refuse: bool,
+        deflate: bool,
+    ) -> Self {
         let (api, connections) = FakeApi::new(refuse);
         let (inbound, inbound_rx) = mpsc::channel(4);
         let (output_tx, output) = mpsc::channel(4);
@@ -40,6 +55,7 @@ impl Harness {
             inbound: inbound_rx,
             output: output_tx,
             credit,
+            deflate,
         };
         tokio::spawn(run(
             session,
@@ -66,7 +82,7 @@ impl Harness {
         accepted.reply("server info").await;
         assert_eq!(
             next(&mut self.output).await,
-            Output::Accept(Bytes::from_static(b"server info"))
+            Output::Accept(Bytes::from_static(b"server info").into())
         );
         accepted
     }
@@ -84,11 +100,11 @@ async fn bridges_hello_replies_and_inbound_messages_then_reports_close() {
         .expect("binary");
     assert_eq!(
         next(&mut harness.output).await,
-        Output::Message(PayloadKind::Binary, Bytes::from_static(&[7]))
+        Output::Message(PayloadKind::Binary, Bytes::from_static(&[7]).into())
     );
     harness
         .inbound
-        .send(Frame::Text("request".into()))
+        .send(Frame::Text("request".into()).into())
         .await
         .expect("deliver");
     assert_eq!(api.next().await, Some(Frame::Text("request".into())));
@@ -126,7 +142,11 @@ async fn realtime_voice_controls_pcm_and_playback_confirmation_traverse_hub() {
         json!({"type":"event","method":"voice.audio.played","params":{"id":"audio-1"}}),
     ] {
         let frame = Frame::Text(params.to_string().into());
-        harness.inbound.send(frame.clone()).await.expect("deliver");
+        harness
+            .inbound
+            .send(frame.clone().into())
+            .await
+            .expect("deliver");
         assert_eq!(api.next().await, Some(frame));
     }
     for params in [
@@ -150,7 +170,7 @@ async fn realtime_voice_controls_pcm_and_playback_confirmation_traverse_hub() {
             .expect("reply");
         assert_eq!(
             next(&mut harness.output).await,
-            Output::Message(PayloadKind::Text, Bytes::from(text))
+            Output::Message(PayloadKind::Text, Bytes::from(text).into())
         );
     }
     drop(harness.inbound);
@@ -167,6 +187,7 @@ fn session(local: Arc<Local>, output: mpsc::Sender<(Uuid, Output)>) -> Session {
         inbound: mpsc::channel(1).1,
         output,
         credit: None,
+        deflate: false,
     }
 }
 
@@ -307,7 +328,7 @@ async fn credit_sessions_wait_for_the_peer_window_and_grant_what_they_delivered(
     }
     assert!(matches!(
         next(&mut harness.output).await,
-        Output::Message(PayloadKind::Binary, body) if body.len() == 40 * 1024
+        Output::Message(PayloadKind::Binary, body) if body.bytes.len() == 40 * 1024
     ));
     assert!(
         timeout(Duration::from_millis(100), harness.output.recv())
@@ -325,7 +346,7 @@ async fn credit_sessions_wait_for_the_peer_window_and_grant_what_they_delivered(
     for (chunk, credit) in [(1000, 1000), (24, 1024)] {
         harness
             .inbound
-            .send(Frame::Binary(vec![0; chunk].into()))
+            .send(Frame::Binary(vec![0; chunk].into()).into())
             .await
             .expect("deliver");
         assert!(api.next().await.is_some());
@@ -380,8 +401,11 @@ async fn peer_sessions_end_on_messages_that_are_not_requests_and_need_the_api() 
         peer.inbound = inbound_rx;
         peer.peer = Some(identity.clone());
         tokio::spawn(run(peer, SessionKind::Peer, version.clone()));
-        assert_eq!(next(&mut output_rx).await, Output::Accept(version.clone()));
-        inbound.send(message).await.expect("message");
+        assert_eq!(
+            next(&mut output_rx).await,
+            Output::Accept(version.clone().into())
+        );
+        inbound.send(message.into()).await.expect("message");
         assert_eq!(
             next(&mut output_rx).await,
             Output::Closed("invalid_message")
@@ -393,4 +417,80 @@ async fn peer_sessions_end_on_messages_that_are_not_requests_and_need_the_api() 
     peer.peer = Some(identity);
     run(peer, SessionKind::Peer, version).await;
     assert_eq!(next(&mut output_rx).await, Output::Closed("unavailable"));
+}
+
+/// `length` bytes of JSON-like text that compresses well.
+fn compressible(length: usize) -> Bytes {
+    let pattern = br#"{"path":"src/lib.rs","status":"modified"},"#;
+    pattern.iter().copied().cycle().take(length).collect()
+}
+
+#[tokio::test]
+async fn deflating_sessions_compress_large_payloads_and_charge_the_window_their_compressed_length()
+{
+    let (_peer, credit) = watch::channel(0);
+    // 512 KiB of text exceeds the 64 KiB window, but not once compressed.
+    let mut harness = Harness::deflating(Some(credit::Outgoing::new(credit, 65_536)));
+    let mut api = timeout(Duration::from_secs(3), harness.connections.recv())
+        .await
+        .expect("connection in time")
+        .expect("connection");
+    api.next().await.expect("hello");
+    let info = compressible(4096);
+    api.replies
+        .send(Frame::Text(info.clone()))
+        .await
+        .expect("accept");
+    let Output::Accept(accept) = next(&mut harness.output).await else {
+        std::panic!("accept first");
+    };
+    assert!(accept.deflated);
+    assert_eq!(
+        deflate::inflate(&accept.bytes, wire::MAX_PAYLOAD),
+        Some(info)
+    );
+
+    let large = compressible(512 * 1024);
+    for reply in [large.clone(), Bytes::from_static(b"small")] {
+        api.replies.send(Frame::Text(reply)).await.expect("reply");
+    }
+    let Output::Message(PayloadKind::Text, message) = next(&mut harness.output).await else {
+        std::panic!("a text message");
+    };
+    assert!(message.deflated && message.bytes.len() < 65_536);
+    assert_eq!(
+        deflate::inflate(&message.bytes, wire::MAX_PAYLOAD),
+        Some(large)
+    );
+    assert_eq!(
+        next(&mut harness.output).await,
+        Output::Message(PayloadKind::Text, Bytes::from_static(b"small").into())
+    );
+
+    // A message the link inflated is credited by the length it arrived with.
+    harness
+        .inbound
+        .send(Delivery {
+            frame: Frame::Text(compressible(8192)),
+            length: 300,
+        })
+        .await
+        .expect("deliver");
+    assert_eq!(api.next().await, Some(Frame::Text(compressible(8192))));
+    assert_eq!(next(&mut harness.output).await, Output::Credit(300));
+}
+
+#[tokio::test]
+async fn sessions_without_deflate_never_compress() {
+    let mut harness = Harness::start(None, None, false);
+    let api = harness.accept().await;
+    let large = compressible(64 * 1024);
+    api.replies
+        .send(Frame::Text(large.clone()))
+        .await
+        .expect("reply");
+    assert_eq!(
+        next(&mut harness.output).await,
+        Output::Message(PayloadKind::Text, large.into())
+    );
 }

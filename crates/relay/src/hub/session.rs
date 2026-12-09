@@ -13,6 +13,7 @@ use tracing::Instrument;
 use uuid::Uuid;
 
 use super::bridge::{Admission, Connection, Frame, PeerRefusal};
+use super::deflate::Payload;
 use super::wire::{self, PayloadKind, SessionKind};
 use super::{MAX_PEER_CALLS, credit, peer};
 use crate::Local;
@@ -27,12 +28,30 @@ const FIRST_REPLY: Duration = Duration::from_secs(10);
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Output {
     /// The session was admitted; carries the accept payload (the API's first reply).
-    Accept(Bytes),
-    Message(PayloadKind, Bytes),
+    Accept(Payload),
+    Message(PayloadKind, Payload),
     /// Cumulative inbound payload bytes delivered locally (flow-controlled sessions).
     Credit(u64),
     /// The session ended; the code is relayed to the access endpoint.
     Closed(&'static str),
+}
+
+/// One peer message for a session.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Delivery {
+    pub(super) frame: Frame,
+    /// Payload bytes the frame carried, compressed or not: what delivering it credits.
+    pub(super) length: usize,
+}
+
+impl From<Frame> for Delivery {
+    /// A message that arrived as it is.
+    fn from(frame: Frame) -> Self {
+        Self {
+            length: frame.len(),
+            frame,
+        }
+    }
 }
 
 /// Everything one session task owns.
@@ -46,10 +65,13 @@ pub(super) struct Session {
     /// The calling Host of a peer session.
     pub(super) peer: Option<Identity>,
     /// Peer messages in link order; closed when the link drops the session.
-    pub(super) inbound: mpsc::Receiver<Frame>,
+    pub(super) inbound: mpsc::Receiver<Delivery>,
     pub(super) output: mpsc::Sender<(Uuid, Output)>,
     /// Peer window and credit for a flow-controlled session.
     pub(super) credit: Option<credit::Outgoing>,
+    /// The opener inflates compressed payloads (`open.za` on a `deflate` link):
+    /// the accept and messages to it are compressed where that pays.
+    pub(super) deflate: bool,
 }
 
 /// Serve session `kind` until either side closes, then report the closure.
@@ -76,10 +98,13 @@ struct Outlet<'a> {
     id: Uuid,
     output: &'a mpsc::Sender<(Uuid, Output)>,
     credit: Option<&'a mut credit::Outgoing>,
+    /// Compress messages the peer can inflate.
+    deflate: bool,
 }
 
 impl Outlet<'_> {
-    /// Forward one message once the peer window admits it.
+    /// Forward one message once the peer window admits it. A compressed message
+    /// takes its compressed length from the window.
     ///
     /// # Errors
     /// Returns `overflow` for a message no frame or window could carry, ending only
@@ -90,11 +115,12 @@ impl Outlet<'_> {
         if body.len() > wire::MAX_PAYLOAD {
             return Err("overflow");
         }
+        let payload = Payload::pack(body, self.deflate);
         if let Some(credit) = self.credit.as_deref_mut() {
-            credit.admit(body.len()).await?;
+            credit.admit(payload.bytes.len()).await?;
         }
         self.output
-            .send((self.id, Output::Message(kind, body)))
+            .send((self.id, Output::Message(kind, payload)))
             .await
             .map_err(|_| "closed")
     }
@@ -132,11 +158,12 @@ impl Inlet<'_> {
 impl Session {
     /// Split the session into peer messages in, messages to the peer, and the
     /// credit for messages delivered locally.
-    fn channels(&mut self) -> (&mut mpsc::Receiver<Frame>, Outlet<'_>, Inlet<'_>) {
+    fn channels(&mut self) -> (&mut mpsc::Receiver<Delivery>, Outlet<'_>, Inlet<'_>) {
         let outlet = Outlet {
             id: self.id,
             output: &self.output,
             credit: self.credit.as_mut(),
+            deflate: self.deflate,
         };
         let inlet = Inlet {
             id: self.id,
@@ -184,6 +211,7 @@ async fn bridge(session: &mut Session, hello: Bytes) -> Result<(), &'static str>
         Ok(Some(Frame::Binary(_)) | None) => return Err("unavailable"),
         Err(_) => return Err("timeout"),
     };
+    let accept = Payload::pack(accept, session.deflate);
     if session
         .output
         .send((session.id, Output::Accept(accept)))
@@ -203,8 +231,7 @@ async fn bridge(session: &mut Session, hello: Bytes) -> Result<(), &'static str>
     let to_api = async {
         // Closed when the link drops the session; returning drops `sender` and
         // with it the local connection.
-        while let Some(frame) = inbound.recv().await {
-            let length = frame.len();
+        while let Some(Delivery { frame, length }) = inbound.recv().await {
             if sender.send(frame).await.is_err() {
                 return Ok(());
             }
@@ -241,7 +268,7 @@ async fn serve_peer(session: &mut Session, hello: &[u8]) -> Result<(), &'static 
     // `Sessions::open` admits no peer session without one; checked again here.
     let from = Arc::new(session.peer.take().ok_or("unsupported")?);
     let api = session.local.api.get().ok_or("unavailable")?.clone();
-    let accept = Output::Accept(Bytes::from_static(peer::HELLO));
+    let accept = Output::Accept(Bytes::from_static(peer::HELLO).into());
     if session.output.send((session.id, accept)).await.is_err() {
         return Ok(());
     }
@@ -262,8 +289,7 @@ async fn serve_peer(session: &mut Session, hello: &[u8]) -> Result<(), &'static 
     };
     let to_api = async {
         // Closed when the link drops the session.
-        while let Some(frame) = inbound.recv().await {
-            let length = frame.len();
+        while let Some(Delivery { frame, length }) = inbound.recv().await {
             let Frame::Text(text) = frame else {
                 return Err("invalid_message");
             };

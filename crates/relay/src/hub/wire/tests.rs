@@ -28,7 +28,7 @@ fn decodes_center_frames_and_tolerates_new_header_fields() {
 
     assert!(matches!(
         header,
-        Inbound::Msg { seq: 4, s: id, pt: PayloadKind::Binary } if id == s
+        Inbound::Msg { seq: 4, s: id, pt: PayloadKind::Binary, z: false } if id == s
     ));
     assert_eq!(header.seq(), Some(4));
     assert_eq!(payload.as_ref(), &[1, 2]);
@@ -52,6 +52,7 @@ fn encodes_length_prefixed_header_and_payload() {
             seq: 9,
             s,
             pt: PayloadKind::Text,
+            z: false,
         },
         b"hi",
     )
@@ -113,25 +114,40 @@ fn decodes_guest_opens_and_share_status() {
     assert_eq!(payload.as_ref(), b"{}");
 }
 
+/// `hub_features` of a center: the six required features and `optional`.
+fn declared(optional: &[&str]) -> Vec<String> {
+    ["lease", "hosts", "state", "credit", "download", "bulk"]
+        .iter()
+        .chain(optional)
+        .map(|&feature| feature.to_owned())
+        .collect()
+}
+
 #[test]
 fn main_links_offer_every_feature_and_bulk_only_with_a_bulk_lane() {
-    assert_eq!(offer(true, false), ["lease", "credit", "download", "bulk"]);
-    // Without bulk tickets the main link never asks for a bulk link.
-    assert_eq!(offer(false, false), ["lease", "credit", "download"]);
     assert_eq!(
-        offer(true, true),
-        ["lease", "credit", "download", "bulk", "peer"]
+        offer(true, &declared(&[])),
+        ["lease", "credit", "download", "bulk"]
+    );
+    // Without bulk tickets the main link never asks for a bulk link.
+    assert_eq!(
+        offer(false, &declared(&[])),
+        ["lease", "credit", "download"]
+    );
+    assert_eq!(
+        offer(true, &declared(&["deflate", "future", "peer"])),
+        ["lease", "credit", "download", "bulk", "peer", "deflate"]
     );
 }
 
 #[test]
 fn finds_the_first_offered_feature_a_center_lacks() {
     let all = ["lease", "credit", "download", "bulk", "hosts"].map(str::to_owned);
-    assert_eq!(missing(&offer(true, false), &all), None);
+    assert_eq!(missing(&offer(true, &[]), &all), None);
     assert_eq!(missing(&BULK_FEATURES, &all), None);
     let partial = ["lease", "download", "future"].map(str::to_owned);
-    assert_eq!(missing(&offer(false, false), &partial), Some("credit"));
-    assert_eq!(missing(&offer(true, false), &[]), Some("lease"));
+    assert_eq!(missing(&offer(false, &[]), &partial), Some("credit"));
+    assert_eq!(missing(&offer(true, &[]), &[]), Some("lease"));
 }
 
 #[test]
@@ -190,7 +206,17 @@ fn decodes_feature_fields_and_frames() {
 #[test]
 fn encodes_feature_fields_only_when_present() {
     let s = Uuid::new_v4();
-    let plain = encode(&Outbound::Accept { seq: 1, s, w: None }, b"").expect("accept");
+    let plain = encode(
+        &Outbound::Accept {
+            seq: 1,
+            s,
+            w: None,
+            za: false,
+            z: false,
+        },
+        b"",
+    )
+    .expect("accept");
     assert_eq!(
         header(&plain),
         serde_json::json!({"t":"accept","seq":1,"s":s})
@@ -200,6 +226,8 @@ fn encodes_feature_fields_only_when_present() {
             seq: 1,
             s,
             w: Some(65_536),
+            za: false,
+            z: false,
         },
         b"",
     )
@@ -213,13 +241,80 @@ fn encodes_feature_fields_only_when_present() {
 }
 
 #[test]
-fn peer_is_offered_only_when_the_center_declares_it() {
-    assert!(!offer(true, false).contains(&"peer"));
-    assert!(offer(true, true).contains(&"peer"));
-    // `peer` is optional: a welcome that leaves it disabled still runs the link.
-    let without_peer = ["lease", "credit", "download"].map(str::to_owned);
-    assert_eq!(missing(&offer(false, true), &without_peer), None);
-    assert!(!FEATURES.contains(&PEER));
+fn peer_and_deflate_are_offered_only_when_the_center_declares_them() {
+    for feature in [PEER, DEFLATE] {
+        assert!(!offer(true, &declared(&[])).contains(&feature));
+        assert!(offer(true, &declared(&[feature])).contains(&feature));
+        // Optional: a welcome that leaves it disabled still runs the link.
+        let without = ["lease", "credit", "download"].map(str::to_owned);
+        assert_eq!(
+            missing(&offer(false, &declared(&[feature])), &without),
+            None
+        );
+        assert!(!FEATURES.contains(&feature));
+        assert!(!BULK_FEATURES.contains(&feature));
+    }
+}
+
+#[test]
+fn deflate_fields_are_sent_only_when_true_and_read_when_present() {
+    let s = Uuid::new_v4();
+    let accept = |za, z| {
+        let frame = encode(
+            &Outbound::Accept {
+                seq: 7,
+                s,
+                w: Some(1_048_576),
+                za,
+                z,
+            },
+            b"",
+        )
+        .expect("accept");
+        header(&frame)
+    };
+    assert_eq!(
+        accept(true, true),
+        serde_json::json!({"t":"accept","seq":7,"s":s,"w":1_048_576,"za":true,"z":true})
+    );
+    assert_eq!(
+        accept(true, false),
+        serde_json::json!({"t":"accept","seq":7,"s":s,"w":1_048_576,"za":true})
+    );
+    assert_eq!(
+        accept(false, false),
+        serde_json::json!({"t":"accept","seq":7,"s":s,"w":1_048_576})
+    );
+    let msg = encode(
+        &Outbound::Msg {
+            seq: 8,
+            s,
+            pt: PayloadKind::Text,
+            z: true,
+        },
+        b"",
+    )
+    .expect("msg");
+    assert_eq!(
+        header(&msg),
+        serde_json::json!({"t":"msg","seq":8,"s":s,"pt":"text","z":true})
+    );
+
+    let (open, _) = decode(&raw(
+        &format!(r#"{{"t":"open","seq":1,"s":"{s}","w":1048576,"za":true}}"#),
+        b"",
+    ))
+    .expect("open");
+    assert!(matches!(open, Inbound::Open { za: true, .. }));
+    let (plain, _) =
+        decode(&raw(&format!(r#"{{"t":"open","seq":1,"s":"{s}"}}"#), b"")).expect("open");
+    assert!(matches!(plain, Inbound::Open { za: false, .. }));
+    let (deflated, _) = decode(&raw(
+        &format!(r#"{{"t":"msg","seq":8,"s":"{s}","pt":"text","z":true}}"#),
+        b"",
+    ))
+    .expect("msg");
+    assert!(matches!(deflated, Inbound::Msg { z: true, .. }));
 }
 
 #[test]

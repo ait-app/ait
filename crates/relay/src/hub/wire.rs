@@ -24,26 +24,41 @@ pub(super) const BULK_FEATURES: [&str; 2] = ["credit", "download"];
 /// Optional feature for sessions between sibling Hosts of one account, and
 /// the session kind (`k`) they use. A link runs whether or not it is enabled.
 pub(super) const PEER: &str = "peer";
+/// Optional feature compressing `rpc` session payloads end to end (`za`, `z`).
+/// A link runs whether or not it is enabled.
+pub(super) const DEFLATE: &str = "deflate";
+/// Features a main link declares only when the center declared them, and runs without.
+const OPTIONAL: [&str; 2] = [PEER, DEFLATE];
 
 /// `hello.f` of a main link. `bulk` is declared only when the owner can obtain
 /// bulk tickets (`bulk_lane`), since the link must open a bulk link on request;
-/// `peer` only when the center declared it (`peer`).
-pub(super) fn offer(bulk_lane: bool, peer: bool) -> Vec<&'static str> {
+/// `peer` and `deflate` only when the center declared them (`declared`, its
+/// `hub_features`), so a center predating them gets the same hello as before.
+pub(super) fn offer(bulk_lane: bool, declared: &[String]) -> Vec<&'static str> {
     FEATURES
         .into_iter()
         .filter(|feature| bulk_lane || *feature != BULK)
-        .chain(peer.then_some(PEER))
+        .chain(
+            OPTIONAL
+                .into_iter()
+                .filter(|feature| has(declared, feature)),
+        )
         .collect()
 }
 
+/// Whether the feature list `features` names `feature`.
+pub(super) fn has(features: &[String], feature: &str) -> bool {
+    features.iter().any(|name| name == feature)
+}
+
 /// The first required feature of `offer` missing from `enabled`, if any;
-/// the optional `peer` is never missing.
+/// the optional `peer` and `deflate` are never missing.
 pub(super) fn missing(offer: &[&'static str], enabled: &[String]) -> Option<&'static str> {
     offer
         .iter()
         .copied()
-        .filter(|feature| *feature != PEER)
-        .find(|feature| !enabled.iter().any(|name| name == feature))
+        .filter(|feature| !OPTIONAL.contains(feature))
+        .find(|feature| !has(enabled, feature))
 }
 
 /// Business WebSocket message type carried in a payload.
@@ -111,16 +126,29 @@ pub(super) enum Outbound {
         #[serde(skip_serializing_if = "Option::is_none")]
         w: Option<u32>,
     },
-    /// `w` (this Host's receive window) only answers an `open` that carried one.
+    /// `w` (this Host's receive window) only answers an `open` that carried one,
+    /// and `za` (this Host inflates `z` messages) only one that carried `za`.
+    /// `z` marks a compressed payload. `za` and `z` are sent only when true.
     #[serde(rename = "accept")]
     Accept {
         seq: u64,
         s: Uuid,
         #[serde(skip_serializing_if = "Option::is_none")]
         w: Option<u32>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        za: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        z: bool,
     },
+    /// `z`, sent only when true, marks a compressed payload.
     #[serde(rename = "msg")]
-    Msg { seq: u64, s: Uuid, pt: PayloadKind },
+    Msg {
+        seq: u64,
+        s: Uuid,
+        pt: PayloadKind,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        z: bool,
+    },
     #[serde(rename = "close")]
     Close {
         seq: u64,
@@ -160,7 +188,8 @@ pub(super) enum Inbound {
     /// `visitor` marks a guest session confined to one shared resource,
     /// `service` one the center opened for itself, and `peer` the calling Host
     /// of a `k:"peer"` session; `w`, the opener's receive window, is present
-    /// only on flow-controlled sessions.
+    /// only on flow-controlled sessions, and `za` only when the opener inflates
+    /// compressed messages (feature `deflate`).
     #[serde(rename = "open")]
     Open {
         seq: u64,
@@ -175,6 +204,8 @@ pub(super) enum Inbound {
         peer: Option<Identity>,
         #[serde(default)]
         w: Option<u32>,
+        #[serde(default)]
+        za: bool,
     },
     /// The target accepted a session this Host opened; `w` is its receive
     /// window when the session is flow-controlled.
@@ -185,8 +216,15 @@ pub(super) enum Inbound {
         #[serde(default)]
         w: Option<u32>,
     },
+    /// `z` marks a payload the opener compressed (feature `deflate`).
     #[serde(rename = "msg")]
-    Msg { seq: u64, s: Uuid, pt: PayloadKind },
+    Msg {
+        seq: u64,
+        s: Uuid,
+        pt: PayloadKind,
+        #[serde(default)]
+        z: bool,
+    },
     /// `code` says why the center or the other end closed the session.
     #[serde(rename = "close")]
     Close {

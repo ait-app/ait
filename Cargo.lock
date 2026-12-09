@@ -2811,6 +2811,7 @@ name = "relay"
 version = "0.3.11"
 dependencies = [
  "async-trait",
+ "flate2",
  "futures-util",
  "model",
  "rcgen",
