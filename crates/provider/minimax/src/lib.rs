@@ -2,6 +2,7 @@
 
 mod catalog;
 mod config;
+mod file_changes;
 mod questions;
 mod session;
 mod summary;

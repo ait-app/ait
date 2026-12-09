@@ -235,3 +235,131 @@ fn malformed_tool_results_cannot_complete_an_unrelated_call() {
         );
     }
 }
+
+fn file_events(events: &[Value]) -> Vec<NativeItem> {
+    stream_events(events)
+        .into_iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) | AgentTurnEvent::Progress { entry, .. }
+                if entry.item["type"] == "tool_call" =>
+            {
+                Some(entry)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn stream_events(events: &[Value]) -> Vec<AgentTurnEvent> {
+    let mut stream = Stream::default();
+    let mut tools = BTreeMap::new();
+    for (index, event) in events.iter().enumerate() {
+        let mut event = event.clone();
+        event["seq"] = json!(index + 1);
+        event["time"] = json!(1_700_000_000_000_i64 + i64::try_from(index).unwrap());
+        apply(&mut stream, &mut tools, &event, "session").unwrap();
+    }
+    stream.events.into_iter().collect()
+}
+
+fn call(id: &str, name: &str, arguments: &Value) -> Value {
+    json!({"type":"tool/call","data":{"turn":1,"callId":id,"name":name,
+        "arguments":arguments.to_string()}})
+}
+
+fn result(id: &str, meta: &Value) -> Value {
+    json!({"type":"tool/result","data":{"turn":1,"meta":meta,"message":{
+        "toolCallId":id,"isError":false,"content":[{"type":"text","text":"done"}]}}})
+}
+
+#[test]
+fn file_tools_project_typed_details_while_running_and_when_completed() {
+    let input = json!({"file_path":"src/lib.rs","old_string":"a","new_string":"b"});
+    let meta = json!({"path":"/repo/src/lib.rs","diffs":[
+        {"path":"/repo/src/lib.rs","oldText":"a","newText":"b"}]});
+    let items = file_events(&[call("e1", "edit", &input), result("e1", &meta)]);
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].item["status"], "running");
+    assert_eq!(items[0].item["detail"]["filePath"], "src/lib.rs");
+    assert_eq!(items[0].item["detail"]["oldString"], "a");
+    assert_eq!(items[1].item["status"], "completed");
+    assert_eq!(items[1].item["detail"]["filePath"], "/repo/src/lib.rs");
+    assert_eq!(
+        items[1].item["detail"]["unifiedDiff"],
+        "@@ -1,1 +1,1 @@\n-a\n+b"
+    );
+    assert_eq!(items[1].key, items[0].key);
+}
+
+#[test]
+fn oversized_write_keeps_its_path_and_a_bounded_content_preview() {
+    let input = json!({"file_path":"/repo/big.txt","content":"x".repeat(40 * 1024)});
+    let items = file_events(&[call("w1", "write", &input)]);
+    let detail = &items[0].item["detail"];
+    assert_eq!(detail["type"], "write");
+    assert_eq!(detail["filePath"], "/repo/big.txt");
+    assert_eq!(detail["content"].as_str().unwrap().len(), 32 * 1024);
+}
+
+#[test]
+fn apply_patch_rows_use_file_suffixed_identities_and_replace_running_rows() {
+    let patch = "*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: b.txt\n@@\n-y\n+z\n\
+*** End Patch";
+    let meta = json!({"stopped":false,"diffs":[{"path":"/r/b.txt","oldText":"y","newText":"z"}]});
+    let items = file_events(&[
+        call("p1", "apply_patch", &json!({"input":patch})),
+        result("p1", &meta),
+    ]);
+    let ids: Vec<_> = items
+        .iter()
+        .map(|e| e.item["callId"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["p1", "p1:file:1", "p1", "p1:file:1"]);
+    assert_eq!(items[3].key, format!("{}:file:1", items[2].key));
+    assert_eq!(items[2].item["detail"]["filePath"], "/r/a.txt");
+    assert_eq!(items[3].item["detail"]["filePath"], "/r/b.txt");
+    assert_eq!(items[3].item["status"], "completed");
+}
+
+#[test]
+fn unrecognized_tools_stay_unknown() {
+    let items = file_events(&[call("t1", "bash", &json!({"command":"ls"}))]);
+    assert_eq!(items[0].item["detail"]["type"], "unknown");
+}
+
+#[test]
+fn running_patch_rows_have_distinct_observations() {
+    let patch = "*** Begin Patch\n*** Add File: a.txt\n+x\n*** Delete File: b.txt\n*** End Patch";
+    let observations: Vec<_> = stream_events(&[call("p1", "apply_patch", &json!({"input":patch}))])
+        .into_iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Progress { observation, .. } => Some(observation),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(observations.len(), 2);
+    assert_ne!(observations[0], observations[1]);
+}
+
+#[test]
+fn a_stopped_patch_settles_every_running_row() {
+    let patch = "*** Begin Patch\n*** Add File: a.txt\n+x\n*** Delete File: b.txt\n\
+*** Delete File: c.txt\n*** End Patch";
+    let stopped = json!({"type":"tool/result","data":{"turn":1,"meta":{"stopped":true},"message":{
+        "toolCallId":"p1","isError":false,"content":[{"type":"text","text":
+        "Patch stopped after 1 of 3 operations.\nCompleted:\nA a.txt\n\
+Not executed:\n- operation 2"}]}}});
+    let items = file_events(&[call("p1", "apply_patch", &json!({"input":patch})), stopped]);
+    let last: BTreeMap<_, _> = items
+        .iter()
+        .map(|item| {
+            (
+                item.item["callId"].as_str().unwrap(),
+                item.item["status"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(last["p1"], "completed");
+    assert_eq!(last["p1:file:1"], "failed");
+    assert_eq!(last["p1:file:2"], "failed");
+}

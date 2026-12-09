@@ -108,6 +108,48 @@ pub(super) fn apply(
         }
         _ => {}
     }
+    identify(stream, tools, event, before, session)?;
+    let result = event["type"] == "tool/result";
+    crate::file_tools::enrich(
+        &mut stream.events,
+        before,
+        |id| {
+            let call = tools.get(id)?;
+            Some((call["name"].as_str()?.to_owned(), call["input"].clone()))
+        },
+        result.then(|| &data["meta"]).filter(|meta| !meta.is_null()),
+        &if result {
+            result_text(&data["message"])
+        } else {
+            String::new()
+        },
+    );
+    Ok(())
+}
+
+/// The text blocks of a native tool result, including older Hosts' per-block wrappers.
+fn result_text(message: &Value) -> String {
+    let mut text = Vec::new();
+    for block in message["content"].as_array().into_iter().flatten() {
+        let nested = block["content"].as_array();
+        for part in nested.into_iter().flatten().chain([block]) {
+            if let Some(line) = part["text"].as_str() {
+                text.push(line);
+            }
+        }
+    }
+    text.join("\n")
+}
+
+/// Give the entries added since `before` native identities, timestamps and turn.
+fn identify(
+    stream: &mut Stream,
+    tools: &BTreeMap<String, Value>,
+    event: &Value,
+    before: usize,
+    session: &str,
+) -> Result<(), AgentSessionError> {
+    let data = &event["data"];
     // Native identities, rather than transport-local turn UUIDs, survive refresh and restart.
     let mut parts = BTreeMap::new();
     for update in stream.events.iter_mut().skip(before) {

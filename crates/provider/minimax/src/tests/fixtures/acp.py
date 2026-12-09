@@ -200,6 +200,36 @@ for line in sys.stdin:
                     "status": "completed", "rawInput": raw, "rawOutput": {
                         "details": {"waiting_for_user": True}, "terminate": True}})
             awaiting_questionnaire = True
+        elif text == "edit":
+            # ACP-standard file tool frames: real MiniMax edit frames are recorded nowhere, so
+            # these follow the ACP schema (`kind`, `locations`, `rawInput`, diff content blocks).
+            update({"sessionUpdate": "tool_call", "toolCallId": "edit-1", "title": "edit",
+                    "name": "edit", "kind": "edit", "status": "pending",
+                    "locations": [{"path": "/work/src/lib.rs"}],
+                    "rawInput": {"path": "src/lib.rs", "old_string": "a\n", "new_string": "b\n"}})
+            # Later updates carry only what changed, and rawOutput may accompany the diff.
+            update({"sessionUpdate": "tool_call_update", "toolCallId": "edit-1",
+                    "status": "completed", "rawOutput": {"message": "Edited src/lib.rs"},
+                    "content": [{"type": "diff", "path": "/work/src/lib.rs",
+                                 "oldText": "keep\nold\n", "newText": "keep\nnew1\nnew2\n"}]})
+            update({"sessionUpdate": "tool_call", "toolCallId": "write-1", "title": "write",
+                    "kind": "edit", "status": "in_progress",
+                    "rawInput": {"filePath": "/work/new.txt", "content": "x\ny\n"}})
+            update({"sessionUpdate": "tool_call_update", "toolCallId": "write-1",
+                    "status": "completed",
+                    "content": [{"type": "diff", "path": "/work/new.txt", "oldText": None,
+                                 "newText": "x\ny\n"}]})
+            update({"sessionUpdate": "tool_call", "toolCallId": "multi-1", "title": "multi_edit",
+                    "kind": "edit", "status": "completed",
+                    "content": [{"type": "diff", "path": "/work/a.rs", "oldText": "1", "newText": "2"},
+                                {"type": "diff", "path": "/work/b.rs", "newText": "new"}]})
+            update({"sessionUpdate": "tool_call", "toolCallId": "delete-1", "title": "delete",
+                    "kind": "delete", "status": "completed",
+                    "locations": [{"path": "/work/gone.txt"}]})
+            update({"sessionUpdate": "tool_call", "toolCallId": "shell-1", "title": "bash",
+                    "kind": "execute", "status": "completed",
+                    "locations": [{"path": "/work"}], "rawInput": {"command": "ls"}})
+            finish("edited")
         elif text == "remember":
             (root / "native-memory").write_text("remembered")
             finish("remembered")
