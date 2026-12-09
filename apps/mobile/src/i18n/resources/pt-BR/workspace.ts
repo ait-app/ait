@@ -201,6 +201,8 @@ export const workspace = {
       trigger: "Alternar abas ({{count}} abertas)",
       title: "Alternar aba",
       searchPlaceholder: "Buscar abas",
+      closeTab: "Fechar {{label}}",
+      closeHint: "Fechar aba",
     },
     menu: {
       openFor: "Abrir menu de {{label}}",

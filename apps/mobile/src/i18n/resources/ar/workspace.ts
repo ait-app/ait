@@ -200,6 +200,8 @@ export const workspace = {
       trigger: "تبديل علامات التبويب ({{count}} مفتوحة)",
       title: "تبديل علامة التبويب",
       searchPlaceholder: "البحث في علامات التبويب",
+      closeTab: "إغلاق {{label}}",
+      closeHint: "إغلاق علامة التبويب",
     },
     menu: {
       openFor: "فتح القائمة لـ{{label}}",

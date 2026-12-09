@@ -112,6 +112,18 @@ export interface ComboboxProps {
   footer?: ReactNode;
   /** When true, selecting an option does not close the picker (multi-select mode). */
   keepOpenOnSelect?: boolean;
+  /**
+   * Desktop: when the options or the value change while the query stays the same, keep the
+   * highlight at its position, clamped to the new last option, instead of moving it back to the
+   * selected option. For lists the user edits in place, such as one that removes rows.
+   */
+  keepActiveIndexOnOptionsChange?: boolean;
+  /**
+   * Desktop web: offered every key the list's own navigation leaves alone (anything but the
+   * arrows, Enter and Escape), with the highlighted option. Returning true consumes the key, so
+   * app-wide shortcuts do not also see it.
+   */
+  onDesktopKeyDown?: (event: KeyboardEvent, activeOption: ComboboxOption | null) => boolean;
   anchorRef: React.RefObject<View | null>;
   children?: ReactNode;
 }
@@ -454,19 +466,53 @@ interface MeasuredAnchorSetters {
   setReferenceAtOrigin: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
-function useActiveIndexSync(
-  isOpen: boolean,
-  isMobile: boolean,
-  orderedVisibleOptions: ComboboxOption[],
-  normalizedSearch: string,
-  value: string,
-  setActiveIndex: React.Dispatch<React.SetStateAction<number>>,
-) {
+interface ActiveIndexSyncInput {
+  isOpen: boolean;
+  isMobile: boolean;
+  orderedVisibleOptions: ComboboxOption[];
+  searchQuery: string;
+  normalizedSearch: string;
+  value: string;
+  keepPosition: boolean;
+  setActiveIndex: React.Dispatch<React.SetStateAction<number>>;
+}
+
+function useActiveIndexSync({
+  isOpen,
+  isMobile,
+  orderedVisibleOptions,
+  searchQuery,
+  normalizedSearch,
+  value,
+  keepPosition,
+  setActiveIndex,
+}: ActiveIndexSyncInput) {
+  // The query the highlight was last placed for; `null` while closed, so each open starts over.
+  const placedForQueryRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      placedForQueryRef.current = null;
+      return;
+    }
     if (!isWeb && isMobile) return;
+    if (keepPosition && placedForQueryRef.current === searchQuery) {
+      setActiveIndex((index) =>
+        clampActiveIndex(index, orderedVisibleOptions, normalizedSearch, value),
+      );
+      return;
+    }
+    placedForQueryRef.current = searchQuery;
     setActiveIndex(resolveInitialActiveIndex(orderedVisibleOptions, normalizedSearch, value));
-  }, [isMobile, isOpen, normalizedSearch, value, orderedVisibleOptions, setActiveIndex]);
+  }, [
+    isMobile,
+    isOpen,
+    keepPosition,
+    normalizedSearch,
+    searchQuery,
+    value,
+    orderedVisibleOptions,
+    setActiveIndex,
+  ]);
 }
 
 function useDesktopFloatingUpdate(
@@ -658,6 +704,16 @@ function resolveInitialActiveIndex(
   return selectedIndex >= 0 ? selectedIndex : 0;
 }
 
+function clampActiveIndex(
+  index: number,
+  orderedVisibleOptions: ComboboxOption[],
+  normalizedSearch: string,
+  value: string,
+): number {
+  if (index < 0) return resolveInitialActiveIndex(orderedVisibleOptions, normalizedSearch, value);
+  return Math.min(index, orderedVisibleOptions.length - 1);
+}
+
 type BottomSheetVisibility = ReturnType<typeof useIsolatedBottomSheetVisibility>;
 
 interface MobileBodyProps {
@@ -775,6 +831,7 @@ interface DesktopBodyProps {
   overlayLayer: number;
   handleClose: () => void;
   handleDesktopKey: (key: DesktopKey, event: KeyboardEvent) => boolean;
+  handleOtherDesktopKey: ((event: KeyboardEvent) => boolean) | undefined;
   refs: ReturnType<typeof useFloating>["refs"];
   desktopFrameStyle: StyleProp<ViewStyle>;
   handleDesktopContentLayout: (event: LayoutChangeEvent) => void;
@@ -866,13 +923,13 @@ function DesktopComboboxOptionsBody(props: {
 }
 
 function DesktopComboboxBody(props: DesktopBodyProps): ReactElement {
-  const handleDesktopKey = props.handleDesktopKey;
+  const { handleDesktopKey, handleOtherDesktopKey } = props;
   const handleWebOverlayKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      if (!isDesktopKey(event.key)) return false;
+      if (!isDesktopKey(event.key)) return handleOtherDesktopKey?.(event) ?? false;
       return handleDesktopKey(event.key, event);
     },
-    [handleDesktopKey],
+    [handleDesktopKey, handleOtherDesktopKey],
   );
   const setWebOverlayScope = useWebOverlayRegistration({
     active: isWeb,
@@ -975,6 +1032,8 @@ export function Combobox({
   desktopFixedHeight,
   footer,
   keepOpenOnSelect = false,
+  keepActiveIndexOnOptionsChange = false,
+  onDesktopKeyDown,
   anchorRef,
   children,
 }: ComboboxProps): ReactElement | null {
@@ -1148,14 +1207,16 @@ export function Combobox({
     update,
   );
 
-  useActiveIndexSync(
+  useActiveIndexSync({
     isOpen,
     isMobile,
     orderedVisibleOptions,
+    searchQuery,
     normalizedSearch,
     value,
+    keepPosition: keepActiveIndexOnOptionsChange,
     setActiveIndex,
-  );
+  });
 
   const handleSelect = useCallback(
     (id: string) => {
@@ -1175,6 +1236,15 @@ export function Combobox({
         event,
       ),
     [activeIndex, handleClose, handleSelect, orderedVisibleOptions],
+  );
+
+  const handleOtherDesktopKey = useMemo(
+    () =>
+      onDesktopKeyDown
+        ? (event: KeyboardEvent) =>
+            onDesktopKeyDown(event, orderedVisibleOptions[activeIndex] ?? null)
+        : undefined,
+    [activeIndex, onDesktopKeyDown, orderedVisibleOptions],
   );
 
   useDismissKeyboardOnOpen(isOpen, isMobile);
@@ -1257,6 +1327,7 @@ export function Combobox({
       overlayLayer={floatingLayer}
       handleClose={handleClose}
       handleDesktopKey={handleDesktopKey}
+      handleOtherDesktopKey={handleOtherDesktopKey}
       refs={refs}
       desktopFrameStyle={desktopFrameStyle}
       handleDesktopContentLayout={handleDesktopContentLayout}

@@ -202,6 +202,8 @@ export const workspace = {
       trigger: "タブを切り替え（{{count}}件開いています）",
       title: "タブを切り替え",
       searchPlaceholder: "タブを検索",
+      closeTab: "{{label}}を閉じる",
+      closeHint: "タブを閉じる",
     },
     menu: {
       openFor: "{{label}}のメニューを開く",
