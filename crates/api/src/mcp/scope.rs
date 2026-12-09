@@ -4,11 +4,10 @@
 //! its Bot created. Every target id is resolved through the existing capability RPCs and replaced
 //! by the canonical id, so later RPCs never re-resolve a prefix or title to another target.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use bot::mcp::{Caller, CallerKind, Grant};
 use domain::ConversationId;
-use domain::agent_runtime::labels;
 use domain::bot::permissions::BotPermissions;
 use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
 use model::ErrorCode;
@@ -19,8 +18,8 @@ use crate::connection::rpc;
 
 use super::tools::{creation, recall};
 
-/// Label namespace owned by Ait; scoped callers may write no label in it.
-const AIT_LABEL_PREFIX: &str = "ait.";
+/// Label namespaces only Ait writes: its own, and the legacy one whose keys it rewrites.
+const RESERVED_LABEL_PREFIXES: [&str; 2] = ["ait.", "paseo."];
 /// The only native feature a scoped caller may set; others can change execution permissions.
 const ALLOWED_FEATURE: &str = "fast_mode";
 /// Refusal for running or keeping a task without a stored mode, whose native default the cap
@@ -318,37 +317,23 @@ pub(super) fn filter(scope: &Scope, tool: &str, result: &mut Value) {
     }
 }
 
-/// Refuse labels starting with the reserved `prefix`: no MCP caller may write `ait.bot.`,
-/// `ait.agent.` or `ait.schedule-` labels, host callers no `ait.parent.` label either, and scoped
-/// callers (see [`scoped_labels`]) and sibling Hosts no `ait.` label at all.
+/// Refuse labels in the namespaces only Ait writes, `ait.` and its legacy spelling `paseo.`,
+/// which the runtime rewrites into `ait.`. No MCP caller may write them: host callers, scoped
+/// callers and sibling Hosts are all judged by this rule, before this Host adds its own labels.
 /// # Errors
 /// Returns `Forbidden` when `arguments.labels` names a reserved label.
-pub(super) fn reserved_labels(arguments: &Value, prefix: &str) -> Result<(), ErrorCode> {
+pub(super) fn reserved_labels(arguments: &Value) -> Result<(), ErrorCode> {
     let reserved = arguments
         .get("labels")
         .and_then(Value::as_object)
-        .is_some_and(|labels| labels.keys().any(|key| key.starts_with(prefix)));
+        .is_some_and(|labels| {
+            labels.keys().any(|key| {
+                RESERVED_LABEL_PREFIXES
+                    .iter()
+                    .any(|prefix| key.starts_with(prefix))
+            })
+        });
     if reserved {
-        Err(ErrorCode::Forbidden)
-    } else {
-        Ok(())
-    }
-}
-
-/// Refuse every label a scoped caller may not write: any in the `ait.` namespace, judged by the
-/// name the runtime stores, so legacy spellings it rewrites into that namespace are refused too.
-/// # Errors
-/// Returns `Forbidden` when `arguments.labels` names such a label.
-fn scoped_labels(arguments: &Value) -> Result<(), ErrorCode> {
-    let mut stored: BTreeMap<String, String> = arguments
-        .get("labels")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(Map::keys)
-        .map(|key| (key.clone(), String::new()))
-        .collect();
-    labels::migrate(&mut stored);
-    if stored.keys().any(|key| key.starts_with(AIT_LABEL_PREFIX)) {
         Err(ErrorCode::Forbidden)
     } else {
         Ok(())
@@ -393,7 +378,7 @@ fn rewrite_create_agent(
     arguments["workspaceId"] = json!(workspace);
     cap_mode(&scope.grant.permissions, arguments)?;
     features(arguments)?;
-    scoped_labels(arguments)?;
+    reserved_labels(arguments)?;
     let labels = object(arguments, "labels")?;
     labels.insert(BOT_SCOPE_LABEL.to_owned(), json!(root));
     if let Some(origin) = origin {
@@ -414,7 +399,7 @@ fn record_origin(origin: Option<ConversationId>, arguments: &mut Value) {
 /// # Errors
 /// Returns `Forbidden` for reserved labels, features or a mode outside the cap.
 fn cap_update_agent(scope: &Scope, agent: &Value, arguments: &Value) -> Result<(), ErrorCode> {
-    scoped_labels(arguments)?;
+    reserved_labels(arguments)?;
     features(arguments)?;
     match arguments.pointer("/settings/modeId") {
         Some(mode) => cap_target(&scope.grant.permissions, agent, mode),
@@ -555,7 +540,9 @@ fn cap_schedule_update(
 }
 
 /// Refuse every `settings.features` entry except `fast_mode`.
-fn features(arguments: &Value) -> Result<(), ErrorCode> {
+/// # Errors
+/// Returns `Forbidden` when `arguments.settings.features` names another feature.
+pub(super) fn features(arguments: &Value) -> Result<(), ErrorCode> {
     let refused = arguments
         .pointer("/settings/features")
         .and_then(Value::as_object)

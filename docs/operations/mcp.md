@@ -138,10 +138,31 @@ curl --fail-with-body --unix-socket /absolute/private-directory/mcp.sock \
 最后确认的原生状态，关闭或未知时为 null。组合配置与元数据更新在 `configuration` 中保留配置回执，
 元数据失败不会抹去已接纳的配置事实。
 
-Host 与共享 Agent 凭据保持既有完整 Ait 委托授权，`X-Ait-Agent-Id` 用于归因，不是通用的父原生模式
-上限。Bot／子树凭据继续执行显式 provider、mode grant；不能按模式名称或显示颜色推断跨 provider
-权限高低。AGY 原生 observed 子项的权限修改另受 native harness 能力限制，不能套用 Ait 受管 Agent
+Bot／子树凭据执行显式 provider、mode grant；主机凭据的调用者 Agent 受[下一节](#调用者-agent-的权限上限)的上限约束。
+AGY 原生 observed 子项的权限修改另受 native harness 能力限制，不能套用 Ait 受管 Agent
 的配置成功回执来宣称立即生效。
+
+## 调用者 Agent 的权限上限
+
+带 `X-Ait-Agent-Id` 的主机凭据调用（daemon 注入的 `ait` 配置总是带着它）不能给调用者 Agent 自己提权
+（[ADR-1001](../decisions/daemon/adr-1001-mcp-caller-escalation-guard.md)）。被拒绝的调用返回 `isError: true` 的说明文本，
+不改变任何状态；需要更高权限时由用户在客户端修改模式或答复审批。
+
+- **模式**：`agent_mode_set` 与 `agent_update.settings.modeId` 的目标是调用者自己或它的后代（它创建的 Agent 及其后代）时，
+  只接受不构成提升的模式：目标当前的模式、调用者自己的模式（同一 Provider），或按该 Provider 声明的层级不高于目标当前模式的模式；
+  同一 Provider 时也可以是不高于调用者模式的模式。例如 `auto` 的 Claude Agent 可以把子 Agent 设为 `default`、`plan`、`acceptEdits`，
+  不能设为 `bypassPermissions`；可以把已是 `full-access` 的 Codex 子 Agent 降回 `auto`，不能反过来。
+- **无人值守的调用者不设上限**：调用者当前模式是 Provider 声明的无人值守模式（Claude `bypassPermissions`、Codex 与 AGY 的
+  `full-access`、OMP `full`）时，可以任意调整自己与后代的模式。
+- **无法比较时拒绝**：跨 Provider 不比较层级；MiniMax、OpenCode、DeepSeek Harness 与 Pi 没有声明无人值守模式，
+  这些 Provider 的调用者只能把模式设为“不变”或与自己相同，也不会被当作无人值守；没有保存模式的调用者同样如此。
+  每次这样的拒绝在 daemon 日志中有一条 `warn`（`Refused an MCP permission change ...`），带双方的 Agent、Provider 与模式。
+- **feature**：上述调用者对自己和后代只能设置 `fast_mode`，其他 feature 可能携带权限（如 MiniMax 的 `permissionMode`）。
+- **审批**：`permission_respond` 不能答复调用者自己会话里的请求（`agentId` 是调用者，或 `requestingAgentId` 是调用者），
+  批准与拒绝都不行。答复其他 Agent 的请求不受影响。
+
+不在此限：不带 `X-Ait-Agent-Id` 的调用；目标不是调用者自己或后代的调用（包括它的父 Agent 与无关的 Agent）；
+`agent_create` 指定的初始模式。请求头不是权限边界，这些规则防的是模型用注入的工具给自己放行，挡不住持有主机凭据的本机进程。
 
 ## 委托前的模型额度
 
@@ -170,9 +191,10 @@ Workspace Bot 的隐藏 Agent，以及 Bot 通过 `agent_create` 启动的 Agent
 - 目标限于 Bot 的作用域（Bot 所在 Workspace 与它创建的未归档 worktree），目标 id 解析为规范 id 后再执行；`cwd` 参数被拒绝。
 - `agent_create`、`agent_mode_set`、`agent_update`、`schedule_create`、`schedule_update` 的 Provider 与模式须在 Bot 的模式上限内；
   `schedule_update` 只能编辑带 `botScope` 的定时任务。
-- 任何调用者都不能写入 `ait.bot.` 前缀的标签，作用域调用者不能写入任何 `ait.` 前缀的标签。作用域调用者不能使用 `workspace_create`。
-- `ait.agent.` 与 `ait.schedule-` 前缀对所有 MCP 调用者保留，由 daemon 写入：`agent_create`、`agent_update` 写这两个前缀时，主机凭据调用者得到 `-32602`，作用域调用者与对端得到 `Forbidden`。
-  客户端 RPC 与主机凭据调用者输入中的旧 `paseo.` 写法（如 `paseo.parent-agent-id`）仍被接受并改写为新名；作用域调用者按改写后的名字判定，同样拒绝；对端照旧不能写任何 `paseo.` 前缀。
+- 作用域调用者不能使用 `workspace_create`。
+- `ait.` 与 `paseo.` 前缀对所有 MCP 调用者保留，由 daemon 写入：`agent_create`、`agent_update` 的标签键以它们开头时，
+  主机凭据调用者得到 `-32602`（`Labels starting with ait. or paseo. are written by Ait only`），作用域调用者与对端得到 `Forbidden`。
+  父子关系只能来自调用者身份（`X-Ait-Agent-Id` 或作用域凭据），不能用标签指定。客户端 RPC 输入中的旧 `paseo.` 写法（如 `paseo.parent-agent-id`）仍被接受并改写为新名。
   发给客户端的快照同时带 `ait.agent.parent-id` 与由它派生的旧键 `paseo.parent-agent-id`（不落盘，移除不早于 2027-03-01），MCP 的视图只带新键。
 - 没有非退役 Bot 时子树凭据降为只读观察。
 - 工单（[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)）：Bot 会话的每次 `agent_create` 打开一个工单，或以可选参数 `ticketId`
@@ -306,7 +328,7 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
 | `host_rejected`      | 目标在协议层拒绝了这次调用：工具不存在或没有跨主机标记、参数不符合 Schema、参数里带了 `hostId`（`-32602`），或它此刻无法执行（`-32002`，调用未执行）；`-32603` 是目标的执行任务失败，调用可能已经开始                                                                                                                           | 否（`-32603` 除外）                  |
 
 `host_rejected` 的 `error` 是目标给出的文本，`remoteCode` 是它的错误码。目标作为普通工具结果返回的拒绝**不是** `host_rejected`：
-缺少 `workspaceId`、带了 `cwd`、`workspace_create` 没有来源、保留标签，以及工具自己的校验失败，都以目标的 `isError: true` 结果原样到达，
+缺少 `workspaceId`、带了 `cwd`、`workspace_create` 没有来源，以及工具自己的校验失败，都以目标的 `isError: true` 结果原样到达，
 只多了 `structuredContent.hostId`，没有 `code` 与 `remoteCode`。按 `structuredContent.code` 分支的调用方应把没有 `code` 的失败结果当作目标的工具错误。
 
 本机自己的 MCP 调用额度用尽时不是 `capacity`：MCP 请求本身以 JSON-RPC 错误 `-32000 "MCP request budget exhausted"` 失败，调用没有被转发。

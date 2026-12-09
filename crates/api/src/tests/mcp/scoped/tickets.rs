@@ -4,7 +4,7 @@
 use domain::bot::{BOT_LABEL_PREFIX, BOT_TICKET_LABEL};
 use domain::{ConversationId, TicketId};
 
-use super::support::{codex_modes, forbidden, rejected, structured, succeeded};
+use super::support::{codex_modes, forbidden, rejected, reserved, structured, succeeded};
 use super::*;
 
 fn create(title: &str) -> Value {
@@ -222,19 +222,14 @@ async fn subtree_children_inherit_the_ticket_and_nobody_else_chooses_one() {
     let mut host = forged.clone();
     host["workspaceId"] = json!(scoped.workspace);
     forbidden(&scoped.call(&credential, None, "agent_create", forged).await);
-    forbidden(&scoped.call(TOKEN, None, "agent_create", host).await);
-    for token in [credential.as_str(), TOKEN] {
-        forbidden(
-            &scoped
-                .call(
-                    token,
-                    None,
-                    "agent_update",
-                    json!({"agentId":child,"labels":{BOT_TICKET_LABEL:other}}),
-                )
-                .await,
-        );
-    }
+    reserved(&scoped.call(TOKEN, None, "agent_create", host).await);
+    let update = json!({"agentId":child,"labels":{BOT_TICKET_LABEL:other}});
+    forbidden(
+        &scoped
+            .call(&credential, None, "agent_update", update.clone())
+            .await,
+    );
+    reserved(&scoped.call(TOKEN, None, "agent_update", update).await);
     assert_eq!(scoped.label(&child).await, ticket);
     assert!(BOT_TICKET_LABEL.starts_with(BOT_LABEL_PREFIX));
 

@@ -47,6 +47,17 @@
   models showed about one of them. Where the window has no room for the whole menu, the menu now
   shrinks to fit instead of running past the top edge.
 
+- An agent can no longer lift its own approvals through Ait's tools. An agent that is not in an
+  unattended mode (such as Claude Code "Bypass" or Codex "Full Access") cannot switch itself, or
+  an agent it created, to a more permissive mode, and cannot answer a permission request of its
+  own; these calls now return an explanation instead. Change the mode or answer the request in
+  Ait when the task needs it. Agents in an unattended mode, and scripts that call the tools
+  without naming an agent, work as before.
+
+- Labels starting with `ait.` or `paseo.` can no longer be written through the agent tools
+  (`agent_create`, `agent_update`); Ait writes them itself. Scripts that set such labels,
+  including the old `paseo.parent-agent-id`, get an error and should use another label name.
+
 ## 0.3.11 - 2026-12-09
 
 - Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way

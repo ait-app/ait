@@ -29,8 +29,6 @@ pub(crate) const PARENT_SERVER_LABEL: &str = "ait.parent.server-id";
 pub(crate) const PARENT_AGENT_LABEL: &str = "ait.parent.agent-id";
 /// Prefix of the remote parent labels, which only this Host writes.
 pub(crate) const PARENT_LABEL_PREFIX: &str = "ait.parent.";
-/// Label namespaces a sibling Host may not write.
-const RESERVED_LABEL_PREFIXES: [&str; 2] = ["ait.", "paseo."];
 
 /// Refusal for an `agent_create` without a Workspace.
 const UNPLACED_AGENT: &str = "agent_create from another host requires workspaceId, a Workspace \
@@ -144,10 +142,7 @@ fn admit(tool: &str, arguments: &Value) -> Result<(), Failure> {
         }
         _ => {}
     }
-    for prefix in RESERVED_LABEL_PREFIXES {
-        scope::reserved_labels(arguments, prefix)?;
-    }
-    Ok(())
+    Ok(scope::reserved_labels(arguments)?)
 }
 
 /// Label the Agent an `agent_create` makes with its remote parent: Agent `caller` on Host `from`.
