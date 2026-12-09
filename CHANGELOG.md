@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Antigravity file edits now show their changed lines in the card under a reply that lists the
+  files the turn changed, and in the edit card. Before, every file Antigravity edited was listed
+  as "+0 -0" because the edit card dropped the replaced text; it now uses the old and new text
+  from the edit itself, with one block per replacement when a single call changes several places
+  in a file. Large edits and writes also stay in the card now, with long text cut and marked as
+  truncated. Before, a file edit or write with more than 32 KiB of arguments became a generic card
+  without a path and was missing from that card.
+
 - Claude Code file edits now show exact line counts in the card under a reply that lists the
   files the turn changed. Ait now reads the patch Claude Code reports for each Edit and Write, so
   edits with unchanged lines in between, replace-all edits and edits larger than 32 KiB count the

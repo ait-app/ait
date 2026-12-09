@@ -11,6 +11,7 @@ use crate::tests::logs;
 
 mod audit;
 mod compatibility;
+mod edit_detail;
 mod native;
 mod permissions;
 mod questions;

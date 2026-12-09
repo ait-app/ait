@@ -6,8 +6,19 @@ use provider_core::{
     ports::agent_session::{AgentSessionError, AgentTurnEvent},
     protocol::timeline::NativeItem,
 };
-use provider_native::{acp_streaming::Stream, images::ImageStore};
+use provider_native::{
+    acp_streaming::Stream,
+    images::ImageStore,
+    tool_detail::{MARKER, truncate},
+};
 use serde_json::{Value, json};
+
+/// Byte budget for each text field copied from a tool's full arguments into its card.
+const FIELD_BYTES: usize = 32 * 1024;
+/// Byte budget for the replacement text of all `Edits` of one call, and for the diff built from it.
+const EDITS_BYTES: usize = 64 * 1024;
+/// The header line that opens each replacement's hunk in a synthesized diff.
+const HUNK_HEADER: &str = "@@ @@\n";
 
 /// Shared streaming projection plus the still-running AGY tool cards to settle on failure.
 #[derive(Debug)]
@@ -17,6 +28,8 @@ pub(super) struct Projection {
     /// Only releases with verified native background-work completion avoid compatibility notices.
     pub(super) completion_fixes: bool,
     tools: BTreeMap<String, NativeItem>,
+    /// Bounded card arguments of still-running tools, built from the full native `rawInput`.
+    pub(super) inputs: BTreeMap<String, Value>,
     turn: String,
     warned_background: bool,
 }
@@ -35,6 +48,7 @@ impl Projection {
             stream,
             completion_fixes: true,
             tools: BTreeMap::new(),
+            inputs: BTreeMap::new(),
             turn: turn.to_owned(),
             warned_background: false,
         }
@@ -66,6 +80,11 @@ impl Projection {
             if update["status"] == "cancelled" {
                 update["status"] = json!("failed");
             }
+            // The shared stream previews rawInput within 32 KiB; keep the full arguments'
+            // card fields.
+            if let (Some(id), Some(raw)) = (update["toolCallId"].as_str(), update.get("rawInput")) {
+                self.inputs.insert(id.to_owned(), bounded_input(raw));
+            }
             self.stream.update(&update)?;
         } else {
             self.stream.update(update)?;
@@ -79,14 +98,16 @@ impl Projection {
                 }
                 _ => continue,
             };
-            enrich(entry);
             let id = entry.item["callId"]
                 .as_str()
-                .ok_or(AgentSessionError::Failed)?;
+                .ok_or(AgentSessionError::Failed)?
+                .to_owned();
+            enrich(entry, self.inputs.get(&id));
             if entry.item["status"] == "running" {
-                self.tools.insert(id.to_owned(), entry.clone());
+                self.tools.insert(id, entry.clone());
             } else {
-                self.tools.remove(id);
+                self.tools.remove(&id);
+                self.inputs.remove(&id);
             }
         }
         Ok(())
@@ -113,6 +134,7 @@ impl Projection {
     pub(super) fn finish(&mut self, cancelled: bool) {
         self.stream.flush();
         self.stream.finish_compactions();
+        self.inputs.clear();
         for (_, mut entry) in std::mem::take(&mut self.tools) {
             entry.item["status"] = json!(if cancelled { "canceled" } else { "failed" });
             entry.item["error"] = json!({"message":if cancelled {"AGY tool cancelled"} else {"AGY tool ended without a completion update"}});
@@ -123,8 +145,59 @@ impl Projection {
     }
 }
 
-fn enrich(entry: &mut NativeItem) {
-    let input = &entry.item["detail"]["input"];
+/// Copy the card fields of a native `rawInput`, each text bounded, so large arguments keep their
+/// card. Anything else is left to the stream's preview.
+fn bounded_input(raw: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    let Some(raw) = raw.as_object() else {
+        return Value::Null;
+    };
+    for key in [
+        "Path",
+        "AbsolutePath",
+        "TargetFile",
+        "Content",
+        "Target",
+        "Replacement",
+        "CommandLine",
+        "Cwd",
+        "Prompt",
+        "TypeName",
+    ] {
+        if let Some(text) = raw.get(key).and_then(Value::as_str) {
+            out.insert(key.to_owned(), json!(truncate(text, FIELD_BYTES, MARKER)));
+        }
+    }
+    if let Some(edits) = raw.get("Edits").and_then(Value::as_array) {
+        // The first edit (two fields cut to FIELD_BYTES plus its header) always fits.
+        let mut budget = EDITS_BYTES + HUNK_HEADER.len();
+        let mut kept = Vec::new();
+        for edit in edits {
+            let mut bounded = serde_json::Map::new();
+            // Charge each hunk header too, so empty edits cannot be kept without bound.
+            let mut size = HUNK_HEADER.len();
+            for key in ["Target", "Replacement"] {
+                if let Some(text) = edit.get(key).and_then(Value::as_str) {
+                    let text = truncate(text, FIELD_BYTES, MARKER);
+                    size += text.len();
+                    bounded.insert(key.to_owned(), json!(text));
+                }
+            }
+            if size > budget {
+                out.insert("EditsTruncated".to_owned(), json!(true));
+                break;
+            }
+            budget -= size;
+            kept.push(Value::Object(bounded));
+        }
+        out.insert("Edits".to_owned(), Value::Array(kept));
+    }
+    Value::Object(out)
+}
+
+fn enrich(entry: &mut NativeItem, full: Option<&Value>) {
+    let preview = &entry.item["detail"]["input"];
+    let input = full.unwrap_or(preview);
     let output = &entry.item["detail"]["output"];
     let path = input["Path"]
         .as_str()
@@ -148,7 +221,7 @@ fn enrich(entry: &mut NativeItem) {
         Some("replace_file_content" | "multi_replace_file_content" | "edit_file")
             if path.is_some() =>
         {
-            json!({"type":"edit","filePath":path})
+            edit_detail(path, input)
         }
         Some("run_command") if input["CommandLine"].is_string() => {
             let mut detail = json!({"type":"shell","command":input["CommandLine"]});
@@ -168,8 +241,75 @@ fn enrich(entry: &mut NativeItem) {
             "subAgentType":input["TypeName"].as_str().unwrap_or_default()}),
         _ => return,
     };
-    entry.item["metadata"]["nativeInput"] = input.clone();
+    let preview = preview.clone();
+    entry.item["metadata"]["nativeInput"] = preview;
     entry.item["detail"] = detail;
+}
+
+/// Build an edit card from AGY's native `Target`/`Replacement` arguments.
+///
+/// One replacement (top level or a one-element `Edits`) maps to `oldString`/`newString`; several
+/// become a `unifiedDiff`. Missing or malformed arguments yield the path-only card, never
+/// invented text.
+fn edit_detail(path: Option<&str>, input: &Value) -> Value {
+    let mut detail = json!({"type":"edit","filePath":path});
+    let replacements = match input["Edits"].as_array() {
+        Some(edits) => edits.iter().map(replacement).collect::<Option<Vec<_>>>(),
+        None => replacement(input).map(|pair| vec![pair]),
+    };
+    match replacements.as_deref() {
+        None | Some([]) => {}
+        Some([(old, new)]) if input["EditsTruncated"] != true => {
+            detail["oldString"] = json!(old);
+            detail["newString"] = json!(new);
+        }
+        Some(pairs) => {
+            let mut diff = replacements_diff(pairs);
+            if input["EditsTruncated"] == true {
+                diff.push_str(MARKER);
+            }
+            detail["unifiedDiff"] = json!(truncate(&diff, EDITS_BYTES, MARKER));
+        }
+    }
+    detail
+}
+
+/// The `(Target, Replacement)` strings of one native edit, when both are present.
+fn replacement(edit: &Value) -> Option<(&str, &str)> {
+    Some((edit["Target"].as_str()?, edit["Replacement"].as_str()?))
+}
+
+/// One `@@ @@` hunk per replacement. Lines shared at the start and end of `Target` and
+/// `Replacement` (AGY repeats its anchor lines) are context; unchanged lines between two changes
+/// in one replacement still appear as removed and added.
+fn replacements_diff(pairs: &[(&str, &str)]) -> String {
+    let mut diff = String::new();
+    for (old, new) in pairs {
+        let old: Vec<&str> = old.lines().collect();
+        let new: Vec<&str> = new.lines().collect();
+        let shorter = old.len().min(new.len());
+        let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let suffix = old
+            .iter()
+            .rev()
+            .zip(new.iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count()
+            .min(shorter - prefix);
+        diff.push_str(HUNK_HEADER);
+        let mut push = |marker: char, lines: &[&str]| {
+            for line in lines {
+                diff.push(marker);
+                diff.push_str(line);
+                diff.push('\n');
+            }
+        };
+        push(' ', &old[..prefix]);
+        push('-', &old[prefix..old.len() - suffix]);
+        push('+', &new[prefix..new.len() - suffix]);
+        push(' ', &old[old.len() - suffix..]);
+    }
+    diff
 }
 
 /// A display-only feature notice; never submitted to the native model as instructions.
