@@ -1,13 +1,18 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { GitCommitHorizontal } from "lucide-react-native";
+import { FileDiff, GitCommitHorizontal } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import invariant from "tiny-invariant";
 import { useRetainedPanelActive } from "@/hooks/use-retained-panel-active";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
 import { isWeb } from "@/constants/platform";
+import { useShallow } from "zustand/shallow";
+import type { StreamItem } from "@/types/stream";
+import { buildTurnFileDiff, selectTurnFileCalls } from "@/agent-stream/turn-changes/file-diff";
+import { useSessionStore } from "@/stores/session-store";
+import { fileNameForPath } from "@/git/file-header-presentation";
 import { DiffDocument } from "@/git/diff-document";
 import { ChangesSurface, DiffLayoutToggle, resolveDiffLayout } from "@/git/diff-pane";
 import { useCommitDiffFiles } from "@/git/use-diff-files";
@@ -26,6 +31,8 @@ import { defaultChangesState, changesStateSchema } from "@/panels/changes/state"
 import { usePanelState } from "@/panels/use-panel-state";
 import { RenderProfile } from "@/utils/render-profiler";
 
+const ThemedFileDiff = withUnistyles(FileDiff);
+const READ_ONLY_DIFF_MODE = { kind: "commit" } as const;
 const ThemedGitCommitHorizontal = withUnistyles(GitCommitHorizontal);
 
 function useDiffPanelPreferences() {
@@ -164,7 +171,6 @@ function CommitDiffPanel() {
     sha: target.sha,
     enabled: Boolean(cwd),
   });
-  const mode = useMemo(() => ({ kind: "commit" as const }), []);
 
   let body: ReactNode;
   if (!cwd) {
@@ -189,7 +195,7 @@ function CommitDiffPanel() {
       <DiffDocument
         files={files}
         displayPreferences={panelPreferences.displayPreferences}
-        mode={mode}
+        mode={READ_ONLY_DIFF_MODE}
       />
     );
   }
@@ -212,6 +218,59 @@ function CommitDiffPanel() {
     </View>
   );
 }
+
+function TurnFileDiffPanel() {
+  const { t } = useTranslation();
+  const { serverId, target } = usePaneContext();
+  invariant(target.kind === "turn_file_diff", "TurnFileDiffPanel requires turn_file_diff target");
+  const { agentId, path, anchorCallId } = target;
+  const { displayPreferences } = useDiffPanelPreferences();
+  const tail = useSessionStore((state) => state.sessions[serverId]?.agentStreamTail.get(agentId));
+  const head = useSessionStore((state) => state.sessions[serverId]?.agentStreamHead.get(agentId));
+  const cwd = useSessionStore((state) => {
+    const session = state.sessions[serverId];
+    return (session?.agents.get(agentId) ?? session?.agentDetails.get(agentId))?.cwd;
+  });
+  const items = useMemo(() => [...(tail ?? []), ...(head ?? [])], [tail, head]);
+  // Don't rebuild and highlight the patch on every unrelated streamed token.
+  const selectCalls = useShallow((stream: StreamItem[]) =>
+    selectTurnFileCalls(stream, path, anchorCallId, cwd),
+  );
+  const calls = selectCalls(items);
+  const files = useMemo(() => {
+    const file = buildTurnFileDiff(calls, cwd);
+    return file?.hunks.length ? [file] : [];
+  }, [calls, cwd]);
+
+  return (
+    <View style={styles.container} testID="turn-file-diff-panel">
+      {files.length ? (
+        <DiffDocument
+          files={files}
+          mode={READ_ONLY_DIFF_MODE}
+          displayPreferences={displayPreferences}
+        />
+      ) : (
+        <PanelState message={t("panels.diff.turnFileUnavailable")} />
+      )}
+    </View>
+  );
+}
+
+export const turnFileDiffPanelRegistration = definePanel("turn_file_diff", {
+  component: TurnFileDiffPanel,
+  useDescriptor(target) {
+    const { t } = useTranslation();
+    return {
+      label: fileNameForPath(target.path.replace(/\\/g, "/")),
+      subtitle: t("panels.diff.diffLabel"),
+      tooltip: target.path,
+      titleState: "ready",
+      icon: ThemedFileDiff,
+      statusBucket: null,
+    };
+  },
+});
 
 function useCommitDiffPanelDescriptor(
   target: Extract<WorkspaceTabTarget, { kind: "commit_diff" }>,

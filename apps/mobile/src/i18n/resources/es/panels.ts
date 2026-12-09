@@ -56,6 +56,7 @@ export const panels = {
     emptyDescription: "Crea una solicitud para este checkout y consulta aquí sus detalles.",
   },
   diff: {
+    turnFileUnavailable: "No hay diferencias disponibles para este archivo en este turno.",
     changesLabel: "Cambios",
     diffLabel: "Diferencia",
     changesSubtitle: "Diferencias del árbol de trabajo",

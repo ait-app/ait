@@ -17,6 +17,7 @@ vi.mock("@/desktop/browser/panel", () => ({ browserPanelRegistration: mocks.stub
 vi.mock("@/panels/agent-panel", () => ({ agentPanelRegistration: mocks.stub("agent") }));
 vi.mock("@/panels/diff-panel", () => ({
   changesTreePanelRegistration: mocks.stub("changes_tree"),
+  turnFileDiffPanelRegistration: mocks.stub("turn_file_diff"),
   commitDiffPanelRegistration: mocks.stub("commit_diff"),
   workingDiffPanelRegistration: mocks.stub("working_diff"),
 }));
@@ -59,6 +60,7 @@ const BUILT_IN_KINDS = [
   "workspace_manager",
   "notebook",
   "commit_diff",
+  "turn_file_diff",
   "working_diff",
   "changes_tree",
 ] as const;

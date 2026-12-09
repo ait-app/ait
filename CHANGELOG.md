@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opening a file outside the workspace from a reply’s changed-files card shows the edits recorded
+  in that turn instead of the current file. The diff still works after a temporary file is deleted.
+
 - CNB (cnb.cool and self-hosted instances) is now a supported forge next to GitHub and GitLab.
   Ait reads a repository's pull requests, issues, comments, reviews, checks and build details
   through the `cnb` CLI you are already signed in to on the host (`cnb login`, or

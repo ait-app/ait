@@ -992,8 +992,29 @@ describe("AgentStreamView turn changes", () => {
     );
   });
 
-  it("opens a file outside the agent's directory as a file", () => {
+  it.each([false, true])("opens an external file's recorded diff (compact: %s)", (compact) => {
+    h.compact = compact;
     render(createProps({ streamItems: twoTurns }));
+    pressHeader('[data-row="a1:block:0"]');
+    pressFile(1);
+
+    const target = {
+      kind: "turn_file_diff",
+      path: "/tmp/outside.txt",
+      agentId: AGENT_ID,
+      anchorCallId: "w2",
+    };
+    if (compact) {
+      expect(h.navigateToWorkspace).toHaveBeenCalledWith(expect.objectContaining({ target }));
+    } else {
+      expect(h.openWorkspaceTargetAtLocation).toHaveBeenCalledWith(
+        expect.objectContaining({ target, location: "side" }),
+      );
+    }
+  });
+
+  it("does not look up a provided subagent timeline in the parent agent", () => {
+    render(createProps({ streamItems: twoTurns, streamHead: [] }));
     pressHeader('[data-row="a1:block:0"]');
     pressFile(1);
 

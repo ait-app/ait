@@ -55,6 +55,7 @@ export const panels = {
     emptyDescription: "このチェックアウトのプルリクエストを作成すると、ここに詳細が表示されます。",
   },
   diff: {
+    turnFileUnavailable: "このターンのこのファイルの差分は表示できません。",
     changesLabel: "変更",
     diffLabel: "差分",
     changesSubtitle: "作業ツリーの差分",

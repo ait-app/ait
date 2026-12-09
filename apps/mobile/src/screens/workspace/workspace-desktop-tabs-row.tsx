@@ -637,7 +637,7 @@ function getFallbackTabLabel(
   if (tab.target.kind === "terminal") {
     return labels.terminal;
   }
-  if (tab.target.kind === "file") {
+  if (tab.target.kind === "file" || tab.target.kind === "turn_file_diff") {
     return tab.target.path.split("/").findLast(Boolean) ?? tab.target.path;
   }
   if (tab.target.kind === "working_diff" || tab.target.kind === "changes_tree") {

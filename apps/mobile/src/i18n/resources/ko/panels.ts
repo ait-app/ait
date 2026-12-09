@@ -55,6 +55,7 @@ export const panels = {
     emptyDescription: "이 체크아웃에 풀 리퀘스트를 만들면 세부 정보가 여기에 표시됩니다.",
   },
   diff: {
+    turnFileUnavailable: "이 턴에서 이 파일의 변경 내용을 표시할 수 없습니다.",
     changesLabel: "변경 사항",
     diffLabel: "Diff",
     changesSubtitle: "작업 트리 diff",

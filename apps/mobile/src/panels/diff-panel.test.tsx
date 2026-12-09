@@ -125,10 +125,15 @@ vi.mock("@/utils/render-profiler", () => ({
   RenderProfile: (props: { children: ReactNode }) => <>{props.children}</>,
 }));
 
-const { changesTreePanelRegistration, commitDiffPanelRegistration, workingDiffPanelRegistration } =
-  await import("./diff-panel");
+const {
+  changesTreePanelRegistration,
+  commitDiffPanelRegistration,
+  workingDiffPanelRegistration,
+  turnFileDiffPanelRegistration,
+} = await import("./diff-panel");
 const ChangesPanel = workingDiffPanelRegistration.component;
 const CommitDiffPanel = commitDiffPanelRegistration.component;
+const TurnFileDiffPanel = turnFileDiffPanelRegistration.component;
 
 function paneContext(target: Record<string, unknown>, overrides: Record<string, unknown> = {}) {
   return {
@@ -220,6 +225,25 @@ describe("changes panel descriptors", () => {
       titleState: "ready",
       statusBucket: null,
     });
+  });
+});
+
+describe("TurnFileDiffPanel", () => {
+  it("shows an unavailable state when the timeline for the selected call is not loaded", () => {
+    const target = {
+      kind: "turn_file_diff",
+      path: "/tmp/test.yml",
+      agentId: "missing",
+      anchorCallId: "w1",
+    };
+    h.pane = paneContext(target);
+    expect(describePanel(turnFileDiffPanelRegistration, target)).toMatchObject({
+      label: "test.yml",
+      tooltip: target.path,
+    });
+    render(<TurnFileDiffPanel />);
+    expect(screen.getByText("panels.diff.turnFileUnavailable")).toBeTruthy();
+    expect(h.document).toBeNull();
   });
 });
 

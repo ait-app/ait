@@ -56,6 +56,7 @@ export const panels = {
       "Créez une demande de fusion pour cette copie de travail afin d’afficher ses détails ici.",
   },
   diff: {
+    turnFileUnavailable: "Aucun diff disponible pour ce fichier dans cet échange.",
     changesLabel: "Modifications",
     diffLabel: "Diff",
     changesSubtitle: "Différences de l'arbre de travail",

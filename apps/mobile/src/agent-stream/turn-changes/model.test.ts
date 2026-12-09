@@ -58,8 +58,20 @@ describe("summarizeTurnChanges", () => {
     expect(changes).toEqual({
       key: "turn",
       files: [
-        { filePath: "/repo/src/a.ts", kind: "edited", additions: 3, deletions: 2 },
-        { filePath: "/repo/src/b.ts", kind: "added", additions: 3, deletions: 0 },
+        {
+          filePath: "/repo/src/a.ts",
+          anchorCallId: "e1",
+          kind: "edited",
+          additions: 3,
+          deletions: 2,
+        },
+        {
+          filePath: "/repo/src/b.ts",
+          anchorCallId: "w1",
+          kind: "added",
+          additions: 3,
+          deletions: 0,
+        },
       ],
       additions: 6,
       deletions: 2,
@@ -73,7 +85,7 @@ describe("summarizeTurnChanges", () => {
     ]);
 
     expect(changes?.files).toEqual([
-      { filePath: "notes.md", kind: "added", additions: 2, deletions: 0 },
+      { filePath: "notes.md", anchorCallId: "w1", kind: "added", additions: 2, deletions: 0 },
     ]);
     expect(changes).toMatchObject({ additions: 2, deletions: 0 });
   });
@@ -85,7 +97,7 @@ describe("summarizeTurnChanges", () => {
     ]);
 
     expect(changes?.files).toEqual([
-      { filePath: "/repo/a.ts", kind: "added", additions: 4, deletions: 0 },
+      { filePath: "/repo/a.ts", anchorCallId: "w1", kind: "added", additions: 4, deletions: 0 },
     ]);
     expect(changes).toMatchObject({ additions: 4, deletions: 0 });
   });
@@ -106,7 +118,7 @@ describe("summarizeTurnChanges", () => {
     ]);
 
     expect(changes?.files).toEqual([
-      { filePath: "/a", kind: "edited", additions: 3, deletions: 0 },
+      { filePath: "/a", anchorCallId: "e1", kind: "edited", additions: 3, deletions: 0 },
     ]);
     expect(changes).toMatchObject({ additions: 3, deletions: 0 });
   });
@@ -156,7 +168,7 @@ describe("summarizeTurnChanges", () => {
     const changes = summarizeTurnChanges("turn", [write("w1", "live.ts", "x\n", "running")]);
 
     expect(changes?.files).toEqual([
-      { filePath: "live.ts", kind: "added", additions: 1, deletions: 0 },
+      { filePath: "live.ts", anchorCallId: "w1", kind: "added", additions: 1, deletions: 0 },
     ]);
   });
 });

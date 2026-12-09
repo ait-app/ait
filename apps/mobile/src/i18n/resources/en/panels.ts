@@ -55,6 +55,7 @@ export const panels = {
     emptyDescription: "Create a pull request for this checkout to see its details here.",
   },
   diff: {
+    turnFileUnavailable: "No diff is available for this file in this turn.",
     changesLabel: "Changes",
     diffLabel: "Diff",
     changesSubtitle: "Working tree diff",

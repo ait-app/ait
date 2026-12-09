@@ -55,6 +55,7 @@ export const panels = {
     emptyDescription: "Создайте PR для этой рабочей копии, чтобы увидеть здесь сведения о нём.",
   },
   diff: {
+    turnFileUnavailable: "Для этого файла нет доступных изменений за этот ход.",
     changesLabel: "Изменения",
     diffLabel: "Дифф",
     changesSubtitle: "Изменения в worktree",
