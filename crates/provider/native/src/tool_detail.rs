@@ -23,8 +23,11 @@ const PERMISSION_FIELD_BYTES: usize = 16 * 1024;
 pub const MARKER: &str = "\n[Output truncated; full output remains in the native transcript.]";
 
 mod command_actions;
+mod file_rows;
 mod mcp;
 mod subagent;
+
+pub use file_rows::{FileRow, replace_rows};
 
 /// Project a native tool into display rows, keeping command actions and file edits in source order.
 ///

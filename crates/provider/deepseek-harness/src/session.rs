@@ -26,6 +26,8 @@ pub(super) struct Session {
     capabilities: Value,
     active: Option<(String, String)>,
     stream: Stream,
+    /// Native name and complete arguments of each unsettled file-tool call, for typed rows.
+    calls: BTreeMap<String, (String, Value)>,
     permissions: BTreeMap<String, acp_permissions::Pending>,
     closed: bool,
 }
@@ -54,6 +56,7 @@ pub(super) async fn open(
         capabilities,
         active: None,
         stream: Stream::new(client.images.clone()),
+        calls: BTreeMap::new(),
         permissions: BTreeMap::new(),
         closed: false,
     };
@@ -121,6 +124,33 @@ impl Session {
         .await
     }
 
+    /// Replace the tool rows `update` produced with typed file rows, from its unbounded input.
+    fn file_rows(&mut self, update: &Value, first: usize) {
+        if let (Some(id), Some(name)) = (update["toolCallId"].as_str(), update["title"].as_str())
+            && update["sessionUpdate"] == "tool_call"
+            && crate::file_tools::is_file_tool(name)
+            && self.calls.len() < 4096
+        {
+            self.calls
+                .insert(id.to_owned(), (name.to_owned(), update["rawInput"].clone()));
+        }
+        let settled = matches!(
+            update["status"].as_str(),
+            Some("completed" | "failed" | "cancelled")
+        );
+        let calls = &self.calls;
+        crate::file_tools::enrich(
+            &mut self.stream.events,
+            first,
+            |id| calls.get(id).cloned(),
+            None,
+            "",
+        );
+        if settled && let Some(id) = update["toolCallId"].as_str() {
+            self.calls.remove(id);
+        }
+    }
+
     fn consume(&mut self, message: &Value) -> Result<(), AgentSessionError> {
         match message["method"].as_str() {
             Some("session/update") => {
@@ -137,7 +167,9 @@ impl Session {
                             &self.options,
                         )));
                 } else if self.active.is_some() {
+                    let first = self.stream.events.len();
                     self.stream.update(update)?;
+                    self.file_rows(update, first);
                 }
             }
             Some("session/request_permission") => {
@@ -162,6 +194,7 @@ impl Session {
                         .settle(message, &mut self.permissions, &self.transport.diagnostics);
                 self.stream.events.push_back(event);
                 self.active = None;
+                self.calls.clear();
             }
             Some(_) if message.get("id").is_some() => return Err(AgentSessionError::Failed),
             Some(_) => {}

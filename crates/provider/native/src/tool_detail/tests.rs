@@ -369,3 +369,103 @@ fn claude_patches_are_bounded_after_json_escaping() {
     claude_patch(&mut detail, &result);
     assert!(detail["unifiedDiff"].to_string().len() <= CLAUDE_PATCH_BYTES + 2);
 }
+
+#[test]
+fn file_rows_replace_a_tool_row_and_suffix_extra_files() {
+    use crate::acp_streaming::Stream;
+    let mut stream = Stream::default();
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"patch",
+            "status":"in_progress"}),
+        )
+        .unwrap();
+    replace_rows(&mut stream.events, 0, |id| {
+        (id == "t").then(|| {
+            vec![
+                FileRow::new(json!({"type":"edit","filePath":"a"})),
+                FileRow::new(json!({"type":"edit","filePath":"b"})),
+            ]
+        })
+    });
+    let rows: Vec<_> = stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            provider_core::ports::agent_session::AgentTurnEvent::Timeline(entry)
+            | provider_core::ports::agent_session::AgentTurnEvent::Progress { entry, .. }
+                if entry.item["type"] == "tool_call" =>
+            {
+                Some((
+                    entry.key.clone(),
+                    entry.item["callId"].clone(),
+                    entry.item["detail"]["filePath"].clone(),
+                ))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1, "t");
+    assert_eq!(rows[1].1, "t:file:1");
+    assert_eq!(rows[1].0, format!("{}:file:1", rows[0].0));
+    assert_eq!((&rows[0].2, &rows[1].2), (&json!("a"), &json!("b")));
+}
+
+#[test]
+fn file_rows_give_each_running_row_its_own_observation() {
+    use crate::acp_streaming::Stream;
+    use provider_core::ports::agent_session::AgentTurnEvent;
+    let mut stream = Stream::default();
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"patch",
+            "status":"in_progress"}),
+        )
+        .unwrap();
+    replace_rows(&mut stream.events, 0, |_| {
+        Some(vec![
+            FileRow::new(json!({"type":"edit","filePath":"a"})),
+            FileRow::new(json!({"type":"edit","filePath":"b"})),
+        ])
+    });
+    let observations: Vec<_> = stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Progress { observation, .. } => Some(observation.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(observations.len(), 2);
+    assert_ne!(observations[0], observations[1]);
+}
+
+#[test]
+fn file_rows_mark_unapplied_settled_rows_failed_and_cap_the_count() {
+    use crate::acp_streaming::Stream;
+    use provider_core::ports::agent_session::AgentTurnEvent;
+    let mut stream = Stream::default();
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"patch",
+            "status":"completed"}),
+        )
+        .unwrap();
+    replace_rows(&mut stream.events, 0, |_| {
+        let mut rows = vec![FileRow::failed(json!({"type":"edit","filePath":"b"}))];
+        rows.extend((0..1000).map(|_| FileRow::new(json!({"type":"edit","filePath":"c"}))));
+        Some(rows)
+    });
+    let statuses: Vec<_> = stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) => Some(entry.item["status"].clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(statuses.len(), 256);
+    assert_eq!(statuses[0], "failed");
+    assert_eq!(statuses[1], "completed");
+}

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The card under a reply that lists the files the turn changed now includes the files that DeepSeek
+  harness and MiniMax Code agents write, edit, patch or delete, with their added and removed line
+  counts. DeepSeek harness `write`, `edit`, `apply_patch` and `str_replace_editor` calls, and
+  MiniMax Code edit, delete and move tools, are shown as file changes, one row per file for a
+  multi-file patch. Before, both providers' file tools were shown as generic tool calls, so a turn
+  that only edited files showed no card at all.
+
 - Oh My Pi file changes now show every file in the card under a reply that lists the files the
   turn changed. An edit of several files lists each file with its own added and removed lines, an
   edit with several changes counts all of them while it runs, and a new file that is later edited

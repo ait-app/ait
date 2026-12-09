@@ -5,6 +5,7 @@ use provider_core::protocol::prompt::AgentPrompt;
 
 mod discovery;
 mod execution;
+mod file_changes;
 mod live;
 mod mcp;
 mod questionnaire;
