@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+- Agents that wait on each other no longer wake each other for nothing. When two agents each
+  wait for the other, or several wait in a ring, Ait now tells only the result of the agent that
+  stopped last and holds the other notices until the ring is broken, for at most five minutes.
+  Before, the notices went out in no particular order, so an agent could be woken just to learn
+  that the other one had stopped to wait for it, and then missed the result it was waiting for.
+
+- An agent that prompted another one is still told the result when its message ran as a later
+  turn. If the message had to wait behind the other agent's current turn, reading that agent's
+  state in the meantime could cancel the notice. The notice now waits until the queued message
+  has run.
+
+- A queued message is no longer lost when the agent's session fails to start. If the provider is
+  briefly unavailable or the session start times out, the message stays in the queue and Ait
+  tries again up to five times over about 30 seconds before it reports the failure. A start that
+  the provider refuses outright still fails at once, and a message that may already have reached
+  the provider is never sent twice.
+
+- A Codex chat no longer lets one endless line of Codex output use up the Host's memory. Ait read
+  each line Codex printed in full, however long it was. A line longer than 256 MiB now fails that
+  chat alone, and other chats keep running. Ordinary large replies, such as a long conversation
+  with many pictures, are well under that size and load as before.
+- Connecting to a host over the network now uses less bandwidth: large messages such as file
+  contents, diffs and timeline pages are compressed. On a direct connection (a LAN, Tailscale or
+  another direct address) this happens when the client's platform supports it; in local
+  measurements, file reads, directory listings and diffs took 74–92% fewer bytes on the wire.
+  Through the online service, the desktop app and the web client receive the same data compressed
+  once the service supports it; the mobile apps do not yet. Connections to a host on the same
+  machine are unchanged.
+
+- On desktop, a group of tool calls in the "Summary" tool call display is one line again that says
+  what the calls did, such as "Edited 2 files, ran 3 commands, and read 1 file". Expanding it shows
+  each call the way the "Full detail" display does. 0.3.11 had replaced that line with a bordered
+  card headed by a step count, with one short row per call. The card under a reply that lists the
+  files the turn changed is not affected.
+
+- On desktop, the new workspace screen sits lower in a window too short to centre it with room to
+  spare, so the model menu that opens above the message box stays inside the window. 0.3.11 listed
+  recent sessions under the box, which pushed the box up and the menu past the top edge. In a tall
+  window the screen is still centred.
+
+- The desktop model menu is tall enough to show a short list of models without scrolling. Its
+  height did not count the Thinking row that 0.3.11 added at its bottom, so a provider with three
+  models showed about one of them. Where the window has no room for the whole menu, the menu now
+  shrinks to fit instead of running past the top edge.
+
 - An agent can no longer lift its own approvals through Ait's tools. An agent that is not in an
   unattended mode (such as Claude Code "Bypass" or Codex "Full Access") cannot switch itself, or
   an agent it created, to a more permissive mode, and cannot answer a permission request of its

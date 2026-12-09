@@ -53,6 +53,8 @@ struct Entry {
     first: Instant,
     /// Arrival of the latest notice for this target, for [`QUIET`].
     last: Instant,
+    /// Since when a wait cycle holds the notice back, while it does.
+    held: Option<Instant>,
 }
 
 #[derive(Debug, Default)]
@@ -104,9 +106,15 @@ impl Waiter {
             && self.known_permissions.is_empty()
     }
 
-    /// Puts handed-back notices among the pending ones with their arrival times.
+    /// Puts handed-back notices among the pending ones with their arrival times and forgets
+    /// the rest of the taken entries.
     fn restore(&mut self, notices: Vec<Notice>) {
         let mut taken = std::mem::take(&mut self.taken);
+        self.put_back(&mut taken, notices);
+    }
+
+    /// Moves the entries of `notices` from `taken` back among the pending ones.
+    fn put_back(&mut self, taken: &mut Vec<Entry>, notices: Vec<Notice>) {
         for notice in notices {
             let Some(index) = taken
                 .iter()
@@ -179,11 +187,13 @@ impl Inbox {
             let entry = &mut state.pending[index];
             entry.notice = notice;
             entry.last = now;
+            entry.held = None;
         } else {
             state.pending.push(Entry {
                 notice,
                 first: now,
                 last: now,
+                held: None,
             });
         }
         state.trim()
@@ -272,6 +282,47 @@ impl Inbox {
         }
         state.restore(notices);
         false
+    }
+
+    /// Puts back the taken notices that are held for a later attempt, because a turn of their
+    /// target is still to come or to be told first. The other taken notices stay taken, to be
+    /// reported with [`Self::delivered`], [`Self::failed`] or [`Self::deferred`].
+    pub(super) fn held(&mut self, waiter: &str, notices: Vec<Notice>) {
+        if let Some(state) = self.waiters.get_mut(waiter) {
+            let mut taken = std::mem::take(&mut state.taken);
+            state.put_back(&mut taken, notices);
+            state.taken = taken;
+        }
+    }
+
+    /// Notes that a wait cycle holds the taken notice of `waiter` about `target` back at `now`.
+    ///
+    /// Returns since when the cycle holds that notice and whether the hold starts now; `None`
+    /// when no such notice is taken. A newer notice about the target starts a new hold.
+    pub(super) fn hold(
+        &mut self,
+        waiter: &str,
+        target: &str,
+        now: Instant,
+    ) -> Option<(Instant, bool)> {
+        let entry = self.taken_entry(waiter, target)?;
+        let started = entry.held.is_none();
+        Some((*entry.held.get_or_insert(now), started))
+    }
+
+    /// Notes that no wait cycle holds the taken notice of `waiter` about `target` any more.
+    pub(super) fn release_hold(&mut self, waiter: &str, target: &str) {
+        if let Some(entry) = self.taken_entry(waiter, target) {
+            entry.held = None;
+        }
+    }
+
+    fn taken_entry(&mut self, waiter: &str, target: &str) -> Option<&mut Entry> {
+        self.waiters
+            .get_mut(waiter)?
+            .taken
+            .iter_mut()
+            .find(|entry| entry.notice.target == target)
     }
 
     /// Puts back the notices of a delivery that has to wait because the waiter is busy. Like

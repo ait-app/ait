@@ -14,11 +14,15 @@
 //! sibling Hosts (`model::peer::Peers`).
 //! Sessions still adapt to their opener: an `open` without `w` is served without
 //! flow control, one without `k` is an RPC session.
+//! `deflate` is optional like `peer`: on a main link that enabled it, an RPC
+//! session whose opener inflates (`open.za`) is answered with `za` and its large
+//! payloads are compressed end to end in both directions (see [`deflate`]).
 
 pub mod bridge;
 pub mod bulk;
 mod calls;
 mod credit;
+mod deflate;
 mod link;
 mod peer;
 mod session;
@@ -44,10 +48,9 @@ use uuid::Uuid;
 
 use crate::transport::Socket;
 use crate::{Error, Local, center_url, diagnostics, endpoint, validate_ticket};
-use bridge::Frame;
 use link::{Joined, Link};
 use peer::opener::{Caller, Opener};
-use session::{Output, Session};
+use session::{Delivery, Output, Session};
 use wire::{Inbound, Outbound, SessionKind};
 
 /// Sessions per link besides peer sessions; the center enforces the same bound.
@@ -225,11 +228,7 @@ impl Connector {
         }
         let center = center_url(&grant.center_url)?;
         validate_ticket(grant.hub_ticket.expose_secret())?;
-        let peer = grant
-            .hub_features
-            .iter()
-            .any(|feature| feature == wire::PEER);
-        let offer = wire::offer(grant.tickets.is_some(), peer);
+        let offer = wire::offer(grant.tickets.is_some(), &grant.hub_features);
         if let Some(feature) = wire::missing(&offer, &grant.hub_features) {
             tracing::error!(
                 feature,
@@ -416,6 +415,7 @@ impl Connector {
             routes: HashMap::new(),
             shares: self.shares.clone(),
             downloads_only: matches!(role, Role::Bulk),
+            deflate: false,
         };
         let lane = match role {
             Role::Main { lane, .. } => lane.as_ref(),
@@ -437,8 +437,11 @@ impl Connector {
                         sessions.routes.clear();
                         requests.calls.fresh();
                     }
-                    let peer = welcome.features.iter().any(|feature| feature == wire::PEER);
+                    let peer = wire::has(&welcome.features, wire::PEER);
                     requests.peers.joined(welcome.fresh, peer);
+                    // Sessions keep what they negotiated; this decides new ones.
+                    sessions.deflate = link.offer().contains(&wire::DEFLATE)
+                        && wire::has(&welcome.features, wire::DEFLATE);
                     grace = welcome.grace;
                     lost = None;
                     failures = 0;
@@ -628,15 +631,30 @@ struct Sessions {
     shares: watch::Sender<Option<Outcome>>,
     /// A bulk link refuses every session but downloads.
     downloads_only: bool,
+    /// The link declared `deflate` and the center enabled it.
+    deflate: bool,
 }
 
 /// The link's handle on one session task.
 struct Route {
-    inbound: mpsc::Sender<Frame>,
+    inbound: mpsc::Sender<Delivery>,
     /// Whether this is a peer session, which has its own quota.
     peer: bool,
     /// Flow control of a session opened with a window.
     credit: Option<RouteCredit>,
+    /// Compression the session negotiated.
+    deflate: RouteDeflate,
+}
+
+/// Compression of one session (feature `deflate`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RouteDeflate {
+    /// Not negotiated: payloads go as they are, and a `z` message is refused.
+    Off,
+    /// The opener inflates; the accept, not yet sent, will declare `za`.
+    Offered,
+    /// The accept declared `za`: the opener may send `z` messages.
+    Accepted,
 }
 
 struct RouteCredit {
@@ -655,6 +673,8 @@ struct Opening<'a> {
     peer: Option<&'a Identity>,
     /// The opener's receive window; present only on flow-controlled sessions.
     window: Option<u32>,
+    /// The opener inflates compressed payloads (`za`).
+    inflates: bool,
 }
 
 impl Sessions {
@@ -723,6 +743,12 @@ impl Sessions {
         } else {
             SESSION_QUEUE
         };
+        // Only RPC sessions an access endpoint opened are compressed, never the
+        // center's own sessions.
+        let deflate = self.deflate
+            && opening.inflates
+            && opening.kind == SessionKind::Rpc
+            && opening.service.is_none();
         let (inbound_tx, inbound_rx) = mpsc::channel(queue);
         self.routes.insert(
             id,
@@ -730,6 +756,11 @@ impl Sessions {
                 inbound: inbound_tx,
                 peer,
                 credit: window,
+                deflate: if deflate {
+                    RouteDeflate::Offered
+                } else {
+                    RouteDeflate::Off
+                },
             },
         );
         let span = tracing::info_span!("hub_session", session = %id);
@@ -742,6 +773,7 @@ impl Sessions {
             inbound: inbound_rx,
             output: self.output.clone(),
             credit,
+            deflate,
         };
         tokio::spawn(session::run(session, opening.kind, payload).instrument(span));
         Ok(())
@@ -750,19 +782,37 @@ impl Sessions {
     /// Hand one business message to its session without blocking the link.
     /// A flow-controlled session is bounded by its window instead of the
     /// message count, so its peer is never closed for sending within credit.
+    /// A compressed message (`deflated`) is inflated first, and credited by the
+    /// length it arrived with.
+    ///
+    /// # Errors
+    /// Returns the code closing the session: `invalid_message` for a compressed
+    /// message the session never accepted, a stream that does not inflate to at
+    /// most the payload limit, or text that is not UTF-8; `overflow` for a full
+    /// queue; `closed` for a session that already ended.
     fn deliver(
         &mut self,
         id: Uuid,
         kind: wire::PayloadKind,
         payload: Bytes,
+        deflated: bool,
     ) -> Result<(), &'static str> {
         let Some(route) = self.routes.get(&id) else {
             return Ok(());
         };
-        let delivered = session::message(kind, payload).and_then(|message| {
+        let length = payload.len();
+        let delivered = match (deflated, route.deflate) {
+            (false, _) => Ok(payload),
+            (true, RouteDeflate::Accepted) => {
+                deflate::inflate(&payload, wire::MAX_PAYLOAD).ok_or("invalid_message")
+            }
+            (true, RouteDeflate::Off | RouteDeflate::Offered) => Err("invalid_message"),
+        }
+        .and_then(|payload| session::message(kind, payload))
+        .and_then(|frame| {
             route
                 .inbound
-                .try_send(message)
+                .try_send(Delivery { frame, length })
                 .map_err(|error| match error {
                     mpsc::error::TrySendError::Full(_) => "overflow",
                     mpsc::error::TrySendError::Closed(_) => "closed",
@@ -913,6 +963,7 @@ impl Pump<'_> {
                 k,
                 peer,
                 w,
+                za,
                 ..
             } => {
                 let opening = Opening {
@@ -921,6 +972,7 @@ impl Pump<'_> {
                     kind: k,
                     peer: peer.as_ref(),
                     window: w,
+                    inflates: za,
                 };
                 self.sessions
                     .open(s, payload, &opening)
@@ -951,9 +1003,9 @@ impl Pump<'_> {
                     .message(s, pt, &payload, self.link, &mut self.frames)?;
                 return Ok(());
             }
-            Inbound::Msg { s, pt, .. } => self
+            Inbound::Msg { s, pt, z, .. } => self
                 .sessions
-                .deliver(s, pt, payload)
+                .deliver(s, pt, payload, z)
                 .err()
                 .map(|code| (s, code)),
             Inbound::Close { s, code, .. } => {
@@ -1008,11 +1060,25 @@ impl Pump<'_> {
             return Ok(());
         };
         let frame = match output {
-            // Answer a window with this Host's own; otherwise the session is not flow-controlled.
+            // Answer a window with this Host's own; otherwise the session is not
+            // flow-controlled. Declare `za` to an opener that inflates.
             Output::Accept(info) => {
                 let w = route.credit.as_ref().map(|_| credit::WINDOW);
-                self.link
-                    .push(|seq| Outbound::Accept { seq, s: id, w }, &info)?
+                let za = route.deflate != RouteDeflate::Off;
+                if za {
+                    route.deflate = RouteDeflate::Accepted;
+                }
+                let z = info.deflated;
+                self.link.push(
+                    |seq| Outbound::Accept {
+                        seq,
+                        s: id,
+                        w,
+                        za,
+                        z,
+                    },
+                    &info.bytes,
+                )?
             }
             Output::Credit(c) => {
                 let Some(credit) = route.credit.as_mut() else {
@@ -1021,9 +1087,11 @@ impl Pump<'_> {
                 credit.granted = c;
                 wire::encode(&Outbound::Credit { s: id, c }, b"")?
             }
-            Output::Message(pt, body) => self
-                .link
-                .push(|seq| Outbound::Msg { seq, s: id, pt }, &body)?,
+            Output::Message(pt, body) => {
+                let z = body.deflated;
+                self.link
+                    .push(|seq| Outbound::Msg { seq, s: id, pt, z }, &body.bytes)?
+            }
             Output::Closed(_) => return Ok(()),
         };
         self.frames.push(Message::Binary(frame));

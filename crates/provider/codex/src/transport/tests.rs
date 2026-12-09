@@ -535,3 +535,85 @@ async fn background_request_response_survives_foreground_request_and_arrives_via
     fixture.transport.finish_background(second_id);
     fixture.transport.close().await.unwrap();
 }
+
+/// Python statements that write `frame` (a `bytes` name) padded with JSON whitespace to exactly
+/// `size` bytes, then a newline, without holding the padding in the peer's memory.
+fn padded_line(frame: &str, size: usize) -> String {
+    format!(
+        "sys.stdout.buffer.write({frame})\n\
+         padding, chunk = {size} - len({frame}), b' ' * (1024 * 1024)\n\
+         for _ in range(padding // len(chunk)): sys.stdout.buffer.write(chunk)\n\
+         sys.stdout.buffer.write(b' ' * (padding % len(chunk)) + b'\\n')\n\
+         sys.stdout.buffer.flush()"
+    )
+}
+
+#[tokio::test]
+async fn stdout_line_over_the_limit_fails_only_its_own_session() {
+    let mut healthy = Fixture::new(
+        "while True:\n    request = receive()\n    send({'id': request['id'], 'result': {'usable': True}})",
+    );
+    // The line holds a complete response and ends one byte past the limit, so accepting its
+    // prefix, or resynchronizing on the response after it, would both complete the request.
+    let mut oversized = Fixture::new(&format!(
+        "request = receive()\n\
+         frame = json.dumps({{'id': request['id'], 'result': {{'mustNotAccept': True}}}}).encode()\n\
+         {}\nsys.stdout.buffer.write(frame + b'\\n')\nsys.stdout.buffer.flush()",
+        padded_line("frame", MAX_INBOUND_FRAME)
+    ));
+    oversized.transport.deadline = Duration::from_secs(60);
+
+    assert_eq!(oversized.request().await, Err(AgentSessionError::Failed));
+
+    assert!(oversized.transport.closed);
+    assert_eq!(
+        oversized.transport.diagnostics.failure().unwrap().category,
+        Category::Protocol
+    );
+    assert!(oversized.transport.child.id().is_none());
+    assert_eq!(oversized.request().await, Err(AgentSessionError::Failed));
+    // The reader of another session in the same process keeps delivering frames.
+    assert_eq!(healthy.request().await.unwrap()["usable"], true);
+    healthy.transport.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn stdout_line_at_the_limit_is_delivered_and_keeps_the_transport_usable() {
+    let mut fixture = Fixture::new(&format!(
+        "request = receive()\n\
+         frame = json.dumps({{'id': request['id'], 'result': {{'accepted': True}}}}).encode()\n\
+         {}\nfollowup = receive()\nsend({{'id': followup['id'], 'result': {{'usable': True}}}})\n\
+         receive()",
+        padded_line("frame", MAX_INBOUND_FRAME - 1)
+    ));
+    fixture.transport.deadline = Duration::from_secs(60);
+
+    assert_eq!(fixture.request().await.unwrap()["accepted"], true);
+
+    assert!(!fixture.transport.closed);
+    assert_eq!(fixture.transport.diagnostics.failure(), None);
+    assert_eq!(fixture.request().await.unwrap()["usable"], true);
+    fixture.transport.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn history_response_larger_than_any_outgoing_frame_is_delivered_intact() {
+    // One response can carry the images of several prompts, each admitted up to the outgoing
+    // budget, so it must pass where the 8 MiB ACP limit or the outgoing budget would cut it.
+    let size = MAX_OUTBOUND_FRAME + 1024 * 1024;
+    let mut fixture = Fixture::new(&format!(
+        "request = receive()\n\
+         sys.stdout.write('{{\"id\": %d, \"result\": \"' % request['id'])\n\
+         for _ in range({size} // (1024 * 1024)): sys.stdout.write('x' * (1024 * 1024))\n\
+         sys.stdout.write('\"}}\\n')\nsys.stdout.flush()\nreceive()"
+    ));
+    fixture.transport.deadline = Duration::from_secs(60);
+
+    assert_eq!(
+        fixture.request().await.unwrap().as_str().unwrap().len(),
+        size
+    );
+
+    assert!(!fixture.transport.closed);
+    fixture.transport.close().await.unwrap();
+}

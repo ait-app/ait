@@ -10,6 +10,8 @@ export type HubSessionHeader =
       share?: string;
       k?: HubSessionKind;
       w?: number;
+      /** Added by the link when it inflates `z` frames of the session (`deflate`). */
+      za?: true;
     }
   | { t: "msg"; s: string; pt: "text" | "binary" }
   | { t: "close"; s: string; code: string };
@@ -119,6 +121,7 @@ export class HubSession implements DaemonTransport {
   private redirects = 0;
   /** Location epoch of the latest redirect followed; an older one is stale. */
   private epoch = 0;
+  private peerZa = false;
   /** Share ID for a guest session to a resource another account shares. */
   readonly share?: string;
   readonly kind: HubSessionKind;
@@ -149,6 +152,14 @@ export class HubSession implements DaemonTransport {
   /** Both sides announced a window, so this session is flow-controlled. */
   get flowControlled(): boolean {
     return this.credit?.peerWindow != null;
+  }
+
+  /**
+   * The peer's `accept` carried `za`: it would inflate `z` frames from this side (`deflate`).
+   * This client never compresses, so it is only recorded.
+   */
+  get peerInflates(): boolean {
+    return this.peerZa;
   }
 
   /** Message bytes waiting for peer credit or link buffer space. */
@@ -378,8 +389,11 @@ export class HubSession implements DaemonTransport {
     return true;
   }
 
-  /** Called by the link for sequenced frames addressed to this session. */
-  receive(header: HubInboundHeader, payload: Uint8Array): void {
+  /**
+   * Called by the link for sequenced frames addressed to this session, in arrival order. A `z`
+   * frame arrives inflated; `wire` is the payload length it carried, which credit counts.
+   */
+  receive(header: HubInboundHeader, payload: Uint8Array, wire = payload.byteLength): void {
     if (this.stage === "closed") return;
     if (header.t === "close") {
       // A target another DP serves: the session continues there.
@@ -396,6 +410,7 @@ export class HubSession implements DaemonTransport {
       }
       this.stage = "ready";
       this.hello = null;
+      this.peerZa = header.za === true;
       if (this.timer) clearTimeout(this.timer);
       this.timer = null;
       // An accept without a window means the Host has no `credit`.
@@ -408,7 +423,7 @@ export class HubSession implements DaemonTransport {
     if (header.t === "msg") {
       if (header.pt === "text") this.deliver(decoder.decode(payload), false);
       else this.deliver(payload.slice(), true);
-      if (!this.manualCredit) this.consumed(payload.byteLength);
+      if (!this.manualCredit) this.consumed(wire);
     }
   }
 

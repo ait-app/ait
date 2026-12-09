@@ -1,5 +1,6 @@
-import { shell, webContents as allWebContents, type WebContents } from "electron";
+import { webContents as allWebContents, type WebContents } from "electron";
 import { PASEO_BROWSER_PROFILE_PARTITION } from "../browser-profile.js";
+import { openExternalUrl } from "../external-url.js";
 import {
   BROWSER_NEW_TAB_REQUEST_EVENT,
   decideBrowserWindowOpenRequest,
@@ -167,7 +168,7 @@ function preventUnsafeBrowserWebviewNavigation(
   if (isGoogleAuthenticationUrl(url)) {
     event.preventDefault();
     if (event.isMainFrame !== false) {
-      void Promise.resolve(shell.openExternal(url)).catch((error: unknown) => {
+      void openExternalUrl(url).catch((error: unknown) => {
         console.warn("[browser-webviews] failed to open Google sign-in externally", error);
       });
     }

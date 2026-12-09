@@ -4,7 +4,6 @@ export interface DesktopFrameStyleInput {
   desktopMinWidth: number | undefined;
   desktopLockWidth: boolean;
   referenceWidth: number | null;
-  desktopFixedHeight: number | undefined;
   desktopPositionStyle: StyleProp<ViewStyle>;
   shouldHideDesktopContent: boolean;
   availableHeight: number | undefined;
@@ -17,20 +16,13 @@ export function buildDesktopFrameStyle(input: DesktopFrameStyleInput): StyleProp
     desktopMinWidth,
     desktopLockWidth,
     referenceWidth,
-    desktopFixedHeight,
     desktopPositionStyle,
     shouldHideDesktopContent,
     availableHeight,
   } = input;
-  const fixedHeightStyle =
-    desktopFixedHeight != null
-      ? { minHeight: desktopFixedHeight, maxHeight: desktopFixedHeight }
-      : null;
   const hiddenStyle = shouldHideDesktopContent ? { opacity: 0 } : null;
   const availableHeightStyle =
-    typeof availableHeight === "number"
-      ? { maxHeight: Math.min(availableHeight, desktopFixedHeight ?? 400) }
-      : null;
+    typeof availableHeight === "number" ? { maxHeight: Math.min(availableHeight, 400) } : null;
   const availableWidth = Math.max(0, input.availableWidth ?? Number.POSITIVE_INFINITY);
   const floor = Math.min(Math.max(desktopMinWidth ?? 0, referenceWidth ?? 200), availableWidth);
   // Native flex rows do not provide an intrinsic popover width. In particular,
@@ -49,7 +41,6 @@ export function buildDesktopFrameStyle(input: DesktopFrameStyleInput): StyleProp
       position: "absolute" as const,
       ...widthStyle,
     },
-    fixedHeightStyle,
     desktopPositionStyle,
     hiddenStyle,
     availableHeightStyle,

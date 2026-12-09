@@ -6,7 +6,9 @@ import {
   decodeHubFrame,
   encodeHubFrame,
   HUB_BULK_FEATURES,
+  HUB_DEFLATE,
   HUB_FEATURES,
+  HUB_MAX_PAYLOAD,
   HUB_MAX_WINDOW,
   HUB_PATH,
   HUB_REDIRECT,
@@ -24,6 +26,7 @@ import {
   type HubSessionLink,
 } from "./session.js";
 import { HubCalls, HubCallError } from "./calls.js";
+import { HubInflateError, hubInflateSupported, inflateHubPayload } from "./inflate.js";
 import { hubRoute, sameHubRoute, type HubRedirectTarget, type HubRoute } from "./route.js";
 import type {
   HubAccountConnection,
@@ -95,6 +98,24 @@ interface LinkIdentity {
   features: readonly string[];
   /** `redirect` is enabled: `hosts` includes Hosts other DPs serve. */
   redirect: boolean;
+  /** `deflate` is enabled: `rpc` sessions opened on the link may receive `z` frames. */
+  deflate: boolean;
+  /** Most bytes one `z` payload may inflate to: `welcome.max_payload`, at most 1 MiB. */
+  inflateLimit: number;
+}
+
+/** Center frames numbered in the link's sequence; each is handled once, in order. */
+type HubSequencedHeader = Extract<HubInboundHeader, { seq: number }>;
+
+/**
+ * A sequenced frame held so it is handled in arrival order after a `z` payload before it, or
+ * itself, finished inflating. `inflated` never rejects: it holds the error instead.
+ */
+interface Inbound {
+  generation: number;
+  header: HubSequencedHeader;
+  payload: Uint8Array;
+  inflated: Promise<Uint8Array | Error> | null;
 }
 
 interface PendingOpen {
@@ -272,6 +293,12 @@ export class HubLink implements HubAccountConnection {
   private sent = 0;
   private unacked: { seq: number; frame: Uint8Array }[] = [];
   private readonly pendingOpens = new Map<string, PendingOpen>();
+  /** Sessions whose `open` on this link carried `za`, so they may receive `z` frames. */
+  private readonly inflating = new Set<string>();
+  /** Frames waiting behind an inflating payload; empty while none is pending. */
+  private inbound: Inbound[] = [];
+  /** Changes when a link reset discards `inbound`, ending the loop that drains it. */
+  private inboundEpoch = 0;
   /** Includes the space reserved for opens waiting for the first welcome. */
   private unackedBytes = 0;
   private recv = 0;
@@ -323,6 +350,7 @@ export class HubLink implements HubAccountConnection {
     },
     release: (id) => {
       this.sessions.delete(id);
+      this.inflating.delete(id);
       const pending = this.pendingOpens.get(id);
       if (pending) {
         this.unackedBytes -= pending.bytes;
@@ -356,13 +384,17 @@ export class HubLink implements HubAccountConnection {
   }
 
   /**
-   * `hello.f` of a new link: the required set, and `redirect` on main links when the center's
-   * `hub_features` list it. Every connection of the link repeats the set.
+   * `hello.f` of a new link: the required set, and on main links the optional features the
+   * center's `hub_features` list: `redirect`, and `deflate` when this runtime can also inflate.
+   * A center that lists neither gets the same hello as before them. Every connection of the link
+   * repeats the set.
    */
   private announced(advertised: readonly string[] | undefined): readonly string[] {
-    return !this.bulk && advertised?.includes(HUB_REDIRECT)
-      ? [...this.required, HUB_REDIRECT]
-      : this.required;
+    if (this.bulk) return this.required;
+    const features = [...this.required];
+    if (advertised?.includes(HUB_REDIRECT)) features.push(HUB_REDIRECT);
+    if (advertised?.includes(HUB_DEFLATE) && hubInflateSupported()) features.push(HUB_DEFLATE);
+    return features;
   }
 
   /**
@@ -983,6 +1015,57 @@ export class HubLink implements HubAccountConnection {
     // Duplicates can follow a resume; frames already delivered are dropped.
     if (header.seq <= this.recv) return;
     this.recv = header.seq;
+    const inflated = this.inflate(header, payload);
+    if (!inflated && !this.inbound.length) {
+      this.dispatch(generation, header, payload);
+      return;
+    }
+    // Inflating is asynchronous: this frame and every later one wait their turn.
+    this.inbound.push({ generation, header, payload, inflated });
+    if (this.inbound.length === 1) void this.drainInbound();
+  }
+
+  /** Start inflating a `z` payload of a session; null for frames that need no inflating. */
+  private inflate(
+    header: HubSequencedHeader,
+    payload: Uint8Array,
+  ): Promise<Uint8Array | Error> | null {
+    if ((header.t !== "accept" && header.t !== "msg") || header.z !== true || !header.s)
+      return null;
+    // A frame for no session is dropped anyway.
+    if (!this.sessions.has(header.s)) return null;
+    if (!this.inflating.has(header.s))
+      return Promise.resolve(new HubInflateError("Compressed hub message without za."));
+    return inflateHubPayload(payload, this.link?.inflateLimit ?? HUB_MAX_PAYLOAD).catch(
+      (error: unknown) =>
+        error instanceof Error ? error : new HubInflateError("Invalid compressed hub payload."),
+    );
+  }
+
+  /** Handle held frames in arrival order as their payloads finish inflating. */
+  private async drainInbound(): Promise<void> {
+    const epoch = this.inboundEpoch;
+    while (this.inbound.length) {
+      const item = this.inbound[0];
+      const inflated = item.inflated ? await item.inflated : null;
+      // A link reset discarded the queue and failed its sessions.
+      if (epoch !== this.inboundEpoch) return;
+      this.inbound.shift();
+      this.dispatch(item.generation, item.header, item.payload, inflated);
+      if (epoch !== this.inboundEpoch) return;
+    }
+  }
+
+  /**
+   * Handle one new sequenced frame. `inflated` is the inflated payload, or why it could not be
+   * inflated, for a `z` frame of a known session.
+   */
+  private dispatch(
+    generation: number,
+    header: HubSequencedHeader,
+    payload: Uint8Array,
+    inflated: Uint8Array | Error | null = null,
+  ): void {
     if (header.t === "reply") {
       this.calls.reply(header.id, payload);
       return;
@@ -1033,8 +1116,15 @@ export class HubLink implements HubAccountConnection {
     }
     // Broadcasts carry no session; the access side does not consume them yet.
     if (header.t === "open" || (header.t === "msg" && !header.s)) return;
-    const id = header.s;
-    if (id) this.sessions.get(id)?.receive(header, payload);
+    const session = header.s ? this.sessions.get(header.s) : undefined;
+    if (!session) return;
+    if ((header.t === "accept" || header.t === "msg") && header.z === true) {
+      // An invalid compressed message ends only its session, like any invalid session message.
+      if (inflated instanceof Uint8Array) session.receive(header, inflated, payload.byteLength);
+      else session.abort(inflated ?? new HubInflateError("Unexpected compressed hub message."));
+      return;
+    }
+    session.receive(header, payload);
   }
 
   /**
@@ -1133,6 +1223,12 @@ export class HubLink implements HubAccountConnection {
         features,
         // Optional: without it, Hosts other DPs serve are listed offline, as on older centers.
         redirect: features.includes(HUB_REDIRECT) && welcome.f?.includes(HUB_REDIRECT) === true,
+        // Optional: without it, sessions carry uncompressed payloads only, as on older centers.
+        deflate: features.includes(HUB_DEFLATE) && welcome.f?.includes(HUB_DEFLATE) === true,
+        inflateLimit:
+          Number.isSafeInteger(welcome.max_payload) && welcome.max_payload > 0
+            ? Math.min(welcome.max_payload, HUB_MAX_PAYLOAD)
+            : HUB_MAX_PAYLOAD,
       };
     } else if (!this.link || this.link.id !== welcome.link || welcome.recv > this.sent) {
       this.serverError("invalid_resume");
@@ -1148,7 +1244,7 @@ export class HubLink implements HubAccountConnection {
     this.clearTimer("grace");
     for (const { header, payload, bytes } of this.pendingOpens.values()) {
       this.unackedBytes -= bytes;
-      this.sendSequenced(header, payload);
+      this.sendSequenced(this.negotiate(header), payload);
     }
     this.pendingOpens.clear();
     // Frames pumped by this release join the buffer so the replay below sends them in order.
@@ -1218,7 +1314,18 @@ export class HubLink implements HubAccountConnection {
         return;
       }
     }
-    this.sendSequenced(header, payload);
+    this.sendSequenced(header.t === "open" ? this.negotiate(header) : header, payload);
+  }
+
+  /**
+   * With `deflate` enabled, an `rpc` session's `open` (guest sessions included) carries `za`, and
+   * the session may then receive `z` frames. Download sessions never do. An `open` sent before
+   * the link's first welcome cannot know yet and goes without it.
+   */
+  private negotiate(open: Extract<HubSessionHeader, { t: "open" }>): HubSessionHeader {
+    if (!this.link?.deflate || (open.k ?? "rpc") !== "rpc") return open;
+    this.inflating.add(open.s);
+    return { ...open, za: true };
   }
 
   private encodeSequenced(
@@ -1360,6 +1467,10 @@ export class HubLink implements HubAccountConnection {
     this.sent = this.recv = this.acked = this.unackedBytes = 0;
     this.unacked = [];
     this.pendingOpens.clear();
+    this.inflating.clear();
+    // Frames still inflating belonged to the sessions failed below; none is delivered.
+    this.inbound = [];
+    this.inboundEpoch += 1;
     this.hostMap = null;
     this.hostsVersion = 0;
     this.groupSnapshot = null;

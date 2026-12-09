@@ -8,6 +8,8 @@ use tokio::sync::mpsc;
 
 use super::*;
 
+mod cycles;
+
 const WAITER: &str = "11111111-1111-4111-8111-111111111111";
 const TARGET: &str = "22222222-2222-4222-8222-222222222222";
 const OWNER: &str = "33333333-3333-4333-8333-333333333333";
@@ -61,6 +63,11 @@ struct Fake {
     replies: Mutex<VecDeque<Result<Value, ErrorCode>>>,
     /// `lastMessage` of every completion wait.
     last_message: Mutex<Option<String>>,
+    /// Agents with admitted input that still waits to run.
+    awaiting: Mutex<HashSet<String>>,
+    /// Whether an admitted input commits a running turn before it is answered, as the
+    /// runtime does.
+    starts_turns: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -68,12 +75,26 @@ impl Execution for Fake {
     async fn execute(&self, method: &str, params: Value) -> Result<Value, ErrorCode> {
         match method {
             "agent.message.send.request" => {
-                self.inputs.send(params).unwrap();
-                self.replies
+                let reply = self
+                    .replies
                     .lock()
                     .unwrap()
                     .pop_front()
-                    .unwrap_or_else(|| Ok(json!({"accepted":true})))
+                    .unwrap_or_else(|| Ok(json!({"accepted":true})));
+                let admitted = reply
+                    .as_ref()
+                    .is_ok_and(|result| result["accepted"] == true);
+                if admitted && self.starts_turns.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.agents
+                        .update(params["agentId"].as_str().unwrap(), &|record| {
+                            let mut next = record.clone();
+                            next.last_status = domain::agent_runtime::AgentRuntimeStatus::Running;
+                            next
+                        })
+                        .unwrap();
+                }
+                self.inputs.send(params).unwrap();
+                reply
             }
             "agent.finish.wait.request" => {
                 Ok(json!({"status":"idle","lastMessage":*self.last_message.lock().unwrap()}))
@@ -104,14 +125,18 @@ impl Execution for Fake {
         Ok(removed.get())
     }
 
-    /// Like the runtime, keeps the registration while the target's record shows a turn.
+    /// Like the runtime, keeps the registration while the target's record shows a turn or
+    /// input of the target waits to run.
     async fn release_settled_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
         let removed = std::cell::Cell::new(false);
+        let awaited = self.awaiting.lock().unwrap().contains(target);
         self.agents
             .update(target, &|record| {
                 let mut next = record.clone();
                 removed.set(
-                    idle(record.last_status) && labels::remove_waiter(&mut next.labels, waiter),
+                    !awaited
+                        && idle(record.last_status)
+                        && labels::remove_waiter(&mut next.labels, waiter),
                 );
                 next
             })
@@ -120,6 +145,10 @@ impl Execution for Fake {
             .send((target.to_owned(), waiter.to_owned()))
             .unwrap();
         Ok(removed.get())
+    }
+
+    async fn awaits_turn(&self, target: &str) -> Result<bool, ErrorCode> {
+        Ok(self.awaiting.lock().unwrap().contains(target))
     }
 }
 
@@ -151,6 +180,8 @@ impl Harness {
             releases: release_sender,
             replies: Mutex::default(),
             last_message: Mutex::default(),
+            awaiting: Mutex::default(),
+            starts_turns: std::sync::atomic::AtomicBool::new(false),
         });
         Self {
             _root: root,
@@ -208,6 +239,37 @@ impl Harness {
 
     fn waiters(&self, id: &str) -> Vec<String> {
         labels::waiters(&self.agents.get(id).unwrap().unwrap().labels)
+    }
+
+    /// Change `fields` of the record of `id`, keeping the rest, its waiters included.
+    fn change(&self, id: &str, fields: &Value) {
+        let mut record = serde_json::to_value(self.agents.get(id).unwrap().unwrap()).unwrap();
+        for (key, value) in fields.as_object().unwrap() {
+            record[key] = value.clone();
+        }
+        self.agents
+            .upsert(&serde_json::from_value(record).unwrap())
+            .unwrap();
+    }
+
+    /// End a turn of `id` at `at`: commit the `finished` attention and announce it.
+    fn finish(&self, id: &str, at: &str) {
+        self.change(
+            id,
+            &json!({"lastStatus":"idle","requiresAttention":true,"attentionReason":"finished",
+                "attentionTimestamp":at,"lastActivityAt":at}),
+        );
+        self.attention(id, "finished", at);
+    }
+
+    /// Mark whether admitted input of `id` still waits to run.
+    fn awaiting(&self, id: &str, waits: bool) {
+        let mut awaiting = self.fake.awaiting.lock().unwrap();
+        if waits {
+            awaiting.insert(id.to_owned());
+        } else {
+            awaiting.remove(id);
+        }
     }
 }
 

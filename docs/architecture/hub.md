@@ -26,11 +26,13 @@ WebSocket，中心在两者之间转发。在线业务只有这一条路：Hub a
 | serve 帧              | `Outbound`、`Inbound`、`SessionKind`、`PayloadKind` | [`relay::hub::wire`](../../crates/relay/src/hub/wire.rs)                                                            |
 | serve 链路            | `Grant`、`Status`，以及重放与续传状态               | [`relay::hub`](../../crates/relay/src/hub/mod.rs)、[`link`](../../crates/relay/src/hub/link.rs)                     |
 | serve 会话            | 桥接到本机 API、下载、peer 调用                     | [`relay::hub::session`](../../crates/relay/src/hub/session.rs)                                                      |
+| serve 会话压缩        | `Payload`、`inflate`                                | [`relay::hub::deflate`](../../crates/relay/src/hub/deflate.rs)                                                      |
 | serve 专用链路        | `Lane`、`Tickets`                                   | [`relay::hub::bulk`](../../crates/relay/src/hub/bulk.rs)                                                            |
 | 中心调用端口          | `Center`、`LinkState`、`Scope`                      | [`model::hub`](../../crates/model/src/hub.rs)                                                                       |
 | serve 票据            | `HubTicket`、`BulkTickets`                          | [`host_link::types`](../../crates/host-link/src/types.rs)、[`device/http.rs`](../../bins/daemon/src/device/http.rs) |
 | access 帧             | `HubOutboundHeader`、`HubInboundHeader`、`HubHost`  | [`hub/frame.ts`](../../packages/client/src/hub/frame.ts)                                                            |
 | access 链路           | `HubLink`、`HubTicket`、`HubLinkState`              | [`hub/link.ts`](../../packages/client/src/hub/link.ts)                                                              |
+| access 会话解压       | `inflateHubPayload`、`hubInflateSupported`          | [`hub/inflate.ts`](../../packages/client/src/hub/inflate.ts)                                                        |
 | access 票据与链路编排 | `AccountSession`                                    | [`account-session.ts`](../../packages/client/src/account-session.ts)                                                |
 
 serve 端点的实现放在 `relay` crate 里，这个名字是历史遗留：旧的 Relay 通道已经不承载业务。
@@ -63,13 +65,13 @@ header_len: u16 大端 | header: JSON | payload: 原始字节
 
 **会话级**：在链路上开、用、关一条端到端通道。两种端点用同一组帧。
 
-| 帧       | 用途                                                                                                  |
-| -------- | ----------------------------------------------------------------------------------------------------- |
-| `open`   | 发起会话。带会话标识 `s`、目标节点 `to`、会话种类 `k`、可选的接收窗口 `w`；payload 是会话的第一条消息 |
-| `accept` | 目标接受会话；payload 是目标的第一条回复                                                              |
-| `msg`    | 会话内的一条消息。`pt` 为 `text` 或 `binary`，对应被搬运的那条业务 WebSocket 消息的类型               |
-| `close`  | 结束会话并给出 `code`                                                                                 |
-| `credit` | 流控：本端已向本地交付的累计字节数 `c`                                                                |
+| 帧       | 用途                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------- |
+| `open`   | 发起会话。带会话标识 `s`、目标节点 `to`、会话种类 `k`、可选的接收窗口 `w`；payload 是会话的第一条消息                 |
+| `accept` | 目标接受会话；payload 是目标的第一条回复。`za`、`z` 见[会话负载压缩](#会话负载压缩)                                   |
+| `msg`    | 会话内的一条消息。`pt` 为 `text` 或 `binary`，对应被搬运的那条业务 WebSocket 消息的类型；带 `z` 时 payload 是压缩过的 |
+| `close`  | 结束会话并给出 `code`                                                                                                 |
+| `credit` | 流控：本端已向本地交付的累计字节数 `c`，按帧里实际携带的 payload 长度计                                               |
 
 **中心调用**：端点调用中心自己提供的方法，与会话无关。
 
@@ -190,6 +192,31 @@ bulk 链路是一条完整的 Hub 链路，有自己的票据、`link` 标识、
 
 access 端点还可能有第三种链路。中心拆成多个数据面时，到其他数据面所服务的 Host 的会话开在一条通往该数据面的
 main 链路上；这种链路不上报 `state`、不订阅分享，空闲 60 秒关闭，并且那些 Host 的下载不走 bulk。
+
+## 会话负载压缩
+
+`rpc` 会话里的大消息（文件内容、diff、提交列表、握手应答）可以压缩后搬运。压缩在会话层、端到端：
+发送端点压缩 payload，接收端点解压，中心照旧只读 header、原样转发 payload，不解压也不重新压缩
+（[ADR-1002](../decisions/daemon/adr-1002-websocket-frame-compression.md)）。
+
+- **feature `deflate`。** 可选，只用于 main 链路；bulk 链路声明它会被中心以 `invalid_hello` 拒绝。中心在 `hub_features` 里通告它，端点才在 `hello.f` 里声明；
+  `welcome.f` 回显后才启用。任何一步缺了，链路照常建立，收发的字节与没有这个 feature 时相同。
+  access 端点还要求运行时有 `DecompressionStream("deflate-raw")`：浏览器、Electron 和 Node 有，
+  React Native（Hermes）没有，所以手机 App 的会话不压缩。
+- **每个会话协商一次。** access 端点在 `rpc` 会话（含访客会话）的 `open` 里带 `za: true`，表示它能解压。
+  中心只把 `za` 转给同样启用了 `deflate` 的 serve 链路。daemon 收到后在 `accept` 里也带 `za: true`。
+  `download`、`peer` 会话和中心自己发起的会话不协商。
+- **`z: true` 标记压缩过的 payload。** 它出现在 `accept` 和 `msg` 上，只发给声明过 `za` 的一方；`open` 的 payload 从不压缩。
+  payload 是一条完整的 raw DEFLATE 流（RFC 1951），每帧独立，帧与帧之间不共享上下文，所以重放、去重都不受影响。
+  `pt` 描述的是解压后的消息类型。
+- **谁压缩。** daemon 压缩不小于 1 KiB、压缩后严格变小的 `accept` 和 `msg` payload（level 3），其余原样发送。
+  access 端点目前只解压、不压缩；daemon 已能解压，将来的客户端可以直接启用。
+- **上限和坏帧。** 解压结果不得超过 payload 上限（1 MiB），边解压边计数，超过即停。流损坏、流后有多余字节、超限、
+  或会话没有协商却收到 `z`，只结束这一个会话：daemon 以 `invalid_message` 关闭，access 端点以 `failed` 关闭；
+  链路和其它会话不受影响。中心不转发发给未声明 `za` 一方的 `z` 帧，并以链路级 `error` 结束发送它的那条链路。
+- **流控按线上字节计。** 窗口 `w` 和累计 `credit` 都按帧里实际携带的 payload 长度计，也就是压缩后的长度。
+- **顺序。** access 端点的解压是异步的：一旦有帧在解压，同一链路上之后到达的有序帧都排在它后面，按到达顺序交付，
+  `close` 不会越过尚未交付的消息。序号、确认和去重仍在帧到达时完成。
 
 ## 可靠性、流控与限额
 

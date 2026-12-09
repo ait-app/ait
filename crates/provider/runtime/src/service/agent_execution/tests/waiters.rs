@@ -722,3 +722,94 @@ async fn a_replayed_input_whose_turn_ended_does_not_notify() {
     assert!(registered(&registry, &target).is_empty());
     execution.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_terminal_read_keeps_the_registration_while_input_waits_to_run() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    mark(&registry, &target, &|record| {
+        assert!(labels::add_waiter(&mut record.labels, &caller));
+    });
+    // An admitted input that is being started: the record still shows the target idle.
+    let prompt = provider_core::protocol::prompt::AgentPrompt::text("next");
+    let timeline = &execution.0.timeline;
+    timeline
+        .reserve_input(&target, "next-1", &prompt, "queue")
+        .unwrap();
+    timeline.claim_input(&target, "next-1").unwrap();
+
+    assert_eq!(execution.awaits_turn(&target).await, Ok(true));
+    assert_eq!(
+        execution.release_settled_waiter(&target, &caller).await,
+        Ok(false)
+    );
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+
+    // Once nothing waits any more, the read releases the waiter as before.
+    timeline
+        .finish_input(
+            &target,
+            "next-1",
+            crate::storage::timeline::inbox::Receipt::Rejected,
+        )
+        .unwrap();
+    assert_eq!(execution.awaits_turn(&target).await, Ok(false));
+    assert_eq!(
+        execution.release_settled_waiter(&target, &caller).await,
+        Ok(true)
+    );
+    assert!(registered(&registry, &target).is_empty());
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_steer_that_runs_as_its_own_turn_keeps_the_waiter_registered_until_that_turn_ends() {
+    let fixture = Fixture::new();
+    // The provider ends the running turn as the steer arrives and refuses the steer, which
+    // then waits in the queue and runs as the next turn.
+    fixture.mode("steer-completed");
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let target = agent_id(&create(&execution, &fixture).await);
+    execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"hang"}),
+        )
+        .await
+        .unwrap();
+    let mut attention = execution.0.events.subscribe_committed_attention();
+    let steered = execution
+        .execute(
+            "agent.message.send.request",
+            json!({"agentId":target,"text":"follow up","activeTurnBehavior":"steer",
+                "waiterAgentId":caller}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(steered["accepted"], true);
+    assert_eq!(steered["notifies"], true);
+
+    let settled = execution
+        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .await
+        .unwrap();
+
+    assert_eq!(settled["status"], "idle");
+    let starts = fixture
+        .requests()
+        .into_iter()
+        .filter(|request| request["method"] == "turn/start")
+        .count();
+    assert_eq!(starts, 2, "the steer ran as a turn of its own");
+    // Only the steer's own turn is announced as finished: when the first turn ended, a turn
+    // was still to come, so the waiter is told once, about the reply to its steer.
+    let (_, ended) = attention.try_recv().expect("the end of the steer's turn");
+    assert_eq!(ended["agentId"], target.as_str());
+    assert_eq!(ended["reason"], "finished");
+    assert!(attention.try_recv().is_err(), "one end is announced");
+    assert_eq!(registered(&registry, &target), [caller.as_str()]);
+    execution.shutdown().await.unwrap();
+}

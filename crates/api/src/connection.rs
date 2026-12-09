@@ -2,9 +2,9 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
+use axum::extract::ws::{CloseFrame, Message, close_code};
 use futures_util::stream::BoxStream;
-use futures_util::{Sink, SinkExt, StreamExt};
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use model::methods::InboundKind;
 use model::outbound::{Frame, Outbound, QueueError};
 use model::server::{ClientMessage, ErrorCode, Hello, ServerMessage, valid_id};
@@ -109,7 +109,11 @@ fn websocket_frame(frame: Frame) -> Message {
     }
 }
 
-pub(super) async fn serve(socket: WebSocket, state: Arc<Shared>, guest: Option<Guest>) {
+/// Serve one upgraded WebSocket: axum's, or the compressed one of [`crate::deflate`].
+pub(super) async fn serve<S>(socket: S, state: Arc<Shared>, guest: Option<Guest>)
+where
+    S: Stream<Item = Result<Message, axum::Error>> + Sink<Message> + Send + 'static,
+{
     let (sink, stream) = socket.split();
     let admitted = guest.map_or(Admitted::Owner, |guest| Admitted::Guest(Box::new(guest)));
     serve_frames(sink, stream.boxed(), state, admitted, Some(WRITE_TIMEOUT)).await;

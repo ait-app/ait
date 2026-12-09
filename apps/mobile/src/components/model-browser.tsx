@@ -330,10 +330,10 @@ export function useModelBrowser({
   );
 
   const isSearching = normalizeSearchQuery(searchQuery).length > 0;
-  const profileRowCount = profiles ? profiles.rows.length : null;
+  const profileRows = profiles ? profiles.rows : null;
   const desktopFixedHeight = useMemo(
-    () => resolveDesktopFixedHeight({ view, providers, profileRowCount, isSearching }),
-    [isSearching, profileRowCount, providers, view],
+    () => resolveDesktopFixedHeight({ view, providers, profileRows, isSearching }),
+    [isSearching, profileRows, providers, view],
   );
 
   return {

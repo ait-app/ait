@@ -206,6 +206,8 @@ pub struct AgentManager {
     live: BTreeMap<String, LiveAgent>,
     preset_refreshes: BTreeMap<String, preset_selection::Refresh>,
     preset_ready: BTreeMap<String, (u64, u64)>,
+    /// Failed session starts of queued input, counted across lanes.
+    start_retries: delivery::retry::StartRetries,
     events: SessionEvents,
     timeline: Option<crate::storage::timeline::Timeline>,
     side_store: Option<crate::storage::side::SideStore>,
@@ -256,6 +258,7 @@ impl AgentManager {
             live: BTreeMap::new(),
             preset_refreshes: BTreeMap::new(),
             preset_ready: BTreeMap::new(),
+            start_retries: delivery::retry::StartRetries::default(),
             events: SessionEvents::default(),
             timeline: None,
             side_store: None,
