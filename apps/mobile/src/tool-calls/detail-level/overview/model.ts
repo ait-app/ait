@@ -3,9 +3,6 @@ import { isAitToolName } from "@ait/protocol/tool-name-normalization";
 import { parseUnifiedDiff } from "@/utils/tool-call-parsers";
 import { describeToolCall, type ToolCallRun } from "../grouping";
 
-/** The short verb a step row leads with; other calls lead with their tool name. */
-export type OverviewStepVerb = "read" | "edit" | "write" | "run" | "search" | "fetch";
-
 export interface OverviewLineCounts {
   additions: number;
   deletions: number;
@@ -81,23 +78,6 @@ export function buildOverviewGroup(run: ToolCallRun): OverviewToolCallGroup {
     isLoading,
     summary,
   };
-}
-
-const STEP_VERB_BY_DETAIL_TYPE: Partial<Record<ToolCallDetail["type"], OverviewStepVerb>> = {
-  read: "read",
-  edit: "edit",
-  write: "write",
-  shell: "run",
-  search: "search",
-  fetch: "fetch",
-};
-
-/** Daemon (Ait) calls keep their own name, whatever their detail looks like. */
-export function overviewStepVerb(name: string, detail: ToolCallDetail): OverviewStepVerb | null {
-  if (isPaseoCall(name, name.trim().toLowerCase())) {
-    return null;
-  }
-  return STEP_VERB_BY_DETAIL_TYPE[detail.type] ?? null;
 }
 
 /**

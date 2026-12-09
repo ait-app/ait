@@ -7,6 +7,12 @@
   chat alone, and other chats keep running. Ordinary large replies, such as a long conversation
   with many pictures, are well under that size and load as before.
 
+- On desktop, a group of tool calls in the "Summary" tool call display is one line again that says
+  what the calls did, such as "Edited 2 files, ran 3 commands, and read 1 file". Expanding it shows
+  each call the way the "Full detail" display does. 0.3.11 had replaced that line with a bordered
+  card headed by a step count, with one short row per call. The card under a reply that lists the
+  files the turn changed is not affected.
+
 ## 0.3.11 - 2026-12-09
 
 - Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way

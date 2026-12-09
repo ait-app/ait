@@ -24,16 +24,4 @@ export const toolCallGroup = {
     other: "Aitを{{count}}回呼び出し",
   },
   and: "および",
-  steps: {
-    one: "{{count}} ステップ",
-    other: "{{count}} ステップ",
-  },
-  verbs: {
-    read: "読み取り",
-    edit: "編集",
-    write: "書き込み",
-    run: "実行",
-    search: "検索",
-    fetch: "取得",
-  },
 };

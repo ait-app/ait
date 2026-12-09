@@ -24,16 +24,4 @@ export const toolCallGroup = {
     other: "调用了 Ait {{count}} 次",
   },
   and: "并",
-  steps: {
-    one: "{{count}} 个步骤",
-    other: "{{count}} 个步骤",
-  },
-  verbs: {
-    read: "读取",
-    edit: "编辑",
-    write: "写入",
-    run: "运行",
-    search: "搜索",
-    fetch: "获取",
-  },
 };

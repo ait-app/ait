@@ -2,8 +2,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ToolCallDetail } from "@ait/protocol/agent-types";
-import type { ToolCallItem } from "@/types/stream";
 import type { OverviewSummary, OverviewToolCallGroup } from "./model";
 import { OverviewToolCallGroupView } from "./view";
 
@@ -48,14 +46,6 @@ vi.mock("@/components/message", () => ({
     </div>
   ),
 }));
-vi.mock("@/components/tool-call-details", () => ({
-  ToolCallDetailsContent: (props: { toolName: string; errorText?: string }) => (
-    <div data-testid="step-detail">
-      {props.toolName}
-      {props.errorText ?? ""}
-    </div>
-  ),
-}));
 vi.mock("./sheet", () => ({
   OverviewToolCallGroupSheet: (props: {
     visible: boolean;
@@ -95,49 +85,10 @@ const NO_CALLS: OverviewSummary = {
   paseoCallCount: 0,
 };
 
-function call(
-  id: string,
-  detail: ToolCallDetail,
-  options: { name?: string; status?: "running" | "completed" | "failed" } = {},
-): ToolCallItem {
-  const status = options.status ?? "completed";
-  return {
-    kind: "tool_call",
-    id,
-    timestamp: new Date(0),
-    payload: {
-      source: "agent",
-      data: {
-        provider: "claude",
-        callId: id,
-        name: options.name ?? detail.type,
-        status,
-        error: status === "failed" ? "exit 1" : null,
-        detail,
-      },
-    },
-  };
-}
-
-const CALLS: ToolCallItem[] = [
-  call("read-1", { type: "read", filePath: "/repo/src/checkout/format.ts", content: "x" }),
-  call("edit-1", {
-    type: "edit",
-    filePath: "/repo/src/checkout/format.ts",
-    oldString: "a\nold\nc",
-    newString: "a\nnew\nnewer\nc",
-  }),
-  call("run-1", { type: "shell", command: "npm test -- checkout", output: "ok" }),
-];
-
-function group(
-  summary: Partial<OverviewSummary>,
-  isLoading = false,
-  calls: ToolCallItem[] = CALLS,
-): OverviewToolCallGroup {
+function group(summary: Partial<OverviewSummary>, isLoading = false): OverviewToolCallGroup {
   return {
     mode: "overview",
-    run: { id: "run-1", calls } as unknown as OverviewToolCallGroup["run"],
+    run: { id: "run-1", calls: [] } as unknown as OverviewToolCallGroup["run"],
     summary: { ...NO_CALLS, ...summary },
     isLoading,
   };
@@ -168,10 +119,6 @@ function label(): string | null {
   return screen.getByTestId("tool-call-group").querySelector("button")!.textContent;
 }
 
-function steps(): HTMLElement[] {
-  return screen.getAllByTestId("tool-call-group-step");
-}
-
 beforeEach(() => {
   fixture.compact = false;
   fixture.onContentSizeChange = null;
@@ -183,10 +130,6 @@ afterEach(() => {
 });
 
 describe("OverviewToolCallGroupView summary", () => {
-  beforeEach(() => {
-    fixture.compact = true;
-  });
-
   it("names a single kind of call, pluralised by its count", () => {
     mount({ summary: { commandCount: 1 } });
     expect(label()).toBe("ToolCallGroup.commands.one(1)");
@@ -235,80 +178,27 @@ describe("OverviewToolCallGroupView summary", () => {
 });
 
 describe("OverviewToolCallGroupView in a wide layout", () => {
-  it("heads the card with the step count and, while collapsed, what the steps did", () => {
-    mount({ summary: { commandCount: 1 } });
-
-    const header = screen.getByTestId("tool-call-group-header");
-    expect(header.textContent).toBe("toolCallGroup.steps.other(3)ToolCallGroup.commands.one(1)");
-    expect(screen.queryByTestId("tool-call-group-step")).toBeNull();
-    cleanup();
-
-    mount({ group: group({ readFileCount: 1 }, false, CALLS.slice(0, 1)) });
-    expect(screen.getByTestId("tool-call-group-header").textContent).toContain(
-      "toolCallGroup.steps.one(1)",
-    );
-  });
-
-  it("lists one row per call with its verb, its path relative to the cwd, and edit line counts", () => {
-    mount({ expanded: true, cwd: "/repo" });
-
-    const rows = steps();
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "toolCallGroup.verbs.readsrc/checkout/format.ts",
-      "toolCallGroup.verbs.editsrc/checkout/format.ts+2-1",
-      "toolCallGroup.verbs.runnpm test -- checkout",
-    ]);
-    expect(screen.getAllByTestId("tool-call-group-step-lines")).toHaveLength(1);
-    expect(screen.getByTestId("tool-call-group-header").textContent).toBe(
-      "toolCallGroup.steps.other(3)",
-    );
-  });
-
-  it("names a call without a verb by its tool name", () => {
-    mount({
-      expanded: true,
-      group: group({ otherToolCount: 1 }, false, [
-        call("mcp-1", { type: "unknown", input: null, output: null }, { name: "Lint" }),
-      ]),
-    });
-
-    expect(steps()[0]?.textContent).toBe("Lint");
-  });
-
-  it("opens and closes a call's full detail from its row", () => {
-    mount({ expanded: true });
-    expect(screen.queryByTestId("step-detail")).toBeNull();
-
-    fireEvent.click(steps()[2]!);
-    expect(screen.getByTestId("step-detail").textContent).toBe("shell");
-
-    fireEvent.click(steps()[2]!);
-    expect(screen.queryByTestId("step-detail")).toBeNull();
-  });
-
-  it("shows the spinner while a call runs and follows new steps until a detail is open", () => {
+  it("shows the calls inline, scrolled to the latest, once expanded", () => {
     mount({ expanded: true, isLastInSequence: true, group: group({ commandCount: 2 }, true) });
 
-    expect(screen.getByTestId("tool-call-group-loading")).toBeTruthy();
+    const badge = screen.getByTestId("tool-call-group");
+    expect(badge.dataset).toMatchObject({ expanded: "true", loading: "true", last: "true" });
+    expect(screen.getByTestId("group-scroll").textContent).toBe("call details");
+    expect(screen.queryByTestId("group-sheet")).toBeNull();
+
     fixture.onContentSizeChange?.();
     expect(fixture.scrollToEnd).toHaveBeenCalledWith({ animated: false });
-
-    fixture.scrollToEnd.mockClear();
-    fireEvent.click(steps()[0]!);
-    fixture.onContentSizeChange?.();
-    expect(fixture.scrollToEnd).not.toHaveBeenCalled();
   });
 
-  it("asks to flip its group's expansion when the header is pressed", () => {
+  it("asks to flip its group's expansion when the badge is pressed", () => {
     const collapsed = mount();
     expect(screen.queryByTestId("call")).toBeNull();
-    fireEvent.click(screen.getByTestId("tool-call-group-header"));
+    fireEvent.click(screen.getByTestId("tool-call-group").querySelector("button")!);
     expect(collapsed.onExpandedChange).toHaveBeenCalledWith("run-1", true);
     cleanup();
 
     const expanded = mount({ expanded: true });
-    expect(screen.queryByTestId("call")).toBeNull();
-    fireEvent.click(screen.getByTestId("tool-call-group-header"));
+    fireEvent.click(screen.getByTestId("tool-call-group").querySelector("button")!);
     expect(expanded.onExpandedChange).toHaveBeenCalledWith("run-1", false);
   });
 });

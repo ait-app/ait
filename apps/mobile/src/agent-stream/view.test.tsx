@@ -685,58 +685,54 @@ describe("AgentStreamView tool call groups", () => {
     assistantMessage("a1", 4),
   ];
 
-  function groupHeader(): HTMLElement {
-    const header = container?.querySelector<HTMLElement>('[data-testid="tool-call-group-header"]');
-    if (!header) throw new Error("The tool call group header was not rendered");
-    return header;
-  }
-
-  function groupSteps(): HTMLElement[] {
-    return Array.from(
-      container?.querySelectorAll<HTMLElement>('[data-testid="tool-call-group-step"]') ?? [],
-    );
-  }
-
-  function toggleGroup() {
-    act(() => groupHeader().click());
-  }
-
   it("collapses a run of tool calls into one summary at the overview detail level", () => {
     h.settings.toolCallDetailLevel = "overview";
     render(createProps({ streamItems: groupedItems }));
 
-    expect(container?.querySelectorAll('[data-testid="tool-call-group"]').length).toBe(1);
-    expect(groupSteps()).toEqual([]);
+    expect(propsOf("ExpandableBadge").length).toBe(1);
+    expect(lastProps("ExpandableBadge")).toMatchObject({
+      testID: "tool-call-group",
+      isExpanded: false,
+      isLoading: false,
+    });
+    expect(lastProps("ExpandableBadge").label).toBe("ToolCallGroup.commands.other");
     expect(propsOf("ToolCall")).toEqual([]);
   });
 
-  it("lists the grouped calls once the group is expanded", () => {
+  it("lists the grouped calls with a capped detail height once the group is expanded", () => {
     h.settings.toolCallDetailLevel = "overview";
     render(createProps({ streamItems: groupedItems }));
 
-    toggleGroup();
+    act(() => (lastProps("ExpandableBadge").onToggle as () => void)());
 
-    expect(groupSteps().length).toBe(2);
+    expect(lastProps("ExpandableBadge")).toMatchObject({ isExpanded: true });
+    const calls = propsOf("ToolCall").slice(-2);
+    expect(calls.map((props) => props.detail)).toEqual([
+      { type: "shell", command: "run tool-1" },
+      { type: "shell", command: "run tool-2" },
+    ]);
+    expect(calls.map((props) => props.maxDetailHeight)).toEqual([200, 200]);
+    expect(calls.map((props) => props.isLastInSequence)).toEqual([false, true]);
     // An expanded group is display state the viewport has to revise the host row for.
     const expandedGroupIds = () =>
       lastRenderInput().historyRowRevision?.displayStateById as unknown as Set<string>;
     expect(expandedGroupIds().size).toBe(1);
     expect(lastRenderInput().liveHeadRowRevision).toBe(expandedGroupIds());
 
-    toggleGroup();
-    expect(groupSteps()).toEqual([]);
+    act(() => (lastProps("ExpandableBadge").onToggle as () => void)());
+    expect(lastProps("ExpandableBadge")).toMatchObject({ isExpanded: false });
     expect(expandedGroupIds().size).toBe(0);
   });
 
   it("collapses expanded groups again when the view moves to another agent", () => {
     h.settings.toolCallDetailLevel = "overview";
     render(createProps({ streamItems: groupedItems }));
-    toggleGroup();
-    expect(groupSteps().length).toBe(2);
+    act(() => (lastProps("ExpandableBadge").onToggle as () => void)());
+    expect(lastProps("ExpandableBadge")).toMatchObject({ isExpanded: true });
 
     render(createProps({ agentId: "agent-2", streamItems: groupedItems }));
 
-    expect(groupSteps()).toEqual([]);
+    expect(lastProps("ExpandableBadge")).toMatchObject({ isExpanded: false });
   });
 
   it("renders every call on its own at the detailed level", () => {
