@@ -73,8 +73,71 @@ describe("summarizeTurnChanges", () => {
     ]);
 
     expect(changes?.files).toEqual([
-      { filePath: "notes.md", kind: "added", additions: 3, deletions: 1 },
+      { filePath: "notes.md", kind: "added", additions: 2, deletions: 0 },
     ]);
+    expect(changes).toMatchObject({ additions: 2, deletions: 0 });
+  });
+
+  it("counts a file written twice once, by its latest content", () => {
+    const changes = summarizeTurnChanges("turn", [
+      write("w1", "/repo/a.ts", "1\n2\n3\n"),
+      write("w2", "/repo/a.ts", "1\n2\n3\n4\n"),
+    ]);
+
+    expect(changes?.files).toEqual([
+      { filePath: "/repo/a.ts", kind: "added", additions: 4, deletions: 0 },
+    ]);
+    expect(changes).toMatchObject({ additions: 4, deletions: 0 });
+  });
+
+  it("never nets an edit of a created file below zero", () => {
+    const changes = summarizeTurnChanges("turn", [
+      write("w1", "/repo/a.ts", "x\n"),
+      edit("e1", "/repo/a.ts", "p\nq\nx\n", "x\n"),
+    ]);
+
+    expect(changes?.files[0]).toMatchObject({ kind: "added", additions: 0, deletions: 0 });
+  });
+
+  it("keeps an edited file edited when it is written afterwards", () => {
+    const changes = summarizeTurnChanges("turn", [
+      edit("e1", "/a", "x\n", "y\n"),
+      write("w1", "/a", "1\n2\n3\n"),
+    ]);
+
+    expect(changes?.files).toEqual([
+      { filePath: "/a", kind: "edited", additions: 3, deletions: 0 },
+    ]);
+    expect(changes).toMatchObject({ additions: 3, deletions: 0 });
+  });
+
+  it("lists the legacy Multiple files label as no file", () => {
+    expect(summarizeTurnChanges("turn", [edit("e1", "Multiple files", "a", "b")])).toBeNull();
+  });
+
+  it("merges relative and absolute spellings of one file", () => {
+    const changes = summarizeTurnChanges(
+      "turn",
+      [
+        write("w1", "/repo/src/a.ts", "1\n2\n"),
+        edit("e1", "./src//a.ts", "2\n", "2\n3\n"),
+        edit("e2", "src/b.ts", "a", "b"),
+      ],
+      "/repo/",
+    );
+
+    expect(changes?.files.map((file) => file.filePath)).toEqual([
+      "/repo/src/a.ts",
+      "/repo/src/b.ts",
+    ]);
+    expect(changes?.files[0]).toMatchObject({ kind: "added", additions: 3 });
+  });
+
+  it("does not count the truncation marker line of a written preview", () => {
+    const marker = "\n[Output truncated; full output remains in the native transcript.]";
+    const changes = summarizeTurnChanges("turn", [write("w1", "/a", `1\n2${marker}`)]);
+
+    expect(changes?.additions).toBe(2);
   });
 
   it("skips failed and canceled calls, process paths and other tools", () => {
@@ -145,5 +208,23 @@ describe("createTurnChangesIndexer", () => {
     expect(second.get("a1")).toBe(first.get("a1"));
     expect(third.get("a1")).toBe(first.get("a1"));
     expect(third.latest).toBeNull();
+  });
+
+  it("rebuilds the summaries when the cwd changes and keeps them when it does not", () => {
+    const indexTurnChanges = createTurnChangesIndexer();
+    const tail = [
+      user("u1"),
+      write("w1", "/repo/a.ts", "a"),
+      edit("e1", "a.ts", "a", "b"),
+      assistant("a1"),
+    ];
+    const bare = indexTurnChanges({ tail, head: [] });
+    const rooted = indexTurnChanges({ tail, head: [], cwd: "/repo" });
+    const again = indexTurnChanges({ tail, head: [], cwd: "/repo" });
+
+    expect(bare.get("a1")?.files).toHaveLength(2);
+    expect(rooted.get("a1")?.files).toHaveLength(1);
+    expect(rooted.get("a1")).not.toBe(bare.get("a1"));
+    expect(again.get("a1")).toBe(rooted.get("a1"));
   });
 });

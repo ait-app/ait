@@ -602,8 +602,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         indexTurnChanges({
           tail: effectiveStreamItems,
           head: effectiveStreamHead ?? EMPTY_STREAM_HEAD,
+          cwd: context.cwd,
         }),
-      [indexTurnChanges, effectiveStreamItems, effectiveStreamHead],
+      [indexTurnChanges, effectiveStreamItems, effectiveStreamHead, context.cwd],
     );
     const getTurnChanges = useStableEvent((host: TurnFooterHost) => {
       const assistant = host.items[host.startIndex];
