@@ -26,6 +26,7 @@ use crate::forge::ports::{
 use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError, StderrTap};
 
+mod cnb;
 mod gitlab;
 mod resolver;
 
@@ -76,6 +77,7 @@ query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
 pub struct LocalForge {
     executable: PathBuf,
     gitlab_executable: PathBuf,
+    cnb_executable: PathBuf,
     ssh_executable: PathBuf,
     hosts: Arc<Mutex<HostCache>>,
 }
@@ -87,12 +89,13 @@ impl Default for LocalForge {
 }
 
 impl LocalForge {
-    /// Resolve `gh`, `glab` and SSH aliases from the server process environment.
+    /// Resolve `gh`, `glab`, `cnb` and SSH aliases from the server process environment.
     #[must_use]
     pub fn new() -> Self {
         Self {
             executable: PathBuf::from("gh"),
             gitlab_executable: PathBuf::from("glab"),
+            cnb_executable: PathBuf::from("cnb"),
             ssh_executable: PathBuf::from("ssh"),
             hosts: Arc::default(),
         }
@@ -102,6 +105,7 @@ impl LocalForge {
     pub(crate) fn with_executable(executable: PathBuf) -> Self {
         Self {
             gitlab_executable: executable.with_file_name("glab"),
+            cnb_executable: executable.with_file_name("cnb"),
             ssh_executable: executable.with_file_name("ssh"),
             executable,
             hosts: Arc::default(),
@@ -139,6 +143,9 @@ impl LocalForge {
                 error.forge = Some("gitlab".to_owned());
                 error
             });
+        }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::status(self, cwd, context);
         }
         let branch = git_optional(
             cwd,
@@ -208,7 +215,7 @@ impl ForgeRuntime for LocalForge {
     }
 
     fn providers(&self) -> &'static [&'static str] {
-        &["github", "gitlab"]
+        &["github", "gitlab", "cnb"]
     }
 
     fn search(
@@ -229,6 +236,9 @@ impl ForgeRuntime for LocalForge {
         };
         if context.kind == ForgeKind::Gitlab {
             return gitlab::search(self, &cwd, &context, (query, limit, kinds, states));
+        }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::search(self, &cwd, &context, (query, limit, kinds, states));
         }
         let limit = limit.clamp(1, 50);
         let attempts: Vec<_> = [
@@ -311,6 +321,19 @@ impl ForgeRuntime for LocalForge {
                 },
             );
         }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::create(
+                self,
+                &cwd,
+                &context,
+                cnb::CreateRequest {
+                    title,
+                    body,
+                    head: &head,
+                    base: &base,
+                },
+            );
+        }
         let arguments = vec![
             "api".to_owned(),
             "-X".to_owned(),
@@ -364,6 +387,9 @@ impl ForgeRuntime for LocalForge {
         if context.kind == ForgeKind::Gitlab {
             return gitlab::merge(self, &cwd, &context, &status, merge_method);
         }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::merge(self, &cwd, &context, &status, merge_method);
+        }
         let number = current_number(&status, "merge")?;
         self.gh(
             &cwd,
@@ -390,6 +416,9 @@ impl ForgeRuntime for LocalForge {
         let status = self.status_with_context(&cwd, &context)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::auto_merge(self, &cwd, &context, &status, (enabled, merge_method));
+        }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::auto_merge(self, &cwd, &context, &status, (enabled, merge_method));
         }
         let number = current_number(&status, "auto-merge")?;
         let mut arguments = strings(&["pr", "merge", &number.to_string()]);
@@ -420,6 +449,9 @@ impl ForgeRuntime for LocalForge {
         let context = self.forge_context(&cwd)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::timeline::timeline(self, &cwd, &context, pr_number);
+        }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::timeline::timeline(self, &cwd, &context, pr_number);
         }
         let arguments = vec![
             "api".to_owned(),
@@ -476,6 +508,9 @@ impl ForgeRuntime for LocalForge {
                 },
             );
         }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::follow::pull_request(self, &cwd, &context, number);
+        }
         follow::github(self, &cwd, &context, number)
     }
 
@@ -486,6 +521,12 @@ impl ForgeRuntime for LocalForge {
             return Err(forge_error(
                 ForgeFailureKind::Unknown,
                 "GitLab reads confirm write access themselves",
+            ));
+        }
+        if context.kind == ForgeKind::Cnb {
+            return Err(forge_error(
+                ForgeFailureKind::Unknown,
+                "CNB reads confirm write access themselves",
             ));
         }
         follow::github_can_write(self, &cwd, &context, login)
@@ -500,6 +541,9 @@ impl ForgeRuntime for LocalForge {
         let context = self.forge_context(&cwd)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::pipeline::check_details(self, &cwd, &context, query);
+        }
+        if context.kind == ForgeKind::Cnb {
+            return cnb::pipeline::check_details(self, &cwd, &context, query);
         }
         let crate::forge::ports::CheckDetailsQuery {
             repo_owner,

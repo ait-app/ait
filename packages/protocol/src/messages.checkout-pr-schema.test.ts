@@ -278,6 +278,46 @@ describe("checkout PR schemas", () => {
     });
   });
 
+  test("preserves a cnb forgeSpecific envelope", () => {
+    const parsed = CheckoutPrStatusSchema.parse({
+      forge: "cnb",
+      number: 12,
+      url: "https://cnb.cool/cnb/feedback/-/pulls/12",
+      title: "Add sample change",
+      state: "open",
+      baseRefName: "main",
+      headRefName: "feat/sample-change",
+      isMerged: false,
+      projectPath: "cnb/feedback",
+      forgeSpecific: {
+        forge: "cnb",
+        state: "open",
+        mergeableState: "mergeable",
+        blockedOn: "unblocked",
+        isWip: false,
+        isForceMerged: false,
+        ban: false,
+        checksState: "success",
+        buildSn: "1",
+        buildUrl: "https://cnb.cool/cnb/feedback/-/build/logs/1#001",
+      },
+    });
+    expect(parsed.forgeSpecific).toEqual({
+      forge: "cnb",
+      state: "open",
+      mergeableState: "mergeable",
+      blockedOn: "unblocked",
+      isWip: false,
+      isForceMerged: false,
+      ban: false,
+      checksState: "success",
+      buildSn: "1",
+      buildUrl: "https://cnb.cool/cnb/feedback/-/build/logs/1#001",
+    });
+    expect(parsed.forge).toBe("cnb");
+    expect(parsed.github).toBeUndefined();
+  });
+
   test("preserves an unknown forgeSpecific envelope without failing the parse", () => {
     const parsed = CheckoutPrStatusSchema.parse({
       number: 9,

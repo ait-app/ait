@@ -187,7 +187,7 @@ npm run dev:mobile
 - 上述 `AIT_SERVER_*_BIN` 与 DeepSeek Harness 的 `PROFILE`/`TRANSPORT` 覆盖由桌面按白名单
   透传给内置 daemon（见[启动与配置](#启动与配置)）；其余 `AIT_SERVER_*` 环境不会进入内置 daemon。
 - [语音与听写](speech.md)默认使用离线模型，也支持文档列出的远端后端。
-- GitHub/Forge 操作使用当前机器上的 Git、`gh` 或 `glab`。
+- GitHub/Forge 操作使用当前机器上的 Git、`gh`、`glab` 或 `cnb`。
 
 原生 Provider 凭据由对应程序保存。Ait 连接 token 与 Provider 凭据用途不同。
 更多行为边界见 [分类 ADR](../decisions/README.md)，验证范围见 [报告索引](../archive/reports/README.md)。

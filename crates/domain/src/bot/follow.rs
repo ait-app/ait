@@ -62,8 +62,9 @@ pub struct PullReference {
 }
 
 impl PullReference {
-    /// Parse `text` as a number, `#` and a number, or a GitHub (`.../pull/12`) or GitLab
-    /// (`.../-/merge_requests/12`) URL, ignoring a trailing path such as `/files`.
+    /// Parse `text` as a number, `#` and a number, or a GitHub (`.../pull/12`), GitLab
+    /// (`.../-/merge_requests/12`) or CNB (`.../-/pulls/12`) URL, ignoring a trailing path such
+    /// as `/files`.
     ///
     /// # Returns
     ///
@@ -81,7 +82,7 @@ impl PullReference {
         let path = text.split(['?', '#']).next()?.trim_end_matches('/');
         let mut segments = path.split('/');
         let marker =
-            segments.position(|segment| segment == "pull" || segment == "merge_requests")?;
+            segments.position(|segment| matches!(segment, "pull" | "pulls" | "merge_requests"))?;
         let number = segments
             .next()?
             .parse::<u64>()

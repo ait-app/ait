@@ -68,14 +68,18 @@ pub(super) fn features(services: &Services) -> Vec<String> {
     if services.filesystem.is_some() && services.metadata.is_some() {
         features.push("checkout-git-events-v1".to_owned());
     }
-    if services.filesystem.as_ref().is_some_and(|filesystem| {
-        filesystem
-            .dependencies()
-            .forge
-            .providers()
-            .contains(&"gitlab")
-    }) {
-        features.push("forge-gitlab-v1".to_owned());
+    if let Some(providers) = services
+        .filesystem
+        .as_ref()
+        .map(|filesystem| filesystem.dependencies().forge.providers())
+    {
+        // Each installed adapter is advertised on its own marker, so a client that knows only
+        // one of them keeps its existing behavior.
+        for (provider, feature) in [("gitlab", "forge-gitlab-v1"), ("cnb", "forge-cnb-v1")] {
+            if providers.contains(&provider) {
+                features.push(feature.to_owned());
+            }
+        }
     }
     if services.metadata.is_some() && services.provider.is_some() {
         features.extend(

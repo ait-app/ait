@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode } from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClaudeIcon } from "./claude-icon";
+import { CnbIcon } from "./cnb-icon";
 import { CodebergIcon } from "./codeberg-icon";
 import { CodexIcon } from "./codex-icon";
 import { CopilotIcon } from "./copilot-icon";
@@ -57,6 +58,7 @@ describe("brand and status icons", () => {
   it.each<[string, Icon]>([
     ["Claude", ClaudeIcon],
     ["Codeberg", CodebergIcon],
+    ["CNB", CnbIcon],
     ["Codex", CodexIcon],
     ["Copilot", CopilotIcon],
     ["Forgejo", ForgejoIcon],

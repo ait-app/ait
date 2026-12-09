@@ -1,0 +1,530 @@
+//! CNB operations through the cnb CLI, projected into the same neutral protocol as the
+//! GitHub and GitLab adapters.
+//!
+//! The CLI answers with an envelope (status, data and pagination totals) and exits 0 even when
+//! the request failed, so every read classifies the envelope status instead of the exit code.
+//! The host comes from the checkout's origin remote, which the CLI reads itself.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use domain::workspace::protocol::workspace::Mergeable;
+use serde_json::Value;
+
+use super::{
+    CommandFamily, ForgeAuthState, ForgeContext, ForgeFailureKind, ForgeRuntimeError, ForgeSearch,
+    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, LocalForge, PullRequestCreated,
+    PullRequestMergeMethod, PullRequestStatusRead, READ_TIMEOUT, WRITE_TIMEOUT, current_number,
+    forge_error, git_optional, malformed, optional_string, parse_json, run_command, string,
+    unavailable_search,
+};
+
+pub(super) mod checkout;
+pub(super) mod follow;
+pub(super) mod pipeline;
+mod status;
+pub(super) mod timeline;
+
+/// One CLI response: the payload of a successful request and the pagination totals it reports.
+#[derive(Debug)]
+struct Envelope {
+    /// Payload of a successful response.
+    data: Value,
+    /// Total items of a paginated response.
+    total: Option<u64>,
+    /// Total pages of a paginated response.
+    pages: Option<u64>,
+}
+
+/// Run the CLI with arguments in cwd and return its raw output. The CLI resolves the host from
+/// the checkout's origin remote, so the adapter never passes one.
+///
+/// # Errors
+/// Returns CLI, timeout and output-limit failures.
+fn run(
+    forge: &LocalForge,
+    cwd: &Path,
+    arguments: &[String],
+    timeout: Duration,
+) -> Result<String, ForgeRuntimeError> {
+    let mut command = Command::new(&forge.cnb_executable);
+    command
+        .args(arguments)
+        // The envelope is the only machine-readable form; the default output is a summary.
+        .arg("--verbose")
+        .current_dir(cwd)
+        .env("GIT_TERMINAL_PROMPT", "0");
+    run_command(command, timeout, CommandFamily::Forge)
+        .map(|output| output.stdout)
+        .map_err(|mut error| {
+            if error.kind == ForgeFailureKind::CliMissing {
+                "CNB CLI (cnb) is not installed or not in PATH".clone_into(&mut error.message);
+            }
+            error.forge = Some("cnb".to_owned());
+            error
+        })
+}
+
+/// Run the CLI and return its envelope, classifying a failed request by its status.
+///
+/// # Errors
+/// Returns CLI failures, malformed output and the classified request failure.
+fn page(
+    forge: &LocalForge,
+    cwd: &Path,
+    arguments: &[String],
+    timeout: Duration,
+) -> Result<Envelope, ForgeRuntimeError> {
+    envelope(&run(forge, cwd, arguments, timeout)?)
+}
+
+/// Run a read command and return its payload.
+///
+/// # Errors
+/// Returns the same failures as page.
+fn read(forge: &LocalForge, cwd: &Path, arguments: &[String]) -> Result<Value, ForgeRuntimeError> {
+    page(forge, cwd, arguments, READ_TIMEOUT).map(|envelope| envelope.data)
+}
+
+fn envelope(output: &str) -> Result<Envelope, ForgeRuntimeError> {
+    let value = parse_json(output)?;
+    let status = value
+        .get("status")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| malformed("CNB response is missing its status"))?;
+    let data = value.get("data").cloned().unwrap_or(Value::Null);
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &data));
+    }
+    Ok(Envelope {
+        data,
+        total: value.get("total").and_then(Value::as_u64),
+        pages: value.get("totalPages").and_then(Value::as_u64),
+    })
+}
+
+/// The failure for a request CNB answered with status: its own message when it sent one.
+fn failure(status: u64, data: &Value) -> ForgeRuntimeError {
+    let kind = match status {
+        401 => ForgeFailureKind::Unauthenticated,
+        403 => ForgeFailureKind::Forbidden,
+        404 => ForgeFailureKind::NotFound,
+        _ => ForgeFailureKind::Unknown,
+    };
+    let message = optional_string(data, "errmsg")
+        .unwrap_or_else(|| format!("CNB request failed with status {status}"));
+    let mut error = forge_error(kind, message);
+    error.forge = Some("cnb".to_owned());
+    error
+}
+
+fn array(value: &Value) -> Result<&[Value], ForgeRuntimeError> {
+    value
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| malformed("CNB response must be an array"))
+}
+
+/// CNB sends identifiers as strings; accept a JSON number as well.
+fn number(value: &Value, field: &str) -> Result<u64, ForgeRuntimeError> {
+    optional_number(value, field)
+        .ok_or_else(|| malformed(format!("CNB response is missing {field}")))
+}
+
+fn optional_number(value: &Value, field: &str) -> Option<u64> {
+    match value.get(field)? {
+        Value::String(text) => text.parse().ok(),
+        Value::Number(number) => number.as_u64(),
+        _ => None,
+    }
+}
+
+/// The branch name of a refs/heads reference CNB reports under field.
+fn branch(value: &Value, field: &str) -> Option<String> {
+    let reference = value.get(field)?.get("ref")?.as_str()?;
+    Some(
+        reference
+            .strip_prefix("refs/heads/")
+            .unwrap_or(reference)
+            .to_owned(),
+    )
+}
+
+/// The browser URL of change request or issue number in the context's repository.
+fn web_url(context: &ForgeContext, kind: &str, number: u64) -> String {
+    format!(
+        "https://{}/{}/-/{kind}/{number}",
+        context.host, context.project_path
+    )
+}
+
+/// The module, tool and repository arguments every repository-scoped command starts with.
+fn repository_arguments(context: &ForgeContext, module: &str, tool: &str) -> Vec<String> {
+    vec![
+        module.to_owned(),
+        tool.to_owned(),
+        "--repo".to_owned(),
+        context.project_path.clone(),
+    ]
+}
+
+/// Read merge request number of the context's repository.
+///
+/// # Errors
+/// Returns CLI, authentication or malformed-response failures.
+pub(super) fn view(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    number: u64,
+) -> Result<Value, ForgeRuntimeError> {
+    let mut arguments = repository_arguments(context, "pulls", "get-pull");
+    arguments.extend(["--number".to_owned(), number.to_string()]);
+    read(forge, cwd, &arguments)
+}
+
+/// Read the current branch's merge request, preferring an open one and otherwise a closed one
+/// whose source commit is still HEAD.
+///
+/// # Errors
+/// Returns local Git, CLI, authentication or malformed-response failures.
+fn current(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+) -> Result<Option<super::PullRequestStatus>, ForgeRuntimeError> {
+    let Some(head) = git_optional(
+        cwd,
+        &["symbolic-ref", "--quiet", "--short", "HEAD"],
+        READ_TIMEOUT,
+    )?
+    else {
+        return Ok(None);
+    };
+    let sha = git_optional(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT)?;
+    let mut candidates = vec![head.clone()];
+    candidates.extend(super::renamed_upstream(cwd, &head)?);
+    let mut arguments = repository_arguments(context, "pulls", "list-pulls");
+    arguments.extend(
+        [
+            "--state",
+            "all",
+            "--page-size",
+            "100",
+            "--order-by",
+            "-updated_at",
+        ]
+        .map(str::to_owned),
+    );
+    let listed = read(forge, cwd, &arguments)?;
+    let listed = array(&listed)?;
+    let reset_at = super::workspace_reset_at(cwd, &head)?;
+    let matches_branch = |pull: &&Value| {
+        branch(pull, "head").is_some_and(|branch| candidates.contains(&branch))
+            && !super::predates_reset(pull["created_at"].as_str(), reset_at)
+    };
+    let candidate = listed
+        .iter()
+        .filter(matches_branch)
+        .find(|pull| pull.get("state").and_then(Value::as_str) == Some("open"))
+        .or_else(|| {
+            listed.iter().filter(matches_branch).find(|pull| {
+                sha.as_deref().is_some_and(|sha| {
+                    pull.pointer("/head/sha").and_then(Value::as_str) == Some(sha)
+                })
+            })
+        });
+    let Some(candidate) = candidate else {
+        return Ok(None);
+    };
+    let number = number(candidate, "number")?;
+    let pull = view(forge, cwd, context, number)?;
+    let statuses = pipeline::statuses(forge, cwd, context, number)?;
+    status::parse(&pull, &statuses, context).map(Some)
+}
+
+/// Resolve the current branch's merge request status.
+///
+/// # Errors
+/// Returns local Git, CLI, authentication or malformed-response failures.
+pub(super) fn status(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+) -> Result<PullRequestStatusRead, ForgeRuntimeError> {
+    match current(forge, cwd, context) {
+        Ok(status) => Ok(PullRequestStatusRead {
+            status,
+            auth_state: ForgeAuthState::Authenticated,
+            forge: Some("cnb".to_owned()),
+        }),
+        Err(error)
+            if matches!(
+                error.kind,
+                ForgeFailureKind::CliMissing | ForgeFailureKind::Unauthenticated
+            ) =>
+        {
+            Ok(PullRequestStatusRead {
+                status: None,
+                auth_state: if error.kind == ForgeFailureKind::CliMissing {
+                    ForgeAuthState::CliMissing
+                } else {
+                    ForgeAuthState::Unauthenticated
+                },
+                forge: Some("cnb".to_owned()),
+            })
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Search issues and merge requests. CNB searches issues by keyword server-side and has no
+/// keyword filter for merge requests, which are filtered here instead.
+///
+/// # Errors
+/// Returns non-authentication command failures or malformed search responses.
+pub(super) fn search(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    input: (&str, usize, &[ForgeSearchKind], ForgeSearchStates),
+) -> Result<ForgeSearch, ForgeRuntimeError> {
+    let (query, limit, kinds, states) = input;
+    let limit = limit.clamp(1, 50);
+    let mut items = Vec::new();
+    for kind in kinds {
+        let mut arguments = match kind {
+            ForgeSearchKind::Issue => {
+                let mut arguments = repository_arguments(context, "issues", "list-issues");
+                if states == ForgeSearchStates::Open {
+                    arguments.extend(["--state".to_owned(), "open".to_owned()]);
+                }
+                if !query.trim().is_empty() {
+                    arguments.extend(["--keyword".to_owned(), query.to_owned()]);
+                }
+                arguments
+            }
+            ForgeSearchKind::ChangeRequest => {
+                let mut arguments = repository_arguments(context, "pulls", "list-pulls");
+                arguments.extend([
+                    "--state".to_owned(),
+                    if states == ForgeSearchStates::All {
+                        "all".to_owned()
+                    } else {
+                        "open".to_owned()
+                    },
+                    "--order-by".to_owned(),
+                    "-updated_at".to_owned(),
+                ]);
+                arguments
+            }
+        };
+        arguments.extend(["--page-size".to_owned(), limit.to_string()]);
+        let value = match read(forge, cwd, &arguments) {
+            Ok(value) => value,
+            Err(error) if error.kind == ForgeFailureKind::CliMissing => {
+                return Ok(unavailable_search(ForgeAuthState::CliMissing));
+            }
+            Err(error) if error.kind == ForgeFailureKind::Unauthenticated => {
+                return Ok(unavailable_search(ForgeAuthState::Unauthenticated));
+            }
+            Err(error) => return Err(error),
+        };
+        for item in array(&value)? {
+            // Issues are already filtered by CNB's keyword search.
+            let filtered = matches!(kind, ForgeSearchKind::ChangeRequest);
+            if !filtered || matches_query(item, query) {
+                items.push(search_item(item, *kind, context)?);
+            }
+        }
+    }
+    items.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    items.truncate(limit);
+    Ok(ForgeSearch {
+        items,
+        auth_state: ForgeAuthState::Authenticated,
+    })
+}
+
+/// Whether item answers query: a case-insensitive substring of its title or body, or its
+/// number when the query is numeric.
+fn matches_query(item: &Value, query: &str) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return true;
+    }
+    let lower = query.to_lowercase();
+    ["title", "body"].iter().any(|field| {
+        item.get(field)
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.to_lowercase().contains(&lower))
+    }) || optional_number(item, "number") == lower.trim_start_matches('#').parse().ok()
+}
+
+fn search_item(
+    value: &Value,
+    kind: ForgeSearchKind,
+    context: &ForgeContext,
+) -> Result<ForgeSearchItem, ForgeRuntimeError> {
+    let number = number(value, "number")?;
+    let path = match kind {
+        ForgeSearchKind::Issue => "issues",
+        ForgeSearchKind::ChangeRequest => "pulls",
+    };
+    Ok(ForgeSearchItem {
+        kind,
+        forge: Some("cnb".to_owned()),
+        number,
+        title: string(value, "title")?,
+        url: web_url(context, path, number),
+        state: string(value, "state")?.to_ascii_lowercase(),
+        body: optional_string(value, "body"),
+        labels: value
+            .get("labels")
+            .and_then(Value::as_array)
+            .map(|labels| {
+                labels
+                    .iter()
+                    .filter_map(|label| {
+                        label
+                            .as_str()
+                            .map(str::to_owned)
+                            .or_else(|| optional_string(label, "name"))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        project_path: Some(context.project_path.clone()),
+        base_ref_name: branch(value, "base"),
+        head_ref_name: branch(value, "head"),
+        updated_at: optional_string(value, "updated_at"),
+        author: value
+            .pointer("/author/username")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        // CNB lists neither an avatar URL nor a diff size, and one extra request per row is
+        // not worth it.
+        author_avatar_url: None,
+        diff_stat: None,
+    })
+}
+
+/// Validated creation metadata after the caller pushed the branch.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CreateRequest<'a> {
+    /// Merge request title.
+    pub(crate) title: &'a str,
+    /// Merge request body.
+    pub(crate) body: &'a str,
+    /// Pushed source branch.
+    pub(crate) head: &'a str,
+    /// Target branch.
+    pub(crate) base: &'a str,
+}
+
+/// Create a merge request from the already-pushed branch.
+///
+/// # Errors
+/// Returns command failures or a response without a merge request number.
+pub(super) fn create(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    request: CreateRequest<'_>,
+) -> Result<PullRequestCreated, ForgeRuntimeError> {
+    let mut arguments = repository_arguments(context, "pulls", "post-pull");
+    arguments.extend([
+        "--title".to_owned(),
+        request.title.to_owned(),
+        "--body".to_owned(),
+        request.body.to_owned(),
+        "--head".to_owned(),
+        request.head.to_owned(),
+        "--base".to_owned(),
+        request.base.to_owned(),
+    ]);
+    let created = page(forge, cwd, &arguments, WRITE_TIMEOUT)?.data;
+    let number = number(&created, "number")?;
+    Ok(PullRequestCreated {
+        url: web_url(context, "pulls", number),
+        number,
+    })
+}
+
+/// Merge immediately only when CNB's current facts allow it.
+///
+/// # Errors
+/// Rejects unavailable, closed, draft, blocked or conflicting merge requests, and command or
+/// refusal failures.
+pub(super) fn merge(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    read: &PullRequestStatusRead,
+    method: PullRequestMergeMethod,
+) -> Result<(), ForgeRuntimeError> {
+    let number = current_number(read, "merge")?;
+    let pull = read
+        .status
+        .as_ref()
+        .ok_or_else(|| malformed("CNB merge request is unavailable"))?;
+    let facts = pull
+        .forge_specific
+        .as_ref()
+        .ok_or_else(|| malformed("CNB merge facts are unavailable"))?;
+    if pull.is_draft
+        || pull.state != "open"
+        || pull.mergeable != Mergeable::Mergeable
+        || facts.get("blockedOn").and_then(Value::as_str) != Some("unblocked")
+        || facts.get("ban").and_then(Value::as_bool) == Some(true)
+    {
+        return Err(forge_error(
+            ForgeFailureKind::Invalid,
+            "CNB does not report this merge request as ready for direct merge",
+        ));
+    }
+    let mut arguments = repository_arguments(context, "pulls", "merge-pull");
+    arguments.extend([
+        "--number".to_owned(),
+        number.to_string(),
+        "--merge-style".to_owned(),
+        match method {
+            PullRequestMergeMethod::Merge => "merge",
+            PullRequestMergeMethod::Squash => "squash",
+            PullRequestMergeMethod::Rebase => "rebase",
+        }
+        .to_owned(),
+    ]);
+    let response = page(forge, cwd, &arguments, WRITE_TIMEOUT)?.data;
+    // CNB may answer 200 with a refusal instead of an error status.
+    if response.get("merged").and_then(Value::as_bool) == Some(false) {
+        return Err(forge_error(
+            ForgeFailureKind::Invalid,
+            optional_string(&response, "message")
+                .unwrap_or_else(|| "CNB refused the merge".to_owned()),
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse auto-merge: CNB has no API for it. A pipeline's git:auto-merge step is the only way
+/// to merge a merge request automatically.
+///
+/// # Errors
+/// Always returns an Invalid failure naming the platform boundary.
+pub(super) fn auto_merge(
+    _forge: &LocalForge,
+    _cwd: &Path,
+    _context: &ForgeContext,
+    _read: &PullRequestStatusRead,
+    _options: (bool, Option<PullRequestMergeMethod>),
+) -> Result<(), ForgeRuntimeError> {
+    Err(forge_error(
+        ForgeFailureKind::Invalid,
+        "CNB has no auto-merge API; use a pipeline git:auto-merge step instead",
+    ))
+}
+
+#[cfg(test)]
+mod tests;

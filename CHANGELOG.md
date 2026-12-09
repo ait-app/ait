@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- CNB (cnb.cool and self-hosted instances) is now a supported forge next to GitHub and GitLab.
+  Ait reads a repository's pull requests, issues, comments, reviews, checks and build details
+  through the `cnb` CLI you are already signed in to on the host (`cnb login`, or
+  `cnb login --host <host>` for a self-hosted instance), creates and merges pull requests, and
+  checks a pull request out into a new workspace. Auto-merge is not offered, because CNB has no
+  API for it; a pipeline `git:auto-merge` step is the way to merge automatically.
+
 - The per-provider "Suggest a follow-up prompt" switch now shows in Settings → host → Providers →
   Claude Code / Codex. 0.3.11 added it but hid it on every Ait host, because it showed only on
   hosts that offer the provider editor for adding models, which Ait hosts do not. It now shows

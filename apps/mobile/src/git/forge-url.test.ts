@@ -54,6 +54,15 @@ describe("buildForgeBranchTreeUrl", () => {
     ).toBe("https://gitlab.com/group/sub/repo/-/tree/main");
   });
 
+  it("uses the CNB /-/tree/ infix", () => {
+    expect(
+      buildForgeBranchTreeUrl("cnb", {
+        remoteUrl: "https://cnb.cool/cnb/feedback.git",
+        branch: "main",
+      }),
+    ).toBe("https://cnb.cool/cnb/feedback/-/tree/main");
+  });
+
   it("uses the Gitea-family /src/branch/ infix", () => {
     expect(
       buildForgeBranchTreeUrl("gitea", {
@@ -170,6 +179,18 @@ describe("buildForgeBlobUrl", () => {
     ).toBe("https://gitlab.com/group/sub/repo/-/blob/main/src/index.ts#L12-20");
   });
 
+  it("uses the CNB /-/blob/ infix and a #L12-L20 anchor", () => {
+    expect(
+      buildForgeBlobUrl("cnb", {
+        remoteUrl: "https://cnb.cool/cnb/feedback.git",
+        branch: "main",
+        path: "README.md",
+        lineStart: 12,
+        lineEnd: 20,
+      }),
+    ).toBe("https://cnb.cool/cnb/feedback/-/blob/main/README.md#L12-L20");
+  });
+
   it("uses the Gitea-family /src/branch/ blob path with a #L12-L20 anchor", () => {
     expect(
       buildForgeBlobUrl("forgejo", {
@@ -277,7 +298,7 @@ describe("buildForgeBlobUrl", () => {
 
 describe("hasForgeWebUrls", () => {
   it("is true for forges with a known URL grammar", () => {
-    for (const forge of ["github", "gitlab", "gitea", "forgejo", "codeberg"]) {
+    for (const forge of ["github", "gitlab", "gitea", "forgejo", "codeberg", "cnb"]) {
       expect(hasForgeWebUrls(forge)).toBe(true);
     }
   });
