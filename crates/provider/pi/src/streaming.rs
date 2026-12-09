@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::LazyLock;
 
 use chrono::Utc;
@@ -21,6 +21,7 @@ use provider_native::{compaction::Compactions, diagnostics::classify};
 const REQUEST_HEADROOM: usize = 8;
 
 const MAX_TEXT: usize = 96 * 1024;
+const SUMMARY_SEPARATOR: &str = "\n\n";
 const MAX_NOTICE_BYTES: usize = 96 * 1024;
 const MAX_NOTICE_TYPE_BYTES: usize = 128;
 const MAX_ITEMS: usize = 4096;
@@ -81,6 +82,7 @@ pub(super) struct Stream {
     queued_notices: BTreeMap<String, String>,
     turn: String,
     message: usize,
+    pending_summary_separators: BTreeSet<u64>,
     observation: usize,
     bytes: usize,
     queued_tool_bytes: usize,
@@ -557,6 +559,7 @@ impl Stream {
                 self.resume_running();
             }
             Some("message_start") if event["message"]["role"] == "assistant" => {
+                self.pending_summary_separators.clear();
                 self.message += 1;
                 if self.message > MAX_ITEMS {
                     return Err(AgentSessionError::Failed);
@@ -703,13 +706,39 @@ impl Stream {
         self.text_budget(text)?;
         let index = event["contentIndex"]
             .as_u64()
+            .filter(|&index| index < MAX_ITEMS as u64)
             .ok_or(AgentSessionError::Failed)?;
+        // Pi emits a separator on every reasoning_summary_part.done, but joins the
+        // final parts with separators only between them. Delay the newest separator
+        // for this block until another nonempty delta follows it.
+        let prepend_separator = if kind != "reasoning" {
+            false
+        } else if text.is_empty() {
+            return Ok(());
+        } else if text == SUMMARY_SEPARATOR {
+            if self.pending_summary_separators.insert(index) {
+                return Ok(());
+            }
+            // This delta publishes the previous separator; the new one stays pending.
+            false
+        } else {
+            self.pending_summary_separators.remove(&index)
+        };
         let suffix = format!("message:{}:{index}", self.message);
         let key = format!("native:pi:{}:{suffix}", self.turn);
-        self.progress(&suffix, json!({"type":kind,"messageId":key,"text":text}))
+        let item = |text: &str| json!({"type":kind,"messageId":key,"text":text});
+        if prepend_separator {
+            if SUMMARY_SEPARATOR.len() + text.len() <= MAX_TEXT {
+                return self.progress(&suffix, item(&format!("{SUMMARY_SEPARATOR}{text}")));
+            }
+            self.progress(&suffix, item(SUMMARY_SEPARATOR))?;
+        }
+        self.progress(&suffix, item(text))
     }
 
     fn message_end(&mut self, message: &Value) -> Result<(), AgentSessionError> {
+        // Any remaining separator is tentative; use the final block's text unchanged.
+        self.pending_summary_separators.clear();
         let blocks = message["content"]
             .as_array()
             .filter(|blocks| blocks.len() <= MAX_ITEMS)
