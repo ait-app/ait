@@ -112,6 +112,10 @@ curl -H "Authorization: Bearer $AIT_SERVER_TOKEN" http://127.0.0.1:7316/v1/serve
 再通过 WebSocket 子协议发送票据；服务 Bearer 不放入 URL。文件下载使用文件接口单独
 签发的一次性 token。桌面通过主进程 transport bridge 提供认证。
 
+来自其他机器的直连（来源地址不是回环）在握手中提出 `permessage-deflate` 时，daemon 接受并压缩不小于 1 KiB 的帧；
+是否提出由客户端平台的 WebSocket 实现决定，没有配置项。本机连接不压缩，经同机反向代理或 SSH 转发到达的连接也按本机处理。
+消息上限与错误不变，规则见[连接规格](../architecture/connection.md#http-入口与鉴权)。
+
 浏览器下载的 GET/OPTIONS 复用现有 Host/Origin 校验，只向明确允许的来源返回精确 CORS，
 仅允许 GET 与 Authorization 请求头，不使用通配来源、cookies 或 credentials 放宽。
 被拒绝的来源与 OPTIONS 不消费 grant；实际 GET 仍使用原有一次性 token/visitor 校验，

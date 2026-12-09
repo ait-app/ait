@@ -61,6 +61,12 @@
   访客的分享停止准入时，其连接立即结束（[ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)）。
 - WebSocket 单条消息与单帧上限均为 `MAX_MESSAGE_BYTES`（1 MiB），超出部分只能走分块协议；
   实际预算在 `server_info.limits` 公布（[ADR-098](../decisions/clients/adr-098-acknowledged-client-chunks.md)）。
+- `/v1/ws` 只在传输层压缩：来源地址不是回环、且 HTTP/1.1 握手提出可接受 offer 的客户端协商 `permessage-deflate`，
+  应答固定为 `server_no_context_takeover; client_no_context_takeover`，每条消息独立压缩。daemon 只压缩不小于 1 KiB、
+  不超过帧上限且压缩后变小的完整数据帧。回环来源、未提出扩展或 offer 带 `server_max_window_bits` 的客户端按未压缩连接处理，
+  握手与帧行为不变；应用协议没有压缩开关。1 MiB 上限对线上帧和解压后的消息分别生效，超限、非法帧与未压缩连接走同一条
+  tungstenite 错误路径。Hub 链路不压缩，见[未完成工作](../plans/README.md)
+  （[ADR-1002](../decisions/daemon/adr-1002-direct-websocket-permessage-deflate.md)）。
 
 ## 准入与分发
 

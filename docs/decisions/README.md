@@ -42,6 +42,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Daemon 与协议
 
+- [ADR-1002：直连 WebSocket 在传输层协商 permessage-deflate](daemon/adr-1002-direct-websocket-permessage-deflate.md)
 - [ADR-345：终端由独立的终端宿主进程持有，跨 daemon 重启存活](daemon/adr-345-terminal-host-outlives-daemon.md)
 - [ADR-338：等待者登记与 Agent 状态通知](daemon/adr-338-agent-wait-notifications.md)
 - [ADR-335：Agent 通过 MCP 操作桌面工作区浏览器](daemon/adr-335-agent-browser-tools.md)
