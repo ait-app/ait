@@ -210,7 +210,8 @@ async fn large_server_messages_leave_compressed_and_small_ones_as_they_are() {
 #[tokio::test]
 async fn server_messages_that_do_not_shrink_or_exceed_the_frame_limit_are_not_compressed() {
     let (mut server, mut client) = pair(LIMIT).await;
-    let incompressible = noise(8 * 1024);
+    // Long enough for the 64-bit length form of the header.
+    let incompressible = noise(LIMIT);
     let oversized = prose(LIMIT + 1);
     let reader = tokio::spawn(async move {
         let frames = [read_frame(&mut client).await, read_frame(&mut client).await];

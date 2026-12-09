@@ -2,7 +2,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
 use crate::deflate::test_support::{
-    CLOSE, FIN, RSV1, TEXT, deflate, inflate, next_frame, read_frame, write_frame,
+    BINARY, CLOSE, FIN, PING, PONG, RSV1, TEXT, deflate, inflate, next_frame, read_frame,
+    write_frame,
 };
 use crate::listener::LocalAddress;
 
@@ -224,5 +225,56 @@ async fn an_oversized_inflated_message_ends_a_compressed_connection() {
         .await
         .unwrap();
     assert_eq!(frames, [FIN | CLOSE]);
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn compressed_chunks_pings_and_the_closing_handshake_work_on_a_compressed_connection() {
+    let fixture = fixture(REMOTE).await;
+    let (mut socket, _) = handshake(&fixture, &format!("{}{OFFER}", bearer())).await;
+    write_frame(&mut socket, FIN | TEXT, hello().to_string().as_bytes()).await;
+    assert_eq!(frame(&mut socket).await.0, FIN | RSV1 | TEXT);
+
+    write_frame(&mut socket, FIN | PING, b"alive").await;
+    assert_eq!(frame(&mut socket).await, (FIN | PONG, b"alive".to_vec()));
+
+    // One chunk of the chunked-message protocol, as a compressed binary frame.
+    let wire = json!({"type":"request", "request_id":"chunked", "method":"connection.ping", "params":{"nonce":"n"}, "padding":"x".repeat(200_000)}).to_string();
+    let mut chunk = vec![0x30];
+    chunk.extend_from_slice(&7_u32.to_be_bytes());
+    chunk.extend_from_slice(&u32::try_from(wire.len()).unwrap().to_be_bytes());
+    chunk.extend_from_slice(&0_u32.to_be_bytes());
+    chunk.extend_from_slice(wire.as_bytes());
+    write_frame(&mut socket, FIN | RSV1 | BINARY, &deflate(&chunk)).await;
+    let (first, payload) = frame(&mut socket).await;
+    assert_eq!(first, FIN | TEXT);
+    let ack: Value = serde_json::from_slice(&payload).unwrap();
+    assert_eq!(ack["method"], "connection.chunk.ack");
+    assert_eq!(ack["params"]["offset"], wire.len());
+    let reply: Value = serde_json::from_slice(&frame(&mut socket).await.1).unwrap();
+    assert_eq!(reply["request_id"], "chunked");
+    assert_eq!(reply["result"]["nonce"], "n");
+
+    // The closing handshake ends the connection the way it does without compression.
+    let (mut plain, _) = handshake(&fixture, &bearer()).await;
+    write_frame(&mut plain, FIN | TEXT, hello().to_string().as_bytes()).await;
+    assert_eq!(frame(&mut plain).await.0, FIN | TEXT);
+    let mut endings = Vec::new();
+    for socket in [&mut socket, &mut plain] {
+        write_frame(socket, FIN | CLOSE, &1000_u16.to_be_bytes()).await;
+        let ending = async {
+            let mut frames = Vec::new();
+            while let Some((first, _)) = next_frame(socket).await {
+                frames.push(first);
+            }
+            frames
+        };
+        endings.push(
+            tokio::time::timeout(Duration::from_secs(3), ending)
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(endings[0], endings[1]);
     fixture.stop().await;
 }
