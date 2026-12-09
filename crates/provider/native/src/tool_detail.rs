@@ -262,10 +262,66 @@ fn file_changes(native: &Value) -> Option<Vec<Value>> {
     changes.iter().map(file_change).collect()
 }
 
+/// Project one Codex file change into a write or edit detail.
+///
+/// Codex sends `diff` as the full new content for `add`, the deleted content for `delete`, and a
+/// unified diff for `update`; a moved update names its new path in `kind.move_path`, lists the
+/// old path and ends the diff with a `Moved to:` line. Content that already looks like a unified
+/// diff stays an edit.
 fn file_change(change: &Value) -> Option<Value> {
     let path = change["path"].as_str().filter(|path| !path.is_empty())?;
     let diff = change["diff"].as_str().unwrap_or_default();
-    Some(json!({"type":"edit","filePath":path,"unifiedDiff":preview(diff)}))
+    let kind = &change["kind"];
+    match kind["type"].as_str() {
+        Some("add") if !looks_like_unified_diff(diff) => {
+            Some(json!({"type":"write","filePath":path,"content":preview(diff)}))
+        }
+        Some("delete") if !looks_like_unified_diff(diff) => Some(json!({
+            "type":"edit","filePath":path,"unifiedDiff":preview(&deletion_diff(diff))
+        })),
+        Some("update") => {
+            let target = kind["move_path"]
+                .as_str()
+                .filter(|target| !target.is_empty());
+            let (path, diff) = match target {
+                Some(target) => (target, strip_move_suffix(diff, target)),
+                None => (path, diff),
+            };
+            Some(json!({"type":"edit","filePath":path,"unifiedDiff":preview(diff)}))
+        }
+        _ => Some(json!({"type":"edit","filePath":path,"unifiedDiff":preview(diff)})),
+    }
+}
+
+fn looks_like_unified_diff(diff: &str) -> bool {
+    diff.starts_with("@@") || diff.starts_with("--- ") || diff.starts_with("diff --git")
+}
+
+/// Render deleted file content as a unified diff removing every line, stopping at the preview
+/// budget so a huge file is not copied in full.
+fn deletion_diff(content: &str) -> String {
+    let count = content.lines().count();
+    if count == 0 {
+        return String::new();
+    }
+    let mut diff = format!("@@ -1,{count} +0,0 @@\n");
+    diff.reserve(content.len().min(PREVIEW_BYTES) + count.min(PREVIEW_BYTES));
+    for line in content.lines() {
+        if diff.len() > PREVIEW_BYTES {
+            break;
+        }
+        diff.push('-');
+        diff.push_str(line);
+        diff.push('\n');
+    }
+    diff
+}
+
+/// Drop the `\n\nMoved to: <path>` line Codex appends to a moved file's diff.
+fn strip_move_suffix<'a>(diff: &'a str, target: &str) -> &'a str {
+    diff.strip_suffix(target)
+        .and_then(|rest| rest.strip_suffix("\n\nMoved to: "))
+        .unwrap_or(diff)
 }
 
 fn unknown(native: &Value) -> Value {

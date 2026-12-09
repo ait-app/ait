@@ -220,3 +220,84 @@ fn truncation_respects_the_byte_limit_and_utf8_boundaries() {
     assert!(truncated.starts_with('文'));
     assert!(truncated.ends_with("remains in the native transcript.]"));
 }
+
+fn change(kind: &Value, path: &str, diff: &str) -> Value {
+    codex(&json!({"type":"fileChange","changes":[{"path":path,"kind":kind,"diff":diff}]}))
+}
+
+#[test]
+fn codex_added_file_is_a_write_with_its_whole_content() {
+    assert_eq!(
+        change(&json!({"type":"add"}), "n.md", "a\nb\n"),
+        json!({"type":"write","filePath":"n.md","content":"a\nb\n"})
+    );
+}
+
+#[test]
+fn codex_deleted_file_is_an_edit_removing_every_line() {
+    assert_eq!(
+        change(&json!({"type":"delete"}), "o.md", "a\nb\n"),
+        json!({"type":"edit","filePath":"o.md","unifiedDiff":"@@ -1,2 +0,0 @@\n-a\n-b\n"})
+    );
+    assert_eq!(
+        change(&json!({"type":"delete"}), "o.md", "")["unifiedDiff"],
+        ""
+    );
+}
+
+#[test]
+fn codex_moved_update_lists_the_new_path_without_the_moved_to_line() {
+    let kind = json!({"type":"update","move_path":"/r/new.sql"});
+    assert_eq!(
+        change(&kind, "/r/old.sql", "\n\nMoved to: /r/new.sql"),
+        json!({"type":"edit","filePath":"/r/new.sql","unifiedDiff":""})
+    );
+    assert_eq!(
+        change(
+            &kind,
+            "/r/old.sql",
+            "@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /r/new.sql"
+        ),
+        json!({"type":"edit","filePath":"/r/new.sql","unifiedDiff":"@@ -1 +1 @@\n-a\n+b\n"})
+    );
+}
+
+#[test]
+fn codex_plain_missing_or_unknown_kinds_keep_the_unified_diff() {
+    for kind in [
+        json!({"type":"update","move_path":null}),
+        json!(null),
+        json!({"type":"x"}),
+    ] {
+        assert_eq!(
+            change(&kind, "a.rs", "-old\n+new"),
+            json!({"type":"edit","filePath":"a.rs","unifiedDiff":"-old\n+new"})
+        );
+    }
+}
+
+#[test]
+fn codex_add_or_delete_that_already_is_a_unified_diff_stays_an_edit() {
+    for kind in ["add", "delete"] {
+        let diff = "--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y";
+        assert_eq!(
+            change(&json!({"type":kind}), "a.rs", diff),
+            json!({"type":"edit","filePath":"a.rs","unifiedDiff":diff})
+        );
+    }
+}
+
+#[test]
+fn codex_add_and_delete_larger_than_the_preview_budget_are_truncated() {
+    let content = "line of file content\n".repeat(10_000);
+    for (kind, field, key) in [
+        ("add", "content", "write"),
+        ("delete", "unifiedDiff", "edit"),
+    ] {
+        let detail = change(&json!({"type":kind}), "big.txt", &content);
+        assert_eq!(detail["type"], key);
+        let text = detail[field].as_str().unwrap_or_default();
+        assert!(text.len() <= 128 * 1024, "{kind} kept {} bytes", text.len());
+        assert!(text.ends_with(MARKER), "{kind} lacks the truncation marker");
+    }
+}
