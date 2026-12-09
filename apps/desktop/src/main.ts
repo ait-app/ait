@@ -28,7 +28,6 @@ import {
   protocol,
   screen,
   session,
-  shell,
   webContents,
 } from "electron";
 import { openPreviewFile, openDirectoryLink } from "./features/file-opener.js";
@@ -89,7 +88,7 @@ import {
   ensureNotificationCenterRegistration,
   registerNotificationHandlers,
 } from "./features/notifications.js";
-import { createExternalUrlOpener } from "./features/opener.js";
+import { openExternalUrl } from "./features/external-url.js";
 import { resolveAppIconPath } from "./features/stamped-icon.js";
 import { parseOpenProjectPathFromArgv } from "./open-project-routing.js";
 import { getDesktopSettingsStore } from "./settings/desktop-settings-electron.js";
@@ -1021,7 +1020,6 @@ async function bootstrap(environmentReady: Promise<void>): Promise<void> {
   afterLoginShellEnv.handle("paseo:opener:openFile", (_event, value: unknown) =>
     openPreviewFile(value),
   );
-  const openExternalUrl = createExternalUrlOpener({ open: shell.openExternal });
   ipcMain.handle("paseo:opener:openUrl", (_event, value: unknown) => openExternalUrl(value));
   registerEditorTargetHandlers({ ipc: afterLoginShellEnv });
   registerBrowserAutomationIpc();
