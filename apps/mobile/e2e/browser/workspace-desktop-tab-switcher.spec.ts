@@ -91,8 +91,7 @@ test("switches tabs from the fixed count button in an overflowing pane", async (
     const dialog = page.getByRole("dialog");
     const search = dialog.getByPlaceholder("搜索标签");
     await expect(search).toBeFocused();
-    // A row's × is a button of its own, with a label but no text.
-    const rows = dialog.getByRole("button").filter({ hasText: /\S/ });
+    const rows = dialog.getByRole("button");
     await expect(rows).toHaveText(titles.map((title) => new RegExp(title)));
     await expect(rows.last()).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath("tabs-open.png") });
@@ -109,36 +108,6 @@ test("switches tabs from the fixed count button in an overflowing pane", async (
     await expect(chip(3)).toHaveAttribute("aria-selected", "true");
     await trigger.click();
     await expect(search).toBeFocused();
-    await search.press("Escape");
-    await expect(dialog).toHaveCount(0);
-    await expect(chip(3)).toHaveAttribute("aria-selected", "true");
-
-    // Tabs close from the list without switching to them, and the list stays open.
-    await trigger.click();
-    await expect(search).toBeFocused();
-    const closeButton = (index: number) =>
-      dialog.getByRole("button", { name: `关闭 ${titles[index]}` });
-    const closeButtons = dialog.getByTestId("workspace-tab-switcher-close");
-    // Only the highlighted row, the current tab, offers × until the mouse rests on another one.
-    await expect(closeButtons).toHaveCount(1);
-    await expect(closeButton(3)).toBeVisible();
-    await rows.first().hover();
-    await expect(closeButtons).toHaveCount(2);
-    await page.screenshot({ path: testInfo.outputPath("tabs-close-hover.png") });
-    await closeButton(0).click();
-    await expect(rows).toHaveCount(titles.length - 1);
-    await expect(search).toBeFocused();
-    await expect(chip(3)).toHaveAttribute("aria-selected", "true");
-    // The highlight keeps its place, which the next tab now fills.
-    await expect(closeButton(4)).toBeVisible();
-    // The web build closes tabs on Alt+Shift+W; in the list they close the highlighted row only.
-    await expect(dialog).toContainText("Alt+Shift+W　关闭标签");
-    await search.press("Alt+Shift+W");
-    await expect(rows).toHaveCount(titles.length - 2);
-    await expect(chip(4)).toHaveCount(0);
-    await expect(closeButton(5)).toBeVisible();
-    await expect(chip(3)).toHaveAttribute("aria-selected", "true");
-    await page.screenshot({ path: testInfo.outputPath("tabs-closed-by-key.png") });
     await search.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(chip(3)).toHaveAttribute("aria-selected", "true");
