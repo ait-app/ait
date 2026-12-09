@@ -48,6 +48,9 @@
   [ADR-192](../../decisions/providers/adr-192-codex-incremental-history-projection.md) 修订）。
   交互恢复前先用独立只读连接发现可信子会话；目录读取或校验失败只记录告警，不拒绝主会话恢复。
   查询在原生 writer 恢复之前完成，避免 Goal 已自动续跑后被辅助查询失败中断；只读历史访问不查询子目录。
+- app-server 的每条 stdout 行上限 256 MiB（含换行），是出站请求上限 64 MiB 的四倍：`thread/resume`、
+  `thread/read` 与历史页把多条输入的内联图片放在同一行，不能沿用 ACP 的 8 MiB，也不能只按单条输入的预算。
+  填满上限仍未换行的一行按协议失败并关闭该连接，只有所属会话失败；不丢弃该行后继续读取（`transport.rs`）。
 - 后续提示词由 Codex 通过 app-server 原生 `thread/sample` 异步采样给出（`prediction.rs`）。会话以
   `prompt_suggestions` 打开、主线程轮次 `completed` 且没有待回答的权限、问题或计划时，adapter 在下一次
   `service_realtime` 经非阻塞后台请求发 `thread/sample`（带 `expectedTurnId`、客户端预测指令、
