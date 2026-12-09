@@ -695,3 +695,110 @@ fn user_images_become_preview_sources_instead_of_placeholder_text() {
         1
     );
 }
+
+fn tool_pair(name: &str, input: &Value, user: &Value) -> Value {
+    let mut stream = streaming::Stream::default();
+    stream
+        .record(
+            &json!({"type":"assistant","uuid":"tools","message":{"id":"api","content":[
+            {"type":"tool_use","id":"call","name":name,"input":input}]}}),
+        )
+        .unwrap();
+    stream.record(user).unwrap();
+    stream
+        .events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) => Some(entry.item["detail"].clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn user_result(field: &str, result: Value) -> Value {
+    let mut record = json!({"type":"user","uuid":"results","message":{"content":[
+        {"type":"tool_result","tool_use_id":"call","content":"ok"}]}});
+    if !result.is_null() {
+        record[field] = result;
+    }
+    record
+}
+
+fn update_result(kind: &str) -> Value {
+    json!({"type":kind,"filePath":"/tmp/a.rs","structuredPatch":[
+        {"oldStart":3,"oldLines":2,"newStart":3,"newLines":3,"lines":[" a","-b","+c","+d"]}]})
+}
+
+#[test]
+fn completed_edits_carry_the_exact_native_patch_from_live_and_transcript_records() {
+    let input = json!({"file_path":"/tmp/a.rs","old_string":"b","new_string":"c\nd"});
+    for field in ["tool_use_result", "toolUseResult"] {
+        let detail = tool_pair("Edit", &input, &user_result(field, update_result("update")));
+        assert_eq!(detail["type"], "edit");
+        assert_eq!(detail["unifiedDiff"], "@@ -3,2 +3,3 @@\n a\n-b\n+c\n+d");
+        assert!(detail.get("oldString").is_none());
+    }
+}
+
+#[test]
+fn overwriting_writes_become_edits_and_new_files_stay_writes() {
+    let input = json!({"file_path":"/tmp/a.rs","content":"abc"});
+    let update = tool_pair(
+        "Write",
+        &input,
+        &user_result("tool_use_result", update_result("update")),
+    );
+    assert_eq!(update["type"], "edit");
+    assert!(update["unifiedDiff"].is_string());
+    let create = tool_pair(
+        "Write",
+        &input,
+        &user_result("toolUseResult", update_result("create")),
+    );
+    assert_eq!(create["type"], "write");
+    assert_eq!(create["content"], "abc");
+}
+
+#[test]
+fn missing_native_results_keep_the_input_detail() {
+    let input = json!({"file_path":"/tmp/a.rs","content":"abc"});
+    let detail = tool_pair("Write", &input, &user_result("toolUseResult", Value::Null));
+    assert_eq!(detail["type"], "write");
+    let edit = json!({"file_path":"/tmp/a.rs","old_string":"a","new_string":"b"});
+    let detail = tool_pair(
+        "Edit",
+        &edit,
+        &user_result("toolUseResult", json!({"filePath":"/tmp/a.rs"})),
+    );
+    assert!(detail.get("unifiedDiff").is_none());
+}
+
+#[test]
+fn oversized_edits_with_a_patch_stay_under_the_item_limit() {
+    let big = "x".repeat(300 * 1024);
+    let lines = vec![format!("+{}", "y".repeat(1000)); 300];
+    let result = json!({"type":"update","filePath":"/tmp/a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":1,"newStart":1,"newLines":300,"lines":lines}]});
+    let detail = tool_pair(
+        "Edit",
+        &json!({"file_path":"/tmp/a.rs","old_string":big,"new_string":big}),
+        &user_result("toolUseResult", result),
+    );
+    assert!(detail["unifiedDiff"].as_str().unwrap().len() <= 96 * 1024);
+    assert!(detail.get("oldString").is_none());
+}
+
+#[test]
+fn escape_heavy_edits_with_a_patch_still_record() {
+    let heavy = "\"\t\\".repeat(11 * 1024);
+    let lines = vec![format!("+{}", "\"\t\\\u{1}".repeat(300)); 300];
+    let result = json!({"type":"update","filePath":"/tmp/a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":1,"newStart":1,"newLines":300,"lines":lines}]});
+    let detail = tool_pair(
+        "Edit",
+        &json!({"file_path":"/tmp/a.rs","old_string":heavy,"new_string":heavy}),
+        &user_result("toolUseResult", result),
+    );
+    assert!(detail["unifiedDiff"].is_string());
+}

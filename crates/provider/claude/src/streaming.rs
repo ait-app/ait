@@ -408,6 +408,14 @@ impl Stream {
                     item["error"] = json!(failed.then_some("Native tool failed"));
                     let (content, images) = self.images.split(&block["content"])?;
                     provider_native::tool_detail::claude_result(&mut item["detail"], &content);
+                    // Live records name the exact patch `tool_use_result`;
+                    // transcripts `toolUseResult`.
+                    if let Some(result) = record
+                        .get("toolUseResult")
+                        .or_else(|| record.get("tool_use_result"))
+                    {
+                        provider_native::tool_detail::claude_patch(&mut item["detail"], result);
+                    }
                     self.complete(&key, item, record)?;
                     for (index, image) in images.iter().enumerate() {
                         self.complete_image(&format!("{key}:image:{index}"), image, record)?;
