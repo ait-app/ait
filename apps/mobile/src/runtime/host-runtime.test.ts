@@ -2142,8 +2142,8 @@ describe("HostRuntimeStore", () => {
       await waitForHostOnline(store, up.serverId);
       expect(store.getSnapshot(down.serverId)?.connectionStatus).toBe("error");
       expect(store.getAvailableHosts().map((host) => host.serverId)).toEqual(["up"]);
-      // Settings still manages the saved offline host.
-      expect(store.getRoutableHosts().map((host) => host.serverId)).toEqual(["down", "up"]);
+      // The saved record stays for when the host comes back.
+      expect(store.getHosts().map((host) => host.serverId)).toEqual(["down", "up"]);
 
       latencies[connection.id] = 20;
       store.retryConnection(down.serverId);
@@ -2189,7 +2189,6 @@ describe("HostRuntimeStore", () => {
       store.setAccountRelayCenter(null);
       expect(listener).toHaveBeenCalled();
       expect(store.getAvailableHosts().map((host) => host.serverId)).toEqual(["direct"]);
-      expect(store.getRoutableHosts().map((host) => host.serverId)).toEqual(["direct"]);
       // The saved record is kept for the next sign-in.
       expect(store.getHosts()).toHaveLength(2);
       unsubscribe();

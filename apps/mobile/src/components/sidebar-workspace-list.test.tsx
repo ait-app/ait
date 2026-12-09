@@ -171,7 +171,10 @@ function setHostProfiles(hosts: HostProfile[]): void {
  */
 function ignoreHostReachability(): void {
   const runtime = getHostRuntimeStore();
-  vi.spyOn(runtime, "getAvailableHosts").mockImplementation(() => runtime.getRoutableHosts());
+  vi.spyOn(
+    runtime as unknown as { trackReachability: () => void },
+    "trackReachability",
+  ).mockImplementation(() => undefined);
 }
 
 function initializeSidebarState(workspaces: WorkspaceDescriptor[]): void {
@@ -638,7 +641,7 @@ describe("unavailable hosts in the sidebar workspace list", () => {
     expect(result.current.workspacePlacements).toEqual([]);
     expect(
       getHostRuntimeStore()
-        .getRoutableHosts()
+        .getHosts()
         .map((host) => host.serverId),
     ).toEqual([SERVER_ID]);
 

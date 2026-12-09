@@ -44,7 +44,7 @@ export type UseProjectsResult = DerivedProjectsResult;
 
 interface UseProjectsOptions {
   enabled?: boolean;
-  /** Only hosts that are routable and not offline, as the workspace sidebar shows them. */
+  /** Only available hosts (not offline), as the workspace sidebar shows them. */
   availableOnly?: boolean;
 }
 

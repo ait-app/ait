@@ -1506,7 +1506,6 @@ export class HostRuntimeStore {
   private hostRegistryLoaded = false;
   private hosts: HostProfile[] = [];
   private availableHosts: HostProfile[] = [];
-  private routableHosts: HostProfile[] = [];
   private pendingDesktopConnections = new Set<string>();
   private accountRelayCenter: string | null = null;
   private availableAccountRelayServers = new Set<string>();
@@ -1558,19 +1557,12 @@ export class HostRuntimeStore {
   }
 
   /**
-   * Hosts suitable for normal pickers and the workspace list: routable under the current
-   * account and not settled offline. Saved records remain accessible in Settings.
+   * Hosts the app lists anywhere (pickers, Settings, workspace lists): routable under the
+   * current account and not settled offline. Account relay hosts leave as soon as the account
+   * signs out; the saved records stay in the registry for the next sign-in.
    */
   getAvailableHosts(): HostProfile[] {
     return this.availableHosts;
-  }
-
-  /**
-   * Hosts with a connection the current account can use, offline or not: Settings manages
-   * these. Account relay hosts leave this list as soon as the account signs out.
-   */
-  getRoutableHosts(): HostProfile[] {
-    return this.routableHosts;
   }
 
   getHostRegistryStatus(): HostRegistryStatus {
@@ -2436,17 +2428,17 @@ export class HostRuntimeStore {
   }
 
   private emitHostList(): void {
-    const routable = this.hosts.filter((host) =>
-      host.connections.some(
-        (connection) =>
-          connection.type !== "accountRelay" ||
-          (connection.shareId !== undefined && connection.center === this.accountRelayCenter) ||
-          (connection.center === this.accountRelayCenter &&
-            this.availableAccountRelayServers.has(host.serverId)),
-      ),
+    const available = this.hosts.filter(
+      (host) =>
+        !this.unreachableServers.has(host.serverId) &&
+        host.connections.some(
+          (connection) =>
+            connection.type !== "accountRelay" ||
+            (connection.shareId !== undefined && connection.center === this.accountRelayCenter) ||
+            (connection.center === this.accountRelayCenter &&
+              this.availableAccountRelayServers.has(host.serverId)),
+        ),
     );
-    const available = routable.filter((host) => !this.unreachableServers.has(host.serverId));
-    if (!sameHostList(routable, this.routableHosts)) this.routableHosts = routable;
     if (!sameHostList(available, this.availableHosts)) this.availableHosts = available;
     for (const listener of this.hostListListeners) {
       listener();
@@ -3084,20 +3076,10 @@ export function useHostRuntimeAgentDirectoryStatus(
   );
 }
 
-/**
- * `availableOnly`: routable and not offline (pickers, workspace lists).
- * `routableOnly`: routable under the current account, offline included (Settings).
- */
-export function useHosts(options?: {
-  availableOnly?: boolean;
-  routableOnly?: boolean;
-}): HostProfile[] {
+/** `availableOnly`: hosts routable under the current account and not offline. */
+export function useHosts(options?: { availableOnly?: boolean }): HostProfile[] {
   const store = getHostRuntimeStore();
-  const read = () => {
-    if (options?.availableOnly) return store.getAvailableHosts();
-    if (options?.routableOnly) return store.getRoutableHosts();
-    return store.getHosts();
-  };
+  const read = () => (options?.availableOnly ? store.getAvailableHosts() : store.getHosts());
   return useSyncExternalStore(
     (onStoreChange) => store.subscribeHostList(onStoreChange),
     read,
