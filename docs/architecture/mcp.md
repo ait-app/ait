@@ -38,7 +38,8 @@ MCP server（`config.mcpServers`）是反过来的一回事，与本页无关。
 - 作用域内调用方的身份由凭据决定，请求头只能与凭据一致，否则拒绝。
 - Bot 的隐藏 Agent 不出现在公开目录中，所以它没有调用上下文记录；它的上下文来自凭据里的 Bot 和对话。
 
-因此依赖“调用方是谁”的限制（例如只读 Workspace 里的 Agent 不能经 MCP 改动 Host）对 Host 级调用方只是尽力而为。
+因此依赖“调用方是谁”的限制（只读 Workspace 里的 Agent 不能经 MCP 改动 Host，Agent 不能经 MCP
+[给自己提权](#不变量)）对 Host 级调用方只是尽力而为。
 真正的隔离来自作用域凭据，以及根本不注入：访客创建的 Agent（见[分享](share.md#访客能做什么)）和 adapter
 不支持会话私有 MCP 的 Provider 都得不到这个接口，Host 的配置也可以对普通 Agent 关闭注入。
 
@@ -87,6 +88,12 @@ Agent 不自己去找这个接口，是运行时在打开 [Session](agent.md#age
 - 作用域内调用方不能传目录参数，位置只能由它被授权的 Workspace 推导。
 - Bot 的作用域凭据只在这个 Bot 仍是该 Workspace 当前的活动 Bot 时有效。
 - MCP 调用与普通连接共用同一个并发预算，有统一的超时。
+- 指明了调用方 Agent 的 Host 级调用不能把这个 Agent 或它的后代改到高于它自己的权限模式，不能改它们携带权限的
+  feature，也不能答复它自己会话里的权限请求；无法比较的模式按拒绝处理。没有调用方 Agent 的调用与谱系之外的
+  目标不在此限，作用域内调用方另由授权约束
+  （[ADR-1001](../decisions/daemon/adr-1001-mcp-caller-escalation-guard.md)，判断在
+  [`api::mcp::escalation`](../../crates/api/src/mcp/escalation.rs)）。
+- 任何调用方都不能写 `ait.` 或 `paseo.` 前缀的[标签](agent.md#标签)：父子关系等只由 daemon 记录。
 
 ## 容易混淆的名称
 

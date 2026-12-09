@@ -32,6 +32,8 @@ paths:
 
 - 状态说明：接受，已实现。设计与实施计划已[归档](../../archive/plans/agent-wait-notifications.md)；
   行为现状见 [Provider 规格](../../architecture/provider.md#等待者与通知)与 [MCP 手册](../../operations/mcp.md#等待与通知)。
+- 后续修订：[ADR-1001](adr-1001-mcp-caller-escalation-guard.md) 取消“主机凭据调用者仍可传旧写法”：
+  MCP 的 `agent_create`、`agent_update` 对全部调用者拒绝 `ait.` 与 `paseo.` 前缀，客户端 RPC 不变。
 - 关系：修订 [ADR-148](adr-148-daemon-mcp.md) 的 `agent_wait`（能被通知的调用者立即得到答复）；
   修订 [ADR-271](../bot/adr-271-bot-notification-inbox-and-wake-turns.md) 与
   [ADR-040](../providers/adr-040-native-session-import-refresh-context.md) 使用的标签名；

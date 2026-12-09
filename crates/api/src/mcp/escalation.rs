@@ -4,7 +4,7 @@
 //! it created and then steers, to a more permissive mode, or answer its own permission request.
 //! Calls that name no caller Agent, and changes to Agents outside the caller's lineage, are not
 //! judged here. Like every caller rule, this is best effort: `X-Ait-Agent-Id` is not a
-//! permission boundary.
+//! permission boundary (ADR-1001).
 
 use model::ErrorCode;
 use serde_json::Value;
@@ -103,8 +103,10 @@ pub(super) async fn admit(
     Err(Failure::Refused(RAISED))
 }
 
-/// Refuse `caller` answering a request of its own session: one it raised, or one a native
-/// child raised that is answered through the caller's writer.
+/// Refuse `caller` answering a request of its own: one of its session `target`, raised by it or
+/// by a native child and answered through its writer, or one it raised as a native child.
+/// # Errors
+/// Returns the guided refusal for such a request.
 fn own_request(caller: &Value, target: &Value, arguments: &Value) -> Result<(), Failure> {
     if target["id"] != caller["id"] && arguments["requestingAgentId"] != caller["id"] {
         return Ok(());

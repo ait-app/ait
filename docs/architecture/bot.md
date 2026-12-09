@@ -415,11 +415,11 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   作用域为根 Workspace 加上 `Bot.workspaces` 中已记录且未归档的 worktree；违规以 `isError` 工具结果返回 `Forbidden`
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、
   [ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)）。
-- 作用域调用者创建的 Agent 被写入 `ait.bot.scope = <根 Workspace>`，其会话获得子树凭据。MCP `agent_create`、`agent_update` 与访客创建
-  Agent 都不能写入 `ait.bot.` 前缀的标签，作用域调用者不能写入任何 `ait.` 前缀的标签
-  （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 第 3 节）。
-  另外，`ait.agent.` 与 `ait.schedule-` 前缀对所有 MCP 调用者保留，由 daemon 写入。客户端 RPC 与主机凭据调用者输入中的旧 `paseo.` 写法仍被接受并改写为新名，
-  作用域调用者按改写后的名字判定、同样拒绝；发给客户端的快照同时带 `ait.agent.parent-id` 与由它派生的旧键 `paseo.parent-agent-id`
+- 作用域调用者创建的 Agent 被写入 `ait.bot.scope = <根 Workspace>`，其会话获得子树凭据。访客创建 Agent 不能写入 `ait.bot.` 前缀的标签；
+  MCP `agent_create`、`agent_update` 对所有调用者拒绝 `ait.` 前缀与旧写法所在的 `paseo.` 前缀，这些标签只由 daemon 写入
+  （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 第 3 节、
+  [ADR-1001](../decisions/daemon/adr-1001-mcp-caller-escalation-guard.md)）。
+  客户端 RPC 输入中的旧 `paseo.` 写法仍被接受并改写为新名；发给客户端的快照同时带 `ait.agent.parent-id` 与由它派生的旧键 `paseo.parent-agent-id`
   （不落盘，移除不早于 2027-03-01），MCP 的视图只带新键（[ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)）。
 - 作用域调用者创建的定时任务与心跳记录 `botScope`。每次运行前按当前授权复核 `schedules` 分组与模式，不满足时以
   `REVOKED` 失败、任务保持启用；`schedule_update` 只接受带 `botScope` 的任务，运行与恢复要求任务当前模式在上限内
