@@ -203,6 +203,7 @@ export const workspace = {
       searchPlaceholder: "Buscar pestañas",
       closeTab: "Cerrar {{label}}",
       closeHint: "Cerrar pestaña",
+      switchHint: "Cambiar",
     },
     menu: {
       openFor: "Abrir el menú de {{label}}",
