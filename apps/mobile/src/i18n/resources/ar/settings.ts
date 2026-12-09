@@ -83,6 +83,9 @@ export const settings = {
   },
   general: {
     title: "عام",
+    browser: {
+      title: "المتصفح",
+    },
     browserData: {
       title: "بيانات المتصفح",
       siteData: "ملفات تعريف الارتباط وبيانات المواقع",

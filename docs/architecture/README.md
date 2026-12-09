@@ -327,6 +327,8 @@ macOS 状态栏复用最早存活应用窗口的 Host 连接读取套餐额度�
 见 [ADR-186](../decisions/clients/adr-186-workspace-browser-egress.md)。
 Agent 经本机 MCP 调用桌面工作区标签，daemon 按窗口与标签归属转发，见[连接规格](connection.md#准入与分发)。
 浏览器页面由渲染进程的 `<webview>` 承载，与其他 DOM 元素共用层叠顺序，菜单和浮层可以覆盖页面；profile、导航、弹窗、权限、键盘与上下文菜单策略由主进程在 guest attach 时统一安装，见 [ADR-317](../decisions/clients/adr-317-browser-webview-tag.md)。
+地址栏把输入解析为网址，不像网址的内容交给本设备的默认搜索引擎（默认 Bing，可选 Google、百度）。
+Agent 经 CDP 发出的鼠标移动与按下由主进程转发给执行该命令的窗口，在页面上方绘制为不可交互的指针，不进入页面 DOM 与截图，可在设置中关闭。
 浏览器直连先换取一次性 WebSocket 票据；连接所属订阅在关闭时释放。
 来自其他机器的直连在握手时协商 `permessage-deflate` 并压缩较大的帧，本机回环不压缩，见[连接规格](connection.md#http-入口与鉴权)；Hub `rpc` 会话的较大 payload 在会话层端到端压缩，中心原样转发，见 [Hub 规格](hub.md#会话负载压缩)。
 Hub 会话支持物理链路续传，超出恢复窗口后仍需重新建立会话和订阅。

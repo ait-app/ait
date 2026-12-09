@@ -83,6 +83,9 @@ export const settings = {
   },
   general: {
     title: "일반",
+    browser: {
+      title: "브라우저",
+    },
     browserData: {
       title: "브라우저 데이터",
       siteData: "쿠키 및 사이트 데이터",

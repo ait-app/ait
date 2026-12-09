@@ -462,7 +462,7 @@ describe("translation resources", () => {
     expect(en.workspace.setup.status.running).toBe("Running");
     expect(en.workspace.setup.empty.noCommands).toBe("No setup commands ran for this workspace.");
     expect(en.workspace.browser.unavailable.title).toBe("Browser is desktop-only");
-    expect(en.workspace.browser.controls.enterUrl).toBe("Enter URL");
+    expect(en.workspace.browser.controls.enterUrl).toBe("Search or enter URL");
     expect(en.workspace.terminal.hostDisconnected).toBe("Host is not connected");
     expect(en.panels.file.directoryMissing).toBe("Workspace directory not found.");
     expect(en.openProject.tiles.importSession.description).toBe(

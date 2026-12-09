@@ -116,6 +116,9 @@ export const settings = {
   },
   general: {
     title: "General",
+    browser: {
+      title: "Browser",
+    },
     browserData: {
       title: "Browser data",
       siteData: "Cookies and site data",

@@ -115,6 +115,9 @@ export const settings = {
   },
   general: {
     title: "通用",
+    browser: {
+      title: "浏览器",
+    },
     browserData: {
       title: "浏览器数据",
       siteData: "Cookie 和网站数据",

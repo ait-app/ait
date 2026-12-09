@@ -27,6 +27,7 @@ import { SETTINGS_DESKTOP_SIDEBAR_WIDTH, useIsCompactFormFactor } from "@/consta
 import { isNative, isWeb } from "@/constants/platform";
 import { useVoiceAudioEngineOptional } from "@/contexts/voice-context";
 import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
+import { BrowserPreferencesSection } from "@/desktop/browser/settings/browser-preferences-section";
 import { DesktopNotificationsSection } from "@/desktop/components/desktop-notifications-section";
 import { NativeNotificationsSection } from "@/screens/settings/native-notifications-section";
 import { DesktopPermissionsSection } from "@/desktop/components/desktop-permissions-section";
@@ -1438,7 +1439,12 @@ export default function SettingsScreen({ view, openAddHostIntent = null }: Setti
                   handleLanguageChange={handleLanguageChange}
                   handleTerminalScrollbackLinesChange={handleTerminalScrollbackLinesChange}
                 />
-                {isDesktopApp ? <BrowserDataSection /> : null}
+                {isDesktopApp ? (
+                  <>
+                    <BrowserPreferencesSection />
+                    <BrowserDataSection />
+                  </>
+                ) : null}
               </>
             );
           case "appearance":
