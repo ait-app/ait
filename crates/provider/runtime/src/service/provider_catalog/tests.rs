@@ -289,3 +289,49 @@ async fn a_new_scope_never_borrows_a_failed_entry() {
     assert_eq!(scoped["entries"][0]["status"], "loading");
     catalog.close().await;
 }
+
+#[tokio::test]
+async fn borrowed_disk_entries_refresh_static_adapter_capabilities() {
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("catalog.json");
+    // An entry saved by an older daemon, before it published these capabilities.
+    let mut saved = disk::Scopes::new();
+    disk::remember(
+        &mut saved,
+        None,
+        "native",
+        json!({"provider":"native","status":"ready","enabled":true,"source":"builtin",
+            "models":[{"id":"cached"}],"modes":[],"fetchedAt":"2026-12-08T00:00:00Z"}),
+    );
+    std::fs::write(&path, disk::encode(&saved).unwrap()).unwrap();
+    let clients: BTreeMap<String, Arc<dyn AgentClient>> = BTreeMap::from([(
+        "native".to_owned(),
+        Arc::new(NativeClient) as Arc<dyn AgentClient>,
+    )]);
+    // Keep background discovery from racing ahead of the cached snapshot read.
+    let catalog = Catalog {
+        pending: Arc::new(Semaphore::new(0)),
+        ..Catalog::persistent(path)
+    };
+
+    let snapshot = catalog
+        .read(
+            &clients,
+            &SessionEvents::default(),
+            "provider.snapshot.get.request",
+            json!({}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(snapshot["entries"][0]["status"], "ready");
+    assert_eq!(snapshot["entries"][0]["models"][0]["id"], "cached");
+    assert_eq!(snapshot["entries"][0]["supportsPromptSuggestions"], true);
+    assert_eq!(snapshot["entries"][0]["supportsSessionImport"], true);
+    assert_eq!(snapshot["entries"][0]["supportsSessionPreview"], false);
+    assert_eq!(
+        snapshot["entries"][0]["botSession"]["instructions"],
+        "system_prompt"
+    );
+    catalog.close().await;
+}
