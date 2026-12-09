@@ -788,6 +788,14 @@ pub(super) fn forbidden(response: &Value) {
     );
 }
 
+/// Assert that a host-credential call was refused for naming a reserved label.
+pub(super) fn reserved(response: &Value) {
+    rejected(
+        response,
+        "Labels starting with ait. or paseo. are written by Ait only",
+    );
+}
+
 /// The structured tool result of a successful call.
 pub(super) fn structured(response: &Value) -> &Value {
     assert!(succeeded(response), "{response}");

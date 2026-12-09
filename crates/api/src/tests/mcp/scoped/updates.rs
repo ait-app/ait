@@ -5,7 +5,8 @@ use super::*;
 #[tokio::test]
 async fn parent_updates_ait_child_without_losing_the_next_turn_receipt() {
     let scoped = Scoped::start().await;
-    let parent = scoped.agent(json!({})).await;
+    // Only an unattended parent may raise its child to an unattended mode.
+    let parent = scoped.agent_at("full-access", json!({}), None).await;
     let created = scoped
         .call(
             TOKEN,

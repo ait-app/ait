@@ -4,7 +4,7 @@ use model::peer::{Identity, Request};
 use relay::hub::bridge::{LocalApi, PeerRefusal};
 use uuid::Uuid;
 
-use super::support::forbidden;
+use super::support::reserved;
 use super::*;
 use crate::connection::bridge::InProcess;
 use crate::mcp::peer::{PARENT_AGENT_LABEL, PARENT_SERVER_LABEL, serve};
@@ -340,8 +340,8 @@ async fn nobody_else_writes_the_parent_labels() {
         for label in [PARENT_SERVER_LABEL, PARENT_AGENT_LABEL] {
             let mut create = create_in(&scoped.workspace);
             create["labels"] = json!({label:"x"});
-            forbidden(&scoped.call(TOKEN, None, create_tool, create).await);
-            forbidden(
+            reserved(&scoped.call(TOKEN, None, create_tool, create).await);
+            reserved(
                 &scoped
                     .call(
                         TOKEN,

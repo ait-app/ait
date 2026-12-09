@@ -9,6 +9,7 @@ use super::*;
 mod browser;
 mod confinement;
 mod directories;
+mod escalation;
 mod follow;
 mod hosts;
 mod levels;

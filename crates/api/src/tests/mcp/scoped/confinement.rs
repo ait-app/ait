@@ -5,7 +5,7 @@ use std::time::Duration;
 use domain::ConversationId;
 use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
 
-use super::support::{forbidden, structured};
+use super::support::{forbidden, reserved, structured};
 use super::*;
 
 const PARENT_LABEL: &str = "ait.agent.parent-id";
@@ -216,23 +216,18 @@ async fn subtree_child_inherits_scope_and_cannot_escalate() {
     let mut forged = create("Forged");
     forged["labels"] = json!({BOT_CONVERSATION_LABEL:ConversationId::generate()});
     forbidden(&scoped.call(&credential, None, "agent_create", forged).await);
-    for token in [credential.as_str(), TOKEN] {
-        forbidden(
-            &scoped
-                .call(
-                    token,
-                    None,
-                    "agent_update",
-                    json!({"agentId":grandchild,
-                        "labels":{BOT_CONVERSATION_LABEL:ConversationId::generate()}}),
-                )
-                .await,
-        );
-    }
+    let forged = json!({"agentId":grandchild,
+        "labels":{BOT_CONVERSATION_LABEL:ConversationId::generate()}});
+    forbidden(
+        &scoped
+            .call(&credential, None, "agent_update", forged.clone())
+            .await,
+    );
+    reserved(&scoped.call(TOKEN, None, "agent_update", forged).await);
     let mut host = create("Host");
     host["workspaceId"] = json!(scoped.workspace);
     host["labels"] = json!({BOT_CONVERSATION_LABEL:ConversationId::generate()});
-    forbidden(&scoped.call(TOKEN, None, "agent_create", host).await);
+    reserved(&scoped.call(TOKEN, None, "agent_create", host).await);
     forbidden(
         &scoped
             .call(
@@ -244,7 +239,7 @@ async fn subtree_child_inherits_scope_and_cannot_escalate() {
             .await,
     );
     // The host may not forge the reserved namespace through MCP either.
-    forbidden(
+    reserved(
         &scoped
             .call(
                 TOKEN,
@@ -350,30 +345,49 @@ async fn host_caller_cannot_write_reserved_agent_labels() {
     let scoped = Scoped::start().await;
     scoped.setup(codex_modes(&["auto"])).await;
     let agent = scoped.agent(json!({})).await;
-    let reserved = [
-        json!({"ait.agent.waiters":"[]"}),
-        json!({"ait.schedule-run":"x"}),
-    ];
-    for labels in reserved {
+    let before = scoped.labels(&agent).await;
+    // Every `ait.` label, and the legacy `paseo.` spellings the runtime rewrites into it.
+    for label in [
+        "ait.agent.waiters",
+        "ait.agent.parent-id",
+        "ait.schedule-run",
+        "ait.bot.note",
+        "ait.parent.agent-id",
+        "ait.guest.share-id",
+        "ait.x",
+        "paseo.parent-agent-id",
+        "paseo.schedule-id",
+        "paseo.open-agent-tab.desktop",
+        "paseo.x",
+    ] {
+        let labels = json!({"team":"web", label:"forged"});
         let mut arguments = create("Forged");
         arguments["workspaceId"] = json!(scoped.workspace);
         arguments["labels"] = labels.clone();
         let update = json!({"agentId":agent,"labels":labels});
         for (tool, arguments) in [("agent_create", arguments), ("agent_update", update)] {
-            let response = scoped.call(TOKEN, None, tool, arguments).await;
-            assert_eq!(response["error"]["code"], -32602, "{response}");
+            // Naming a caller Agent changes nothing: the namespace is closed to every caller.
+            for caller in [None, Some(agent.as_str())] {
+                let response = scoped.call(TOKEN, caller, tool, arguments.clone()).await;
+                reserved(&response);
+            }
         }
     }
+    assert_eq!(scoped.labels(&agent).await, before, "nothing was written");
 
+    // Other labels stay the caller's, and parentage comes from the caller Agent alone.
     let mut arguments = create("Child");
     arguments["workspaceId"] = json!(scoped.workspace);
-    arguments["labels"] = json!({"paseo.parent-agent-id":agent});
+    arguments["labels"] = json!({"team":"web","aitx":"1"});
     let child = id(
-        &scoped.call(TOKEN, None, "agent_create", arguments).await,
+        &scoped
+            .call(TOKEN, Some(&agent), "agent_create", arguments)
+            .await,
         "/agentId",
     );
     // Clients still read the legacy parent label; MCP callers read only the current one.
     let labels = scoped.labels(&child).await;
+    assert_eq!(labels["team"], "web", "{labels}");
     assert_eq!(labels[PARENT_LABEL], agent, "{labels}");
     assert_eq!(labels["paseo.parent-agent-id"], agent, "{labels}");
     let read = scoped

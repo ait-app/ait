@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::bot::BOT_LABEL_PREFIX;
 use domain::bot::permissions::ToolGroup;
 use domain::{BotId, ConversationId};
 
@@ -327,16 +326,15 @@ fn unlisted_tools_reserved_labels_and_cwd_are_rejected() {
 
     let reserved = json!({"ait.bot.x":"y"});
     assert_eq!(
-        reserved_labels(&json!({"labels":reserved}), BOT_LABEL_PREFIX),
+        reserved_labels(&json!({"labels":reserved})),
         Err(ErrorCode::Forbidden)
     );
     let origin = json!({BOT_CONVERSATION_LABEL:CONVERSATION});
     assert_eq!(
-        reserved_labels(&json!({"labels":origin}), BOT_LABEL_PREFIX),
+        reserved_labels(&json!({"labels":origin})),
         Err(ErrorCode::Forbidden)
     );
-    reserved_labels(&json!({"labels":{"ait.botany":"y"}}), BOT_LABEL_PREFIX).unwrap();
-    reserved_labels(&json!({}), BOT_LABEL_PREFIX).unwrap();
+    reserved_labels(&json!({})).unwrap();
     let mut create = json!({"provider":"codex/gpt","labels":reserved});
     assert_eq!(
         rewrite_create_agent(&capped_scope(bot()), None, None, &mut create),
@@ -516,6 +514,35 @@ fn scoped_callers_cannot_write_any_ait_label() {
     }
     let mut create = json!({"provider":"codex/gpt","labels":{"team":"ait"}});
     rewrite_create_agent(&capped_scope(bot()), None, origin(), &mut create).unwrap();
+}
+
+#[test]
+fn no_caller_writes_a_label_in_the_ait_or_legacy_namespace() {
+    for label in [
+        "ait.x",
+        "ait.botany",
+        "ait.agent.parent-id",
+        "ait.agent.waiters",
+        "ait.schedule-run",
+        "ait.parent.agent-id",
+        "ait.guest.share-id",
+        BOT_SCOPE_LABEL,
+        "paseo.parent-agent-id",
+        "paseo.schedule-id",
+        "paseo.open-agent-tab.desktop",
+        "paseo.x",
+    ] {
+        assert_eq!(
+            reserved_labels(&json!({"labels":{"team":"web", label:"y"}})),
+            Err(ErrorCode::Forbidden),
+            "{label}"
+        );
+    }
+    // Only the prefix is reserved, as the runtime stores and matches keys exactly.
+    for label in ["team", "aitx", "ait", "paseo", "my.ait.label", "Paseo.x"] {
+        reserved_labels(&json!({"labels":{ label: "y" }})).unwrap();
+    }
+    reserved_labels(&json!({"labels":{}})).unwrap();
 }
 
 #[test]

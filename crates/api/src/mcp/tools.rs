@@ -43,15 +43,8 @@ pub(super) async fn execute(
     if tool.name == "heartbeat_delete" {
         rename(&mut arguments, "heartbeatId", "scheduleId")?;
     }
-    match scope {
-        Some(scope) => scope::confine(state, scope, &tool.name, &mut arguments, caller).await?,
-        // Host callers may not write `ait.parent.` labels either; that check is in `mcp::call`,
-        // since calls from sibling Hosts also run unscoped here, carrying the parent labels
-        // `mcp::peer` wrote.
-        None if matches!(tool.name.as_str(), "agent_create" | "agent_update") => {
-            scope::reserved_labels(&arguments, domain::bot::BOT_LABEL_PREFIX)?;
-        }
-        None => {}
+    if let Some(scope) = scope {
+        scope::confine(state, scope, &tool.name, &mut arguments, caller).await?;
     }
     if overview::handles(&tool.name) {
         return overview::execute(state, &tool.name, arguments, scope).await;
