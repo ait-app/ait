@@ -395,24 +395,10 @@ describe("TasksScreen board", () => {
     expect(cardIds(view.getByTestId("task-lane-done"))).toEqual(["new", "old"]);
   });
 
-  it("summarizes the lanes in the page header", () => {
-    setBoard([
-      task("local", "a1", "needs_input"),
-      task("local", "a2", "needs_input"),
-      task("local", "r1", "running"),
-    ]);
+  it("shows the task overview title only once, in the navigation header", () => {
     const view = renderBoard();
-    expect(view.getByTestId("task-board-page-header-description").textContent).toBe(
-      "2 tasks need you, 1 running.",
-    );
-  });
-
-  it("uses a neutral sentence when nothing needs the user or runs", () => {
-    setBoard([task("local", "d1", "done")]);
-    const view = renderBoard();
-    expect(view.getByTestId("task-board-page-header-description").textContent).toBe(
-      "Nothing needs you right now.",
-    );
+    expect(view.getAllByText("Task overview")).toHaveLength(1);
+    expect(view.getByTestId("task-board-toolbar")).toBeTruthy();
   });
 
   it("caps the done lane at five tasks until the user shows all", () => {

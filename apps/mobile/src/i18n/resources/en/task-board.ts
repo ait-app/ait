@@ -1,12 +1,6 @@
 export const taskBoard = {
-  summaryRunning: "{{count}} running",
-  summaryJoin: "{{first}}, {{second}}",
-  summarySentence: "{{summary}}.",
-  summaryIdle: "Nothing needs you right now.",
   showAll: "Show all {{count}}",
   showFewer: "Show fewer",
-  summaryNeedsYou_one: "{{count}} task needs you",
-  summaryNeedsYou_other: "{{count}} tasks need you",
   totalTaskCount: "Total {{count}} tasks",
   scopedTaskCount: "{{scope}} {{count}} tasks",
   filters: "Filters",
