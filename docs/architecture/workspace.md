@@ -205,7 +205,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   自动附加使用）。可选的 `state: "all"` 同时返回已合并和已关闭的条目（GitHub 为 `--state all`，GitLab 为 `--all`，CNB 为 `--state all`），
   供客户端按编号查找对话中链接指向的条目；不识别该字段的旧 daemon 仍只搜索打开的条目。条目可带作者登录名与头像地址，
   PR 另带增删行数与变更文件数（GitHub 取自 `gh` 列表字段，头像为 `https://<host>/<login>.png`，应用账号无头像；
-  GitLab 与 CNB 列表不提供行数与文件数）。CNB 的 Issue 由 `--keyword` 搜索，变更请求没有服务端关键字过滤，由 daemon 按标题、正文与编号过滤。这些字段均可缺省，旧客户端忽略它们。
+  GitLab 与 CNB 列表不提供行数与文件数）。CNB 的 Issue 由 `--keyword` 搜索，变更请求没有服务端关键字过滤，由 daemon 按标题、正文与编号过滤（带关键字时按最近更新最多读 3 页、每页 100 条）。这些字段均可缺省，旧客户端忽略它们。
 - 后台 fetch 只服务于已激活的目录订阅，按规范化 `git-common-dir` 合并仓库，每 180 秒执行一次
   `git fetch origin --prune --quiet`。全进程最多两个并发，单次限 120 秒并禁用凭据提示；
   它从不修改 HEAD、索引或工作树。无 origin 的目录跳过

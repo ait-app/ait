@@ -25,8 +25,16 @@ fn pull() -> Value {
         "is_merged": false,
         "is_force_merged": false,
         "ban": false,
-        "base": {"ref": "refs/heads/main", "sha": "base", "repo": {"id": "1", "path": "group/team/project"}},
-        "head": {"ref": "refs/heads/feature", "sha": "abc123", "repo": {"id": "1", "path": "group/team/project"}}
+        "base": {"ref": "refs/heads/main", "sha": "base", "repo": repository()},
+        "head": {"ref": "refs/heads/feature", "sha": "abc123", "repo": repository()}
+    })
+}
+
+fn repository() -> Value {
+    json!({
+        "id": "1",
+        "path": "group/team/project",
+        "web_url": "https://cnb.cool/group/team/project"
     })
 }
 
@@ -142,6 +150,32 @@ fn search_filters_merge_requests_by_keyword_and_builds_web_urls() {
         projected.url,
         "https://cnb.cool/group/team/project/-/issues/3"
     );
+}
+
+#[test]
+fn a_merge_request_is_accepted_only_from_the_context_host() {
+    assert!(on_host(&context(), &pull()).is_ok());
+    let mut elsewhere = pull();
+    elsewhere["base"]["repo"]["web_url"] = json!("https://cnb.company.test/group/team/project");
+    let error = on_host(&context(), &elsewhere).unwrap_err();
+    assert_eq!(error.kind, ForgeFailureKind::Unauthenticated);
+    assert!(
+        error.message.contains("cnb login --host cnb.cool"),
+        "{error}"
+    );
+    assert!(on_host(&context(), &json!({"number": "42"})).is_err());
+    for (url, host) in [
+        ("https://api.cnb.cool", Some("cnb.cool")),
+        (
+            "https://CNB.Company.Test/group/project",
+            Some("cnb.company.test"),
+        ),
+        (" http://api.forge.test:8080/v1 ", Some("forge.test:8080")),
+        ("cnb.cool", None),
+        ("https:///path", None),
+    ] {
+        assert_eq!(host_of(url).as_deref(), host, "{url}");
+    }
 }
 
 #[test]

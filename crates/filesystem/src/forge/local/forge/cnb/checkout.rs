@@ -67,23 +67,30 @@ struct Fork {
     push_url: Option<String>,
 }
 
-/// The head repository when it is not the base repository.
-fn fork(pull: &Value) -> Option<Fork> {
-    let head = pull.get("head")?.get("repo")?;
-    let base = pull.get("base")?.get("repo")?;
-    let differs = match (
-        optional_string(head, "id"),
-        optional_string(base, "id"),
-        optional_string(head, "path"),
-        optional_string(base, "path"),
+/// Whether the head repository of pull is not its base repository.
+pub(super) fn is_fork(pull: &Value) -> bool {
+    let repository = |side: &str, field: &str| {
+        pull.pointer(&format!("/{side}/repo/{field}"))
+            .and_then(Value::as_str)
+    };
+    match (
+        repository("head", "id"),
+        repository("base", "id"),
+        repository("head", "path"),
+        repository("base", "path"),
     ) {
         (Some(head_id), Some(base_id), ..) => head_id != base_id,
         (_, _, Some(head_path), Some(base_path)) => head_path != base_path,
         _ => false,
-    };
-    if !differs {
+    }
+}
+
+/// The head repository when it is not the base repository.
+fn fork(pull: &Value) -> Option<Fork> {
+    if !is_fork(pull) {
         return None;
     }
+    let head = pull.get("head")?.get("repo")?;
     let path = optional_string(head, "path")?;
     let push_url = optional_string(head, "web_url")
         .map(|url| format!("{}.git", url.trim_end_matches(".git")))

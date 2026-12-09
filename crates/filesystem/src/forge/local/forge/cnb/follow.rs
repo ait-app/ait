@@ -2,7 +2,7 @@
 //! checks of the head and the newest conversation, with entries the signed-in account wrote
 //! marked.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
@@ -12,8 +12,8 @@ use domain::forge::{
 use serde_json::Value;
 
 use super::{
-    ForgeContext, ForgeRuntimeError, LocalForge, array, number, optional_number, optional_string,
-    page, pipeline, read, repository_arguments, string, web_url,
+    ForgeContext, ForgeRuntimeError, LocalForge, number, optional_number, optional_string, page,
+    pipeline, read, repository_arguments, rows, string, web_url,
 };
 use crate::forge::local::forge::follow::check;
 
@@ -48,42 +48,45 @@ pub(in super::super) fn pull_request(
         &read(
             forge,
             cwd,
+            context,
             &["users".to_owned(), "get-user-info".to_owned()],
         )?,
         "username",
     )?;
-    let comments = newest(
+    let mut entries = newest(
         forge,
         cwd,
-        repository_arguments(context, "pulls", "list-pull-comments"),
-        number,
-        None,
+        context,
+        ("list-pull-comments", number, None),
         COMMENTS,
     )?;
     let reviews = newest(
         forge,
         cwd,
-        repository_arguments(context, "pulls", "list-pull-reviews"),
-        number,
-        None,
+        context,
+        ("list-pull-reviews", number, None),
         REVIEWS,
     )?;
-    let mut entries: Vec<Value> = comments.iter().chain(reviews.iter()).cloned().collect();
+    // A pending review is a draft and a dismissed one was withdrawn: neither is feedback.
+    entries.extend(
+        reviews
+            .iter()
+            .filter(|review| review_state(review).is_some())
+            .cloned(),
+    );
     for review in &reviews {
         let id = optional_string(review, "id").unwrap_or_default();
         // A pending review's drafts are not part of the conversation.
         if optional_string(review, "state").as_deref() == Some("pending") {
             continue;
         }
-        let inline = newest(
+        entries.extend(newest(
             forge,
             cwd,
-            repository_arguments(context, "pulls", "list-pull-review-comments"),
-            number,
-            Some(id),
+            context,
+            ("list-pull-review-comments", number, Some(id)),
             INLINE,
-        )?;
-        entries.extend(inline.iter().cloned());
+        )?);
     }
     let writers = writers(forge, cwd, context, &entries);
     let items = entries
@@ -115,16 +118,16 @@ pub(in super::super) fn pull_request(
     })
 }
 
-/// The newest keep entries of a list, reading the last page as well when the first one does
-/// not hold them all.
+/// The newest keep entries of a (tool, merge request number, review id) list. CNB lists
+/// oldest first, so they are on the last page and, when that one is short, the page before it.
 fn newest(
     forge: &LocalForge,
     cwd: &Path,
-    mut arguments: Vec<String>,
-    number: u64,
-    review: Option<String>,
+    context: &ForgeContext,
+    (tool, number, review): (&str, u64, Option<String>),
     keep: usize,
 ) -> Result<Vec<Value>, ForgeRuntimeError> {
+    let mut arguments = repository_arguments(context, "pulls", tool);
     arguments.extend([
         "--number".to_owned(),
         number.to_string(),
@@ -134,20 +137,21 @@ fn newest(
     if let Some(review) = review {
         arguments.extend(["--review-id".to_owned(), review]);
     }
-    let first = page(forge, cwd, &arguments, super::READ_TIMEOUT)?;
-    let mut items: BTreeMap<String, Value> = BTreeMap::new();
-    for item in array(&first.data)? {
-        items.insert(identity(item), item.clone());
-    }
-    if let Some(pages) = first.pages.filter(|pages| *pages > 1) {
-        let mut last = arguments.clone();
-        last.extend(["--page".to_owned(), pages.to_string()]);
-        let tail = page(forge, cwd, &last, super::READ_TIMEOUT)?;
-        for item in array(&tail.data)? {
-            items.insert(identity(item), item.clone());
+    let first = page(forge, cwd, context, &arguments, super::READ_TIMEOUT)?;
+    let mut items = Vec::new();
+    for index in (2..=first.pages.unwrap_or(1)).rev() {
+        if items.len() >= keep {
+            break;
         }
+        let mut paged = arguments.clone();
+        paged.extend(["--page".to_owned(), index.to_string()]);
+        items.extend(rows(
+            page(forge, cwd, context, &paged, super::READ_TIMEOUT)?.data,
+        )?);
     }
-    let mut items: Vec<Value> = items.into_values().collect();
+    if items.len() < keep {
+        items.extend(rows(first.data)?);
+    }
     items.sort_by_key(|item| std::cmp::Reverse(created_at(item)));
     items.truncate(keep);
     Ok(items)
@@ -191,7 +195,7 @@ fn writers(
         "--page-size".to_owned(),
         PAGE.to_string(),
     ];
-    read(forge, cwd, &arguments)
+    read(forge, cwd, context, &arguments)
         .ok()
         .and_then(|value| value.as_array().cloned())
         .map(|members| {

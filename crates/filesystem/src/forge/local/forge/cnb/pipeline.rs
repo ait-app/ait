@@ -27,7 +27,7 @@ pub(super) fn statuses(
 ) -> Result<Value, ForgeRuntimeError> {
     let mut arguments = repository_arguments(context, "pulls", "list-pull-commit-statuses");
     arguments.extend(["--number".to_owned(), number.to_string()]);
-    read(forge, cwd, &arguments)
+    read(forge, cwd, context, &arguments)
 }
 
 /// The aggregate state CNB reports for the head commit, if any.
@@ -180,7 +180,7 @@ pub(in super::super) fn check_details(
     })?;
     let mut arguments = repository_arguments(context, "build", "get-build-status");
     arguments.extend(["--sn".to_owned(), serial.clone()]);
-    let build = read(forge, cwd, &arguments)?;
+    let build = read(forge, cwd, context, &arguments)?;
     let raw = string(&build, "status")?;
     let pipelines = build
         .get("pipelinesStatus")

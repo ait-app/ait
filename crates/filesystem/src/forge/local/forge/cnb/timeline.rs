@@ -135,7 +135,7 @@ fn list(
     if let Some(review) = review {
         arguments.extend(["--review-id".to_owned(), review]);
     }
-    let envelope = page(forge, cwd, &arguments, super::READ_TIMEOUT)?;
+    let envelope = page(forge, cwd, context, &arguments, super::READ_TIMEOUT)?;
     Ok(Listed {
         truncated: envelope.total.is_some_and(|total| total > PAGE_SIZE as u64),
         items: array(&envelope.data)?.to_vec(),

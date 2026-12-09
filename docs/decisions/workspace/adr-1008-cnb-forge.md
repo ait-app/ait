@@ -38,10 +38,19 @@ CNB 与前两个平台的差异决定了不能照搬现有子模块：
   不保存 token。
 - `cnb.cool` 直接选择 adapter；未知域名在 `gh`／`glab` 探测之后执行
   `cnb status --host <host>`。该命令恒以 0 退出，因此按输出文本判定是否已登录，同时接受
-  中文与英文两种提示。探测沿用 ADR-066 的 5 秒超时、128 个 host 的进程内缓存与失败结果
-  30 秒重试。
-- `cnb` 模块命令的 host 由 checkout 的 origin remote 推断，adapter 只显式传
-  `--repo <project_path>`，不传 host，也不依赖 `CNB_API_ENDPOINT`。
+  中文与英文两种提示。环境变量里的 token（`CNB_TOKEN` 等）会让该命令对任何 host 都报告
+  已登录，而它实际只访问 `CNB_API_ENDPOINT` 指向的实例：adapter 再探测一个不可能登录的
+  host `cnb.invalid`，若它也报告已登录，则只接受与 `CNB_API_ENDPOINT` 同 host 的域名；
+  第二次探测失败时同样不接受。探测沿用 ADR-066 的 5 秒超时、128 个 host 的进程内缓存与
+  失败结果 30 秒重试。
+- `cnb` 模块命令没有 `--host` 参数。CLI 自己依次按 checkout 任意 remote 的 host、
+  `CNB_API_ENDPOINT`、最近一次保存的登录选择实例，因此可能访问到 origin 以外的实例。
+  adapter 每次调用都把 `GIT_DIR` 指向非仓库以隐藏 remote，并在 daemon 自己的
+  `CNB_API_ENDPOINT` 不是目标 host 时把它设为 `https://api.<host>`，同时显式传
+  `--repo <project_path>`。目标 host 没有登录时 CLI 仍会回退到最近一次登录，所以读到的
+  变更请求必须满足 `base.repo.web_url` 的 host 等于目标 host，否则按未登录处理。
+- CLI 没有可用登录时以非 0 退出并只输出中文提示；提示中含 `cnb login` 的失败按未登录
+  分类。
 - 每次请求都带 `--verbose` 取响应信封，并按信封的 `status` 分类失败（401 未登录、403 禁止、
   404 不存在），不依赖退出码；`merged: false` 的 200 响应同样按拒绝处理。用户输入通过独立
   argv 传递，不拼接 shell。
@@ -73,10 +82,19 @@ CNB 与前两个平台的差异决定了不能照搬现有子模块：
 - 没有自动合并；客户端只提供直接合并，且要求 CNB 自己报告的
   `mergeable_state`／`blocked_on`／`is_wip`／`ban` 全部允许。
 - 评论没有单条锚点，时间线与跟随条目的链接指向变更请求页面。
+- 变更请求列表不能按源分支过滤：当前分支的变更请求先在最近更新的 100 条里找；仓库
+  超过一页且其中没有打开的匹配项时，再读最多 3 页打开的变更请求。来自 fork 的变更请求
+  只在本地分支跟踪 origin 以外的 remote（即该变更请求的 checkout）时才算当前分支的。
+- 评论与审查列表按时间升序分页，跟随读取从最后一页往前取最新的条目；待提交（pending）
+  与已撤销（dismissed）的审查不进入跟随条目。
 - 变更请求列表没有服务端关键字过滤：Issue 用 `--keyword` 搜索，PR 由 daemon 按标题、正文
-  与编号过滤；列表也不提供增删行数、变更文件数与头像。
+  与编号过滤，带关键字时按最近更新每页读 100 条、最多 3 页，更早的条目搜不到；列表也不
+  提供增删行数、变更文件数与头像。
 - 客户端不显示“Open checks”入口：没有确认到 CNB 的检查页 URL 形状。
 
 验证范围：离线的伪 `cnb` 子进程回归测试，以及对真实仓库 `ait-app/ait-server` 的只读读取
-（状态、搜索、讨论、跟随读取、检查详情与 checkout 解析）。未验证：创建与合并等写操作、
-自建实例、真实行内审查评论样本、代理与 SSO 部署。
+（状态、搜索、讨论、跟随读取、检查详情与 checkout 解析）。公开仓库
+`cnb/skills/cnb-skill` 的 #816（17 个审查、40 条行内评论）确认了：行内评论不出现在普通
+评论列表里，评论与审查按时间升序分页，可合并的变更请求报告 `blocked_on: "unblocked"`。
+实例选择用只含伪造登录的临时 `HOME` 对 CLI 1.18.1 验证。未验证：创建与合并等写操作、
+自建实例、pending 与 dismissed 审查的真实样本、代理与 SSO 部署。

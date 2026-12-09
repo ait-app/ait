@@ -11,17 +11,38 @@ use model::workspace::worktrees::ChangeRequestResolver;
 use super::*;
 use crate::forge::ports::{CheckDetailsQuery, ForgeRuntime};
 
-/// The fake CLI: it records every call, answers the module tools from the fixture payloads and
-/// exits 0 even for a failed request, like the real CLI.
+/// The fake CLI: it records every call and the instance it was pointed at, answers the module
+/// tools from the fixture payloads and exits 0 even for a failed request, like the real CLI.
+/// A payload named after a list's state or page answers that state or page only, and a login
+/// text named after a host answers that host only.
 const CNB: &str = r#"
 printf '%s\n' "$@" >> "$root/calls"
+if [ "$1" = status ]; then
+  cat "$root/login-$3.txt" 2>/dev/null || cat "$root/login.txt"
+  exit 0
+fi
+printf '%s %s\n' "$CNB_API_ENDPOINT" "$GIT_DIR" >> "$root/instances"
+if [ -f "$root/signed-out" ]; then
+  echo '未找到有效的登录凭证，请先执行 `cnb login` 进行授权。' >&2
+  exit 1
+fi
 if [ -f "$root/error-$2" ]; then cat "$root/error-$2"; exit 0; fi
+page=1
+state=
+previous=
+for argument in "$@"; do
+  case "$previous" in
+    --page) page=$argument ;;
+    --state) state=$argument ;;
+  esac
+  previous=$argument
+done
 case "$1 $2" in
-  'status --host') cat "$root/login.txt" ;;
-  'pulls list-pulls') cat "$root/list.json" ;;
+  'pulls list-pulls') cat "$root/list-$state-$page.json" 2>/dev/null || cat "$root/list.json" ;;
   'pulls get-pull') cat "$root/pull.json" ;;
   'pulls list-pull-commit-statuses') cat "$root/statuses.json" ;;
-  'pulls list-pull-comments') cat "$root/comments.json" ;;
+  'pulls list-pull-comments')
+    cat "$root/comments-$page.json" 2>/dev/null || cat "$root/comments.json" ;;
   'pulls list-pull-reviews') cat "$root/reviews.json" ;;
   'pulls list-pull-review-comments') cat "$root/inline.json" ;;
   'pulls post-pull') cat "$root/created.json" ;;
@@ -69,6 +90,10 @@ impl Fixture {
         );
         fixture.script("cnb", CNB);
         fixture.write("login.txt", "✅ 已登录。\n");
+        fixture.write(
+            "login-cnb.invalid.txt",
+            "⚠️ 未登录，请执行 cnb login 进行授权。\n",
+        );
         fixture.payload("pull", &pull());
         fixture.payload("list", &json!([pull()]));
         fixture.payload("statuses", &statuses());
@@ -185,8 +210,8 @@ fn search_pull(title: &str, number: &str) -> Value {
         "updated_at": "2026-12-09T03:57:11Z",
         "labels": [],
         "author": {"username": "dev"},
-        "base": {"ref": "refs/heads/main"},
-        "head": {"ref": "refs/heads/fix"}
+        "base": {"ref": "refs/heads/main", "repo": repository()},
+        "head": {"ref": "refs/heads/fix", "repo": repository()}
     })
 }
 
@@ -260,6 +285,113 @@ fn a_signed_out_host_is_not_a_forge_and_its_negative_probe_is_bounded() {
     }
     assert_eq!(fixture.calls().matches("status\n--host\n").count(), 1);
     assert!(!fixture.calls().contains("list-pulls"));
+}
+
+#[test]
+fn a_token_from_the_environment_does_not_make_an_unknown_host_cnb() {
+    let fixture = Fixture::new();
+    fixture.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://forge.company.test/group/team/project.git",
+    ]);
+    // With a token in its environment the CLI reports a login for every host.
+    fixture.write("login-cnb.invalid.txt", "✅ 已登录。\n");
+    assert_eq!(fixture.status().auth_state, ForgeAuthState::NoRemote);
+    assert!(fixture.calls().contains("status\n--host\ncnb.invalid\n"));
+    assert!(!fixture.calls().contains("list-pulls"));
+}
+
+#[test]
+fn every_call_names_the_context_host_and_hides_the_checkout_remotes() {
+    let fixture = Fixture::new();
+    fixture.git(&[
+        "remote",
+        "add",
+        "mirror",
+        "https://cnb.company.test/group/team/project.git",
+    ]);
+    assert!(fixture.status().status.is_some());
+    let instances = fixture.other_calls("instances");
+    assert!(!instances.is_empty());
+    for instance in instances.lines() {
+        let (endpoint, git_dir) = instance.split_once(' ').unwrap();
+        assert!(endpoint.starts_with("https://api.cnb.cool"), "{instance}");
+        assert_eq!(git_dir, "/dev/null");
+    }
+}
+
+#[test]
+fn an_answer_from_another_instance_reads_as_signed_out() {
+    let fixture = Fixture::new();
+    let mut elsewhere = pull();
+    elsewhere["base"]["repo"]["web_url"] = json!("https://cnb.company.test/group/team/project");
+    fixture.payload("list", &json!([elsewhere]));
+    fixture.payload("pull", &elsewhere);
+    let read = fixture.status();
+    assert!(read.status.is_none());
+    assert_eq!(read.auth_state, ForgeAuthState::Unauthenticated);
+    let error = fixture.forge.pull_request(fixture.cwd(), 42).unwrap_err();
+    assert_eq!(error.kind, ForgeFailureKind::Unauthenticated);
+    let search = fixture
+        .forge
+        .search(
+            fixture.cwd(),
+            "",
+            10,
+            &[ForgeSearchKind::ChangeRequest],
+            ForgeSearchStates::Open,
+        )
+        .unwrap();
+    assert_eq!(search.auth_state, ForgeAuthState::Unauthenticated);
+    assert!(search.items.is_empty());
+}
+
+#[test]
+fn a_cli_without_a_login_reads_as_signed_out() {
+    let fixture = Fixture::new();
+    fixture.write("signed-out", "");
+    let read = fixture.status();
+    assert!(read.status.is_none());
+    assert_eq!(read.auth_state, ForgeAuthState::Unauthenticated);
+    assert_eq!(read.forge.as_deref(), Some("cnb"));
+}
+
+#[test]
+fn a_fork_branch_of_the_same_name_is_not_the_current_merge_request() {
+    let fixture = Fixture::new();
+    let mut fork = pull();
+    fork["head"]["repo"] = json!({
+        "id": "2",
+        "path": "other/project",
+        "web_url": "https://cnb.cool/other/project"
+    });
+    fixture.payload("list", &json!([fork]));
+    fixture.payload("pull", &fork);
+    assert!(fixture.status().status.is_none());
+
+    // A checkout of the fork's merge request tracks the fork instead of origin.
+    fixture.git(&["config", "branch.feature.remote", "paseo-pr-42"]);
+    assert_eq!(fixture.status().status.unwrap().number, Some(42));
+}
+
+#[test]
+fn an_open_merge_request_past_the_first_page_is_still_found() {
+    let fixture = Fixture::new();
+    let mut other = pull();
+    other["number"] = json!("7");
+    other["head"]["ref"] = json!("refs/heads/other");
+    fixture.paged("list-all-1", &json!([other]), 250, 3);
+    fixture.paged("list-open-1", &json!([other]), 150, 2);
+    fixture.paged("list-open-2", &json!([pull()]), 150, 2);
+    assert_eq!(fixture.status().status.unwrap().number, Some(42));
+    assert!(
+        fixture
+            .calls()
+            .contains("--state\nopen\n--order-by\n-updated_at\n--page-size\n100\n--page\n2\n")
+    );
+    assert!(!fixture.calls().contains("--page\n3\n"));
 }
 
 #[test]
@@ -352,6 +484,8 @@ fn search_filters_merge_requests_here_and_passes_the_keyword_to_issues() {
     assert_eq!(pull.number, 7);
     assert_eq!(pull.url, "https://cnb.cool/group/team/project/-/pulls/7");
     assert_eq!(pull.forge.as_deref(), Some("cnb"));
+    // A keyword reads full pages, because the match may be past the first few rows.
+    assert!(fixture.calls().contains("--page-size\n100\n--page\n1\n"));
     let issue = result
         .items
         .iter()
@@ -747,4 +881,76 @@ fn branch_reuse_does_not_revive_a_request_that_predates_a_reset() {
             "{created_at:?}"
         );
     }
+}
+
+#[test]
+fn a_keyword_search_reads_on_until_enough_merge_requests_match() {
+    let fixture = Fixture::new();
+    fixture.paged(
+        "list-open-1",
+        &json!([search_pull("Unrelated", "9")]),
+        250,
+        3,
+    );
+    fixture.paged(
+        "list-open-2",
+        &json!([search_pull("Fix the parser", "7")]),
+        250,
+        3,
+    );
+    let result = fixture
+        .forge
+        .search(
+            fixture.cwd(),
+            "parser",
+            1,
+            &[ForgeSearchKind::ChangeRequest],
+            ForgeSearchStates::Open,
+        )
+        .unwrap();
+    assert_eq!(result.items.len(), 1);
+    assert_eq!(result.items[0].number, 7);
+    assert!(!fixture.calls().contains("--page\n3\n"));
+}
+
+#[test]
+fn a_followed_read_takes_the_newest_pages_and_no_withdrawn_review() {
+    let fixture = Fixture::new();
+    let comment = |id: u32, hour: u32| {
+        json!({
+            "id": id.to_string(),
+            "body": "note",
+            "created_at": format!("2026-12-{:02}T{:02}:00:00Z", 1 + hour / 24, hour % 24),
+            "author": {"username": "dev"}
+        })
+    };
+    // CNB lists oldest first: page 1 holds the oldest comment and page 3 the newest.
+    fixture.paged("comments", &json!([comment(1, 0)]), 201, 3);
+    let middle: Vec<Value> = (2..102).map(|id| comment(id, id)).collect();
+    fixture.paged("comments-2", &json!(middle), 201, 3);
+    fixture.paged("comments-3", &json!([comment(500, 200)]), 201, 3);
+    fixture.payload(
+        "reviews",
+        &json!([
+            {"id": "601", "state": "pending", "body": "draft",
+             "created_at": "2026-12-09T01:00:00Z", "author": {"username": "alice"}},
+            {"id": "602", "state": "dismissed", "body": "rewrite this",
+             "created_at": "2026-12-09T02:00:00Z", "author": {"username": "alice"}},
+            {"id": "603", "state": "changes_requested", "body": "fix the test",
+             "created_at": "2026-12-09T03:00:00Z", "author": {"username": "alice"}}
+        ]),
+    );
+
+    let snapshot = fixture.forge.pull_request(fixture.cwd(), 42).unwrap();
+
+    let ids: Vec<&str> = snapshot.items.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids.len(), 51);
+    assert_eq!(ids[0], "500");
+    assert_eq!(ids[1], "101");
+    assert_eq!(ids[49], "53");
+    assert_eq!(ids[50], "603");
+    assert_eq!(
+        snapshot.items[50].kind,
+        domain::forge::PullItemKind::Review(domain::forge::ReviewState::ChangesRequested)
+    );
 }
