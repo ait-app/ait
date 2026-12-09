@@ -37,6 +37,16 @@
   card headed by a step count, with one short row per call. The card under a reply that lists the
   files the turn changed is not affected.
 
+- On desktop, the new workspace screen sits lower in a window too short to centre it with room to
+  spare, so the model menu that opens above the message box stays inside the window. 0.3.11 listed
+  recent sessions under the box, which pushed the box up and the menu past the top edge. In a tall
+  window the screen is still centred.
+
+- The desktop model menu is tall enough to show a short list of models without scrolling. Its
+  height did not count the Thinking row that 0.3.11 added at its bottom, so a provider with three
+  models showed about one of them. Where the window has no room for the whole menu, the menu now
+  shrinks to fit instead of running past the top edge.
+
 ## 0.3.11 - 2026-12-09
 
 - Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way
