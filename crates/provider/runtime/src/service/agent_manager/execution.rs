@@ -41,6 +41,7 @@ impl AgentManager {
             live: BTreeMap::new(),
             preset_refreshes: BTreeMap::new(),
             preset_ready: BTreeMap::new(),
+            start_retries: self.start_retries.clone(),
             events: self.events.clone(),
             timeline: self.timeline.clone(),
             side_store: self.side_store.clone(),

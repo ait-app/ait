@@ -239,28 +239,51 @@ impl AgentExecution {
     }
 
     /// Remove `waiter` from the waiters of Agent `target` after `waiter` read the target
-    /// settled, unless the target's record shows a turn starting or running: a read that
-    /// reports late must not withdraw the registration of a turn begun after it.
+    /// settled, unless the target's record shows a turn starting or running, or admitted input
+    /// of the target still waits to run: a read that reports late must not withdraw the
+    /// registration of a turn begun after it, nor of one that has yet to begin.
     ///
     /// # Returns
     ///
-    /// Whether `waiter` was removed; `false` also when `target` does not exist or is in a turn.
+    /// Whether `waiter` was removed; `false` also when `target` does not exist, is in a turn
+    /// or has input waiting.
     ///
     /// # Errors
     ///
-    /// Returns `AgentIo` when the registry cannot be written.
+    /// Returns `AgentIo` when the registry cannot be written or the input queue cannot be read.
     pub async fn release_settled_waiter(
         &self,
         target: &str,
         waiter: &str,
     ) -> Result<bool, ErrorCode> {
         let registry = self.0.registry.clone();
+        let timeline = self.0.timeline.clone();
         let (target, waiter) = (target.to_owned(), waiter.to_owned());
         tokio::task::spawn_blocking(move || {
+            let waits = timeline.has_pending_admission(&target);
+            if waits.map_err(|_| ErrorCode::AgentIo)? {
+                return Ok(false);
+            }
             release_if(registry.as_ref(), &target, &waiter, settled)
         })
         .await
         .map_err(|_| ErrorCode::AgentIo)?
+    }
+
+    /// Whether admitted input of Agent `target` still waits to run as a turn: it is queued
+    /// behind a turn, a preset lookup or a session start, or is being written to the provider.
+    /// The target's record may show it idle meanwhile, although a turn of it is still to end.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the input queue cannot be read.
+    pub async fn awaits_turn(&self, target: &str) -> Result<bool, ErrorCode> {
+        let timeline = self.0.timeline.clone();
+        let target = target.to_owned();
+        tokio::task::spawn_blocking(move || timeline.has_pending_admission(&target))
+            .await
+            .map_err(|_| ErrorCode::AgentIo)?
+            .map_err(|_| ErrorCode::AgentIo)
     }
 }
 

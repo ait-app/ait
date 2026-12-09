@@ -38,6 +38,12 @@ paths:
   扩展 [ADR-276](../providers/adr-276-ait-input-envelope-and-origin.md) 的信封种类与
   [ADR-287](../bot/adr-287-ticket-pull-request-follow-and-answers.md) 对旧客户端隐藏的来源，并在 ADR-287 的“只在空闲时投递”之外
   增加不打断的准入方式。跨主机仍不通知（[ADR-305](adr-305-cross-host-mcp-peer-sessions.md) 不变）。
+- 修订说明（2026-12-09）：第 7 节的送达前复核与第 8 节的“剩余的窗口”已过期。目标还有已准入、尚未开始的输入时，
+  终态通知保留到那一轮结束，这期间的终态读取也不撤回登记，第 8 节所说的丢失不再发生；第 2 节“一次登记只覆盖那一轮”
+  相应读作覆盖到目标停下且没有待开始的输入为止。目标经等待关系又在等这个等待者（互相等待或成环）时，
+  只送达环上最晚结束一端的终态通知，其余至多保留 5 分钟后照常送达，保留的开始与到期都记日志；预算、重试次数与
+  “等待者忙则不发”不变。现状见 [Provider 规格](../../architecture/provider.md#等待者与通知)，
+  判定见 [`cycle.rs`](../../../bins/daemon/src/host/agent_notices/cycle.rs)。
 
 ## 背景
 

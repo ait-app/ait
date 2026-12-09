@@ -1,5 +1,24 @@
 # Ait changelog
 
+## Unreleased
+
+- Agents that wait on each other no longer wake each other for nothing. When two agents each
+  wait for the other, or several wait in a ring, Ait now tells only the result of the agent that
+  stopped last and holds the other notices until the ring is broken, for at most five minutes.
+  Before, the notices went out in no particular order, so an agent could be woken just to learn
+  that the other one had stopped to wait for it, and then missed the result it was waiting for.
+
+- An agent that prompted another one is still told the result when its message ran as a later
+  turn. If the message had to wait behind the other agent's current turn, reading that agent's
+  state in the meantime could cancel the notice. The notice now waits until the queued message
+  has run.
+
+- A queued message is no longer lost when the agent's session fails to start. If the provider is
+  briefly unavailable or the session start times out, the message stays in the queue and Ait
+  tries again up to five times over about 30 seconds before it reports the failure. A start that
+  the provider refuses outright still fails at once, and a message that may already have reached
+  the provider is never sent twice.
+
 ## 0.3.11 - 2026-12-09
 
 - Codex chats now suggest a follow-up prompt using Codex's native `thread/sample` endpoint, the way

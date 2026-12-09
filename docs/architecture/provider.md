@@ -384,7 +384,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 登记处是目标 Agent 的 `ait.agent.waiters`（JSON 数组，完整 Agent id，去重，至多 16 项，空时删除），随记录持久化；
   创建时写在创建标签里，之后的登记与移除各是一次注册表 `update`。`agent.create.request` 的 `notifyCaller`（需有首条输入）与 `agent.message.send.request`、
   `agent.finish.wait.request` 的 `waiterAgentId` 由 MCP 层填写；等待只在目标处于一轮中（`running` 或等待审批）时登记。
-  一次登记只覆盖调用者发起或等待的那一轮；`permission` 通知不移除登记。`agent.message.send.request` 准入后，目标有一轮或待处理输入时
+  一次登记覆盖到目标停下且没有已准入、尚未开始的输入为止：一轮结束时还有排队输入（包括被拒绝后排队、单独成为一轮的 steer）
+  不产生终态通知，登记留到最后一轮结束；`permission` 通知不移除登记。`agent.message.send.request` 准入后，目标有一轮或待处理输入时
   补回缺失的登记（`notifies: true`），都没有时（带外命令、已结束的重放）移除本次加入的登记（`notifies: false`）。
 - `service/agent_execution/waiters.rs` 判定调用者能否被通知：非内部、未归档、不是目标本身、不是未结束的定时任务运行创建的 Agent、
   没有设置自动归档（进程内镜像，不落盘）、`agentWaitNotifications` 不为 `false`；目标不是 observed 记录、不带 `ait.schedule-run`
@@ -395,12 +396,19 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （其他取值的拒绝仍是 `accepted: false` 的结果）；
   它从不打断、steer 或排队。空闲检查与输入发出之间开始的原生一轮 daemon 看不到，此时不打断，由适配器处理该输入。
 - daemon 的收件箱只在内存中：每个目标保留最新一条，静默 3 秒或最早一条等待 30 秒时送达，一次至多 8 条，每个等待者至多 64 条，
-  每小时至多 12 轮由通知发起；通知轮次以 `error` 结束后暂停，直到一轮普通轮次结束。送达前按目标当前记录复核；
+  每小时至多 12 轮由通知发起；通知轮次以 `error` 结束后暂停，直到一轮普通轮次结束。
   忙时重试不计次，其他失败换新的 `messageId` 重试，5 次后丢弃。启动与事件落后时按带等待者的记录重建，终态通知不因重启丢失，
   可能重复一次。
+- 送达前逐条按目标当前记录复核。终态通知在目标又在一轮中时丢弃（登记仍在，那一轮结束时再通知）；目标还有已准入、尚未开始的输入
+  （`AgentExecution::awaits_turn`）时保留，等那一轮结束。保留的通知留在收件箱里，不算失败、不耗预算，同批的其他通知照常送达。
+- 互相等待不互相唤醒。等待关系就是各记录的 `ait.agent.waiters`；等待者自己也被别人等待时，送达前按一次注册表快照判断
+  （[`cycle.rs`](../../bins/daemon/src/host/agent_notices/cycle.rs)）：目标直接或经其他 Agent 又在等这个等待者时，它停下只是在等对方，
+  此时告知等待者只会让环上的 Agent 轮流空转。环上只有最晚结束的一端的终态通知送达（仍在一轮中的成员算更晚，时间相同按 id），
+  其余保留；送达即移除被唤醒一方的登记，环随之解开，被唤醒的一轮结束后它的等待者照常得到通知。单向、链式与共享目标但不成环的等待
+  不受影响，`permission` 与 `archived` 从不因成环保留。一次保留至多 5 分钟：开始时记一条 `info`，到期仍成环时记 `warn` 并照常送达。
 - 本机非 Bot 调用者用 `agent_get`、`agent_activity_read` 或 `agent_wait` 读到目标不在一轮中时，经 `WaitObserver` 撤回终态通知、按 attention 时间戳去掉已读的审批通知。
-  读取引起的撤回（`AgentExecution::release_settled_waiter`）在目标记录为 `Initializing` 或 `Running` 时不做，迟到的读取不撤回新一轮的登记；
-  仍会丢失的只有已准入的输入还在排队、记录仍为空闲时到达的终态读取。
+  读取引起的撤回（`AgentExecution::release_settled_waiter`）在目标记录为 `Initializing` 或 `Running`、或目标还有已准入未开始的输入时不做，
+  迟到的读取不撤回新一轮的登记。
 - 通知的轮次来源为 `Direct`，结束时按 Agent 自身的标签决定是否静音；`agent_notice` 对未协商 ADR-287 能力的连接隐藏来源。
   决策与降级后果见 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
 
