@@ -1,6 +1,7 @@
 //! `DeepSeek` Harness native interactive Host, with explicit legacy ACP compatibility.
 
 mod config;
+mod file_tools;
 mod launcher;
 mod metadata;
 mod native;

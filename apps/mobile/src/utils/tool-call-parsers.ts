@@ -146,6 +146,58 @@ function computeWordLevelDiff(
   };
 }
 
+/** Lines of a text as the line counts see them: a final newline does not start another line. */
+function splitCountedLines(text: string): string[] {
+  if (text.length === 0) {
+    return [];
+  }
+  const normalized = text.replace(/\r\n/g, "\n");
+  return (normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized).split("\n");
+}
+
+/**
+ * Added and removed line counts between two texts, equal to the add and remove lines of
+ * `buildLineDiff` (the longest common subsequence is unique in length) without building the diff,
+ * apart from a final newline, which is not counted as a line.
+ * Only two table rows are kept. Above the same table cap, only the lines shared at either end are
+ * set aside, so a block that moved counts as removed and added.
+ */
+export function countLineDiff(
+  originalText: string,
+  updatedText: string,
+): { additions: number; deletions: number } {
+  const left = splitCountedLines(originalText);
+  const right = splitCountedLines(updatedText);
+  let start = 0;
+  while (start < left.length && start < right.length && left[start] === right[start]) {
+    start += 1;
+  }
+  let leftEnd = left.length;
+  let rightEnd = right.length;
+  while (leftEnd > start && rightEnd > start && left[leftEnd - 1] === right[rightEnd - 1]) {
+    leftEnd -= 1;
+    rightEnd -= 1;
+  }
+  const m = leftEnd - start;
+  const n = rightEnd - start;
+  if (m === 0 || n === 0 || lcsTableCells(left.length, right.length) > MAX_LCS_TABLE_CELLS) {
+    return { additions: n, deletions: m };
+  }
+  let previous = Array<number>(n + 1).fill(0);
+  let current = Array<number>(n + 1).fill(0);
+  for (let i = m - 1; i >= 0; i -= 1) {
+    const leftLine = left[start + i];
+    for (let j = n - 1; j >= 0; j -= 1) {
+      current[j] =
+        leftLine === right[start + j] ? previous[j + 1] + 1 : Math.max(previous[j], current[j + 1]);
+    }
+    current[n] = 0;
+    [previous, current] = [current, previous];
+  }
+  const common = previous[0];
+  return { additions: n - common, deletions: m - common };
+}
+
 export function buildLineDiff(originalText: string, updatedText: string): DiffLine[] {
   const originalLines = splitIntoLines(originalText);
   const updatedLines = splitIntoLines(updatedText);

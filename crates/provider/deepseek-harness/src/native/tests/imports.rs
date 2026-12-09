@@ -506,3 +506,72 @@ async fn missing_preview_history_does_not_hide_discovered_sessions() {
     );
     assert_eq!(fixture.requests("session/create"), [] as [Value; 0]);
 }
+
+#[tokio::test]
+async fn history_recovery_projects_file_tools_to_typed_changes() {
+    let fixture = Fixture::new().await;
+    let patch = "*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: b.txt\n@@\n-y\n+z\n\
+*** End Patch";
+    let meta = json!({"stopped":false,"diffs":[{"path":"/r/b.txt","oldText":"y","newText":"z"}]});
+    let events = [
+        (
+            "user/message",
+            json!({"id":"user","source":{"kind":"user"},"content":[{"type":"text","text":"edit"}]}),
+        ),
+        ("turn/start", json!({"turn":1})),
+        (
+            "tool/call",
+            json!({"turn":1,"callId":"w","name":"write","arguments":json!({"file_path":"/r/w.txt","content":"a\nb"}).to_string()}),
+        ),
+        (
+            "tool/result",
+            json!({"turn":1,"message":{"toolCallId":"w","isError":false,"content":[{"type":"text","text":"ok"}]}}),
+        ),
+        (
+            "tool/call",
+            json!({"turn":1,"callId":"p","name":"apply_patch","arguments":json!({"input":patch}).to_string()}),
+        ),
+        (
+            "tool/result",
+            json!({"turn":1,"meta":meta,"message":{"toolCallId":"p","isError":false,"content":[{"type":"text","text":"ok"}]}}),
+        ),
+        ("turn/end", json!({"turn":1,"reason":{"kind":"completed"}})),
+    ];
+    fixture.seed_records(
+        events
+            .into_iter()
+            .enumerate()
+            .map(|(seq, (kind, data))| json!({"type":"event","event":{"seq":seq,"type":kind,"time":1_700_000_000_000_u64+seq as u64,"data":data}}))
+            .collect(),
+    );
+    fixture.set_sessions(json!([{"sessionId":"session","cwd":fixture.spec.cwd,"blank":false,"updatedAt":1_700_000_000_003_i64}]));
+    let replay = fixture
+        .client
+        .inspect_session(&handle(), &fixture.spec.cwd)
+        .await
+        .unwrap()
+        .entries;
+    let details: Vec<_> = replay
+        .iter()
+        .filter(|entry| entry.item["type"] == "tool_call")
+        .map(|entry| (entry.item["callId"].clone(), entry.item["detail"].clone()))
+        .collect();
+    assert_eq!(
+        details,
+        [
+            (
+                json!("w"),
+                json!({"type":"write","filePath":"/r/w.txt","content":"a\nb"})
+            ),
+            (
+                json!("p"),
+                json!({"type":"write","filePath":"/r/a.txt","content":"x"})
+            ),
+            (
+                json!("p:file:1"),
+                json!({"type":"edit","filePath":"/r/b.txt",
+                "unifiedDiff":"@@ -1,1 +1,1 @@\n-y\n+z"})
+            ),
+        ]
+    );
+}

@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn pending_reasoning_separator_keeps_its_block_and_delta_size_limit() {
+    let mut stream = Stream::default();
+    stream.begin("turn".into());
+    let large = "x".repeat(MAX_TEXT);
+    for (index, delta) in [(0, "start"), (0, "\n\n"), (1, "other"), (0, &large)] {
+        stream
+            .delta(&json!({"type":"thinking_delta","contentIndex":index,"delta":delta}))
+            .unwrap();
+    }
+
+    for (index, text) in [(0, "start"), (1, "other"), (0, "\n\n"), (0, &large)] {
+        let Some(AgentTurnEvent::Progress { entry, .. }) = stream.pop() else {
+            panic!("expected reasoning progress");
+        };
+        assert_eq!(entry.key, format!("native:pi:turn:message:0:{index}"));
+        assert_eq!(entry.item["text"], text);
+    }
+    assert!(stream.pop().is_none());
+}
+
+#[test]
 fn successful_native_todo_extension_results_emit_snapshots_but_failures_do_not() {
     let mut stream = Stream::default();
     stream.begin("turn".into());

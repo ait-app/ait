@@ -9,6 +9,60 @@
   checks a pull request out into a new workspace. Auto-merge is not offered, because CNB has no
   API for it; a pipeline `git:auto-merge` step is the way to merge automatically.
 
+- The card under a reply that lists the files the turn changed now counts lines the way the expanded
+  diff does. A file written twice counts once, a file created and then edited keeps its added line
+  count instead of showing deletions, and the same file reached by a relative and an absolute path
+  is one row. An edit's counts follow a real line diff, ignore the "output truncated" marker line,
+  and fall back to the old and new text when the reported diff has no changed line. Before, the card
+  could double a file's lines, overcount edits that moved lines, count the truncation marker as a
+  line and list one file twice, and old "Multiple files" entries showed up as a file.
+
+- The card under a reply that lists the files the turn changed now includes the files that DeepSeek
+  harness and MiniMax Code agents write, edit, patch or delete, with their added and removed line
+  counts. DeepSeek harness `write`, `edit`, `apply_patch` and `str_replace_editor` calls, and
+  MiniMax Code edit, delete and move tools, are shown as file changes, one row per file for a
+  multi-file patch. Before, both providers' file tools were shown as generic tool calls, so a turn
+  that only edited files showed no card at all.
+
+- Oh My Pi file changes now show every file in the card under a reply that lists the files the
+  turn changed. An edit of several files lists each file with its own added and removed lines, an
+  edit with several changes counts all of them while it runs, and a new file that is later edited
+  is listed once. Writes to `local://` files, archive entries and database rows are no longer
+  listed as changed workspace files. Before, a multi-file edit showed one row named after its
+  first file, only the first change of an edit was counted, and a written file appeared twice once
+  it was edited.
+
+- The card under a reply that lists the files the turn changed now shows every file an OpenCode
+  patch changed. A patch that touched several files used to show only the first one, a patch that
+  added a file showed +0 -0, and the line counts of an edit could be off when unchanged lines sat
+  between the changes. Ait now lists one row per file and takes the counts from OpenCode's own
+  diff of each file. A large file write or patch no longer drops out of the card, and a relative
+  path is shown under its full location.
+
+- Antigravity file edits now show their changed lines in the card under a reply that lists the
+  files the turn changed, and in the edit card. Before, every file Antigravity edited was listed
+  as "+0 -0" because the edit card dropped the replaced text; it now uses the old and new text
+  from the edit itself, with one block per replacement when a single call changes several places
+  in a file. Large edits and writes also stay in the card now, with long text cut and marked as
+  truncated. Before, a file edit or write with more than 32 KiB of arguments became a generic card
+  without a path and was missing from that card.
+
+- Claude Code file edits now show exact line counts in the card under a reply that lists the
+  files the turn changed. Ait now reads the patch Claude Code reports for each Edit and Write, so
+  edits with unchanged lines in between, replace-all edits and edits larger than 32 KiB count the
+  lines that really changed (up to 96 KiB of diff), and a Write that overwrites an existing file
+  shows as an edit with its real additions and removals. Before, the counts were guessed from the
+  old and new text, and an overwrite showed every line as added.
+
+- Codex file changes now show the right counts in the card under a reply that lists the files
+  the turn changed. A new file is marked Added and counts all its lines as added, a deleted file
+  counts all its lines as removed, and a renamed file is listed under its new name. Before, new
+  and deleted files showed +0 -0 or invented removed lines, a new file was marked Edited, and a
+  rename was listed under the old name.
+
+- Pi chats no longer fail with `IdempotencyConflict` when a streamed reasoning summary ends
+  with a separator that Pi omits from the final message.
+
 - The per-provider "Suggest a follow-up prompt" switch now shows in Settings → host → Providers →
   Claude Code / Codex. 0.3.11 added it but hid it on every Ait host, because it showed only on
   hosts that offer the provider editor for adding models, which Ait hosts do not. It now shows

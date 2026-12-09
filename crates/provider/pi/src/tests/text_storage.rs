@@ -74,6 +74,72 @@ fn escaped_text_leaves_storage_headroom_for_progress_and_completion() {
 }
 
 #[test]
+fn reasoning_summary_separators_do_not_reject_pi_turn_completion() {
+    let timeline = provider::testing::memory_timeline().unwrap();
+    let mut stream = streaming::Stream::default();
+    stream.begin("turn".into());
+
+    // Pi streams a separator after each reasoning summary part. Its final block joins
+    // the parts without the last separator, unless that whitespace is really in the text.
+    for (deltas, final_text, expected_prefix) in [
+        (&["first", "\n\n"][..], "first", "first"),
+        (
+            &["second", "\n\n", "", "\n\n", "third", "\n\n"][..],
+            "second\n\n\n\nthird\n\n",
+            "second\n\n\n\nthird",
+        ),
+    ] {
+        stream
+            .consume(&json!({"type":"message_start","message":{"role":"assistant"}}))
+            .unwrap();
+        let mut prefix = String::new();
+        for delta in deltas {
+            stream
+                .consume(&json!({"type":"message_update","assistantMessageEvent":{
+                    "type":"thinking_delta","contentIndex":0,"delta":delta
+                }}))
+                .unwrap();
+            // Drain before the final message arrives, as the live manager does.
+            while let Some(event) = stream.pop() {
+                let AgentTurnEvent::Progress { observation, entry } = event else {
+                    panic!("expected reasoning progress");
+                };
+                provider::testing::progress_timeline(
+                    &timeline,
+                    "agent",
+                    "pi",
+                    &observation,
+                    &entry,
+                )
+                .unwrap();
+                prefix.push_str(entry.item["text"].as_str().unwrap());
+            }
+        }
+        stream
+            .consume(&json!({"type":"message_end","message":{"role":"assistant",
+                "content":[{"type":"thinking","thinking":final_text}]
+            }}))
+            .unwrap();
+        let Some(AgentTurnEvent::Timeline(entry)) = stream.pop() else {
+            panic!("expected completed reasoning");
+        };
+        provider::testing::append_timeline(&timeline, "agent", "pi", &[entry]).unwrap();
+        let (_, rows) = provider::testing::timeline_entries(&timeline, "agent").unwrap();
+        assert_eq!(prefix, expected_prefix);
+        assert_eq!(
+            rows.last().unwrap().item["text"],
+            &final_text[prefix.len()..]
+        );
+    }
+    assert!(
+        stream
+            .consume(&json!({"type":"agent_settled","aborted":false}))
+            .unwrap()
+    );
+    assert!(matches!(stream.pop(), Some(AgentTurnEvent::Completed(_))));
+}
+
+#[test]
 fn published_deltas_require_an_ordered_prefix_at_completion() {
     for complete in ["first second tail", "second first tail"] {
         let timeline = provider::testing::memory_timeline().unwrap();

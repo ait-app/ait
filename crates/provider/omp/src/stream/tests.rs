@@ -1059,3 +1059,102 @@ fn history_replay_and_aborted_zero_usage_queue_no_requests() {
         .unwrap();
     assert!(queued(&stream).is_empty());
 }
+
+#[test]
+fn a_multi_file_edit_replaces_its_running_row_and_replays_under_the_same_keys() {
+    let input = "[a.txt#0001]\n[b.txt#0002]\n";
+    let assistant = json!({"role":"assistant","timestamp":1000,"stopReason":"toolUse","content":[
+        {"type":"toolCall","id":"e","name":"edit","arguments":{"input":input}}]});
+    let result = json!({"role":"toolResult","toolCallId":"e","toolName":"edit","timestamp":1001,
+        "content":[{"type":"text","text":"ok"}],"isError":false,
+        "details":{"diff":"joined","perFileResults":[
+            {"path":"/w/a.txt","diff":"+1|a"},{"path":"/w/b.txt","diff":"+1|b"}]}});
+    let mut live = Stream::new("session".to_owned(), ImageStore::default());
+    live.consume(&json!({"type":"message_end","message":assistant}))
+        .unwrap();
+    live.consume(
+        &json!({"type":"tool_execution_start","toolCallId":"e","toolName":"edit",
+        "args":{"input":"[a.txt#0001]\n[b.txt#0002]\n"}}),
+    )
+    .unwrap();
+    live.consume(
+        &json!({"type":"tool_execution_end","toolCallId":"e","toolName":"edit",
+        "result":result,"isError":false}),
+    )
+    .unwrap();
+    live.consume(&json!({"type":"message_end","message":result}))
+        .unwrap();
+    let keys: Vec<String> = live
+        .events
+        .drain(..)
+        .filter_map(|event| match event {
+            AgentTurnEvent::Progress { entry, .. } | AgentTurnEvent::Timeline(entry) => {
+                Some(entry.key)
+            }
+            _ => None,
+        })
+        .collect();
+    let first = "native:omp:session:tool:e";
+    let second = "native:omp:session:tool:e:file:1";
+    // Running row, then the completed rows, then the replayed result's rows.
+    assert!(
+        keys.iter().filter(|key| *key == first).count() >= 3,
+        "{keys:?}"
+    );
+    assert!(
+        keys.iter().filter(|key| *key == second).count() >= 2,
+        "{keys:?}"
+    );
+    assert!(
+        keys.iter().all(|key| key == first || key == second),
+        "{keys:?}"
+    );
+    let mut replay = Stream::new("session".to_owned(), ImageStore::default());
+    replay.message(&assistant).unwrap();
+    replay.message(&result).unwrap();
+    let replayed: Vec<String> = replay
+        .events
+        .drain(..)
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["type"] == "tool_call" => Some(entry.key),
+            _ => None,
+        })
+        .collect();
+    assert!(replayed.ends_with(&[first.to_owned(), second.to_owned()]));
+}
+
+#[test]
+fn a_turn_ending_after_a_multi_file_edit_ended_closes_every_file_row() {
+    let input = json!({"input":"[a.txt#0001]\n[b.txt#0002]\n"});
+    let assistant = json!({"role":"assistant","timestamp":1000,"stopReason":"toolUse","content":[
+        {"type":"toolCall","id":"e","name":"edit","arguments":input}]});
+    let result = json!({"details":{"perFileResults":[
+        {"path":"/w/a.txt","diff":"+1|a"},{"path":"/w/b.txt","diff":"+1|b"}]}});
+    let mut stream = Stream::new("session".to_owned(), ImageStore::default());
+    stream
+        .consume(&json!({"type":"message_end","message":assistant}))
+        .unwrap();
+    stream
+        .consume(
+            &json!({"type":"tool_execution_end","toolCallId":"e","toolName":"edit",
+            "result":result,"isError":false}),
+        )
+        .unwrap();
+    stream.events.clear();
+    stream.terminalize();
+    let closed = timeline(&mut stream);
+    let mut keys: Vec<&str> = closed.iter().map(|entry| entry.key.as_str()).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "native:omp:session:tool:e",
+            "native:omp:session:tool:e:file:1"
+        ]
+    );
+    assert!(
+        closed
+            .iter()
+            .all(|entry| entry.item["status"] == "completed")
+    );
+}

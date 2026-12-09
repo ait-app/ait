@@ -170,6 +170,49 @@
     }
   },
   {
+    "name": "edit_file single replacement carries old and new text",
+    "tool": {
+      "name": "edit_file",
+      "parameters": {
+        "Path": "/workspace/file",
+        "Target": "const a = 1;",
+        "Replacement": "const a = 2;"
+      },
+      "output": "Edited 1 line"
+    },
+    "detail": {
+      "type": "edit",
+      "filePath": "/workspace/file",
+      "oldString": "const a = 1;",
+      "newString": "const a = 2;"
+    }
+  },
+  {
+    "name": "edit_file multiple replacements carry a unified diff",
+    "tool": {
+      "name": "edit_file",
+      "parameters": {
+        "Path": "/workspace/file",
+        "Edits": [
+          {
+            "Target": "fn a() {\n}",
+            "Replacement": "fn a() {\n    work();\n}"
+          },
+          {
+            "Target": "let x = 1;",
+            "Replacement": "let x = 2;"
+          }
+        ]
+      },
+      "output": "Edited 2 blocks"
+    },
+    "detail": {
+      "type": "edit",
+      "filePath": "/workspace/file",
+      "unifiedDiff": "@@ @@\n fn a() {\n+    work();\n }\n@@ @@\n-let x = 1;\n+let x = 2;\n"
+    }
+  },
+  {
     "name": "structured read output keeps unknown fallback",
     "tool": {
       "name": "view_file",

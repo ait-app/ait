@@ -220,3 +220,252 @@ fn truncation_respects_the_byte_limit_and_utf8_boundaries() {
     assert!(truncated.starts_with('文'));
     assert!(truncated.ends_with("remains in the native transcript.]"));
 }
+
+fn change(kind: &Value, path: &str, diff: &str) -> Value {
+    codex(&json!({"type":"fileChange","changes":[{"path":path,"kind":kind,"diff":diff}]}))
+}
+
+#[test]
+fn codex_added_file_is_a_write_with_its_whole_content() {
+    assert_eq!(
+        change(&json!({"type":"add"}), "n.md", "a\nb\n"),
+        json!({"type":"write","filePath":"n.md","content":"a\nb\n"})
+    );
+}
+
+#[test]
+fn codex_deleted_file_is_an_edit_removing_every_line() {
+    assert_eq!(
+        change(&json!({"type":"delete"}), "o.md", "a\nb\n"),
+        json!({"type":"edit","filePath":"o.md","unifiedDiff":"@@ -1,2 +0,0 @@\n-a\n-b\n"})
+    );
+    assert_eq!(
+        change(&json!({"type":"delete"}), "o.md", "")["unifiedDiff"],
+        ""
+    );
+}
+
+#[test]
+fn codex_moved_update_lists_the_new_path_without_the_moved_to_line() {
+    let kind = json!({"type":"update","move_path":"/r/new.sql"});
+    assert_eq!(
+        change(&kind, "/r/old.sql", "\n\nMoved to: /r/new.sql"),
+        json!({"type":"edit","filePath":"/r/new.sql","unifiedDiff":""})
+    );
+    assert_eq!(
+        change(
+            &kind,
+            "/r/old.sql",
+            "@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: /r/new.sql"
+        ),
+        json!({"type":"edit","filePath":"/r/new.sql","unifiedDiff":"@@ -1 +1 @@\n-a\n+b\n"})
+    );
+}
+
+#[test]
+fn codex_plain_missing_or_unknown_kinds_keep_the_unified_diff() {
+    for kind in [
+        json!({"type":"update","move_path":null}),
+        json!(null),
+        json!({"type":"x"}),
+    ] {
+        assert_eq!(
+            change(&kind, "a.rs", "-old\n+new"),
+            json!({"type":"edit","filePath":"a.rs","unifiedDiff":"-old\n+new"})
+        );
+    }
+}
+
+#[test]
+fn codex_add_or_delete_that_already_is_a_unified_diff_stays_an_edit() {
+    for kind in ["add", "delete"] {
+        let diff = "--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y";
+        assert_eq!(
+            change(&json!({"type":kind}), "a.rs", diff),
+            json!({"type":"edit","filePath":"a.rs","unifiedDiff":diff})
+        );
+    }
+}
+
+#[test]
+fn codex_add_and_delete_larger_than_the_preview_budget_are_truncated() {
+    let content = "line of file content\n".repeat(10_000);
+    for (kind, field, key) in [
+        ("add", "content", "write"),
+        ("delete", "unifiedDiff", "edit"),
+    ] {
+        let detail = change(&json!({"type":kind}), "big.txt", &content);
+        assert_eq!(detail["type"], key);
+        let text = detail[field].as_str().unwrap_or_default();
+        assert!(text.len() <= 128 * 1024, "{kind} kept {} bytes", text.len());
+        assert!(text.ends_with(MARKER), "{kind} lacks the truncation marker");
+    }
+}
+
+fn patch_result(kind: &str) -> Value {
+    json!({"type":kind,"filePath":"a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":2,"newStart":1,"newLines":2,"lines":[" keep","-old","+new"]},
+        {"oldStart":9,"oldLines":1,"newStart":9,"newLines":1,"lines":["-x","+y"]}]})
+}
+
+#[test]
+fn claude_patches_render_exact_unified_diffs_for_edits_and_overwrites() {
+    let mut edit = claude(
+        "Edit",
+        &json!({"file_path":"a.rs","old_string":"o","new_string":"n"}),
+    );
+    claude_patch(&mut edit, &patch_result("update"));
+    assert_eq!(
+        edit["unifiedDiff"],
+        "@@ -1,2 +1,2 @@\n keep\n-old\n+new\n@@ -9,1 +9,1 @@\n-x\n+y"
+    );
+    assert!(edit.get("oldString").is_none() && edit.get("newString").is_none());
+
+    let mut write = claude("Write", &json!({"file_path":"a.rs","content":"abc"}));
+    claude_patch(&mut write, &patch_result("update"));
+    assert_eq!(write["type"], "edit");
+    assert_eq!(write["filePath"], "a.rs");
+    assert!(write["unifiedDiff"].is_string());
+    assert!(write.get("content").is_none());
+}
+
+#[test]
+fn claude_patches_never_invent_a_diff() {
+    let input = json!({"file_path":"a.rs","content":"abc"});
+    for result in [
+        patch_result("create"),
+        json!({"type":"update","filePath":"a.rs"}),
+        json!({"type":"update","filePath":"a.rs","structuredPatch":[]}),
+        json!({"type":"update","filePath":"a.rs","structuredPatch":[{"oldStart":1}]}),
+        json!({"type":"update","filePath":"other.rs","structuredPatch":[
+            {"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-a","+b"]}]}),
+        json!("error text"),
+    ] {
+        let mut detail = claude("Write", &input);
+        claude_patch(&mut detail, &result);
+        assert_eq!(detail, claude("Write", &input), "{result}");
+    }
+}
+
+#[test]
+fn claude_patches_are_bounded() {
+    let line = format!("+{}", "x".repeat(1000));
+    let lines = vec![line; 200];
+    let result = json!({"type":"update","filePath":"a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":0,"newStart":1,"newLines":200,"lines":lines}]});
+    let mut detail = claude("Edit", &json!({"file_path":"a.rs"}));
+    claude_patch(&mut detail, &result);
+    let diff = detail["unifiedDiff"].as_str().unwrap();
+    assert!(diff.len() <= CLAUDE_PATCH_BYTES);
+    assert!(diff.ends_with(MARKER));
+}
+
+#[test]
+fn claude_patches_are_bounded_after_json_escaping() {
+    let lines = vec![format!("+{}", "\"\t\\\u{1}".repeat(300)); 200];
+    let result = json!({"type":"update","filePath":"a.rs","structuredPatch":[
+        {"oldStart":1,"oldLines":0,"newStart":1,"newLines":200,"lines":lines}]});
+    let mut detail = claude("Edit", &json!({"file_path":"a.rs"}));
+    claude_patch(&mut detail, &result);
+    assert!(detail["unifiedDiff"].to_string().len() <= CLAUDE_PATCH_BYTES + 2);
+}
+
+#[test]
+fn file_rows_replace_a_tool_row_and_suffix_extra_files() {
+    use crate::acp_streaming::Stream;
+    let mut stream = Stream::default();
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"patch",
+            "status":"in_progress"}),
+        )
+        .unwrap();
+    replace_rows(&mut stream.events, 0, |id| {
+        (id == "t").then(|| {
+            vec![
+                FileRow::new(json!({"type":"edit","filePath":"a"})),
+                FileRow::new(json!({"type":"edit","filePath":"b"})),
+            ]
+        })
+    });
+    let rows: Vec<_> = stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            provider_core::ports::agent_session::AgentTurnEvent::Timeline(entry)
+            | provider_core::ports::agent_session::AgentTurnEvent::Progress { entry, .. }
+                if entry.item["type"] == "tool_call" =>
+            {
+                Some((
+                    entry.key.clone(),
+                    entry.item["callId"].clone(),
+                    entry.item["detail"]["filePath"].clone(),
+                ))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1, "t");
+    assert_eq!(rows[1].1, "t:file:1");
+    assert_eq!(rows[1].0, format!("{}:file:1", rows[0].0));
+    assert_eq!((&rows[0].2, &rows[1].2), (&json!("a"), &json!("b")));
+}
+
+#[test]
+fn file_rows_give_each_running_row_its_own_observation() {
+    use crate::acp_streaming::Stream;
+    use provider_core::ports::agent_session::AgentTurnEvent;
+    let mut stream = Stream::default();
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"patch",
+            "status":"in_progress"}),
+        )
+        .unwrap();
+    replace_rows(&mut stream.events, 0, |_| {
+        Some(vec![
+            FileRow::new(json!({"type":"edit","filePath":"a"})),
+            FileRow::new(json!({"type":"edit","filePath":"b"})),
+        ])
+    });
+    let observations: Vec<_> = stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Progress { observation, .. } => Some(observation.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(observations.len(), 2);
+    assert_ne!(observations[0], observations[1]);
+}
+
+#[test]
+fn file_rows_mark_unapplied_settled_rows_failed_and_cap_the_count() {
+    use crate::acp_streaming::Stream;
+    use provider_core::ports::agent_session::AgentTurnEvent;
+    let mut stream = Stream::default();
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"patch",
+            "status":"completed"}),
+        )
+        .unwrap();
+    replace_rows(&mut stream.events, 0, |_| {
+        let mut rows = vec![FileRow::failed(json!({"type":"edit","filePath":"b"}))];
+        rows.extend((0..1000).map(|_| FileRow::new(json!({"type":"edit","filePath":"c"}))));
+        Some(rows)
+    });
+    let statuses: Vec<_> = stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) => Some(entry.item["status"].clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(statuses.len(), 256);
+    assert_eq!(statuses[0], "failed");
+    assert_eq!(statuses[1], "completed");
+}

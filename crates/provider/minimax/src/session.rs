@@ -6,6 +6,7 @@ use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig, StoredAge
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::file_changes::FileCalls;
 use super::{MiniMaxClient, PROVIDER, catalog, config, questions};
 use provider_core::ports::agent_session::{
     AgentSession, AgentSessionError, AgentSessionSpec, AgentTurnEvent,
@@ -33,6 +34,8 @@ pub(super) struct Session {
     capabilities: Value,
     active: Option<(String, String)>,
     stream: Stream,
+    /// File-tool calls of the active prompt, for typed change rows.
+    files: FileCalls,
     images: provider_native::images::ImageStore,
     /// What the client's sessions learned about native model variants.
     outcomes: catalog::Outcomes,
@@ -97,6 +100,7 @@ pub(super) async fn open(
         capabilities,
         active: None,
         stream: Stream::new(client.images.clone()),
+        files: FileCalls::default(),
         images: client.images.clone(),
         outcomes: client.outcomes.clone(),
         permissions: BTreeMap::new(),
@@ -378,7 +382,9 @@ impl Session {
                     if update["rawInput"]["steps"].is_array() {
                         self.asked = Some(update.clone());
                     }
+                    let first = self.stream.events.len();
                     self.stream.update(update)?;
+                    self.files.enrich(update, &mut self.stream.events, first);
                 }
             }
             Some(method @ ("session/request_permission" | "elicitation/create")) => {
@@ -430,6 +436,7 @@ impl Session {
                 self.stream.events.push_back(event);
                 self.active = None;
                 self.asked = None;
+                self.files.clear();
             }
             Some(_) if message.get("id").is_some() => return Err(AgentSessionError::Failed),
             Some(_) => {}
