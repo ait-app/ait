@@ -38,21 +38,11 @@ function run(command, args, cwd) {
 
 run("npm", ["run", "build:ui-deps"], root);
 rmSync(output, { recursive: true, force: true });
-// --clear: the Metro cache is shared with desktop exports, which inline a different
-// EXPO_PUBLIC_AIT_CONSOLE value.
+// No --clear: metro.config.cjs keys the transform cache on the inlined EXPO_PUBLIC_* values, so
+// desktop exports, which inline a different EXPO_PUBLIC_AIT_CONSOLE, never share entries with this one.
 run(
   process.execPath,
-  [
-    expo,
-    "export",
-    "--platform",
-    "web",
-    "--output-dir",
-    output,
-    "--max-workers",
-    String(workers),
-    "--clear",
-  ],
+  [expo, "export", "--platform", "web", "--output-dir", output, "--max-workers", String(workers)],
   app,
 );
 if (!existsSync(path.join(output, "index.html")))

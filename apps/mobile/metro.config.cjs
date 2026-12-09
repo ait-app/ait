@@ -31,6 +31,14 @@ for (const file of [
 ]) {
   manifestHash.update(fs.readFileSync(path.resolve(projectRoot, file)));
 }
+// Exports inline EXPO_PUBLIC_* into transformed modules, and AIT_WEB_PLATFORM selects platform
+// files. Keying the cache on them lets the web client, desktop and dev server share one cache
+// directory without serving each other's transforms.
+for (const name of Object.keys(process.env).toSorted()) {
+  if (name.startsWith("EXPO_PUBLIC_") || name === "AIT_WEB_PLATFORM") {
+    manifestHash.update(`\0${name}=${process.env[name]}`);
+  }
+}
 config.cacheVersion = `${config.cacheVersion ?? ""}:${manifestHash.digest("hex")}`;
 const defaultResolveRequest = config.resolver.resolveRequest ?? resolve;
 
