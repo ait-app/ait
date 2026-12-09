@@ -86,7 +86,7 @@ impl Live {
                 .entry(child.id.clone())
                 .or_insert_with(|| Child {
                     descriptor: child,
-                    stream: Stream::new(self.images.clone()),
+                    stream: Stream::new(self.images.clone()).with_cwd(&self.cwd),
                     depth,
                     terminal: false,
                     observed: false,

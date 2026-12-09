@@ -44,6 +44,7 @@ pub(super) struct Stream {
     plan_sequence: u64,
     native_plan: bool,
     images: ImageStore,
+    cwd: Option<String>,
     compactions: provider_native::compaction::Compactions,
 }
 
@@ -54,6 +55,12 @@ impl Stream {
             images,
             ..Self::default()
         }
+    }
+
+    /// Resolve relative tool file paths against the session directory `cwd`.
+    pub(super) fn with_cwd(mut self, cwd: &str) -> Self {
+        self.cwd = Some(cwd.to_owned());
+        self
     }
 
     /// Associate live ACP updates with the accepted input while native user IDs are unavailable.
@@ -300,54 +307,32 @@ impl Stream {
             .tools
             .entry(id.to_owned())
             .or_insert_with(|| json!({"title":id,"status":"pending"}));
-        for key in [
-            "title",
-            "kind",
-            "status",
-            "content",
-            "locations",
-            "rawInput",
-            "rawOutput",
-        ] {
-            if let Some(value) = update.get(key) {
-                snapshot[key] = if key == "content"
-                    && matches!(
-                        snapshot["kind"].as_str(),
-                        Some("execute" | "read" | "search" | "fetch")
-                    )
-                    && let Some(text) = super::tool::content_text(value)
-                {
-                    preview(&json!(text))
-                } else {
-                    preview(
-                        if key == "rawOutput"
-                            && matches!(
-                                snapshot["kind"].as_str(),
-                                Some("execute" | "read" | "search" | "fetch")
-                            )
-                        {
-                            super::tool::raw_output(value)
-                        } else {
-                            value
-                        },
-                    )
-                };
-            }
-        }
+        merge_snapshot(snapshot, update);
         let status = match snapshot["status"].as_str() {
             Some("pending" | "in_progress") => "running",
             Some("completed") => "completed",
             Some("failed") => "failed",
             _ => return Err(AgentSessionError::Failed),
         };
-        let item = json!({"type":"tool_call","callId":id,"name":snapshot["title"],"status":status,
-            "detail":super::tool::detail(snapshot),
-            "metadata":{"kind":snapshot["kind"],"title":snapshot["title"],"locations":snapshot["locations"]},
-            "error":if status == "failed" {
-                json!(super::tool::content_text(&snapshot["content"])
-                    .or_else(|| snapshot["rawOutput"]["error"].as_str().map(str::to_owned))
-                    .unwrap_or_else(|| "OpenCode tool failed".into()))
-            } else { Value::Null }});
+        let details = super::tool::details(snapshot, self.cwd.as_deref());
+        let error = if status == "failed" {
+            let text = super::tool::content_text(&snapshot["content"])
+                .or_else(|| snapshot["rawOutput"]["error"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| "OpenCode tool failed".into());
+            json!(tool_detail::truncate(
+                &text,
+                PREVIEW_BYTES,
+                tool_detail::MARKER
+            ))
+        } else {
+            Value::Null
+        };
+        let metadata = json!({
+            "kind": snapshot["kind"],
+            "title": snapshot["title"],
+            "locations": snapshot["locations"],
+        });
+        let name = snapshot["title"].clone();
         let todo = (status == "completed" && !self.native_plan)
             .then(|| {
                 provider_native::todo::tool_input(
@@ -356,21 +341,27 @@ impl Stream {
                 )
             })
             .flatten();
-        let entry = self.entry(&format!("tool:{id}"), item);
-        if status == "running" {
-            self.observation += 1;
-            self.events.push_back(AgentTurnEvent::Progress {
-                observation: format!("{}:{}", entry.key, self.observation),
-                entry,
-            });
-        } else {
+        if status != "running" {
             self.tools.remove(id);
+        }
+        // One row per changed file: the first keeps the native ID, later ones use `:file:N`.
+        for (index, detail) in details.into_iter().enumerate() {
+            let call = if index == 0 {
+                id.to_owned()
+            } else {
+                format!("{id}:file:{index}")
+            };
+            let item = json!({"type":"tool_call","callId":call,"name":name,"status":status,
+                "detail":detail,"metadata":metadata,"error":error});
+            let entry = self.entry(&format!("tool:{call}"), item);
             self.observation += 1;
             self.events.push_back(AgentTurnEvent::Progress {
                 observation: format!("{}:{}", entry.key, self.observation),
                 entry: entry.clone(),
             });
-            self.events.push_back(AgentTurnEvent::Timeline(entry));
+            if status != "running" {
+                self.events.push_back(AgentTurnEvent::Timeline(entry));
+            }
         }
         if let Some(item) = todo {
             let entry = self.entry(&format!("tool:{id}:todo"), item);
@@ -427,6 +418,49 @@ impl Stream {
     }
 }
 
+/// Merge an ACP tool update into its snapshot, bounding every field except whole file edits.
+fn merge_snapshot(snapshot: &mut Value, update: &Value) {
+    for key in [
+        "title",
+        "kind",
+        "status",
+        "content",
+        "locations",
+        "rawInput",
+        "rawOutput",
+    ] {
+        if let Some(value) = update.get(key) {
+            let whole = matches!(snapshot["kind"].as_str(), Some("edit" | "delete"))
+                && matches!(key, "content" | "rawInput" | "rawOutput");
+            snapshot[key] = if whole {
+                // File cards are typed from the whole update; their fields are bounded later.
+                value.clone()
+            } else if key == "content"
+                && matches!(
+                    snapshot["kind"].as_str(),
+                    Some("execute" | "read" | "search" | "fetch")
+                )
+                && let Some(text) = super::tool::content_text(value)
+            {
+                preview(&json!(text))
+            } else {
+                preview(
+                    if key == "rawOutput"
+                        && matches!(
+                            snapshot["kind"].as_str(),
+                            Some("execute" | "read" | "search" | "fetch")
+                        )
+                    {
+                        super::tool::raw_output(value)
+                    } else {
+                        value
+                    },
+                )
+            };
+        }
+    }
+}
+
 fn image(images: &ImageStore, content: &Value) -> Result<String, AgentSessionError> {
     if content.get("data").is_none()
         && let Some(uri) = content["uri"].as_str()
@@ -444,7 +478,8 @@ fn image(images: &ImageStore, content: &Value) -> Result<String, AgentSessionErr
 #[cfg(test)]
 mod tests;
 
-fn preview(value: &Value) -> Value {
+/// Bound a display value to the preview budget, stringifying it only when it is over.
+pub(super) fn preview(value: &Value) -> Value {
     let text = value
         .as_str()
         .map_or_else(|| Cow::Owned(value.to_string()), Cow::Borrowed);

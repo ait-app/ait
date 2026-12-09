@@ -157,6 +157,27 @@ fn legacy_updates_keep_native_tool_ids_and_terminal_events_flush_child_text() {
 }
 
 #[test]
+fn child_file_changes_resolve_paths_against_the_session_directory() {
+    let mut live = live::Live::new("root".into(), "/work".into(), ImageStore::default());
+    let edit = json!({"type":"update","update":{
+        "sessionUpdate":"tool_call","toolCallId":"edit","title":"edit","kind":"edit",
+        "status":"completed","rawInput":{"path":"src/a.txt","oldString":"old","newString":"new"}
+    }});
+
+    let (handled, events) = live
+        .consume(&notification("child", "root", 1, edit))
+        .unwrap();
+
+    assert!(handled);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentTurnEvent::Subagent(SubagentEvent::Timeline { entry, .. })
+            if entry.item["detail"]["type"] == "edit"
+                && entry.item["detail"]["filePath"] == "/work/src/a.txt"
+    )));
+}
+
+#[test]
 fn task_links_require_structured_native_results_and_preserve_background_state() {
     let mut links = Links::default();
     links

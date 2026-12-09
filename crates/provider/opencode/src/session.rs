@@ -876,7 +876,8 @@ impl Execution {
     }
 
     async fn run(mut self, mut connection: Connection) -> Result<Finished, AgentSessionError> {
-        let mut stream = Stream::for_turn(self.client.images.clone(), self.turn.clone());
+        let mut stream = Stream::for_turn(self.client.images.clone(), self.turn.clone())
+            .with_cwd(&connection.location);
         self.emit(AgentTurnEvent::RuntimeInfo(config::runtime(
             &self.id,
             &connection.options,
