@@ -279,6 +279,8 @@ function buildLightSemanticColors(tint: LightThemeConfig) {
     accent: tint.accent,
     accentBright: tint.accentBright,
     accentForeground: tint.accentForeground ?? tint.surface0,
+    // The text of a URL in the composer, which has to stand apart from the words around it.
+    link: tint.accentBright,
 
     destructive: tint.destructive,
     destructiveForeground: tint.surface0,
@@ -359,6 +361,8 @@ interface DarkThemeConfig {
   accent: string;
   accentBright: string;
   accentForeground?: string;
+  /** Where the accent is the text's own colour, what a link is drawn in instead. */
+  link?: string;
   destructive: string;
   terminalBlack: string;
   terminalBrightBlack: string;
@@ -410,6 +414,7 @@ function buildDarkSemanticColors(tint: DarkThemeConfig) {
     accent: tint.accent,
     accentBright: tint.accentBright,
     accentForeground: tint.accentForeground ?? "#ffffff",
+    link: tint.link ?? tint.accentBright,
 
     destructive: tint.destructive,
     destructiveForeground: "#ffffff",
@@ -488,6 +493,7 @@ const zincDarkColors = buildDarkSemanticColors({
   accent: "#e4e4e7",
   accentBright: "#fafafa",
   accentForeground: "#18181b", // monochrome zinc accent is near-white — needs dark text
+  link: darkTerminalAnsi.blue,
   destructive: "#c44a4a", // neutral red, hue 0 — clearly red without screaming
   terminalBlack: "#131316",
   terminalBrightBlack: "#3f3f46",

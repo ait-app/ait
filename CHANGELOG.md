@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The message box shows every URL in full. On desktop and in the browser a link longer than 64
+  characters was shown as its two ends with `…` between them, which hid the middle and left it
+  out of reach of the caret. Now each character is on screen and is edited like any other text.
+  A URL is drawn in the theme's accent colour, on the tinted chip it already had, so it still reads
+  as one link; the Zinc theme, whose accent is the colour of its text, draws it in blue. Undo and
+  redo in the message box are the browser's own again. Your sent messages are unchanged: a long
+  link in one still shows its two ends.
+
 - Desktop workspace panes no longer have the tab-count button at the right of the tab bar, nor
   its list for searching, switching and closing tabs, which 0.3.12 added. Tabs are switched from
   the tab bar as before. The phone layout's tab switcher is unchanged.

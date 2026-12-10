@@ -2,16 +2,16 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { userEvent } from "vitest/browser";
 import { afterEach, describe, expect, it } from "vitest";
+import type { EditingTextInputHandle } from "@/components/ui/text-input";
 import { LinkTextInput } from "./link-text-input.web";
-import type { LinkTextInputHandle } from "./link-text-input.types";
 
-const HEAD = "https://example.com/reports/2026";
-const MIDDLE = "/quarter-4/regional/sales-by-team";
-const TAIL = "/summary.html#q4";
-const URL = `${HEAD}${MIDDLE}${TAIL}`;
-const SHORT = `${HEAD}…${TAIL}`;
+const URL = "https://example.com/reports/2026/quarter-4/regional/sales-by-team/summary.html#q4";
+const LINK_COLOR = "rgb(1, 120, 3)";
+const CHIP_COLOR = "rgb(200, 230, 210)";
+const TEXT_COLOR = "rgb(20, 20, 30)";
+const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
-// The editor answers the platform's own undo key.
+// The editor's undo is the browser's own, on the platform's own key.
 const MOD = /Mac/i.test(navigator.userAgent) ? "Meta" : "Control";
 const UNDO = `{${MOD}>}z{/${MOD}}`;
 const REDO = `{${MOD}>}{Shift>}z{/Shift}{/${MOD}}`;
@@ -20,7 +20,7 @@ interface Mounted {
   root: Root;
   container: HTMLDivElement;
   textarea: HTMLTextAreaElement;
-  handle: LinkTextInputHandle;
+  handle: EditingTextInputHandle;
   changes: string[];
 }
 
@@ -33,14 +33,16 @@ function mount(
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  const ref = React.createRef<LinkTextInputHandle>();
+  const ref = React.createRef<EditingTextInputHandle>();
   const changes: string[] = [];
   act(() => {
     root.render(
       <LinkTextInput
         ref={ref}
         initialValue={initialValue}
-        collapseLongUrls
+        marksLinks
+        linkColor={LINK_COLOR}
+        linkChipColor={CHIP_COLOR}
         multiline
         onChangeText={(text) => changes.push(text)}
         {...extra}
@@ -63,125 +65,14 @@ function paste(text: string): void {
   }
 }
 
-function copy(textarea: HTMLTextAreaElement, type: "copy" | "cut" = "copy"): string | null {
-  const event = new ClipboardEvent(type, {
-    clipboardData: new DataTransfer(),
-    bubbles: true,
-    cancelable: true,
-  });
-  textarea.dispatchEvent(event);
-  return event.defaultPrevented ? (event.clipboardData?.getData("text/plain") ?? null) : null;
+function layerOf(editor: Mounted): HTMLElement | null {
+  const layer = editor.container.querySelector<HTMLElement>("[data-composer-link-highlights]");
+  return layer && layer.style.display !== "none" ? layer : null;
 }
 
-afterEach(() => {
-  for (const editor of mounted.splice(0)) {
-    act(() => editor.root.unmount());
-    editor.container.remove();
-  }
-});
-
-describe("LinkTextInput in a browser", () => {
-  it("collapses a pasted URL and keeps typing after it", async () => {
-    const editor = mount();
-    await userEvent.keyboard("read ");
-    paste(URL);
-    expect(editor.textarea.value).toBe(`read ${SHORT}`);
-    expect(editor.textarea.selectionStart).toBe(5 + SHORT.length);
-
-    await userEvent.keyboard(" now");
-    expect(editor.textarea.value).toBe(`read ${SHORT} now`);
-    expect(editor.handle.getText()).toBe(`read ${URL} now`);
-    expect(editor.changes.at(-1)).toBe(`read ${URL} now`);
-  });
-
-  it("edits the end of a collapsed URL in place", async () => {
-    const editor = mount(URL);
-    await userEvent.keyboard("{Backspace}{Backspace}");
-    expect(editor.handle.getText()).toBe(URL.slice(0, -2));
-    expect(editor.textarea.value).toBe(`${HEAD}…${URL.slice(-18, -2)}`);
-    expect(editor.textarea.selectionStart).toBe(editor.textarea.value.length);
-
-    await userEvent.keyboard("q9");
-    expect(editor.handle.getText()).toBe(`${URL.slice(0, -2)}q9`);
-    expect(editor.textarea.value).toBe(`${HEAD}…${TAIL.slice(0, -2)}q9`);
-  });
-
-  it("undoes and redoes with the keyboard through the full text", async () => {
-    const editor = mount();
-    await userEvent.keyboard("read ");
-    paste(URL);
-    await userEvent.keyboard(" now");
-
-    await userEvent.keyboard(UNDO);
-    expect(editor.textarea.value).toBe(`read ${SHORT}`);
-    await userEvent.keyboard(UNDO);
-    expect(editor.textarea.value).toBe("read ");
-    expect(editor.handle.getText()).toBe("read ");
-
-    await userEvent.keyboard(REDO);
-    expect(editor.textarea.value).toBe(`read ${SHORT}`);
-    expect(editor.handle.getText()).toBe(`read ${URL}`);
-
-    await userEvent.keyboard(`${UNDO}${UNDO}${UNDO}`);
-    expect(editor.textarea.value).toBe("");
-    expect(editor.changes.at(-1)).toBe("");
-  });
-
-  it("restores a deleted URL in full when the browser's own undo runs", async () => {
-    const editor = mount(`a ${URL} b`);
-    editor.textarea.setSelectionRange(2, 2 + SHORT.length);
-    await userEvent.keyboard("{Delete}");
-    expect(editor.handle.getText()).toBe("a  b");
-
-    // The browser has the deletion in its own history, which holds the short form.
-    document.execCommand("undo");
-    expect(editor.textarea.value).toBe(`a ${SHORT} b`);
-    expect(editor.handle.getText()).toBe(`a ${URL} b`);
-
-    document.execCommand("redo");
-    expect(editor.textarea.value).toBe("a  b");
-    expect(editor.handle.getText()).toBe("a  b");
-    expect(editor.changes.slice(-3)).toEqual(["a  b", `a ${URL} b`, "a  b"]);
-  });
-
-  it("stays scrolled where the URL was pasted", async () => {
-    const lines = Array.from({ length: 60 }, (_, index) => `line ${index}`).join("\n");
-    const editor = mount(lines);
-    editor.textarea.style.height = "80px";
-    const caret = lines.indexOf("line 30") + "line 30".length;
-    editor.textarea.setSelectionRange(caret, caret);
-    await userEvent.keyboard(" ");
-    const scrollTop = editor.textarea.scrollTop;
-    expect(scrollTop).toBeGreaterThan(0);
-
-    paste(URL);
-    expect(editor.textarea.value).toContain(`line 30 ${SHORT}\nline 31`);
-    expect(editor.textarea.scrollTop).toBe(scrollTop);
-    expect(editor.textarea.selectionStart).toBe(caret + 1 + SHORT.length);
-  });
-
-  it("puts the full URL on the clipboard for copy and cut", () => {
-    const editor = mount(`a ${URL} b`);
-    editor.textarea.select();
-    expect(copy(editor.textarea)).toBe(`a ${URL} b`);
-
-    editor.textarea.setSelectionRange(0, 1);
-    expect(copy(editor.textarea)).toBeNull();
-
-    editor.textarea.setSelectionRange(2, 3 + SHORT.length);
-    expect(copy(editor.textarea, "cut")).toBe(`${URL} `);
-    expect(editor.textarea.value).toBe("a b");
-    expect(editor.handle.getText()).toBe("a b");
-    expect(editor.textarea.selectionStart).toBe(2);
-  });
-});
-
-const CHIP_COLOR = "rgb(1, 2, 3)";
-
-function chips(editor: Mounted): HTMLElement[] {
-  const layer = editor.container.querySelector<HTMLElement>("[data-composer-link-highlights]");
-  if (!layer || layer.style.display === "none") return [];
-  return [...layer.querySelectorAll("span")];
+/** The URLs the layer draws now. */
+function marks(editor: Mounted): HTMLElement[] {
+  return [...(layerOf(editor)?.querySelectorAll("span") ?? [])];
 }
 
 /** Where `before` ends on the textarea's first line: where the next character starts. */
@@ -199,60 +90,145 @@ function firstLineOffset(textarea: HTMLTextAreaElement, before: string): number 
   );
 }
 
-describe("LinkTextInput link chips", () => {
-  it("puts a chip under each URL's text, behind the textarea", async () => {
-    const editor = mount("", { linkChipColor: CHIP_COLOR, style: { width: 600, padding: 8 } });
+afterEach(() => {
+  for (const editor of mounted.splice(0)) {
+    act(() => editor.root.unmount());
+    editor.container.remove();
+  }
+});
+
+describe("LinkTextInput in a browser", () => {
+  it("keeps every character of a pasted URL and edits it in place", async () => {
+    const editor = mount();
+    await userEvent.keyboard("read ");
+    paste(URL);
+    expect(editor.textarea.value).toBe(`read ${URL}`);
+    expect(editor.textarea.selectionStart).toBe(5 + URL.length);
+
+    await userEvent.keyboard(" now");
+    expect(editor.textarea.value).toBe(`read ${URL} now`);
+    expect(editor.changes.at(-1)).toBe(`read ${URL} now`);
+
+    // The middle of the URL is on screen and takes the caret like any other text.
+    const middle = 5 + URL.indexOf("/regional");
+    editor.textarea.setSelectionRange(middle, middle + "/regional".length);
+    await userEvent.keyboard("/global");
+    const edited = `read ${URL.replace("/regional", "/global")} now`;
+    expect(editor.textarea.value).toBe(edited);
+    expect(editor.handle.getText()).toBe(edited);
+    expect(editor.changes.at(-1)).toBe(edited);
+    expect(marks(editor).map((mark) => mark.textContent)).toEqual([edited.slice(5, -4)]);
+  });
+
+  it("undoes and redoes with the browser's own history, and the marks follow", async () => {
+    const editor = mount("read ");
+    paste(URL);
+    expect(marks(editor).map((mark) => mark.textContent)).toEqual([URL]);
+
+    await userEvent.keyboard(UNDO);
+    expect(editor.textarea.value).toBe("read ");
+    expect(editor.changes.at(-1)).toBe("read ");
+    expect(marks(editor)).toEqual([]);
+
+    await userEvent.keyboard(REDO);
+    expect(editor.textarea.value).toBe(`read ${URL}`);
+    expect(editor.changes.at(-1)).toBe(`read ${URL}`);
+    expect(marks(editor).map((mark) => mark.textContent)).toEqual([URL]);
+  });
+});
+
+describe("LinkTextInput link marks", () => {
+  const style = { width: 900, padding: 8, color: TEXT_COLOR };
+
+  it("draws each URL in link colour on a chip, where the textarea puts it", async () => {
+    const editor = mount("", { style });
     await userEvent.keyboard("read ");
     paste(URL);
     await userEvent.keyboard(" and https://a.io/b.");
 
-    const [long, short] = chips(editor);
-    expect(long.textContent).toBe(SHORT);
+    const [long, short] = marks(editor);
+    expect(long.textContent).toBe(URL);
     expect(short.textContent).toBe("https://a.io/b");
+    expect(getComputedStyle(long).color).toBe(LINK_COLOR);
     expect(getComputedStyle(long).backgroundColor).toBe(CHIP_COLOR);
-    const chip = long.getBoundingClientRect();
-    expect(chip.left).toBeCloseTo(firstLineOffset(editor.textarea, "read "), 0);
+    const mark = long.getBoundingClientRect();
+    expect(mark.left).toBeCloseTo(firstLineOffset(editor.textarea, "read "), 0);
+    expect(mark.right).toBeCloseTo(firstLineOffset(editor.textarea, `read ${URL}`), 0);
     const line = editor.textarea.getBoundingClientRect();
-    expect(chip.top).toBeGreaterThanOrEqual(line.top);
-    expect(chip.bottom).toBeLessThanOrEqual(line.bottom);
+    expect(mark.top).toBeGreaterThanOrEqual(line.top);
+    expect(mark.bottom).toBeLessThanOrEqual(line.bottom);
 
+    // The layer draws the text; the textarea keeps the caret's colour and draws no glyph over it.
     const layer = long.parentElement as HTMLElement;
-    expect(layer.nextElementSibling).toBe(editor.textarea);
+    expect(layer.previousElementSibling).toBe(editor.textarea);
     expect(getComputedStyle(layer).pointerEvents).toBe("none");
+    expect(getComputedStyle(layer).color).toBe(TEXT_COLOR);
+    expect(getComputedStyle(editor.textarea).color).toBe(TEXT_COLOR);
+    expect(getComputedStyle(editor.textarea).webkitTextFillColor).toBe(TRANSPARENT);
+    // Each paragraph of the draft takes its own direction, in the layer as in the textarea.
+    expect(getComputedStyle(editor.textarea).unicodeBidi).toBe("plaintext");
+    expect(getComputedStyle(layer).unicodeBidi).toBe("plaintext");
   });
 
-  it("moves the chips with an edit and drops them with the URL", async () => {
-    const editor = mount(`x ${URL}`, { linkChipColor: CHIP_COLOR, style: { width: 600 } });
+  it("wraps at the textarea's width to the fraction of a pixel", () => {
+    const editor = mount(URL, { style: { width: 300.5, padding: 8, color: TEXT_COLOR } });
+    const layer = layerOf(editor);
+    if (!layer) throw new Error("the URL was not marked");
+    expect(editor.textarea.getBoundingClientRect().width).toBeCloseTo(300.5, 2);
+    expect(layer.getBoundingClientRect().width).toBeCloseTo(300.5, 2);
+  });
+
+  it("wraps a URL that is wider than the editor where the textarea wraps it", () => {
+    const editor = mount(`read ${URL} and ${URL}?page=2 then stop`, {
+      style: { width: 260, padding: 8, height: 400, lineHeight: 20, color: TEXT_COLOR },
+    });
+    const layer = layerOf(editor);
+    if (!layer) throw new Error("the URLs were not marked");
+    const lineHeight = Number.parseFloat(getComputedStyle(editor.textarea).lineHeight);
+    // Auto height gives the layer's own content box: as many lines as the textarea scrolls over.
+    const boxHeight = layer.style.height;
+    layer.style.height = "auto";
+    const layerLines = Math.round(layer.getBoundingClientRect().height / lineHeight);
+    layer.style.height = boxHeight;
+    editor.textarea.style.height = "0px";
+    const textareaLines = Math.round(editor.textarea.scrollHeight / lineHeight);
+    expect(layerLines).toBeGreaterThan(4);
+    expect(layerLines).toBe(textareaLines);
+  });
+
+  it("moves the marks with an edit and hands the text back with the last URL", async () => {
+    const editor = mount(`x ${URL}`, { style });
     editor.textarea.setSelectionRange(0, 0);
     await userEvent.keyboard("wide words ");
-    expect(chips(editor)[0].getBoundingClientRect().left).toBeCloseTo(
+    expect(marks(editor)[0].getBoundingClientRect().left).toBeCloseTo(
       firstLineOffset(editor.textarea, "wide words x "),
       0,
     );
 
     editor.handle.replaceText("nothing to mark");
-    expect(chips(editor)).toEqual([]);
+    expect(marks(editor)).toEqual([]);
+    expect(getComputedStyle(editor.textarea).webkitTextFillColor).toBe(TEXT_COLOR);
     editor.handle.replaceText(`again ${URL}`);
-    expect(chips(editor).map((chip) => chip.textContent)).toEqual([SHORT]);
+    expect(marks(editor).map((mark) => mark.textContent)).toEqual([URL]);
+    expect(getComputedStyle(editor.textarea).webkitTextFillColor).toBe(TRANSPARENT);
     editor.handle.reset();
-    expect(chips(editor)).toEqual([]);
+    expect(marks(editor)).toEqual([]);
+    expect(getComputedStyle(editor.textarea).webkitTextFillColor).toBe(TEXT_COLOR);
   });
 
-  it("scrolls the chips with the text", async () => {
+  it("scrolls the marks with the text", () => {
     const lines = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
-    const editor = mount(`${lines}\n${URL}`, {
-      linkChipColor: CHIP_COLOR,
-      style: { height: 80 },
-    });
+    const editor = mount(`${lines}\n${URL}`, { style: { height: 80 } });
     editor.textarea.scrollTop = editor.textarea.scrollHeight;
     editor.textarea.dispatchEvent(new Event("scroll"));
-    const layer = chips(editor)[0].parentElement as HTMLElement;
+    const layer = marks(editor)[0].parentElement as HTMLElement;
     expect(layer.scrollTop).toBe(editor.textarea.scrollTop);
     expect(layer.scrollTop).toBeGreaterThan(0);
   });
 
-  it("marks nothing in an editor that shows every character", () => {
-    const editor = mount(URL, { linkChipColor: CHIP_COLOR, collapseLongUrls: false });
+  it("marks nothing in an editor whose text is not prose", () => {
+    const editor = mount(URL, { marksLinks: false });
     expect(editor.container.querySelector("[data-composer-link-highlights]")).toBeNull();
+    expect(editor.textarea.value).toBe(URL);
   });
 });

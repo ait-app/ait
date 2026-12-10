@@ -18,8 +18,8 @@ export interface ComposerInputModePresentation {
   showAgentControls: boolean;
   /** Argv is read character by character, so it gets the terminal's own font. */
   isMonospace: boolean;
-  /** A long URL in a message is shown by its two ends; in argv every character stays on screen. */
-  collapsesLongUrls: boolean;
+  /** A URL in a message is marked as a link; argv is one colour throughout. */
+  marksLinks: boolean;
   /** i18n key for the text input's accessible name. */
   accessibilityLabelKey: string;
 }
@@ -31,7 +31,7 @@ const PRESENTATION_BY_MODE: Record<ComposerInputMode, ComposerInputModePresentat
     showAutocomplete: true,
     showAgentControls: true,
     isMonospace: false,
-    collapsesLongUrls: true,
+    marksLinks: true,
     accessibilityLabelKey: "composer.input.accessibilityLabel",
   },
   terminal: {
@@ -40,7 +40,7 @@ const PRESENTATION_BY_MODE: Record<ComposerInputMode, ComposerInputModePresentat
     showAutocomplete: false,
     showAgentControls: false,
     isMonospace: true,
-    collapsesLongUrls: false,
+    marksLinks: false,
     accessibilityLabelKey: "composer.input.terminalAccessibilityLabel",
   },
 };

@@ -1,6 +1,6 @@
 /**
- * URLs in text someone typed: the composer's draft and the user's own messages. Both mark each
- * URL the same way and shorten a long one to the same head and tail.
+ * URLs in text someone typed: the composer's draft and the user's own messages. Both find each
+ * URL the same way. The composer shows it whole; a message shortens a long one to its head and tail.
  */
 
 /** ASCII only, so text written right after a URL without a space stays outside it. */
