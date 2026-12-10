@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.13 - 2026-12-11
 
 - The message box shows every URL in full. On desktop and in the browser a link longer than 64
   characters was shown as its two ends with `…` between them, which hid the middle and left it
