@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type FocusEvent as ReactFocusEvent,
   type ReactNode,
   createElement,
 } from "react";
@@ -21,7 +20,6 @@ import {
   ArrowRight,
   Camera,
   ChevronDown,
-  ChevronUp,
   Maximize,
   Monitor,
   MousePointer2,
@@ -42,7 +40,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -85,8 +82,8 @@ import {
 } from "./element-selector.electron";
 import { resolveBrowserProfileHost } from "../remote-profile";
 import { isGoogleAuthenticationUrl } from "../google-auth";
-import { resolveAddressInput, SEARCH_ENGINES, type SearchEngine } from "../address-input";
-import { searchEngineLabel, useBrowserPreferences } from "../preferences";
+import { resolveAddressInput } from "../address-input";
+import { searchTemplateFor, useBrowserPreferences } from "../preferences";
 import { AgentCursor } from "./agent-cursor";
 import { openExternalUrl } from "@/utils/open-external-url";
 
@@ -143,11 +140,6 @@ const ThemedSmartphone = withUnistyles(Smartphone);
 const ThemedTablet = withUnistyles(Tablet);
 const ThemedMonitor = withUnistyles(Monitor);
 const ThemedChevronDown = withUnistyles(ChevronDown);
-const ThemedChevronUp = withUnistyles(ChevronUp);
-
-// The engine chip sits 3px inside the address field, so its menu opens this much lower to line
-// up with the toolbar's other menus, just below the field.
-const SEARCH_ENGINE_MENU_OFFSET = 7;
 
 // Viewport presets for the in-app browser. "responsive" fills the pane; the
 // others render a fixed-size, centered frame so the user can preview how a page
@@ -546,92 +538,6 @@ function DeviceSizeMenu({
   );
 }
 
-function SearchEngineMenuItem({
-  engine,
-  selected,
-  label,
-  onSelect,
-}: {
-  engine: SearchEngine;
-  selected: boolean;
-  label: string;
-  onSelect: (engine: SearchEngine) => void;
-}) {
-  const handleSelect = useCallback(() => {
-    onSelect(engine);
-  }, [engine, onSelect]);
-  return (
-    <DropdownMenuItem onSelect={handleSelect} selected={selected}>
-      {label}
-    </DropdownMenuItem>
-  );
-}
-
-/**
- * The default search engine, offered at the end of the address field while it is edited.
- * Choosing an engine or dismissing the menu calls `onClose`, which returns to the draft.
- */
-function SearchEngineMenu({
-  engine,
-  editing,
-  onSelect,
-  onClose,
-}: {
-  engine: SearchEngine;
-  editing: boolean;
-  onSelect: (engine: SearchEngine) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const wasOpenRef = useRef(false);
-  // The menu hands focus back to its trigger while this commit removes it; layout effects run
-  // after that, so focus moved by `onClose` stays where it was put.
-  useLayoutEffect(() => {
-    if (open) {
-      wasOpenRef.current = true;
-      return;
-    }
-    if (!wasOpenRef.current) return;
-    wasOpenRef.current = false;
-    onClose();
-  }, [onClose, open]);
-  const triggerStyle = useCallback(
-    (state: { hovered: boolean; pressed: boolean; open: boolean }) => [
-      styles.searchEngineChip,
-      (state.hovered || state.pressed || state.open) && styles.searchEngineChipActive,
-    ],
-    [],
-  );
-  if (!editing && !open) return null;
-  const title = t("workspace.browser.controls.searchEngine");
-  const Chevron = open ? ThemedChevronUp : ThemedChevronDown;
-  return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        style={triggerStyle}
-      >
-        <Text style={styles.searchEngineLabel}>{searchEngineLabel(engine, t)}</Text>
-        <Chevron size={14} uniProps={iconForegroundMutedMapping} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" offset={SEARCH_ENGINE_MENU_OFFSET}>
-        <DropdownMenuLabel>{title}</DropdownMenuLabel>
-        {SEARCH_ENGINES.map((name) => (
-          <SearchEngineMenuItem
-            key={name}
-            engine={name}
-            selected={name === engine}
-            label={searchEngineLabel(name, t)}
-            onSelect={onSelect}
-          />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 function deviceSizeIdForViewport(viewport: BrowserViewport): DeviceSizeId | null {
   if (viewport.mode === "responsive") {
     return "responsive";
@@ -673,9 +579,8 @@ export function BrowserPane({
   const browserViewportRef = useRef(browserViewport);
   browserViewportRef.current = browserViewport;
   const isPresented = useRetainedPanelActive();
-  const { engine, setEngine, showCursor } = useBrowserPreferences();
-  const [editingAddress, setEditingAddress] = useState(false);
-  const keepAddressCaretRef = useRef(false);
+  const searchTemplate = useBrowserPreferences(searchTemplateFor);
+  const showCursor = useBrowserPreferences((state) => state.showCursor);
   const isPresentedRef = useRef(isPresented);
   isPresentedRef.current = isPresented;
   const webviewRef = useRef<ElectronWebview | null>(null);
@@ -759,7 +664,6 @@ export function BrowserPane({
   updateBrowserRef.current = updateBrowser;
 
   const selectUrlBar = useCallback(() => {
-    if (keepAddressCaretRef.current) return;
     window.setTimeout(() => {
       getTextInputNativeElement(urlInputRef.current)?.select();
     }, 0);
@@ -769,30 +673,6 @@ export function BrowserPane({
     urlInputRef.current?.focus();
     selectUrlBar();
   }, [selectUrlBar]);
-
-  /** Back from the engine menu: keep typing where the draft ends rather than replacing it. */
-  const returnToAddressDraft = useCallback(() => {
-    const input = urlInputRef.current;
-    if (!input) return;
-    keepAddressCaretRef.current = true;
-    input.focus();
-    keepAddressCaretRef.current = false;
-    const end = input.getText().length;
-    input.setSelection({ start: end, end });
-  }, []);
-
-  // The engine chip shows while focus is anywhere in the address bar. Moving from the input to
-  // the chip stays inside the bar, so a pointer press does not unmount the chip it is opening.
-  // react-native-web passes React DOM's focus event through, which says where focus went.
-  const handleAddressBarFocus = useCallback(() => {
-    setEditingAddress(true);
-  }, []);
-  const handleAddressBarBlur = useCallback((event: unknown) => {
-    const { currentTarget, relatedTarget } = event as ReactFocusEvent<HTMLElement>;
-    if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))) {
-      setEditingAddress(false);
-    }
-  }, []);
 
   const syncNavigationState = useCallback((input?: { syncUrl?: boolean }) => {
     const webview = webviewRef.current;
@@ -1177,11 +1057,10 @@ export function BrowserPane({
   }, [focusUrlBar, isInteractive]);
 
   const handleNavigateDraftUrl = useCallback(() => {
-    const destination = resolveAddressInput(draftUrl, engine);
+    const destination = resolveAddressInput(draftUrl, searchTemplate);
     if (!destination) return;
-    urlInputRef.current?.blur();
     navigate(destination);
-  }, [draftUrl, engine, navigate]);
+  }, [draftUrl, navigate, searchTemplate]);
 
   const addElementAttachment = useCallback(
     (
@@ -1596,11 +1475,7 @@ export function BrowserPane({
             <RotateCw size={16} color={theme.colors.foregroundMuted} />
           </ToolbarButton>
         </View>
-        <View
-          style={styles.urlBarWrap}
-          onFocus={handleAddressBarFocus}
-          onBlur={handleAddressBarBlur}
-        >
+        <View style={styles.urlBarWrap}>
           <TextInput
             accessibilityLabel={t("workspace.browser.controls.browserUrl")}
             autoCapitalize="none"
@@ -1613,12 +1488,6 @@ export function BrowserPane({
             ref={urlInputRef}
             style={urlInputStyle}
             initialValue={draftUrl}
-          />
-          <SearchEngineMenu
-            engine={engine}
-            editing={editingAddress}
-            onSelect={setEngine}
-            onClose={returnToAddressDraft}
           />
         </View>
         <View style={styles.chromeRight}>
@@ -1889,27 +1758,6 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     paddingVertical: 0,
     paddingHorizontal: 0,
-  },
-  // Follows the input inside the field, which narrows the input while it is shown and leaves the
-  // field untouched otherwise. 2px from the field's top and bottom, 3px from its right border.
-  searchEngineChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[1],
-    height: 22,
-    marginLeft: theme.spacing[1],
-    marginRight: 3 - theme.spacing[2],
-    paddingLeft: 10,
-    paddingRight: theme.spacing[2],
-    borderRadius: theme.borderRadius.base,
-    backgroundColor: theme.colors.surface2,
-  },
-  searchEngineChipActive: {
-    backgroundColor: theme.colors.surface3,
-  },
-  searchEngineLabel: {
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.foreground,
   },
   errorRow: {
     paddingHorizontal: theme.spacing[2],

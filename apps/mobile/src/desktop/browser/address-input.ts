@@ -3,11 +3,32 @@ import { normalizeBrowserUrl } from "./store/state";
 export const SEARCH_ENGINES = ["Bing", "Google", "Baidu"] as const;
 export type SearchEngine = (typeof SEARCH_ENGINES)[number];
 
-const SEARCH_URLS: Record<SearchEngine, readonly [string, string]> = {
-  Bing: ["https://www.bing.com/search", "q"],
-  Google: ["https://www.google.com/search", "q"],
-  Baidu: ["https://www.baidu.com/s", "wd"],
+/** Search URLs where `%s` stands for the query. */
+export const SEARCH_TEMPLATES: Record<SearchEngine, string> = {
+  Bing: "https://www.bing.com/search?q=%s",
+  Google: "https://www.google.com/search?q=%s",
+  Baidu: "https://www.baidu.com/s?wd=%s",
 };
+
+/** A search template is an http(s) URL with at least one `%s` for the query. */
+export function isSearchTemplate(value: string): boolean {
+  const template = value.trim();
+  if (!template.includes("%s")) return false;
+  try {
+    const { protocol } = new URL(template.replaceAll("%s", "query"));
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function searchUrl(template: string, query: string): string {
+  const encoded = encodeURIComponent(query);
+  const queryStart = template.indexOf("?");
+  return template.replace(/%s/g, (_match, offset: number) =>
+    queryStart !== -1 && offset > queryStart ? encoded.replaceAll("%20", "+") : encoded,
+  );
+}
 
 // Schemes still treated as addresses when followed by free text (`javascript: alert(1)`).
 const KNOWN_SCHEMES = new Set(
@@ -35,7 +56,7 @@ function looksLikeHost(input: string): boolean {
 }
 
 /** Resolve only human address-bar submissions, never stored URLs or agent navigation. */
-export function resolveAddressInput(value: string, engine: SearchEngine): string | null {
+export function resolveAddressInput(value: string, searchTemplate: string): string | null {
   const input = value.trim();
   if (!input) return null;
   // Local paths never reach a search engine; the pane reports `file:` as unsupported.
@@ -53,8 +74,5 @@ export function resolveAddressInput(value: string, engine: SearchEngine): string
   ) {
     return normalizeBrowserUrl(input);
   }
-  const [endpoint, key] = SEARCH_URLS[engine];
-  const url = new URL(endpoint);
-  url.searchParams.set(key, input);
-  return url.href;
+  return searchUrl(searchTemplate, input);
 }

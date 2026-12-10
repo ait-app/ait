@@ -86,6 +86,13 @@ export const settings = {
     title: "Geral",
     browser: {
       title: "Navegador",
+      searchEngine: "Mecanismo de pesquisa padrão",
+      baidu: "Baidu",
+      custom: "Personalizado",
+      customUrl: "URL de pesquisa",
+      customUrlHint: "Use %s onde entram os termos de pesquisa",
+      customUrlError: "Informe uma URL http ou https que contenha %s",
+      showAgentCursor: "Mostrar cursor do agente",
     },
     browserData: {
       title: "Dados do navegador",

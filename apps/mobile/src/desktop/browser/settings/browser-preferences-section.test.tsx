@@ -11,6 +11,19 @@ vi.mock("@/components/settings", () => ({
     <section aria-label={title}>{children}</section>
   ),
   SettingsCard: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  SettingsRow: ({
+    label,
+    hint,
+    error,
+    children,
+  }: React.PropsWithChildren<{ label: string; hint?: string; error?: string | null }>) => (
+    <div>
+      <span>{label}</span>
+      <span>{hint}</span>
+      {error ? <div role="alert">{error}</div> : null}
+      {children}
+    </div>
+  ),
   SettingsSelect: ({
     label,
     value,
@@ -58,7 +71,7 @@ function engineSelect(label: string): HTMLSelectElement {
 }
 
 beforeEach(async () => {
-  useBrowserPreferences.setState({ engine: "Bing", showCursor: true });
+  useBrowserPreferences.setState({ engine: "Bing", customSearchUrl: "", showCursor: true });
   await i18n.changeLanguage("en");
 });
 afterEach(() => cleanup());
@@ -74,6 +87,7 @@ describe("BrowserPreferencesSection", () => {
       "Bing",
       "Google",
       "Baidu",
+      "Custom",
     ]);
     expect((screen.getByLabelText("Show agent cursor") as HTMLInputElement).checked).toBe(true);
   });
@@ -95,6 +109,68 @@ describe("BrowserPreferencesSection", () => {
     expect(screen.getByRole("region", { name: "浏览器" })).toBeTruthy();
     expect(
       Array.from(engineSelect("默认搜索引擎").options, (option) => option.textContent),
-    ).toEqual(["Bing", "Google", "百度"]);
+    ).toEqual(["Bing", "Google", "百度", "自定义"]);
+  });
+
+  describe("custom search URL", () => {
+    const urlInput = () => screen.getByLabelText("Search URL") as HTMLInputElement;
+    const ERROR = "Enter an http or https URL that contains %s";
+    const chooseCustom = () =>
+      fireEvent.change(engineSelect("Default search engine"), { target: { value: "Custom" } });
+
+    it("shows the row only for the Custom engine", () => {
+      render(<BrowserPreferencesSection />);
+      expect(screen.queryByLabelText("Search URL")).toBeNull();
+
+      chooseCustom();
+      expect(urlInput().placeholder).toBe("https://duckduckgo.com/?q=%s");
+      expect(screen.getByText("Use %s where the search terms go")).toBeTruthy();
+      expect(useBrowserPreferences.getState().engine).toBe("Custom");
+
+      fireEvent.change(engineSelect("Default search engine"), { target: { value: "Bing" } });
+      expect(screen.queryByLabelText("Search URL")).toBeNull();
+    });
+
+    it("keeps an invalid URL as a draft with an error and does not save it", () => {
+      render(<BrowserPreferencesSection />);
+      chooseCustom();
+
+      fireEvent.change(urlInput(), { target: { value: "https://duckduckgo.com/" } });
+      fireEvent.blur(urlInput());
+
+      expect(screen.getByRole("alert").textContent).toBe(ERROR);
+      expect(urlInput().value).toBe("https://duckduckgo.com/");
+      expect(useBrowserPreferences.getState().customSearchUrl).toBe("");
+
+      fireEvent.change(urlInput(), { target: { value: "https://duckduckgo.com/?q=%s" } });
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("saves a valid URL on blur and Enter", () => {
+      render(<BrowserPreferencesSection />);
+      chooseCustom();
+
+      fireEvent.change(urlInput(), { target: { value: " https://duckduckgo.com/?q=%s " } });
+      fireEvent.blur(urlInput());
+      expect(useBrowserPreferences.getState().customSearchUrl).toBe("https://duckduckgo.com/?q=%s");
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      fireEvent.change(urlInput(), { target: { value: "http://localhost:8888/s?q=%s" } });
+      fireEvent.keyDown(urlInput(), { key: "Enter" });
+      expect(useBrowserPreferences.getState().customSearchUrl).toBe("http://localhost:8888/s?q=%s");
+    });
+
+    it("clears the error when the engine changes", () => {
+      render(<BrowserPreferencesSection />);
+      chooseCustom();
+      fireEvent.change(urlInput(), { target: { value: "nope" } });
+      fireEvent.blur(urlInput());
+      expect(screen.getByRole("alert")).toBeTruthy();
+
+      fireEvent.change(engineSelect("Default search engine"), { target: { value: "Google" } });
+      chooseCustom();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(useBrowserPreferences.getState().customSearchUrl).toBe("");
+    });
   });
 });

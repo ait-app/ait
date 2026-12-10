@@ -62,93 +62,30 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipContent: () => null,
 }));
-vi.mock("@/components/ui/dropdown-menu", async () => {
-  const { createContext, useContext, useLayoutEffect, useMemo, useRef } = await import("react");
-  const { createPortal } = await import("react-dom");
-  interface MenuState {
-    open: boolean;
-    setOpen: (open: boolean) => void;
-    triggerRef: { current: HTMLButtonElement | null };
-  }
-  const MenuContext = createContext<MenuState | null>(null);
-  const useMenu = () => {
-    const menu = useContext(MenuContext);
-    if (!menu) throw new Error("Expected a DropdownMenu");
-    return menu;
-  };
-  // As in the real menu, the surface is portaled out of the toolbar, and closing hands focus back
-  // to the trigger while the surface is removed.
-  function MenuSurface({ children }: { children: ReactNode }) {
-    const { triggerRef } = useMenu();
-    useLayoutEffect(() => () => triggerRef.current?.focus(), [triggerRef]);
-    return createPortal(<div>{children}</div>, document.body);
-  }
-  return {
-    // A menu without `open` stays expanded, so the device menu's items can be clicked directly.
-    DropdownMenu: ({
-      children,
-      open = true,
-      onOpenChange,
-    }: {
-      children: ReactNode;
-      open?: boolean;
-      onOpenChange?: (open: boolean) => void;
-    }) => {
-      const triggerRef = useRef<HTMLButtonElement | null>(null);
-      const menu = useMemo(
-        () => ({ open, setOpen: (next: boolean) => onOpenChange?.(next), triggerRef }),
-        [onOpenChange, open],
-      );
-      return (
-        <MenuContext.Provider value={menu}>
-          <div>{children}</div>
-        </MenuContext.Provider>
-      );
-    },
-    DropdownMenuContent: ({ children }: { children: ReactNode }) =>
-      useMenu().open ? <MenuSurface>{children}</MenuSurface> : null,
-    // Clicking the trigger of an open menu stands in for the backdrop that covers it.
-    DropdownMenuTrigger: ({
-      children,
-      accessibilityLabel,
-    }: {
-      children: ReactNode;
-      accessibilityLabel: string;
-    }) => {
-      const { open, setOpen, triggerRef } = useMenu();
-      return (
-        <button ref={triggerRef} aria-label={accessibilityLabel} onClick={() => setOpen(!open)}>
-          {children}
-        </button>
-      );
-    },
-    DropdownMenuLabel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    // Like the real item: the menu closes first, then the item's action runs.
-    DropdownMenuItem: ({
-      children,
-      onSelect,
-      selected,
-    }: {
-      children: ReactNode;
-      onSelect: () => void;
-      selected?: boolean;
-    }) => {
-      const { setOpen } = useMenu();
-      return (
-        <button
-          role="menuitem"
-          aria-checked={Boolean(selected)}
-          onClick={() => {
-            setOpen(false);
-            onSelect();
-          }}
-        >
-          {children}
-        </button>
-      );
-    },
-  };
-});
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DropdownMenuTrigger: ({
+    children,
+    accessibilityLabel,
+  }: {
+    children: ReactNode;
+    accessibilityLabel: string;
+  }) => <button aria-label={accessibilityLabel}>{children}</button>,
+  DropdownMenuItem: ({
+    children,
+    onSelect,
+    selected,
+  }: {
+    children: ReactNode;
+    onSelect: () => void;
+    selected?: boolean;
+  }) => (
+    <button role="menuitem" aria-checked={Boolean(selected)} onClick={onSelect}>
+      {children}
+    </button>
+  ),
+}));
 vi.mock("../remote-profile", () => ({
   resolveBrowserProfileHost: mocks.resolveBrowserProfileHost,
 }));
@@ -974,92 +911,60 @@ describe("BrowserPane toolbar", () => {
 });
 
 describe("BrowserPane search and cursor", () => {
-  const ENGINE_LABEL = "workspace.browser.controls.searchEngine";
-  const engineChip = () => screen.queryByLabelText(ENGINE_LABEL);
-  const menuItem = (name: string) => screen.getByRole("menuitem", { name });
-
-  function expectCaretAtDraftEnd(input: HTMLInputElement): void {
-    expect(document.activeElement).toBe(input);
-    // A select-all left pending by the focus would run here.
-    act(() => {
-      vi.runOnlyPendingTimers(); // virtual time
-    });
-    expect([input.selectionStart, input.selectionEnd]).toEqual([
-      input.value.length,
-      input.value.length,
-    ]);
-  }
-
-  afterEach(() => useBrowserPreferences.setState({ engine: "Bing", showCursor: true }));
-
-  it("shows the engine chip only while the address bar has focus or its menu is open", async () => {
-    seedResidentWebview();
-    await renderPane();
-    expect(engineChip()).toBeNull();
-
-    act(() => urlInput().focus());
-    const chip = screen.getByLabelText(ENGINE_LABEL);
-    expect(chip.textContent).toBe("Bing");
-    // Pressing the chip blurs the input before the chip takes focus, and React can render
-    // between the two events.
-    fireEvent.focusOut(urlInput(), { relatedTarget: chip });
-    expect(engineChip()).toBe(chip);
-    act(() => chip.focus());
-    expect(engineChip()).toBe(chip);
-
-    fireEvent.click(chip);
-    act(() => menuItem("Bing").focus());
-    // The window losing focus leaves the open menu's chip in place.
-    act(() => menuItem("Bing").blur());
-    expect(engineChip()).toBe(chip);
-    fireEvent.click(chip);
-    expect(document.activeElement).toBe(urlInput());
-
-    act(() => urlInput().blur());
-    expect(engineChip()).toBeNull();
-  });
-
-  it("changes the engine without touching the draft and searches only on Enter", async () => {
+  const engineControls = () =>
+    screen.queryAllByLabelText(/search ?engine/i).concat(screen.queryAllByText(/Bing|Google/));
+  const search = async (query: string) => {
     const guest = seedResidentWebview();
     await renderPane();
     const input = urlInput();
     act(() => input.focus());
-    act(() => {
-      vi.runOnlyPendingTimers(); // virtual time
-    });
-    fireEvent.change(input, { target: { value: "Rust 生命周期" } });
-
-    const chip = screen.getByLabelText(ENGINE_LABEL);
-    act(() => chip.focus());
-    fireEvent.click(chip);
-    expect(screen.getByText(ENGINE_LABEL)).toBeTruthy();
-    expect(menuItem("Bing").getAttribute("aria-checked")).toBe("true");
-    expect(menuItem("workspace.browser.controls.baidu")).toBeTruthy();
-    act(() => menuItem("Google").focus());
-    fireEvent.click(menuItem("Google"));
-
-    expect(useBrowserPreferences.getState().engine).toBe("Google");
-    expect(screen.queryByRole("menuitem", { name: "Google" })).toBeNull();
-    expect(chip.textContent).toBe("Google");
-    expect(input.value).toBe("Rust 生命周期");
-    expectCaretAtDraftEnd(input);
-    expect(guest.loadURL).not.toHaveBeenCalled();
-
-    // Dismissing the menu returns to the draft the same way, without saving anything.
-    fireEvent.click(chip);
-    act(() => menuItem("Bing").focus());
-    fireEvent.click(chip);
-    expect(screen.queryByRole("menuitem", { name: "Bing" })).toBeNull();
-    expect(useBrowserPreferences.getState().engine).toBe("Google");
-    expect(input.value).toBe("Rust 生命周期");
-    expectCaretAtDraftEnd(input);
-    expect(guest.loadURL).not.toHaveBeenCalled();
-
+    fireEvent.change(input, { target: { value: query } });
     fireEvent.keyDown(input, { key: "Enter" });
+    return guest;
+  };
+
+  afterEach(() =>
+    useBrowserPreferences.setState({ engine: "Bing", customSearchUrl: "", showCursor: true }),
+  );
+
+  it("renders no engine control in the address bar, focused or not", async () => {
+    seedResidentWebview();
+    await renderPane();
+    expect(engineControls()).toEqual([]);
+    expect(urlInput().placeholder).toBe("workspace.browser.controls.enterUrl");
+
+    act(() => urlInput().focus());
+    fireEvent.change(urlInput(), { target: { value: "Rust" } });
+    expect(engineControls()).toEqual([]);
+  });
+
+  it("searches with Bing by default", async () => {
+    const guest = await search("Rust 中文");
     expect(guest.loadURL).toHaveBeenCalledWith(
-      "https://www.google.com/search?q=Rust+%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F",
+      "https://www.bing.com/search?q=Rust+%E4%B8%AD%E6%96%87",
     );
-    expect(engineChip()).toBeNull();
+  });
+
+  it("searches with the engine chosen in settings", async () => {
+    useBrowserPreferences.setState({ engine: "Google" });
+    const guest = await search("Rust 中文");
+    expect(guest.loadURL).toHaveBeenCalledWith(
+      "https://www.google.com/search?q=Rust+%E4%B8%AD%E6%96%87",
+    );
+  });
+
+  it("searches with a custom template", async () => {
+    useBrowserPreferences.setState({
+      engine: "Custom",
+      customSearchUrl: "https://duckduckgo.com/?q=%s",
+    });
+    const guest = await search("Rust 中文");
+    expect(guest.loadURL).toHaveBeenCalledWith("https://duckduckgo.com/?q=Rust+%E4%B8%AD%E6%96%87");
+  });
+
+  it("still navigates an address directly", async () => {
+    const guest = await search("example.com/docs");
+    expect(guest.loadURL).toHaveBeenCalledWith("https://example.com/docs");
   });
 
   it("does not submit the address while an IME is composing", async () => {

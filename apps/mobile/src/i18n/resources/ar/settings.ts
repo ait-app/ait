@@ -85,6 +85,13 @@ export const settings = {
     title: "عام",
     browser: {
       title: "المتصفح",
+      searchEngine: "محرك البحث الافتراضي",
+      baidu: "Baidu",
+      custom: "مخصص",
+      customUrl: "عنوان البحث",
+      customUrlHint: "استخدم %s مكان عبارات البحث",
+      customUrlError: "أدخل عنوان URL بصيغة http أو https يحتوي على %s",
+      showAgentCursor: "إظهار مؤشر الوكيل",
     },
     browserData: {
       title: "بيانات المتصفح",

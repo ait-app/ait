@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAddressInput, type SearchEngine } from "./address-input";
+import { isSearchTemplate, resolveAddressInput, SEARCH_TEMPLATES } from "./address-input";
 
 const bing = (q: string) => `https://www.bing.com/search?q=${q}`;
 
@@ -42,12 +42,12 @@ describe("human address bar input", () => {
     ["C:\\Users\\x", "file:///C:\\Users\\x"],
     ["C:\\Users\\my docs\\a.txt", "file:///C:\\Users\\my docs\\a.txt"],
   ])("navigates %s", (input, expected) => {
-    expect(resolveAddressInput(input, "Bing")).toBe(expected);
+    expect(resolveAddressInput(input, SEARCH_TEMPLATES.Bing)).toBe(expected);
   });
 
   it.each([
     ["react", bing("react")],
-    ["Error: cannot find module 'x'", bing("Error%3A+cannot+find+module+%27x%27")],
+    ["Error: cannot find module 'x'", bing("Error%3A+cannot+find+module+'x'")],
     ["note: buy milk", bing("note%3A+buy+milk")],
     ["next.js", bing("next.js")],
     ["node.js", bing("node.js")],
@@ -60,26 +60,69 @@ describe("human address bar input", () => {
     ["what is 1.5", bing("what+is+1.5")],
     ["localhost:3000 not working", bing("localhost%3A3000+not+working")],
   ])("searches %s", (input, expected) => {
-    expect(resolveAddressInput(input, "Bing")).toBe(expected);
+    expect(resolveAddressInput(input, SEARCH_TEMPLATES.Bing)).toBe(expected);
   });
 
   it.each([
     ["Bing", "www.bing.com", "q"],
     ["Google", "www.google.com", "q"],
     ["Baidu", "www.baidu.com", "wd"],
-  ] as const)("encodes a query exactly once for %s", (engine: SearchEngine, host, key) => {
+  ] as const)("encodes a query exactly once for %s", (engine, host, key) => {
     const query = "C++ 入门 & 进阶 #1";
-    const result = new URL(resolveAddressInput(query, engine)!);
+    const result = new URL(resolveAddressInput(query, SEARCH_TEMPLATES[engine])!);
     expect(result.hostname).toBe(host);
     expect(result.searchParams.get(key)).toBe(query);
   });
 
   it("uses each engine's exact search URL", () => {
-    expect(resolveAddressInput("react hooks", "Google")).toBe(
+    expect(resolveAddressInput("react hooks", SEARCH_TEMPLATES.Google)).toBe(
       "https://www.google.com/search?q=react+hooks",
     );
-    expect(resolveAddressInput("生命周期", "Baidu")).toBe(
+    expect(resolveAddressInput("生命周期", SEARCH_TEMPLATES.Baidu)).toBe(
       "https://www.baidu.com/s?wd=%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F",
     );
+  });
+
+  it.each([
+    ["https://duckduckgo.com/?q=%s", "a b&c", "https://duckduckgo.com/?q=a+b%26c"],
+    ["https://wiki.example/wiki/%s", "a b/c", "https://wiki.example/wiki/a%20b%2Fc"],
+    ["https://x.test/%s?q=%s", "a b", "https://x.test/a%20b?q=a+b"],
+    ["https://x.test/s?q=%s&alt=%s", "a b", "https://x.test/s?q=a+b&alt=a+b"],
+    [
+      "http://localhost:8888/search?q=%s",
+      "hello world",
+      "http://localhost:8888/search?q=hello+world",
+    ],
+  ])("fills the query into %s", (template, query, expected) => {
+    expect(resolveAddressInput(query, template)).toBe(expected);
+  });
+
+  it("keeps addresses off a custom template", () => {
+    expect(resolveAddressInput("example.com/docs", "http://localhost:8888/search?q=%s")).toBe(
+      "https://example.com/docs",
+    );
+  });
+});
+
+describe("search templates", () => {
+  it.each([
+    "https://duckduckgo.com/?q=%s",
+    "  http://localhost:8888/search?q=%s ",
+    "https://x.test/%s/%s",
+    ...Object.values(SEARCH_TEMPLATES),
+  ])("accepts %s", (value) => {
+    expect(isSearchTemplate(value)).toBe(true);
+  });
+
+  it.each([
+    "javascript:%s",
+    "file:///%s",
+    "https://duckduckgo.com/?q=",
+    "",
+    "   ",
+    "ftp://x/%s",
+    "not a url %s",
+  ])("rejects %j", (value) => {
+    expect(isSearchTemplate(value)).toBe(false);
   });
 });
