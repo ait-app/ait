@@ -41,6 +41,18 @@ describe("Theme catalog", () => {
   });
 });
 
+describe("Link colour", () => {
+  it("differs from the text colour in every theme", () => {
+    for (const option of THEME_OPTIONS) {
+      if (option.name === "auto") continue;
+      const { colors } = option.theme;
+      expect(colors.link, option.name).not.toBe(colors.foreground);
+    }
+    expect(darkTheme.colors.link).toBe(darkTheme.colors.accentBright);
+    expect(lightTheme.colors.link).toBe(lightTheme.colors.accentBright);
+  });
+});
+
 describe("Pure black theme", () => {
   it("uses a pure black application and terminal background", () => {
     expect(darkPureBlackTheme.colors.surface0).toBe("#000000");

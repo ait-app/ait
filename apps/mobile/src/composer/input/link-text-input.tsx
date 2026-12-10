@@ -1,1 +1,1 @@
-export { LinkTextInput, composerDisplayText } from "./link-text-input.native";
+export { LinkTextInput } from "./link-text-input.native";
