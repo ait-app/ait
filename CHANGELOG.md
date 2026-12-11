@@ -3,9 +3,10 @@
 ## Unreleased
 
 - A shared conversation now shows who sent each message. When someone else wrote to an agent, the
-  owner of the Host or a person it is shared with, their name and group appear above the message;
-  your own messages look as before. Messages sent before the upgrade, and input that Ait wrote
-  itself such as a schedule, carry no name. The Host daemon must be upgraded.
+  owner of the Host or a person it is shared with, their name and group appear in the bottom-right
+  corner inside the message bubble. Your own messages look as before. Messages sent before the
+  upgrade, and input that Ait wrote itself such as a schedule, carry no name. The Host daemon must
+  be upgraded.
 
 - Pressing a file in the card under a reply that lists the files the turn changed opens its diff
   in a new tab instead of splitting the workspace. It opens on the side only when Settings →

@@ -476,9 +476,14 @@ describe("UserMessage", () => {
     expect(screen.getByTestId("user-message-origin").textContent).toBe(label);
   });
 
-  it("names the sender where a group of their messages starts", () => {
+  it("shows the sender in the bottom-right of the first bubble in their group", () => {
     render(<UserMessage message="from Vera" senderLabel="Vera · Team" timestamp={TIMESTAMP} />);
-    expect(screen.getByTestId("user-message-sender").textContent).toBe("Vera · Team");
+    const bubble = screen.getByTestId("user-message-bubble");
+    const label = screen.getByTestId("user-message-sender");
+    expect(bubble.contains(screen.getByText("from Vera"))).toBe(true);
+    expect(bubble.lastElementChild).toBe(label);
+    expect(label.textContent).toBe("Vera · Team");
+    expect(label.style.textAlign).toBe("right");
     cleanup();
 
     render(

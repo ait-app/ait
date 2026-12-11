@@ -344,6 +344,12 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     marginBottom: theme.spacing[1],
   },
+  sender: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    marginTop: theme.spacing[1],
+    textAlign: "right",
+  },
   text: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize.content,
@@ -541,7 +547,7 @@ export const UserMessage = memo(function UserMessage({
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
       >
-        <View style={userMessageStylesheet.bubble}>
+        <View style={userMessageStylesheet.bubble} testID="user-message-bubble">
           {hasImages ? (
             <View style={imagePreviewContainerStyle}>
               {images.map((image) => (
@@ -583,11 +589,6 @@ export const UserMessage = memo(function UserMessage({
               })}
             </View>
           ) : null}
-          {senderLabel && isFirstInGroup ? (
-            <Text style={userMessageStylesheet.origin} testID="user-message-sender">
-              {senderLabel}
-            </Text>
-          ) : null}
           {originLabel ? (
             <Text style={userMessageStylesheet.origin} testID="user-message-origin">
               {originLabel}
@@ -599,6 +600,11 @@ export const UserMessage = memo(function UserMessage({
               textStyle={userMessageStylesheet.text}
               textDataSet={MESSAGE_TEXT_DATASET}
             />
+          ) : null}
+          {senderLabel && isFirstInGroup ? (
+            <Text style={userMessageStylesheet.sender} testID="user-message-sender">
+              {senderLabel}
+            </Text>
           ) : null}
         </View>
         {hasText ? (
