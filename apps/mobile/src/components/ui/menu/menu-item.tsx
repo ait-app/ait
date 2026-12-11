@@ -336,6 +336,9 @@ export function MenuItem({
       testID={testID}
       accessibilityRole="menuitem"
       accessibilityState={accessibilityState}
+      // The tooltip is pointer-only; on iOS and Android a screen reader hears the same words as
+      // the row's hint. The web has no counterpart to a hint, so nothing is announced there.
+      accessibilityHint={tooltip}
       aria-checked={selected}
       tabIndex={-1}
       dataSet={itemDataSet}

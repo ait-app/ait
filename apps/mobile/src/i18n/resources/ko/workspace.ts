@@ -445,6 +445,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "기준 브랜치",
+        tooltip: "기준 브랜치 변경",
+        current: "기준 브랜치: {{branchName}}. 변경하려면 누르세요.",
         searchPlaceholder: "브랜치 필터...",
         empty: "브랜치를 찾을 수 없습니다.",
         loading: "브랜치 불러오는 중...",

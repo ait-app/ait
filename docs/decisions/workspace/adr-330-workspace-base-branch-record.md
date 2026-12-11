@@ -21,6 +21,8 @@ paths:
   扩展 [ADR-324](adr-324-checkout-status-push-from-runtime-cache.md) 第 2 条的报告条件。
 - 关联：[ADR-060](adr-060-workspace-create-worktree.md)、[ADR-217](adr-217-event-driven-workspace-runtime.md)、
   [ADR-304](adr-304-workspace-git-control-grouped-panel-and-rebase.md)
+- 修订说明（2026-12-12）：第 6 条的“Git 面板在摘要下增加‘基础分支’一行”不再适用。基础分支在变更面板的仓库行选择，
+  排在当前分支选择器之后；Git 面板只在摘要里显示它。现状见 [Workspace 规格](../../architecture/workspace.md#git-操作与重置)。
 
 ## 背景
 

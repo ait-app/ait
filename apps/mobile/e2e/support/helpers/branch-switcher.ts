@@ -51,6 +51,41 @@ export async function switchBranchFromChangesPanel(
   await expect(picker).not.toBeVisible({ timeout: 30_000 });
 }
 
+// The base branch selector sits after the current-branch one in the same row. Its accessible
+// name carries the branch the checkout compares with ("Base branch: <name>. Press to change it.").
+function baseBranchTrigger(page: Page, branchName: string) {
+  return page
+    .getByTestId("changes-repository-header")
+    .getByRole("button", { name: new RegExp(`Base branch: ${escapeRegex(branchName)}\\b`) })
+    .filter({ visible: true })
+    .first();
+}
+
+export async function expectBaseBranch(page: Page, branchName: string): Promise<void> {
+  await expect(baseBranchTrigger(page, branchName)).toBeVisible({ timeout: 30_000 });
+}
+
+export async function setBaseBranchFromChangesPanel(
+  page: Page,
+  input: { from: string; to: string },
+): Promise<void> {
+  await baseBranchTrigger(page, input.from).click();
+
+  const picker = page.getByTestId("combobox-desktop-container");
+  await expect(picker).toBeVisible({ timeout: 30_000 });
+
+  // The host filters this list, so typing the name also proves the query reaches it.
+  const search = page.getByPlaceholder("Filter branches...");
+  await expect(search).toBeVisible({ timeout: 30_000 });
+  await search.fill(input.to);
+
+  const option = picker.getByText(input.to, { exact: true });
+  await expect(option).toBeVisible({ timeout: 30_000 });
+  await option.click();
+
+  await expect(picker).not.toBeVisible({ timeout: 30_000 });
+}
+
 // The workspace header title is a plain static title in Model B; the branch
 // switcher must never appear there. Asserting on the header testID keeps this
 // honest even as the switcher continues to exist inside the Changes panel.

@@ -14,6 +14,7 @@ mod paseo;
 mod rebase;
 mod remote_base;
 mod reset_workspace;
+mod switch;
 mod upstream;
 
 use super::{LocalCheckout, is_below};

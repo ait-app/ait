@@ -2,7 +2,6 @@ import { withUnistyles } from "react-native-unistyles";
 import {
   ArrowDownUp,
   Download,
-  GitBranch,
   GitCommitHorizontal,
   GitMerge,
   RefreshCcw,
@@ -16,7 +15,6 @@ const ThemedDownload = withUnistyles(Download);
 const ThemedUpload = withUnistyles(Upload);
 const ThemedArrowDownUp = withUnistyles(ArrowDownUp);
 const ThemedGitMerge = withUnistyles(GitMerge);
-const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedRefreshCcw = withUnistyles(RefreshCcw);
 const ThemedSlidersHorizontal = withUnistyles(SlidersHorizontal);
 
@@ -28,5 +26,4 @@ export const GIT_ACTION_ICONS = {
   merge: <ThemedGitMerge size={16} uniProps={mutedIconColorMapping} />,
   resetWorkspace: <ThemedRefreshCcw size={16} uniProps={mutedIconColorMapping} />,
   mergeMethod: <ThemedSlidersHorizontal size={16} uniProps={mutedIconColorMapping} />,
-  baseBranch: <ThemedGitBranch size={16} uniProps={mutedIconColorMapping} />,
 };

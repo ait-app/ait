@@ -447,6 +447,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "ベースブランチ",
+        tooltip: "ベースブランチを変更",
+        current: "ベースブランチ: {{branchName}}。押して変更してください。",
         searchPlaceholder: "ブランチをフィルタ...",
         empty: "ブランチが見つかりません。",
         loading: "ブランチを読み込み中...",

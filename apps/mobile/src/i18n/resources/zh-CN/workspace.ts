@@ -439,6 +439,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "基础分支",
+        tooltip: "更改基础分支",
+        current: "基础分支：{{branchName}}。按下以更改。",
         searchPlaceholder: "筛选分支...",
         empty: "没有找到分支。",
         loading: "正在加载分支...",

@@ -449,6 +449,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Rama base",
+        tooltip: "Cambiar la rama base",
+        current: "Rama base: {{branchName}}. Presione para cambiarla.",
         searchPlaceholder: "Filtrar ramas...",
         empty: "No se encontraron ramas.",
         loading: "Cargando ramas...",

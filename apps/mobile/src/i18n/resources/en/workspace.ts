@@ -444,6 +444,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Base branch",
+        tooltip: "Change base branch",
+        current: "Base branch: {{branchName}}. Press to change it.",
         searchPlaceholder: "Filter branches...",
         empty: "No branches found.",
         loading: "Loading branches...",

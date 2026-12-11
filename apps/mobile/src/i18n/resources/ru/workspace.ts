@@ -451,6 +451,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Базовая ветка",
+        tooltip: "Изменить базовую ветку",
+        current: "Базовая ветка: {{branchName}}. Нажмите, чтобы изменить её.",
         searchPlaceholder: "Фильтровать ветки...",
         empty: "Ветки не найдены.",
         loading: "Загрузка веток...",
