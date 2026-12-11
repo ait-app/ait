@@ -467,6 +467,9 @@ vi.mock("@/desktop/components/desktop-permissions-section", () => ({
 vi.mock("@/desktop/browser/settings/browser-data-section", () => ({
   BrowserDataSection: page("browser-data"),
 }));
+vi.mock("@/desktop/browser/settings/browser-preferences-section", () => ({
+  BrowserPreferencesSection: page("browser-preferences"),
+}));
 
 function host(serverId: string, label: string, shareId?: string): HostProfile {
   return {
@@ -674,14 +677,16 @@ describe("SettingsScreen general section", () => {
 
     // Service URL handling only exists where the desktop app can open in-app tabs.
     expect(view.queryByText("Service URLs")).toBeNull();
+    expect(view.queryByTestId("page-browser-preferences")).toBeNull();
     expect(view.queryByTestId("page-browser-data")).toBeNull();
   });
 
-  it("offers the service URL choice and browser data in the desktop app", () => {
+  it("offers the service URL choice and browser settings in the desktop app", () => {
     h.platform.isElectron = true;
     h.settings.current = { ...h.settings.current, serviceUrlBehavior: "in-app" };
     const view = renderScreen(section("general"));
-    expect(view.getByTestId("page-browser-data")).toBeTruthy();
+    const browserData = view.getByTestId("page-browser-data");
+    expect(view.getByTestId("page-browser-preferences").nextElementSibling).toBe(browserData);
     expect(view.getByRole("menuitemradio", { name: "In Ait" }).getAttribute("aria-checked")).toBe(
       "true",
     );

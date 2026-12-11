@@ -143,7 +143,7 @@ export const workspace = {
       stopLoading: "Detener la carga",
       refresh: "Refrescar",
       browserUrl: "URL del navegador",
-      enterUrl: "Introduce la URL",
+      enterUrl: "Buscar o introducir una URL",
       openDevTools: "Abrir herramientas de desarrollo del navegador",
       cancelSelector: "Cancelar selector de elementos",
       annotateElement: "Anotar elemento",

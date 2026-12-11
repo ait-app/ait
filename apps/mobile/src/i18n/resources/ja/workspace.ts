@@ -144,7 +144,7 @@ export const workspace = {
       stopLoading: "読み込みを停止",
       refresh: "更新",
       browserUrl: "ブラウザURL",
-      enterUrl: "URLを入力",
+      enterUrl: "検索または URL を入力",
       openDevTools: "ブラウザ開発ツールを開く",
       cancelSelector: "要素セレクターをキャンセル",
       annotateElement: "要素に注釈を付ける",

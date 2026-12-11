@@ -115,6 +115,16 @@ export const settings = {
   },
   general: {
     title: "通用",
+    browser: {
+      title: "浏览器",
+      searchEngine: "默认搜索引擎",
+      baidu: "百度",
+      custom: "自定义",
+      customUrl: "搜索网址",
+      customUrlHint: "用 %s 代表搜索词",
+      customUrlError: "请输入包含 %s 的 http 或 https 网址",
+      showAgentCursor: "显示 Agent 操作光标",
+    },
     browserData: {
       title: "浏览器数据",
       siteData: "Cookie 和网站数据",

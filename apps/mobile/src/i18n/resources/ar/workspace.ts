@@ -143,7 +143,7 @@ export const workspace = {
       stopLoading: "توقف عن التحميل",
       refresh: "تحديث",
       browserUrl: "عنوان URL للمتصفح",
-      enterUrl: "أدخل URL",
+      enterUrl: "ابحث أو أدخل عنوان URL",
       openDevTools: "افتح أدوات تطوير المتصفح",
       cancelSelector: "إلغاء محدد العنصر",
       annotateElement: "التعليق على العنصر",

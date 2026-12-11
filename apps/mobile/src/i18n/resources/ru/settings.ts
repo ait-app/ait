@@ -83,6 +83,16 @@ export const settings = {
   },
   general: {
     title: "Основные",
+    browser: {
+      title: "Браузер",
+      searchEngine: "Поисковая система по умолчанию",
+      baidu: "Baidu",
+      custom: "Свой",
+      customUrl: "Адрес поиска",
+      customUrlHint: "Используйте %s там, где должен стоять запрос",
+      customUrlError: "Введите адрес http или https, содержащий %s",
+      showAgentCursor: "Показывать курсор агента",
+    },
     browserData: {
       title: "Данные браузера",
       siteData: "Файлы cookie и данные сайтов",

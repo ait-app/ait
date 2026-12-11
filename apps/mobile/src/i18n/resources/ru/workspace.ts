@@ -145,7 +145,7 @@ export const workspace = {
       stopLoading: "Остановить загрузку",
       refresh: "Обновить",
       browserUrl: "URL браузера",
-      enterUrl: "Введите URL",
+      enterUrl: "Поиск или ввод адреса",
       openDevTools: "Открыть инструменты разработчика браузера",
       cancelSelector: "Отменить выбор элемента",
       annotateElement: "Добавить примечание к элементу",

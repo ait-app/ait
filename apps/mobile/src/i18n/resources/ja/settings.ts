@@ -83,6 +83,16 @@ export const settings = {
   },
   general: {
     title: "一般",
+    browser: {
+      title: "ブラウザー",
+      searchEngine: "既定の検索エンジン",
+      baidu: "Baidu",
+      custom: "カスタム",
+      customUrl: "検索 URL",
+      customUrlHint: "検索語を入れる位置に %s を使います",
+      customUrlError: "%s を含む http または https の URL を入力してください",
+      showAgentCursor: "エージェントのカーソルを表示",
+    },
     browserData: {
       title: "ブラウザーデータ",
       siteData: "Cookie とサイトデータ",

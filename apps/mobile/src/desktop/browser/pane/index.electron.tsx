@@ -82,6 +82,9 @@ import {
 } from "./element-selector.electron";
 import { resolveBrowserProfileHost } from "../remote-profile";
 import { isGoogleAuthenticationUrl } from "../google-auth";
+import { resolveAddressInput } from "../address-input";
+import { searchTemplateFor, useBrowserPreferences } from "../preferences";
+import { AgentCursor } from "./agent-cursor";
 import { openExternalUrl } from "@/utils/open-external-url";
 
 type ElectronWebview = HTMLElement & {
@@ -576,6 +579,8 @@ export function BrowserPane({
   const browserViewportRef = useRef(browserViewport);
   browserViewportRef.current = browserViewport;
   const isPresented = useRetainedPanelActive();
+  const searchTemplate = useBrowserPreferences(searchTemplateFor);
+  const showCursor = useBrowserPreferences((state) => state.showCursor);
   const isPresentedRef = useRef(isPresented);
   isPresentedRef.current = isPresented;
   const webviewRef = useRef<ElectronWebview | null>(null);
@@ -1052,8 +1057,10 @@ export function BrowserPane({
   }, [focusUrlBar, isInteractive]);
 
   const handleNavigateDraftUrl = useCallback(() => {
-    navigate(draftUrl);
-  }, [draftUrl, navigate]);
+    const destination = resolveAddressInput(draftUrl, searchTemplate);
+    if (!destination) return;
+    navigate(destination);
+  }, [draftUrl, navigate, searchTemplate]);
 
   const addElementAttachment = useCallback(
     (
@@ -1548,6 +1555,9 @@ export function BrowserPane({
           ref: setWebviewHostNode,
           style: webviewHostStyle,
         })}
+        {isPresented && showCursor ? (
+          <AgentCursor key={browserId} browserId={browserId} webviewRef={webviewRef} />
+        ) : null}
         {pendingSelection ? (
           <BrowserElementAnnotationCard
             anchor={webviewClipRef.current}

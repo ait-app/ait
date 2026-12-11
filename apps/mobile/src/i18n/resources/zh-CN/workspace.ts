@@ -143,7 +143,7 @@ export const workspace = {
       stopLoading: "停止加载",
       refresh: "刷新",
       browserUrl: "浏览器 URL",
-      enterUrl: "输入 URL",
+      enterUrl: "搜索或输入网址",
       openDevTools: "打开浏览器开发者工具",
       cancelSelector: "取消元素选择器",
       annotateElement: "标注元素",
