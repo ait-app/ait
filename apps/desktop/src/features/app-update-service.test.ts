@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createAppUpdateService,
+  createRestartToUpdateWatchdog,
   type AppUpdateInstallRequest,
   type AppUpdateRuntime,
   type AppUpdateRuntimeConfiguration,
@@ -32,6 +33,7 @@ class FakeAppUpdateRuntime implements AppUpdateRuntime {
   downloadedVersions: string[] = [];
   installedVersions: string[] = [];
   installModes: Array<{ targetVersion: string; isSilent: boolean; isForceRunAfter: boolean }> = [];
+  onQuitAndInstall: (() => void) | null = null;
 
   configure(input: AppUpdateRuntimeConfiguration): void {
     this.configuration = input;
@@ -144,6 +146,7 @@ class FakeAppUpdateRuntime implements AppUpdateRuntime {
   }
 
   quitAndInstall({ targetVersion, isSilent, isForceRunAfter }: AppUpdateInstallRequest): void {
+    this.onQuitAndInstall?.();
     if (this.downloadedUpdate) {
       this.installedVersions.push(this.downloadedUpdate.version);
       this.installModes.push({ targetVersion, isSilent, isForceRunAfter });
@@ -155,6 +158,7 @@ function createService(input?: {
   now?: () => number;
   bucket?: () => Promise<number>;
   reportInstallError?: (message: string) => void;
+  restartRequested?: (targetVersion: string) => void;
 }) {
   const runtime = new FakeAppUpdateRuntime();
   const service = createAppUpdateService({
@@ -163,6 +167,7 @@ function createService(input?: {
     now: input?.now ?? (() => Date.parse("2026-04-28T12:00:00.000Z")),
     bucket: input?.bucket ?? (async () => 0.99),
     reportInstallError: input?.reportInstallError,
+    restartRequested: input?.restartRequested,
   });
   return { runtime, service };
 }
@@ -504,6 +509,55 @@ describe("app update service", () => {
     expect(runtime.installModes).toEqual([
       { targetVersion: "1.2.5", isSilent: false, isForceRunAfter: true },
     ]);
+  });
+
+  it("announces a restart to update after the daemon handover and before asking to quit", async () => {
+    const events: string[] = [];
+    const { runtime, service } = createService({
+      restartRequested: (targetVersion) => events.push(`restart requested ${targetVersion}`),
+    });
+    runtime.onQuitAndInstall = () => events.push("quit and install");
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await service.checkForAppUpdate({
+      currentVersion: "1.2.3",
+      releaseChannel: "stable",
+      intent: "manual",
+    });
+    runtime.finishUpdateDownload(rolledOutUpdate);
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+
+    await service.downloadAndInstallUpdate(
+      { currentVersion: "1.2.3", releaseChannel: "stable" },
+      async () => {
+        events.push("daemon handed over");
+      },
+    );
+
+    expect(events).toEqual(["daemon handed over", "restart requested 1.2.4", "quit and install"]);
+  });
+
+  it("does not announce a restart when the update is installed while quitting", async () => {
+    const requested: string[] = [];
+    const { runtime, service } = createService({
+      restartRequested: (targetVersion) => requested.push(targetVersion),
+    });
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await service.checkForAppUpdate({
+      currentVersion: "1.2.3",
+      releaseChannel: "stable",
+      intent: "manual",
+    });
+    runtime.finishUpdateDownload(rolledOutUpdate);
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+
+    const installing = await service.installUpdateOnQuit({
+      currentVersion: "1.2.3",
+      releaseChannel: "stable",
+      signal: new AbortController().signal,
+    });
+
+    expect(installing).toBe(true);
+    expect(requested).toEqual([]);
   });
 
   it.each([
@@ -881,5 +935,58 @@ describe("app update service", () => {
       date: "2026-04-28T00:00:00.000Z",
       errorMessage: null,
     });
+  });
+});
+
+describe("restart to update watchdog", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("relaunches without the update when the app never begins quitting", () => {
+    vi.useFakeTimers();
+    const relaunched: string[] = [];
+    const watchdog = createRestartToUpdateWatchdog({
+      deadlineMs: 60_000,
+      relaunch: (targetVersion) => relaunched.push(targetVersion),
+    });
+
+    watchdog.arm("1.2.4");
+    vi.advanceTimersByTime(59_999);
+    expect(relaunched).toEqual([]);
+    vi.advanceTimersByTime(1);
+
+    expect(relaunched).toEqual(["1.2.4"]);
+  });
+
+  it("leaves a quit that has begun alone", () => {
+    vi.useFakeTimers();
+    const relaunched: string[] = [];
+    const watchdog = createRestartToUpdateWatchdog({
+      deadlineMs: 60_000,
+      relaunch: (targetVersion) => relaunched.push(targetVersion),
+    });
+
+    watchdog.arm("1.2.4");
+    watchdog.quitStarted();
+    vi.advanceTimersByTime(120_000);
+
+    expect(relaunched).toEqual([]);
+  });
+
+  it("relaunches once when the restart is requested again", () => {
+    vi.useFakeTimers();
+    const relaunched: string[] = [];
+    const watchdog = createRestartToUpdateWatchdog({
+      deadlineMs: 60_000,
+      relaunch: (targetVersion) => relaunched.push(targetVersion),
+    });
+
+    watchdog.arm("1.2.4");
+    vi.advanceTimersByTime(30_000);
+    watchdog.arm("1.2.5");
+    vi.advanceTimersByTime(60_000);
+
+    expect(relaunched).toEqual(["1.2.5"]);
   });
 });
