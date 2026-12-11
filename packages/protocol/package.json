@@ -1,6 +1,6 @@
 {
   "name": "@ait/protocol",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "private": true,
   "description": "Ait repository-local schemas and compatibility wire types",
   "files": [

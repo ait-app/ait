@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.14 - 2026-12-12
 
 - Desktop workspace tabs shrink to fit the pane down to 96 pixels each. When the row fills up,
   the mouse wheel scrolls it horizontally. Shaded edges show where more tabs are hidden.
