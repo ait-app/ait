@@ -8,6 +8,11 @@ export const message = {
     ticketAnswer: "Ответ на ваш вопрос · Ait",
     agentNotice: "Уведомление Agent · Ait",
   },
+  sender: {
+    owner: "Владелец",
+    guest: "Гость",
+    withGroup: "{{name}} · {{group}}",
+  },
   diagram: {
     diagram: "Диаграмма",
     zoomIn: "Увеличить масштаб",

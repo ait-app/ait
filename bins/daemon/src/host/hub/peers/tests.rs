@@ -42,6 +42,7 @@ impl FakeCenter {
             online: true,
             link: Some(link),
             methods: methods.iter().map(|m| (*m).to_owned()).collect(),
+            account: None,
         });
     }
 

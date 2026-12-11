@@ -413,6 +413,21 @@ export type UserMessageOrigin =
   /** An origin kind a newer daemon wrote that this client does not know. */
   | { kind: "other"; other: string };
 
+/**
+ * The person who sent an input, as the daemon recorded it from the connection the input arrived
+ * on. `owner` is the Host's account, with `userId` once the daemon knows it; `guest` is a visitor
+ * through a share, with the group the share was granted through. Names are those at send time.
+ */
+export interface UserMessageSender {
+  kind: "owner" | "guest";
+  userId?: string;
+  username?: string;
+  displayName?: string;
+  groupId?: string;
+  groupName?: string;
+  shareId?: string;
+}
+
 export type AgentTimelineItem =
   | VoiceTimelineItem
   | {
@@ -425,6 +440,8 @@ export type AgentTimelineItem =
       voiceTranscript?: VoiceTranscriptEntry[];
       /** Set when Ait generated this input; `text` then holds only the message a person reads. */
       origin?: UserMessageOrigin;
+      /** Set when a person sent this input over a connection; absent for every other input. */
+      sender?: UserMessageSender;
     }
   | { type: "assistant_message"; text: string; messageId?: string }
   | { type: "reasoning"; text: string }

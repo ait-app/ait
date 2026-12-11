@@ -92,6 +92,8 @@ export interface HubWelcome {
   f?: string[];
   /** Default session window; present only when `credit` is enabled. */
   win?: number;
+  /** The account the link belongs to, by its ID at the center; absent from older centers. */
+  user_id?: string;
 }
 
 /** One Host of the account as pushed in `hosts` frames. */
@@ -207,7 +209,8 @@ function valid(header: Record<string, unknown>): boolean {
         (header.center_methods === undefined ||
           (Array.isArray(header.center_methods) && header.center_methods.every(text))) &&
         (header.f === undefined || (Array.isArray(header.f) && header.f.every(text))) &&
-        (header.win === undefined || count(header.win))
+        (header.win === undefined || count(header.win)) &&
+        (header.user_id === undefined || text(header.user_id))
       );
     case "ack":
       return count(header.a);

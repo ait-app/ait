@@ -525,6 +525,7 @@ impl ExecutionState {
                 .agent_id
                 .clone()
                 .ok_or(ErrorCode::InvalidMessage)?;
+            self.attribute_creation(&id, &mut request, prompt.as_ref())?;
             return self
                 .begin_creation_preparation(
                     id,
@@ -556,9 +557,31 @@ impl ExecutionState {
         .await
     }
 
+    /// Record who submitted input `message` of `agent`, where a timeline is kept.
+    fn attribute_input(&self, agent: &str, message: &str, sender: &Value) -> Result<(), ErrorCode> {
+        if let Some(timeline) = self.manager.timeline() {
+            timeline.attribute_input(agent, message, sender)?;
+        }
+        Ok(())
+    }
+
+    /// Take the sender of a creation `request` and record it for the initial `prompt` of Agent
+    /// `id`, under the key [`initial_input`] gives that input.
+    fn attribute_creation(
+        &self,
+        id: &str,
+        request: &mut CreateRequest,
+        prompt: Option<&provider_core::protocol::prompt::AgentPrompt>,
+    ) -> Result<(), ErrorCode> {
+        if let (Some(sender), Some(prompt)) = (request.sender.take(), prompt) {
+            self.attribute_input(id, initial_input(id, prompt), &sender)?;
+        }
+        Ok(())
+    }
+
     async fn register_creation(
         &mut self,
-        request: CreateRequest,
+        mut request: CreateRequest,
         prompt: Option<provider_core::protocol::prompt::AgentPrompt>,
         admission: &domain::creation::protocol::Snapshot,
         placement: (String, bool, Option<String>),
@@ -572,6 +595,7 @@ impl ExecutionState {
             }
             None => Uuid::new_v4().to_string(),
         };
+        self.attribute_creation(&id, &mut request, prompt.as_ref())?;
         if request.model_preset.is_some() {
             let source = preset_scope_cwd.unwrap_or_else(|| request.config.cwd.clone());
             return self
@@ -820,7 +844,11 @@ impl ExecutionState {
             let mut progress =
                 creations.advance(admission, Phase::AgentReady, Some(result), None)?;
             if let Some(prompt) = prompt {
-                if let Err(error) = self.manager.send_input(id, &prompt).await {
+                if let Err(error) = self
+                    .manager
+                    .send_input(id, &prompt, Some(initial_input(id, &prompt)))
+                    .await
+                {
                     creations.advance(&progress, Phase::Failed, None, Some(error.to_string()))?;
                     return Err(map_manager(&error));
                 }
@@ -892,6 +920,7 @@ impl ExecutionState {
                 "attachments",
                 "outputSchema",
                 "waiterAgentId",
+                "sender",
             ],
         )?;
         let mut request: SendRequest = decode(params)?;
@@ -899,6 +928,7 @@ impl ExecutionState {
         self.active_workspace(&id)?;
         let behavior = request.active_turn_behavior.unwrap_or_default();
         let waiter = request.waiter_agent_id.take();
+        let sender = request.sender.take();
         // Register before admission, so the turn this input starts can never end unobserved.
         // A registration that an earlier call made survives this input's rejection.
         let registration = waiter
@@ -906,7 +936,19 @@ impl ExecutionState {
             .map(|waiter| self.register_waiter(&id, waiter))
             .transpose()?;
         let prompt = request.into_prompt();
-        let result = self.manager.deliver(&id, &prompt, behavior).await;
+        // The receipt key also names the input to its sender; an input without a client message
+        // ID keeps none, since a text-only provider refuses an input that carries one.
+        let message = prompt
+            .client_message_id
+            .clone()
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+        if let Some(sender) = &sender {
+            self.attribute_input(&id, &message, sender)?;
+        }
+        let result = self
+            .manager
+            .deliver_input(&id, &message, &prompt, behavior)
+            .await;
         let accepted = result.is_ok();
         // Machine-readable for the daemon's notice delivery, which retries a busy waiter
         // without counting the attempt; other behaviours keep the accepted-false result.
@@ -1133,6 +1175,15 @@ const fn map_manager(error: &AgentManagerError) -> ErrorCode {
     }
 }
 
+/// The key the initial input of Agent `id` is known by: its client message ID, or the Agent's
+/// ID when it has none, which is also the ID a reserved initial input is given.
+fn initial_input<'a>(
+    id: &'a str,
+    prompt: &'a provider_core::protocol::prompt::AgentPrompt,
+) -> &'a str {
+    prompt.client_message_id.as_deref().unwrap_or(id)
+}
+
 /// Decode and validate a creation request, returning its initial input and secret-free intent.
 /// # Errors
 /// Rejects unknown fields, invalid placement, initial input, title or labels.
@@ -1168,6 +1219,7 @@ fn parse_creation(
             "attachments",
             "clientMessageId",
             "outputSchema",
+            "sender",
         ],
     )?;
     only(&params["config"], SESSION_CONFIG_FIELDS)?;
@@ -1175,6 +1227,8 @@ fn parse_creation(
     if let Some(object) = intent.as_object_mut() {
         object.remove("idempotencyKey");
         object.remove("subscribe");
+        // Who retries a creation does not change what is created.
+        object.remove("sender");
         if let Some(environment) = object.get_mut("env") {
             use sha2::Digest;
             // Creation receipts must bind retries without retaining environment secrets.

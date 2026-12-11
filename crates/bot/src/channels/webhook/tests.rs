@@ -32,6 +32,7 @@ impl FakeCenter {
             online,
             link: Some(uuid::Uuid::nil()),
             methods: methods.iter().map(|m| (*m).to_owned()).collect(),
+            account: None,
         });
     }
 

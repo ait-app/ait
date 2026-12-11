@@ -204,3 +204,17 @@ async fn legacy_centers_wrong_authority_oversized_calls_and_capacity_are_bounded
         );
     }
 }
+
+#[tokio::test]
+async fn the_link_state_names_the_account_a_welcome_gives() {
+    let (_relay, hub, listener, _local) = connector().await;
+    let (mut socket, _) = accept(&listener).await;
+    next(&mut socket).await;
+    assert_eq!(hub.state().borrow().account, None);
+    let account = Uuid::new_v4();
+    let mut header = welcome(Uuid::new_v4(), false, 0);
+    header["user_id"] = json!(account);
+    socket.send(frame(&header, b"")).await.unwrap();
+    next_status(&hub, |status| status.online).await;
+    assert_eq!(hub.state().borrow().account, Some(account));
+}

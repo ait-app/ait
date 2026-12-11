@@ -98,6 +98,8 @@ interface LinkIdentity {
   features: readonly string[];
   /** `redirect` is enabled: `hosts` includes Hosts other DPs serve. */
   redirect: boolean;
+  /** `welcome.user_id`: the account at the center, or null when the center does not say. */
+  userId: string | null;
   /** `deflate` is enabled: `rpc` sessions opened on the link may receive `z` frames. */
   deflate: boolean;
   /** Most bytes one `z` payload may inflate to: `welcome.max_payload`, at most 1 MiB. */
@@ -421,6 +423,7 @@ export class HubLink implements HubAccountConnection {
       linkId: this.link?.id ?? null,
       centerUrl: this.centerUrl,
       methods: this.link?.methods ?? [],
+      userId: this.link?.userId ?? null,
       groups: this.groupSnapshot,
       shares: this.shareSnapshot,
     };
@@ -1223,6 +1226,7 @@ export class HubLink implements HubAccountConnection {
         features,
         // Optional: without it, Hosts other DPs serve are listed offline, as on older centers.
         redirect: features.includes(HUB_REDIRECT) && welcome.f?.includes(HUB_REDIRECT) === true,
+        userId: welcome.user_id ?? null,
         // Optional: without it, sessions carry uncompressed payloads only, as on older centers.
         deflate: features.includes(HUB_DEFLATE) && welcome.f?.includes(HUB_DEFLATE) === true,
         inflateLimit:

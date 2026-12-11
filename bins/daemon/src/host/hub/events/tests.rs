@@ -148,3 +148,58 @@ fn agent_notifications_validate_durable_attention_and_retry_payload_has_no_crede
             .is_none()
     );
 }
+
+#[test]
+fn a_publication_tells_the_center_who_a_turn_is_owed_to() {
+    let directory = tempfile::tempdir().unwrap();
+    let sources = sources(directory.path());
+    let (account, visitor, group) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let guest = json!({"kind":"guest","userId":visitor,"groupId":group,"displayName":"Vera"});
+    let named = |sender: &Value| {
+        let mut event = Event::project(
+            "agent_permission_request",
+            &json!({"agentId":"agent","request":{"id":"permission"}}),
+        )
+        .unwrap()
+        .0;
+        event.actor = Actor::of(sender, account);
+        event.publication(&sources, "server", false).unwrap()
+    };
+    // The owner is always the account the center named, whatever the sender remembered.
+    let owned = named(&json!({"kind":"owner","userId":Uuid::new_v4()}));
+    assert_eq!(owned["userId"], json!(account));
+    assert!(owned.get("groupId").is_none());
+    let visited = named(&guest);
+    assert_eq!(visited["userId"], json!(visitor));
+    assert_eq!(visited["groupId"], json!(group));
+    // The names stay here: the center writes the ones it can vouch for.
+    assert!(!visited.to_string().contains("Vera"));
+    for unknown in [
+        json!({"kind":"guest"}),
+        json!({"kind":"robot","userId":visitor}),
+        json!({}),
+    ] {
+        let unlabelled = named(&unknown);
+        assert!(unlabelled.get("userId").is_none(), "{unknown}");
+        assert!(unlabelled.get("groupId").is_none(), "{unknown}");
+    }
+}
+
+#[test]
+fn only_an_agent_turn_end_or_permission_request_is_owed_to_a_sender() {
+    let agent = |method: &str, params: Value| Event::project(method, &params).unwrap().0;
+    for method in ["agent_attention_required", "agent_permission_request"] {
+        let event = agent(method, json!({"agentId":"agent","timestamp":"now"}));
+        assert_eq!(event.turn_agent(), Some("agent"));
+    }
+    for (method, params) in [
+        ("agent_permission_resolved", json!({"agentId":"agent"})),
+        ("terminal_attention_required", json!({"terminalId":"t"})),
+        (
+            "agent_stream",
+            json!({"agentId":"agent","seq":1,"epoch":"e"}),
+        ),
+    ] {
+        assert_eq!(agent(method, params).turn_agent(), None, "{method}");
+    }
+}

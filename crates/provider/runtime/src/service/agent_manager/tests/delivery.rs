@@ -411,7 +411,7 @@ async fn preset_save_after_claim_requeues_without_native_write() {
         .await
         .unwrap();
     assert_eq!(
-        manager.send_input("agent-1", &prompt).await,
+        manager.send_input("agent-1", &prompt, None).await,
         Err(AgentManagerError::PresetPending)
     );
     assert_eq!(client.0.lock().unwrap().start_calls, 0);

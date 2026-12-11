@@ -231,6 +231,15 @@ impl Shares {
         json!({"groups": lock(&self.book).groups})
     }
 
+    /// The name of `group`, when the owner belongs to it as of the last center outcome.
+    pub(crate) fn group_name(&self, group: Uuid) -> Option<String> {
+        lock(&self.book)
+            .groups
+            .iter()
+            .find(|known| known.group_id == group)
+            .map(|known| known.name.clone())
+    }
+
     /// Admit `visitor` when an accepted share grants it, registering its connection.
     pub(crate) fn admit(self: &Arc<Self>, visitor: &Visitor) -> Option<Registration> {
         let mut book = lock(&self.book);

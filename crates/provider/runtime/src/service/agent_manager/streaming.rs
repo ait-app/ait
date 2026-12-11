@@ -583,6 +583,7 @@ impl AgentManager {
         self.steer_input(
             agent_id,
             &provider_core::protocol::prompt::AgentPrompt::text(text),
+            None,
         )
         .await
     }
@@ -594,12 +595,13 @@ impl AgentManager {
         &mut self,
         agent_id: &str,
         prompt: &provider_core::protocol::prompt::AgentPrompt,
+        receipt: Option<&str>,
     ) -> Result<(), AgentManagerError> {
         prompt
             .validate()
             .map_err(|_| AgentManagerError::InvalidRequest)?;
         if self.active_turn(agent_id).is_none() {
-            return self.send_input(agent_id, prompt).await;
+            return self.send_input(agent_id, prompt, receipt).await;
         }
         let record = self
             .registry
@@ -618,6 +620,12 @@ impl AgentManager {
             Ok(()) => {
                 // Admission has already happened. Retry metadata separately so a failed write
                 // cannot imply that resubmitting the input is safe.
+                super::note_sender_turn(
+                    self.timeline.as_ref(),
+                    agent_id,
+                    receipt.or(prompt.client_message_id.as_deref()),
+                    turn,
+                );
                 agent.pending_input_at = Some(now_timestamp());
                 Ok(())
             }

@@ -308,6 +308,32 @@ describe("layoutStream", () => {
     expect(assistantRow.frameOrder).toBe("content-then-footer");
   });
 
+  it("starts a new user group where the sender changes", () => {
+    const owner = { kind: "owner" } as const;
+    const vera = { kind: "guest", userId: "u-vera" } as const;
+    const mine = [
+      { ...userMessage("u1", 1), messageId: "u1", sender: owner },
+      { ...userMessage("u2", 2), messageId: "u2", sender: owner },
+    ];
+    const theirs = [
+      { ...userMessage("u3", 3), messageId: "u3", sender: vera },
+      { ...userMessage("u4", 4), messageId: "u4", sender: { ...vera, displayName: "Vera" } },
+    ];
+    // Sent from this client and not confirmed yet: it has no sender to compare.
+    const pending = { ...userMessage("u5", 5), clientMessageId: "u5" };
+    const layout = layoutFor({ platform: "web", tail: [...mine, ...theirs, pending] });
+    const group = (id: string) => {
+      const row = findLayoutItem(layout, id);
+      return [row.isFirstInUserGroup, row.isLastInUserGroup];
+    };
+
+    expect(group("u1")).toEqual([true, false]);
+    expect(group("u2")).toEqual([false, true]);
+    expect(group("u3")).toEqual([true, false]);
+    expect(group("u4")).toEqual([false, false]);
+    expect(group("u5")).toEqual([false, true]);
+  });
+
   it("compacts assistant block spacing across the history and live-head boundary", () => {
     const historyBlock = assistantMessage("turn:block:0", 2, { groupId: "turn", index: 0 });
     const headBlock = assistantMessage("turn:head", 3, { groupId: "turn", index: 1 });

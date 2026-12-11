@@ -7,6 +7,7 @@ import type {
   JsonValue,
   ToolCallDetail,
   UserMessageOrigin,
+  UserMessageSender,
   VoiceTranscriptEntry,
   VoiceTimelineItem,
 } from "@ait/protocol/agent-types";
@@ -118,6 +119,8 @@ export interface UserMessageItem {
   imageSources?: string[];
   voiceTranscript?: VoiceTranscriptEntry[];
   origin?: UserMessageOrigin;
+  /** Who sent it, as the daemon recorded; absent on a local submission until it is reconciled. */
+  sender?: UserMessageSender;
   attachments?: AgentAttachment[];
 }
 
@@ -133,6 +136,7 @@ export interface UserMessageInput {
   imageSources?: string[];
   voiceTranscript?: VoiceTranscriptEntry[];
   origin?: UserMessageOrigin;
+  sender?: UserMessageSender;
   attachments?: AgentAttachment[];
 }
 
@@ -154,10 +158,29 @@ export function createUserMessage(input: UserMessageInput): UserMessageItem {
     ...(input.imageSources?.length ? { imageSources: input.imageSources } : {}),
     ...(input.voiceTranscript?.length ? { voiceTranscript: input.voiceTranscript } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
+    ...(input.sender ? { sender: input.sender } : {}),
     ...(input.attachments && input.attachments.length > 0
       ? { attachments: input.attachments }
       : {}),
   };
+}
+
+/** Whether two sender records say the same thing, so an unchanged one keeps its identity. */
+function sameUserMessageSender(
+  left: UserMessageSender | undefined,
+  right: UserMessageSender | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.kind === right.kind &&
+    left.userId === right.userId &&
+    left.username === right.username &&
+    left.displayName === right.displayName &&
+    left.groupId === right.groupId &&
+    left.groupName === right.groupName &&
+    left.shareId === right.shareId
+  );
 }
 
 export function isUnreconciledLocalUserMessage(message: UserMessageItem): boolean {
@@ -287,8 +310,14 @@ function produceUserMessage(
       !existing.images?.length &&
       !existing.attachments?.length);
   const presentation = useIncoming ? incoming : existing;
+  // Only the daemon knows the sender, so its record wins over a local submission's absent one.
+  const sender =
+    !incoming.sender || sameUserMessageSender(existing.sender, incoming.sender)
+      ? existing.sender
+      : incoming.sender;
   const merged = createUserMessage({
     ...presentation,
+    sender,
     clientMessageId: incoming.clientMessageId ?? existing.clientMessageId,
     messageId: incoming.messageId ?? existing.messageId,
     timelineCursor: incoming.timelineCursor ?? existing.timelineCursor,
@@ -304,6 +333,7 @@ function produceUserMessage(
     existing.imageSources === merged.imageSources &&
     existing.voiceTranscript === merged.voiceTranscript &&
     existing.origin === merged.origin &&
+    existing.sender === merged.sender &&
     existing.attachments === merged.attachments
   ) {
     return { items, index, message: existing, matched: true };
@@ -961,6 +991,7 @@ function appendUserMessage(
   imageSources?: string[],
   voiceTranscript?: VoiceTranscriptEntry[],
   origin?: UserMessageOrigin,
+  sender?: UserMessageSender,
 ): StreamItem[] {
   const { chunk, hasContent } = normalizeChunk(text);
   if (!hasContent && !imageSources?.length && !voiceTranscript?.length) {
@@ -978,6 +1009,7 @@ function appendUserMessage(
     imageSources,
     voiceTranscript,
     origin,
+    sender,
     timestamp,
   });
   return upsertUserMessage(state, nextItem);
@@ -1688,6 +1720,7 @@ function reduceTimelineEvent(
           item.imageSources,
           item.voiceTranscript,
           item.origin,
+          item.sender,
         ),
       );
     case "assistant_message":
@@ -2112,6 +2145,7 @@ function applyCanonicalUserMessageEvent(params: {
     imageSources: event.item.imageSources,
     voiceTranscript: event.item.voiceTranscript,
     origin: event.item.origin,
+    sender: event.item.sender,
     timestamp,
   });
   if (unmatchedInsert === "head") {

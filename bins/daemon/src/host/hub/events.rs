@@ -13,6 +13,43 @@ const TIMELINE: &str = "agent.timeline.update";
 pub(super) struct Event {
     pub(super) method: String,
     pub(super) params: Value,
+    /// Who the center is told caused the event, when this Host knows and the center asks.
+    pub(super) actor: Option<Actor>,
+}
+
+/// Who caused an event, as `hub.events.publish` names them. The center labels the event only
+/// if it can vouch for the claim: the owner, or a visitor a share of this Host admits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Actor {
+    user: Uuid,
+    group: Option<Uuid>,
+}
+
+impl Actor {
+    /// Read the `sender` the API layer recorded for an input.
+    ///
+    /// # Arguments
+    ///
+    /// * `sender` - A recorded sender: the Host owner, or a visitor with the group they came by
+    /// * `account` - The account that owns this Host, which the center names in its welcome
+    ///
+    /// # Returns
+    ///
+    /// The owner as `account`, a visitor by their own ID, and `None` for any other sender.
+    pub(super) fn of(sender: &Value, account: Uuid) -> Option<Self> {
+        let id = |key: &str| sender[key].as_str().and_then(|id| Uuid::parse_str(id).ok());
+        match sender["kind"].as_str()? {
+            "owner" => Some(Self {
+                user: account,
+                group: None,
+            }),
+            "guest" => Some(Self {
+                user: id("userId")?,
+                group: id("groupId"),
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl Event {
@@ -61,6 +98,7 @@ impl Event {
             Self {
                 method: method.to_owned(),
                 params,
+                actor: None,
             },
             size,
         ))
@@ -79,6 +117,12 @@ impl Event {
             json!({"eventId":Uuid::new_v4(),"method":self.method,"params":self.params});
         if let Some(resource) = resource {
             publication["resourceId"] = json!(resource);
+        }
+        if let Some(actor) = self.actor {
+            publication["userId"] = json!(actor.user);
+            if let Some(group) = actor.group {
+                publication["groupId"] = json!(group);
+            }
         }
         if !native {
             return Ok(publication);
@@ -115,6 +159,39 @@ impl Event {
     /// Whether this is a Timeline marker, which is delivered from memory instead of the journal.
     pub(super) fn timeline(&self) -> bool {
         self.method == TIMELINE
+    }
+
+    /// Name who the event's turn is owed to, for a center that accepts it.
+    ///
+    /// # Arguments
+    ///
+    /// * `senders` - Who each Agent's turn is owed to, where the Host remembers
+    /// * `account` - The account the center named in its welcome; a center that names none
+    ///   predates the fields and would refuse them
+    ///
+    /// # Returns
+    ///
+    /// The event with its actor set, or cleared when there is nobody to name.
+    pub(super) fn owed(
+        mut self,
+        senders: Option<&dyn model::hub::TurnSenders>,
+        account: Option<Uuid>,
+    ) -> Self {
+        self.actor = account.and_then(|account| {
+            let sender = senders?.turn_sender(self.turn_agent()?)?;
+            Actor::of(&sender, account)
+        });
+        self
+    }
+
+    /// The Agent whose turn this event is owed to: its end, or a permission it asks for.
+    pub(super) fn turn_agent(&self) -> Option<&str> {
+        matches!(
+            self.method.as_str(),
+            "agent_attention_required" | "agent_permission_request"
+        )
+        .then(|| self.params["agentId"].as_str())
+        .flatten()
     }
 
     pub(super) fn attention(&self) -> bool {

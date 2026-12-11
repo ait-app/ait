@@ -8,6 +8,11 @@ export const message = {
     ticketAnswer: "对你的问题的回答 · Ait",
     agentNotice: "Agent 通知 · Ait",
   },
+  sender: {
+    owner: "所有者",
+    guest: "访客",
+    withGroup: "{{name}} · {{group}}",
+  },
   diagram: {
     diagram: "图表",
     zoomIn: "放大",

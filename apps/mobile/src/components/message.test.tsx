@@ -476,6 +476,34 @@ describe("UserMessage", () => {
     expect(screen.getByTestId("user-message-origin").textContent).toBe(label);
   });
 
+  it("shows the sender in the bottom-right of the first bubble in their group", () => {
+    render(<UserMessage message="from Vera" senderLabel="Vera · Team" timestamp={TIMESTAMP} />);
+    const bubble = screen.getByTestId("user-message-bubble");
+    const label = screen.getByTestId("user-message-sender");
+    expect(bubble.contains(screen.getByText("from Vera"))).toBe(true);
+    expect(bubble.lastElementChild).toBe(label);
+    expect(bubble.style.paddingBottom).toBe("8px");
+    expect(label.textContent).toBe("Vera · Team");
+    expect(label.style.textAlign).toBe("right");
+    cleanup();
+
+    render(
+      <UserMessage
+        message="also from Vera"
+        senderLabel="Vera · Team"
+        isFirstInGroup={false}
+        timestamp={TIMESTAMP}
+      />,
+    );
+    expect(screen.queryByTestId("user-message-sender")).toBeNull();
+    expect(screen.getByTestId("user-message-bubble").style.paddingBottom).toBe("16px");
+    cleanup();
+
+    render(<UserMessage message="mine" timestamp={TIMESTAMP} />);
+    expect(screen.queryByTestId("user-message-sender")).toBeNull();
+    expect(screen.getByTestId("user-message-bubble").style.paddingBottom).toBe("16px");
+  });
+
   it("shows no origin label for input from an unrecognised writer", () => {
     render(
       <UserMessage

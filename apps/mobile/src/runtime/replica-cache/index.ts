@@ -20,6 +20,7 @@ import {
   CompactionTimelineItemPayloadSchema,
   WorkspaceGitHubRuntimePayloadSchema,
   UserMessageOriginSchema,
+  UserMessageSenderSchema,
   VoiceTranscriptSchema,
   VoiceTimelineItemSchema,
 } from "@ait/protocol/messages";
@@ -147,6 +148,7 @@ const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
     kind: z.literal("user_message"),
     voiceTranscript: VoiceTranscriptSchema.optional(),
     origin: UserMessageOriginSchema.optional(),
+    sender: UserMessageSenderSchema,
     clientMessageId: z.string().optional(),
     messageId: z.string().optional(),
     text: z.string(),
@@ -508,6 +510,7 @@ function serializeTimelineItem(item: StreamItem): StoredTimelineItem | null {
         text: item.text,
         ...(item.voiceTranscript?.length ? { voiceTranscript: item.voiceTranscript } : {}),
         ...(item.origin ? { origin: item.origin } : {}),
+        ...(item.sender ? { sender: item.sender } : {}),
       };
     case "assistant_message":
       return {
@@ -604,6 +607,7 @@ function deserializeBuiltinTimelineItem(
         text: item.text,
         ...(item.voiceTranscript?.length ? { voiceTranscript: item.voiceTranscript } : {}),
         ...(item.origin ? { origin: item.origin } : {}),
+        ...(item.sender ? { sender: item.sender } : {}),
       };
     case "assistant_message":
       return {

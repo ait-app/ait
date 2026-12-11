@@ -1,5 +1,6 @@
 import type { TurnTiming } from "@/timeline/turn-time";
 import type { StreamItem } from "@/types/stream";
+import { continuesUserMessageGroup } from "./message-sender";
 import { getAssistantBlockSpacing, getGapBetweenStreamItems } from "./spacing";
 import type { StreamFrameChildOrder, StreamStrategy } from "./strategy";
 import { continuesResponse, continuesTurn, isResponseBoundary } from "@/types/turn-membership";
@@ -326,8 +327,12 @@ function layoutSegmentItem(
     assistantSpacing,
     completedFooter,
     toolSequence: getToolSequence({ item, aboveItem, belowItem }),
-    isFirstInUserGroup: item.kind === "user_message" && aboveItem?.kind !== "user_message",
-    isLastInUserGroup: item.kind === "user_message" && belowItem?.kind !== "user_message",
+    isFirstInUserGroup:
+      item.kind === "user_message" &&
+      !(aboveItem?.kind === "user_message" && continuesUserMessageGroup(aboveItem, item)),
+    isLastInUserGroup:
+      item.kind === "user_message" &&
+      !(belowItem?.kind === "user_message" && continuesUserMessageGroup(item, belowItem)),
     isLastInToolSequence:
       isToolSequenceItem(item) &&
       !(isToolSequenceItem(belowItem) && continuesTurn(item, belowItem)),

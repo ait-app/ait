@@ -53,7 +53,7 @@ impl AgentManager {
             Receipt::Rejected => return Err(ErrorCode::InvalidMessage),
             Receipt::New => {}
         }
-        match Box::pin(self.steer_input(agent, prompt)).await {
+        match Box::pin(self.steer_input(agent, prompt, Some(message))).await {
             Ok(()) => timeline.finish_input(agent, message, Receipt::Accepted),
             Err(
                 AgentManagerError::Busy
@@ -96,6 +96,23 @@ impl AgentManager {
     pub(crate) async fn deliver(
         &mut self,
         agent: &str,
+        prompt: &AgentPrompt,
+        behavior: ActiveTurnBehavior,
+    ) -> Result<(), ErrorCode> {
+        let message = prompt
+            .client_message_id
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        self.deliver_input(agent, &message, prompt, behavior).await
+    }
+
+    /// Deliver `prompt` under the receipt key `message`: its client message ID, or the key the
+    /// caller made up for an input without one. A sender recorded under that key is bound to
+    /// the turn that admits the input.
+    pub(crate) async fn deliver_input(
+        &mut self,
+        agent: &str,
+        message: &str,
         prompt: &AgentPrompt,
         behavior: ActiveTurnBehavior,
     ) -> Result<(), ErrorCode> {
@@ -154,12 +171,8 @@ impl AgentManager {
             return self.deliver_command(agent, prompt).await;
         }
         let timeline = self.timeline.clone().ok_or(ErrorCode::AgentIo)?;
-        let message = prompt
-            .client_message_id
-            .clone()
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let queued = timeline.has_queued_input(agent)?;
-        match timeline.reserve_input(agent, &message, prompt, policy)? {
+        match timeline.reserve_input(agent, message, prompt, policy)? {
             Receipt::Accepted => return Ok(()),
             Receipt::Uncertain => return Err(ErrorCode::AgentIo),
             Receipt::Rejected => return Err(ErrorCode::InvalidMessage),
@@ -169,12 +182,14 @@ impl AgentManager {
             && matches!(behavior, ActiveTurnBehavior::Steer)
             && !queued
         {
-            timeline.claim_input(agent, &message)?;
-            match Box::pin(self.steer_input(agent, prompt)).await {
-                Ok(()) => return timeline.finish_input(agent, &message, Receipt::Accepted),
-                Err(AgentManagerError::Busy) => timeline.requeue_input(agent, &message)?,
+            timeline.claim_input(agent, message)?;
+            match Box::pin(self.steer_input(agent, prompt, Some(message))).await {
+                Ok(()) => {
+                    return timeline.finish_input(agent, message, Receipt::Accepted);
+                }
+                Err(AgentManagerError::Busy) => timeline.requeue_input(agent, message)?,
                 Err(_) => {
-                    timeline.finish_input(agent, &message, Receipt::Uncertain)?;
+                    timeline.finish_input(agent, message, Receipt::Uncertain)?;
                     return Err(ErrorCode::AgentIo);
                 }
             }
@@ -190,7 +205,7 @@ impl AgentManager {
         if matches!(behavior, ActiveTurnBehavior::Interrupt)
             && let Err(error) = self.interrupt_for_input(agent).await
         {
-            timeline.finish_input(agent, &message, Receipt::Rejected)?;
+            timeline.finish_input(agent, message, Receipt::Rejected)?;
             return Err(error);
         }
         // Native terminal acknowledgement may arrive later; the durable FIFO owns the input.
@@ -654,7 +669,7 @@ impl AgentManager {
                 return Ok(());
             }
         }
-        Box::pin(self.send_input(&input.agent, &input.prompt)).await
+        Box::pin(self.send_input(&input.agent, &input.prompt, Some(&input.message))).await
     }
 
     fn fail_queued_input(

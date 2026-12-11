@@ -275,6 +275,7 @@ fn issuing_center() -> Arc<IssuingCenter> {
         online: true,
         link: Some(uuid::Uuid::nil()),
         methods: vec!["hub.automation.webhook.create".into()],
+        account: None,
     };
     Arc::new(IssuingCenter(tokio::sync::watch::channel(state).0))
 }

@@ -255,6 +255,7 @@ impl Connector {
             self.publication.send_modify(|publication| {
                 if publication.scope.as_ref() != Some(&scope) {
                     publication.methods.clear();
+                    publication.account = None;
                 }
                 publication.scope = Some(scope);
                 publication.online = false;
@@ -376,10 +377,12 @@ impl Connector {
             return false;
         }
         let methods = std::mem::take(&mut welcome.methods);
+        let account = welcome.account;
         self.publication.send_modify(|publication| {
             publication.online = true;
             publication.link = link;
             publication.methods = methods;
+            publication.account = account;
         });
         true
     }
@@ -530,6 +533,8 @@ struct Welcome {
     methods: Vec<String>,
     /// `welcome.f`: features enabled on the link.
     features: Vec<String>,
+    /// `welcome.user_id`: the account that owns this Host.
+    account: Option<Uuid>,
 }
 
 /// Dial, say hello and apply the welcome. Replays unacknowledged frames on resume.
@@ -569,6 +574,7 @@ async fn join(
             grace_seconds,
             center_methods,
             f,
+            user_id,
         } => {
             // A center predating features ignores `hello.f`; never run a link
             // whose lease or flow control the center does not honor.
@@ -595,6 +601,7 @@ async fn join(
                 grace: Duration::from_secs(grace_seconds),
                 methods: center_methods,
                 features: f,
+                account: user_id,
             })
         }
         Inbound::Error { code } => {

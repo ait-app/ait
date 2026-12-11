@@ -46,16 +46,19 @@ struct Ingress {
     native: bool,
     /// Set while ingress is rejecting events, so one overflow logs one error.
     overflowing: AtomicBool,
+    /// Who each Agent's turn is owed to, read while its event is being published.
+    senders: Option<Arc<dyn model::hub::TurnSenders>>,
 }
 
 impl EventPublisher for Ingress {
     fn publish(&self, method: &str, params: &Value) -> bool {
-        let scope = {
+        let (scope, account) = {
             let state = self.state.borrow();
-            state
+            let scope = state
                 .supports(EVENTS)
                 .then(|| state.scope.clone())
-                .flatten()
+                .flatten();
+            (scope, state.account)
         };
         let Some(scope) = scope else {
             return false;
@@ -63,6 +66,9 @@ impl EventPublisher for Ingress {
         let Some((event, size)) = Event::project(method, params) else {
             return false;
         };
+        // Ask now: by the time the event leaves the queue, the Agent may have admitted
+        // somebody else's input.
+        let event = event.owed(self.senders.as_deref(), account);
         let attention = event.attention();
         let permit = u32::try_from(size)
             .ok()
@@ -141,6 +147,7 @@ pub(super) async fn start(
         changes: sources.changes.clone(),
         native,
         overflowing: AtomicBool::new(false),
+        senders: sources.senders.clone(),
     };
     let cancel = CancellationToken::new();
     let tasks = TaskTracker::new();
@@ -280,6 +287,7 @@ impl Application {
         let event = Event {
             method: incoming.event.method.clone(),
             params: incoming.event.params.clone(),
+            actor: incoming.event.actor,
         };
         let outbox = self.outbox.clone();
         let scope = incoming.scope.clone();
@@ -343,10 +351,14 @@ impl Application {
             }
             if state.supports(EVENTS) {
                 for params in sources.attention(now)? {
+                    // The journal keeps one publication per attention, whichever of this and
+                    // the event's own arrival comes first, so both name who it is owed to.
                     let event = Event {
                         method: "agent_attention_required".to_owned(),
                         params,
-                    };
+                        actor: None,
+                    }
+                    .owed(sources.senders.as_deref(), state.account);
                     let publication = event.publication(&sources, &server, native)?;
                     match outbox.enqueue(&scope, publication, now) {
                         Ok(()) => {}
