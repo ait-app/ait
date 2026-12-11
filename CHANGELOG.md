@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pressing a file in the card under a reply that lists the files the turn changed opens its diff
+  in a new tab instead of splitting the workspace. It opens on the side only when Settings →
+  Layout → Open location sends diffs there.
+
 - The card under a reply that lists the files the turn changed leaves out a file the turn added
   and then removed again, with `rm`, `unlink` or a patch that deletes it. A reply whose only files
   were such scratch files shows no card. A file that was there before the turn and was removed by
