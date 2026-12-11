@@ -138,6 +138,17 @@ describe("horizontal scroll boundary", () => {
     expect(shades().right).toBe("0");
   });
 
+  it("fades each shade in proportion to the content hidden at that edge", () => {
+    const { rerender } = render(<Strip />);
+    scrollTo(13, 300, 800);
+    rerender(<Strip />);
+    expect(shades()).toEqual({ left: "0.5", right: "1" });
+
+    scrollTo(487, 300, 800);
+    rerender(<Strip />);
+    expect(shades()).toEqual({ left: "1", right: "0.5" });
+  });
+
   it("renders no shades when they are turned off", () => {
     const { container } = render(<Strip visible={false} />);
 

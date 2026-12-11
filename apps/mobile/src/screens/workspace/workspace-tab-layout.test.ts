@@ -32,7 +32,7 @@ describe("computeWorkspaceTabLayout", () => {
     expect(result.items.map((item) => item.width)).toEqual([90, 104, 83]);
   });
 
-  it("lets short labels use their content width below the old 96px floor", () => {
+  it("uses the configured minimum for short labels", () => {
     const result = computeWorkspaceTabLayout({
       viewportWidth: 300,
       tabLabelWidths: [29, 52],
@@ -65,7 +65,7 @@ describe("computeWorkspaceTabLayout", () => {
 
     expect(result.closeButtonPolicy).toBe("all");
     expect(result.requiresHorizontalScrollFallback).toBe(false);
-    expect(result.items.map((item) => item.width)).toEqual([132, 102, 82]);
+    expect(result.items.map((item) => item.width)).toEqual([129, 101, 82]);
     expect(result.items.every((item) => item.showLabel)).toBe(true);
   });
 
@@ -88,7 +88,7 @@ describe("computeWorkspaceTabLayout", () => {
 
   it("keeps every tab at the clickable minimum at the exact fit boundary", () => {
     const result = computeWorkspaceTabLayout({
-      viewportWidth: 404,
+      viewportWidth: 408,
       tabLabelWidths: [98, 98, 98, 98],
       metrics,
     });
@@ -101,7 +101,7 @@ describe("computeWorkspaceTabLayout", () => {
 
   it("uses horizontal scroll rather than shrinking below the clickable minimum", () => {
     const result = computeWorkspaceTabLayout({
-      viewportWidth: 403,
+      viewportWidth: 407,
       tabLabelWidths: [98, 98, 98, 98],
       metrics,
     });

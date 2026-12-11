@@ -9,7 +9,7 @@ import React, {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, Text, View, type LayoutChangeEvent, type ScrollView } from "react-native";
 import {
   CopyX,
   ArrowLeftToLine,
@@ -50,6 +50,7 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useWorkspaceTabLayout } from "@/screens/workspace/use-workspace-tab-layout";
 import { retainWorkspaceTabMeasuredWidth } from "@/screens/workspace/workspace-tab-layout";
+import { attachWorkspaceTabWheelScroll } from "./workspace-tab-wheel-scroll";
 import {
   WorkspaceTabPresentationResolver,
   type WorkspaceTabPresentation,
@@ -112,7 +113,7 @@ const TAB_ICON_WIDTH = 14;
 const TAB_CONTENT_GAP = 4;
 const TAB_DROP_INDICATOR_WIDTH = 4;
 const TAB_MODIFIED_DOT_SIZE = 8;
-const TAB_MIN_WIDTH = 64;
+const TAB_MIN_WIDTH = 96;
 const TAB_MAX_WIDTH = 160;
 const TAB_CLOSE_BUTTON_RESERVED_WIDTH = 0;
 const TAB_LABEL_LAYOUT_ALLOWANCE = 4;
@@ -138,7 +139,7 @@ function updateMeasuredWidth(
   setWidth: React.Dispatch<React.SetStateAction<number>>,
   event: LayoutChangeEvent,
 ) {
-  const nextWidth = Math.round(event.nativeEvent.layout.width);
+  const nextWidth = event.nativeEvent.layout.width;
   setWidth((current) => retainWorkspaceTabMeasuredWidth(current, nextWidth));
 }
 
@@ -1076,6 +1077,7 @@ function ResolvedWorkspaceDesktopTabsRow({
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
   const tabScrollBoundary = useHorizontalScrollBoundary();
+  const tabScrollRef = useRef<ScrollView>(null);
   const [labelMeasurements, setLabelMeasurements] = useState(
     () => new Map<string, WorkspaceTabLabelMeasurement>(),
   );
@@ -1241,6 +1243,15 @@ function ResolvedWorkspaceDesktopTabsRow({
     viewportWidthOverride: tabsContainerWidth > 0 ? tabsContainerWidth : null,
     metrics: layoutMetrics,
   });
+
+  useEffect(() => {
+    const scroller = tabScrollRef.current;
+    if (!isWeb || !layout.requiresHorizontalScrollFallback || !(scroller instanceof HTMLElement)) {
+      return;
+    }
+
+    return attachWorkspaceTabWheelScroll(scroller);
+  }, [layout.requiresHorizontalScrollFallback]);
 
   const handleDragEnd = useCallback(
     (nextTabs: ResolvedWorkspaceDesktopTabRowItem[]) => {
@@ -1432,6 +1443,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       />
       <View style={styles.tabsScrollContainer}>
         <Animated.ScrollView
+          ref={tabScrollRef}
           horizontal
           scrollEnabled={layout.requiresHorizontalScrollFallback}
           testID="workspace-tabs-scroll"
