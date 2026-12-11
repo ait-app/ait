@@ -269,7 +269,27 @@ describe("useGitActions base branch", () => {
       wrapper: withToasts(toastApi()),
     });
 
-    expect(result.current.gitControl.base).toBeNull();
+    expect(result.current.baseBranch).toBeNull();
+  });
+
+  it("offers no base choice outside a Git checkout", () => {
+    seedSetBase(async () => ({ success: true, error: null }));
+    queries.checkoutStatus = { isGit: false, error: null };
+    const { result } = renderHook(() => useGitActions({ serverId, cwd }), {
+      wrapper: withToasts(toastApi()),
+    });
+
+    expect(result.current.baseBranch).toBeNull();
+  });
+
+  it("has nothing selected while the host reports no base", () => {
+    seedSetBase(async () => ({ success: true, error: null }));
+    queries.checkoutStatus = { ...(queries.checkoutStatus as object), baseRef: undefined };
+    const { result } = renderHook(() => useGitActions({ serverId, cwd }), {
+      wrapper: withToasts(toastApi()),
+    });
+
+    expect(result.current.baseBranch).toMatchObject({ selected: null, pending: false });
   });
 
   it("records the picked branch on the host and reports it", async () => {
@@ -279,10 +299,13 @@ describe("useGitActions base branch", () => {
     const { result } = renderHook(() => useGitActions({ serverId, cwd }), {
       wrapper: withToasts(api),
     });
-    const base = result.current.gitControl.base;
-    expect(base).toMatchObject({ label: "Base branch", selected: "main", serverId, cwd });
+    const base = result.current.baseBranch;
+    expect(base).toMatchObject({ selected: "main", pending: false });
 
-    base?.onSelect("develop");
+    act(() => base?.onSelect("develop"));
+
+    // Until the host answers, another choice has to wait.
+    expect(result.current.baseBranch?.pending).toBe(true);
 
     await vi.waitFor(() =>
       expect(api.show).toHaveBeenCalledWith("Base branch set to develop", { variant: "success" }),
@@ -298,7 +321,7 @@ describe("useGitActions base branch", () => {
       wrapper: withToasts(api),
     });
 
-    result.current.gitControl.base?.onSelect("absent");
+    result.current.baseBranch?.onSelect("absent");
 
     await vi.waitFor(() => expect(api.error).toHaveBeenCalledWith(message));
   });

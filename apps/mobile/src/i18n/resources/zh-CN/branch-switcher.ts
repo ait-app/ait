@@ -15,4 +15,5 @@ export const branchSwitcher = {
   restore: "恢复",
   later: "稍后",
   stashRestored: "贮藏的变更已恢复",
+  stashKept: "无法恢复你的更改，它们仍保存在贮藏（stash）中。",
 };

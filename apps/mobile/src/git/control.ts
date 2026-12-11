@@ -26,10 +26,10 @@ export interface GitControlAction {
   status: ActionStatus;
   /** Busy, or Git status unusable. */
   disabled: boolean;
-  /** Why the action cannot run in this state; short, shown inline. */
+  /** Why the action cannot run in this state; short, shown on hover and when the row is pressed. */
   unavailableReason?: string;
-  /** Fixed second line (reset only). */
-  description?: string;
+  /** What the action does, shown on hover (reset only). */
+  hint?: string;
   /** Trailing text such as "1 incoming". */
   detail?: string;
   destructive?: boolean;
@@ -70,19 +70,6 @@ export interface GitControlMergeMethod {
   onSelect: (method: CheckoutPrMergeMethod) => void;
 }
 
-/** Where the base branch picker reads branches and what it does with the chosen one. */
-export interface GitControlBasePicker {
-  serverId: string;
-  cwd: string;
-  onSelect: (branch: string) => void;
-}
-
-export interface GitControlBase extends GitControlBasePicker {
-  label: string;
-  /** The branch the checkout compares with now; null when the host reports none. */
-  selected: string | null;
-}
-
 export interface GitControlSummary {
   branch: string;
   base: string | null;
@@ -96,8 +83,6 @@ export interface GitControl {
   sections: GitControlSection[];
   /** Null unless an open PR allows more than one method; unknown capability allows all three. */
   mergeMethod: GitControlMergeMethod | null;
-  /** Null when the host cannot record a base branch. */
-  base: GitControlBase | null;
   summary: GitControlSummary | null;
 }
 
@@ -165,8 +150,6 @@ export interface BuildGitControlInput {
   remoteBehindCount: number | null;
   /** The host advertises the rebase operation. */
   rebaseSupported: boolean;
-  /** Null when the host does not advertise recording a base branch. */
-  basePicker: GitControlBasePicker | null;
   runtime: GitControlRuntimes;
 }
 
@@ -231,7 +214,7 @@ export function resolveMergeMethod(
 
 export function buildGitControl(input: BuildGitControlInput): GitControl {
   if (!input.isGit) {
-    return { primary: null, sections: [], mergeMethod: null, base: null, summary: null };
+    return { primary: null, sections: [], mergeMethod: null, summary: null };
   }
   const allowedMethods = getAllowedMergeMethods(input);
   const mergeMethod = resolveMergeMethod(allowedMethods, input.rememberedMergeMethod);
@@ -240,7 +223,6 @@ export function buildGitControl(input: BuildGitControlInput): GitControl {
     primary: buildPrimary(input, actions),
     sections: buildSections(input, actions),
     mergeMethod: buildMergeMethod(input, allowedMethods, mergeMethod),
-    base: buildBase(input),
     summary: buildSummary(input),
   };
 }
@@ -320,7 +302,7 @@ function buildActions(
       pendingLabel: i18n.t("workspace.git.actions.resetWorkspace.pending"),
       successLabel: i18n.t("workspace.git.actions.resetWorkspace.success"),
       unavailableReason: getResetReason(input),
-      description: i18n.t("workspace.git.actions.resetWorkspace.description", {
+      hint: i18n.t("workspace.git.actions.resetWorkspace.description", {
         base: input.baseRefLabel,
       }),
       destructive: true,
@@ -329,7 +311,7 @@ function buildActions(
 }
 
 type ActionPresentation = Pick<GitControlAction, "label" | "pendingLabel" | "successLabel"> &
-  Partial<Pick<GitControlAction, "unavailableReason" | "description" | "detail" | "destructive">>;
+  Partial<Pick<GitControlAction, "unavailableReason" | "hint" | "detail" | "destructive">>;
 
 function createAction(
   id: GitControlActionId,
@@ -347,7 +329,7 @@ function createAction(
     handler: runtime.handler,
   };
   if (presentation.unavailableReason) action.unavailableReason = presentation.unavailableReason;
-  if (presentation.description) action.description = presentation.description;
+  if (presentation.hint) action.hint = presentation.hint;
   if (presentation.detail) action.detail = presentation.detail;
   if (presentation.destructive) action.destructive = true;
   return action;
@@ -569,15 +551,6 @@ function buildMergeMethod(
       label: i18n.t(MERGE_METHOD_LABEL_KEYS[method]),
     })),
     onSelect: input.onSelectMergeMethod,
-  };
-}
-
-function buildBase(input: BuildGitControlInput): GitControlBase | null {
-  if (!input.basePicker) return null;
-  return {
-    ...input.basePicker,
-    label: i18n.t("workspace.git.actions.baseBranch.label"),
-    selected: input.baseRefAvailable ? input.baseRefLabel : null,
   };
 }
 

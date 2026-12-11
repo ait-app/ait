@@ -49,7 +49,16 @@ const harness = vi.hoisted(() => ({
   updatePreferences: vi.fn(async (_updates: Record<string, unknown>) => undefined),
   workingDiff: {} as Record<string, unknown>,
   prStatus: {} as Record<string, unknown>,
-  gitActions: { gitControl: { id: "control" }, branchLabel: "", baseRefLabel: "" },
+  gitActions: {
+    gitControl: { id: "control" },
+    branchLabel: "",
+    baseRefLabel: "",
+    baseBranch: null as null | {
+      selected: string | null;
+      pending: boolean;
+      onSelect: (branch: string) => void;
+    },
+  },
   desktopTargets: [] as Array<{ id: string; label: string; kind: string }>,
   document: null as unknown,
   workingDiffOptions: null as unknown,
@@ -75,6 +84,7 @@ vi.mock("lucide-react-native", async (importOriginal) => {
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     AlignJustify: () => <span data-testid="icon-unified" />,
+    ArrowRight: () => <span data-testid="icon-into-base" />,
     Columns2: () => <span data-testid="icon-split" />,
     ListChevronsDownUp: () => <span data-testid="icon-collapse-all" />,
     ListChevronsUpDown: () => <span data-testid="icon-expand-all" />,
@@ -205,6 +215,30 @@ vi.mock("@/components/branch-switcher", () => ({
     <div data-testid="changes-branch-switcher" data-workspace={workspaceId}>
       {currentBranchName}
     </div>
+  ),
+}));
+vi.mock("@/git/base-branch-switcher", () => ({
+  BaseBranchSwitcher: ({
+    serverId: host,
+    cwd: directory,
+    selected,
+    pending,
+    onSelect,
+  }: {
+    serverId: string;
+    cwd: string;
+    selected: string | null;
+    pending: boolean;
+    onSelect: (branch: string) => void;
+  }) => (
+    <button
+      data-testid="changes-base-branch-switcher"
+      data-checkout={`${host}:${directory}`}
+      data-pending={String(pending)}
+      onClick={() => onSelect("develop")}
+    >
+      {selected}
+    </button>
   ),
 }));
 vi.mock("@/components/tree-rail", () => ({
@@ -421,7 +455,12 @@ beforeEach(() => {
   };
   harness.workingDiff = workingDiff();
   harness.prStatus = prStatus();
-  harness.gitActions = { gitControl: { id: "control" }, branchLabel: "", baseRefLabel: "" };
+  harness.gitActions = {
+    gitControl: { id: "control" },
+    branchLabel: "",
+    baseRefLabel: "",
+    baseBranch: null,
+  };
   harness.desktopTargets = [];
   harness.document = null;
   seedSession();
@@ -822,6 +861,57 @@ describe("ChangesSurface repository toolbar", () => {
     expect(switcher.dataset.workspace).toBe("workspace-1");
     expect(screen.queryByTestId("git-actions")).toBeNull();
     expect(screen.queryByTestId("changes-open-pull-request")).toBeNull();
+  });
+
+  it("offers the base branch after the current one and hands the pick to the checkout", () => {
+    const onSelect = vi.fn();
+    harness.gitActions = {
+      ...harness.gitActions,
+      baseBranch: { selected: "main", pending: true, onSelect },
+    };
+    renderSurface();
+    const current = screen.getByTestId("changes-branch-switcher");
+    const arrow = screen.getByTestId("icon-into-base");
+    const base = screen.getByTestId("changes-base-branch-switcher");
+
+    expect(base.textContent).toBe("main");
+    expect(base.dataset.checkout).toBe(`${serverId}:${cwd}`);
+    expect(base.dataset.pending).toBe("true");
+    expect(current.compareDocumentPosition(arrow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(arrow.compareDocumentPosition(base) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(base);
+
+    expect(onSelect).toHaveBeenCalledWith("develop");
+  });
+
+  it("offers no base branch on a host that cannot record one", () => {
+    renderSurface();
+
+    expect(screen.queryByTestId("changes-base-branch-switcher")).toBeNull();
+    expect(screen.queryByTestId("icon-into-base")).toBeNull();
+  });
+
+  it("draws no arrow from a detached HEAD, which has no branch to start it", () => {
+    harness.gitActions = {
+      ...harness.gitActions,
+      baseBranch: { selected: "main", pending: false, onSelect: vi.fn() },
+    };
+    harness.workingDiff = workingDiff({ currentBranchName: null });
+    renderSurface();
+
+    expect(screen.getByTestId("changes-base-branch-switcher").textContent).toBe("main");
+    expect(screen.queryByTestId("icon-into-base")).toBeNull();
+  });
+
+  it("keeps the base branch in the tree presentation's sidebar header", () => {
+    harness.gitActions = {
+      ...harness.gitActions,
+      baseBranch: { selected: "main", pending: false, onSelect: vi.fn() },
+    };
+    renderSurface({ presentation: "tree" });
+
+    expect(screen.getByTestId("changes-base-branch-switcher").textContent).toBe("main");
   });
 
   it("puts the git actions menu in the compact toolbar and keys the branch switcher by cwd without a workspace", () => {

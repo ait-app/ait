@@ -2,13 +2,19 @@
 import React, { type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GitControl, GitControlAction, GitControlBase, GitControlPrimary } from "./control";
+import type { GitControl, GitControlAction, GitControlPrimary } from "./control";
 import "@/i18n/i18next";
 import { GitActionsSplitButton } from "./actions-split-button";
 
+const explained = vi.hoisted(() => ({ reasons: [] as string[] }));
+
 vi.mock("@/git/use-actions", () => ({
   useGitActionRunner: () => (action: GitControlAction) => {
-    if (action.disabled || action.unavailableReason) return;
+    if (action.disabled) return;
+    if (action.unavailableReason) {
+      explained.reasons.push(action.unavailableReason);
+      return;
+    }
     action.handler();
   },
 }));
@@ -44,24 +50,33 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     testID,
     onSelect,
     disabled,
+    muted,
     description,
+    tooltip,
     destructive,
     selected,
+    closeOnSelect,
   }: {
     children: ReactNode;
     testID: string;
     onSelect: () => void;
     disabled?: boolean;
+    muted?: boolean;
     description?: string;
+    tooltip?: string;
     destructive?: boolean;
     selected?: boolean;
+    closeOnSelect?: boolean;
   }) => (
     <button
       data-testid={testID}
       onClick={onSelect}
       disabled={disabled}
+      title={tooltip}
+      data-muted={String(Boolean(muted))}
       data-destructive={String(Boolean(destructive))}
       data-selected={String(Boolean(selected))}
+      data-close-on-select={String(closeOnSelect !== false)}
     >
       {children}
       {description ? <span>{description}</span> : null}
@@ -89,15 +104,10 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuSeparator: () => <hr />,
 }));
 
-vi.mock("@/git/base-branch-page", () => ({
-  BaseBranchPage: ({ base }: { base: GitControlBase }) => (
-    <button data-testid="base-branch-page-pick" onClick={() => base.onSelect("develop")}>
-      {base.selected}
-    </button>
-  ),
-}));
-
-beforeEach(() => vi.stubGlobal("React", React));
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+  explained.reasons = [];
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -135,7 +145,6 @@ function control(overrides: Partial<GitControl> = {}): GitControl {
     primary: { kind: "state", state: "up-to-date", label: "Up to date", tone: "neutral" },
     sections: [],
     mergeMethod: null,
-    base: null,
     summary: { branch: "feature", base: "main", facts: ["2 ahead", "Clean"] },
     ...overrides,
   };
@@ -185,7 +194,7 @@ describe("GitActionsSplitButton", () => {
     expect(screen.queryByTestId("changes-merge-pr-cta")).toBeNull();
   });
 
-  it("renders section labels in order and an unavailable action disabled with its reason", () => {
+  it("renders section labels in order and each action as a single line", () => {
     render(
       <GitActionsSplitButton
         control={control({
@@ -207,23 +216,76 @@ describe("GitActionsSplitButton", () => {
       "Sync",
       "Local",
     ]);
-    const pull = screen.getByTestId("changes-menu-pull");
-    expect((pull as HTMLButtonElement).disabled).toBe(true);
-    expect(pull.textContent).toContain("Already up to date");
+    expect(screen.getByTestId("changes-menu-commit").textContent).toBe("Commit");
+    expect(screen.getByTestId("changes-menu-pull").textContent).toBe("Pull");
   });
 
-  it("marks reset workspace as destructive", () => {
+  it("dims an unavailable action, gives its reason on hover and closes to say it on press", () => {
+    const handler = vi.fn();
+    render(
+      <GitActionsSplitButton
+        control={control({
+          sections: [
+            {
+              id: "sync",
+              label: "Sync",
+              actions: [
+                action("pull", "Pull", { unavailableReason: "Already up to date", handler }),
+                action("push", "Push"),
+              ],
+            },
+          ],
+        })}
+      />,
+    );
+    const pull = screen.getByTestId("changes-menu-pull") as HTMLButtonElement;
+    const push = screen.getByTestId("changes-menu-push");
+
+    expect(pull.dataset.muted).toBe("true");
+    expect(pull.title).toBe("Already up to date");
+    expect(pull.disabled).toBe(false);
+    // A phone draws the reason's toast under an open panel, so the panel gets out of the way.
+    expect(pull.dataset.closeOnSelect).toBe("true");
+    expect(push.dataset.closeOnSelect).toBe("false");
+    expect(push.dataset.muted).toBe("false");
+    expect(push.title).toBe("");
+
+    fireEvent.click(pull);
+
+    expect(explained.reasons).toEqual(["Already up to date"]);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("disables every action while Git status is unusable", () => {
+    render(
+      <GitActionsSplitButton
+        control={control({
+          sections: [
+            { id: "sync", label: "Sync", actions: [action("push", "Push", { disabled: true })] },
+          ],
+        })}
+      />,
+    );
+
+    expect((screen.getByTestId("changes-menu-push") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("marks reset workspace as destructive and keeps what it does to a hover hint", () => {
     const reset = action("reset-workspace", "Reset workspace", {
       destructive: true,
-      description: "Discard everything and return to the latest main",
+      hint: "Discard everything and return to the latest main",
     });
     render(
       <GitActionsSplitButton
         control={control({ sections: [{ id: "danger", label: null, actions: [reset] }] })}
       />,
     );
+    const row = screen.getByTestId("changes-menu-reset-workspace");
 
-    expect(screen.getByTestId("changes-menu-reset-workspace").dataset.destructive).toBe("true");
+    expect(row.dataset.destructive).toBe("true");
+    expect(row.dataset.muted).toBe("false");
+    expect(row.textContent).toBe("Reset workspace");
+    expect(row.title).toBe("Discard everything and return to the latest main");
   });
 
   it("passes the method chosen on the merge-method page to onSelect", () => {
@@ -282,43 +344,14 @@ describe("GitActionsSplitButton", () => {
     expect(screen.getByTestId("changes-menu-push")).toBeTruthy();
   });
 
-  it("offers the base branch under the summary and hands the pick to the control", () => {
-    const onSelect = vi.fn();
+  it("leaves the base branch to the Changes panel: no row and no page for it", () => {
     render(
       <GitActionsSplitButton
         control={control({
           sections: [{ id: "sync", label: "Sync", actions: [action("push", "Push")] }],
-          base: {
-            label: "Base branch",
-            selected: "main",
-            serverId: "server-1",
-            cwd: "/repo",
-            onSelect,
-          },
         })}
       />,
     );
-    const menu = screen.getByTestId("changes-primary-cta-menu");
-    const trigger = within(menu).getByTestId("changes-base-branch-trigger");
-    expect(trigger.textContent).toBe("Base branch main");
-    expect(
-      within(menu).getByTestId("changes-git-summary-facts").compareDocumentPosition(trigger) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      trigger.compareDocumentPosition(within(menu).getAllByTestId("menu-label")[0]) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    fireEvent.click(
-      within(screen.getByTestId("page-git-base-branch")).getByTestId("base-branch-page-pick"),
-    );
-
-    expect(onSelect).toHaveBeenCalledWith("develop");
-  });
-
-  it("has no base branch row when the host cannot record one", () => {
-    render(<GitActionsSplitButton control={control()} />);
 
     expect(screen.queryByTestId("changes-base-branch-trigger")).toBeNull();
     expect(screen.queryByTestId("page-git-base-branch")).toBeNull();

@@ -1,5 +1,25 @@
 # Ait changelog
 
+## Unreleased
+
+- The Changes panel shows the base branch next to the current branch, as `current → base`, each
+  with its own selector. Choose the base branch there: the Base branch row is gone from the Git
+  menu, which still shows both branches in its summary. A long branch name is cut short before the
+  base branch is.
+
+- Every action in the Git menu is one line. An action that cannot run is dimmed instead of
+  carrying a second line with the reason: hover it, or press it, to see why. Reset workspace says
+  what it does when you hover it.
+
+- Switching branches says what is really in the way. A branch that another worktree has checked
+  out, a merge that stopped on conflicts, or a submodule that was moved, added or removed is reported
+  as such instead of asking you to stash changes first, which could not help. Edited files inside
+  a submodule no longer block a switch. When a switch still fails after stashing, the changes
+  just stashed are put back.
+
+- The branch pickers in the Changes panel search the whole repository as you type, so a branch
+  beyond the first 200 can be found, and a search for `origin/name` finds `name`.
+
 ## 0.3.14 - 2026-12-12
 
 - Desktop workspace tabs shrink to fit the pane down to 96 pixels each. When the row fills up,

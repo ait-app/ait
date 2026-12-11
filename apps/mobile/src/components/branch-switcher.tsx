@@ -38,7 +38,14 @@ export function BranchSwitcher({
   const toast = useToast();
   const queryClient = useQueryClient();
 
-  const { branchOptions, isOpen, setIsOpen, handleBranchSelect } = useBranchSwitcher({
+  const {
+    branchOptions,
+    isLoadingBranches,
+    isOpen,
+    setIsOpen,
+    setSearchQuery,
+    handleBranchSelect,
+  } = useBranchSwitcher({
     client,
     normalizedServerId: serverId,
     normalizedWorkspaceId: workspaceId,
@@ -97,10 +104,15 @@ export function BranchSwitcher({
         options={branchOptions}
         value={currentBranchName}
         onSelect={handleBranchSelect}
+        onSearchQueryChange={setSearchQuery}
         searchable
         placeholder={t("branchSwitcher.placeholder")}
         searchPlaceholder={t("branchSwitcher.searchPlaceholder")}
-        emptyText={t("branchSwitcher.empty")}
+        emptyText={
+          isLoadingBranches
+            ? t("workspace.git.actions.baseBranch.loading")
+            : t("branchSwitcher.empty")
+        }
         title={t("branchSwitcher.title")}
         open={isOpen}
         onOpenChange={setIsOpen}

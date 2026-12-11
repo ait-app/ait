@@ -5,7 +5,8 @@ import type { DaemonClient } from "@ait/client/internal/daemon-client";
 // callers choose the operation, never the directory.
 export function createBranchSwitcherOperations(client: DaemonClient, cwd: string) {
   return {
-    getBranchSuggestions: (limit: number) => client.getBranchSuggestions({ cwd, limit }),
+    getBranchSuggestions: (limit: number, query?: string) =>
+      client.getBranchSuggestions({ cwd, limit, ...(query ? { query } : {}) }),
     listPaseoStashes: () => client.stashList(cwd, { paseoOnly: true }),
     saveStash: (branch: string | undefined) => client.stashSave(cwd, { branch }),
     popStash: (stashIndex: number) => client.stashPop(cwd, stashIndex),

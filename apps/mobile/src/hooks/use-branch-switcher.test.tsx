@@ -87,12 +87,50 @@ describe("useBranchSwitcher suggestions", () => {
     act(() => view.result.current.setIsOpen(true));
 
     await waitFor(() =>
-      expect(view.result.current.branchOptions).toEqual([
-        { id: "main", label: "main" },
-        { id: "feature/a", label: "feature/a" },
+      expect(view.result.current.branchOptions.map((option) => option.id)).toEqual([
+        "main",
+        "feature/a",
       ]),
     );
     expect(client.getBranchSuggestions).toHaveBeenCalledWith({ cwd: CWD, limit: 200 });
+  });
+
+  it("asks the host to filter, so a branch outside the first page can be reached", async () => {
+    client.getBranchSuggestions.mockImplementation(async ({ query }: { query?: string }) => ({
+      branches: query ? ["release/1.0"] : ["main", "feature/a"],
+      error: null,
+    }));
+    const { view } = mount();
+    act(() => view.result.current.setIsOpen(true));
+    await waitFor(() => expect(view.result.current.branchOptions).toHaveLength(2));
+
+    act(() => view.result.current.setSearchQuery(" rel "));
+
+    // The rows of the last filter stay while the host answers, marked as not yet the answer.
+    expect(view.result.current.isLoadingBranches).toBe(true);
+    expect(view.result.current.branchOptions).toHaveLength(2);
+    await waitFor(() =>
+      expect(view.result.current.branchOptions.map((option) => option.id)).toEqual(["release/1.0"]),
+    );
+    expect(view.result.current.isLoadingBranches).toBe(false);
+    expect(client.getBranchSuggestions).toHaveBeenLastCalledWith({
+      cwd: CWD,
+      limit: 200,
+      query: "rel",
+    });
+  });
+
+  it("lets a branch be found by the reference it was typed as", async () => {
+    const { view } = mount();
+
+    act(() => view.result.current.setIsOpen(true));
+
+    await waitFor(() => expect(view.result.current.branchOptions).toHaveLength(2));
+    expect(view.result.current.branchOptions[1]).toEqual({
+      id: "feature/a",
+      label: "feature/a",
+      searchTerms: ["origin/feature/a", "refs/heads/feature/a", "refs/remotes/origin/feature/a"],
+    });
   });
 
   it.each([
@@ -107,6 +145,7 @@ describe("useBranchSwitcher suggestions", () => {
 
     expect(client.getBranchSuggestions).not.toHaveBeenCalled();
     expect(view.result.current.branchOptions).toEqual([]);
+    expect(view.result.current.isLoadingBranches).toBe(false);
   });
 
   it("offers no branches when the host cannot list them", async () => {
@@ -115,7 +154,7 @@ describe("useBranchSwitcher suggestions", () => {
 
     act(() => view.result.current.setIsOpen(true));
 
-    const key = ["branchSuggestions", SERVER_ID, WORKSPACE_ID];
+    const key = ["branchSuggestions", SERVER_ID, WORKSPACE_ID, ""];
     await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"));
     expect(queryClient.getQueryState(key)?.error).toEqual(new Error("not a repository"));
     expect(view.result.current.branchOptions).toEqual([]);
@@ -292,18 +331,106 @@ describe("useBranchSwitcher with uncommitted changes", () => {
     expect(client.checkoutSwitchBranch).toHaveBeenCalledOnce();
   });
 
-  it("reports a switch that still fails after stashing", async () => {
-    client.checkoutSwitchBranch
-      .mockResolvedValueOnce(dirty)
-      .mockResolvedValueOnce({ error: { message: "branch deleted" } });
+  describe("when the switch still fails after stashing", () => {
+    const older = { index: 1, branch: "main" };
+    const saved = { index: 0, branch: "main" };
+
+    function refuseSecondSwitch() {
+      client.checkoutSwitchBranch
+        .mockResolvedValueOnce(dirty)
+        .mockResolvedValueOnce({ error: { message: "branch deleted" } });
+      mocks.confirmDialog.mockResolvedValue(true);
+    }
+
+    /** The stashes the host lists before the save, then after it. */
+    function stashes(before: unknown[], after: unknown[]) {
+      client.stashList
+        .mockResolvedValueOnce({ entries: before })
+        .mockResolvedValueOnce({ entries: after });
+    }
+
+    it("reports why and puts the stash it just saved back", async () => {
+      refuseSecondSwitch();
+      stashes([older], [saved, { ...older, index: 2 }]);
+      const { view, isInvalidated } = mount();
+
+      act(() => view.result.current.handleBranchSelect("feature/a"));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("branch deleted"));
+      expect(client.stashPop).toHaveBeenCalledWith(CWD, 0);
+      expect(client.stashPop).toHaveBeenCalledOnce();
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(isInvalidated(STASH_KEY)).toBe(true);
+    });
+
+    it("leaves an older stash of the branch alone when the save stored nothing", async () => {
+      refuseSecondSwitch();
+      stashes([older], [older]);
+      const { view } = mount();
+
+      act(() => view.result.current.handleBranchSelect("feature/a"));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("branch deleted"));
+      expect(client.stashPop).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      [
+        "the stash cannot be applied",
+        () => {
+          stashes([], [saved]);
+          client.stashPop.mockResolvedValue({ error: { message: "conflict" } });
+        },
+      ],
+      [
+        "the host cannot be asked",
+        () => {
+          client.stashList
+            .mockResolvedValueOnce({ entries: [] })
+            .mockRejectedValueOnce(new Error("closed"));
+        },
+      ],
+    ])(
+      "says in the same message that the changes are still stashed when %s",
+      async (_label, arrange) => {
+        refuseSecondSwitch();
+        arrange();
+        const { view } = mount();
+
+        act(() => view.result.current.handleBranchSelect("feature/a"));
+
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith("branch deleted branchSwitcher.stashKept"),
+        );
+        expect(toast.error).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("does not guess which stash belongs to a detached head", async () => {
+      refuseSecondSwitch();
+      stashes([], [{ index: 0, branch: null }]);
+      const { view } = mount({ currentBranchName: null });
+
+      act(() => view.result.current.handleBranchSelect("feature/a"));
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("branch deleted branchSwitcher.stashKept"),
+      );
+      expect(client.stashPop).not.toHaveBeenCalled();
+    });
+  });
+
+  it("does not stash when the host cannot say which stashes it already holds", async () => {
+    client.checkoutSwitchBranch.mockResolvedValue(dirty);
+    client.stashList.mockRejectedValue(new Error("closed"));
     mocks.confirmDialog.mockResolvedValue(true);
-    const { view, isInvalidated } = mount();
+    const { view } = mount();
 
     act(() => view.result.current.handleBranchSelect("feature/a"));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("branch deleted"));
-    // The stash itself changed the working tree, so the queries were refreshed once.
-    expect(isInvalidated(STASH_KEY)).toBe(true);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("closed"));
+    expect(client.stashSave).not.toHaveBeenCalled();
   });
 
   it("reports a stash request that failed outright", async () => {

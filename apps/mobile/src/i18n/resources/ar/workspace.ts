@@ -446,6 +446,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "الفرع الأساسي",
+        tooltip: "تغيير الفرع الأساسي",
+        current: "الفرع الأساسي: {{branchName}}. اضغط لتغييره.",
         searchPlaceholder: "تصفية الفروع...",
         empty: "لم يتم العثور على فروع.",
         loading: "جارٍ تحميل الفروع...",

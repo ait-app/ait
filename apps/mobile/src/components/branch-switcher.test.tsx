@@ -21,6 +21,7 @@ interface ComboboxMockProps {
   searchable: boolean;
   onSelect: (id: string) => void;
   onOpenChange: (open: boolean) => void;
+  onSearchQueryChange: (query: string) => void;
   renderOption: (input: {
     option: Option;
     selected: boolean;
@@ -35,8 +36,10 @@ const mocks = vi.hoisted(() => ({
   toast: { error: vi.fn() },
   hookInput: null as null | Record<string, unknown>,
   branchOptions: [] as Array<{ id: string; label: string }>,
+  isLoadingBranches: false,
   isOpen: false,
   setIsOpen: vi.fn(),
+  setSearchQuery: vi.fn(),
   handleBranchSelect: vi.fn(),
 }));
 
@@ -50,8 +53,10 @@ vi.mock("@/hooks/use-branch-switcher", () => ({
     mocks.hookInput = input;
     return {
       branchOptions: mocks.branchOptions,
+      isLoadingBranches: mocks.isLoadingBranches,
       isOpen: mocks.isOpen,
       setIsOpen: mocks.setIsOpen,
+      setSearchQuery: mocks.setSearchQuery,
       handleBranchSelect: mocks.handleBranchSelect,
     };
   },
@@ -94,6 +99,10 @@ vi.mock("@/components/ui/combobox", () => ({
         data-search={props.searchable ? props.searchPlaceholder : ""}
       >
         <button onClick={() => props.onOpenChange(false)}>dismiss</button>
+        <input
+          aria-label="filter"
+          onChange={(event) => props.onSearchQueryChange(event.target.value)}
+        />
         {props.options.length === 0 ? <p>{props.emptyText}</p> : null}
         {props.options.map((option) => (
           <div key={option.id}>
@@ -145,8 +154,10 @@ function renderSwitcher(props: Partial<Parameters<typeof BranchSwitcher>[0]> = {
 beforeEach(() => {
   mocks.connected = true;
   mocks.branchOptions = [];
+  mocks.isLoadingBranches = false;
   mocks.isOpen = false;
   mocks.setIsOpen.mockReset();
+  mocks.setSearchQuery.mockReset();
   mocks.handleBranchSelect.mockReset();
 });
 
@@ -214,9 +225,27 @@ describe("branch switcher", () => {
     expect(mocks.setIsOpen).toHaveBeenCalledWith(false);
   });
 
+  it("hands the filter text to the host query", () => {
+    mocks.isOpen = true;
+    renderSwitcher();
+
+    fireEvent.change(screen.getByLabelText("filter"), { target: { value: "rel" } });
+
+    expect(mocks.setSearchQuery).toHaveBeenCalledWith("rel");
+  });
+
   it("says so when the repository has no other branches", () => {
     mocks.isOpen = true;
     renderSwitcher();
     expect(screen.getByText("No branches found.")).toBeTruthy();
+  });
+
+  it("says the branches are loading until the host has answered", () => {
+    mocks.isOpen = true;
+    mocks.isLoadingBranches = true;
+    renderSwitcher();
+
+    expect(screen.getByText("Loading branches...")).toBeTruthy();
+    expect(screen.queryByText("No branches found.")).toBeNull();
   });
 });

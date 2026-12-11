@@ -15,4 +15,5 @@ export const branchSwitcher = {
   restore: "استعادة",
   later: "لاحقاً",
   stashRestored: "تمت استعادة التغييرات المخبأة",
+  stashKept: "تعذّرت استعادة تغييراتك، وهي ما زالت محفوظة في المخبأ (stash).",
 };
