@@ -267,7 +267,7 @@ async fn uncertain_continuation_is_not_sent_again_and_instead_reports_interrupti
     timeline.claim_input(&record.id, &queued.message).unwrap();
     manager.mark_history_loaded(&record.id);
     manager
-        .send_input(&record.id, &queued.prompt)
+        .send_input(&record.id, &queued.prompt, Some(&queued.message))
         .await
         .unwrap();
     let interrupted = registry.get(&record.id).unwrap().unwrap();

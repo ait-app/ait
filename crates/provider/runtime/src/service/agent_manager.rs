@@ -580,14 +580,6 @@ impl AgentManager {
             .map(|agent| &agent.record)
     }
 
-    /// Note that the turn `agent` is running admitted input `message`, the key its sender was
-    /// recorded under: its client message ID, or the key its caller chose when it has none.
-    pub(crate) fn admit_sender(&self, agent: &str, message: &str) {
-        if let Some(turn) = self.active_turn(agent) {
-            note_sender_turn(self.timeline.as_ref(), agent, Some(message), turn);
-        }
-    }
-
     /// Return the currently accepted native turn identity, when one is active.
     #[must_use]
     pub(crate) fn active_turn(&self, agent_id: &str) -> Option<&str> {
@@ -1011,6 +1003,7 @@ impl AgentManager {
         self.send_input(
             agent_id,
             &provider_core::protocol::prompt::AgentPrompt::text(text),
+            None,
         )
         .await
     }
@@ -1053,13 +1046,14 @@ impl AgentManager {
         Ok(preset_fence)
     }
 
-    /// Submit one complete rich prompt while retaining exclusive native-turn admission.
+    /// Submit one rich prompt, binding its optional receipt key to the accepted native turn.
     /// # Errors
     /// Returns invalid input, busy ownership, native admission or persistence failures.
     pub(crate) async fn send_input(
         &mut self,
         agent_id: &str,
         prompt: &provider_core::protocol::prompt::AgentPrompt,
+        receipt: Option<&str>,
     ) -> Result<(), AgentManagerError> {
         prompt
             .validate()
@@ -1111,8 +1105,12 @@ impl AgentManager {
             );
         }
         if let Ok(turn) = admission {
-            // Whoever admitted this input says below who sent it; until then nobody did.
-            note_sender_turn(self.timeline.as_ref(), agent_id, None, &turn);
+            note_sender_turn(
+                self.timeline.as_ref(),
+                agent_id,
+                receipt.or(prompt.client_message_id.as_deref()),
+                &turn,
+            );
             let runtime = agent.session.runtime_info().await;
             agent
                 .calls

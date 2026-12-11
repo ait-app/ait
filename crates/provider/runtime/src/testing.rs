@@ -228,7 +228,7 @@ impl Manager {
         agent_id: &str,
         prompt: &AgentPrompt,
     ) -> Result<(), AgentManagerError> {
-        self.0.send_input(agent_id, prompt).await
+        self.0.send_input(agent_id, prompt, None).await
     }
 
     /// Restore the persisted `agent_id` without overriding any of its stored settings.

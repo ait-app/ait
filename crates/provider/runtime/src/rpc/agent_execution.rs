@@ -844,11 +844,14 @@ impl ExecutionState {
             let mut progress =
                 creations.advance(admission, Phase::AgentReady, Some(result), None)?;
             if let Some(prompt) = prompt {
-                if let Err(error) = self.manager.send_input(id, &prompt).await {
+                if let Err(error) = self
+                    .manager
+                    .send_input(id, &prompt, Some(initial_input(id, &prompt)))
+                    .await
+                {
                     creations.advance(&progress, Phase::Failed, None, Some(error.to_string()))?;
                     return Err(map_manager(&error));
                 }
-                self.manager.admit_sender(id, initial_input(id, &prompt));
                 progress = creations.advance(&progress, Phase::PromptStarted, None, None)?;
             }
             let snapshot = self.snapshot(id)?;

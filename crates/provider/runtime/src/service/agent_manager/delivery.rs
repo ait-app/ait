@@ -53,7 +53,7 @@ impl AgentManager {
             Receipt::Rejected => return Err(ErrorCode::InvalidMessage),
             Receipt::New => {}
         }
-        match Box::pin(self.steer_input(agent, prompt)).await {
+        match Box::pin(self.steer_input(agent, prompt, Some(message))).await {
             Ok(()) => timeline.finish_input(agent, message, Receipt::Accepted),
             Err(
                 AgentManagerError::Busy
@@ -183,9 +183,8 @@ impl AgentManager {
             && !queued
         {
             timeline.claim_input(agent, message)?;
-            match Box::pin(self.steer_input(agent, prompt)).await {
+            match Box::pin(self.steer_input(agent, prompt, Some(message))).await {
                 Ok(()) => {
-                    self.admit_sender(agent, message);
                     return timeline.finish_input(agent, message, Receipt::Accepted);
                 }
                 Err(AgentManagerError::Busy) => timeline.requeue_input(agent, message)?,
@@ -670,9 +669,7 @@ impl AgentManager {
                 return Ok(());
             }
         }
-        Box::pin(self.send_input(&input.agent, &input.prompt)).await?;
-        self.admit_sender(&input.agent, &input.message);
-        Ok(())
+        Box::pin(self.send_input(&input.agent, &input.prompt, Some(&input.message))).await
     }
 
     fn fail_queued_input(

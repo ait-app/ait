@@ -43,6 +43,7 @@ pub struct Timeline {
     /// Serializes native identity registration across independent readers and session lanes.
     pub(crate) registration: Arc<Mutex<()>>,
     /// Who the input each Agent's turn last admitted came from, as [`model::hub::TurnSenders`].
+    /// Writers take `database` first and hold it through the cache update, including deletion.
     turn_senders: Arc<Mutex<std::collections::HashMap<String, serde_json::Value>>>,
 }
 

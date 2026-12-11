@@ -239,3 +239,100 @@ fn an_agent_turn_is_owed_to_whoever_sent_its_latest_input() {
     timeline.forget("agent").unwrap();
     assert_eq!(timeline.turn_sender("agent"), None);
 }
+
+#[test]
+fn unsigned_inputs_keep_their_positions_when_a_turn_omits_client_ids() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("timeline.sqlite");
+    let timeline = Timeline::open(&path).unwrap();
+    // Registration order may differ from the order in which the native turn accepts inputs.
+    timeline
+        .attribute_input("agent", "visit", &guest())
+        .unwrap();
+    timeline
+        .admit_input("agent", Some("automation"), "turn")
+        .unwrap();
+    timeline.admit_input("agent", None, "turn").unwrap();
+    timeline
+        .admit_input("agent", Some("visit"), "turn")
+        .unwrap();
+    // A retried receipt must neither add a placeholder nor move its original one.
+    timeline
+        .admit_input("agent", Some("automation"), "turn")
+        .unwrap();
+    drop(timeline);
+
+    let timeline = Timeline::open(&path).unwrap();
+    let mut rows = [
+        message("automation", &json!({})),
+        message("no receipt", &json!({})),
+        message("visitor", &json!({})),
+    ];
+    timeline.append("agent", "test", &rows).unwrap();
+    let check = || {
+        let items = page(&timeline, "agent");
+        assert_eq!(items.len(), 3);
+        assert!(items[0].get("sender").is_none());
+        assert!(items[1].get("sender").is_none());
+        assert_eq!(items[2]["sender"], guest());
+    };
+    check();
+    for row in &mut rows {
+        row.turn_id = None;
+    }
+    timeline.reconcile("agent", "test", &rows).unwrap();
+    check();
+}
+
+#[test]
+fn admission_and_deletion_wait_for_sqlite_without_holding_the_sender_cache() {
+    use std::sync::{Barrier, LazyLock};
+
+    // SQLite calls this connection's busy handler after each operation reaches its write. Release
+    // the competing writer only after inspecting the cache, making the lock order observable.
+    static BUSY: LazyLock<Barrier> = LazyLock::new(|| Barrier::new(2));
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("timeline.sqlite");
+    let timeline = Timeline::open(&path).unwrap();
+    for agent in ["live", "deleted"] {
+        timeline.attribute_input(agent, "input", &guest()).unwrap();
+    }
+    timeline
+        .admit_input("deleted", Some("input"), "turn")
+        .unwrap();
+    timeline
+        .database
+        .lock()
+        .unwrap()
+        .busy_handler(Some(|attempt| {
+            if attempt == 0 {
+                BUSY.wait();
+                BUSY.wait();
+            }
+            attempt == 0
+        }))
+        .unwrap();
+
+    let mut writer = Connection::open(&path).unwrap();
+    let mut check_write = |operation: fn(&Timeline) -> Result<(), ErrorCode>| {
+        let transaction = writer
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| operation(&timeline));
+            BUSY.wait();
+            let cache_available = timeline.turn_senders.try_lock().is_ok();
+            transaction.commit().unwrap();
+            BUSY.wait();
+            worker.join().unwrap().unwrap();
+            assert!(
+                cache_available,
+                "writer held the sender cache while waiting for SQLite"
+            );
+        });
+    };
+    check_write(|timeline| timeline.admit_input("live", Some("input"), "turn"));
+    check_write(|timeline| timeline.forget("deleted"));
+    assert_eq!(timeline.turn_sender("live"), Some(guest()));
+    assert_eq!(timeline.turn_sender("deleted"), None);
+}

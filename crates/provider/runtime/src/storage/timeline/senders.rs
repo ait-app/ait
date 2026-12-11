@@ -43,41 +43,40 @@ impl Timeline {
         Ok(())
     }
 
-    /// Note that `agent` admitted an input into `turn`: `message` when the input has an ID.
-    ///
-    /// A recorded sender is bound to the turn, for providers whose `user_message` rows do not
-    /// echo the client message ID, and becomes the Agent's turn sender. An input
-    /// nobody was recorded for leaves the Agent without one.
+    /// Bind an admitted input to its native turn. Each input occupies one position, including
+    /// unsigned input and input without a receipt key. Retrying a receipt keeps its position.
     /// # Errors
-    /// Returns storage errors, after which the Agent has no turn sender either.
+    /// Returns storage errors or an invalid stored sender.
     pub(crate) fn admit_input(
         &self,
         agent: &str,
         message: Option<&str>,
         turn: &str,
     ) -> Result<(), ErrorCode> {
+        let generated_key;
+        let message = if let Some(key) = message {
+            key
+        } else {
+            generated_key = uuid::Uuid::new_v4().to_string();
+            &generated_key
+        };
+        // SQLite assigns a fresh rowid to the proposed insert. A sender registered before
+        // admission takes that position exactly once, even if other inputs registered later
+        // were admitted first. JSON null records an unsigned input in the same queue.
+        let database = self.database.lock().map_err(io)?;
+        let encoded = database.query_row(
+            "INSERT INTO input_senders(agent,message,turn,sender) VALUES(?1,?2,?3,'null')
+             ON CONFLICT(agent,message) DO UPDATE SET
+                 rowid=CASE WHEN turn IS NULL THEN excluded.rowid ELSE input_senders.rowid END,
+                 turn=coalesce(turn,excluded.turn)
+             RETURNING sender",
+            params![agent, message, turn],
+            |row| row.get::<_, String>(0),
+        );
         let mut senders = self.turn_senders.lock().map_err(io)?;
         senders.remove(agent);
-        let Some(message) = message else {
-            return Ok(());
-        };
-        let database = self.database.lock().map_err(io)?;
-        database
-            .execute(
-                "UPDATE input_senders SET turn=?3 WHERE agent=?1 AND message=?2 AND native IS NULL",
-                params![agent, message, turn],
-            )
-            .map_err(io)?;
-        let sender: Option<String> = database
-            .query_row(
-                "SELECT sender FROM input_senders WHERE agent=? AND message=?",
-                params![agent, message],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(io)?;
-        if let Some(sender) = sender {
-            senders.insert(agent.to_owned(), serde_json::from_str(&sender).map_err(io)?);
+        if let Some(sender) = serde_json::from_str(&encoded.map_err(io)?).map_err(io)? {
+            senders.insert(agent.to_owned(), sender);
         }
         Ok(())
     }
@@ -146,7 +145,9 @@ pub(super) fn attribute(
             )
             .map_err(io)?;
     }
-    entry.item["sender"] = serde_json::from_str(&sender).map_err(io)?;
+    if let Some(sender) = serde_json::from_str(&sender).map_err(io)? {
+        entry.item["sender"] = sender;
+    }
     Ok(())
 }
 

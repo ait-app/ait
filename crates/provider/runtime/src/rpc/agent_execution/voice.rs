@@ -25,7 +25,9 @@ impl ExecutionState {
         let result = if self.manager.has_pending_input(&id)? {
             Err(super::AgentManagerError::Busy)
         } else {
-            self.manager.send_input(&id, &request.into_prompt()).await
+            self.manager
+                .send_input(&id, &request.into_prompt(), None)
+                .await
         };
         if matches!(result, Err(super::AgentManagerError::PresetPending)) {
             return Err(ErrorCode::CatalogBusy);
