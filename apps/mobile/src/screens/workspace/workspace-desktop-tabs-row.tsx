@@ -11,6 +11,8 @@ import React, {
 } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent, type ScrollView } from "react-native";
 import {
+  ChevronLeft,
+  ChevronRight,
   CopyX,
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -50,7 +52,10 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useWorkspaceTabLayout } from "@/screens/workspace/use-workspace-tab-layout";
 import { retainWorkspaceTabMeasuredWidth } from "@/screens/workspace/workspace-tab-layout";
-import { attachWorkspaceTabWheelScroll } from "./workspace-tab-wheel-scroll";
+import {
+  attachWorkspaceTabScroll,
+  type WorkspaceTabScrollEdges,
+} from "./workspace-tab-wheel-scroll";
 import {
   WorkspaceTabPresentationResolver,
   type WorkspaceTabPresentation,
@@ -126,6 +131,8 @@ const ThemedCopy = withUnistyles(Copy);
 const ThemedRotateCw = withUnistyles(RotateCw);
 const ThemedArrowLeftToLine = withUnistyles(ArrowLeftToLine);
 const ThemedArrowRightToLine = withUnistyles(ArrowRightToLine);
+const ThemedChevronLeft = withUnistyles(ChevronLeft);
+const ThemedChevronRight = withUnistyles(ChevronRight);
 const ThemedCopyX = withUnistyles(CopyX);
 const ThemedPencil = withUnistyles(Pencil);
 const ThemedPlus = withUnistyles(Plus);
@@ -1078,6 +1085,12 @@ function ResolvedWorkspaceDesktopTabsRow({
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
   const tabScrollBoundary = useHorizontalScrollBoundary();
   const tabScrollRef = useRef<ScrollView>(null);
+  const tabScroll = useRef<ReturnType<typeof attachWorkspaceTabScroll> | null>(null);
+  const [scrollEdges, setScrollEdges] = useState<WorkspaceTabScrollEdges>({
+    left: false,
+    right: false,
+    rtl: false,
+  });
   const [labelMeasurements, setLabelMeasurements] = useState(
     () => new Map<string, WorkspaceTabLabelMeasurement>(),
   );
@@ -1250,7 +1263,12 @@ function ResolvedWorkspaceDesktopTabsRow({
       return;
     }
 
-    return attachWorkspaceTabWheelScroll(scroller);
+    const controls = attachWorkspaceTabScroll(scroller, setScrollEdges);
+    tabScroll.current = controls;
+    return () => {
+      controls.dispose();
+      tabScroll.current = null;
+    };
   }, [layout.requiresHorizontalScrollFallback]);
 
   const handleDragEnd = useCallback(
@@ -1415,6 +1433,25 @@ function ResolvedWorkspaceDesktopTabsRow({
     ],
   );
 
+  function renderScrollButton(side: "left" | "right") {
+    if (!isWeb || !layout.requiresHorizontalScrollFallback) return null;
+    const left = side === "left";
+    const Chevron = left ? ThemedChevronLeft : ThemedChevronRight;
+    return (
+      <ToolbarButton
+        testID={`workspace-tabs-scroll-${side}`}
+        label={
+          left ? t("workspace.tabs.actions.scrollLeft") : t("workspace.tabs.actions.scrollRight")
+        }
+        disabled={!scrollEdges[side]}
+        style={styles.scrollButton}
+        onPress={() => tabScroll.current?.step((left ? -1 : 1) * (TAB_MIN_WIDTH + TAB_CHIP_GAP))}
+      >
+        <Chevron size={16} uniProps={foregroundIconColorMapping} />
+      </ToolbarButton>
+    );
+  }
+
   const row = (
     <View
       style={styles.tabsContainer}
@@ -1441,6 +1478,7 @@ function ResolvedWorkspaceDesktopTabsRow({
         onPress={onExitFocusMode}
         onLayout={handleExitFocusModeLayout}
       />
+      {renderScrollButton(scrollEdges.rtl ? "right" : "left")}
       <View style={styles.tabsScrollContainer}>
         <Animated.ScrollView
           ref={tabScrollRef}
@@ -1450,8 +1488,14 @@ function ResolvedWorkspaceDesktopTabsRow({
           style={styles.tabsScroll}
           contentContainerStyle={styles.tabsContent}
           showsHorizontalScrollIndicator={false}
-          onLayout={tabScrollBoundary.onLayout}
-          onContentSizeChange={tabScrollBoundary.onContentSizeChange}
+          onLayout={(event) => {
+            tabScrollBoundary.onLayout(event);
+            tabScroll.current?.syncEdges();
+          }}
+          onContentSizeChange={(width) => {
+            tabScrollBoundary.onContentSizeChange(width);
+            tabScroll.current?.syncEdges();
+          }}
           onScroll={tabScrollBoundary.onScroll}
           scrollEventThrottle={16}
         >
@@ -1489,6 +1533,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           rightStyle={tabScrollBoundary.rightShadeStyle}
         />
       </View>
+      {renderScrollButton(scrollEdges.rtl ? "left" : "right")}
       <WorkspacePaneToolbarActions
         panePanelKinds={panePanelKinds}
         host={host}
@@ -1657,6 +1702,11 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     overflow: "visible",
+  },
+  scrollButton: {
+    width: buttonControlHeight.xs,
+    height: buttonControlHeight.xs,
+    flexShrink: 0,
   },
   tabsScroll: {
     minWidth: 0,

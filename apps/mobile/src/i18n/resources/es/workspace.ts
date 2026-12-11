@@ -224,6 +224,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Nueva pestaña",
+      scrollLeft: "Desplazar pestañas a la izquierda",
+      scrollRight: "Desplazar pestañas a la derecha",
       newAgent: "Nuevo agente",
       newTerminal: "Nueva terminal",
       newBrowser: "Nuevo navegador",

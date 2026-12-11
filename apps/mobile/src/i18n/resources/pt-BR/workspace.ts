@@ -223,6 +223,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Nova aba",
+      scrollLeft: "Rolar abas para a esquerda",
+      scrollRight: "Rolar abas para a direita",
       newAgent: "Novo agente",
       newTerminal: "Novo terminal",
       newBrowser: "Novo navegador",

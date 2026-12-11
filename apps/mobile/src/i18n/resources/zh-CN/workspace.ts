@@ -221,6 +221,8 @@ export const workspace = {
     },
     actions: {
       newTab: "新建标签页",
+      scrollLeft: "向左滚动标签栏",
+      scrollRight: "向右滚动标签栏",
       newAgent: "新建 Agent",
       newTerminal: "新建终端",
       newBrowser: "新建浏览器",

@@ -222,6 +222,8 @@ export const workspace = {
     },
     actions: {
       newTab: "New tab",
+      scrollLeft: "Scroll tabs left",
+      scrollRight: "Scroll tabs right",
       newAgent: "New agent",
       newTerminal: "New terminal",
       newBrowser: "New browser",

@@ -222,6 +222,8 @@ export const workspace = {
     },
     actions: {
       newTab: "새 탭",
+      scrollLeft: "탭을 왼쪽으로 스크롤",
+      scrollRight: "탭을 오른쪽으로 스크롤",
       newAgent: "새 에이전트",
       newTerminal: "새 터미널",
       newBrowser: "새 브라우저",
