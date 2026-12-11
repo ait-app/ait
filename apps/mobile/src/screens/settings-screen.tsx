@@ -613,7 +613,7 @@ function normalizeVersion(version: string | null | undefined): string | null {
 
 function ConnectedHostsSection({ clientVersion }: { clientVersion: string | null }) {
   const { t } = useTranslation();
-  const hosts = useHosts();
+  const hosts = useHosts({ availableOnly: true });
   if (hosts.length === 0) {
     return null;
   }
@@ -981,7 +981,7 @@ function SettingsSidebar({
 }: SettingsSidebarProps) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
-  const hosts = useHosts();
+  const hosts = useHosts({ availableOnly: true });
   const canManage = useHubServices((state) =>
     canManageHost(
       hosts.find((host) => host.serverId === activeHostServerId) ?? null,
@@ -1149,7 +1149,7 @@ export default function SettingsScreen({ view, openAddHostIntent = null }: Setti
   const isCompactLayout = useIsCompactFormFactor();
   const insets = useSafeAreaInsets();
   const insetBottomStyle = useMemo(() => ({ paddingBottom: insets.bottom }), [insets.bottom]);
-  const hosts = useHosts();
+  const hosts = useHosts({ availableOnly: true });
   const canManageRoutedHost = useHubServices((state) =>
     canManageHost(
       view.kind === "host" ? (hosts.find((host) => host.serverId === view.serverId) ?? null) : null,

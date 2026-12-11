@@ -44,6 +44,8 @@ export type UseProjectsResult = DerivedProjectsResult;
 
 interface UseProjectsOptions {
   enabled?: boolean;
+  /** Only available hosts (not offline), as the workspace sidebar shows them. */
+  availableOnly?: boolean;
 }
 
 const EMPTY_PROJECT_HOST_REPLICAS: ProjectHostReplica[] = [];
@@ -149,7 +151,7 @@ function useProjectHostRuntimeStates(
 
 export function useProjects(options: UseProjectsOptions = {}): UseProjectsResult {
   const enabled = options.enabled ?? true;
-  const hosts = useHosts();
+  const hosts = useHosts({ availableOnly: options.availableOnly === true });
   const runtime = getHostRuntimeStore();
   const serverIds = useMemo(
     () => (enabled ? hosts.map((host) => host.serverId) : []),
