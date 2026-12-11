@@ -34,10 +34,7 @@ export function retainWorkspaceTabMeasuredWidth(
   currentWidth: number,
   measuredWidth: number,
 ): number {
-  if (measuredWidth <= 0 || Math.abs(currentWidth - measuredWidth) <= 1) {
-    return currentWidth;
-  }
-  return measuredWidth;
+  return measuredWidth > 0 ? measuredWidth : currentWidth;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -66,9 +63,9 @@ export function computeWorkspaceTabLayout(
     0,
     input.viewportWidth - input.metrics.rowHorizontalInset * 2 - input.metrics.actionsReservedWidth,
   );
-  const rowOverhead =
-    input.metrics.rowPaddingHorizontal * 2 + Math.max(tabCount - 1, 0) * input.metrics.tabGap;
-  const availableTabsWidth = Math.max(0, availableWidth - rowOverhead);
+  // Each tab slot has half the gap on both sides, including the outermost slots.
+  const rowOverhead = input.metrics.rowPaddingHorizontal * 2 + tabCount * input.metrics.tabGap;
+  const availableTabsWidth = Math.max(0, Math.floor(availableWidth - rowOverhead));
   const tabChromeWidth =
     input.metrics.tabIconWidth +
     input.metrics.tabContentGap +
@@ -93,15 +90,15 @@ export function computeWorkspaceTabLayout(
     );
   }
 
-  const roundedWidths = resolvedWidths.map((width) =>
-    Math.round(clamp(width, input.metrics.minTabWidth, input.metrics.maxTabWidth)),
-  );
-
+  // Round shared edges so fractional pixels don't accumulate across a crowded row.
+  let edge = 0;
   return {
-    items: roundedWidths.map((width) => ({
-      width,
-      showLabel: width > tabChromeWidth,
-    })),
+    items: resolvedWidths.map((resolvedWidth) => {
+      const start = Math.round(edge);
+      edge += resolvedWidth;
+      const width = Math.round(edge) - start;
+      return { width, showLabel: width > tabChromeWidth };
+    }),
     closeButtonPolicy: "all",
     requiresHorizontalScrollFallback,
   };
