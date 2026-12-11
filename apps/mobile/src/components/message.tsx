@@ -330,15 +330,16 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   containerLastInGroup: {
     marginBottom: theme.spacing[4],
   },
-  bubble: {
+  bubble: (showSender: boolean) => ({
     backgroundColor: theme.colors.surface3,
     borderRadius: theme.borderRadius["2xl"],
     borderTopRightRadius: theme.borderRadius.sm,
     paddingHorizontal: theme.spacing[4],
-    paddingVertical: theme.spacing[4],
+    paddingTop: theme.spacing[4],
+    paddingBottom: showSender ? theme.spacing[2] : theme.spacing[4],
     minWidth: 0,
     flexShrink: 1,
-  },
+  }),
   origin: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
@@ -347,7 +348,6 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   sender: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
-    marginTop: theme.spacing[1],
     textAlign: "right",
   },
   text: {
@@ -476,6 +476,7 @@ export const UserMessage = memo(function UserMessage({
   );
   const resolvedDisableOuterSpacing = useDisableOuterSpacing();
   const hasText = message.trim().length > 0;
+  const showSender = isFirstInGroup && Boolean(senderLabel);
   const originLabel = useUserMessageOriginLabel(origin);
   const hasImages = images.length > 0 || imageSources.length > 0;
   const hasAttachments = attachments.length > 0;
@@ -547,7 +548,7 @@ export const UserMessage = memo(function UserMessage({
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
       >
-        <View style={userMessageStylesheet.bubble} testID="user-message-bubble">
+        <View style={userMessageStylesheet.bubble(showSender)} testID="user-message-bubble">
           {hasImages ? (
             <View style={imagePreviewContainerStyle}>
               {images.map((image) => (
@@ -601,7 +602,7 @@ export const UserMessage = memo(function UserMessage({
               textDataSet={MESSAGE_TEXT_DATASET}
             />
           ) : null}
-          {senderLabel && isFirstInGroup ? (
+          {showSender ? (
             <Text style={userMessageStylesheet.sender} testID="user-message-sender">
               {senderLabel}
             </Text>

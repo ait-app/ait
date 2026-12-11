@@ -482,6 +482,7 @@ describe("UserMessage", () => {
     const label = screen.getByTestId("user-message-sender");
     expect(bubble.contains(screen.getByText("from Vera"))).toBe(true);
     expect(bubble.lastElementChild).toBe(label);
+    expect(bubble.style.paddingBottom).toBe("8px");
     expect(label.textContent).toBe("Vera · Team");
     expect(label.style.textAlign).toBe("right");
     cleanup();
@@ -495,10 +496,12 @@ describe("UserMessage", () => {
       />,
     );
     expect(screen.queryByTestId("user-message-sender")).toBeNull();
+    expect(screen.getByTestId("user-message-bubble").style.paddingBottom).toBe("16px");
     cleanup();
 
     render(<UserMessage message="mine" timestamp={TIMESTAMP} />);
     expect(screen.queryByTestId("user-message-sender")).toBeNull();
+    expect(screen.getByTestId("user-message-bubble").style.paddingBottom).toBe("16px");
   });
 
   it("shows no origin label for input from an unrecognised writer", () => {
