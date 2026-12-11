@@ -116,6 +116,76 @@ fn child_history_requires_a_parent_declaration_and_preserves_nested_ancestry() {
     assert!(!valid_component("../../child"));
 }
 
+/// A fork's transcript opens with a reference to its parent's context and a copy of the call
+/// that launched it (Claude Code 2.1.325). The parent still owns that call.
+#[test]
+fn fork_transcript_repeating_its_launch_call_is_listed_read_and_restored() {
+    let root_dir = tempfile::tempdir().unwrap();
+    let cwd = root_dir.path().to_str().unwrap();
+    let mut client = ClaudeClient::new("unused".into());
+    client.config_dir = Some(root_dir.path().join("config"));
+    let root = Uuid::new_v4().to_string();
+    let directory = history::project_dir(&client, cwd).unwrap();
+    let launch = json!([{"type":"tool_use","id":"call-fork","name":"Agent",
+        "input":{"description":"Review tests","subagent_type":"fork","prompt":"Review"}}]);
+    write(
+        &directory.join(format!("{root}.jsonl")),
+        &[
+            record("user", json!("parent prompt"), &root, cwd),
+            record("assistant", launch.clone(), &root, cwd),
+        ],
+    );
+    let subagents = directory.join(&root).join("subagents");
+    let mut copied_launch = record("assistant", launch, &root, cwd);
+    copied_launch["isSidechain"] = json!(true);
+    write(
+        &subagents.join("agent-fork.jsonl"),
+        &[
+            json!({"type":"fork-context-ref","agentId":"fork","parentSessionId":root}),
+            copied_launch,
+            record(
+                "user",
+                json!([{"type":"tool_result","tool_use_id":"call-fork",
+                    "content":[{"type":"text","text":"Fork started"}]}]),
+                &root,
+                cwd,
+            ),
+            record(
+                "assistant",
+                json!([{"type":"text","text":"fork reply"}]),
+                &root,
+                cwd,
+            ),
+        ],
+    );
+    std::fs::write(
+        subagents.join("agent-fork.meta.json"),
+        r#"{"toolUseId":"call-fork","agentType":"fork","isFork":true}"#,
+    )
+    .unwrap();
+
+    let children = list(&client, cwd).unwrap();
+
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].id, "call-fork");
+    assert_eq!(children[0].parent_id, root);
+    let history = read(
+        &client,
+        children[0].persistence.as_ref().unwrap(),
+        &children[0].cwd,
+    )
+    .unwrap();
+    assert!(
+        history
+            .entries
+            .iter()
+            .any(|entry| entry.item["text"] == "fork reply")
+    );
+    let mut resumed = live::Live::new(client.images.clone());
+    resumed.restore(&client, &root, cwd).unwrap();
+    assert_eq!(resumed.children().len(), 1);
+}
+
 #[test]
 fn legacy_agent_links_are_used_only_for_declared_native_task_calls() {
     let mut declarations = BTreeMap::new();
@@ -124,14 +194,14 @@ fn legacy_agent_links_are_used_only_for_declared_native_task_calls() {
         json!({"message":{"content":[{"type":"tool_use","name":"Task","id":"call","input":{"description":"Inspect"}}]}}),
         json!({"message":{"content":[{"type":"tool_result","tool_use_id":"call","content":"result\nagentId: child (resume here)"}]}}),
     ];
-    collect_declarations(&records, "root", false, &mut declarations, &mut links).unwrap();
+    collect_declarations(&records, "root", None, &mut declarations, &mut links).unwrap();
     assert_eq!(links["child"], "call");
     assert_eq!(declarations["call"].owner, "root");
     assert!(
         collect_declarations(
             &records[..1],
             "foreign",
-            false,
+            None,
             &mut declarations,
             &mut links
         )
