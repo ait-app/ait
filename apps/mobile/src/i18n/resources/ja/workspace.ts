@@ -225,6 +225,8 @@ export const workspace = {
     },
     actions: {
       newTab: "新しいタブ",
+      scrollLeft: "タブを左にスクロール",
+      scrollRight: "タブを右にスクロール",
       newAgent: "新しいエージェント",
       newTerminal: "新しいターミナル",
       newBrowser: "新しいブラウザ",

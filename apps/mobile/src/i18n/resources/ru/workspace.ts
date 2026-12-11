@@ -225,6 +225,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Новая вкладка",
+      scrollLeft: "Прокрутить вкладки влево",
+      scrollRight: "Прокрутить вкладки вправо",
       newAgent: "Новый агент",
       newTerminal: "Новый терминал",
       newBrowser: "Новый браузер",

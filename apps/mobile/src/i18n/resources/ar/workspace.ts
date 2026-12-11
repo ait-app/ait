@@ -222,6 +222,8 @@ export const workspace = {
     },
     actions: {
       newTab: "علامة تبويب جديدة",
+      scrollLeft: "تمرير علامات التبويب إلى اليسار",
+      scrollRight: "تمرير علامات التبويب إلى اليمين",
       newAgent: "وكيل جديد",
       newTerminal: "طرفية جديدة",
       newBrowser: "متصفح جديد",

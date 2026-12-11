@@ -224,6 +224,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Nouvel onglet",
+      scrollLeft: "Faire défiler les onglets vers la gauche",
+      scrollRight: "Faire défiler les onglets vers la droite",
       newAgent: "Nouvel agent",
       newTerminal: "Nouveau terminal",
       newBrowser: "Nouveau navigateur",

@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Desktop workspace tabs shrink to fit the pane down to 96 pixels each. When the row fills up,
-  the mouse wheel scrolls it horizontally. Shaded edges show where more tabs are hidden.
+  use the mouse wheel or the arrows at either end to scroll horizontally. Each arrow dims when
+  you reach its end of the row.
 
 - Choosing Restart to update on desktop no longer leaves Ait open but cut off from the online
   service. When the update never began installing, the app stayed open with its account session
