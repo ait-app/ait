@@ -112,12 +112,12 @@ fn tree(
     let mut children = read_children(&directory.join(root).join("subagents"), root)?;
     let mut declarations = BTreeMap::new();
     let mut legacy = BTreeMap::new();
-    collect_declarations(&parent, root, false, &mut declarations, &mut legacy)?;
+    collect_declarations(&parent, root, None, &mut declarations, &mut legacy)?;
     for child in &children {
         collect_declarations(
             &child.records,
             &child.native_id,
-            true,
+            Some(child),
             &mut declarations,
             &mut legacy,
         )?;
@@ -222,15 +222,31 @@ fn read_children(directory: &Path, root: &str) -> Result<Vec<Child>, AgentSessio
     Ok(result)
 }
 
+/// Collect the subagent launches that the transcript `records` of `owner` declares.
+///
+/// # Arguments
+///
+/// * `records` - Transcript of the root session or of one of its children
+/// * `owner` - Root session id, or the native id of the child
+/// * `child` - The child whose transcript `records` is; `None` for the root session, whose
+///   sidechain records belong to its children
+/// * `declarations` - Launching calls found so far, by call id
+/// * `legacy` - Calls by the native id of the child they started, from results without metadata
+///
+/// # Errors
+///
+/// Returns `AgentSessionError::Failed` for a launching call without a valid id, or one that
+/// another transcript already declared.
 fn collect_declarations(
     records: &[Value],
     owner: &str,
-    sidechain: bool,
+    child: Option<&Child>,
     declarations: &mut BTreeMap<String, Declaration>,
     legacy: &mut BTreeMap<String, String>,
 ) -> Result<(), AgentSessionError> {
+    let launch = child.and_then(|child| child.meta["toolUseId"].as_str());
     for record in records {
-        if !sidechain && record["isSidechain"] == true {
+        if child.is_none() && record["isSidechain"] == true {
             continue;
         }
         for block in record["message"]["content"]
@@ -245,6 +261,10 @@ fn collect_declarations(
                     .as_str()
                     .filter(|call| valid_component(call))
                     .ok_or(AgentSessionError::Failed)?;
+                // A fork's transcript repeats the call that launched it; the launcher owns it.
+                if launch == Some(call) {
+                    continue;
+                }
                 if let Some(old) = declarations.insert(
                     call.to_owned(),
                     Declaration {
