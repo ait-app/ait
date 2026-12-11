@@ -351,6 +351,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const autoExpandReasoning = useSettings((settings) => settings.autoExpandReasoning);
     const toolCallDetailLevel = useSettings((settings) => settings.toolCallDetailLevel);
     const chatOutlineEnabled = useSettings((settings) => settings.chatOutlineEnabled);
+    const opensDiffsBeside = useSettings((settings) => settings.openInSidePane.diffs);
     const contentMaxWidth = useSettings(resolveContentMaxWidth);
     const viewportRef = useRef<StreamViewportHandle | null>(null);
     const pendingClientMessageIds = useMemo(
@@ -524,14 +525,14 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           });
           return;
         }
-        // The diff opens beside the conversation, so the turn that changed the file stays visible.
+        // A new tab, or the side pane when the user's setting sends diffs there.
         openWorkspaceTargetAtLocation({
           workspaceKey: buildWorkspaceTabPersistenceKey({
             serverId: resolvedServerId,
             workspaceId: context.workspaceId,
           }),
           target,
-          location: "side",
+          location: opensDiffsBeside ? "side" : "main",
         });
       },
     );

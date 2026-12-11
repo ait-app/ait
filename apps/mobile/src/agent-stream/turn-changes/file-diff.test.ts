@@ -127,6 +127,15 @@ describe("buildTurnFileDiff", () => {
     expect(result).toMatchObject({ additions: 1, deletions: 1 });
   });
 
+  it("still shows a file the turn added and then deleted with a patch", () => {
+    const result = diff(
+      write("w", "one\ntwo\n"),
+      call("gone", { type: "edit", filePath: path, unifiedDiff: "@@ -1,2 +0,0 @@\n-one\n-two\n" }),
+    );
+    expect(result).toMatchObject({ isNew: true, additions: 0, deletions: 0 });
+    expect(result.hunks).toHaveLength(2);
+  });
+
   it("keeps path-only edits unavailable rather than synthesizing file contents", () => {
     expect(diff(call("unknown", { type: "edit", filePath: path })).hunks).toEqual([]);
   });
