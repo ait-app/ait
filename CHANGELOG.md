@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Choosing Restart to update on desktop no longer leaves Ait open but cut off from the online
+  service. When the update never began installing, the app stayed open with its account session
+  already closed: hosts reached through the online service showed as offline, and signing in again
+  did not help until Ait was quit by hand. Ait now relaunches without the update when the restart
+  has not begun after 60 seconds, and installs the update on a later attempt. Updater errors are
+  written to `main.log`.
+
 - Pressing a file in the card under a reply that lists the files the turn changed opens its diff
   in a new tab instead of splitting the workspace. It opens on the side only when Settings →
   Layout → Open location sends diffs there.

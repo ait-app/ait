@@ -8,6 +8,7 @@ import { autoUpdater as platformUpdater, type AppUpdater } from "electron-update
 import { createCosFallbackMacUpdater } from "./app-update-mirror.js";
 import {
   createAppUpdateService,
+  createRestartToUpdateWatchdog,
   type AppUpdateCheckResult,
   type AppUpdateInstallRequest,
   type AppUpdateInstallResult,
@@ -219,6 +220,27 @@ class ElectronAppUpdateRuntime implements AppUpdateRuntime {
   }
 }
 
+// Squirrel fetched, unpacked and verified a 160 MB update within 3 s of the request on Apple
+// silicon; the deadline leaves slow disks room without keeping a dead session open for long.
+const RESTART_TO_UPDATE_DEADLINE_MS = 60_000;
+
+const restartToUpdateWatchdog = createRestartToUpdateWatchdog({
+  deadlineMs: RESTART_TO_UPDATE_DEADLINE_MS,
+  relaunch: (targetVersion) => {
+    log.error("[auto-updater] restart to update never began quitting; relaunching without it", {
+      targetVersion,
+      deadlineMs: RESTART_TO_UPDATE_DEADLINE_MS,
+    });
+    app.relaunch();
+    app.exit(0);
+  },
+});
+
+/** The app began quitting, for an update or by the user: a pending restart needs no rescue. */
+export function appQuitStarted(): void {
+  restartToUpdateWatchdog.quitStarted();
+}
+
 const appUpdateService = createAppUpdateService({
   runtime: new ElectronAppUpdateRuntime(),
   isPackaged: () => app.isPackaged,
@@ -227,12 +249,14 @@ const appUpdateService = createAppUpdateService({
   reportCheckError: (error) => {
     console.error("[auto-updater] Failed to check for updates:", error);
   },
+  // The main process console is not written to main.log; these failures must be.
   reportRuntimeError: (error) => {
-    console.error("[auto-updater] Updater event failed:", error);
+    log.error("[auto-updater] Updater event failed:", error);
   },
   reportInstallError: (message) => {
-    console.error("[auto-updater] Failed to download/install update:", message);
+    log.error("[auto-updater] Failed to download/install update:", message);
   },
+  restartRequested: (targetVersion) => restartToUpdateWatchdog.arm(targetVersion),
 });
 
 // ---------------------------------------------------------------------------
