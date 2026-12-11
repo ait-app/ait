@@ -10,7 +10,7 @@ import {
   splitCountedLines,
   type DiffLine,
 } from "@/utils/tool-call-parsers";
-import { normalizeChangedFilePath, readToolCallFileChange, summarizeTurnChanges } from "./model";
+import { normalizeChangedFilePath, readToolCallFileChange, summarizeTurnFile } from "./model";
 
 type Hunk = ParsedDiffFile["hunks"][number];
 
@@ -164,7 +164,8 @@ export function selectTurnFileCalls(
 
 /** Reconstruct the recorded diff without consulting the working tree. */
 export function buildTurnFileDiff(calls: ToolCallItem[], cwd?: string): ParsedDiffFile | null {
-  const change = calls.length ? summarizeTurnChanges(calls[0].id, calls, cwd)?.files[0] : null;
+  // A file the turn removed again is off the card, but a diff opened earlier still shows it.
+  const change = summarizeTurnFile(calls, cwd);
   if (!change) return null;
   return {
     path: change.filePath,

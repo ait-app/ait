@@ -57,8 +57,8 @@ const TurnChangeRow = memo(function TurnChangeRow({
 });
 
 /**
- * The files one response changed, from its own edit and write calls. The header updates live
- * while the turn runs; the file list is shown only when expanded.
+ * The files one response changed in the end, from its own edit and write calls. The header updates
+ * live while the turn runs; the file list is shown only when expanded.
  */
 export const TurnChangesCard = memo(function TurnChangesCard({
   changes,

@@ -1,5 +1,13 @@
 # Ait changelog
 
+## Unreleased
+
+- The card under a reply that lists the files the turn changed leaves out a file the turn added
+  and then removed again, with `rm`, `unlink` or a patch that deletes it. A reply whose only files
+  were such scratch files shows no card. A file that was there before the turn and was removed by
+  it is still listed, and so is a removed file when the command is too involved to read for
+  certain (a script with `if` or a loop, a glob, a variable).
+
 ## 0.3.13 - 2026-12-11
 
 - The message box shows every URL in full. On desktop and in the browser a link longer than 64
