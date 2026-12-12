@@ -472,6 +472,13 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   条目身份在重试间稳定。原生声明仍在重试的诊断不作为最终失败原因
   （[ADR-144](../decisions/providers/adr-144-provider-error-reporting.md)，展示策略已由
   [ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md) 修订）。
+- 订阅额度拒绝只在轮次最终失败、没有后续排队输入且有可恢复身份时产生接力提示。优先使用
+  adapter 上报的拒绝窗口。没有重置时间时，在关闭前限时读取该 Session 的用量，沿用账号退避，
+  不用 Host 登录替代。多个适用窗口同时耗尽时取最晚的有效重置时间。仅有通用限流或余额错误时，
+  必须有已耗尽的适用窗口佐证。用量预警、上下文过长及原生重试不触发接力。
+  Agent 只保存中断标识、可选窗口简称与重置时间，不保存账号读数。新输入开始或原生自主轮次开始后，
+  该标识失效。接力在 Agent 的串行输入通道内再次核对标识并要求空闲，避免打断手动输入
+  （[ADR-1034](../decisions/workspace/adr-1034-quota-resume.md)）。
 - Codex 每次声明正在重试（`error` 通知的 `willRetry` 为真）时，adapter 提交一条 key 以
   `host:provider-failure:retry:` 开头的 `error` Timeline 条目，因此与最终失败条目一样在历史重写时保留。
   说明取脱敏后的 `error.message`（Codex 的重试进度），加上已识别分类的固定说明和“正在自动重试”；

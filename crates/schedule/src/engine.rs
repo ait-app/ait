@@ -124,6 +124,8 @@ impl Engine {
             let mut records: Vec<_> = self
                 .records
                 .iter()
+                // Settlement and its notifications precede cleanup on the next worker tick.
+                .filter(|record| !completed_resume(record))
                 .filter(|record| {
                     workspace_id.is_none_or(|id| record.workspace_id.as_deref() == Some(id))
                 })
@@ -190,6 +192,21 @@ impl Engine {
         let request: Create = serde_json::from_value(params).map_err(|_| Error::Invalid)?;
         validate(&request.prompt, &request.target, request.max_runs)?;
         validate_workspace_id(&request.workspace_id)?;
+        if let Some(failure) = &request.quota_failure_id {
+            if !matches!(request.cadence, Cadence::Once { .. })
+                || !matches!(request.target, Target::Agent { .. })
+                || request.bot_scope.is_some()
+                || Uuid::parse_str(failure).is_err()
+            {
+                return Err(Error::Invalid);
+            }
+            if self.records.iter().any(|schedule| {
+                schedule.status != Status::Completed
+                    && schedule.quota_failure_id.as_ref() == Some(failure)
+            }) {
+                return Err(Error::Conflict);
+            }
+        }
         if let Some(root) = &request.bot_scope {
             validate_workspace_id(root)?;
         }
@@ -215,6 +232,7 @@ impl Engine {
         let record = Schedule {
             id: Uuid::new_v4().to_string(),
             workspace_id: Some(request.workspace_id),
+            quota_failure_id: request.quota_failure_id,
             bot_scope: request.bot_scope,
             bot_conversation: request.bot_conversation,
             name: normalize_name(request.name),
@@ -274,16 +292,7 @@ impl Engine {
             ],
         )?;
         let mut record = self.inspect(params["scheduleId"].as_str().ok_or(Error::Invalid)?)?;
-        if ["target", "newAgentConfig", "workspaceId"]
-            .iter()
-            .any(|field| params.get(field).is_some())
-            && record
-                .runs
-                .iter()
-                .any(|run| run.status == RunStatus::Running)
-        {
-            return Err(Error::Running);
-        }
+        validate_target_update(&record, params)?;
         if let Some(value) = params.get("workspaceId") {
             let id = value.as_str().ok_or(Error::Invalid)?;
             validate_workspace_id(id)?;
@@ -355,6 +364,35 @@ impl Engine {
         record.updated_at = now;
         Ok(record)
     }
+    /// Delete settled continuations and stale reservations, including after a restart.
+    /// A registry read error leaves the reservation intact. Never remove a run awaiting settlement.
+    pub(crate) fn retire_resumes(
+        &mut self,
+        now: DateTime<Utc>,
+        current: impl Fn(&str, &str) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        let retired: Vec<_> = self
+            .records
+            .extract_if(.., |record| {
+                if completed_resume(record) {
+                    return true;
+                }
+                let (Some(failure), Target::Agent { agent_id }) =
+                    (&record.quota_failure_id, &record.target)
+                else {
+                    return false;
+                };
+                record.runs.is_empty()
+                    && (record.expires_at.is_some_and(|at| at <= now)
+                        || matches!(current(agent_id, failure), Ok(false)))
+            })
+            .collect();
+        if retired.is_empty() {
+            return Ok(());
+        }
+        self.commit(|records| records.extend(retired))
+    }
+
     pub(crate) fn due(&mut self, now: DateTime<Utc>) -> Result<Vec<String>, Error> {
         let schedulable = |schedule: &Schedule| {
             schedule.status == Status::Active
@@ -517,6 +555,8 @@ struct Summary<'a> {
     bot_scope: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bot_conversation: Option<ConversationId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quota_failure_id: Option<&'a str>,
     name: Option<&'a str>,
     prompt: &'a str,
     cadence: &'a Cadence,
@@ -537,6 +577,7 @@ fn summary(schedule: &Schedule) -> Summary<'_> {
         workspace_id: schedule.workspace_id.as_deref(),
         bot_scope: schedule.bot_scope.as_deref(),
         bot_conversation: schedule.bot_conversation,
+        quota_failure_id: schedule.quota_failure_id.as_deref(),
         name: schedule.name.as_deref(),
         prompt: &schedule.prompt,
         cadence: &schedule.cadence,
@@ -554,6 +595,9 @@ fn summary(schedule: &Schedule) -> Summary<'_> {
 }
 fn normalize_name(name: Option<String>) -> Option<String> {
     name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+fn completed_resume(schedule: &Schedule) -> bool {
+    schedule.quota_failure_id.is_some() && schedule.status == Status::Completed
 }
 fn complete_due(schedule: &Schedule, now: DateTime<Utc>) -> bool {
     schedule.expires_at.is_some_and(|at| at <= now)
@@ -586,6 +630,31 @@ pub(crate) fn only(value: &Value, fields: &[&str]) -> Result<(), Error> {
     }
     Ok(())
 }
+fn validate_target_update(record: &Schedule, params: &Value) -> Result<(), Error> {
+    // A continuation cannot be repurposed into recurring work or moved to a different Agent.
+    if record.quota_failure_id.is_some()
+        && (params
+            .get("target")
+            .is_some_and(|target| target != &json!(record.target))
+            || params
+                .get("cadence")
+                .is_some_and(|cadence| cadence["type"] != "once"))
+    {
+        return Err(Error::Invalid);
+    }
+    if ["target", "newAgentConfig", "workspaceId"]
+        .iter()
+        .any(|field| params.get(field).is_some())
+        && record
+            .runs
+            .iter()
+            .any(|run| run.status == RunStatus::Running)
+    {
+        return Err(Error::Running);
+    }
+    Ok(())
+}
+
 fn validate(prompt: &str, target: &Target, max_runs: Option<u64>) -> Result<(), Error> {
     if prompt.trim().is_empty() || prompt.len() > 64 * 1024 || max_runs == Some(0) {
         return Err(Error::Invalid);

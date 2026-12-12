@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use domain::agent_runtime::{PersistedAgentRuntimeRecord, labels};
+use domain::agent_runtime::{AgentRuntimeStatus, PersistedAgentRuntimeRecord, labels};
 
 use super::*;
 use crate::service::agent_execution::waiters::{Delivery, Registration, notifiable};
@@ -729,17 +729,26 @@ async fn a_terminal_read_keeps_the_registration_while_input_waits_to_run() {
     let (execution, registry) = worker(&fixture);
     let caller = agent_id(&create(&execution, &fixture).await);
     let target = agent_id(&create(&execution, &fixture).await);
+    // The reads use the durable stores directly. Join the dispatcher before staging the
+    // input so it cannot claim the message between reserve_input and claim_input.
+    execution.shutdown().await.unwrap();
     mark(&registry, &target, &|record| {
+        record.last_status = AgentRuntimeStatus::Idle;
         assert!(labels::add_waiter(&mut record.labels, &caller));
     });
-    // An admitted input that is being started: the record still shows the target idle.
     let prompt = provider_core::protocol::prompt::AgentPrompt::text("next");
-    let timeline = &execution.0.timeline;
+    let timeline = execution.timeline();
     timeline
         .reserve_input(&target, "next-1", &prompt, "queue")
         .unwrap();
-    timeline.claim_input(&target, "next-1").unwrap();
+    assert_eq!(execution.awaits_turn(&target).await, Ok(true));
+    assert_eq!(
+        execution.release_settled_waiter(&target, &caller).await,
+        Ok(false)
+    );
 
+    // The input has left the queue, but the target still appears idle until its turn starts.
+    timeline.claim_input(&target, "next-1").unwrap();
     assert_eq!(execution.awaits_turn(&target).await, Ok(true));
     assert_eq!(
         execution.release_settled_waiter(&target, &caller).await,
@@ -761,7 +770,6 @@ async fn a_terminal_read_keeps_the_registration_while_input_waits_to_run() {
         Ok(true)
     );
     assert!(registered(&registry, &target).is_empty());
-    execution.shutdown().await.unwrap();
 }
 
 #[tokio::test]

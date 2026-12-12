@@ -30,6 +30,7 @@ use super::{
 use crate::host::notifications::Notifier;
 use domain::agent_runtime::labels::SCHEDULE_RUN_ENDED;
 
+const FAILURE: &str = "22222222-2222-4222-8222-222222222222";
 const AGENT: &str = "11111111-1111-4111-8111-111111111111";
 
 /// Agent RPCs answered as an idle Agent that finishes every prompt, recording each call.
@@ -51,6 +52,14 @@ struct Recorded {
 
 #[async_trait::async_trait]
 impl AgentRpc for Recorded {
+    fn awaits_quota_resume(
+        &self,
+        id: &str,
+        failure: &str,
+    ) -> Result<bool, provider::rpc::ErrorCode> {
+        Ok(id == AGENT && failure == FAILURE)
+    }
+
     async fn execute(
         &self,
         method: &str,
@@ -706,4 +715,39 @@ async fn a_scheduled_turn_waiting_for_an_approval_is_cancelled() {
 
     assert_eq!(output, Err("Scheduled agent is waiting for permission"));
     assert_eq!(agents.calls("agent.cancel.request").len(), 1);
+}
+
+#[tokio::test]
+async fn quota_resume_checks_the_failure_and_delivers_once_to_the_original_agent() {
+    let fixture = Fixture::start();
+    let mut request = json!({"workspaceId":fixture.workspace, "prompt":"Continue",
+        "target":{"type":"agent", "agentId":AGENT},
+        "cadence":{"type":"once","at":Utc::now() + chrono::TimeDelta::hours(1)},
+        "quotaFailureId":AGENT});
+    assert!(
+        fixture
+            .schedules
+            .execute("schedule.create.request", request.clone())
+            .await
+            .is_err()
+    );
+    request["quotaFailureId"] = json!(FAILURE);
+    let created = fixture
+        .schedules
+        .execute("schedule.create.request", request)
+        .await
+        .unwrap();
+    let (run, status) = fixture
+        .run(created["schedule"]["id"].as_str().unwrap())
+        .await;
+    assert_eq!(status, "completed");
+    assert_eq!(run["status"], "succeeded");
+    let sends = fixture.agents.calls("agent.message.send.request");
+    assert_eq!(sends.len(), 1);
+    assert_eq!(sends[0]["agentId"], AGENT);
+    assert_eq!(sends[0]["quotaFailureId"], FAILURE);
+    assert_eq!(sends[0]["activeTurnBehavior"], "idle");
+    assert_eq!(sends[0]["messageId"], run["id"]);
+    assert!(fixture.agents.calls("agent.create.request").is_empty());
+    fixture.stop().await;
 }

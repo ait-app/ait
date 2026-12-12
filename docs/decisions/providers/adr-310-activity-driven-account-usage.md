@@ -12,6 +12,8 @@ paths:
 
 # ADR-310：Host 账号用量按 Provider 活动刷新
 
+- 后续修订：[ADR-1034](../workspace/adr-1034-quota-resume.md) 扩展第 3 项，允许在失败会话关闭前核实订阅额度。
+
 ## 背景
 
 中心对每台在线 Host 约每 70 秒读取一次 `provider.usage.list`（成功后 60 秒，加 5 秒调度粒度）。

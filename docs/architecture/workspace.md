@@ -378,10 +378,16 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   `schedule::ports::Runner::resolve` 校验归属，运行期间修改目标返回 `schedule_running`
   （[ADR-138](../decisions/workspace/adr-138-workspace-owned-schedules.md)、
   [任务手册](../operations/schedules.md)）。
+- [订阅额度接力](../operations/schedules.md#订阅额度接力)必须绑定已有 Agent 的一次限额中断，
+  使用一次性触发时间。同一中断至多有一条未结束的预约，不能改发其他 Agent 或转换成周期任务。
+  客户端默认在预计恢复时间上加两分钟，自定义时间直接使用。等待期间原中断失效时删除预约，
+  触发后仍由 Provider 在输入准入时复核。接力结算后从列表移除，调度器下次检查时清除记录。
+  清理失败时重试，重启时先处理和报告中断的运行。普通计划和原会话的历史保留
+  （[ADR-1034](../decisions/workspace/adr-1034-quota-resume.md)）。
 - 已绑定的新 Agent 任务在现有 Workspace 的实际目录中创建 Agent，不创建 Workspace 或 worktree。
   `archiveOnFinish` 只归档该次新建的 Agent，所属 Workspace 不被归档；只有旧版未绑定任务保留
   创建并归档独立 Workspace 的分支（[ADR-138](../decisions/workspace/adr-138-workspace-owned-schedules.md)、
   [任务手册](../operations/schedules.md)）。
-- 每次运行结算写盘后（含打开存储时记为失败的中断运行）调用 `schedule::ports::Runner::settled`；worker 启动时对 15 分钟内结束的运行再调用一次，
+- 每次运行结算写盘后（含打开存储时记为失败的中断运行）调用 `schedule::ports::Runner::settled`；worker 启动时对仍保留的 15 分钟内结束的运行再调用一次，
   弥补关闭或崩溃前未送达的报告，观察者按运行 id 去重。daemon 据此向 Workspace Bot
   提交运行结果通知（[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 13 节）。

@@ -114,3 +114,53 @@ async fn discovery_execution_and_restore_preserve_native_history() {
     );
     execution.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn quota_resume_uses_the_same_claude_session_once_even_after_restart() {
+    let fixture = Workbench::new();
+    let execution = worker(&fixture);
+    let created = request(
+        &execution,
+        "agent.create.request",
+        json!({"config":{"provider":"claude","cwd":fixture.cwd,"model":"sonnet"}}),
+    )
+    .await;
+    let id = created["agentId"].as_str().unwrap();
+    let agent = json!({"agentId":id});
+    for text in ["start the task", "provider-error:plan"] {
+        let sent = request(
+            &execution,
+            "agent.message.send.request",
+            json!({"agentId":id,"text":text}),
+        )
+        .await;
+        assert_eq!(sent["accepted"], true, "{sent}");
+        request(&execution, "agent.finish.wait.request", agent.clone()).await;
+    }
+    let failed = request(&execution, "agent.get.request", agent.clone()).await;
+    assert_eq!(failed["agent"]["status"], "error", "{failed}");
+    let fact = &failed["agent"]["runtimeInfo"]["extra"]["quotaFailure"];
+    assert_eq!(fact["window"], "5h", "{failed}");
+    assert_eq!(fact["resetsAt"], "2030-03-17T17:46:40Z");
+    let failure = fact["id"].as_str().unwrap();
+    assert!(execution.awaits_quota_resume(id, failure).unwrap());
+    execution.shutdown().await.unwrap();
+
+    let execution = worker(&fixture);
+    assert!(execution.awaits_quota_resume(id, failure).unwrap());
+    let prompt = json!({"agentId":id,"text":"continue","quotaFailureId":failure,
+        "activeTurnBehavior":"idle"});
+    let sent = request(&execution, "agent.message.send.request", prompt.clone()).await;
+    assert_eq!(sent["accepted"], true, "{sent}");
+    let done = request(&execution, "agent.finish.wait.request", agent.clone()).await;
+    assert_eq!(done["lastMessage"], "Claude: continue", "{done}");
+    let resumed = request(&execution, "agent.get.request", agent).await;
+    assert_eq!(
+        resumed["agent"]["runtimeInfo"]["sessionId"],
+        created["agent"]["persistence"]["sessionId"]
+    );
+    assert!(!execution.awaits_quota_resume(id, failure).unwrap());
+    let refused = request(&execution, "agent.message.send.request", prompt).await;
+    assert_eq!(refused["accepted"], false);
+    execution.shutdown().await.unwrap();
+}

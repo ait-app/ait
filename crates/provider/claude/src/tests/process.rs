@@ -842,6 +842,8 @@ async fn native_error_shapes_preserve_the_reason_and_reset_on_a_new_turn() {
         ("stream", Category::Authentication, "OAuth session expired"),
         ("quota", Category::Quota, "insufficient balance"),
         ("rate", Category::RateLimit, "too many requests"),
+        ("plan", Category::Quota, "too many requests"),
+        ("warning", Category::RateLimit, "too many requests"),
         ("network", Category::Network, "connection reset by peer"),
         ("context", Category::ContextLimit, "prompt is too long"),
         (
@@ -864,10 +866,22 @@ async fn native_error_shapes_preserve_the_reason_and_reset_on_a_new_turn() {
         let message = session.failure_message().unwrap().into_owned();
         assert!(message.contains(expected), "{shape}: {message}");
         assert!(!message.contains("fixture-secret"));
-        assert_eq!(session.failure_diagnostic().unwrap().category, category);
+        let diagnostic = session.failure_diagnostic().unwrap();
+        assert_eq!(diagnostic.category, category);
+        assert_eq!(diagnostic.subscription_limit, shape == "plan");
+        assert!(session.is_plan_window(&json!({"id":"weekly"})));
+        assert!(!session.is_plan_window(&json!({"id":"weekly_model_opus"})));
+        assert_eq!(
+            session
+                .rejected_window()
+                .map(|limit| (limit.window, limit.resets_at)),
+            (shape == "plan").then_some((Some("5h"), Some(1_900_000_000)))
+        );
         session.start_turn("recovered", &spec.config).await.unwrap();
         assert_eq!(finish(session.as_mut()).await, "Claude: recovered");
         assert_eq!(session.failure_message(), None);
+        assert!(session.failure_diagnostic().is_none());
+        assert!(session.rejected_window().is_none());
         session.close().await.unwrap();
     }
 }

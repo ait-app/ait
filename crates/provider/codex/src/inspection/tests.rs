@@ -84,3 +84,19 @@ async fn prepared_usage_resolves_identity_before_polling_and_reuses_one_native_p
         1
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn quota_resume_only_uses_the_codex_chat_pool() {
+    let fixture = crate::testing::Fixture::new();
+    let mut session = fixture
+        .client()
+        .create_session(&fixture.spec())
+        .await
+        .unwrap();
+    for id in ["codex:primary", "codex:secondary"] {
+        assert!(session.is_plan_window(&json!({"id":id})));
+    }
+    assert!(!session.is_plan_window(&json!({"id":"review:primary"})));
+    session.close().await.unwrap();
+}

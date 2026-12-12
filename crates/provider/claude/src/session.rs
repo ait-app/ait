@@ -11,6 +11,7 @@ use super::{ClaudeClient, config, history, permissions, streaming, transport::Tr
 use provider_core::ports::agent_session::{
     AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec, AgentTurnEvent,
 };
+use provider_core::ports::diagnostics::{Category, Diagnostic, SubscriptionLimit};
 
 #[derive(Debug)]
 struct ClaudeSession {
@@ -22,6 +23,7 @@ struct ClaudeSession {
     transport: Option<Transport>,
     diagnostics: provider_native::diagnostics::Diagnostics,
     active: Option<String>,
+    rejected_window: Option<SubscriptionLimit>,
     info: StoredAgentRuntimeInfo,
     permissions: BTreeMap<String, permissions::Pending>,
     stream: streaming::Stream,
@@ -73,6 +75,7 @@ pub(super) async fn open(
         transport: None,
         diagnostics: provider_native::diagnostics::Diagnostics::new("claude"),
         active: None,
+        rejected_window: None,
         permissions: BTreeMap::new(),
         stream: streaming::Stream::new(client.images.clone()),
         usage: provider_native::usage::ClaudeUsage::default(),
@@ -311,6 +314,19 @@ impl ClaudeSession {
         }
         self.observe_input(message);
         match message["type"].as_str() {
+            Some("rate_limit_event")
+                if self.active.is_some() && message["parent_tool_use_id"].is_null() =>
+            {
+                let info = &message["rate_limit_info"];
+                self.rejected_window = (info["status"] == "rejected").then(|| SubscriptionLimit {
+                    resets_at: info["resetsAt"].as_i64(),
+                    window: match info["rateLimitType"].as_str() {
+                        Some("five_hour") => Some("5h"),
+                        Some("seven_day" | "seven_day_opus" | "seven_day_sonnet") => Some("7d"),
+                        _ => None,
+                    },
+                });
+            }
             Some("control_request") => {
                 if self.closed || self.history_only || self.permissions.len() >= 32 {
                     return Err(AgentSessionError::Failed);
@@ -390,6 +406,7 @@ impl ClaudeSession {
                 .all(|pending| pending.agent_id.is_some())
             && self.stream.tools.is_empty();
         let result = if success {
+            self.rejected_window = None;
             self.diagnostics.clear();
             // A previous result may already be in flight when a steer enters stdin.
             // Its native echo/lifecycle must be observed before this turn can finish.
@@ -475,6 +492,7 @@ impl ClaudeSession {
             return;
         }
         let id = format!("autonomous:{}", Uuid::new_v4());
+        self.rejected_window = None;
         self.active = Some(id.clone());
         self.usage.begin();
         self.requests.begin();
@@ -584,8 +602,29 @@ impl ClaudeSession {
 
 #[async_trait::async_trait]
 impl AgentSession for ClaudeSession {
-    fn failure_diagnostic(&self) -> Option<provider_core::ports::diagnostics::Diagnostic> {
-        self.diagnostics.failure()
+    fn failure_diagnostic(&self) -> Option<Diagnostic> {
+        let failure = self.diagnostics.failure();
+        if self.rejected_window.is_none() {
+            return failure;
+        }
+        let mut diagnostic =
+            failure.unwrap_or_else(|| Diagnostic::new(Category::Quota, "rate_limit_event"));
+        if matches!(
+            diagnostic.category,
+            Category::Quota | Category::RateLimit | Category::Unknown
+        ) {
+            diagnostic.category = Category::Quota;
+            diagnostic.subscription_limit = true;
+        }
+        Some(diagnostic)
+    }
+
+    fn rejected_window(&self) -> Option<SubscriptionLimit> {
+        self.rejected_window
+    }
+
+    fn is_plan_window(&self, window: &Value) -> bool {
+        matches!(window["id"].as_str(), Some("five_hour" | "weekly"))
     }
 
     fn failure_message(&self) -> Option<Cow<'_, str>> {
@@ -706,6 +745,7 @@ impl AgentSession for ClaudeSession {
         self.requests.begin();
         // The CLI does not echo every submitted prompt. Use its supplied native UUID.
         self.stream.record(&message)?;
+        self.rejected_window = None;
         self.active = Some(id.clone());
         self.info
             .thinking_option_id

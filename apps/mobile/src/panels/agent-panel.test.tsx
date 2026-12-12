@@ -165,6 +165,10 @@ vi.mock("@/components/rewind/composer-restore", () => ({
 vi.mock("@/components/toast-host", () => ({
   useToastHost: () => ({ api: { show: () => {} }, toast: null, dismiss: () => {} }),
 }));
+vi.mock("./quota-resume", () => ({
+  QuotaResume: ({ focused, agentId }: { focused: boolean; agentId: string }) =>
+    focused ? <div data-testid="quota-offer">{agentId}</div> : null,
+}));
 vi.mock("@/components/ui/button", () => ({
   Button: (props: {
     children: ReactNode;
@@ -1265,4 +1269,22 @@ describe("AgentConversationPanel composer commands", () => {
     await expect(runCommand({ kind: "archive-agent" })).rejects.toThrow("Agent not found");
     expect(h.archiveAgent).not.toHaveBeenCalled();
   });
+});
+
+it("offers scheduled continuation only for the focused failed conversation", async () => {
+  const runtimeInfo = {
+    provider: "claude" as const,
+    sessionId: "native",
+    extra: { quotaFailure: { id: "22222222-2222-4222-8222-222222222222" } },
+  };
+  seedReadyAgent({ status: "error" });
+  const view = await open();
+  expect(view.queryByTestId("quota-offer")).toBeNull();
+  seedReadyAgent({ status: "error", runtimeInfo });
+  expect(view.getByTestId("quota-offer").textContent).toBe(AGENT);
+  view.rerender(tree(false));
+  expect(view.queryByTestId("quota-offer")).toBeNull();
+  view.rerender(tree(true));
+  seedReadyAgent({ status: "running", runtimeInfo });
+  expect(view.queryByTestId("quota-offer")).toBeNull();
 });

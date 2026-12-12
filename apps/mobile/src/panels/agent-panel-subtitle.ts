@@ -1,6 +1,6 @@
 import { i18n } from "@/i18n/i18next";
 
-function formatProviderLabel(provider: string): string {
+export function formatProviderLabel(provider: string): string {
   return provider
     .split(/[-_\s]+/)
     .filter((part) => part.length > 0)

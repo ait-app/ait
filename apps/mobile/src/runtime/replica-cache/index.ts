@@ -175,6 +175,7 @@ const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
     ...TimelineItemBaseShape,
     kind: z.literal("notification"),
     sourceType: z.enum(["error", "notification"]),
+    quotaFailureId: z.guid().optional(),
     level: z.enum(["info", "warning", "error"]),
     message: z.string(),
     metadata: z
@@ -531,6 +532,7 @@ function serializeTimelineItem(item: StreamItem): StoredTimelineItem | null {
         ...base,
         kind: item.kind,
         sourceType: item.sourceType,
+        ...(item.quotaFailureId ? { quotaFailureId: item.quotaFailureId } : {}),
         level: item.level,
         message: item.message,
         ...(item.metadata ? { metadata: item.metadata } : {}),
@@ -627,6 +629,7 @@ function deserializeBuiltinTimelineItem(
         ...base,
         kind: item.kind,
         sourceType: item.sourceType,
+        ...(item.quotaFailureId ? { quotaFailureId: item.quotaFailureId } : {}),
         level: item.level,
         message: item.message,
         ...(item.metadata ? { metadata: item.metadata } : {}),

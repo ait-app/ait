@@ -850,6 +850,7 @@ type NotificationLevel = "info" | "warning" | "error";
 export interface NotificationItem {
   kind: "notification";
   sourceType: "error" | "notification";
+  quotaFailureId?: string;
   id: string;
   timelineCursor?: TimelinePosition;
   turnId?: string;
@@ -1725,6 +1726,7 @@ function reduceTimelineEvent(
       const notification: NotificationItem = {
         kind: "notification",
         sourceType: "error",
+        ...(item.quotaFailureId ? { quotaFailureId: item.quotaFailureId } : {}),
         id: createUniqueTimelineId(state, "error", item.message ?? "", timestamp),
         ...(timelineCursor ? { timelineCursor } : {}),
         timestamp,

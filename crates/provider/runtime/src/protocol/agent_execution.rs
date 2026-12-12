@@ -125,6 +125,9 @@ pub(crate) enum ActiveTurnBehavior {
     ///
     /// Never interrupts, steers or queues, and a refusal leaves no input receipt behind.
     Idle,
+    /// Host-only idle delivery bound to one failed turn. Clients cannot select this policy.
+    #[serde(skip)]
+    ResumeQuota(uuid::Uuid),
 }
 
 /// Submit text, optionally steering the active native turn.
@@ -138,6 +141,8 @@ pub(crate) struct SendRequest {
     /// Omission interrupts ordinary foreground work; voice-owned turns remain exclusive. The MCP
     /// `agent_prompt` tool fills in `steer` instead, so Agent-to-Agent messages never interrupt.
     pub(crate) active_turn_behavior: Option<ActiveTurnBehavior>,
+    /// Failure identity supplied by the host for one scheduled continuation.
+    pub(crate) quota_failure_id: Option<String>,
     /// Client retry identity (Paseo's `messageId`).
     message_id: Option<String>,
     /// Inline raster images.

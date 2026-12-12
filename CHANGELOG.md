@@ -6,6 +6,11 @@
   needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
   to fit, so a crowded row holds more tabs before it has to scroll.
 
+- When a subscription limit interrupts a task, you can schedule the same conversation to
+  continue once two minutes after the reported reset or at a time you choose. The host runs
+  it even with the client closed. Continuing manually cancels the reservation. The entry
+  disappears from Schedules when the run ends, and the conversation keeps the messages.
+
 - Pinned usage in the desktop status bar shows the quota period, such as `5h` or `1w`.
   Click a quota and go to Usage → Display to choose percentages, progress bars, or both.
   The default Auto mode hides the bars when space is tight.

@@ -30,10 +30,7 @@ pub(super) fn failure_message(agent: &super::LiveAgent) -> Cow<'_, str> {
 }
 
 /// Capture safe failure facts and a stable notice before closing the native session.
-pub(super) fn prepare_failure(agent: &mut super::LiveAgent) {
-    if agent.failure_entry.is_some() {
-        return;
-    }
+fn prepare_failure(agent: &mut super::LiveAgent) {
     if agent.failure_diagnostic.is_none() {
         agent.failure_diagnostic = agent
             .session
@@ -103,7 +100,13 @@ async fn settle_failure(
     id: &str,
     agent: &mut super::LiveAgent,
 ) -> Result<(), AgentManagerError> {
-    prepare_failure(agent);
+    if agent.failure_entry.is_none() {
+        prepare_failure(agent);
+        agent.quota_failure = super::quota_resume::detect(agent).await;
+        if let (Some(failure), Some(entry)) = (&agent.quota_failure, &mut agent.failure_entry) {
+            entry.item["quotaFailureId"] = serde_json::json!(failure.id);
+        }
+    }
     agent.session.close().await.map_err(super::map_session)?;
     super::controls::publish_children(registry, timeline, events, agent)?;
     persist_failure(timeline, id, agent)
@@ -375,6 +378,7 @@ fn persist_started(
                 next.attention_reason = None;
                 next.attention_timestamp = None;
             }
+            super::quota_resume::clear(&mut next);
             super::suggestions::clear(&mut next);
             next
         })

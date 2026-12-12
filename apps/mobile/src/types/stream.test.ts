@@ -24,6 +24,23 @@ import type { AgentStreamEventPayload } from "@ait/protocol/messages";
 import { buildToolCallDisplayModel } from "@ait/protocol/tool-call-display";
 import { timelineItemIdentity } from "@ait/protocol/timeline-identity";
 
+it("keeps a subscription failure identity on its own error row", () => {
+  const quotaFailureId = "355bf606-b55c-4c71-9474-d12ed49d4e21";
+  const event = {
+    type: "timeline",
+    provider: "claude",
+    item: { type: "error", message: "Limit reached", quotaFailureId },
+  } satisfies AgentStreamEventPayload;
+  const rows = reduceStreamUpdate([], event, new Date(1));
+  const next = reduceStreamUpdate(
+    rows,
+    { ...event, item: { type: "error", message: "Limit reached" } },
+    new Date(2),
+  );
+  expect(next[0]).toMatchObject({ kind: "notification", quotaFailureId });
+  expect(next[1]).not.toHaveProperty("quotaFailureId");
+});
+
 type CanonicalToolStatus = "running" | "completed" | "failed" | "canceled";
 
 it("updates a resolved Claude plan at its proposal position across a follow-up", () => {

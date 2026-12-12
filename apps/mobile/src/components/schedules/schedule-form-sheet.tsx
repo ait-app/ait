@@ -550,7 +550,9 @@ function ScheduleFormContent({
       : !Number.isSafeInteger(state.cadence.everyMs) || state.cadence.everyMs <= 0
         ? t("schedules.cadence.invalidInterval")
         : null;
-  const convertingLegacyOnce = schedule?.cadence.type === "once" && Boolean(state.submitCadence);
+  const quotaResume = Boolean(schedule?.quotaFailureId);
+  const convertingLegacyOnce =
+    !quotaResume && schedule?.cadence.type === "once" && Boolean(state.submitCadence);
   const originalStartAt =
     schedule?.cadence.type === "once" ? schedule.cadence.at : schedule?.startAt;
   const startAt =
@@ -561,7 +563,7 @@ function ScheduleFormContent({
         : null;
   const expiresAt = state.expiresAt.trim() ? parseLocalDateTime(state.expiresAt) : null;
   const startAtError =
-    state.startAt.trim() && !startAt
+    (quotaResume || state.startAt.trim()) && !startAt
       ? t("schedules.form.invalidDateTime")
       : startAt &&
           (convertingLegacyOnce || state.startAt !== formatLocalDateTime(originalStartAt)) &&
@@ -655,10 +657,16 @@ function ScheduleFormContent({
           ...fields,
           target,
           ...(!schedule.workspaceId ? { workspaceId: state.workspace.id } : {}),
-          ...(state.submitCadence ? { cadence: state.submitCadence } : {}),
-          ...(convertingLegacyOnce || state.startAt !== formatLocalDateTime(originalStartAt)
-            ? { startAt }
-            : {}),
+          ...(quotaResume
+            ? startAt && startAt !== originalStartAt
+              ? { cadence: { type: "once" as const, at: startAt } }
+              : {}
+            : {
+                ...(state.submitCadence ? { cadence: state.submitCadence } : {}),
+                ...(convertingLegacyOnce || state.startAt !== formatLocalDateTime(originalStartAt)
+                  ? { startAt }
+                  : {}),
+              }),
         });
         if (onSaved) onSaved(schedule);
         else onClose();
@@ -692,6 +700,7 @@ function ScheduleFormContent({
   }, [
     canSubmit,
     convertingLegacyOnce,
+    quotaResume,
     originalStartAt,
     createSchedule,
     mode,
@@ -759,6 +768,7 @@ function ScheduleFormContent({
       state={state}
       providerSnapshot={providerSnapshot}
       controlSize={controlSize}
+      quotaResume={quotaResume}
       cadenceError={cadenceError}
       startAtError={startAtError}
       expiresAtError={expiresAtError}
@@ -813,6 +823,7 @@ interface ScheduleFormFieldsProps {
   state: ScheduleFormState;
   providerSnapshot: ReturnType<typeof useScheduleFormProviderSnapshot>;
   controlSize: FieldControlSize;
+  quotaResume: boolean;
   cadenceError: string | null;
   startAtError: string | null;
   expiresAtError: string | null;
@@ -825,6 +836,7 @@ function ScheduleFormFields({
   state,
   providerSnapshot,
   controlSize,
+  quotaResume,
   cadenceError,
   startAtError,
   expiresAtError,
@@ -849,6 +861,7 @@ function ScheduleFormFields({
     ],
     [state.agentOptions, t],
   );
+  const timeLabel = quotaResume ? t("agentPanel.quotaResume.custom") : t("schedules.form.startAt");
   const selectedAgent = state.targetKind === "new-agent" ? "new-agent" : state.selectedAgentId;
   const handleSelectAgent = useCallback(
     (value: string) => {
@@ -886,7 +899,10 @@ function ScheduleFormFields({
           />
         </Field>
 
-        <Field label={t("schedules.form.prompt")} hint={t("schedules.form.executionAgentHint")}>
+        <Field
+          label={t("schedules.form.prompt")}
+          hint={quotaResume ? undefined : t("schedules.form.executionAgentHint")}
+        >
           <SchedulePromptBox
             testID="schedule-prompt-input"
             accessibilityLabel={t("schedules.form.prompt")}
@@ -896,6 +912,7 @@ function ScheduleFormFields({
             toolbar={
               <>
                 <SelectField
+                  disabled={quotaResume}
                   label={t("schedules.form.executionAgent")}
                   value={selectedAgent || null}
                   selectedDisplay={
@@ -941,12 +958,16 @@ function ScheduleFormFields({
           />
         </Field>
 
-        <CadenceEditor
-          value={state.cadence}
-          onChange={model.setCadence}
-          error={cadenceError ?? undefined}
-          size={controlSize}
-        />
+        {quotaResume ? (
+          <Text style={styles.sectionTitle}>{t("schedules.form.runOnce")}</Text>
+        ) : (
+          <CadenceEditor
+            value={state.cadence}
+            onChange={model.setCadence}
+            error={cadenceError ?? undefined}
+            size={controlSize}
+          />
+        )}
       </View>
 
       <View style={styles.section} testID="schedule-execution-panel">
@@ -954,7 +975,7 @@ function ScheduleFormFields({
         <View style={styles.fieldRow}>
           <View style={styles.fieldCell}>
             <Field
-              label={t("schedules.form.startAt")}
+              label={timeLabel}
               error={startAtError ?? undefined}
               hint={t("schedules.cadence.localTime", { timezone: getDeviceTimeZone() })}
             >
@@ -962,9 +983,11 @@ function ScheduleFormFields({
                 size={controlSize}
                 initialValue={state.startAt}
                 onChangeText={model.setStartAt}
-                placeholder={t("schedules.form.startAtPlaceholder")}
+                placeholder={
+                  quotaResume ? "YYYY-MM-DD HH:mm" : t("schedules.form.startAtPlaceholder")
+                }
                 testID="schedule-start-at-input"
-                accessibilityLabel={t("schedules.form.startAt")}
+                accessibilityLabel={timeLabel}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -989,7 +1012,9 @@ function ScheduleFormFields({
             </Field>
           </View>
         </View>
-        <MaxRunsField model={model} value={state.maxRuns} size={controlSize} />
+        {!quotaResume ? (
+          <MaxRunsField model={model} value={state.maxRuns} size={controlSize} />
+        ) : null}
         {state.targetKind === "new-agent" ? (
           <ScheduleNewAgentFields
             part="options"
