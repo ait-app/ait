@@ -19,6 +19,7 @@ import {
   AgentTimelineItemPayloadSchema,
   CompactionTimelineItemPayloadSchema,
   WorkspaceGitHubRuntimePayloadSchema,
+  WorkspaceSandboxSchema,
   UserMessageOriginSchema,
   VoiceTranscriptSchema,
   VoiceTimelineItemSchema,
@@ -341,9 +342,9 @@ const WorkspaceGitRuntimeSchema = z
   .nullable()
   .optional();
 
-// Refetch older workspace rows and their directory cursor after removing proxy URL fields.
+// Older workspace rows omitted write confinement and could offer unavailable draft tools.
 // Agent, project and timeline rows retain their current formats.
-const WORKSPACE_PROJECTION_VERSION = 2;
+const WORKSPACE_PROJECTION_VERSION = 3;
 const StoredWorkspaceSchema = z.strictObject({
   projectionVersion: z.literal(WORKSPACE_PROJECTION_VERSION),
   id: z.string(),
@@ -357,6 +358,8 @@ const StoredWorkspaceSchema = z.strictObject({
   initialBranch: z.string().optional(),
   projectKind: z.enum(["git", "non_git", "directory"]),
   workspaceKind: z.enum(["directory", "local_checkout", "checkout", "worktree"]),
+  sandbox: WorkspaceSandboxSchema.optional(),
+  readOnly: z.boolean().optional(),
   name: z.string(),
   title: z.string().nullable(),
   pinnedAt: z.string().nullable(),
@@ -781,6 +784,8 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     initialBranch: workspace.initialBranch,
     projectKind: workspace.projectKind,
     workspaceKind: workspace.workspaceKind,
+    sandbox: workspace.sandbox,
+    readOnly: workspace.readOnly,
     name: workspace.name,
     title: workspace.title ?? null,
     pinnedAt: workspace.pinnedAt ?? null,

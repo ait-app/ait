@@ -90,6 +90,10 @@ impl AgentClient for AntigravityClient {
         true
     }
 
+    fn supports_managed_mcp(&self, stdio: bool) -> bool {
+        !stdio
+    }
+
     fn supports_write_confinement(&self) -> bool {
         true
     }

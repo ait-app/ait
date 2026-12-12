@@ -172,6 +172,7 @@ export function serverInfo(
     // Plugin RPCs are retired from the Rust daemon; keep the compatibility flag
     // explicit so it cannot disappear from the producer silently.
     pluginTimelineItems: false,
+    managedMcpServers: !guestScope && has("agent.mcp.manage.request"),
     skillManagement: has("agent.skills.get_status.request"),
     "terminal-restore-modes": has("terminal.subscribe.request"),
     "terminal-input-mode-replay": has("terminal.subscribe.request"),

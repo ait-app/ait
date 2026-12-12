@@ -28,6 +28,7 @@ pub struct AgentMcp {
     token: SecretString,
     config: Arc<dyn DaemonConfigStore>,
     scopes: Option<Arc<dyn McpScopes>>,
+    pub(crate) inventory: Option<Arc<super::managed_mcp::Inventory>>,
 }
 
 /// Session-lifetime MCP decision, re-applied to every effective config (launch, inputs, config
@@ -71,7 +72,15 @@ impl AgentMcp {
             token,
             config,
             scopes: None,
+            inventory: None,
         }
+    }
+
+    /// Attach the private Host `inventory` shared by interactive sessions and owner RPCs.
+    #[must_use]
+    pub fn with_inventory(mut self, inventory: Arc<super::managed_mcp::Inventory>) -> Self {
+        self.inventory = Some(inventory);
+        self
     }
 
     /// Issue Bot-session and subtree credentials from `scopes` when sessions open.

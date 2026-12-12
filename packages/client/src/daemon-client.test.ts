@@ -8392,3 +8392,40 @@ test("never trusts ownership completeness on a failed v2 catalog", async () => {
   );
   expect((await pending).ownershipComplete).toBe(false);
 });
+
+test("managed MCP imports submit only the preview keys and chosen scope", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "managed-mcp",
+    transportFactory: () => mock.transport,
+    reconnect: { enabled: false },
+    logger: createMockLogger(),
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: { managedMcpServers: true } });
+  await connected;
+  const operation = {
+    action: "import" as const,
+    keys: ["key"],
+    scope: { mode: "manual" as const, projectIds: [] },
+  };
+  const response = client.manageMcpServers(operation);
+  const request = parseSentFrame(mock.sent[0]);
+  expect(request).toEqual({
+    type: "agent.mcp.manage.request",
+    requestId: expect.any(String),
+    operation,
+  });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.mcp.manage.response",
+      payload: {
+        requestId: request.requestId,
+        servers: [],
+      },
+    }),
+  );
+  await expect(response).resolves.toMatchObject({ servers: [] });
+});

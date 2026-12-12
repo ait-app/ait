@@ -62,6 +62,7 @@ vi.mock("@/runtime/hub-service-store", () => ({
     selector({ snapshot: { shares: h.shares } }),
 }));
 vi.mock("@/runtime/host-runtime", () => ({
+  isSharedResourceServerId: (id: string) => id.startsWith("shared:"),
   useHosts: () => h.hosts,
   useHostRuntimeIsConnected: (serverId: string) => h.connected.has(serverId),
 }));
@@ -120,6 +121,7 @@ vi.mock("lucide-react-native", async (importOriginal) => {
     FolderGit2: Icon,
     Network: Icon,
     Palette: Icon,
+    Plug: Icon,
     Sparkles: Icon,
     Stethoscope: Icon,
   };
@@ -411,6 +413,7 @@ vi.mock("@/screens/settings/host-page", () => ({
 vi.mock("@/screens/settings/metadata-generation-page", () => ({
   MetadataGenerationPage: page("metadata"),
 }));
+vi.mock("@/screens/settings/mcp/page", () => ({ McpServersPage: page("mcp") }));
 vi.mock("@/screens/projects-screen", () => ({ default: page("projects") }));
 vi.mock("@/screens/project-settings-screen", () => ({
   default: (props: {
@@ -947,6 +950,7 @@ describe("SettingsScreen host sections", () => {
     ["projects", "Projects"],
     ["connections", "Connections"],
     ["agents", "Agents"],
+    ["mcp", "MCP servers"],
     ["metadata", "Metadata"],
     ["workspaces", "Workspaces"],
     ["providers", "Providers"],
@@ -964,6 +968,16 @@ describe("SettingsScreen host sections", () => {
     fireEvent.click(view.getByTestId("settings-host-picker"));
     fireEvent.click(view.getByTestId("settings-host-picker-item-local"));
     expect(h.router.replace).toHaveBeenCalledWith("/settings/hosts/local/providers");
+  });
+
+  it("shows MCP management only for a host advertising it", () => {
+    h.sessions = { remote: { serverInfo: { features: { managedMcpServers: true } } } };
+    const remote = renderScreen({ kind: "host", serverId: "remote", section: "agents" });
+    fireEvent.click(remote.getByTestId("settings-host-section-mcp"));
+    expect(h.router.replace).toHaveBeenCalledWith("/settings/hosts/remote/mcp");
+    cleanup();
+    const local = renderScreen({ kind: "host", serverId: "local", section: "agents" });
+    expect(local.queryByTestId("settings-host-section-mcp")).toBeNull();
   });
 
   it("leaves host settings for general settings once the host is removed", () => {
@@ -992,9 +1006,15 @@ describe("SettingsScreen host sections", () => {
     cleanup();
 
     h.shares = [{ shareId: "share-1", resourceKind: "node" }];
+    h.sessions = { "shared:grant": { serverInfo: { features: { managedMcpServers: true } } } };
     const node = renderScreen({ kind: "host", serverId: "shared:grant", section: "agents" });
     expect(node.getByTestId("page-agents")).toBeTruthy();
     expect(node.getByTestId("settings-host-section-agents")).toBeTruthy();
+    expect(node.queryByTestId("settings-host-section-mcp")).toBeNull();
+    cleanup();
+    const mcp = renderScreen({ kind: "host", serverId: "shared:grant", section: "mcp" });
+    expect(mcp.queryByTestId("page-mcp")).toBeNull();
+    expect(mcp.getByText(/Only the host owner/)).toBeTruthy();
   });
 
   it("shows a project's settings under the Projects section", () => {

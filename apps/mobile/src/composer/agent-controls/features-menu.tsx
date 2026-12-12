@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { ChevronRight, Monitor, Settings2, Terminal } from "lucide-react-native";
+import { ChevronRight, Monitor, Plug, Settings2, Terminal } from "lucide-react-native";
 import type { AgentFeature } from "@ait/protocol/agent-types";
 import { isPresetOwnedFeature } from "@/agent-controls/model-presets";
 import { getAgentFeatureIcon } from "@/agent-controls/icons";
@@ -14,9 +14,12 @@ import type { AutocompleteOption } from "@/components/ui/autocomplete";
 import { useAgentAutocomplete, type AgentAutocompleteOption } from "@/hooks/use-agent-autocomplete";
 import type { DraftCommandConfig } from "@/hooks/use-agent-commands-query";
 import type { DraftComputerUseControl } from "@/composer/computer-use";
+import type { DraftMcpServers } from "@/composer/draft/managed-mcp";
+import { DraftMcpMenu } from "@/composer/draft/managed-mcp-menu";
 
 interface FeatureCommandsContextValue {
   computerUse?: DraftComputerUseControl;
+  managedMcp?: DraftMcpServers;
   serverId: string;
   agentId: string;
   draftConfig?: DraftCommandConfig;
@@ -59,6 +62,7 @@ interface FeaturesMenuProps extends FeaturesControlProps {
   commands?: AgentAutocompleteOption[];
   onSelectCommand?: (option: AutocompleteOption) => void;
   computerUse?: DraftComputerUseControl;
+  managedMcp?: DraftMcpServers;
   commandStatus?: string;
 }
 
@@ -78,6 +82,7 @@ function ConnectedFeaturesMenu({
     <FeaturesMenu
       {...props}
       computerUse={context.computerUse}
+      managedMcp={context.managedMcp}
       commands={commands.options}
       onSelectCommand={commands.onSelectOption}
       commandStatus={
@@ -96,6 +101,7 @@ function FeaturesMenu({
   open,
   changeOpen,
   computerUse,
+  managedMcp,
   commands = [],
   onSelectCommand,
   commandStatus,
@@ -108,10 +114,22 @@ function FeaturesMenu({
     () => (features ?? []).filter((feature) => !isPresetOwnedFeature(feature.id)),
     [features],
   );
-  const selectedFeature = availableFeatures.find((feature) => feature.id === selectedFeatureId);
+  const selectedFeature = availableFeatures.find(
+    (feature) => `feature:${feature.id}` === selectedFeatureId,
+  );
   const options = useMemo<ComboboxOption[]>(() => {
     if (selectedFeature?.type === "select") return selectedFeature.options;
     return [
+      ...(managedMcp
+        ? [
+            {
+              id: "mcp-servers",
+              label: t("settings.hostSections.mcp"),
+              description: t("workspace.managedMcp.hint"),
+              searchTerms: managedMcp.items.map((item) => item.name),
+            },
+          ]
+        : []),
       ...(computerUse
         ? [
             {
@@ -135,7 +153,7 @@ function FeaturesMenu({
         return presentation ? [{ id: `command:${command.id}`, ...presentation }] : [];
       }),
     ];
-  }, [availableFeatures, commands, computerUse, provider, selectedFeature, t]);
+  }, [availableFeatures, commands, computerUse, managedMcp, provider, selectedFeature, t]);
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
@@ -152,6 +170,10 @@ function FeaturesMenu({
         setSelectedFeatureId(null);
         return;
       }
+      if (id === "mcp-servers" && managedMcp) {
+        setSelectedFeatureId(id);
+        return;
+      }
       if (id === "computer-use" && computerUse) {
         if (computerUse.available) computerUse.setEnabled(!computerUse.enabled);
         return;
@@ -160,7 +182,7 @@ function FeaturesMenu({
       if (feature) {
         if (!onSetFeature) return;
         if (feature.type === "toggle") onSetFeature(feature.id, !feature.value);
-        else setSelectedFeatureId(feature.id);
+        else setSelectedFeatureId(id);
         return;
       }
       const command = commands.find((item) => id === `command:${item.id}`);
@@ -173,6 +195,7 @@ function FeaturesMenu({
       availableFeatures,
       commands,
       computerUse,
+      managedMcp,
       disabled,
       handleOpenChange,
       onSelectCommand,
@@ -193,6 +216,28 @@ function FeaturesMenu({
       onPress: () => void;
     }) => {
       const feature = availableFeatures.find((item) => option.id === `feature:${item.id}`);
+      if (option.id === "mcp-servers" && managedMcp && !selectedFeature) {
+        return (
+          <ComboboxItem
+            label={option.label}
+            description={option.description}
+            descriptionBelow
+            active={active}
+            disabled={disabled}
+            onPress={onPress}
+            leadingSlot={<Plug size={16} color={theme.colors.foreground} />}
+            trailingSlot={
+              <View style={styles.value}>
+                <Text style={styles.valueText}>
+                  {managedMcp.items.filter((item) => item.enabled).length}/{managedMcp.items.length}
+                </Text>
+                <ChevronRight size={16} color={theme.colors.foregroundMuted} />
+              </View>
+            }
+            testID="mcp-servers"
+          />
+        );
+      }
       if (option.id === "computer-use" && computerUse) {
         return (
           <ComboboxItem
@@ -241,7 +286,15 @@ function FeaturesMenu({
         />
       );
     },
-    [availableFeatures, computerUse, disabled, onSetFeature, theme.colors],
+    [
+      availableFeatures,
+      computerUse,
+      disabled,
+      managedMcp,
+      onSetFeature,
+      selectedFeature,
+      theme.colors,
+    ],
   );
 
   if (!availableFeatures.length && !onSelectCommand) return null;
@@ -267,29 +320,40 @@ function FeaturesMenu({
         accessibilityLabel={t("agentControls.features.open")}
         testID="agent-controls-features"
       />
-      <Combobox
-        key={selectedFeatureId ?? "features"}
-        options={options}
-        value={selectedFeature?.type === "select" ? (selectedFeature.value ?? "") : ""}
-        onSelect={handleSelect}
-        open={open}
-        onOpenChange={handleOpenChange}
-        anchorRef={anchorRef}
-        desktopPlacement="top-start"
-        desktopMinWidth={260}
-        searchPlaceholder={t("agentControls.features.searchPlaceholder")}
-        keepOpenOnSelect
-        renderOption={renderOption}
-        header={
-          selectedFeature
-            ? {
-                title: presentFeature(selectedFeature, provider, t).label,
-                back: { onPress: () => setSelectedFeatureId(null) },
-              }
-            : undefined
-        }
-        footer={commandStatus ? <Text style={styles.status}>{commandStatus}</Text> : undefined}
-      />
+      {selectedFeatureId === "mcp-servers" && managedMcp ? (
+        <DraftMcpMenu
+          control={managedMcp}
+          disabled={disabled}
+          open={open}
+          onOpenChange={handleOpenChange}
+          onBack={() => setSelectedFeatureId(null)}
+          anchorRef={anchorRef}
+        />
+      ) : (
+        <Combobox
+          key={selectedFeatureId ?? "features"}
+          options={options}
+          value={selectedFeature?.type === "select" ? (selectedFeature.value ?? "") : ""}
+          onSelect={handleSelect}
+          open={open}
+          onOpenChange={handleOpenChange}
+          anchorRef={anchorRef}
+          desktopPlacement="top-start"
+          desktopMinWidth={260}
+          searchPlaceholder={t("agentControls.features.searchPlaceholder")}
+          keepOpenOnSelect
+          renderOption={renderOption}
+          header={
+            selectedFeature
+              ? {
+                  title: presentFeature(selectedFeature, provider, t).label,
+                  back: { onPress: () => setSelectedFeatureId(null) },
+                }
+              : undefined
+          }
+          footer={commandStatus ? <Text style={styles.status}>{commandStatus}</Text> : undefined}
+        />
+      )}
     </>
   );
 }

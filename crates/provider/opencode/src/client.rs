@@ -126,6 +126,10 @@ impl AgentClient for OpenCodeClient {
         true
     }
 
+    fn accepts_managed_mcp_config(&self, config: &StoredAgentConfig) -> bool {
+        config::validate(config).is_ok()
+    }
+
     async fn subagents(
         &self,
         cwd: &str,

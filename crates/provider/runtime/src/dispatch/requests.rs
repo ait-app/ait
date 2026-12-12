@@ -83,6 +83,18 @@ pub(super) async fn execution(
     state: &State,
 ) -> Result<(), DispatchError> {
     let mut context = claim(pending, super::agent_execution::METHODS)?;
+    if context.request.method == "agent.mcp.manage.request" {
+        let inventory = state.agent_execution.as_ref().and_then(|e| e.inventory());
+        let result = match inventory {
+            Some(inventory) => {
+                inventory
+                    .execute(std::mem::take(&mut context.request.params))
+                    .await
+            }
+            None => Err(ErrorCode::UnsupportedCapability),
+        };
+        return context.respond(result).map_err(Into::into);
+    }
     if context.request.method == "agent.create.request" {
         return crate::connection::Connection::create(context, state)
             .await

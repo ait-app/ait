@@ -1,4 +1,11 @@
 export const workspace = {
+  managedMcp: {
+    hint: "Pour cet agent uniquement. Les réglages CLI restent actifs.",
+    defaultOn: "Activé par défaut",
+    defaultOff: "Désactivé par défaut",
+    unsupported: "Non pris en charge par cet hôte ou ce fournisseur",
+    reset: "Rétablir les valeurs par défaut du projet",
+  },
   computerUse: {
     label: "Contrôle du bureau",
     hint: "Afficher et contrôler les applications sur {{host}}.",

@@ -571,3 +571,160 @@ async fn failed_registration_releases_the_issued_credential() {
     );
     assert!(manager.live_snapshot("invalid").is_none());
 }
+
+fn managed_workspace(
+    root: &std::path::Path,
+) -> Arc<dyn model::workspace::registry::WorkspaceRegistry> {
+    use domain::workspace::registry::WorkspaceMutationContext;
+    use model::workspace::registry::WorkspaceRegistry;
+    use persistence::storage::registry::FileBackedWorkspaceRegistry;
+
+    let workspaces = FileBackedWorkspaceRegistry::new(root.join("workspaces.json"));
+    workspaces.initialize().unwrap();
+    workspaces
+        .upsert(
+            &serde_json::from_value(json!({
+                "workspaceId":"wks_00000000000000b2", "projectId":"prj_1", "cwd":root,
+                "kind":"worktree", "displayName":"feature", "createdAt":"2026-01-01T00:00:00Z",
+                "updatedAt":"2026-01-01T00:00:00Z", "archivedAt":null
+            }))
+            .unwrap(),
+            WorkspaceMutationContext::default(),
+        )
+        .unwrap();
+    Arc::new(workspaces)
+}
+
+#[tokio::test]
+async fn managed_mcp_tracks_workspace_and_lives_only_in_native_session_settings() {
+    use crate::service::managed_mcp::tests::{inventory, request, save};
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("src");
+    std::fs::create_dir(&child).unwrap();
+    let spec = AgentSessionSpec {
+        cwd: child.to_str().unwrap().to_owned(),
+        ..spec()
+    };
+    let store = inventory(root.path());
+    let result = request(
+        &store,
+        save("docs", &json!({"mode":"only","projectIds":["prj_1"]})),
+    )
+    .await;
+    let id = &result["servers"][0]["id"];
+    let (manager, registry, client) = make_manager();
+    client.0.lock().unwrap().mcp_support = Support::Http;
+    let policy = Arc::new(Policy(Mutex::new(
+        json!({"mcp":{"injectIntoAgents":false}}),
+    )));
+    let mut manager = manager
+        .with_workspaces(managed_workspace(root.path()))
+        .with_agent_mcp(connection(policy, 7316).with_inventory(store.clone()))
+        .fork(None);
+    verify_restricted_launches(&mut manager, &client, &spec, id).await;
+    manager
+        .create("owner", &spec, managed_registration())
+        .await
+        .unwrap();
+    let launched = client.0.lock().unwrap().create_specs[4].config.clone();
+    let (alias, transport) = launched
+        .mcp_servers
+        .as_ref()
+        .unwrap()
+        .first_key_value()
+        .unwrap();
+    assert!(alias.starts_with("ait-docs-"));
+    assert_eq!(transport["headers"]["Authorization"], "private-token");
+    assert!(
+        !serde_json::to_string(&registry.list().unwrap())
+            .unwrap()
+            .contains("private-")
+    );
+    let other = tempfile::tempdir().unwrap();
+    manager
+        .create("moved", &spec, managed_registration())
+        .await
+        .unwrap();
+    manager
+        .restore(
+            "moved",
+            &crate::protocol::resume::Overrides {
+                cwd: Some(other.path().to_str().unwrap().to_owned()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        client.0.lock().unwrap().resume_specs[0]
+            .config
+            .mcp_servers
+            .is_none()
+    );
+    request(&store, json!({"action":"remove","id":id})).await;
+    manager.send("owner", "next").await.unwrap();
+    assert_eq!(client.0.lock().unwrap().start_configs, vec![launched]);
+    client
+        .0
+        .lock()
+        .unwrap()
+        .events
+        .push_back(AgentTurnEvent::Completed(Some("done".into())));
+    manager.poll().await.unwrap();
+    manager.close("owner").await.unwrap();
+    manager.resume("owner").await.unwrap();
+    assert!(
+        client.0.lock().unwrap().resume_specs[1]
+            .config
+            .mcp_servers
+            .is_none()
+    );
+}
+
+fn managed_registration() -> AgentRegistration {
+    AgentRegistration {
+        workspace_id: Some("wks_00000000000000b2".to_owned()),
+        ..AgentRegistration::default()
+    }
+}
+
+async fn verify_restricted_launches(
+    manager: &mut AgentManager,
+    client: &FakeClient,
+    spec: &AgentSessionSpec,
+    id: &Value,
+) {
+    for (index, label) in [
+        crate::service::agent_mcp::GUEST_SHARE_LABEL,
+        domain::bot::BOT_SCOPE_LABEL,
+        domain::agent_runtime::labels::SCHEDULE_RUN,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut options = managed_registration();
+        options.labels.insert(label.into(), "restricted".into());
+        manager
+            .create(&format!("restricted-{index}"), spec, options)
+            .await
+            .unwrap();
+        assert!(
+            client.0.lock().unwrap().create_specs[index]
+                .config
+                .mcp_servers
+                .is_none()
+        );
+    }
+    let mut disabled = managed_registration();
+    disabled.labels.insert(
+        "ait.mcp.overrides".into(),
+        json!({(id.as_str().unwrap()):false}).to_string(),
+    );
+    manager.create("disabled", spec, disabled).await.unwrap();
+    assert!(
+        client.0.lock().unwrap().create_specs[3]
+            .config
+            .mcp_servers
+            .is_none()
+    );
+}

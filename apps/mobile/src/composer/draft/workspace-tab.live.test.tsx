@@ -2,7 +2,7 @@
 import React, { type ComponentProps, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentSnapshotPayload } from "@ait/protocol/messages";
+import type { AgentSnapshotPayload, ManagedMcpServer } from "@ait/protocol/messages";
 import type { ComposerAttachment } from "@/attachments/types";
 import {
   buildDraftWorkspaceAttachmentScopeKey,
@@ -22,7 +22,14 @@ const DRAFT = "draft-1";
 
 const h = vi.hoisted(() => ({
   client: null as unknown,
-  workspace: null as { workspaceDirectory: string; id: string } | null,
+  workspace: null as {
+    workspaceDirectory: string;
+    id: string;
+    projectId: string;
+    sandbox?: "worktree_writes";
+    readOnly?: boolean;
+  } | null,
+  servers: [] as ManagedMcpServer[],
   draftInput: null as unknown,
   draftInputArgs: null as unknown,
   composer: null as unknown,
@@ -71,6 +78,10 @@ vi.mock("@/runtime/host-runtime", async (importOriginal) => ({
   useHosts: () => [{ serverId: SERVER, label: "Mac mini" }],
   useHostRuntimeClient: () => h.client,
 }));
+vi.mock("@/hooks/use-mcp-servers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-mcp-servers")>()),
+  useMcpServers: (id: string) => ({ isEnabled: id === SERVER, data: { servers: h.servers } }),
+}));
 vi.mock("@/stores/session-store-hooks", () => ({
   useWorkspaceFields: (
     _serverId: string,
@@ -101,6 +112,7 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
 
 interface ComposerProps {
   computerUse?: import("@/composer/computer-use").DraftComputerUseControl;
+  managedMcp?: import("@/composer/draft/managed-mcp").DraftMcpServers;
   agentId: string;
   serverId: string;
   workspaceId: string;
@@ -223,7 +235,8 @@ function pendingSubmission(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.stubGlobal("React", React);
   h.client = { createAgent: vi.fn(async () => snapshot()) };
-  h.workspace = { workspaceDirectory: "/repo", id: WORKSPACE };
+  h.workspace = { workspaceDirectory: "/repo", id: WORKSPACE, projectId: "project" };
+  h.servers = [];
   h.draftInput = draftInput();
   h.draftInputArgs = null;
   h.composer = null;
@@ -250,6 +263,100 @@ afterEach(() => {
 });
 
 describe("WorkspaceDraftAgentTab", () => {
+  const server: ManagedMcpServer = {
+    id: "one",
+    name: "Documentation",
+    type: "http",
+    endpoint: "example.test",
+    secretKeys: ["Authorization"],
+    scope: { mode: "all", projectIds: [] },
+    providers: ["claude", "codex"],
+  };
+
+  it("applies project scope and sends only managed server overrides alongside Cua", async () => {
+    h.servers = [
+      server,
+      { ...server, id: "two", scope: { mode: "all", projectIds: ["project"] } },
+      { ...server, id: "three", scope: { mode: "only", projectIds: ["project"] } },
+      { ...server, id: "four", scope: { mode: "only", projectIds: ["other"] } },
+      { ...server, id: "five", scope: { mode: "manual", projectIds: [] } },
+      { ...server, id: "six", providers: ["codex"] },
+    ];
+    mount();
+    expect(composer().managedMcp?.items.map((item) => item.enabled)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(composer().managedMcp?.overrides).toBeUndefined();
+    act(() => composer().managedMcp?.toggle("one"));
+    act(() => composer().managedMcp?.toggle("five"));
+    act(() => composer().managedMcp?.toggle("six"));
+    act(() => composer().computerUse?.setEnabled(true));
+    await act(async () => {
+      await composer().onSubmitMessage({ text: "Inspect", attachments: [], cwd: "/repo" });
+    });
+    const request = createAgentMock().mock.calls[0][0];
+    expect(request.labels).toEqual({
+      "ait.mcp.overrides": JSON.stringify({ one: false, five: true }),
+    });
+    expect(Object.keys(request.config.mcpServers)).toEqual(["cua-driver"]);
+    expect(JSON.stringify(request)).not.toContain("example.test");
+  });
+
+  it("resets overrides, scopes them to the draft and drops incompatible or deleted servers", () => {
+    h.servers = [server];
+    const { rerender } = mount();
+    const toggle = () => act(() => composer().managedMcp?.toggle("one"));
+    toggle();
+    rerender({ isPaneFocused: false });
+    rerender({ isPaneFocused: true });
+    expect(composer().managedMcp?.overrides).toEqual({ one: false });
+    toggle();
+    expect(composer().managedMcp?.overrides).toBeUndefined();
+    toggle();
+    act(() => composer().managedMcp?.reset());
+    expect(composer().managedMcp?.overrides).toBeUndefined();
+    toggle();
+    rerender({ draftId: "other" });
+    expect(composer().managedMcp?.overrides).toBeUndefined();
+    rerender({ serverId: "shared:guest" });
+    expect(composer().managedMcp).toBeUndefined();
+    h.draftInput = draftInput({ composerState: composerState({ selectedProvider: "omp" }) });
+    rerender();
+    expect(composer().managedMcp?.items[0]).toMatchObject({ available: false, enabled: false });
+    expect(composer().managedMcp?.overrides).toBeUndefined();
+    h.draftInput = draftInput();
+    h.servers = [{ ...server, id: "replacement" }];
+    rerender();
+    expect(composer().managedMcp?.overrides).toBeUndefined();
+    h.servers = [];
+    rerender();
+    expect(composer().managedMcp).toBeUndefined();
+  });
+
+  it.each([{ sandbox: "worktree_writes" }, { readOnly: true }] as const)(
+    "hides managed servers in a confined workspace %o",
+    async (confinement) => {
+      h.servers = [server];
+      h.workspace = {
+        id: WORKSPACE,
+        workspaceDirectory: "/repo",
+        projectId: "project",
+        ...confinement,
+      };
+      mount();
+      expect(composer().managedMcp).toBeUndefined();
+      await act(async () => {
+        await composer().onSubmitMessage({ text: "Inspect", attachments: [], cwd: "/repo" });
+      });
+      expect(createAgentMock().mock.calls[0][0].labels).toBeUndefined();
+    },
+  );
+
   it("adds Cua to the agent created from an enabled draft", async () => {
     mount();
     expect(composer().computerUse?.enabled).toBe(false);

@@ -39,8 +39,12 @@ vi.mock("@/hooks/use-projects", () => ({ useProjects: () => ({ projects: h.proje
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeClient: () => h.client.current,
   useHostRuntimeSnapshot: () => h.snapshot.current,
+  useHostRuntimeIsConnected: () => true,
 }));
-vi.mock("@/runtime/host-features", () => ({ useHostFeature: () => h.customIcon.current }));
+vi.mock("@/runtime/host-features", () => ({
+  useHostFeature: (_id: string, name: string) =>
+    name === "projectCustomIcon" && h.customIcon.current,
+}));
 vi.mock("@/projects/icons", () => ({ useProjectIcons: () => h.icons }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: h.confirmDialog }));
 vi.mock("@/components/project-icon-view", () => ({

@@ -1,4 +1,11 @@
 export const workspace = {
+  managedMcp: {
+    hint: "Solo para este agente. La configuración de la CLI sigue activa.",
+    defaultOn: "Activado por defecto",
+    defaultOff: "Desactivado por defecto",
+    unsupported: "El host o el proveedor no lo admite",
+    reset: "Restaurar los valores del proyecto",
+  },
   computerUse: {
     label: "Control del escritorio",
     hint: "Ver y controlar aplicaciones en {{host}}.",

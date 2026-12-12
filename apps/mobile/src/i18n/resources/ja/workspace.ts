@@ -1,4 +1,11 @@
 export const workspace = {
+  managedMcp: {
+    hint: "このエージェントのみに適用します。CLI の設定も有効です。",
+    defaultOn: "既定でオン",
+    defaultOff: "既定でオフ",
+    unsupported: "このホストまたはプロバイダーでは非対応",
+    reset: "プロジェクトの既定値に戻す",
+  },
   computerUse: {
     label: "デスクトップ操作",
     hint: "{{host}} のアプリを表示して操作します。",

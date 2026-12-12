@@ -439,6 +439,7 @@ const HOST_SECTION_SLUGS = [
   "projects",
   "connections",
   "agents",
+  "mcp",
   "metadata",
   "workspaces",
   "providers",

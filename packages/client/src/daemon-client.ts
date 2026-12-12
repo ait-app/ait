@@ -155,6 +155,8 @@ import type {
   AgentSkillSelection,
   AgentSkillsStatus,
   AgentSkillsSaveResult,
+  ManagedMcpAction,
+  ManagedMcpResult,
 } from "@ait/protocol/messages";
 import type {
   AgentPermissionRequest,
@@ -5920,6 +5922,14 @@ export class DaemonClient {
     options?: { requestingAgentId?: string },
   ): Promise<void> {
     await this.respondToPermissionAndWait(agentId, requestId, response, undefined, options);
+  }
+
+  /** Read or update this Host's Agent MCP inventory. Only server summaries are returned. */
+  async manageMcpServers(operation: ManagedMcpAction): Promise<ManagedMcpResult> {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.mcp.manage.request", requestId: this.createRequestId(), operation },
+      responseType: "agent.mcp.manage.response",
+    });
   }
 
   async getAgentSkillsStatus(): Promise<AgentSkillsStatus> {

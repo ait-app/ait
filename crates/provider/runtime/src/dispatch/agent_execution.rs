@@ -1,5 +1,6 @@
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
+    MethodSpec::request("agent.mcp.manage.request"),
     MethodSpec::request("agent.create.request"),
     MethodSpec::request("agent.resume.request"),
     MethodSpec::request("agent.message.send.request"),

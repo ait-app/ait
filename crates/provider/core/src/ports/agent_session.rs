@@ -450,6 +450,22 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
+    /// Whether this adapter can add arbitrary session servers using stdio or, when
+    /// `stdio` is false, Streamable HTTP. Adapters restricted to the daemon must opt out.
+    fn supports_managed_mcp(&self, _stdio: bool) -> bool {
+        self.supports_agent_mcp()
+    }
+
+    /// Whether adding Host servers leaves `config` within this adapter's launch budget.
+    /// Return false to keep the original session settings when the combined map is too large.
+    fn accepts_managed_mcp_config(&self, config: &StoredAgentConfig) -> bool {
+        config
+            .mcp_servers
+            .as_ref()
+            .is_none_or(|map| map.len() <= 128)
+            && serde_json::to_vec(config).is_ok_and(|bytes| bytes.len() <= 256 * 1024)
+    }
+
     /// Whether this adapter launches its native process under `AgentSessionSpec::confinement`.
     ///
     /// Adapters that ignore the field must keep the default so sandboxed launches fail closed.

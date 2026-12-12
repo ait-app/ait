@@ -59,8 +59,8 @@ impl AgentManager {
             &mcp_subject(&record),
             &spec,
             AgentResumePurpose::Interactive,
+            record.workspace_id.as_deref(),
         )?;
-        let launch = self.confine(launch, record.workspace_id.as_deref())?;
         let session = super::execution::native(
             &spec.provider,
             "resume",
@@ -146,8 +146,8 @@ impl AgentManager {
             &mcp_subject(&record),
             &spec,
             AgentResumePurpose::Interactive,
+            record.workspace_id.as_deref(),
         )?;
-        let launch = self.confine(launch, record.workspace_id.as_deref())?;
         let session = super::execution::native(
             &spec.provider,
             "restore",

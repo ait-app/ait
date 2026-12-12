@@ -1,4 +1,11 @@
 export const workspace = {
+  managedMcp: {
+    hint: "Select for this agent. Native CLI settings still apply.",
+    defaultOn: "On by default",
+    defaultOff: "Off by default",
+    unsupported: "Unsupported on this host or provider",
+    reset: "Restore project defaults",
+  },
   computerUse: {
     label: "Desktop control",
     hint: "View and operate apps on {{host}}.",

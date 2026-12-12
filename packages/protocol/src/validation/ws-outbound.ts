@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { WSOutboundMessageSchema } from "../generated/validation/ws-outbound.aot.js";
+import { ManagedMcpResponseSchema } from "../managed-mcp.js";
 import type { WSOutboundMessage } from "../messages.js";
 
 type WSOutboundValidationResult =
@@ -15,5 +16,16 @@ interface WSOutboundGeneratedValidator {
 const wsOutboundValidator = WSOutboundMessageSchema as WSOutboundGeneratedValidator;
 
 export function validateWSOutboundMessage(input: unknown): WSOutboundValidationResult {
-  return wsOutboundValidator.safeParse(input);
+  const parsed = wsOutboundValidator.safeParse(input);
+  // The generated validator accepts unknown keys even for strict objects. Never pass
+  // transport fields through an inventory response to a client cache.
+  if (
+    parsed.success &&
+    parsed.data.type === "session" &&
+    parsed.data.message.type === "agent.mcp.manage.response"
+  ) {
+    const inventory = ManagedMcpResponseSchema.safeParse(parsed.data.message);
+    if (!inventory.success) return inventory;
+  }
+  return parsed;
 }

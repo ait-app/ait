@@ -7,6 +7,7 @@ mod agent_notices;
 mod bot;
 mod follow;
 mod hub;
+mod managed_mcp;
 #[cfg(unix)]
 mod mcp_socket;
 mod notifications;
@@ -386,16 +387,17 @@ fn compose_services(
     mcp_token: secrecy::SecretString,
     usage_ledger: Option<&Arc<SqliteUsageLedger>>,
 ) -> anyhow::Result<ComposedServices> {
+    let data = &config.data_dir;
     let storage = open_directory_registries(config)?;
-    let skills = compose_skills(&config.data_dir)?;
+    let skills = compose_skills(data)?;
     let server_id = instance.server_id.to_string();
-    let providers = compose_providers(&config.data_dir, usage_ledger);
+    let providers = compose_providers(data, usage_ledger);
     let MetadataServices {
         config: config_store,
         generator: summary_generator,
         names: workspace_names,
         presets: provider_presets,
-    } = compose_metadata(&config.data_dir, &storage.workspaces, &providers);
+    } = compose_metadata(data, &storage.workspaces, &providers);
     let worktrees = Arc::new(Mutex::new(
         compose_worktrees(config, &storage.projects, &storage.workspaces, &server_id)
             .with_workspace_names(Arc::new(workspace_names.clone())),
@@ -410,7 +412,8 @@ fn compose_services(
         &storage.projects,
         &storage.agents,
     );
-    let (agent_mcp, scopes) = compose_agent_mcp(address, mcp_token, &config_store);
+    let (agent_mcp, scopes) =
+        compose_agent_mcp(address, mcp_token, &config_store, data, &providers);
     let daemon = compose_daemon(config_store.clone(), address, &server_id)?;
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
@@ -527,9 +530,21 @@ fn compose_agent_mcp(
     address: SocketAddr,
     token: secrecy::SecretString,
     config: &FileDaemonConfigStore,
+    data: &std::path::Path,
+    providers: &Providers,
 ) -> (AgentMcp, Arc<::bot::mcp::Scopes>) {
     let scopes = ::bot::mcp::Scopes::new();
     let mcp = AgentMcp::new(address, token, Arc::new(config.clone())).with_scopes(scopes.clone());
+    let mcp = if let Ok(inventory) = provider::service::managed_mcp::Inventory::open(
+        data,
+        Arc::new(managed_mcp::Local),
+        providers,
+    ) {
+        mcp.with_inventory(inventory)
+    } else {
+        tracing::warn!("Managed MCP inventory unavailable; leaving its file untouched");
+        mcp
+    };
     (mcp, scopes)
 }
 

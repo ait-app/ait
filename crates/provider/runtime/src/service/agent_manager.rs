@@ -120,7 +120,7 @@ pub(crate) struct AgentRegistration {
 
 #[derive(Debug)]
 struct LiveAgent {
-    mcp: Option<super::agent_mcp::Binding>,
+    mcp: Option<mcp::SessionBinding>,
     usage_cache: usage::UsageCache,
     session: Box<dyn AgentSession>,
     _permit: tokio::sync::OwnedSemaphorePermit,
@@ -308,6 +308,11 @@ impl AgentManager {
     pub fn with_agent_mcp(mut self, mcp: super::agent_mcp::AgentMcp) -> Self {
         self.mcp = Some(mcp);
         self
+    }
+
+    /// Share the owner inventory with dispatch without entering a native execution lane.
+    pub(crate) fn inventory(&self) -> Option<Arc<super::managed_mcp::Inventory>> {
+        self.mcp.as_ref()?.inventory.clone()
     }
 
     /// Install the unified preset editor, which routes each provider to its owning store.
@@ -771,8 +776,8 @@ impl AgentManager {
             },
             spec,
             AgentResumePurpose::Interactive,
+            registration.workspace_id.as_deref(),
         )?;
-        let launch = self.confine(launch, registration.workspace_id.as_deref())?;
         let session = execution::native(
             &spec.provider,
             "create",
@@ -896,8 +901,12 @@ impl AgentManager {
             AgentResumePurpose::Interactive
         };
         let client = self.available_client(&record.provider).await?;
-        let (launch, binding) = self.prepare_launch(&mcp_subject(&record), &spec, purpose)?;
-        let launch = self.confine(launch, record.workspace_id.as_deref())?;
+        let (launch, binding) = self.prepare_launch(
+            &mcp_subject(&record),
+            &spec,
+            purpose,
+            record.workspace_id.as_deref(),
+        )?;
         let session = execution::native(
             &spec.provider,
             "resume",

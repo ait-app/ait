@@ -251,6 +251,10 @@ impl AgentClient for OmpClient {
         true
     }
 
+    fn supports_managed_mcp(&self, _stdio: bool) -> bool {
+        false
+    }
+
     fn supports_write_confinement(&self) -> bool {
         true
     }

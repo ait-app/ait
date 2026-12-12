@@ -1,4 +1,11 @@
 export const workspace = {
+  managedMcp: {
+    hint: "仅对当前智能体生效。CLI 自带的配置仍然有效。",
+    defaultOn: "项目默认开启",
+    defaultOff: "项目默认关闭",
+    unsupported: "当前主机或提供方不支持",
+    reset: "恢复项目默认设置",
+  },
   computerUse: {
     label: "桌面操作",
     hint: "查看并操作「{{host}}」上的应用。",

@@ -46,6 +46,17 @@ impl Providers {
         )
     }
 
+    /// Return the adapter identifiers that support arbitrary session MCP servers on
+    /// `stdio` or, when false, Streamable HTTP. No native program is probed.
+    #[must_use]
+    pub fn managed_mcp_providers(&self, stdio: bool) -> Vec<String> {
+        self.clients
+            .iter()
+            .filter(|client| client.supports_managed_mcp(stdio))
+            .map(|client| client.provider().to_owned())
+            .collect()
+    }
+
     /// Native program and log locations the configured adapters declare for incident evidence.
     ///
     /// Returns a collector resolved from the process environment, with one harness section per

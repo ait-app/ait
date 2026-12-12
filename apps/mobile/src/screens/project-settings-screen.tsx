@@ -30,6 +30,7 @@ import { SettingsTextAreaCard } from "@/components/settings-textarea";
 import { SettingsGroup } from "@/components/settings/headings/settings-group";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { settingsStyles } from "@/styles/settings";
+import { ProjectMcpServers } from "@/screens/settings/mcp/project";
 import { useProjects } from "@/hooks/use-projects";
 import type { ProjectEditFormSnapshot } from "@/projects/edit-form";
 import { useProjectIcons } from "@/projects/icons";
@@ -302,6 +303,12 @@ function ProjectSettingsBody({
         client={client}
         supportsCustomIcon={supportsCustomIcon}
         snapshot={editSnapshot}
+      />
+
+      <ProjectMcpServers
+        key={`${selectedHost.serverId}:${selectedHost.projectId}`}
+        serverId={selectedHost.serverId}
+        projectId={selectedHost.projectId}
       />
 
       {renderContent({

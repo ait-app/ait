@@ -125,6 +125,66 @@ it("returns from a feature's options to the feature list", async () => {
   expect(screen.queryByText("Allow")).toBeNull();
 });
 
+it("lets a draft select compatible MCP servers and restore the project defaults", async () => {
+  const toggle = vi.fn();
+  const reset = vi.fn();
+  const managedMcp = {
+    items: [
+      {
+        id: "a",
+        name: "Docs",
+        type: "http" as const,
+        available: true,
+        defaultEnabled: false,
+        enabled: true,
+      },
+      {
+        id: "b",
+        name: "Browser",
+        type: "stdio" as const,
+        available: false,
+        defaultEnabled: true,
+        enabled: false,
+      },
+      {
+        id: "c",
+        name: "Tracker",
+        type: "http" as const,
+        available: true,
+        defaultEnabled: true,
+        enabled: true,
+      },
+    ],
+    overrides: { a: true },
+    toggle,
+    reset,
+  };
+  render(
+    <ComposerFeatureCommandsProvider
+      value={{ serverId: "host", agentId: "draft", setUserInput: vi.fn(), managedMcp }}
+    >
+      <AgentFeaturesControl />
+    </ComposerFeatureCommandsProvider>,
+  );
+  fireEvent.click(screen.getByTestId("agent-controls-features"));
+  const row = await screen.findByTestId("mcp-servers");
+  expect(row.textContent).toContain("2/3");
+  fireEvent.click(row);
+  const first = await screen.findByTestId("mcp-server-a");
+  expect(first.textContent).toContain("Off by default");
+  const unsupported = screen.getByTestId("mcp-server-b");
+  expect(unsupported.textContent).toContain("Unsupported");
+  expect(screen.getByTestId("mcp-server-c").textContent).toContain("On by default");
+  fireEvent.click(unsupported);
+  expect(toggle).not.toHaveBeenCalled();
+  fireEvent.click(first);
+  expect(toggle).toHaveBeenCalledExactlyOnceWith("a");
+  fireEvent.click(screen.getByText("Restore project defaults"));
+  expect(reset).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: /back/i }));
+  expect(screen.getByTestId("mcp-servers")).toBeTruthy();
+});
+
 it.each([true, false])(
   "shows the target host and honors desktop availability (%s)",
   async (available) => {

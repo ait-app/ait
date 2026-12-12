@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, configure, fireEvent, render, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSnapshotPayload, TerminalProfile } from "@ait/protocol/messages";
@@ -17,6 +25,7 @@ import { NewWorkspaceScreen, selectRecentSessions } from "./new-workspace-screen
 
 interface FakeClient {
   isConnected: boolean;
+  manageMcpServers: ReturnType<typeof vi.fn>;
   createWorkspace: ReturnType<typeof vi.fn>;
   createAgent: ReturnType<typeof vi.fn>;
   createTerminal: ReturnType<typeof vi.fn>;
@@ -25,6 +34,7 @@ interface FakeClient {
 }
 
 interface ComposerProps {
+  managedMcp?: import("@/composer/draft/managed-mcp").DraftMcpServers;
   inputMode?: string;
   readOnly?: boolean;
   placeholder?: string;
@@ -101,6 +111,7 @@ vi.mock("@/navigation/navigate-to-agent", () => ({ navigateToAgent: h.navigateTo
 vi.mock("expo-router", () => ({ usePathname: () => h.pathname.current }));
 
 vi.mock("@/runtime/host-runtime", () => ({
+  isSharedResourceServerId: (id: string) => id.startsWith("shared:"),
   getHostRuntimeStore: () => ({
     ...h.runtimeStore,
     getClient: (serverId: string) => h.clients.get(serverId) ?? null,
@@ -415,6 +426,17 @@ function agentPayload(id = "agent-1"): AgentSnapshotPayload {
 function fakeClient(overrides: Partial<FakeClient> = {}): FakeClient {
   return {
     isConnected: true,
+    manageMcpServers: vi.fn(async () => ({
+      servers: [
+        {
+          id: "docs",
+          name: "Documentation",
+          type: "http",
+          providers: ["codex"],
+          scope: { mode: "only", projectIds: ["p1"] },
+        },
+      ],
+    })),
     createWorkspace: vi.fn(async () => ({ workspace: workspacePayload(), agent: agentPayload() })),
     createAgent: vi.fn(async () => agentPayload("shared-agent")),
     createTerminal: vi.fn(async () => ({ terminal: { id: "term-1", name: "zsh" } })),
@@ -1121,6 +1143,41 @@ describe("NewWorkspaceScreen empty workspace", () => {
 });
 
 describe("NewWorkspaceScreen chat submission", () => {
+  it.each(["chat", "voice"])(
+    "sends the new workspace's MCP overrides to its first %s agent",
+    async (mode) => {
+      h.features.get("local")?.add("managedMcpServers");
+      renderScreen();
+      await waitFor(() => expect(composer().managedMcp?.items[0].enabled).toBe(true));
+      act(() => composer().managedMcp?.toggle("docs"));
+      if (mode === "chat") await submit({ text: "Build" });
+      else
+        await act(async () => {
+          await composer().onCreateVoiceAgent?.();
+        });
+      expect(local.createWorkspace.mock.calls[0][0].agent.labels).toEqual({
+        "ait.mcp.overrides": JSON.stringify({ docs: false }),
+      });
+    },
+  );
+
+  it("isolates MCP selections by project and hides them for sandboxed worktrees", async () => {
+    h.features.get("local")?.add("managedMcpServers");
+    const view = renderScreen();
+    await waitFor(() => expect(composer().managedMcp?.items[0].enabled).toBe(true));
+    act(() => composer().managedMcp?.toggle("docs"));
+    fireEvent.click(view.getByTestId("new-workspace-project-picker-trigger"));
+    fireEvent.click(view.getByTestId("new-workspace-project-picker-option-view-p2"));
+    expect(composer().managedMcp?.items[0].enabled).toBe(false);
+    expect(composer().managedMcp?.overrides).toBeUndefined();
+    act(() => composer().managedMcp?.toggle("docs"));
+    fireEvent.click(view.getByTestId("workspace-create-isolation-trigger"));
+    fireEvent.click(view.getByTestId("workspace-create-isolation-sandboxed-worktree"));
+    expect(composer().managedMcp).toBeUndefined();
+    await submit({ text: "Build" });
+    expect(local.createWorkspace.mock.calls[0][0].agent.labels).toBeUndefined();
+  });
+
   it("creates the workspace with its first agent and hands the draft to the workspace", async () => {
     local.createWorkspace.mockImplementation(
       async (request: { onEvent?: (s: unknown) => void }) => {

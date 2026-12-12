@@ -59,6 +59,7 @@ export const settings = {
     sendFailedTitle: "Impossible d’envoyer la notification de test",
   },
   hostSections: {
+    mcp: "Serveurs MCP",
     projects: "Projets",
     connections: "Connexions",
     agents: "Agents",
@@ -68,6 +69,48 @@ export const settings = {
     usage: "Utilisation",
     terminals: "Terminaux",
     host: "Aperçu",
+  },
+  mcp: {
+    noProviders: "Aucun fournisseur compatible. Vérifiez la commande sur cet hôte.",
+    ownerOnly: "Seul le propriétaire de l’hôte peut gérer les serveurs MCP.",
+    inventory: "Sur cet hôte",
+    description:
+      "Importez des serveurs depuis OpenCode, Codex ou Claude Code ou ajoutez les vôtres. Les changements prennent effet à l’ouverture d’une session.",
+    scan: "Importer depuis la CLI",
+    add: "Ajouter un serveur",
+    empty: "Aucun serveur MCP enregistré.",
+    unavailable:
+      "Connectez-vous à l’hôte et vérifiez que son daemon prend en charge la gestion MCP.",
+    importHint:
+      "Choisissez une source par nom. Ait copie les paramètres et les identifiants sur cet hôte sans modifier les fichiers d’origine.",
+    import: "Importer ({{total}})",
+    noCandidates: "Aucun serveur compatible dans les paramètres utilisateur.",
+    conflict: "Ce nom est déjà utilisé.",
+    scope: "Activer pour les nouvelles sessions",
+    manual: "Manuellement",
+    only: "Projets choisis",
+    all: "Tous les projets",
+    except: "Tous sauf {{total}}",
+    test: "Tester la connexion",
+    testLocal:
+      "Tester {{name}} exécutera {{command}} sur cet hôte. Continuez uniquement si la configuration est fiable.",
+    testResult: "Connexion établie · Outils détectés {{total}}",
+    removeTitle: "Supprimer le serveur MCP ?",
+    removeMessage: "Supprimer {{name}} et ses identifiants enregistrés dans Ait ?",
+    replace: "Remplacer la connexion",
+    replaceHint:
+      "Laissez cette option désactivée pour conserver la connexion. Son remplacement efface les anciens arguments et identifiants.",
+    paste: "Collez une URL, une commande npx, uvx ou d’ajout CLI, ou le JSON d’un serveur",
+    fill: "Remplir les champs",
+    invalidPaste: "Vérifiez le format et indiquez un seul serveur.",
+    invalidName:
+      "Utilisez au plus 64 lettres, chiffres, tirets ou traits de soulignement. Évitez ait, cua-driver et __.",
+    invalidEntries: "Saisissez une clé unique et une valeur par ligne.",
+    args: "Arguments, un par ligne",
+    env: "Variables d’environnement",
+    headers: "En-têtes HTTP",
+    key: "Clé",
+    value: "Valeur",
   },
   metadataGeneration: {
     title: "Génération de métadonnées",
