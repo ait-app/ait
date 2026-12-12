@@ -11,6 +11,7 @@ import {
   isStatusBarItemShown,
   STATUS_BAR_ITEM_GROUPS,
   STATUS_BAR_ITEMS,
+  STATUS_BAR_USAGE_MODES,
 } from "./items";
 
 function depsWith(stored?: unknown) {
@@ -43,6 +44,19 @@ describe("status bar items", () => {
     const settings = await loadAppSettingsFromStorage(depsWith());
 
     expect(settings.statusBarItems).toEqual(DEFAULT_STATUS_BAR_ITEMS);
+    expect(settings.statusBarUsageMode).toBe("auto");
+  });
+
+  it("defaults an unknown usage mode to auto and saves the mode independently of visibility", async () => {
+    const deps = depsWith({ statusBarItems: { usage: false }, statusBarUsageMode: "unknown" });
+    const queryClient = new QueryClient();
+    expect((await loadAppSettingsFromStorage(deps)).statusBarUsageMode).toBe("auto");
+    for (const statusBarUsageMode of STATUS_BAR_USAGE_MODES) {
+      await saveAppSettings({ queryClient, deps, updates: { statusBarUsageMode } });
+      const reloaded = await loadAppSettingsFromStorage(deps);
+      expect(reloaded.statusBarUsageMode).toBe(statusBarUsageMode);
+      expect(reloaded.statusBarItems.usage).toBe(false);
+    }
   });
 
   it("keeps each valid stored choice and repairs a broken one on its own", async () => {

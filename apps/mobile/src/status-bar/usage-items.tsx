@@ -1,26 +1,26 @@
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
+import { Text } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { formatResetLabel } from "@/usage/format";
 import { UsageMeter } from "@/usage/meter";
 import type { PinnedUsageSource } from "@/usage/pinned";
 import { useOpenUsageSettings } from "@/usage/sidebar-item";
 import { UsageSourceIcon } from "@/usage/source-icon";
-import { usageToneEmphasis } from "./model";
+import { usagePeriodLabel, usageToneEmphasis, type StatusBarDensity } from "./model";
 import { StatusBarCard, StatusBarItem, StatusBarSeparator, StatusBarValue } from "./parts";
 
 /**
- * One item per account with a pinned usage window: its icon, then each window's meter and
- * percent. Colour only for a window the source marks as running low. Nothing while no pinned
- * window has data.
+ * Each account shows its icon followed by the pinned meters, percentages and periods.
+ * Only windows running low get a warning colour.
  */
 export function UsageItems({
   sources,
-  meters,
+  mode,
   leadingSeparator,
 }: {
   sources: readonly PinnedUsageSource[];
-  meters: boolean;
+  mode: StatusBarDensity["usageMode"];
   leadingSeparator: boolean;
 }) {
   const openUsage = useOpenUsageSettings();
@@ -29,7 +29,7 @@ export function UsageItems({
     <>
       {leadingSeparator ? <StatusBarSeparator /> : null}
       {sources.map((source) => (
-        <UsageSourceItem key={source.key} source={source} meters={meters} onPress={openUsage} />
+        <UsageSourceItem key={source.key} source={source} mode={mode} onPress={openUsage} />
       ))}
     </>
   );
@@ -37,11 +37,11 @@ export function UsageItems({
 
 function UsageSourceItem({
   source,
-  meters,
+  mode,
   onPress,
 }: {
   source: PinnedUsageSource;
-  meters: boolean;
+  mode: StatusBarDensity["usageMode"];
   onPress: () => void;
 }) {
   const { t } = useTranslation();
@@ -69,14 +69,25 @@ function UsageSourceItem({
       <UsageSourceIcon sourceId={source.key.split(":")[0]} svg={source.icon} size={14} />
       {source.windows.map((window) => {
         const tone = usageToneEmphasis(window.tone);
+        const period = usagePeriodLabel(window.shortLabel);
+        const percent = mode === "meter" ? null : window.percentText;
         return (
           <Fragment key={window.key}>
-            {meters ? (
-              <UsageMeter percent={window.percent} tone={tone ?? "default"} style={styles.meter} />
+            {mode !== "percent" ? (
+              <UsageMeter
+                percent={window.percent}
+                tone={tone ?? "default"}
+                style={[styles.meter, mode === "meter" && styles.wideMeter]}
+              />
             ) : null}
-            <StatusBarValue tone={tone} testID="status-bar-usage-window">
-              {window.percentText}
-            </StatusBarValue>
+            {percent || period ? (
+              <StatusBarValue tone={tone} testID="status-bar-usage-window">
+                {percent}
+                {period ? (
+                  <Text style={styles.period}>{percent ? ` ${period}` : period}</Text>
+                ) : null}
+              </StatusBarValue>
+            ) : null}
           </Fragment>
         );
       })}
@@ -84,11 +95,13 @@ function UsageSourceItem({
   );
 }
 
-const styles = StyleSheet.create(() => ({
+const styles = StyleSheet.create((theme) => ({
+  period: { color: theme.colors.foregroundMuted },
   meter: {
-    width: 32,
+    width: 20,
     height: 6,
     borderRadius: 3,
     flexShrink: 0,
   },
+  wideMeter: { width: 32 },
 }));

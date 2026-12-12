@@ -6,6 +6,10 @@
   continue once at the reported reset time or a time you choose. The host runs it even with
   the client closed. Continuing manually cancels the pending continuation.
 
+- Pinned usage in the desktop status bar shows the quota period, such as `5h` or `1w`.
+  Click a quota and go to Usage → Display to choose percentages, progress bars, or both.
+  The default Auto mode hides the bars when space is tight.
+
 - The Changes panel shows the base branch next to the current branch, as `current → base`, each
   with its own selector. Choose the base branch there: the Base branch row is gone from the Git
   menu, which still shows both branches in its summary. A long branch name is cut short before the
