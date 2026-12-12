@@ -41,7 +41,12 @@ fn shutdown_kills_daemon_owned_processes_and_skips_closed_ones() {
 #[test]
 fn adoption_restores_identity_title_and_activity_secret_and_skips_unreadable_records() {
     let (mut earlier, _, earlier_calls) = fixture();
-    let terminal = earlier.create(&request()).unwrap();
+    let mut creation = request();
+    creation.created_by = Some(model::share::VisitorGrant {
+        share_id: uuid::Uuid::new_v4(),
+        user_id: uuid::Uuid::new_v4(),
+    });
+    let terminal = earlier.create(&creation).unwrap();
     earlier.rename(&terminal.id, "build").unwrap();
     let token = earlier_calls.lock().unwrap().launches[0].env["PASEO_ACTIVITY_TOKEN"].clone();
     let record = earlier_calls.lock().unwrap().remembered.0[1].clone();
@@ -53,6 +58,7 @@ fn adoption_restores_identity_title_and_activity_secret_and_skips_unreadable_rec
     let listed = service.list(&ListRequest::default()).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, terminal.id);
+    assert_eq!(listed[0].created_by, creation.created_by);
     assert_eq!(listed[0].name, terminal.name);
     assert_eq!(listed[0].title.as_deref(), Some("build"));
     assert!(

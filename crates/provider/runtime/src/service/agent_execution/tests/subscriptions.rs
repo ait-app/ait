@@ -101,6 +101,7 @@ impl Peer {
                     },
                     runtime: &self.state.runtime,
                     outbound: &self.outbound,
+                    actor: model::share::Actor::Owner,
                     available_subscriptions: budget,
                 },
                 &self.state,
@@ -298,6 +299,7 @@ async fn failed_subscription_response_delivery_does_not_activate_the_observer() 
                     },
                     runtime: &peer.state.runtime,
                     outbound: &peer.outbound,
+                    actor: model::share::Actor::Owner,
                     available_subscriptions: 8,
                 },
                 &peer.state

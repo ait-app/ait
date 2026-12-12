@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+pub mod attention;
 pub(crate) mod operation;
 use operation::{Access, Operation};
 mod export;

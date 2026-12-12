@@ -7,7 +7,11 @@ use provider::service::agent_execution::{AgentExecution, ExecutionDependencies};
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_runtime::AgentRuntimeDirectory;
 
-async fn guest_with_agent_directory() -> (Guest, AgentExecution) {
+pub(super) async fn guest_with_agent_directory() -> (Guest, AgentExecution) {
+    guest_with_attention("finished").await
+}
+
+pub(super) async fn guest_with_attention(reason: &str) -> (Guest, AgentExecution) {
     let mut fixture = Workspaces::new(address());
     let root = fixture.root.path().join("registry");
     let registry = FileBackedAgentRuntimeRegistry::new(root.join("agents.json"));
@@ -47,7 +51,7 @@ async fn guest_with_agent_directory() -> (Guest, AgentExecution) {
     let visitor = fixture
         .accept(ResourceKind::Workspace, &fixture.shared)
         .await;
-    let session = admit(&fixture.api.shared, &visitor.encode())
+    let session = admit_visitor(&fixture.api.shared, &visitor)
         .await
         .expect("guest admission");
     for (id, workspace, guest_created) in [
@@ -63,7 +67,8 @@ async fn guest_with_agent_directory() -> (Guest, AgentExecution) {
         registry.upsert(&serde_json::from_value(json!({
             "id":id, "provider":"codex", "cwd":fixture.shared_path(), "workspaceId":workspace,
             "createdAt":"2026-11-13T00:00:00Z", "updatedAt":"2026-11-13T00:00:00Z",
-            "labels":labels, "lastStatus":"closed"
+            "labels":labels, "lastStatus":"closed", "requiresAttention":true,
+            "attentionTimestamp":"2026-11-13T00:00:00Z","attentionReason":reason
         })).expect("stored agent record")).expect("register scoped agent");
     }
     (

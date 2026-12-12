@@ -1,4 +1,4 @@
-import { sameAccountService } from "@ait/client/internal/account-session";
+import { canDriveResource } from "@/sharing/resource-access";
 import { useCallback, useRef, useState, type ReactElement } from "react";
 import { Text, View } from "react-native";
 import { MessageSquare, Square } from "lucide-react-native";
@@ -40,18 +40,12 @@ function mayDriveParent(
   parent: Agent | undefined,
 ): boolean {
   const connection = host?.connections.find((candidate) => candidate.id === connectionId);
-  if (!connection || !parent) return false;
-  if (connection.type !== "accountRelay" || !connection.shareId) return true;
-  if (connection.shareResourceKind === "node") return true;
-  if (connection.shareResourceKind !== "workspace" && connection.shareResourceKind !== "project") {
-    return false;
-  }
-  return (
-    account.status === "online" &&
-    sameAccountService(account.center, connection.center) &&
-    Boolean(account.accountId) &&
-    parent.labels["ait.guest.share-id"] === connection.shareId &&
-    parent.labels["ait.guest.user-id"] === account.accountId
+  return Boolean(
+    parent &&
+    canDriveResource(connection, account, {
+      shareId: parent.labels["ait.guest.share-id"],
+      userId: parent.labels["ait.guest.user-id"],
+    }),
   );
 }
 

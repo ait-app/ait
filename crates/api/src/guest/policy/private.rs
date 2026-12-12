@@ -14,6 +14,8 @@ use crate::Shared;
 /// Reply post-processing for a privately executed guest request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Private {
+    /// Project a viewer's read state and available actions.
+    Personal,
     /// Keep only workspaces in scope.
     WorkspaceList,
     /// Keep only the shared project.
@@ -120,9 +122,12 @@ async fn find_workspace(
     method: &str,
     mut params: Value,
     id: &str,
+    actor: model::share::Actor,
 ) -> Result<Value, ErrorCode> {
     for _ in 1..MAX_WORKSPACE_PAGES {
-        let reply = crate::connection::rpc::execute(state, method, params.clone()).await?;
+        let reply =
+            crate::connection::rpc::execute_observed(state, method, params.clone(), actor, None)
+                .await?;
         let cursor = &reply["pageInfo"]["nextCursor"];
         if !matching(&reply["entries"], "id", id).is_empty()
             || reply["pageInfo"]["hasMore"] != true
@@ -132,7 +137,7 @@ async fn find_workspace(
         }
         params["page"] = json!({"limit": WORKSPACE_PAGE, "cursor": cursor});
     }
-    crate::connection::rpc::execute(state, method, params).await
+    crate::connection::rpc::execute_observed(state, method, params, actor, None).await
 }
 
 /// Keep only project `id` in a project listing.
@@ -158,6 +163,9 @@ pub(crate) async fn execute(
     params: Value,
     private: Private,
 ) -> Result<Value, ErrorCode> {
+    if private == Private::Personal {
+        return super::attention::request(session, state, method, params).await;
+    }
     if matches!(private, Private::TerminalCreate | Private::AgentCreate) {
         let reply = create(
             session,
@@ -178,15 +186,23 @@ pub(crate) async fn execute(
     let keep = Keep::of(session);
     let reply = match (private, keep) {
         (Private::WorkspaceList, Some(Keep::Workspace(id))) => {
-            find_workspace(state, method, params, id).await?
+            find_workspace(state, method, params, id, session.actor()).await?
         }
-        _ => crate::connection::rpc::execute(state, method, params).await?,
+        _ => {
+            crate::connection::rpc::execute_observed(state, method, params, session.actor(), None)
+                .await?
+        }
     };
     match (private, keep) {
-        (Private::WorkspaceList, Some(keep)) => Ok(filter_workspaces(&reply, keep)),
+        (Private::WorkspaceList, Some(keep)) => {
+            let mut listing = filter_workspaces(&reply, keep);
+            super::attention::workspaces(session, state, &mut listing).await?;
+            Ok(listing)
+        }
         (Private::ProjectList, Some(Keep::Project(id))) => Ok(filter_projects(&reply, id)),
         (
-            Private::WorkspaceList
+            Private::Personal
+            | Private::WorkspaceList
             | Private::ProjectList
             | Private::TerminalCreate
             | Private::AgentCreate,
@@ -264,6 +280,7 @@ async fn create(
                 &state,
                 &creation.method,
                 creation.params,
+                model::share::Actor::Guest(grant),
                 creation.observer,
             )
             .await?;
@@ -296,7 +313,10 @@ async fn create(
                     )
                     .await?;
                 }
-                Private::WorkspaceList | Private::ProjectList | Private::Download => {
+                Private::Personal
+                | Private::WorkspaceList
+                | Private::ProjectList
+                | Private::Download => {
                     return Err(ErrorCode::Forbidden);
                 }
             }

@@ -57,7 +57,8 @@
   仅允许 GET 与 Authorization 请求头，不允许 cookies/credentials。预检与被拒绝的来源不消费
   一次性 token，真实 GET 继续校验原有 grant/visitor binding；此限定扩展见
   [ADR-239](../decisions/providers/adr-239-persisted-timeline-export-downloads.md)。
-- `x-ait-guest` 访客范围只与 daemon 自身 Bearer 同时生效；以浏览器票据升级时携带该头返回 403。
+- 本机 WebSocket 只接受所有者连接，带旧 `x-ait-guest` 请求头的升级一律返回 403。
+  访客只能从进程内 Hub 桥准入，见 [ADR-1042](../decisions/daemon/adr-1042-hub-collaboration.md)。
   访客的分享停止准入时，其连接立即结束（[ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)）。
 - WebSocket 单条消息与单帧上限均为 `MAX_MESSAGE_BYTES`（1 MiB），超出部分只能走分块协议；
   实际预算在 `server_info.limits` 公布（[ADR-098](../decisions/clients/adr-098-acknowledged-client-chunks.md)）。

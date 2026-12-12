@@ -80,6 +80,7 @@ import {
 } from "@/workspace/file-open";
 
 interface TerminalPaneProps {
+  readOnly?: boolean;
   serverId: string;
   cwd: string;
   terminalId: string;
@@ -110,6 +111,7 @@ export function TerminalPane({
   serverId,
   cwd,
   terminalId,
+  readOnly = false,
   isWorkspaceFocused,
   isPaneFocused,
   onOpenFileExplorer,
@@ -128,7 +130,7 @@ export function TerminalPane({
   const isMobile = useIsCompactFormFactor();
   const [keyboardInset, setKeyboardInset] = useState(0);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
-  const showTerminalKeyboardControls = isNative || isMobile || isKeyboardVisible;
+  const showTerminalKeyboardControls = !readOnly && (isNative || isMobile || isKeyboardVisible);
   const mobileView = usePanelStore((state) => state.mobilePanel.target);
   const showMobileAgentList = usePanelStore((state) => state.showMobileAgentList);
   const swipeGesturesEnabled = isMobile;
@@ -281,16 +283,18 @@ export function TerminalPane({
   ]);
 
   useEffect(() => {
-    const canRequest = canRequestFocusClaim({
-      isWorkspaceFocused: isTerminalPresented,
-      isPaneFocused,
-      isAppActivelyVisible,
-      isClientReady: client !== null,
-      isConnected,
-      isRendererReady: rendererReadyStreamKey === terminalStreamKey,
-    });
+    const canRequest =
+      !readOnly &&
+      canRequestFocusClaim({
+        isWorkspaceFocused: isTerminalPresented,
+        isPaneFocused,
+        isAppActivelyVisible,
+        isClientReady: client !== null,
+        isConnected,
+        isRendererReady: rendererReadyStreamKey === terminalStreamKey,
+      });
     const step = reconcileFocusClaim(paneFocusResizeClaimRef.current, {
-      key: !isPaneFocused || !terminalId ? null : `${scopeKey}:${terminalId}`,
+      key: readOnly || !isPaneFocused || !terminalId ? null : `${scopeKey}:${terminalId}`,
       canRequest,
     });
     paneFocusResizeClaimRef.current = step.state;
@@ -300,6 +304,7 @@ export function TerminalPane({
       emulatorRef.current?.claimSize();
     }
   }, [
+    readOnly,
     client,
     isAppActivelyVisible,
     isConnected,
@@ -318,8 +323,9 @@ export function TerminalPane({
     }
     lastSentTerminalSizeRef.current = null;
     requestTerminalReflow();
-    emulatorRef.current?.claimSize();
+    if (!readOnly) emulatorRef.current?.claimSize();
   }, [
+    readOnly,
     isPaneFocused,
     isWorkspaceFocused,
     requestTerminalReflow,
@@ -344,12 +350,12 @@ export function TerminalPane({
     keyboardRefitTimeoutsRef.current = TERMINAL_REFIT_DELAYS_MS.map((delayMs, index) =>
       setTimeout(() => {
         requestTerminalReflow();
-        if (index === TERMINAL_REFIT_DELAYS_MS.length - 1) {
+        if (!readOnly && index === TERMINAL_REFIT_DELAYS_MS.length - 1) {
           emulatorRef.current?.claimSize();
         }
       }, delayMs),
     );
-  }, [clearKeyboardRefitTimeouts, requestTerminalReflow]);
+  }, [clearKeyboardRefitTimeouts, readOnly, requestTerminalReflow]);
 
   const handleKeyboardChange = useCallback(
     (nextShift: number) => {
@@ -391,15 +397,17 @@ export function TerminalPane({
     setStreamError(status.error);
   }, []);
 
-  const canClaimPresentedTerminalSize = useStableEvent(() =>
-    canRequestFocusClaim({
-      isWorkspaceFocused: terminalPresentedRef.current,
-      isPaneFocused,
-      isAppActivelyVisible,
-      isClientReady: client !== null,
-      isConnected,
-      isRendererReady: rendererReadyStreamKey === terminalStreamKey,
-    }),
+  const canClaimPresentedTerminalSize = useStableEvent(
+    () =>
+      !readOnly &&
+      canRequestFocusClaim({
+        isWorkspaceFocused: terminalPresentedRef.current,
+        isPaneFocused,
+        isAppActivelyVisible,
+        isClientReady: client !== null,
+        isConnected,
+        isRendererReady: rendererReadyStreamKey === terminalStreamKey,
+      }),
   );
 
   const getPreferredStreamSize = useStableEvent(() =>
@@ -514,6 +522,7 @@ export function TerminalPane({
 
   const dispatchTerminalInputEntry = useCallback(
     (entry: PendingTerminalInput): boolean => {
+      if (readOnly) return true; // Discard input, including queued input from a previous grant.
       if (!client || !isConnected) {
         return false;
       }
@@ -542,7 +551,7 @@ export function TerminalPane({
       });
       return true;
     },
-    [client, isConnected],
+    [client, isConnected, readOnly],
   );
 
   const flushPendingTerminalInput = useCallback(() => {
@@ -657,6 +666,7 @@ export function TerminalPane({
   );
 
   const sendTerminalResize = useStableEvent((input: TerminalResizeRequest) => {
+    if (readOnly) return;
     const nextSize = { rows: input.rows, cols: input.cols };
     const claim = resolveTerminalResizeClaim({
       size: nextSize,
@@ -948,6 +958,11 @@ export function TerminalPane({
         </View>
       ) : null}
 
+      {readOnly ? (
+        <View style={styles.errorRow}>
+          <Text style={styles.stateText}>{t("taskBoard.readOnly")}</Text>
+        </View>
+      ) : null}
       {hostReady && showTerminalKeyboardControls ? (
         <TerminalKeyStrip
           modifiers={modifiers}

@@ -7,6 +7,7 @@
 
 mod cleanup;
 pub(crate) mod guests;
+pub(crate) mod reads;
 pub(crate) mod rpc;
 pub(crate) mod setting;
 
@@ -18,7 +19,6 @@ use std::collections::BTreeSet;
 
 use model::share::{
     Group, MAX_SHARES, MAX_VISITORS, Outcome, Publication, ResourceKind, ShareBook, Visitor,
-    VisitorGrant,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -27,7 +27,8 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use cleanup::Owners;
-use guests::{Grant, Guests, Registration, Revoked};
+use guests::{Guests, Registration, Revoked};
+use model::share::VisitorGrant as Grant;
 use setting::{SetRequest, Setting, ShareError};
 
 /// Center code for a setting the owner revoked from another device; it becomes a local
@@ -50,6 +51,8 @@ struct Document {
     shares: Vec<Value>,
     #[serde(default)]
     groups: Vec<Value>,
+    #[serde(default)]
+    reads: Option<Value>,
 }
 
 /// Parse the readable entries of `values`, dropping the rest.
@@ -80,11 +83,17 @@ struct Book {
     /// Orders persistence of concurrent snapshots; independent of the published revision.
     version: u64,
     guests: Guests,
+    reads: reads::Reads,
 }
 
 impl Book {
     fn document(&self) -> Value {
-        json!({"revision": self.revision, "shares": self.settings, "groups": self.groups})
+        let mut document =
+            json!({"revision": self.revision, "shares": self.settings, "groups": self.groups});
+        if !self.reads.is_empty() {
+            document["reads"] = json!(self.reads);
+        }
+        document
     }
 
     fn position(&self, kind: ResourceKind, key: &str, group_id: Option<Uuid>) -> Option<usize> {
@@ -208,6 +217,10 @@ impl Shares {
         book.revision = document.revision;
         book.settings = readable(document.shares);
         book.groups = readable(document.groups);
+        book.reads = document
+            .reads
+            .and_then(|reads| serde_json::from_value(reads).ok())
+            .unwrap_or_default();
         self.changes.send_replace(book.revision);
         Ok(())
     }
@@ -246,15 +259,22 @@ impl Shares {
         Some(Registration::new(self, &mut book.guests, grant))
     }
 
-    /// After a restart, remember the grants of Agents guests created, so the center can
+    /// Recover adopted terminals and guest Agent grants before publishing so the center can
     /// report them as denied and their turns end. Grants no accepted setting admits any
     /// more end at once.
     pub(crate) async fn restore_guests(&self) {
         let grants = self.owners.guest_grants().await;
-        if grants.is_empty() {
+        let terminals = self.owners.guest_terminals().await;
+        if grants.is_empty() && terminals.is_empty() {
             return;
         }
         let ((), commit) = self.mutate(|book| {
+            // At most 32 terminals can survive. Reserve their slots before the Agent scan.
+            for (grant, id) in terminals {
+                if book.guests.restore(grant, MAX_VISITORS) {
+                    book.guests.record_terminal(grant, id);
+                }
+            }
             let restored = grants
                 .into_iter()
                 .take_while(|grant| book.guests.restore(*grant, MAX_VISITORS))
@@ -503,14 +523,7 @@ fn apply_outcome(book: &mut Book, outcome: Outcome) -> bool {
         book.settings.remove(*index);
     }
     book.groups = outcome.groups;
-    book.denied = outcome
-        .denied
-        .into_iter()
-        .map(|denied| Grant {
-            share_id: denied.share_id,
-            user_id: denied.user_id,
-        })
-        .collect();
+    book.denied = outcome.denied.into_iter().collect();
     removed
 }
 
@@ -525,15 +538,7 @@ impl ShareBook for Shares {
                 .filter(|setting| setting.publishable())
                 .map(Setting::published)
                 .collect(),
-            visitors: book
-                .guests
-                .grants()
-                .take(MAX_VISITORS)
-                .map(|grant| VisitorGrant {
-                    share_id: grant.share_id,
-                    user_id: grant.user_id,
-                })
-                .collect(),
+            visitors: book.guests.grants().take(MAX_VISITORS).collect(),
         }
     }
 

@@ -23,7 +23,8 @@ fn visitors_round_trip_through_an_ascii_header() {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     );
-    assert_eq!(Visitor::decode(&encoded), Some(visitor()));
+    let json = URL_SAFE_NO_PAD.decode(encoded).unwrap();
+    assert_eq!(serde_json::from_slice::<Visitor>(&json).unwrap(), visitor());
 }
 
 #[test]
@@ -58,7 +59,7 @@ fn direct_shares_and_visitors_omit_group_fields() {
     };
     let payload = serde_json::to_value(&direct).unwrap();
     assert!(payload.get("group_id").is_none());
-    assert_eq!(Visitor::decode(&direct.encode()), Some(direct));
+    assert_eq!(serde_json::from_value::<Visitor>(payload).unwrap(), direct);
 
     let setting_id = Uuid::new_v4();
     let published = Published {
@@ -91,15 +92,11 @@ fn direct_shares_and_visitors_omit_group_fields() {
 }
 
 #[test]
-fn malformed_headers_are_rejected() {
-    assert_eq!(Visitor::decode("not base64!"), None);
-    assert_eq!(Visitor::decode(&URL_SAFE_NO_PAD.encode(b"{}")), None);
+fn malformed_visitors_are_rejected() {
+    assert!(serde_json::from_value::<Visitor>(json!({})).is_err());
     let mut unknown = serde_json::to_value(visitor()).unwrap();
     unknown["resource_kind"] = json!("organization");
-    assert_eq!(
-        Visitor::decode(&URL_SAFE_NO_PAD.encode(unknown.to_string())),
-        None
-    );
+    assert!(serde_json::from_value::<Visitor>(unknown).is_err());
 }
 
 #[test]

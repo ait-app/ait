@@ -38,6 +38,7 @@ fn context<'a>(
         },
         runtime,
         outbound,
+        actor: model::share::Actor::Owner,
         available_subscriptions: 0,
     }
 }

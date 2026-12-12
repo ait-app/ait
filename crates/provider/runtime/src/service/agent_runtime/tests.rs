@@ -689,6 +689,7 @@ fn agent(id: &str, workspace_id: &str, title: &str, internal: bool) -> Persisted
         attention_reason: None,
         attention_timestamp: None,
         muted_attention: None,
+        shared_attention: None,
         internal,
         archived_at: None,
         owner: None,

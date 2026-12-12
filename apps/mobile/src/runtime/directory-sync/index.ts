@@ -154,6 +154,7 @@ export class DirectorySync {
   private agentSubscription: OwnedSubscription<FetchAgentsPayload> | null = null;
   private workspaceSubscription: OwnedSubscription<FetchWorkspacesPayload> | null = null;
   private eventSubscription: ReturnType<DaemonClient["observeEvents"]> | null = null;
+  private readonly guestReadListeners: Array<() => void> = [];
   private readonly abortSessionWaits = new Set<() => void>();
   private cacheLoad: Promise<void> | null = null;
   private cacheAccepted = false;
@@ -248,6 +249,7 @@ export class DirectorySync {
   }
 
   private releaseSubscriptions(): void {
+    for (const stop of this.guestReadListeners.splice(0)) stop();
     if (this.snapshotRefreshTimer) clearTimeout(this.snapshotRefreshTimer);
     this.snapshotRefreshTimer = null;
     for (const subscription of [
@@ -288,8 +290,26 @@ export class DirectorySync {
   }
 
   private observeDirectoryEvents(): void {
-    if (this.eventSubscription || !this.supportsDirectorySubscriptions()) return;
+    if (this.eventSubscription || this.guestReadListeners.length > 0) return;
     const { client, source } = this.requireOnline();
+    if (!this.supportsDirectorySubscriptions()) {
+      if (!this.serverId.startsWith("shared:")) return;
+      // A personal receipt changes no Host directory. Refresh this connection after any
+      // in-flight snapshot so that an earlier read cannot overwrite the receipt.
+      const refresh = () => {
+        if (this.isCurrent(client, source)) return this.requestDemandRefresh(true);
+      };
+      const invalidate = () => {
+        const pending = this.demandRefresh ?? Promise.resolve();
+        void pending.then(refresh, refresh).catch(() => undefined);
+      };
+      this.guestReadListeners.push(
+        client.on("clear_agent_attention_response", invalidate),
+        client.on("workspace.clear_attention.response", invalidate),
+        client.on("workspace.mark_unread.response", invalidate),
+      );
+      return;
+    }
     this.eventSubscription = client.observeEvents(["project.update", "script_status_update"], {
       supportedOnly: true,
     });

@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- People sharing a workspace or project through Hub can now mark conversations read independently.
+  Other people's agents and terminals show as read-only. When the daemon reconnects to a running
+  terminal host, each guest can resume their own terminals through the original share.
+
 ## 0.3.15 - 2026-12-13
 
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
