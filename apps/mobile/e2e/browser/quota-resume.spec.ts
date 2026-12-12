@@ -1,0 +1,107 @@
+import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { DaemonClient } from "@ait/client/internal/daemon-client";
+import { expect, test } from "../support/fixtures";
+import { repoRoot } from "../support/helpers/ait-daemon";
+import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
+import { seedWorkspace } from "../support/helpers/seed-client";
+import { getServerId } from "../support/helpers/server-id";
+import { buildHostAgentDetailRoute } from "../../src/utils/host-routes";
+
+const config = path.join(tmpdir(), "ait-quota-" + randomUUID());
+
+test.use({
+  locale: "zh-CN",
+  e2eDaemonEnvironment: {
+    AIT_SERVER_CLAUDE_BIN: path.join(
+      repoRoot,
+      "crates/provider/claude/tests/fixtures/claude_code.py",
+    ),
+    CLAUDE_CONFIG_DIR: config,
+  },
+});
+
+test.afterAll(async () => {
+  await rm(config, { recursive: true, force: true });
+});
+
+test("the quota card schedules one continuation in the original session with the page closed", async ({
+  page,
+}) => {
+  const workspace = await seedWorkspace({ repoPrefix: "ait-quota-" });
+  const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "quota" });
+  const { workspaceId } = workspace;
+  try {
+    const agent = await client.createAgent({
+      provider: "claude",
+      model: "sonnet",
+      cwd: workspace.repoPath,
+      workspaceId,
+      title: "Quota recovery",
+    });
+    for (const prompt of ["start the task", "provider-error:plan"]) {
+      await client.sendMessage(agent.id, prompt);
+      await client.waitForFinish(agent.id, 15_000);
+    }
+    const failed = (await client.fetchAgent(agent.id))?.agent;
+    const session = failed?.runtimeInfo?.sessionId;
+    expect(session).toBeTruthy();
+    expect(failed?.status).toBe("error");
+    const url = buildHostAgentDetailRoute(getServerId(), agent.id, workspaceId);
+    await page.goto(url);
+    const card = page.getByTestId("quota-resume-card");
+    const composer = page.getByTestId("message-input-root").filter({ visible: true }).first();
+    await expect(card.getByText("5h")).toBeVisible({ timeout: 30_000 });
+    await expect(composer).toBeVisible();
+    const box = await card.boundingBox();
+    const input = await composer.boundingBox();
+    if (!box || !input) throw new Error("Missing quota card or message input");
+    expect(input.y - (box.y + box.height)).toBeGreaterThanOrEqual(0);
+    expect(input.y - (box.y + box.height)).toBeLessThan(24);
+    await card.getByText("到时自动接力").click();
+    await expect(card.getByText("已预约接力")).toBeVisible();
+    await page.reload();
+    await expect(card.getByText("取消接力")).toBeVisible();
+    await expect(page.getByText("额度用尽，任务暂停")).toBeVisible();
+    const { schedules } = await client.scheduleList({ workspaceId });
+    expect(schedules).toHaveLength(1);
+    const [schedule] = schedules;
+    expect(schedule).toMatchObject({
+      target: { type: "agent", agentId: agent.id },
+      cadence: { type: "once" },
+      maxRuns: 1,
+    });
+    expect(failed?.runtimeInfo?.extra?.quotaFailure).toMatchObject({
+      id: schedule.quotaFailureId,
+      resetsAt: schedule.nextRunAt,
+    });
+
+    // Bring the fixture's future reset forward and let the daemon deliver without a browser.
+    await page.goto("about:blank");
+    const { id } = schedule;
+    const result = await client.scheduleUpdate({
+      id,
+      cadence: { type: "once", at: new Date(Date.now() + 2_000).toISOString() },
+    });
+    expect(result.error).toBeNull();
+    await expect
+      .poll(async () => (await client.scheduleInspect({ id })).schedule?.status, {
+        timeout: 20_000,
+      })
+      .toBe("completed");
+    const done = (await client.scheduleInspect({ id })).schedule;
+    expect(done?.runs).toHaveLength(1);
+    expect(done?.runs[0]).toMatchObject({ agentId: agent.id, status: "succeeded" });
+    const resumed = (await client.fetchAgent(agent.id))?.agent;
+    expect(resumed?.runtimeInfo?.sessionId).toBe(session);
+    expect(resumed?.runtimeInfo?.extra?.quotaFailure).toBeUndefined();
+    await page.goto(url);
+    await expect(page.getByText("额度用尽，任务暂停")).toBeVisible();
+    await expect(card).toHaveCount(0);
+  } finally {
+    await client.close();
+    await workspace.cleanup();
+  }
+});

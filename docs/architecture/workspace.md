@@ -380,7 +380,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   [任务手册](../operations/schedules.md)）。
 - [订阅额度接力](../operations/schedules.md#订阅额度接力)必须绑定已有 Agent 的一次限额中断，
   使用一次性触发时间。同一中断至多有一条未结束的预约，不能改发其他 Agent 或转换成周期任务。
-  等待期间原中断失效，调度器将预约结束，不产生运行记录。触发后仍由 Provider 在输入准入时复核。
+  等待期间原中断失效，调度器将预约结束，不产生运行记录。触发后仍由 Provider 在输入准入时复核
+  （[ADR-1034](../decisions/workspace/adr-1034-quota-resume.md)）。
 - 已绑定的新 Agent 任务在现有 Workspace 的实际目录中创建 Agent，不创建 Workspace 或 worktree。
   `archiveOnFinish` 只归档该次新建的 Agent，所属 Workspace 不被归档；只有旧版未绑定任务保留
   创建并归档独立 Workspace 的分支（[ADR-138](../decisions/workspace/adr-138-workspace-owned-schedules.md)、

@@ -1,7 +1,8 @@
 export const agentPanel = {
   quotaResume: {
+    paused: "利用上限に達したため一時停止",
     title: "{{provider}} の利用上限に達しました",
-    reset: "リセット予定",
+    reset: "{{time}} にリセット · 残り {{remaining}}",
     unknown: "リセット時刻を取得できません。再開時刻を選んでください。",
     description:
       "指定時刻にこの会話で再開します。ホストと AIT サービスが稼働していればアプリを閉じられます。手動で再開すると予約は解除されます。",
@@ -9,7 +10,7 @@ export const agentPanel = {
     prompt: "中断したタスクの進捗を確認し、完了済みの操作を繰り返さずに続きから再開してください。",
     confirm: "自動で再開",
     custom: "別の時刻を選ぶ",
-    dismiss: "今はしない",
+    scheduled: "再開を予約しました",
     waiting: "{{time}} に再開 · 残り {{remaining}}",
     cancel: "予約を取り消す",
   },

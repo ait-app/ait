@@ -13,7 +13,8 @@ const FACT: &str = "quotaFailure";
 
 #[derive(Debug)]
 pub(super) struct Failure {
-    id: uuid::Uuid,
+    /// Correlates the durable failure notice with the active continuation offer.
+    pub(super) id: uuid::Uuid,
     reset: Option<DateTime<Utc>>,
     window: Option<String>,
 }

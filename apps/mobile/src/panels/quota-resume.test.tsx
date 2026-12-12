@@ -7,7 +7,7 @@ import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { i18n } from "@/i18n/i18next";
 import { useSessionStore } from "@/stores/session-store";
 import { formatLocalDateTime } from "@/schedules/schedule-date-time";
-import { QuotaResume } from "./quota-resume";
+import { QuotaFailureNotice, QuotaResume } from "./quota-resume";
 
 vi.mock("@/runtime/host-runtime", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -73,7 +73,9 @@ afterEach(() => {
 it("prompts only for a confirmed failure and schedules one continuation at the exact reset", async () => {
   mount();
   const confirm = await screen.findByText("到时自动接力");
-  expect(screen.getByText(/5h · 预计恢复时间/)).toBeTruthy();
+  expect(screen.getByText("5h")).toBeTruthy();
+  expect(screen.getByText(/预计 .* 恢复/)).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(client.scheduleCreate).not.toHaveBeenCalled();
   client.scheduleList.mockResolvedValue({ schedules: [reservation] });
   fireEvent.click(confirm);
@@ -88,11 +90,11 @@ it("prompts only for a confirmed failure and schedules one continuation at the e
       maxRuns: 1,
     }),
   );
-  expect(await screen.findByText(/等待接力.*1h/)).toBeTruthy();
+  expect(await screen.findByText(/自动继续.*1h/)).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("到时自动接力")).toBeNull());
 });
 
-it("restores a pending continuation and cancels it without showing the prompt again", async () => {
+it("restores a pending continuation and cancels it in the same row", async () => {
   client.scheduleList.mockResolvedValue({ schedules: [reservation] });
   mount();
   const cancel = await screen.findByText("取消接力");
@@ -100,14 +102,14 @@ it("restores a pending continuation and cancels it without showing the prompt ag
   client.scheduleList.mockResolvedValue({ schedules: [] });
   fireEvent.click(cancel);
   await waitFor(() => expect(client.scheduleDelete).toHaveBeenCalledWith({ id: reservation.id }));
-  await screen.findByText("定时接力");
-  await waitFor(() => expect(screen.queryByText("到时自动接力")).toBeNull());
+  await screen.findByText("到时自动接力");
+  expect(screen.queryByText("已预约接力")).toBeNull();
 });
 
 it("requires a valid future local time when the provider does not supply one", async () => {
   mount({ failure: { id: props.failure.id, resetsAt: null } });
   const field = await screen.findByPlaceholderText("YYYY-MM-DD HH:mm");
-  const confirm = screen.getByText("到时自动接力");
+  const confirm = await screen.findByText("到时自动接力");
   fireEvent.change(field, { target: { value: "2029-02-30 11:00" } });
   fireEvent.click(confirm);
   fireEvent.change(field, { target: { value: "2029-02-28 11:00" } });
@@ -123,12 +125,12 @@ it("requires a valid future local time when the provider does not supply one", a
   );
 });
 
-it("can dismiss, reopen, and correct the time after a refused request", async () => {
+it("keeps details and custom scheduling inline after a refused request", async () => {
   mount();
-  fireEvent.click(await screen.findByText("暂不处理"));
-  await waitFor(() => expect(screen.queryByText("到时自动接力")).toBeNull());
+  const title = await screen.findByText("Claude 订阅额度已用完");
+  fireEvent.click(title);
+  expect(screen.getByText(/接力需要主机/)).toBeTruthy();
   expect(client.scheduleCreate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("定时接力"));
   fireEvent.click(await screen.findByText("自定义时间"));
   client.scheduleCreate.mockResolvedValue({ error: "invalid schedule" });
   fireEvent.click(screen.getByText("到时自动接力"));
@@ -136,7 +138,17 @@ it("can dismiss, reopen, and correct the time after a refused request", async ()
   expect(screen.getByPlaceholderText("YYYY-MM-DD HH:mm")).toBeTruthy();
 });
 
-it("does not query or prompt while unfocused, on shared hosts or for malformed failures", () => {
+it("keeps the original error accessible in history without enabling another schedule", () => {
+  const message = "You've hit your session limit";
+  render(<QuotaFailureNotice message={message} />);
+  expect(screen.queryByText(message)).toBeNull();
+  fireEvent.click(screen.getByText("额度用尽，任务暂停"));
+  expect(screen.getByText(message)).toBeTruthy();
+  expect(client.scheduleList).not.toHaveBeenCalled();
+});
+
+it("never offers unfocused, shared or malformed notices for scheduling", () => {
+  mount({ failure: undefined });
   mount({ focused: false });
   mount({ serverId: "shared:host" });
   mount({ failure: { id: "bad" } });

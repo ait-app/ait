@@ -1076,6 +1076,7 @@ describe("ReplicaCache", () => {
         kind: "notification",
         id: "notice",
         sourceType: "error",
+        quotaFailureId: "33333333-3333-4333-8333-333333333333",
         level: "error",
         message: "Provider failed",
         turnId: "turn-1",

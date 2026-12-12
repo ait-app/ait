@@ -1,3 +1,4 @@
+import { QuotaFailureNotice } from "@/panels/quota-resume";
 import { VoiceTimelineEntry } from "@/components/voice-timeline-entry";
 import {
   formatOrchestrationPhaseFact,
@@ -921,6 +922,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
               onExpandedChange={setToolCallGroupExpanded}
             />
           );
+        }
+        if (item.quotaFailureId) {
+          return <QuotaFailureNotice key={item.quotaFailureId} message={item.message} />;
         }
         return (
           <Notification

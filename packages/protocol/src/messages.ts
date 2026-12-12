@@ -925,6 +925,7 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
   z.object({
     type: z.literal("error"),
     message: z.string(),
+    quotaFailureId: z.guid().optional(),
   }),
   z.object({
     type: z.literal("notification"),

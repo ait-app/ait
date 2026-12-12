@@ -1,7 +1,8 @@
 export const agentPanel = {
   quotaResume: {
+    paused: "Tâche en pause, limite atteinte",
     title: "Limite de l’abonnement {{provider}} atteinte",
-    reset: "Réinitialisation prévue",
+    reset: "Réinitialisation à {{time}} · {{remaining}} restantes",
     unknown: "Heure de réinitialisation inconnue. Choisissez une heure de reprise.",
     description:
       "La tâche reprendra dans cette conversation. Vous pouvez fermer l’application si l’hôte et le service AIT restent en ligne. Une reprise manuelle annule la programmation.",
@@ -10,7 +11,7 @@ export const agentPanel = {
       "Reprends la tâche interrompue. Vérifie d’abord l’avancement pour éviter de répéter les actions déjà effectuées.",
     confirm: "Reprendre automatiquement",
     custom: "Choisir une autre heure",
-    dismiss: "Pas maintenant",
+    scheduled: "Reprise programmée",
     waiting: "Reprise à {{time}} · {{remaining}} restantes",
     cancel: "Annuler la reprise",
   },

@@ -1,7 +1,8 @@
 export const agentPanel = {
   quotaResume: {
+    paused: "Tarefa pausada por limite de uso",
     title: "Limite da assinatura do {{provider}} atingido",
-    reset: "Redefinição prevista",
+    reset: "Redefinição às {{time}} · Faltam {{remaining}}",
     unknown: "O horário de redefinição não foi informado. Escolha quando retomar.",
     description:
       "A tarefa será retomada nesta conversa. Você pode fechar o aplicativo se o host e o serviço AIT continuarem online. Retomar manualmente cancela o agendamento.",
@@ -10,7 +11,7 @@ export const agentPanel = {
       "Continue a tarefa de onde parou. Verifique o progresso antes de prosseguir para evitar repetir ações já concluídas.",
     confirm: "Retomar automaticamente",
     custom: "Escolher outro horário",
-    dismiss: "Agora não",
+    scheduled: "Retomada agendada",
     waiting: "Retomada em {{time}} · Faltam {{remaining}}",
     cancel: "Cancelar retomada",
   },

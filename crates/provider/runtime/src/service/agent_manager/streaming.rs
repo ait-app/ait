@@ -103,6 +103,9 @@ async fn settle_failure(
     if agent.failure_entry.is_none() {
         prepare_failure(agent);
         agent.quota_failure = super::quota_resume::detect(agent).await;
+        if let (Some(failure), Some(entry)) = (&agent.quota_failure, &mut agent.failure_entry) {
+            entry.item["quotaFailureId"] = serde_json::json!(failure.id);
+        }
     }
     agent.session.close().await.map_err(super::map_session)?;
     super::controls::publish_children(registry, timeline, events, agent)?;

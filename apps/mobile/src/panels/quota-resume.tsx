@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { Clock3 } from "lucide-react-native";
+import { CalendarCheck2, ChevronDown, ChevronUp, Clock3, TimerReset } from "lucide-react-native";
 import { z } from "zod";
-import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
@@ -29,23 +28,88 @@ interface Props {
   workspaceId: string;
   provider: string;
   focused: boolean;
+  failure?: unknown;
 }
 
-export function QuotaResume({ failure, ...props }: Props & { failure: unknown }) {
+function localTimeLabel(iso: string, now: number) {
+  const value = formatLocalDateTime(iso);
+  return new Date(iso).toDateString() === new Date(now).toDateString() ? value.slice(-5) : value;
+}
+
+function Disclosure({
+  title,
+  expanded,
+  toggle,
+  badge,
+  quiet,
+}: {
+  title: string;
+  expanded: boolean;
+  toggle: () => void;
+  badge?: string | null;
+  quiet?: boolean;
+}) {
+  const Chevron = expanded ? ChevronUp : ChevronDown;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      onPress={toggle}
+      style={styles.titleRow}
+      hitSlop={4}
+    >
+      <Text style={quiet ? styles.caption : styles.title}>{title}</Text>
+      {badge ? <Text style={styles.badge}>{badge}</Text> : null}
+      <Chevron size={14} color={styles.caption.color} />
+    </Pressable>
+  );
+}
+
+// The original diagnosis stays with its turn. Actions stay next to the composer.
+export function QuotaFailureNotice({ message }: { message: string }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View style={styles.history}>
+      <Disclosure
+        quiet
+        title={t("agentPanel.quotaResume.paused")}
+        expanded={expanded}
+        toggle={() => setExpanded(!expanded)}
+      />
+      {expanded ? (
+        <Text style={styles.caption} selectable>
+          {message}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function QuotaResume(props: Props) {
+  const { t } = useTranslation();
   const hosts = useHosts();
   const connected = useHostRuntimeIsConnected(props.serverId);
   const host = hosts.find((entry) => entry.serverId === props.serverId);
-  const parsed = failureSchema.safeParse(failure);
-  if (!parsed.success || !props.workspaceId || !canManageBackgroundTasks(host ?? props.serverId)) {
+  const parsed = failureSchema.safeParse(props.failure);
+  if (
+    !props.focused ||
+    !parsed.success ||
+    !connected ||
+    !props.workspaceId ||
+    !canManageBackgroundTasks(host ?? props.serverId)
+  ) {
     return null;
   }
   return (
-    <ResumeOffer
-      key={parsed.data.id}
-      {...props}
-      focused={connected && props.focused}
-      failure={parsed.data}
-    />
+    <View style={styles.rail}>
+      <ResumeOffer
+        key={parsed.data.id}
+        {...props}
+        title={t("agentPanel.quotaResume.title", { provider: formatProviderLabel(props.provider) })}
+        failure={parsed.data}
+      />
+    </View>
   );
 }
 
@@ -53,17 +117,16 @@ function ResumeOffer({
   serverId,
   workspaceId,
   agentId,
-  provider,
   failure,
-  focused,
-}: Props & { failure: z.infer<typeof failureSchema> }) {
+  title,
+}: Props & { failure: z.infer<typeof failureSchema>; title: string }) {
   const { t } = useTranslation();
-  const schedules = useWorkspaceSchedules(serverId, workspaceId, focused);
+  const schedules = useWorkspaceSchedules(serverId, workspaceId);
   const { createSchedule, deleteSchedule } = useScheduleMutations({ serverId });
   const [now, setNow] = useState(Date.now);
+  const [expanded, setExpanded] = useState(false);
+  const [custom, setCustom] = useState(false);
   const reset = failure.resetsAt ? Date.parse(failure.resetsAt) : null;
-  const [open, setOpen] = useState<boolean>();
-  const [custom, setCustom] = useState(reset === null || reset <= now);
   const [localTime, setLocalTime] = useState(() =>
     reset && reset > now
       ? formatLocalDateTime(new Date(Math.ceil(reset / 60000) * 60000).toISOString())
@@ -71,37 +134,41 @@ function ResumeOffer({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const matching = schedules.data?.filter(
+  const scheduled = schedules.data?.find(
     (task) =>
       task.quotaFailureId === failure.id &&
       task.target.type === "agent" &&
-      task.target.agentId === agentId,
+      task.target.agentId === agentId &&
+      task.status !== "completed",
   );
-  const scheduled = matching?.find((task) => task.status !== "completed");
-  const visible =
-    focused && !scheduled && (open ?? (matching?.length === 0 && (reset === null || reset > now)));
   const next = scheduled?.nextRunAt;
-  const showCountdown = focused && (visible || Boolean(next));
+  const canUseReset = reset !== null && reset > now;
+  const editing = !scheduled && (custom || !canUseReset);
+  const planned = editing ? parseLocalDateTime(localTime) : failure.resetsAt;
+  const valid = planned && Date.parse(planned) > now;
   useEffect(() => {
-    if (!showCountdown) return;
-    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [showCountdown]);
-
-  if (!focused) return null;
-  if (!matching) {
-    return schedules.isError ? (
-      <Button variant="ghost" size="sm" onPress={() => void schedules.refetch()}>
-        {t("schedules.loadError")} · {t("common.actions.retry")}
-      </Button>
-    ) : null;
-  }
-  const title = t("agentPanel.quotaResume.title", { provider: formatProviderLabel(provider) });
-  const planned = custom ? parseLocalDateTime(localTime) : failure.resetsAt;
-  const valid = planned && Date.parse(planned) > now;
+  }, []);
   const remaining = (at: number) =>
     at <= now ? t("schedules.timeline.due") : formatDuration(at - now);
+
+  function statusLine() {
+    if (scheduled) {
+      return next
+        ? t("agentPanel.quotaResume.waiting", {
+            time: localTimeLabel(next, now),
+            remaining: remaining(Date.parse(next)),
+          })
+        : t("schedules.status.paused");
+    }
+    if (!failure.resetsAt || reset === null) return t("agentPanel.quotaResume.unknown");
+    if (!canUseReset) return t("providerUsage.resetTimePassed");
+    return t("agentPanel.quotaResume.reset", {
+      time: localTimeLabel(failure.resetsAt, now),
+      remaining: remaining(reset),
+    });
+  }
 
   const submit = async () => {
     if (busy || (!scheduled && (!planned || Date.parse(planned) <= Date.now()))) return;
@@ -121,7 +188,7 @@ function ResumeOffer({
           maxRuns: 1,
         });
       }
-      setOpen(false);
+      setCustom(false);
     } catch (cause) {
       setError(toErrorMessage(cause));
     } finally {
@@ -129,67 +196,70 @@ function ResumeOffer({
     }
   };
 
-  return (
-    <View style={styles.container}>
-      {scheduled ? (
-        <View style={styles.row}>
-          <Text style={styles.summary}>
-            {next
-              ? t("agentPanel.quotaResume.waiting", {
-                  time: formatLocalDateTime(next),
-                  remaining: remaining(Date.parse(next)),
-                })
-              : t("schedules.status.paused")}
-          </Text>
-          <Button size="sm" variant="outline" loading={busy} onPress={submit}>
-            {t("agentPanel.quotaResume.cancel")}
-          </Button>
-        </View>
-      ) : (
-        <View style={styles.row}>
-          <Text style={styles.summary}>{title}</Text>
-          <Button
-            size="sm"
-            leftIcon={Clock3}
-            onPress={() => {
-              setError(null);
-              setOpen(true);
-            }}
-          >
-            {t("agentPanel.quotaResume.name")}
-          </Button>
-        </View>
-      )}
-      {!visible && error ? <Text style={styles.error}>{error}</Text> : null}
-      <AdaptiveModalSheet
-        visible={visible}
-        header={{ title }}
-        onClose={() => {
-          if (!busy) {
-            setOpen(false);
+  const actions = !schedules.data ? (
+    schedules.isError ? (
+      <Button variant="outline" size="sm" onPress={() => void schedules.refetch()}>
+        {t("schedules.loadError")} · {t("common.actions.retry")}
+      </Button>
+    ) : null
+  ) : scheduled ? (
+    <Button variant="outline" size="sm" loading={busy} onPress={submit}>
+      {t("agentPanel.quotaResume.cancel")}
+    </Button>
+  ) : (
+    <View style={styles.actions}>
+      {canUseReset ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onPress={() => {
+            setCustom(!custom);
             setError(null);
-          }
-        }}
-        desktopMaxWidth={460}
-        testID="quota-resume-dialog"
+          }}
+        >
+          {custom ? t("common.actions.back") : t("agentPanel.quotaResume.custom")}
+        </Button>
+      ) : null}
+      <Button
+        size="sm"
+        variant="default"
+        leftIcon={Clock3}
+        accessibilityHint={t("agentPanel.quotaResume.description")}
+        disabled={!valid || busy}
+        loading={busy}
+        onPress={submit}
       >
-        <View style={styles.body}>
-          {reset !== null && reset > now ? (
-            <View style={styles.timeBox}>
-              <Text style={styles.muted}>
-                {[failure.window, t("agentPanel.quotaResume.reset")].filter(Boolean).join(" · ")}
-              </Text>
-              <Text style={styles.clock}>
-                {formatLocalDateTime(failure.resetsAt)} · {remaining(reset)}
-              </Text>
-            </View>
-          ) : (
-            <Text style={styles.muted}>
-              {reset ? t("providerUsage.resetTimePassed") : t("agentPanel.quotaResume.unknown")}
-            </Text>
-          )}
-          <Text style={styles.description}>{t("agentPanel.quotaResume.description")}</Text>
-          {custom || !reset || reset <= now ? (
+        {t("agentPanel.quotaResume.confirm")}
+      </Button>
+    </View>
+  );
+  return (
+    <View style={styles.card} testID="quota-resume-card">
+      <View style={styles.row}>
+        <View style={styles.summary}>
+          <View style={[styles.icon, scheduled && styles.confirmed]}>
+            {scheduled ? (
+              <CalendarCheck2 size={20} color={styles.success.color} />
+            ) : (
+              <TimerReset size={20} color={styles.warning.color} />
+            )}
+          </View>
+          <View style={styles.copy}>
+            <Disclosure
+              title={scheduled ? t("agentPanel.quotaResume.scheduled") : title}
+              badge={scheduled ? null : failure.window}
+              expanded={expanded}
+              toggle={() => setExpanded(!expanded)}
+            />
+            <Text style={styles.caption}>{statusLine()}</Text>
+          </View>
+        </View>
+        {!editing ? actions : null}
+      </View>
+      {editing ? (
+        <View style={styles.edit}>
+          <View style={styles.field}>
             <Field
               label={t("schedules.cadence.localTime", { timezone: getDeviceTimeZone() })}
               error={
@@ -204,57 +274,118 @@ function ResumeOffer({
                 placeholder="YYYY-MM-DD HH:mm"
                 autoCapitalize="none"
                 autoCorrect={false}
-                onChangeText={(value) => {
-                  setCustom(true);
-                  setLocalTime(value);
-                }}
+                onChangeText={setLocalTime}
               />
             </Field>
-          ) : null}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-          <Button
-            variant="default"
-            leftIcon={Clock3}
-            disabled={!valid || busy}
-            loading={busy}
-            onPress={submit}
-          >
-            {t("agentPanel.quotaResume.confirm")}
-          </Button>
-          <View style={styles.actions}>
-            <Button size="sm" variant="ghost" disabled={busy} onPress={() => setOpen(false)}>
-              {t("agentPanel.quotaResume.dismiss")}
-            </Button>
-            {reset && reset > now ? (
-              <Button size="sm" variant="ghost" disabled={busy} onPress={() => setCustom(!custom)}>
-                {custom ? t("common.actions.back") : t("agentPanel.quotaResume.custom")}
-              </Button>
-            ) : null}
           </View>
+          {actions}
         </View>
-      </AdaptiveModalSheet>
+      ) : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {expanded ? (
+        <View style={styles.details}>
+          <Text style={styles.caption}>{t("agentPanel.quotaResume.description")}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
-  container: { paddingHorizontal: theme.spacing[4], paddingVertical: theme.spacing[2] },
-  row: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
-  actions: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap" },
-  body: { gap: theme.spacing[3] },
-  summary: { flex: 1, color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-  timeBox: {
-    padding: theme.spacing[4],
-    gap: theme.spacing[1],
-    backgroundColor: theme.colors.surface2,
-    borderRadius: theme.borderRadius.lg,
+  rail: {
+    width: "100%",
+    alignItems: "center",
+    paddingHorizontal: theme.spacing[4],
+    paddingBottom: theme.spacing[2],
   },
-  clock: {
+  card: {
+    width: "100%",
+    maxWidth: theme.contentMaxWidth,
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[3],
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface1,
+    borderRadius: theme.borderRadius["2xl"],
+    gap: theme.spacing[3],
+  },
+  row: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: theme.spacing[3],
+  },
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexBasis: 238,
+    flexGrow: 1,
+    flexShrink: 1,
+    gap: theme.spacing[3],
+  },
+  copy: { flex: 1, gap: theme.spacing[1] },
+  icon: {
+    width: 40,
+    height: 40,
+    borderRadius: theme.borderRadius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(217, 150, 54, 0.13)",
+  },
+  confirmed: { backgroundColor: theme.colors.linkChip },
+  warning: { color: theme.colors.statusWarning },
+  success: { color: theme.colors.statusSuccess },
+  history: { gap: theme.spacing[2] },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: theme.spacing[1.5],
+  },
+  title: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.lg,
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.semibold,
+    flexShrink: 1,
+  },
+  badge: {
+    color: theme.colors.foregroundMuted,
+    backgroundColor: theme.colors.surface3,
+    paddingHorizontal: theme.spacing[1.5],
+    paddingVertical: 1,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+    borderRadius: theme.borderRadius.base,
+  },
+  caption: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 18,
+    flexShrink: 1,
     fontVariant: ["tabular-nums"],
   },
-  description: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
-  muted: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: theme.spacing[2],
+    flexShrink: 1,
+  },
+  details: {
+    borderTopWidth: 1,
+    borderColor: theme.colors.border,
+    paddingTop: theme.spacing[3],
+    gap: theme.spacing[1],
+  },
+  edit: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+    gap: theme.spacing[3],
+  },
+  field: { flexBasis: 224, flexGrow: 1, flexShrink: 1 },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
 }));
