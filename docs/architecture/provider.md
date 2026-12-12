@@ -564,6 +564,25 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   主机总开关或对应 Provider 开关关闭时，客户端立即不再展示已保存的建议。Provider 设置详情仅为
   `supportsPromptSuggestions` 为真的 Provider 显示独立开关。其他 adapter 上报同一事件后无需客户端改动。
 
+## 主机托管的第三方 MCP
+
+[ADR-1039](../decisions/providers/adr-1039-managed-mcp-servers.md) 将每台主机的受管清单交给
+[Provider runtime](../../crates/provider/runtime/src/service/managed_mcp.rs)。
+客户端依据协商能力显示入口，只有主机所有者可以通过
+[`agent.mcp.manage.request`](../../packages/protocol/src/managed-mcp.ts) 操作。
+daemon 实现[主机端口](../../crates/provider/runtime/src/ports/managed_mcp.rs)，扫描和测试不占用 Agent 执行队列。
+私有文件不可读或权限不合要求时，主机保留原文件并停用清单。
+
+创建或恢复交互式会话时，AgentManager 从所属 Workspace 取项目 ID。
+覆盖的工作目录须解析到该 Workspace 内。无归属、沙箱、只读、访客、Bot、子 Agent、
+定时任务创建的 Agent、内部会话和禁止继承 MCP 的会话均跳过受管项。
+草稿用 `ait.mcp.overrides` 标签保存服务器 ID 到布尔值的映射，优先于项目默认值。
+删除后同名重建的服务器取得新 ID，不继承旧选择。
+
+显式配置的同名项优先。运行时按 adapter 的传输能力筛选，主机找不到可执行程序时跳过对应项。
+合并后超过 adapter 配置预算时整批跳过受管项，保留原生会话原有设置。
+后续输入沿用会话启动时的连接。操作和凭据边界见[使用手册](../operations/mcp.md#导入和管理第三方-mcp-服务器)。
+
 ## 技能与 MCP 注入
 
 - `ait-orchestration` Skill 编译进 provider。daemon 启动时先恢复事务，自动分发开启时按保存的

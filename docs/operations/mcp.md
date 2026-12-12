@@ -10,6 +10,43 @@ daemon 在现有监听地址提供 Streamable HTTP MCP：`http://127.0.0.1:7316/
 服务端边界见 [ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)，自动注入见
 [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)，同账号其他主机的调用见[跨主机调用](#跨主机调用)。
 
+## 导入和管理第三方 MCP 服务器
+
+以主机所有者身份打开「设置 → 目标主机 → MCP 服务器」。手机和 Web 也会读取运行 Agent 的那台主机上的配置。
+
+1. 选「从 CLI 导入」，在预览中勾选要复制的服务器。同名项只能选一个来源，已有同名项不会被覆盖。
+   也可以选「添加服务器」，使用模板或粘贴 HTTP 地址、`npx` / `uvx` 命令、CLI 添加命令或单个服务器的 JSON。
+2. 默认「手动开启」。可以改成「仅指定项目」或「所有项目」并排除个别项目，也可以从项目设置调整。
+3. 保存后选「测试连接」。主机会发起 MCP 握手并读取工具列表，显示工具数或错误。测试 stdio 会在主机上执行命令，
+   包管理器还可能下载并运行代码。请先核对来源，只测试和启用可信配置。
+4. 新建会话时，在输入框的「智能体功能 → MCP 服务器」中调整这一个 Agent 的选择。
+   已打开的原生会话沿用原连接。启用、修改或移除后，新建或重新建立原生会话才会读到变化。
+
+### 从哪里导入
+
+扫描只读 daemon 用户的配置，不执行命令，不扫描仓库文件。
+
+- OpenCode 读取 `~/.config/opencode/opencode.json` 和 `opencode.jsonc`，支持 `XDG_CONFIG_HOME`、
+  `OPENCODE_CONFIG_DIR` 和 `OPENCODE_CONFIG`。
+- Codex 读取 `~/.codex/config.toml` 的 `mcp_servers`，可用 `CODEX_HOME` 指定目录。
+- Claude Code 读取 `~/.claude.json` 顶层的 `mcpServers`，设置 `CLAUDE_CONFIG_DIR` 后从该目录读取 `.claude.json`。
+
+导入会复制当时的连接及可解析的环境变量值。后续修改原文件或轮换凭据不会同步到 Ait。
+原生 CLI 仍可能自行加载源配置，所以两处同时开启时工具可能重复，关闭 Ait 中的开关也不会停用原生配置。
+预览后若所选配置发生变化，请重新扫描。显式 OAuth 登录、无法保留的工具限制和无法解析的变量不支持导入。
+
+### 凭据和适用范围
+
+连接以明文保存在主机的 `<data-dir>/managed-mcp.json`，Unix 文件权限为 `0600`。
+列表只显示程序名或 HTTP 主机名及环境变量或请求头的键名，隐藏参数、值和 URL 路径。
+仅编辑名称或启用范围会保留原连接。开启「替换连接配置」后须重新填写全部参数和凭据。
+原生 Provider 会收到连接信息，同一系统用户运行的程序也可能读到。紧急撤销请在上游服务吊销凭据。
+
+每台主机最多保存 64 项，文件总大小上限 192 KiB。支持 stdio 和 Streamable HTTP。
+Antigravity 仅接收 HTTP，OMP 跳过受管项。访客、Bot、子 Agent、定时任务创建的 Agent、
+沙箱和只读工作区不注入。找不到本地命令时，请检查 daemon 的 PATH，安装后重新保存或重启 daemon。
+这些设置与内置 `ait` 的 `mcp.injectIntoAgents` 开关相互独立。
+
 ## 操作主机桌面
 
 在自己的工作区新建会话，选择 Codex 或 Claude Code，在输入框的「智能体功能」里勾选「桌面操作」，确认输入框上方显示的主机名，然后发送任务。例如，「请用 Cua 在计算器中算出 27 × 14，读回窗口里的结果」。手机或 Web 客户端发起的任务也在运行 Agent 的主机上执行。

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Manage MCP servers for each host in Settings. Copy selected servers from OpenCode, Codex or
+  Claude Code without changing their configuration files, or add a server and test its connection.
+  Choose project defaults and override them when starting a new agent.
+
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
   needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
   to fit, so a crowded row holds more tabs before it has to scroll.
