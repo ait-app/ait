@@ -4,6 +4,9 @@ use crate::tests::support::fixture;
 #[test]
 fn rpc_projects_success_failure_and_inclusive_negative_capture_ranges() {
     let (mut service, _, _) = fixture();
+    let execute = |service: &mut Terminals, method: &str, params: Value| {
+        execute(service, method, params, model::share::Actor::Owner)
+    };
     let created = execute(
         &mut service,
         "terminal.create.request",

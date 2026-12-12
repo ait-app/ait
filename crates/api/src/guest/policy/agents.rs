@@ -173,7 +173,7 @@ async fn scoped(
 
 /// Require every Agent listed under `key` to be in scope, and guest-created when
 /// `drive` is set, and pin their full IDs.
-async fn many(
+pub(super) async fn many(
     session: &Session,
     state: &Shared,
     params: &mut Value,

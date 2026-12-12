@@ -12,6 +12,7 @@ const SERVER = "host-a";
 
 interface TerminalPaneProps {
   serverId: string;
+  readOnly?: boolean;
   cwd: string;
   terminalId: string;
   isWorkspaceFocused: boolean;
@@ -31,6 +32,25 @@ const h = vi.hoisted(() => ({
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({ t: (key: string) => key }),
+}));
+vi.mock("@/runtime/host-runtime", () => ({
+  useHosts: () => [
+    {
+      serverId: "shared:s",
+      connections: [
+        {
+          type: "accountRelay",
+          id: "g",
+          center: "https://center.test",
+          shareId: "s",
+          shareResourceKind: "workspace",
+        },
+      ],
+    },
+  ],
+}));
+vi.mock("@/runtime/account-state", () => ({
+  useAccountState: () => ({ status: "online", accountId: "alice", center: "https://center.test" }),
 }));
 vi.mock("@/components/terminal-pane", () => ({
   TerminalPane: (props: unknown) => {
@@ -175,6 +195,28 @@ describe("terminal tab descriptor", () => {
 });
 
 describe("TerminalPanel", () => {
+  it.each([
+    ["s", "alice", false],
+    ["s", "bob", true],
+    ["other", "alice", true],
+  ] as const)(
+    "checks the active share and creator for %s / %s",
+    async (shareId, userId, readOnly) => {
+      const serverId = "shared:s";
+      h.pane = { ...(h.pane as object), serverId };
+      listTerminals.mockResolvedValue({
+        terminals: [{ id: "terminal-1", name: "shell", createdBy: { userId, shareId } }],
+      });
+      useSessionStore
+        .getState()
+        .initializeSession(serverId, { listTerminals } as unknown as DaemonClient);
+      render(<TerminalPanel />);
+      expect(terminalPane().readOnly).toBe(true);
+      await waitFor(() => expect(listTerminals).toHaveBeenCalled());
+      await waitFor(() => expect(terminalPane().readOnly).toBe(readOnly));
+      useSessionStore.getState().clearSession(serverId);
+    },
+  );
   it("says the workspace directory is missing instead of opening a terminal", () => {
     h.workspace = null;
     const view = render(<TerminalPanel />);

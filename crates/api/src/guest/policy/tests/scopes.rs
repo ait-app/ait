@@ -33,7 +33,7 @@ async fn project_shares_reach_only_workspaces_of_the_project() {
     let fixture = &guest.fixture;
     for workspace in [&fixture.shared, &fixture.sibling] {
         guest
-            .forwarded("workspace.get.request", json!({"workspaceId": workspace}))
+            .personal_params("workspace.get.request", json!({"workspaceId": workspace}))
             .await;
         guest
             .forwarded(
@@ -43,7 +43,7 @@ async fn project_shares_reach_only_workspaces_of_the_project() {
             .await;
     }
     guest
-        .forwarded(
+        .personal_params(
             "workspace.clear_attention.request",
             json!({"workspaceId": [fixture.shared, fixture.sibling]}),
         )
@@ -420,7 +420,7 @@ async fn project_terminals_and_agents_need_a_project_workspace() {
 #[tokio::test]
 async fn project_agent_directories_cover_the_project_workspaces() {
     let guest = Guest::with(ResourceKind::Project).await;
-    let all = guest.forwarded("agent.list.request", json!({})).await;
+    let all = guest.personal_params("agent.list.request", json!({})).await;
     let mut ids: Vec<&str> = all["filter"]["workspaceIds"]
         .as_array()
         .unwrap()
@@ -435,7 +435,7 @@ async fn project_agent_directories_cover_the_project_workspaces() {
     expected.sort_unstable();
     assert_eq!(ids, expected);
     let narrowed = guest
-        .forwarded(
+        .personal_params(
             "agent.history.get.request",
             json!({"filter": {"workspaceIds": [guest.fixture.sibling, guest.fixture.other]}}),
         )
@@ -445,7 +445,7 @@ async fn project_agent_directories_cover_the_project_workspaces() {
         json!([guest.fixture.sibling])
     );
     let outside = guest
-        .forwarded(
+        .personal_params(
             "agent.list.request",
             json!({"filter": {"workspaceIds": [guest.fixture.other]}}),
         )

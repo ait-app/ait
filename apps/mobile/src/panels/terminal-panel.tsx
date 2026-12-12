@@ -14,6 +14,9 @@ import { buildTerminalsQueryKey } from "@/screens/workspace/terminals/state";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceDirectory, useWorkspaceFields } from "@/stores/session-store-hooks";
+import { canDriveResource } from "@/sharing/resource-access";
+import { useAccountState } from "@/runtime/account-state";
+import { useHosts } from "@/runtime/host-runtime";
 import { trimNonEmpty } from "@/utils/string";
 
 type ListTerminalsPayload = ListTerminalsResponse["payload"];
@@ -30,42 +33,53 @@ function useTerminalPanelDescriptor(
   context: { serverId: string; workspaceId: string },
 ): PanelDescriptor {
   const { t } = useTranslation();
-  const client = useSessionStore((state) => state.sessions[context.serverId]?.client ?? null);
-  const workspaceDirectory = useWorkspaceDirectory(context.serverId, context.workspaceId);
-  const terminalsQuery = useQuery(
-    {
-      queryKey: buildTerminalsQueryKey(
-        context.serverId,
-        workspaceDirectory,
-        context.workspaceId || null,
-      ),
-      enabled: Boolean(client && workspaceDirectory),
-      queryFn: async (): Promise<ListTerminalsPayload> => {
-        if (!client || !workspaceDirectory) {
-          throw new Error("Workspace directory not found");
-        }
-        return client.listTerminals(workspaceDirectory, undefined, {
-          workspaceId: context.workspaceId || undefined,
-        });
-      },
-      staleTime: 5_000,
-    },
-    queryClient,
+  const { terminal, loading, readOnly } = usePanelTerminal(
+    context.serverId,
+    context.workspaceId,
+    target.terminalId,
   );
-  const terminal =
-    terminalsQuery.data?.terminals.find((entry) => entry.id === target.terminalId) ?? null;
   const label =
     trimNonEmpty(terminal?.title ?? terminal?.name ?? null) ??
     t("workspace.tabs.fallback.terminal");
 
   return {
     label,
-    subtitle: t("workspace.tabs.fallback.terminal"),
+    subtitle: readOnly ? t("taskBoard.readOnly") : t("workspace.tabs.fallback.terminal"),
     tooltip: label,
-    titleState: terminalsQuery.isPending ? "loading" : "ready",
+    titleState: loading ? "loading" : "ready",
     icon: Terminal,
     statusBucket: deriveTerminalActivityStatusBucket(terminal?.activity),
   };
+}
+
+function usePanelTerminal(serverId: string, workspaceId: string, terminalId: string) {
+  const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
+  const workspaceDirectory = useWorkspaceDirectory(serverId, workspaceId);
+  const terminalsQuery = useQuery(
+    {
+      queryKey: buildTerminalsQueryKey(serverId, workspaceDirectory, workspaceId || null),
+      enabled: Boolean(client && workspaceDirectory),
+      queryFn: async (): Promise<ListTerminalsPayload> => {
+        if (!client || !workspaceDirectory) {
+          throw new Error("Workspace directory not found");
+        }
+        return client.listTerminals(workspaceDirectory, undefined, {
+          workspaceId: workspaceId || undefined,
+        });
+      },
+      staleTime: 5_000,
+    },
+    queryClient,
+  );
+  const terminal = terminalsQuery.data?.terminals.find((entry) => entry.id === terminalId) ?? null;
+  const account = useAccountState();
+  const host = useHosts().find((item) => item.serverId === serverId);
+  const connection = host?.connections.find(
+    (item) => item.type === "accountRelay" && item.shareId && serverId === `shared:${item.shareId}`,
+  );
+  const readOnly =
+    serverId.startsWith("shared:") && !canDriveResource(connection, account, terminal?.createdBy);
+  return { terminal, loading: terminalsQuery.isPending, readOnly };
 }
 
 function TerminalPanel() {
@@ -87,6 +101,7 @@ function TerminalPanel() {
   }, [isGitCheckout, openCompactFileExplorer, serverId, workspaceDirectory]);
   invariant(target.kind === "terminal", "TerminalPanel requires terminal target");
 
+  const { readOnly } = usePanelTerminal(serverId, workspaceId, target.terminalId);
   if (!workspaceDirectory) {
     return (
       <View style={CENTERED_PADDED_STYLE}>
@@ -97,6 +112,7 @@ function TerminalPanel() {
 
   return (
     <TerminalPane
+      readOnly={readOnly}
       serverId={serverId}
       cwd={workspaceDirectory}
       terminalId={target.terminalId}

@@ -21,6 +21,8 @@ pub struct Request {
 /// Business services and connection subscriptions are passed separately to their owning crate.
 #[derive(Debug)]
 pub struct Context<'a> {
+    /// Authenticated caller, also retained by private dispatch on behalf of a visitor.
+    pub actor: crate::share::Actor,
     /// Admitted request consumed exactly once.
     pub request: Request,
     /// Shared Tokio task, admission and budget resources.

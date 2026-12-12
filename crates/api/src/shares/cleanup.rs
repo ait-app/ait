@@ -10,7 +10,8 @@ use provider::service::agent_mcp::{GUEST_SHARE_LABEL, GUEST_USER_LABEL};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::guests::{Grant, Revoked};
+use super::guests::Revoked;
+use model::share::VisitorGrant as Grant;
 
 /// Services that own guest-created resources. Held weakly: the provider's workspace
 /// cleanup hook holds the share book, so strong references would form a cycle that
@@ -118,6 +119,29 @@ where
 const MAX_PAGES: usize = 50;
 
 impl Owners {
+    /// Guest terminals still held by the terminal host, before the first publication.
+    pub(super) async fn guest_terminals(&self) -> Vec<(Grant, String)> {
+        let Some(state) = self.terminal.upgrade() else {
+            return Vec::new();
+        };
+        let Some(terminals) = state.terminals.clone() else {
+            return Vec::new();
+        };
+        match state
+            .runtime
+            .run_queued(Some(terminals), model::ErrorCode::TerminalIo, |service| {
+                Ok(service.guest_terminals())
+            })
+            .await
+        {
+            Ok(entries) => entries,
+            Err(code) => {
+                tracing::error!(?code, "guest terminal ownership recovery failed");
+                Vec::new()
+            }
+        }
+    }
+
     /// Grants of every active Agent a guest created, read from their labels. Empty when
     /// the services are gone or Agents cannot be listed.
     pub(super) async fn guest_grants(&self) -> Vec<Grant> {

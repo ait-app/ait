@@ -6,6 +6,7 @@ type CreatedTerminal = NonNullable<CreateTerminalResponse["payload"]["terminal"]
 function toTerminalListEntry(input: { terminal: CreatedTerminal }): TerminalListEntry {
   return {
     id: input.terminal.id,
+    ...(input.terminal.createdBy ? { createdBy: input.terminal.createdBy } : {}),
     name: input.terminal.name,
     ...(input.terminal.title ? { title: input.terminal.title } : {}),
   };

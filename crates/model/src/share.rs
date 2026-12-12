@@ -194,6 +194,19 @@ pub struct Published {
     pub setting_id: Uuid,
 }
 
+/// Authenticated origin of a dispatched request. Never decoded from business parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Actor {
+    /// Local or Hub connection of the sole Host owner.
+    Owner,
+    /// Visiting account and the particular grant checked at admission.
+    Guest(VisitorGrant),
+    /// Center automation, independently confined by its own policy.
+    Automation,
+    /// Daemon service work without a client identity.
+    Internal,
+}
+
 /// One visiting account's access through one share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

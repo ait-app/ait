@@ -194,3 +194,86 @@ async fn already_revoked_creation_never_starts_a_process() {
     );
     assert!(!gate.killed.load(Ordering::SeqCst));
 }
+
+#[tokio::test]
+async fn guest_terminal_reports_the_authenticated_creator_and_rejects_a_second_writer() {
+    let gate = Arc::new(Gate::default());
+    gate.release();
+    let alice = terminal_guest(gate).await;
+    let state = &alice.fixture.api.shared;
+    let bob = model::share::Visitor {
+        user_id: uuid::Uuid::new_v4(),
+        ..alice.visitor.clone()
+    };
+    let created = alice
+        .private(
+            "terminal.create.request",
+            json!({
+                "createdBy": {"userId": bob.user_id, "shareId": bob.share_id}
+            }),
+        )
+        .await;
+    let id = &created["terminal"]["id"];
+    assert!(id.is_string(), "{created}");
+    let creator = json!({"userId": alice.visitor.user_id, "shareId": alice.visitor.share_id});
+    assert_eq!(created["terminal"]["createdBy"], creator);
+    let listed = crate::connection::rpc::execute(
+        state,
+        "terminal.list.request",
+        json!({"workspaceId": alice.fixture.shared}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(listed["terminals"][0]["createdBy"], creator);
+    for (visitor, allowed) in [(&bob, false), (&alice.visitor, true)] {
+        let session = crate::guest::admit_visitor(state, visitor).await.unwrap();
+        assert_eq!(
+            event(&session, "terminal.input", &json!({"terminalId": id})),
+            if allowed {
+                EventDecision::Forward
+            } else {
+                EventDecision::Refuse(ErrorCode::Forbidden)
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn restored_guest_terminal_keeps_its_creator_and_is_closed_on_revocation() {
+    use model::share::{Accepted, Outcome, ShareBook};
+    let gate = Arc::new(Gate::default());
+    gate.release();
+    let alice = terminal_guest(gate.clone()).await;
+    let created = alice.private("terminal.create.request", json!({})).await;
+    let id = created["terminal"]["id"].as_str().unwrap();
+    let state = &alice.fixture.api.shared;
+    let shares = Arc::new(crate::shares::Shares::new(&state.terminal, &state.provider));
+    let setting = shares.set(serde_json::from_value(json!({
+        "resourceKind":"workspace", "resourceKey": alice.fixture.shared, "permission":"operate",
+        "audience":"group","groupId":alice.fixture.group
+    })).unwrap()).await.unwrap();
+    shares.apply(Outcome {
+        revision: 1,
+        accepted: vec![Accepted {
+            share_id: alice.visitor.share_id,
+            resource_kind: ResourceKind::Workspace,
+            resource_key: alice.fixture.shared.clone(),
+            group_id: alice.visitor.group_id,
+            setting_id: serde_json::from_value(setting["share"]["settingId"].clone()).unwrap(),
+            missing_recipients: vec![],
+        }],
+        ..Outcome::default()
+    });
+    shares.restore_guests().await;
+    let registration = shares.admit(&alice.visitor).unwrap();
+    assert!(registration.owns_terminal(id));
+    shares
+        .remove(
+            ResourceKind::Workspace,
+            &alice.fixture.shared,
+            alice.visitor.group_id,
+        )
+        .await
+        .unwrap();
+    assert!(gate.killed.load(Ordering::SeqCst));
+}

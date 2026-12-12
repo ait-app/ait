@@ -715,6 +715,11 @@ async fn process_request(
     }
     dispatch::request(
         Context {
+            actor: match peer.guest {
+                Some(guest) => guest.actor(),
+                None if peer.automation => model::share::Actor::Automation,
+                None => model::share::Actor::Owner,
+            },
             request,
             runtime: state,
             outbound,

@@ -52,6 +52,7 @@ pub(crate) struct Request {
     pub(crate) id: String,
     pub(crate) method: String,
     pub(crate) params: Value,
+    pub(crate) actor: model::share::Actor,
     pub(crate) available: usize,
 }
 
@@ -91,6 +92,7 @@ impl TerminalConnection {
             id,
             method,
             params,
+            actor,
             available,
         } = request;
         let result = match method.as_str() {
@@ -122,7 +124,7 @@ impl TerminalConnection {
                 .map_err(Into::into),
             _ => {
                 run(state, move |service| {
-                    crate::rpc::execute(service, &method, params)
+                    crate::rpc::execute(service, &method, params, actor)
                 })
                 .await
             }

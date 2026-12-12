@@ -30,6 +30,8 @@ struct Entry {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created_by: Option<model::share::VisitorGrant>,
     id: String,
     name: String,
     cwd: String,
@@ -42,6 +44,7 @@ struct Record {
 impl Entry {
     fn record(&self) -> Result<String, Error> {
         serde_json::to_string(&Record {
+            created_by: self.info.created_by,
             id: self.info.id.clone(),
             name: self.info.name.clone(),
             cwd: self.info.cwd.clone(),
@@ -58,6 +61,7 @@ impl Entry {
         let title = record.title.or_else(|| process.title());
         Some(Self {
             info: TerminalInfo {
+                created_by: record.created_by,
                 id: record.id,
                 name: record.name,
                 cwd: record.cwd,
@@ -244,6 +248,7 @@ impl Terminals {
         }
         let process = self.runtime.spawn(&launch)?;
         let info = TerminalInfo {
+            created_by: request.created_by,
             id: id.clone(),
             name: request.name.clone().unwrap_or_else(|| {
                 format!(
@@ -302,6 +307,16 @@ impl Terminals {
             adopted += 1;
         }
         adopted
+    }
+
+    /// Guest processes to register for input and revocation after adoption.
+    #[must_use]
+    pub fn guest_terminals(&self) -> Vec<(model::share::VisitorGrant, String)> {
+        self.entries
+            .values()
+            .filter(|entry| !entry.closed)
+            .filter_map(|entry| Some((entry.info.created_by?, entry.info.id.clone())))
+            .collect()
     }
 
     fn ensure_capacity(&mut self) -> Result<(), Error> {

@@ -84,6 +84,7 @@ async fn spawned_agent_responses_keep_request_span_without_logging_payload() {
                         },
                         runtime: &runtime,
                         outbound: &outbound,
+                        actor: model::share::Actor::Owner,
                         available_subscriptions: 16,
                     },
                     &state,

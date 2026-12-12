@@ -400,6 +400,28 @@ describe("terminal pane input", () => {
     expect(sentInputs()).toEqual([["term-1", { type: "input", data: "ls\r" }]]);
   });
 
+  it("shows a shared terminal without sending input, queued keys or size claims", async () => {
+    h.compact = true;
+    const pane = mountReady({ readOnly: true });
+    expect(h.keyStrip).toBeFalsy();
+    await input("echo hello");
+    resize({ rows: 20, cols: 80, shouldClaim: true });
+    act(() => {
+      void emulator().onTerminalKey?.({
+        key: "Enter",
+        ctrl: false,
+        alt: false,
+        shift: false,
+        meta: false,
+      });
+      vi.advanceTimersByTime(100); // virtual time
+    });
+    expect(sentInputs()).toEqual([]);
+    pane.rerender({ readOnly: false });
+    await input("pwd");
+    expect(sentInputs()).toEqual([["term-1", { type: "input", data: "pwd" }]]);
+  });
+
   it("drops input while the host is disconnected", async () => {
     h.connected = false;
     mount();

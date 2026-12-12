@@ -6,6 +6,7 @@ use super::*;
 use crate::guest::admit;
 use crate::test_support::{Workspaces, address};
 
+mod attention;
 mod btw;
 mod node;
 mod regressions;
@@ -79,6 +80,13 @@ impl Guest {
         match self.decide(method, params).await {
             Decision::Private(request, Private::AgentCreate) => request.params,
             decision => panic!("{method} was not tracked creation: {decision:?}"),
+        }
+    }
+
+    async fn personal_params(&self, method: &str, params: Value) -> Value {
+        match self.decide(method, params).await {
+            Decision::Private(request, Private::Personal) => request.params,
+            decision => panic!("{method} expected a viewer-specific response: {decision:?}"),
         }
     }
 
@@ -354,10 +362,10 @@ async fn workspace_methods_name_only_the_shared_workspace() {
     let shared = guest.fixture.shared.clone();
     let other = guest.fixture.other.clone();
     guest
-        .forwarded("workspace.get.request", json!({"workspaceId": shared}))
+        .personal_params("workspace.get.request", json!({"workspaceId": shared}))
         .await;
     guest
-        .forwarded(
+        .personal_params(
             "workspace.clear_attention.request",
             json!({"workspaceId": [shared]}),
         )
@@ -616,14 +624,14 @@ async fn agent_directories_are_filtered_and_unknown_agents_forbidden() {
     let guest = Guest::new().await;
     let workspaces = json!([guest.fixture.shared]);
     let listed = guest
-        .forwarded(
+        .personal_params(
             "agent.list.request",
             json!({"filter": {"workspaceIds": [guest.fixture.other]}}),
         )
         .await;
     assert_eq!(listed["filter"]["workspaceIds"], workspaces);
     let history = guest
-        .forwarded("agent.history.get.request", json!(null))
+        .personal_params("agent.history.get.request", json!(null))
         .await;
     assert_eq!(history["filter"]["workspaceIds"], workspaces);
     for (method, params) in [

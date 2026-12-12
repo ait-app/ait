@@ -199,6 +199,11 @@ impl Session {
         self.registration.cancellation()
     }
 
+    /// Return the authenticated caller for dispatch beyond the connection policy.
+    pub(crate) fn actor(&self) -> model::share::Actor {
+        model::share::Actor::Guest(self.registration.grant())
+    }
+
     /// Kind of the shared resource.
     pub(crate) fn kind(&self) -> ResourceKind {
         match self.reach {
