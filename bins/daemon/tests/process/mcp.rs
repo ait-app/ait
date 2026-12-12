@@ -185,12 +185,14 @@ async fn mcp_native_agent_calls_preserve_parentage_and_input_admission() {
     let mut process = start_with_path(&root.path().join("state"), &log, Some(&path));
     let address = ready(&mut process, &log).await;
     let client = Client::new(&address);
-    assert_eq!(
-        client.tool("provider_list", json!({}), None).await["providers"]
-            .as_array()
-            .unwrap()
-            .len(),
-        8
+    let listed = client.tool("provider_list", json!({}), None).await;
+    let providers = listed["providers"].as_array().unwrap();
+    assert_eq!(providers.len(), 9);
+    assert!(
+        providers
+            .iter()
+            .any(|entry| entry["provider"] == "ait-agent" && entry["available"] == false),
+        "{listed}"
     );
     assert!(
         !client

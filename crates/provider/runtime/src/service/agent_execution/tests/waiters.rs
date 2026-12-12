@@ -426,7 +426,13 @@ async fn wait_without_a_waiter_is_unchanged() {
         .execute("agent.finish.wait.request", json!({"agentId":target}))
         .await
         .unwrap();
-    let keys: Vec<_> = waited.as_object().unwrap().keys().cloned().collect();
+    let mut keys: Vec<_> = waited
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
     assert_eq!(keys, ["error", "final", "lastMessage", "status"]);
     execution.shutdown().await.unwrap();
 }
