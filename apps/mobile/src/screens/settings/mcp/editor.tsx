@@ -11,7 +11,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { settingsStyles } from "@/styles/settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
-import { parseMcpPaste, templates, type McpDraft } from "./config";
+import { isValidMcpName, parseMcpPaste, type McpDraft } from "./config";
 import { McpScopePicker, manualScope } from "./scope";
 import { styles } from "./shared";
 
@@ -68,7 +68,7 @@ export function McpEditor({
     (other) => other.id !== server?.id && other.name.toLowerCase() === trimmed.toLowerCase(),
   )
     ? t("settings.mcp.conflict")
-    : trimmed && (!/^[a-zA-Z0-9_-]{1,64}$/.test(trimmed) || /^(ait|cua-driver)$|__/i.test(trimmed))
+    : trimmed && !isValidMcpName(trimmed)
       ? t("settings.mcp.invalidName")
       : null;
   const endpoint = draft.endpoint.trim();
@@ -225,13 +225,6 @@ function Prefill({ put }: { put: (draft: McpDraft) => void }) {
   const [invalid, setInvalid] = useState(false);
   return (
     <>
-      <View style={styles.actions}>
-        {templates.map((template) => (
-          <Button key={template.name} size="sm" variant="outline" onPress={() => put(template)}>
-            {template.label}
-          </Button>
-        ))}
-      </View>
       <Field
         label={t("settings.mcp.paste")}
         error={invalid ? t("settings.mcp.invalidPaste") : null}

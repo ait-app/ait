@@ -83,6 +83,27 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+it("filters the marketplace, preserves search on back and resets both filters", async () => {
+  const view = await mount();
+  expect(view.getByTestId("mcp-plugin-github")).toBeTruthy();
+  fireEvent.click(view.getByTestId("mcp-category-browser"));
+  expect(view.queryByTestId("mcp-plugin-github")).toBeNull();
+  fireEvent.change(view.getByTestId("mcp-market-search"), { target: { value: "pLaYwRiGhT" } });
+  fireEvent.click(view.getByTestId("mcp-plugin-playwright"));
+  fireEvent.click(view.getByTestId("mcp-market-back"));
+  expect(view.getByTestId("mcp-market-search")).toHaveProperty("value", "pLaYwRiGhT");
+  fireEvent.change(view.getByTestId("mcp-market-search"), { target: { value: "github" } });
+  expect(view.getByText("No matching plugins")).toBeTruthy();
+  fireEvent.click(view.getByTestId("mcp-market-reset"));
+  expect(view.getByTestId("mcp-market-search")).toHaveProperty("value", "");
+  expect(view.getByTestId("mcp-plugin-github")).toBeTruthy();
+  expect(view.getByTestId("mcp-plugin-playwright")).toBeTruthy();
+  fireEvent.change(view.getByTestId("mcp-market-search"), { target: { value: "upstash" } });
+  expect(view.getByTestId("mcp-plugin-context7")).toBeTruthy();
+  expect(view.queryByTestId("mcp-plugin-playwright")).toBeNull();
+  expect(host.manageMcpServers).toHaveBeenCalledExactlyOnceWith({ action: "list" });
+});
+
 it("imports only checked candidates, choosing one source per name and preserving the local inventory", async () => {
   const view = await mount([server]);
   const candidate = {
@@ -119,6 +140,7 @@ it("imports only checked candidates, choosing one source per name and preserving
   });
   fireEvent.click(view.getByText("Import (2)"));
   await view.findByText("imported");
+  expect(view.getAllByText("Edit")).toHaveLength(2);
   expect(host.manageMcpServers).toHaveBeenLastCalledWith({
     action: "import",
     keys: ["b", "d"],
@@ -128,6 +150,7 @@ it("imports only checked candidates, choosing one source per name and preserving
 
 it("updates project exclusions without replacing stored secrets", async () => {
   const view = await mount([server]);
+  fireEvent.click(view.getByTestId("mcp-installed"));
   fireEvent.click(view.getByText("Edit"));
   expect(view.getByText(/DEMO ••••/)).toBeTruthy();
   fireEvent.click(view.getByText("All projects"));
@@ -144,21 +167,142 @@ it("updates project exclusions without replacing stored secrets", async () => {
   });
 });
 
-it("prefills a template and saves it for a specific project", async () => {
+it("installs Playwright with only the selected host project enabled", async () => {
   const view = await mount();
-  fireEvent.click(view.getByTestId("mcp-add"));
-  fireEvent.click(view.getByText("Playwright"));
-  expect(view.getByDisplayValue("npx")).toBeTruthy();
+  fireEvent.click(view.getByTestId("mcp-plugin-playwright"));
+  expect(view.queryByTestId("mcp-plugin-credential")).toBeNull();
   fireEvent.click(view.getByText("Selected projects"));
   fireEvent.click(view.getByLabelText("Two"));
-  host.manageMcpServers.mockResolvedValueOnce({ servers: [server] });
-  fireEvent.click(view.getByText("Save"));
+  const scope = { mode: "only", projectIds: ["p2"] };
+  host.manageMcpServers.mockResolvedValueOnce({
+    servers: [{ ...server, name: "playwright", pluginId: "playwright", scope, secretKeys: [] }],
+  });
+  fireEvent.click(view.getByTestId("mcp-install"));
+  await view.findByText("Edit");
+  expect(view.getByText("Added Playwright to this host")).toBeTruthy();
+  expect(view.queryByText("Claude Code, Codex")).toBeNull();
+  fireEvent.click(view.getByText("Supported providers (2)"));
+  expect(view.getByText("Claude Code, Codex")).toBeTruthy();
+  expect(host.manageMcpServers).toHaveBeenLastCalledWith({
+    action: "save",
+    pluginId: "playwright",
+    name: "playwright",
+    scope,
+    config: { type: "stdio", command: "npx", args: ["-y", "@playwright/mcp@latest"] },
+  });
+});
+
+it("requires a masked GitHub token and avoids replacing a similarly named custom server", async () => {
+  const custom = { ...server, name: "GitHub" };
+  const view = await mount([custom]);
+  fireEvent.click(view.getByTestId("mcp-plugin-github"));
+  const name = view.getByTestId("mcp-plugin-name");
+  const credential = view.getByTestId("mcp-plugin-credential");
+  expect(name).toHaveProperty("value", "github-2");
+  expect(view.getByText(/Use a new name to keep both configurations/)).toBeTruthy();
+  expect(credential).toHaveProperty("type", "password");
+  fireEvent.click(view.getByTestId("mcp-install"));
+  expect(host.manageMcpServers).toHaveBeenCalledOnce();
+  fireEvent.change(credential, { target: { value: "fixture" } });
+  fireEvent.change(name, { target: { value: "github" } });
+  fireEvent.click(view.getByTestId("mcp-install"));
+  expect(host.manageMcpServers).toHaveBeenCalledOnce();
+  fireEvent.change(name, { target: { value: "github-2" } });
+  const installed = {
+    ...server,
+    id: "new",
+    name: "github-2",
+    pluginId: "github",
+    type: "http",
+    endpoint: "api.githubcopilot.com",
+    secretKeys: ["Authorization"],
+  };
+  host.manageMcpServers.mockResolvedValueOnce({ servers: [custom, installed] });
+  fireEvent.click(view.getByTestId("mcp-install"));
+  expect(await view.findAllByText("Edit")).toHaveLength(2);
+  expect(host.manageMcpServers).toHaveBeenLastCalledWith({
+    action: "save",
+    pluginId: "github",
+    name: "github-2",
+    scope: { mode: "manual", projectIds: [] },
+    config: {
+      type: "http",
+      url: "https://api.githubcopilot.com/mcp/",
+      headers: { Authorization: "Bearer fixture" },
+    },
+  });
+  expect(view.client.getQueryData(mcpServersQueryKey("remote"))).toEqual({
+    servers: [custom, installed],
+  });
+  expect(view.queryByDisplayValue("fixture")).toBeNull();
+});
+
+it("discards an unfinished token before installing Context7 without its optional key", async () => {
+  const view = await mount();
+  fireEvent.click(view.getByTestId("mcp-plugin-github"));
+  fireEvent.change(view.getByTestId("mcp-plugin-credential"), { target: { value: "fixture" } });
+  fireEvent.click(view.getByTestId("mcp-market-back"));
+  fireEvent.click(view.getByTestId("mcp-plugin-context7"));
+  expect(view.getByTestId("mcp-plugin-credential")).toHaveProperty("value", "");
+  host.manageMcpServers.mockResolvedValueOnce({
+    servers: [
+      {
+        ...server,
+        name: "context7",
+        pluginId: "context7",
+        type: "http",
+        endpoint: "mcp.context7.com",
+        secretKeys: [],
+      },
+    ],
+  });
+  fireEvent.click(view.getByTestId("mcp-install"));
   await view.findByText("Edit");
   expect(host.manageMcpServers).toHaveBeenLastCalledWith({
     action: "save",
-    name: "playwright",
-    scope: { mode: "only", projectIds: ["p2"] },
-    config: { type: "stdio", command: "npx", args: ["-y", "@playwright/mcp@latest"], env: {} },
+    pluginId: "context7",
+    name: "context7",
+    scope: { mode: "manual", projectIds: [] },
+    config: { type: "http", url: "https://mcp.context7.com/mcp" },
+  });
+});
+
+it("opens the editor for a renamed plugin when selected from the marketplace", async () => {
+  const view = await mount([{ ...server, name: "renamed", pluginId: "playwright" }]);
+  fireEvent.click(view.getByTestId("mcp-plugin-playwright"));
+  expect(view.getByDisplayValue("renamed")).toBeTruthy();
+  expect(view.getByLabelText("Replace connection")).toBeTruthy();
+  expect(view.queryByTestId("mcp-install")).toBeNull();
+  expect(host.manageMcpServers).toHaveBeenCalledOnce();
+});
+
+it("keeps local credentials in the environment and allows retry after a failed installation", async () => {
+  const view = await mount();
+  fireEvent.click(view.getByTestId("mcp-plugin-sentry"));
+  const credential = view.getByTestId("mcp-plugin-credential");
+  expect(credential).toHaveProperty("type", "password");
+  fireEvent.change(credential, { target: { value: "fixture" } });
+  host.manageMcpServers.mockRejectedValueOnce(new Error("Installation failed"));
+  fireEvent.click(view.getByTestId("mcp-install"));
+  await view.findByText("Installation failed");
+  expect(view.client.getQueryData(mcpServersQueryKey("remote"))).toEqual({ servers: [] });
+  host.manageMcpServers.mockResolvedValueOnce({
+    servers: [{ ...server, name: "sentry", pluginId: "sentry", secretKeys: ["SENTRY_AUTH_TOKEN"] }],
+  });
+  fireEvent.click(view.getByTestId("mcp-install"));
+  await view.findByText("Edit");
+  expect(view.queryByText("Installation failed")).toBeNull();
+  expect(host.manageMcpServers).toHaveBeenLastCalledWith({
+    action: "save",
+    pluginId: "sentry",
+    name: "sentry",
+    scope: { mode: "manual", projectIds: [] },
+    config: {
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "@sentry/mcp-server@latest"],
+      env: { SENTRY_AUTH_TOKEN: "fixture" },
+    },
   });
 });
 
@@ -188,6 +332,7 @@ it("keeps pasted credentials masked and out of the query cache", async () => {
 
 it("confirms running local tests and handles removal", async () => {
   const view = await mount([server]);
+  fireEvent.click(view.getByTestId("mcp-installed"));
   host.confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
   host.manageMcpServers.mockResolvedValueOnce({ servers: [server], toolCount: 7 });
   fireEvent.click(view.getByText("Test connection"));
@@ -201,6 +346,8 @@ it("confirms running local tests and handles removal", async () => {
   fireEvent.click(view.getByText("Remove"));
   await view.findByText(/No MCP servers/);
   expect(host.manageMcpServers).toHaveBeenLastCalledWith({ action: "remove", id: "saved" });
+  fireEvent.click(view.getByTestId("mcp-discover"));
+  expect(view.getByTestId("mcp-plugin-github")).toBeTruthy();
 });
 
 it.each([

@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+// A catalog association for display only. It grants no permissions.
+const PluginId = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+
 const Scope = z
   .object({
     mode: z.enum(["all", "only", "manual"]),
@@ -35,11 +41,15 @@ const Action = z.discriminatedUnion("action", [
     .object({
       action: z.literal("save"),
       id: z.string().optional(),
+      pluginId: PluginId.optional(),
       name: z.string(),
       scope: Scope,
       config: Config.optional(),
     })
-    .strict(),
+    .strict()
+    .refine(({ id, config, pluginId }) =>
+      id === undefined ? config !== undefined : pluginId === undefined,
+    ),
   z.object({ action: z.literal("remove"), id: z.string() }).strict(),
   z.object({ action: z.literal("test"), id: z.string() }).strict(),
 ]);
@@ -54,6 +64,7 @@ const Summary = z.object({
 });
 const Server = Summary.extend({
   id: z.string(),
+  pluginId: PluginId.optional(),
   source: z.string().optional(),
   scope: Scope,
 }).strict();

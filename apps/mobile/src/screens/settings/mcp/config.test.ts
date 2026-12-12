@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMcpPaste, templates } from "./config";
+import { isValidMcpName, parseMcpPaste } from "./config";
 
 describe("MCP server editor", () => {
   it("prefills a URL, a command with quotes and a single server block", () => {
@@ -68,9 +68,10 @@ describe("MCP server editor", () => {
     expect(parseMcpPaste(input)).toBeNull();
   });
 
-  it("keeps all templates editable through the same format", () => {
-    for (const template of templates) {
-      expect(parseMcpPaste(JSON.stringify(template.config))?.config).toEqual(template.config);
+  it("rejects names reserved by the runtime", () => {
+    for (const name of ["AiT", "cua-driver", "tool__x", "a".repeat(65)]) {
+      expect(isValidMcpName(name)).toBe(false);
     }
+    expect(isValidMcpName("github-2")).toBe(true);
   });
 });

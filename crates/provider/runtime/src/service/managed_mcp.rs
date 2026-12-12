@@ -63,7 +63,32 @@ struct Entry {
     name: String,
     scope: Scope,
     source: Option<String>,
+    // Catalog association for the UI only. Never included in the native launch.
+    #[serde(
+        rename = "pluginId",
+        default,
+        deserialize_with = "plugin_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    plugin_id: Option<String>,
     config: Value,
+}
+
+// Missing IDs cover custom servers, imports, and inventories from older versions.
+// If present, the ID must be a short kebab-case string, including on disk.
+fn plugin_id<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    let id = String::deserialize(input)?;
+    if id.len() > 64
+        || id.split('-').any(|part| {
+            part.is_empty()
+                || !part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+    {
+        return Err(serde::de::Error::custom("invalid plugin ID"));
+    }
+    Ok(Some(id))
 }
 
 #[derive(Deserialize)]
@@ -78,6 +103,8 @@ enum Operation {
     List {},
     Save {
         id: Option<Uuid>,
+        #[serde(rename = "pluginId", default, deserialize_with = "plugin_id")]
+        plugin_id: Option<String>,
         name: String,
         scope: Scope,
         config: Option<Value>,
@@ -246,8 +273,15 @@ impl Inventory {
         }
         let mut names = BTreeSet::new();
         let mut ids = BTreeSet::new();
+        let mut plugins = BTreeSet::new();
         for entry in &entries {
-            if !names.insert(entry.name.to_ascii_lowercase()) || !ids.insert(entry.id) {
+            if !names.insert(entry.name.to_ascii_lowercase())
+                || !ids.insert(entry.id)
+                || entry
+                    .plugin_id
+                    .as_ref()
+                    .is_some_and(|id| !plugins.insert(id))
+            {
                 return Err(INVALID);
             }
         }
@@ -302,6 +336,9 @@ impl Inventory {
                 let mut summary = server.summary(self);
                 summary["id"] = json!(server.entry.id);
                 summary["scope"] = json!(server.entry.scope);
+                if let Some(id) = &server.entry.plugin_id {
+                    summary["pluginId"] = json!(id);
+                }
                 summary
             })
             .collect();
@@ -353,6 +390,7 @@ impl Inventory {
         match action {
             Operation::Save {
                 id: Some(id),
+                plugin_id: None,
                 name,
                 scope,
                 config,
@@ -366,10 +404,12 @@ impl Inventory {
                 if let Some(config) = config {
                     entry.config = config;
                     entry.source = None;
+                    entry.plugin_id = None;
                 }
             }
             Operation::Save {
                 id: None,
+                plugin_id,
                 name,
                 scope,
                 config,
@@ -379,6 +419,7 @@ impl Inventory {
                     name,
                     scope,
                     source: None,
+                    plugin_id,
                     config: config.ok_or(INVALID)?,
                 });
             }
@@ -406,7 +447,14 @@ impl Inventory {
                     return Err(INVALID);
                 }
             }
-            Operation::List {} | Operation::Scan {} | Operation::Test { .. } => {
+            Operation::Save {
+                id: Some(_),
+                plugin_id: Some(_),
+                ..
+            }
+            | Operation::List {}
+            | Operation::Scan {}
+            | Operation::Test { .. } => {
                 return Err(INVALID);
             }
         }
@@ -479,6 +527,7 @@ fn imported(candidate: Candidate, scope: Scope) -> Entry {
         name: candidate.name,
         scope,
         source: Some(candidate.source),
+        plugin_id: None,
         config: candidate.config,
     }
 }

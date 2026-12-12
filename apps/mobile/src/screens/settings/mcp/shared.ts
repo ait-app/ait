@@ -33,13 +33,32 @@ export function useMcpSettings(serverId: string) {
 }
 
 export const styles = StyleSheet.create((theme) => ({
-  actions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: theme.spacing[2] },
+  detail: { width: "100%", maxWidth: 688, alignSelf: "center" },
+  success: { color: theme.colors.statusSuccess, fontSize: theme.fontSize.base },
+  installedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    flexWrap: "wrap",
+    paddingVertical: theme.spacing[4],
+    paddingHorizontal: theme.spacing[3],
+  },
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    flexBasis: 310,
+    flexGrow: 1,
+    flexShrink: 1,
+  },
+  actions: {
+    maxWidth: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: theme.spacing[2],
+  },
   fields: { gap: theme.spacing[3] },
   row: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   field: { flex: 1, minWidth: 0 },
-  server: {
-    paddingVertical: theme.spacing[3],
-    paddingHorizontal: theme.spacing[3],
-    gap: theme.spacing[2],
-  },
 }));

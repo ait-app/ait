@@ -158,6 +158,95 @@ async fn project_scope_and_edits_keep_private_transport_across_restart() {
 }
 
 #[tokio::test]
+async fn catalog_association_survives_restart_and_renaming_until_transport_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let scope = json!({"mode":"manual","projectIds":[]});
+    let mut install = save("docs", &scope);
+    install["pluginId"] = json!("docs-v2");
+    let saved = request(&inventory(dir.path()), install.clone()).await;
+    let server = &saved["servers"][0];
+    assert_eq!(server["pluginId"], "docs-v2");
+
+    let store = inventory(dir.path());
+    assert_eq!(request(&store, json!({"action":"list"})).await, saved);
+    assert!(store.select("p", "codex", None).is_empty());
+    let renamed = request(
+        &store,
+        json!({"action":"save", "id":server["id"], "name":"renamed",
+            "scope":{"mode":"only","projectIds":["p"]}}),
+    )
+    .await;
+    assert_eq!(renamed["servers"][0]["pluginId"], "docs-v2");
+    assert_eq!(
+        store.select("p", "codex", None)["renamed"].config,
+        install["config"]
+    );
+
+    let mut replacement = save("renamed", &scope);
+    replacement["id"] = server["id"].clone();
+    replacement["config"] = json!({"type":"stdio","command":"node"});
+    let custom = request(&store, replacement).await;
+    assert!(custom["servers"][0].get("pluginId").is_none());
+    assert!(
+        !std::fs::read_to_string(&store.file)
+            .unwrap()
+            .contains("pluginId")
+    );
+    let reopened = inventory(dir.path());
+    assert_eq!(request(&reopened, json!({"action":"list"})).await, custom);
+    assert_eq!(
+        request(&reopened, install).await["servers"][1]["pluginId"],
+        "docs-v2"
+    );
+}
+
+#[tokio::test]
+async fn invalid_duplicate_or_reassigned_plugin_ids_leave_inventory_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = inventory(dir.path());
+    let scope = json!({"mode":"manual","projectIds":[]});
+    let mut install = save("first", &scope);
+    install["pluginId"] = json!("docs");
+    let saved = request(&store, install).await;
+    let mut attempt = save("second", &scope);
+    for id in [
+        json!("docs"),
+        json!(""),
+        json!("two--parts"),
+        json!("_"),
+        json!("end-"),
+        json!("-start"),
+        json!("UPPER"),
+        json!("文"),
+        json!("a".repeat(65)),
+        Value::Null,
+    ] {
+        attempt["pluginId"] = id;
+        assert_eq!(
+            store.execute(json!({"operation":attempt})).await,
+            Err(INVALID)
+        );
+    }
+    attempt["pluginId"] = json!("different");
+    attempt["id"] = saved["servers"][0]["id"].clone();
+    assert_eq!(
+        store.execute(json!({"operation":attempt})).await,
+        Err(INVALID)
+    );
+    attempt.as_object_mut().unwrap().remove("config");
+    assert_eq!(
+        store.execute(json!({"operation":attempt})).await,
+        Err(INVALID)
+    );
+    attempt.as_object_mut().unwrap().remove("id");
+    assert_eq!(
+        store.execute(json!({"operation":attempt})).await,
+        Err(INVALID)
+    );
+    assert_eq!(request(&store, json!({"action":"list"})).await, saved);
+}
+
+#[tokio::test]
 async fn concurrent_mutations_cannot_overwrite_each_other_and_invalid_files_are_preserved() {
     let dir = tempfile::tempdir().unwrap();
     let store = inventory(dir.path());

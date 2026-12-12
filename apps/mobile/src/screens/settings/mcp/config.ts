@@ -6,70 +6,9 @@ export interface McpDraft {
   config: ManagedMcpConfig;
 }
 
-export const templates: (McpDraft & { name: string; label: string })[] = [
-  {
-    name: "github",
-    label: "GitHub",
-    config: {
-      type: "http",
-      url: "https://api.githubcopilot.com/mcp/",
-      headers: { Authorization: "" },
-    },
-  },
-  {
-    name: "context7",
-    label: "Context7",
-    config: { type: "http", url: "https://mcp.context7.com/mcp", headers: { Authorization: "" } },
-  },
-  {
-    name: "ms-learn",
-    label: "Microsoft Learn",
-    config: { type: "http", url: "https://learn.microsoft.com/api/mcp" },
-  },
-  {
-    name: "playwright",
-    label: "Playwright",
-    config: { type: "stdio", command: "npx", args: ["-y", "@playwright/mcp@latest"] },
-  },
-  {
-    name: "chrome-devtools",
-    label: "Chrome DevTools",
-    config: {
-      type: "stdio",
-      command: "npx",
-      args: ["-y", "chrome-devtools-mcp@latest", "--no-usage-statistics"],
-    },
-  },
-  {
-    name: "memory",
-    label: "Memory",
-    config: { type: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-memory"] },
-  },
-  {
-    name: "sequential-thinking",
-    label: "Sequential Thinking",
-    config: {
-      type: "stdio",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-sequential-thinking"],
-    },
-  },
-  {
-    name: "fetch",
-    label: "Fetch",
-    config: { type: "stdio", command: "uvx", args: ["mcp-server-fetch"] },
-  },
-  {
-    name: "git",
-    label: "Git",
-    config: { type: "stdio", command: "uvx", args: ["mcp-server-git"] },
-  },
-  {
-    name: "time",
-    label: "Time",
-    config: { type: "stdio", command: "uvx", args: ["mcp-server-time"] },
-  },
-];
+export function isValidMcpName(name: string) {
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(name) && !/^(ait|cua-driver)$|__/i.test(name);
+}
 
 const text = z
   .string()

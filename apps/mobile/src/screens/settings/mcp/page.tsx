@@ -5,7 +5,7 @@ import type {
   ManagedMcpServer,
 } from "@ait/protocol/messages";
 import { AGENT_PROVIDER_DEFINITIONS } from "@ait/protocol/provider-manifest";
-import { Plus } from "lucide-react-native";
+import { ChevronDown, ChevronUp, Pencil, Store, Zap } from "lucide-react-native";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
@@ -14,12 +14,17 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { settingsStyles } from "@/styles/settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
+import type { Plugin } from "./catalog";
+import { PluginIcon } from "./plugin-icon";
+import { PluginInstall } from "./install";
+import { defaultFilter, MarketHeader, Marketplace, type MarketTab } from "./marketplace";
 import { McpEditor } from "./editor";
 import { manualScope, McpScopePicker } from "./scope";
 import { styles, useMcpSettings } from "./shared";
 
 type Screen =
   | { kind: "list" }
+  | { kind: "install"; plugin: Plugin }
   | { kind: "edit"; server?: ManagedMcpServer }
   | { kind: "import"; scan: ManagedMcpResult };
 type TestResult = { id: string; toolCount?: number; error?: string };
@@ -33,10 +38,14 @@ export function McpServersPage({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
   const { query, run, pending, error, clearError } = useMcpSettings(serverId);
   const [screen, setScreen] = useState<Screen>({ kind: "list" });
+  const [tab, setTab] = useState<MarketTab>("discover");
+  const [filter, setFilter] = useState(defaultFilter);
+  const [notice, setNotice] = useState("");
   const [test, setTest] = useState<TestResult | null>(null);
   const busy = pending !== null;
   const show = (next: Screen) => {
     setScreen(next);
+    setNotice("");
     clearError();
     setTest(null);
   };
@@ -51,7 +60,13 @@ export function McpServersPage({ serverId }: { serverId: string }) {
     if (action.action === "scan") show({ kind: "import", scan: result });
     else if (action.action === "test")
       setTest({ id: action.id, toolCount: result.toolCount, error: result.testError });
-    else cancel();
+    else {
+      cancel();
+      setTab("installed");
+      if (action.action === "save" && action.pluginId && screen.kind === "install") {
+        setNotice(t("settings.mcp.market.installedMessage", { name: screen.plugin.label }));
+      }
+    }
   };
   const testConnection = async (server: ManagedMcpServer) => {
     if (
@@ -80,99 +95,120 @@ export function McpServersPage({ serverId }: { serverId: string }) {
     );
   if (!query.data) return <Text style={settingsStyles.rowHint}>{t("common.states.loading")}</Text>;
   const servers = query.data.servers;
-  if (screen.kind === "import")
+  if (screen.kind !== "list") {
+    const form = { serverId, onCancel: cancel, onSubmit: submit, busy, error };
     return (
-      <ImportPreview
-        serverId={serverId}
-        scan={screen.scan}
-        onCancel={cancel}
-        onSubmit={submit}
-        busy={busy}
-        error={error}
-      />
-    );
-  if (screen.kind === "edit")
-    return (
-      <McpEditor
-        serverId={serverId}
-        servers={servers}
-        server={screen.server}
-        onCancel={cancel}
-        onSubmit={submit}
-        busy={busy}
-        error={error}
-      />
-    );
-
-  return (
-    <SettingsSection
-      title={t("settings.mcp.inventory")}
-      description={t("settings.mcp.description")}
-      testID="settings-mcp"
-    >
-      <View style={styles.actions}>
-        <Button
-          variant="default"
-          onPress={() => void submit({ action: "scan" })}
-          loading={pending === "scan"}
-          disabled={busy}
-          testID="mcp-scan"
-        >
-          {t("settings.mcp.scan")}
-        </Button>
-        <Button
-          variant="outline"
-          leftIcon={Plus}
-          onPress={() => show({ kind: "edit" })}
-          disabled={busy}
-          testID="mcp-add"
-        >
-          {t("settings.mcp.add")}
-        </Button>
+      <View style={styles.detail}>
+        {screen.kind === "import" ? (
+          <ImportPreview {...form} scan={screen.scan} />
+        ) : screen.kind === "install" ? (
+          <PluginInstall {...form} servers={servers} plugin={screen.plugin} />
+        ) : (
+          <McpEditor {...form} servers={servers} server={screen.server} />
+        )}
       </View>
+    );
+  }
+
+  const selectTab = (next: MarketTab) => {
+    setTab(next);
+    setNotice("");
+    clearError();
+  };
+  return (
+    <View testID="settings-mcp">
+      <MarketHeader
+        tab={tab}
+        count={servers.length}
+        busy={busy}
+        scanning={pending === "scan"}
+        onTab={selectTab}
+        onScan={() => void submit({ action: "scan" })}
+        onAdd={() => show({ kind: "edit" })}
+      />
       {error || query.error ? (
         <Text style={settingsStyles.rowError}>{error ?? query.error?.message}</Text>
       ) : null}
-      {!servers.length ? (
-        <Text style={settingsStyles.rowHint}>{t("settings.mcp.empty")}</Text>
-      ) : null}
-      <View style={settingsStyles.card}>
-        {servers.map((server, index) => (
-          <View key={server.id} style={[styles.server, index > 0 && settingsStyles.rowBorder]}>
-            <Summary item={server} />
+      {tab === "discover" ? (
+        <Marketplace
+          servers={servers}
+          busy={busy}
+          filter={filter}
+          onFilter={setFilter}
+          onSelect={(plugin, server) =>
+            show(server ? { kind: "edit", server } : { kind: "install", plugin })
+          }
+        />
+      ) : (
+        <>
+          {notice ? (
+            <Text accessibilityLiveRegion="polite" style={styles.success}>
+              {notice}
+            </Text>
+          ) : null}
+          {!servers.length ? (
             <View style={styles.actions}>
+              <Text style={settingsStyles.rowHint}>{t("settings.mcp.empty")}</Text>
               <Button
+                size="sm"
+                leftIcon={Store}
                 variant="outline"
-                size="sm"
-                disabled={busy}
-                onPress={() => show({ kind: "edit", server })}
+                onPress={() => selectTab("discover")}
               >
-                {t("settings.project.scripts.actions.edit")}
+                {t("settings.mcp.market.browse")}
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                loading={pending === "test" && test?.id === server.id}
-                onPress={() => void testConnection(server)}
-              >
-                {t("settings.mcp.test")}
-              </Button>
-              {!busy && test?.id === server.id ? (
-                <Text style={test.error ? settingsStyles.rowError : settingsStyles.rowHint}>
-                  {test.error ?? t("settings.mcp.testResult", { total: test.toolCount })}
-                </Text>
-              ) : null}
             </View>
+          ) : null}
+          <View style={settingsStyles.card}>
+            {servers.map((server, index) => (
+              <View
+                key={server.id}
+                style={[styles.installedRow, index > 0 && settingsStyles.rowBorder]}
+              >
+                <View style={styles.summary}>
+                  <PluginIcon id={server.pluginId ?? "custom"} size={38} />
+                  <View style={styles.field}>
+                    <Summary item={server} />
+                    {!busy && test?.id === server.id ? (
+                      <Text style={test.error ? settingsStyles.rowError : styles.success}>
+                        {test.error ?? t("settings.mcp.testResult", { total: test.toolCount })}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+                <View style={styles.actions}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={Zap}
+                    disabled={busy}
+                    loading={pending === "test" && test?.id === server.id}
+                    onPress={() => void testConnection(server)}
+                  >
+                    {t("settings.mcp.test")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={Pencil}
+                    disabled={busy}
+                    onPress={() => show({ kind: "edit", server })}
+                  >
+                    {t("settings.project.scripts.actions.edit")}
+                  </Button>
+                </View>
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
-    </SettingsSection>
+        </>
+      )}
+    </View>
   );
 }
 
 function Summary({ item }: { item: ManagedMcpServer | ManagedMcpCandidate }) {
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
   const source = item.source && providerLabel(item.source);
   const scope = "scope" in item ? item.scope : null;
   const count = scope?.projectIds.length;
@@ -191,10 +227,26 @@ function Summary({ item }: { item: ManagedMcpServer | ManagedMcpCandidate }) {
           .filter(Boolean)
           .join(" · ")}
       </Text>
-      <Text style={settingsStyles.rowHint}>
-        {t("settings.hostSections.providers")} ·{" "}
-        {item.providers.map(providerLabel).join(", ") || t("settings.mcp.noProviders")}
-      </Text>
+      {!item.providers.length ? (
+        <Text style={settingsStyles.rowHint}>{t("settings.mcp.noProviders")}</Text>
+      ) : (
+        <View style={styles.actions}>
+          <Button
+            size="xs"
+            variant="ghost"
+            leftIcon={expanded ? ChevronUp : ChevronDown}
+            accessibilityState={{ expanded }}
+            onPress={() => setExpanded(!expanded)}
+          >
+            {t("settings.mcp.market.supportedProviders")} ({item.providers.length})
+          </Button>
+          {expanded ? (
+            <Text style={settingsStyles.rowHint}>
+              {item.providers.map(providerLabel).join(", ")}
+            </Text>
+          ) : null}
+        </View>
+      )}
     </View>
   );
 }

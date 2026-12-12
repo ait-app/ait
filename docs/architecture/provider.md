@@ -573,6 +573,11 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 daemon 实现[主机端口](../../crates/provider/runtime/src/ports/managed_mcp.rs)，扫描和测试不占用 Agent 执行队列。
 私有文件不可读或权限不合要求时，主机保留原文件并停用清单。
 
+[插件市场](../../apps/mobile/src/screens/settings/mcp)的目录随客户端发布。安装沿用受管服务器的创建流程，
+只保存配置。客户端可在创建时附带 `pluginId`，主机持久保存并保证该标记在本机清单中唯一。
+客户端用它识别市场安装项，不根据服务器名称推断导入项或自定义项的来源。
+重命名和调整作用域保留标记，完整替换连接时清除标记。标记不参与授权，也不传给原生 Provider。
+
 创建或恢复交互式会话时，AgentManager 从所属 Workspace 取项目 ID。
 覆盖的工作目录须解析到该 Workspace 内。无归属、沙箱、只读、访客、Bot、子 Agent、
 定时任务创建的 Agent、内部会话和禁止继承 MCP 的会话均跳过受管项。
