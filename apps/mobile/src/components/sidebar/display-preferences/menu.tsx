@@ -176,6 +176,10 @@ interface DisplayMenuHost {
 
 const DisplayMenuHostContext = createContext<DisplayMenuHost | null>(null);
 
+export function useSidebarDisplayTriggerActive(triggerId: string): boolean {
+  return useContext(DisplayMenuHostContext)?.activeTriggerId === triggerId;
+}
+
 /**
  * The sidebar's one display menu, opened from a trigger on each row that heads a group.
  *

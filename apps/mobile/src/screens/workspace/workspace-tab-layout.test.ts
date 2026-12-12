@@ -32,17 +32,45 @@ describe("computeWorkspaceTabLayout", () => {
     expect(result.items.map((item) => item.width)).toEqual([90, 104, 83]);
   });
 
-  it("uses the configured minimum for short labels", () => {
+  it("lets a short label keep its content width below the minimum", () => {
     const result = computeWorkspaceTabLayout({
       viewportWidth: 300,
-      tabLabelWidths: [29, 52],
+      tabLabelWidths: [20, 52],
       metrics: { ...metrics, actionsReservedWidth: 36 },
     });
     expect(result.items).toEqual([
-      { width: 64, showLabel: true },
+      { width: 54, showLabel: true },
       { width: 86, showLabel: true },
     ]);
     expect(result.requiresHorizontalScrollFallback).toBe(false);
+  });
+
+  it("shrinks only the long labels in a crowded row", () => {
+    const result = computeWorkspaceTabLayout({
+      // 120 for actions, 16 of padding and 12 of gaps leave 200 for the tabs.
+      viewportWidth: 348,
+      tabLabelWidths: [20, 98, 98],
+      metrics,
+    });
+
+    expect(result.requiresHorizontalScrollFallback).toBe(false);
+    expect(result.items).toEqual([
+      { width: 54, showLabel: true },
+      { width: 73, showLabel: true },
+      { width: 73, showLabel: true },
+    ]);
+  });
+
+  it("counts a short label at its own width when deciding to scroll", () => {
+    const input = { tabLabelWidths: [20, 98, 98], metrics };
+    // The floors are 54, 64 and 64: 182 in all, where three full minimums would need 192.
+    const fits = computeWorkspaceTabLayout({ ...input, viewportWidth: 330 });
+    expect(fits.requiresHorizontalScrollFallback).toBe(false);
+    expect(fits.items.map((item) => item.width)).toEqual([54, 64, 64]);
+
+    const scrolls = computeWorkspaceTabLayout({ ...input, viewportWidth: 329 });
+    expect(scrolls.requiresHorizontalScrollFallback).toBe(true);
+    expect(scrolls.items.map((item) => item.width)).toEqual([54, 64, 64]);
   });
 
   it("sizes a single tab between the minimum and maximum from its content", () => {

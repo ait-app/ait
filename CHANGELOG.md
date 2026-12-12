@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
+  needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
+  to fit, so a crowded row holds more tabs before it has to scroll.
+
 - When a subscription limit interrupts a task, you can schedule the same conversation to
   continue once at the reported reset time or a time you choose. The host runs it even with
   the client closed. Continuing manually cancels the pending continuation.

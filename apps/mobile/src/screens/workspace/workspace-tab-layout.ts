@@ -37,16 +37,6 @@ export function retainWorkspaceTabMeasuredWidth(
   return measuredWidth > 0 ? measuredWidth : currentWidth;
 }
 
-function clamp(value: number, min: number, max: number): number {
-  if (value < min) {
-    return min;
-  }
-  if (value > max) {
-    return max;
-  }
-  return value;
-}
-
 export function computeWorkspaceTabLayout(
   input: WorkspaceTabLayoutInput,
 ): WorkspaceTabLayoutResult {
@@ -72,21 +62,24 @@ export function computeWorkspaceTabLayout(
     input.metrics.tabHorizontalPadding * 2 +
     input.metrics.closeButtonWidth;
   const naturalWidths = input.tabLabelWidths.map((labelWidth) =>
-    clamp(tabChromeWidth + labelWidth, input.metrics.minTabWidth, input.metrics.maxTabWidth),
+    Math.min(tabChromeWidth + labelWidth, input.metrics.maxTabWidth),
   );
+  // The minimum is how far a long title may be cut. A title that fits in less keeps its own width:
+  // it is neither padded out to the minimum nor shrunk.
+  const floorWidths = naturalWidths.map((width) => Math.min(width, input.metrics.minTabWidth));
   const naturalTotalWidth = naturalWidths.reduce((total, width) => total + width, 0);
-  const minimumTotalWidth = input.metrics.minTabWidth * tabCount;
-  const requiresHorizontalScrollFallback = availableTabsWidth < minimumTotalWidth;
+  const floorTotalWidth = floorWidths.reduce((total, width) => total + width, 0);
+  const requiresHorizontalScrollFallback = availableTabsWidth < floorTotalWidth;
 
   let resolvedWidths = naturalWidths;
   if (requiresHorizontalScrollFallback) {
-    resolvedWidths = Array.from({ length: tabCount }, () => input.metrics.minTabWidth);
+    resolvedWidths = floorWidths;
   } else if (naturalTotalWidth > availableTabsWidth) {
     const widthToRemove = naturalTotalWidth - availableTabsWidth;
-    const shrinkCapacity = naturalTotalWidth - minimumTotalWidth;
+    const shrinkCapacity = naturalTotalWidth - floorTotalWidth;
     const shrinkRatio = widthToRemove / shrinkCapacity;
     resolvedWidths = naturalWidths.map(
-      (width) => width - (width - input.metrics.minTabWidth) * shrinkRatio,
+      (width, index) => width - (width - floorWidths[index]) * shrinkRatio,
     );
   }
 

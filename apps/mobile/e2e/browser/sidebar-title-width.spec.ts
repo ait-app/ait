@@ -94,7 +94,7 @@ async function openTouchWorkspaceList(page: Page, testInfo: TestInfo) {
 
 async function pinWorkspaceForLayout(page: Page) {
   await workspace.client.setWorkspacePinned(workspace.workspaceId, true);
-  await expect(page.getByTestId("sidebar-pinned-section")).toBeVisible();
+  await expect(workspaceRow(page).getByTestId(/^sidebar-workspace-pin-indicator-/)).toBeVisible();
 }
 
 async function moveWorkspaceToStatusGrouping(page: Page) {
@@ -105,7 +105,8 @@ async function moveWorkspaceToStatusGrouping(page: Page) {
 async function openDesktopWorkspaceList(page: Page) {
   await gotoAppShell(page);
   const row = workspaceRow(page);
-  await expect(row).toBeVisible();
+  // Only the selected workspace shows diff stats.
+  await row.click();
   await page.mouse.move(0, 0);
   await expect(row.getByText("+12.3k", { exact: true })).toBeVisible();
   return titleWidth(row);
