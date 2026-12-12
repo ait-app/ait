@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, type ViewProps } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { KeyboardTranslateView, useKeyboardShift } from "@/keyboard/shift";
+import { useStatusBarClearance } from "@/status-bar/placement";
 
 /**
  * The editing region of a composer. Inline it only continues the shrink chain. In
@@ -17,8 +18,9 @@ export function ComposerFullscreenBody({
   children: ReactNode;
 }) {
   const { layoutShift } = useKeyboardShift();
+  const barClearance = useStatusBarClearance();
   const reservation = useAnimatedStyle(() => ({
-    marginBottom: fullscreen ? layoutShift.value : 0,
+    marginBottom: fullscreen ? Math.max(0, layoutShift.value - barClearance) : 0,
   }));
   return (
     <Animated.View style={[fullscreen ? styles.fullscreen : styles.inline, reservation]}>
@@ -29,7 +31,12 @@ export function ComposerFullscreenBody({
 
 /** The Send row of a fullscreen composer rides the keyboard like the inline dock surface. */
 export function ComposerFullscreenFooter({ children, ...props }: ViewProps) {
-  return <KeyboardTranslateView {...props}>{children}</KeyboardTranslateView>;
+  const barClearance = useStatusBarClearance();
+  return (
+    <KeyboardTranslateView {...props} bottomClearance={barClearance}>
+      {children}
+    </KeyboardTranslateView>
+  );
 }
 
 // Plain React Native styles: these land on Reanimated views.

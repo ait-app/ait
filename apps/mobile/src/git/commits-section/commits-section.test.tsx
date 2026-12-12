@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckoutCommitsQueryResult, ClassifiedCheckoutCommit } from "@/git/use-commits-query";
 import { RetainedPanelActiveContext } from "@/hooks/use-retained-panel-active";
+import { StatusBarPlacementProvider } from "@/status-bar/placement";
 import { CommitsSection } from "./commits-section";
 
 const harness = vi.hoisted(() => ({
@@ -83,6 +84,7 @@ function renderSection(
 
 beforeEach(() => {
   vi.stubGlobal("React", React);
+  harness.finePointer = true;
   harness.query = { status: "idle" };
   harness.enabled.length = 0;
 });
@@ -101,6 +103,28 @@ describe("CommitsSection", () => {
     expect(header.parentElement?.getAttribute("style")).toContain("padding-bottom: 34px");
   });
 
+  it("matches the touch bar while collapsed and keeps the full inset for the list or compact layout", () => {
+    harness.finePointer = false;
+    const section = (enabled: boolean, collapsed: boolean) => (
+      <StatusBarPlacementProvider enabled={enabled}>
+        <CommitsSection
+          serverId="server"
+          cwd="/repo"
+          collapsed={collapsed}
+          onCommitPress={vi.fn()}
+        />
+      </StatusBarPlacementProvider>
+    );
+    const view = render(section(true, true));
+    const padding = () =>
+      screen.getByTestId("commits-section-header").parentElement?.style.paddingBottom;
+    expect(padding()).toBe("26px");
+    view.rerender(section(true, false));
+    expect(padding()).toBe("34px");
+    view.rerender(section(false, true));
+    expect(padding()).toBe("34px");
+  });
+
   // Collapsed, the header is the explorer's bottom row beside the status bar; both share one
   // height so their top borders line up.
   it.each([
@@ -112,7 +136,6 @@ describe("CommitsSection", () => {
 
     const header = screen.getByTestId("commits-section-header");
     expect(header.getAttribute("style")).toContain(`height: ${height}px`);
-    harness.finePointer = true;
   });
 
   it("renders nothing on a host that cannot list commits", () => {

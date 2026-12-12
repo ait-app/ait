@@ -429,7 +429,7 @@ function SidebarFooter({
   // Desktop buttons fill the status bar's row, which grows under a touch pointer.
   const rowHeight = desktop ? statusBar.rowHeight : undefined;
   const footerStyle = desktop
-    ? [styles.sidebarFooter, styles.sidebarFooterDesktop, { height: statusBar.height }]
+    ? [styles.sidebarFooter, styles.sidebarFooterDesktop, statusBar.frameStyle]
     : styles.sidebarFooter;
 
   const hostAndProjectButtons = (
