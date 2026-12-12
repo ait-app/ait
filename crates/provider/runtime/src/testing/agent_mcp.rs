@@ -177,11 +177,23 @@ pub async fn verify(adapter: &Adapter<'_>) {
     registry
         .initialize()
         .expect("initialize the file-backed registry");
+    verify_shared(adapter, &registry, root.path()).await;
+    verify_policy(adapter, &registry).await;
+    verify_scoped(adapter, &registry).await;
+    verify_history(adapter, &registry).await;
+}
+
+/// Release both simulated runtimes before driving the other fixtures.
+async fn verify_shared(
+    adapter: &Adapter<'_>,
+    registry: &FileBackedAgentRuntimeRegistry,
+    root: &Path,
+) {
     let first = uuid::Uuid::new_v4().to_string();
     let renewed = uuid::Uuid::new_v4().to_string();
     let spec = with_servers(&adapter.spec, false);
 
-    let mut runtime = manager(adapter, &registry, connection(7316, &first, json!({})));
+    let mut runtime = manager(adapter, registry, connection(7316, &first, json!({})));
     runtime
         .create("agent-shared", &spec, AgentRegistration::default())
         .await
@@ -201,7 +213,7 @@ pub async fn verify(adapter: &Adapter<'_>) {
         .expect("close the shared-token agent");
 
     let seen = (adapter.openings)().len();
-    let mut runtime = manager(adapter, &registry, connection(8321, &renewed, json!({})));
+    let mut runtime = manager(adapter, registry, connection(8321, &renewed, json!({})));
     if adapter.prompts {
         turn(&mut runtime, "agent-shared").await;
     } else {
@@ -245,13 +257,9 @@ pub async fn verify(adapter: &Adapter<'_>) {
             .mcp_servers,
         spec.config.mcp_servers
     );
-    let durable = std::fs::read_to_string(root.path().join("agents.json"))
-        .expect("read the durable registry file");
+    let durable =
+        std::fs::read_to_string(root.join("agents.json")).expect("read the durable registry file");
     assert!(!durable.contains(&first) && !durable.contains(&renewed));
-
-    verify_policy(adapter, &registry).await;
-    verify_scoped(adapter, &registry).await;
-    verify_history(adapter, &registry).await;
 }
 
 /// A user's own `ait` entry wins, and disabled injection leaves only the user's entries.

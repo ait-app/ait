@@ -37,7 +37,7 @@ async fn missing_provider_is_reported_and_editors_return_migration_responses() {
     .await;
     let status = request(&mut socket, "daemon.get_status.request", json!({})).await;
     let providers = status["result"]["providers"].as_array().unwrap();
-    assert_eq!(providers.len(), 8);
+    assert_eq!(providers.len(), 9);
     assert!(
         providers
             .iter()
@@ -45,7 +45,7 @@ async fn missing_provider_is_reported_and_editors_return_migration_responses() {
     );
     let diagnostic = request(&mut socket, "diagnostics.request", json!({})).await;
     let report = diagnostic["result"]["diagnostic"].as_str().unwrap();
-    assert!(report.contains("Total: 8"));
+    assert!(report.contains("Total: 9"));
     assert!(report.contains("Available: 0"));
     assert!(report.contains("codex: unavailable"));
     assert!(report.contains("pi: unavailable"));
@@ -146,6 +146,8 @@ async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() 
     assert_eq!(
         status["result"]["providers"],
         json!([
+            { "provider":"ait-agent", "available":false,
+                "error":"Add a model in Settings → Providers → AIT Agent" },
             { "provider":"antigravity", "available":false,
                 "error":"Antigravity CLI (agy) executable is unavailable" },
             { "provider":"claude", "available":false,
@@ -206,7 +208,7 @@ async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() 
     assert!(diagnostic.contains("Paseo diagnostics"));
     assert!(diagnostic.contains("daemon.get_status.request"));
     assert!(!diagnostic.contains(TOKEN));
-    assert!(diagnostic.contains("Total: 8"));
+    assert!(diagnostic.contains("Total: 9"));
     assert!(diagnostic.contains("codex: available"));
 
     let update = request(&mut socket, "daemon.update.request", json!({})).await;

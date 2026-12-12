@@ -123,6 +123,8 @@ import type {
   ListAvailableProvidersResponse,
   GetProvidersSnapshotResponseMessage,
   RefreshProvidersSnapshotResponseMessage,
+  ProviderConnectionAction,
+  ProviderConnectionResponseMessage,
   ProviderDiagnosticResponseMessage,
   ProviderPreset,
   ProviderPresetsDescribeResponseMessage,
@@ -5745,6 +5747,20 @@ export class DaemonClient {
       },
       responseType: "provider.snapshot.refresh.response",
       timeout: 120000,
+    });
+  }
+
+  /** Configure host-owned model connections. Credentials are write-only. */
+  async manageModelConnections(
+    provider: AgentProvider,
+    action: ProviderConnectionAction,
+    options?: { requestId?: string },
+  ): Promise<ProviderConnectionResponseMessage["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId: options?.requestId,
+      message: { type: "provider.connection.request", provider, action },
+      responseType: "provider.connection.response",
+      timeout: 30000,
     });
   }
 

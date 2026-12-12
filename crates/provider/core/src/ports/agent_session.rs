@@ -444,6 +444,19 @@ pub trait AgentSession: Debug + Send + Sync {
 /// Factory and availability boundary for one independent provider adapter.
 #[async_trait::async_trait]
 pub trait AgentClient: Debug + Send + Sync {
+    /// Manage host-owned model connections. Requests may contain write-only credentials.
+    /// Return only public connection descriptors. Never forward the request to a session.
+    ///
+    /// # Errors
+    /// Returns unavailable for unsupported adapters, rejected for invalid settings,
+    /// or failed when the store or connection test fails.
+    async fn model_connections(
+        &self,
+        _request: serde_json::Value,
+    ) -> Result<Vec<serde_json::Value>, AgentSessionError> {
+        Err(AgentSessionError::Unavailable)
+    }
+
     /// Construct an isolated BTW runner without creating or resuming a main writer.
     ///
     /// `spec` supplies the selected model, sandbox policy and auxiliary directory.

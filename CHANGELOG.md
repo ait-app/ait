@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add an OpenAI-compatible provider under Settings → Providers → AIT Agent. Ait fetches the
+  models available to your API key. You can refresh the list or enter a model ID manually.
+  List directories, find files by glob and search their contents without installing another
+  coding agent. Review each file change and host Bash command, or choose Read only to disable both.
+
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
   needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
   to fit, so a crowded row holds more tabs before it has to scroll.

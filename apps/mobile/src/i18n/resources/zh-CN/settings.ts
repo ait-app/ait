@@ -656,6 +656,27 @@ export const settings = {
     },
   },
   providers: {
+    ait: {
+      hint: "连接支持流式输出和工具调用的 OpenAI 兼容模型，无需另装 Agent。",
+      add: "添加模型供应商",
+      name: "供应商名称",
+      automatic: "自动获取模型列表",
+      manual: "手动填写模型 ID",
+      refresh: "刷新模型列表",
+      discoveryError:
+        "无法获取模型列表。请检查名称、地址和密钥。若供应商不支持 /models，可手动填写模型 ID。",
+      refreshError: "刷新模型列表失败，请重试。",
+      storage: "密钥以明文保存在主机的私有文件中。",
+      autoTest: "测试连接和保存时会自动获取模型列表，不发送对话消息。",
+      manualTest: "手动模式下测试连接会发送一条简短的对话请求，可能产生费用。",
+      baseUrl: "接口地址",
+      model: "模型 ID",
+      apiKey: "API 密钥",
+      test: "测试连接",
+      ok: "连接成功",
+      error: "操作失败，请检查名称是否重复，以及接口地址、模型 ID 和密钥是否正确。",
+      remove: "使用此连接的会话需要重新选择模型。",
+    },
     promptSuggestions: {
       title: "建议后续提示词",
       hint: "一轮结束后，在空输入框中预测你接下来可能发送的提示词。每条建议会多消耗一次套餐内的模型请求。",

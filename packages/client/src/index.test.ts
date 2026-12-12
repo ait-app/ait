@@ -1313,6 +1313,54 @@ test("provider actions delegate to existing provider RPCs and local snapshot upd
     acknowledged: true,
   });
 
+  const action = {
+    type: "save",
+    connection: {
+      name: "Local",
+      baseUrl: "http://localhost:8000/v1",
+      apiKey: "fixture-secret",
+    },
+  } as const;
+  const connectionRequestId = "provider-connection";
+  const connections = client.providers.manageConnections("ait-agent", action, {
+    requestId: connectionRequestId,
+  });
+  expect(parseSentSessionMessage(ws.sent.at(-1))).toMatchObject({
+    type: "provider.connection.request",
+    requestId: connectionRequestId,
+    provider: "ait-agent",
+    action,
+  });
+  const connectionPayload = {
+    provider: "ait-agent",
+    requestId: connectionRequestId,
+    connections: [
+      {
+        id: "1",
+        name: "Local",
+        model: "fixture",
+        models: ["fixture", "other"],
+        baseUrl: "http://localhost:8000/v1",
+      },
+    ],
+  };
+  ws.message(sessionMessage({ type: "provider.connection.response", payload: connectionPayload }));
+  await expect(connections).resolves.toEqual(connectionPayload);
+
+  const refreshed = client.providers.manageConnections(
+    "ait-agent",
+    { type: "refresh", id: "1" },
+    { requestId: "refresh-connection" },
+  );
+  expect(parseSentSessionMessage(ws.sent.at(-1))).toMatchObject({
+    action: { type: "refresh", id: "1" },
+  });
+  const payloadAfterRefresh = { ...connectionPayload, requestId: "refresh-connection" };
+  ws.message(
+    sessionMessage({ type: "provider.connection.response", payload: payloadAfterRefresh }),
+  );
+  await expect(refreshed).resolves.toEqual(payloadAfterRefresh);
+
   const diagnosticPromise = client.providers.diagnostic("codex", {
     requestId: "provider-diagnostic-request",
   });

@@ -288,6 +288,28 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
     },
   },
   {
+    id: "ait-agent",
+    label: "AIT Agent",
+    description: "Built-in coding agent with reviewed edits and Bash commands",
+    defaultModeId: "review",
+    modes: [
+      {
+        id: "review",
+        label: "Review edits and commands",
+        description: "Approve each file change and Bash command on the host.",
+        icon: "Shield",
+        colorTier: "safe",
+      },
+      {
+        id: "read-only",
+        label: "Read only",
+        description: "List, find, read and search project files without running commands.",
+        icon: "Eye",
+        colorTier: "safe",
+      },
+    ],
+  },
+  {
     id: "pi",
     label: "Pi",
     description: "Minimal terminal-based coding agent with multi-provider LLM support",

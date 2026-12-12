@@ -176,3 +176,114 @@ async fn inspect_and_configure(client: &mut Socket, id: &str) {
         true
     );
 }
+
+async fn model_endpoint() -> String {
+    use axum::http::{HeaderMap, header};
+    use axum::{
+        Json, Router,
+        routing::{get, post},
+    };
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = Router::new().route("/v1/models", get(|headers:HeaderMap|async move {
+        assert_eq!(headers[header::AUTHORIZATION],"Bearer local-fixture-credential");
+        Json(json!({"data":[{"id":"first"},{"id":"second"}]}))
+    })).route("/v1/chat/completions",post(|headers:HeaderMap,Json(request): Json<Value>|async move{
+        assert_eq!(headers[header::AUTHORIZATION],"Bearer local-fixture-credential");
+        let chunk = json!({
+            "id":"chatcmpl-models","model":request["model"],"object":"chat.completion.chunk",
+            "created":1_234_567_890,"choices":[{"index":0,"delta":{
+                "role":"assistant","content":request["model"]
+            },"finish_reason":"stop"}]
+        });
+        ([(header::CONTENT_TYPE,"text/event-stream")],format!("data: {chunk}\n\ndata: [DONE]\n\n"))
+    }));
+    tokio::spawn(async move {
+        axum::serve(listener, server).await.unwrap();
+    });
+    url
+}
+
+#[tokio::test]
+async fn model_connections_cross_the_host_transport_without_returning_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("daemon.log");
+    let cwd = dir.path().join("project");
+    std::fs::create_dir(&cwd).unwrap();
+    let mut process = start_with_path(&dir.path().join("data"), &log, None);
+    let address = ready(&mut process, &log).await;
+    let method = "provider.connection.request";
+    let methods = &[
+        method,
+        "workspace.open.request",
+        "agent.create.request",
+        "provider.models.list.request",
+        "agent.message.send.request",
+        "agent.finish.wait.request",
+    ];
+    let mut client = connect(&address, methods).await;
+    let provider = "ait-agent";
+    let key = "local-fixture-credential";
+    let endpoint = model_endpoint().await;
+    let saved = success(
+        &mut client,
+        method,
+        json!({"provider":provider,"action":{"type":"save",
+        "connection":{"name":"Test","baseUrl":endpoint,"apiKey":key}}}),
+    )
+    .await;
+    assert!(!saved.to_string().contains(key));
+    assert_eq!(
+        saved["connections"][0]["models"],
+        json!(["first", "second"])
+    );
+    let id = saved["connections"][0]["id"].as_str().unwrap();
+    let list = success(
+        &mut client,
+        method,
+        json!({"provider":provider,"action":{"type":"list"}}),
+    )
+    .await;
+    assert_eq!(list["connections"], saved["connections"]);
+    success(&mut client, "workspace.open.request", json!({"cwd":cwd})).await;
+    let catalog = success(
+        &mut client,
+        "provider.models.list.request",
+        json!({"provider":provider,"cwd":cwd}),
+    )
+    .await;
+    assert!(!catalog.to_string().contains(key));
+    let selected = catalog["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["label"] == "Test · second")
+        .unwrap();
+    let created = success(
+        &mut client,
+        "agent.create.request",
+        json!({"config":{"provider":provider,"model":selected["id"],"cwd":cwd}}),
+    )
+    .await;
+    assert!(created["agentId"].is_string());
+    assert!(!created.to_string().contains(key));
+    let agent = json!({"agentId":created["agentId"]});
+    success(
+        &mut client,
+        "agent.message.send.request",
+        json!({"agentId":created["agentId"],"text":"name"}),
+    )
+    .await;
+    let finished = success(&mut client, "agent.finish.wait.request", agent).await;
+    assert_eq!(finished["lastMessage"], "second");
+    let deleted = success(
+        &mut client,
+        method,
+        json!({"provider":provider,"action":{"type":"delete","id":id}}),
+    )
+    .await;
+    assert_eq!(deleted["connections"], json!([]));
+    terminate(&mut process).await;
+    assert!(!std::fs::read_to_string(&log).unwrap().contains(key));
+}

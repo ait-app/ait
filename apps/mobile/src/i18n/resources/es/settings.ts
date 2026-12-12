@@ -641,6 +641,27 @@ export const settings = {
     },
   },
   providers: {
+    ait: {
+      hint: "Conecta un modelo compatible con OpenAI que admita transmisión y llamadas a herramientas. No hace falta instalar un agente.",
+      add: "Añadir proveedor de modelos",
+      name: "Nombre del proveedor",
+      automatic: "Obtener modelos automáticamente",
+      manual: "Introducir ID del modelo",
+      refresh: "Actualizar modelos",
+      discoveryError:
+        "No se pudieron cargar los modelos. Revisa el nombre, la URL y la clave. Si /models no está disponible, introduce el ID del modelo.",
+      refreshError: "No se pudo actualizar la lista. Inténtalo de nuevo.",
+      storage: "El host guarda la clave en un archivo privado sin cifrar.",
+      autoTest: "Al probar o guardar se obtiene la lista de modelos sin enviar mensajes de chat.",
+      manualTest: "En modo manual, la prueba envía un mensaje breve que podría tener un coste.",
+      baseUrl: "URL base",
+      model: "ID del modelo",
+      apiKey: "Clave de API",
+      test: "Probar conexión",
+      ok: "Conexión correcta",
+      error: "Comprueba que el nombre sea único y revisa la URL, el modelo y la clave.",
+      remove: "Las sesiones que usan esta conexión necesitarán otro modelo.",
+    },
     promptSuggestions: {
       title: "Sugerir el siguiente mensaje",
       hint: "Al terminar un turno, predice tu siguiente mensaje en el cuadro vacío. Cada sugerencia consume una solicitud más al modelo de tu plan.",

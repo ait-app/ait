@@ -2026,6 +2026,34 @@ export const RefreshProvidersSnapshotRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+const ModelConnectionSchema = z.object({
+  name: z.string(),
+  baseUrl: z.string(),
+});
+
+const ModelConnectionInputSchema = ModelConnectionSchema.extend({
+  apiKey: z.string(),
+  // Supplying a model explicitly opts into manual configuration.
+  model: z.string().optional(),
+});
+
+export const ProviderConnectionRequestMessageSchema = z.object({
+  type: z.literal("provider.connection.request"),
+  provider: AgentProviderSchema,
+  requestId: z.string(),
+  action: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("list") }),
+    z.object({ type: z.literal("save"), connection: ModelConnectionInputSchema }),
+    z.object({ type: z.literal("test"), connection: ModelConnectionInputSchema }),
+    z.object({ type: z.literal("refresh"), id: z.string() }),
+    z.object({ type: z.literal("delete"), id: z.string() }),
+  ]),
+});
+
+export type ProviderConnectionAction = z.infer<
+  typeof ProviderConnectionRequestMessageSchema
+>["action"];
+
 export const ProviderDiagnosticRequestMessageSchema = z.object({
   type: z.literal("provider.diagnostic.request"),
   provider: AgentProviderSchema,
@@ -3605,6 +3633,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ListAvailableProvidersRequestMessageSchema,
   GetProvidersSnapshotRequestMessageSchema,
   RefreshProvidersSnapshotRequestMessageSchema,
+  ProviderConnectionRequestMessageSchema,
   ProviderDiagnosticRequestMessageSchema,
   ProviderPresetsDescribeRequestMessageSchema,
   ProviderPresetsListRequestMessageSchema,
@@ -6759,6 +6788,26 @@ export const RefreshProvidersSnapshotResponseMessageSchema = z.object({
 });
 
 // COMPAT(providersSnapshot): added in v0.1.48, remove gating when all clients use snapshot
+export const ProviderConnectionResponseMessageSchema = z.object({
+  type: z.literal("provider.connection.response"),
+  payload: z.object({
+    provider: AgentProviderSchema,
+    requestId: z.string(),
+    connections: z.array(
+      ModelConnectionSchema.extend({
+        id: z.string(),
+        // The first model remains available to single-model clients.
+        model: z.string(),
+        models: z.array(z.string()).optional(),
+      }),
+    ),
+  }),
+});
+
+export type ProviderConnectionResponseMessage = z.infer<
+  typeof ProviderConnectionResponseMessageSchema
+>;
+
 export const ProviderDiagnosticResponseMessageSchema = z.object({
   type: z.literal("provider.diagnostic.response"),
   payload: z.object({
@@ -7457,6 +7506,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   GetProvidersSnapshotResponseMessageSchema,
   ProvidersSnapshotUpdateMessageSchema,
   RefreshProvidersSnapshotResponseMessageSchema,
+  ProviderConnectionResponseMessageSchema,
   ProviderDiagnosticResponseMessageSchema,
   ProviderPresetsDescribeResponseMessageSchema,
   ProviderPresetsListResponseMessageSchema,

@@ -163,6 +163,26 @@ impl AgentManager {
         ));
     }
 
+    pub(crate) async fn model_connections(
+        &self,
+        provider: &str,
+        request: Value,
+    ) -> Result<Value, ErrorCode> {
+        let client = self
+            .clients
+            .get(provider)
+            .ok_or(ErrorCode::UnsupportedCapability)?;
+        let connections = client
+            .model_connections(request)
+            .await
+            .map_err(|error| match error {
+                AgentSessionError::Rejected => ErrorCode::InvalidMessage,
+                AgentSessionError::Unavailable => ErrorCode::UnsupportedCapability,
+                _ => ErrorCode::AgentIo,
+            })?;
+        Ok(json!({"provider":provider, "connections":connections}))
+    }
+
     pub(crate) async fn diagnostic(&self, provider: &str) -> Result<Value, ErrorCode> {
         let client = self
             .clients

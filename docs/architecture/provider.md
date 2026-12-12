@@ -10,10 +10,10 @@ Codex 和 Claude Code 在草稿功能查询中报告主机上的 Cua Driver 可�
 
 ## 结构
 
-Provider 是一种可以被 Ait 驱动的原生编码程序，例如 Codex、Claude Code、OpenCode。Ait 一侧没有“Provider 记录”：
+Provider 可以是进程内的 AIT Agent，也可以是外部编码程序，如 Codex、Claude Code、OpenCode。Ait 一侧没有“Provider 记录”：
 一个 Provider 由三样东西构成，即注册到运行时的 adapter、运行时为它发现并缓存的目录条目，
 以及 daemon 配置中以它的标识为键的一段设置。[Agent](agent.md) 只保存 Provider 的标识，认证、工具和原生会话
-都留在原生程序手里。
+由 adapter 或外部程序管理。
 
 ### 标识
 
@@ -72,9 +72,14 @@ Provider 目录（Catalog）是运行时缓存的发现结果，客户端的模�
 其中由 Rust 读取的只有 Ait 保存的[模型预设](model-preset.md#两种存储归属) `modelPresets`，以及挑选摘要生成候选时的
 `enabled`。原生程序的路径不在这里：它来自进程环境变量 `AIT_SERVER_*_BIN`，在启动时读取一次。
 
+模型连接由 `AgentClient::model_connections` 管理。客户端在 `provider.connection.request` 中传入
+`provider` 和 `action`，支持 `list`、`test`、`save`、`refresh` 和 `delete`。只有测试和保存接收密钥。
+响应只包含连接 ID、名称、接口地址、模型列表和兼容旧客户端的首个模型 ID。测试成功时返回空列表。未实现端口的 adapter 返回不支持。
+保存、刷新或删除后客户端更新该 Provider 的模型目录。通用配置、Agent 记录和目录快照都不承载连接密钥。
+
 ### 容易混淆的名称
 
-- **Provider 与 adapter**：Provider 指原生程序，adapter 指接入它的 crate。文档里说“Provider 支持某能力”，
+- **Provider 与 adapter**：Provider 指编码工具，adapter 指接入它的 crate。文档里说“Provider 支持某能力”，
   实际含义是它的 adapter 声明了这项能力。
 - **目录（Catalog）**：除 Provider 目录外，源码里还有 Bot 的配置目录（`domain::bot::Catalog`）、
   一个 Session 的斜杠命令目录，以及若干 adapter 私有的同名结构；“Agent 目录”指 Agent 的登记表。
@@ -139,7 +144,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 
 ## 边界与装配
 
-- provider 家族的 12 个 crate 都在 `crates/provider/<目录>`，包名等于 `crates/` 之下的路径以连字符连接
+- provider 家族的 13 个 crate 都在 `crates/provider/<目录>`，包名等于 `crates/` 之下的路径以连字符连接
   （`crates/provider/codex` 即 `provider-codex`）；唯一的例外是运行时，包名保持 `provider`，目录为
   `crates/provider/runtime`。`crates/provider` 本身不是 package：根 `Cargo.toml` 用 `exclude`
   把它从 `crates/*` 中排除并逐个列出成员，新增 provider crate 时在 `members` 与 `[workspace.dependencies]`
@@ -153,10 +158,10 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
 - 内置 adapter 列表只在 `crates/provider/builtin`：`provider_builtin::providers` 从空容器
   `provider::Providers::empty` 开始，
-  用 `Providers::with` 依次追加 `provider-opencode` 的 `OpenCodeClient`、`provider-codex` 的 `CodexClient`、
-  `provider-claude` 的 `ClaudeClient`、`provider-deepseek-harness` 的 `DeepSeekHarnessClient`、`provider-antigravity` 的 `AntigravityClient`、`provider-minimax` 的 `MiniMaxClient`、`provider-omp` 的 `OmpClient` 与 `provider-pi` 的 `PiClient`，共享同一图片目录（`OpenCodeClient` 与迁出前一样不接收该目录）；
+  用 `Providers::with` 依次追加 `provider-ait` 的 `AitClient`、`provider-opencode` 的 `OpenCodeClient`、`provider-codex` 的 `CodexClient`、
+  `provider-claude` 的 `ClaudeClient`、`provider-deepseek-harness` 的 `DeepSeekHarnessClient`、`provider-antigravity` 的 `AntigravityClient`、`provider-minimax` 的 `MiniMaxClient`、`provider-omp` 的 `OmpClient` 与 `provider-pi` 的 `PiClient`，共享同一图片目录（`AitClient` 和 `OpenCodeClient` 不接收该目录）；
   注册顺序只决定故障证据中 Harness 段的顺序；daemon 在 `compose_providers` 中只调用这一入口。`Providers` 是运行时的 adapter 容器，
-  负责注册与摘要生成器装配。`provider-builtin` 的生产依赖只有 `provider`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode` 与 `provider-pi`。
+  负责注册与摘要生成器装配。`provider-builtin` 的生产依赖只有 `provider`、`provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode` 与 `provider-pi`。
   可执行文件默认值与 `AIT_SERVER_*_BIN` 覆盖随 adapter 列表维护（OMP 的经 `provider_omp::installed_program`）。
   运行时不按 provider id 分支，只读取 adapter 在 `AgentClient` 上按行为声明的决定（默认值即非特殊 adapter 的行为）：
   `harness_evidence` 给出故障证据的程序覆盖变量、默认程序、日志目录覆盖变量与 `NativeLogs`
@@ -281,6 +286,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   `provider::testing`
   （[ADR-115](../decisions/providers/adr-115-opencode-acp-provider.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
+- [AIT Agent](providers/README.md#ait-agent) 的 adapter 在 `crates/provider/ait`，工作区生产依赖为
+  `provider-core`、`provider-native` 与 `domain`。它公开 `AitClient`，以 daemon 数据目录为参数，按轮次创建进程内运行时。
 - Pi 的 adapter 在 `crates/provider/pi`，生产依赖为 `provider-core`、`provider-native` 与 `domain`
   （`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `PiClient`；`provider` 与
   daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它，可执行文件默认 `pi`，由

@@ -664,6 +664,27 @@ export const settings = {
     },
   },
   providers: {
+    ait: {
+      hint: "Connect an OpenAI-compatible model with streaming and tool calls. No separate agent installation is required.",
+      add: "Add model provider",
+      name: "Provider name",
+      automatic: "Fetch models automatically",
+      manual: "Enter model ID manually",
+      refresh: "Refresh models",
+      discoveryError:
+        "Could not load models. Check the name, URL and key. If the endpoint does not support /models, enter a model ID manually.",
+      refreshError: "Could not refresh the model list. Try again.",
+      storage: "The host stores the key in a private, unencrypted file.",
+      autoTest: "Testing and saving fetch the available models without sending a chat message.",
+      manualTest: "Testing a manual model sends a short chat request that may incur a charge.",
+      baseUrl: "Base URL",
+      model: "Model ID",
+      apiKey: "API key",
+      test: "Test connection",
+      ok: "Connection successful",
+      error: "Connection failed. Check the unique name, URL, model ID and key.",
+      remove: "Sessions using this connection will need another model.",
+    },
     promptSuggestions: {
       title: "Suggest a follow-up prompt",
       hint: "After a turn finishes, predict your next prompt in the empty message box. Each suggestion uses one more model request on your plan.",

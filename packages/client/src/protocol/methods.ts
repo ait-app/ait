@@ -680,6 +680,13 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 0,
     response: "provider.snapshot.refresh.response",
   },
+  "provider.connection.request": {
+    method: "provider.connection.request",
+    kind: "request",
+    channel: 4,
+    response: "provider.connection.response",
+    retryAdmission: false,
+  },
   "provider.diagnostic.request": {
     method: "provider.diagnostic.request",
     kind: "request",

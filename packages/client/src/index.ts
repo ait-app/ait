@@ -24,6 +24,8 @@ import type {
   ListProviderModesResponseMessage,
   MutableDaemonConfig,
   MutableDaemonConfigPatch,
+  ProviderConnectionAction,
+  ProviderConnectionResponseMessage,
   ProviderDiagnosticResponseMessage,
   ProviderUsageListResponseMessage,
   ProjectPlacementPayload,
@@ -450,6 +452,11 @@ export interface PaseoProviderActions {
   /** Resolves after the daemon's lazy provider discovery has finished. */
   waitForReady(options?: PaseoProviderWaitOptions): Promise<PaseoProviderSnapshotResult>;
   refresh(options?: PaseoProviderRefreshOptions): Promise<PaseoProviderRefreshResult>;
+  manageConnections(
+    provider: PaseoAgentProvider,
+    action: ProviderConnectionAction,
+    options?: { requestId?: string },
+  ): Promise<ProviderConnectionResponseMessage["payload"]>;
   diagnostic(
     provider: PaseoAgentProvider,
     options?: { requestId?: string },
@@ -742,6 +749,8 @@ export function createPaseoApi(
           options,
         ),
       refresh: (options) => daemonClient.refreshProvidersSnapshot(options),
+      manageConnections: (provider, action, options) =>
+        daemonClient.manageModelConnections(provider, action, options),
       diagnostic: (provider, options) => daemonClient.getProviderDiagnostic(provider, options),
       listUsage: (options) => listProviderUsage(daemonClient, options),
       subscribe: (handler) => {

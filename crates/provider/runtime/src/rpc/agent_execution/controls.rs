@@ -125,6 +125,18 @@ impl ExecutionState {
             .map_err(Into::into)
     }
 
+    pub(super) async fn model_connections(&self, mut params: Value) -> Result<Value, ErrorCode> {
+        only(&params, &["provider", "action"])?;
+        let action = params["action"].take();
+        let provider = params["provider"]
+            .as_str()
+            .ok_or(ErrorCode::InvalidMessage)?;
+        self.manager
+            .model_connections(provider, action)
+            .await
+            .map_err(Into::into)
+    }
+
     pub(super) async fn diagnostic(&self, params: Value) -> Result<Value, ErrorCode> {
         only(&params, &["provider"])?;
         let provider = params["provider"]
