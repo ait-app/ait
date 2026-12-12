@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHasFinePointer } from "@/hooks/use-fine-pointer";
 
 /** One row of the bar under a fine pointer: every item is this tall. */
@@ -15,7 +16,7 @@ export interface StatusBarMetrics {
   coarse: boolean;
   /** The height of one row of items, without the border. */
   rowHeight: number;
-  /** The full height, top border included. */
+  /** The row and top border, excluding the system navigation inset. */
   height: number;
 }
 
@@ -24,7 +25,9 @@ export function resolveStatusBarMetrics(coarse: boolean): StatusBarMetrics {
   return { coarse, rowHeight, height: rowHeight + BAR_BORDER_WIDTH };
 }
 
-/** The bar's metrics for the current pointer; a touch pointer makes the bar taller. */
-export function useStatusBarMetrics(): StatusBarMetrics {
-  return resolveStatusBarMetrics(!useHasFinePointer());
+/** Both columns paint through the bottom inset and keep their controls above it. */
+export function useStatusBarMetrics() {
+  const metrics = resolveStatusBarMetrics(!useHasFinePointer());
+  const { bottom } = useSafeAreaInsets();
+  return { ...metrics, frameStyle: { height: metrics.height + bottom, paddingBottom: bottom } };
 }

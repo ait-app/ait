@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { useStatusBarMetrics } from "./metrics";
 
 /**
  * Where the one status bar mounts.
@@ -77,6 +78,12 @@ interface StatusBarPlacement {
 }
 
 const StatusBarPlacementContext = createContext<StatusBarPlacement | null>(null);
+
+/** Space below the composer in addition to the inset already excluded from keyboard shift. */
+export function useStatusBarClearance(): number {
+  const { height } = useStatusBarMetrics();
+  return useContext(StatusBarPlacementContext)?.enabled ? height : 0;
+}
 
 /** Held by the app shell: whether the bar shows at all, and who currently holds it. */
 export function StatusBarPlacementProvider({

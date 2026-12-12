@@ -3,6 +3,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Keyboard } from "react-native";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { StatusBarPlacementProvider } from "@/status-bar/placement";
 import { ComposerDock, ComposerDockBackground, ComposerFullscreenBody } from "./index";
 import { ComposerDock as NativeComposerDock } from "./index.native";
 import { ComposerDockBackground as NativeDockBackground } from "./internal/background.native";
@@ -272,6 +273,55 @@ describe("ComposerDock on the web", () => {
 });
 
 describe("ComposerDock on native", () => {
+  it("lets the status bar own the gesture inset until the device folds", () => {
+    h.insets.bottom = 24;
+    h.layoutShift = 300;
+    const dock = (enabled: boolean) => (
+      <StatusBarPlacementProvider enabled={enabled}>
+        <NativeComposerDock>{[content, composer]}</NativeComposerDock>
+      </StatusBarPlacementProvider>
+    );
+    const view = render(dock(true));
+    layout(screen.getByTestId("composer-viewport"), { width: 532, height: 705 });
+    const surface = screen.getByTestId("composer").parentElement!;
+    expect(surface.style.paddingBottom).toBe("0px");
+    expect(h.translate.at(-1)?.bottomClearance).toBe(37);
+    expect(screen.getByTestId("composer-viewport-content").style.maxHeight).toBe("437px");
+
+    view.rerender(dock(false));
+    expect(surface.style.paddingBottom).toBe("24px");
+    expect(h.translate.at(-1)?.bottomClearance).toBe(0);
+    expect(screen.getByTestId("composer-viewport-content").style.maxHeight).toBe("400px");
+  });
+
+  it("keeps the fullscreen editor and its send row above the same keyboard edge", () => {
+    h.insets.bottom = 24;
+    h.layoutShift = 300;
+    const view = render(
+      <StatusBarPlacementProvider enabled>
+        <NativeFullscreenBody fullscreen>
+          <NativeFullscreenFooter />
+        </NativeFullscreenBody>
+      </StatusBarPlacementProvider>,
+    );
+    expect((view.container.firstElementChild as HTMLElement).style.marginBottom).toBe("263px");
+    expect(h.translate.at(-1)?.bottomClearance).toBe(37);
+  });
+
+  it("counts the bar once when the keyboard reaches a centered form", () => {
+    h.insets.bottom = 24;
+    h.layoutShift = 400;
+    render(
+      <StatusBarPlacementProvider enabled>
+        <NativeComposerDock centered>{[content, composer]}</NativeComposerDock>
+      </StatusBarPlacementProvider>,
+    );
+    layout(screen.getByTestId("composer-viewport"), { width: 800, height: 1000 });
+    layout(screen.getByTestId("keyboard-translate"), { width: 640, height: 400, y: 300 });
+    expect(h.translate.at(-1)?.bottomClearance).toBe(337);
+    expect(screen.getAllByTestId("composer-viewport-content")[0].style.maxHeight).toBe("632px");
+  });
+
   it("translates the docked surface with the keyboard and pads the composer above the home indicator", () => {
     h.insets = { top: 40, right: 0, bottom: 34, left: 0 };
     const view = render(<NativeComposerDock>{[content, composer, overlay]}</NativeComposerDock>);
