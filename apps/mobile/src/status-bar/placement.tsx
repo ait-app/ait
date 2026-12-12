@@ -79,10 +79,14 @@ interface StatusBarPlacement {
 
 const StatusBarPlacementContext = createContext<StatusBarPlacement | null>(null);
 
+export function useStatusBarEnabled(): boolean {
+  return useContext(StatusBarPlacementContext)?.enabled ?? false;
+}
+
 /** Space below the composer in addition to the inset already excluded from keyboard shift. */
 export function useStatusBarClearance(): number {
-  const { height } = useStatusBarMetrics();
-  return useContext(StatusBarPlacementContext)?.enabled ? height : 0;
+  const { keyboardClearance } = useStatusBarMetrics();
+  return useStatusBarEnabled() ? keyboardClearance : 0;
 }
 
 /** Held by the app shell: whether the bar shows at all, and who currently holds it. */

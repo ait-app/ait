@@ -9,6 +9,7 @@ import { ThemedChevron, chevronColorMapping } from "@/git/themed-chevron";
 import { treeRowPaddingLeft } from "@/components/tree-primitives";
 import { normalizeBranchOptionName } from "@/utils/branch-suggestions";
 import { useStatusBarMetrics } from "@/status-bar/metrics";
+import { useStatusBarEnabled } from "@/status-bar/placement";
 import { CommitRow } from "./commit-row";
 
 interface CommitsSectionProps {
@@ -97,7 +98,9 @@ export function CommitsSection({
   const insets = useSafeAreaInsets();
   // Collapsed, the header is the explorer's bottom row, beside the status bar: it shares the
   // bar's height so their top borders run as one line along the window bottom.
-  const { rowHeight } = useStatusBarMetrics();
+  const { rowHeight, frameStyle } = useStatusBarMetrics();
+  const barEnabled = useStatusBarEnabled();
+  const paddingBottom = collapsed && barEnabled ? frameStyle.paddingBottom : insets.bottom;
   const isPanelActive = useRetainedPanelActive();
   const [now, setNow] = useState(() => new Date());
   const displayNow = useMemo(() => (isPanelActive ? new Date() : now), [isPanelActive, now]);
@@ -126,10 +129,7 @@ export function CommitsSection({
     () => [styles.headerChevron, !collapsed && styles.headerChevronExpanded],
     [collapsed],
   );
-  const containerStyle = useMemo(
-    () => [styles.container, { paddingBottom: insets.bottom }],
-    [insets.bottom],
-  );
+  const containerStyle = useMemo(() => [styles.container, { paddingBottom }], [paddingBottom]);
 
   if (query.status === "unsupported") {
     return null;

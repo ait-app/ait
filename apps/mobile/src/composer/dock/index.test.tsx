@@ -285,8 +285,9 @@ describe("ComposerDock on native", () => {
     layout(screen.getByTestId("composer-viewport"), { width: 532, height: 705 });
     const surface = screen.getByTestId("composer").parentElement!;
     expect(surface.style.paddingBottom).toBe("0px");
-    expect(h.translate.at(-1)?.bottomClearance).toBe(37);
-    expect(screen.getByTestId("composer-viewport-content").style.maxHeight).toBe("437px");
+    // The 53 dp frame already includes 24 dp excluded by the keyboard shift.
+    expect(h.translate.at(-1)?.bottomClearance).toBe(29);
+    expect(screen.getByTestId("composer-viewport-content").style.maxHeight).toBe("429px");
 
     view.rerender(dock(false));
     expect(surface.style.paddingBottom).toBe("24px");
@@ -304,8 +305,8 @@ describe("ComposerDock on native", () => {
         </NativeFullscreenBody>
       </StatusBarPlacementProvider>,
     );
-    expect((view.container.firstElementChild as HTMLElement).style.marginBottom).toBe("263px");
-    expect(h.translate.at(-1)?.bottomClearance).toBe(37);
+    expect((view.container.firstElementChild as HTMLElement).style.marginBottom).toBe("271px");
+    expect(h.translate.at(-1)?.bottomClearance).toBe(29);
   });
 
   it("counts the bar once when the keyboard reaches a centered form", () => {
@@ -318,8 +319,8 @@ describe("ComposerDock on native", () => {
     );
     layout(screen.getByTestId("composer-viewport"), { width: 800, height: 1000 });
     layout(screen.getByTestId("keyboard-translate"), { width: 640, height: 400, y: 300 });
-    expect(h.translate.at(-1)?.bottomClearance).toBe(337);
-    expect(screen.getAllByTestId("composer-viewport-content")[0].style.maxHeight).toBe("632px");
+    expect(h.translate.at(-1)?.bottomClearance).toBe(329);
+    expect(screen.getAllByTestId("composer-viewport-content")[0].style.maxHeight).toBe("624px");
   });
 
   it("translates the docked surface with the keyboard and pads the composer above the home indicator", () => {

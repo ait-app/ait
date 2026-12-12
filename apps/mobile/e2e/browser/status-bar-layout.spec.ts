@@ -57,15 +57,19 @@ test("the unfolded bottom rows clear system navigation and crowded status items 
     const addProject = footer.getByTestId("sidebar-add-project");
     await expect(bar.getByTestId("status-bar-cpu")).toContainText(/\d%/);
     await expect(bar.getByTestId("status-bar-branch")).toBeVisible();
-    for (const inset of [24, 0, 34]) {
+    for (const [inset, padding] of [
+      [24, 16],
+      [0, 0],
+      [34, 26],
+    ]) {
       await setInset(inset);
-      await expect(bar).toHaveCSS("padding-bottom", `${inset}px`);
-      await expect(footer).toHaveCSS("padding-bottom", `${inset}px`);
+      await expect(bar).toHaveCSS("padding-bottom", `${padding}px`);
+      await expect(footer).toHaveCSS("padding-bottom", `${padding}px`);
       expect((await bar.boundingBox())!.y).toBe((await footer.boundingBox())!.y);
       for (const item of [host, addProject]) {
         const box = (await item.boundingBox())!;
         expect(box.height).toBe(36);
-        expect(box.y + box.height).toBe(882 - inset);
+        expect(box.y + box.height).toBe(882 - padding);
       }
     }
 
@@ -84,7 +88,7 @@ test("the unfolded bottom rows clear system navigation and crowded status items 
     await page.setViewportSize({ width: 390, height: 882 });
     await expect(bar).toHaveCount(0);
     await page.setViewportSize({ width: 852, height: 882 });
-    await expect(bar).toHaveCSS("padding-bottom", "34px");
+    await expect(bar).toHaveCSS("padding-bottom", "26px");
     await expect(host).toBeInViewport({ ratio: 1 });
 
     await page.setViewportSize({ width: 1280, height: 720 });

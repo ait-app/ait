@@ -25,9 +25,21 @@ export function resolveStatusBarMetrics(coarse: boolean): StatusBarMetrics {
   return { coarse, rowHeight, height: rowHeight + BAR_BORDER_WIDTH };
 }
 
-/** Both columns paint through the bottom inset and keep their controls above it. */
+/** The touch row already has space below its icons. Reuse at most 8 dp of it,
+ * while keeping at least two thirds of the reported bottom inset below the row. */
+export function resolveStatusBarBottomPadding(coarse: boolean, bottom: number): number {
+  return coarse ? bottom - Math.min(8, Math.floor(bottom / 3)) : bottom;
+}
+
 export function useStatusBarMetrics() {
   const metrics = resolveStatusBarMetrics(!useHasFinePointer());
   const { bottom } = useSafeAreaInsets();
-  return { ...metrics, frameStyle: { height: metrics.height + bottom, paddingBottom: bottom } };
+  const paddingBottom = resolveStatusBarBottomPadding(metrics.coarse, bottom);
+  const height = metrics.height + paddingBottom;
+  return {
+    ...metrics,
+    frameStyle: { height, paddingBottom },
+    // Keyboard shift already subtracts the full system inset.
+    keyboardClearance: height - bottom,
+  };
 }
