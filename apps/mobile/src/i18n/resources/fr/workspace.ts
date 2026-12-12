@@ -150,7 +150,7 @@ export const workspace = {
       stopLoading: "Arrêter le chargement",
       refresh: "Rafraîchir",
       browserUrl: "URL du navigateur",
-      enterUrl: "Entrez l'URL",
+      enterUrl: "Rechercher ou saisir une URL",
       openDevTools: "Ouvrir les outils de développement du navigateur",
       cancelSelector: "Annuler le sélecteur d'élément",
       annotateElement: "Annoter l'élément",
@@ -208,8 +208,6 @@ export const workspace = {
       trigger: "Changer d'onglet ({{count}} ouverts)",
       title: "Changer d'onglet",
       searchPlaceholder: "Rechercher des onglets",
-      closeTab: "Fermer {{label}}",
-      closeHint: "Fermer l'onglet",
     },
     menu: {
       openFor: "Ouvrir le menu pour {{label}}",
@@ -233,6 +231,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Nouvel onglet",
+      scrollLeft: "Faire défiler les onglets vers la gauche",
+      scrollRight: "Faire défiler les onglets vers la droite",
       newAgent: "Nouvel agent",
       newTerminal: "Nouveau terminal",
       newBrowser: "Nouveau navigateur",
@@ -457,6 +457,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Branche de base",
+        tooltip: "Changer la branche de base",
+        current: "Branche de base : {{branchName}}. Appuyez pour la changer.",
         searchPlaceholder: "Filtrer les branches...",
         empty: "Aucune branche trouvée.",
         loading: "Chargement des branches...",

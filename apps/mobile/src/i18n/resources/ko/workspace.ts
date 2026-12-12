@@ -150,7 +150,7 @@ export const workspace = {
       stopLoading: "로딩 중지",
       refresh: "새로고침",
       browserUrl: "브라우저 URL",
-      enterUrl: "URL 입력",
+      enterUrl: "검색 또는 URL 입력",
       openDevTools: "브라우저 개발자 도구 열기",
       cancelSelector: "요소 선택기 취소",
       annotateElement: "요소에 주석 달기",
@@ -207,8 +207,6 @@ export const workspace = {
       trigger: "탭 전환 ({{count}}개 열림)",
       title: "탭 전환",
       searchPlaceholder: "탭 검색",
-      closeTab: "{{label}} 닫기",
-      closeHint: "탭 닫기",
     },
     menu: {
       openFor: "{{label}}의 메뉴 열기",
@@ -231,6 +229,8 @@ export const workspace = {
     },
     actions: {
       newTab: "새 탭",
+      scrollLeft: "탭을 왼쪽으로 스크롤",
+      scrollRight: "탭을 오른쪽으로 스크롤",
       newAgent: "새 에이전트",
       newTerminal: "새 터미널",
       newBrowser: "새 브라우저",
@@ -452,6 +452,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "기준 브랜치",
+        tooltip: "기준 브랜치 변경",
+        current: "기준 브랜치: {{branchName}}. 변경하려면 누르세요.",
         searchPlaceholder: "브랜치 필터...",
         empty: "브랜치를 찾을 수 없습니다.",
         loading: "브랜치 불러오는 중...",

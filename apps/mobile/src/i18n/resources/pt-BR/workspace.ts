@@ -151,7 +151,7 @@ export const workspace = {
       stopLoading: "Parar carregamento",
       refresh: "Atualizar",
       browserUrl: "URL do navegador",
-      enterUrl: "Inserir URL",
+      enterUrl: "Pesquisar ou inserir URL",
       openDevTools: "Abrir ferramentas de desenvolvedor do navegador",
       cancelSelector: "Cancelar seletor de elemento",
       annotateElement: "Anotar elemento",
@@ -208,8 +208,6 @@ export const workspace = {
       trigger: "Alternar abas ({{count}} abertas)",
       title: "Alternar aba",
       searchPlaceholder: "Buscar abas",
-      closeTab: "Fechar {{label}}",
-      closeHint: "Fechar aba",
     },
     menu: {
       openFor: "Abrir menu de {{label}}",
@@ -232,6 +230,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Nova aba",
+      scrollLeft: "Rolar abas para a esquerda",
+      scrollRight: "Rolar abas para a direita",
       newAgent: "Novo agente",
       newTerminal: "Novo terminal",
       newBrowser: "Novo navegador",
@@ -453,6 +453,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Branch base",
+        tooltip: "Alterar a branch base",
+        current: "Branch base: {{branchName}}. Pressione para alterá-la.",
         searchPlaceholder: "Filtrar branches...",
         empty: "Nenhuma branch encontrada.",
         loading: "Carregando branches...",

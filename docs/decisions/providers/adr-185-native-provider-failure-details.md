@@ -20,6 +20,7 @@ paths:
 
 # ADR-185：各 Provider 保留原生失败原因
 
+- 后续修订：[ADR-1034](../workspace/adr-1034-quota-resume.md) 扩展第 5 项，允许错误条目携带本次订阅额度中断的标识。
 - 更新：2026-11-03，Pi 推理配置拒绝的专用说明见 [ADR-211](adr-211-pi-next-turn-reasoning-controls.md)。
 - 修订：ADR-144 的固定分类展示策略；将 ADR-162、ADR-175 的原生错误说明扩展到其他适配器。
 - 共享诊断工具现位于 `crates/provider-native`，各适配器位于各自的 `crates/provider-<adapter>`（[ADR-270](adr-270-provider-crate-family.md)）。

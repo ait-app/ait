@@ -261,6 +261,14 @@ async fn resolve_params(
     let target = tokio::time::timeout(Duration::from_secs(5), runner.resolve(binding.0, binding.1))
         .await
         .map_err(|_| Error::Conflict)??;
+    if let Some(failure) = params["quotaFailureId"].as_str() {
+        let domain::schedule::Target::Agent { agent_id } = &target else {
+            return Err(Error::Invalid);
+        };
+        if !runner.awaits_quota_resume(agent_id, failure)? {
+            return Err(Error::Conflict);
+        }
+    }
     params["target"] = serde_json::to_value(target).map_err(|_| Error::Invalid)?;
     params
         .as_object_mut()
@@ -361,7 +369,9 @@ async fn serve(
                 pending=pending.into_iter().filter_map(|finished|settle(&mut engine,runner.as_ref(),finished).err().map(|entry|*entry)).collect();
                 // A run that cannot be persisted holds back only its own schedule: `due`
                 // and `begin` already refuse a schedule with a running occurrence.
-                if let Ok(due)=engine.due(Utc::now()){for id in due {launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,false,None));}}
+                let now = Utc::now();
+                let _ = engine.retire_resumes(now, |agent, failure| runner.awaits_quota_resume(agent, failure));
+                if let Ok(due)=engine.due(now){for id in due {launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,false,None));}}
             }
         }
     }

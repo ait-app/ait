@@ -103,10 +103,21 @@ interface UseGitActionsInput {
   cwd: string;
 }
 
+/** The branch a checkout compares with, and how to choose another. */
+export interface GitBaseBranch {
+  /** Null when the host reports no base branch. */
+  selected: string | null;
+  /** A choice is on its way to the host. */
+  pending: boolean;
+  onSelect: (branch: string) => void;
+}
+
 interface UseGitActionsResult {
   gitControl: GitControl;
   branchLabel: string;
   baseRefLabel: string;
+  /** Null when the directory is not a Git checkout or the host cannot record a base branch. */
+  baseBranch: GitBaseBranch | null;
   isGit: boolean;
 }
 
@@ -196,6 +207,9 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   );
   const rebaseStatus = useCheckoutGitActionsStore((s) =>
     s.getStatus({ serverId, cwd, actionId: "rebase" }),
+  );
+  const setBasePending = useCheckoutGitActionsStore(
+    (s) => s.getStatus({ serverId, cwd, actionId: "set-base" }) === "pending",
   );
   const prCreateStatus = useCheckoutGitActionsStore((s) =>
     s.getStatus({ serverId, cwd, actionId: "create-pr" }),
@@ -330,9 +344,13 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     },
     [cwd, resetWorkspaceId, runSetBase, runWithToasts, serverId],
   );
-  const basePicker = useMemo(
-    () => (setBaseSupported ? { serverId, cwd, onSelect: handleSelectBase } : null),
-    [cwd, handleSelectBase, serverId, setBaseSupported],
+  const selectedBase = baseRef ? baseRefLabel : null;
+  const baseBranch = useMemo<GitBaseBranch | null>(
+    () =>
+      isGit && setBaseSupported
+        ? { selected: selectedBase, pending: setBasePending, onSelect: handleSelectBase }
+        : null,
+    [handleSelectBase, isGit, selectedBase, setBasePending, setBaseSupported],
   );
 
   const handleCreatePr = useCallback(() => {
@@ -538,7 +556,6 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
       remoteAheadCount,
       remoteBehindCount,
       rebaseSupported,
-      basePicker,
       runtime: {
         commit: runtime(commitStatus, icons.commit, handleCommit),
         pull: runtime(pullStatus, icons.pull, handlePull),
@@ -610,7 +627,6 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     remoteAheadCount,
     remoteBehindCount,
     rebaseSupported,
-    basePicker,
     prStatusKnown,
     prActionStatus,
     baseRefLabel,
@@ -649,5 +665,5 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     [gitControlInput, t],
   );
 
-  return { gitControl, branchLabel, baseRefLabel, isGit };
+  return { gitControl, branchLabel, baseRefLabel, baseBranch, isGit };
 }

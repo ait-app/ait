@@ -454,6 +454,19 @@ describe("browser automation IPC adapter", () => {
     ]);
   });
 
+  test("reports only dispatched moves and presses at the actual CDP point", async () => {
+    const report = vi.fn();
+    const tab = adaptWebContents(new FakeWebContents(222), report);
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+      await tab.sendDebugCommand?.("Input.dispatchMouseEvent", { type, x: 10.25, y: 42 });
+    }
+    await tab.sendDebugCommand?.("Page.captureScreenshot");
+    expect(report.mock.calls).toEqual([
+      [{ x: 10.25, y: 42, pressed: false }],
+      [{ x: 10.25, y: 42, pressed: true }],
+    ]);
+  });
+
   test("serializes CDP commands per guest contents", async () => {
     const contents = new FakeWebContents(23);
     contents.debugger.blockCommands = true;

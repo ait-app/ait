@@ -151,7 +151,7 @@ export const workspace = {
       stopLoading: "読み込みを停止",
       refresh: "更新",
       browserUrl: "ブラウザURL",
-      enterUrl: "URLを入力",
+      enterUrl: "検索または URL を入力",
       openDevTools: "ブラウザ開発ツールを開く",
       cancelSelector: "要素セレクターをキャンセル",
       annotateElement: "要素に注釈を付ける",
@@ -209,8 +209,6 @@ export const workspace = {
       trigger: "タブを切り替え（{{count}}件開いています）",
       title: "タブを切り替え",
       searchPlaceholder: "タブを検索",
-      closeTab: "{{label}}を閉じる",
-      closeHint: "タブを閉じる",
     },
     menu: {
       openFor: "{{label}}のメニューを開く",
@@ -234,6 +232,8 @@ export const workspace = {
     },
     actions: {
       newTab: "新しいタブ",
+      scrollLeft: "タブを左にスクロール",
+      scrollRight: "タブを右にスクロール",
       newAgent: "新しいエージェント",
       newTerminal: "新しいターミナル",
       newBrowser: "新しいブラウザ",
@@ -454,6 +454,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "ベースブランチ",
+        tooltip: "ベースブランチを変更",
+        current: "ベースブランチ: {{branchName}}。押して変更してください。",
         searchPlaceholder: "ブランチをフィルタ...",
         empty: "ブランチが見つかりません。",
         loading: "ブランチを読み込み中...",

@@ -2,6 +2,79 @@
 
 ## Unreleased
 
+- A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
+  needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
+  to fit, so a crowded row holds more tabs before it has to scroll.
+
+- When a subscription limit interrupts a task, you can schedule the same conversation to
+  continue once two minutes after the reported reset or at a time you choose. The host runs
+  it even with the client closed. Continuing manually cancels the reservation. The entry
+  disappears from Schedules when the run ends, and the conversation keeps the messages.
+
+- Pinned usage in the desktop status bar shows the quota period, such as `5h` or `1w`.
+  Click a quota and go to Usage → Display to choose percentages, progress bars, or both.
+  The default Auto mode hides the bars when space is tight.
+
+- The Changes panel shows the base branch next to the current branch, as `current → base`, each
+  with its own selector. Choose the base branch there: the Base branch row is gone from the Git
+  menu, which still shows both branches in its summary. A long branch name is cut short before the
+  base branch is.
+
+- Every action in the Git menu is one line. An action that cannot run is dimmed instead of
+  carrying a second line with the reason: hover it, or press it, to see why. Reset workspace says
+  what it does when you hover it.
+
+- Switching branches says what is really in the way. A branch that another worktree has checked
+  out, a merge that stopped on conflicts, or a submodule that was moved, added or removed is reported
+  as such instead of asking you to stash changes first, which could not help. Edited files inside
+  a submodule no longer block a switch. When a switch still fails after stashing, the changes
+  just stashed are put back.
+
+- The branch pickers in the Changes panel search the whole repository as you type, so a branch
+  beyond the first 200 can be found, and a search for `origin/name` finds `name`.
+
+## 0.3.14 - 2026-12-12
+
+- Desktop workspace tabs shrink to fit the pane down to 96 pixels each. When the row fills up,
+  use the mouse wheel or the arrows at either end to scroll horizontally. Each arrow dims when
+  you reach its end of the row.
+
+- Choosing Restart to update on desktop no longer leaves Ait open but cut off from the online
+  service. When the update never began installing, the app stayed open with its account session
+  already closed: hosts reached through the online service showed as offline, and signing in again
+  did not help until Ait was quit by hand. Ait now relaunches without the update when the restart
+  has not begun after 60 seconds, and installs the update on a later attempt. Updater errors are
+  written to `main.log`.
+
+- Pressing a file in the card under a reply that lists the files the turn changed opens its diff
+  in a new tab instead of splitting the workspace. It opens on the side only when Settings →
+  Layout → Open location sends diffs there.
+
+- The card under a reply that lists the files the turn changed leaves out a file the turn added
+  and then removed again, with `rm`, `unlink` or a patch that deletes it. A reply whose only files
+  were such scratch files shows no card. A file that was there before the turn and was removed by
+  it is still listed, and so is a removed file when the command is too involved to read for
+  certain (a script with `if` or a loop, a glob, a variable).
+
+## 0.3.13 - 2026-12-11
+
+- The message box shows every URL in full. On desktop and in the browser a link longer than 64
+  characters was shown as its two ends with `…` between them, which hid the middle and left it
+  out of reach of the caret. Now each character is on screen and is edited like any other text.
+  A URL is drawn in the theme's accent colour, on the tinted chip it already had, so it still reads
+  as one link; the Zinc theme, whose accent is the colour of its text, draws it in blue. Undo and
+  redo in the message box are the browser's own again. Your sent messages are unchanged: a long
+  link in one still shows its two ends.
+
+- Desktop workspace panes no longer have the tab-count button at the right of the tab bar, nor
+  its list for searching, switching and closing tabs, which 0.3.12 added. Tabs are switched from
+  the tab bar as before. The phone layout's tab switcher is unchanged.
+
+## 0.3.12 - 2026-12-09
+
+- Opening a file outside the workspace from a reply’s changed-files card shows the edits recorded
+  in that turn instead of the current file. The diff still works after a temporary file is deleted.
+
 - CNB (cnb.cool and self-hosted instances) is now a supported forge next to GitHub and GitLab.
   Ait reads a repository's pull requests, issues, comments, reviews, checks and build details
   through the `cnb` CLI you are already signed in to on the host (`cnb login`, or

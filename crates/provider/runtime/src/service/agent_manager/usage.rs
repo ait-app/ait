@@ -305,7 +305,7 @@ impl UsageCache {
         value
     }
 
-    async fn read(
+    pub(super) async fn read(
         &self,
         provider: &str,
         prepared: Result<provider_core::ports::account_usage::PreparedUsage<'_>, AgentSessionError>,

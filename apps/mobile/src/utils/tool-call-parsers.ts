@@ -147,7 +147,7 @@ function computeWordLevelDiff(
 }
 
 /** Lines of a text as the line counts see them: a final newline does not start another line. */
-function splitCountedLines(text: string): string[] {
+export function splitCountedLines(text: string): string[] {
   if (text.length === 0) {
     return [];
   }
@@ -199,9 +199,13 @@ export function countLineDiff(
 }
 
 export function buildLineDiff(originalText: string, updatedText: string): DiffLine[] {
-  const originalLines = splitIntoLines(originalText);
-  const updatedLines = splitIntoLines(updatedText);
+  return buildLineDiffFromLines(splitIntoLines(originalText), splitIntoLines(updatedText));
+}
 
+export function buildLineDiffFromLines(
+  originalLines: string[],
+  updatedLines: string[],
+): DiffLine[] {
   const hasAnyContent = originalLines.length > 0 || updatedLines.length > 0;
   if (!hasAnyContent) {
     return [];

@@ -158,6 +158,16 @@ export const settings = {
   },
   general: {
     title: "General",
+    browser: {
+      title: "Browser",
+      searchEngine: "Default search engine",
+      baidu: "Baidu",
+      custom: "Custom",
+      customUrl: "Search URL",
+      customUrlHint: "Use %s where the search terms go",
+      customUrlError: "Enter an http or https URL that contains %s",
+      showAgentCursor: "Show agent cursor",
+    },
     browserData: {
       title: "Browser data",
       siteData: "Cookies and site data",

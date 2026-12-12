@@ -1,4 +1,20 @@
 export const agentPanel = {
+  quotaResume: {
+    paused: "Task paused at subscription limit",
+    title: "{{provider}} subscription limit reached",
+    reset: "Resets at {{time}} · {{remaining}} left",
+    unknown: "No reset time was reported. Choose when to resume.",
+    description:
+      "Automatic continuation starts 2 minutes after the estimated reset. A custom time is used as entered. You can close the app if the host and AIT service stay online. Continuing manually cancels the schedule.",
+    name: "Schedule continuation",
+    prompt:
+      "Continue the unfinished task from where you stopped. Check progress first to avoid repeating completed actions.",
+    confirm: "Resume automatically",
+    custom: "Choose another time",
+    scheduled: "Continuation scheduled",
+    waiting: "Resuming at {{time}} · {{remaining}} left",
+    cancel: "Cancel continuation",
+  },
   states: {
     notFound: "Agent not found",
     failedToLoad: "Failed to load agent",

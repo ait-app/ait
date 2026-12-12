@@ -2681,27 +2681,28 @@ function NewWorkspaceLayout({
       <Text style={styles.composerTitle}>{title}</Text>
     </View>
   );
-  // The composer comes first on a wide screen and the context sits under it. A compact screen
-  // docks the composer at the bottom edge, so its controls stay above it.
+  // The controls sit above the composer on every screen. A wide screen centres the block and
+  // lists the recent sessions under the composer; a compact one docks the composer at the
+  // bottom edge.
+  const setup = (
+    <>
+      {titleBlock}
+      {formStack}
+    </>
+  );
   if (isCompact) {
     return (
       <ComposerDock centered={false} fullscreen={fullscreen}>
-        <>
-          {titleBlock}
-          {formStack}
-        </>
+        {setup}
         {children}
       </ComposerDock>
     );
   }
   return (
     <ComposerDock centered fullscreen={fullscreen}>
-      {titleBlock}
+      {setup}
       {children}
-      <>
-        {formStack}
-        <RecentSessions />
-      </>
+      <RecentSessions />
     </ComposerDock>
   );
 }
@@ -2809,7 +2810,7 @@ const styles = StyleSheet.create((theme) => ({
   formStackDesktop: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: theme.spacing[3],
+    marginBottom: theme.spacing[3],
     // The badge adds its own left padding; offset it so the project icon's left
     // edge lands exactly on the "New workspace" title's left edge. The trailing
     // inset mirrors it so the launch chip stops on the composer's inner content

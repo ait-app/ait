@@ -218,6 +218,10 @@ impl Live {
                 continue;
             }
             let id = text(block, "id")?;
+            // A fork's transcript repeats the call that launched it; the launcher owns it.
+            if id == owner {
+                continue;
+            }
             if self.declarations.len() >= 2048 && !self.declarations.contains_key(id) {
                 return Err(AgentSessionError::Failed);
             }

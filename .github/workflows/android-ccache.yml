@@ -1,0 +1,55 @@
+name: Android ccache handoff
+
+# A tag run can only restore caches saved by that tag or by the default branch. Release Ait's
+# android-play job uploads its ccache as an artifact and starts this workflow on main, which saves
+# it in main's scope so the next tag's restore-keys find it. Only ccache is handed off: Gradle's
+# home is about 2.2 GB and mostly downloads.
+run-name: Android ccache from run ${{ inputs.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Release Ait run whose android-ccache artifact is saved
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      # Only a Release Ait run of this repository may seed the cache that later releases compile with.
+      - name: Check the source run
+        run: |
+          if ! [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::run_id must be a workflow run number"
+            exit 1
+          fi
+          path=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.path')
+          if [ "${path%@*}" != ".github/workflows/release.yml" ]; then
+            echo "::error::Run $RUN_ID is not a Release Ait run ($path)"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-ccache
+          path: ${{ runner.temp }}/android-ccache
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      # Matches the last restore-key in release.yml's android-play job; the newest save wins.
+      - uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/android-ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-android-ccache-v1-main-${{ inputs.run_id }}

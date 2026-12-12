@@ -4,9 +4,11 @@ import { createBranchSwitcherOperations } from "./branch-switcher-operations";
 
 function createRecordingClient() {
   const cwds: string[] = [];
+  const suggestionRequests: object[] = [];
   const client = {
-    getBranchSuggestions: async (options: { cwd: string; limit?: number }) => {
+    getBranchSuggestions: async (options: { cwd: string; limit?: number; query?: string }) => {
       cwds.push(options.cwd);
+      suggestionRequests.push(options);
       return { branches: [], error: null };
     },
     stashList: async (cwd: string) => {
@@ -26,7 +28,7 @@ function createRecordingClient() {
       return { error: null };
     },
   } as unknown as DaemonClient;
-  return { client, cwds };
+  return { client, cwds, suggestionRequests };
 }
 
 describe("createBranchSwitcherOperations", () => {
@@ -50,5 +52,18 @@ describe("createBranchSwitcherOperations", () => {
       workspaceDirectory,
     ]);
     expect(cwds).not.toContain(workspaceId);
+  });
+
+  it("passes a filter to the host only when there is one", async () => {
+    const { client, suggestionRequests } = createRecordingClient();
+    const operations = createBranchSwitcherOperations(client, "/repo");
+
+    await operations.getBranchSuggestions(200, "");
+    await operations.getBranchSuggestions(200, "rel");
+
+    expect(suggestionRequests).toEqual([
+      { cwd: "/repo", limit: 200 },
+      { cwd: "/repo", limit: 200, query: "rel" },
+    ]);
   });
 });

@@ -430,7 +430,7 @@ export type AgentTimelineItem =
   | { type: "reasoning"; text: string }
   | ToolCallTimelineItem
   | { type: "todo"; items: AgentTaskItem[] }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; quotaFailureId?: string }
   | {
       type: "notification";
       level: "info" | "warning" | "error";

@@ -1,10 +1,9 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
-import { Keyboard, Pressable, View } from "react-native";
+import { Keyboard, Pressable, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { SquarePen, SquareTerminal } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { TerminalProfile } from "@ait/protocol/messages";
-import { WorkspaceTabCountBadge } from "../workspace-tab-count-badge";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { useIconButtonChromeStyle } from "@/components/ui/icon-button-chrome";
@@ -61,7 +60,7 @@ function getFallbackTabOptionLabel(
   if (tab.target.kind === "browser") {
     return labels.browser;
   }
-  if (tab.target.kind === "file") {
+  if (tab.target.kind === "file" || tab.target.kind === "turn_file_diff") {
     return tab.target.path.split("/").findLast(Boolean) ?? tab.target.path;
   }
   if (tab.target.kind === "working_diff" || tab.target.kind === "changes_tree") {
@@ -119,6 +118,7 @@ function getFallbackTabOptionDescription(
   if (tab.target.kind === "browser") {
     return labels.browser;
   }
+  if (tab.target.kind === "turn_file_diff") return tab.target.path;
   if (tab.target.kind === "provider_subagent") {
     return labels.agent;
   }
@@ -477,7 +477,9 @@ export const MobileWorkspaceTabSwitcher = memo(function MobileWorkspaceTabSwitch
         style={triggerStyle}
         onPress={handleOpenSwitcher}
       >
-        <WorkspaceTabCountBadge count={tabs.length} />
+        <View style={styles.tabCountBadge}>
+          <Text style={styles.tabCountText}>{tabs.length}</Text>
+        </View>
       </Pressable>
 
       <Combobox
@@ -510,5 +512,27 @@ const styles = StyleSheet.create((theme) => ({
   },
   tabSwitcherFooterButton: {
     flex: 1,
+  },
+  // Sized and stroked like the 16px header glyphs beside it (1.5 stroke on a 24 viewbox = 1px).
+  tabCountBadge: {
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.borderRadius.sm,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.foregroundMuted,
+  },
+  // Android pads text above the ascender by default, which pushes the digit below center.
+  tabCountText: {
+    fontSize: 10,
+    lineHeight: 12,
+    includeFontPadding: false,
+    textAlign: "center",
+    textAlignVertical: "center",
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.foregroundMuted,
+    fontVariant: ["tabular-nums"],
   },
 }));

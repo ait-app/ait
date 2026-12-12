@@ -55,6 +55,7 @@ export const panels = {
     emptyDescription: "为此检出创建拉取请求后，可在此处查看其详情。",
   },
   diff: {
+    turnFileUnavailable: "无法显示本轮对这个文件的改动。",
     changesLabel: "更改",
     diffLabel: "差异",
     changesSubtitle: "工作区差异",

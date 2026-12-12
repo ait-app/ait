@@ -119,6 +119,9 @@ pub struct Schedule {
     /// their origin label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_conversation: Option<ConversationId>,
+    /// Conditional continuation of one terminal quota failure. Only valid for a one-time Agent target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_failure_id: Option<String>,
     /// Optional display name.
     pub name: Option<String>,
     /// Prompt submitted for every occurrence.

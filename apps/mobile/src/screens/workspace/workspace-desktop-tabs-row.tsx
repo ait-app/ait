@@ -9,8 +9,10 @@ import React, {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, Text, View, type LayoutChangeEvent, type ScrollView } from "react-native";
 import {
+  ChevronLeft,
+  ChevronRight,
   CopyX,
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -51,10 +53,13 @@ import { Shortcut } from "@/components/ui/shortcut";
 import { useWorkspaceTabLayout } from "@/screens/workspace/use-workspace-tab-layout";
 import { retainWorkspaceTabMeasuredWidth } from "@/screens/workspace/workspace-tab-layout";
 import {
+  attachWorkspaceTabScroll,
+  type WorkspaceTabScrollEdges,
+} from "./workspace-tab-wheel-scroll";
+import {
   WorkspaceTabPresentationResolver,
   type WorkspaceTabPresentation,
 } from "@/screens/workspace/workspace-tab-presentation";
-import { WorkspaceDesktopTabSwitcher } from "./workspace-desktop-tab-switcher";
 import { WorkspaceTabIcon } from "@/screens/workspace/workspace-tab-icon";
 import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
 import {
@@ -96,7 +101,7 @@ const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
 const PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING = 2;
 const PANE_SPLIT_ACTIONS_OUTER_MARGIN =
   paneContentToolbarTrailingPadding(false, "glyph") - PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING;
-const PANE_SWITCHER_RESERVED_WIDTH =
+const PANE_SPLIT_ACTIONS_RESERVED_WIDTH =
   smallIconButtonChromeFrameSize(false) +
   PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING * 2 +
   PANE_SPLIT_ACTIONS_OUTER_MARGIN;
@@ -113,7 +118,7 @@ const TAB_ICON_WIDTH = 14;
 const TAB_CONTENT_GAP = 4;
 const TAB_DROP_INDICATOR_WIDTH = 4;
 const TAB_MODIFIED_DOT_SIZE = 8;
-const TAB_MIN_WIDTH = 64;
+const TAB_MIN_WIDTH = 96;
 const TAB_MAX_WIDTH = 160;
 const TAB_CLOSE_BUTTON_RESERVED_WIDTH = 0;
 const TAB_LABEL_LAYOUT_ALLOWANCE = 4;
@@ -126,6 +131,8 @@ const ThemedCopy = withUnistyles(Copy);
 const ThemedRotateCw = withUnistyles(RotateCw);
 const ThemedArrowLeftToLine = withUnistyles(ArrowLeftToLine);
 const ThemedArrowRightToLine = withUnistyles(ArrowRightToLine);
+const ThemedChevronLeft = withUnistyles(ChevronLeft);
+const ThemedChevronRight = withUnistyles(ChevronRight);
 const ThemedCopyX = withUnistyles(CopyX);
 const ThemedPencil = withUnistyles(Pencil);
 const ThemedPlus = withUnistyles(Plus);
@@ -139,7 +146,7 @@ function updateMeasuredWidth(
   setWidth: React.Dispatch<React.SetStateAction<number>>,
   event: LayoutChangeEvent,
 ) {
-  const nextWidth = Math.round(event.nativeEvent.layout.width);
+  const nextWidth = event.nativeEvent.layout.width;
   setWidth((current) => retainWorkspaceTabMeasuredWidth(current, nextWidth));
 }
 
@@ -270,7 +277,6 @@ function WorkspacePaneToolbarActions({
   host,
   launchPurpose,
   showNewTabButton,
-  switcher,
   showSplitActions,
   showMaximizeAction,
   paneMaximized,
@@ -285,7 +291,6 @@ function WorkspacePaneToolbarActions({
   host: PaneHost;
   launchPurpose: WorkspaceTabLaunchPurpose;
   showNewTabButton: boolean;
-  switcher: React.ReactNode;
   showSplitActions: boolean;
   showMaximizeAction: boolean;
   paneMaximized: boolean;
@@ -317,6 +322,7 @@ function WorkspacePaneToolbarActions({
     [splitDownKeys],
   );
   const maximizeActionVisible = showMaximizeAction && Boolean(onTogglePaneMaximized);
+  if (!showNewTabButton && !splitActionsVisible && !maximizeActionVisible) return null;
 
   return (
     <ToolbarControls style={styles.paneSplitActions}>
@@ -331,7 +337,6 @@ function WorkspacePaneToolbarActions({
           shortcutKeys={newTabShortcutKeys}
         />
       ) : null}
-      {switcher}
       {maximizeActionVisible && onTogglePaneMaximized ? (
         <ToolbarButton
           label={t(
@@ -637,7 +642,7 @@ function getFallbackTabLabel(
   if (tab.target.kind === "terminal") {
     return labels.terminal;
   }
-  if (tab.target.kind === "file") {
+  if (tab.target.kind === "file" || tab.target.kind === "turn_file_diff") {
     return tab.target.path.split("/").findLast(Boolean) ?? tab.target.path;
   }
   if (tab.target.kind === "working_diff" || tab.target.kind === "changes_tree") {
@@ -1079,6 +1084,13 @@ function ResolvedWorkspaceDesktopTabsRow({
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
   const tabScrollBoundary = useHorizontalScrollBoundary();
+  const tabScrollRef = useRef<ScrollView>(null);
+  const tabScroll = useRef<ReturnType<typeof attachWorkspaceTabScroll> | null>(null);
+  const [scrollEdges, setScrollEdges] = useState<WorkspaceTabScrollEdges>({
+    left: false,
+    right: false,
+    rtl: false,
+  });
   const [labelMeasurements, setLabelMeasurements] = useState(
     () => new Map<string, WorkspaceTabLabelMeasurement>(),
   );
@@ -1099,8 +1111,7 @@ function ResolvedWorkspaceDesktopTabsRow({
         0,
         DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH +
           (focusModeEnabled ? exitFocusModeWidth : 0) +
-          PANE_SWITCHER_RESERVED_WIDTH +
-          (showPaneSplitActions ? smallIconButtonChromeFrameSize(false) + 1 : 0) +
+          (showPaneSplitActions ? PANE_SPLIT_ACTIONS_RESERVED_WIDTH : 0) +
           (showPaneMaximizeAction ? PANE_MAXIMIZE_ACTION_RESERVED_WIDTH : 0),
       ),
       rowPaddingHorizontal: TAB_ROW_PADDING_HORIZONTAL,
@@ -1245,6 +1256,20 @@ function ResolvedWorkspaceDesktopTabsRow({
     viewportWidthOverride: tabsContainerWidth > 0 ? tabsContainerWidth : null,
     metrics: layoutMetrics,
   });
+
+  useEffect(() => {
+    const scroller = tabScrollRef.current;
+    if (!isWeb || !layout.requiresHorizontalScrollFallback || !(scroller instanceof HTMLElement)) {
+      return;
+    }
+
+    const controls = attachWorkspaceTabScroll(scroller, setScrollEdges);
+    tabScroll.current = controls;
+    return () => {
+      controls.dispose();
+      tabScroll.current = null;
+    };
+  }, [layout.requiresHorizontalScrollFallback]);
 
   const handleDragEnd = useCallback(
     (nextTabs: ResolvedWorkspaceDesktopTabRowItem[]) => {
@@ -1408,6 +1433,25 @@ function ResolvedWorkspaceDesktopTabsRow({
     ],
   );
 
+  function renderScrollButton(side: "left" | "right") {
+    if (!isWeb || !layout.requiresHorizontalScrollFallback) return null;
+    const left = side === "left";
+    const Chevron = left ? ThemedChevronLeft : ThemedChevronRight;
+    return (
+      <ToolbarButton
+        testID={`workspace-tabs-scroll-${side}`}
+        label={
+          left ? t("workspace.tabs.actions.scrollLeft") : t("workspace.tabs.actions.scrollRight")
+        }
+        disabled={!scrollEdges[side]}
+        style={styles.scrollButton}
+        onPress={() => tabScroll.current?.step((left ? -1 : 1) * (TAB_MIN_WIDTH + TAB_CHIP_GAP))}
+      >
+        <Chevron size={16} uniProps={foregroundIconColorMapping} />
+      </ToolbarButton>
+    );
+  }
+
   const row = (
     <View
       style={styles.tabsContainer}
@@ -1434,16 +1478,24 @@ function ResolvedWorkspaceDesktopTabsRow({
         onPress={onExitFocusMode}
         onLayout={handleExitFocusModeLayout}
       />
+      {renderScrollButton(scrollEdges.rtl ? "right" : "left")}
       <View style={styles.tabsScrollContainer}>
         <Animated.ScrollView
+          ref={tabScrollRef}
           horizontal
           scrollEnabled={layout.requiresHorizontalScrollFallback}
           testID="workspace-tabs-scroll"
           style={styles.tabsScroll}
           contentContainerStyle={styles.tabsContent}
           showsHorizontalScrollIndicator={false}
-          onLayout={tabScrollBoundary.onLayout}
-          onContentSizeChange={tabScrollBoundary.onContentSizeChange}
+          onLayout={(event) => {
+            tabScrollBoundary.onLayout(event);
+            tabScroll.current?.syncEdges();
+          }}
+          onContentSizeChange={(width) => {
+            tabScrollBoundary.onContentSizeChange(width);
+            tabScroll.current?.syncEdges();
+          }}
           onScroll={tabScrollBoundary.onScroll}
           scrollEventThrottle={16}
         >
@@ -1481,19 +1533,12 @@ function ResolvedWorkspaceDesktopTabsRow({
           rightStyle={tabScrollBoundary.rightShadeStyle}
         />
       </View>
+      {renderScrollButton(scrollEdges.rtl ? "left" : "right")}
       <WorkspacePaneToolbarActions
         panePanelKinds={panePanelKinds}
         host={host}
         launchPurpose={launchPurpose}
         showNewTabButton={layout.requiresHorizontalScrollFallback}
-        switcher={
-          <WorkspaceDesktopTabSwitcher
-            tabs={tabs}
-            labels={tabLabels}
-            onNavigateTab={onNavigateTab}
-            onCloseTab={onCloseTab}
-          />
-        }
         showSplitActions={showPaneSplitActions}
         showMaximizeAction={showPaneMaximizeAction}
         paneMaximized={paneMaximized}
@@ -1657,6 +1702,11 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     overflow: "visible",
+  },
+  scrollButton: {
+    width: buttonControlHeight.xs,
+    height: buttonControlHeight.xs,
+    flexShrink: 0,
   },
   tabsScroll: {
     minWidth: 0,

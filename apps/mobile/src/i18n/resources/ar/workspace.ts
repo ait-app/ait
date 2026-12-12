@@ -150,7 +150,7 @@ export const workspace = {
       stopLoading: "توقف عن التحميل",
       refresh: "تحديث",
       browserUrl: "عنوان URL للمتصفح",
-      enterUrl: "أدخل URL",
+      enterUrl: "ابحث أو أدخل عنوان URL",
       openDevTools: "افتح أدوات تطوير المتصفح",
       cancelSelector: "إلغاء محدد العنصر",
       annotateElement: "التعليق على العنصر",
@@ -207,8 +207,6 @@ export const workspace = {
       trigger: "تبديل علامات التبويب ({{count}} مفتوحة)",
       title: "تبديل علامة التبويب",
       searchPlaceholder: "البحث في علامات التبويب",
-      closeTab: "إغلاق {{label}}",
-      closeHint: "إغلاق علامة التبويب",
     },
     menu: {
       openFor: "فتح القائمة لـ{{label}}",
@@ -231,6 +229,8 @@ export const workspace = {
     },
     actions: {
       newTab: "علامة تبويب جديدة",
+      scrollLeft: "تمرير علامات التبويب إلى اليسار",
+      scrollRight: "تمرير علامات التبويب إلى اليمين",
       newAgent: "وكيل جديد",
       newTerminal: "طرفية جديدة",
       newBrowser: "متصفح جديد",
@@ -453,6 +453,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "الفرع الأساسي",
+        tooltip: "تغيير الفرع الأساسي",
+        current: "الفرع الأساسي: {{branchName}}. اضغط لتغييره.",
         searchPlaceholder: "تصفية الفروع...",
         empty: "لم يتم العثور على فروع.",
         loading: "جارٍ تحميل الفروع...",

@@ -55,6 +55,7 @@ export const panels = {
     emptyDescription: "Crie um pull request para este checkout para ver os detalhes aqui.",
   },
   diff: {
+    turnFileUnavailable: "O diff deste arquivo não está disponível neste turno.",
     changesLabel: "Alterações",
     diffLabel: "Diff",
     changesSubtitle: "Diff da árvore de trabalho",

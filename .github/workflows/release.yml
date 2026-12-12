@@ -335,6 +335,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       version_code: ${{ steps.plan.outputs.version_code }}
       submitted: ${{ steps.submit.outcome }}
+      ccache_handoff: ${{ steps.ccache-handoff.outputs.artifact-id }}
     # Serialize uploads across tags; each run and retry gets its own versionCode.
     # The default queue would cancel a tag's pending upload when a newer tag arrives.
     concurrency:
@@ -404,10 +405,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # A tag run can only read caches saved by that tag or by main, so a Gradle home saved here
+      # (about 2.2 GB) would serve only a retry of this tag while pushing CI's caches out of the
+      # repository's quota. Native compilations carry over through the ccache handoff below.
       - uses: gradle/actions/setup-gradle@v6
         with:
-          # Tag builds must write caches so retries can reuse them.
-          cache-read-only: false
+          cache-read-only: true
 
       # Job-level env cannot read the runner context, so later steps get the directory from here.
       - name: Locate Android ccache
@@ -538,6 +541,20 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+      # The next tag cannot read this tag's cache. android-ccache.yml saves this copy on main,
+      # where every later tag's restore-keys find it.
+      - name: Hand off Android ccache to main
+        id: ccache-handoff
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        uses: actions/upload-artifact@v6
+        continue-on-error: true
+        with:
+          name: android-ccache
+          path: ${{ env.CCACHE_DIR }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+
       - name: Download pinned bundletool
         run: |
           curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
@@ -594,6 +611,23 @@ jobs:
             echo "- AAB artifact: android-play-aab"
             echo "- Internal testing: https://play.google.com/console"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Saves android-play's ccache in main's cache scope, which later tags can restore. Like the
+  # other mobile jobs it cannot fail the run.
+  android-ccache:
+    name: Start Android ccache handoff
+    needs: android-play
+    if: ${{ !cancelled() && needs.android-play.outputs.ccache_handoff != '' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start ccache handoff on main
+        run: gh workflow run android-ccache.yml --repo "$GITHUB_REPOSITORY" --ref main -f run_id="$GITHUB_RUN_ID"
 
   # ADR-235: Xcode Cloud archives the stable tag and distributes it to internal TestFlight.
   # This only starts the build. Cloud can only build refs, so source_commit rebuilds skip it.

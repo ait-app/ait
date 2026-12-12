@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   agents: [] as { id: string; serverId: string; workspaceId: string; title: string }[],
   list: {
     data: [] as StoredSchedule[],
+    isSuccess: true,
     isPending: false,
     isError: false,
     dataUpdatedAt: 0,
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   },
   detail: {
     data: null as StoredSchedule | null,
+    dataUpdatedAt: 0,
     isPending: false,
     isError: false,
     refetch: vi.fn(),
@@ -125,9 +127,12 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.stubGlobal("React", React);
   mocks.detail.data = task;
+  mocks.detail.dataUpdatedAt = 0;
   mocks.detail.isPending = false;
   mocks.detail.isError = false;
   mocks.list.data = [];
+  mocks.list.dataUpdatedAt = 0;
+  mocks.list.isSuccess = true;
   mocks.list.isPending = false;
   mocks.list.isError = false;
   mocks.agents = [];
@@ -142,6 +147,21 @@ afterEach(() => {
 });
 
 describe("WorkspaceScheduleTab views", () => {
+  it("returns from a removed quota continuation only when a fresh list confirms removal", () => {
+    mocks.detail.data = { ...task, quotaFailureId: "22222222-2222-4222-8222-222222222222" };
+    mocks.detail.dataUpdatedAt = 5;
+    mocks.list.dataUpdatedAt = 4;
+    open().unmount();
+    expect(handlers.onBrowse).not.toHaveBeenCalled();
+    mocks.list.dataUpdatedAt = 6;
+    mocks.list.isSuccess = false;
+    open().unmount();
+    expect(handlers.onBrowse).not.toHaveBeenCalled();
+    mocks.list.isSuccess = true;
+    open();
+    expect(handlers.onBrowse).toHaveBeenCalledOnce();
+  });
+
   it("returns to the list when the create form closes, and to upcoming when it saves", () => {
     open({ scheduleId: undefined, view: "create" });
     expect(screen.queryByTestId("workspace-schedules-browse")).toBeNull();

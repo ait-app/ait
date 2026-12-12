@@ -104,6 +104,7 @@ vi.mock("./element-selector.electron", async (importOriginal) => ({
 }));
 
 import { BrowserPane } from "./index.electron";
+import { useBrowserPreferences } from "../preferences";
 
 const BROWSER_ID = "browser-1";
 const SERVER_ID = "server-1";
@@ -906,6 +907,146 @@ describe("BrowserPane toolbar", () => {
     expect(warned).toHaveBeenCalledWith("[browser-pane] openDevTools bridge missing", {
       browserId: BROWSER_ID,
     });
+  });
+});
+
+describe("BrowserPane search and cursor", () => {
+  const engineControls = () =>
+    screen.queryAllByLabelText(/search ?engine/i).concat(screen.queryAllByText(/Bing|Google/));
+  const search = async (query: string) => {
+    const guest = seedResidentWebview();
+    await renderPane();
+    const input = urlInput();
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: query } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    return guest;
+  };
+
+  afterEach(() =>
+    useBrowserPreferences.setState({ engine: "Bing", customSearchUrl: "", showCursor: true }),
+  );
+
+  it("renders no engine control in the address bar, focused or not", async () => {
+    seedResidentWebview();
+    await renderPane();
+    expect(engineControls()).toEqual([]);
+    expect(urlInput().placeholder).toBe("workspace.browser.controls.enterUrl");
+
+    act(() => urlInput().focus());
+    fireEvent.change(urlInput(), { target: { value: "Rust" } });
+    expect(engineControls()).toEqual([]);
+  });
+
+  it("searches with Bing by default", async () => {
+    const guest = await search("Rust 中文");
+    expect(guest.loadURL).toHaveBeenCalledWith(
+      "https://www.bing.com/search?q=Rust+%E4%B8%AD%E6%96%87",
+    );
+  });
+
+  it("searches with the engine chosen in settings", async () => {
+    useBrowserPreferences.setState({ engine: "Google" });
+    const guest = await search("Rust 中文");
+    expect(guest.loadURL).toHaveBeenCalledWith(
+      "https://www.google.com/search?q=Rust+%E4%B8%AD%E6%96%87",
+    );
+  });
+
+  it("searches with a custom template", async () => {
+    useBrowserPreferences.setState({
+      engine: "Custom",
+      customSearchUrl: "https://duckduckgo.com/?q=%s",
+    });
+    const guest = await search("Rust 中文");
+    expect(guest.loadURL).toHaveBeenCalledWith("https://duckduckgo.com/?q=Rust+%E4%B8%AD%E6%96%87");
+  });
+
+  it("still navigates an address directly", async () => {
+    const guest = await search("example.com/docs");
+    expect(guest.loadURL).toHaveBeenCalledWith("https://example.com/docs");
+  });
+
+  it("does not submit the address while an IME is composing", async () => {
+    const guest = seedResidentWebview();
+    await renderPane();
+    const input = urlInput();
+    act(() => input.focus());
+
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "生命周期" } });
+    // Chrome marks the Enter that confirms a candidate as composing.
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.compositionEnd(input);
+    // Safari ends the composition first and reports that Enter as keyCode 229.
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    act(() => {
+      vi.runOnlyPendingTimers(); // virtual time
+    });
+    expect(guest.loadURL).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(guest.loadURL).toHaveBeenCalledWith(
+      "https://www.bing.com/search?q=%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F",
+    );
+  });
+
+  it("puts the pointer's tip on the reported point and rings only presses", async () => {
+    const guest = seedResidentWebview();
+    await renderPane();
+    const surface = guest.parentElement as HTMLElement;
+    stubRect(guest, { left: 40, top: 60 });
+    stubRect(surface, { left: 10, top: 20 });
+    const report = (pressed: boolean) =>
+      act(() =>
+        desktopEventHandlers.get("browser-agent-cursor")?.({
+          browserId: BROWSER_ID,
+          x: 100,
+          y: 80,
+          pressed,
+        }),
+      );
+    const cursor = () => surface.querySelector<SVGSVGElement>("svg[data-agent-cursor]");
+
+    report(false);
+    const drawn = cursor();
+    if (!drawn) throw new Error("Expected the agent cursor to be drawn");
+    const [originX, originY, width] = (drawn.getAttribute("viewBox") ?? "").split(" ").map(Number);
+    expect(drawn.getAttribute("width")).toBe(String(width));
+    expect(parseFloat(drawn.style.left) - originX).toBe(130);
+    expect(parseFloat(drawn.style.top) - originY).toBe(120);
+    expect(drawn.style.pointerEvents).toBe("none");
+    expect(drawn.textContent).toBe("");
+    expect(drawn.querySelector("circle")).toBeNull();
+
+    report(true);
+    expect(cursor()?.querySelector("circle")).not.toBeNull();
+  });
+
+  it("draws only on the target surface and clears on navigation, hiding or opt-out", async () => {
+    const guest = seedResidentWebview();
+    const view = await renderPane();
+    const point = { x: 100, y: 80, pressed: true };
+    const report = (browserId = BROWSER_ID) =>
+      act(() => desktopEventHandlers.get("browser-agent-cursor")?.({ ...point, browserId }));
+    const cursor = () => guest.parentElement?.querySelector("[data-agent-cursor]");
+    report("other-tab");
+    expect(cursor()).toBeNull();
+    report();
+    expect(cursor()).not.toBeNull();
+    emitWebviewEvent(guest, "did-start-navigation");
+    expect(cursor()).toBeNull();
+    report();
+    view.setPresented(false);
+    expect(cursor()).toBeNull();
+    report();
+    expect(cursor()).toBeNull();
+    view.setPresented(true);
+    report();
+    expect(cursor()).not.toBeNull();
+    await act(async () => useBrowserPreferences.getState().setShowCursor(false));
+    expect(cursor()).toBeNull();
   });
 });
 

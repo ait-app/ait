@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
     toolCallDetailLevel: "detailed" as "detailed" | "overview",
     chatOutlineEnabled: true,
     contentMaxWidth: 820,
+    openInSidePane: { diffs: false },
   },
   session: null as Record<string, unknown> | null,
   compact: false,
@@ -411,6 +412,7 @@ beforeEach(() => {
   h.settings.autoExpandReasoning = false;
   h.settings.toolCallDetailLevel = "detailed";
   h.settings.chatOutlineEnabled = true;
+  h.settings.openInSidePane.diffs = false;
   h.remoteHistory.isLoadingOlder = false;
   h.remoteHistory.hasOlder = false;
   h.remoteHistory.progressKey = null;
@@ -965,18 +967,26 @@ describe("AgentStreamView turn changes", () => {
     expect(container?.querySelectorAll('[data-testid="turn-changes-file"]')).toHaveLength(2);
   });
 
-  it("opens a changed file focused in the working diff beside the conversation on desktop", () => {
-    render(createProps({ streamItems: twoTurns }));
-    pressHeader('[data-row="a1:block:0"]');
-    pressFile(0);
+  it.each([
+    { diffsBeside: false, location: "main" },
+    { diffsBeside: true, location: "side" },
+  ])(
+    "opens a changed file focused in the working diff on desktop (diffs beside: $diffsBeside)",
+    ({ diffsBeside, location }) => {
+      h.settings.openInSidePane.diffs = diffsBeside;
+      render(createProps({ streamItems: twoTurns }));
+      pressHeader('[data-row="a1:block:0"]');
+      pressFile(0);
 
-    expect(h.openWorkspaceTargetAtLocation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        target: expect.objectContaining({ kind: "working_diff", focusPath: "src/a.ts" }),
-        location: "side",
-      }),
-    );
-  });
+      // Without the setting the diff is a new tab; it must not split the workspace.
+      expect(h.openWorkspaceTargetAtLocation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: expect.objectContaining({ kind: "working_diff", focusPath: "src/a.ts" }),
+          location,
+        }),
+      );
+    },
+  );
 
   it("navigates to the working diff on a compact layout", () => {
     h.compact = true;
@@ -992,8 +1002,29 @@ describe("AgentStreamView turn changes", () => {
     );
   });
 
-  it("opens a file outside the agent's directory as a file", () => {
+  it.each([false, true])("opens an external file's recorded diff (compact: %s)", (compact) => {
+    h.compact = compact;
     render(createProps({ streamItems: twoTurns }));
+    pressHeader('[data-row="a1:block:0"]');
+    pressFile(1);
+
+    const target = {
+      kind: "turn_file_diff",
+      path: "/tmp/outside.txt",
+      agentId: AGENT_ID,
+      anchorCallId: "w2",
+    };
+    if (compact) {
+      expect(h.navigateToWorkspace).toHaveBeenCalledWith(expect.objectContaining({ target }));
+    } else {
+      expect(h.openWorkspaceTargetAtLocation).toHaveBeenCalledWith(
+        expect.objectContaining({ target, location: "main" }),
+      );
+    }
+  });
+
+  it("does not look up a provided subagent timeline in the parent agent", () => {
+    render(createProps({ streamItems: twoTurns, streamHead: [] }));
     pressHeader('[data-row="a1:block:0"]');
     pressFile(1);
 

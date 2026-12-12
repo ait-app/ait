@@ -948,6 +948,13 @@ impl AgentSession for CodexSession {
             .and_then(|transport| transport.diagnostics.failure())
     }
 
+    fn is_plan_window(&self, window: &Value) -> bool {
+        matches!(
+            window["id"].as_str(),
+            Some("codex:primary" | "codex:secondary")
+        )
+    }
+
     async fn prepare_account_usage(
         &self,
     ) -> Result<provider_core::ports::account_usage::PreparedUsage<'_>, AgentSessionError> {

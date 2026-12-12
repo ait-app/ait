@@ -18,6 +18,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import {
   AlignJustify,
+  ArrowRight,
   ChevronDown,
   Columns2,
   ExternalLink,
@@ -59,7 +60,8 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import { GitActionsSplitButton } from "@/git/actions-split-button";
 import type { GitControl } from "@/git/control";
 import { BranchSwitcher } from "@/components/branch-switcher";
-import { useGitActions } from "@/git/use-actions";
+import { BaseBranchSwitcher } from "@/git/base-branch-switcher";
+import { useGitActions, type GitBaseBranch } from "@/git/use-actions";
 import { buildForgeSignInCommand, getForgePresentation, type Forge } from "@/git/forge";
 import { parseGitRemoteLocation } from "@ait/protocol/git-remote";
 import type { ForgeAuthState } from "@ait/protocol/messages";
@@ -241,6 +243,7 @@ const ThemedListChevronsUpDown = withUnistyles(ListChevronsUpDown);
 const ThemedMaximize = withUnistyles(Maximize);
 const noopStateChange = () => {};
 const ThemedChevronDown = withUnistyles(ChevronDown);
+const ThemedArrowRight = withUnistyles(ArrowRight);
 const ThemedMoreHorizontal = withUnistyles(MoreHorizontal);
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const DIFF_OPTIONS_WHITESPACE_ICON = <ThemedPilcrow size={14} uniProps={mutedIconColorMapping} />;
@@ -471,6 +474,8 @@ interface ChangesPullRequestLinkModel extends Pick<PrHint, "forge" | "number" | 
 }
 
 interface ChangesRepositoryToolbarModel {
+  /** Null when the host cannot record a base branch, so there is nothing to pick. */
+  baseBranch: GitBaseBranch | null;
   branchName: string | null;
   cwd: string;
   gitControl: GitControl | null;
@@ -496,6 +501,7 @@ interface ChangesHeaderProps {
 }
 
 interface BuildChangesHeaderModelInput {
+  baseBranch: GitBaseBranch | null;
   branchName: string | null;
   committedDescription?: string;
   compact: boolean;
@@ -518,6 +524,7 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
 } {
   return {
     repository: {
+      baseBranch: input.baseBranch,
       branchName: input.branchName,
       cwd: input.cwd,
       gitControl: input.compact ? input.gitControl : null,
@@ -652,6 +659,24 @@ function ChangesRepositoryToolbar({
           isGitCheckout
           testID="changes-branch-switcher"
         />
+        {model.baseBranch ? (
+          <>
+            {/* The current branch goes into the base: the same arrow the Git panel's summary
+                draws. A detached HEAD has no branch for it to start from. */}
+            {model.branchName ? (
+              <ToolbarLabelTriggerIcon>
+                <ThemedArrowRight size={12} uniProps={extraMutedIconColorMapping} />
+              </ToolbarLabelTriggerIcon>
+            ) : null}
+            <BaseBranchSwitcher
+              serverId={model.serverId}
+              cwd={model.cwd}
+              selected={model.baseBranch.selected}
+              pending={model.baseBranch.pending}
+              onSelect={model.baseBranch.onSelect}
+            />
+          </>
+        ) : null}
       </ChangesToolbarLeading>
       <ChangesToolbarTrailing>
         {model.pullRequest ? (
@@ -1769,7 +1794,7 @@ export function ChangesSurface({
   );
   const diffErrorMessage = diffPayloadError?.message ?? null;
   const prErrorMessage = computePrErrorMessage(githubFeaturesEnabled, prPayloadError);
-  const { gitControl, branchLabel, baseRefLabel } = useGitActions({ serverId, cwd });
+  const { gitControl, branchLabel, baseRefLabel, baseBranch } = useGitActions({ serverId, cwd });
   const committedDiffDescription = useMemo(
     () => computeCommittedDiffDescription(branchLabel, baseRefLabel),
     [baseRefLabel, branchLabel],
@@ -1891,6 +1916,7 @@ export function ChangesSurface({
   const changesHeaderModel = useMemo(
     () =>
       buildChangesHeaderModel({
+        baseBranch,
         branchName: currentBranchName,
         committedDescription: committedDiffDescription,
         compact: isMobile,
@@ -1907,6 +1933,7 @@ export function ChangesSurface({
         workspaceId,
       }),
     [
+      baseBranch,
       committedDiffDescription,
       currentBranchName,
       cwd,

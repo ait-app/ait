@@ -8,6 +8,7 @@ mod paths;
 mod rebase;
 mod renames;
 pub(crate) mod summary;
+mod switch_status;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -23,6 +24,7 @@ use crate::git::ports::checkout::{
 };
 use crate::support::directory;
 use crate::support::process::{self, Bounds, RunError};
+use switch_status::SwitchObstacle;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -421,9 +423,12 @@ impl CheckoutRuntime for LocalCheckout {
         branch: &str,
     ) -> Result<CheckoutBranchSource, CheckoutRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        require_clean(&cwd)?;
+        // Every refusal that a stash cannot fix comes before the working tree check, so a
+        // dirty tree is reported only when it is the one obstacle.
         match resolve_branch(&cwd, branch)? {
             CheckoutBranchResolution::Local(name) => {
+                require_branch_free(&cwd, &name)?;
+                require_switchable(&cwd)?;
                 let current = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
                 if current.as_deref() != Some(name.as_str()) {
                     git_write(&cwd, &["checkout", &name])?;
@@ -431,6 +436,7 @@ impl CheckoutRuntime for LocalCheckout {
                 Ok(CheckoutBranchSource::Local)
             }
             CheckoutBranchResolution::RemoteOnly { name, remote_ref } => {
+                require_switchable(&cwd)?;
                 git_write(&cwd, &["checkout", "-b", &name, "--track", &remote_ref])?;
                 Ok(CheckoutBranchSource::Remote)
             }
@@ -1241,16 +1247,22 @@ fn working_tree_state(cwd: &Path) -> Result<(bool, bool), CheckoutRuntimeError> 
             branch_status::porcelain_has_conflicts(&status),
         )),
         // Too many changes to list: the tree is dirty, and unmerged paths are listed apart.
-        None => match run_git(
-            cwd,
-            &["diff", "--name-only", "--diff-filter=U"],
-            &[0],
-            SMALL_OUTPUT_LIMIT,
-        ) {
-            Ok(output) => Ok((true, !output.stdout.trim().is_empty())),
-            Err(error) if error.message == OUTPUT_EXCEEDED => Ok((true, true)),
-            Err(error) => Err(error),
-        },
+        None => Ok((true, lists_unmerged_paths(cwd)?)),
+    }
+}
+
+// Whether any path is unmerged, for a working tree whose status is too large to list; a list of
+// unmerged paths that is itself too large has some.
+fn lists_unmerged_paths(cwd: &Path) -> Result<bool, CheckoutRuntimeError> {
+    match run_git(
+        cwd,
+        &["diff", "--name-only", "--diff-filter=U"],
+        &[0],
+        SMALL_OUTPUT_LIMIT,
+    ) {
+        Ok(output) => Ok(!output.stdout.trim().is_empty()),
+        Err(error) if error.message == OUTPUT_EXCEEDED => Ok(true),
+        Err(error) => Err(error),
     }
 }
 
@@ -1271,11 +1283,76 @@ fn require_clean(cwd: &Path) -> Result<(), CheckoutRuntimeError> {
     if working_status(cwd)?.is_some_and(|status| status.is_empty()) {
         Ok(())
     } else {
-        Err(checkout_error(
-            CheckoutFailureKind::Unknown,
-            "Working directory has uncommitted changes.",
-        ))
+        Err(uncommitted_changes())
     }
+}
+
+/// Refuse a branch switch from a working tree with unmerged paths, a moved, added or removed
+/// submodule, or other changes, in that order, naming the obstacle so that only changes a stash
+/// can save read as uncommitted. Changes inside a submodule's own working tree do not count:
+/// checking out another branch leaves them alone. One status run, with the repository's own
+/// submodule ignore settings, decides.
+fn require_switchable(cwd: &Path) -> Result<(), CheckoutRuntimeError> {
+    let status = match git_required(
+        cwd,
+        &["status", "--porcelain=v2", "--untracked-files=normal"],
+        SMALL_OUTPUT_LIMIT,
+    ) {
+        Ok(status) => status,
+        // Too many changes to list: only unmerged paths are told apart.
+        Err(error) if error.message == OUTPUT_EXCEEDED => {
+            return Err(if lists_unmerged_paths(cwd)? {
+                unmerged_paths()
+            } else {
+                uncommitted_changes()
+            });
+        }
+        Err(error) => return Err(error),
+    };
+    match switch_status::obstacle(&status) {
+        None => Ok(()),
+        Some(SwitchObstacle::Unmerged) => Err(unmerged_paths()),
+        Some(SwitchObstacle::Submodule) => Err(checkout_error(
+            CheckoutFailureKind::NotAllowed,
+            "A submodule was moved, added or removed. Commit or restore it before switching branches.",
+        )),
+        Some(SwitchObstacle::Changes) => Err(uncommitted_changes()),
+    }
+}
+
+fn unmerged_paths() -> CheckoutRuntimeError {
+    checkout_error(
+        CheckoutFailureKind::MergeConflict,
+        "Resolve the conflicted files or abort the operation in progress before switching branches.",
+    )
+}
+
+// The client offers to stash and retry on this exact wording, so it names nothing else.
+fn uncommitted_changes() -> CheckoutRuntimeError {
+    checkout_error(
+        CheckoutFailureKind::Unknown,
+        "Working directory has uncommitted changes.",
+    )
+}
+
+/// Refuse local `branch` when a worktree other than the checkout containing `cwd` has it
+/// checked out: Git would refuse the checkout only after the user had stashed for it.
+fn require_branch_free(cwd: &Path, branch: &str) -> Result<(), CheckoutRuntimeError> {
+    let Some(holder) = worktree_for_branch(cwd, branch)? else {
+        return Ok(());
+    };
+    let checkout = canonical_git_path(&git_root_at(cwd)?)?;
+    // A worktree whose directory is gone cannot be this checkout; Git still holds its branch.
+    if holder.canonicalize().is_ok_and(|holder| holder == checkout) {
+        return Ok(());
+    }
+    Err(checkout_error(
+        CheckoutFailureKind::NotAllowed,
+        format!(
+            "Branch {branch} is checked out in another worktree at {}",
+            holder.display()
+        ),
+    ))
 }
 
 fn current_branch(cwd: &Path, operation: &str) -> Result<String, CheckoutRuntimeError> {

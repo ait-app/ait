@@ -113,7 +113,12 @@ interface BrowserAutomationWebContents extends ConsoleMessageEmitter {
   insertText(text: string): Promise<void>;
 }
 
-export function adaptWebContents(contents: BrowserAutomationWebContents): TabContents {
+type CursorPoint = { x: number; y: number; pressed: boolean };
+
+export function adaptWebContents(
+  contents: BrowserAutomationWebContents,
+  reportCursor?: (point: CursorPoint) => void,
+): TabContents {
   const contentsId = contents.id;
   observeConsoleMessages(contents, contentsId);
   const cdpQueue = getCdpQueue(contentsId);
@@ -147,7 +152,18 @@ export function adaptWebContents(contents: BrowserAutomationWebContents): TabCon
     getConsoleMessages: () => consoleMessagesByContentsId.get(contentsId) ?? [],
     captureDialogs: (task) => dialogMonitor.capture(task),
     sendDebugCommand: (command: string, params?: Record<string, unknown>) =>
-      cdpQueue.run(async () => sendAttachedDebugCommand(contents, command, params)),
+      cdpQueue.run(async () => {
+        const dispatched = sendAttachedDebugCommand(contents, command, params);
+        if (
+          command === "Input.dispatchMouseEvent" &&
+          (params?.type === "mouseMoved" || params?.type === "mousePressed") &&
+          typeof params.x === "number" &&
+          typeof params.y === "number"
+        ) {
+          reportCursor?.({ x: params.x, y: params.y, pressed: params.type === "mousePressed" });
+        }
+        return dispatched;
+      }),
   };
 }
 
@@ -436,13 +452,26 @@ function normalizeConsoleMessage(input: {
   };
 }
 
-function createRegistry(hostWebContentsId: number): BrowserRegistry {
+function createRegistry(host: Electron.WebContents): BrowserRegistry {
+  const hostWebContentsId = host.id;
   return {
     listRegisteredBrowserIds: listRegisteredPaseoBrowserIds,
     listRegisteredBrowserIdsForWorkspace: listRegisteredPaseoBrowserIdsForWorkspace,
     getTabContents(browserId: string): TabContents | null {
       const contents = getPaseoBrowserWebContentsForHostWindow(browserId, hostWebContentsId);
-      return contents ? adaptWebContents(contents) : null;
+      return contents
+        ? adaptWebContents(contents, (point) => {
+            if (host.isDestroyed() || contents.isDestroyed()) return;
+            // CDP uses CSS pixels of the guest, while the overlay lives in the embedder.
+            const scale = contents.getZoomFactor() / host.getZoomFactor();
+            host.send("paseo:event:browser-agent-cursor", {
+              ...point,
+              browserId,
+              x: point.x * scale,
+              y: point.y * scale,
+            });
+          })
+        : null;
     },
     getBrowserWorkspaceId: getPaseoBrowserWorkspaceId,
     getWorkspaceActiveBrowserId(workspaceId: string): string | null {
@@ -455,7 +484,7 @@ export function registerBrowserAutomationIpc(options?: { ipc?: IpcHandlerRegistr
   const ipc = options?.ipc ?? ipcMain;
 
   ipc.handle("paseo:browser:execute-automation-command", async (event, rawRequest: unknown) => {
-    const hostContents = (event as { sender?: HostWebContents }).sender;
+    const hostContents = (event as { sender?: Electron.WebContents }).sender;
     const hostWebContentsId = hostContents?.id;
     if (!hostContents || typeof hostWebContentsId !== "number") {
       return {
@@ -467,7 +496,7 @@ export function registerBrowserAutomationIpc(options?: { ipc?: IpcHandlerRegistr
         },
       };
     }
-    const registry = createRegistry(hostWebContentsId);
+    const registry = createRegistry(hostContents);
     const parsed = BrowserAutomationExecuteRequestSchema.safeParse(rawRequest);
     if (!parsed.success) {
       return {

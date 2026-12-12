@@ -268,6 +268,16 @@ function buildLightSemanticColors(tint: LightThemeConfig) {
     interactionHighlight: "rgba(0, 0, 0, 0.06)",
     // Behind a URL in typed text: the composer and the user's own messages.
     linkChip: withAlpha(tint.accent, 0.12),
+    quotaResume: {
+      background: "#eff8f4",
+      border: "#cfe6dc",
+      chip: "#d8eee4",
+      accent: "#25694e",
+      title: "#1c3d31",
+      caption: "#496959",
+      button: "#206747",
+      buttonText: "#ffffff",
+    },
 
     foreground: tint.foreground,
     foregroundMuted: tint.foregroundMuted,
@@ -279,6 +289,8 @@ function buildLightSemanticColors(tint: LightThemeConfig) {
     accent: tint.accent,
     accentBright: tint.accentBright,
     accentForeground: tint.accentForeground ?? tint.surface0,
+    // The text of a URL in the composer, which has to stand apart from the words around it.
+    link: tint.accentBright,
 
     destructive: tint.destructive,
     destructiveForeground: tint.surface0,
@@ -359,6 +371,8 @@ interface DarkThemeConfig {
   accent: string;
   accentBright: string;
   accentForeground?: string;
+  /** Where the accent is the text's own colour, what a link is drawn in instead. */
+  link?: string;
   destructive: string;
   terminalBlack: string;
   terminalBrightBlack: string;
@@ -399,6 +413,16 @@ function buildDarkSemanticColors(tint: DarkThemeConfig) {
     surfaceWorkspace: tint.surface1,
     interactionHighlight: "rgba(255, 255, 255, 0.08)",
     linkChip: withAlpha(tint.accentBright, 0.16),
+    quotaResume: {
+      background: "#192d28",
+      border: "#2c4a41",
+      chip: "#243f36",
+      accent: "#8cd6ba",
+      title: "#e0f3ea",
+      caption: "#9dc3b6",
+      button: "#99dcbf",
+      buttonText: "#123728",
+    },
 
     foreground,
     foregroundMuted: tint.foregroundMuted,
@@ -410,6 +434,7 @@ function buildDarkSemanticColors(tint: DarkThemeConfig) {
     accent: tint.accent,
     accentBright: tint.accentBright,
     accentForeground: tint.accentForeground ?? "#ffffff",
+    link: tint.link ?? tint.accentBright,
 
     destructive: tint.destructive,
     destructiveForeground: "#ffffff",
@@ -488,6 +513,7 @@ const zincDarkColors = buildDarkSemanticColors({
   accent: "#e4e4e7",
   accentBright: "#fafafa",
   accentForeground: "#18181b", // monochrome zinc accent is near-white — needs dark text
+  link: darkTerminalAnsi.blue,
   destructive: "#c44a4a", // neutral red, hue 0 — clearly red without screaming
   terminalBlack: "#131316",
   terminalBrightBlack: "#3f3f46",

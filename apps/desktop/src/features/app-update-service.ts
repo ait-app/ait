@@ -82,6 +82,50 @@ export interface AppUpdateServiceDeps {
   reportCheckError?(error: unknown): void;
   reportRuntimeError?(error: unknown): void;
   reportInstallError?(message: string): void;
+  /**
+   * A restart to install this version is about to be asked of the runtime, after the caller's
+   * `onBeforeQuit` shut down what the next session takes over. Not called when installing while
+   * the user quits.
+   */
+  restartRequested?(targetVersion: string): void;
+}
+
+export interface RestartToUpdateWatchdog {
+  /** A restart to install `targetVersion` was requested; a later request replaces it. */
+  arm(targetVersion: string): void;
+  /** The app began quitting: the restart is under way, or the user quit first. */
+  quitStarted(): void;
+}
+
+/**
+ * Asking the runtime to quit and install does not mean the app quits. On macOS the request only
+ * waits for Squirrel to fetch the update, which may never finish and reports nothing. By then
+ * the account session is closed and the daemon is handed over, both for good in this process,
+ * so an app that stays open can no longer reach the online service. When no quit begins before
+ * the deadline, relaunch without the update; the next session installs it.
+ */
+export function createRestartToUpdateWatchdog({
+  deadlineMs,
+  relaunch,
+}: {
+  deadlineMs: number;
+  relaunch(targetVersion: string): void;
+}): RestartToUpdateWatchdog {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const disarm = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  return {
+    arm(targetVersion) {
+      disarm();
+      timer = setTimeout(() => {
+        timer = null;
+        relaunch(targetVersion);
+      }, deadlineMs);
+    },
+    quitStarted: disarm,
+  };
 }
 
 function buildCheckResult(input: {
@@ -105,7 +149,7 @@ function buildCheckResult(input: {
 }
 
 async function performQuitAndInstall(
-  runtime: AppUpdateRuntime,
+  deps: Pick<AppUpdateServiceDeps, "runtime" | "restartRequested">,
   {
     targetVersion,
     onBeforeQuit,
@@ -117,7 +161,9 @@ async function performQuitAndInstall(
   },
 ): Promise<void> {
   if (onBeforeQuit) await onBeforeQuit();
-  runtime.quitAndInstall({
+  // Before the request: a runtime that begins quitting at once must find the watchdog armed.
+  if (restart) deps.restartRequested?.(targetVersion);
+  deps.runtime.quitAndInstall({
     targetVersion,
     isSilent: !restart,
     isForceRunAfter: restart,
@@ -431,7 +477,7 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
           };
         }
       }
-      await performQuitAndInstall(deps.runtime, {
+      await performQuitAndInstall(deps, {
         targetVersion: readyVersion,
         onBeforeQuit,
         restart,

@@ -16,6 +16,8 @@ pub(crate) struct Create {
     pub(crate) bot_scope: Option<String>,
     /// Bot conversation of the creating scoped caller; immutable afterwards.
     pub(crate) bot_conversation: Option<ConversationId>,
+    /// Limit this one-time delivery to the Agent's current quota failure.
+    pub(crate) quota_failure_id: Option<String>,
     /// Optional display name.
     pub(crate) name: Option<String>,
     /// Nonempty prompt.

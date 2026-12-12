@@ -159,9 +159,17 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   创建时写入：新建分支记录所选的本地或 `origin` 分支，PR／MR 检出记录目标分支，检出已有分支不记录，
   归档恢复按 Workspace 记录的 `base_branch` 重写，该字段优先保存创建时记录的分支。
   `checkout.set_base.request` 改写文件，分支必须在本地或 `origin` 存在，客户端从公布的方法列表判断支持；
+  客户端在变更面板的仓库行选择它：当前分支选择器之后是基础分支选择器，分支列表由宿主按输入筛选，宿主不支持时不显示。
   带 `workspaceId` 时同时改写该 Workspace 记录的 `base_branch`，Workspace 不存在、已归档或登记在别的目录时先行拒绝。
   daemon 启动时为没有文件的未归档托管 worktree 按记录补写，保存的是提交、标签或 worktree 自己的分支时跳过；
   补写只读常规文件，只写进反向指回该 worktree 的 Git 目录，只为确认旧记录里的裸名字是分支才启动 Git。
+- 切换分支按固定顺序拒绝：分支不存在；本地分支已被另一个 worktree 检出（错误带上该 worktree 的路径）；
+  工作区有未合并路径（`MergeConflict`）；子模块被移动、新增或删除；工作区有未提交的变更。
+  只有最后一种的错误信息含“uncommitted”，客户端据此提示先 stash 再切换，前四种 stash 解决不了，所以先报。
+  判断只读一次不带 `--ignore-submodules` 的状态，仓库配置忽略的子模块工作区差异不参与，已暂存的子模块变更仍然拒绝；状态超出输出上限时只区分未合并路径，其余按未提交的变更报告。
+  子模块自身工作区里的改动不阻止切换：检出不动它，stash 也存不了它。stash 之后切换仍然失败时，
+  客户端只取回这次新存的 stash（比较保存前后的 stash 列表，Git 没有可存内容时也报告成功），
+  取不回就在同一条提示里说明变更还在 stash 里。
 - `checkout.reset_workspace.request` 只接受托管 worktree，且 `workspaceId`、`cwd`、未归档状态和
   创建时分支名（记录的 `display_name`）都必须与登记记录一致。远端查询或 fetch 在本地变更前完成，
   失败时本地分支、HEAD 和文件保持原状
@@ -180,7 +188,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   该时间、或缺少创建时间的 PR/MR
   （[ADR-146](../decisions/workspace/adr-146-reset-workspace-change-request-association.md)）。
 - 客户端右上角的 Git 控制是一个分体按钮，下拉面板同时是变更面板的 Git 菜单
-  （[ADR-304](../decisions/workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)）。主按钮始终可按，取第一个匹配的状态：
+  （[ADR-304](../decisions/workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)）。面板先是只读摘要（分支、基础分支与状态），
+  随后是分组的动作，每个动作只占一行，不含分支选择：不能执行的动作变淡但仍可按，原因在悬停提示里，按下后以提示说明。主按钮始终可按，取第一个匹配的状态：
   冲突、提交、分叉时的变基到远端、仅落后时的拉取、状态未知、打开的 PR 上的推送或合并 PR、查看 PR、创建 PR、基础分支上的推送、重置工作区。
   冲突、状态未知以及一键修复不适用的分叉与落后只显示状态名并打开面板；动作不能执行时落到下一行（需要推送而推送不可用的打开 PR 显示“查看 PR”，不显示“合并 PR”）。
   按钮上的拉取要求 `upstreamRef` 等于 `branchStatus.remoteRef`，否则显示的计数与拉取的引用会不一致。合并方式按宿主和项目记在设备上，不进入项目设置。
@@ -369,10 +378,16 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   `schedule::ports::Runner::resolve` 校验归属，运行期间修改目标返回 `schedule_running`
   （[ADR-138](../decisions/workspace/adr-138-workspace-owned-schedules.md)、
   [任务手册](../operations/schedules.md)）。
+- [订阅额度接力](../operations/schedules.md#订阅额度接力)必须绑定已有 Agent 的一次限额中断，
+  使用一次性触发时间。同一中断至多有一条未结束的预约，不能改发其他 Agent 或转换成周期任务。
+  客户端默认在预计恢复时间上加两分钟，自定义时间直接使用。等待期间原中断失效时删除预约，
+  触发后仍由 Provider 在输入准入时复核。接力结算后从列表移除，调度器下次检查时清除记录。
+  清理失败时重试，重启时先处理和报告中断的运行。普通计划和原会话的历史保留
+  （[ADR-1034](../decisions/workspace/adr-1034-quota-resume.md)）。
 - 已绑定的新 Agent 任务在现有 Workspace 的实际目录中创建 Agent，不创建 Workspace 或 worktree。
   `archiveOnFinish` 只归档该次新建的 Agent，所属 Workspace 不被归档；只有旧版未绑定任务保留
   创建并归档独立 Workspace 的分支（[ADR-138](../decisions/workspace/adr-138-workspace-owned-schedules.md)、
   [任务手册](../operations/schedules.md)）。
-- 每次运行结算写盘后（含打开存储时记为失败的中断运行）调用 `schedule::ports::Runner::settled`；worker 启动时对 15 分钟内结束的运行再调用一次，
+- 每次运行结算写盘后（含打开存储时记为失败的中断运行）调用 `schedule::ports::Runner::settled`；worker 启动时对仍保留的 15 分钟内结束的运行再调用一次，
   弥补关闭或崩溃前未送达的报告，观察者按运行 id 去重。daemon 据此向 Workspace Bot
   提交运行结果通知（[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 13 节）。

@@ -87,11 +87,22 @@ impl Category {
     }
 }
 
+/// A rejected plan window reported by the native service, distinct from HTTP throttling.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SubscriptionLimit {
+    /// Absolute reset in Unix seconds, if the service supplied one.
+    pub resets_at: Option<i64>,
+    /// Adapter-owned short duration, when the rejected window is known.
+    pub window: Option<&'static str>,
+}
+
 /// Bounded diagnostic facts. Text is generated from a class, never copied from native payloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Diagnostic {
     /// Common classification used for logs and user-facing text.
     pub category: Category,
+    /// Whether the service explicitly rejected a subscription window.
+    pub subscription_limit: bool,
     /// Adapter-owned fixed source label, never native input.
     pub source: &'static str,
     /// Numeric native RPC error code, when supplied.
@@ -108,6 +119,7 @@ impl Diagnostic {
     pub const fn new(category: Category, source: &'static str) -> Self {
         Self {
             category,
+            subscription_limit: false,
             source,
             native_code: None,
             http_status: None,

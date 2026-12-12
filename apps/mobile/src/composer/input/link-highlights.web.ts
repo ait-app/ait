@@ -1,19 +1,28 @@
 import type { TextRange } from "@/utils/text-links";
 
 /**
- * A textarea draws its text in one style, so the composer marks the URLs in it from behind: a
- * layer under the textarea lays out the same text in the same box, invisible, and paints a chip
- * under each URL. The textarea keeps drawing every character itself, so a layer that is a pixel off
- * moves a chip, never the text.
+ * A textarea draws its text in one style, so the composer marks the URLs in a draft with a layer
+ * over the textarea: it lays out the same text in the same box and draws it, each URL in link
+ * colour on a chip, while the textarea's own glyphs are transparent. The textarea still holds
+ * every character and owns the caret, the selection and each edit, so the URL stays plain text
+ * that is edited in place. A draft without a URL has no layer; the textarea draws it itself.
  */
 export interface LinkHighlights {
-  /** Marks `links`, given as offsets into `display`, which is what the textarea holds now. */
-  show(display: string, links: readonly TextRange[]): void;
-  setColor(color: string): void;
+  /** Marks `links`, given as offsets into `text`, which is what the textarea holds now. */
+  show(text: string, links: readonly TextRange[]): void;
+  /** Takes up the textarea's style as it is now, and the colours to mark with. */
+  refresh(colors: LinkColors): void;
   detach(): void;
 }
 
-/** What decides where the textarea puts each character. */
+export interface LinkColors {
+  /** The URL's own characters. */
+  text: string;
+  /** The chip behind them. */
+  chip: string;
+}
+
+/** What decides where the textarea puts each character, and how it draws it. */
 export const MIRRORED_PROPERTIES = [
   "paddingTop",
   "paddingRight",
@@ -26,6 +35,10 @@ export const MIRRORED_PROPERTIES = [
   "fontVariant",
   "fontStretch",
   "fontFeatureSettings",
+  "fontVariationSettings",
+  "fontKerning",
+  "fontOpticalSizing",
+  "textRendering",
   "letterSpacing",
   "wordSpacing",
   "lineHeight",
@@ -34,6 +47,7 @@ export const MIRRORED_PROPERTIES = [
   "textTransform",
   "tabSize",
   "direction",
+  "unicodeBidi",
   "wordBreak",
   "overflowWrap",
 ] as const;
@@ -42,7 +56,23 @@ export const MIRRORED_PROPERTIES = [
 const CHIP_REACH = 2;
 const CHIP_RADIUS = 4;
 
-export function attachLinkHighlights(textArea: HTMLTextAreaElement, color: string): LinkHighlights {
+/**
+ * The width the textarea wraps its lines in, padding included. `clientWidth` is that width rounded
+ * to a whole pixel, and half a pixel is enough to break a line somewhere else, so where no
+ * scrollbar takes part of the box the width comes from the box itself.
+ */
+function wrapWidth(textArea: HTMLTextAreaElement, style: CSSStyleDeclaration): number {
+  const box = Number.parseFloat(style.width);
+  if (!Number.isFinite(box) || style.boxSizing !== "border-box") return textArea.clientWidth;
+  const inner =
+    box - Number.parseFloat(style.borderLeftWidth) - Number.parseFloat(style.borderRightWidth);
+  return Math.abs(inner - textArea.clientWidth) < 1 ? inner : textArea.clientWidth;
+}
+
+export function attachLinkHighlights(
+  textArea: HTMLTextAreaElement,
+  colors: LinkColors,
+): LinkHighlights {
   const layer = document.createElement("div");
   layer.setAttribute("aria-hidden", "true");
   layer.dataset.composerLinkHighlights = "";
@@ -52,37 +82,44 @@ export function attachLinkHighlights(textArea: HTMLTextAreaElement, color: strin
     overflow: "hidden",
     pointerEvents: "none",
     userSelect: "none",
-    color: "transparent",
     whiteSpace: "pre-wrap",
     boxSizing: "border-box",
     margin: "0",
     border: "0",
   } satisfies Partial<CSSStyleDeclaration>);
-  textArea.parentNode?.insertBefore(layer, textArea);
-  // Positioned, the textarea paints after the layer that comes before it.
-  const raisedTextArea = getComputedStyle(textArea).position === "static";
-  if (raisedTextArea) textArea.style.position = "relative";
+  // After the textarea, the layer paints over it: its text over the selection, as text is drawn.
+  textArea.parentNode?.insertBefore(layer, textArea.nextSibling);
 
-  let chipColor = color;
+  let linkColors = colors;
   let visible = false;
   let shown = "";
+
+  /** Hands the drawing of the text to the layer, or back to the textarea. */
+  const setVisible = (next: boolean) => {
+    visible = next;
+    layer.style.display = next ? "block" : "none";
+    // The fill is what draws a glyph; `color` stays, and with it the caret.
+    textArea.style.webkitTextFillColor = next ? "transparent" : "";
+  };
 
   const place = () => {
     if (!visible) return;
     const style = getComputedStyle(textArea);
     for (const property of MIRRORED_PROPERTIES) layer.style[property] = style[property];
+    layer.style.color = style.color;
     // The client box leaves out the border and a scrollbar, so lines wrap at the same width.
     layer.style.left = `${textArea.offsetLeft + textArea.clientLeft}px`;
     layer.style.top = `${textArea.offsetTop + textArea.clientTop}px`;
-    layer.style.width = `${textArea.clientWidth}px`;
+    layer.style.width = `${wrapWidth(textArea, style)}px`;
     layer.style.height = `${textArea.clientHeight}px`;
     layer.scrollTop = textArea.scrollTop;
     layer.scrollLeft = textArea.scrollLeft;
   };
 
   const paint = (chip: HTMLElement) => {
-    chip.style.backgroundColor = chipColor;
-    chip.style.boxShadow = `0 0 0 ${CHIP_REACH}px ${chipColor}`;
+    chip.style.color = linkColors.text;
+    chip.style.backgroundColor = linkColors.chip;
+    chip.style.boxShadow = `0 0 0 ${CHIP_REACH}px ${linkColors.chip}`;
   };
 
   const resizeObserver =
@@ -95,15 +132,14 @@ export function attachLinkHighlights(textArea: HTMLTextAreaElement, color: strin
   textArea.addEventListener("scroll", follow);
 
   return {
-    show(display, links) {
-      const key = `${links.map((link) => `${link.start}-${link.end}`).join(",")}:${display}`;
+    show(text, links) {
+      const key = `${links.map((link) => `${link.start}-${link.end}`).join(",")}:${text}`;
       if (key === shown) {
         place();
         return;
       }
       shown = key;
-      visible = links.length > 0;
-      layer.style.display = visible ? "block" : "none";
+      setVisible(links.length > 0);
       if (!visible) {
         layer.replaceChildren();
         return;
@@ -112,10 +148,10 @@ export function attachLinkHighlights(textArea: HTMLTextAreaElement, color: strin
       let consumed = 0;
       for (const link of links) {
         if (link.start > consumed) {
-          nodes.push(document.createTextNode(display.slice(consumed, link.start)));
+          nodes.push(document.createTextNode(text.slice(consumed, link.start)));
         }
         const chip = document.createElement("span");
-        chip.textContent = display.slice(link.start, link.end);
+        chip.textContent = text.slice(link.start, link.end);
         chip.style.borderRadius = `${CHIP_RADIUS}px`;
         chip.style.setProperty("box-decoration-break", "clone");
         chip.style.setProperty("-webkit-box-decoration-break", "clone");
@@ -124,19 +160,22 @@ export function attachLinkHighlights(textArea: HTMLTextAreaElement, color: strin
         consumed = link.end;
       }
       // A textarea gives a trailing line break a line of its own; a div does not without text on it.
-      nodes.push(document.createTextNode(`${display.slice(consumed)}​`));
+      nodes.push(document.createTextNode(`${text.slice(consumed)}​`));
       layer.replaceChildren(...nodes);
       place();
     },
-    setColor(next) {
-      chipColor = next;
-      for (const chip of layer.querySelectorAll("span")) paint(chip);
+    refresh(next) {
+      if (next.text !== linkColors.text || next.chip !== linkColors.chip) {
+        linkColors = next;
+        for (const chip of layer.querySelectorAll("span")) paint(chip);
+      }
+      place();
     },
     detach() {
       resizeObserver?.disconnect();
       textArea.removeEventListener("scroll", follow);
       layer.remove();
-      if (raisedTextArea) textArea.style.position = "";
+      textArea.style.webkitTextFillColor = "";
     },
   };
 }

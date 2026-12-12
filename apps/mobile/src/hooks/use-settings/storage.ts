@@ -17,7 +17,12 @@ import {
   isChecksHiddenByLegacyRowItem,
   type SidebarRowItems,
 } from "@/components/sidebar/display-preferences/row-items";
-import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItems } from "@/status-bar/items";
+import {
+  DEFAULT_STATUS_BAR_ITEMS,
+  STATUS_BAR_USAGE_MODES,
+  type StatusBarItems,
+  type StatusBarUsageMode,
+} from "@/status-bar/items";
 import { isNative } from "@/constants/platform";
 import {
   DEFAULT_CONTENT_MAX_WIDTH,
@@ -99,6 +104,7 @@ export interface AppSettings {
   sidebarNavItems: SidebarNavPreference[];
   /** Which items the desktop status bar shows; the host item is always shown. */
   statusBarItems: StatusBarItems;
+  statusBarUsageMode: StatusBarUsageMode;
   autoExpandReasoning: boolean;
   toolCallDetailLevel: ToolCallDetailLevel;
   chatOutlineEnabled: boolean;
@@ -156,6 +162,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   sidebarChecksDisplay: DEFAULT_SIDEBAR_CHECKS_DISPLAY,
   sidebarNavItems: [],
   statusBarItems: DEFAULT_STATUS_BAR_ITEMS,
+  statusBarUsageMode: "auto",
   autoExpandReasoning: false,
   toolCallDetailLevel: "overview",
   chatOutlineEnabled: true,
@@ -271,6 +278,9 @@ const StoredAppSettingsSchema = z
       .catch(DEFAULT_SIDEBAR_CHECKS_DISPLAY),
     sidebarNavItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
     statusBarItems: StatusBarItemsSchema,
+    statusBarUsageMode: z
+      .enum(STATUS_BAR_USAGE_MODES)
+      .catch(DEFAULT_CLIENT_SETTINGS.statusBarUsageMode),
     autoExpandReasoning: z.boolean().catch(false),
     toolCallDetailLevel: z
       .enum(["overview", "detailed"])

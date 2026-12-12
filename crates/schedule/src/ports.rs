@@ -29,6 +29,13 @@ pub trait Runner: Send + Sync + std::fmt::Debug {
     /// # Errors
     /// Returns validation or storage errors when the owner or target is unavailable or incompatible.
     async fn resolve(&self, workspace_id: String, target: Target) -> Result<Target, Error>;
+    /// Whether an Agent still awaits the specified quota failure. Called from the schedule
+    /// worker, so implementations read the shared snapshot without calling a native provider.
+    /// # Errors
+    /// Returns a storage error if the current record is unavailable.
+    fn awaits_quota_resume(&self, _agent_id: &str, _failure: &str) -> Result<bool, Error> {
+        Ok(false)
+    }
     /// Execute an occurrence; honor cancellation and release owned resources before returning.
     async fn run(
         &self,

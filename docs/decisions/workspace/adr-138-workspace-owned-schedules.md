@@ -10,6 +10,7 @@ paths:
 
 # ADR-138：定时任务固定归属于 Workspace
 
+- 后续修订：[ADR-1034](adr-1034-quota-resume.md) 为第 1、4、7 项增加订阅额度接力的约束，固定原 Agent 和单次触发。
 - 修订：[ADR-047](../daemon/adr-047-daemon-schedule-browser.md) 中新 Agent 任务每次创建独立 Workspace 的执行方式；仅旧版未绑定任务保留原行为。
 
 ## 背景

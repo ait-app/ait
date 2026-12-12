@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useState } from "react";
+import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
+import Animated from "react-native-reanimated";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import {
@@ -9,6 +10,10 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import {
+  HorizontalScrollBoundaryShades,
+  useHorizontalScrollBoundary,
+} from "@/components/ui/horizontal-scroll-boundary";
 import { MenuLabel } from "@/components/ui/menu";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { useAppSettings } from "@/hooks/use-settings";
@@ -22,7 +27,7 @@ import {
   type StatusBarItem as StatusBarItemKey,
 } from "./items";
 import { resolveStatusBarDensity } from "./model";
-import { BAR_BORDER_WIDTH, resolveStatusBarMetrics, useStatusBarMetrics } from "./metrics";
+import { BAR_BORDER_WIDTH, useStatusBarMetrics } from "./metrics";
 import {
   StatusBarCard,
   StatusBarCoarseContext,
@@ -45,12 +50,13 @@ export function StatusBar() {
   const { t } = useTranslation();
   const { settings, updateSettings } = useAppSettings();
   const items = settings.statusBarItems;
-  const { coarse } = useStatusBarMetrics();
+  const { coarse, frameStyle } = useStatusBarMetrics();
+  const Row = coarse ? TouchRow : Fragment;
   const [width, setWidth] = useState<number | null>(null);
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
     setWidth(event.nativeEvent.layout.width);
   }, []);
-  const density = resolveStatusBarDensity(width);
+  const density = resolveStatusBarDensity(width, settings.statusBarUsageMode);
   const workspace = useActiveWorkspaceSelection();
   const shown = (item: StatusBarItemKey) => isStatusBarItemShown(items, item);
   // Each right-zone group knows here whether it draws, so a hairline only ever sits between two.
@@ -77,50 +83,52 @@ export function StatusBar() {
           testID="status-bar"
           accessibilityLabel={t("statusBar.label")}
           onLayout={handleLayout}
-          style={[styles.bar, coarse && styles.barCoarse]}
+          style={[styles.bar, frameStyle]}
         >
-          <View style={styles.zone}>
-            <HostGroup
-              showCpu={shown("cpu")}
-              showMemory={shown("memory")}
-              showDisk={shown("disk") && density.disk}
-              showNetwork={shown("network")}
-            />
-            {workspace ? (
-              <WorkspaceGroup
-                serverId={workspace.serverId}
-                workspaceId={workspace.workspaceId}
-                showBranch={shown("branch")}
-                showSync={shown("sync") && density.sync}
-                showDiff={shown("diff")}
-                showPr={shown("pr")}
+          <Row>
+            <View style={[styles.zone, !coarse && styles.shrink]}>
+              <HostGroup
+                showCpu={shown("cpu")}
+                showMemory={shown("memory")}
+                showDisk={shown("disk") && density.disk}
+                showNetwork={shown("network")}
               />
-            ) : null}
-          </View>
-          <View style={styles.spacer} />
-          <View style={styles.rightZone}>
-            <SessionItems
-              usage={sessionUsage}
-              showContext={shown("context")}
-              showCost={shown("sessionCost")}
-            />
-            {hasTasks ? (
-              <>
-                {hasSession ? <StatusBarSeparator /> : null}
-                <TasksItems />
-              </>
-            ) : null}
-            {hasUsage ? (
-              <UsageItems
-                sources={usageSources}
-                meters={density.usageMeters}
-                leadingSeparator={hasSession || hasTasks}
+              {workspace ? (
+                <WorkspaceGroup
+                  serverId={workspace.serverId}
+                  workspaceId={workspace.workspaceId}
+                  showBranch={shown("branch")}
+                  showSync={shown("sync") && density.sync}
+                  showDiff={shown("diff")}
+                  showPr={shown("pr")}
+                />
+              ) : null}
+            </View>
+            <View style={styles.spacer} />
+            <View style={styles.zone}>
+              <SessionItems
+                usage={sessionUsage}
+                showContext={shown("context")}
+                showCost={shown("sessionCost")}
               />
-            ) : null}
-            {shown("appVersion") ? (
-              <AppVersionItem leadingSeparator={hasSession || hasTasks || hasUsage} />
-            ) : null}
-          </View>
+              {hasTasks ? (
+                <>
+                  {hasSession ? <StatusBarSeparator /> : null}
+                  <TasksItems />
+                </>
+              ) : null}
+              {hasUsage ? (
+                <UsageItems
+                  sources={usageSources}
+                  mode={density.usageMode}
+                  leadingSeparator={hasSession || hasTasks}
+                />
+              ) : null}
+              {shown("appVersion") ? (
+                <AppVersionItem leadingSeparator={hasSession || hasTasks || hasUsage} />
+              ) : null}
+            </View>
+          </Row>
         </ContextMenuTrigger>
         <ContextMenuContent width={240} testID="status-bar-menu">
           {STATUS_BAR_ITEM_GROUPS.map((group, index) => (
@@ -145,6 +153,36 @@ export function StatusBar() {
         </ContextMenuContent>
       </ContextMenu>
     </StatusBarCoarseContext.Provider>
+  );
+}
+
+/** On unfolded phones the fixed-width readings alone can exceed the content column. */
+function TouchRow({ children }: { children: ReactNode }) {
+  const boundary = useHorizontalScrollBoundary();
+  return (
+    <View style={styles.touchRow}>
+      <Animated.ScrollView
+        horizontal
+        testID="status-bar-scroll"
+        contentContainerStyle={styles.touchContent}
+        showsHorizontalScrollIndicator={false}
+        alwaysBounceHorizontal={false}
+        keyboardShouldPersistTaps="handled"
+        onLayout={boundary.onLayout}
+        onContentSizeChange={boundary.onContentSizeChange}
+        onScroll={boundary.onScroll}
+        scrollEventThrottle={16}
+      >
+        {children}
+      </Animated.ScrollView>
+      <HorizontalScrollBoundaryShades
+        visible
+        backdrop="sidebar"
+        leftStyle={boundary.leftShadeStyle}
+        rightStyle={boundary.rightShadeStyle}
+        testIDPrefix="status-bar-overflow"
+      />
+    </View>
   );
 }
 
@@ -186,7 +224,6 @@ function AppVersionItem({ leadingSeparator }: { leadingSeparator: boolean }) {
 
 const styles = StyleSheet.create((theme) => ({
   bar: {
-    height: resolveStatusBarMetrics(false).height,
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
@@ -196,18 +233,14 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceSidebar,
     overflow: "hidden",
   },
-  barCoarse: { height: resolveStatusBarMetrics(true).height },
-  // The left zone gives way first: the branch name ellipsizes before anything on the right moves.
+  touchRow: { flex: 1, minWidth: 0, alignSelf: "stretch" },
+  touchContent: { flexGrow: 1, flexDirection: "row", alignItems: "center" },
   zone: {
-    flexShrink: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  spacer: { flexGrow: 1, flexShrink: 1, minWidth: 8 },
-  rightZone: {
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
   },
+  // On desktop the branch name ellipsizes before anything on the right moves.
+  shrink: { flexShrink: 1, minWidth: 0 },
+  spacer: { flexGrow: 1, flexShrink: 1, minWidth: 8 },
 }));

@@ -887,6 +887,7 @@ impl ExecutionState {
                 "agentId",
                 "text",
                 "activeTurnBehavior",
+                "quotaFailureId",
                 "messageId",
                 "images",
                 "attachments",
@@ -897,7 +898,12 @@ impl ExecutionState {
         let mut request: SendRequest = decode(params)?;
         let id = self.resolve(&request.agent_id)?;
         self.active_workspace(&id)?;
-        let behavior = request.active_turn_behavior.unwrap_or_default();
+        let behavior = match request.quota_failure_id.as_deref() {
+            Some(failure) => ActiveTurnBehavior::ResumeQuota(
+                Uuid::parse_str(failure).map_err(|_| ErrorCode::InvalidMessage)?,
+            ),
+            None => request.active_turn_behavior.unwrap_or_default(),
+        };
         let waiter = request.waiter_agent_id.take();
         // Register before admission, so the turn this input starts can never end unobserved.
         // A registration that an earlier call made survives this input's rejection.

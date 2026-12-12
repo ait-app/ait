@@ -153,3 +153,98 @@ async fn idle_delivery_starts_a_turn_on_an_idle_agent() {
         Some(Receipt::Accepted)
     );
 }
+
+#[tokio::test]
+async fn quota_resume_is_bound_to_the_failed_turn_and_never_interrupts_new_work() {
+    use provider_core::ports::diagnostics::{Category, Diagnostic};
+
+    for manual in [true, false] {
+        let (manager, registry, client) = make_manager();
+        let timeline = Timeline::memory().unwrap();
+        let mut manager = manager.with_timeline(timeline.clone());
+        manager
+            .create("agent-1", &spec(), AgentRegistration::default())
+            .await
+            .unwrap();
+        manager.send("agent-1", "work").await.unwrap();
+        {
+            let mut state = client.0.lock().unwrap();
+            let mut diagnostic = Diagnostic::new(Category::Quota, "result");
+            diagnostic.subscription_limit = true;
+            state.failure_diagnostic = Some(diagnostic);
+            state.events.push_back(AgentTurnEvent::Failed);
+        }
+        manager.poll().await.unwrap();
+        let record = registry.get("agent-1").unwrap().unwrap();
+        let fact = &record
+            .runtime_info
+            .as_ref()
+            .unwrap()
+            .extra
+            .as_ref()
+            .unwrap()["quotaFailure"];
+        let id = uuid::Uuid::parse_str(fact["id"].as_str().unwrap()).unwrap();
+        assert!(fact["resetsAt"].is_null());
+        assert!(quota_resume::current(&record, &id.to_string()));
+        let behavior = ActiveTurnBehavior::ResumeQuota(id);
+        if manual {
+            manager.send("agent-1", "manually continued").await.unwrap();
+            client
+                .0
+                .lock()
+                .unwrap()
+                .events
+                .push_back(AgentTurnEvent::Completed(None));
+            manager.poll().await.unwrap();
+            assert_eq!(
+                manager.deliver("agent-1", &notice(), behavior).await,
+                Err(ErrorCode::CatalogBusy)
+            );
+            assert_eq!(
+                timeline
+                    .input_delivery_state("agent-1", "notice-1")
+                    .unwrap(),
+                None
+            );
+        } else {
+            manager
+                .deliver("agent-1", &notice(), behavior)
+                .await
+                .unwrap();
+            assert!(manager.active_turn("agent-1").is_some());
+        }
+        assert!(!quota_resume::current(
+            &registry.get("agent-1").unwrap().unwrap(),
+            &id.to_string()
+        ));
+        assert_eq!(client.0.lock().unwrap().start_calls, 2);
+    }
+}
+
+#[tokio::test]
+async fn quota_resume_ignores_transient_throttling_and_unconfirmed_billing_failures() {
+    use provider_core::ports::diagnostics::{Category, Diagnostic};
+    for category in [Category::RateLimit, Category::Quota, Category::ContextLimit] {
+        let (mut manager, registry, client) = make_manager();
+        manager
+            .create("agent-1", &spec(), AgentRegistration::default())
+            .await
+            .unwrap();
+        manager.send("agent-1", "work").await.unwrap();
+        {
+            let mut state = client.0.lock().unwrap();
+            state.failure_diagnostic = Some(Diagnostic::new(category, "result"));
+            state.events.push_back(AgentTurnEvent::Failed);
+        }
+        manager.poll().await.unwrap();
+        let record = registry.get("agent-1").unwrap().unwrap();
+        assert_eq!(record.last_status, AgentRuntimeStatus::Error);
+        assert!(
+            record
+                .runtime_info
+                .unwrap()
+                .extra
+                .is_none_or(|extra| !extra.contains_key("quotaFailure"))
+        );
+    }
+}

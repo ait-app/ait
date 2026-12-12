@@ -150,7 +150,7 @@ export const workspace = {
       stopLoading: "Detener la carga",
       refresh: "Refrescar",
       browserUrl: "URL del navegador",
-      enterUrl: "Introduce la URL",
+      enterUrl: "Buscar o introducir una URL",
       openDevTools: "Abrir herramientas de desarrollo del navegador",
       cancelSelector: "Cancelar selector de elementos",
       annotateElement: "Anotar elemento",
@@ -208,8 +208,6 @@ export const workspace = {
       trigger: "Cambiar pestañas ({{count}} abiertas)",
       title: "Cambiar pestaña",
       searchPlaceholder: "Buscar pestañas",
-      closeTab: "Cerrar {{label}}",
-      closeHint: "Cerrar pestaña",
     },
     menu: {
       openFor: "Abrir el menú de {{label}}",
@@ -233,6 +231,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Nueva pestaña",
+      scrollLeft: "Desplazar pestañas a la izquierda",
+      scrollRight: "Desplazar pestañas a la derecha",
       newAgent: "Nuevo agente",
       newTerminal: "Nueva terminal",
       newBrowser: "Nuevo navegador",
@@ -456,6 +456,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Rama base",
+        tooltip: "Cambiar la rama base",
+        current: "Rama base: {{branchName}}. Presione para cambiarla.",
         searchPlaceholder: "Filtrar ramas...",
         empty: "No se encontraron ramas.",
         loading: "Cargando ramas...",

@@ -3,11 +3,12 @@ import { composerLocator, expectComposerVisible } from "../support/helpers/compo
 import { openAgentRoute } from "../support/helpers/mock-agent";
 import { seedWorkspace } from "../support/helpers/seed-client";
 
-const head = "https://example.com/reports/2026";
-const url = `${head}/quarter-4/regional/sales-by-team/summary.html#q4`;
-const short = `${head}…/summary.html#q4`;
+const url = "https://example.com/reports/2026/quarter-4/regional/sales-by-team/summary.html#q4";
+const edited = url.replace("quarter-4", "quarter-3");
 
-test("a long URL is shown short and marked in the composer, and sent in full", async ({ page }) => {
+test("a long URL is shown in full and marked in the composer, and sent as edited", async ({
+  page,
+}) => {
   // Each navigation parses the unminified Metro bundle, which is slow on CI runners.
   test.setTimeout(120_000);
   const workspace = await seedWorkspace({ repoPrefix: "composer-long-url-" });
@@ -24,40 +25,53 @@ test("a long URL is shown short and marked in the composer, and sent in full", a
     await openAgentRoute(page, { workspaceId: workspace.workspaceId, agentId: agent.id });
     await expectComposerVisible(page, { timeout: 60_000 });
     const composer = composerLocator(page);
+    const marks = page.locator("[data-composer-link-highlights] span");
 
-    await test.step("collapse a pasted URL and keep typing after it", async () => {
+    await test.step("keep every character of a pasted URL and keep typing after it", async () => {
       await expect(composer).toBeEditable({ timeout: 30_000 });
       await composer.click();
       await page.keyboard.type("read ");
       // One insertion at the caret, as a paste makes.
       await page.keyboard.insertText(url);
-      await expect(composer).toHaveValue(`read ${short}`);
+      await expect(composer).toHaveValue(`read ${url}`);
       await page.keyboard.type(" now");
-      await expect(composer).toHaveValue(`read ${short} now`);
-      // A chip is drawn behind the URL's text, and nothing else in the draft.
-      await expect(page.locator("[data-composer-link-highlights] span")).toHaveText([short]);
+      await expect(composer).toHaveValue(`read ${url} now`);
     });
 
-    await test.step("undo and redo the paste", async () => {
-      await composer.press("ControlOrMeta+z");
-      await expect(composer).toHaveValue(`read ${short}`);
-      await composer.press("ControlOrMeta+z");
-      await expect(composer).toHaveValue("read ");
-      await composer.press("ControlOrMeta+Shift+z");
-      await expect(composer).toHaveValue(`read ${short}`);
+    await test.step("draw the URL, and nothing else in the draft, in link colour", async () => {
+      await expect(marks).toHaveText([url]);
+      const colors = await marks.first().evaluate((mark) => ({
+        link: getComputedStyle(mark).color,
+        text: getComputedStyle(mark.parentElement as HTMLElement).color,
+      }));
+      expect(colors.link).not.toBe(colors.text);
     });
 
-    await test.step("send the full URL", async () => {
+    await test.step("edit the middle of the URL in place", async () => {
+      const start = "read ".length + url.indexOf("quarter-4");
+      await composer.evaluate(
+        (element, range) =>
+          (element as HTMLTextAreaElement).setSelectionRange(range.start, range.end),
+        { start, end: start + "quarter-4".length },
+      );
+      await page.keyboard.type("quarter-3");
+      await expect(composer).toHaveValue(`read ${edited} now`);
+      await expect(marks).toHaveText([edited]);
+    });
+
+    await test.step("send the URL as it was edited", async () => {
       await composer.press("Enter");
-      await expect(page.getByText(`Echo: read ${url}`, { exact: true })).toBeVisible({
+      await expect(page.getByText(`Echo: read ${edited} now`, { exact: true })).toBeVisible({
         timeout: 30_000,
       });
       await expect(composer).toHaveValue("");
-      await expect(page.locator("[data-composer-link-highlights] span")).toHaveCount(0);
+      await expect(marks).toHaveCount(0);
     });
 
     await test.step("show the sent URL as a link chip", async () => {
-      const chip = page.getByTestId("user-message").getByRole("link", { name: url, exact: true });
+      const chip = page
+        .getByTestId("user-message")
+        .getByRole("link", { name: edited, exact: true });
       await expect(chip).toBeVisible();
       await expect(chip).toHaveAttribute("data-link-chip", "");
     });

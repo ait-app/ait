@@ -1617,33 +1617,6 @@ export function resolveShortcutKeysForAction(
 }
 
 /**
- * Whether one keystroke fires the shortcut `actionId` on this platform under
- * `bindings`: the keys `resolveShortcutKeysForAction` shows for it.
- *
- * For a surface that takes an app shortcut over while it holds the keyboard, so
- * it answers to the keys the user actually bound. Focus conditions are left out
- * because that surface owns the keyboard, and a multi-step chord never matches
- * because the surface does not see its earlier steps.
- */
-export function matchesShortcutForAction(
-  event: KeyboardShortcutInput,
-  actionId: string,
-  platform: { isMac: boolean; isDesktop: boolean },
-  bindings: readonly ParsedShortcutBinding[] = DEFAULT_BINDINGS,
-): boolean {
-  return bindings.some(function (binding) {
-    const [combo, ...laterSteps] = binding.parsedChord;
-    return (
-      binding.help?.id === actionId &&
-      helpMatchesPlatform(binding.when, platform) &&
-      combo !== undefined &&
-      laterSteps.length === 0 &&
-      matchesCombo(combo, event, platform.isMac)
-    );
-  });
-}
-
-/**
  * The `KeyboardEvent.key` whose hold reveals the sidebar workspace-jump number
  * badges, or `null` when no badges should appear.
  *

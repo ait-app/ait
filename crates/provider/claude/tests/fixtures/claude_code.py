@@ -141,7 +141,13 @@ for line in sys.stdin:
         if prompt.startswith("provider-error:"):
             shape = prompt.split(":", 1)[1]
             reason = "Failed to authenticate: OAuth session expired and could not be refreshed"
-            if shape == "stream":
+            if shape in ("plan", "warning"):
+                emit({"type":"rate_limit_event", "session_id":session, "rate_limit_info":{
+                    "status":"rejected" if shape == "plan" else "allowed_warning",
+                    "rateLimitType":"five_hour", "resetsAt":1900000000}})
+                emit({"type":"result","session_id":session,"subtype":"error_during_execution",
+                    "is_error":True,"result":"too many requests"})
+            elif shape == "stream":
                 emit({"type":"stream_event","session_id":session,"event":{"type":"error",
                     "error":{"type":"authentication_error","message":reason}}})
                 emit({"type":"result","session_id":session,"subtype":"error_during_execution","is_error":True,"errors":[]})

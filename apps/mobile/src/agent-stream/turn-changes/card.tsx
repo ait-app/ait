@@ -32,13 +32,13 @@ const TurnChangeRow = memo(function TurnChangeRow({
 }: {
   file: TurnFileChange;
   cwd: string | undefined;
-  onOpenFile: (filePath: string) => void;
+  onOpenFile: (file: TurnFileChange) => void;
 }) {
   const { t } = useTranslation();
   const displayPath = stripCwdPrefix(file.filePath, cwd);
   const kindLabel = t(file.kind === "added" ? "turnChanges.added" : "turnChanges.edited");
   const KindIcon = file.kind === "added" ? ThemedFilePlus : ThemedFilePen;
-  const handlePress = useCallback(() => onOpenFile(file.filePath), [file.filePath, onOpenFile]);
+  const handlePress = useCallback(() => onOpenFile(file), [file, onOpenFile]);
   return (
     <Pressable
       testID="turn-changes-file"
@@ -57,8 +57,8 @@ const TurnChangeRow = memo(function TurnChangeRow({
 });
 
 /**
- * The files one response changed, from its own edit and write calls. The header updates live
- * while the turn runs; the file list is shown only when expanded.
+ * The files one response changed in the end, from its own edit and write calls. The header updates
+ * live while the turn runs; the file list is shown only when expanded.
  */
 export const TurnChangesCard = memo(function TurnChangesCard({
   changes,
@@ -71,7 +71,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
   cwd: string | undefined;
   expanded: boolean;
   onExpandedChange: (key: string, expanded: boolean) => void;
-  onOpenFile: (filePath: string) => void;
+  onOpenFile: (file: TurnFileChange) => void;
 }) {
   const { t } = useTranslation();
   const toggle = useCallback(
@@ -113,7 +113,7 @@ export interface TurnChangesActions {
   cwd: string | undefined;
   expandedKeys: ReadonlySet<string>;
   onExpandedChange: (key: string, expanded: boolean) => void;
-  onOpenFile: (filePath: string) => void;
+  onOpenFile: (file: TurnFileChange) => void;
 }
 
 const TurnChangesContext = createContext<TurnChangesActions | null>(null);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ScheduleSummarySchema } from "./types.js";
 import {
   ScheduleCreateRequestSchema,
   ScheduleListRequestSchema,
@@ -6,6 +7,38 @@ import {
 } from "./rpc-schemas.js";
 
 describe("schedule RPC schemas", () => {
+  it("preserves a quota failure identity on creation and when reopening the workspace", () => {
+    const quotaFailureId = "22222222-2222-4222-8222-222222222222";
+    const at = "2030-01-01T09:00:00.000Z";
+    const request = {
+      type: "schedule.create.request",
+      requestId: "test",
+      workspaceId: "wks-example",
+      prompt: "Continue",
+      target: { type: "agent", agentId: "11111111-1111-4111-8111-111111111111" },
+      cadence: { type: "once", at },
+      quotaFailureId,
+    };
+    expect(ScheduleCreateRequestSchema.parse(request)).toEqual(request);
+    expect(ScheduleCreateRequestSchema.safeParse({ ...request, quotaFailureId: "" }).success).toBe(
+      false,
+    );
+    const summary = ScheduleSummarySchema.parse({
+      ...request,
+      id: "schedule",
+      status: "active",
+      name: null,
+      createdAt: at,
+      updatedAt: at,
+      nextRunAt: at,
+      lastRunAt: null,
+      pausedAt: null,
+      expiresAt: null,
+      maxRuns: 1,
+    });
+    expect(summary.quotaFailureId).toBe(quotaFailureId);
+  });
+
   it("round-trips new-agent run options on create requests", () => {
     expect(
       ScheduleCreateRequestSchema.parse({

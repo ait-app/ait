@@ -150,7 +150,7 @@ export const workspace = {
       stopLoading: "停止加载",
       refresh: "刷新",
       browserUrl: "浏览器 URL",
-      enterUrl: "输入 URL",
+      enterUrl: "搜索或输入网址",
       openDevTools: "打开浏览器开发者工具",
       cancelSelector: "取消元素选择器",
       annotateElement: "标注元素",
@@ -206,8 +206,6 @@ export const workspace = {
       trigger: "切换标签（已打开 {{count}} 个）",
       title: "切换标签",
       searchPlaceholder: "搜索标签",
-      closeTab: "关闭 {{label}}",
-      closeHint: "关闭标签",
     },
     menu: {
       openFor: "打开 {{label}} 的菜单",
@@ -230,6 +228,8 @@ export const workspace = {
     },
     actions: {
       newTab: "新建标签页",
+      scrollLeft: "向左滚动标签栏",
+      scrollRight: "向右滚动标签栏",
       newAgent: "新建 Agent",
       newTerminal: "新建终端",
       newBrowser: "新建浏览器",
@@ -446,6 +446,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "基础分支",
+        tooltip: "更改基础分支",
+        current: "基础分支：{{branchName}}。按下以更改。",
         searchPlaceholder: "筛选分支...",
         empty: "没有找到分支。",
         loading: "正在加载分支...",

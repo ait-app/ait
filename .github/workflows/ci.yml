@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that pull request's run still in progress. Pushes to main
+# group by commit, so each one finishes: the dev build admits a commit only after its CI passes.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -113,13 +119,35 @@ jobs:
     if: needs.changes.outputs.web_client == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # Only the desktop app runs Electron; the browser client never needs its binary.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v5
       - *setup-node
+      - run: npm ci
+      # Metro's transform cache, keyed in metro.config.cjs on the inlined settings. Only main saves it,
+      # so pull requests restore main's entries without adding their own.
+      - name: Locate Metro cache
+        id: metro
+        run: echo "dir=$(node -p 'require("node:path").join(require("node:os").tmpdir(), "metro-cache")')" >> "$GITHUB_OUTPUT"
+      - name: Restore Metro cache
+        id: metro-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: metro-web-client-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: metro-web-client-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Build web client
+        run: npm run build:web-console --workspace=@ait/mobile
+      - name: Save Metro cache
+        if: github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: ${{ steps.metro-cache.outputs.cache-primary-key }}
       - name: Build and check web client image
         run: |
-          npm ci
-          npm run build:web-console --workspace=@ait/mobile
           docker build --tag ait-web-client:ci apps/mobile/web-console
           docker run --rm --detach --name ait-web-client --publish 127.0.0.1:8080:80 ait-web-client:ci
           bash apps/mobile/web-console/check-routes.sh http://127.0.0.1:8080
@@ -131,6 +159,8 @@ jobs:
     # Playwright 1.60 cannot install Chromium on the ubuntu-latest (26.04) image.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v5
       - *setup-node
@@ -143,16 +173,50 @@ jobs:
         run: |
           cargo clean --package sherpa-onnx-sys
           rm -rf target/sherpa-onnx-prebuilt
-      - name: Build daemon and run web client smoke test
+      - run: npm ci
+      - name: Build daemon
+        run: cargo build --locked -p daemon --bin daemon
+      # Chromium is keyed by the installed Playwright version; the system libraries it needs
+      # come from apt on every run, since the runner image is fresh.
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(node -p 'require("playwright-core/package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      # Metro's transform cache, keyed in metro.config.cjs on the inlined settings. Only main saves it,
+      # so pull requests restore main's entries without adding their own.
+      - name: Locate Metro cache
+        id: metro
+        run: echo "dir=$(node -p 'require("node:path").join(require("node:os").tmpdir(), "metro-cache")')" >> "$GITHUB_OUTPUT"
+      - name: Restore Metro cache
+        id: metro-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: metro-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: metro-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Run web client smoke test
         env:
           E2E_AITD_BIN: ${{ github.workspace }}/target/debug/daemon
           # A selected root survives worker teardown, which keeps server.log for the next step.
           E2E_AIT_DATA_ROOT: ${{ runner.temp }}/ait-e2e
-        run: |
-          npm ci
-          cargo build --locked -p daemon --bin daemon
-          npx playwright install --with-deps chromium
-          npm run test:e2e:smoke --workspace=@ait/mobile
+        run: npm run test:e2e:smoke --workspace=@ait/mobile
+      - name: Save Metro cache
+        if: github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.metro.outputs.dir }}
+          key: ${{ steps.metro-cache.outputs.cache-primary-key }}
       # CI never uploads artifacts, so the daemon's side of a failure goes to the job log.
       - name: Show daemon log
         if: failure()

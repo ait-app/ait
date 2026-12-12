@@ -224,6 +224,11 @@ daemon 的通知组件（`bins/daemon/src/host/agent_notices`）在等待者空�
 Host 用量快照只在其 Provider 有活动或额度窗口重置后刷新，查询次数不随读取方的读取频率增长
 （[ADR-310](../decisions/providers/adr-310-activity-driven-account-usage.md)）。
 
+订阅额度耗尽时，[Provider 运行时](provider.md#错误与失败展示)记录这一次中断。用户确认后由
+[Workspace 定时任务](workspace.md#定时任务归属)安排原 Agent 的一次接力。只有该中断仍有效且 Agent 空闲时才接收输入。
+调度器自动删除已失效或已结算的接力预约，原会话保留接力消息
+（[ADR-1034](../decisions/workspace/adr-1034-quota-resume.md)）。
+
 BTW 侧会话的共享端口和 DTO 归 `provider-core`，辅助执行归 adapter，冻结显示上下文、
 持久话题、收据与恢复归 `provider`。客户端浮窗调用同一协议，展开时将话题交给新会话草稿，
 不复用或切换原主 writer，见 [ADR-278](../decisions/providers/adr-278-shared-btw-sessions.md)。
@@ -327,6 +332,8 @@ macOS 状态栏复用最早存活应用窗口的 Host 连接读取套餐额度�
 见 [ADR-186](../decisions/clients/adr-186-workspace-browser-egress.md)。
 Agent 经本机 MCP 调用桌面工作区标签，daemon 按窗口与标签归属转发，见[连接规格](connection.md#准入与分发)。
 浏览器页面由渲染进程的 `<webview>` 承载，与其他 DOM 元素共用层叠顺序，菜单和浮层可以覆盖页面；profile、导航、弹窗、权限、键盘与上下文菜单策略由主进程在 guest attach 时统一安装，见 [ADR-317](../decisions/clients/adr-317-browser-webview-tag.md)。
+地址栏把输入解析为网址，不像网址的内容交给本设备的默认搜索引擎；引擎在设置中选择（默认 Bing，可选 Google、百度，或含 `%s` 的自定义网址模板）。
+Agent 经 CDP 发出的鼠标移动与按下由主进程转发给执行该命令的窗口，在页面上方绘制为不可交互的指针，不进入页面 DOM 与截图，可在设置中关闭。
 浏览器直连先换取一次性 WebSocket 票据；连接所属订阅在关闭时释放。
 来自其他机器的直连在握手时协商 `permessage-deflate` 并压缩较大的帧，本机回环不压缩，见[连接规格](connection.md#http-入口与鉴权)；Hub `rpc` 会话的较大 payload 在会话层端到端压缩，中心原样转发，见 [Hub 规格](hub.md#会话负载压缩)。
 Hub 会话支持物理链路续传，超出恢复窗口后仍需重新建立会话和订阅。

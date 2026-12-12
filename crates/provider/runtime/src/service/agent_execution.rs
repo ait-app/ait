@@ -217,6 +217,23 @@ impl AgentExecution {
             .map_err(|_| ErrorCode::AgentIo)
     }
 
+    /// Whether Agent `id` still awaits a continuation for quota failure `failure`.
+    /// Reads the shared record without opening a native session.
+    ///
+    /// # Errors
+    /// Returns a registry error if the current snapshot cannot be read.
+    pub fn awaits_quota_resume(&self, id: &str, failure: &str) -> Result<bool, ErrorCode> {
+        self.0
+            .registry
+            .get_shared(id)
+            .map(|record| {
+                record.is_some_and(|record| {
+                    super::agent_manager::quota_resume::current(&record, failure)
+                })
+            })
+            .map_err(|_| ErrorCode::AgentIo)
+    }
+
     /// Return the installed durable timeline projection and its observers.
     #[must_use]
     pub(crate) fn timeline(&self) -> crate::storage::timeline::Timeline {

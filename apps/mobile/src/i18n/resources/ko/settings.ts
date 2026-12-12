@@ -124,6 +124,16 @@ export const settings = {
   },
   general: {
     title: "일반",
+    browser: {
+      title: "브라우저",
+      searchEngine: "기본 검색 엔진",
+      baidu: "Baidu",
+      custom: "사용자 지정",
+      customUrl: "검색 URL",
+      customUrlHint: "검색어가 들어갈 자리에 %s를 사용하세요",
+      customUrlError: "%s가 포함된 http 또는 https URL을 입력하세요",
+      showAgentCursor: "에이전트 커서 표시",
+    },
     browserData: {
       title: "브라우저 데이터",
       siteData: "쿠키 및 사이트 데이터",

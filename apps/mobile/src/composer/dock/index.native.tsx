@@ -7,6 +7,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { HEADER_INNER_HEIGHT } from "@/constants/layout";
 import { resolveContentMaxWidth, useAppSettings } from "@/hooks/use-settings";
 import { KeyboardTranslateView } from "@/keyboard/shift";
+import { useStatusBarClearance } from "@/status-bar/placement";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { View, type LayoutChangeEvent, type ViewProps, StyleSheet } from "react-native";
 import { StyleSheet as ThemedStyleSheet } from "react-native-unistyles";
@@ -28,6 +29,7 @@ const ViewportSizing = createContext<SharedValue<ComposerCapacity | undefined> |
 
 interface ComposerViewportProps extends ViewProps {
   bottomInset?: number;
+  barClearance: number;
   centered?: boolean;
 }
 
@@ -36,6 +38,7 @@ function ComposerViewport({
   children,
   onLayout,
   bottomInset = 0,
+  barClearance,
   centered = false,
   ...props
 }: ComposerViewportProps) {
@@ -46,8 +49,8 @@ function ComposerViewport({
     () => ({
       height: measuredHeight.value,
       bottomInset,
-      safeAreaBottom: safeAreaBottom.value,
-      keyboardShift: layoutShift.value,
+      safeAreaBottom: barClearance ? 0 : safeAreaBottom.value,
+      keyboardShift: Math.max(0, layoutShift.value - barClearance),
       centered,
     }),
     (geometry) => {
@@ -55,7 +58,7 @@ function ComposerViewport({
       sizing.value = updateComposerCapacity(sizing.value, geometry);
     },
     // An explicit list replaces closure tracking; the plain props must restart the mapper.
-    [bottomInset, centered],
+    [bottomInset, barClearance, centered],
   );
   const measureViewport = useCallback(
     (event: LayoutChangeEvent) => {
@@ -128,15 +131,18 @@ export function ComposerDock({
   fullscreen = false,
 }: ComposerDockProps) {
   const insets = useSafeAreaInsets();
+  // When present, the bar below the viewport already reserves the gesture area.
+  const barClearance = useStatusBarClearance();
+  const safeBottom = barClearance ? 0 : insets.bottom;
   const contentMaxWidth = resolveContentMaxWidth(useAppSettings().settings);
-  const centeredClearance = useCenteredClearance(insets.bottom);
+  const centeredClearance = useCenteredClearance(safeBottom);
   // Preserve the existing centered form's visual balance on tablets.
   const bottomInset = centered && !fullscreen ? HEADER_INNER_HEIGHT + 24 : 0;
   const fullscreenSurface = [
     themedStyles.fullscreenComposer,
     {
       paddingTop: insets.top,
-      paddingBottom: insets.bottom,
+      paddingBottom: safeBottom,
       paddingLeft: insets.left,
       paddingRight: insets.right,
     },
@@ -152,6 +158,7 @@ export function ComposerDock({
             : [dockStyles.centeredViewport, { paddingBottom: bottomInset }]
         }
         bottomInset={bottomInset}
+        barClearance={barClearance}
         centered
         onLayout={centeredClearance.measureViewport}
       >
@@ -160,7 +167,7 @@ export function ComposerDock({
             fullscreen ? dockStyles.surface : [dockStyles.centered, { maxWidth: contentMaxWidth }]
           }
           enabled={!fullscreen}
-          bottomClearance={centeredClearance.value}
+          bottomClearance={barClearance + centeredClearance.value}
           onLayout={centeredClearance.measureForm}
         >
           <ComposerViewportContent
@@ -186,8 +193,12 @@ export function ComposerDock({
     );
   }
   return (
-    <ComposerViewport style={dockStyles.viewport}>
-      <KeyboardTranslateView style={dockStyles.surface} enabled={!fullscreen}>
+    <ComposerViewport style={dockStyles.viewport} barClearance={barClearance}>
+      <KeyboardTranslateView
+        style={dockStyles.surface}
+        enabled={!fullscreen}
+        bottomClearance={barClearance}
+      >
         <View
           testID="composer-dock-content"
           collapsable={false}
@@ -207,9 +218,7 @@ export function ComposerDock({
         >
           <View
             style={
-              fullscreen
-                ? fullscreenSurface
-                : [dockStyles.composer, { paddingBottom: insets.bottom }]
+              fullscreen ? fullscreenSurface : [dockStyles.composer, { paddingBottom: safeBottom }]
             }
           >
             {composer}

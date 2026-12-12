@@ -34,20 +34,7 @@ export function retainWorkspaceTabMeasuredWidth(
   currentWidth: number,
   measuredWidth: number,
 ): number {
-  if (measuredWidth <= 0 || Math.abs(currentWidth - measuredWidth) <= 1) {
-    return currentWidth;
-  }
-  return measuredWidth;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  if (value < min) {
-    return min;
-  }
-  if (value > max) {
-    return max;
-  }
-  return value;
+  return measuredWidth > 0 ? measuredWidth : currentWidth;
 }
 
 export function computeWorkspaceTabLayout(
@@ -66,42 +53,45 @@ export function computeWorkspaceTabLayout(
     0,
     input.viewportWidth - input.metrics.rowHorizontalInset * 2 - input.metrics.actionsReservedWidth,
   );
-  const rowOverhead =
-    input.metrics.rowPaddingHorizontal * 2 + Math.max(tabCount - 1, 0) * input.metrics.tabGap;
-  const availableTabsWidth = Math.max(0, availableWidth - rowOverhead);
+  // Each tab slot has half the gap on both sides, including the outermost slots.
+  const rowOverhead = input.metrics.rowPaddingHorizontal * 2 + tabCount * input.metrics.tabGap;
+  const availableTabsWidth = Math.max(0, Math.floor(availableWidth - rowOverhead));
   const tabChromeWidth =
     input.metrics.tabIconWidth +
     input.metrics.tabContentGap +
     input.metrics.tabHorizontalPadding * 2 +
     input.metrics.closeButtonWidth;
   const naturalWidths = input.tabLabelWidths.map((labelWidth) =>
-    clamp(tabChromeWidth + labelWidth, input.metrics.minTabWidth, input.metrics.maxTabWidth),
+    Math.min(tabChromeWidth + labelWidth, input.metrics.maxTabWidth),
   );
+  // The minimum is how far a long title may be cut. A title that fits in less keeps its own width:
+  // it is neither padded out to the minimum nor shrunk.
+  const floorWidths = naturalWidths.map((width) => Math.min(width, input.metrics.minTabWidth));
   const naturalTotalWidth = naturalWidths.reduce((total, width) => total + width, 0);
-  const minimumTotalWidth = input.metrics.minTabWidth * tabCount;
-  const requiresHorizontalScrollFallback = availableTabsWidth < minimumTotalWidth;
+  const floorTotalWidth = floorWidths.reduce((total, width) => total + width, 0);
+  const requiresHorizontalScrollFallback = availableTabsWidth < floorTotalWidth;
 
   let resolvedWidths = naturalWidths;
   if (requiresHorizontalScrollFallback) {
-    resolvedWidths = Array.from({ length: tabCount }, () => input.metrics.minTabWidth);
+    resolvedWidths = floorWidths;
   } else if (naturalTotalWidth > availableTabsWidth) {
     const widthToRemove = naturalTotalWidth - availableTabsWidth;
-    const shrinkCapacity = naturalTotalWidth - minimumTotalWidth;
+    const shrinkCapacity = naturalTotalWidth - floorTotalWidth;
     const shrinkRatio = widthToRemove / shrinkCapacity;
     resolvedWidths = naturalWidths.map(
-      (width) => width - (width - input.metrics.minTabWidth) * shrinkRatio,
+      (width, index) => width - (width - floorWidths[index]) * shrinkRatio,
     );
   }
 
-  const roundedWidths = resolvedWidths.map((width) =>
-    Math.round(clamp(width, input.metrics.minTabWidth, input.metrics.maxTabWidth)),
-  );
-
+  // Round shared edges so fractional pixels don't accumulate across a crowded row.
+  let edge = 0;
   return {
-    items: roundedWidths.map((width) => ({
-      width,
-      showLabel: width > tabChromeWidth,
-    })),
+    items: resolvedWidths.map((resolvedWidth) => {
+      const start = Math.round(edge);
+      edge += resolvedWidth;
+      const width = Math.round(edge) - start;
+      return { width, showLabel: width > tabChromeWidth };
+    }),
     closeButtonPolicy: "all",
     requiresHorizontalScrollFallback,
   };

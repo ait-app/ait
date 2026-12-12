@@ -16,4 +16,5 @@ export const branchSwitcher = {
   restore: "Restaurar",
   later: "Más tarde",
   stashRestored: "Se restauraron los cambios guardados",
+  stashKept: "No se pudieron restaurar tus cambios. Siguen guardados en el stash.",
 };

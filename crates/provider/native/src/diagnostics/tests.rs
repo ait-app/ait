@@ -58,6 +58,7 @@ fn structured_codes_take_precedence_and_status_does_not_misclassify_quota() {
         "rpc",
     );
     assert_eq!(diagnostic.category, Category::Quota);
+    assert!(diagnostic.subscription_limit);
     assert_eq!(diagnostic.native_code, Some(-32000));
     assert_eq!(diagnostic.http_status, Some(429));
     assert_eq!(diagnostic.will_retry, None);
@@ -354,4 +355,29 @@ fn retrying_errors_do_not_create_final_explanations_and_restored_controls_clear_
     );
     diagnostics.restore(None);
     assert_eq!(diagnostics.message(), None);
+}
+
+#[test]
+fn subscription_limit_requires_a_plan_rejection() {
+    for message in [
+        "You've hit your limit · resets 3pm (Asia/Singapore)",
+        "You've hit your session limit",
+        "You've hit your usage limit. Try again later.",
+        "Claude usage limit reached",
+        "Claude AI usage limit reached",
+        "Session limit reached · resets 10am",
+        "You've hit your 5-hour limit",
+    ] {
+        let failure = native(&json!({"message":message}), "result");
+        assert_eq!(failure.category, Category::Quota);
+        assert!(failure.subscription_limit);
+    }
+    for message in [
+        "too many requests",
+        "insufficient balance",
+        "context limit exceeded",
+        "concurrent session limit reached",
+    ] {
+        assert!(!native(&json!({"message":message}), "result").subscription_limit);
+    }
 }

@@ -15,6 +15,7 @@ pub(crate) mod native_sessions;
 pub(crate) mod observed;
 pub(crate) mod ownership;
 pub(crate) mod preset_selection;
+pub(crate) mod quota_resume;
 mod realtime;
 mod recovery;
 mod resume;
@@ -139,6 +140,7 @@ struct LiveAgent {
     predictions: suggestions::Predictions,
     failure_diagnostic: Option<provider_core::ports::diagnostics::Diagnostic>,
     failure_entry: Option<provider_core::protocol::timeline::NativeItem>,
+    quota_failure: Option<quota_resume::Failure>,
     exclusive: bool,
     interruption_requested: bool,
     child_controls: BTreeMap<String, Option<provider_core::ports::controls::ChildControlOutcome>>,
@@ -173,6 +175,7 @@ impl LiveAgent {
             predictions: suggestions::Predictions::default(),
             failure_diagnostic: None,
             failure_entry: None,
+            quota_failure: None,
             exclusive: false,
             interruption_requested: false,
             child_controls: BTreeMap::new(),
@@ -1236,6 +1239,7 @@ impl AgentManager {
                     };
                     next.last_error =
                         failed.then(|| streaming::failure_message(agent).into_owned());
+                    quota_resume::settle(&mut next, agent, ended);
                     next.updated_at.clone_from(&now);
                     next.last_activity_at = Some(now.clone());
                     next.requires_attention =
@@ -1586,6 +1590,7 @@ fn begin_input_status(
             next.requires_attention = false;
             next.attention_reason = None;
             next.attention_timestamp = None;
+            quota_resume::clear(&mut next);
             suggestions::clear(&mut next);
             if titles::missing(current) {
                 next.title = titles::from_prompt(&prompt.text);

@@ -85,6 +85,8 @@ SIGINT、SIGTERM 和关闭 RPC 会停止接纳新连接、释放订阅、回收�
 数据目录的 `desktop-daemon.json`（0600，含访问 token）；下次启动经认证与 PID 校验后重新接管，
 见 [ADR-128](../decisions/clients/adr-128-desktop-daemon-keep-running.md)。
 「立即重启以更新」不受该开关影响，总是把仍存活的 daemon 交给更新后的应用，运行中的 Agent 与终端不会因更新中断；
+交接后 60 秒内应用仍未开始退出（例如 macOS 的 Squirrel 一直没有取到更新包）时，应用不安装更新直接重新启动并接管该 daemon，
+`main.log` 记录 `restart to update never began quitting`，更新留待下次安装；
 新版本接管的若是旧版本启动的 daemon，会每 30 秒确认一次没有 `running`／`initializing` 的 Agent、也没有活动状态为 `working` 的终端，
 确认空闲后才在同一地址与 token 上换用新二进制，查询失败按忙碌处理，见 [ADR-341](../decisions/clients/adr-341-desktop-daemon-survives-app-updates.md)。
 日志使用 `daemon ready listen=...` 表示监听就绪；客户端仍需通过认证握手确认服务可用。

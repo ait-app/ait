@@ -152,7 +152,7 @@ export const workspace = {
       stopLoading: "Остановить загрузку",
       refresh: "Обновить",
       browserUrl: "URL браузера",
-      enterUrl: "Введите URL",
+      enterUrl: "Поиск или ввод адреса",
       openDevTools: "Открыть инструменты разработчика браузера",
       cancelSelector: "Отменить выбор элемента",
       annotateElement: "Добавить примечание к элементу",
@@ -210,8 +210,6 @@ export const workspace = {
       trigger: "Переключить вкладки (открыто: {{count}})",
       title: "Переключить вкладку",
       searchPlaceholder: "Поиск вкладок",
-      closeTab: "Закрыть {{label}}",
-      closeHint: "Закрыть вкладку",
     },
     menu: {
       openFor: "Открыть меню для {{label}}",
@@ -234,6 +232,8 @@ export const workspace = {
     },
     actions: {
       newTab: "Новая вкладка",
+      scrollLeft: "Прокрутить вкладки влево",
+      scrollRight: "Прокрутить вкладки вправо",
       newAgent: "Новый агент",
       newTerminal: "Новый терминал",
       newBrowser: "Новый браузер",
@@ -458,6 +458,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Базовая ветка",
+        tooltip: "Изменить базовую ветку",
+        current: "Базовая ветка: {{branchName}}. Нажмите, чтобы изменить её.",
         searchPlaceholder: "Фильтровать ветки...",
         empty: "Ветки не найдены.",
         loading: "Загрузка веток...",

@@ -1231,7 +1231,9 @@ test("preserves schedule scope and trigger fields across the transport", async (
   await connected;
   const cadence = { type: "once" as const, at: "2030-01-01T09:00:00.000Z" };
   const target = { type: "agent" as const, agentId: "11111111-1111-4111-8111-111111111111" };
+  const quotaFailureId = "22222222-2222-4222-8222-222222222222";
   const create = client.scheduleCreate({
+    quotaFailureId,
     workspaceId: "wks-1",
     requestId: "create-1",
     prompt: "Review",
@@ -1239,7 +1241,7 @@ test("preserves schedule scope and trigger fields across the transport", async (
     target,
   });
   const created = parseSentFrame(mock.sent[0]);
-  expect(created).toMatchObject({ workspaceId: "wks-1", cadence, target });
+  expect(created).toMatchObject({ workspaceId: "wks-1", cadence, target, quotaFailureId });
   respondToScheduleRequest(mock, created);
   await create;
   const update = client.scheduleUpdate({

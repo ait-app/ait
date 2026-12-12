@@ -16,8 +16,16 @@ export const providerUsage = {
   displayAs: "パーセント表示",
   displayUsed: "使用済み",
   displayRemaining: "残り",
+  statusBar: {
+    label: "ステータスバーの使用量",
+    hint: "自動では、ステータスバーが狭いときにプログレスバーを非表示にします。",
+    auto: "自動",
+    percent: "パーセントのみ",
+    meter: "プログレスバーのみ",
+    both: "両方",
+  },
   pinInfo:
-    "ウィンドウを固定するとサイドバーの概要に表示されます。すべて固定を解除すると概要は非表示になります。",
+    "固定したウィンドウはステータスバーに表示されます。コンパクト表示ではサイドバーに表示されます。すべての固定を解除すると概要が非表示になります。",
   displayTitle: "表示",
   sidebarHost: "サイドバー概要のホスト",
   sidebarHostHint: "サイドバーの概要には 1 台のホストのプラン使用量を表示します",

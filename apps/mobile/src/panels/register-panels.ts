@@ -4,6 +4,7 @@ import { agentPanelRegistration } from "@/panels/agent-panel";
 import {
   changesTreePanelRegistration,
   commitDiffPanelRegistration,
+  turnFileDiffPanelRegistration,
   workingDiffPanelRegistration,
 } from "@/panels/diff-panel";
 import { draftPanelRegistration } from "@/panels/draft-panel";
@@ -40,6 +41,7 @@ export function ensurePanelsRegistered(): void {
   registerPanel(workspaceManagerPanelRegistration);
   registerPanel(notebookPanelRegistration);
   registerPanel(commitDiffPanelRegistration);
+  registerPanel(turnFileDiffPanelRegistration);
   registerPanel(workingDiffPanelRegistration);
   registerPanel(changesTreePanelRegistration);
 

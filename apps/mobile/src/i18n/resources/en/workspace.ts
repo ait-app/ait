@@ -150,7 +150,7 @@ export const workspace = {
       stopLoading: "Stop loading",
       refresh: "Refresh",
       browserUrl: "Browser URL",
-      enterUrl: "Enter URL",
+      enterUrl: "Search or enter URL",
       openDevTools: "Open browser dev tools",
       cancelSelector: "Cancel element selector",
       annotateElement: "Annotate element",
@@ -207,8 +207,6 @@ export const workspace = {
       trigger: "Switch tabs ({{count}} open)",
       title: "Switch tab",
       searchPlaceholder: "Search tabs",
-      closeTab: "Close {{label}}",
-      closeHint: "Close tab",
     },
     menu: {
       openFor: "Open menu for {{label}}",
@@ -231,6 +229,8 @@ export const workspace = {
     },
     actions: {
       newTab: "New tab",
+      scrollLeft: "Scroll tabs left",
+      scrollRight: "Scroll tabs right",
       newAgent: "New agent",
       newTerminal: "New terminal",
       newBrowser: "New browser",
@@ -451,6 +451,8 @@ export const workspace = {
       },
       baseBranch: {
         label: "Base branch",
+        tooltip: "Change base branch",
+        current: "Base branch: {{branchName}}. Press to change it.",
         searchPlaceholder: "Filter branches...",
         empty: "No branches found.",
         loading: "Loading branches...",

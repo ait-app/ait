@@ -130,21 +130,7 @@ pub fn native(error: &Value, source: &'static str) -> Diagnostic {
         .or_else(|| error.pointer("/error/type").and_then(Value::as_str))
         .or_else(|| error.pointer("/data/error/type").and_then(Value::as_str))
         .or_else(|| error.pointer("/data/errorName").and_then(Value::as_str));
-    let category = match class {
-        Some("contextWindowExceeded" | "ContextOverflowError" | "context_length_exceeded") => {
-            Category::ContextLimit
-        }
-        Some("usageLimitExceeded" | "insufficient_quota") => Category::Quota,
-        Some("httpConnectionFailed" | "responseStreamConnectionFailed") => Category::Network,
-        Some("responseStreamDisconnected") => Category::IncompleteResponse,
-        Some("authentication_error" | "authentication_failed" | "invalid_api_key") => {
-            Category::Authentication
-        }
-        Some("permission_error") => Category::Permission,
-        Some("rate_limit_error") => Category::RateLimit,
-        Some("overloaded_error") => Category::Capacity,
-        _ => Category::Unknown,
-    };
+    let category = native_category(class);
     let status = error
         .get("statusCode")
         .or_else(|| error.get("status"))
@@ -203,13 +189,57 @@ pub fn native(error: &Value, source: &'static str) -> Diagnostic {
     } else {
         category
     };
+    // CLI versions without a structured plan code still report these explicit failures.
+    // Do not interpret a generic 429, a low balance or a context limit as a plan window.
+    let plan_limit = class == Some("usageLimitExceeded")
+        || (matches!(
+            category,
+            Category::Unknown | Category::Quota | Category::RateLimit
+        ) && plan_limit_message(&text));
     Diagnostic {
-        category,
+        category: if plan_limit {
+            Category::Quota
+        } else {
+            category
+        },
+        subscription_limit: plan_limit,
         source,
         native_code: error["code"].as_i64(),
         http_status: status,
         will_retry: error["willRetry"].as_bool(),
     }
+}
+
+fn native_category(class: Option<&str>) -> Category {
+    match class {
+        Some("contextWindowExceeded" | "ContextOverflowError" | "context_length_exceeded") => {
+            Category::ContextLimit
+        }
+        Some("usageLimitExceeded" | "insufficient_quota") => Category::Quota,
+        Some("httpConnectionFailed" | "responseStreamConnectionFailed") => Category::Network,
+        Some("responseStreamDisconnected") => Category::IncompleteResponse,
+        Some("authentication_error" | "authentication_failed" | "invalid_api_key") => {
+            Category::Authentication
+        }
+        Some("permission_error") => Category::Permission,
+        Some("rate_limit_error") => Category::RateLimit,
+        Some("overloaded_error") => Category::Capacity,
+        _ => Category::Unknown,
+    }
+}
+
+fn plan_limit_message(message: &str) -> bool {
+    let end = message.floor_char_boundary(message.len().min(MAX_TEXT));
+    let text = message[..end].to_ascii_lowercase();
+    text.contains("hit your usage limit")
+        || text.contains("hit your session limit")
+        || text.contains("hit your weekly limit")
+        || text.contains("hit your 5-hour limit")
+        || text.contains("claude usage limit reached")
+        || text.contains("claude ai usage limit reached")
+        || text.contains("usage limit exceeded")
+        || (text.contains("resets")
+            && (text.contains("hit your limit") || text.contains("session limit reached")))
 }
 
 #[derive(Debug, Default)]

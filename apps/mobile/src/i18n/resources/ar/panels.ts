@@ -55,6 +55,7 @@ export const panels = {
     emptyDescription: "أنشئ طلب سحب لنسخة العمل هذه لعرض تفاصيله هنا.",
   },
   diff: {
+    turnFileUnavailable: "لا تتوفر فروقات لهذا الملف في هذه الجولة.",
     changesLabel: "التغييرات",
     diffLabel: "الفرق",
     changesSubtitle: "فروقات شجرة العمل",

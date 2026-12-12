@@ -798,13 +798,18 @@ function recentAgent(id: string, minutesAgo: number, overrides: Record<string, u
 }
 
 describe("NewWorkspaceScreen recent sessions", () => {
-  it("keeps the controls under the composer", () => {
+  it("keeps the controls above the composer and the recent list under it", () => {
+    h.agents.current = [recentAgent("a", 5)];
     const view = renderScreen();
     const dock = view.getByTestId("composer-dock");
     const composerNode = view.getByTestId("composer");
     const row = view.getByTestId("new-workspace-ref-picker-row");
+    const recent = view.getByTestId("new-workspace-recent");
     expect(
-      composerNode.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+      composerNode.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
+    expect(
+      composerNode.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(dock.contains(row)).toBe(true);
   });

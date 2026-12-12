@@ -3,6 +3,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
+import type { StatusBarUsageMode } from "@/status-bar/items";
 import { AgentUsage } from "./agent-usage";
 import { combineUsageHistory, type LedgerRow, type UsageHistory } from "./history-model";
 import type { UsageHistoryHost } from "./history-queries";
@@ -15,6 +16,7 @@ type UsageUpdate = (current: { usage: UsagePreferences }) => { usage: UsagePrefe
 
 const state = vi.hoisted(() => ({
   compact: false,
+  statusBarUsageMode: "auto" as StatusBarUsageMode,
   hosts: [] as unknown[],
   view: { kind: "loading" } as unknown,
   agentView: { kind: "none" } as unknown,
@@ -42,7 +44,7 @@ vi.mock("@/hooks/use-compact-time-ago", () => ({ useCompactTimeAgo: () => "2m" }
 vi.mock("@/runtime/host-runtime", () => ({ useHosts: () => state.hosts }));
 vi.mock("@/hooks/use-settings", () => ({
   useAppSettings: () => ({
-    settings: { usage: state.usage },
+    settings: { usage: state.usage, statusBarUsageMode: state.statusBarUsageMode },
     updateSettings: state.updateSettings,
   }),
 }));
@@ -142,6 +144,7 @@ beforeEach(async () => {
   vi.stubGlobal("React", React);
   vi.spyOn(Date, "now").mockReturnValue(NOW);
   state.compact = false;
+  state.statusBarUsageMode = "auto";
   state.hosts = [{ serverId: "laptop", label: "Laptop" }];
   state.usageHosts = [usageHost("laptop")];
   state.sidebarHostId = "laptop";
@@ -345,6 +348,32 @@ describe("usage history section", () => {
 });
 
 describe("display section", () => {
+  it("offers all four status bar modes and saves only the selected display mode", async () => {
+    await i18n.changeLanguage("zh-CN");
+    const { rerender } = render(<UsageSettingsPage serverId="laptop" />);
+    const trigger = within(screen.getByTestId("usage-display")).getByRole("button", {
+      name: "状态栏额度显示",
+    });
+    expect(trigger.textContent).toBe("自动");
+    fireEvent.click(trigger);
+    const meter = await screen.findByText("仅进度条");
+    expect(screen.getByText("仅百分比")).toBeTruthy();
+    expect(screen.getByText("两者都显示")).toBeTruthy();
+    fireEvent.click(meter);
+    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ statusBarUsageMode: "meter" });
+
+    state.statusBarUsageMode = "meter";
+    rerender(<UsageSettingsPage serverId="laptop" />);
+    expect(trigger.textContent).toBe("仅进度条");
+  });
+
+  it("omits the status bar mode on compact layouts that use the sidebar", () => {
+    state.compact = true;
+    render(<UsageSettingsPage serverId="laptop" />);
+    expect(screen.queryByTestId("usage-status-bar-mode")).toBeNull();
+    expect(screen.getByTestId("usage-display-as")).toBeTruthy();
+  });
+
   it("saves whether percentages count what is used or what is left", () => {
     render(<UsageSettingsPage serverId="laptop" />);
     expect(screen.getByTestId("usage-display-used").getAttribute("aria-selected")).toBe("true");

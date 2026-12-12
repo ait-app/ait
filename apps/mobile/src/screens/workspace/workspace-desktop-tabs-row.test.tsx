@@ -500,7 +500,8 @@ describe("WorkspaceDesktopTabsRow", () => {
     expect(chip(agentA).getAttribute("aria-selected")).toBe("true");
     expect(chip(terminal).getAttribute("aria-selected")).toBe("false");
     expect(within(chip(agentA)).getByText("Fix login")).toBeTruthy();
-    // icon 14 + gap 4 + padding 16 + label 60 + allowance 4, and the minimum width for short labels.
+    // icon 14 + gap 4 + padding 16 + label 60 + allowance 4. The short label gets the same
+    // treatment, below the 96 minimum that only a long label is cut down to.
     expect(chip(agentA).getAttribute("data-width")).toBe("98");
     expect(chip(terminal).getAttribute("data-width")).toBe("68");
   });
@@ -764,24 +765,57 @@ describe("WorkspaceDesktopTabsRow", () => {
     renderRow([item(agentA), item(terminal), item(file)]);
 
     measure(360, 100);
-    // Reserve the fixed switcher as well as the inline add button before sizing the chips.
+    // 360 minus the inline button (36), padding (8) and slot margins (12) leaves 304.
     expect(
       [agentA, terminal, file].map((descriptor) => chip(descriptor).getAttribute("data-width")),
-    ).toEqual(["94", "94", "94"]);
+    ).toEqual(["101", "102", "101"]);
     expect(screen.getByTestId("tabs-scroll-shades").getAttribute("data-visible")).toBe("false");
-    const actions = within(screen.getByTestId("pane-toolbar-actions"));
-    expect(actions.getByTestId("workspace-desktop-tab-switcher").textContent).toBe("3");
-    expect(actions.queryByTestId("workspace-new-tab-button")).toBeNull();
+    expect(screen.queryByTestId("pane-toolbar-actions")).toBeNull();
     expect(screen.getByTestId("workspace-new-tab-button")).toBeTruthy();
 
-    measure(200, 100);
-    expect(chip(agentA).getAttribute("data-width")).toBe("64");
+    measure(344, 100);
+    expect(chip(agentA).getAttribute("data-width")).toBe("96");
+    expect(screen.getByTestId("tabs-scroll-shades").getAttribute("data-visible")).toBe("false");
+
+    measure(343, 100);
+    expect(chip(agentA).getAttribute("data-width")).toBe("96");
     expect(screen.getByTestId("tabs-scroll-shades").getAttribute("data-visible")).toBe("true");
     // The inline button would scroll away, so the toolbar keeps one in reach.
     expect(
       within(screen.getByTestId("pane-toolbar-actions")).getByTestId("workspace-new-tab-button"),
     ).toBeTruthy();
     expect(screen.getAllByTestId("workspace-new-tab-button")).toHaveLength(1);
+  });
+
+  it("scrolls overflowing tabs in both directions with the vertical mouse wheel", () => {
+    renderRow([item(agentA), item(terminal), item(file)]);
+    measure(200, 100);
+    const scroller = screen.getByTestId("workspace-tabs-scroll");
+    Object.defineProperties(scroller, {
+      clientWidth: { value: 164 },
+      scrollWidth: { value: 308 },
+    });
+
+    const scroll = vi.fn();
+    scroller.scroll = scroll;
+    expect(fireEvent.wheel(chip(agentA), { deltaY: 60 })).toBe(false);
+    expect(scroll).toHaveBeenLastCalledWith({ left: 60, behavior: "smooth" });
+    // A second notch arrives while the first glide is still at 20px.
+    scroller.scrollLeft = 20;
+    fireEvent.wheel(chip(agentA), { deltaY: 60 });
+    expect(scroll).toHaveBeenLastCalledWith({ left: 120, behavior: "smooth" });
+    scroller.scrollLeft = 48;
+    expect(fireEvent.wheel(chip(agentA), { deltaY: -20 })).toBe(false);
+    expect(scroll).toHaveBeenLastCalledWith({ left: 28, behavior: "smooth" });
+    expect(fireEvent.wheel(chip(agentA), { deltaY: -8 })).toBe(false);
+    expect(scroller.scrollLeft).toBe(40);
+    expect(fireEvent.wheel(chip(agentA), { deltaX: 20, deltaY: 2 })).toBe(true);
+    expect(fireEvent.wheel(chip(agentA), { deltaY: 20, ctrlKey: true })).toBe(true);
+    expect(scroller.scrollLeft).toBe(40);
+
+    measure(900, 100);
+    expect(fireEvent.wheel(chip(agentA), { deltaY: 60 })).toBe(true);
+    expect(scroller.scrollLeft).toBe(40);
   });
 
   it("offers focus mode exit and reserves its measured width", () => {
@@ -793,10 +827,10 @@ describe("WorkspaceDesktopTabsRow", () => {
     expect(exit.getAttribute("aria-label")).toBe(t("workspace.tabs.actions.exitFocusMode"));
     expect(exit.getAttribute("data-shortcut")).toBe(JSON.stringify(h.shortcutKeys));
 
-    measure(360, 100);
-    expect(chip(agentA).getAttribute("data-width")).toBe("94");
+    measure(420, 100);
+    expect(chip(agentA).getAttribute("data-width")).toBe("121");
     fireLayout(exit.parentElement as HTMLElement, 60);
-    expect(chip(agentA).getAttribute("data-width")).toBe("74");
+    expect(chip(agentA).getAttribute("data-width")).toBe("101");
 
     fireEvent.click(exit);
     expect(handlers.onExitFocusMode).toHaveBeenCalledOnce();
@@ -848,13 +882,10 @@ describe("WorkspaceDesktopTabsRow", () => {
     expect(restore.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("keeps the tab switcher without split or maximize handlers", () => {
+  it("shows no pane actions without handlers for them", () => {
     renderRow([item(agentA)], { showPaneSplitActions: true, showPaneMaximizeAction: true });
 
-    const actions = within(screen.getByTestId("pane-toolbar-actions"));
-    expect(actions.getByTestId("workspace-desktop-tab-switcher")).toBeTruthy();
-    expect(actions.queryByTestId("workspace-maximize-pane")).toBeNull();
-    expect(actions.queryByTestId("workspace-split-pane-menu")).toBeNull();
+    expect(screen.queryByTestId("pane-toolbar-actions")).toBeNull();
   });
 
   it("opens a new tab on the shortcut only in the pane that owns shortcuts", () => {

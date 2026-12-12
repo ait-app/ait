@@ -1,9 +1,14 @@
+import { execFileSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import {
+  expectBaseBranch,
   expectNoBranchSwitcherInWorkspaceHeader,
   expectWorkspaceBranch,
   openChangesPanel,
+  setBaseBranchFromChangesPanel,
   switchBranchFromChangesPanel,
 } from "../support/helpers/branch-switcher";
 import { seedWorkspace } from "../support/helpers/seed-client";
@@ -41,6 +46,36 @@ async function renameWorkspaceViaSidebar(
   await expect(renameInput).toHaveCount(0, { timeout: 15_000 });
 }
 
+function gitDirectory(checkoutPath: string): string {
+  return execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
+    cwd: checkoutPath,
+    stdio: "pipe",
+  })
+    .toString()
+    .trim();
+}
+
+/**
+ * The offline Codex fixture logs its requests into the directory it runs in, which leaves the
+ * checkout with an untracked file. A switch needs a clean tree, so the log is ignored here.
+ */
+function ignoreProviderFixtureLog(checkoutPath: string): void {
+  appendFileSync(
+    path.join(gitDirectory(checkoutPath), "info", "exclude"),
+    "native-requests.jsonl\n",
+  );
+}
+
+/** The base branch the host recorded for the checkout, or null when it recorded none. */
+function readRecordedBaseBranch(checkoutPath: string): string | null {
+  const gitDir = gitDirectory(checkoutPath);
+  try {
+    return readFileSync(path.join(gitDir, "ait-base"), "utf8").trim();
+  } catch {
+    return null;
+  }
+}
+
 test.describe("Branch switcher", () => {
   // The first test after a spec-file switch can fail while the shared daemon
   // releases stale sessions from the previous spec; one retry stabilizes it.
@@ -58,6 +93,7 @@ test.describe("Branch switcher", () => {
 
     try {
       expect(workspace.workspaceName).toBe("main");
+      ignoreProviderFixtureLog(workspace.repoPath);
 
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
@@ -95,6 +131,45 @@ test.describe("Branch switcher", () => {
           { timeout: 30_000 },
         )
         .toBe("dev");
+    } finally {
+      await workspace.cleanup();
+    }
+  });
+
+  test("the Changes panel names the base branch beside the current one and records another", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const serverId = getServerId();
+    const workspace = await seedWorkspace({
+      repoPrefix: "base-branch-",
+      repo: { branches: ["main", "dev"] },
+    });
+
+    try {
+      await gotoAppShell(page);
+      await waitForSidebarHydration(page);
+      await switchWorkspaceViaSidebar({ page, serverId, workspaceId: workspace.workspaceId });
+
+      await openChangesPanel(page);
+      await expectWorkspaceBranch(page, "main");
+      await expectBaseBranch(page, "main");
+
+      await setBaseBranchFromChangesPanel(page, { from: "main", to: "dev" });
+
+      await expectBaseBranch(page, "dev");
+      // Choosing a base leaves the checked-out branch alone.
+      await expectWorkspaceBranch(page, "main");
+      await expect
+        .poll(() => readRecordedBaseBranch(workspace.repoPath), { timeout: 30_000 })
+        .toBe("dev");
+
+      // The Git panel summarizes the comparison but no longer offers to change its base.
+      await page.getByTestId("changes-primary-cta-caret").filter({ visible: true }).first().click();
+      const panel = page.getByTestId("changes-primary-cta-menu");
+      await expect(panel).toBeVisible({ timeout: 30_000 });
+      await expect(panel.getByTestId("changes-git-summary-branch")).toHaveText("main → dev");
+      await expect(page.getByTestId("changes-base-branch-trigger")).toHaveCount(0);
     } finally {
       await workspace.cleanup();
     }

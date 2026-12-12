@@ -797,6 +797,7 @@ export type ProjectListOptions = Omit<ProjectListRequest, "type" | "requestId"> 
   requestId?: string;
 };
 export interface CreateScheduleOptions {
+  quotaFailureId?: string;
   workspaceId: string;
   startAt?: string;
   prompt: string;
@@ -6418,6 +6419,7 @@ export class DaemonClient {
       message: {
         type: "schedule.create.request",
         workspaceId: options.workspaceId,
+        ...(options.quotaFailureId !== undefined ? { quotaFailureId: options.quotaFailureId } : {}),
         ...(options.startAt ? { startAt: options.startAt } : {}),
         prompt: options.prompt,
         cadence: options.cadence,

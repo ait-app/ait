@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHasFinePointer } from "@/hooks/use-fine-pointer";
 
 /** One row of the bar under a fine pointer: every item is this tall. */
@@ -15,7 +16,7 @@ export interface StatusBarMetrics {
   coarse: boolean;
   /** The height of one row of items, without the border. */
   rowHeight: number;
-  /** The full height, top border included. */
+  /** The row and top border, excluding the system navigation inset. */
   height: number;
 }
 
@@ -24,7 +25,21 @@ export function resolveStatusBarMetrics(coarse: boolean): StatusBarMetrics {
   return { coarse, rowHeight, height: rowHeight + BAR_BORDER_WIDTH };
 }
 
-/** The bar's metrics for the current pointer; a touch pointer makes the bar taller. */
-export function useStatusBarMetrics(): StatusBarMetrics {
-  return resolveStatusBarMetrics(!useHasFinePointer());
+/** The touch row already has space below its icons. Reuse at most 8 dp of it,
+ * while keeping at least two thirds of the reported bottom inset below the row. */
+export function resolveStatusBarBottomPadding(coarse: boolean, bottom: number): number {
+  return coarse ? bottom - Math.min(8, Math.floor(bottom / 3)) : bottom;
+}
+
+export function useStatusBarMetrics() {
+  const metrics = resolveStatusBarMetrics(!useHasFinePointer());
+  const { bottom } = useSafeAreaInsets();
+  const paddingBottom = resolveStatusBarBottomPadding(metrics.coarse, bottom);
+  const height = metrics.height + paddingBottom;
+  return {
+    ...metrics,
+    frameStyle: { height, paddingBottom },
+    // Keyboard shift already subtracts the full system inset.
+    keyboardClearance: height - bottom,
+  };
 }

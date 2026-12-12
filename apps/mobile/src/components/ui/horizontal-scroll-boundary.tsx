@@ -13,6 +13,11 @@ import type { Theme } from "@/styles/theme";
 const EDGE_EPSILON = 1;
 const SHADE_WIDTH = 24;
 
+function edgeOpacity(hiddenWidth: number) {
+  "worklet";
+  return Math.max(0, Math.min(1, (hiddenWidth - EDGE_EPSILON) / SHADE_WIDTH));
+}
+
 function ScrollBoundaryShadeSvg({ side, color }: { side: "left" | "right"; color: string }) {
   const gradientId = `horizontal-scroll-boundary-${side}-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
@@ -60,10 +65,10 @@ export function useHorizontalScrollBoundary() {
     contentWidth.value = event.contentSize.width;
   });
   const leftShadeStyle = useAnimatedStyle(() => ({
-    opacity: Number(offset.value > EDGE_EPSILON),
+    opacity: edgeOpacity(offset.value),
   }));
   const rightShadeStyle = useAnimatedStyle(() => ({
-    opacity: Number(offset.value + viewportWidth.value < contentWidth.value - EDGE_EPSILON),
+    opacity: edgeOpacity(contentWidth.value - viewportWidth.value - offset.value),
   }));
   return { onLayout, onContentSizeChange, onScroll, leftShadeStyle, rightShadeStyle };
 }

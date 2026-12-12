@@ -183,6 +183,14 @@ const manifests = {
     compactSheet: null,
     resourceKey: (target) => target.workspaceId,
   },
+  turn_file_diff: {
+    kind: "turn_file_diff",
+    supportedHosts: ["main", "explorer"],
+    showCloseButton: true,
+    singleton: false,
+    compactSheet: null,
+    resourceKey: (target) => `${target.agentId.length}:${target.agentId}:${target.path}`,
+  },
   commit_diff: {
     kind: "commit_diff",
     supportedHosts: ["main", "explorer"],

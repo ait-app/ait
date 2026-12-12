@@ -207,66 +207,6 @@ describe("Combobox on desktop", () => {
     expect(activeOption()).toBe("develop");
   });
 
-  it("moves the highlight back to the selected option when the options change", () => {
-    const { rerender } = render(<Picker />);
-    press("ArrowUp");
-    expect(activeOption()).toBe("main");
-
-    rerender(<Picker options={OPTIONS.filter((option) => option.id !== "release")} />);
-
-    expect(activeOption()).toBe("develop");
-  });
-
-  it("can keep the highlight's position as options are removed under it", () => {
-    const { rerender } = render(<Picker keepActiveIndexOnOptionsChange />);
-    press("ArrowUp");
-    expect(activeOption()).toBe("main");
-
-    // The row that takes the removed one's place is highlighted, even when the value moves too.
-    const [main, develop, release] = OPTIONS;
-    rerender(
-      <Picker keepActiveIndexOnOptionsChange options={[develop, release]} value="release" />,
-    );
-    expect(activeOption()).toBe("develop");
-
-    press("ArrowDown");
-    rerender(<Picker keepActiveIndexOnOptionsChange options={[develop]} value="release" />);
-    expect(activeOption()).toBe("develop");
-
-    // A new query still starts from its best match, and an empty list highlights nothing.
-    rerender(<Picker keepActiveIndexOnOptionsChange options={[main, develop, release]} />);
-    type("rel");
-    expect(activeOption()).toBe("release/2026");
-    rerender(<Picker keepActiveIndexOnOptionsChange options={[main, develop]} />);
-    expect(activeOption()).toBeUndefined();
-  });
-
-  it("offers the caller every key besides its own, with the highlighted option", () => {
-    const onDesktopKeyDown = vi.fn((event: KeyboardEvent) => event.key === "Delete");
-    const appShortcut = vi.fn();
-    render(<Picker onDesktopKeyDown={onDesktopKeyDown} />);
-    // App-wide shortcuts listen on the window after the popover has taken its turn.
-    window.addEventListener("keydown", appShortcut, true);
-    try {
-      press("ArrowDown");
-      expect(onDesktopKeyDown).not.toHaveBeenCalled();
-
-      press("Delete");
-      expect(onDesktopKeyDown).toHaveBeenLastCalledWith(expect.any(KeyboardEvent), OPTIONS[2]);
-      expect(appShortcut).not.toHaveBeenCalled();
-
-      press("a");
-      expect(appShortcut).toHaveBeenCalledOnce();
-      expect(popover()).not.toBeNull();
-
-      type("zzz");
-      press("Delete");
-      expect(onDesktopKeyDown).toHaveBeenLastCalledWith(expect.any(KeyboardEvent), null);
-    } finally {
-      window.removeEventListener("keydown", appShortcut, true);
-    }
-  });
-
   it("hides the search box when the list is not searchable", () => {
     render(<Picker searchable={false} />);
 
