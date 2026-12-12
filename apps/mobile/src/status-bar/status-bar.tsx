@@ -50,7 +50,7 @@ export function StatusBar() {
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
     setWidth(event.nativeEvent.layout.width);
   }, []);
-  const density = resolveStatusBarDensity(width);
+  const density = resolveStatusBarDensity(width, settings.statusBarUsageMode);
   const workspace = useActiveWorkspaceSelection();
   const shown = (item: StatusBarItemKey) => isStatusBarItemShown(items, item);
   // Each right-zone group knows here whether it draws, so a hairline only ever sits between two.
@@ -113,7 +113,7 @@ export function StatusBar() {
             {hasUsage ? (
               <UsageItems
                 sources={usageSources}
-                meters={density.usageMeters}
+                mode={density.usageMode}
                 leadingSeparator={hasSession || hasTasks}
               />
             ) : null}

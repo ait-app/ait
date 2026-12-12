@@ -16,7 +16,16 @@ export const providerUsage = {
   displayAs: "백분율",
   displayUsed: "사용됨",
   displayRemaining: "남음",
-  pinInfo: "창을 고정하면 사이드바 요약에 표시됩니다. 모든 창의 고정을 해제하면 요약이 숨겨집니다.",
+  statusBar: {
+    label: "상태 표시줄의 사용량",
+    hint: "자동 모드에서는 상태 표시줄이 좁을 때 진행률 표시줄을 숨깁니다.",
+    auto: "자동",
+    percent: "백분율만",
+    meter: "진행률 표시줄만",
+    both: "둘 다",
+  },
+  pinInfo:
+    "고정한 창은 상태 표시줄에 표시되며, 간소화된 레이아웃에서는 사이드바에 표시됩니다. 모두 고정 해제하면 요약이 숨겨집니다.",
   displayTitle: "표시",
   sidebarHost: "사이드바 요약 호스트",
   sidebarHostHint: "사이드바 요약에는 호스트 하나의 요금제 사용량이 표시됩니다",

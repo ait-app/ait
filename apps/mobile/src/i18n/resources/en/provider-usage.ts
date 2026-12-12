@@ -16,8 +16,16 @@ export const providerUsage = {
   displayAs: "Percentages",
   displayUsed: "Used",
   displayRemaining: "Remaining",
+  statusBar: {
+    label: "Status bar usage",
+    hint: "Auto hides progress bars when the status bar is narrow.",
+    auto: "Auto",
+    percent: "Percentage only",
+    meter: "Progress bar only",
+    both: "Both",
+  },
   pinInfo:
-    "Pin a window to show it in the sidebar summary. Unpin every window to hide the summary.",
+    "Pinned windows appear in the status bar or in the sidebar on compact layouts. Unpin all windows to hide the summary.",
   displayTitle: "Display",
   sidebarHost: "Sidebar summary host",
   sidebarHostHint: "The sidebar summary shows one host's plan usage",

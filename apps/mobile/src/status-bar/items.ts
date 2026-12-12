@@ -27,6 +27,10 @@ export type StatusBarItem = (typeof STATUS_BAR_ITEMS)[number];
 
 export type StatusBarItems = Record<StatusBarItem, boolean>;
 
+/** The visibility toggle and the way pinned usage is drawn are independent. */
+export const STATUS_BAR_USAGE_MODES = ["auto", "percent", "meter", "both"] as const;
+export type StatusBarUsageMode = (typeof STATUS_BAR_USAGE_MODES)[number];
+
 /** The persisted record is merged over these explicit product defaults. */
 export const DEFAULT_STATUS_BAR_ITEMS: StatusBarItems = {
   host: true,

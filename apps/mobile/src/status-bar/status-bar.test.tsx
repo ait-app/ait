@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostSnapshot } from "@ait/protocol/host-monitor";
 import { i18n } from "@/i18n/i18next";
-import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItems } from "./items";
+import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItems, type StatusBarUsageMode } from "./items";
 import { StatusBar } from "./status-bar";
 
 interface FakeWorkspace {
@@ -19,6 +19,7 @@ interface FakeWorkspace {
 
 const h = vi.hoisted(() => ({
   items: {} as StatusBarItems,
+  usageMode: "auto" as StatusBarUsageMode,
   updateSettings: vi.fn(async (_update: unknown) => {}),
   monitor: null as Record<string, unknown> | null,
   connection: "online" as string,
@@ -35,7 +36,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/hooks/use-settings", () => ({
   useAppSettings: () => ({
-    settings: { statusBarItems: h.items },
+    settings: { statusBarItems: h.items, statusBarUsageMode: h.usageMode },
     updateSettings: h.updateSettings,
   }),
   useSettings: (select: (settings: Record<string, unknown>) => unknown) =>
@@ -183,6 +184,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   vi.stubGlobal("React", React);
   h.items = { ...DEFAULT_STATUS_BAR_ITEMS };
+  h.usageMode = "auto";
   h.monitor = monitor();
   h.connection = "online";
   h.selection = { serverId: "local", workspaceId: "ws-1" };
@@ -375,7 +377,13 @@ describe("StatusBar", () => {
     expect([details.dataset.side, details.dataset.align]).toEqual(["top", "start"]);
   });
 
-  it("shows each pinned usage source, coloured only where it runs low", () => {
+  it.each([
+    ["auto", "86% 5h", true],
+    ["both", "86% 5h", true],
+    ["percent", "86% 5h", false],
+    ["meter", "5h", true],
+  ] as const)("shows pinned usage in %s mode and keeps the full summary", (mode, value, meter) => {
+    h.usageMode = mode;
     h.usage = [
       {
         key: "codex:default",
@@ -397,12 +405,52 @@ describe("StatusBar", () => {
     ];
     render(<StatusBar />);
 
-    expect(text("status-bar-usage")).toBe("86%");
+    const usage = screen.getByTestId("status-bar-usage");
+    expect(usage.textContent).toBe(value);
+    expect([...usage.querySelectorAll("div")].some((node) => node.style.width === "86%")).toBe(
+      meter,
+    );
+    expect(usage.getAttribute("aria-label")).toContain("5-hour 86% used");
     expect(text("status-bar-card-usage")).toBe(
       "Codex plan usage5-hour 86% usedClick to open usage settings",
     );
     fireEvent.click(screen.getByTestId("status-bar-usage"));
     expect(h.openUsage).toHaveBeenCalledOnce();
+  });
+
+  it("pairs each pinned percentage with its period and keeps full names in the card", () => {
+    h.usage = [
+      {
+        key: "antigravity",
+        label: "Antigravity",
+        icon: null,
+        windows: [
+          {
+            key: "antigravity/gemini-weekly",
+            shortLabel: "wk",
+            summary: "Gemini Models · Weekly 31% used",
+            percent: 31,
+            percentText: "31%",
+            tone: "ok",
+          },
+          {
+            key: "antigravity/gemini-5h",
+            shortLabel: "5h",
+            summary: "Gemini Models · 5 hours 0% used",
+            percent: 0,
+            percentText: "0%",
+            tone: "ok",
+          },
+        ],
+      },
+    ];
+    render(<StatusBar />);
+
+    expect(
+      screen.getAllByTestId("status-bar-usage-window").map((node) => node.textContent),
+    ).toEqual(["31% 1w", "0% 5h"]);
+    expect(text("status-bar-card-usage")).toContain("Gemini Models · Weekly 31% used");
+    expect(text("status-bar-card-usage")).toContain("Gemini Models · 5 hours 0% used");
   });
 
   it("lists every item in its right-click menu and keeps the host on", () => {

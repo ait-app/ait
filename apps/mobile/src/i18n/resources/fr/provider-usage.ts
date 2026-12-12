@@ -16,8 +16,16 @@ export const providerUsage = {
   displayAs: "Pourcentages",
   displayUsed: "Utilisé",
   displayRemaining: "Restant",
+  statusBar: {
+    label: "Utilisation dans la barre d’état",
+    hint: "Le mode automatique masque les barres de progression quand l’espace est limité.",
+    auto: "Automatique",
+    percent: "Pourcentage seul",
+    meter: "Barre de progression seule",
+    both: "Les deux",
+  },
   pinInfo:
-    "Épinglez une fenêtre pour l'afficher dans le résumé de la barre latérale. Désépinglez-les toutes pour masquer le résumé.",
+    "Les fenêtres épinglées apparaissent dans la barre d’état ou, en mode compact, dans la barre latérale. Désépinglez-les toutes pour masquer le résumé.",
   displayTitle: "Affichage",
   sidebarHost: "Hôte du résumé latéral",
   sidebarHostHint: "Le résumé de la barre latérale montre l'utilisation du forfait d'un seul hôte",
