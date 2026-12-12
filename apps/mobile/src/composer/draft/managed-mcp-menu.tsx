@@ -41,7 +41,6 @@ export function DraftMcpMenu({ control, disabled, onBack, ...menu }: DraftMcpMen
       desktopMinWidth={280}
       searchPlaceholder={t("common.placeholders.search")}
       keepOpenOnSelect
-      keepActiveIndexOnOptionsChange
       header={{ title: t("settings.hostSections.mcp"), back: { onPress: onBack } }}
       onSelect={(id) => {
         if (disabled) return;
