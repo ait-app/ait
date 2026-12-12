@@ -8,7 +8,7 @@ import { repoRoot } from "../support/helpers/ait-daemon";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
-import { buildHostAgentDetailRoute } from "../../src/utils/host-routes";
+import { buildHostAgentDetailRoute, buildSchedulesRoute } from "../../src/utils/host-routes";
 
 const config = path.join(tmpdir(), "ait-quota-" + randomUUID());
 
@@ -78,10 +78,12 @@ test("the quota card schedules one continuation in the original session with the
       cadence: { type: "once" },
       maxRuns: 1,
     });
-    expect(failed?.runtimeInfo?.extra?.quotaFailure).toMatchObject({
-      id: schedule.quotaFailureId,
-      resetsAt: schedule.nextRunAt,
-    });
+    const failure = failed?.runtimeInfo?.extra?.quotaFailure;
+    expect(failure).toMatchObject({ id: schedule.quotaFailureId, resetsAt: expect.any(String) });
+    const { resetsAt } = failure as { resetsAt: string };
+    expect(Date.parse(schedule.nextRunAt ?? "") - Date.parse(resetsAt)).toBe(120_000);
+    await page.goto(buildSchedulesRoute());
+    await expect(page.getByTestId("schedules-active-section").getByText("定时接力")).toBeVisible();
 
     // Bring the fixture's future reset forward and let the daemon deliver without a browser.
     await page.goto("about:blank");
@@ -92,16 +94,29 @@ test("the quota card schedules one continuation in the original session with the
     });
     expect(result.error).toBeNull();
     await expect
-      .poll(async () => (await client.scheduleInspect({ id })).schedule?.status, {
+      .poll(async () => (await client.scheduleList({ workspaceId })).schedules, {
         timeout: 20_000,
       })
-      .toBe("completed");
-    const done = (await client.scheduleInspect({ id })).schedule;
-    expect(done?.runs).toHaveLength(1);
-    expect(done?.runs[0]).toMatchObject({ agentId: agent.id, status: "succeeded" });
+      .toEqual([]);
+    const { entries } = await client.fetchAgentTimeline(agent.id);
+    const deliveries = entries.filter(
+      ({ item }) =>
+        item.type === "user_message" &&
+        item.origin?.kind === "schedule" &&
+        item.origin.scheduleId === id,
+    );
+    expect(deliveries).toHaveLength(1);
+    expect(
+      entries.some(
+        ({ item }) => item.type === "assistant_message" && item.text.includes(schedule.prompt),
+      ),
+    ).toBe(true);
     const resumed = (await client.fetchAgent(agent.id))?.agent;
     expect(resumed?.runtimeInfo?.sessionId).toBe(session);
     expect(resumed?.runtimeInfo?.extra?.quotaFailure).toBeUndefined();
+    await page.goto(buildSchedulesRoute());
+    await expect(page.getByText("暂无已结束的计划")).toBeVisible();
+    await expect(page.getByText("定时接力")).toHaveCount(0);
     await page.goto(url);
     await expect(page.getByText("额度用尽，任务暂停")).toBeVisible();
     await expect(card).toHaveCount(0);

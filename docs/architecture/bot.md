@@ -215,7 +215,8 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   心跳（已有 Agent 目标）的成功运行除外；通知经 `Bots::offer` 提交
   （[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 13 节）。
 - 重放：启动与广播滞后时只重放当前仍需 attention、时间戳在 15 分钟内的 Agent，由 Bot 侧按 id 去重；更早的 attention 不再唤醒。
-  定时任务 worker 启动时把 15 分钟内结束的运行再报告一次，`settled` 因此是“至少一次”
+  定时任务 worker 启动时把仍保留的 15 分钟内结束的运行再报告一次。已清理的
+  [接力预约](../decisions/workspace/adr-1034-quota-resume.md)不再重放。`settled` 为“至少一次”
   （[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 13 节）。
 - 关闭：`Bots::stop` 只停止 Channel 与执行中的轮次，worker 继续把通知写入日志（不唤醒）直到 `Bots::shutdown`；`shutdown` 先等待已提交的
   `Bots::offer`。正在进行的 Channel 回执发送最多继续 10 秒，不领取后续回执；成功确认记为已投递，失败或超时记为投递不确定。

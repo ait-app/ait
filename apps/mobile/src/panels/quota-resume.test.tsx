@@ -37,7 +37,7 @@ const reservation = {
   target: { type: "agent", agentId: props.agentId },
   quotaFailureId: props.failure.id,
   status: "active",
-  nextRunAt: props.failure.resetsAt,
+  nextRunAt: "2030-01-01T09:02:12.000Z",
 };
 let queries: QueryClient;
 
@@ -70,11 +70,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("prompts only for a confirmed failure and schedules one continuation at the exact reset", async () => {
+it("shows the provider reset and schedules one continuation two minutes later", async () => {
   mount();
   const confirm = await screen.findByText("到时自动接力");
   expect(screen.getByText("5h")).toBeTruthy();
-  expect(screen.getByText(/预计 .* 恢复/)).toBeTruthy();
+  expect(screen.getByText(/预计 .* 恢复/).textContent).toContain(
+    formatLocalDateTime(props.failure.resetsAt).slice(-5),
+  );
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(client.scheduleCreate).not.toHaveBeenCalled();
   client.scheduleList.mockResolvedValue({ schedules: [reservation] });
@@ -86,12 +88,29 @@ it("prompts only for a confirmed failure and schedules one continuation at the e
       quotaFailureId: props.failure.id,
       prompt: expect.stringContaining("未完成的任务"),
       name: "定时接力",
-      cadence: { type: "once", at: props.failure.resetsAt },
+      cadence: { type: "once", at: reservation.nextRunAt },
       maxRuns: 1,
     }),
   );
-  expect(await screen.findByText(/自动继续.*1h/)).toBeTruthy();
+  expect((await screen.findByText(/自动继续.*1h/)).textContent).toContain(
+    formatLocalDateTime(reservation.nextRunAt).slice(-5),
+  );
   await waitFor(() => expect(screen.queryByText("到时自动接力")).toBeNull());
+});
+
+it("uses an explicit custom time as entered even with a known reset", async () => {
+  mount();
+  fireEvent.click(await screen.findByText("自定义时间"));
+  const at = "2030-01-01T09:10:00.000Z";
+  fireEvent.change(screen.getByPlaceholderText("YYYY-MM-DD HH:mm"), {
+    target: { value: formatLocalDateTime(at) },
+  });
+  fireEvent.click(screen.getByText("到时自动接力"));
+  await waitFor(() =>
+    expect(client.scheduleCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ cadence: { type: "once", at } }),
+    ),
+  );
 });
 
 it("restores a pending continuation and cancels it in the same row", async () => {
@@ -129,7 +148,7 @@ it("keeps details and custom scheduling inline after a refused request", async (
   mount();
   const title = await screen.findByText("Claude 订阅额度已用完");
   fireEvent.click(title);
-  expect(screen.getByText(/接力需要主机/)).toBeTruthy();
+  expect(screen.getByText(/预计恢复时间后 2 分钟接力/)).toBeTruthy();
   expect(client.scheduleCreate).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByText("自定义时间"));
   client.scheduleCreate.mockResolvedValue({ error: "invalid schedule" });

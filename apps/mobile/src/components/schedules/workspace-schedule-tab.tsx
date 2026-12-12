@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { History } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -53,11 +53,23 @@ export function WorkspaceScheduleTab(props: WorkspaceScheduleTabProps) {
   const [listPage, setListPage] = useState({ filter, page: 1 });
   if (listPage.filter !== filter) setListPage({ filter, page: 1 });
   const detail = useScheduleDetail(props.serverId, props.scheduleId, props.interactive);
+  const watchingResume = props.interactive && Boolean(detail.data?.quotaFailureId);
   const list = useWorkspaceSchedules(
     props.serverId,
     props.workspace.id,
-    props.interactive && view === "list",
+    (props.interactive && view === "list") || watchingResume,
   );
+  // A continuation disappears after it settles. Only navigate on a fresh, successful list
+  // response, since an inspect error alone can also mean the host is temporarily offline.
+  const resumeRemoved =
+    watchingResume &&
+    list.isSuccess &&
+    list.dataUpdatedAt >= detail.dataUpdatedAt &&
+    !list.data.some((task) => task.id === props.scheduleId);
+  const { onBrowse } = props;
+  useEffect(() => {
+    if (resumeRemoved) onBrowse();
+  }, [resumeRemoved, onBrowse]);
   let content;
   if (view === "list") {
     content = (
@@ -78,7 +90,7 @@ export function WorkspaceScheduleTab(props: WorkspaceScheduleTabProps) {
         onSaved={() => props.onBrowse("upcoming")}
       />
     );
-  } else if (detail.isPending) {
+  } else if (detail.isPending || resumeRemoved) {
     content = (
       <View style={styles.centered}>
         <LoadingSpinner color={styles.muted.color} />

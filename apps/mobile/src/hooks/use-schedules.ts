@@ -53,6 +53,11 @@ export function useSchedules(): UseSchedulesResult {
     queryFn: () => fetchAggregatedSchedules({ hosts: hostInputs, runtime }),
     dataShape: "list",
     staleTimeMs: 5_000,
+    refetchInterval: ({ state: { data } }) =>
+      data?.status === "loaded" &&
+      data.data.some((schedule) => schedule.quotaFailureId && schedule.status !== "completed")
+        ? 5_000
+        : false,
   });
 
   let loadState: AggregateLoadState<AggregatedSchedule>;

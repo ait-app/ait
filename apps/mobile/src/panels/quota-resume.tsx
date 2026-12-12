@@ -16,6 +16,9 @@ import { toErrorMessage } from "@/utils/error-messages";
 import { formatDuration } from "@/utils/time";
 import { formatProviderLabel } from "./agent-panel-subtitle";
 
+// Providers may still reject requests just after their advertised reset.
+const RESET_GRACE_MS = 2 * 60_000;
+
 const failureSchema = z.object({
   id: z.guid(),
   resetsAt: z.iso.datetime({ offset: true }).nullish(),
@@ -133,9 +136,11 @@ function ResumeOffer({
   const [expanded, setExpanded] = useState(false);
   const [custom, setCustom] = useState(false);
   const reset = failure.resetsAt ? Date.parse(failure.resetsAt) : null;
+  const autoResumeAt = reset === null ? null : reset + RESET_GRACE_MS;
+  const canUseReset = autoResumeAt !== null && autoResumeAt > now;
   const [localTime, setLocalTime] = useState(() =>
-    reset && reset > now
-      ? formatLocalDateTime(new Date(Math.ceil(reset / 60000) * 60000).toISOString())
+    canUseReset
+      ? formatLocalDateTime(new Date(Math.ceil(autoResumeAt / 60_000) * 60_000).toISOString())
       : "",
   );
   const [busy, setBusy] = useState(false);
@@ -148,9 +153,9 @@ function ResumeOffer({
       task.status !== "completed",
   );
   const next = scheduled?.nextRunAt;
-  const canUseReset = reset !== null && reset > now;
   const editing = !scheduled && (custom || !canUseReset);
-  const planned = editing ? parseLocalDateTime(localTime) : failure.resetsAt;
+  const planned =
+    !editing && canUseReset ? new Date(autoResumeAt).toISOString() : parseLocalDateTime(localTime);
   const valid = planned && Date.parse(planned) > now;
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -169,7 +174,7 @@ function ResumeOffer({
         : t("schedules.status.paused");
     }
     if (!failure.resetsAt || reset === null) return t("agentPanel.quotaResume.unknown");
-    if (!canUseReset) return t("providerUsage.resetTimePassed");
+    if (reset <= now) return t("providerUsage.resetTimePassed");
     return t("agentPanel.quotaResume.reset", {
       time: localTimeLabel(failure.resetsAt, now),
       remaining: remaining(reset),

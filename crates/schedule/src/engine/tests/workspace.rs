@@ -281,8 +281,79 @@ fn quota_resume_is_unique_persistent_and_retires_on_new_activity() {
     store.0.lock().unwrap().1 = false;
     restarted.retire_resumes(now(), |_, _| Ok(false)).unwrap();
     assert!(restarted.due(at).unwrap().is_empty());
-    assert_eq!(restarted.inspect(id).unwrap().status, Status::Completed);
-    assert!(restarted.inspect(id).unwrap().runs.is_empty());
+    assert_eq!(restarted.find(id).unwrap_err(), Error::NotFound);
+    assert!(store.load().unwrap().is_empty());
+}
+
+#[test]
+fn quota_cleanup_preserves_running_resumes_and_ordinary_once_history() {
+    let (mut engine, store) = fixture();
+    let at = now() + chrono::TimeDelta::hours(1);
+    let mut params = input();
+    params["cadence"] = json!({"type":"once","at":at});
+    params["name"] = json!("定时接力");
+    let ordinary = engine
+        .request("schedule.create.request", params.clone(), now())
+        .unwrap();
+    let ordinary_id = ordinary["schedule"]["id"].as_str().unwrap();
+    let (_, run) = engine.begin(ordinary_id, false, at).unwrap();
+    engine
+        .finish(ordinary_id, &run, false, Outcome::default(), at)
+        .unwrap();
+
+    for error in [None, Some("still limited".to_owned())] {
+        params["quotaFailureId"] = json!(Uuid::new_v4().to_string());
+        let created = engine
+            .request("schedule.create.request", params.clone(), now())
+            .unwrap();
+        let id = created["schedule"]["id"].as_str().unwrap();
+        let (_, run) = engine.begin(id, false, at).unwrap();
+        engine.retire_resumes(at, |_, _| Ok(false)).unwrap();
+        assert_eq!(engine.find(id).unwrap().runs[0].status, RunStatus::Running);
+        let outcome = Outcome {
+            error,
+            ..Outcome::default()
+        };
+        engine.finish(id, &run, false, outcome, at).unwrap();
+        // Never flash the completed continuation between settlement and the next cleanup.
+        let listed = engine
+            .request("schedule.list.request", json!({}), at)
+            .unwrap();
+        assert_eq!(listed["schedules"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["schedules"][0]["id"], ordinary_id);
+        store.0.lock().unwrap().1 = true;
+        assert_eq!(
+            engine.retire_resumes(at, |_, _| Ok(true)),
+            Err(Error::Storage)
+        );
+        assert_eq!(engine.find(id).unwrap().status, Status::Completed);
+        store.0.lock().unwrap().1 = false;
+        engine.retire_resumes(at, |_, _| Ok(true)).unwrap();
+        assert_eq!(engine.find(id).unwrap_err(), Error::NotFound);
+    }
+    let reloaded = Engine::open(Box::new(store), at).unwrap();
+    assert_eq!(reloaded.records.len(), 1);
+    assert_eq!(reloaded.find(ordinary_id).unwrap().runs[0].id, run);
+}
+
+#[test]
+fn restart_reports_an_interrupted_continuation_before_cleaning_it_up() {
+    let (mut engine, store) = fixture();
+    let at = now() + chrono::TimeDelta::hours(1);
+    let mut params = input();
+    params["cadence"] = json!({"type":"once","at":at});
+    params["quotaFailureId"] = json!(Uuid::new_v4().to_string());
+    let created = engine
+        .request("schedule.create.request", params, now())
+        .unwrap();
+    let id = created["schedule"]["id"].as_str().unwrap();
+    let (_, run) = engine.begin(id, false, at).unwrap();
+    let mut restarted = Engine::open(Box::new(store.clone()), at).unwrap();
+    assert_eq!(restarted.ended_since(at), vec![(id.to_owned(), run)]);
+    restarted
+        .retire_resumes(at, |_, _| Err(Error::Storage))
+        .unwrap();
+    assert!(store.load().unwrap().is_empty());
 }
 
 #[test]

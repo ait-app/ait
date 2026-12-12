@@ -6,6 +6,7 @@ amends:
   - workspace/adr-138-workspace-owned-schedules.md
   - providers/adr-185-native-provider-failure-details.md
   - providers/adr-310-activity-driven-account-usage.md
+  - bot/adr-271-bot-notification-inbox-and-wake-turns.md
 paths:
   - crates/domain/src/schedule.rs
   - crates/provider/core
@@ -20,6 +21,7 @@ paths:
   - apps/mobile/src/agent-stream
   - apps/mobile/src/panels
   - apps/mobile/src/components/schedules
+  - apps/mobile/src/hooks/use-schedules.ts
 ---
 
 # ADR-1034：订阅额度接力绑定原 Agent 的一次中断
@@ -41,10 +43,16 @@ paths:
 3. 客户端只在用户确认时间后创建预约。扩展 [ADR-138](adr-138-workspace-owned-schedules.md)
    第 1、4、7 项，允许 Workspace 定时任务携带可选的 `quotaFailureId`。有此标识的任务必须
    固定原 Agent，采用绝对时间单次触发。同一中断至多保留一条未完成预约，编辑时间也维持这一约束。
-   省略标识的既有任务保留原语义。
-4. 新输入或原生自主轮次开始时使中断失效。调度器通过宿主检查中断，将失效的预约直接结束。
+   服务方的重置时间可能早于实际可用时间。客户端默认将触发时间设为预计恢复时间加两分钟，
+   自定义和编辑的时间直接使用。主机按收到的时间执行，重启也不再加时。
+4. 新输入或原生自主轮次开始时使中断失效。调度器通过宿主检查中断，将失效的待执行预约删除。
    调度检查与投递之间仍可能出现新输入，故 Provider 必须在原 Agent 的串行输入通道内再次核对
    中断标识和空闲状态。若条件不满足，拒绝投递，不排队、不打断当前工作。
+5. 接力只服务于一次中断。为避免接力记录不断占用计划容量，调度器在运行结算后立即从列表移除预约，
+   在下一次调度检查时删除预约和运行记录。先持久化结算结果并交给通知观察者，保留手动运行响应。
+   清理写入失败时重试清理，重启时先处理未结算的运行。原会话和未携带标识的计划历史保留。
+   补充 [ADR-271](../bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 13 节的重放边界。
+   已删除的接力和手动删除的计划一样，重启时不再重放其运行结果。
 
 ## 后果
 

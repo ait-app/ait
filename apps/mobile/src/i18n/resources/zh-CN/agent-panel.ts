@@ -4,7 +4,8 @@ export const agentPanel = {
     title: "{{provider}} 订阅额度已用完",
     reset: "预计 {{time}} 恢复 · 还剩 {{remaining}}",
     unknown: "未获取到恢复时间，请选择接力时间。",
-    description: "接力需要主机和 AIT 服务在线。可以关闭客户端，提前继续会自动取消预约。",
+    description:
+      "默认在预计恢复时间后 2 分钟接力。自定义时间会准时执行。主机和 AIT 服务需保持在线，客户端可以关闭。手动继续会取消预约。",
     name: "定时接力",
     prompt: "从上次中断处继续未完成的任务。先检查已有进度，避免重复执行已完成的操作。",
     confirm: "到时自动接力",

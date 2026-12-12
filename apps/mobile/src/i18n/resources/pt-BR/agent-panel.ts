@@ -5,7 +5,7 @@ export const agentPanel = {
     reset: "Redefinição às {{time}} · Faltam {{remaining}}",
     unknown: "O horário de redefinição não foi informado. Escolha quando retomar.",
     description:
-      "A tarefa será retomada nesta conversa. Você pode fechar o aplicativo se o host e o serviço AIT continuarem online. Retomar manualmente cancela o agendamento.",
+      "A retomada ocorre 2 minutos após a redefinição prevista ou no horário exato que você escolher. Você pode fechar o aplicativo se o host e o serviço AIT continuarem online. Retomar manualmente cancela o agendamento.",
     name: "Agendar retomada",
     prompt:
       "Continue a tarefa de onde parou. Verifique o progresso antes de prosseguir para evitar repetir ações já concluídas.",

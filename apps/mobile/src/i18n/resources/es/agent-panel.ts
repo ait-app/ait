@@ -5,7 +5,7 @@ export const agentPanel = {
     reset: "Se restablece a las {{time}} · Faltan {{remaining}}",
     unknown: "Se desconoce la hora de restablecimiento. Elige cuándo continuar.",
     description:
-      "La tarea se reanudará en esta conversación. Puedes cerrar la aplicación si el host y el servicio AIT siguen en línea. Si continúas manualmente, se cancelará la programación.",
+      "La tarea se reanuda 2 minutos después del restablecimiento previsto o a la hora exacta que elijas. Puedes cerrar la aplicación si el host y el servicio AIT siguen en línea. Si continúas manualmente, se cancelará la programación.",
     name: "Programar reanudación",
     prompt:
       "Continúa la tarea pendiente desde donde se interrumpió. Revisa el progreso para evitar repetir acciones ya completadas.",

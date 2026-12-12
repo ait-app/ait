@@ -5,7 +5,7 @@ export const agentPanel = {
     reset: "Réinitialisation à {{time}} · {{remaining}} restantes",
     unknown: "Heure de réinitialisation inconnue. Choisissez une heure de reprise.",
     description:
-      "La tâche reprendra dans cette conversation. Vous pouvez fermer l’application si l’hôte et le service AIT restent en ligne. Une reprise manuelle annule la programmation.",
+      "La reprise est prévue 2 minutes après la réinitialisation estimée ou à l’heure exacte de votre choix. Vous pouvez fermer l’application si l’hôte et le service AIT restent en ligne. Une reprise manuelle annule la programmation.",
     name: "Programmer la reprise",
     prompt:
       "Reprends la tâche interrompue. Vérifie d’abord l’avancement pour éviter de répéter les actions déjà effectuées.",

@@ -124,6 +124,8 @@ impl Engine {
             let mut records: Vec<_> = self
                 .records
                 .iter()
+                // Settlement and its notifications precede cleanup on the next worker tick.
+                .filter(|record| !completed_resume(record))
                 .filter(|record| {
                     workspace_id.is_none_or(|id| record.workspace_id.as_deref() == Some(id))
                 })
@@ -362,33 +364,33 @@ impl Engine {
         record.updated_at = now;
         Ok(record)
     }
-    /// Retire pending continuations after manual input, including while the client is closed.
-    /// A registry read error leaves the reservation intact. Admission checks again on the Agent lane.
+    /// Delete settled continuations and stale reservations, including after a restart.
+    /// A registry read error leaves the reservation intact. Never remove a run awaiting settlement.
     pub(crate) fn retire_resumes(
         &mut self,
         now: DateTime<Utc>,
         current: impl Fn(&str, &str) -> Result<bool, Error>,
     ) -> Result<(), Error> {
-        let mut previous = Vec::new();
-        for (index, record) in self.records.iter_mut().enumerate() {
-            if let Some(failure) = &record.quota_failure_id
-                && record.status != Status::Completed
-                && record.runs.is_empty()
-                && let Target::Agent { agent_id } = &record.target
-                && matches!(current(agent_id, failure), Ok(false))
-            {
-                previous.push((index, record.clone()));
-                complete(record, now);
-            }
-        }
-        if previous.is_empty() {
+        let retired: Vec<_> = self
+            .records
+            .extract_if(.., |record| {
+                if completed_resume(record) {
+                    return true;
+                }
+                let (Some(failure), Target::Agent { agent_id }) =
+                    (&record.quota_failure_id, &record.target)
+                else {
+                    return false;
+                };
+                record.runs.is_empty()
+                    && (record.expires_at.is_some_and(|at| at <= now)
+                        || matches!(current(agent_id, failure), Ok(false)))
+            })
+            .collect();
+        if retired.is_empty() {
             return Ok(());
         }
-        self.commit(|records| {
-            for (index, schedule) in previous {
-                records[index] = schedule;
-            }
-        })
+        self.commit(|records| records.extend(retired))
     }
 
     pub(crate) fn due(&mut self, now: DateTime<Utc>) -> Result<Vec<String>, Error> {
@@ -593,6 +595,9 @@ fn summary(schedule: &Schedule) -> Summary<'_> {
 }
 fn normalize_name(name: Option<String>) -> Option<String> {
     name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+fn completed_resume(schedule: &Schedule) -> bool {
+    schedule.quota_failure_id.is_some() && schedule.status == Status::Completed
 }
 fn complete_due(schedule: &Schedule, now: DateTime<Utc>) -> bool {
     schedule.expires_at.is_some_and(|at| at <= now)

@@ -225,7 +225,8 @@ Host 用量快照只在其 Provider 有活动或额度窗口重置后刷新，�
 （[ADR-310](../decisions/providers/adr-310-activity-driven-account-usage.md)）。
 
 订阅额度耗尽时，[Provider 运行时](provider.md#错误与失败展示)记录这一次中断。用户确认后由
-[Workspace 定时任务](workspace.md#定时任务归属)安排原 Agent 的一次接力。只有该中断仍有效且 Agent 空闲时才接收输入
+[Workspace 定时任务](workspace.md#定时任务归属)安排原 Agent 的一次接力。只有该中断仍有效且 Agent 空闲时才接收输入。
+调度器自动删除已失效或已结算的接力预约，原会话保留接力消息
 （[ADR-1034](../decisions/workspace/adr-1034-quota-resume.md)）。
 
 BTW 侧会话的共享端口和 DTO 归 `provider-core`，辅助执行归 adapter，冻结显示上下文、
