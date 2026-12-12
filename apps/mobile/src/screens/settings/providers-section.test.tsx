@@ -259,6 +259,28 @@ vi.mock("@/components/provider-icons", () => ({
     React.createElement("span", { "data-icon": `provider-${provider}` }),
 }));
 
+vi.mock("@/components/ui/form-field", () => ({
+  Field: ({ children }: { children: React.ReactNode }) =>
+    React.createElement("label", null, children),
+  FormTextInput: ({
+    testID,
+    initialValue,
+    secureTextEntry,
+    onChangeText,
+  }: {
+    testID: string;
+    initialValue: string;
+    secureTextEntry: boolean;
+    onChangeText: (value: string) => void;
+  }) =>
+    React.createElement("input", {
+      "data-testid": testID,
+      defaultValue: initialValue,
+      type: secureTextEntry ? "password" : "text",
+      onInput: (e: React.FormEvent<HTMLInputElement>) => onChangeText(e.currentTarget.value),
+    }),
+}));
+
 vi.mock("@/components/ui/button", () => ({
   Button: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) =>
     React.createElement("button", { onClick: onPress }, children),
@@ -334,7 +356,10 @@ vi.mock("@/hooks/use-daemon-config", () => ({
   }),
 }));
 
+const connectionClient = vi.hoisted(() => ({ manageModelConnections: vi.fn() }));
+
 vi.mock("@/runtime/host-runtime", () => ({
+  useHostRuntimeClient: () => connectionClient,
   useHostRuntimeIsConnected: () => true,
 }));
 
@@ -458,6 +483,102 @@ describe("ProvidersSection", () => {
     if (!row) throw new Error(`Expected row with aria-label "${accessibilityLabel}"`);
     return row;
   }
+
+  function connectionButton(label: string) {
+    const node = Array.from(container?.querySelectorAll("button") ?? []).find(
+      (el) => el.textContent === label,
+    );
+    if (!node) throw new Error(label);
+    return node;
+  }
+
+  function fillConnectionField(key: string, value: string) {
+    const input = container?.querySelector<HTMLInputElement>(`[data-testid="ait-agent-${key}"]`);
+    if (!input) throw new Error(key);
+    if (key === "apiKey") expect(input.type).toBe("password");
+    act(() => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  async function openConnectionForm() {
+    snapshotState.entries = [
+      {
+        ...claudeEntry,
+        provider: "ait-agent",
+        source: "builtin",
+        label: "AIT Agent",
+        status: "unavailable",
+        models: [],
+      },
+    ];
+    const rpc = connectionClient.manageModelConnections;
+    rpc.mockResolvedValue({ connections: [] });
+    await act(async () => {
+      root?.render(<ProvidersSection serverId="server-1" />);
+    });
+    expect(rpc).toHaveBeenCalledWith("ait-agent", { type: "list" });
+    act(() => connectionButton("settings.providers.ait.add").click());
+    expect(container?.querySelector('[data-testid="ait-agent-model"]')).toBeNull();
+    const fields = { name: "Local", apiKey: "fixture-secret" };
+    for (const [key, value] of Object.entries(fields)) fillConnectionField(key, value);
+    return { rpc, connection: { ...fields, baseUrl: "https://api.openai.com/v1" } };
+  }
+
+  it("discovers multiple models with one key and refreshes without resending it", async () => {
+    const { rpc, connection } = await openConnectionForm();
+    await act(async () => connectionButton("settings.providers.ait.test").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "test", connection });
+    expect(snapshotState.refresh).not.toHaveBeenCalled();
+    const entry = {
+      name: "Local",
+      model: "fixture",
+      models: ["fixture", "second"],
+      baseUrl: connection.baseUrl,
+      id: "saved",
+    };
+    rpc.mockResolvedValueOnce({ connections: [entry] });
+    await act(async () => connectionButton("common.actions.save").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "save", connection });
+    expect(snapshotState.refresh).toHaveBeenCalledWith(["ait-agent"]);
+    expect(container?.querySelector('[data-testid="ait-agent-apiKey"]')).toBeNull();
+    expect(container?.textContent).toContain("Local · 2 models");
+    expect(container?.textContent).toContain("fixture, second");
+    rpc.mockRejectedValueOnce(new Error("fixture-secret"));
+    await act(async () => connectionButton("settings.providers.ait.refresh").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "refresh", id: "saved" });
+    expect(container?.textContent).toContain("fixture, second");
+    expect(container?.textContent).not.toContain("fixture-secret");
+    expect(container?.textContent).toContain("settings.providers.ait.refreshError");
+    rpc.mockResolvedValueOnce({ connections: [{ ...entry, models: ["fixture", "updated"] }] });
+    await act(async () => connectionButton("settings.providers.ait.refresh").click());
+    expect(container?.textContent).toContain("fixture, updated");
+    expect(snapshotState.refresh).toHaveBeenCalledTimes(2);
+    await act(async () => connectionButton("Remove").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "delete", id: "saved" });
+    expect(container?.textContent).not.toContain("Local · 2 models");
+  });
+
+  it("keeps the draft and supports a manual model when discovery fails", async () => {
+    const { rpc, connection } = await openConnectionForm();
+    rpc.mockRejectedValueOnce(new Error("fixture-secret"));
+    await act(async () => connectionButton("common.actions.save").click());
+    expect(container?.textContent).not.toContain("fixture-secret");
+    expect(container?.textContent).toContain("settings.providers.ait.discoveryError");
+    expect(snapshotState.refresh).not.toHaveBeenCalled();
+    act(() => connectionButton("settings.providers.ait.manual").click());
+    fillConnectionField("model", "my-model");
+    rpc.mockResolvedValueOnce({
+      connections: [{ id: "old", name: "Local", baseUrl: connection.baseUrl, model: "my-model" }],
+    });
+    await act(async () => connectionButton("common.actions.save").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", {
+      type: "save",
+      connection: { ...connection, model: "my-model" },
+    });
+    expect(container?.textContent).toContain("Local · my-model");
+  });
 
   it("keeps native provider details available without unsupported installation or enablement controls", () => {
     snapshotState.entries = [claudeEntry];

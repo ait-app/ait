@@ -6,6 +6,7 @@
 members = [
   "bins/*",
   "crates/*",
+  "crates/provider/ait",
   "crates/provider/antigravity",
   "crates/provider/builtin",
   "crates/provider/claude",
@@ -40,6 +41,7 @@ metadata = { path = "crates/metadata" }
 model = { path = "crates/model" }
 persistence = { path = "crates/persistence" }
 provider = { path = "crates/provider/runtime" }
+provider-ait = { path = "crates/provider/ait" }
 provider-antigravity = { path = "crates/provider/antigravity" }
 provider-builtin = { path = "crates/provider/builtin" }
 provider-claude = { path = "crates/provider/claude" }

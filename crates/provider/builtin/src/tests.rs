@@ -15,7 +15,8 @@ mod runtime_provider_ids;
 mod summary;
 
 /// Every built-in provider identity, sorted; registration order only orders incident evidence.
-const BUILT_IN: [&str; 8] = [
+const BUILT_IN: [&str; 9] = [
+    "ait-agent",
     "antigravity",
     "claude",
     "codex",

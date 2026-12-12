@@ -39,6 +39,8 @@ import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { toErrorMessage } from "@/utils/error-messages";
 import { ChevronRight, CircleAlert, MoreHorizontal, Trash2 } from "lucide-react-native";
 
+import { AitConnections } from "./ait-connections";
+
 type ProviderDefinition = ReturnType<typeof buildProviderDefinitions>[number];
 type ProviderEntry = NonNullable<ReturnType<typeof useProvidersSnapshot>["entries"]>[number];
 
@@ -416,7 +418,11 @@ export function ProvidersSection({ serverId }: ProvidersSectionProps) {
     for (const def of providerDefinitions) {
       const entry = entries?.find((candidate) => candidate.provider === def.id);
       if (!entry) continue;
-      result[getProviderGroup(entry.status, entry.enabled ?? true)].push({ def, entry });
+      const group =
+        entry.provider === "ait-agent" && entry.status === "unavailable"
+          ? "attention"
+          : getProviderGroup(entry.status, entry.enabled ?? true);
+      result[group].push({ def, entry });
     }
     return result;
   }, [entries, providerDefinitions]);
@@ -494,6 +500,16 @@ export function ProvidersSection({ serverId }: ProvidersSectionProps) {
           </View>
         ) : null}
       </SettingsSection>
+      {hasServer &&
+      isConnected &&
+      canConfigure &&
+      entries?.some((entry) => entry.provider === "ait-agent" && entry.source === "builtin") ? (
+        <AitConnections
+          key={serverId}
+          serverId={serverId}
+          onChanged={() => refresh(["ait-agent"])}
+        />
+      ) : null}
       {showList ? GROUP_ORDER.map(renderGroup) : null}
 
       {hasServer && isConnected && canConfigure ? (

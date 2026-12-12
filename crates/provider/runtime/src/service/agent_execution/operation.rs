@@ -66,6 +66,7 @@ pub(crate) enum Operation {
     ChildGuide,
     ChildStop,
     ChildTimeline,
+    Connection,
     Diagnostic,
     /// `provider.mcp.list.request`: the MCP servers a session in a directory would load.
     McpServers,
@@ -143,6 +144,7 @@ impl Operation {
             "agent.subagents.guide.request" => Ok(Self::ChildGuide),
             "agent.subagents.stop.request" => Ok(Self::ChildStop),
             "agent.provider_subagents.timeline.get.request" => Ok(Self::ChildTimeline),
+            "provider.connection.request" => Ok(Self::Connection),
             "provider.diagnostic.request" => Ok(Self::Diagnostic),
             "provider.mcp.list.request" => Ok(Self::McpServers),
             "provider.presets.describe.request" => Ok(Self::PresetDescribe),
@@ -218,6 +220,7 @@ impl Operation {
             Self::ChildGuide => "agent.subagents.guide.request",
             Self::ChildStop => "agent.subagents.stop.request",
             Self::ChildTimeline => "agent.provider_subagents.timeline.get.request",
+            Self::Connection => "provider.connection.request",
             Self::Diagnostic => "provider.diagnostic.request",
             Self::McpServers => "provider.mcp.list.request",
             Self::PresetDescribe => "provider.presets.describe.request",
@@ -309,6 +312,7 @@ impl Operation {
             | Self::SessionPreview
             | Self::Commands
             | Self::CommandsV2
+            | Self::Connection
             | Self::Diagnostic
             | Self::McpServers
             | Self::PresetDescribe
@@ -390,6 +394,7 @@ impl Operation {
             | Self::RecentSessions
             | Self::SessionPreview
             | Self::Import
+            | Self::Connection
             | Self::Diagnostic
             | Self::McpServers
             | Self::PresetDescribe

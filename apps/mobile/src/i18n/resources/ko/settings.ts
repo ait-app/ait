@@ -633,6 +633,27 @@ export const settings = {
     },
   },
   providers: {
+    ait: {
+      hint: "스트리밍과 도구 호출을 지원하는 OpenAI 호환 모델에 연결합니다. 별도 에이전트 설치가 필요 없습니다.",
+      add: "모델 제공업체 추가",
+      name: "제공업체 이름",
+      automatic: "모델 자동 조회",
+      manual: "모델 ID 직접 입력",
+      refresh: "모델 목록 새로고침",
+      discoveryError:
+        "모델을 불러올 수 없습니다. 이름, URL과 키를 확인하세요. /models를 지원하지 않으면 모델 ID를 직접 입력하세요.",
+      refreshError: "모델 목록을 새로고침하지 못했습니다. 다시 시도하세요.",
+      storage: "키는 호스트의 비공개 파일에 평문으로 저장됩니다.",
+      autoTest: "테스트와 저장 시 채팅 메시지를 보내지 않고 모델 목록을 가져옵니다.",
+      manualTest: "수동 모드에서 테스트하면 짧은 채팅 요청이 전송되며 요금이 부과될 수 있습니다.",
+      baseUrl: "기본 URL",
+      model: "모델 ID",
+      apiKey: "API 키",
+      test: "연결 테스트",
+      ok: "연결 성공",
+      error: "중복된 이름, URL, 모델 ID 및 키를 확인하세요.",
+      remove: "이 연결을 사용하는 세션에는 다른 모델이 필요합니다.",
+    },
     promptSuggestions: {
       title: "후속 프롬프트 제안",
       hint: "턴이 끝나면 빈 입력창에 다음에 보낼 것 같은 프롬프트를 예측해 표시합니다. 제안 하나마다 요금제의 모델 요청이 한 번 더 사용됩니다.",

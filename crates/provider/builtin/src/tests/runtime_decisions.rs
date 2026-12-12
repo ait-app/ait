@@ -119,6 +119,12 @@ fn catalog_presentation_keeps_the_legacy_labels_descriptions_and_default_modes()
             presented,
             [
                 (
+                    "ait-agent",
+                    "AIT Agent",
+                    "Built-in coding agent with reviewed edits and Bash commands",
+                    r#"Fixed("review")"#.to_owned(),
+                ),
+                (
                     "antigravity",
                     "Antigravity",
                     "Google Antigravity via the official AGY CLI",
@@ -180,6 +186,7 @@ fn session_decisions_keep_the_legacy_provider_behavior() {
     assert_eq!(
         decisions,
         [
+            ("ait-agent", false, false, "read-only"),
             ("antigravity", false, false, "default"),
             ("claude", false, false, "default"),
             ("codex", true, false, "read-only"),

@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use provider::Providers;
+use provider_ait::AitClient;
 use provider_antigravity::AntigravityClient;
 use provider_claude::ClaudeClient;
 use provider_codex::CodexClient;
@@ -51,6 +52,7 @@ pub fn configured(data_dir: &Path, environment: impl Fn(&str) -> Option<OsString
     let pi = environment("AIT_SERVER_PI_BIN").map_or_else(|| PathBuf::from("pi"), PathBuf::from);
     // Registration order is the order of harness sections in incident evidence.
     Providers::empty(data_dir)
+        .with(|_| AitClient::new(data_dir))
         .with(|_| OpenCodeClient::new(opencode))
         .with(|images| CodexClient::new(codex).with_image_directory(images.to_owned()))
         .with(|images| ClaudeClient::new(claude).with_image_directory(images.to_owned()))

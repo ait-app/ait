@@ -647,6 +647,28 @@ export const settings = {
     },
   },
   providers: {
+    ait: {
+      hint: "Connectez un modèle compatible OpenAI avec diffusion en continu et appels d’outils. Aucun agent à installer.",
+      add: "Ajouter un fournisseur de modèles",
+      name: "Nom du fournisseur",
+      automatic: "Détecter les modèles",
+      manual: "Saisir l’ID du modèle",
+      refresh: "Actualiser les modèles",
+      discoveryError:
+        "Impossible de charger les modèles. Vérifiez le nom, l’URL et la clé. Si /models est indisponible, saisissez l’ID du modèle.",
+      refreshError: "Échec de l’actualisation des modèles. Réessayez.",
+      storage: "L’hôte garde la clé dans un fichier privé non chiffré.",
+      autoTest:
+        "Le test et l’enregistrement récupèrent la liste des modèles sans envoyer de message.",
+      manualTest: "En mode manuel, le test envoie un court message potentiellement payant.",
+      baseUrl: "URL de base",
+      model: "ID du modèle",
+      apiKey: "Clé API",
+      test: "Tester la connexion",
+      ok: "Connexion réussie",
+      error: "Vérifiez que le nom est unique, ainsi que l’URL, le modèle et la clé.",
+      remove: "Les sessions qui utilisent cette connexion devront changer de modèle.",
+    },
     promptSuggestions: {
       title: "Suggérer le message suivant",
       hint: "À la fin d’un tour, prédit votre prochain message dans la zone de saisie vide. Chaque suggestion utilise une requête supplémentaire sur votre forfait.",

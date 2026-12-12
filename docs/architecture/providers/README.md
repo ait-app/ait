@@ -7,6 +7,27 @@
 
 - [Oh My Pi](omp.md)
 
+## AIT Agent
+
+- `ait-agent` 在 daemon 中运行 Rust 版 `pi-embedded`，由 `pi-ai` 请求 OpenAI 兼容的 Chat Completions 接口。
+  adapter 直接消费 `pi-agent` 事件。三个依赖固定在同一修订。外部 Pi 的命令、凭证和历史各自独立
+  （[ADR-1040](../../decisions/providers/adr-1040-embedded-ait-agent.md)）。
+- 一个连接保存一组凭证和多条模型 ID。测试和保存默认向 `<baseUrl>/models` 发送带 Bearer 令牌的 GET 请求。
+  `refresh` 仅接收连接 UUID，重新拉取并原子替换该连接的模型列表。失败时沿用本地列表。
+  模型目录读取、会话启动和恢复都不额外请求列表。连接文件位于数据目录的 `agents/ait-agent/connections.json`。
+- 自动发现的模型以连接 UUID 和上游模型 ID 派生稳定的本地 UUID，列表顺序变化不影响已选模型。
+  手动指定的模型保留原连接 UUID，刷新后仍列在该连接首位。首条连接的第一个模型作为默认值。
+  已选模型失效后必须重新选择，不能自动切换到另一模型或供应商。
+- 每个会话按 UUID 取得独占文件锁。活动轮次恢复同一目录下 `sessions/<uuid>.json` 的检查点，
+  核对会话 ID 和工作目录。流式增量保留在内存，完整消息、工具阶段和结束状态原子落盘。
+  打开历史不抢占写入者。中断后保留已记录的工具结果，补齐缺失结果并标明不确定性，
+  不重新提交上一轮输入或审批。下一次用户输入开始新一轮。
+- `read-only` 仅注册 `ls`、`find`、`read_file`、`search_files`。文件工具使用工作目录句柄，
+  遍历时排除受保护路径和符号链接。`review` 另提供逐次审批的 `edit_file`、`write_file` 和 `bash`。
+- Bash 可用时，审批展示完整命令和工作目录。获批后在项目根目录启动主机 Bash，使用主机用户权限，
+  可访问项目外的文件和网络。退出、取消或超时会终止该进程组。要求 OS 写入隔离的工作区拒绝启动。
+  详见 [AIT Agent 操作说明](../../operations/ait-agent.md)。
+
 ## DeepSeek Harness
 
 - DeepSeek Harness 默认启动原生 Web Host；仅在 `AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT=acp` 时使用

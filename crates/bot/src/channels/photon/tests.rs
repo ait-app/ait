@@ -246,6 +246,16 @@ async fn finished(server: JoinHandle<Seen>) -> Seen {
         .unwrap()
 }
 
+fn assert_subscription(frame: &str, start_seq: i64) {
+    let body = frame
+        .strip_prefix("420")
+        .expect("Socket.IO event with acknowledgement ID 0");
+    assert_eq!(
+        serde_json::from_str::<Value>(body).unwrap(),
+        json!(["subscribe", {"apiVersion":"2026-07-01", "startSeq":start_seq}])
+    );
+}
+
 #[tokio::test]
 async fn the_stream_authenticates_subscribes_and_answers_pings() {
     let fixture = Fixture::new();
@@ -263,10 +273,7 @@ async fn the_stream_authenticates_subscribes_and_answers_pings() {
     );
     assert_eq!(seen.authorization.as_deref(), Some("Bearer pho_sk_offline"));
     assert_eq!(seen.frames[0], "40");
-    assert_eq!(
-        seen.frames[1],
-        r#"420["subscribe",{"apiVersion":"2026-07-01","startSeq":0}]"#
-    );
+    assert_subscription(&seen.frames[1], 0);
     assert_eq!(seen.frames[2], "3");
     assert_eq!(seen.frames[3], "3");
 }
@@ -325,10 +332,7 @@ async fn deliveries_save_their_position_and_a_reconnect_resumes_from_it() {
         run_once(&bots, &channel, &base).await,
         Err(ErrorCode::BotIo)
     );
-    assert_eq!(
-        finished(server).await.frames[1],
-        r#"420["subscribe",{"apiVersion":"2026-07-01","startSeq":9}]"#
-    );
+    assert_subscription(&finished(server).await.frames[1], 9);
 }
 
 #[tokio::test]
@@ -660,7 +664,7 @@ async fn a_full_backlog_replaces_the_connection_without_ending_the_receiver() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(before, after);
-    assert!(after.contains(r#""startSeq":0"#), "{after}");
+    assert_subscription(&before, 0);
+    assert_subscription(&after, 0);
     assert_eq!(bots.channel_cursor(channel.id).await, Ok(None));
 }

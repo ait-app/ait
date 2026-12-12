@@ -167,7 +167,7 @@ impl ExecutionState {
         match method {
             Operation::ChildGuide | Operation::ChildStop => Err(ErrorCode::AgentIo),
             Operation::UnifiedSubagents => self.unified_subagents(params).await,
-            Operation::Bot => self.bot(params).await,
+            Operation::Bot => Box::pin(self.bot(params)).await,
             Operation::WorkspaceCreate => Box::pin(self.create_workspace_agent(params)).await,
             Operation::RetireWorkspaces => self.retire_workspaces(params).await,
             Operation::PrepareDirectory => self.prepare_agent_directory(params),
@@ -183,6 +183,7 @@ impl ExecutionState {
             Operation::Commands | Operation::CommandsV2 => self.commands(method, params).await,
             Operation::Permission => self.permission(params).await,
             Operation::Subagents | Operation::ChildTimeline => self.subagents(method, params).await,
+            Operation::Connection => self.model_connections(params).await,
             Operation::Diagnostic => self.diagnostic(params).await,
             Operation::McpServers => self.mcp_servers(params).await,
             Operation::PresetDescribe
@@ -758,9 +759,9 @@ impl ExecutionState {
         if request.auto_archive {
             self.arm_auto_archive(&id, &workspace_id, created_worktree)?;
         }
-        let result = self
-            .finish_creation_checked(&id, admission, prompt, has_preset)
-            .await;
+        // The first input can enter the entire turn pipeline. Keep it off the creation stack.
+        let result =
+            Box::pin(self.finish_creation_checked(&id, admission, prompt, has_preset)).await;
         match notifies {
             Some(notifies) => result.map(|value| self.creation_notifies(value, notifies)),
             None => result,

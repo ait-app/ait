@@ -1,4 +1,5 @@
 export const BUILTIN_PROVIDER_ICON_NAMES = [
+  "ait-agent",
   "antigravity",
   "claude",
   "codex",
