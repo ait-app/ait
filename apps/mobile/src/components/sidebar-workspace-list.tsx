@@ -129,6 +129,7 @@ import {
   SidebarDisplayPreferencesFallbackRow,
   SidebarDisplayPreferencesMenuHost,
   SidebarDisplayPreferencesTrigger,
+  useSidebarDisplayTriggerActive,
 } from "@/components/sidebar/display-preferences/menu";
 import { useSidebarRowItems } from "@/components/sidebar/display-preferences/model";
 import { useSidebarRowHover } from "@/components/sidebar/use-sidebar-row-hover";
@@ -245,8 +246,8 @@ function ProjectRowTrailingActions({
   worktreeTarget,
   settingsTarget,
   projectPath,
-  isHovered,
-  isMobileBreakpoint,
+  actionsVisible,
+  displayTriggerId,
   isProjectActive,
   onBeginWorkspaceSetup,
   onShare,
@@ -258,15 +259,14 @@ function ProjectRowTrailingActions({
   worktreeTarget: SidebarProjectHostTarget | null;
   settingsTarget: { serverId: string; projectId: string } | null;
   projectPath: string;
-  isHovered: boolean;
-  isMobileBreakpoint: boolean;
+  actionsVisible: boolean;
+  displayTriggerId: string;
   isProjectActive: boolean;
   onBeginWorkspaceSetup: () => void;
   onShare?: () => void;
   onRemoveProject: () => void;
   removeProjectStatus: "idle" | "pending" | "success";
 }) {
-  const actionsVisible = isHovered || platformIsNative || isMobileBreakpoint;
   return (
     <View style={styles.projectTrailingActions}>
       {worktreeTarget ? (
@@ -278,10 +278,7 @@ function ProjectRowTrailingActions({
           testID={`sidebar-project-new-worktree-${projectViewKey}`}
         />
       ) : null}
-      <SidebarDisplayPreferencesTrigger
-        triggerId={`project-${projectViewKey}`}
-        visible={actionsVisible}
-      />
+      <SidebarDisplayPreferencesTrigger triggerId={displayTriggerId} visible={actionsVisible} />
       <View
         style={!actionsVisible && styles.projectKebabButtonHidden}
         pointerEvents={actionsVisible ? "auto" : "none"}
@@ -628,6 +625,9 @@ function ProjectHeaderRow({
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const isMobileBreakpoint = useIsCompactFormFactor();
   const { isHovered, hoverHandlers } = useSidebarRowHover(contextMenuOpen);
+  const actionsVisible = isHovered || platformIsNative || isMobileBreakpoint;
+  const displayTriggerId = `project-${project.viewKey}`;
+  const displayActive = useSidebarDisplayTriggerActive(displayTriggerId);
   const localDaemonServerId = useLocalDaemonServerId();
   const projectPath = resolveSidebarProjectLocalPath(project, localDaemonServerId);
   const settingsTarget = project.hosts[0] ?? null;
@@ -669,7 +669,12 @@ function ProjectHeaderRow({
 
   const rowChildren = (
     <>
-      <View style={styles.projectRowLeft}>
+      <View
+        style={[
+          styles.projectRowLeft,
+          !actionsVisible && !displayActive && styles.projectRowLeftAtRest,
+        ]}
+      >
         <ProjectLeadingVisual
           displayName={displayName}
           iconDataUri={iconDataUri}
@@ -696,8 +701,8 @@ function ProjectHeaderRow({
         worktreeTarget={worktreeTarget}
         settingsTarget={settingsTarget}
         projectPath={projectPath}
-        isHovered={isHovered}
-        isMobileBreakpoint={isMobileBreakpoint}
+        actionsVisible={actionsVisible}
+        displayTriggerId={displayTriggerId}
         isProjectActive={isProjectActive}
         onBeginWorkspaceSetup={handleBeginWorkspaceSetup}
         onShare={settingsTarget ? handleShare : undefined}
@@ -1750,8 +1755,15 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 0,
     minWidth: 0,
+  },
+  // Keep the pin steady when there is room for the buttons. In a narrow sidebar,
+  // shrink the hidden controls first, leaving the icon, name and pin up to 200pt.
+  projectRowLeftAtRest: {
+    flexBasis: 200,
+    maxWidth: "100%",
   },
   projectTitleGroup: {
     flexDirection: "row",
@@ -1784,8 +1796,9 @@ const styles = StyleSheet.create((theme) => ({
   projectTrailingActions: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "flex-end",
     gap: 2,
-    flexShrink: 0,
+    flexShrink: 1,
     // MoreVertical paints only around the center of its 14px SVG. Keep the 24px controls,
     // but pull their painted edge through the unused view-box space onto the row rail.
     marginRight: -6,
