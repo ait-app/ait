@@ -133,6 +133,7 @@ interface ChatAgentStateShape {
 }
 
 interface ChatAgentSelectedState extends ChatAgentStateShape {
+  guestName?: string;
   archivedAt: Date | null;
   requiresAttention: boolean;
   attentionReason: Agent["attentionReason"] | null;
@@ -183,6 +184,7 @@ function selectChatAgentState(
     cwd: agent.cwd,
     workspaceId: agent.workspaceId,
     capabilities: agent.capabilities,
+    guestName: agent.labels?.["ait.guest.display-name"],
     currentModeId: agent.currentModeId,
     model: agent.model,
     thinkingOptionId: agent.thinkingOptionId,
@@ -1197,7 +1199,14 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   ) : null;
   const streamContent = (
     <View style={animatedStaticStyles.content} testID="agent-conversation-panel">
-      {showsComposer ? null : <SheetAgentFacts serverId={serverId} agentId={agentId} />}
+      {showsComposer ? null : (
+        <SheetAgentFacts
+          serverId={serverId}
+          agentId={agentId}
+          readOnly={agentState.capabilities?.supportsMessageSend === false}
+          guestName={agentState.guestName}
+        />
+      )}
       <RenderProfile id={`AgentStreamSection:${agentId}`}>
         <AgentStreamSection
           streamViewRef={streamViewRef}
@@ -1342,8 +1351,20 @@ function TimelineSyncErrorCallout({
  * What the composer's controls and context meter would show, as one line, for an agent shown
  * without its composer.
  */
-function SheetAgentFacts({ serverId, agentId }: { serverId: string; agentId: string }) {
-  const text = useAgentFactsLine(serverId, agentId);
+function SheetAgentFacts({
+  serverId,
+  agentId,
+  readOnly,
+  guestName,
+}: {
+  serverId: string;
+  agentId: string;
+  readOnly: boolean;
+  guestName?: string;
+}) {
+  const { t } = useTranslation();
+  const facts = useAgentFactsLine(serverId, agentId);
+  const text = [readOnly && t("taskBoard.readOnly"), guestName, facts].filter(Boolean).join(" · ");
   return text ? <PaneSubtitle text={text} testID="agent-pane-subtitle" /> : null;
 }
 

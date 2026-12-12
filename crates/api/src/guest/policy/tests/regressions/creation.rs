@@ -100,7 +100,7 @@ async fn terminal_guest(gate: Arc<Gate>) -> Guest {
     });
     state.shares = Arc::new(crate::shares::Shares::new(&state.terminal, &state.provider));
     let visitor = fixture.accept_share().await;
-    let session = admit(&fixture.api.shared, &visitor.encode()).await.unwrap();
+    let session = admit_visitor(&fixture.api.shared, &visitor).await.unwrap();
     Guest {
         fixture,
         session,
@@ -226,7 +226,7 @@ async fn guest_terminal_reports_the_authenticated_creator_and_rejects_a_second_w
     .unwrap();
     assert_eq!(listed["terminals"][0]["createdBy"], creator);
     for (visitor, allowed) in [(&bob, false), (&alice.visitor, true)] {
-        let session = crate::guest::admit_visitor(state, visitor).await.unwrap();
+        let session = admit_visitor(state, visitor).await.unwrap();
         assert_eq!(
             event(&session, "terminal.input", &json!({"terminalId": id})),
             if allowed {

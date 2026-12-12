@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- People sharing a workspace or project through Hub can now mark conversations read independently.
+  Other people's agents and terminals show as read-only. When the daemon reconnects to a running
+  terminal host, each guest can resume their own terminals through the original share.
+
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
   needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
   to fit, so a crowded row holds more tabs before it has to scroll.

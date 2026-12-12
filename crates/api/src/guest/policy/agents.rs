@@ -288,6 +288,9 @@ pub(super) async fn create(
         GUEST_USER_LABEL.to_owned(),
         json!(grant.user_id.to_string()),
     );
+    if let Some(name) = &session.display_name {
+        labels.insert("ait.guest.display-name".to_owned(), json!(name));
+    }
     let scoped_creation = placement.is_some();
     if let Some((workspace, _)) = placement {
         request.insert("workspaceId".to_owned(), json!(workspace));

@@ -57,6 +57,7 @@ impl AgentManager {
                     .update(&record.id, &|current| {
                         let mut next = current.clone();
                         if next.attention_reason == Some(AgentAttentionReason::Permission) {
+                            next.shared_attention = None;
                             next.requires_attention = false;
                             next.attention_reason = None;
                             next.attention_timestamp = None;
@@ -359,6 +360,7 @@ impl AgentManager {
                     if next.attention_reason
                         == Some(domain::agent_runtime::AgentAttentionReason::Permission)
                     {
+                        next.shared_attention = None;
                         next.requires_attention = false;
                         next.attention_reason = None;
                         next.attention_timestamp = None;
@@ -663,6 +665,7 @@ impl AgentManager {
                 {
                     metadata.remove(REPLACEMENT_MARKER);
                 }
+                next.shared_attention = None;
                 next.requires_attention = false;
                 next.attention_reason = None;
                 next.attention_timestamp = None;
@@ -730,6 +733,7 @@ pub(super) fn publish_permission(
     registry
         .update(id, &|current| {
             let mut next = current.clone();
+            next.shared_attention = None;
             next.requires_attention = true;
             next.attention_reason = Some(domain::agent_runtime::AgentAttentionReason::Permission);
             next.attention_timestamp = Some(now.clone());
@@ -777,6 +781,7 @@ pub(super) fn resolve_permission(
                 if next.attention_reason
                     == Some(domain::agent_runtime::AgentAttentionReason::Permission)
                 {
+                    next.shared_attention = None;
                     next.requires_attention = false;
                     next.attention_reason = None;
                     next.attention_timestamp = None;

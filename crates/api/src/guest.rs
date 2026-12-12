@@ -1,7 +1,6 @@
 //! Guest connections: one visiting account confined to one shared resource.
 //!
-//! The hub bridge dials the local API with the daemon's own bearer credential and a
-//! [`model::share::GUEST_HEADER`] naming the visitor. A share covers one workspace, one
+//! Only the in-process Hub bridge supplies a visitor. A share covers one workspace, one
 //! project with all its workspaces, or the whole node (Host). Within that scope such a
 //! connection may use Agents, terminals and files; a whole-node grant also manages
 //! resources, configuration and daemon lifecycle, while account authority stays private.
@@ -17,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use axum::http::StatusCode;
 use domain::workspace::records::PersistedWorkspaceRecord;
 use model::ErrorCode;
 use model::share::{ResourceKind, ShareScope, Visitor};
@@ -39,25 +37,12 @@ const MAX_KNOWN_TERMINALS: usize = 128;
 /// Why a guest upgrade is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum AdmissionError {
-    /// The guest header is not a valid visitor.
-    #[error("malformed guest visitor")]
-    Malformed,
     /// No accepted share admits this visitor to an active resource.
     #[error("guest is not admitted")]
     Forbidden,
     /// The workspace directory could not be read.
     #[error("workspace directory unavailable")]
     Unavailable,
-}
-
-impl From<AdmissionError> for StatusCode {
-    fn from(error: AdmissionError) -> Self {
-        match error {
-            AdmissionError::Malformed => Self::BAD_REQUEST,
-            AdmissionError::Forbidden => Self::FORBIDDEN,
-            AdmissionError::Unavailable => Self::SERVICE_UNAVAILABLE,
-        }
-    }
 }
 
 /// What an admitted guest connection may reach, resolved at admission.
@@ -96,25 +81,14 @@ pub(crate) struct Session {
     downloads: Mutex<VecDeque<Instant>>,
     terminals: Mutex<BTreeSet<String>>,
     registration: Registration,
+    display_name: Option<String>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Admit the guest named by a [`model::share::GUEST_HEADER`] value.
-///
-/// A shared workspace or project must exist and be active, a node share must carry an
-/// empty key, and an accepted share must admit the visitor.
-///
-/// # Errors
-/// Returns [`AdmissionError`] for malformed headers, refused visitors, or directory failures.
-pub(crate) async fn admit(state: &Shared, header: &str) -> Result<Session, AdmissionError> {
-    let visitor = Visitor::decode(header).ok_or(AdmissionError::Malformed)?;
-    admit_visitor(state, &visitor).await
-}
-
-/// Admit a decoded `visitor`, as an in-process Hub session does; see [`admit`].
+/// Admit the Hub visitor to an active resource covered by an accepted share.
 ///
 /// # Errors
 /// Returns [`AdmissionError`] for refused visitors or directory failures.
@@ -128,7 +102,7 @@ pub(crate) async fn admit_visitor(
         .shares
         .admit(visitor)
         .ok_or(AdmissionError::Forbidden)?;
-    Ok(Session::new(reach, registration))
+    Ok(Session::new(reach, registration, visitor))
 }
 
 /// Resolve the directories a scope reaches, refusing inactive workspaces and projects.
@@ -185,12 +159,19 @@ fn active(workspace: &PersistedWorkspaceRecord) -> bool {
 }
 
 impl Session {
-    fn new(reach: Reach, registration: Registration) -> Self {
+    fn new(reach: Reach, registration: Registration, visitor: &Visitor) -> Self {
+        let display_name = [visitor.display_name.as_deref(), visitor.username.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|value| !value.is_empty() && !value.chars().any(char::is_control))
+            .map(|value| value.chars().take(80).collect());
         Self {
             reach,
             downloads: Mutex::new(VecDeque::new()),
             terminals: Mutex::new(BTreeSet::new()),
             registration,
+            display_name,
         }
     }
 

@@ -82,10 +82,16 @@ const TerminalPanel = terminalPanelRegistration.component;
 let listTerminals: ReturnType<typeof vi.fn>;
 let latest: PanelDescriptor | null;
 
-function Probe({ workspaceId = "workspace-a" }: { workspaceId?: string }) {
+function Probe({
+  workspaceId = "workspace-a",
+  serverId = SERVER,
+}: {
+  workspaceId?: string;
+  serverId?: string;
+}) {
   latest = terminalPanelRegistration.useDescriptor(
     { kind: "terminal", terminalId: "terminal-1" },
-    { serverId: SERVER, workspaceId, tabId: "tab-1" },
+    { serverId, workspaceId, tabId: "tab-1" },
   );
   return null;
 }
@@ -210,9 +216,17 @@ describe("TerminalPanel", () => {
       useSessionStore
         .getState()
         .initializeSession(serverId, { listTerminals } as unknown as DaemonClient);
-      render(<TerminalPanel />);
+      render(
+        <>
+          <Probe serverId={serverId} />
+          <TerminalPanel />
+        </>,
+      );
       expect(terminalPane().readOnly).toBe(true);
-      await waitFor(() => expect(listTerminals).toHaveBeenCalled());
+      await waitFor(() => expect(latest?.label).toBe("shell"));
+      expect(latest?.subtitle).toBe(
+        readOnly ? "taskBoard.readOnly" : "workspace.tabs.fallback.terminal",
+      );
       await waitFor(() => expect(terminalPane().readOnly).toBe(readOnly));
       useSessionStore.getState().clearSession(serverId);
     },

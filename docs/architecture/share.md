@@ -26,7 +26,7 @@ Host 不信任中心的断言：每条访客连接在准入时都对照本机的
 | 范围与线路值   | `ShareScope`、`Published`、`Visitor`、`Audience` | [`model::share`](../../crates/model/src/share.rs)                                                                                    |
 | 本机设置       | `Setting`、`ShareState`                          | [`api::shares::setting`](../../crates/api/src/shares/setting.rs)                                                                     |
 | 设置簿与存储   | `Shares`                                         | [`api::shares`](../../crates/api/src/shares.rs)                                                                                      |
-| 在线的访客授权 | `Grant`、`Guests`                                | [`api::shares::guests`](../../crates/api/src/shares/guests.rs)                                                                       |
+| 在线的访客授权 | `VisitorGrant`、`Guests`                         | [`api::shares::guests`](../../crates/api/src/shares/guests.rs)                                                                       |
 | 访客连接       | `guest::Session`                                 | [`api::guest`](../../crates/api/src/guest.rs)                                                                                        |
 | 方法策略       | `Rule`、`Decision`                               | [`api::guest::policy`](../../crates/api/src/guest/policy.rs)                                                                         |
 | 向中心发布     | `Publisher`                                      | [`host::hub::shares`](../../bins/daemon/src/host/hub/shares.rs)                                                                      |
@@ -51,8 +51,9 @@ Host 不信任中心的断言：每条访客连接在准入时都对照本机的
 
 | 位置                    | 内容                                                                 |
 | ----------------------- | -------------------------------------------------------------------- |
-| Host，`hub/shares.json` | 全部设置及其状态、已知群组                                           |
-| Host，只在内存          | 在线的访客连接、访客创建的终端归属、中心最近一次回报的拒绝名单       |
+| Host，`hub/shares.json` | 全部设置及其状态、已知群组和访客的个人已读记录                       |
+| Host，只在内存          | 在线的访客连接和中心最近一次回报的拒绝名单                           |
+| 终端宿主                | 随进程存活的访客终端创建授权 `createdBy`                             |
 | Host，Agent 记录的标签  | 访客创建的 Agent 的归属：`ait.guest.share-id` 与 `ait.guest.user-id` |
 | 中心                    | `shareId`、邀请、直接分享的接受者、撤销记录、群组成员关系            |
 | 客户端                  | 别人分享给我的资源，表现为一台临时的 Host，不落盘                    |
@@ -67,13 +68,15 @@ Host 不信任中心的断言：每条访客连接在准入时都对照本机的
   同时移除它上面的分享。
 - **访客留下的资源。** 撤销后，这次授权名下的终端被杀掉，Agent 被取消但对话历史保留。
   创建与撤销竞争时，创建完成后再核对一次授权，晚到的终端和 Agent 同样被清理；这些工作不随访客连接断开而中止。
-- **重启。** Agent 的归属写在标签里，daemon 启动时据此重建授权，再做第一次发布。终端不跨重启，所以没有可恢复的终端归属。
+- **重启。** daemon 从接管的终端和 Agent 的标签重建授权，再做第一次发布。已失效的授权按撤销清理。
 
 ## 访客能做什么
 
 访客连接与普通连接走同一套协议，但每个方法先过一张默认拒绝的策略表：
 
-- 能读范围内的 Workspace、Agent 和终端，只能操作**自己这次授权创建的** Agent 和终端。
+- Workspace 和 Project 访客能读范围内的 Workspace、Agent 和终端，只能操作**自己这次授权创建的** Agent 和终端。
+  客户端对其他人的 Agent 和终端展示只读状态。同一账号经过另一条分享也受此限制。
+  访客可以独立标记已读和未读，见 [attention](attention.md#访客的个人已读)。
 - 创建 Agent 时位置被固定在范围内，环境变量、MCP server 定义、Provider 私有选项、worktree 选项和保留标签都被拒绝；
   访客的 Agent 不注入 daemon 的 [MCP 接口](mcp.md)。
 - Workspace 和 Project 的访客不能订阅整台 Host 的事件，也不能使用[目录同步](directory.md)的游标；
@@ -94,7 +97,7 @@ Host 不信任中心的断言：每条访客连接在准入时都对照本机的
 
 - 只有本机状态为 `accepted`、且 `shareId` 与来访断言一致的设置才放行访客。
 - 被撤销的设置既不再发布，也不再放行；再次分享是一条新设置。
-- 访客创建的 Agent 同时带有两个 `ait.guest.` 标签，访客自己不能写这个前缀下的标签。
+- 访客创建的 Agent 带有分享和账号标签，有姓名时还带有 `ait.guest.display-name`，访客自己不能写这个前缀下的标签。
 
 ## 容易混淆的名称
 

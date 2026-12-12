@@ -215,6 +215,7 @@ fn classify_resource(method: &str) -> Rule {
         "agent.create.request" => Rule::AgentCreate,
         "agent.timeline.export.request" => Rule::AgentDownload,
         "agent.get.request"
+        | "agent.attention.clear.request"
         | "agent.timeline.export.cancel.request"
         | "agent.finish.wait.request"
         | "agent.timeline.get.request"
@@ -226,7 +227,6 @@ fn classify_resource(method: &str) -> Rule {
         "agent.side_question.ask.request" | "agent.side_question.cancel.request" => {
             Rule::AgentDrive("agentId")
         }
-        "agent.attention.clear.request" => Rule::Agent("agentId"),
         "agent.archive.request"
         | "agent.message.send.request"
         | "agent.cancel.request"

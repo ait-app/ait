@@ -21,7 +21,7 @@ attention 是“这里有事需要人看一眼”的标记。它出现在两种�
 
 ## 标记本身
 
-Agent 的 attention 是持久记录上的四个字段：`requiresAttention`、`attentionReason`（`finished`、`error` 或
+Host 所有者的 Agent attention 使用持久记录上的四个字段：`requiresAttention`、`attentionReason`（`finished`、`error` 或
 `permission`）、`attentionTimestamp`，以及 `mutedAttention`。
 
 - **`attentionTimestamp` 是这次提醒的身份。** 下游凡是要判断“还是不是同一次提醒”，比的都是它。
@@ -31,6 +31,16 @@ Agent 的 attention 是持久记录上的四个字段：`requiresAttention`、`a
 - 内部 Agent（例如 Bot 的隐藏 Agent）不对外呈现 attention，也不产生事件。
 
 终端的 attention 只在内存里，随终端进程的活动上报而变，见[终端](terminal.md#活动与-attention)。
+
+## 访客的个人已读
+
+[Workspace 和 Project 访客](share.md#访客能做什么)看到同一次执行，各自决定是否已读。
+所有者首次手动改变提醒时，Agent 记录用 `sharedAttention` 保存原始状态，新的执行替换它。
+访客读取详情、目录和工作区汇总时，daemon 只叠加当前账号对当前版本的标记。
+工作区清除只消耗该访客的可清除提醒，标为未读选最近完成且已读的根 Agent。待审批、运行中、失败等工作区状态优先。
+
+访客标记留在 Host 的 `hub/shares.json`，每个账号对每个 Agent 仅保留一个版本，总计最多 16,384 条，优先淘汰最旧记录。
+它们不改变分享发布版本。整台 Host 的分享、终端活动和推送通知仍沿用 Host 原有机制。
 
 ## 从标记到通知
 

@@ -5,7 +5,7 @@
 //! whole node (Host). The daemon publishes the settings to the center over
 //! the hub serve link (`hub.shares.publish`) and applies the center's outcome. Guest
 //! sessions arrive on the same link with a [`Visitor`]; the bridge hands the visitor to
-//! the local API in [`GUEST_HEADER`], and the API confines that connection to the shared
+//! the API in process, and the API confines that connection to the shared
 //! [`ShareScope`].
 
 use std::fmt;
@@ -16,8 +16,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use uuid::Uuid;
 
-/// Loopback upgrade header carrying a guest session's [`Visitor`]. The local API
-/// honours it only together with the daemon's own bearer credential.
+/// Obsolete upgrade header. The local API rejects any request bearing this header.
 pub const GUEST_HEADER: &str = "x-ait-guest";
 
 /// Loopback download header naming the visiting account the center asserted for a guest
@@ -128,7 +127,7 @@ pub struct Visitor {
 }
 
 impl Visitor {
-    /// Encode for [`GUEST_HEADER`] as unpadded URL-safe base64 of the JSON form.
+    /// Encode the legacy [`GUEST_HEADER`] form for compatibility tests.
     ///
     /// # Panics
     /// Never in practice: every field is a string, UUID, enum or option of one.
@@ -136,13 +135,6 @@ impl Visitor {
     pub fn encode(&self) -> String {
         let json = serde_json::to_vec(self).expect("visitor fields serialize to JSON");
         URL_SAFE_NO_PAD.encode(json)
-    }
-
-    /// Decode a [`GUEST_HEADER`] value; malformed values yield `None`.
-    #[must_use]
-    pub fn decode(value: &str) -> Option<Self> {
-        let json = URL_SAFE_NO_PAD.decode(value).ok()?;
-        serde_json::from_slice(&json).ok()
     }
 
     /// The shared resource, or `None` when kind and key do not form a valid scope.

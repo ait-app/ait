@@ -29,11 +29,6 @@ impl Shares {
         (mark.generation == generation).then(|| mark.clone())
     }
 
-    /// Whether a viewer has any local state to incorporate into Workspace summaries.
-    pub(crate) fn has_marks(&self, user: Uuid) -> bool {
-        lock(&self.book).reads.contains_key(&user)
-    }
-
     /// Save a batch after rechecking the requesting grant. No publication is triggered.
     /// # Errors
     /// Returns a revoked grant, local storage failure or an oversized batch.
@@ -72,14 +67,15 @@ fn trim(reads: &mut Reads) {
         .map(|mark| mark.at.as_str())
         .collect::<Vec<_>>();
     let oldest = ages.select_nth_unstable(count - MAX_MARKS).1.to_string();
-    let mut excess = count - MAX_MARKS;
+    let earlier = ages.iter().filter(|at| **at < oldest.as_str()).count();
+    let mut ties = count - MAX_MARKS - earlier;
     reads.retain(|_, marks| {
         marks.retain(|_, mark| {
-            if mark.at <= oldest && excess > 0 {
-                excess -= 1;
+            if mark.at == oldest && ties > 0 {
+                ties -= 1;
                 return false;
             }
-            true
+            mark.at >= oldest
         });
         !marks.is_empty()
     });

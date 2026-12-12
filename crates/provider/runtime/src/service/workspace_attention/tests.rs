@@ -97,9 +97,33 @@ fn agent(id: &str, workspace_id: &str, updated_at: &str) -> PersistedAgentRuntim
         attention_reason: Some(AgentAttentionReason::Finished),
         attention_timestamp: Some(updated_at.to_owned()),
         muted_attention: None,
+        shared_attention: None,
         internal: false,
         archived_at: None,
         owner: None,
         observation: None,
     }
+}
+
+#[test]
+fn owner_clear_and_mark_preserve_the_execution_for_other_readers() {
+    let registry = Agents::default();
+    let original = agent("a", "w", "2026-09-29T01:00:00.000Z");
+    registry.upsert(&original).unwrap();
+    let owner = AgentWorkspaceAttention::new(Box::new(registry.clone()));
+    owner
+        .scan()
+        .unwrap()
+        .clear_attention("w", "2026-09-29T02:00:00.000Z");
+    let cleared = registry.get("a").unwrap().unwrap();
+    assert!(!cleared.requires_attention);
+    assert_eq!(
+        cleared.execution_attention(),
+        original.execution_attention()
+    );
+    owner.mark_unread("w", "2026-09-29T03:00:00.000Z").unwrap();
+    let marked = registry.get("a").unwrap().unwrap();
+    assert!(marked.requires_attention);
+    assert_ne!(marked.attention_timestamp, original.attention_timestamp);
+    assert_eq!(marked.execution_attention(), original.execution_attention());
 }

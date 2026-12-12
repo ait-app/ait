@@ -681,11 +681,14 @@ async fn guard(
     let terminal_activity =
         request.method() == Method::POST && request.uri().path() == terminal_activity::PATH;
     if !matches!(request.uri().path(), "/healthz" | "/readyz") && !download && !terminal_activity {
+        // Guest identity is supplied only by the in-process Hub bridge. Never turn
+        // an old guest connection into an owner connection by ignoring this header.
+        if request.uri().path() == "/v1/ws"
+            && request.headers().contains_key(model::share::GUEST_HEADER)
+        {
+            return Err(ApiError(StatusCode::FORBIDDEN));
+        }
         if request.uri().path() == "/v1/ws" && !request.headers().contains_key("authorization") {
-            // Guest scope is honoured only together with the daemon's own credential.
-            if request.headers().contains_key(model::share::GUEST_HEADER) {
-                return Err(ApiError(StatusCode::FORBIDDEN));
-            }
             state.browser_auth.consume(request.headers())?;
         } else if request.uri().path() == mcp::PATH {
             let principal = mcp::authenticate(&state, request.headers())?;
@@ -829,14 +832,6 @@ async fn upgrade(
     deflate::Offer(deflate): deflate::Offer,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    let guest = match auth::single_header(&headers, model::share::GUEST_HEADER)? {
-        Some(value) => Some(
-            guest::admit(&state, value)
-                .await
-                .map_err(|error| ApiError(error.into()))?,
-        ),
-        None => None,
-    };
     let admitted = state.admit_connection().map_err(ApiError)?;
     let protocol = headers
         .get("sec-websocket-protocol")
@@ -847,7 +842,7 @@ async fn upgrade(
         let protocol = ws.selected_protocol().cloned();
         return Ok(deflate.respond(protocol, move |socket| async move {
             let _admitted = admitted;
-            Box::pin(connection::serve(socket, state, guest)).await;
+            Box::pin(connection::serve(socket, state)).await;
         }));
     }
     Ok(ws
@@ -857,7 +852,7 @@ async fn upgrade(
         .max_write_buffer_size(model::server::MAX_QUEUE_BYTES)
         .on_upgrade(move |socket| async move {
             let _admitted = admitted;
-            Box::pin(connection::serve(socket, state, guest)).await;
+            Box::pin(connection::serve(socket, state)).await;
         }))
 }
 

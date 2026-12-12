@@ -1,4 +1,4 @@
-//! A guest connection on a real socket is confined to its shared resource and ends on revocation.
+//! Only the in-process Hub bridge admits guests, even with a valid local bearer.
 
 use model::share::{GUEST_HEADER, Visitor};
 use tokio_tungstenite::tungstenite::Error as WsError;
@@ -73,11 +73,12 @@ async fn handshake(socket: &mut Socket, capabilities: Value) {
 }
 
 #[tokio::test]
-async fn guests_reach_only_their_workspace_until_revoked() {
+async fn local_upgrades_reject_guest_headers_even_for_accepted_shares() {
     let (served, visitor) = Served::start().await;
     let header = visitor.encode();
     assert_eq!(status(served.connect(false, Some(&header)).await), 403);
-    assert_eq!(status(served.connect(true, Some("%%%")).await), 400);
+    assert_eq!(status(served.connect(true, Some(&header)).await), 403);
+    assert_eq!(status(served.connect(true, Some("%%%")).await), 403);
     let stranger = Visitor {
         resource_key: served.fixture.other.clone(),
         ..visitor.clone()
@@ -96,63 +97,6 @@ async fn guests_reach_only_their_workspace_until_revoked() {
     let listed = request(&mut owner, "share.list.request", json!({})).await;
     assert_eq!(listed["result"]["shares"][0]["state"], "accepted");
 
-    let mut guest = served.connect(true, Some(&header)).await.unwrap();
-    handshake(
-        &mut guest,
-        json!([
-            "connection.ping",
-            "fs.explorer.request",
-            "workspace.get.request"
-        ]),
-    )
-    .await;
-    let other_path = served.fixture.root.path().join("other");
-    for (method, params) in [
-        ("daemon.get_status.request", json!({})),
-        ("share.list.request", json!({})),
-        (
-            "workspace.get.request",
-            json!({"workspaceId": served.fixture.other}),
-        ),
-        ("fs.explorer.request", json!({"cwd": other_path})),
-    ] {
-        let reply = request(&mut guest, method, params).await;
-        assert_eq!(reply["type"], "error", "{method}");
-        assert_eq!(reply["code"], "forbidden", "{method}");
-        assert_eq!(reply["request_id"], "r1");
-    }
-    // Inside the workspace the policy admits the request; this host installs no file service.
-    let inside = request(
-        &mut guest,
-        "fs.explorer.request",
-        json!({"cwd": served.fixture.shared_path(), "mode": "list"}),
-    )
-    .await;
-    assert_eq!(inside["code"], "not_implemented");
-    let ping = request(&mut guest, "connection.ping", json!({"nonce": "n"})).await;
-    assert_eq!(ping["result"]["nonce"], "n");
-
-    let removed = request(
-        &mut owner,
-        "share.remove.request",
-        json!({
-            "resourceKind": "workspace",
-            "resourceKey": served.fixture.shared,
-            "groupId": served.fixture.group,
-        }),
-    )
-    .await;
-    assert_eq!(removed["result"]["removed"], true);
-    let closed = tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            match guest.next().await {
-                None | Some(Err(_) | Ok(Message::Close(_))) => break,
-                Some(Ok(_)) => {}
-            }
-        }
-    })
-    .await;
-    assert!(closed.is_ok(), "revoked guest connection stayed open");
-    assert_eq!(status(served.connect(true, Some(&header)).await), 403);
+    drop(owner);
     served.stop().await;
 }

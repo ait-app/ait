@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::guest::admit;
+use crate::guest::admit_visitor;
 use crate::test_support::{Workspaces, address};
 
 mod attention;
@@ -32,7 +32,7 @@ impl Guest {
             ResourceKind::Node => String::new(),
         };
         let visitor = fixture.accept(kind, &key).await;
-        let session = admit(&fixture.api.shared, &visitor.encode()).await.unwrap();
+        let session = admit_visitor(&fixture.api.shared, &visitor).await.unwrap();
         Self {
             fixture,
             session,
@@ -584,6 +584,7 @@ async fn agent_creation_is_forced_into_the_workspace() {
     assert_eq!(created["config"]["cwd"], json!(guest.root()));
     let grant = guest.session.registration.grant();
     assert_eq!(created["labels"]["topic"], "demo");
+    assert_eq!(created["labels"]["ait.guest.display-name"], "Guest");
     assert_eq!(
         created["labels"][GUEST_SHARE],
         json!(grant.share_id.to_string())
@@ -600,6 +601,7 @@ async fn agent_creation_is_forced_into_the_workspace() {
         json!({"config": {"provider": "codex", "mcpServers": {"x": {}}}}),
         json!({"config": {"provider": "codex", "providerOptions": {}}}),
         json!({"config": {"provider": "codex"}, "labels": {GUEST_SHARE: "forged"}}),
+        json!({"config": {"provider": "codex"}, "labels": {"ait.guest.display-name": "Owner"}}),
         json!({"config": {"provider": "codex"}, "labels": {"ait.bot.scope": "forged"}}),
         json!({"config": {"provider": "codex"}, "labels": {"ait.bot.ticket": "forged"}}),
         json!({"config": {"provider": "codex"}, "labels": {"ait.parent.agent-id": "forged"}}),
@@ -800,10 +802,10 @@ async fn visitors_drive_only_terminals_they_created() {
     // Ownership follows the visitor to new connections, not other visitors of the share.
     let state = &guest.fixture.api.shared;
     let mut visitor = guest.visitor.clone();
-    let again = admit(state, &visitor.encode()).await.unwrap();
+    let again = admit_visitor(state, &visitor).await.unwrap();
     assert!(again.owns_terminal("mine"));
     visitor.user_id = uuid::Uuid::new_v4();
-    let other = admit(state, &visitor.encode()).await.unwrap();
+    let other = admit_visitor(state, &visitor).await.unwrap();
     assert!(!other.owns_terminal("mine"));
     assert_eq!(
         event(&other, "terminal.input", &json!({"terminalId": "mine"})),

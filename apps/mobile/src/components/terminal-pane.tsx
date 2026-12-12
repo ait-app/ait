@@ -283,16 +283,18 @@ export function TerminalPane({
   ]);
 
   useEffect(() => {
-    const canRequest = canRequestFocusClaim({
-      isWorkspaceFocused: isTerminalPresented,
-      isPaneFocused,
-      isAppActivelyVisible,
-      isClientReady: client !== null,
-      isConnected,
-      isRendererReady: rendererReadyStreamKey === terminalStreamKey,
-    });
+    const canRequest =
+      !readOnly &&
+      canRequestFocusClaim({
+        isWorkspaceFocused: isTerminalPresented,
+        isPaneFocused,
+        isAppActivelyVisible,
+        isClientReady: client !== null,
+        isConnected,
+        isRendererReady: rendererReadyStreamKey === terminalStreamKey,
+      });
     const step = reconcileFocusClaim(paneFocusResizeClaimRef.current, {
-      key: !isPaneFocused || !terminalId ? null : `${scopeKey}:${terminalId}`,
+      key: readOnly || !isPaneFocused || !terminalId ? null : `${scopeKey}:${terminalId}`,
       canRequest,
     });
     paneFocusResizeClaimRef.current = step.state;
@@ -302,6 +304,7 @@ export function TerminalPane({
       emulatorRef.current?.claimSize();
     }
   }, [
+    readOnly,
     client,
     isAppActivelyVisible,
     isConnected,
@@ -320,8 +323,9 @@ export function TerminalPane({
     }
     lastSentTerminalSizeRef.current = null;
     requestTerminalReflow();
-    emulatorRef.current?.claimSize();
+    if (!readOnly) emulatorRef.current?.claimSize();
   }, [
+    readOnly,
     isPaneFocused,
     isWorkspaceFocused,
     requestTerminalReflow,
@@ -346,12 +350,12 @@ export function TerminalPane({
     keyboardRefitTimeoutsRef.current = TERMINAL_REFIT_DELAYS_MS.map((delayMs, index) =>
       setTimeout(() => {
         requestTerminalReflow();
-        if (index === TERMINAL_REFIT_DELAYS_MS.length - 1) {
+        if (!readOnly && index === TERMINAL_REFIT_DELAYS_MS.length - 1) {
           emulatorRef.current?.claimSize();
         }
       }, delayMs),
     );
-  }, [clearKeyboardRefitTimeouts, requestTerminalReflow]);
+  }, [clearKeyboardRefitTimeouts, readOnly, requestTerminalReflow]);
 
   const handleKeyboardChange = useCallback(
     (nextShift: number) => {
@@ -393,15 +397,17 @@ export function TerminalPane({
     setStreamError(status.error);
   }, []);
 
-  const canClaimPresentedTerminalSize = useStableEvent(() =>
-    canRequestFocusClaim({
-      isWorkspaceFocused: terminalPresentedRef.current,
-      isPaneFocused,
-      isAppActivelyVisible,
-      isClientReady: client !== null,
-      isConnected,
-      isRendererReady: rendererReadyStreamKey === terminalStreamKey,
-    }),
+  const canClaimPresentedTerminalSize = useStableEvent(
+    () =>
+      !readOnly &&
+      canRequestFocusClaim({
+        isWorkspaceFocused: terminalPresentedRef.current,
+        isPaneFocused,
+        isAppActivelyVisible,
+        isClientReady: client !== null,
+        isConnected,
+        isRendererReady: rendererReadyStreamKey === terminalStreamKey,
+      }),
   );
 
   const getPreferredStreamSize = useStableEvent(() =>

@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 
 use chrono::{SecondsFormat, Utc};
+use domain::agent_runtime::AgentAttentionReason;
+use provider::service::agent_execution::attention::{Activity, Selection};
 use serde_json::{Value, json};
 
 use super::{ErrorCode, Session, Shared, agents};
@@ -50,8 +52,21 @@ pub(super) async fn request(
             project_workspaces(session, state, std::slice::from_mut(workspace)).await?;
         }
     } else {
+        let ids = reply["agent"]["id"]
+            .as_str()
+            .into_iter()
+            .chain(
+                reply["entries"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry["agent"]["id"].as_str()),
+            )
+            .map(str::to_owned)
+            .collect();
+        let activity = activities(session, state, Selection::Agents(ids)).await?;
         if let Some(agent) = reply.get_mut("agent") {
-            project(session, state, agent);
+            project(session, &activity, agent);
         }
         for entry in reply
             .get_mut("entries")
@@ -60,33 +75,48 @@ pub(super) async fn request(
             .flatten()
         {
             if let Some(agent) = entry.get_mut("agent") {
-                project(session, state, agent);
+                project(session, &activity, agent);
             }
         }
     }
     Ok(reply)
 }
 
-fn generation(agent: &Value) -> Option<&str> {
-    if agent["attentionReason"] == "permission"
-        || agent["status"] == "running"
-        || agent["pendingPermissions"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty())
-    {
-        return None;
+type Activities = BTreeMap<String, Activity>;
+
+async fn activities(
+    session: &Session,
+    state: &Shared,
+    selection: Selection,
+) -> Result<Activities, ErrorCode> {
+    let Some(execution) = &state.provider.agent_execution else {
+        return Ok(BTreeMap::new());
+    };
+    let mut activity = execution.shared_activity(selection).await?;
+    let user = session.registration.grant().user_id;
+    for (id, item) in &mut activity {
+        let attention = &mut item.attention;
+        if attention.reason != Some(AgentAttentionReason::Permission)
+            && let Some(mark) = state.shares.mark(user, id, &attention.generation)
+        {
+            attention.unread = mark.unread;
+            attention.reason = mark.unread.then_some(AgentAttentionReason::Finished);
+            if mark.unread {
+                item.timestamp = mark.at;
+            }
+        }
     }
-    agent["attentionTimestamp"]
-        .as_str()
-        .or_else(|| agent["updatedAt"].as_str())
+    Ok(activity)
 }
 
-fn project(session: &Session, state: &Shared, agent: &mut Value) {
+fn project(session: &Session, activity: &Activities, agent: &mut Value) {
     let Some(id) = agent["id"].as_str() else {
         return;
     };
+    let info = activity
+        .get(id)
+        .filter(|item| agent["workspaceId"] == item.workspace);
     let grant = session.registration.grant();
-    let mark = generation(agent).and_then(|version| state.shares.mark(grant.user_id, id, version));
     let own = agents::created_under(
         agent,
         &grant.share_id.to_string(),
@@ -99,6 +129,7 @@ fn project(session: &Session, state: &Shared, agent: &mut Value) {
             "supportsConfiguration",
             "supportsDetach",
             "supportsArchive",
+            "supportsDescendantControls",
             "supportsChildGuide",
             "supportsChildStop",
             "supportsRewindConversation",
@@ -108,23 +139,22 @@ fn project(session: &Session, state: &Shared, agent: &mut Value) {
             flags.insert(key.into(), Value::Bool(false));
         }
     }
-    if let Some(mark) = mark {
-        apply_mark(agent, &mark);
+    if let Some(info) = info
+        && agent["status"] != "running"
+        && agent["attentionReason"] != "permission"
+        && agent["pendingPermissions"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    {
+        let attention = &info.attention;
+        agent["requiresAttention"] = json!(attention.unread);
+        agent["attentionReason"] = json!(attention.reason);
+        agent["attentionTimestamp"] = if attention.unread {
+            json!(info.timestamp)
+        } else {
+            Value::Null
+        };
     }
-}
-
-fn apply_mark(agent: &mut Value, mark: &Mark) {
-    agent["requiresAttention"] = json!(mark.unread);
-    agent["attentionReason"] = if mark.unread {
-        json!("finished")
-    } else {
-        Value::Null
-    };
-    agent["attentionTimestamp"] = if mark.unread {
-        json!(mark.at)
-    } else {
-        Value::Null
-    };
 }
 
 fn selection(value: &Value) -> Result<Vec<&str>, ErrorCode> {
@@ -138,26 +168,28 @@ fn selection(value: &Value) -> Result<Vec<&str>, ErrorCode> {
     }
 }
 
-fn change(agent: &mut Value, unread: bool, at: &str) -> Option<(String, Mark)> {
-    let id = agent["id"].as_str()?.to_owned();
-    let generation = generation(agent)?.to_owned();
-    if agent["requiresAttention"] == unread {
-        return None;
-    }
-    let mark = Mark {
-        generation,
-        unread,
-        at: at.to_owned(),
-    };
-    apply_mark(agent, &mark);
-    Some((id, mark))
+fn clear(item: &Activity, now: &str) -> Option<Mark> {
+    (item.attention.unread && item.attention.reason != Some(AgentAttentionReason::Permission)).then(
+        || Mark {
+            generation: item.attention.generation.clone(),
+            unread: false,
+            at: now.to_owned(),
+        },
+    )
 }
 
 async fn clear_agents(session: &Session, state: &Shared, ids: &Value) -> Result<Value, ErrorCode> {
-    let mut snapshots = Vec::new();
+    let selected = selection(ids)?;
+    let mut snapshots = Vec::with_capacity(selected.len());
     let mut marks = Vec::new();
+    let mut activity = activities(
+        session,
+        state,
+        Selection::Agents(selected.iter().copied().map(str::to_owned).collect()),
+    )
+    .await?;
     let now = Utc::now().to_rfc3339_opts(SecondsFormat::Micros, true);
-    for id in selection(ids)? {
+    for id in selected {
         let mut reply = rpc::execute_observed(
             state,
             "agent.get.request",
@@ -167,12 +199,17 @@ async fn clear_agents(session: &Session, state: &Shared, ids: &Value) -> Result<
         )
         .await?;
         let mut agent = reply["agent"].take();
-        let version = generation(&agent).map(str::to_owned);
-        project(session, state, &mut agent);
-        if let (Some(version), Some((id, mut mark))) = (version, change(&mut agent, false, &now)) {
-            mark.generation = version;
-            marks.push((id, mark));
+        if agent["id"] != id {
+            return Err(ErrorCode::Forbidden);
         }
+        if let Some(item) = activity.get_mut(id)
+            && let Some(mark) = clear(item, &now)
+        {
+            item.attention.unread = false;
+            item.attention.reason = None;
+            marks.push((id.to_owned(), mark));
+        }
+        project(session, &activity, &mut agent);
         snapshots.push(agent);
     }
     state
@@ -180,41 +217,6 @@ async fn clear_agents(session: &Session, state: &Shared, ids: &Value) -> Result<
         .save_marks(session.registration.grant(), marks)
         .await?;
     Ok(json!({"agentId":ids,"agents":snapshots}))
-}
-
-/// Fetch only the requested active directory. Abort on pagination failures before any write.
-async fn active(session: &Session, state: &Shared, ids: &[&str]) -> Result<Vec<Value>, ErrorCode> {
-    let mut params = json!({"scope":"active","filter":{"workspaceIds":ids},
-        "sort":[{"key":"created_at","direction":"asc"}], "page":{"limit":200}});
-    let mut agents = Vec::new();
-    for _ in 0..50 {
-        let mut reply = rpc::execute_observed(
-            state,
-            "agent.list.request",
-            params.clone(),
-            session.actor(),
-            None,
-        )
-        .await?;
-        let entries = reply["entries"].as_array_mut().ok_or(ErrorCode::AgentIo)?;
-        for entry in entries {
-            let agent = entry["agent"].take();
-            if agent["archivedAt"].is_null() && agent["management"] != "observed" {
-                agents.push(agent);
-            }
-        }
-        if reply["pageInfo"]["hasMore"] != true {
-            return Ok(agents);
-        }
-        let cursor = reply["pageInfo"]["nextCursor"]
-            .as_str()
-            .ok_or(ErrorCode::AgentIo)?;
-        if params["page"]["cursor"] == cursor {
-            return Err(ErrorCode::AgentIo);
-        }
-        params["page"]["cursor"] = json!(cursor);
-    }
-    Err(ErrorCode::ResourceExhausted)
 }
 
 async fn change_workspace(
@@ -228,70 +230,61 @@ async fn change_workspace(
         return Err(ErrorCode::InvalidMessage);
     }
     let ids = selection(selection_value)?;
-    let mut agents = active(session, state, &ids).await?;
+    let activity = activities(
+        session,
+        state,
+        Selection::Workspaces(ids.iter().copied().map(str::to_owned).collect()),
+    )
+    .await?;
     let now = Utc::now().to_rfc3339_opts(SecondsFormat::Micros, true);
-    let mut marks = Vec::new();
-    let mut cleared: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    let mut candidate = None;
-    for agent in &mut agents {
-        let Some(version) = generation(agent).map(str::to_owned) else {
-            continue;
-        };
-        project(session, state, agent);
-        if unread {
-            if agent["parentAgentId"].is_null()
-                && agent["requiresAttention"] != true
-                && matches!(agent["status"].as_str(), Some("idle" | "closed"))
-            {
-                let updated = agent["updatedAt"].as_str().unwrap_or_default();
-                if candidate
-                    .as_ref()
-                    .is_none_or(|(previous, _, _)| updated > *previous)
-                {
-                    candidate = Some((
-                        updated,
-                        agent["id"].as_str().ok_or(ErrorCode::AgentIo)?,
-                        version,
-                    ));
-                }
-            }
-        } else if let Some((id, mut mark)) = change(agent, false, &now) {
-            mark.generation = version;
-            let workspace = agent["workspaceId"].as_str().ok_or(ErrorCode::AgentIo)?;
-            cleared.entry(workspace).or_default().push(id.clone());
-            marks.push((id, mark));
-        }
-    }
     let grant = session.registration.grant();
     if unread {
-        let Some((_, id, generation)) = candidate else {
+        let candidate = activity
+            .into_iter()
+            .filter(|(_, item)| {
+                item.root
+                    && item.finished
+                    && !item.attention.unread
+                    && item.attention.reason != Some(AgentAttentionReason::Permission)
+            })
+            .max_by(|(left_id, left), (right_id, right)| {
+                left.updated_at
+                    .cmp(&right.updated_at)
+                    .then_with(|| right_id.cmp(left_id))
+            });
+        let Some((id, item)) = candidate else {
             return Ok(json!({"workspaceId":selection_value,"markedAgentId":null,
                 "success":false,"error":"No finished Agent to mark unread"}));
         };
+        let mark = Mark {
+            generation: item.attention.generation,
+            unread,
+            at: now,
+        };
         state
             .shares
-            .save_marks(
-                grant,
-                vec![(
-                    id.to_owned(),
-                    Mark {
-                        generation,
-                        unread,
-                        at: now,
-                    },
-                )],
-            )
+            .save_marks(grant, vec![(id.clone(), mark)])
             .await?;
         return Ok(
             json!({"workspaceId":selection_value,"markedAgentId":id,"success":true,"error":null}),
         );
     }
+    let mut cleared = BTreeMap::<String, Vec<String>>::new();
+    let mut marks = Vec::new();
+    for (id, item) in activity {
+        if let Some(mark) = clear(&item, &now) {
+            cleared.entry(item.workspace).or_default().push(id.clone());
+            marks.push((id, mark));
+        }
+    }
     let results = ids
-        .iter()
+        .into_iter()
         .map(|workspace| {
-            json!({"workspaceId":workspace,
-        "clearedAgentIds":cleared.get(workspace).map_or(&[][..],Vec::as_slice),
-        "success":true,"error":null})
+            json!({
+                "workspaceId":workspace,
+                "clearedAgentIds":cleared.get(workspace).map_or(&[][..],Vec::as_slice),
+                "success":true,"error":null
+            })
         })
         .collect::<Vec<_>>();
     state.shares.save_marks(grant, marks).await?;
@@ -318,35 +311,22 @@ async fn project_workspaces(
     state: &Shared,
     entries: &mut [Value],
 ) -> Result<(), ErrorCode> {
-    if !state.shares.has_marks(session.registration.grant().user_id) {
-        return Ok(());
-    }
     let ids = entries
         .iter()
-        .filter(|item| matches!(item["status"].as_str(), Some("done" | "attention")))
-        .filter_map(|item| item["id"].as_str())
-        .collect::<Vec<_>>();
+        .filter(|entry| matches!(entry["status"].as_str(), Some("done" | "attention")))
+        .filter_map(|entry| entry["id"].as_str().map(str::to_owned))
+        .collect::<std::collections::BTreeSet<_>>();
     if ids.is_empty() {
         return Ok(());
     }
-    let mut summary = BTreeMap::<String, (bool, bool)>::new();
-    for mut agent in active(session, state, &ids).await? {
-        if !agent["parentAgentId"].is_null() {
-            continue;
-        }
-        let before = agent["requiresAttention"] == true;
-        project(session, state, &mut agent);
-        if let Some(id) = agent["workspaceId"].as_str() {
-            let status = summary.entry(id.to_owned()).or_default();
-            status.0 |= before;
-            status.1 |= agent["requiresAttention"] == true;
-        }
+    let activity = activities(session, state, Selection::Workspaces(ids)).await?;
+    let mut summary = BTreeMap::<String, bool>::new();
+    for item in activity.into_values().filter(|item| item.root) {
+        *summary.entry(item.workspace).or_default() |= item.attention.unread;
     }
     for entry in entries {
-        if let Some((before, after)) = entry["id"].as_str().and_then(|id| summary.get(id))
-            && before != after
-        {
-            entry["status"] = if *after {
+        if let Some(unread) = entry["id"].as_str().and_then(|id| summary.get(id)) {
+            entry["status"] = if *unread {
                 json!("attention")
             } else {
                 json!("done")

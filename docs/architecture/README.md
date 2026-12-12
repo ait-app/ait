@@ -350,6 +350,8 @@ cwd 切换中止旧刷新；generation/revision 单调保护不变
 资源分享的范围由 Host 保存。AIT 用当前账号会话签发邀请，接收人的授权由中心保存
 （[ADR-316](../decisions/clients/adr-316-ait-share-invitations.md)）。Hub 访客由 daemon 按分享范围准入。workspace/project 限制访问范围，
 node 分享允许更广的节点操作，分享和账号授权保留给所有者，Bot 与定时任务仅可读取。
+只有 Hub 传入访客身份。daemon 按账号和分享恢复 Agent 与终端的操作权，按账号分别保存 Workspace 和 Project
+访客的已读状态，见 [ADR-1042](../decisions/daemon/adr-1042-hub-collaboration.md)。
 创建访客 Agent／终端的任务在连接断开后仍完成归属记录与撤销检查；撤销逐页取消 Agent，
 终端归属按存活状态清理。共享项目的配置文件和独立分享设置受保护，Forge 查询绑定到 checkout 远端。见
 [ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)、[ADR-315](../decisions/daemon/adr-315-direct-share-recipients.md)。

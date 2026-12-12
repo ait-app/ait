@@ -1026,11 +1026,17 @@ describe("AgentConversationPanel conversation", () => {
   });
 
   it("makes the conversation read-only for an agent that cannot take messages", async () => {
-    seedReadyAgent({ capabilities: { supportsMessageSend: false } } as unknown as Partial<Agent>);
+    seedReadyAgent({
+      capabilities: { supportsMessageSend: false },
+      labels: { "ait.guest.display-name": "Alice" },
+    } as unknown as Partial<Agent>);
     await open();
 
     expect(screen.queryByTestId("composer")).toBeNull();
     expect(stream().readOnly).toBe(true);
+    expect(screen.getByTestId("agent-pane-subtitle").textContent).toBe(
+      "taskBoard.readOnly · Alice",
+    );
   });
 
   it("replaces the composer with the archived callout for an archived agent", async () => {

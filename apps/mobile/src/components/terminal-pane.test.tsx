@@ -402,6 +402,7 @@ describe("terminal pane input", () => {
 
   it("shows a shared terminal without sending input, queued keys or size claims", async () => {
     h.compact = true;
+    h.features = { "terminal-restore-modes": true };
     const pane = mountReady({ readOnly: true });
     expect(h.keyStrip).toBeFalsy();
     await input("echo hello");
@@ -417,7 +418,11 @@ describe("terminal pane input", () => {
       vi.advanceTimersByTime(100); // virtual time
     });
     expect(sentInputs()).toEqual([]);
+    expect(controller().options.getPreferredSize()).toBeNull();
+    expect(controller().options.getRestoreOptions()).not.toHaveProperty("size");
+    expect(h.handle.claimSize).not.toHaveBeenCalled();
     pane.rerender({ readOnly: false });
+    expect(h.handle.claimSize).toHaveBeenCalledOnce();
     await input("pwd");
     expect(sentInputs()).toEqual([["term-1", { type: "input", data: "pwd" }]]);
   });
