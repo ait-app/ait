@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
+  needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
+  to fit, so a crowded row holds more tabs before it has to scroll.
+
 - Pinned usage in the desktop status bar shows the quota period, such as `5h` or `1w`.
   Click a quota and go to Usage → Display to choose percentages, progress bars, or both.
   The default Auto mode hides the bars when space is tight.

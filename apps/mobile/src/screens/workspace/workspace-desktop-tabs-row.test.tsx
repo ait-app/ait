@@ -500,9 +500,10 @@ describe("WorkspaceDesktopTabsRow", () => {
     expect(chip(agentA).getAttribute("aria-selected")).toBe("true");
     expect(chip(terminal).getAttribute("aria-selected")).toBe("false");
     expect(within(chip(agentA)).getByText("Fix login")).toBeTruthy();
-    // icon 14 + gap 4 + padding 16 + label 60 + allowance 4, and the minimum width for short labels.
+    // icon 14 + gap 4 + padding 16 + label 60 + allowance 4. The short label gets the same
+    // treatment, below the 96 minimum that only a long label is cut down to.
     expect(chip(agentA).getAttribute("data-width")).toBe("98");
-    expect(chip(terminal).getAttribute("data-width")).toBe("96");
+    expect(chip(terminal).getAttribute("data-width")).toBe("68");
   });
 
   it("ignores empty measurements", () => {
