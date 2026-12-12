@@ -54,10 +54,15 @@ test("the quota card schedules one continuation in the original session with the
     const card = page.getByTestId("quota-resume-card");
     const composer = page.getByTestId("message-input-root").filter({ visible: true }).first();
     await expect(card.getByText("5h")).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText("自定义时间")).toBeVisible();
+    await expect(card.getByText("到时自动接力")).toBeVisible();
+    await expect(card.getByText(/预计 .* 恢复/)).toBeVisible();
     await expect(composer).toBeVisible();
     const box = await card.boundingBox();
     const input = await composer.boundingBox();
     if (!box || !input) throw new Error("Missing quota card or message input");
+    expect(box.x).toBeCloseTo(input.x, 0);
+    expect(box.width).toBeCloseTo(input.width, 0);
     expect(input.y - (box.y + box.height)).toBeGreaterThanOrEqual(0);
     expect(input.y - (box.y + box.height)).toBeLessThan(24);
     await card.getByText("到时自动接力").click();

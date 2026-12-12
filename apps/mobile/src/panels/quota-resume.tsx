@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { CalendarCheck2, ChevronDown, ChevronUp, Clock3, TimerReset } from "lucide-react-native";
 import { z } from "zod";
@@ -49,6 +49,7 @@ function Disclosure({
   badge?: string | null;
   quiet?: boolean;
 }) {
+  const { theme } = useUnistyles();
   const Chevron = expanded ? ChevronUp : ChevronDown;
   return (
     <Pressable
@@ -60,7 +61,10 @@ function Disclosure({
     >
       <Text style={quiet ? styles.caption : styles.title}>{title}</Text>
       {badge ? <Text style={styles.badge}>{badge}</Text> : null}
-      <Chevron size={14} color={styles.caption.color} />
+      <Chevron
+        size={14}
+        color={quiet ? theme.colors.foregroundMuted : theme.colors.quotaResume.accent}
+      />
     </Pressable>
   );
 }
@@ -121,6 +125,8 @@ function ResumeOffer({
   title,
 }: Props & { failure: z.infer<typeof failureSchema>; title: string }) {
   const { t } = useTranslation();
+  const { theme } = useUnistyles();
+  const palette = theme.colors.quotaResume;
   const schedules = useWorkspaceSchedules(serverId, workspaceId);
   const { createSchedule, deleteSchedule } = useScheduleMutations({ serverId });
   const [now, setNow] = useState(Date.now);
@@ -196,6 +202,7 @@ function ResumeOffer({
     }
   };
 
+  const StatusIcon = scheduled ? CalendarCheck2 : TimerReset;
   const actions = !schedules.data ? (
     schedules.isError ? (
       <Button variant="outline" size="sm" onPress={() => void schedules.refetch()}>
@@ -203,7 +210,14 @@ function ResumeOffer({
       </Button>
     ) : null
   ) : scheduled ? (
-    <Button variant="outline" size="sm" loading={busy} onPress={submit}>
+    <Button
+      variant="outline"
+      size="sm"
+      style={styles.cancel}
+      textStyle={styles.actionLabel}
+      loading={busy}
+      onPress={submit}
+    >
       {t("agentPanel.quotaResume.cancel")}
     </Button>
   ) : (
@@ -211,6 +225,7 @@ function ResumeOffer({
       {canUseReset ? (
         <Button
           variant="ghost"
+          textStyle={styles.actionLabel}
           size="sm"
           disabled={busy}
           onPress={() => {
@@ -224,7 +239,9 @@ function ResumeOffer({
       <Button
         size="sm"
         variant="default"
-        leftIcon={Clock3}
+        style={styles.confirm}
+        textStyle={styles.confirmLabel}
+        leftIcon={<Clock3 size={theme.iconSize.sm} color={palette.buttonText} />}
         accessibilityHint={t("agentPanel.quotaResume.description")}
         disabled={!valid || busy}
         loading={busy}
@@ -238,12 +255,8 @@ function ResumeOffer({
     <View style={styles.card} testID="quota-resume-card">
       <View style={styles.row}>
         <View style={styles.summary}>
-          <View style={[styles.icon, scheduled && styles.confirmed]}>
-            {scheduled ? (
-              <CalendarCheck2 size={20} color={styles.success.color} />
-            ) : (
-              <TimerReset size={20} color={styles.warning.color} />
-            )}
+          <View style={styles.icon}>
+            <StatusIcon size={20} color={palette.accent} />
           </View>
           <View style={styles.copy}>
             <Disclosure
@@ -252,7 +265,7 @@ function ResumeOffer({
               expanded={expanded}
               toggle={() => setExpanded(!expanded)}
             />
-            <Text style={styles.caption}>{statusLine()}</Text>
+            <Text style={[styles.caption, styles.hint]}>{statusLine()}</Text>
           </View>
         </View>
         {!editing ? actions : null}
@@ -284,7 +297,9 @@ function ResumeOffer({
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {expanded ? (
         <View style={styles.details}>
-          <Text style={styles.caption}>{t("agentPanel.quotaResume.description")}</Text>
+          <Text style={[styles.caption, styles.hint]}>
+            {t("agentPanel.quotaResume.description")}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -304,8 +319,8 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[4],
     paddingVertical: theme.spacing[3],
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface1,
+    borderColor: theme.colors.quotaResume.border,
+    backgroundColor: theme.colors.quotaResume.background,
     borderRadius: theme.borderRadius["2xl"],
     gap: theme.spacing[3],
   },
@@ -331,11 +346,16 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.full,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(217, 150, 54, 0.13)",
+    backgroundColor: theme.colors.quotaResume.chip,
   },
-  confirmed: { backgroundColor: theme.colors.linkChip },
-  warning: { color: theme.colors.statusWarning },
-  success: { color: theme.colors.statusSuccess },
+  confirm: {
+    backgroundColor: theme.colors.quotaResume.button,
+    borderColor: theme.colors.quotaResume.button,
+  },
+  confirmLabel: { color: theme.colors.quotaResume.buttonText },
+  cancel: { borderColor: theme.colors.quotaResume.border },
+  actionLabel: { color: theme.colors.quotaResume.accent },
+  hint: { color: theme.colors.quotaResume.caption },
   history: { gap: theme.spacing[2] },
   titleRow: {
     flexDirection: "row",
@@ -344,14 +364,14 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1.5],
   },
   title: {
-    color: theme.colors.foreground,
+    color: theme.colors.quotaResume.title,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.semibold,
     flexShrink: 1,
   },
   badge: {
-    color: theme.colors.foregroundMuted,
-    backgroundColor: theme.colors.surface3,
+    color: theme.colors.quotaResume.accent,
+    backgroundColor: theme.colors.quotaResume.chip,
     paddingHorizontal: theme.spacing[1.5],
     paddingVertical: 1,
     fontSize: theme.fontSize.sm,
@@ -375,7 +395,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   details: {
     borderTopWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.quotaResume.border,
     paddingTop: theme.spacing[3],
     gap: theme.spacing[1],
   },
