@@ -81,6 +81,66 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+it("keeps the MCP server menu open when a draft selection changes", async () => {
+  function Draft() {
+    const [enabled, setEnabled] = useState(false);
+    const managedMcp = {
+      items: [
+        {
+          id: "docs",
+          name: "Context7",
+          type: "http" as const,
+          available: true,
+          defaultEnabled: false,
+          enabled,
+        },
+        {
+          id: "browser",
+          name: "Playwright",
+          type: "stdio" as const,
+          available: false,
+          defaultEnabled: true,
+          enabled: false,
+        },
+      ],
+      overrides: enabled ? { docs: true } : undefined,
+      toggle: () => setEnabled(!enabled),
+      reset: () => setEnabled(false),
+    };
+    return (
+      <ComposerFeatureCommandsProvider
+        value={{ serverId: "host", agentId: "draft", setUserInput: vi.fn(), managedMcp }}
+      >
+        <AgentFeaturesControl provider="antigravity" />
+      </ComposerFeatureCommandsProvider>
+    );
+  }
+
+  await page.viewport(390, 650);
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:150px;bottom:80px";
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(<Draft />));
+  await page.getByTestId("agent-controls-features").click();
+  await page.getByPlaceholder("搜索功能...").fill("Context7");
+  await page.getByTestId("mcp-servers").click();
+  const docs = page.getByTestId("mcp-server-docs");
+  await expect.element(docs).toHaveAccessibleName("Context7：关闭");
+  await docs.click();
+  await expect.element(docs).toHaveAccessibleName("Context7：开启");
+  const reset = page.getByTestId("mcp-server-reset");
+  await expect.element(reset).toBeVisible();
+  await expect
+    .element(page.getByTestId("mcp-server-browser"))
+    .toHaveAttribute("aria-disabled", "true");
+  expect(docs.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "../../.tmp/features-menu-mcp.png" });
+  await reset.click();
+  await expect.element(reset).not.toBeInTheDocument();
+  await expect.element(docs).toHaveAccessibleName("Context7：关闭");
+});
+
 function Functions({ insert }: { insert: (text: string) => void }) {
   const [features, setFeatures] = useState<AgentFeature[]>([
     { id: "advisorEnabled", type: "toggle", label: "Advisor", value: true, icon: "bot" },

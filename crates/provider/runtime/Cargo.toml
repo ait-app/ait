@@ -26,6 +26,8 @@ tracing.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
+# Stable managed server identities and draft selections.
+uuid.features = ["serde"]
 # Estimate chat search hits from rendered Markdown blocks without an HTML renderer.
 pulldown-cmark.workspace = true
 # Match literal queries with Unicode case folding and flexible whitespace.

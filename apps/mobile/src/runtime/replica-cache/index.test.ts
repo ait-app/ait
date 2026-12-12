@@ -473,8 +473,10 @@ describe("ReplicaCache", () => {
     { readMode: "workspace", projectionVersion: undefined },
     { readMode: "directory", projectionVersion: 1 },
     { readMode: "workspace", projectionVersion: 1 },
-    { readMode: "directory", projectionVersion: 3 },
-    { readMode: "workspace", projectionVersion: 3 },
+    { readMode: "directory", projectionVersion: 2 },
+    { readMode: "workspace", projectionVersion: 2 },
+    { readMode: "directory", projectionVersion: 4 },
+    { readMode: "workspace", projectionVersion: 4 },
   ] as const)(
     "refetches workspace projection $projectionVersion and its cursor through $readMode reads",
     async ({ readMode, projectionVersion }) => {
@@ -523,6 +525,28 @@ describe("ReplicaCache", () => {
       const refreshed = await createCache(storage).readDirectory(SERVER_ID);
       expect(refreshed.workspaces.get(workspace.id)).toEqual(workspace);
       expect(refreshed.checkpoint).toEqual(checkpoint);
+    },
+  );
+
+  it.each([{ sandbox: "worktree_writes" }, { readOnly: true }] as const)(
+    "retains workspace write confinement %o for draft controls across restarts",
+    async (confinement) => {
+      const storage = new MemoryStorage();
+      const writer = createCache(storage);
+      const payload = "sandbox" in confinement ? managedWorkspacePayload() : workspacePayload();
+      const workspace = normalizeWorkspaceDescriptor({ ...payload, ...confinement });
+      expect(workspace).toMatchObject(confinement);
+      writer.commitDirectoryMutations(SERVER_ID, [
+        { kind: "workspace", type: "upsert", id: workspace.id, value: workspace },
+      ]);
+      await writer.flush();
+      const reader = createCache(storage);
+      expect((await reader.readWorkspace(SERVER_ID, workspace.id))?.workspace).toMatchObject(
+        confinement,
+      );
+      expect((await reader.readDirectory(SERVER_ID)).workspaces.get(workspace.id)).toMatchObject(
+        confinement,
+      );
     },
   );
 

@@ -26,7 +26,10 @@ it("retains full directory capabilities for whole-node shares", () => {
     features: ["directory-sync-v1", "directory-subscriptions-v1"],
   };
   const methods = new Set(Object.values(METHODS).map((spec) => spec.method));
-  expect(serverInfo(info, methods, "node")).toEqual(serverInfo(info, methods));
+  const shared = serverInfo(info, methods, "node");
+  // A whole-node share retains the owner's directory features but cannot manage credentials.
+  methods.delete("agent.mcp.manage.request");
+  expect(shared).toEqual(serverInfo(info, methods));
 });
 it.each(["workspace", "project"] as const)(
   "uses scoped snapshots for a %s guest even when the host advertises full directories",

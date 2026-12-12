@@ -210,7 +210,9 @@ Completion 把匿名 artifact 交给 API/Files 既有一次性下载管线，不
 新增 RPC/SDK、内部文件所有权、浏览器下载 CORS 与平台完成语义见
 [ADR-239](../decisions/providers/adr-239-persisted-timeline-export-downloads.md)。
 
-Provider 拥有摘要生成、主机级技能安装与原生会话 MCP 注入。daemon 注入配置、资源和端点；
+Provider 拥有摘要生成、主机级技能安装与原生会话 MCP 注入。
+[主机托管的第三方 MCP](provider.md#主机托管的第三方-mcp) 由 Provider 按项目默认值和草稿选择交付。
+daemon 负责读取本机 CLI 配置和测试连接，并为内置 MCP 注入配置、资源和端点。
 API 的 `/mcp/agents` 适配到已有 Rust RPC，不另建业务服务或存储。工具名为 `<域>[_<子对象>]_<动作>`，旧名字作为别名继续接受
 （[ADR-295](../decisions/daemon/adr-295-mcp-tool-naming-and-aliases.md)）。
 经 MCP 创建、提示或等待另一个 Agent 的本机 Agent 登记在目标的 `ait.agent.waiters` 标签上；目标结束、失败、被停止、被归档或等待审批时，

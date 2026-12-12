@@ -14,6 +14,15 @@ import {
   WorkspaceNotepadWriteResponseSchema,
 } from "./workspace-notepad.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
+import { ManagedMcpRequestSchema, ManagedMcpResponseSchema } from "./managed-mcp.js";
+export type {
+  ManagedMcpAction,
+  ManagedMcpResult,
+  ManagedMcpServer,
+  ManagedMcpCandidate,
+  ManagedMcpScope,
+  ManagedMcpConfig,
+} from "./managed-mcp.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
 export {
   AgentProfileSchema,
@@ -3586,6 +3595,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   DaemonConfigReloadRequestSchema,
   DiagnosticsRequestSchema,
   AgentTimelineAppendRequestSchema,
+  ManagedMcpRequestSchema,
   AgentSkillsGetStatusRequestSchema,
   AgentSkillsReconcileRequestSchema,
   AgentSkillsUninstallRequestSchema,
@@ -4004,6 +4014,7 @@ export const ServerInfoStatusPayloadSchema = z
         pluginTimelineItems: z.boolean().optional(),
         // COMPAT(skillManagement): added in v0.4.0, remove gate after 2027-08-16.
         skillManagement: z.boolean().optional(),
+        managedMcpServers: z.boolean().optional(),
         // COMPAT(terminalRestoreModes): added in v0.1.81, remove gate after 2026-11-23.
         "terminal-restore-modes": z.boolean().optional(),
         // COMPAT(terminalInputModeReplay): added in v0.2.6, remove gate after 2027-02-02.
@@ -7266,6 +7277,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SessionEventsSetSubscriptionResponseSchema,
   BrowserAutomationExecuteRequestSchema,
   AgentTimelineAppendResponseSchema,
+  ManagedMcpResponseSchema,
   AgentSkillsGetStatusResponseSchema,
   AgentSkillsReconcileResponseSchema,
   AgentSkillsUninstallResponseSchema,

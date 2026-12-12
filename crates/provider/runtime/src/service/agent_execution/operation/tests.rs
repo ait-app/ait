@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn every_worker_method_has_a_canonical_operation_and_explicit_ownership() {
     let connection_owned = [
+        "agent.mcp.manage.request",
         "agent.context.compact.request",
         "agent.timeline.append.request",
         "agent.timeline.set_subscription.request",

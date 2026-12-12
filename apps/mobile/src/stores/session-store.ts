@@ -121,6 +121,8 @@ export interface WorkspaceDescriptor {
   initialBranch?: WorkspaceDescriptorPayload["initialBranch"];
   projectKind: WorkspaceDescriptorPayload["projectKind"];
   workspaceKind: WorkspaceDescriptorPayload["workspaceKind"];
+  sandbox?: WorkspaceDescriptorPayload["sandbox"];
+  readOnly?: boolean;
   name: string;
   title?: string | null;
   pinnedAt?: string | null;
@@ -159,6 +161,8 @@ export function normalizeWorkspaceDescriptor(
     initialBranch: payload.initialBranch,
     projectKind: payload.projectKind,
     workspaceKind: payload.workspaceKind,
+    sandbox: payload.sandbox,
+    readOnly: payload.readOnly,
     name: payload.name,
     title: payload.title ?? null,
     pinnedAt: payload.pinnedAt ?? null,

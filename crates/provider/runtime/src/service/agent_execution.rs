@@ -61,6 +61,7 @@ enum Command {
 }
 
 struct Worker {
+    inventory: Option<Arc<super::managed_mcp::Inventory>>,
     sender: mpsc::Sender<Command>,
     template: Arc<Mutex<ExecutionState>>,
     cancellation: CancellationToken,
@@ -138,6 +139,7 @@ impl AgentExecution {
             .manager
             .recover_titles()
             .map_err(|_| std::io::Error::other("recover Agent titles"))?;
+        let inventory = dependencies.manager.inventory();
         let creations = dependencies.manager.creations();
         let events = dependencies.manager.events();
         let registry: Arc<dyn AgentRuntimeRegistry> = dependencies.registry.into();
@@ -182,6 +184,7 @@ impl AgentExecution {
                     .block_on(serve(worker_template, receiver, worker_cancellation));
             })?;
         Ok(Self(Arc::new(Worker {
+            inventory,
             sender,
             template,
             cancellation,
@@ -195,6 +198,11 @@ impl AgentExecution {
             creations,
             registry,
         })))
+    }
+
+    /// Borrow the Host inventory without holding a native session or discovery lock.
+    pub(crate) fn inventory(&self) -> Option<&Arc<super::managed_mcp::Inventory>> {
+        self.0.inventory.as_ref()
     }
 
     /// Check an exact durable identity without waiting behind native startup or input execution.

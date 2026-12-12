@@ -9,6 +9,7 @@ use provider::testing::{Manager, clients, summary_clients};
 
 use super::*;
 
+mod managed_mcp;
 mod runtime_decisions;
 mod runtime_provider_ids;
 #[cfg(unix)]

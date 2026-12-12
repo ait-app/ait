@@ -1,4 +1,11 @@
 export const workspace = {
+  managedMcp: {
+    hint: "이 에이전트에만 적용되며 CLI 설정은 유지됩니다.",
+    defaultOn: "기본적으로 켜짐",
+    defaultOff: "기본적으로 꺼짐",
+    unsupported: "현재 호스트 또는 제공자가 지원하지 않음",
+    reset: "프로젝트 기본값 복원",
+  },
   computerUse: {
     label: "데스크톱 제어",
     hint: "{{host}}의 앱을 보고 조작합니다.",

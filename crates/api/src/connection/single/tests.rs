@@ -141,6 +141,7 @@ fn worker_lanes_keep_streams_and_subscriptions_with_their_connection_owner() {
         ("dictation.stream.start", 1),
         ("checkout.diff.subscribe.request", 2),
         ("file.upload.request", 2),
+        ("agent.mcp.manage.request", 2),
         ("agent.skills.get_status.request", 2),
         ("agent.skills.reconcile.request", 2),
         ("agent.skills.uninstall.request", 2),

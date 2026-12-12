@@ -36,6 +36,10 @@ fn start_with_path(directory: &Path, log: &Path, path: Option<&std::ffi::OsStr>)
         .env_remove("AIT_SPEECH_TTS_PROVIDER")
         .env("AIT_SERVER_CREDENTIAL_TEST", CREDENTIAL_SENTINEL)
         .env("HOME", directory.parent().unwrap())
+        .env_remove("CODEX_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("OPENCODE_CONFIG")
+        .env_remove("OPENCODE_CONFIG_DIR")
         .env("AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT", "acp")
         .env_remove("AIT_SERVER_LISTEN")
         .env_remove("AIT_SERVER_SKILLS_HOME")
@@ -102,6 +106,9 @@ mod codex_recovery;
 
 #[path = "native.rs"]
 mod native;
+
+#[path = "managed_mcp.rs"]
+mod managed_mcp;
 
 #[path = "mcp.rs"]
 mod mcp;

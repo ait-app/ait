@@ -16,6 +16,7 @@ import { COMPOSER_PILL_CLEARANCE } from "@/composer/pill-styles";
 import { AgentStreamView } from "@/agent-stream/view";
 import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
 import { useAgentInputDraft } from "@/composer/draft/input-draft";
+import { useDraftMcpServers } from "@/composer/draft/managed-mcp";
 import type { CreateAgentInitialValues } from "@/hooks/use-agent-form-state";
 import { useDraftAgentCreateFlow, type DraftCreateAttempt } from "@/composer/draft/create-flow";
 import {
@@ -98,6 +99,7 @@ function resolveAutoSubmitConfig(
 async function submitDraftCreateRequest(input: {
   draftId: string;
   computerUse: boolean;
+  mcpOverrides?: Record<string, boolean>;
   attempt: { clientMessageId: string };
   text: string;
   images?: UserMessageImageAttachment[];
@@ -178,6 +180,7 @@ async function submitDraftCreateRequest(input: {
   );
   const result = await requestWorkspaceDraftAgent(client, {
     config,
+    mcpOverrides: autoSubmitConfig ? undefined : input.mcpOverrides,
     ...(!autoSubmitConfig && composerState.modelPreset
       ? { modelPreset: composerState.modelPreset }
       : {}),
@@ -312,6 +315,7 @@ export function WorkspaceDraftAgentTab({
   const workspaceFields = useWorkspaceFields(serverId, workspaceId, (w) => ({
     workspaceDirectory: w.workspaceDirectory,
     id: w.id,
+    mcpProjectId: w.sandbox || w.readOnly ? undefined : w.projectId,
   }));
   const workspaceDirectory = workspaceFields?.workspaceDirectory || null;
   const draftSetup = initialSetup ?? null;
@@ -347,6 +351,12 @@ export function WorkspaceDraftAgentTab({
   }
 
   const draftProvider = composerState.selectedProvider;
+  const managedMcp = useDraftMcpServers({
+    serverId,
+    draftKey: draftStoreKey,
+    projectId: workspaceFields?.mcpProjectId,
+    provider: draftProvider,
+  });
   const [computerUseDraft, setComputerUseDraft] = useState<string | null>(null);
   const canSelectComputerUse =
     !isSharedResourceServerId(serverId) && supportsDraftComputerUse(draftProvider);
@@ -493,6 +503,7 @@ export function WorkspaceDraftAgentTab({
       return submitDraftCreateRequest({
         draftId,
         computerUse,
+        mcpOverrides: managedMcp?.overrides,
         attempt,
         text,
         images,
@@ -680,6 +691,7 @@ export function WorkspaceDraftAgentTab({
           ) : null}
           <Composer
             computerUse={desktopControl}
+            managedMcp={managedMcp}
             agentId={tabId}
             serverId={serverId}
             workspaceId={workspaceId}

@@ -60,6 +60,8 @@ import { useAggregatedAgents, type AggregatedAgent } from "@/hooks/use-aggregate
 import { useTimeAgo } from "@/hooks/use-time-ago";
 import { navigateToAgent } from "@/navigation/navigate-to-agent";
 import { useAgentInputDraft } from "@/composer/draft/input-draft";
+import { useDraftMcpServers } from "@/composer/draft/managed-mcp";
+import { draftMcpLabels } from "@/composer/draft/create-agent-request";
 import { useForgeSearchQuery } from "@/git/use-forge-search-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { ensureCheckoutStatus } from "@/git/checkout-status-cache";
@@ -1902,6 +1904,18 @@ export function NewWorkspaceScreen({
     supportsReadOnly: supportsWorkspaceReadOnly,
     worktreeSupport,
   });
+  const managedMcp = useDraftMcpServers({
+    serverId: selectedServerId,
+    draftKey,
+    projectId:
+      !isTerminalLaunch &&
+      selectedProject &&
+      (effectiveIsolation === "local" || effectiveIsolation === "worktree")
+        ? getHostProjectId(selectedProject, selectedServerId)
+        : null,
+    provider: composerState?.selectedProvider ?? null,
+  });
+  const mcpOverrides = managedMcp?.overrides;
 
   const branchSuggestionsQuery = useQuery({
     queryKey: [
@@ -2181,7 +2195,10 @@ export function NewWorkspaceScreen({
         withInitialAgent: input.withInitialAgent,
         prompt: input.prompt,
         attachments: input.attachments,
-        agent: input.agent,
+        agent:
+          input.agent && mcpOverrides
+            ? { ...input.agent, labels: { ...input.agent.labels, ...draftMcpLabels(mcpOverrides) } }
+            : input.agent,
         onEvent: input.onEvent,
         mergeWorkspaces,
         serverId: selectedServerId,
@@ -2194,6 +2211,7 @@ export function NewWorkspaceScreen({
       creationDraftId,
       creationResult,
       effectiveIsolation,
+      mcpOverrides,
       mergeWorkspaces,
       queryClient,
       selectedItem,
@@ -2594,6 +2612,7 @@ export function NewWorkspaceScreen({
       autoFocus
       autoFocusKey={launchFocusKey}
       commandDraftConfig={composerState?.commandDraftConfig}
+      managedMcp={managedMcp}
       agentControls={agentControlsWithDisabled}
     />
   );

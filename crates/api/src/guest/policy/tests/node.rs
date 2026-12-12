@@ -51,6 +51,7 @@ async fn management_requires_a_whole_node_grant() {
             "publication.authorize.request",
             "publication.stop.request",
             "relay.start.request",
+            "agent.mcp.manage.request",
             "provider.usage.get.request",
             "unknown.method",
             "daemon.unknown.request",

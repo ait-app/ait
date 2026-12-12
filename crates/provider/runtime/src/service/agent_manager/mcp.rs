@@ -1,13 +1,47 @@
 //! Prepare private launch settings while retaining the user's durable configuration.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
-use domain::agent_runtime::PersistedAgentRuntimeRecord;
+use domain::agent_runtime::{PersistedAgentRuntimeRecord, StoredAgentConfig};
 
 use super::{AgentManager, AgentManagerError};
 use crate::ports::mcp_scope::McpSubject;
 use crate::service::agent_mcp::Binding;
+use crate::service::managed_mcp::Selected;
 use provider_core::ports::agent_session::{AgentResumePurpose, AgentSessionSpec};
+
+/// A session keeps its original transports across inputs and settings changes.
+pub(super) struct SessionBinding {
+    daemon: Option<Binding>,
+    managed: BTreeMap<String, Selected>,
+}
+
+impl std::fmt::Debug for SessionBinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionBinding").finish_non_exhaustive()
+    }
+}
+
+impl SessionBinding {
+    fn is_scoped(&self) -> bool {
+        self.daemon.as_ref().is_some_and(Binding::is_scoped)
+    }
+
+    pub(super) fn apply(&self, config: &mut StoredAgentConfig) {
+        if let Some(binding) = &self.daemon {
+            binding.apply(config);
+        }
+        for (name, server) in &self.managed {
+            let servers = config.mcp_servers.get_or_insert_default();
+            if !servers.contains_key(name) {
+                servers
+                    .entry(server.alias.clone())
+                    .or_insert_with(|| server.config.clone());
+            }
+        }
+    }
+}
 
 impl AgentManager {
     /// Bind the daemon MCP for an interactive session; guest-created Agents are stripped.
@@ -24,8 +58,10 @@ impl AgentManager {
         subject: &McpSubject<'_>,
         spec: &'a AgentSessionSpec,
         purpose: AgentResumePurpose,
-    ) -> Result<(Cow<'a, AgentSessionSpec>, Option<Binding>), AgentManagerError> {
-        let binding = if subject
+        workspace_id: Option<&str>,
+    ) -> Result<(Cow<'a, AgentSessionSpec>, Option<SessionBinding>), AgentManagerError> {
+        let (mut launch, project) = self.place_launch(Cow::Borrowed(spec), workspace_id)?;
+        let daemon = if subject
             .labels
             .contains_key(crate::service::agent_mcp::GUEST_SHARE_LABEL)
         {
@@ -42,9 +78,43 @@ impl AgentManager {
                 .map_err(|_| AgentManagerError::Registry)?
                 .flatten()
         };
-        let mut launch = Cow::Borrowed(spec);
-        if let Some(binding) = &binding {
+        // A strict inherited-server policy must not be bypassed by a new Host default.
+        let managed = if purpose == AgentResumePurpose::Interactive
+            && matches!(daemon, None | Some(Binding::Shared { .. }))
+            && !subject.internal
+            && subject.owner.is_none()
+            && !super::attention::automated(subject.labels)
+            && !spec
+                .config
+                .tool_policy
+                .as_ref()
+                .is_some_and(|p| p["mcp"]["inherited"] == "none")
+            && let Some(project) = project
+            && let Some(inventory) = self.inventory()
+        {
+            inventory.select(
+                &project,
+                &spec.provider,
+                subject.labels.get("ait.mcp.overrides").map(String::as_str),
+            )
+        } else {
+            BTreeMap::new()
+        };
+        let mut binding =
+            (daemon.is_some() || !managed.is_empty()).then_some(SessionBinding { daemon, managed });
+        if let Some(binding) = &mut binding {
             binding.apply(&mut launch.to_mut().config);
+            if !binding.managed.is_empty()
+                && self
+                    .clients
+                    .get(&spec.provider)
+                    .is_some_and(|client| !client.accepts_managed_mcp_config(&launch.config))
+            {
+                tracing::warn!("Omitting managed MCP servers outside the session config budget");
+                binding.managed.clear();
+                launch.to_mut().config.clone_from(&spec.config);
+                binding.apply(&mut launch.to_mut().config);
+            }
         }
         if purpose == AgentResumePurpose::Interactive
             && super::suggestions::launched(self.daemon_config.as_deref(), subject, &spec.provider)
@@ -59,7 +129,7 @@ impl AgentManager {
         &mut self,
         agent_id: &str,
         opened: Result<PersistedAgentRuntimeRecord, AgentManagerError>,
-        binding: Option<Binding>,
+        binding: Option<SessionBinding>,
     ) -> Result<PersistedAgentRuntimeRecord, AgentManagerError> {
         match opened {
             Ok(record) => {
@@ -70,7 +140,7 @@ impl AgentManager {
                 Ok(record)
             }
             Err(error) => {
-                if binding.as_ref().is_some_and(Binding::is_scoped) {
+                if binding.as_ref().is_some_and(SessionBinding::is_scoped) {
                     self.release_mcp(agent_id);
                 }
                 Err(error)

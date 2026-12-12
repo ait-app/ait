@@ -743,6 +743,13 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 3,
     response: "provider.sessions.preview.get.response",
   },
+  "agent.mcp.manage.request": {
+    method: "agent.mcp.manage.request",
+    kind: "request",
+    channel: 4,
+    response: "agent.mcp.manage.response",
+    retryAdmission: false,
+  },
   "agent.skills.get_status.request": {
     method: "agent.skills.get_status.request",
     kind: "request",

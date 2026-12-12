@@ -7,11 +7,16 @@ import type { UserMessageImageAttachment } from "@/types/stream";
 export interface WorkspaceDraftAgentRequest {
   workspaceId: string;
   config: AgentSessionConfig;
+  mcpOverrides?: Record<string, boolean>;
   modelPreset?: CreateAgentRequestMessage["modelPreset"];
   text: string;
   clientMessageId: string;
   images?: UserMessageImageAttachment[];
   attachments?: CreateAgentRequestMessage["attachments"];
+}
+
+export function draftMcpLabels(overrides: Record<string, boolean>) {
+  return { "ait.mcp.overrides": JSON.stringify(overrides) };
 }
 
 /**
@@ -30,6 +35,7 @@ export async function requestWorkspaceDraftAgent(
   return await client.createAgent({
     idempotencyKey: request.clientMessageId,
     config: request.config,
+    ...(request.mcpOverrides ? { labels: draftMcpLabels(request.mcpOverrides) } : {}),
     ...(request.modelPreset ? { modelPreset: request.modelPreset } : {}),
     workspaceId: request.workspaceId,
     clientMessageId: request.clientMessageId,

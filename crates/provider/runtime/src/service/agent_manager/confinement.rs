@@ -28,14 +28,37 @@ impl AgentManager {
     /// when the provider adapter cannot confine its native process.
     pub(super) fn confine<'a>(
         &self,
-        mut launch: Cow<'a, AgentSessionSpec>,
+        launch: Cow<'a, AgentSessionSpec>,
         workspace_id: Option<&str>,
     ) -> Result<Cow<'a, AgentSessionSpec>, AgentManagerError> {
+        self.place_launch(launch, workspace_id)
+            .map(|(spec, _)| spec)
+    }
+
+    /// Resolve the project and confinement together from the same trusted Workspace record.
+    pub(super) fn place_launch<'a>(
+        &self,
+        mut launch: Cow<'a, AgentSessionSpec>,
+        workspace_id: Option<&str>,
+    ) -> Result<(Cow<'a, AgentSessionSpec>, Option<String>), AgentManagerError> {
         if launch.workspace_id.as_deref() != workspace_id {
             launch.to_mut().workspace_id = workspace_id.map(str::to_owned);
         }
-        let Some(confinement) = self.confinement(workspace_id)? else {
-            return Ok(launch);
+        let (Some(workspaces), Some(id)) = (&self.workspaces, workspace_id) else {
+            return Ok((launch, None));
+        };
+        let Some(workspace) = workspaces
+            .get(id)
+            .map_err(|_| AgentManagerError::Registry)?
+        else {
+            return Ok((launch, None));
+        };
+        let Some(confinement) = WriteConfinement::for_workspace(&workspace) else {
+            // Restoring an Agent can override its cwd without changing Workspace ownership.
+            // A different directory must still resolve inside the owning Workspace.
+            let matches = launch.cwd == workspace.cwd
+                || self.inventory().is_some() && inside_workspace(&launch.cwd, &workspace.cwd);
+            return Ok((launch, matches.then_some(workspace.project_id)));
         };
         if !self
             .clients
@@ -47,7 +70,7 @@ impl AgentManager {
             ));
         }
         launch.to_mut().confinement = Some(confinement);
-        Ok(launch)
+        Ok((launch, None))
     }
 
     /// Confine an owned native control launch, such as a rewind, for `workspace_id`.
@@ -68,20 +91,14 @@ impl AgentManager {
                 _ => ErrorCode::AgentIo,
             })
     }
+}
 
-    fn confinement(
-        &self,
-        workspace_id: Option<&str>,
-    ) -> Result<Option<WriteConfinement>, AgentManagerError> {
-        let (Some(workspaces), Some(id)) = (&self.workspaces, workspace_id) else {
-            return Ok(None);
-        };
-        Ok(workspaces
-            .get(id)
-            .map_err(|_| AgentManagerError::Registry)?
-            .as_ref()
-            .and_then(WriteConfinement::for_workspace))
-    }
+fn inside_workspace(cwd: &str, workspace: &str) -> bool {
+    let Ok(directory) = super::native_sessions::canonical(cwd) else {
+        return false;
+    };
+    super::native_sessions::canonical(workspace)
+        .is_ok_and(|root| std::path::Path::new(&directory).starts_with(root))
 }
 
 #[cfg(test)]
