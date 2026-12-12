@@ -30,6 +30,8 @@ paths:
   [provider crate 拆分计划](../../archive/plans/provider-crate-split.md)。
 - 目录：[ADR-273](adr-273-provider-crate-directory.md) 把这 12 个 crate 移到 `crates/provider/<目录>`
   （运行时在 `crates/provider/runtime`），包名与依赖图不变；下文的 `crates/provider…` 路径是拆分时的位置。
+- 后续修订：[ADR-1040](adr-1040-embedded-ait-agent.md) 为 `provider-builtin` 增加第九个 adapter `provider-ait`，
+  在 daemon 进程内运行 AIT Agent。下文依赖图和白名单中的八个 adapter 是拆分时的数量。
 - 修订：[ADR-089](adr-089-provider-owned-composition.md) 的装配归属（内置 adapter 列表移到
   `provider-builtin`，OMP 不再是宿主了解客户端类型的例外）；
   [ADR-107](../daemon/adr-107-direct-imports-from-owning-crates.md) 第 4 条（`provider` 可经只由

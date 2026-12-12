@@ -132,7 +132,9 @@ Provider 预测的下一条提示词由 adapter 上报、运行时保存在 Agen
 不经 `provider` 转发（[ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
 这 13 个 `provider*` crate 的目录都在 `crates/provider/` 下，包名等于 `crates/` 之下的路径以连字符连接
 （`crates/provider/codex` 即 `provider-codex`），唯一的例外是运行时 `provider`，目录为 `crates/provider/runtime`；其余 crate 的目录与包名一致（[ADR-273](../decisions/providers/adr-273-provider-crate-directory.md)）。
-`provider-native` 只依赖 `provider-core` 与 `domain`，只供原生 adapter 共享，`provider` 不依赖它。
+`provider-native` 只依赖 `provider-core` 与 `domain`，供 adapter 共享，`provider` 不依赖它。
+进程内的 [AIT Agent](providers/README.md#ait-agent) 在 Unix 上复用它管理获批命令的进程组
+（[ADR-1040](../decisions/providers/adr-1040-embedded-ait-agent.md)）。
 `provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode`、`provider-pi` 与 `provider` 之间没有生产依赖；`provider-builtin` 是唯一注册内置 adapter 的 crate，
 daemon 经它注册全部内置 adapter，不直接依赖任何 adapter crate。运行时不按 provider id 分支：诊断来源、Catalog 标签与默认模式、
 重启继续、子会话发现与导入模式都由 adapter 在 `AgentClient` 上按行为声明，`provider-builtin` 的守卫测试拒绝运行时生产代码引用内置 id

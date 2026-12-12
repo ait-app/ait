@@ -10,7 +10,8 @@
 ## AIT Agent
 
 - `ait-agent` 在 daemon 中运行 Rust 版 `pi-embedded`，由 `pi-ai` 请求 OpenAI 兼容的 Chat Completions 接口。
-  adapter 直接消费 `pi-agent` 事件。三个依赖固定在同一版本。外部 Pi 的命令、凭证和历史各自独立。
+  adapter 直接消费 `pi-agent` 事件。三个依赖固定在同一修订。外部 Pi 的命令、凭证和历史各自独立
+  （[ADR-1040](../../decisions/providers/adr-1040-embedded-ait-agent.md)）。
 - 一个连接保存一组凭证和多条模型 ID。测试和保存默认向 `<baseUrl>/models` 发送带 Bearer 令牌的 GET 请求。
   `refresh` 仅接收连接 UUID，重新拉取并原子替换该连接的模型列表。失败时沿用本地列表。
   模型目录读取、会话启动和恢复都不额外请求列表。连接文件位于数据目录的 `agents/ait-agent/connections.json`。

@@ -72,7 +72,8 @@ Provider 目录（Catalog）是运行时缓存的发现结果，客户端的模�
 其中由 Rust 读取的只有 Ait 保存的[模型预设](model-preset.md#两种存储归属) `modelPresets`，以及挑选摘要生成候选时的
 `enabled`。原生程序的路径不在这里：它来自进程环境变量 `AIT_SERVER_*_BIN`，在启动时读取一次。
 
-模型连接由 `AgentClient::model_connections` 管理。客户端在 `provider.connection.request` 中传入
+模型连接由工作区主机通过 `AgentClient::model_connections` 管理
+（[ADR-1040](../decisions/providers/adr-1040-embedded-ait-agent.md)）。客户端在 `provider.connection.request` 中传入
 `provider` 和 `action`，支持 `list`、`test`、`save`、`refresh` 和 `delete`。只有测试和保存接收密钥。
 响应只包含连接 ID、名称、接口地址、模型列表和兼容旧客户端的首个模型 ID。测试成功时返回空列表。未实现端口的 adapter 返回不支持。
 保存、刷新或删除后客户端更新该 Provider 的模型目录。通用配置、Agent 记录和目录快照都不承载连接密钥。
