@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.15 - 2026-12-13
 
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
   needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
