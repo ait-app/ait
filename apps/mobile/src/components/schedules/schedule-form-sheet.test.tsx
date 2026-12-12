@@ -472,6 +472,40 @@ describe("WorkspaceScheduleForm submit failures", () => {
 });
 
 describe("WorkspaceScheduleForm edits", () => {
+  it("keeps a quota continuation one-shot when editing the time", async () => {
+    const schedule: ScheduleSummary = {
+      ...stored,
+      quotaFailureId: "22222222-2222-4222-8222-222222222222",
+      cadence: { type: "once", at: "2099-04-01T01:30:00.000Z" },
+      maxRuns: 1,
+    };
+    render(
+      <WorkspaceScheduleForm
+        serverId="host-a"
+        workspace={workspace}
+        schedule={schedule}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    const time = screen.getByLabelText("Choose another time");
+    expect(screen.queryByText("Max runs")).toBeNull();
+    fireEvent.change(time, { target: { value: "" } });
+    submit();
+    expect(harness.updateSchedule).not.toHaveBeenCalled();
+    fireEvent.change(time, { target: { value: "2099-05-02 14:20" } });
+    submit();
+    await waitFor(() =>
+      expect(harness.updateSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: stored.target,
+          cadence: { type: "once", at: new Date(2099, 4, 2, 14, 20).toISOString() },
+        }),
+      ),
+    );
+    expect(harness.updateSchedule.mock.calls[0][0]).not.toHaveProperty("startAt");
+  });
+
   it("hands the saved task to the owner instead of closing", async () => {
     const onSaved = vi.fn();
     const onClose = vi.fn();

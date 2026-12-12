@@ -1,4 +1,18 @@
 export const agentPanel = {
+  quotaResume: {
+    title: "{{provider}} 구독 한도 도달",
+    reset: "초기화 예정 시간",
+    unknown: "초기화 시간을 확인할 수 없습니다. 재개할 시간을 선택하세요.",
+    description:
+      "예약한 시간에 이 대화에서 계속합니다. 호스트와 AIT 서비스가 실행 중이면 앱을 닫아도 됩니다. 직접 계속하면 예약이 취소됩니다.",
+    name: "재개 예약",
+    prompt: "진행 상황을 먼저 확인한 후 완료한 작업은 반복하지 말고 중단된 부분부터 계속하세요.",
+    confirm: "자동으로 재개",
+    custom: "다른 시간 선택",
+    dismiss: "나중에",
+    waiting: "{{time}}에 재개 · {{remaining}} 남음",
+    cancel: "예약 취소",
+  },
   states: {
     notFound: "에이전트를 찾을 수 없습니다",
     failedToLoad: "에이전트를 불러오지 못했습니다",

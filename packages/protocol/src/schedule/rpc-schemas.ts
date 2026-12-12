@@ -26,6 +26,7 @@ const ScheduleCreateTargetSchema = z.discriminatedUnion("type", [
 
 export const ScheduleCreateRequestSchema = z.object({
   type: z.literal("schedule.create.request"),
+  quotaFailureId: z.guid().optional(),
   requestId: z.string(),
   workspaceId: z.string().trim().min(1),
   prompt: z.string().min(1),

@@ -224,6 +224,9 @@ daemon 的通知组件（`bins/daemon/src/host/agent_notices`）在等待者空�
 Host 用量快照只在其 Provider 有活动或额度窗口重置后刷新，查询次数不随读取方的读取频率增长
 （[ADR-310](../decisions/providers/adr-310-activity-driven-account-usage.md)）。
 
+订阅额度耗尽时，[Provider 运行时](provider.md#错误与失败展示)记录这一次中断。用户确认后由
+[Workspace 定时任务](workspace.md#定时任务归属)安排原 Agent 的一次接力。只有该中断仍有效且 Agent 空闲时才接收输入。
+
 BTW 侧会话的共享端口和 DTO 归 `provider-core`，辅助执行归 adapter，冻结显示上下文、
 持久话题、收据与恢复归 `provider`。客户端浮窗调用同一协议，展开时将话题交给新会话草稿，
 不复用或切换原主 writer，见 [ADR-278](../decisions/providers/adr-278-shared-btw-sessions.md)。

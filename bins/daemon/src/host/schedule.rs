@@ -41,6 +41,13 @@ const REVOKED: &str = "Workspace Bot permissions no longer allow this schedule";
 /// Agent RPCs a scheduled occurrence performs, served by the host's Agent execution.
 #[async_trait::async_trait]
 trait AgentRpc: Send + Sync + std::fmt::Debug {
+    /// Check a quota failure against the shared Agent registry.
+    fn awaits_quota_resume(
+        &self,
+        id: &str,
+        failure: &str,
+    ) -> Result<bool, provider::rpc::ErrorCode>;
+
     /// Execute Agent RPC `method` with `params`.
     async fn execute(&self, method: &str, params: Value)
     -> Result<Value, provider::rpc::ErrorCode>;
@@ -48,6 +55,14 @@ trait AgentRpc: Send + Sync + std::fmt::Debug {
 
 #[async_trait::async_trait]
 impl AgentRpc for AgentExecution {
+    fn awaits_quota_resume(
+        &self,
+        id: &str,
+        failure: &str,
+    ) -> Result<bool, provider::rpc::ErrorCode> {
+        Self::awaits_quota_resume(self, id, failure)
+    }
+
     async fn execute(
         &self,
         method: &str,
@@ -250,6 +265,16 @@ async fn settle(execution: &dyn AgentRpc, id: &str, limit: Duration) -> bool {
 
 #[async_trait::async_trait]
 impl Runner for AgentRunner {
+    fn awaits_quota_resume(
+        &self,
+        agent_id: &str,
+        failure: &str,
+    ) -> Result<bool, domain::storage::schedule::Error> {
+        self.execution
+            .awaits_quota_resume(agent_id, failure)
+            .map_err(|_| domain::storage::schedule::Error::Storage)
+    }
+
     async fn resolve(
         &self,
         workspace_id: String,
@@ -576,13 +601,19 @@ impl AgentRunner {
             .as_deref()
             .ok_or("Scheduled agent missing")?
             .to_owned();
-        self.send_and_wait(&id, text, cancel, outcome).await
+        let mut request = json!({"agentId":id,"text":text});
+        if let Some(failure) = &schedule.quota_failure_id {
+            request["quotaFailureId"] = json!(failure);
+            request["messageId"] = json!(occurrence.run_id);
+            request["activeTurnBehavior"] = json!("idle");
+        }
+        self.send_and_wait(&id, request, cancel, outcome).await
     }
 
     async fn send_and_wait(
         &self,
         id: &str,
-        text: String,
+        request: Value,
         cancel: &CancellationToken,
         outcome: &mut Outcome,
     ) -> Result<(), &'static str> {
@@ -591,10 +622,7 @@ impl AgentRunner {
         }
         let sent = self
             .execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":text}),
-            )
+            .execute("agent.message.send.request", request)
             .await
             .map_err(|_| "Scheduled agent send failed")?;
         if sent["accepted"] != true {

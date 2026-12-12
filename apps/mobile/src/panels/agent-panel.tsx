@@ -113,6 +113,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import invariant from "tiny-invariant";
 import { shallow, useShallow } from "zustand/shallow";
 import { useStoreWithEqualityFn } from "zustand/traditional";
+import { QuotaResume } from "./quota-resume";
 import { RetainedChatContent } from "./retained-chat-content";
 import { toErrorMessage } from "@/utils/error-messages";
 interface ChatAgentStateShape {
@@ -1230,6 +1231,19 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const dockContent = (
     <View style={styles.contentContainer}>
       {streamContent}
+      {showsComposer &&
+      hasActiveComposer &&
+      agentState.status === "error" &&
+      agentState.runtimeInfo?.extra?.quotaFailure != null ? (
+        <QuotaResume
+          serverId={serverId}
+          workspaceId={workspaceId}
+          agentId={agentId}
+          provider={agentState.runtimeInfo.provider}
+          failure={agentState.runtimeInfo.extra.quotaFailure}
+          focused={isPaneFocused && !connectionRecovering}
+        />
+      ) : null}
 
       {showHistorySyncError && !connectionRecovering ? (
         <TimelineSyncErrorCallout isRetrying={isRetryingHistorySync} onRetry={retryTimelineSync} />

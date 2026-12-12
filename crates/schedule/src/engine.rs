@@ -190,6 +190,21 @@ impl Engine {
         let request: Create = serde_json::from_value(params).map_err(|_| Error::Invalid)?;
         validate(&request.prompt, &request.target, request.max_runs)?;
         validate_workspace_id(&request.workspace_id)?;
+        if let Some(failure) = &request.quota_failure_id {
+            if !matches!(request.cadence, Cadence::Once { .. })
+                || !matches!(request.target, Target::Agent { .. })
+                || request.bot_scope.is_some()
+                || Uuid::parse_str(failure).is_err()
+            {
+                return Err(Error::Invalid);
+            }
+            if self.records.iter().any(|schedule| {
+                schedule.status != Status::Completed
+                    && schedule.quota_failure_id.as_ref() == Some(failure)
+            }) {
+                return Err(Error::Conflict);
+            }
+        }
         if let Some(root) = &request.bot_scope {
             validate_workspace_id(root)?;
         }
@@ -215,6 +230,7 @@ impl Engine {
         let record = Schedule {
             id: Uuid::new_v4().to_string(),
             workspace_id: Some(request.workspace_id),
+            quota_failure_id: request.quota_failure_id,
             bot_scope: request.bot_scope,
             bot_conversation: request.bot_conversation,
             name: normalize_name(request.name),
@@ -274,16 +290,7 @@ impl Engine {
             ],
         )?;
         let mut record = self.inspect(params["scheduleId"].as_str().ok_or(Error::Invalid)?)?;
-        if ["target", "newAgentConfig", "workspaceId"]
-            .iter()
-            .any(|field| params.get(field).is_some())
-            && record
-                .runs
-                .iter()
-                .any(|run| run.status == RunStatus::Running)
-        {
-            return Err(Error::Running);
-        }
+        validate_target_update(&record, params)?;
         if let Some(value) = params.get("workspaceId") {
             let id = value.as_str().ok_or(Error::Invalid)?;
             validate_workspace_id(id)?;
@@ -355,6 +362,35 @@ impl Engine {
         record.updated_at = now;
         Ok(record)
     }
+    /// Retire pending continuations after manual input, including while the client is closed.
+    /// A registry read error leaves the reservation intact. Admission checks again on the Agent lane.
+    pub(crate) fn retire_resumes(
+        &mut self,
+        now: DateTime<Utc>,
+        current: impl Fn(&str, &str) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        let mut previous = Vec::new();
+        for (index, record) in self.records.iter_mut().enumerate() {
+            if let Some(failure) = &record.quota_failure_id
+                && record.status != Status::Completed
+                && record.runs.is_empty()
+                && let Target::Agent { agent_id } = &record.target
+                && matches!(current(agent_id, failure), Ok(false))
+            {
+                previous.push((index, record.clone()));
+                complete(record, now);
+            }
+        }
+        if previous.is_empty() {
+            return Ok(());
+        }
+        self.commit(|records| {
+            for (index, schedule) in previous {
+                records[index] = schedule;
+            }
+        })
+    }
+
     pub(crate) fn due(&mut self, now: DateTime<Utc>) -> Result<Vec<String>, Error> {
         let schedulable = |schedule: &Schedule| {
             schedule.status == Status::Active
@@ -517,6 +553,8 @@ struct Summary<'a> {
     bot_scope: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bot_conversation: Option<ConversationId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quota_failure_id: Option<&'a str>,
     name: Option<&'a str>,
     prompt: &'a str,
     cadence: &'a Cadence,
@@ -537,6 +575,7 @@ fn summary(schedule: &Schedule) -> Summary<'_> {
         workspace_id: schedule.workspace_id.as_deref(),
         bot_scope: schedule.bot_scope.as_deref(),
         bot_conversation: schedule.bot_conversation,
+        quota_failure_id: schedule.quota_failure_id.as_deref(),
         name: schedule.name.as_deref(),
         prompt: &schedule.prompt,
         cadence: &schedule.cadence,
@@ -586,6 +625,31 @@ pub(crate) fn only(value: &Value, fields: &[&str]) -> Result<(), Error> {
     }
     Ok(())
 }
+fn validate_target_update(record: &Schedule, params: &Value) -> Result<(), Error> {
+    // A continuation cannot be repurposed into recurring work or moved to a different Agent.
+    if record.quota_failure_id.is_some()
+        && (params
+            .get("target")
+            .is_some_and(|target| target != &json!(record.target))
+            || params
+                .get("cadence")
+                .is_some_and(|cadence| cadence["type"] != "once"))
+    {
+        return Err(Error::Invalid);
+    }
+    if ["target", "newAgentConfig", "workspaceId"]
+        .iter()
+        .any(|field| params.get(field).is_some())
+        && record
+            .runs
+            .iter()
+            .any(|run| run.status == RunStatus::Running)
+    {
+        return Err(Error::Running);
+    }
+    Ok(())
+}
+
 fn validate(prompt: &str, target: &Target, max_runs: Option<u64>) -> Result<(), Error> {
     if prompt.trim().is_empty() || prompt.len() > 64 * 1024 || max_runs == Some(0) {
         return Err(Error::Invalid);

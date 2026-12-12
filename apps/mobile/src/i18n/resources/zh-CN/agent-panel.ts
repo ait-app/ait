@@ -1,4 +1,18 @@
 export const agentPanel = {
+  quotaResume: {
+    title: "{{provider}} 订阅额度已用完",
+    reset: "预计恢复时间",
+    unknown: "未获取到恢复时间，请选择接力时间。",
+    description:
+      "到时会在当前会话接着做。请保持主机和 AIT 服务运行，客户端可以关闭。提前继续会自动取消接力。",
+    name: "定时接力",
+    prompt: "从上次中断处继续未完成的任务。先检查已有进度，避免重复执行已完成的操作。",
+    confirm: "到时自动接力",
+    custom: "自定义时间",
+    dismiss: "暂不处理",
+    waiting: "等待接力 · {{time}}（还剩 {{remaining}}）",
+    cancel: "取消接力",
+  },
   states: {
     notFound: "未找到 Agent",
     failedToLoad: "加载 Agent 失败",

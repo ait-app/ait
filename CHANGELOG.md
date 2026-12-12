@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- When a subscription limit interrupts a task, you can schedule the same conversation to
+  continue once at the reported reset time or a time you choose. The host runs it even with
+  the client closed. Continuing manually cancels the pending continuation.
+
 - The Changes panel shows the base branch next to the current branch, as `current → base`, each
   with its own selector. Choose the base branch there: the Base branch row is gone from the Git
   menu, which still shows both branches in its summary. A long branch name is cut short before the

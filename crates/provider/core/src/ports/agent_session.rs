@@ -220,6 +220,17 @@ pub trait AgentSession: Debug + Send + Sync {
     fn failure_diagnostic(&self) -> Option<super::diagnostics::Diagnostic> {
         None
     }
+    /// Return the native plan window rejected during this turn, if the provider identifies it.
+    fn rejected_window(&self) -> Option<super::diagnostics::SubscriptionLimit> {
+        None
+    }
+
+    /// Whether account usage `window` applies to this conversation. By default only the
+    /// provider's summary window counts, excluding unrelated model and product pools.
+    fn is_plan_window(&self, window: &serde_json::Value) -> bool {
+        window["summary"] == true
+    }
+
     /// Read plan quota using this session's actual native launch environment.
     ///
     /// Returns safe native account facts, never authentication material.

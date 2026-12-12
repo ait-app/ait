@@ -236,3 +236,77 @@ fn invalid_trigger_combinations_never_publish_records() {
         assert!(store.0.lock().unwrap().0.is_empty());
     }
 }
+
+#[test]
+fn quota_resume_is_unique_persistent_and_retires_on_new_activity() {
+    let (mut engine, store) = fixture();
+    let mut params = input();
+    let failure = Uuid::new_v4().to_string();
+    params["quotaFailureId"] = json!(failure);
+    let create = "schedule.create.request";
+    assert_eq!(
+        engine.request(create, params.clone(), now()),
+        Err(Error::Invalid)
+    );
+    let at = now() + chrono::TimeDelta::hours(1);
+    params["cadence"] = json!({"type":"once","at":at});
+    let result = engine.request(create, params.clone(), now()).unwrap();
+    let id = result["schedule"]["id"].as_str().unwrap();
+    assert_eq!(result["schedule"]["quotaFailureId"], failure);
+    assert_eq!(engine.request(create, params, now()), Err(Error::Conflict));
+    assert_eq!(
+        engine.request(
+            "schedule.update.request",
+            json!({
+                "scheduleId":id,"cadence":{"type":"every","everyMs":1000}
+            }),
+            now()
+        ),
+        Err(Error::Invalid)
+    );
+    let mut restarted = Engine::open(Box::new(store.clone()), now()).unwrap();
+    restarted
+        .retire_resumes(now(), |_, _| Err(Error::Storage))
+        .unwrap();
+    restarted
+        .retire_resumes(now(), |_, key| Ok(key == failure))
+        .unwrap();
+    assert_eq!(restarted.due(at).unwrap(), vec![id]);
+    store.0.lock().unwrap().1 = true;
+    assert_eq!(
+        restarted.retire_resumes(now(), |_, _| Ok(false)),
+        Err(Error::Storage)
+    );
+    assert_eq!(restarted.inspect(id).unwrap().status, Status::Active);
+    store.0.lock().unwrap().1 = false;
+    restarted.retire_resumes(now(), |_, _| Ok(false)).unwrap();
+    assert!(restarted.due(at).unwrap().is_empty());
+    assert_eq!(restarted.inspect(id).unwrap().status, Status::Completed);
+    assert!(restarted.inspect(id).unwrap().runs.is_empty());
+}
+
+#[test]
+fn quota_resume_cannot_create_or_retarget_an_agent() {
+    let (mut engine, _) = fixture();
+    let mut params = input();
+    params["quotaFailureId"] = json!(Uuid::new_v4().to_string());
+    params["cadence"] = json!({"type":"once","at":now() + chrono::TimeDelta::hours(2)});
+    let created = engine
+        .request("schedule.create.request", params.clone(), now())
+        .unwrap();
+    params["target"] = json!({"type":"new-agent","config":{"provider":"codex"}});
+    assert_eq!(
+        engine.request(
+            "schedule.update.request",
+            json!({
+                "scheduleId":created["schedule"]["id"], "target":params["target"]
+            }),
+            now()
+        ),
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        engine.request("schedule.create.request", params, now()),
+        Err(Error::Invalid)
+    );
+}

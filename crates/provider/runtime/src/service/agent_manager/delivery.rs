@@ -102,7 +102,10 @@ impl AgentManager {
         self.require_managed(agent)
             .map_err(|_| ErrorCode::UnsupportedCapability)?;
         prompt.validate().map_err(|_| ErrorCode::InvalidMessage)?;
-        let idle = matches!(behavior, ActiveTurnBehavior::Idle);
+        let idle = matches!(
+            behavior,
+            ActiveTurnBehavior::Idle | ActiveTurnBehavior::ResumeQuota(_)
+        );
         if idle {
             // Adopt turns the provider started on its own, such as a goal continuation, first.
             let _ = self.poll().await;
@@ -127,6 +130,13 @@ impl AgentManager {
             ActiveTurnBehavior::Steer => "steer",
             ActiveTurnBehavior::Queue => "queue",
             ActiveTurnBehavior::Idle => "idle",
+            ActiveTurnBehavior::ResumeQuota(failure) => {
+                // Check after polling and before reserving, on the same lane as manual input.
+                if !super::quota_resume::current(&record, &failure.to_string()) {
+                    return Err(ErrorCode::CatalogBusy);
+                }
+                "idle"
+            }
         };
         let Some(out_of_band) = self
             .command_input_route(agent, prompt, &record, behavior_policy)

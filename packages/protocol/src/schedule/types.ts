@@ -59,6 +59,7 @@ export const ScheduleRunSchema = z.object({
 export type ScheduleRun = z.infer<typeof ScheduleRunSchema>;
 
 export const StoredScheduleSchema = z.object({
+  quotaFailureId: z.guid().optional(),
   id: z.string(),
   workspaceId: z.string().min(1).nullable().optional(),
   name: z.string().nullable(),
@@ -84,6 +85,7 @@ export const ScheduleSummarySchema = StoredScheduleSchema.omit({
 export type ScheduleSummary = z.infer<typeof ScheduleSummarySchema>;
 
 export interface CreateScheduleInput {
+  quotaFailureId?: string;
   workspaceId: string;
   name?: string | null;
   prompt: string;

@@ -1,4 +1,19 @@
 export const agentPanel = {
+  quotaResume: {
+    title: "Limite da assinatura do {{provider}} atingido",
+    reset: "Redefinição prevista",
+    unknown: "O horário de redefinição não foi informado. Escolha quando retomar.",
+    description:
+      "A tarefa será retomada nesta conversa. Você pode fechar o aplicativo se o host e o serviço AIT continuarem online. Retomar manualmente cancela o agendamento.",
+    name: "Agendar retomada",
+    prompt:
+      "Continue a tarefa de onde parou. Verifique o progresso antes de prosseguir para evitar repetir ações já concluídas.",
+    confirm: "Retomar automaticamente",
+    custom: "Escolher outro horário",
+    dismiss: "Agora não",
+    waiting: "Retomada em {{time}} · Faltam {{remaining}}",
+    cancel: "Cancelar retomada",
+  },
   states: {
     notFound: "Agente não encontrado",
     failedToLoad: "Falha ao carregar agente",

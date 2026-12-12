@@ -1,4 +1,18 @@
 export const agentPanel = {
+  quotaResume: {
+    title: "{{provider}} の利用上限に達しました",
+    reset: "リセット予定",
+    unknown: "リセット時刻を取得できません。再開時刻を選んでください。",
+    description:
+      "指定時刻にこの会話で再開します。ホストと AIT サービスが稼働していればアプリを閉じられます。手動で再開すると予約は解除されます。",
+    name: "再開を予約",
+    prompt: "中断したタスクの進捗を確認し、完了済みの操作を繰り返さずに続きから再開してください。",
+    confirm: "自動で再開",
+    custom: "別の時刻を選ぶ",
+    dismiss: "今はしない",
+    waiting: "{{time}} に再開 · 残り {{remaining}}",
+    cancel: "予約を取り消す",
+  },
   states: {
     notFound: "エージェントが見つかりません",
     failedToLoad: "エージェントの読み込みに失敗しました",
