@@ -1,13 +1,16 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { SettingsRow } from "@/components/settings";
+import { SettingsCard, SettingsRow, SettingsSelect } from "@/components/settings";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { useAppSettings } from "@/hooks/use-settings";
 import { resolveHostGroupServerId } from "@/hosts/host-groups";
 import { useHosts } from "@/runtime/host-runtime";
-import { settingsStyles } from "@/styles/settings";
+import { STATUS_BAR_USAGE_MODES, type StatusBarUsageMode } from "@/status-bar/items";
 import { useUsageCopy } from "./copy";
 import { useUsagePreferences } from "./display";
 import { UsageHistorySection } from "./history";
@@ -56,12 +59,10 @@ function PlanUsageSection({ serverId }: { serverId: string }) {
   );
 }
 
-/**
- * Device-local reading preferences: which host the sidebar summary reads when several report usage,
- * and whether percents count what is used or what is left.
- */
+/** Display preferences apply to this device across hosts. */
 function UsageDisplaySection({ serverId }: { serverId: string }) {
   const usageCopy = useUsageCopy();
+  const compact = useIsCompactFormFactor();
   const { display } = useUsagePreferences(serverId);
   const sidebarHostId = useUsageHostId();
   const selectHost = useSelectUsageHost();
@@ -74,7 +75,7 @@ function UsageDisplaySection({ serverId }: { serverId: string }) {
   ];
   return (
     <SettingsSection title={usageCopy.displayTitle} testID="usage-display">
-      <View style={settingsStyles.card}>
+      <SettingsCard>
         {choosesSidebarHost ? (
           <SettingsRow
             label={usageCopy.sidebarHost}
@@ -95,19 +96,43 @@ function UsageDisplaySection({ serverId }: { serverId: string }) {
             )}
           </SettingsRow>
         ) : null}
-        <View style={choosesSidebarHost ? settingsStyles.rowBorder : null}>
-          <SettingsRow label={usageCopy.displayAs}>
-            <SegmentedControl
-              options={displayAsOptions}
-              value={display.displayAs}
-              onValueChange={display.setDisplayAs}
-              size="sm"
-              testID="usage-display-as"
-            />
-          </SettingsRow>
-        </View>
-      </View>
+        <SettingsRow label={usageCopy.displayAs}>
+          <SegmentedControl
+            options={displayAsOptions}
+            value={display.displayAs}
+            onValueChange={display.setDisplayAs}
+            size="sm"
+            testID="usage-display-as"
+          />
+        </SettingsRow>
+        {compact ? null : <StatusBarUsageSetting />}
+      </SettingsCard>
     </SettingsSection>
+  );
+}
+
+function StatusBarUsageSetting() {
+  const { t } = useTranslation();
+  const { settings, updateSettings } = useAppSettings();
+  const options = STATUS_BAR_USAGE_MODES.map((value) => ({
+    value,
+    label: t(`providerUsage.statusBar.${value}`),
+  }));
+  const changeMode = useCallback(
+    (statusBarUsageMode: StatusBarUsageMode) => {
+      updateSettings({ statusBarUsageMode }).catch(() => {});
+    },
+    [updateSettings],
+  );
+  return (
+    <SettingsSelect
+      label={t("providerUsage.statusBar.label")}
+      hint={t("providerUsage.statusBar.hint")}
+      value={settings.statusBarUsageMode}
+      options={options}
+      onValueChange={changeMode}
+      testID="usage-status-bar-mode"
+    />
   );
 }
 

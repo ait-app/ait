@@ -1,6 +1,7 @@
 import type { HostSnapshot } from "@ait/protocol/host-monitor";
 import type { WorkspaceStateBucket } from "@ait/protocol/agent-state-bucket";
 import { classifyCheck, type PresentableCheck } from "@/git/check-presentation";
+import type { StatusBarUsageMode } from "./items";
 
 /** How many titles a tasks hover card lists before it stops. */
 export const TASK_TITLE_LIMIT = 3;
@@ -48,22 +49,28 @@ export function countStatusBarTasks(tasks: readonly TaskLike[]): StatusBarTaskCo
 }
 
 export interface StatusBarDensity {
-  /** Usage windows draw a small meter before their percent. */
-  usageMeters: boolean;
+  usageMode: Exclude<StatusBarUsageMode, "auto">;
   disk: boolean;
   sync: boolean;
 }
 
-/** Below this width the usage meters go, leaving each window's percent. */
+/** Automatic mode hides the meters below this width. */
 export const USAGE_METERS_MIN_WIDTH = 860;
 /** Below this width disk and ahead/behind go too. The branch name truncates on its own. */
 export const SECONDARY_ITEMS_MIN_WIDTH = 640;
 
 /** What fits in a bar this wide. Before the first layout it assumes everything does. */
-export function resolveStatusBarDensity(width: number | null): StatusBarDensity {
-  if (width === null) return { usageMeters: true, disk: true, sync: true };
-  const secondary = width >= SECONDARY_ITEMS_MIN_WIDTH;
-  return { usageMeters: width >= USAGE_METERS_MIN_WIDTH, disk: secondary, sync: secondary };
+export function resolveStatusBarDensity(
+  width: number | null,
+  usageMode: StatusBarUsageMode,
+): StatusBarDensity {
+  const automatic = width === null || width >= USAGE_METERS_MIN_WIDTH ? "both" : "percent";
+  const secondary = width === null || width >= SECONDARY_ITEMS_MIN_WIDTH;
+  return {
+    usageMode: usageMode === "auto" ? automatic : usageMode,
+    disk: secondary,
+    sync: secondary,
+  };
 }
 
 export interface NamedCheck extends PresentableCheck {
@@ -123,6 +130,14 @@ export const CPU_ALERT_PERCENT = 90;
 
 export function isCpuAlert(cpuPercent: number | null): boolean {
   return cpuPercent !== null && cpuPercent >= CPU_ALERT_PERCENT;
+}
+
+/** A pin can fall back to the full window name. Only put durations in the bar. */
+export function usagePeriodLabel(shortLabel: string): string | null {
+  if (shortLabel === "wk" || shortLabel === "7d" || /^Weekly(?: · |$)/.test(shortLabel)) {
+    return "1w";
+  }
+  return /^\d{1,3}[mhdw]$/.test(shortLabel) ? shortLabel : null;
 }
 
 /** Only these tones colour a usage meter in the bar; the rest stay quiet. */

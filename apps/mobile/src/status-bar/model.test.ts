@@ -7,6 +7,7 @@ import {
   resolveStatusBarDensity,
   summarizePrChecks,
   systemDisk,
+  usagePeriodLabel,
   usageToneEmphasis,
 } from "./model";
 
@@ -47,15 +48,21 @@ describe("countStatusBarTasks", () => {
 
 describe("resolveStatusBarDensity", () => {
   it.each([
-    [null, { usageMeters: true, disk: true, sync: true }],
-    [1400, { usageMeters: true, disk: true, sync: true }],
-    [860, { usageMeters: true, disk: true, sync: true }],
-    [859, { usageMeters: false, disk: true, sync: true }],
-    [640, { usageMeters: false, disk: true, sync: true }],
-    [639, { usageMeters: false, disk: false, sync: false }],
-    [480, { usageMeters: false, disk: false, sync: false }],
+    [null, { usageMode: "both", disk: true, sync: true }],
+    [1400, { usageMode: "both", disk: true, sync: true }],
+    [860, { usageMode: "both", disk: true, sync: true }],
+    [859, { usageMode: "percent", disk: true, sync: true }],
+    [640, { usageMode: "percent", disk: true, sync: true }],
+    [639, { usageMode: "percent", disk: false, sync: false }],
+    [480, { usageMode: "percent", disk: false, sync: false }],
   ])("fits a %s px bar as %o", (width, density) => {
-    expect(resolveStatusBarDensity(width)).toEqual(density);
+    expect(resolveStatusBarDensity(width, "auto")).toEqual(density);
+  });
+
+  it.each(["percent", "meter", "both"] as const)("keeps %s mode when resizing", (mode) => {
+    for (const width of [null, 480, 1400]) {
+      expect(resolveStatusBarDensity(width, mode).usageMode).toBe(mode);
+    }
   });
 });
 
@@ -149,6 +156,22 @@ describe("system disk", () => {
     expect(systemDisk(undefined)).toBeNull();
     expect(diskUsedPercent(null)).toBeNull();
     expect(diskUsedPercent({ mount: "/", totalBytes: 0, availableBytes: 0 })).toBeNull();
+  });
+});
+
+describe("usagePeriodLabel", () => {
+  it.each([
+    ["wk", "1w"],
+    ["7d", "1w"],
+    ["Weekly", "1w"],
+    ["Weekly · Opus", "1w"],
+    ["5h", "5h"],
+    ["30m", "30m"],
+    ["2d", "2d"],
+    ["", null],
+    ["codex Primary", null],
+  ])("shows the period of %j as %j", (label, expected) => {
+    expect(usagePeriodLabel(label)).toBe(expected);
   });
 });
 

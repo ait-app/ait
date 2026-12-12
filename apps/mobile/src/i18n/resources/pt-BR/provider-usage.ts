@@ -16,8 +16,16 @@ export const providerUsage = {
   displayAs: "Porcentagens",
   displayUsed: "Usado",
   displayRemaining: "Restante",
+  statusBar: {
+    label: "Uso na barra de status",
+    hint: "O modo automático oculta as barras de progresso quando há pouco espaço.",
+    auto: "Automático",
+    percent: "Só porcentagem",
+    meter: "Só barra de progresso",
+    both: "Ambos",
+  },
   pinInfo:
-    "Fixe uma janela para mostrá-la no resumo da barra lateral. Desafixe todas para ocultar o resumo.",
+    "As janelas fixadas aparecem na barra de status ou, no modo compacto, na barra lateral. Desafixe todas para ocultar o resumo.",
   displayTitle: "Exibição",
   sidebarHost: "Host do resumo lateral",
   sidebarHostHint: "O resumo da barra lateral mostra o uso do plano de um host",
