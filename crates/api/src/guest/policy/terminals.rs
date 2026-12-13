@@ -60,7 +60,9 @@ async fn placement(
 /// # Errors
 /// Returns `Forbidden` for every other terminal.
 pub(crate) fn owned(session: &Session, id: &str) -> Result<(), ErrorCode> {
-    if matches!(session.reach, Reach::Node) || session.owns_terminal(id) {
+    if super::access::allows(session, "terminal.input")
+        && (session.legacy_node() || session.owns_terminal(id))
+    {
         Ok(())
     } else {
         Err(ErrorCode::Forbidden)

@@ -168,7 +168,7 @@ impl Workspaces {
             share_id,
             resource_kind: kind,
             resource_key: key.to_owned(),
-            permission: "operate".into(),
+            permission: model::share::Permission::Operate,
         }
     }
 }

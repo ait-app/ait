@@ -2,9 +2,9 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.worktree.list.request"),
-    MethodSpec::request("workspace.worktree.create.request"),
-    MethodSpec::request("workspace.worktree.archive.request"),
+    MethodSpec::request("workspace.worktree.list.request").read(),
+    MethodSpec::request("workspace.worktree.create.request").write(),
+    MethodSpec::request("workspace.worktree.archive.request").write(),
 ];
 
 use model::methods::MethodSpec;

@@ -2,11 +2,11 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.timeline.get.request"),
-    MethodSpec::request("agent.timeline.search.request"),
-    MethodSpec::request("agent.timeline.list_prompts.request"),
+    MethodSpec::request("agent.timeline.get.request").read(),
+    MethodSpec::request("agent.timeline.search.request").read(),
+    MethodSpec::request("agent.timeline.list_prompts.request").read(),
     MethodSpec::request("agent.timeline.append.request"),
-    MethodSpec::request("agent.timeline.set_subscription.request"),
+    MethodSpec::request("agent.timeline.set_subscription.request").read(),
 ];
 
 use model::ErrorCode;

@@ -5,6 +5,7 @@
 //! filtered. Refusals use [`ErrorCode::Forbidden`] and never reveal resources outside the
 //! shared scope.
 
+mod access;
 mod agents;
 mod attention;
 mod directory;
@@ -53,7 +54,7 @@ enum Rule {
     Catalog,
     /// `workspaceId` must name only workspaces inside the scope.
     Workspace,
-    /// As [`Rule::Workspace`] for the Workspace notepad; a guest always writes as a user.
+    /// As [`Rule::Workspace`] for the Workspace notepad, with host-assigned attribution.
     Notepad,
     /// As [`Rule::Workspace`] for renaming or archiving; project and node shares only.
     WorkspaceManage,
@@ -271,11 +272,22 @@ fn classify_resource(method: &str) -> Rule {
 
 /// Confine one guest request to the guest's shared scope.
 pub(crate) async fn request(session: &Session, state: &Shared, mut request: Request) -> Decision {
-    if session.kind() == ResourceKind::Node {
+    if !access::allows(session, &request.method) {
+        return Decision::Refuse(request, ErrorCode::Forbidden);
+    }
+    if session.legacy_node() {
         return node::request(session, state, request).await;
     }
     if let Err(code) = resources::check(session, state, &request.method, &request.params).await {
         return Decision::Refuse(request, code);
+    }
+    if session.kind() == ResourceKind::Node
+        && matches!(
+            request.method.as_str(),
+            "bot.ticket.list.request" | "bot.ticket.get.request" | "bot.get.request"
+        )
+    {
+        return Decision::Forward(request);
     }
     let rule = classify(&request.method);
     if request.method == "agent.attention.clear.request" && request.params["agentId"].is_array() {
@@ -283,6 +295,16 @@ pub(crate) async fn request(session: &Session, state: &Shared, mut request: Requ
             Ok(()) => Decision::Private(request, Private::Personal),
             Err(code) => Decision::Refuse(request, code),
         };
+    }
+    if rule == Rule::Notepad && request.method == "workspace.notepad.write.request" {
+        let visitor = &session.visitor;
+        let mut title = format!("Guest {}", visitor.user_id);
+        if let Some(group) = visitor.group_id {
+            title.push_str(&format!(" · {group}"));
+        }
+        if let Some(params) = request.params.as_object_mut() {
+            params.insert("author".into(), json!({"kind":"guest","title":title}));
+        }
     }
     let params = std::mem::take(&mut request.params);
     match confine(session, state, rule, params).await {
@@ -320,9 +342,6 @@ async fn confine(
         }
         Rule::Notepad => {
             workspaces(session, state, &params["workspaceId"]).await?;
-            if let Some(params) = params.as_object_mut() {
-                params.remove("author");
-            }
         }
         Rule::WorkspaceList | Rule::ProjectList => {
             return Ok(
@@ -346,7 +365,7 @@ async fn confine(
         Rule::Terminal => {
             let id = params["terminalId"].as_str().ok_or(ErrorCode::Forbidden)?;
             terminals::check(session, state, id).await?;
-            if !session.owns_terminal(id) {
+            if !session.owns_terminal(id) || !access::allows(session, "terminal.input") {
                 terminals::watch_only(&mut params);
             }
         }
@@ -396,7 +415,8 @@ async fn confine(
 
 /// Confine one guest event; heartbeats are dropped because a guest is not the owner's client.
 pub(crate) fn event(session: &Session, method: &str, params: &Value) -> EventDecision {
-    if session.kind() == ResourceKind::Node
+    if session.legacy_node()
+        && access::allows(session, method)
         && node::allows(method, model::methods::InboundKind::Event)
     {
         return EventDecision::Forward;

@@ -137,9 +137,14 @@ async fn publish(
     }
     let revision = publisher.revision_for(&entries);
     let legacy = publisher.legacy_link.is_some() && publisher.legacy_link == state.link;
+    // Never turn a restricted grant into an unrestricted legacy grant.
+    let supported = |entry: &Published| {
+        entry.permission == model::share::Permission::Operate
+            || state.supports("share-permissions-v1")
+    };
     let shares: Vec<_> = entries
         .iter()
-        .filter(|entry| !legacy || entry.audience != Audience::People)
+        .filter(|entry| supported(entry) && (!legacy || entry.audience != Audience::People))
         .collect();
     let params = json!({
         "revision": revision,
@@ -152,11 +157,25 @@ async fn publish(
                 tracing::warn!("Center returned an invalid share publication result");
                 return Attempt::Retry;
             };
+            outcome
+                .rejected
+                .extend(
+                    entries
+                        .iter()
+                        .filter(|entry| !supported(entry))
+                        .map(|entry| Rejected {
+                            resource_kind: entry.resource_kind,
+                            resource_key: entry.resource_key.clone(),
+                            group_id: entry.group_id,
+                            setting_id: entry.setting_id,
+                            code: "share_permissions_unsupported".to_owned(),
+                        }),
+                );
             if legacy {
                 outcome.rejected.extend(
                     entries
                         .iter()
-                        .filter(|entry| entry.audience == Audience::People)
+                        .filter(|entry| supported(entry) && entry.audience == Audience::People)
                         .map(|entry| Rejected {
                             resource_kind: entry.resource_kind,
                             resource_key: entry.resource_key.clone(),

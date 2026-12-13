@@ -36,6 +36,21 @@ pub const MAX_RECIPIENTS: usize = 100;
 /// A publication lists at most this many visitor grants, matching the center.
 pub const MAX_VISITORS: usize = 4096;
 
+/// Wire permissions are closed. Unknown values cannot create or admit a grant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Permission {
+    /// New shares default to observation only.
+    #[default]
+    Read,
+    /// Submit work without seeing shared content.
+    Write,
+    /// Observe and operate within the shared scope.
+    ReadWrite,
+    /// Legacy grants retain their original scope-specific authority.
+    Operate,
+}
+
 /// Kind of resource a share grants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -122,8 +137,8 @@ pub struct Visitor {
     pub resource_kind: ResourceKind,
     /// Workspace or project ID; empty for a node share.
     pub resource_key: String,
-    /// Granted permission; only `operate` exists today.
-    pub permission: String,
+    /// Permission asserted for this publication.
+    pub permission: Permission,
 }
 
 impl Visitor {
@@ -168,8 +183,8 @@ pub struct Published {
     /// Group the resource is shared into; absent for [`Audience::People`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_id: Option<Uuid>,
-    /// Granted permission; only `operate` exists today.
-    pub permission: String,
+    /// Permission asserted for this publication.
+    pub permission: Permission,
     /// Whole group, listed members, or invited people.
     pub audience: Audience,
     /// Recipients for [`Audience::Members`]; empty otherwise.

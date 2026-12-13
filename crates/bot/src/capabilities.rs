@@ -4,7 +4,7 @@
 use model::methods::MethodSpec;
 
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("bot.get.request"),
+    MethodSpec::request("bot.get.request").read(),
     MethodSpec::request("bot.setup.request"),
     MethodSpec::request("bot.update.request"),
     MethodSpec::request("bot.permissions.update.request"),
@@ -52,8 +52,8 @@ pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("bot.memory.get.request"),
     MethodSpec::request("bot.memory.update.request"),
     MethodSpec::request("bot.notifications.list.request"),
-    MethodSpec::request("bot.ticket.list.request"),
-    MethodSpec::request("bot.ticket.get.request"),
+    MethodSpec::request("bot.ticket.list.request").read(),
+    MethodSpec::request("bot.ticket.get.request").read(),
     MethodSpec::request("bot.ticket.update.request"),
     MethodSpec::request("bot.ticket.answer.request"),
     MethodSpec::request("bot.webhook.message.send.request"),

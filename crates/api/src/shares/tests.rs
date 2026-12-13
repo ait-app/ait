@@ -114,7 +114,7 @@ fn visitor(share_id: Uuid, group: Uuid, user_id: Uuid) -> Visitor {
         share_id,
         resource_kind: ResourceKind::Workspace,
         resource_key: "w".into(),
-        permission: "operate".into(),
+        permission: model::share::Permission::Operate,
     }
 }
 

@@ -12,6 +12,8 @@ use crate::Shared;
 
 /// Share methods owned by the API crate.
 pub(crate) const METHODS: &[MethodSpec] = &[
+    MethodSpec::request("rules.list.request"),
+    MethodSpec::request("rules.set.request"),
     MethodSpec::request("share.list.request"),
     MethodSpec::request("share.set.request"),
     MethodSpec::request("share.remove.request"),
@@ -39,6 +41,13 @@ pub(crate) async fn request(
 
 async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> {
     match request.method.as_str() {
+        "rules.list.request" => Ok(state.shares.rules()),
+        "rules.set.request" => {
+            state
+                .shares
+                .set_rules(decode(&request.params["rules"])?)
+                .await
+        }
         "share.list.request" => Ok(state.shares.list()),
         "share.groups.list.request" => Ok(state.shares.groups()),
         "share.set.request" => {

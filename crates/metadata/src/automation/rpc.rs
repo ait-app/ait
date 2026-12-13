@@ -4,15 +4,15 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.setup.status.request"),
-    MethodSpec::request("workspace.setup.summary.request"),
-    MethodSpec::request("workspace.setup.subscribe.request"),
+    MethodSpec::request("workspace.setup.status.request").read(),
+    MethodSpec::request("workspace.setup.summary.request").read(),
+    MethodSpec::request("workspace.setup.subscribe.request").read(),
     MethodSpec::request("workspace.setup.run.request"),
-    MethodSpec::request("workspace.script.list.request"),
-    MethodSpec::request("workspace.script.start.request"),
-    MethodSpec::request("workspace.script.stop.request"),
-    MethodSpec::request("workspace.script.run.get.request"),
-    MethodSpec::request("workspace.script.run.wait.request"),
+    MethodSpec::request("workspace.script.list.request").read(),
+    MethodSpec::request("workspace.script.start.request").write(),
+    MethodSpec::request("workspace.script.stop.request").write(),
+    MethodSpec::request("workspace.script.run.get.request").read(),
+    MethodSpec::request("workspace.script.run.wait.request").read(),
 ];
 
 /// Wait bound applied when a run wait omits `timeoutMs`.

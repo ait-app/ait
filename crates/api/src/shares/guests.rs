@@ -95,6 +95,13 @@ impl Guests {
             .is_some_and(|terminals| terminals.contains(terminal_id))
     }
 
+    /// Re-evaluate changed permissions on reconnect, keeping the grant and its resources.
+    pub(super) fn disconnect(&self, affected: impl Fn(Grant) -> bool) {
+        for live in self.live.values().filter(|live| affected(live.grant)) {
+            live.cancel.cancel();
+        }
+    }
+
     /// End every connection of each grant for which `stale` holds and forget the grant.
     pub(super) fn revoke(&mut self, stale: impl Fn(&Grant) -> bool) -> Vec<Revoked> {
         let revoked: Vec<Grant> = self.grants.keys().copied().filter(&stale).collect();
@@ -124,16 +131,24 @@ impl Guests {
 #[derive(Debug)]
 pub(crate) struct Registration {
     shares: Arc<Shares>,
+    /// Policy snapshot taken under the same lock as admission and disconnect.
+    pub(crate) policies: Arc<authz::Policies>,
     id: u64,
     grant: Grant,
     cancel: CancellationToken,
 }
 
 impl Registration {
-    pub(super) fn new(shares: &Arc<Shares>, guests: &mut Guests, grant: Grant) -> Self {
+    pub(super) fn new(
+        shares: &Arc<Shares>,
+        guests: &mut Guests,
+        grant: Grant,
+        policies: Arc<authz::Policies>,
+    ) -> Self {
         let (id, cancel) = guests.register(grant);
         Self {
             shares: shares.clone(),
+            policies,
             id,
             grant,
             cancel,

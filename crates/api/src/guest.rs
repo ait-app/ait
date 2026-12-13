@@ -81,6 +81,7 @@ pub(crate) struct Session {
     downloads: Mutex<VecDeque<Instant>>,
     terminals: Mutex<BTreeSet<String>>,
     registration: Registration,
+    visitor: Visitor,
     display_name: Option<String>,
 }
 
@@ -171,8 +172,15 @@ impl Session {
             downloads: Mutex::new(VecDeque::new()),
             terminals: Mutex::new(BTreeSet::new()),
             registration,
+            visitor: visitor.clone(),
             display_name,
         }
+    }
+
+    /// Only the original whole-host grant retains broad administrative privileges.
+    pub(crate) fn legacy_node(&self) -> bool {
+        self.kind() == ResourceKind::Node
+            && self.visitor.permission == model::share::Permission::Operate
     }
 
     /// Cancelled when the share stops admitting this guest.

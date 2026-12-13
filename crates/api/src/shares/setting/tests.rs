@@ -11,7 +11,7 @@ fn members(recipients: &[Uuid]) -> SetRequest {
         "resourceKind": "workspace",
         "resourceKey": "w",
         "groupId": Uuid::nil(),
-        "permission": OPERATE,
+        "permission": Permission::Operate,
         "audience": "members",
         "recipients": recipients,
     }))
@@ -32,9 +32,12 @@ fn normalizes_recipients_and_names() {
 
 #[test]
 fn rejects_invalid_requests() {
-    let mut permission = members(&[Uuid::nil()]);
-    permission.permission = "read".into();
-    assert_eq!(permission.normalize(), Err(ShareError::Permission));
+    assert!(
+        serde_json::from_value::<SetRequest>(json!({
+            "resourceKind":"node","audience":"people","permission":"admin"
+        }))
+        .is_err()
+    );
     assert_eq!(members(&[]).normalize(), Err(ShareError::Audience));
     let mut group = members(&[Uuid::nil()]);
     group.audience = Audience::Group;
@@ -90,7 +93,7 @@ fn resource_keys_must_fit_their_kind() {
     let defaulted = request(json!({
         "resourceKind": "node",
         "groupId": Uuid::nil(),
-        "permission": OPERATE,
+        "permission": Permission::Operate,
         "audience": "group",
     }));
     assert_eq!(defaulted.resource_key, "");
@@ -99,7 +102,7 @@ fn resource_keys_must_fit_their_kind() {
             "resourceKind": "host",
             "resourceKey": "",
             "groupId": Uuid::nil(),
-            "permission": OPERATE,
+            "permission": Permission::Operate,
             "audience": "group",
         }))
         .is_err()
@@ -112,7 +115,7 @@ fn setting_ids_cannot_be_chosen_by_the_owner() {
         "resourceKind": "workspace",
         "resourceKey": "w",
         "groupId": Uuid::nil(),
-        "permission": OPERATE,
+        "permission": Permission::Operate,
         "audience": "group",
         "settingId": Uuid::nil(),
     }));
@@ -152,7 +155,7 @@ fn only_accepted_matching_shares_admit_visitors() {
         share_id,
         resource_kind: ResourceKind::Workspace,
         resource_key: "w".into(),
-        permission: OPERATE.into(),
+        permission: Permission::Operate,
     };
     assert!(!setting.admits(&visitor));
     setting.accept(&Accepted {

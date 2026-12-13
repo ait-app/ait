@@ -122,7 +122,9 @@ fn project(session: &Session, activity: &Activities, agent: &mut Value) {
         &grant.share_id.to_string(),
         &grant.user_id.to_string(),
     );
-    if !own && let Some(flags) = agent["capabilities"].as_object_mut() {
+    if (!own || !super::access::allows(session, "agent.message.send.request"))
+        && let Some(flags) = agent["capabilities"].as_object_mut()
+    {
         for key in [
             "supportsMessageSend",
             "supportsCancel",

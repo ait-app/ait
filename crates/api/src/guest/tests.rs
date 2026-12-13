@@ -112,7 +112,7 @@ async fn unadmitted_visitors_are_refused() {
             ..visitor.clone()
         },
         Visitor {
-            permission: "admin".into(),
+            permission: model::share::Permission::Read,
             ..visitor.clone()
         },
         Visitor {

@@ -17,8 +17,8 @@ use crate::support::time::now_timestamp;
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.notepad.get.request"),
-    MethodSpec::request("workspace.notepad.write.request"),
+    MethodSpec::request("workspace.notepad.get.request").read(),
+    MethodSpec::request("workspace.notepad.write.request").write(),
 ];
 
 /// Decode and execute one notepad request.

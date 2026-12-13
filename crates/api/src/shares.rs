@@ -53,6 +53,8 @@ struct Document {
     groups: Vec<Value>,
     #[serde(default)]
     reads: Option<Value>,
+    #[serde(default)]
+    rules: Vec<authz::Rule>,
 }
 
 /// Parse the readable entries of `values`, dropping the rest.
@@ -84,12 +86,16 @@ struct Book {
     version: u64,
     guests: Guests,
     reads: reads::Reads,
+    policies: Arc<authz::Policies>,
 }
 
 impl Book {
     fn document(&self) -> Value {
         let mut document =
             json!({"revision": self.revision, "shares": self.settings, "groups": self.groups});
+        if !self.policies.rules().is_empty() {
+            document["rules"] = json!(self.policies.rules());
+        }
         if !self.reads.is_empty() {
             document["reads"] = json!(self.reads);
         }
@@ -207,6 +213,7 @@ impl Shares {
         } else {
             serde_json::from_value(value).map_err(|_| StoreError)?
         };
+        let policies = authz::Policies::compile(document.rules).map_err(|_| StoreError)?;
         self.journal
             .set(Arc::new(Journal {
                 store,
@@ -214,6 +221,7 @@ impl Shares {
             }))
             .map_err(|_| StoreError)?;
         let mut book = lock(&self.book);
+        book.policies = Arc::new(policies);
         book.revision = document.revision;
         book.settings = readable(document.shares);
         book.groups = readable(document.groups);
@@ -239,6 +247,30 @@ impl Shares {
         json!({"shares": book.settings, "groups": book.groups})
     }
 
+    /// Get the current validated guest rules for the owner.
+    pub(crate) fn rules(&self) -> Value {
+        json!({"rules":lock(&self.book).policies.rules()})
+    }
+
+    /// Atomically replace guest rules and end subscriptions granted under the previous policy.
+    /// # Errors
+    /// Invalid rules and storage failures are reported to the owner.
+    pub(crate) async fn set_rules(&self, rules: Vec<authz::Rule>) -> Result<Value, ErrorCode> {
+        let policies = tokio::task::spawn_blocking(move || authz::Policies::compile(rules))
+            .await
+            .map_err(|_| ErrorCode::RegistryIo)?
+            .map_err(|_| ErrorCode::InvalidMessage)?;
+        let ((), commit) = self.mutate(|book| {
+            if book.policies.rules() != policies.rules() {
+                book.guests.disconnect(|_| true);
+                book.policies = Arc::new(policies);
+            }
+            ((), false)
+        });
+        self.finish(commit).await?;
+        Ok(self.rules())
+    }
+
     /// The owner's groups from the last center outcome.
     pub(crate) fn groups(&self) -> Value {
         json!({"groups": lock(&self.book).groups})
@@ -256,7 +288,8 @@ impl Shares {
         {
             return None;
         }
-        Some(Registration::new(self, &mut book.guests, grant))
+        let policies = book.policies.clone();
+        Some(Registration::new(self, &mut book.guests, grant, policies))
     }
 
     /// Recover adopted terminals and guest Agent grants before publishing so the center can
@@ -462,6 +495,11 @@ fn upsert(book: &mut Book, request: SetRequest) -> Result<(Setting, bool), Share
         if !setting.publishable() {
             *setting = request.into_setting();
             return Ok((setting.clone(), true));
+        }
+        if setting.permission != request.permission
+            && let Some(id) = setting.share_id
+        {
+            book.guests.disconnect(|grant| grant.share_id == id);
         }
         let changed = request.update(setting);
         return Ok((setting.clone(), changed));

@@ -20,6 +20,8 @@ pub enum AuthorKind {
     Bot,
     /// A person using a client.
     User,
+    /// A guest identified by the Host.
+    Guest,
     /// An MCP caller that named no Agent.
     External,
 }
@@ -74,6 +76,7 @@ impl Author {
                 .unwrap_or("Agent"),
             AuthorKind::Bot => "Workspace Bot",
             AuthorKind::User => "User",
+            AuthorKind::Guest => self.title.as_deref().unwrap_or("Guest"),
             AuthorKind::External => "External caller",
         }
     }

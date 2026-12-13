@@ -8,8 +8,8 @@ use crate::ports::timeline_export::{CancelRequest, Request};
 use super::{Completion, State};
 
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.timeline.export.request"),
-    MethodSpec::request("agent.timeline.export.cancel.request"),
+    MethodSpec::request("agent.timeline.export.request").read(),
+    MethodSpec::request("agent.timeline.export.cancel.request").read(),
 ];
 
 pub(super) async fn dispatch(

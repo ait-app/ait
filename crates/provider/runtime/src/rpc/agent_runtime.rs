@@ -2,15 +2,15 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.list.request"),
-    MethodSpec::request("agent.history.get.request"),
-    MethodSpec::request("agent.get.request"),
-    MethodSpec::request("agent.update.request"),
-    MethodSpec::request("agent.archive.request"),
+    MethodSpec::request("agent.list.request").read(),
+    MethodSpec::request("agent.history.get.request").read(),
+    MethodSpec::request("agent.get.request").read(),
+    MethodSpec::request("agent.update.request").write(),
+    MethodSpec::request("agent.archive.request").write(),
     MethodSpec::request("agent.delete.request"),
     MethodSpec::request("agent.detach.request"),
-    MethodSpec::request("agent.attention.clear.request"),
-    MethodSpec::request("agent.items.close.request"),
+    MethodSpec::request("agent.attention.clear.request").read(),
+    MethodSpec::request("agent.items.close.request").write(),
 ];
 
 use std::collections::BTreeSet;

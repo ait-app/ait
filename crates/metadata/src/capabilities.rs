@@ -3,10 +3,10 @@
 use model::methods::MethodSpec;
 
 const CONNECTION_METHODS: &[MethodSpec] = &[
-    MethodSpec::request("server.info"),
-    MethodSpec::request("connection.ping"),
-    MethodSpec::request("server.status.subscribe"),
-    MethodSpec::request("subscription.release.request"),
+    MethodSpec::request("server.info").connect(),
+    MethodSpec::request("connection.ping").connect(),
+    MethodSpec::request("server.status.subscribe").read(),
+    MethodSpec::request("subscription.release.request").read(),
     MethodSpec::request("editor.available.list.request"),
     MethodSpec::request("editor.open.request"),
     MethodSpec::event("session.heartbeat"),

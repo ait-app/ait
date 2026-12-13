@@ -465,10 +465,7 @@ async fn process_message(
             },
             _lease,
         ))) if valid_id(&method) && request_id.as_deref().is_none_or(valid_id) => {
-            if peer
-                .guest
-                .is_some_and(|guest| guest.kind() != model::share::ResourceKind::Node)
-            {
+            if peer.guest.is_some_and(|guest| !guest.legacy_node()) {
                 error(outbound, request_id, ErrorCode::Forbidden)?;
             } else if method == "browser.automation.execute.response"
                 && capabilities.iter().any(|name| name == &method)
@@ -489,11 +486,7 @@ async fn process_message(
             process_terminal_frame(&bytes, state, outbound, peer, &mut subscriptions.terminals)
                 .await?;
         }
-        Some(Ok(Incoming::Binary(_)))
-            if peer
-                .guest
-                .is_some_and(|guest| guest.kind() != model::share::ResourceKind::Node) =>
-        {
+        Some(Ok(Incoming::Binary(_))) if peer.guest.is_some_and(|guest| !guest.legacy_node()) => {
             error(outbound, None, ErrorCode::Forbidden)?;
         }
         Some(Ok(Incoming::Binary(bytes)))

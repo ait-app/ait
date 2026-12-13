@@ -4,11 +4,11 @@
 pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("provider.usage.list.request"),
     MethodSpec::request("provider.usage.get.request"),
-    MethodSpec::request("provider.available.list.request"),
-    MethodSpec::request("provider.models.list.request"),
-    MethodSpec::request("provider.modes.list.request"),
-    MethodSpec::request("provider.features.list.request"),
-    MethodSpec::request("provider.snapshot.get.request"),
+    MethodSpec::request("provider.available.list.request").read(),
+    MethodSpec::request("provider.models.list.request").read(),
+    MethodSpec::request("provider.modes.list.request").read(),
+    MethodSpec::request("provider.features.list.request").read(),
+    MethodSpec::request("provider.snapshot.get.request").read(),
     MethodSpec::request("provider.snapshot.refresh.request"),
 ];
 

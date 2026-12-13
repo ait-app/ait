@@ -4,16 +4,16 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("directory.suggestions.request"),
-    MethodSpec::request("fs.explorer.request"),
-    MethodSpec::request("fs.file.subscribe.request"),
-    MethodSpec::request("fs.file.unsubscribe.request"),
-    MethodSpec::request("fs.file.write.request"),
-    MethodSpec::request("fs.entry.create.request"),
-    MethodSpec::request("fs.entry.rename.request"),
-    MethodSpec::request("fs.entry.duplicate.request"),
-    MethodSpec::request("fs.entry.delete.request"),
-    MethodSpec::request("fs.file.download_token.request"),
+    MethodSpec::request("directory.suggestions.request").read(),
+    MethodSpec::request("fs.explorer.request").read(),
+    MethodSpec::request("fs.file.subscribe.request").read(),
+    MethodSpec::request("fs.file.unsubscribe.request").read(),
+    MethodSpec::request("fs.file.write.request").write(),
+    MethodSpec::request("fs.entry.create.request").write(),
+    MethodSpec::request("fs.entry.rename.request").write(),
+    MethodSpec::request("fs.entry.duplicate.request").write(),
+    MethodSpec::request("fs.entry.delete.request").write(),
+    MethodSpec::request("fs.file.download_token.request").read(),
     MethodSpec::request("file.upload.request"),
 ];
 

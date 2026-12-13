@@ -32,6 +32,7 @@ publish = false
 async-trait = "0.1.89"
 host-link = { path = "crates/host-link" }
 api = { path = "crates/api" }
+authz = { path = "crates/authz" }
 bot = { path = "crates/bot" }
 browser = { path = "crates/browser" }
 domain = { path = "crates/domain" }

@@ -2,13 +2,10 @@
 
 use model::ErrorCode;
 use model::share::{
-    Accepted, Audience, MAX_RECIPIENTS, Published, ResourceKind, ShareScope, Visitor,
+    Accepted, Audience, MAX_RECIPIENTS, Permission, Published, ResourceKind, ShareScope, Visitor,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-/// The only permission a share can grant today.
-pub(super) const OPERATE: &str = "operate";
 
 /// Longest accepted display or project name, in characters.
 const MAX_NAME_CHARS: usize = 200;
@@ -39,7 +36,7 @@ pub(super) struct Setting {
     /// Absent for a direct share ([`Audience::People`]).
     #[serde(default)]
     pub(super) group_id: Option<Uuid>,
-    pub(super) permission: String,
+    pub(super) permission: Permission,
     pub(super) audience: Audience,
     #[serde(default)]
     pub(super) recipients: Vec<Uuid>,
@@ -74,7 +71,7 @@ impl Setting {
             resource_kind: self.resource_kind,
             resource_key: self.resource_key.clone(),
             group_id: self.group_id,
-            permission: self.permission.clone(),
+            permission: self.permission,
             audience: self.audience,
             recipients: self.recipients.clone(),
             display_name: self.display_name.clone(),
@@ -146,7 +143,7 @@ pub(crate) struct SetRequest {
     /// Required for group and members audiences; must be absent for [`Audience::People`].
     #[serde(default)]
     pub(super) group_id: Option<Uuid>,
-    pub(super) permission: String,
+    pub(super) permission: Permission,
     pub(super) audience: Audience,
     #[serde(default)]
     pub(super) recipients: Vec<Uuid>,
@@ -171,9 +168,6 @@ pub(super) struct RemoveRequest {
 /// Why a share request cannot be stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub(super) enum ShareError {
-    /// Only [`OPERATE`] can be granted.
-    #[error("only the operate permission can be shared")]
-    Permission,
     /// Members audiences need recipients; group and people audiences must not list any.
     /// Group and members audiences need a group; a people audience must not name one.
     #[error("group or recipients do not match the audience")]
@@ -202,8 +196,7 @@ pub(super) enum ShareError {
 impl From<ShareError> for ErrorCode {
     fn from(error: ShareError) -> Self {
         match error {
-            ShareError::Permission
-            | ShareError::Audience
+            ShareError::Audience
             | ShareError::Recipients
             | ShareError::Name
             | ShareError::Resource => Self::InvalidMessage,
@@ -219,9 +212,6 @@ impl SetRequest {
     /// # Errors
     /// Returns the first [`ShareError`] that makes the request unstorable.
     pub(super) fn normalize(mut self) -> Result<Self, ShareError> {
-        if self.permission != OPERATE {
-            return Err(ShareError::Permission);
-        }
         self.recipients.sort_unstable();
         self.recipients.dedup();
         if self.recipients.len() > MAX_RECIPIENTS {

@@ -2,8 +2,8 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.clear_attention.request"),
-    MethodSpec::request("workspace.mark_unread.request"),
+    MethodSpec::request("workspace.clear_attention.request").read(),
+    MethodSpec::request("workspace.mark_unread.request").read(),
 ];
 
 use model::methods::MethodSpec;

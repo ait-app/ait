@@ -4,28 +4,28 @@
 pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("project.add.request"),
     MethodSpec::request("project.create_directory.request"),
-    MethodSpec::request("project.list.request"),
+    MethodSpec::request("project.list.request").read(),
     MethodSpec::request("project.rename.request"),
     MethodSpec::request("project.remove.request"),
-    MethodSpec::request("workspace.open.request"),
-    MethodSpec::request("workspace.create.request"),
-    MethodSpec::request("workspace.list.request"),
-    MethodSpec::request("workspace.get.request"),
-    MethodSpec::request("workspace.archive.request"),
-    MethodSpec::request("workspace.title.set.request"),
+    MethodSpec::request("workspace.open.request").write(),
+    MethodSpec::request("workspace.create.request").write(),
+    MethodSpec::request("workspace.list.request").read(),
+    MethodSpec::request("workspace.get.request").read(),
+    MethodSpec::request("workspace.archive.request").write(),
+    MethodSpec::request("workspace.title.set.request").write(),
     MethodSpec::request("workspace.pin.set.request"),
 ];
 
 /// Client methods implemented by this component branch.
 pub const PROJECT_CONFIG_METHODS: &[MethodSpec] = &[
-    MethodSpec::request("project.config.read.request"),
+    MethodSpec::request("project.config.read.request").read(),
     MethodSpec::request("project.config.write.request"),
 ];
 
 /// Client methods implemented by this component branch.
 pub const PROJECT_ICON_METHODS: &[MethodSpec] = &[
     MethodSpec::request("project.icon.set.request"),
-    MethodSpec::request("project.icon.get.request"),
+    MethodSpec::request("project.icon.get.request").read(),
 ];
 
 use base64::Engine;

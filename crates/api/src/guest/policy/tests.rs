@@ -9,6 +9,7 @@ use crate::test_support::{Workspaces, address};
 mod attention;
 mod btw;
 mod node;
+mod permissions;
 mod regressions;
 mod scopes;
 
@@ -247,7 +248,7 @@ fn the_workspace_notepad_follows_the_workspace_share() {
 }
 
 #[tokio::test]
-async fn a_guest_reaches_only_its_workspaces_notepad_and_writes_as_a_user() {
+async fn a_guest_reaches_only_its_workspaces_notepad_and_cannot_forge_the_author() {
     let guest = Guest::new().await;
     let shared = guest.fixture.shared.clone();
     let forwarded = guest
@@ -256,7 +257,12 @@ async fn a_guest_reaches_only_its_workspaces_notepad_and_writes_as_a_user() {
             json!({"workspaceId":shared,"text":"note","author":{"kind":"bot"}}),
         )
         .await;
-    assert_eq!(forwarded, json!({"workspaceId":shared,"text":"note"}));
+    assert_eq!(forwarded["author"]["kind"], "guest");
+    let title = forwarded["author"]["title"]
+        .as_str()
+        .expect("guest identity");
+    assert!(title.contains(&guest.visitor.user_id.to_string()));
+    assert!(title.contains(&guest.fixture.group.to_string()));
     assert_eq!(
         guest
             .forwarded(
