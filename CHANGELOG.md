@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The experimental **Workspace Manager** tab is gone, and its features are now part of the Bot.
+  Turn on **Create workspaces** in the Bot's permissions to let it start separate or parallel work
+  in a new worktree workspace of the same project and run agents there. The Bot also asks before
+  destructive or outward-facing steps you did not ask for. Bot permissions are grouped under
+  Agents, Workspaces and Automation, with separate switches for creating and managing agents. A
+  saved Workspace Manager tab reopens as the Bot tab, and managers you already started show up as
+  ordinary agents that you can archive. The Host daemon must be upgraded for the new switches.
+
 - **Restart to update** on macOS installs the update the first time. The restart could be
   requested while the app was still checking the downloaded update once more, and the app then
   reopened a minute later on the old version.

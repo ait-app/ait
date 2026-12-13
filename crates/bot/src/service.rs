@@ -1474,9 +1474,7 @@ fn apply(
         }
         Operation::Delivery(turn, status) => state.delivery(turn, status).map(|()| Value::Null),
         Operation::Retire(workspaces) => state.retire(&workspaces).map(|()| Value::Null),
-        Operation::RecordWorkspace(origin, created) => state
-            .record_workspace(&origin, &created)
-            .map(|()| Value::Null),
+        Operation::RecordWorkspace(root, id) => state.record_workspace(&root, &id),
         Operation::ChannelAdmission(workspace) => state
             .check_channel_admission(&workspace)
             .map(|()| Value::Null),

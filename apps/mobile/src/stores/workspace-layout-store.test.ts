@@ -23,7 +23,11 @@ import {
 } from "@/stores/workspace-layout-store";
 import { openTabInLayoutFocused } from "@/stores/workspace-layout-actions";
 import { createViewedTimelineSync } from "@/timeline/viewed-timeline-sync";
-import { buildWorkspaceTabPersistenceKey, type WorkspaceTab } from "@/workspace-tabs/model";
+import {
+  buildWorkspaceTabPersistenceKey,
+  type WorkspaceTab,
+  type WorkspaceTabTarget,
+} from "@/workspace-tabs/model";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { useSessionStore, type Agent } from "@/stores/session-store";

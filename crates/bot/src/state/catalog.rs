@@ -426,7 +426,7 @@ impl State {
         self.save_catalog(catalog)?;
         Ok(json!({"bot":view,"appliesToNextTurn":true}))
     }
-    /// Record a worktree Workspace created by the Workspace's current Bot.
+    /// Record a worktree Workspace created by the Workspace's current Bot; returns `null`.
     ///
     /// # Errors
     /// `BotNotFound` without a current Bot, `ResourceExhausted` beyond `BOT_WORKSPACES`
@@ -435,7 +435,7 @@ impl State {
         &mut self,
         origin: &str,
         created: &str,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<Value, ErrorCode> {
         let id = self.current(origin)?.id;
         let mut catalog = self.catalog.clone();
         let bot = catalog
@@ -444,13 +444,13 @@ impl State {
             .find(|entry| entry.id == id)
             .ok_or(ErrorCode::BotNotFound)?;
         if bot.workspaces.contains(created) {
-            return Ok(());
+            return Ok(Value::Null);
         }
         if bot.workspaces.len() >= BOT_WORKSPACES {
             return Err(ErrorCode::ResourceExhausted);
         }
         bot.workspaces.insert(created.to_owned());
-        self.save_catalog(catalog)
+        self.save_catalog(catalog).map(|()| Value::Null)
     }
     /// Pause the Workspace's active Bot at the user's request.
     pub(super) fn pause(&mut self, request: &WorkspaceRequest) -> Result<Value, ErrorCode> {

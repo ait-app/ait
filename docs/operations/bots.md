@@ -294,19 +294,27 @@ Bot 数据加载失败，daemon 启动报错 `start Bot service`。只要有 Age
 Bot 通过 Ait MCP 工具管理 Workspace，可用工具由用户授予的**分组**决定。分组整体替换保存，在 Bot 的下一次 MCP 请求生效，
 工具目录和指令在 Bot 下一轮刷新。
 
-| 分组        | 内容                                                                    | 默认 |
-| ----------- | ----------------------------------------------------------------------- | ---- |
-| `observe`   | 查看 Agent、定时任务、脚本、终端、Provider 与模型（总是开启，不可关闭） | 是   |
-| `agents`    | 创建 Agent、发送提示、修改 Agent 设置与模式                             | 是   |
-| `stop`      | 取消、归档、终止 Agent                                                  | 是   |
-| `schedules` | 创建、修改、暂停、恢复、运行、删除定时任务与心跳                        | 是   |
-| `scripts`   | 启停 Workspace 脚本                                                     | 否   |
-| `terminals` | 创建终端、发送按键、读取并终止终端                                      | 否   |
+| 分组                | 内容                                                                    | 默认 |
+| ------------------- | ----------------------------------------------------------------------- | ---- |
+| `observe`           | 查看 Agent、定时任务、脚本、终端、Provider 与模型（总是开启，不可关闭） | 是   |
+| `create_agents`     | 创建 Agent                                                              | 是   |
+| `manage_agents`     | 向 Agent 发送提示、修改 Agent 设置与模式                                | 是   |
+| `stop`              | 取消、归档、终止 Agent                                                  | 是   |
+| `create_workspaces` | 在本 Workspace 所属项目中新建 worktree Workspace                        | 否   |
+| `schedules`         | 创建、修改、暂停、恢复、运行、删除定时任务与心跳                        | 是   |
+| `scripts`           | 启停 Workspace 脚本                                                     | 否   |
+| `terminals`         | 创建终端、发送按键、读取并终止终端                                      | 否   |
+
+设置页按“Agent”“Workspace”“自动化”分组显示这些开关。旧的 `agents` 分组同时包含创建与管理，读取时替换为
+`create_agents` 与 `manage_agents`；不支持新分组的 Host 上仍显示单个 Agents 开关（[ADR-1046](../decisions/bot/adr-1046-bot-workspace-creation-and-agent-groups.md)）。
 
 Workspace 记事本不属于任何分组：`notepad_read` 与 `notepad_write` 和 `observe` 一样总是可用，目标限于 Bot 的作用域
 （[ADR-296](../decisions/workspace/adr-296-workspace-notepad.md)）。其他 Channel 的对话及为它工作的 Agent 不能使用记事本，见 [MCP 手册](mcp.md#workspace-记事本)。
 
-`workspace_create`、`permission_respond`、`workspace_archive`、`workspace_rename`、`workspace_list` 永不授予 Bot，Bot 不能通过 Ait MCP 创建 worktree 或 Workspace（[ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)）。
+`workspace_create` 只在开启 `create_workspaces` 时可用，且只能在本 Workspace 所属项目中新建 `worktree` 或 `sandboxed-worktree`
+Workspace（不能指定 `path`、其他项目或 `idempotencyKey`）；新建的 Workspace 记入 Bot 的作用域，每个 Bot 至多 64 个，归档后移出
+（[ADR-1046](../decisions/bot/adr-1046-bot-workspace-creation-and-agent-groups.md)，修订 [ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)）。
+`permission_respond`、`workspace_archive`、`workspace_rename`、`workspace_list` 永不授予 Bot。
 `bot_memory_read`、`bot_memory_update`、`bot_ticket_list`、`bot_ticket_update`、`bot_read`、`bot_overview`（作用域概览，含未关闭的任务与记事本的修订号和字符数，输出上限 24 KiB，
 截断的文本带全文长度与读取指针）只对 Bot 自己可见；`ticket_report`、`ticket_read` 只对属于任务的 Agent 可见。
 
@@ -315,7 +323,7 @@ Workspace 记事本不属于任何分组：`notepad_read` 与 `notepad_write` �
 上限约束 Bot 与子树设置或创建的每一个模式。允许能运行命令的模式或 `terminals` 分组时，这些 Agent 与终端命令可读取本机 daemon 凭据并绕过 Bot 的 Ait 限制，
 设置页与向导在模式上限部分和终端分组下显示此警告。只读模式不阻止读取：即使 Codex `read-only` 下的 Bot 也能读取 `local-api.token`（见 ADR-215）。
 
-**作用域**为 Bot 所在 Workspace，加上此前已创建且未归档的 worktree（升级前的 Bot 可能留有记录）。Bot 可向作用域内的任何 Agent
+**作用域**为 Bot 所在 Workspace，加上 Bot 新建且未归档的 worktree Workspace。Bot 可向作用域内的任何 Agent
 发送提示、修改设置，也可运行、暂停、恢复或删除任何定时任务（含用户启动和创建的），但受已授权分组与模式上限约束；
 `schedule_update` 只能编辑 Bot 创建的定时任务，用户创建的任务需由用户自己修改；
 向用户启动的 Agent 发送提示可能触及超出 Bot 自身限制的能力，这是已接受的风险（见 ADR-215）。
