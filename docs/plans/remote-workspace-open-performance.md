@@ -1,6 +1,6 @@
 # 远程 Workspace 打开性能：剩余工作
 
-更新：2026-11-23。此页保留未完成工作；改造前调用链、估算和旧 Relay 分析见
+截至 2026-12-13，仓库中仍缺少实网打开耗时基线。改造前调用链、估算和旧 Relay 分析见
 [原方案](../archive/plans/remote-workspace-open-performance.md)。原方案没有实网性能采样。
 
 ## 已有实现
@@ -12,14 +12,20 @@
 - 持久化展示索引和页级读取见
   [ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)；Codex 增量历史投影见
   [ADR-192](../decisions/providers/adr-192-codex-incremental-history-projection.md)。
+- [客户端](../../apps/mobile/src/timeline/fetch-agent-timeline-page.ts)可先显示已保存的 Timeline 页，
+  再按 `historyNeedsRefresh` 后台校验，见 [ADR-133](../decisions/providers/adr-133-cached-timeline-first.md)。
+  空历史首次导入仍会等待原生读取，见[缓存读取测试](../../crates/provider/runtime/src/service/agent_execution/tests/concurrency/cached_timeline.rs)。
+- daemon 启动时预热 home 目录的模型列表，新目录先复用已知条目，再后台刷新。
+  重启后优先使用同一目录的落盘记录，见 [ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)
+  与 [ADR-343](../decisions/providers/adr-343-persisted-provider-catalog.md)。
 - 在线业务已统一到 Hub；新的采样不再测旧 Relay 配对或 Yamux 回退，见
   [ADR-204](../decisions/clients/adr-204-hub-only-online-business-transport.md)。
 
 ## 待完成
 
 - [ ] 在实际 TCP、SSH、Hub 连接上采集打开瀑布，分别记录首次连接、在线切换、恢复和冷缓存。
-- [ ] 复核已有持久化历史先展示、原生历史后台校验的剩余阻塞；区分首次导入与重复打开。
-- [ ] 根据实测决定模型目录预取、标题/Git 状态渐进呈现和目录增量分页的优先级。
+- [ ] 分别测量首次导入和重复打开，定位缓存页展示、原生历史校验与模型目录预热后的剩余阻塞。
+- [ ] 根据实测决定标题和 Git 状态渐进呈现、目录增量分页的优先级。
 - [x] 本地线路预算测试覆盖目录规模、每页返回条目与响应字节：目录读取见
       [Workspace 规格](../architecture/workspace.md#登记与生命周期)，Agent 目录与 Timeline 页见
       [Provider 规格](../architecture/provider.md#时间线与历史投影)。

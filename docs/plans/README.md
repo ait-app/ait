@@ -1,37 +1,61 @@
 # 未完成工作
 
-这里只保留尚需实施或验收的工作；已完成的设计与测量移入[归档](../archive/README.md)。
-计划不代表已交付功能，历史测试结果也不代表当前版本已验证。
+这里只保留尚需实施、决策或验收的工作。已完成或被取代的设计见[归档](../archive/README.md)。
+2026-12-13 对照仓库源码、测试用例和发布记录复核了下列六份计划。实网、真机及人工验收单独列出。
 
-- [AGY 编排工具、原生子代理与 Orchestrator](agy-orchestration.md)：核对运行版本与真实工具调用，补齐原生执行事实与兼容边界；前端美学、设计和 UI/UX 规范由 agy 设计拍板并验收。
+| 计划                                                            | 已有进展                                                                                   | 剩余工作                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [AGY 编排与原生子代理](agy-orchestration.md)                    | 0.3.3 已支持编排、子代理、额度查询和 `/btw`                                                | 子项权限、交接顺序、并发与重启、升级回退、AGY 多端界面验收           |
+| [Workspace Bot 后续工作](workspace-bot-followups.md)            | [管理者重设计](../archive/plans/workspace-bot-manager.md)四个阶段已实现                    | 真实平台与会话验收、工单与 PR 跟随、重启与降级、Channel 能力         |
+| [用 Ait 开发 Ait](ait-on-ait.md)                                | 脚本输出、运行记录、参数与 teardown 已实现                                                 | 关联 PR 与合并、构建缓存、配置来源、移动端停止脚本                   |
+| [远程 Workspace 打开性能](remote-workspace-open-performance.md) | 可先显示缓存页，模型目录已预热并落盘，有本地响应预算                                       | TCP、SSH、Hub 实网基线，存储读取与投影量，跨平台验收                 |
+| [客户端登录续期](relay-client-session-persistence.md)           | 用户凭据可持久化，与 daemon 机器授权分离                                                   | 用户会话自动续期、凭据轮换、部署与安装包验收                         |
+| [审查遗留事项](review-followups.md)                             | 归档时已[停止脚本并清理运行记录](../../crates/metadata/src/automation/local/retirement.rs) | 11 月 13 日审查余 10 项，另有 2 项待确认、等待超时策略和文档人工复核 |
 
-各行状态的核对日期不同；2026-11-27 只重新核对了“PR #612 未交付的能力”和“审查遗留事项”两行。
+## PR #612 后续
 
-| 工作                                                            | 当前状态与下一步                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PR #612 未交付的能力                                            | 分拆契约已没有进行中的 PR，连同清单数据[归档](../archive/plans/pr612-split/README.md)；OMP 重写、BTW、模型预设与角色、子 Agent 引导与停止、Goal、Vibe 已在主线另行交付。对照现行规格，主线仍没有：DeepSeek Harness、Antigravity、MiniMax 的 BTW（[BTW 手册](../operations/btw.md#provider-接入)；Antigravity 受官方 CLI 缺少逐工具禁用所阻）；DSH 与 MiniMax 的原生 Goal（[Provider 规格](../architecture/provider.md#原生-goal)只列出 Codex 与 OMP）；OMP 原生 HTML 与 DSH ZIP 导出（[会话导出](../architecture/provider.md#会话导出)）；只读会话统计（#650 未合并）；结构化启动问答与密文输入（#657 未合并）。临时 widget 与编辑器、历史对象选择、DSH 命令与附件回执、Provider 账号对象、引导式 Goal 没有逐项对照源码。实施前按当前主线重新确定范围，不沿用归档的任务记录 |
-| 跨主机 MCP 的验收与后续                                         | 已实施（[ADR-305](../decisions/daemon/adr-305-cross-host-mcp-peer-sessions.md)、[MCP 手册](../operations/mcp.md#跨主机调用)），[设计与计划已归档](../archive/plans/cross-host-mcp.md)。剩余：对已部署的账号中心做真实两主机验收（`ait-server` 的改动须先合并并部署）；子 Agent 完成通知与跨主机的级联归档有意未做                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| [用 Ait 开发 Ait](ait-on-ait.md)                                | 脚本输出、运行记录、参数、teardown 与[操作手册](../operations/workspace-automation.md)已完成（ADR-229、ADR-230）；剩余验证结果与 PR/合并的关联、构建缓存原语、配置来源的语义、移动端停止脚本按钮                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| [审查遗留事项](review-followups.md)                             | 合并 2026-11-02 与 2026-11-13 仓库审查、2026-11-03 daemon 审查和 2026-11-10 文档整理的未完成项，原清单已[归档](../archive/README.md)。两项待确认：OpenCode 恢复后的子会话通知（需用真实会话复现）、中心是否仍为被拒访客路由会话；2026-11-13 审查的 11 项缺陷未修；语音和定时任务整体超时的产品语义未定；四份现行规格与 ADR 推断元数据的复核，需熟悉该领域的人                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Provider 与真实 CLI 的一致性                                    | Codex 已接入 stdio 录制回放（ADR-298，[操作说明](../operations/provider-replay.md)）：一轮文本对话录自 `codex-cli 0.169.0`，回放给真实 adapter 并断言 Timeline 与完成。剩余：其他 adapter（Pi、ACP 系列）用同一格式接入；Codex 补录工具调用、审批、取消与恢复等场景；定期对新 CLI 版本重新录制并比对的 canary 尚无方案；其余行为仍由手写假 CLI 覆盖                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| [远程 Workspace 打开性能](remote-workspace-open-performance.md) | 已有并发隔离、目标读取与页级投影；仍需实网基线和剩余优化                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| [客户端登录续期](relay-client-session-persistence.md)           | 凭据可持久化；用户会话自动续期尚未实现                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| MCP 工具目录与 Workspace 记事本的后续                           | 命名、别名、参数约定、`heartbeat_list` 与记事本已实现（ADR-295、ADR-296），[设计已归档](../archive/plans/mcp-catalog-reorganization.md)。剩余：记事本的变更事件（tab 目前轮询）与人和 Agent 同时编辑时的合并；旧工具名不早于 2026-12-22 且调用日志归零后移除；`agent_mode_set` 是否并入 `agent_update`；定时任务、终端与待处理权限列表补分页；记事本的投递、已读位置与 Project 级记事本；ait-web 公开文档在发布后改用新工具名                                                                                                                                                                                                                                                                                                                                               |
-| [Workspace Bot 管理者重设计](workspace-bot-manager.md)          | 阶段 1–3 已实现，实施计划已[归档](../archive/README.md)；阶段 4 通知与唤醒已实现（ADR-271）；计划外的任务、指派与汇报已实现（ADR-274）。计划外的按 id 回读与在 Ait 中只读查看外部对话已实现（ADR-280）。计划外的任务跟随拉取请求、直接投递给工作者与结构化提问已实现（ADR-287），剩余真实 Forge 验收与 Webhook 来源见计划“任务跟随拉取请求与提问”。剩余真实平台验收、重启后的观察与降级，见计划“阶段 4 剩余工作”；任务的真实会话验收、Bot 忘记关闭的任务与关闭时是否停止 Agent，见计划“任务、指派与汇报”；共享的读取面（记忆进入每个对话的指令）与外部对话显示名，见计划“按 id 回读”                                                                                                                                                                                        |
-| Bot 后续能力                                                    | [内置、Telegram、飞书、微信、QQ、iMessage 已接入](../operations/bots.md)；Telegram、飞书、Lark、QQ 已支持出站 Markdown 图片；`docs/reports` 中没有任何 Channel 的真实平台验收记录；Email、流式事件订阅、uncertain 投递的自动恢复、微信/iMessage/Webhook 的富媒体与 Lark 国际区域实网验收仍未完成                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 0.4.0 移除 `paseo.json` 兼容                                    | `ait.json` 不存在时 daemon 仍读取旧文件名 `paseo.json`（[读取规则](../operations/workspace-automation.md#文件位置与读取规则)、[ADR-062](../decisions/clients/adr-062-ait-runtime-paths.md)）。0.4.0 起只认 `ait.json`：删除 `LEGACY_PROJECT_CONFIG_FILE_NAME` 及其全部使用处（配置读取回退、新 Worktree 的配置复制、访客写保护）和对应测试；同步操作手册，给 ADR-062 等记录该回退的 ADR 加修订说明；CHANGELOG 写明迁移方式（在项目设置中保存一次即写入 `ait.json`，或直接重命名文件）                                                                                                                                                                                                                                                                                       |
-| WebSocket 压缩的后续                                            | 直连 `/v1/ws` 协商 `permessage-deflate`，Hub `rpc` 会话在会话层端到端压缩（[ADR-1002](../decisions/daemon/adr-1002-websocket-frame-compression.md)）。未做：手机 App（React Native，无 `DecompressionStream`）的 Hub 会话不压缩，需要一个纯 JS 或原生的 inflate，是否引入依赖未定；客户端发往 daemon 的消息不压缩（daemon 已能解压）；`download` 与 `peer` 会话不压缩；Hub 压缩依赖中心发布 `deflate`（`ait-server` 的 ADR-011），发布后需在真实链路上量一次线上字节；经同机反向代理到达的直连客户端按回环处理、不压缩，是否按转发头或配置放开未定；Android（OkHttp）与 iOS（React Native 自带 WebSocket）在直连上是否提出扩展未在真机确认                                                                                                                                  |
-| 让 daemon 令牌不在 Agent 可达范围内                             | [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 已接受风险的后续：允许运行命令的 Agent 仍可读取 `local-api.token` 与 Claude 的临时 MCP 配置文件，从而绕过 Bot 的 Ait 限制；沙箱化 Worktree 只限制写入，不隔离凭据（[ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+[分拆契约和清单](../archive/plans/pr612-split/README.md)已归档。以下能力只在部分场景或 Provider 中实现，实施前需按当前主线重新确定范围。
 
-Agent 等待登记与通知已实施（[ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)、[MCP 手册](../operations/mcp.md#等待与通知)），
-[设计](../archive/plans/agent-wait-notifications.md)与[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档；
-客户端快照中的旧父标签 `paseo.parent-agent-id` 不早于 2027-03-01、且不再支持早于该变更的客户端时移除；跨主机通知不做。
+- DeepSeek Harness 与 MiniMax 仍缺 [BTW](../operations/btw.md#provider-接入) 和[原生 Goal](../architecture/provider.md#原生-goal)。
+  [会话导出](../architecture/provider.md#会话导出)仍缺 OMP 原生 HTML 与 DSH ZIP。
+- [桌面状态栏](../../apps/mobile/src/status-bar/session-group.tsx)已显示当前会话的上下文用量和费用。
+  只读统计（#650）仍需核对轮次、账号与子 Agent 的统计范围。
+- [OMP](../architecture/providers/omp.md#交互)已有表单和多行输入，[AGY](../operations/antigravity.md#提问)已有提问卡片。
+  启动问答、密文输入与草稿恢复（#657）、临时 widget 和编辑器状态同步仍待核对。
+- [DSH 输入](../../crates/provider/deepseek-harness/src/native/content.rs)把文件链接转为文本，附件上传回执仍待接入。
+  DSH 命令、历史对象选择、Provider 账号对象与引导式 Goal 仍需确认范围。
 
-Harness 用量账本已完成并[归档](../archive/plans/harness-call-usage.md)（[ADR-246](../decisions/providers/adr-246-harness-usage-ledger.md)）；
-延后的价格表费用估算尚无计划。
+## Provider 测试与用量
 
-Provider crate 拆分已完成并[归档](../archive/plans/provider-crate-split.md)（[ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）；
-用脚本化客户端替换运行时测试中的 Codex 假程序（去掉 `provider` 对 `provider-codex` 的最后一条 dev 边）尚无计划。
+- Codex 文本对话和 [Antigravity ACP](../../crates/provider/antigravity/src/acp/tests/native.rs)
+  已接入[录制回放](../operations/provider-replay.md)。Pi 与其余 ACP adapter 仍待接入，
+  Codex 待补录工具调用、审批、取消与恢复。定期对新 CLI 版本重新录制和比对的方案未定。
+- [Harness 用量账本](../archive/plans/harness-call-usage.md)的价格表费用估算尚未排期。
+  [Provider crate 拆分](../archive/plans/provider-crate-split.md)后，运行时测试仍依赖 `provider-codex`，
+  用脚本化客户端替换 Codex 假程序的工作也未排期。
 
-Bot 的 Email 线程、去重和防循环约束保留在[原方案](../archive/plans/bot-backend.md#email-可行性)。
-后续实施前重新确认范围、协议与平台限制，不能把可行性方案当作可用 Channel。
+## MCP 与连接
+
+- [跨主机 MCP 设计](../archive/plans/cross-host-mcp.md)已归档。需确认账号中心 `ait-server` 的部署情况，
+  再做[真实两主机验收](../operations/mcp.md#跨主机调用)。跨主机完成通知与级联归档不在范围内。
+- [工具命名和 Workspace 记事本](../archive/plans/mcp-catalog-reorganization.md)已实现。
+  记事本仍需变更事件、并发编辑合并、投递、已读位置和 Project 级支持。定时任务、终端和待处理权限列表待补分页。
+  需决定是否将 `agent_mode_set` 并入 `agent_update`，并在发布后更新 ait-web 公开文档中的工具名。
+- [WebSocket 直连与 Hub RPC 压缩](../decisions/daemon/adr-1002-websocket-frame-compression.md)已实现。
+  待确认中心发布 `deflate` 后的实际传输字节数、Android 和 iOS 真机直连协商，以及同机反向代理的回环判定。
+  React Native 的 Hub 会话仍缺解压支持，需决定是否引入 JS 或原生实现。
+  客户端发往 daemon 的消息、`download` 与 `peer` 会话仍未压缩。
+- **daemon 凭据隔离**仍待解决。允许运行命令的 Agent 可读到 `local-api.token` 和临时 MCP 配置，绕过 Bot 的 Ait 限制。
+  Worktree 沙箱只限制写入。见 [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)
+  和 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)。
+
+## 兼容性清理
+
+- 计划在 **0.4.0 移除 `paseo.json` 兼容**。目前缺少 `ait.json` 时 daemon 仍[读取旧文件](../operations/workspace-automation.md#文件位置与读取规则)。
+  删除 `LEGACY_PROJECT_CONFIG_FILE_NAME`、读取回退、新 Worktree 的配置复制回退、访客写保护中的旧文件名及对应测试。
+  同步操作手册，给 [ADR-062](../decisions/clients/adr-062-ait-runtime-paths.md) 等记录该回退的 ADR 加修订说明。
+  CHANGELOG 写明迁移方式，可在项目设置中保存一次写入 `ait.json`，或直接重命名文件。
+- [旧 MCP 工具名](../operations/mcp.md#旧工具名)最早可在 2026-12-22 移除，前提是日志中不再出现调用。
+- [Agent 等待与通知](../operations/mcp.md#等待与通知)的[设计](../archive/plans/agent-wait-notifications.md)
+  和[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档。客户端快照中的 `paseo.parent-agent-id`
+  不早于 2027-03-01 且停止支持变更前的客户端后移除。

@@ -33,7 +33,7 @@ paths:
   合入前的修复轮修订了第 2–5、11–13 节并新增第 14 节：已观察的 Agent 不再重复唤醒、卡住的目标不再占满收件箱、被重启打断的唤醒轮次重试、
   关闭与重启时的定时任务结果不再丢失、去重覆盖重放窗口，以及心跳与定时任务 Agent 的审批请求不再重复通知。
   2026-11-18 修订第 13 节：定时任务运行保留的 Agent（`archiveOnFinish: false`）只跳过运行自身的 attention，之后的轮次照常通知。
-- 关系：实现[管理者重设计](../../plans/workspace-bot-manager.md)阶段 4“通知与唤醒”；扩展 [ADR-213](adr-213-single-workspace-manager-bot.md) 的生命周期与 v2 方法、
+- 关系：实现[管理者重设计](../../archive/plans/workspace-bot-manager.md)阶段 4“通知与唤醒”；扩展 [ADR-213](adr-213-single-workspace-manager-bot.md) 的生命周期与 v2 方法、
   [ADR-215](adr-215-bot-permissions-and-scoped-mcp.md) 第 3 节的保留标签与 `botScope`、[ADR-227](adr-227-bot-multi-message-output.md) 的轮次记录。
 
 后续修订：[ADR-306](adr-306-shared-bot-context-and-chat-reception.md)。

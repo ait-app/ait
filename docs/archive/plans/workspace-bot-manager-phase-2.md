@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript、zod、zod-aot（`npm run generate:validators`）、React Native（Expo）、@tanstack/react-query、vitest、Playwright。
 
-**Spec:** [workspace-bot-manager.md](../../plans/workspace-bot-manager.md)（“Bot 标签页（客户端）”“Channel 与对话”“记忆”“生命周期”）；服务端契约见 [ADR-213](../../decisions/bot/adr-213-single-workspace-manager-bot.md) 与 [Workspace Bot](../../operations/bots.md)。
+**Spec:** [workspace-bot-manager.md](workspace-bot-manager.md)（“Bot 标签页（客户端）”“Channel 与对话”“记忆”“生命周期”）；服务端契约见 [ADR-213](../../decisions/bot/adr-213-single-workspace-manager-bot.md) 与 [Workspace Bot](../../operations/bots.md)。
 
 ## 范围
 

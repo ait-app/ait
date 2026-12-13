@@ -62,6 +62,6 @@
 
 ## 后续工作与历史
 
-- [未完成计划](plans/README.md)：远程打开性能、客户端会话续期、Bot 后续工作和审查遗留事项。
+- [未完成计划](plans/README.md)涵盖 AGY 编排、Bot 后续工作、用 Ait 开发 Ait、远程打开性能、客户端登录续期和审查遗留事项。
 - [历史验证报告](archive/reports/README.md)：2026-11-10 前按能力分类的验证证据；新的验证证据写在 PR 描述中。
 - [归档索引](archive/README.md)：已完成或被取代的方案、早期 Paseo 移植和 0.0.x 发布记录。
