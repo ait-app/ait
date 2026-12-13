@@ -1,6 +1,6 @@
 {
   "name": "@ait/client",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "private": true,
   "description": "Ait repository-local client with native daemon protocol support",
   "files": [

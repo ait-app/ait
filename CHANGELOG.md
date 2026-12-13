@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.16 - 2026-12-14
 
 - The experimental **Workspace Manager** tab is gone, and its features are now part of the Bot.
   Turn on **Create workspaces** in the Bot's permissions to let it start separate or parallel work
