@@ -18,8 +18,8 @@ export interface ComposerInputModePresentation {
   showAgentControls: boolean;
   /** Argv is read character by character, so it gets the terminal's own font. */
   isMonospace: boolean;
-  /** A URL in a message is marked as a link; argv is one colour throughout. */
-  marksLinks: boolean;
+  /** Chat supports Markdown highlighting, URL chips and preview. Argv stays literal. */
+  markdown: boolean;
   /** i18n key for the text input's accessible name. */
   accessibilityLabelKey: string;
 }
@@ -31,7 +31,7 @@ const PRESENTATION_BY_MODE: Record<ComposerInputMode, ComposerInputModePresentat
     showAutocomplete: true,
     showAgentControls: true,
     isMonospace: false,
-    marksLinks: true,
+    markdown: true,
     accessibilityLabelKey: "composer.input.accessibilityLabel",
   },
   terminal: {
@@ -40,7 +40,7 @@ const PRESENTATION_BY_MODE: Record<ComposerInputMode, ComposerInputModePresentat
     showAutocomplete: false,
     showAgentControls: false,
     isMonospace: true,
-    marksLinks: false,
+    markdown: false,
     accessibilityLabelKey: "composer.input.terminalAccessibilityLabel",
   },
 };

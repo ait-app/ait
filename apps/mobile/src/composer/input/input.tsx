@@ -3,6 +3,9 @@ import {
   useComposerFullscreen,
   type ComposerEditingSession,
 } from "@/composer/editing-session";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import { MarkdownPreview, MarkdownPreviewButton } from "./markdown-preview";
+import { MarkdownBackdrop } from "./markdown-backdrop";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   View,
@@ -78,6 +81,7 @@ const ComposerTextInput = withUnistyles(LinkTextInput, (theme) => ({
   placeholderTextColor: theme.colors.surface4,
   linkColor: theme.colors.link,
   linkChipColor: theme.colors.linkChip,
+  syntaxColors: theme.colors.syntax,
 }));
 import {
   resolveSendTooltipLabel,
@@ -598,7 +602,7 @@ function FocusHint({
 interface ComposerTextSurfaceProps {
   readOnly: boolean;
   value: string;
-  textReplacementKey: string;
+  draft: StoreApi<string>;
   textInputRef: React.Ref<ComposerTextInputHandle>;
   textInputStyle: EditingTextInputProps["style"];
   readOnlyTextStyle: React.ComponentProps<typeof Text>["style"];
@@ -616,7 +620,7 @@ interface ComposerTextSurfaceProps {
   onPasteError: (message: string) => void;
   fullscreen: boolean;
   compact: boolean;
-  marksLinks: boolean;
+  markdown: boolean;
   onRenderedLinesChange: (lines: number) => void;
   focusHintVisible: boolean;
   focusInputKeys: ShortcutChord | null | undefined;
@@ -630,17 +634,11 @@ interface ComposerTextSurfaceProps {
  * state of this composer rather than a second one.
  */
 function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElement {
-  const { onChangeText, onRenderedLinesChange } = props;
-  const [measurementText, setMeasurementText] = useState(props.value);
-  useEffect(() => {
-    if (!isWeb) setMeasurementText(props.value);
-  }, [props.value, props.textReplacementKey]);
-  const handleTextChange = useCallback(
-    (text: string) => {
-      if (!isWeb) setMeasurementText(text);
-      onChangeText(text);
-    },
-    [onChangeText, setMeasurementText],
+  const { onRenderedLinesChange } = props;
+  const [scrollTop, setScrollTop] = useState(0);
+  const trackScroll = useCallback<NonNullable<EditingTextInputProps["onScroll"]>>(
+    (event) => setScrollTop(event.nativeEvent.contentOffset.y),
+    [],
   );
   const measureLines = useCallback(
     (event: import("react-native").TextLayoutEvent) =>
@@ -658,22 +656,22 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
   }
   return (
     <View style={[styles.textInputScrollWrapper, props.fullscreen && styles.fullscreenTextSurface]}>
-      {!isWeb && props.compact && !props.fullscreen ? (
-        <Text
-          accessible={false}
-          pointerEvents="none"
-          style={[props.textInputStyle, styles.lineMeasurement]}
-          onTextLayout={measureLines}
-        >
-          {`${measurementText}\u200b`}
-        </Text>
+      {!isWeb ? (
+        <MarkdownBackdrop
+          draft={props.draft}
+          markdown={props.markdown}
+          style={props.textInputStyle}
+          scrollTop={scrollTop}
+          onTextLayout={props.compact && !props.fullscreen ? measureLines : undefined}
+        />
       ) : null}
       <ComposerTextInput
         ref={props.textInputRef}
         dataSet={COMPOSER_INPUT_DATASET}
         initialValue={props.value}
-        marksLinks={props.marksLinks}
-        onChangeText={handleTextChange}
+        marksLinks={props.markdown}
+        onChangeText={props.onChangeText}
+        onScroll={!isWeb && props.markdown ? trackScroll : undefined}
         placeholder={props.placeholder}
         accessibilityLabel={props.accessibilityLabel}
         onFocus={props.onFocus}
@@ -1115,7 +1113,14 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const textInputRef = useRef<ComposerTextInputHandle | null>(null);
     const isInputFocusedRef = useRef(false);
     const focusIntentRef = useRef(false);
-    const valueRef = useRef(value);
+    // The preview and native line counter observe edits without rerendering the toolbar.
+    const [draft] = useState(() => createStore<string>(() => value));
+    const getLiveText = draft.getState;
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const togglePreview = useCallback(() => setPreviewOpen((open) => !open), []);
+    const canPreview = mode.markdown && !readOnly && hasLiveText;
+    const showPreview = canPreview && previewOpen;
+    const inlinePreviewHeight = Math.floor(maxInputHeight / 2);
     const selectionRef = useRef({ start: value.length, end: value.length });
     const promptHistoryRef = useRef(createPromptHistoryState());
     const paneFocusedRef = useRef(isPaneFocused);
@@ -1131,6 +1136,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       if (hasLiveTextRef.current !== nextHasLiveText) {
         hasLiveTextRef.current = nextHasLiveText;
         setHasLiveText(nextHasLiveText);
+        if (!nextHasLiveText) setPreviewOpen(false);
       }
       const nextIsTextEmpty = text === "";
       if (isTextEmptyRef.current !== nextIsTextEmpty) {
@@ -1172,7 +1178,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     useLayoutEffect(() => {
       const retained = editingSession.takeEditor();
       if (retained) {
-        const text = textInputRef.current?.getText() ?? valueRef.current;
+        const text = textInputRef.current?.getText() ?? getLiveText();
         const selection = resolveRetainedSelection(retained.selection, text.length);
         retainedSelectionRef.current = retained.selection;
         selectionRef.current = selection;
@@ -1186,19 +1192,18 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         editingSession.retainEditor({
           selection: getComposerInputSnapshot(
             textInputRef.current,
-            valueRef.current,
+            getLiveText(),
             selectionRef.current,
           ).selection,
           focused: isInputFocusedRef.current || focusIntentRef.current,
         });
       };
-    }, [editingSession]);
-    const getLiveText = useCallback(() => valueRef.current, []);
+    }, [editingSession, getLiveText]);
     const composerHeight = useComposerHeight({
       getText: getLiveText,
       textareaRef: webTextareaRef,
       minHeight: MIN_INPUT_HEIGHT,
-      maxHeight: maxInputHeight,
+      maxHeight: showPreview ? inlinePreviewHeight : maxInputHeight,
       onRenderedLinesChange: setRenderedLines,
       presentationKey: isFullscreen,
     });
@@ -1220,8 +1225,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
 
     const replaceText = useCallback(
       (nextText: string, selection?: { start: number; end: number }) => {
-        updateComposerHeightForText?.(valueRef.current, nextText);
-        valueRef.current = nextText;
+        updateComposerHeightForText?.(getLiveText(), nextText);
+        draft.setState(nextText);
         updateLiveTextPresence(nextText);
         selectionRef.current = selection ?? { start: nextText.length, end: nextText.length };
         if (nextText === "") {
@@ -1231,7 +1236,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         }
         onChangeText(nextText);
       },
-      [onChangeText, updateComposerHeightForText, updateLiveTextPresence],
+      [draft, getLiveText, onChangeText, updateComposerHeightForText, updateLiveTextPresence],
     );
 
     const rememberSubmittedPrompt = useCallback((prompt: string) => {
@@ -1253,7 +1258,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
 
         const input = getComposerInputSnapshot(
           textInputRef.current,
-          valueRef.current,
+          getLiveText(),
           selectionRef.current,
         );
         if (
@@ -1278,7 +1283,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         replaceText(text, { start: text.length, end: text.length });
         return true;
       },
-      [getPromptHistory, replaceText],
+      [getLiveText, getPromptHistory, replaceText],
     );
 
     useImperativeHandle(ref, () => ({
@@ -1288,9 +1293,9 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       blur: () => {
         textInputRef.current?.blur();
       },
-      getText: () => textInputRef.current?.getText() ?? valueRef.current,
+      getText: () => textInputRef.current?.getText() ?? getLiveText(),
       getInputSnapshot: () =>
-        getComposerInputSnapshot(textInputRef.current, valueRef.current, selectionRef.current),
+        getComposerInputSnapshot(textInputRef.current, getLiveText(), selectionRef.current),
       replaceText,
       runKeyboardAction: (action) =>
         runMessageInputKeyboardAction(action, {
@@ -1329,8 +1334,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       } else {
         resetPromptHistoryNavigation(promptHistoryRef.current);
       }
-      updateComposerHeightForText?.(valueRef.current, textReplacement.text);
-      valueRef.current = textReplacement.text;
+      updateComposerHeightForText?.(getLiveText(), textReplacement.text);
+      draft.setState(textReplacement.text);
       updateLiveTextPresence(textReplacement.text);
       const retainedSelection =
         textReplacement.kind === "hydrated" ? retainedSelectionRef.current : null;
@@ -1344,7 +1349,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       } else {
         textInputRef.current?.replaceText(textReplacement.text);
       }
-    }, [textReplacement, updateComposerHeightForText, updateLiveTextPresence]);
+    }, [draft, getLiveText, textReplacement, updateComposerHeightForText, updateLiveTextPresence]);
 
     useEffect(() => {
       return () => {
@@ -1357,7 +1362,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         const autoSend = sendAfterTranscriptRef.current;
         sendAfterTranscriptRef.current = false;
         applyDictationTranscript(text, {
-          value: valueRef.current,
+          value: getLiveText(),
           defaultSendBehavior,
           isAgentRunning,
           onQueue: onQueue
@@ -1377,6 +1382,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         });
       },
       [
+        getLiveText,
         replaceText,
         onSubmit,
         onQueue,
@@ -1557,7 +1563,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     }, [resetComposerHeight]);
 
     const handleSendMessage = useCallback(() => {
-      const liveValue = textInputRef.current?.getText() ?? valueRef.current;
+      const liveValue = textInputRef.current?.getText() ?? getLiveText();
       if (!preserveHeightOnSubmit) {
         updateLiveTextPresence("");
       }
@@ -1575,6 +1581,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       });
       if (didSubmit) rememberSubmittedPrompt(liveValue);
     }, [
+      getLiveText,
       allowEmptySubmit,
       attachments,
       cwd,
@@ -1589,7 +1596,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     ]);
 
     const handleQueueMessage = useCallback(() => {
-      const liveValue = textInputRef.current?.getText() ?? valueRef.current;
+      const liveValue = textInputRef.current?.getText() ?? getLiveText();
       const didQueue = queueComposerInput({
         value: liveValue,
         attachments,
@@ -1599,7 +1606,15 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         exitFullscreen,
       });
       if (didQueue) rememberSubmittedPrompt(liveValue);
-    }, [attachments, cwd, onQueue, minimizeInputHeight, exitFullscreen, rememberSubmittedPrompt]);
+    }, [
+      getLiveText,
+      attachments,
+      cwd,
+      onQueue,
+      minimizeInputHeight,
+      exitFullscreen,
+      rememberSubmittedPrompt,
+    ]);
 
     const handleDefaultSendAction = useCallback(() => {
       runDefaultSendAction({
@@ -1650,7 +1665,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
           onPromptHistoryKeyPress: handlePromptHistoryKeyPress,
           input: getComposerInputSnapshot(
             textInputRef.current,
-            valueRef.current,
+            getLiveText(),
             selectionRef.current,
           ),
           submitOnEnter: shouldSubmitOnEnter,
@@ -1664,6 +1679,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         });
       },
       [
+        getLiveText,
         onKeyPressCallback,
         handlePromptHistoryKeyPress,
         shouldSubmitOnEnter,
@@ -1731,12 +1747,12 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const handleInputChange = useCallback(
       (nextValue: string) => {
         resetPromptHistoryNavigation(promptHistoryRef.current);
-        updateComposerHeightForText?.(valueRef.current, nextValue);
-        valueRef.current = nextValue;
+        updateComposerHeightForText?.(getLiveText(), nextValue);
+        draft.setState(nextValue);
         updateLiveTextPresence(nextValue);
         onChangeText(nextValue);
       },
-      [onChangeText, updateComposerHeightForText, updateLiveTextPresence],
+      [draft, getLiveText, onChangeText, updateComposerHeightForText, updateLiveTextPresence],
     );
 
     const handleInputFocus = useCallback(() => {
@@ -1802,11 +1818,12 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const textInputStyle = useMemo(
       () => [
         styles.textInput,
+        !isWeb && mode.markdown && styles.nativeMarkdownInput,
         mode.isMonospace && styles.textInputMonospace,
         isFullscreen ? styles.fullscreenTextInput : composerHeightStyle,
         isCompact && !isFullscreen && styles.compactTextInput,
       ],
-      [composerHeightStyle, mode.isMonospace, isFullscreen, isCompact],
+      [composerHeightStyle, mode.isMonospace, mode.markdown, isFullscreen, isCompact],
     );
     // Static content has no textarea to mirror, so it grows with its own text
     // instead of the measured input height.
@@ -1907,12 +1924,12 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
               readOnly
                 ? value
                 : resolveComposerSurfaceText(
-                    valueRef.current,
+                    getLiveText(),
                     textReplacement,
                     appliedTextReplacementKeyRef.current,
                   )
             }
-            textReplacementKey={textReplacement.key}
+            draft={draft}
             textInputRef={assignTextInput}
             textInputStyle={textInputStyle}
             readOnlyTextStyle={readOnlyTextStyle}
@@ -1930,7 +1947,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             onPasteError={handlePasteError}
             fullscreen={isFullscreen}
             compact={isCompact}
-            marksLinks={mode.marksLinks}
+            markdown={mode.markdown}
             onRenderedLinesChange={setRenderedLines}
             focusHintVisible={!isFullscreen && isWeb && !isInputFocused && !value}
             focusInputKeys={focusInputKeys}
@@ -1948,6 +1965,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         </RenderProfile>
       ),
       [
+        draft,
+        getLiveText,
         readOnly,
         textReplacement,
         assignTextInput,
@@ -1969,7 +1988,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         handlePasteError,
         isFullscreen,
         isCompact,
-        mode.marksLinks,
+        mode.markdown,
         isInputFocused,
         value,
         focusInputKeys,
@@ -1977,6 +1996,11 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         isTextEmpty,
         webTextArea,
       ],
+    );
+    const previewButton = useMemo(
+      () =>
+        canPreview ? <MarkdownPreviewButton open={showPreview} onToggle={togglePreview} /> : null,
+      [canPreview, showPreview, togglePreview],
     );
     const toolbar = useMemo(
       () => (
@@ -1998,6 +2022,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
           {/* Right: voice button, contextual button (realtime/send/cancel) */}
           <View style={styles.rightButtonGroup}>
             {beforeVoiceContent}
+            {previewButton}
             <VoiceButtonTooltip
               visible={mode.showVoice}
               onVoicePress={handleVoicePress}
@@ -2025,6 +2050,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         t,
         leftContent,
         beforeVoiceContent,
+        previewButton,
         mode.showVoice,
         handleVoicePress,
         isDictationStartEnabled,
@@ -2098,6 +2124,15 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         <ComposerInputPresentation
           fullscreen={isFullscreen}
           sendIconSize={buttonIconSize}
+          previewButton={previewButton}
+          preview={
+            showPreview ? (
+              <MarkdownPreview
+                draft={draft}
+                maxHeight={isFullscreen ? "45%" : inlinePreviewHeight}
+              />
+            ) : null
+          }
           surface={textSurface}
           toolbar={toolbar}
           send={sendButton}
@@ -2171,16 +2206,6 @@ const styles = StyleSheet.create((theme: Theme) => ({
   compactTextInput: { paddingRight: 36 },
   fullscreenTextSurface: { flex: 1, minHeight: 0 },
   fullscreenTextInput: { flex: 1, height: "100%", textAlignVertical: "top" },
-  lineMeasurement: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    opacity: 0,
-    maxHeight: undefined,
-    minHeight: undefined,
-    height: undefined,
-  },
   textInputScrollWrapper: {
     flexShrink: 1,
     // Yoga has no automatic minimum size, so a height-capped composer would
@@ -2216,6 +2241,8 @@ const styles = StyleSheet.create((theme: Theme) => ({
         } as object)
       : {}),
   },
+  // Start the native glyphs and the highlighting backdrop at the same inset.
+  nativeMarkdownInput: { padding: 0, textAlignVertical: "top" },
   textInputMonospace: {
     fontFamily: theme.fontFamily.mono,
   },

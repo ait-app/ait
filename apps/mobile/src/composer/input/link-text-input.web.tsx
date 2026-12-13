@@ -7,7 +7,6 @@ import React, {
   useState,
 } from "react";
 import { EditingTextInput, type EditingTextInputHandle } from "@/components/ui/text-input";
-import { findLinks } from "@/utils/text-links";
 import { attachLinkHighlights, type LinkHighlights } from "./link-highlights.web";
 import type { LinkTextInputProps } from "./link-text-input.types";
 
@@ -17,27 +16,30 @@ function asTextArea(node: unknown): HTMLTextAreaElement | null {
 }
 
 /**
- * The composer's editor on web. It holds and shows the text as it is, every character of a URL
- * included, and marks each URL in link colour on a chip. Editing, the caret, undo and the
- * clipboard are the textarea's own.
+ * The editor shows all Markdown delimiters and URL characters. Only the overlay
+ * handles syntax colours. Editing, the caret, undo and the clipboard belong to the textarea.
  */
 export const LinkTextInput = forwardRef<EditingTextInputHandle, LinkTextInputProps>(
-  function LinkTextInputWeb({ marksLinks, linkColor, linkChipColor, ...props }, ref) {
+  function LinkTextInputWeb({ marksLinks, linkColor, linkChipColor, syntaxColors, ...props }, ref) {
     const inputRef = useRef<EditingTextInputHandle | null>(null);
     const [textArea, setTextArea] = useState<HTMLTextAreaElement | null>(null);
     const highlightsRef = useRef<LinkHighlights | null>(null);
-    const colorsRef = useRef({ text: linkColor ?? "", chip: linkChipColor ?? "" });
-    colorsRef.current = { text: linkColor ?? "", chip: linkChipColor ?? "" };
+    const colorsRef = useRef({
+      text: linkColor ?? "",
+      chip: linkChipColor ?? "",
+      syntax: syntaxColors,
+    });
+    colorsRef.current = { text: linkColor ?? "", chip: linkChipColor ?? "", syntax: syntaxColors };
 
     const assignInput = useCallback((input: EditingTextInputHandle | null) => {
       inputRef.current = input;
       setTextArea(asTextArea(input?.getNativeRef()));
     }, []);
 
-    /** Marks the URLs in what the textarea holds now. */
-    const showLinks = useCallback(() => {
+    /** Marks the syntax and URLs in what the textarea holds now. */
+    const showMarks = useCallback(() => {
       const element = asTextArea(inputRef.current?.getNativeRef());
-      if (element) highlightsRef.current?.show(element.value, findLinks(element.value));
+      if (element) highlightsRef.current?.show(element.value);
     }, []);
 
     const marks = marksLinks && linkColor !== undefined && linkChipColor !== undefined;
@@ -45,15 +47,15 @@ export const LinkTextInput = forwardRef<EditingTextInputHandle, LinkTextInputPro
       if (!textArea || !marks) return;
       const highlights = attachLinkHighlights(textArea, colorsRef.current);
       highlightsRef.current = highlights;
-      showLinks();
+      showMarks();
       // An edit being composed changes the text before anyone is told, and the marks follow it.
-      textArea.addEventListener("input", showLinks);
+      textArea.addEventListener("input", showMarks);
       return () => {
-        textArea.removeEventListener("input", showLinks);
+        textArea.removeEventListener("input", showMarks);
         highlightsRef.current = null;
         highlights.detach();
       };
-    }, [textArea, marks, showLinks]);
+    }, [textArea, marks, showMarks]);
 
     // A new theme or text size changes the textarea's style without changing its text or, always,
     // its size. Either one renders this editor again, and the layer draws the text, so it follows.
@@ -71,15 +73,15 @@ export const LinkTextInput = forwardRef<EditingTextInputHandle, LinkTextInputPro
         getText: () => inputRef.current?.getText() ?? "",
         replaceText: (text, selection) => {
           inputRef.current?.replaceText(text, selection);
-          showLinks();
+          showMarks();
         },
         setSelection: (selection) => inputRef.current?.setSelection(selection),
         reset: () => {
           inputRef.current?.reset();
-          showLinks();
+          showMarks();
         },
       }),
-      [showLinks],
+      [showMarks],
     );
 
     return <EditingTextInput {...props} ref={assignInput} />;

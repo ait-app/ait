@@ -4,6 +4,9 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
+import { createStore } from "zustand/vanilla";
+import { UserMessageBody } from "../user-message-body";
+import { MarkdownPreview } from "@/composer/input/markdown-preview";
 import { MarkdownRenderer } from "./renderer";
 import { createAssistantSelectionClipboardContent } from "@/assistant-selection-copy/content.web";
 import { TAI_MATH_ANSWER, TAI_P95_FORMULA } from "./math-fixture";
@@ -139,4 +142,31 @@ it("renders real Markdown paragraphs, code and tables with selectable copy marku
   expect(content?.plainText).toContain("First **bold** paragraph.");
   expect(content?.plainText).toContain("const answer = 42;");
   expect(content?.html).toContain("<strong>bold</strong>");
+});
+
+it("renders the same headings, emphasis, lists, tables and code in draft and sent text", async () => {
+  const text =
+    "# 标题\n\n**重点**\n\n- item\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```xml\n<system-reminder>example</system-reminder>\n```";
+  const draft = createStore(() => text);
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () =>
+    root!.render(
+      <QueryClientProvider client={client!}>
+        <MarkdownPreview draft={draft} maxHeight={120} />
+        <div data-testid="sent">
+          <UserMessageBody message={text} textStyle={{}} />
+        </div>
+      </QueryClientProvider>,
+    ),
+  );
+  for (const id of ["composer-markdown-preview", "sent"]) {
+    const body = host.querySelector(`[data-testid="${id}"]`)!;
+    await expect.poll(() => body.querySelector("h1")?.textContent).toBe("标题");
+    expect(body.querySelector("strong")?.textContent).toBe("重点");
+    expect(body.querySelector("li")?.textContent).toContain("item");
+    expect(body.querySelector("table")?.textContent).toContain("2");
+    expect(body.textContent).toContain("<system-reminder>example</system-reminder>");
+  }
 });

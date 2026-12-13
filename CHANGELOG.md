@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- Chat highlights Markdown as you type. Use the eye button to preview your draft while
+  editing it, including in fullscreen. Sent messages show formatted text, lists, tables
+  and code blocks. **Copy message** keeps the original Markdown.
+
 ## 0.3.16 - 2026-12-14
 
 - The experimental **Workspace Manager** tab is gone, and its features are now part of the Bot.

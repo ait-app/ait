@@ -27,6 +27,9 @@ const h = vi.hoisted(() => ({
   focusWithRetries: null as unknown as (input: unknown) => () => void,
 }));
 
+vi.mock("@/components/markdown/renderer", () => ({
+  MarkdownRenderer: ({ text }: { text: string }) => <div data-testid="draft-markdown">{text}</div>,
+}));
 vi.mock("@/hooks/use-dictation", () => ({
   useDictation: (options: unknown) => {
     h.dictationOptions = options;
@@ -1401,5 +1404,52 @@ describe("MessageInput presentation", () => {
         window.dispatchEvent(new Event("resize"));
       });
     }
+  });
+});
+
+describe("draft Markdown", () => {
+  it("previews live edits and replacements while preserving the editor, selection and sent source", () => {
+    const harness = mount();
+    const editor = harness.textarea();
+    const toggle = () => fireEvent.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(screen.queryByRole("button", { name: "Markdown preview" })).toBeNull();
+    type(harness, "# 标题");
+    editor.setSelectionRange(2, 4);
+    toggle();
+    expect(screen.getByTestId("draft-markdown").textContent).toBe("# 标题");
+    expect(harness.textarea()).toBe(editor);
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([2, 4]);
+    type(harness, "**重点**");
+    expect(screen.getByTestId("draft-markdown").textContent).toBe("**重点**");
+    act(() => harness.ref.current?.replaceText("- [ ] task"));
+    expect(screen.getByTestId("draft-markdown").textContent).toBe("- [ ] task");
+    toggle();
+    expect(screen.queryByTestId("composer-markdown-preview")).toBeNull();
+    expect(harness.textarea()).toBe(editor);
+    toggle();
+    fireEvent.click(sendButton());
+    expect(harness.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ text: "- [ ] task" }));
+    expect(screen.queryByTestId("composer-markdown-preview")).toBeNull();
+  });
+
+  it("offers preview in fullscreen and closes it when clearing the draft", () => {
+    const editingSession = new ComposerEditingSession();
+    editingSession.setFullscreen(true);
+    const harness = mount({ editingSession });
+    type(harness, "## Heading");
+    fireEvent.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(screen.getByTestId("draft-markdown").textContent).toBe("## Heading");
+    fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }));
+    expect(screen.getByTestId("draft-markdown").textContent).toBe("## Heading");
+    type(harness, "");
+    type(harness, "another draft");
+    expect(screen.queryByTestId("composer-markdown-preview")).toBeNull();
+  });
+
+  it("leaves terminal commands and static prompts alone", () => {
+    const harness = mount({ inputMode: "terminal", value: "echo **test**" });
+    expect(screen.queryByRole("button", { name: "Markdown preview" })).toBeNull();
+    harness.rerender({ inputMode: "chat", readOnly: true });
+    expect(screen.queryByRole("button", { name: "Markdown preview" })).toBeNull();
   });
 });

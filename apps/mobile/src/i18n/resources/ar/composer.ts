@@ -11,6 +11,7 @@ export const composer = {
   input: {
     accessibilityLabel: "أرسل رسالة إلى الوكيل...",
     terminalAccessibilityLabel: "مطالبة الطرفية",
+    markdownPreview: "معاينة Markdown",
     fullscreen: "ملء الشاشة",
     exitFullscreen: "الخروج من ملء الشاشة",
     focusHint: "{{shortcut}} للتركيز",

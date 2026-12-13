@@ -11,6 +11,7 @@ export const composer = {
   input: {
     accessibilityLabel: "Message agent...",
     terminalAccessibilityLabel: "Terminal prompt",
+    markdownPreview: "Markdown preview",
     fullscreen: "Fullscreen",
     exitFullscreen: "Exit fullscreen",
     focusHint: "{{shortcut}} to focus",
