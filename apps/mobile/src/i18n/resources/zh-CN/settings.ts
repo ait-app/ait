@@ -128,6 +128,7 @@ export const settings = {
       remoteHint: "使用时，所选智能体会向此服务发送工具请求。",
       figmaHint: "需要在运行 Agent 的主机上打开 Figma 桌面版并启用桌面 MCP 服务器。",
       optionalKey: "API 密钥（可选）",
+      keepCredential: "留空则保留当前凭据。",
       keyRequired: "需要密钥",
       token: "访问令牌",
       apiKey: "API 密钥",

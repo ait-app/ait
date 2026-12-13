@@ -99,6 +99,7 @@ export const settings = {
       figmaHint:
         "Sur l’hôte qui exécute l’agent, ouvrez l’application de bureau Figma et activez le serveur MCP de bureau.",
       optionalKey: "Clé API (facultative)",
+      keepCredential: "Laissez vide pour conserver les identifiants actuels.",
       keyRequired: "Clé requise",
       token: "Jeton d’accès",
       apiKey: "Clé API",

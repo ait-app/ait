@@ -27,6 +27,7 @@ describe("managed MCP protocol", () => {
     { action: "save", scope, name: "docs", config: { type: "http", url: "https://docs.test/mcp" } },
     install,
     { action: "save", scope, name: "docs", id: "id" },
+    { ...install, id: "existing" },
     { action: "test", id: "id" },
     { action: "remove", id: "id" },
   ])("supports $action", (operation) => {
@@ -36,7 +37,6 @@ describe("managed MCP protocol", () => {
 
   it.each([
     { ...install, config: undefined },
-    { ...install, id: "existing" },
     { ...install, id: "existing", config: undefined },
     ...["", "-id", "id-", "a--b", "Bad", "a_b", "文", "a".repeat(65), null].map((pluginId) => ({
       ...install,
@@ -47,7 +47,7 @@ describe("managed MCP protocol", () => {
     expect(SessionInboundMessageSchema.safeParse(message).success).toBe(false);
   });
 
-  it("accepts summaries and rejects leaking a transport in a response", () => {
+  it("accepts summaries and strips unknown fields from a response", () => {
     const message = {
       type: "agent.mcp.manage.response",
       payload: {
@@ -63,8 +63,25 @@ describe("managed MCP protocol", () => {
     const envelope = { type: "session", message };
     expect(SessionOutboundMessageSchema.parse(message)).toEqual(message);
     expect(validateWSOutboundMessage(envelope)).toEqual({ success: true, data: envelope });
-    Object.assign(message.payload.servers[0], { headers: { Authorization: "unexpected" } });
+
+    const leaking = structuredClone(message);
+    Object.assign(leaking.payload.servers[0]!, {
+      headers: { Authorization: "unexpected" },
+      lastTestedAt: 1,
+    });
+    Object.assign(leaking.payload.servers[0]!.scope, { future: true });
+    const result = validateWSOutboundMessage({ type: "session", message: leaking });
+    expect(result).toEqual({ success: true, data: envelope });
+    expect(JSON.stringify(result)).not.toContain("unexpected");
+    expect(SessionOutboundMessageSchema.parse(leaking)).toEqual(message);
+  });
+
+  it("rejects a response missing a required field", () => {
+    const message = {
+      type: "agent.mcp.manage.response",
+      payload: { requestId: "request", servers: [{ ...summary, id: "id" }] },
+    };
     expect(SessionOutboundMessageSchema.safeParse(message).success).toBe(false);
-    expect(validateWSOutboundMessage(envelope).success).toBe(false);
+    expect(validateWSOutboundMessage({ type: "session", message }).success).toBe(false);
   });
 });

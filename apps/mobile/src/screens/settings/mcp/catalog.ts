@@ -192,6 +192,14 @@ export function pluginConfig(plugin: Plugin, input: string): ManagedMcpConfig {
   return { ...config, headers: { [credential.key]: `Bearer ${value.replace(/^Bearer\s+/i, "")}` } };
 }
 
+export function credentialLabelKey(plugin: Plugin) {
+  return plugin.credential?.optional
+    ? "settings.mcp.market.optionalKey"
+    : plugin.id === "github" || plugin.id === "sentry"
+      ? "settings.mcp.market.token"
+      : "settings.mcp.market.apiKey";
+}
+
 export function availableName(name: string, names: string[]): string {
   const taken = new Set(names.map((item) => item.toLowerCase()));
   let result = name;

@@ -98,6 +98,7 @@ export const settings = {
       figmaHint:
         "Abre la aplicación de escritorio de Figma en el host que ejecuta el agente y activa el servidor MCP de escritorio.",
       optionalKey: "Clave de API (opcional)",
+      keepCredential: "Déjalo en blanco para conservar la credencial actual.",
       keyRequired: "Requiere clave",
       token: "Token de acceso",
       apiKey: "Clave de API",

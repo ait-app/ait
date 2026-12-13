@@ -11,6 +11,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { settingsStyles } from "@/styles/settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
+import { catalog, credentialLabelKey, pluginConfig } from "./catalog";
 import { isValidMcpName, parseMcpPaste, type McpDraft } from "./config";
 import { McpScopePicker, manualScope } from "./scope";
 import { styles } from "./shared";
@@ -56,6 +57,9 @@ export function McpEditor({
   const [scope, setScope] = useState(server?.scope ?? manualScope);
   const [replace, setReplace] = useState(!server);
   const [draft, setDraft] = useState(() => connectionFields(empty));
+  const [credential, setCredential] = useState("");
+  const plugin = catalog.find((item) => item.id === server?.pluginId);
+  const credentialLabel = plugin?.credential ? t(credentialLabelKey(plugin)) : null;
   const [revision, bump] = useState(0);
   const stdio = draft.type === "stdio";
   const put = (next: McpDraft) => {
@@ -88,12 +92,14 @@ export function McpEditor({
           env: values,
         }
       : { type: "http", url: endpoint, headers: values };
+    const rotated = !replace && plugin?.credential && credential.trim() ? plugin : undefined;
     onSubmit({
       action: "save",
       id: server?.id,
       name: trimmed,
       scope,
       ...(replace ? { config } : {}),
+      ...(rotated ? { pluginId: rotated.id, config: pluginConfig(rotated, credential) } : {}),
     });
   };
   const remove = async () => {
@@ -129,7 +135,11 @@ export function McpEditor({
             </View>
             <Switch
               value={replace}
-              onValueChange={setReplace}
+              onValueChange={(next) => {
+                // The credential field remounts empty, so never send a value it no longer shows.
+                setCredential("");
+                setReplace(next);
+              }}
               accessibilityLabel={t("settings.mcp.replace")}
             />
           </View>
@@ -146,6 +156,23 @@ export function McpEditor({
               placeholder="my-server"
             />
           </Field>
+          {!replace && plugin?.credential && credentialLabel ? (
+            <Field label={credentialLabel} hint={t("settings.mcp.market.keepCredential")}>
+              <FormTextInput
+                accessibilityLabel={credentialLabel}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="off"
+                initialValue=""
+                secureTextEntry
+                onChangeText={setCredential}
+                placeholder={
+                  plugin.config.type === "stdio" ? plugin.credential.key : credentialLabel
+                }
+                testID="mcp-plugin-credential"
+              />
+            </Field>
+          ) : null}
           {replace ? (
             <>
               <SegmentedControl

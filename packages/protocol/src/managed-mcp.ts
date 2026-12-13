@@ -6,13 +6,12 @@ const PluginId = z
   .max(64)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
-const Scope = z
-  .object({
-    mode: z.enum(["all", "only", "manual"]),
-    // In "all" mode these are exclusions.
-    projectIds: z.array(z.string()),
-  })
-  .strict();
+const Scope = z.object({
+  mode: z.enum(["all", "only", "manual"]),
+  // In "all" mode these are exclusions.
+  projectIds: z.array(z.string()),
+});
+const StrictScope = Scope.strict();
 const Config = z.discriminatedUnion("type", [
   z
     .object({
@@ -35,7 +34,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }).strict(),
   z.object({ action: z.literal("scan") }).strict(),
   z
-    .object({ action: z.literal("import"), keys: z.array(z.string()).min(1), scope: Scope })
+    .object({ action: z.literal("import"), keys: z.array(z.string()).min(1), scope: StrictScope })
     .strict(),
   z
     .object({
@@ -43,17 +42,18 @@ const Action = z.discriminatedUnion("action", [
       id: z.string().optional(),
       pluginId: PluginId.optional(),
       name: z.string(),
-      scope: Scope,
+      scope: StrictScope,
       config: Config.optional(),
     })
     .strict()
     .refine(({ id, config, pluginId }) =>
-      id === undefined ? config !== undefined : pluginId === undefined,
+      id === undefined ? config !== undefined : pluginId === undefined || config !== undefined,
     ),
   z.object({ action: z.literal("remove"), id: z.string() }).strict(),
   z.object({ action: z.literal("test"), id: z.string() }).strict(),
 ]);
 
+// Responses strip unknown keys: a newer daemon may add fields, and none may reach a client cache.
 // Deliberately distinct from the write-only transport. Paths and arguments may contain tokens.
 const Summary = z.object({
   name: z.string(),
@@ -67,12 +67,12 @@ const Server = Summary.extend({
   pluginId: PluginId.optional(),
   source: z.string().optional(),
   scope: Scope,
-}).strict();
+});
 const Candidate = Summary.extend({
   key: z.string(),
   source: z.string(),
   conflict: z.boolean(),
-}).strict();
+});
 const Result = z.object({
   servers: z.array(Server),
   candidates: z.array(Candidate).optional(),
@@ -97,5 +97,5 @@ export const ManagedMcpRequestSchema = z
   .strict();
 export const ManagedMcpResponseSchema = z.object({
   type: z.literal("agent.mcp.manage.response"),
-  payload: Result.extend({ requestId: z.string() }).strict(),
+  payload: Result.extend({ requestId: z.string() }),
 });

@@ -1,5 +1,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use domain::agent_runtime::AgentPersistenceHandle;
+use provider_core::ports::agent_session::{
+    AgentClient, AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
+};
+
 use super::*;
 
 #[derive(Default, Debug)]
@@ -99,7 +104,7 @@ async fn import_rescans_and_refuses_changed_or_conflicting_batches_without_parti
     let selected = store.select("p", "codex", Some(&overrides));
     assert_eq!(selected["alpha"].config["env"]["ACCESS"], "private-value");
     assert_eq!(selected["alpha"].config["command"], "/bin/node");
-    assert!(selected["alpha"].alias.starts_with("ait-alpha-"));
+    assert_eq!(selected["alpha"].alias, "ait-alpha");
     assert!(
         store
             .select("p", "unsupported", Some(&overrides))
@@ -201,14 +206,47 @@ async fn catalog_association_survives_restart_and_renaming_until_transport_repla
 }
 
 #[tokio::test]
-async fn invalid_duplicate_or_reassigned_plugin_ids_leave_inventory_unchanged() {
+async fn connection_replacement_stores_exactly_the_plugin_id_it_declares() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = inventory(dir.path());
+    let scope = json!({"mode":"manual","projectIds":[]});
+    let mut install = save("docs", &scope);
+    install["pluginId"] = json!("docs");
+    let id = request(&store, install).await["servers"][0]["id"].clone();
+    let overrides = json!({(id.as_str().unwrap()):true}).to_string();
+    // Rotate the credential keeping the marker, switch catalog entries, drop the marker, add it.
+    for (rotation, declared) in [Some("docs"), Some("docs-v2"), None, Some("docs")]
+        .into_iter()
+        .enumerate()
+    {
+        let token = format!("private-token-{rotation}");
+        let mut replacement = save("docs", &scope);
+        replacement["id"] = id.clone();
+        replacement["config"]["headers"]["Authorization"] = json!(token);
+        if let Some(plugin) = declared {
+            replacement["pluginId"] = json!(plugin);
+        }
+        let replaced = request(&store, replacement).await;
+        assert_eq!(replaced["servers"][0]["pluginId"].as_str(), declared);
+        assert_eq!(
+            store.select("p", "codex", Some(&overrides))["docs"].config["headers"]["Authorization"],
+            token
+        );
+        let reopened = inventory(dir.path());
+        assert_eq!(request(&reopened, json!({"action":"list"})).await, replaced);
+    }
+}
+
+#[tokio::test]
+async fn invalid_taken_or_unaccompanied_plugin_ids_leave_inventory_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let store = inventory(dir.path());
     let scope = json!({"mode":"manual","projectIds":[]});
     let mut install = save("first", &scope);
     install["pluginId"] = json!("docs");
-    let saved = request(&store, install).await;
-    let mut attempt = save("second", &scope);
+    request(&store, install).await;
+    let saved = request(&store, save("second", &scope)).await;
+    let mut attempt = save("third", &scope);
     for id in [
         json!("docs"),
         json!(""),
@@ -227,22 +265,31 @@ async fn invalid_duplicate_or_reassigned_plugin_ids_leave_inventory_unchanged() 
             Err(INVALID)
         );
     }
-    attempt["pluginId"] = json!("different");
-    attempt["id"] = saved["servers"][0]["id"].clone();
-    assert_eq!(
-        store.execute(json!({"operation":attempt})).await,
-        Err(INVALID)
-    );
-    attempt.as_object_mut().unwrap().remove("config");
-    assert_eq!(
-        store.execute(json!({"operation":attempt})).await,
-        Err(INVALID)
-    );
-    attempt.as_object_mut().unwrap().remove("id");
-    assert_eq!(
-        store.execute(json!({"operation":attempt})).await,
-        Err(INVALID)
-    );
+    let servers = &saved["servers"];
+    let update = |index: usize, plugin: &str| {
+        let mut update = save(servers[index]["name"].as_str().unwrap(), &scope);
+        update["id"] = servers[index]["id"].clone();
+        update["pluginId"] = json!(plugin);
+        update
+    };
+    let unaccompanied = |mut operation: Value| {
+        operation.as_object_mut().unwrap().remove("config");
+        operation
+    };
+    // An update cannot take another entry's marker, and no save declares one, not even the
+    // entry's own, without a connection.
+    attempt["pluginId"] = json!("other");
+    for operation in [
+        update(1, "docs"),
+        unaccompanied(update(0, "docs")),
+        unaccompanied(update(1, "other")),
+        unaccompanied(attempt),
+    ] {
+        assert_eq!(
+            store.execute(json!({"operation":operation})).await,
+            Err(INVALID)
+        );
+    }
     assert_eq!(request(&store, json!({"action":"list"})).await, saved);
 }
 
@@ -273,10 +320,115 @@ async fn native_name_is_stable_bounded_and_distinct_from_user_configuration() {
     let dir = tempfile::tempdir().unwrap();
     let store = inventory(dir.path());
     let name = "a".repeat(64);
-    request(&store, save(&name, &json!({"mode":"all","projectIds":[]}))).await;
+    let saved = request(&store, save(&name, &json!({"mode":"all","projectIds":[]}))).await;
+    let id = saved["servers"][0]["id"].as_str().unwrap();
     let selected = store.select("p", "codex", None);
     let alias = &selected[&name].alias;
-    assert_eq!(alias.len(), 32);
+    assert_eq!(alias, &format!("ait-{}-{}", &name[..19], &id[..8]));
     let reopened = inventory(dir.path());
     assert_eq!(&reopened.select("p", "codex", None)[&name].alias, alias);
+}
+
+#[test]
+fn native_names_fit_32_bytes_and_truncated_names_differ_by_id() {
+    let first = Uuid::from_u128(0x0123_4567_89ab_4cde_8f01_2345_6789_abcd);
+    let second = Uuid::from_u128(0xfedc_ba98_7654_4321_8fed_cba9_8765_4321);
+    let longest_whole = "w".repeat(28);
+    let prefix = "chrome-devtools-mcp";
+    let long = [
+        format!("{prefix}-performance"),
+        format!("{prefix}_network-1"),
+    ];
+    let aliases = [
+        (alias("docs", first), "ait-docs".to_owned()),
+        (alias(&longest_whole, first), format!("ait-{longest_whole}")),
+        (alias(&long[0], first), format!("ait-{prefix}-01234567")),
+        (alias(&long[1], second), format!("ait-{prefix}-fedcba98")),
+    ];
+    for (actual, expected) in &aliases {
+        assert_eq!(actual, expected);
+        assert!(actual.len() <= 32, "{actual}");
+    }
+    assert_ne!(aliases[2].0, aliases[3].0);
+}
+
+/// Fake adapter that adds Host servers only on the transports it declares.
+#[derive(Debug, Clone)]
+struct Adapter {
+    id: &'static str,
+    transports: Transports,
+}
+
+/// Session MCP transports an [`Adapter`] declares for Host servers.
+#[derive(Debug, Clone, Copy)]
+enum Transports {
+    /// Restricted to the daemon's own server.
+    DaemonOnly,
+    /// Streamable HTTP only.
+    Http,
+    /// Streamable HTTP and stdio.
+    HttpAndStdio,
+}
+
+#[async_trait::async_trait]
+impl AgentClient for Adapter {
+    fn supports_managed_mcp(&self, stdio: bool) -> bool {
+        match self.transports {
+            Transports::DaemonOnly => false,
+            Transports::Http => !stdio,
+            Transports::HttpAndStdio => true,
+        }
+    }
+
+    fn provider(&self) -> &'static str {
+        self.id
+    }
+
+    async fn is_available(&self) -> Result<bool, AgentSessionError> {
+        Ok(true)
+    }
+
+    async fn create_session(
+        &self,
+        _spec: &AgentSessionSpec,
+    ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
+        Err(AgentSessionError::Unavailable)
+    }
+
+    async fn resume_session(
+        &self,
+        _handle: &AgentPersistenceHandle,
+        _spec: &AgentSessionSpec,
+        _purpose: AgentResumePurpose,
+    ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
+        Err(AgentSessionError::Unavailable)
+    }
+}
+
+#[tokio::test]
+async fn sessions_receive_only_the_transports_their_adapter_can_add() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut providers = Providers::empty(dir.path());
+    for (id, transports) in [
+        ("all", Transports::HttpAndStdio),
+        ("http", Transports::Http),
+        ("daemon-only", Transports::DaemonOnly),
+    ] {
+        providers = providers.with(|_| Adapter { id, transports });
+    }
+    let store = Inventory::open(dir.path(), Arc::new(Native::default()), &providers).unwrap();
+    let scope = json!({"mode":"all","projectIds":[]});
+    let mut local = save("local", &scope);
+    local["config"] = json!({"type":"stdio","command":"node"});
+    request(&store, local).await;
+    request(&store, save("remote", &scope)).await;
+    for (provider, expected) in [
+        ("all", vec!["local", "remote"]),
+        ("http", vec!["remote"]),
+        ("daemon-only", vec![]),
+        ("unregistered", vec![]),
+    ] {
+        let selected: Vec<_> = store.select("p", provider, None).into_keys().collect();
+        assert_eq!(selected, expected, "{provider}");
+    }
 }

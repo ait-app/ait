@@ -3,6 +3,7 @@ use crate::service::agent_mcp::{
     AgentMcp,
     tests::{FakeScopes, Grant, Policy, TOKEN},
 };
+use crate::service::managed_mcp::tests::{inventory, request, save};
 
 #[derive(Debug)]
 pub(super) enum Support {
@@ -10,6 +11,13 @@ pub(super) enum Support {
     Http,
     /// HTTP MCP, with tool pre-approvals that only add to the session's own.
     AdditiveHttp,
+}
+
+/// Whether session settings with Host MCP servers stay within the fake adapter's budget.
+#[derive(Debug)]
+pub(super) enum Budget {
+    Fits,
+    Exceeded,
 }
 
 fn connection(policy: Arc<Policy>, port: u16) -> AgentMcp {
@@ -572,69 +580,100 @@ async fn failed_registration_releases_the_issued_credential() {
     assert!(manager.live_snapshot("invalid").is_none());
 }
 
+// Workspaces of project `prj_1`, all rooted at the directory given to `managed_workspace`.
+const PLAIN: &str = "wks_00000000000000b2";
+const SANDBOXED: &str = "wks_00000000000000a1";
+const READ_ONLY: &str = "wks_00000000000000c3";
+
 fn managed_workspace(
     root: &std::path::Path,
 ) -> Arc<dyn model::workspace::registry::WorkspaceRegistry> {
+    use domain::workspace::records::PersistedWorkspaceRecord;
     use domain::workspace::registry::WorkspaceMutationContext;
+    use domain::workspace::sandbox::WorkspaceSandbox;
     use model::workspace::registry::WorkspaceRegistry;
     use persistence::storage::registry::FileBackedWorkspaceRegistry;
 
     let workspaces = FileBackedWorkspaceRegistry::new(root.join("workspaces.json"));
     workspaces.initialize().unwrap();
-    workspaces
-        .upsert(
-            &serde_json::from_value(json!({
-                "workspaceId":"wks_00000000000000b2", "projectId":"prj_1", "cwd":root,
-                "kind":"worktree", "displayName":"feature", "createdAt":"2026-01-01T00:00:00Z",
-                "updatedAt":"2026-01-01T00:00:00Z", "archivedAt":null
-            }))
-            .unwrap(),
-            WorkspaceMutationContext::default(),
-        )
+    for (id, sandbox) in [
+        (PLAIN, None),
+        (SANDBOXED, Some(WorkspaceSandbox::WorktreeWrites)),
+        (READ_ONLY, Some(WorkspaceSandbox::ReadOnly)),
+    ] {
+        let mut record: PersistedWorkspaceRecord = serde_json::from_value(json!({
+            "workspaceId":id, "projectId":"prj_1", "cwd":root,
+            "kind":"worktree", "displayName":"feature", "createdAt":"2026-01-01T00:00:00Z",
+            "updatedAt":"2026-01-01T00:00:00Z", "archivedAt":null
+        }))
         .unwrap();
+        record.sandbox = sandbox;
+        workspaces
+            .upsert(&record, WorkspaceMutationContext::default())
+            .unwrap();
+    }
     Arc::new(workspaces)
 }
 
-#[tokio::test]
-async fn managed_mcp_tracks_workspace_and_lives_only_in_native_session_settings() {
-    use crate::service::managed_mcp::tests::{inventory, request, save};
-    let root = tempfile::tempdir().unwrap();
-    let child = root.path().join("src");
-    std::fs::create_dir(&child).unwrap();
-    let spec = AgentSessionSpec {
-        cwd: child.to_str().unwrap().to_owned(),
-        ..spec()
-    };
-    let store = inventory(root.path());
-    let result = request(
+/// A manager whose Host offers `docs`, enabled for project `prj_1`, with the Workspaces of
+/// [`managed_workspace`] at `root` and the daemon MCP `policy`.
+///
+/// Returns the manager, its registry and adapter, and the ID of `docs`.
+async fn managed_manager(
+    root: &std::path::Path,
+    policy: Value,
+) -> (AgentManager, MemoryRegistry, FakeClient, String) {
+    let store = inventory(root);
+    let saved = request(
         &store,
         save("docs", &json!({"mode":"only","projectIds":["prj_1"]})),
     )
     .await;
-    let id = &result["servers"][0]["id"];
     let (manager, registry, client) = make_manager();
     client.0.lock().unwrap().mcp_support = Support::Http;
-    let policy = Arc::new(Policy(Mutex::new(
-        json!({"mcp":{"injectIntoAgents":false}}),
-    )));
-    let mut manager = manager
-        .with_workspaces(managed_workspace(root.path()))
-        .with_agent_mcp(connection(policy, 7316).with_inventory(store.clone()))
+    let policy = Arc::new(Policy(Mutex::new(policy)));
+    let manager = manager
+        .with_workspaces(managed_workspace(root))
+        .with_agent_mcp(connection(policy, 7316).with_inventory(store))
         .fork(None);
-    verify_restricted_launches(&mut manager, &client, &spec, id).await;
+    let id = saved["servers"][0]["id"].as_str().unwrap().to_owned();
+    (manager, registry, client, id)
+}
+
+/// Launch settings of a session working in `cwd`.
+fn placed_spec(cwd: &std::path::Path) -> AgentSessionSpec {
+    AgentSessionSpec {
+        cwd: cwd.to_str().unwrap().to_owned(),
+        ..spec()
+    }
+}
+
+fn managed_registration() -> AgentRegistration {
+    AgentRegistration {
+        workspace_id: Some(PLAIN.to_owned()),
+        ..AgentRegistration::default()
+    }
+}
+
+#[tokio::test]
+async fn managed_mcp_tracks_workspace_and_lives_only_in_native_session_settings() {
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("src");
+    std::fs::create_dir(&child).unwrap();
+    let spec = placed_spec(&child);
+    let (mut manager, registry, client, id) =
+        managed_manager(root.path(), json!({"mcp":{"injectIntoAgents":false}})).await;
     manager
         .create("owner", &spec, managed_registration())
         .await
         .unwrap();
-    let launched = client.0.lock().unwrap().create_specs[4].config.clone();
-    let (alias, transport) = launched
-        .mcp_servers
-        .as_ref()
-        .unwrap()
-        .first_key_value()
-        .unwrap();
-    assert!(alias.starts_with("ait-docs-"));
-    assert_eq!(transport["headers"]["Authorization"], "private-token");
+    let launched = client.0.lock().unwrap().create_specs[0].config.clone();
+    let servers = launched.mcp_servers.as_ref().unwrap();
+    assert_eq!(servers.keys().collect::<Vec<_>>(), ["ait-docs"]);
+    assert_eq!(
+        servers["ait-docs"]["headers"]["Authorization"],
+        "private-token"
+    );
     assert!(
         !serde_json::to_string(&registry.list().unwrap())
             .unwrap()
@@ -661,6 +700,7 @@ async fn managed_mcp_tracks_workspace_and_lives_only_in_native_session_settings(
             .mcp_servers
             .is_none()
     );
+    let store = manager.inventory().unwrap();
     request(&store, json!({"action":"remove","id":id})).await;
     manager.send("owner", "next").await.unwrap();
     assert_eq!(client.0.lock().unwrap().start_configs, vec![launched]);
@@ -681,50 +721,178 @@ async fn managed_mcp_tracks_workspace_and_lives_only_in_native_session_settings(
     );
 }
 
-fn managed_registration() -> AgentRegistration {
-    AgentRegistration {
-        workspace_id: Some("wks_00000000000000b2".to_owned()),
-        ..AgentRegistration::default()
+/// Labels that keep Host servers from an Agent: a guest created it, or a Bot, a schedule run
+/// or another Agent of this or a sibling Host started it.
+const RESTRICTED_LABELS: [&str; 6] = [
+    crate::service::agent_mcp::GUEST_SHARE_LABEL,
+    domain::bot::BOT_SCOPE_LABEL,
+    domain::bot::BOT_TICKET_LABEL,
+    domain::agent_runtime::labels::SCHEDULE_RUN,
+    crate::service::agent_runtime::PARENT_AGENT_ID_LABEL,
+    "ait.parent.agent-id",
+];
+
+/// Sessions that never receive Host servers, each with the case name used as its Agent ID.
+///
+/// Every case starts from `spec` and [`managed_registration`] and changes one fact; `entry`
+/// is the ID of the Host server that a draft override turns off.
+fn restricted_launches(
+    spec: &AgentSessionSpec,
+    entry: &str,
+) -> Vec<(&'static str, AgentRegistration, AgentSessionSpec)> {
+    let labelled = |label: &str, value: String| AgentRegistration {
+        labels: BTreeMap::from([(label.to_owned(), value)]),
+        ..managed_registration()
+    };
+    let placed = |workspace: Option<&str>| AgentRegistration {
+        workspace_id: workspace.map(str::to_owned),
+        ..managed_registration()
+    };
+    let mut cases: Vec<_> = RESTRICTED_LABELS
+        .into_iter()
+        .map(|label| {
+            (
+                label,
+                labelled(label, "restricted".to_owned()),
+                spec.clone(),
+            )
+        })
+        .collect();
+    let mut inherits_none = spec.clone();
+    inherits_none.config.tool_policy = Some(json!({"mcp":{"inherited":"none"}}));
+    let owned = AgentRegistration {
+        owner: bot_registration().owner,
+        ..managed_registration()
+    };
+    cases.extend([
+        (
+            "disabled",
+            labelled("ait.mcp.overrides", json!({(entry):false}).to_string()),
+            spec.clone(),
+        ),
+        (
+            "internal",
+            AgentRegistration {
+                internal: true,
+                ..managed_registration()
+            },
+            spec.clone(),
+        ),
+        ("owned", owned, spec.clone()),
+        ("sandboxed", placed(Some(SANDBOXED)), spec.clone()),
+        ("read-only", placed(Some(READ_ONLY)), spec.clone()),
+        ("unplaced", placed(None), spec.clone()),
+        (
+            "unknown-workspace",
+            placed(Some("wks_00000000000000ff")),
+            spec.clone(),
+        ),
+        ("inherits-none", managed_registration(), inherits_none),
+    ]);
+    cases
+}
+
+#[tokio::test]
+async fn managed_mcp_reaches_only_interactive_user_sessions_in_their_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut manager, _, client, entry) =
+        managed_manager(root.path(), json!({"mcp":{"injectIntoAgents":false}})).await;
+    client.0.lock().unwrap().confinement = Confinement::Supported;
+    let spec = placed_spec(root.path());
+    manager
+        .create("plain", &spec, managed_registration())
+        .await
+        .unwrap();
+    assert!(
+        client.0.lock().unwrap().create_specs[0]
+            .config
+            .mcp_servers
+            .as_ref()
+            .is_some_and(|servers| servers.contains_key("ait-docs"))
+    );
+    for (case, registration, launch) in restricted_launches(&spec, &entry) {
+        manager.create(case, &launch, registration).await.unwrap();
+        let state = client.0.lock().unwrap();
+        let launched = state.create_specs.last().unwrap();
+        assert!(launched.config.mcp_servers.is_none(), "{case}");
     }
 }
 
-async fn verify_restricted_launches(
-    manager: &mut AgentManager,
-    client: &FakeClient,
-    spec: &AgentSessionSpec,
-    id: &Value,
-) {
-    for (index, label) in [
-        crate::service::agent_mcp::GUEST_SHARE_LABEL,
-        domain::bot::BOT_SCOPE_LABEL,
-        domain::agent_runtime::labels::SCHEDULE_RUN,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut options = managed_registration();
-        options.labels.insert(label.into(), "restricted".into());
+#[tokio::test]
+async fn managed_mcp_reaches_interactive_resumes_but_not_history_reads() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut manager, registry, client, _) =
+        managed_manager(root.path(), json!({"mcp":{"injectIntoAgents":false}})).await;
+    for (id, archived_at) in [
+        ("interactive", None),
+        ("history", Some("2026-12-01T00:00:00Z")),
+    ] {
+        registry
+            .upsert(&PersistedAgentRuntimeRecord {
+                id: id.to_owned(),
+                cwd: root.path().to_str().unwrap().to_owned(),
+                workspace_id: Some(PLAIN.to_owned()),
+                archived_at: archived_at.map(str::to_owned),
+                ..stored_record()
+            })
+            .unwrap();
+        manager.resume(id).await.unwrap();
+    }
+    let state = client.0.lock().unwrap();
+    assert_eq!(
+        state.resume_purposes,
+        [AgentResumePurpose::Interactive, AgentResumePurpose::History]
+    );
+    let delivered: Vec<_> = state
+        .resume_specs
+        .iter()
+        .map(|launched| launched.config.mcp_servers.is_some())
+        .collect();
+    assert_eq!(delivered, [true, false]);
+}
+
+#[tokio::test]
+async fn managed_mcp_yields_to_explicit_entries_and_to_the_adapter_budget() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut manager, _, client, _) = managed_manager(root.path(), json!({})).await;
+    let store = manager.inventory().unwrap();
+    request(&store, save("wiki", &json!({"mode":"all","projectIds":[]}))).await;
+    let spec = placed_spec(root.path());
+    let mut explicit = spec.clone();
+    explicit.config.mcp_servers = Some(BTreeMap::from([(
+        "docs".to_owned(),
+        json!({"type":"http","url":"https://user.test/mcp"}),
+    )]));
+    for (id, launch) in [("accepted", &spec), ("explicit", &explicit)] {
         manager
-            .create(&format!("restricted-{index}"), spec, options)
+            .create(id, launch, managed_registration())
             .await
             .unwrap();
-        assert!(
-            client.0.lock().unwrap().create_specs[index]
-                .config
-                .mcp_servers
-                .is_none()
-        );
     }
-    let mut disabled = managed_registration();
-    disabled.labels.insert(
-        "ait.mcp.overrides".into(),
-        json!({(id.as_str().unwrap()):false}).to_string(),
+    client.0.lock().unwrap().managed_mcp_budget = Budget::Exceeded;
+    manager
+        .create("refused", &spec, managed_registration())
+        .await
+        .unwrap();
+    let state = client.0.lock().unwrap();
+    let delivered: Vec<Vec<&str>> = state
+        .create_specs
+        .iter()
+        .map(|launched| {
+            let servers = launched.config.mcp_servers.as_ref().unwrap();
+            servers.keys().map(String::as_str).collect()
+        })
+        .collect();
+    assert_eq!(
+        delivered,
+        [
+            vec!["ait", "ait-docs", "ait-wiki"],
+            vec!["ait", "ait-wiki", "docs"],
+            vec!["ait"]
+        ]
     );
-    manager.create("disabled", spec, disabled).await.unwrap();
-    assert!(
-        client.0.lock().unwrap().create_specs[3]
-            .config
-            .mcp_servers
-            .is_none()
+    assert_eq!(
+        state.create_specs[1].config.mcp_servers.as_ref().unwrap()["docs"],
+        explicit.config.mcp_servers.as_ref().unwrap()["docs"]
     );
 }

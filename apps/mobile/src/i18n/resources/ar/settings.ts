@@ -96,6 +96,7 @@ export const settings = {
       figmaHint:
         "افتح تطبيق Figma لسطح المكتب على المضيف الذي يشغّل الوكيل وفعّل خادم MCP لسطح المكتب.",
       optionalKey: "مفتاح API (اختياري)",
+      keepCredential: "اتركه فارغًا للإبقاء على بيانات الاعتماد الحالية.",
       keyRequired: "مفتاح مطلوب",
       token: "رمز الوصول",
       apiKey: "مفتاح API",

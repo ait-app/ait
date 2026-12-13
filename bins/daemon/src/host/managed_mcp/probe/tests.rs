@@ -13,12 +13,13 @@ use super::*;
 
 #[cfg(unix)]
 #[tokio::test]
-async fn stdio_isolated_handshake_counts_tools_and_ignores_notifications() {
+async fn stdio_runs_like_a_session_counts_tools_and_ignores_notifications() {
+    let home = std::env::var("HOME").expect("tests run with a home directory");
     let script = r#"
         set -eu
-        test "$HOME" -ef .
+        test "$HOME" = "$EXPECTED_HOME"
+        test ! . -ef "$HOME"
         test "$MODE" = "test"
-        test -z "${USER:-}"
         read -r line
         case "$line" in *'"initialize"'*) ;; *) exit 1;; esac
         echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25"}}'
@@ -31,7 +32,8 @@ async fn stdio_isolated_handshake_counts_tools_and_ignores_notifications() {
     "#;
     assert_eq!(
         test(&json!({
-            "type":"stdio","command":"/bin/sh","args":["-c",script],"env":{"MODE":"test"}
+            "type":"stdio","command":"/bin/sh","args":["-c",script],
+            "env":{"MODE":"test","EXPECTED_HOME":home}
         }))
         .await,
         Ok(2)

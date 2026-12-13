@@ -97,6 +97,7 @@ export const settings = {
       figmaHint:
         "에이전트가 실행되는 호스트에서 Figma 데스크톱 앱을 열고 데스크톱 MCP 서버를 활성화하세요.",
       optionalKey: "API 키 (선택 사항)",
+      keepCredential: "비워 두면 현재 자격 증명을 유지합니다.",
       keyRequired: "키 필요",
       token: "액세스 토큰",
       apiKey: "API 키",

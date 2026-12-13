@@ -22,6 +22,7 @@ const VERSION: &str = "mcp-protocol-version";
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// Probe one validated definition from the private registry and count advertised tools.
+/// A stdio server starts with the environment a native session would give it.
 /// Returns only fixed diagnostics on transport, initialization, timeout or catalog errors.
 pub(super) async fn test(config: &Value) -> Result<usize> {
     timeout(DEADLINE, async {
@@ -117,24 +118,28 @@ impl Drop for Process {
     }
 }
 
+/// Start the stdio server in `config` as a native session would and count its tools.
+///
+/// Provider CLIs pass the daemon's environment, home directory included, to the servers they
+/// start, so the server inherits it with the entry's `env` set on top. Package caches,
+/// registry mirrors and proxy settings then apply as in a session. The server runs in an empty
+/// temporary directory and its own process group, which is killed when the probe ends, and
+/// its standard error is discarded.
+///
+/// # Errors
+///
+/// Returns a fixed diagnostic when the server cannot start or does not complete the handshake.
 async fn stdio(config: &Value) -> Result<usize> {
     let directory = tempfile::tempdir().map_err(|_| START)?;
     let mut command = Command::new(config["command"].as_str().ok_or(START)?);
     command
         .current_dir(directory.path())
-        .env_clear()
-        .env("HOME", directory.path())
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(unix)]
     command.process_group(0);
-    for key in ["PATH", "SystemRoot", "PATHEXT", "TEMP", "TMP", "LANG"] {
-        if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
-        }
-    }
     if let Some(args) = config["args"].as_array() {
         for arg in args {
             command.arg(arg.as_str().ok_or(START)?);

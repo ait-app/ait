@@ -425,3 +425,93 @@ it("selects all non-conflicting CLI definitions and keeps selections if import f
   fireEvent.click(view.getByText("Cancel"));
   expect(view.queryByText("Scan expired")).toBeNull();
 });
+
+const github = { ...server, id: "gh", name: "github", pluginId: "github", type: "http" } as const;
+
+function openManage(view: Awaited<ReturnType<typeof mount>>, plugin: string) {
+  fireEvent.click(view.getByTestId(`mcp-plugin-${plugin}`));
+}
+
+it("rotates a marketplace credential while keeping the plugin association", async () => {
+  const view = await mount([github]);
+  openManage(view, "github");
+  const field = view.getByTestId("mcp-plugin-credential");
+  expect(view.getByLabelText("Access token")).toBe(field);
+  expect(field).toHaveProperty("type", "password");
+  expect(view.getByText("Leave blank to keep the current credential.")).toBeTruthy();
+  fireEvent.change(field, { target: { value: "fixture" } });
+  host.manageMcpServers.mockResolvedValueOnce({ servers: [github] });
+  fireEvent.click(view.getByText("Save"));
+  await view.findByText("Edit");
+  expect(host.manageMcpServers).toHaveBeenLastCalledWith({
+    action: "save",
+    id: "gh",
+    name: "github",
+    scope: github.scope,
+    pluginId: "github",
+    config: {
+      type: "http",
+      url: "https://api.githubcopilot.com/mcp/",
+      headers: { Authorization: "Bearer fixture" },
+    },
+  });
+});
+
+it("rotates a stdio plugin credential through its environment key", async () => {
+  const sentry = { ...server, id: "se", name: "sentry", pluginId: "sentry" };
+  const view = await mount([sentry]);
+  openManage(view, "sentry");
+  fireEvent.change(view.getByTestId("mcp-plugin-credential"), { target: { value: "fixture" } });
+  host.manageMcpServers.mockResolvedValueOnce({ servers: [sentry] });
+  fireEvent.click(view.getByText("Save"));
+  await view.findByText("Edit");
+  expect(host.manageMcpServers).toHaveBeenLastCalledWith({
+    action: "save",
+    id: "se",
+    name: "sentry",
+    scope: sentry.scope,
+    pluginId: "sentry",
+    config: {
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "@sentry/mcp-server@latest"],
+      env: { SENTRY_AUTH_TOKEN: "fixture" },
+    },
+  });
+});
+
+it.each([false, true])(
+  "sends neither plugin nor config when the credential is blank (replace toggled: %s)",
+  async (toggled) => {
+    const view = await mount([github]);
+    openManage(view, "github");
+    if (toggled) {
+      // A value typed before replacing and restoring the connection is no longer shown.
+      fireEvent.change(view.getByTestId("mcp-plugin-credential"), { target: { value: "stale" } });
+      fireEvent.click(view.getByLabelText("Replace connection"));
+      fireEvent.click(view.getByLabelText("Replace connection"));
+      expect(view.getByTestId("mcp-plugin-credential")).toHaveProperty("value", "");
+    }
+    host.manageMcpServers.mockResolvedValueOnce({ servers: [github] });
+    fireEvent.click(view.getByText("Save"));
+    await view.findByText("Edit");
+    expect(host.manageMcpServers).toHaveBeenLastCalledWith({
+      action: "save",
+      id: "gh",
+      name: "github",
+      scope: github.scope,
+    });
+  },
+);
+
+it("shows the credential field only without replacement and for plugins with a credential", async () => {
+  const view = await mount([github, { ...server, id: "pw", name: "pw", pluginId: "playwright" }]);
+  openManage(view, "github");
+  fireEvent.click(view.getByLabelText("Replace connection"));
+  expect(view.queryByTestId("mcp-plugin-credential")).toBeNull();
+  fireEvent.click(view.getByLabelText("Replace connection"));
+  expect(view.getByTestId("mcp-plugin-credential")).toBeTruthy();
+  fireEvent.click(view.getByText("Cancel"));
+  fireEvent.click(view.getByTestId("mcp-plugin-playwright"));
+  expect(view.queryByTestId("mcp-plugin-credential")).toBeNull();
+});

@@ -144,9 +144,18 @@ enum ChildControlSupport {
     Descendants,
 }
 
+/// Whether the fake adapter confines its native process to a sandboxed Workspace.
+#[derive(Debug, PartialEq, Eq)]
+enum Confinement {
+    Unsupported,
+    Supported,
+}
+
 #[derive(Debug)]
 struct FakeState {
     mcp_support: mcp::Support,
+    managed_mcp_budget: mcp::Budget,
+    confinement: Confinement,
     create_specs: Vec<AgentSessionSpec>,
     start_configs: Vec<StoredAgentConfig>,
     validate_configs: Vec<StoredAgentConfig>,
@@ -201,6 +210,8 @@ impl Default for FakeState {
     fn default() -> Self {
         Self {
             mcp_support: mcp::Support::Unsupported,
+            managed_mcp_budget: mcp::Budget::Fits,
+            confinement: Confinement::Unsupported,
             create_specs: Vec::new(),
             start_configs: Vec::new(),
             validate_configs: Vec::new(),
@@ -282,6 +293,14 @@ impl AgentClient for FakeClient {
             self.0.lock().unwrap().mcp_support,
             mcp::Support::AdditiveHttp
         )
+    }
+
+    fn accepts_managed_mcp_config(&self, _config: &StoredAgentConfig) -> bool {
+        matches!(self.0.lock().unwrap().managed_mcp_budget, mcp::Budget::Fits)
+    }
+
+    fn supports_write_confinement(&self) -> bool {
+        self.0.lock().unwrap().confinement == Confinement::Supported
     }
 
     async fn commands(&self, _spec: &AgentSessionSpec) -> Result<Vec<Value>, AgentSessionError> {

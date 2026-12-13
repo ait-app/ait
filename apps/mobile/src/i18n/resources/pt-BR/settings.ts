@@ -99,6 +99,7 @@ export const settings = {
       figmaHint:
         "Abra o app do Figma para desktop no host que executa o agente e ative o servidor MCP para desktop.",
       optionalKey: "Chave de API (opcional)",
+      keepCredential: "Deixe em branco para manter a credencial atual.",
       keyRequired: "Requer chave",
       token: "Token de acesso",
       apiKey: "Chave de API",

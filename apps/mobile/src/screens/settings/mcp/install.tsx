@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { settingsStyles } from "@/styles/settings";
 import { openExternalUrl } from "@/utils/open-external-url";
-import { availableName, pluginConfig, type Plugin } from "./catalog";
+import { availableName, credentialLabelKey, pluginConfig, type Plugin } from "./catalog";
 import { isValidMcpName } from "./config";
 import { PluginIcon } from "./plugin-icon";
 import { manualScope, McpScopePicker } from "./scope";
@@ -49,11 +49,7 @@ export function PluginInstall({
   const { config } = plugin;
   const local = config.type === "stdio";
   const hint = local ? "localHint" : plugin.id === "figma" ? "figmaHint" : "remoteHint";
-  const label = plugin.credential?.optional
-    ? t("settings.mcp.market.optionalKey")
-    : plugin.id === "github" || plugin.id === "sentry"
-      ? t("settings.mcp.market.token")
-      : t("settings.mcp.market.apiKey");
+  const label = t(credentialLabelKey(plugin));
   const invalid =
     !trimmed ||
     Boolean(nameError) ||

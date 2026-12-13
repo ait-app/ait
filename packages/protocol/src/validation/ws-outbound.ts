@@ -26,6 +26,10 @@ export function validateWSOutboundMessage(input: unknown): WSOutboundValidationR
   ) {
     const inventory = ManagedMcpResponseSchema.safeParse(parsed.data.message);
     if (!inventory.success) return inventory;
+    return {
+      success: true,
+      data: { ...parsed.data, message: inventory.data } as WSOutboundMessage,
+    };
   }
   return parsed;
 }

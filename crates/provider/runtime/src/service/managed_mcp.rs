@@ -155,12 +155,9 @@ struct Prepared {
 }
 
 impl Prepared {
-    // Keep the native identifier within the shortest adapter limit (32 ASCII bytes).
     fn selected(&self) -> Option<Selected> {
-        let label = &self.entry.name;
-        let id = self.entry.id.simple().to_string();
         Some(Selected {
-            alias: format!("ait-{:.15}-{}", label, &id[..12]),
+            alias: alias(&self.entry.name, self.entry.id),
             config: self.launch()?,
         })
     }
@@ -199,6 +196,27 @@ impl Prepared {
         }
         summary
     }
+}
+
+/// Native session name of the entry `name` with ID `id`, at most 32 bytes long.
+///
+/// DSH accepts only `[A-Za-z0-9_-]{1,32}` as a server name, and clients reject tool names
+/// longer than 64 characters in `mcp__<server>__<tool>`, so a short server name leaves room
+/// for the names of its tools.
+///
+/// # Returns
+///
+/// `ait-<name>` for a name of at most 28 bytes. A longer name keeps its first 19 bytes,
+/// followed by `-` and the first 8 hex digits of `id`. The prefix sets the result apart from
+/// the built-in `ait` server and from a user entry named `name`. Names are ASCII and unique
+/// per Host ignoring case, so whole names stay distinct and the ID separates truncated ones.
+fn alias(name: &str, id: Uuid) -> String {
+    if name.len() <= 28 {
+        return format!("ait-{name}");
+    }
+    // `valid_name` admits only ASCII, so any byte offset is a character boundary. The first
+    // field of an ID is its first 8 hex digits.
+    format!("ait-{}-{:08x}", &name[..19], id.as_fields().0)
 }
 
 fn valid_name(name: &str) -> bool {
@@ -390,11 +408,16 @@ impl Inventory {
         match action {
             Operation::Save {
                 id: Some(id),
-                plugin_id: None,
+                plugin_id,
                 name,
                 scope,
                 config,
             } => {
+                // Only a connection replacement may declare a marker, and it then decides the
+                // stored one. Renaming or rescoping keeps the marker.
+                if config.is_none() && plugin_id.is_some() {
+                    return Err(INVALID);
+                }
                 let entry = next
                     .iter_mut()
                     .find(|entry| entry.id == id)
@@ -404,7 +427,7 @@ impl Inventory {
                 if let Some(config) = config {
                     entry.config = config;
                     entry.source = None;
-                    entry.plugin_id = None;
+                    entry.plugin_id = plugin_id;
                 }
             }
             Operation::Save {
@@ -447,14 +470,7 @@ impl Inventory {
                     return Err(INVALID);
                 }
             }
-            Operation::Save {
-                id: Some(_),
-                plugin_id: Some(_),
-                ..
-            }
-            | Operation::List {}
-            | Operation::Scan {}
-            | Operation::Test { .. } => {
+            Operation::List {} | Operation::Scan {} | Operation::Test { .. } => {
                 return Err(INVALID);
             }
         }
