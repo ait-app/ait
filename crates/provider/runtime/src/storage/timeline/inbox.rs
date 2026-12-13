@@ -28,6 +28,33 @@ pub(crate) struct QueuedInput {
     pub(crate) creation: bool,
 }
 
+/// A native transcript cannot self-assert an author. Resolve only this Agent's receipt.
+pub(super) fn attribute(
+    database: &Connection,
+    agent: &str,
+    item: &mut serde_json::Value,
+) -> Result<(), ErrorCode> {
+    if let Some(fields) = item.as_object_mut() {
+        fields.remove("author");
+    }
+    let Some(id) = item["clientMessageId"].as_str() else {
+        return Ok(());
+    };
+    let author: Option<String> = database
+        .query_row(
+            "SELECT author FROM input_receipts WHERE agent=? AND message=?",
+            params![agent, id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(io)?
+        .flatten();
+    if let Some(author) = author {
+        item["author"] = serde_json::from_str(&author).map_err(io)?;
+    }
+    Ok(())
+}
+
 impl Timeline {
     /// Read an existing receipt before current ownership checks, without admitting new work.
     pub(crate) fn input_receipt(
@@ -97,8 +124,8 @@ impl Timeline {
                 _ => return Err(ErrorCode::InvalidMessage),
             }
         } else {
-            tx.execute("INSERT INTO input_receipts(agent,message,fingerprint,prompt,state) VALUES(?,?,?,NULL,'claimed')",
-                params![agent,message,fingerprint]).map_err(io)?;
+            tx.execute("INSERT INTO input_receipts(agent,message,fingerprint,prompt,state,author) VALUES(?,?,?,NULL,'claimed',?)",
+                params![agent,message,fingerprint,prompt.author.as_ref().map(serde_json::to_string).transpose().map_err(io)?]).map_err(io)?;
         }
         tx.commit().map_err(io)?;
         Ok(Receipt::New)
@@ -174,8 +201,8 @@ impl Timeline {
             );
             return Err(ErrorCode::ResourceExhausted);
         }
-        tx.execute("INSERT INTO input_receipts(agent,message,fingerprint,prompt,state,is_creation) VALUES(?,?,?,?,'queued',?)",
-            params![agent,message,fingerprint,encoded,creation]).map_err(io)?;
+        tx.execute("INSERT INTO input_receipts(agent,message,fingerprint,prompt,state,is_creation,author) VALUES(?,?,?,?,'queued',?,?)",
+            params![agent,message,fingerprint,encoded,creation,prompt.author.as_ref().map(serde_json::to_string).transpose().map_err(io)?]).map_err(io)?;
         tx.commit().map_err(io)?;
         Ok(Receipt::New)
     }

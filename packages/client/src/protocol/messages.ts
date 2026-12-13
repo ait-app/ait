@@ -45,7 +45,8 @@ export function serverInfo(
 ): Payload {
   // Scoped guests can read their directories, but whole-host subscriptions and
   // synchronization cursors are rejected by the daemon's guest policy.
-  const scopedGuest = guestScope === "workspace" || guestScope === "project";
+  const scopedGuest =
+    guestScope === "workspace" || guestScope === "project" || guestScope === "agent";
   const has = (method: string) => implemented.has(method);
   const supports = (methods: readonly string[]) => methods.every(has);
   const supportsDirectories = [
@@ -213,7 +214,8 @@ export function serverInfo(
     projectGithubClone: has("project.github.clone.request"),
     workspaceGithubRepositorySearch: has("workspace.github.search_repositories.request"),
     projectCreateDirectory: has("project.create_directory.request"),
-    projectList: guestScope !== "workspace" && has("project.list.request"),
+    projectList:
+      guestScope !== "agent" && guestScope !== "workspace" && has("project.list.request"),
     commitsList: has("checkout.commits.list.request"),
     commitBaseClassification: has("checkout.commits.list.request"),
     providerRemoval: has("daemon.config.set.request"),

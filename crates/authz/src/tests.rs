@@ -68,3 +68,35 @@ fn deny_wins_in_either_order_and_grants_stay_scoped() {
     }
     assert!(Policies::compile(vec![rule; 65]).is_err());
 }
+
+#[test]
+fn unverified_devices_cannot_match_allows_or_evade_denials() {
+    let mut visitor = guest(Permission::Read);
+    let device = Uuid::max();
+    let mut rule = Rule {
+        subject: Subject::Device(device),
+        operation: Operation::Write,
+        share_id: None,
+        when: When::Always,
+        allow: true,
+    };
+    let permit = Policies::compile(vec![rule.clone()]).unwrap();
+    rule.subject = Subject::Kind(ClientKind::Web);
+    rule.allow = false;
+    let forbid = Policies::compile(vec![rule]).unwrap();
+    let write = MethodSpec::request("agent.create.request").write();
+    let now = Time::default();
+    assert!(!permit.allows(&visitor, write, now));
+    visitor.client = Some(Box::new(model::share::VerifiedClient {
+        node_id: device,
+        kind: ClientKind::Desktop,
+        name: "web".into(),
+    }));
+    assert!(permit.allows(&visitor, write, now));
+    visitor.permission = Permission::ReadWrite;
+    assert!(forbid.allows(&visitor, write, now));
+    visitor.client.as_mut().unwrap().kind = ClientKind::Web;
+    assert!(!forbid.allows(&visitor, write, now));
+    visitor.client = None;
+    assert!(!forbid.allows(&visitor, write, now));
+}

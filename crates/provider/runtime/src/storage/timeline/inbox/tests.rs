@@ -429,3 +429,27 @@ fn version_seven_queue_migrates_and_keeps_existing_inputs() {
         Some("cancelled")
     );
 }
+
+#[test]
+fn author_is_bound_to_an_agent_receipt_after_queue_cleanup() {
+    let timeline = Timeline::memory().unwrap();
+    let mut prompt = AgentPrompt::text("hello");
+    prompt.author = Some(Box::new(model::share::MessageAuthor::Guest {
+        user_id: uuid::Uuid::max(),
+        share_id: uuid::Uuid::nil(),
+    }));
+    timeline
+        .reserve_input("agent", "m", &prompt, "interrupt")
+        .unwrap();
+    timeline.claim_input("agent", "m").unwrap();
+    timeline
+        .finish_input("agent", "m", Receipt::Accepted)
+        .unwrap();
+    let database = timeline.database.lock().unwrap();
+    let mut item =
+        serde_json::json!({"type":"user_message","clientMessageId":"m","author":{"kind":"owner"}});
+    attribute(&database, "agent", &mut item).unwrap();
+    assert_eq!(item["author"], serde_json::json!(prompt.author));
+    attribute(&database, "other", &mut item).unwrap();
+    assert!(item.get("author").is_none());
+}

@@ -108,8 +108,16 @@ pub(crate) async fn admit_visitor(
 
 /// Resolve the directories a scope reaches, refusing inactive workspaces and projects.
 async fn resolve(state: &Shared, scope: ShareScope) -> Result<Reach, AdmissionError> {
+    let agent = matches!(scope, ShareScope::Agent(_));
     match scope {
-        ShareScope::Workspace(id) => {
+        ShareScope::Workspace(id) | ShareScope::Agent(id) => {
+            let id = if agent {
+                crate::shares::rpc::agent_workspace(state, &id)
+                    .await
+                    .map_err(|_| AdmissionError::Forbidden)?
+            } else {
+                id
+            };
             let workspace = active_workspace(state, &id)
                 .await
                 .map_err(|_| AdmissionError::Unavailable)?
@@ -195,11 +203,7 @@ impl Session {
 
     /// Kind of the shared resource.
     pub(crate) fn kind(&self) -> ResourceKind {
-        match self.reach {
-            Reach::Workspace { .. } => ResourceKind::Workspace,
-            Reach::Project { .. } => ResourceKind::Project,
-            Reach::Node => ResourceKind::Node,
-        }
+        self.visitor.resource_kind
     }
 
     /// The shared project, for project shares.

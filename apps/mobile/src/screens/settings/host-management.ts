@@ -11,7 +11,12 @@ export function canManageHost(host: HostProfile | null, shares: readonly HubShar
   return grants.every(
     (connection) =>
       connection.type === "accountRelay" &&
-      shares.some((share) => share.shareId === connection.shareId && share.resourceKind === "node"),
+      shares.some(
+        (share) =>
+          share.shareId === connection.shareId &&
+          share.resourceKind === "node" &&
+          (!share.permission || share.permission === "operate"),
+      ),
   );
 }
 

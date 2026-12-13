@@ -1,8 +1,12 @@
+import { SharedAgent } from "@/components/sharing/shared-agent";
+import { TaskInbox } from "@/components/sharing/task-inbox";
+import { AccessRules } from "@/components/sharing/access-rules";
 import { useCallback, useMemo, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { RefreshCw, X } from "lucide-react-native";
-import type { ShareSetting } from "@ait/protocol/messages";
+import { ShareRole, changeRole } from "@/components/sharing/share-permission";
+import type { SharePermission, ShareSetting } from "@ait/protocol/messages";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -43,6 +47,7 @@ export function SharedResourcesScreen() {
   const preferencesHydrated = useSharedHostPreferences((state) => state.hydrated);
   const setHostEnabled = useSharedHostPreferences((state) => state.setHostEnabled);
   const { shares: outgoing, loading, error: listError } = useOutgoingShares();
+  const [rulesHost, setRulesHost] = useState<string | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const error = stopError ?? (listError ? listError.message || t("sharing.listError") : null);
@@ -52,13 +57,18 @@ export function SharedResourcesScreen() {
     refreshOutgoingShares();
   }, []);
 
-  const remove = useCallback(
-    async (entry: OutgoingShare) => {
+  const update = useCallback(
+    async (entry: OutgoingShare, permission?: SharePermission) => {
       const client = getHostRuntimeStore().getClient(entry.serverId);
       if (!client) return;
       setRemoving(entry.setting.settingId);
       setStopError(null);
       try {
+        if (permission) {
+          await client.setShare(changeRole(entry.setting, permission));
+          refreshOutgoingShares(entry.serverId);
+          return;
+        }
         await client.removeShare({
           resourceKind: entry.setting.resourceKind,
           resourceKey: entry.setting.resourceKey,
@@ -66,7 +76,11 @@ export function SharedResourcesScreen() {
         });
         await forgetOutgoingShare(entry.serverId, entry.setting.settingId);
       } catch (cause) {
-        setStopError(cause instanceof Error ? cause.message : t("sharing.stopError"));
+        setStopError(
+          cause instanceof Error
+            ? cause.message
+            : t(permission ? "sharing.updateError" : "sharing.stopError"),
+        );
       } finally {
         setRemoving(null);
       }
@@ -97,7 +111,16 @@ export function SharedResourcesScreen() {
                   <SettingsRow
                     key={host.hostId}
                     label={host.label}
-                    hint={host.groupNames.map((name) => name ?? t("sharing.direct")).join(" · ")}
+                    hint={incoming
+                      .filter((s) => s.hostId === host.hostId)
+                      .map((s) =>
+                        [
+                          s.displayName || s.hostName,
+                          s.groupName ?? t("sharing.direct"),
+                          t(`sharing.role.${s.permission}`),
+                        ].join(" · "),
+                      )
+                      .join("\n")}
                   >
                     <Switch
                       value={isSharedHostEnabled(
@@ -121,6 +144,25 @@ export function SharedResourcesScreen() {
               )}
             </SettingsCard>
           </SettingsSection>
+          {incoming
+            .filter(
+              (share) =>
+                share.resourceKind === "agent" &&
+                isSharedHostEnabled({ disabledHostKeys }, { center, accountId }, share.hostId),
+            )
+            .map((share) => (
+              <SharedAgent key={share.shareId} share={share} />
+            ))}
+          {incoming
+            .filter(
+              (share) =>
+                share.resourceKind !== "agent" &&
+                share.permission === "write" &&
+                isSharedHostEnabled({ disabledHostKeys }, { center, accountId }, share.hostId),
+            )
+            .map((share) => (
+              <TaskInbox key={share.shareId} share={share} />
+            ))}
           <SettingsSection
             title={t("sharing.sharedByMeCount", { count: outgoing.length })}
             testID="sharing-outgoing"
@@ -158,18 +200,21 @@ export function SharedResourcesScreen() {
                     hint={`${t(`sharing.scope.${entry.setting.resourceKind}`)} · ${entry.groupName ?? t("sharing.direct")} · ${entry.hostLabel}`}
                   >
                     <View style={styles.actions}>
-                      <Text style={styles.meta}>
-                        {entry.setting.state === "accepted"
-                          ? t("sharing.active")
-                          : entry.setting.state}
-                      </Text>
+                      {entry.setting.state !== "accepted" ? (
+                        <Text style={styles.meta}>{entry.setting.state}</Text>
+                      ) : null}
+                      <ShareRole
+                        setting={entry.setting}
+                        disabled={removing !== null}
+                        onChange={(p) => void update(entry, p)}
+                      />
                       <Button
                         variant="ghost"
                         size="sm"
                         leftIcon={X}
                         loading={removing === entry.setting.settingId}
                         disabled={removing !== null}
-                        onPress={() => void remove(entry)}
+                        onPress={() => void update(entry)}
                       >
                         {t("sharing.stop")}
                       </Button>
@@ -186,6 +231,21 @@ export function SharedResourcesScreen() {
               </SettingsCard>
             ) : null}
           </SettingsSection>
+          {[...new Map(outgoing.map((entry) => [entry.serverId, entry.hostLabel])).entries()].map(
+            ([id, label]) => (
+              <Button
+                key={id}
+                size="sm"
+                variant="ghost"
+                onPress={() => setRulesHost((current) => (current === id ? null : id))}
+              >
+                {t("sharing.rules")} · {label}
+              </Button>
+            ),
+          )}
+          {rulesHost && outgoing.some((entry) => entry.serverId === rulesHost) ? (
+            <AccessRules key={rulesHost} serverId={rulesHost} />
+          ) : null}
         </View>
       </ScrollView>
     </View>
@@ -211,5 +271,5 @@ const styles = StyleSheet.create((theme) => ({
     padding: theme.spacing[4],
   },
   meta: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-  actions: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  actions: { flexWrap: "wrap", flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
 }));

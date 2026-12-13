@@ -28,6 +28,7 @@ impl Guest {
     async fn with(kind: ResourceKind) -> Self {
         let fixture = Workspaces::new(address());
         let key = match kind {
+            ResourceKind::Agent => panic!("Agent tests require an active Agent"),
             ResourceKind::Workspace => fixture.shared.clone(),
             ResourceKind::Project => fixture.project.clone(),
             ResourceKind::Node => String::new(),

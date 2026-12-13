@@ -12,6 +12,8 @@ use crate::Shared;
 
 /// Share methods owned by the API crate.
 pub(crate) const METHODS: &[MethodSpec] = &[
+    MethodSpec::request("share.task.submit.request").write(),
+    MethodSpec::request("share.task.list.request").connect(),
     MethodSpec::request("rules.list.request"),
     MethodSpec::request("rules.set.request"),
     MethodSpec::request("share.list.request"),
@@ -69,6 +71,9 @@ async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> 
 /// Require the shared workspace or project to exist and be active; a node always exists.
 async fn require_active(state: &Shared, scope: ShareScope) -> Result<(), ErrorCode> {
     match scope {
+        ShareScope::Agent(id) => {
+            agent_workspace(state, &id).await?;
+        }
         ShareScope::Workspace(id) => {
             active_workspace(state, &id)
                 .await?
@@ -82,6 +87,30 @@ async fn require_active(state: &Shared, scope: ShareScope) -> Result<(), ErrorCo
         ShareScope::Node => {}
     }
     Ok(())
+}
+
+/// Resolve a complete, active Agent identifier without accepting aliases or prefixes.
+/// # Errors
+/// Returns Forbidden for an unknown, archived, or non-workspace Agent.
+pub(crate) async fn agent_workspace(state: &Shared, id: &str) -> Result<String, ErrorCode> {
+    let execution = state
+        .provider
+        .agent_execution
+        .as_ref()
+        .ok_or(ErrorCode::Forbidden)?;
+    let response = execution
+        .execute("agent.get.request", serde_json::json!({"agentId":id}))
+        .await
+        .map_err(|_| ErrorCode::Forbidden)?;
+    let agent = &response["agent"];
+    if agent["id"] != id || !agent["archivedAt"].is_null() {
+        return Err(ErrorCode::Forbidden);
+    }
+    let workspace = agent["workspaceId"].as_str().ok_or(ErrorCode::Forbidden)?;
+    active_workspace(state, workspace)
+        .await?
+        .ok_or(ErrorCode::Forbidden)?;
+    Ok(workspace.to_owned())
 }
 
 fn decode<T: DeserializeOwned>(params: &Value) -> Result<T, ErrorCode> {

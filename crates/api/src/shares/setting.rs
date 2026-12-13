@@ -229,6 +229,10 @@ impl SetRequest {
         }
         self.display_name = name(self.display_name)?;
         self.project_name = name(self.project_name)?;
+        // An owner Agent may retain daemon-wide MCP credentials. Never lend them to a guest.
+        if self.resource_kind == ResourceKind::Agent && self.permission != Permission::Read {
+            return Err(ShareError::Resource);
+        }
         if self.scope().is_none() {
             return Err(ShareError::Resource);
         }

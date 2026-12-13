@@ -70,5 +70,12 @@ export function resolveHostGroupServerId(hosts: readonly HostChoice[], serverId:
 /** Missing scope uses the same restrictive default as the guest transport. */
 export function getSharedHostScope(host: HostChoice): "node" | "project" | "workspace" | null {
   const connection = sharedConnection(host);
-  return connection ? (connection.shareResourceKind ?? "workspace") : null;
+  if (!connection) return null;
+  if (
+    connection.shareResourceKind === "agent" ||
+    connection.sharePermission === "write" ||
+    connection.sharePermission === "read"
+  )
+    return "workspace";
+  return connection.shareResourceKind ?? "workspace";
 }

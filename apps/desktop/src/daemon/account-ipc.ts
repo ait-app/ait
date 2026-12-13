@@ -1,6 +1,7 @@
 import { displayAppVersion } from "../app-version.js";
 import { app, BrowserWindow, safeStorage, type IpcMainInvokeEvent } from "electron";
 import { randomUUID } from "node:crypto";
+import { desktopDeviceSigner } from "./device-key.js";
 import { WebSocket } from "ws";
 import { HubLink, formatDiagnosticFields } from "@ait/client/internal/hub";
 import log from "electron-log/main";
@@ -149,6 +150,7 @@ export function createAccountIpc(
   };
   const manager = new AccountSessionManager({
     installationId,
+    deviceSigner: desktopDeviceSigner(path.dirname(file)),
     appVersion: displayAppVersion(),
     browserLogin: desktopBrowserLogin(openExternalUrl),
     openUrl: openExternalUrl,
@@ -233,6 +235,11 @@ export function createAccountIpc(
           return snapshot();
         case "account_info":
           return manager.getAccountInfo();
+        case "account_devices":
+          return manager.listDevices();
+        case "account_device_revoke":
+          if (typeof args.id !== "string") throw new Error("Invalid device.");
+          return manager.revokeDevice(args.id);
         case "account_share_invite":
           if (
             typeof args.center !== "string" ||

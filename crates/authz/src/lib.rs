@@ -6,7 +6,7 @@ use cedar_policy::{
     Validator,
 };
 use model::methods::{Action, MethodSpec};
-use model::share::{Permission, Visitor};
+use model::share::{ClientKind, Permission, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -21,6 +21,10 @@ pub enum Subject {
     User(Uuid),
     /// Guests admitted through this group.
     Group(Uuid),
+    /// A verified installation.
+    Device(Uuid),
+    /// Family of a verified installation.
+    Kind(ClientKind),
 }
 
 /// Additional operations the owner can authorize or restrict.
@@ -91,22 +95,40 @@ pub struct Policies {
 pub struct InvalidRules;
 
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
-    r#"
+    r"
     entity User;
     entity Share;
     action read, write appliesTo {
         principal: [User], resource: [Share],
-        context: { granted: Bool, group: String, night: Bool, weekend: Bool,
+        context: { granted: Bool, group: String, device: String, kind: String, night: Bool, weekend: Bool,
                    terminal: Bool, files: Bool, download: Bool, approve: Bool }
     };
-"#
+"
     .parse()
     .expect("built-in share schema")
 });
 
 impl Rule {
     fn cedar(&self) -> String {
+        let match_device = |field: &str, value: &str| {
+            let matches = format!("context.{field} == \"{value}\"");
+            if self.allow {
+                matches
+            } else {
+                // Legacy clients must not bypass a device denial by omitting proof.
+                format!("({matches} || context.device == \"\")")
+            }
+        };
         let subject = match self.subject {
+            Subject::Device(id) => match_device("device", &id.to_string()),
+            Subject::Kind(kind) => match_device(
+                "kind",
+                match kind {
+                    ClientKind::Web => "web",
+                    ClientKind::Desktop => "desktop",
+                    ClientKind::Mobile => "mobile",
+                },
+            ),
             Subject::Everyone => "true".to_owned(),
             Subject::User(id) => format!("principal == User::\"{id}\""),
             Subject::Group(id) => format!("context.group == \"{id}\""),
@@ -185,6 +207,8 @@ impl Policies {
         let name = method.name;
         let context = Context::from_json_value(json!({
             "granted": granted,
+            "device": visitor.client.as_ref().map(|client|client.node_id.to_string()).unwrap_or_default(),
+            "kind":visitor.client.as_ref().map_or_else(||json!(""), |client|json!(client.kind)),
             "group": visitor.group_id.map(|id| id.to_string()).unwrap_or_default(),
             "terminal": name.starts_with("terminal.") || name == "agent.items.close.request",
             "files": method.action == Action::Write && (name.starts_with("fs.") || name.starts_with("checkout.")),

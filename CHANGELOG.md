@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- New shares start with the Viewer role. Choose Submitter to receive tasks or Collaborator to
+  work together. Hosts can set access rules and share an individual conversation for viewing.
+  Account settings show registered devices and let you revoke another device.
+
 ## 0.3.18 - 2026-12-16
 
 - Set up AIT Agent under Settings → Providers. Save named connections to OpenAI, DeepSeek,

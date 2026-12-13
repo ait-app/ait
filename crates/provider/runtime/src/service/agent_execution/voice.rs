@@ -135,16 +135,15 @@ pub(super) async fn settle_preparations(state: &mut ExecutionState) {
                         if let Some(reference) = &mut preset.selected {
                             reference.agent_cwd.clone_from(&item.request.config.cwd);
                         }
-                        state
-                            .register_prepared_creation(
-                                item.id.clone(),
-                                item.request,
-                                item.prompt,
-                                &item.admission,
-                                (workspace, created_worktree),
-                                Some(preset),
-                            )
-                            .await
+                        Box::pin(state.register_prepared_creation(
+                            item.id.clone(),
+                            item.request,
+                            item.prompt,
+                            &item.admission,
+                            (workspace, created_worktree),
+                            Some(preset),
+                        ))
+                        .await
                     }
                     Err(error) => {
                         state

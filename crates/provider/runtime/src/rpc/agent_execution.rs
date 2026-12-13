@@ -593,14 +593,14 @@ impl ExecutionState {
                 )
                 .await;
         }
-        self.register_prepared_creation(
+        Box::pin(self.register_prepared_creation(
             id,
             request,
             prompt,
             admission,
             (workspace_id, created_worktree),
             None,
-        )
+        ))
         .await
     }
 
@@ -897,6 +897,7 @@ impl ExecutionState {
                 "text",
                 "activeTurnBehavior",
                 "quotaFailureId",
+                "author",
                 "messageId",
                 "images",
                 "attachments",
@@ -1181,6 +1182,7 @@ fn parse_creation(
             "initialPrompt",
             "images",
             "attachments",
+            "author",
             "clientMessageId",
             "outputSchema",
         ],
@@ -1204,6 +1206,7 @@ fn parse_creation(
         || !request.images.is_empty()
         || !request.attachments.is_empty())
     .then(|| provider_core::protocol::prompt::AgentPrompt {
+        author: request.author.take(),
         text: request.initial_prompt.clone().unwrap_or_default(),
         images: std::mem::take(&mut request.images),
         attachments: std::mem::take(&mut request.attachments),

@@ -13,7 +13,12 @@ import {
 import { DEFAULT_ACCOUNT_CENTER, sameAccountService } from "@ait/client/internal/account-session";
 import { revokeAccountPushNotifications } from "@/push-notifications";
 
-import type { AccountEntry, AccountHost, AccountInfo } from "@ait/client/internal/account-session";
+import type {
+  AccountDevice,
+  AccountEntry,
+  AccountHost,
+  AccountInfo,
+} from "@ait/client/internal/account-session";
 export type { AccountHost } from "@ait/client/internal/account-session";
 
 export interface AccountState {
@@ -67,6 +72,23 @@ export async function loadAccountInfo(): Promise<AccountInfo> {
   if (invoke) return (await invoke("account_info")) as AccountInfo;
   const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
   return manager.getAccountInfo();
+}
+
+export async function listDevices(): Promise<AccountDevice[]> {
+  const invoke = getDesktopHost()?.invoke;
+  if (invoke) return (await invoke("account_devices")) as AccountDevice[];
+  const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
+  return manager.listDevices();
+}
+
+export async function revokeDevice(id: string): Promise<void> {
+  const invoke = getDesktopHost()?.invoke;
+  if (invoke) {
+    await invoke("account_device_revoke", { id });
+    return;
+  }
+  const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
+  await manager.revokeDevice(id);
 }
 
 /** Create a sharing link through the platform that owns the signed-in credentials. */

@@ -133,3 +133,7 @@ workspace 的目录（含 worktree 根），文件名按 ASCII 大小写不敏�
 - 项目分享的目录范围在连接内缓存；新建的 workspace 会在下一次未命中时重新读取，刚归档的 workspace 目录在下一次重新读取前仍算在范围内。
 - 访客授权和终端记录只保存在内存中；daemon 重启后按 Agent 标签恢复授权（见上），终端归属不恢复，重启前的终端随 daemon 一起结束。
 - Host 默认使用生产中心（`host_link::CENTER`）；本地测试构建可通过 `AIT_CENTER_URL` 接入测试中心。
+
+## 后续修订
+
+[ADR-1048](adr-1048-share-permissions.md) 为新分享增加角色和访问规则，保留旧授权范围，并将消息作者绑定到输入回执。

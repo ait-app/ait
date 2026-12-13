@@ -34,6 +34,8 @@ export type {
 } from "@ait/protocol/messages";
 import type {
   ShareAudience,
+  AccessRule,
+  SharePermission,
   ShareListResponse,
   ShareRemoveResponse,
   ShareResourceKind,
@@ -2710,6 +2712,32 @@ export class DaemonClient {
     });
   }
 
+  submitSharedTask(input: {
+    prompt: string;
+    provider: "codex" | "claude";
+    workspaceId?: string;
+  }): Promise<{ id: string }> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      message: { type: "share.task.submit.request", ...input },
+    });
+  }
+
+  listSharedTasks(): Promise<{ tasks: { id: string; status: string }[] }> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      message: { type: "share.task.list.request" },
+    });
+  }
+
+  listAccessRules(): Promise<{ rules: AccessRule[] }> {
+    return this.sendNamespacedCorrelatedSessionRequest({ message: { type: "rules.list.request" } });
+  }
+
+  setAccessRules(rules: AccessRule[]): Promise<{ rules: AccessRule[] }> {
+    return this.sendNamespacedCorrelatedSessionRequest({
+      message: { type: "rules.set.request", rules },
+    });
+  }
+
   listShares(): Promise<ShareListResponse["payload"]> {
     return this.sendNamespacedCorrelatedSessionRequest({
       message: { type: "share.list.request" },
@@ -2717,6 +2745,7 @@ export class DaemonClient {
   }
 
   setShare(input: {
+    permission?: SharePermission;
     resourceKind: ShareResourceKind;
     resourceKey: string;
     groupId?: string;
@@ -2731,7 +2760,7 @@ export class DaemonClient {
         resourceKind: input.resourceKind,
         resourceKey: input.resourceKey,
         ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
-        permission: "operate",
+        permission: input.permission ?? "read",
         audience: input.audience ?? "group",
         recipients: input.recipients ?? [],
         ...(input.displayName ? { displayName: input.displayName } : {}),

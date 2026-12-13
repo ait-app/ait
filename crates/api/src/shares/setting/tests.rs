@@ -150,6 +150,8 @@ fn only_accepted_matching_shares_admit_visitors() {
     let visitor = Visitor {
         user_id: user,
         display_name: None,
+        owner_id: None,
+        client: None,
         username: None,
         group_id: Some(Uuid::nil()),
         share_id,

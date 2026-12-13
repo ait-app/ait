@@ -143,6 +143,8 @@ async fn guest_downloads_name_their_visitor_and_accept_bridged_requests() {
     let visitor = model::share::Visitor {
         user_id: Uuid::new_v4(),
         display_name: None,
+        owner_id: None,
+        client: None,
         username: None,
         group_id: Some(Uuid::new_v4()),
         share_id: Uuid::new_v4(),

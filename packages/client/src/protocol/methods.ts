@@ -48,6 +48,30 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 3,
     response: "publication.stop.response",
   },
+  "share.task.submit.request": {
+    method: "share.task.submit.request",
+    kind: "request",
+    channel: 4,
+    response: "share.task.submit.response",
+  },
+  "share.task.list.request": {
+    method: "share.task.list.request",
+    kind: "request",
+    channel: 4,
+    response: "share.task.list.response",
+  },
+  "rules.list.request": {
+    method: "rules.list.request",
+    kind: "request",
+    channel: 4,
+    response: "rules.list.response",
+  },
+  "rules.set.request": {
+    method: "rules.set.request",
+    kind: "request",
+    channel: 4,
+    response: "rules.set.response",
+  },
   "share.list.request": {
     method: "share.list.request",
     kind: "request",

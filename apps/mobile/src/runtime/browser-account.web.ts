@@ -3,6 +3,7 @@ import {
   type AccountSnapshot,
   type SavedAccount,
 } from "@ait/client/internal/account-session";
+import { browserDeviceSigner } from "./device-key.web";
 import { acquireBrowserInstallation } from "./browser-installation";
 import appPackage from "../../package.json";
 import { HubLink } from "@ait/client/internal/hub";
@@ -61,6 +62,7 @@ async function createAccount(): Promise<AccountSessionManager> {
     }
     const manager = new BrowserAccount({
       installationId,
+      deviceSigner: browserDeviceSigner(installationId),
       deviceName: "AIT Web",
       platform: "web",
       randomUUID: () => crypto.randomUUID(),

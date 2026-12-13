@@ -330,3 +330,29 @@ async fn wait(done: impl Fn() -> bool) {
     .await
     .expect("condition in time");
 }
+
+#[tokio::test]
+async fn restricted_grants_are_never_downgraded_for_an_older_center() {
+    let center = FakeCenter::new();
+    let book = FakeBook::new(vec![Published {
+        permission: model::share::Permission::Read,
+        ..entry("restricted")
+    }]);
+    let mut publisher = Publisher::default();
+    center.online(Uuid::new_v4(), &[PUBLISH_METHOD]);
+    assert_eq!(
+        attempt(&center, &book, &mut publisher).await,
+        Attempt::Settled
+    );
+    assert_eq!(center.calls()[0]["shares"], json!([]));
+    assert_eq!(
+        book.applied()[0].rejected[0].code,
+        "share_permissions_unsupported"
+    );
+    center.online(Uuid::new_v4(), &[PUBLISH_METHOD, "share-permissions-v1"]);
+    assert_eq!(
+        attempt(&center, &book, &mut publisher).await,
+        Attempt::Settled
+    );
+    assert_eq!(center.calls()[1]["shares"][0]["permission"], "read");
+}

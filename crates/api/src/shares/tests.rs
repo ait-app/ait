@@ -109,6 +109,8 @@ fn visitor(share_id: Uuid, group: Uuid, user_id: Uuid) -> Visitor {
     Visitor {
         user_id,
         display_name: None,
+        owner_id: None,
+        client: None,
         username: None,
         group_id: Some(group),
         share_id,
@@ -829,4 +831,55 @@ async fn read_marks_survive_reopen_without_changing_the_publication() {
         reopened.save_marks(grant, marks).await,
         Err(ErrorCode::Forbidden)
     );
+}
+
+#[tokio::test]
+async fn role_changes_disconnect_and_refuse_stale_center_permissions() {
+    let host = shares(None);
+    let group = Uuid::new_v4();
+    let guest = visitor(Uuid::new_v4(), group, Uuid::new_v4());
+    let mut request = set("w", group, &[]);
+    host.set(set("w", group, &[])).await.unwrap();
+    host.apply(accepted(&host, "w", group, guest.share_id));
+    let old = host.admit(&guest).unwrap();
+    request.permission = model::share::Permission::Read;
+    host.set(request).await.unwrap();
+    assert!(old.cancellation().is_cancelled());
+    let mut outcome = accepted(&host, "w", group, guest.share_id);
+    outcome.revision = host.publication().revision;
+    host.apply(outcome);
+    assert!(host.admit(&guest).is_none());
+    assert!(
+        host.admit(&Visitor {
+            permission: model::share::Permission::Read,
+            ..guest
+        })
+        .is_some()
+    );
+}
+
+#[tokio::test]
+async fn validated_rules_survive_restart_and_cancel_existing_subscriptions() {
+    let store = Arc::new(MemoryStore::default());
+    let host = shares(Some(store.clone()));
+    let group = Uuid::new_v4();
+    let guest = visitor(Uuid::new_v4(), group, Uuid::new_v4());
+    host.set(set("w", group, &[])).await.unwrap();
+    host.apply(accepted(&host, "w", group, guest.share_id));
+    let old = host.admit(&guest).unwrap();
+    let rule = authz::Rule {
+        subject: authz::Subject::Everyone,
+        operation: authz::Operation::Terminal,
+        when: authz::When::Night,
+        allow: false,
+        share_id: None,
+    };
+    host.set_rules(vec![rule.clone()]).await.unwrap();
+    assert!(old.cancellation().is_cancelled());
+    assert_eq!(
+        host.set_rules(vec![rule.clone(); 65]).await,
+        Err(ErrorCode::InvalidMessage)
+    );
+    let restored = shares(Some(store));
+    assert_eq!(restored.rules(), json!({"rules":[rule]}));
 }

@@ -3,7 +3,13 @@ import { Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { UserRound, Users } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
-import type { ShareGroup, ShareResourceKind, ShareSetting } from "@ait/protocol/messages";
+import { ShareRole, changeRole } from "./share-permission";
+import type {
+  SharePermission,
+  ShareGroup,
+  ShareResourceKind,
+  ShareSetting,
+} from "@ait/protocol/messages";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -48,11 +54,13 @@ export function ShareManagerSheet({
         : t("sharing.resourceTitle"),
       subtitle: target ? (
         <Text style={styles.subtitle}>
-          {target.resourceKind === "node"
-            ? t("sharing.scopeHint.node")
-            : target.resourceKind === "project"
-              ? t("sharing.scopeHint.project")
-              : t("sharing.scopeHint.workspace")}
+          {target.resourceKind === "agent"
+            ? t("sharing.agentOnly")
+            : target.resourceKind === "node"
+              ? t("sharing.scopeHint.node")
+              : target.resourceKind === "project"
+                ? t("sharing.scopeHint.project")
+                : t("sharing.scopeHint.workspace")}
         </Text>
       ) : null,
     }),
@@ -210,14 +218,14 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
   }, [client, pendingAudience, pendingDirectId, target.serverId]);
 
   const toggleShare = useCallback(
-    async (groupId?: string) => {
+    async (groupId?: string, permission?: SharePermission) => {
       if (!client || isGuest || pendingAudience) return;
       const matches = (setting: ShareSetting) => (setting.groupId ?? undefined) === groupId;
       const existing = settings.find((setting) => matches(setting) && setting.state !== "revoked");
       setPendingAudience(groupId ?? "people");
       setError(null);
       try {
-        if (existing) {
+        if (existing && !permission) {
           await client.removeShare({
             resourceKind: target.resourceKind,
             resourceKey: target.resourceKey,
@@ -225,13 +233,17 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
           });
           setSettings((current) => current.filter((setting) => !matches(setting)));
         } else {
-          const result = await client.setShare({
-            resourceKind: target.resourceKind,
-            resourceKey: target.resourceKey,
-            ...(groupId ? { groupId } : { audience: "people" }),
-            displayName: target.displayName,
-            projectName: target.projectName,
-          });
+          const result = await client.setShare(
+            existing && permission
+              ? changeRole(existing, permission)
+              : {
+                  resourceKind: target.resourceKind,
+                  resourceKey: target.resourceKey,
+                  ...(groupId ? { groupId } : { audience: "people" }),
+                  displayName: target.displayName,
+                  projectName: target.projectName,
+                },
+          );
           setSettings((current) => [
             ...current.filter((setting) => !matches(setting)),
             result.share,
@@ -257,7 +269,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
 
   return (
     <View style={styles.body}>
-      <Text style={styles.description}>{t("sharing.intro")}</Text>
+      <Text style={styles.description}>{t("sharing.defaultRole")}</Text>
       {hostOptions.length > 0 ? (
         <View style={styles.hostField}>
           <Text style={styles.groupName}>{t("hostPicker.host")}</Text>
@@ -313,6 +325,13 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                       : t("sharing.directHint")}
               </Text>
             </View>
+            {direct ? (
+              <ShareRole
+                setting={direct}
+                disabled={pendingAudience !== null}
+                onChange={(p) => void toggleShare(undefined, p)}
+              />
+            ) : null}
             {pendingAudience === "people" ? (
               <LoadingSpinner size="small" color={theme.colors.foregroundMuted} />
             ) : null}
@@ -372,6 +391,13 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                             : t("sharing.status.groupMember")}
                   </Text>
                 </View>
+                {setting ? (
+                  <ShareRole
+                    setting={setting}
+                    disabled={pendingAudience !== null}
+                    onChange={(p) => void toggleShare(group.groupId, p)}
+                  />
+                ) : null}
                 {pendingAudience === group.groupId ? (
                   <LoadingSpinner size="small" color={theme.colors.foregroundMuted} />
                 ) : null}
@@ -386,6 +412,9 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
             );
           })}
         </View>
+      ) : null}
+      {settings.some((s) => s.state !== "revoked" && s.permission !== "read") ? (
+        <Text style={styles.error}>{t("sharing.writeRisk")}</Text>
       ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>

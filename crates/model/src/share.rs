@@ -55,6 +55,8 @@ pub enum Permission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResourceKind {
+    /// An individual Agent timeline.
+    Agent,
     /// One workspace; the key is its workspace ID.
     Workspace,
     /// One project with all its current and future workspaces; the key is its project ID.
@@ -66,6 +68,8 @@ pub enum ResourceKind {
 /// The resource one share grants, validated from a kind and key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShareScope {
+    /// A single Agent, by its complete stable ID.
+    Agent(String),
     /// One workspace, by workspace ID.
     Workspace(String),
     /// One project, by project ID.
@@ -88,6 +92,10 @@ impl ShareScope {
     #[must_use]
     pub fn new(kind: ResourceKind, key: &str) -> Option<Self> {
         match kind {
+            ResourceKind::Agent => Uuid::parse_str(key)
+                .ok()
+                .filter(|id| id.to_string() == key)
+                .map(|_| Self::Agent(key.to_owned())),
             ResourceKind::Node => key.is_empty().then_some(Self::Node),
             ResourceKind::Workspace if !key.trim().is_empty() => {
                 Some(Self::Workspace(key.to_owned()))
@@ -101,6 +109,7 @@ impl ShareScope {
     #[must_use]
     pub const fn kind(&self) -> ResourceKind {
         match self {
+            Self::Agent(_) => ResourceKind::Agent,
             Self::Workspace(_) => ResourceKind::Workspace,
             Self::Project(_) => ResourceKind::Project,
             Self::Node => ResourceKind::Node,
@@ -111,15 +120,44 @@ impl ShareScope {
     #[must_use]
     pub fn key(&self) -> &str {
         match self {
-            Self::Workspace(key) | Self::Project(key) => key,
+            Self::Agent(key) | Self::Workspace(key) | Self::Project(key) => key,
             Self::Node => "",
         }
     }
 }
 
+/// Kind of client reported by a registered installation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientKind {
+    /// A browser installation.
+    Web,
+    /// A desktop installation.
+    Desktop,
+    /// A native mobile installation.
+    Mobile,
+}
+
+/// The center verified possession of this installation's key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifiedClient {
+    /// Account-scoped installation.
+    pub node_id: Uuid,
+    /// Client family, not hardware attestation.
+    pub kind: ClientKind,
+    /// Display only.
+    pub name: String,
+}
+
 /// Who opened a guest session and what they may reach, as asserted by the center.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Visitor {
+    /// Sharing account, when supplied by the center.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Uuid>,
+    /// Installation verified by the center, never by the guest's hello.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<Box<VerifiedClient>>,
     /// Visiting account.
     pub user_id: Uuid,
     /// Display name for attribution; never used for authorization.
@@ -212,6 +250,40 @@ pub enum Actor {
     Automation,
     /// Daemon service work without a client identity.
     Internal,
+}
+
+/// Host-authenticated author of a human input. Provider imports have no inferred author.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum MessageAuthor {
+    /// The owner connection.
+    Owner,
+    /// A guest and the share used for this input.
+    Guest {
+        /// Authenticated account identity.
+        user_id: Uuid,
+        /// The admitted share.
+        share_id: Uuid,
+    },
+}
+
+impl Actor {
+    /// Human identity for an admission receipt. Automation and daemon work remain unattributed.
+    #[must_use]
+    pub const fn message_author(self) -> Option<MessageAuthor> {
+        match self {
+            Self::Owner => Some(MessageAuthor::Owner),
+            Self::Guest(grant) => Some(MessageAuthor::Guest {
+                user_id: grant.user_id,
+                share_id: grant.share_id,
+            }),
+            Self::Automation | Self::Internal => None,
+        }
+    }
 }
 
 /// One visiting account's access through one share.

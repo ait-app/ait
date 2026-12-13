@@ -743,29 +743,43 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const renderUserMessageItem = useCallback(
       (layoutItem: StreamLayoutItem, item: Extract<StreamItem, { kind: "user_message" }>) => {
         return (
-          <UserMessage
-            serverId={resolvedServerId}
-            agentId={agentId}
-            messageId={item.messageId}
-            message={item.text}
-            images={item.images}
-            imageSources={item.imageSources}
-            voiceTranscript={item.voiceTranscript}
-            origin={item.origin}
-            attachments={item.attachments}
-            timestamp={item.timestamp.getTime()}
-            capabilities={context.capabilities}
-            client={client}
-            isFirstInGroup={layoutItem.isFirstInUserGroup}
-            isLastInGroup={layoutItem.isLastInUserGroup}
-            isPending={
-              item.clientMessageId !== undefined &&
-              pendingClientMessageIds.has(item.clientMessageId)
-            }
-          />
+          <>
+            <UserMessage
+              serverId={resolvedServerId}
+              agentId={agentId}
+              messageId={item.messageId}
+              message={item.text}
+              images={item.images}
+              imageSources={item.imageSources}
+              voiceTranscript={item.voiceTranscript}
+              origin={item.origin}
+              attachments={item.attachments}
+              timestamp={item.timestamp.getTime()}
+              capabilities={context.capabilities}
+              client={client}
+              isFirstInGroup={layoutItem.isFirstInUserGroup}
+              isLastInGroup={layoutItem.isLastInUserGroup}
+              isPending={
+                item.clientMessageId !== undefined &&
+                pendingClientMessageIds.has(item.clientMessageId)
+              }
+            />
+            {item.author ? (
+              <Text
+                selectable
+                style={
+                  item.author.kind === "guest" ? stylesheet.guestAuthor : stylesheet.ownerAuthor
+                }
+              >
+                {item.author.kind === "guest"
+                  ? t("sharing.guestBy", { id: item.author.userId.slice(0, 8) })
+                  : t("sharing.owner")}
+              </Text>
+            ) : null}
+          </>
         );
       },
-      [context.capabilities, agentId, client, pendingClientMessageIds, resolvedServerId],
+      [context.capabilities, agentId, client, pendingClientMessageIds, resolvedServerId, t],
     );
 
     const renderAssistantMessageItem = useCallback(
@@ -1443,6 +1457,12 @@ function ThoughtSlot({ text, status, isLastInSequence, defaultExpanded }: Though
 }
 
 const stylesheet = StyleSheet.create((theme) => ({
+  guestAuthor: { textAlign: "right", fontSize: theme.fontSize.sm, color: theme.colors.accent },
+  ownerAuthor: {
+    textAlign: "right",
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
   container: {
     flex: 1,
     backgroundColor: theme.colors.surface0,

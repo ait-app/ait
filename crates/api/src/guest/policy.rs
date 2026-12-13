@@ -9,6 +9,7 @@ mod access;
 mod agents;
 mod attention;
 mod directory;
+mod inbox;
 mod node;
 pub(crate) mod private;
 mod resources;
@@ -275,6 +276,44 @@ pub(crate) async fn request(session: &Session, state: &Shared, mut request: Requ
     if !access::allows(session, &request.method) {
         return Decision::Refuse(request, ErrorCode::Forbidden);
     }
+    if session.kind() == ResourceKind::Agent {
+        // Do not expose a parent workspace, directory, sibling, subscription or Agent config.
+        return match request.method.as_str() {
+            "server.info" | "connection.ping" => Decision::Forward(request),
+            "agent.timeline.get.request"
+                if request.params["agentId"] == session.visitor.resource_key =>
+            {
+                Decision::Private(request, Private::AgentTimeline)
+            }
+            _ => Decision::Refuse(request, ErrorCode::Forbidden),
+        };
+    }
+    if session.visitor.permission == model::share::Permission::Write {
+        match request.method.as_str() {
+            "share.task.submit.request" | "share.task.list.request" => {
+                return Decision::Private(request, Private::Inbox);
+            }
+            "server.info" | "connection.ping" => {}
+            _ => return Decision::Refuse(request, ErrorCode::Forbidden),
+        }
+    }
+    if request.method == "workspace.notepad.write.request" {
+        let visitor = &session.visitor;
+        let title = [
+            Some(visitor.user_id),
+            visitor.group_id,
+            visitor.client.as_ref().map(|client| client.node_id),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let title = format!("Guest {title}");
+        if let Some(params) = request.params.as_object_mut() {
+            params.insert("author".into(), json!({"kind":"guest","title":title}));
+        }
+    }
     if session.legacy_node() {
         return node::request(session, state, request).await;
     }
@@ -295,16 +334,6 @@ pub(crate) async fn request(session: &Session, state: &Shared, mut request: Requ
             Ok(()) => Decision::Private(request, Private::Personal),
             Err(code) => Decision::Refuse(request, code),
         };
-    }
-    if rule == Rule::Notepad && request.method == "workspace.notepad.write.request" {
-        let visitor = &session.visitor;
-        let mut title = format!("Guest {}", visitor.user_id);
-        if let Some(group) = visitor.group_id {
-            title.push_str(&format!(" · {group}"));
-        }
-        if let Some(params) = request.params.as_object_mut() {
-            params.insert("author".into(), json!({"kind":"guest","title":title}));
-        }
     }
     let params = std::mem::take(&mut request.params);
     match confine(session, state, rule, params).await {
@@ -337,10 +366,7 @@ async fn confine(
         Rule::Open | Rule::Node => {}
         Rule::Deny => return Err(ErrorCode::Forbidden),
         Rule::Catalog => optional_path(session, state, &params).await?,
-        Rule::Workspace | Rule::WorkspaceManage => {
-            workspaces(session, state, &params["workspaceId"]).await?;
-        }
-        Rule::Notepad => {
+        Rule::Workspace | Rule::WorkspaceManage | Rule::Notepad => {
             workspaces(session, state, &params["workspaceId"]).await?;
         }
         Rule::WorkspaceList | Rule::ProjectList => {
@@ -512,3 +538,39 @@ async fn optional_path(session: &Session, state: &Shared, params: &Value) -> Res
 
 #[cfg(test)]
 mod tests;
+
+/// Limit discovery to a guest's effective actions. Every dispatch still rechecks
+/// policy, time, ownership and the exact target.
+pub(crate) fn advertises(session: &Session, method: &str) -> bool {
+    if !access::allows(session, method) {
+        return false;
+    }
+    if session.kind() == ResourceKind::Agent {
+        return matches!(
+            method,
+            "server.info" | "connection.ping" | "agent.timeline.get.request"
+        );
+    }
+    if session.visitor.permission == model::share::Permission::Write {
+        return matches!(
+            method,
+            "server.info"
+                | "connection.ping"
+                | "share.task.list.request"
+                | "share.task.submit.request"
+        );
+    }
+    if session.legacy_node() {
+        return node::allows(method, model::methods::InboundKind::Request)
+            || node::allows(method, model::methods::InboundKind::Event);
+    }
+    if session.kind() == ResourceKind::Node
+        && matches!(
+            method,
+            "bot.ticket.list.request" | "bot.ticket.get.request" | "bot.get.request"
+        )
+    {
+        return true;
+    }
+    method == "terminal.input" || classify(method).admits(session.kind())
+}

@@ -76,7 +76,7 @@ export interface HubGroup {
 }
 
 /** Kind of resource a share grants: one workspace, one project, or the whole node (Host). */
-export type HubShareResourceKind = "workspace" | "project" | "node";
+export type HubShareResourceKind = "workspace" | "project" | "node" | "agent";
 
 /** A resource another account shares with this one, from `share_presence` snapshots. */
 export interface HubShare {

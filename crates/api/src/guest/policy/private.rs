@@ -14,6 +14,10 @@ use crate::Shared;
 /// Reply post-processing for a privately executed guest request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Private {
+    /// Return only a task receipt or the visitor's own statuses.
+    Inbox,
+    /// A single timeline with no accompanying Agent snapshot.
+    AgentTimeline,
     /// Project a viewer's read state and available actions.
     Personal,
     /// Keep only workspaces in scope.
@@ -163,6 +167,35 @@ pub(crate) async fn execute(
     params: Value,
     private: Private,
 ) -> Result<Value, ErrorCode> {
+    if private == Private::AgentTimeline {
+        let mut reply =
+            crate::connection::rpc::execute_observed(state, method, params, session.actor(), None)
+                .await?;
+        reply["agent"] = Value::Null;
+        return Ok(reply);
+    }
+    if private == Private::Inbox {
+        if method == "share.task.list.request" {
+            return super::inbox::list(session, state).await;
+        }
+        let params = super::inbox::submission(session, state, &params).await?;
+        let reply = create(
+            session,
+            state,
+            Creation {
+                method: "agent.create.request".into(),
+                params,
+                private: Private::AgentCreate,
+                observer: None,
+            },
+        )
+        .await?;
+        let id = reply["agentId"]
+            .as_str()
+            .or_else(|| reply["agent"]["id"].as_str())
+            .ok_or(ErrorCode::Forbidden)?;
+        return Ok(json!({"id":id}));
+    }
     if private == Private::Personal {
         return super::attention::request(session, state, method, params).await;
     }
@@ -201,7 +234,9 @@ pub(crate) async fn execute(
         }
         (Private::ProjectList, Some(Keep::Project(id))) => Ok(filter_projects(&reply, id)),
         (
-            Private::Personal
+            Private::AgentTimeline
+            | Private::Inbox
+            | Private::Personal
             | Private::WorkspaceList
             | Private::ProjectList
             | Private::TerminalCreate
@@ -313,7 +348,9 @@ async fn create(
                     )
                     .await?;
                 }
-                Private::Personal
+                Private::AgentTimeline
+                | Private::Inbox
+                | Private::Personal
                 | Private::WorkspaceList
                 | Private::ProjectList
                 | Private::Download => {

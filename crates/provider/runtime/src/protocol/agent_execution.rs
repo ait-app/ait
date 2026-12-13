@@ -53,6 +53,7 @@ pub(crate) struct CreateModelPreset {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CreateRequest {
+    pub(crate) author: Option<Box<model::share::MessageAuthor>>,
     /// Durable key for retries and creation observers.
     pub(crate) idempotency_key: Option<String>,
     /// Optional first text turn, submitted after native registration commits.
@@ -134,6 +135,7 @@ pub(crate) enum ActiveTurnBehavior {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SendRequest {
+    pub(crate) author: Option<Box<model::share::MessageAuthor>>,
     /// Full ID, unambiguous prefix, or exact title.
     pub(crate) agent_id: String,
     /// Nonempty text, at most 64 KiB.
@@ -162,6 +164,7 @@ impl SendRequest {
     #[must_use]
     pub(crate) fn into_prompt(self) -> provider_core::protocol::prompt::AgentPrompt {
         provider_core::protocol::prompt::AgentPrompt {
+            author: self.author,
             text: self.text,
             images: self.images,
             attachments: self.attachments,

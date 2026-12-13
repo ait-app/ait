@@ -15,9 +15,16 @@ export function canDriveResource(
 ): boolean {
   if (!connection) return false;
   if (connection.type !== "accountRelay" || !connection.shareId) return true;
-  if (connection.shareResourceKind === "node") return true;
+  if (connection.sharePermission === "read" || connection.sharePermission === "write") return false;
+  if (
+    connection.shareResourceKind === "node" &&
+    (!connection.sharePermission || connection.sharePermission === "operate")
+  )
+    return true;
   return (
-    (connection.shareResourceKind === "workspace" || connection.shareResourceKind === "project") &&
+    (connection.shareResourceKind === "workspace" ||
+      connection.shareResourceKind === "project" ||
+      connection.shareResourceKind === "node") &&
     account.status === "online" &&
     sameAccountService(account.center, connection.center) &&
     Boolean(account.accountId) &&

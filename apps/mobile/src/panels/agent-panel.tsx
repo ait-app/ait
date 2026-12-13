@@ -9,6 +9,7 @@ import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
+import { ShareManagerSheet } from "@/components/sharing/share-manager-sheet";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { getProviderIcon } from "@/components/provider-icons";
@@ -1107,6 +1108,10 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   onOpenWorkspaceFile?: (request: WorkspaceFileOpenRequest) => void;
 }) {
   const { t } = useTranslation();
+  const [sharing, setSharing] = useState(false);
+  const shareTitle = useSessionStore(
+    (state) => state.sessions[serverId]?.agents.get(agentId)?.title,
+  );
   // The workspace sheet is for looking; Open as tab brings the agent back with its composer.
   const showsComposer =
     usePaneContext().host !== "sheet" && agentState.capabilities?.supportsMessageSend !== false;
@@ -1199,6 +1204,25 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   ) : null;
   const streamContent = (
     <View style={animatedStaticStyles.content} testID="agent-conversation-panel">
+      {!serverId.startsWith("shared:") && !agentState.archivedAt ? (
+        <View style={styles.shareAction}>
+          <Button variant="ghost" size="xs" onPress={() => setSharing(true)}>
+            {t("sharing.action")}
+          </Button>
+          {sharing ? (
+            <ShareManagerSheet
+              visible
+              target={{
+                serverId,
+                resourceKey: agentId,
+                resourceKind: "agent",
+                displayName: shareTitle || agentId,
+              }}
+              onClose={() => setSharing(false)}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {showsComposer ? null : (
         <SheetAgentFacts
           serverId={serverId}
@@ -1813,6 +1837,7 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     textAlign: "center",
   },
+  shareAction: { alignSelf: "flex-end" },
   archivingSubtitle: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,

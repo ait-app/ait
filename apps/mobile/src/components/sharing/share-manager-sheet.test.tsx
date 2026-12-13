@@ -504,3 +504,28 @@ describe("project sharing failures", () => {
     expect(await view.findByText(i18n.t("sharing.openInvitationsError"))).toBeTruthy();
   });
 });
+
+it("keeps the original member selection when switching from a legacy role to Viewer", async () => {
+  const old = {
+    ...share("remote-project"),
+    audience: "members" as const,
+    recipients: ["55555555-5555-4555-8555-555555555555"],
+  };
+  const remote = client([old]);
+  state.clients.set("remote", remote);
+  const view = render(sheet());
+  fireEvent.click(await view.findByTestId(`share-role-${old.settingId}`));
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.role.read") }));
+  await waitFor(() =>
+    expect(remote.setShare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience: "members",
+        groupId: group.groupId,
+        resourceKey: "remote-project",
+        recipients: old.recipients,
+        permission: "read",
+      }),
+    ),
+  );
+  expect(remote.removeShare).not.toHaveBeenCalled();
+});

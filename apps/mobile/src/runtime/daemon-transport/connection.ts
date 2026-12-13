@@ -15,7 +15,15 @@ export function buildAccountRelayClientConfig(connection: {
   shareId?: string;
   nodeId?: string;
   shareResourceKind?: HubShareResourceKind;
+  sharePermission?: string;
 }) {
+  // A restricted node connection uses the scoped project's directory protocol.
+  const scope: HubShareResourceKind =
+    connection.shareResourceKind === "node" &&
+    connection.sharePermission &&
+    connection.sharePermission !== "operate"
+      ? "project"
+      : (connection.shareResourceKind ?? "workspace");
   const query = new URLSearchParams({ center: connection.center });
   if (connection.shareId && connection.nodeId) {
     query.set("share", connection.shareId);
@@ -26,7 +34,7 @@ export function buildAccountRelayClientConfig(connection: {
     connectTimeoutMs: 45_000,
     reconnect: { baseDelayMs: 500, maxDelayMs: 30_000 },
     transportFactory: createAccountRelayTransportFactory,
-    guestScope: connection.shareId ? (connection.shareResourceKind ?? "workspace") : undefined,
+    guestScope: connection.shareId ? scope : undefined,
   };
 }
 

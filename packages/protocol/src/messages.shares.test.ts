@@ -121,3 +121,31 @@ describe("daemon share RPC messages", () => {
     ).toBe(false);
   });
 });
+
+it("accepts explicit roles and rejects an owner grant or an arbitrary rule operation", () => {
+  const base = {
+    type: "share.set.request",
+    requestId: "set",
+    resourceKind: "workspace",
+    resourceKey: "work",
+    groupId,
+    audience: "group",
+  };
+  for (const permission of ["read", "write", "read_write", "operate"])
+    expect(SessionInboundMessageSchema.safeParse({ ...base, permission }).success).toBe(true);
+  for (const permission of [undefined, "admin", "owner", "unknown"])
+    expect(SessionInboundMessageSchema.safeParse({ ...base, permission }).success).toBe(false);
+  const rule = {
+    subject: { device: groupId },
+    operation: "terminal",
+    when: "night",
+    shareId,
+    allow: false,
+  };
+  const set = (rules: unknown[]) =>
+    SessionInboundMessageSchema.safeParse({ type: "rules.set.request", rules, requestId: "rules" })
+      .success;
+  expect(set([rule])).toBe(true);
+  expect(set([{ ...rule, operation: "admin" }])).toBe(false);
+  expect(set(Array(65).fill(rule))).toBe(false);
+});

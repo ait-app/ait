@@ -38,6 +38,8 @@ import {
 import { isElectronRuntime } from "@/desktop/host";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
+import { AccessRules } from "@/components/sharing/access-rules";
+import { Devices } from "@/components/sharing/devices";
 import { useAppDiagnosticStore } from "@/diagnostics/store";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import {
@@ -169,6 +171,7 @@ const SIDEBAR_SECTION_ITEMS: SidebarSectionItem[] = [
     icon: Shield,
     desktopOnly: true,
   },
+  { id: "devices", labelKey: "sharing.devices", icon: Network, accountOnly: true },
   { id: "diagnostics", labelKey: "settings.sections.diagnostics", icon: Stethoscope },
   { id: "about", labelKey: "settings.sections.about", icon: Info },
 ];
@@ -182,6 +185,7 @@ interface HostSectionItem {
 const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "host", labelKey: "settings.hostSections.host", icon: Server },
   { id: "projects", labelKey: "settings.hostSections.projects", icon: FolderGit2 },
+  { id: "access-rules", labelKey: "sharing.rules", icon: Shield },
   { id: "connections", labelKey: "settings.hostSections.connections", icon: Network },
   { id: "agents", labelKey: "settings.hostSections.agents", icon: Bot },
   { id: "metadata", labelKey: "settings.hostSections.metadata", icon: Sparkles },
@@ -198,6 +202,8 @@ function renderHostSettingsContent(
   switch (view.section) {
     case "projects":
       return <ProjectsScreen serverId={view.serverId} />;
+    case "access-rules":
+      return <AccessRules key={view.serverId} serverId={view.serverId} />;
     case "connections":
       return <HostConnectionsPage serverId={view.serverId} onHostRemoved={onHostRemoved} />;
     case "agents":
@@ -1463,6 +1469,8 @@ export default function SettingsScreen({ view, openAddHostIntent = null }: Setti
             ) : null;
           case "permissions":
             return isDesktopApp ? <DesktopPermissionsSection /> : null;
+          case "devices":
+            return <Devices />;
           case "diagnostics":
             return (
               <DiagnosticsSection

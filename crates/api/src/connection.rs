@@ -278,8 +278,13 @@ async fn read(
         Err(code) => return error(outbound, None, code),
     };
     let session = state.metadata.session_events.connect();
+    let mut info = state.info();
+    if let Some(session) = guest {
+        info.implemented_capabilities
+            .retain(|method| policy::advertises(session, method));
+    }
     outbound.send(&ServerMessage::ServerInfo {
-        info: state.info(),
+        info,
         connection_id: session.id().to_owned(),
         negotiated_capabilities: capabilities.clone(),
     })?;

@@ -115,9 +115,23 @@ async fn configuration(
                 .ok_or(ErrorCode::Forbidden)?
                 .project_id
         }
-        Reach::Node => return Ok(()),
+        Reach::Node => String::new(),
     };
-    let protected = configuration_files(state, &project).await?;
+    let protected = if project.is_empty() {
+        let ids = all_workspaces(state)
+            .await?
+            .into_iter()
+            .filter(|ws| !ws.is_archived())
+            .map(|ws| ws.project_id)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut files = Vec::new();
+        for id in ids {
+            files.extend(configuration_files(state, &id).await?);
+        }
+        files
+    } else {
+        configuration_files(state, &project).await?
+    };
     let name = || {
         params["name"]
             .as_str()

@@ -1,0 +1,120 @@
+import { useEffect, useState } from "react";
+import { ScrollView, Text, View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
+import { useTranslation } from "react-i18next";
+import type { HubShare } from "@ait/client/internal/hub";
+import type { FetchAgentTimelinePayload } from "@ait/client/internal/daemon-client";
+import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
+import { Button } from "@/components/ui/button";
+import { SettingsRow } from "@/components/settings";
+import { useHostRuntimeClient } from "@/runtime/host-runtime";
+
+// The page is intentionally independent of the workspace directory. Opening this
+// timeline must never require listing a parent workspace or any sibling sessions.
+export function SharedAgent({ share }: { share: HubShare }) {
+  const { t } = useTranslation();
+  const client = useHostRuntimeClient(`shared:${share.shareId}`);
+  const [open, setOpen] = useState(false);
+  const [version, refresh] = useState(0);
+  const [page, setPage] = useState<FetchAgentTimelinePayload | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setPage(null);
+    setFailed(false);
+    if (!open || !client) return;
+    let active = true;
+    void client
+      .fetchAgentTimeline(share.resourceKey, { limit: 100 })
+      .then((value) => {
+        if (active) setPage(value);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, share.resourceKey, open, version]);
+  const title = share.displayName || share.resourceKey;
+  async function older() {
+    if (!client || !page?.startCursor) return;
+    try {
+      const result = await client.fetchAgentTimeline(share.resourceKey, {
+        direction: "before",
+        cursor: page.startCursor,
+        limit: 100,
+      });
+      setPage((current) =>
+        current === page && result.epoch === page.epoch
+          ? { ...result, entries: [...result.entries, ...page.entries] }
+          : current,
+      );
+    } catch {
+      setFailed(true);
+    }
+  }
+  return (
+    <SettingsRow label={title} hint={t("sharing.agentOnly")}>
+      <Button disabled={!client} variant="outline" size="sm" onPress={() => setOpen(true)}>
+        {t("sharing.openAgent")}
+      </Button>
+      {open ? (
+        <AdaptiveModalSheet
+          visible
+          onClose={() => setOpen(false)}
+          header={{ title }}
+          desktopMaxWidth={700}
+        >
+          <ScrollView style={styles.history}>
+            {failed ? <Text style={styles.text}>{t("sharing.loadError")}</Text> : null}
+            {page?.hasOlder ? (
+              <Button onPress={() => void older()} variant="ghost">
+                {t("importSession.sessionPreview.loadOlder")}
+              </Button>
+            ) : null}
+            {page?.entries.map(({ item, seqStart }) => {
+              if (item.type !== "user_message" && item.type !== "assistant_message") return null;
+              const author =
+                item.type === "assistant_message"
+                  ? t("importSession.sessionPreview.assistant")
+                  : item.author?.kind === "guest"
+                    ? t("sharing.guestBy", { id: item.author.userId.slice(0, 8) })
+                    : item.author
+                      ? t("sharing.owner")
+                      : t("sharing.user");
+              return (
+                <View
+                  key={seqStart}
+                  style={item.type === "user_message" ? styles.user : styles.reply}
+                >
+                  <Text style={styles.author}>{author}</Text>
+                  <Text selectable style={styles.text}>
+                    {item.text}
+                  </Text>
+                </View>
+              );
+            })}
+            <Button variant="ghost" onPress={() => refresh((n) => n + 1)}>
+              {t("sharing.refresh")}
+            </Button>
+          </ScrollView>
+        </AdaptiveModalSheet>
+      ) : null}
+    </SettingsRow>
+  );
+}
+const styles = StyleSheet.create((theme) => ({
+  history: { maxHeight: 520 },
+  author: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    marginBottom: theme.spacing[1],
+  },
+  text: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
+  user: {
+    padding: theme.spacing[3],
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.surface2,
+  },
+  reply: { paddingVertical: theme.spacing[4] },
+}));

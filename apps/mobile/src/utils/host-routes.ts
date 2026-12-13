@@ -425,6 +425,7 @@ const SETTINGS_SECTION_SLUGS = [
   "shortcuts",
   "notifications",
   "permissions",
+  "devices",
   "diagnostics",
   "about",
 ] as const;
@@ -438,6 +439,7 @@ export function isSettingsSectionSlug(value: string): value is SettingsSectionSl
 const HOST_SECTION_SLUGS = [
   "projects",
   "connections",
+  "access-rules",
   "agents",
   "metadata",
   "workspaces",

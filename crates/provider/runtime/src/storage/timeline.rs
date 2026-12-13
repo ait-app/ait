@@ -149,6 +149,14 @@ impl Timeline {
             }
         }
         pagination::migrate(&database)?;
+        let has_author:bool=database.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='author')",[],|row|row.get(0)
+        ).map_err(io)?;
+        if !has_author {
+            database
+                .execute_batch("ALTER TABLE input_receipts ADD COLUMN author TEXT;")
+                .map_err(io)?;
+        }
         let has_creation_flag: bool = database.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='is_creation')",
             [], |row| row.get(0),
@@ -562,6 +570,14 @@ fn insert_rows(
     let mut positions = Vec::with_capacity(entries.len());
     let mut appended = Vec::new();
     for entry in entries {
+        let mut attributed;
+        let entry = if entry.item["type"] == "user_message" {
+            attributed = entry.clone();
+            inbox::attribute(transaction, agent, &mut attributed.item)?;
+            &attributed
+        } else {
+            entry
+        };
         let existing: Option<(u64, String)> = transaction
             .query_row(
                 "SELECT seq,entry FROM entries WHERE agent=? AND identity=?",

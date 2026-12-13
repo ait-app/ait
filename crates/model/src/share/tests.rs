@@ -6,6 +6,8 @@ fn visitor() -> Visitor {
     Visitor {
         user_id: Uuid::nil(),
         display_name: Some("访客 Bob".into()),
+        owner_id: None,
+        client: None,
         username: Some("bob".into()),
         group_id: Some(Uuid::max()),
         share_id: Uuid::nil(),

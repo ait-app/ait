@@ -92,3 +92,78 @@ async fn write_only_cannot_read_or_subscribe_and_read_write_cannot_administer() 
         )
         .await;
 }
+
+#[tokio::test]
+async fn submitters_only_create_plain_tasks_with_host_assigned_identity() {
+    let mut guest = Guest::new().await;
+    guest.session.visitor.permission = Permission::Write;
+    for method in [
+        "agent.create.request",
+        "terminal.create.request",
+        "fs.file.write.request",
+        "workspace.notepad.write.request",
+        "agent.message.send.request",
+    ] {
+        assert_eq!(guest.refused(method, json!({})).await, ErrorCode::Forbidden);
+    }
+    let params = json!({"prompt":" test ","provider":"codex","labels":{"ait.guest.user-id":"spoof"},"config":{"cwd":guest.outside()},"subscribe":true});
+    assert!(matches!(
+        guest
+            .decide("share.task.submit.request", params.clone())
+            .await,
+        Decision::Private(_, Private::Inbox)
+    ));
+    let task = inbox::submission(&guest.session, &guest.fixture.api.shared, &params)
+        .await
+        .unwrap();
+    assert_eq!(task["config"]["cwd"], guest.root());
+    assert_eq!(task["initialPrompt"], "test");
+    assert_eq!(task["subscribe"], false);
+    assert!(!task["labels"].to_string().contains("spoof"));
+    assert!(
+        task["labels"]
+            .to_string()
+            .contains(&guest.visitor.user_id.to_string())
+    );
+}
+
+#[tokio::test]
+async fn single_timeline_never_opens_parents_siblings_or_owner_credentials() {
+    let mut guest = Guest::new().await;
+    let id = uuid::Uuid::new_v4().to_string();
+    guest.session.visitor.resource_kind = ResourceKind::Agent;
+    guest.session.visitor.resource_key = id.clone();
+    guest.session.visitor.permission = Permission::Read;
+    assert!(matches!(
+        guest
+            .decide("agent.timeline.get.request", json!({"agentId":id}))
+            .await,
+        Decision::Private(_, Private::AgentTimeline)
+    ));
+    for method in [
+        "agent.get.request",
+        "workspace.get.request",
+        "agent.list.request",
+        "agent.message.send.request",
+        "terminal.list.request",
+        "agent.timeline.set_subscription.request",
+    ] {
+        assert_eq!(
+            guest
+                .refused(
+                    method,
+                    json!({"agentId":id,"workspaceId":guest.fixture.shared})
+                )
+                .await,
+            ErrorCode::Forbidden
+        );
+    }
+    for other in ["sibling", &id[..8]] {
+        assert_eq!(
+            guest
+                .refused("agent.timeline.get.request", json!({"agentId":other}))
+                .await,
+            ErrorCode::Forbidden
+        );
+    }
+}

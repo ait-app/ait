@@ -413,6 +413,7 @@ export type UserMessageOrigin =
   /** An origin kind a newer daemon wrote that this client does not know. */
   | { kind: "other"; other: string };
 
+export type MessageAuthor = { kind: "owner" } | { kind: "guest"; userId: string; shareId: string };
 export type AgentTimelineItem =
   | VoiceTimelineItem
   | {
@@ -424,6 +425,7 @@ export type AgentTimelineItem =
       imageSources?: string[];
       voiceTranscript?: VoiceTranscriptEntry[];
       /** Set when Ait generated this input; `text` then holds only the message a person reads. */
+      author?: MessageAuthor;
       origin?: UserMessageOrigin;
     }
   | { type: "assistant_message"; text: string; messageId?: string }

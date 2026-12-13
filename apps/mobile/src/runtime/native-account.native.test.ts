@@ -35,7 +35,8 @@ const mocks = vi.hoisted(() => ({
   currentState: "active",
 }));
 vi.mock("expo-secure-store", () => ({
-  getItemAsync: mocks.get,
+  getItemAsync: (key: string) =>
+    key.startsWith("ait.device.") ? Promise.resolve("ab".repeat(32)) : mocks.get(key),
   setItemAsync: mocks.set,
   deleteItemAsync: mocks.remove,
 }));

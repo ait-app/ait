@@ -906,6 +906,12 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     clientMessageId: z.string().optional(),
     imageSources: z.array(z.string()).optional(),
     voiceTranscript: VoiceTranscriptSchema.optional(),
+    author: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("owner") }),
+        z.object({ kind: z.literal("guest"), userId: z.uuid(), shareId: z.uuid() }),
+      ])
+      .optional(),
     origin: UserMessageOriginSchema.optional(),
   }),
   z.object({
@@ -1617,7 +1623,7 @@ export const ProjectListRequestMessageSchema = z.object({
   sync: DirectorySyncRequestSchema.optional(),
 });
 
-export const ShareResourceKindSchema = z.enum(["workspace", "project", "node"]);
+export const ShareResourceKindSchema = z.enum(["workspace", "project", "node", "agent"]);
 // `people`: a direct share outside any group; the center keeps who accepted the invitation.
 export const ShareAudienceSchema = z.enum(["group", "members", "people"]);
 export const ShareStateSchema = z.enum(["pending", "accepted", "rejected", "revoked"]);
@@ -1629,12 +1635,69 @@ export const ShareGroupSchema = z.object({
   myRole: z.string(),
 });
 
+export const SharePermissionSchema = z.enum(["read", "write", "read_write", "operate"]);
+export type SharePermission = z.infer<typeof SharePermissionSchema>;
+export const AccessRuleSchema = z.object({
+  subject: z.union([
+    z.literal("everyone"),
+    z.object({ group: z.string().uuid() }),
+    z.object({ user: z.string().uuid() }),
+    z.object({ device: z.string().uuid() }),
+    z.object({ kind: z.enum(["web", "mobile", "desktop"]) }),
+  ]),
+  operation: z.enum(["read", "write", "terminal", "files", "download", "approve"]),
+  shareId: z.string().uuid().nullable(),
+  when: z.enum(["always", "night", "weekend"]),
+  allow: z.boolean(),
+});
+export type AccessRule = z.infer<typeof AccessRuleSchema>;
+const rules = z.array(AccessRuleSchema).max(64);
+const TaskSubmitRequestSchema = z.object({
+  type: z.literal("share.task.submit.request"),
+  requestId: z.string(),
+  prompt: z.string().min(1).max(16384),
+  provider: z.enum(["codex", "claude"]),
+  workspaceId: z.string().optional(),
+});
+const TaskListRequestSchema = z.object({
+  type: z.literal("share.task.list.request"),
+  requestId: z.string(),
+});
+const TaskSubmitResponseSchema = z.object({
+  type: z.literal("share.task.submit.response"),
+  payload: z.object({ requestId: z.string(), id: z.string() }),
+});
+const TaskListResponseSchema = z.object({
+  type: z.literal("share.task.list.response"),
+  payload: z.object({
+    requestId: z.string(),
+    tasks: z.array(z.object({ id: z.string(), status: z.string() })),
+  }),
+});
+const RulesListRequestSchema = z.object({
+  type: z.literal("rules.list.request"),
+  requestId: z.string(),
+});
+const RulesSetRequestSchema = z.object({
+  type: z.literal("rules.set.request"),
+  requestId: z.string(),
+  rules,
+});
+const RulesListResponseSchema = z.object({
+  type: z.literal("rules.list.response"),
+  payload: z.object({ requestId: z.string(), rules }),
+});
+const RulesSetResponseSchema = z.object({
+  type: z.literal("rules.set.response"),
+  payload: z.object({ requestId: z.string(), rules }),
+});
+
 export const ShareSettingSchema = z.object({
   resourceKind: ShareResourceKindSchema,
   resourceKey: z.string(),
   // Absent for a direct share (`audience: "people"`).
   groupId: z.string().uuid().nullable().optional(),
-  permission: z.literal("operate"),
+  permission: SharePermissionSchema,
   audience: ShareAudienceSchema,
   recipients: z.array(z.string().uuid()).default([]),
   displayName: z.string().nullable().optional(),
@@ -1663,7 +1726,7 @@ export const ShareSetRequestSchema = z.object({
   resourceKey: z.string(),
   // Omitted for a direct share (`audience: "people"`).
   groupId: z.string().uuid().optional(),
-  permission: z.literal("operate"),
+  permission: SharePermissionSchema,
   audience: ShareAudienceSchema,
   recipients: z.array(z.string().uuid()).default([]),
   displayName: z.string().optional(),
@@ -3594,6 +3657,10 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   FetchWorkspacesRequestMessageSchema,
   WorkspaceGetRequestMessageSchema,
   ProjectListRequestMessageSchema,
+  TaskSubmitRequestSchema,
+  TaskListRequestSchema,
+  RulesListRequestSchema,
+  RulesSetRequestSchema,
   ShareListRequestSchema,
   ShareGroupsListRequestSchema,
   ShareSetRequestSchema,
@@ -7375,6 +7442,10 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceLabelDeleteInspectResponseSchema,
   ProjectUpdateMessageSchema,
   ProjectListResponseMessageSchema,
+  TaskSubmitResponseSchema,
+  TaskListResponseSchema,
+  RulesListResponseSchema,
+  RulesSetResponseSchema,
   ShareListResponseSchema,
   ShareGroupsListResponseSchema,
   ShareSetResponseSchema,

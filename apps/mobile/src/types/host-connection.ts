@@ -51,6 +51,7 @@ export interface AccountRelayHostConnection {
   nodeId?: string;
   /** Guest scope used to select the supported directory synchronization mode. */
   shareResourceKind?: HubShareResourceKind;
+  sharePermission?: string;
 }
 
 export type HostConnection =
@@ -134,6 +135,7 @@ function hostConnectionEquals(left: HostConnection, right: HostConnection): bool
       left.center === right.center &&
       left.shareId === right.shareId &&
       left.nodeId === right.nodeId &&
+      left.sharePermission === right.sharePermission &&
       left.shareResourceKind === right.shareResourceKind
     );
 
@@ -367,6 +369,7 @@ export function createAccountRelayHostConnection(input: {
   shareId?: string;
   nodeId?: string;
   shareResourceKind?: HubShareResourceKind;
+  sharePermission?: string;
 }): AccountRelayHostConnection {
   const hostId = z.uuid().parse(input.hostId.trim());
   const center = accountServiceCenter(input.center);
@@ -384,6 +387,7 @@ export function createAccountRelayHostConnection(input: {
       ? {
           shareId,
           nodeId,
+          ...(input.sharePermission ? { sharePermission: input.sharePermission } : {}),
           ...(input.shareResourceKind ? { shareResourceKind: input.shareResourceKind } : {}),
         }
       : {}),

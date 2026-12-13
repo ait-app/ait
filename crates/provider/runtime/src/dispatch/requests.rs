@@ -83,6 +83,16 @@ pub(super) async fn execution(
     state: &State,
 ) -> Result<(), DispatchError> {
     let mut context = claim(pending, super::agent_execution::METHODS)?;
+    if matches!(
+        context.request.method.as_str(),
+        "agent.create.request" | "agent.message.send.request"
+    ) && let Some(params) = context.request.params.as_object_mut()
+    {
+        params.remove("author");
+        if let Some(author) = context.actor.message_author() {
+            params.insert("author".into(), serde_json::json!(author));
+        }
+    }
     if context.request.method == "agent.create.request" {
         return crate::connection::Connection::create(context, state)
             .await

@@ -291,6 +291,12 @@ pub(super) async fn create(
     if let Some(name) = &session.display_name {
         labels.insert("ait.guest.display-name".to_owned(), json!(name));
     }
+    if let Some(group) = session.visitor.group_id {
+        labels.insert("ait.guest.group-id".to_owned(), json!(group));
+    }
+    if let Some(client) = &session.visitor.client {
+        labels.insert("ait.guest.device-id".to_owned(), json!(client.node_id));
+    }
     let scoped_creation = placement.is_some();
     if let Some((workspace, _)) = placement {
         request.insert("workspaceId".to_owned(), json!(workspace));

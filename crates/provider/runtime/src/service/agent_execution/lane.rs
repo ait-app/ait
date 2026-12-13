@@ -152,7 +152,13 @@ pub(super) async fn request(
                         return state;
                     }
                 }
-                voice::dispatch(&mut state, method, params, (reply, cancel, realtime)).await;
+                Box::pin(voice::dispatch(
+                    &mut state,
+                    method,
+                    params,
+                    (reply, cancel, realtime),
+                ))
+                .await;
                 state.settle_preset_selections();
                 if !state.child_controls.is_empty() {
                     state.observe_messages();
@@ -188,7 +194,7 @@ async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
                 tracing::warn!(error = ?error, "Agent poll failed");
             }
             state.settle_preset_selections();
-            voice::settle(&mut state).await;
+            Box::pin(voice::settle(&mut state)).await;
             voice::settle_creations(&mut state);
             Box::pin(voice::settle_preparations(&mut state)).await;
             state.settle_child_controls();

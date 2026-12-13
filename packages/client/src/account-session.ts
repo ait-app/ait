@@ -106,7 +106,26 @@ export interface AccountSnapshot {
   accountId?: string;
 }
 
+export interface AccountDevice {
+  id: string;
+  display_name: string;
+  platform: string;
+  fingerprint?: string;
+  host_id: string | null;
+  current: boolean;
+}
+
+export interface DeviceSigner {
+  kind: "web" | "desktop" | "mobile";
+  sign(message: Uint8Array): Promise<{ publicKey: Uint8Array; signature: Uint8Array }>;
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export interface AccountDependencies {
+  deviceSigner?: DeviceSigner;
   installationId: string;
   deviceName: string;
   platform: string;
@@ -769,6 +788,21 @@ export class AccountSessionManager {
     this.schedule(0);
   }
 
+  async listDevices(): Promise<AccountDevice[]> {
+    const generation = this.generation;
+    const devices = await this.api<Omit<AccountDevice, "current">[]>("/v1/nodes");
+    if (generation !== this.generation) throw new Error("Account changed.");
+    return devices
+      .filter((device) => !device.host_id)
+      .map((device) => ({ ...device, current: device.id === this.node?.node_id }));
+  }
+
+  async revokeDevice(id: string): Promise<void> {
+    if (!this.node || id === this.node.node_id || !/^[0-9a-f-]{36}$/i.test(id))
+      throw new Error("Invalid device.");
+    await this.api(`/v1/nodes/${id}`, "DELETE");
+  }
+
   async getAccountInfo(): Promise<AccountInfo> {
     const account = this.account;
     const generation = this.generation;
@@ -1143,6 +1177,27 @@ export class AccountSessionManager {
     return this.http(this.account.center, this.account.token, path, method, body);
   }
 
+  private async deviceProof(path: string, body: unknown): Promise<Record<string, string>> {
+    const signer = this.deps.deviceSigner;
+    if (!signer) return {};
+    const ticket = path.match(/^\/v1\/node-sessions\/([^/]+)\/hub-tickets$/);
+    const payload = body as { registration_id?: string; lane?: string };
+    const purpose =
+      path === "/v1/nodes/register"
+        ? ["register", this.deps.installationId, payload.registration_id, this.deps.deviceName]
+        : ticket
+          ? ["ticket", ticket[1], payload.lane ?? "main"]
+          : null;
+    if (!purpose) return {};
+    const at = Math.floor(Date.now() / 1000);
+    const nonce = this.deps.randomUUID();
+    const message = ["ait-device-v1", ...purpose, signer.kind, at, nonce].join("\n");
+    const { publicKey, signature } = await signer.sign(new TextEncoder().encode(message));
+    return {
+      "X-Ait-Device-Proof": [signer.kind, hex(publicKey), at, nonce, hex(signature)].join("."),
+    };
+  }
+
   private async http<T>(
     center: string,
     token: string | null,
@@ -1162,6 +1217,7 @@ export class AccountSessionManager {
         signal: abort.signal,
         headers: {
           "Content-Type": "application/json",
+          ...(this.deps.deviceSigner ? await this.deviceProof(path, body) : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

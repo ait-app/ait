@@ -2243,6 +2243,7 @@ export class HostRuntimeStore {
         share.owner.displayName,
         share.owner.username,
         share.resourceKind,
+        share.permission,
         share.state,
       ]),
     );
@@ -2267,6 +2268,7 @@ export class HostRuntimeStore {
         shareId: share.shareId,
         nodeId: share.nodeId,
         shareResourceKind: share.resourceKind,
+        sharePermission: share.permission,
       });
       return {
         serverId: sharedResourceServerId(share.shareId),

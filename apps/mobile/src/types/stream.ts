@@ -6,6 +6,7 @@ import type {
   CompactionTimelineItem,
   JsonValue,
   ToolCallDetail,
+  MessageAuthor,
   UserMessageOrigin,
   VoiceTranscriptEntry,
   VoiceTimelineItem,
@@ -117,6 +118,7 @@ export interface UserMessageItem {
   images?: UserMessageImageAttachment[];
   imageSources?: string[];
   voiceTranscript?: VoiceTranscriptEntry[];
+  author?: MessageAuthor;
   origin?: UserMessageOrigin;
   attachments?: AgentAttachment[];
 }
@@ -132,6 +134,7 @@ export interface UserMessageInput {
   images?: UserMessageImageAttachment[];
   imageSources?: string[];
   voiceTranscript?: VoiceTranscriptEntry[];
+  author?: MessageAuthor;
   origin?: UserMessageOrigin;
   attachments?: AgentAttachment[];
 }
@@ -153,6 +156,7 @@ export function createUserMessage(input: UserMessageInput): UserMessageItem {
     ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
     ...(input.imageSources?.length ? { imageSources: input.imageSources } : {}),
     ...(input.voiceTranscript?.length ? { voiceTranscript: input.voiceTranscript } : {}),
+    ...(input.author ? { author: input.author } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.attachments && input.attachments.length > 0
       ? { attachments: input.attachments }
@@ -2113,6 +2117,7 @@ function applyCanonicalUserMessageEvent(params: {
     text: normalized.chunk,
     imageSources: event.item.imageSources,
     voiceTranscript: event.item.voiceTranscript,
+    author: event.item.author,
     origin: event.item.origin,
     timestamp,
   });

@@ -3,6 +3,7 @@
 use async_trait as _;
 use host_link as _;
 // Cargo passes the complete package dependency set to this integration test.
+use authz as _;
 use bot as _;
 use browser as _;
 use chrono as _;

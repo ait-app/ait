@@ -49,6 +49,9 @@ impl PromptImage {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentPrompt {
+    /// Local receipt metadata. Never interpolated into the text submitted to a provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<Box<model::share::MessageAuthor>>,
     /// User-authored text, at most [`PROMPT_TEXT_BYTES`]; may be empty when attachments are present.
     #[serde(default)]
     pub text: String,
