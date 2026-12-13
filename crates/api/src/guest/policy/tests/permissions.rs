@@ -192,7 +192,10 @@ async fn task_receipts_exclude_other_visitors_and_workspaces_even_on_the_same_sh
     let tasks = guest.private("share.task.list.request", json!({})).await;
     assert_eq!(
         tasks,
-        json!({"tasks":[{"id":"guest-agent","title":"Fix sign-in","status":"closed"}]})
+        json!({"tasks":[{
+            "id":"guest-agent","title":"Fix sign-in","status":"closed",
+            "createdAt":"2026-11-13T00:00:00.000Z"
+        }]})
     );
     let other = model::share::Visitor {
         user_id: uuid::Uuid::new_v4(),

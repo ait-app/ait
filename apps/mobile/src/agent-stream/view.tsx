@@ -42,7 +42,7 @@ import { resolveContentMaxWidth, useSettings } from "@/hooks/use-settings";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
-import { authorLabel } from "@/sharing/author";
+import { AuthorLine } from "@/components/sharing/author-line";
 import { useHubServices } from "@/runtime/hub-service-store";
 import { useSessionStore } from "@/stores/session-store";
 import { planTimelineTailFetch } from "@/timeline/timeline-sync-plan";
@@ -751,38 +751,30 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const renderUserMessageItem = useCallback(
       (layoutItem: StreamLayoutItem, item: Extract<StreamItem, { kind: "user_message" }>) => {
         return (
-          <>
-            <UserMessage
-              serverId={resolvedServerId}
-              agentId={agentId}
-              messageId={item.messageId}
-              message={item.text}
-              images={item.images}
-              imageSources={item.imageSources}
-              voiceTranscript={item.voiceTranscript}
-              origin={item.origin}
-              attachments={item.attachments}
-              timestamp={item.timestamp.getTime()}
-              capabilities={context.capabilities}
-              client={client}
-              isFirstInGroup={layoutItem.isFirstInUserGroup}
-              isLastInGroup={layoutItem.isLastInUserGroup}
-              isPending={
-                item.clientMessageId !== undefined &&
-                pendingClientMessageIds.has(item.clientMessageId)
-              }
-            />
-            {item.author ? (
-              <Text
-                selectable
-                style={
-                  item.author.kind === "guest" ? stylesheet.guestAuthor : stylesheet.ownerAuthor
-                }
-              >
-                {authorLabel(item.author, sharingOwner, t)}
-              </Text>
-            ) : null}
-          </>
+          <UserMessage
+            guest={item.author?.kind === "guest"}
+            attribution={
+              item.author ? <AuthorLine author={item.author} owner={sharingOwner} /> : null
+            }
+            serverId={resolvedServerId}
+            agentId={agentId}
+            messageId={item.messageId}
+            message={item.text}
+            images={item.images}
+            imageSources={item.imageSources}
+            voiceTranscript={item.voiceTranscript}
+            origin={item.origin}
+            attachments={item.attachments}
+            timestamp={item.timestamp.getTime()}
+            capabilities={context.capabilities}
+            client={client}
+            isFirstInGroup={layoutItem.isFirstInUserGroup}
+            isLastInGroup={layoutItem.isLastInUserGroup}
+            isPending={
+              item.clientMessageId !== undefined &&
+              pendingClientMessageIds.has(item.clientMessageId)
+            }
+          />
         );
       },
       [
@@ -792,7 +784,6 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         pendingClientMessageIds,
         resolvedServerId,
         sharingOwner,
-        t,
       ],
     );
 
@@ -1471,12 +1462,6 @@ function ThoughtSlot({ text, status, isLastInSequence, defaultExpanded }: Though
 }
 
 const stylesheet = StyleSheet.create((theme) => ({
-  guestAuthor: { textAlign: "right", fontSize: theme.fontSize.sm, color: theme.colors.accent },
-  ownerAuthor: {
-    textAlign: "right",
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.foregroundMuted,
-  },
   container: {
     flex: 1,
     backgroundColor: theme.colors.surface0,

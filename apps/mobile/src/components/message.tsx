@@ -114,6 +114,8 @@ export type { InlinePathTarget } from "@/assistant-file-links";
 export type { AssistantForkTarget };
 
 interface UserMessageProps {
+  attribution?: ReactNode;
+  guest?: boolean;
   serverId?: string;
   agentId?: string;
   messageId?: string;
@@ -329,6 +331,11 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   containerLastInGroup: {
     marginBottom: theme.spacing[4],
   },
+  guestBubble: {
+    backgroundColor: theme.colors.linkChip,
+    borderColor: theme.colors.accent,
+    borderWidth: 1,
+  },
   bubble: {
     backgroundColor: theme.colors.surface3,
     borderRadius: theme.borderRadius["2xl"],
@@ -441,6 +448,8 @@ function useUserMessageOriginLabel(origin?: UserMessageOrigin): string | null {
 }
 
 export const UserMessage = memo(function UserMessage({
+  attribution,
+  guest,
   serverId,
   agentId,
   messageId,
@@ -539,7 +548,7 @@ export const UserMessage = memo(function UserMessage({
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
       >
-        <View style={userMessageStylesheet.bubble}>
+        <View style={[userMessageStylesheet.bubble, guest && userMessageStylesheet.guestBubble]}>
           {hasImages ? (
             <View style={imagePreviewContainerStyle}>
               {images.map((image) => (
@@ -594,6 +603,7 @@ export const UserMessage = memo(function UserMessage({
             />
           ) : null}
         </View>
+        {attribution}
         {hasText ? (
           <View
             style={trailingRowStyle}

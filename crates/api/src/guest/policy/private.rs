@@ -177,6 +177,7 @@ pub(crate) async fn execute(
             crate::connection::rpc::execute_observed(state, method, params, session.actor(), None)
                 .await?;
         reply["agent"] = Value::Null;
+        session.registration.note_timeline_opened(&session.author);
         return Ok(reply);
     }
     if private == Private::Inbox {

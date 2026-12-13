@@ -185,8 +185,8 @@ interface HostSectionItem {
 const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "host", labelKey: "settings.hostSections.host", icon: Server },
   { id: "projects", labelKey: "settings.hostSections.projects", icon: FolderGit2 },
-  { id: "access-rules", labelKey: "sharing.rules", icon: Shield },
   { id: "connections", labelKey: "settings.hostSections.connections", icon: Network },
+  { id: "access-rules", labelKey: "sharing.rules", icon: Shield },
   { id: "agents", labelKey: "settings.hostSections.agents", icon: Bot },
   { id: "metadata", labelKey: "settings.hostSections.metadata", icon: Sparkles },
   { id: "workspaces", labelKey: "settings.hostSections.workspaces", icon: FolderGit2 },

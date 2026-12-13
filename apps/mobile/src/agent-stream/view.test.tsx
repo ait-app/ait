@@ -92,7 +92,11 @@ vi.mock("@/components/message", async () => {
     SpeakMessage: stub("SpeakMessage"),
     TodoListCard: stub("TodoListCard"),
     ToolCall: stub("ToolCall"),
-    UserMessage: stub("UserMessage"),
+    UserMessage: h.createStub(
+      createElement,
+      "UserMessage",
+      (props) => props.attribution as ReactNode,
+    ),
     MessageOuterSpacingProvider: ({ children }: { children: ReactNode }) => children,
     STREAM_METADATA_FONT_SIZE: 12,
     ExpandableBadge: h.createStub(createElement, "ExpandableBadge", (props) => {
@@ -455,9 +459,9 @@ describe("AgentStreamView rows", () => {
       },
     });
     render(createProps({ streamItems: [item, userMessage("u2", 2)] }));
-    expect(container?.textContent).toContain(
-      "sharing.guestBy 3e27d140 · Alex · Engineering · Phone",
-    );
+    expect(container?.textContent).toContain("Alex");
+    expect(container?.textContent).toContain("Engineering · Phone");
+    expect(container?.textContent).toContain("sharing.guestBy 3e27d140");
     expect(container?.textContent).not.toContain("sharing.owner");
   });
   it("shows the empty state only while there is nothing to show", () => {

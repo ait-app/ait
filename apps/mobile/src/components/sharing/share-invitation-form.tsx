@@ -3,8 +3,9 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import * as Clipboard from "expo-clipboard";
 import { useTranslation } from "react-i18next";
+import { ui } from "./share-ui";
 import { Button } from "@/components/ui/button";
-import { Field, FormTextInput } from "@/components/ui/form-field";
+import { FormTextInput } from "@/components/ui/form-field";
 import { createShareInvitation } from "@/runtime/account-state";
 
 export function ShareInvitationForm({ center, shareId }: { center: string; shareId: string }) {
@@ -45,27 +46,32 @@ export function ShareInvitationForm({ center, shareId }: { center: string; share
 
   return (
     <View style={styles.form}>
-      <Field label={t("sharing.invitation.recipient")}>
-        <FormTextInput
-          accessibilityLabel={t("sharing.invitation.recipient")}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          maxLength={320}
-          editable={!submitting}
-          onChangeText={(value) => {
-            setRecipient(value);
-            setLink(null);
-            setError(null);
-            setCopied(false);
-          }}
-          onSubmitEditing={() => void generate()}
-          returnKeyType="go"
-        />
-      </Field>
       <View style={styles.actions}>
+        <View style={styles.recipient}>
+          <FormTextInput
+            size="sm"
+            placeholder={t("sharing.invitation.recipient")}
+            accessibilityLabel={t("sharing.invitation.recipient")}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            maxLength={320}
+            editable={!submitting}
+            onChangeText={(value) => {
+              setRecipient(value);
+              setLink(null);
+              setError(null);
+              setCopied(false);
+            }}
+            onSubmitEditing={() => void generate()}
+            returnKeyType="go"
+          />
+        </View>
         <Button
           size="sm"
+          variant="default"
+          style={ui.primary}
+          textStyle={ui.primaryText}
           loading={submitting}
           disabled={!canSubmit}
           onPress={() => void generate()}
@@ -94,6 +100,7 @@ export function ShareInvitationForm({ center, shareId }: { center: string; share
 
 const styles = StyleSheet.create((theme) => ({
   form: { gap: theme.spacing[2] },
+  recipient: { flexGrow: 1, flexBasis: 124, minWidth: 0 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   link: { color: theme.colors.foreground, fontSize: theme.fontSize.sm },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },

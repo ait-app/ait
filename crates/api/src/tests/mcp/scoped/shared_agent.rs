@@ -48,6 +48,26 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     let state = &scoped.fixture.api.shared;
     let visitor = share_agent(&scoped, &id).await;
     let session = admit_visitor(state, &visitor).await.unwrap();
+    assert!(state.shares.list().get("timelineVisits").is_none());
+    for _ in 0..2 {
+        let page = policy::private::execute(
+            &session,
+            state,
+            "agent.timeline.get.request",
+            json!({"agentId":id,"limit":10}),
+            policy::private::Private::AgentTimeline,
+        )
+        .await
+        .unwrap();
+        assert!(page["agent"].is_null());
+    }
+    let listed = state.shares.list();
+    let visits = listed["timelineVisits"].as_array().unwrap();
+    assert_eq!(visits.len(), 1);
+    assert_eq!(visits[0]["displayName"], "Guest");
+    assert_eq!(visits[0]["shareId"], json!(visitor.share_id));
+    assert_eq!(visits[0]["userId"], json!(visitor.user_id));
+    assert!(visits[0]["openedAt"].is_string());
     let send = || model::Request {
         id: "input".to_owned(),
         method: "agent.message.send.request".to_owned(),
@@ -93,6 +113,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
         )
         .await;
     assert!(session.cancellation().is_cancelled());
+    assert!(state.shares.list().get("timelineVisits").is_none());
     assert!(matches!(
         policy::request(&session, state, send()).await,
         policy::Decision::Refuse(_, model::ErrorCode::Forbidden)

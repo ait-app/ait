@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { Pressable, Text, View } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import type { ShareSetting } from "@ait/protocol/messages";
+import { MonitorSmartphone } from "lucide-react-native";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
@@ -16,6 +17,7 @@ export function DeviceLimit({
   disabled: boolean;
   onChange: (id: string | null) => void;
 }) {
+  const { theme } = useUnistyles();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -28,17 +30,25 @@ export function DeviceLimit({
   }
   return (
     <>
-      <Button
+      <Pressable
         disabled={disabled}
-        size="sm"
-        variant={current ? "outline" : "ghost"}
+        accessibilityRole="button"
+        accessibilityLabel={
+          current
+            ? t("sharing.limitDevice") + " · " + current.slice(0, 8)
+            : t("sharing.limitDevice")
+        }
+        hitSlop={6}
         onPress={() => {
           setInput(current ?? "");
           setOpen(true);
         }}
       >
-        {current ? `${t("sharing.device")} · ${current.slice(0, 8)}` : t("sharing.limitDevice")}
-      </Button>
+        <MonitorSmartphone
+          size={15}
+          color={current ? theme.colors.accentBright : theme.colors.foregroundMuted}
+        />
+      </Pressable>
       {open ? (
         <AdaptiveModalSheet
           visible

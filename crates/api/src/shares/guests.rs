@@ -19,6 +19,7 @@ pub(super) struct Revoked {
 struct Live {
     grant: Grant,
     cancel: CancellationToken,
+    timeline_visit: Option<serde_json::Value>,
 }
 
 /// Registry of live guest connections and the grants seen since the daemon started.
@@ -38,6 +39,7 @@ impl Guests {
             Live {
                 grant,
                 cancel: cancel.clone(),
+                timeline_visit: None,
             },
         );
         self.grants.entry(grant).or_default();
@@ -46,6 +48,17 @@ impl Guests {
 
     pub(super) fn unregister(&mut self, id: u64) {
         self.live.remove(&id);
+    }
+
+    /// The owner's snapshot of connections that successfully read a shared Agent.
+    pub(super) fn timeline_visits(&self) -> Vec<&serde_json::Value> {
+        self.live
+            .values()
+            .rev()
+            .filter(|live| !live.cancel.is_cancelled())
+            .filter_map(|live| live.timeline_visit.as_ref())
+            .take(64)
+            .collect()
     }
 
     /// Remember `terminal_id` for `grant`; false when the grant was already revoked.
@@ -158,6 +171,23 @@ impl Registration {
     /// Cancelled when the share stops admitting this connection.
     pub(crate) fn cancellation(&self) -> &CancellationToken {
         &self.cancel
+    }
+
+    /// Record the first successful read for this connection using Host-authenticated
+    /// attribution. A connected client is not necessarily still looking at the Agent.
+    pub(crate) fn note_timeline_opened(&self, author: &model::share::GuestAuthor) {
+        let mut book = super::lock(&self.shares.book);
+        if let Some(live) = book.guests.live.get_mut(&self.id) {
+            live.timeline_visit.get_or_insert_with(|| {
+                serde_json::json!({
+                    "openedAt": chrono::Utc::now().to_rfc3339(),
+                    "shareId": self.grant.share_id,
+                    "userId": self.grant.user_id,
+                    "displayName": author.display_name,
+                    "deviceName": author.device_name,
+                })
+            });
+        }
     }
 
     /// Remember a terminal this guest created so revocation can end it.

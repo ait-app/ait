@@ -1,20 +1,23 @@
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { FormTextInput } from "@/components/ui/form-field";
-import { ScrollView, Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import type { HubShare } from "@ait/client/internal/hub";
 import type { FetchAgentTimelinePayload } from "@ait/client/internal/daemon-client";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/components/settings";
-import { authorLabel } from "@/sharing/author";
+import { AuthorLine } from "./author-line";
+import { ui } from "./share-ui";
+import { ArrowUp, Lock, RefreshCw } from "lucide-react-native";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 
 // The page is intentionally independent of the workspace directory. Opening this
 // timeline must never require listing a parent workspace or any sibling sessions.
 export function SharedAgent({ share }: { share: HubShare }) {
+  const { theme } = useUnistyles();
   const { t } = useTranslation();
   const client = useHostRuntimeClient(`shared:${share.shareId}`);
   const [open, setOpen] = useState(false);
@@ -64,6 +67,7 @@ export function SharedAgent({ share }: { share: HubShare }) {
       active = false;
     };
   }, [client, share.resourceKey, open, version]);
+  const disabled = !client || !draft.trim() || draft.trim().startsWith("/") || sending;
   const title = share.displayName || share.resourceKey;
   async function older() {
     if (!client || !page?.startCursor) return;
@@ -91,7 +95,19 @@ export function SharedAgent({ share }: { share: HubShare }) {
         <AdaptiveModalSheet
           visible
           onClose={() => setOpen(false)}
-          header={{ title }}
+          header={{
+            title,
+            actions: (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("sharing.refresh")}
+                hitSlop={8}
+                onPress={() => refresh((n) => n + 1)}
+              >
+                <RefreshCw size={15} color={theme.colors.foregroundMuted} />
+              </Pressable>
+            ),
+          }}
           desktopMaxWidth={700}
         >
           <ScrollView style={styles.history}>
@@ -103,59 +119,80 @@ export function SharedAgent({ share }: { share: HubShare }) {
             ) : null}
             {page?.entries.map(({ item, seqStart }) => {
               if (item.type !== "user_message" && item.type !== "assistant_message") return null;
-              const author =
-                item.type === "assistant_message"
-                  ? t("importSession.sessionPreview.assistant")
-                  : item.author
-                    ? authorLabel(item.author, share.owner, t)
-                    : t("sharing.user");
-              return (
-                <View
-                  key={seqStart}
-                  style={
-                    item.type === "user_message"
-                      ? [styles.user, item.author?.kind === "guest" && styles.guest]
-                      : styles.reply
-                  }
-                >
-                  <Text style={styles.author}>{author}</Text>
-                  <Text selectable style={styles.text}>
+              if (item.type === "assistant_message")
+                return (
+                  <Text key={seqStart} selectable style={[styles.text, styles.reply]}>
                     {item.text}
                   </Text>
+                );
+              return (
+                <View key={seqStart} style={styles.message}>
+                  <View style={[styles.user, item.author?.kind === "guest" && styles.guest]}>
+                    <Text selectable style={styles.text}>
+                      {item.text}
+                    </Text>
+                  </View>
+                  {item.author && <AuthorLine author={item.author} owner={share.owner} />}
                 </View>
               );
             })}
-            <Button variant="ghost" onPress={() => refresh((n) => n + 1)}>
-              {t("sharing.refresh")}
-            </Button>
           </ScrollView>
           {writable ? (
             <View style={styles.compose}>
               <Text style={styles.author}>{t("sharing.agentWrite")}</Text>
-              <FormTextInput
-                resetKey={reset}
-                initialValue={draft}
-                editable={!sending}
-                multiline
-                accessibilityLabel={t("composer.input.sendMessage")}
-                placeholder={t("composer.placeholders.fallback")}
-                onChangeText={setDraft}
-              />
-              {sendFailed ? <Text style={styles.text}>{t("sharing.agentSendError")}</Text> : null}
-              <Button
-                disabled={!client || !draft.trim() || draft.trim().startsWith("/") || sending}
-                onPress={() => void send()}
-              >
-                {t("composer.input.send")}
-              </Button>
+              <View style={[ui.compose, ui.panel]}>
+                <FormTextInput
+                  size="sm"
+                  style={ui.input}
+                  resetKey={reset}
+                  initialValue={draft}
+                  editable={!sending}
+                  multiline
+                  accessibilityLabel={t("composer.input.sendMessage")}
+                  placeholder={t("composer.placeholders.fallback")}
+                  onChangeText={setDraft}
+                />
+                {sendFailed ? <Text style={styles.text}>{t("sharing.agentSendError")}</Text> : null}
+                <View style={ui.row}>
+                  <View style={ui.fill} />
+                  <Pressable
+                    disabled={disabled}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("composer.input.send")}
+                    style={ui.send}
+                    onPress={() => void send()}
+                  >
+                    <ArrowUp
+                      size={18}
+                      color={disabled ? theme.colors.foregroundMuted : theme.colors.surface0}
+                    />
+                  </Pressable>
+                </View>
+              </View>
             </View>
-          ) : null}
+          ) : (
+            <View style={[ui.row, ui.panel, styles.locked]}>
+              <Lock size={16} color={theme.colors.foregroundMuted} />
+              <View style={ui.fill}>
+                <Text style={ui.heading}>{t("sharing.role.read")}</Text>
+                <Text style={ui.meta}>{t("sharing.agentOnly")}</Text>
+              </View>
+            </View>
+          )}
         </AdaptiveModalSheet>
       ) : null}
     </SettingsRow>
   );
 }
 const styles = StyleSheet.create((theme) => ({
+  message: { alignItems: "flex-end", marginTop: 12 },
+  locked: {
+    padding: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: theme.colors.surface3,
+  },
   history: { maxHeight: 520, flexShrink: 1 },
   compose: { gap: theme.spacing[2], paddingTop: theme.spacing[3] },
   author: {
@@ -163,12 +200,17 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     marginBottom: theme.spacing[1],
   },
-  text: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
+  text: { color: theme.colors.foreground, fontSize: 15, lineHeight: 22 },
   user: {
-    padding: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.surface2,
+    maxWidth: "90%",
+    padding: theme.spacing[4],
+    borderRadius: 16,
+    backgroundColor: theme.colors.surface3,
   },
-  guest: { borderLeftWidth: 3, borderLeftColor: theme.colors.accent },
-  reply: { paddingVertical: theme.spacing[4] },
+  guest: {
+    borderWidth: 1,
+    borderColor: theme.colors.accent,
+    backgroundColor: theme.colors.linkChip,
+  },
+  reply: { paddingVertical: theme.spacing[6] },
 }));

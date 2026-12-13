@@ -42,6 +42,15 @@ describe("daemon share RPC messages", () => {
       type: "share.list.response",
       payload: {
         requestId: "list-1",
+        timelineVisits: [
+          {
+            shareId,
+            userId: settingId,
+            openedAt: "2026-11-13T00:00:00Z",
+            displayName: "Sam",
+            deviceName: null,
+          },
+        ],
         groups: [{ groupId, name: "Design", status: "active", myRole: "member" }],
         shares: [
           {
@@ -63,6 +72,11 @@ describe("daemon share RPC messages", () => {
     });
     expect(message.type).toBe("share.list.response");
     if (message.type !== "share.list.response") throw new Error("unexpected response");
+    expect(message.payload.timelineVisits?.[0]).toMatchObject({
+      shareId,
+      userId: settingId,
+      displayName: "Sam",
+    });
     expect(message.payload.shares[0]).toMatchObject({ settingId, shareId, state: "accepted" });
     expect(message.payload.groups[0]).toMatchObject({ groupId, name: "Design" });
   });
@@ -170,7 +184,12 @@ it("distinguishes keeping a device restriction from binding or clearing it", () 
 });
 
 it("decodes only a task receipt without a conversation or generated output", () => {
-  const task = { id: "task", title: "Fix sign-in", status: "running" };
+  const task = {
+    id: "task",
+    title: "Fix sign-in",
+    status: "running",
+    createdAt: "2026-11-13T00:00:00Z",
+  };
   const payload = { requestId: "submissions", tasks: [task] };
   const response = SessionOutboundMessageSchema.parse({
     type: "share.task.list.response",

@@ -261,7 +261,12 @@ impl Shares {
     /// All settings with their center status, and the owner's groups.
     pub(crate) fn list(&self) -> Value {
         let book = lock(&self.book);
-        json!({"shares": book.settings, "groups": book.groups})
+        let mut response = json!({"shares": book.settings, "groups": book.groups});
+        let visits = book.guests.timeline_visits();
+        if !visits.is_empty() {
+            response["timelineVisits"] = json!(visits);
+        }
+        response
     }
 
     /// Get the current validated guest rules for the owner.

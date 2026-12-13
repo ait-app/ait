@@ -1681,7 +1681,14 @@ const TaskListResponseSchema = z.object({
   type: z.literal("share.task.list.response"),
   payload: z.object({
     requestId: z.string(),
-    tasks: z.array(z.object({ id: z.string(), title: z.string(), status: AgentStatusSchema })),
+    tasks: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        status: AgentStatusSchema,
+        createdAt: z.string().optional(),
+      }),
+    ),
   }),
 });
 const RulesListRequestSchema = z.object({
@@ -4925,6 +4932,17 @@ export const ShareListResponseSchema = z.object({
     requestId: z.string(),
     shares: z.array(ShareSettingSchema),
     groups: z.array(ShareGroupSchema),
+    timelineVisits: z
+      .array(
+        z.object({
+          shareId: z.string().uuid(),
+          userId: z.string().uuid(),
+          displayName: z.string().nullish(),
+          deviceName: z.string().nullish(),
+          openedAt: z.string(),
+        }),
+      )
+      .optional(),
   }),
 });
 

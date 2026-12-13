@@ -75,6 +75,34 @@ export const sharing = {
   mobile: "Mobile",
   desktop: "Bureau",
   web: "Navigateur",
+  otherDevices: "Autres appareils",
+  fingerprint: "Empreinte",
+  deviceIntro:
+    "Les clés privées restent sur les appareils. La signature permet de limiter le partage à un appareil.",
+  revokeHint:
+    "La révocation interrompt les connexions et les nouveaux tickets. Une nouvelle connexion est nécessaire.",
+  sharingDefaults: "Accès des partages",
+  editShares: "Modifier les partages",
+  ruleIntro: "Ces règles modifient les droits des invités sans changer les vôtres.",
+  ruleBuilder: "Ajouter des règles",
+  preview: "Aperçu",
+  ruleLimits:
+    "Les invités ne gèrent ni partages, ni paramètres, ni Bots, ni tâches planifiées. Partager un espace ne donne pas le contrôle de vos agents.",
+  ruleLink: "Ajuster les droits · {{host}}",
+  readOnlyTitle: "Espace en lecture seule",
+  readOnlyBody:
+    "Consultez les conversations, fichiers, modifications et sorties du terminal. Demandez l’accès en écriture au propriétaire.",
+  sharedWrite: "Écriture partagée · La réouverture désactive tous les outils MCP",
+  permission: {
+    read: "Lecture",
+    write: "Envoi",
+    read_write: "Lecture/écriture",
+    operate: "Ancien accès",
+  },
+  sharedNow: "Partage en cours",
+  opened: "A ouvert la session",
+  sent: "A envoyé un message",
+  noShare: "Les invités ne peuvent ni voir ni utiliser les ressources non partagées.",
   role: {
     read: "Lecteur · lecture seule",
     write: "Déposant · écriture seule",

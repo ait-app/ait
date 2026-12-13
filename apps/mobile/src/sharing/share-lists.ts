@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { ShareSetting } from "@ait/protocol/messages";
+import type { ShareSetting, ShareListResponse } from "@ait/protocol/messages";
 import type { HubAccountSnapshot } from "@ait/client/internal/hub";
 import { useFetchQueries, useFetchQuery } from "@/data/query";
 import { queryClient } from "@/data/query-client";
@@ -9,6 +9,7 @@ import {
   isSharedResourceHost,
   useHostRuntimeConnectionStatuses,
   useHosts,
+  useHostRuntimeIsConnected,
 } from "@/runtime/host-runtime";
 import { useHubServices } from "@/runtime/hub-service-store";
 
@@ -21,6 +22,7 @@ export interface OutgoingShare {
 
 /** One Host's answer. The Host label is joined at read time because it can be renamed. */
 interface HostShare {
+  visits: NonNullable<ShareListResponse["payload"]["timelineVisits"]>;
   groupName: string | null;
   setting: ShareSetting;
 }
@@ -56,6 +58,7 @@ async function fetchHostShares(serverId: string): Promise<HostShare[] | null> {
   return result.shares
     .filter((setting) => setting.state !== "revoked")
     .map((setting) => ({
+      visits: result.timelineVisits?.filter((visit) => visit.shareId === setting.shareId) ?? [],
       groupName: setting.groupId ? (groupNames.get(setting.groupId) ?? setting.groupId) : null,
       setting,
     }));
@@ -74,6 +77,30 @@ function hostSharesQuery(serverId: string) {
 /** One connected owner's Host. A null answer means sharing is unsupported. */
 export function useHostShares(serverId: string, enabled: boolean) {
   return useFetchQuery({ ...hostSharesQuery(serverId), enabled });
+}
+
+/** Observe the same Host cache as the share manager, without polling sibling Hosts. */
+export function useAgentShares(serverId: string, agentId: string) {
+  const online = useHostRuntimeIsConnected(serverId);
+  const result = useFetchQuery(
+    {
+      queryKey: outgoingSharesKey(serverId),
+      queryFn: () => fetchHostShares(serverId),
+      enabled: online,
+      dataShape: "value",
+      staleTimeMs: 30000,
+      retry: false,
+      select: (shares) =>
+        (shares ?? []).filter(
+          ({ setting }) =>
+            setting.resourceKind === "agent" &&
+            setting.resourceKey === agentId &&
+            setting.state === "accepted",
+        ),
+    },
+    queryClient,
+  );
+  return online ? (result.data ?? []) : [];
 }
 
 /**

@@ -10,6 +10,35 @@ export const sharing = {
   mobile: "Mobile",
   desktop: "Desktop",
   web: "Browser",
+  otherDevices: "Other devices",
+  fingerprint: "Fingerprint",
+  deviceIntro:
+    "Devices keep their private keys locally. The server verifies signatures so shares can be restricted to a specific device.",
+  revokeHint:
+    "Revoking a device stops new tickets and disconnects it from hosts. Sign in again on that device to reconnect.",
+  sharingDefaults: "Default access from shares",
+  editShares: "Edit in Shared",
+  ruleIntro:
+    "Shares determine what guests can do. Rules can expand or restrict guest access without affecting you.",
+  ruleBuilder: "Add rules to shared resources",
+  preview: "Preview",
+  ruleLimits:
+    "Guests cannot manage shares, settings, Bots or schedules. Workspace access cannot control your Agents.",
+  ruleLink: "Adjust guest access · {{host}}",
+  readOnlyTitle: "You have read-only access to this workspace",
+  readOnlyBody:
+    "You can view conversations, files, changes and terminal output. Contact the owner to send messages, type in a terminal or approve commands.",
+  sharedWrite: "Shared for writing · Reopening this session disables all MCP tools",
+  permission: {
+    read: "Read only",
+    write: "Write only",
+    read_write: "Read & write",
+    operate: "Legacy access",
+  },
+  sharedNow: "Sharing",
+  opened: "Opened the session",
+  sent: "Sent a message",
+  noShare: "Guests cannot see or act on unshared resources.",
   role: {
     read: "Viewer · Read only",
     write: "Submitter · Write only",

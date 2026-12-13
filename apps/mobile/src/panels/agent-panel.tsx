@@ -9,6 +9,12 @@ import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
+import {
+  OwnerSharing,
+  ViewerBadge,
+  ReadOnlyNotice,
+  WritingNotice,
+} from "@/components/sharing/session-access";
 import { ShareManagerSheet } from "@/components/sharing/share-manager-sheet";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
@@ -82,6 +88,7 @@ import {
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { useArchiveFinishedSubagents, useSubagentsForParent } from "@/subagents";
 import { TimelineSyncStatus } from "@/components/timeline-sync-status";
+import { useViewerShare } from "@/sharing/use-viewer-share";
 import { useHubServices } from "@/runtime/hub-service-store";
 import type { ViewedTimelineStatus, ViewedTimelineUiBridge } from "@/timeline/viewed-timeline-sync";
 import type { PendingPermission } from "@/types/shared";
@@ -1108,6 +1115,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   onOpenWorkspaceFile?: (request: WorkspaceFileOpenRequest) => void;
 }) {
   const { t } = useTranslation();
+  const viewer = useViewerShare(serverId);
   const [sharing, setSharing] = useState(false);
   const shareTitle = useSessionStore(
     (state) => state.sessions[serverId]?.agents.get(agentId)?.title,
@@ -1205,10 +1213,8 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const streamContent = (
     <View style={animatedStaticStyles.content} testID="agent-conversation-panel">
       {!serverId.startsWith("shared:") && !agentState.archivedAt ? (
-        <View style={styles.shareAction}>
-          <Button variant="ghost" size="xs" onPress={() => setSharing(true)}>
-            {t("sharing.action")}
-          </Button>
+        <>
+          <OwnerSharing serverId={serverId} agentId={agentId} onPress={() => setSharing(true)} />
           {sharing ? (
             <ShareManagerSheet
               visible
@@ -1221,9 +1227,11 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
               onClose={() => setSharing(false)}
             />
           ) : null}
-        </View>
+        </>
+      ) : viewer ? (
+        <ViewerBadge owner={viewer.owner.displayName || viewer.owner.username || viewer.hostName} />
       ) : null}
-      {showsComposer ? null : (
+      {showsComposer || viewer ? null : (
         <SheetAgentFacts
           serverId={serverId}
           agentId={agentId}
@@ -1246,6 +1254,10 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
           onOpenWorkspaceFile={onOpenWorkspaceFile}
         />
       </RenderProfile>
+      {showsComposer && !serverId.startsWith("shared:") && !agentState.archivedAt && (
+        <WritingNotice serverId={serverId} agentId={agentId} />
+      )}
+      {viewer && !showsComposer && <ReadOnlyNotice />}
       {hasActiveComposer ? (
         <AgentTracks
           serverId={serverId}
@@ -1837,7 +1849,6 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     textAlign: "center",
   },
-  shareAction: { alignSelf: "flex-end" },
   archivingSubtitle: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,

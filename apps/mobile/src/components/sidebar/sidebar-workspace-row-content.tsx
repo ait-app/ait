@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { useViewerShare } from "@/sharing/use-viewer-share";
 import { SidebarPinIndicator } from "@/components/sidebar/sidebar-pin-indicator";
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { Text, View, type ViewProps, type ViewStyle } from "react-native";
@@ -145,6 +147,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
                 />
               ) : null}
             </View>
+            {workspace.serverId.startsWith("shared:") && !isHovered ? (
+              <WorkspaceViewerBadge serverId={workspace.serverId} />
+            ) : null}
             <View
               style={[
                 sidebarWorkspaceRowStyles.rowRight,
@@ -242,6 +247,16 @@ function WorkspaceStatusIndicator({
       {dotColorStyle ? <StatusDotOverlay dotColorStyle={dotColorStyle} /> : null}
     </View>
   );
+}
+
+function WorkspaceViewerBadge({ serverId }: { serverId: string }) {
+  const viewer = useViewerShare(serverId);
+  const { t } = useTranslation();
+  return viewer ? (
+    <Text style={styles.viewerBadge} numberOfLines={1}>
+      {t("sharing.permission.read")}
+    </Text>
+  ) : null;
 }
 
 function StatusDotOverlay({ dotColorStyle }: { dotColorStyle: ViewStyle }) {
@@ -462,6 +477,15 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "flex-start",
     justifyContent: "space-between",
     gap: theme.spacing[2],
+  },
+  viewerBadge: {
+    color: theme.colors.foregroundMuted,
+    backgroundColor: theme.colors.surface1,
+    borderColor: theme.colors.borderAccent,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    fontSize: 11,
   },
   workspaceTitleGroup: {
     flexDirection: "row",

@@ -29,6 +29,21 @@ vi.mock("@/components/status-ring", () => ({ StatusRing: () => null }));
 vi.mock("@/hooks/use-settings", () => ({ useAppSettings: () => ({ settings: {} }) }));
 vi.mock("@/workspace-labels", () => ({ useWorkspaceLabelDefinitions: () => [] }));
 
+vi.mock("@/runtime/hub-service-store", () => ({
+  useHubServices: (
+    select: (state: { snapshot: { shares: { shareId: string; permission: string }[] } }) => unknown,
+  ) =>
+    select({
+      snapshot: {
+        shares: [
+          { shareId: "first", permission: "read" },
+          { shareId: "second", permission: "read_write" },
+        ],
+      },
+    }),
+}));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
 afterEach(cleanup);
 beforeEach(() => {
   layout.compact = false;
@@ -147,6 +162,23 @@ describe("sidebar workspace status indicator", () => {
     view.unmount();
     return testID;
   }
+
+  it("marks only the workspace of the matching viewer grant as read-only", () => {
+    const row = (serverId: string) => (
+      <SidebarWorkspaceRowContent
+        workspace={{ ...workspace, serverId }}
+        backdrop="surfaceSidebar"
+        isHovered={false}
+        isLoading={false}
+      />
+    );
+    const view = render(row("shared:first"));
+    expect(view.queryByText("sharing.permission.read")).not.toBeNull();
+    view.rerender(row("shared:second"));
+    expect(view.queryByText("sharing.permission.read")).toBeNull();
+    view.rerender(row("host"));
+    expect(view.queryByText("sharing.permission.read")).toBeNull();
+  });
 
   it("shows one indicator per status, a loading ring first", () => {
     expect(indicator({ statusBucket: "failed" }, true)).toBe("workspace-status-indicator-loading");

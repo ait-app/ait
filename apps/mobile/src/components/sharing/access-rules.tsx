@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AccessRule, RecentDenial, ShareGroup, ShareSetting } from "@ait/protocol/messages";
-import { SettingsCard, SettingsRow, SettingsSection, SettingsSelect } from "@/components/settings";
+import { router } from "expo-router";
+import { View, Text, Pressable } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { Check, Ban, Trash2, RefreshCw } from "lucide-react-native";
+import { PermissionBadge, ShareField, SectionHeading, ui } from "./share-ui";
 import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
@@ -29,6 +33,7 @@ function buildSubject(target: Target, id: string, kind: Kind): AccessRule["subje
 }
 
 export function AccessRules({ serverId }: { serverId: string }) {
+  const { theme } = useUnistyles();
   const { t, i18n } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const [data, setData] = useState<Data | null>(null);
@@ -38,9 +43,9 @@ export function AccessRules({ serverId }: { serverId: string }) {
   const [target, setTarget] = useState<Target>("everyone");
   const [id, setId] = useState("");
   const [kind, setKind] = useState<Kind>("web");
-  const [operation, setOperation] = useState<AccessRule["operation"]>("terminal");
+  const [operation, setOperation] = useState<AccessRule["operation"]>("write");
   const [scope, setScope] = useState("");
-  const [when, setWhen] = useState<AccessRule["when"]>("always");
+  const [when, setWhen] = useState<AccessRule["when"]>("night");
   const [effect, setEffect] = useState<"deny" | "allow">("deny");
   useEffect(() => {
     let active = true;
@@ -110,171 +115,244 @@ export function AccessRules({ serverId }: { serverId: string }) {
     if ("kind" in who) return name(who.kind);
     return "user" in who ? who.user : who.device;
   }
+  const selectedScope = scopes.find((s) => s.value === scope);
+  const preview = [
+    subject ? describe(subject) : name(target),
+    scope ? selectedScope?.label : null,
+    name(when),
+    name(operation),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  function remove(index: number) {
+    if (data) void save(data.rules.filter((_, i) => i !== index));
+  }
+  function add() {
+    if (!data || !subject || !selectedScope || data.rules.length >= 64) return;
+    void save([
+      ...data.rules,
+      { subject, operation, shareId: scope || null, when, allow: effect === "allow" },
+    ]);
+  }
   return (
-    <SettingsSection
-      title={name("rules")}
-      description={name("priority")}
-      trailing={
-        <Button
-          disabled={busy || !client}
-          variant="ghost"
-          size="sm"
-          onPress={() => refresh((n) => n + 1)}
-        >
-          {name("refresh")}
-        </Button>
-      }
-    >
-      {error || !client ? (
-        <SettingsRow label={name("rules")} error={error ?? t("sharing.hostUnavailable")} />
-      ) : null}
-      {data ? (
+    <View>
+      <View style={ui.inset}>
+        <SectionHeading title={name("rules")}>
+          <Pressable
+            disabled={busy || !client}
+            accessibilityRole="button"
+            accessibilityLabel={name("refresh")}
+            hitSlop={8}
+            onPress={() => refresh((n) => n + 1)}
+          >
+            <RefreshCw size={14} color={theme.colors.foregroundMuted} />
+          </Pressable>
+        </SectionHeading>
+        <Text style={ui.meta}>{name("ruleIntro")}</Text>
+        {error || !client ? (
+          <Text accessibilityRole="alert" style={ui.danger}>
+            {error ?? name("hostUnavailable")}
+          </Text>
+        ) : null}
+      </View>
+      {data && (
         <>
-          <SettingsCard>
-            {data.rules.map((rule, i) => (
-              <SettingsRow
-                key={JSON.stringify([i, rule])}
-                label={[
-                  name(rule.allow ? "allow" : "deny"),
-                  describe(rule.subject),
-                  name(rule.operation),
-                ].join(" · ")}
-                hint={[
-                  scopes.find((s) => s.value === (rule.shareId ?? ""))?.label ?? rule.shareId,
-                  name(rule.when),
-                ].join(" · ")}
-              >
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onPress={() => void save(data.rules.filter((_, index) => index !== i))}
-                >
-                  {name("remove")}
-                </Button>
-              </SettingsRow>
-            ))}
-          </SettingsCard>
-          <SettingsCard>
-            <SettingsSelect
-              label={name("who")}
-              value={target}
-              options={options(subjects)}
-              onValueChange={(next) => {
-                setTarget(next);
-                setId(next === "group" ? (groups[0]?.value ?? "") : "");
-              }}
-            />
-            {target === "group" ? (
-              <SettingsSelect
-                label={name("group")}
-                value={id}
-                options={groups}
-                onValueChange={setId}
-              />
-            ) : null}
-            {target === "kind" ? (
-              <SettingsSelect<Kind>
-                label={name("kind")}
-                value={kind}
-                options={options(kinds)}
-                onValueChange={setKind}
-              />
-            ) : null}
-            {target === "device" || target === "user" ? (
-              <SettingsRow label={name(target)}>
-                <FormTextInput
-                  key={target}
-                  accessibilityLabel={name(target)}
-                  initialValue={id}
-                  autoCapitalize="none"
-                  placeholder="UUID"
-                  onChangeText={setId}
-                />
-              </SettingsRow>
-            ) : null}
-            <SettingsSelect<AccessRule["operation"]>
-              label={name("operation")}
-              value={operation}
-              options={options(operations)}
-              onValueChange={setOperation}
-            />
-            <SettingsSelect
-              label={name("where")}
-              value={scope}
-              options={scopes}
-              onValueChange={setScope}
-            />
-            <SettingsSelect<AccessRule["when"]>
-              label={name("when")}
-              value={when}
-              options={options(times)}
-              onValueChange={setWhen}
-            />
-            <SettingsSelect<"allow" | "deny">
-              label={name("effect")}
-              value={effect}
-              options={options(["deny", "allow"] as const)}
-              onValueChange={setEffect}
-            />
-            <SettingsRow
-              label={[
-                name(effect),
-                subject ? describe(subject) : name(target),
-                name(operation),
-              ].join(" · ")}
-            >
-              <Button
-                disabled={!subject || busy || data.rules.length >= 64}
-                size="sm"
-                onPress={() => {
-                  if (subject)
-                    void save([
-                      ...data.rules,
-                      {
-                        subject,
-                        operation,
-                        shareId: scope || null,
-                        when,
-                        allow: effect === "allow",
-                      },
-                    ]);
+          <View style={[ui.section, ui.inset]}>
+            <SectionHeading title={name("sharingDefaults")}>
+              <Pressable accessibilityRole="link" onPress={() => router.push("/shared")}>
+                <Text style={[ui.meta, ui.positive]}>{name("editShares")}</Text>
+              </Pressable>
+            </SectionHeading>
+          </View>
+          {data.shares.map((s) => (
+            <View key={s.settingId} style={ui.item}>
+              <View style={ui.fill}>
+                <Text style={ui.text}>{s.displayName || s.resourceKey || name("scope.node")}</Text>
+                <Text style={ui.meta}>
+                  {[
+                    name(`scope.${s.resourceKind}`),
+                    groups.find((g) => g.value === s.groupId)?.label ?? s.groupId ?? name("direct"),
+                  ].join(" · ")}
+                </Text>
+              </View>
+              <PermissionBadge permission={s.permission} />
+            </View>
+          ))}
+          <Text style={[ui.meta, styles.note]}>
+            {data.shares.length ? name("noShare") : name("emptyOutgoingHint")}
+          </Text>
+          <View style={[ui.section, ui.inset]}>
+            <SectionHeading title={name("ruleBuilder")} />
+          </View>
+          <View style={[ui.panel, ui.group, styles.builder]}>
+            <View style={styles.fields}>
+              <ShareField<Target>
+                label={name("who")}
+                value={target}
+                options={options(subjects)}
+                onChange={(next) => {
+                  setTarget(next);
+                  setId(next === "group" ? (groups[0]?.value ?? "") : "");
                 }}
+              />
+              <ShareField<AccessRule["operation"]>
+                label={name("operation")}
+                value={operation}
+                options={options(operations)}
+                onChange={setOperation}
+              />
+              <ShareField<string>
+                label={name("where")}
+                value={scope}
+                options={scopes}
+                onChange={setScope}
+              />
+              <ShareField<AccessRule["when"]>
+                label={name("when")}
+                value={when}
+                options={options(times)}
+                onChange={setWhen}
+              />
+              <ShareField<"deny" | "allow">
+                label={name("effect")}
+                value={effect}
+                options={options(["deny", "allow"] as const)}
+                onChange={setEffect}
+              />
+            </View>
+            {target === "group" || target === "kind" ? (
+              <View style={styles.fields}>
+                {target === "group" ? (
+                  <ShareField<string>
+                    label={name("group")}
+                    value={id}
+                    options={groups}
+                    onChange={setId}
+                  />
+                ) : (
+                  <ShareField<Kind>
+                    label={name("kind")}
+                    value={kind}
+                    options={options(kinds)}
+                    onChange={setKind}
+                  />
+                )}
+              </View>
+            ) : null}
+            {(target === "device" || target === "user") && (
+              <FormTextInput
+                key={target}
+                accessibilityLabel={name(target)}
+                initialValue={id}
+                autoCapitalize="none"
+                placeholder={name(target) + " UUID"}
+                onChangeText={setId}
+              />
+            )}
+            <View style={ui.row}>
+              <Text style={[ui.fill, ui.meta]}>
+                {name("preview")}
+                {" · "}
+                <Text style={styles.preview}>
+                  {preview} → {name(effect)}
+                </Text>
+              </Text>
+              <Button
+                size="sm"
+                variant="default"
+                style={ui.primary}
+                textStyle={ui.primaryText}
+                onPress={add}
+                disabled={!subject || busy || !selectedScope || data.rules.length >= 64}
               >
                 {name("add")}
               </Button>
-            </SettingsRow>
-          </SettingsCard>
-          {data.recentDenials.length ? (
-            <SettingsSection title={name("recentDenials")}>
-              <SettingsCard>
-                {data.recentDenials.map((denial, index) => (
-                  <SettingsRow
-                    key={`${denial.at}-${index}`}
-                    label={[
-                      denial.displayName,
-                      t("sharing.guestBy", { id: denial.userId.slice(0, 8) }),
+            </View>
+            <Text style={ui.meta}>{name("priority")}</Text>
+          </View>
+          {data.rules.map((rule, i) => {
+            const Icon = rule.allow ? Check : Ban;
+            const resource =
+              scopes.find((s) => s.value === (rule.shareId ?? ""))?.label ?? rule.shareId;
+            return (
+              <View key={JSON.stringify([i, rule])} style={[ui.item, styles.rule]}>
+                <Icon
+                  size={14}
+                  color={rule.allow ? theme.colors.accentBright : theme.colors.statusDanger}
+                />
+                <View style={ui.fill}>
+                  <Text style={ui.text}>
+                    {describe(rule.subject)} · {name(rule.operation)}
+                  </Text>
+                  <Text style={ui.meta}>
+                    {resource} · {name(rule.when)}
+                  </Text>
+                </View>
+                <Text style={[ui.badge, rule.allow ? ui.positive : ui.danger]}>
+                  {name(rule.allow ? "allow" : "deny")}
+                </Text>
+                <Pressable
+                  style={styles.remove}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    name("remove") + " · " + describe(rule.subject) + " · " + name(rule.operation)
+                  }
+                  disabled={busy}
+                  onPress={() => remove(i)}
+                >
+                  <Trash2 color={theme.colors.foregroundMuted} size={14} />
+                </Pressable>
+              </View>
+            );
+          })}
+          <Text style={[ui.meta, styles.note]}>{name("ruleLimits")}</Text>
+          {data.recentDenials.length > 0 && (
+            <View style={ui.section}>
+              <View style={ui.inset}>
+                <SectionHeading title={name("recentDenials")} />
+              </View>
+              {data.recentDenials.map((denial, index) => (
+                <View key={denial.at + "-" + index} style={[ui.item, styles.denial]}>
+                  <Text style={ui.meta}>
+                    {new Date(denial.at).toLocaleTimeString(i18n.resolvedLanguage, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </Text>
+                  <Text selectable style={[ui.fill, styles.preview]}>
+                    {[
+                      denial.displayName || name("user"),
                       denial.deviceName,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    hint={[
-                      new Date(denial.at).toLocaleTimeString(i18n.resolvedLanguage, {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      }),
-                      scopes.find((s) => s.value === denial.shareId)?.label,
                       actionLabel(denial.method),
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                  />
-                ))}
-              </SettingsCard>
-            </SettingsSection>
-          ) : null}
+                  </Text>
+                  <Text style={[ui.meta, styles.context]}>
+                    {[
+                      scopes.find((s) => s.value === denial.shareId)?.label,
+                      t("sharing.guestBy", { id: denial.userId.slice(0, 8) }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
         </>
-      ) : null}
-    </SettingsSection>
+      )}
+    </View>
   );
 }
+const styles = StyleSheet.create((theme) => ({
+  builder: { padding: 12, gap: 10, marginBottom: 6 },
+  fields: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  preview: { fontSize: 13, color: theme.colors.foreground, lineHeight: 19 },
+  note: { marginTop: 7, paddingHorizontal: 12 },
+  remove: { padding: 6 },
+  rule: { minHeight: 52, paddingVertical: 6 },
+  denial: { minHeight: 44 },
+  context: { maxWidth: "43%", textAlign: "right" },
+}));

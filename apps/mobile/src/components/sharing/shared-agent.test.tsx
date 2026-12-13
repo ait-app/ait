@@ -62,7 +62,8 @@ it("retries plain text with one message ID after a failed send, refreshing after
   const view = render(<SharedAgent share={{ ...share, permission: "read_write" }} />);
   fireEvent.click(view.getByText(i18n.t("sharing.openAgent")));
   const input = await view.findByRole("textbox");
-  const submit = () => fireEvent.click(view.getByText(i18n.t("composer.input.send")));
+  const submit = () =>
+    fireEvent.click(view.getByRole("button", { name: i18n.t("composer.input.send") }));
   fireEvent.change(input, { target: { value: "/command" } });
   submit();
   expect(client.sendAgentMessage).not.toHaveBeenCalled();

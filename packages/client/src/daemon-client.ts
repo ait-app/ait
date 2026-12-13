@@ -2723,7 +2723,9 @@ export class DaemonClient {
     });
   }
 
-  listSharedTasks(): Promise<{ tasks: { id: string; title: string; status: string }[] }> {
+  listSharedTasks(): Promise<{
+    tasks: { id: string; title: string; status: string; createdAt?: string }[];
+  }> {
     return this.sendNamespacedCorrelatedSessionRequest({
       message: { type: "share.task.list.request" },
     });

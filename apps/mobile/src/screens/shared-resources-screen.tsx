@@ -1,18 +1,19 @@
 import { DeviceLimit } from "@/components/sharing/device-limit";
 import { SharedAgent } from "@/components/sharing/shared-agent";
 import { TaskInbox } from "@/components/sharing/task-inbox";
-import { AccessRules } from "@/components/sharing/access-rules";
-import { useCallback, useMemo, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { router, type Href } from "expo-router";
+import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { PermissionBadge, SectionHeading, ui } from "@/components/sharing/share-ui";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { RefreshCw, X } from "lucide-react-native";
+import { ChevronRight, Ban } from "lucide-react-native";
 import { ShareRole, changeRole } from "@/components/sharing/share-permission";
 import type { SharePermission, ShareSetting } from "@ait/protocol/messages";
 import { MenuHeader } from "@/components/headers/menu-header";
-import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Switch } from "@/components/ui/switch";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useHubServices } from "@/runtime/hub-service-store";
@@ -48,7 +49,18 @@ export function SharedResourcesScreen() {
   const preferencesHydrated = useSharedHostPreferences((state) => state.hydrated);
   const setHostEnabled = useSharedHostPreferences((state) => state.setHostEnabled);
   const { shares: outgoing, loading, error: listError } = useOutgoingShares();
-  const [rulesHost, setRulesHost] = useState<string | null>(null);
+  const compact = useIsCompactFormFactor();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [version, reload] = useState(0);
+  const enabled = (hostId: string) =>
+    isSharedHostEnabled({ disabledHostKeys }, { center, accountId }, hostId);
+  const inbox = incoming.find(
+    (s) =>
+      s.shareId === selected &&
+      s.permission === "write" &&
+      s.resourceKind !== "agent" &&
+      enabled(s.hostId),
+  );
   const [stopError, setStopError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const error = stopError ?? (listError ? listError.message || t("sharing.listError") : null);
@@ -56,6 +68,7 @@ export function SharedResourcesScreen() {
   const refresh = useCallback(() => {
     setStopError(null);
     refreshOutgoingShares();
+    reload((n) => n + 1);
   }, []);
 
   const update = useCallback(
@@ -93,193 +106,259 @@ export function SharedResourcesScreen() {
     [t],
   );
 
+  if (inbox)
+    return <TaskInbox key={inbox.shareId} share={inbox} onBack={() => setSelected(null)} />;
   return (
     <View style={styles.container}>
       <MenuHeader title={t("sharing.title")} />
       <ScrollView>
-        <View style={styles.content}>
-          <View style={styles.pageHeader}>
-            <PageHeader
-              title={t("sharing.title")}
-              description={t("sharing.pageDescription")}
-              testID="sharing-page-header"
-            />
+        <View style={[styles.content, compact && styles.mobile]}>
+          <View testID="sharing-page-header">
+            {!compact && <Text style={styles.title}>{t("sharing.title")}</Text>}
+            <Text style={styles.description}>{t("sharing.pageDescription")}</Text>
           </View>
-          <SettingsSection
-            title={t("sharing.sharedWithMeCount", { count: incomingHosts.length })}
-            info={t("sharing.incomingHostHint")}
-            testID="sharing-incoming"
-          >
-            <SettingsCard>
+          <View testID="sharing-incoming">
+            <SectionHeading
+              title={t("sharing.sharedWithMeCount", { count: incomingHosts.length })}
+            />
+            <View style={[ui.group, compact && ui.panel]}>
               {incomingHosts.length ? (
-                incomingHosts.map((host) => (
-                  <SettingsRow
-                    key={host.hostId}
-                    label={host.label}
-                    hint={incoming
-                      .filter((s) => s.hostId === host.hostId)
-                      .map((s) =>
-                        [
-                          s.displayName || s.hostName,
-                          s.groupName ?? t("sharing.direct"),
-                          t(`sharing.role.${s.permission}`),
-                        ].join(" · "),
-                      )
-                      .join("\n")}
-                  >
-                    <Switch
-                      value={isSharedHostEnabled(
-                        { disabledHostKeys },
-                        { center, accountId },
-                        host.hostId,
-                      )}
-                      disabled={!preferencesHydrated}
-                      accessibilityLabel={t("sharing.showHostInHosts", { host: host.label })}
-                      onValueChange={(enabled) =>
-                        setHostEnabled({ center, accountId }, host.hostId, enabled)
-                      }
-                    />
-                  </SettingsRow>
-                ))
+                incomingHosts.map((host, index) => {
+                  const grants = incoming.filter((s) => s.hostId === host.hostId);
+                  const visible = enabled(host.hostId);
+                  return (
+                    <View key={host.hostId} style={[styles.card, index > 0 && styles.divider]}>
+                      <View style={ui.row}>
+                        <View style={ui.fill}>
+                          <Text style={ui.text}>{host.label}</Text>
+                          {grants.map((share) => {
+                            const opens =
+                              visible &&
+                              share.permission === "write" &&
+                              share.resourceKind !== "agent";
+                            const label = [
+                              share.displayName || share.hostName,
+                              share.groupName ?? t("sharing.direct"),
+                            ].join(" · ");
+                            return (
+                              <View style={styles.grant} key={share.shareId}>
+                                {opens ? (
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={label}
+                                    hitSlop={5}
+                                    style={[ui.row, ui.fill]}
+                                    onPress={() => setSelected(share.shareId)}
+                                  >
+                                    <Text style={[ui.meta, ui.positive]} numberOfLines={2}>
+                                      {label}
+                                    </Text>
+                                    <ChevronRight size={12} color={theme.colors.accentBright} />
+                                  </Pressable>
+                                ) : (
+                                  <Text style={[ui.meta, ui.fill]}>{label}</Text>
+                                )}
+                                {grants.length > 1 && (
+                                  <PermissionBadge permission={share.permission} />
+                                )}
+                              </View>
+                            );
+                          })}
+                        </View>
+                        {grants.length === 1 && (
+                          <PermissionBadge permission={grants[0].permission} />
+                        )}
+                        <Switch
+                          value={visible}
+                          disabled={!preferencesHydrated}
+                          accessibilityLabel={t("sharing.showHostInHosts", { host: host.label })}
+                          onValueChange={(value) =>
+                            setHostEnabled({ center, accountId }, host.hostId, value)
+                          }
+                        />
+                      </View>
+                      {visible &&
+                        grants
+                          .filter((s) => s.resourceKind === "agent")
+                          .map((s) => <SharedAgent key={s.shareId} share={s} />)}
+                    </View>
+                  );
+                })
               ) : (
-                <SettingsRow
-                  label={t("sharing.emptyIncomingTitle")}
-                  hint={t("sharing.emptyIncomingHint")}
-                />
+                <View style={styles.card}>
+                  <Text style={ui.text}>{t("sharing.emptyIncomingTitle")}</Text>
+                  <Text style={ui.meta}>{t("sharing.emptyIncomingHint")}</Text>
+                </View>
               )}
-            </SettingsCard>
-          </SettingsSection>
-          {incoming
-            .filter(
-              (share) =>
-                share.resourceKind === "agent" &&
-                isSharedHostEnabled({ disabledHostKeys }, { center, accountId }, share.hostId),
-            )
-            .map((share) => (
-              <SharedAgent key={share.shareId} share={share} />
-            ))}
-          {incoming
-            .filter(
-              (share) =>
-                share.resourceKind !== "agent" &&
-                share.permission === "write" &&
-                isSharedHostEnabled({ disabledHostKeys }, { center, accountId }, share.hostId),
-            )
-            .map((share) => (
-              <TaskInbox key={share.shareId} share={share} />
-            ))}
-          <SettingsSection
-            title={t("sharing.sharedByMeCount", { count: outgoing.length })}
-            testID="sharing-outgoing"
-            trailing={
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={RefreshCw}
+            </View>
+          </View>
+          <View testID="sharing-outgoing">
+            <SectionHeading title={t("sharing.sharedByMeCount", { count: outgoing.length })}>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={6}
                 onPress={refresh}
                 disabled={loading}
               >
-                {t("sharing.refresh")}
-              </Button>
-            }
-            flush
-          >
-            {error ? (
-              <Text accessibilityRole="alert" style={styles.error}>
+                <Text style={styles.description}>{t("sharing.refresh")}</Text>
+              </Pressable>
+            </SectionHeading>
+            {error && (
+              <Text accessibilityRole="alert" style={ui.danger}>
                 {error}
               </Text>
-            ) : null}
-            {loading && outgoing.length === 0 ? (
-              <SettingsCard>
-                <View style={styles.loading}>
-                  <LoadingSpinner size="small" color={theme.colors.foregroundMuted} />
-                  <Text style={styles.meta}>{t("sharing.loading")}</Text>
-                </View>
-              </SettingsCard>
-            ) : outgoing.length ? (
-              <SettingsCard>
-                {outgoing.map((entry) => (
-                  <SettingsRow
-                    key={entry.setting.settingId}
-                    label={settingTitle(entry.setting, entry.hostLabel)}
-                    hint={`${t(`sharing.scope.${entry.setting.resourceKind}`)} · ${entry.groupName ?? t("sharing.direct")} · ${entry.hostLabel}`}
-                  >
-                    <View style={styles.actions}>
-                      {entry.setting.state !== "accepted" ? (
-                        <Text style={styles.meta}>{entry.setting.state}</Text>
-                      ) : null}
-                      <ShareRole
-                        setting={entry.setting}
-                        disabled={removing !== null}
-                        onChange={(p) => void update(entry, p)}
-                      />
-                      <DeviceLimit
-                        setting={entry.setting}
-                        disabled={removing !== null}
-                        onChange={(device) => void update(entry, entry.setting.permission, device)}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        leftIcon={X}
-                        loading={removing === entry.setting.settingId}
-                        disabled={removing !== null}
-                        onPress={() => void update(entry)}
+            )}
+            {outgoing.length || !error ? (
+              <View style={[ui.group, compact && ui.panel]}>
+                {loading && !outgoing.length ? (
+                  <View style={styles.card}>
+                    <LoadingSpinner size="small" color={theme.colors.foregroundMuted} />
+                  </View>
+                ) : outgoing.length ? (
+                  outgoing.map((entry, index) => {
+                    const { setting, hostLabel, groupName } = entry;
+                    return (
+                      <View
+                        key={setting.settingId}
+                        style={[styles.card, index > 0 && styles.divider, !compact && ui.row]}
                       >
-                        {t("sharing.stop")}
-                      </Button>
-                    </View>
-                  </SettingsRow>
-                ))}
-              </SettingsCard>
-            ) : !error ? (
-              <SettingsCard>
-                <SettingsRow
-                  label={t("sharing.emptyOutgoingTitle")}
-                  hint={t("sharing.emptyOutgoingHint")}
-                />
-              </SettingsCard>
+                        <View style={!compact && ui.fill}>
+                          <Text style={ui.text}>{settingTitle(setting, hostLabel)}</Text>
+                          <Text style={ui.meta}>
+                            {t(`sharing.scope.${setting.resourceKind}`)} ·{" "}
+                            {groupName ?? t("sharing.direct")} · {hostLabel}
+                          </Text>
+                        </View>
+                        <View style={[ui.row, styles.actions, compact && styles.mobileActions]}>
+                          <ShareRole
+                            setting={setting}
+                            disabled={removing !== null}
+                            onChange={(permission) => void update(entry, permission)}
+                          />
+                          <Text
+                            style={[
+                              ui.meta,
+                              setting.state === "pending" && ui.warning,
+                              setting.state === "rejected" && ui.danger,
+                            ]}
+                          >
+                            {setting.state === "accepted"
+                              ? t("sharing.active")
+                              : setting.state === "pending"
+                                ? t("sharing.status.waiting")
+                                : t("sharing.status.rejected", {
+                                    code: setting.code ?? setting.state,
+                                  })}
+                          </Text>
+                          {compact && <View style={ui.fill} />}
+                          <DeviceLimit
+                            setting={setting}
+                            disabled={removing !== null}
+                            onChange={(device) => void update(entry, setting.permission, device)}
+                          />
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            style={ui.action}
+                            textStyle={ui.actionText}
+                            loading={removing === setting.settingId}
+                            disabled={removing !== null}
+                            onPress={() => void update(entry)}
+                          >
+                            {t("sharing.stop")}
+                          </Button>
+                        </View>
+                      </View>
+                    );
+                  })
+                ) : (
+                  <View style={styles.card}>
+                    <Text style={ui.text}>{t("sharing.emptyOutgoingTitle")}</Text>
+                    <Text style={ui.meta}>{t("sharing.emptyOutgoingHint")}</Text>
+                  </View>
+                )}
+              </View>
             ) : null}
-          </SettingsSection>
-          {[...new Map(outgoing.map((entry) => [entry.serverId, entry.hostLabel])).entries()].map(
-            ([id, label]) => (
-              <Button
-                key={id}
-                size="sm"
-                variant="ghost"
-                onPress={() => setRulesHost((current) => (current === id ? null : id))}
-              >
-                {t("sharing.rules")} · {label}
-              </Button>
+          </View>
+          {[...new Map(outgoing.map((entry) => [entry.serverId, entry.hostLabel]))].map(
+            ([serverId, label]) => (
+              <RuleLink key={serverId} serverId={serverId} label={label} version={version} />
             ),
           )}
-          {rulesHost && outgoing.some((entry) => entry.serverId === rulesHost) ? (
-            <AccessRules key={rulesHost} serverId={rulesHost} />
-          ) : null}
         </View>
       </ScrollView>
     </View>
   );
 }
 
+function RuleLink({
+  serverId,
+  label,
+  version,
+}: {
+  serverId: string;
+  label: string;
+  version: number;
+}) {
+  const { t } = useTranslation();
+  const { theme } = useUnistyles();
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    const client = getHostRuntimeStore().getClient(serverId);
+    void client
+      ?.listAccessRules?.()
+      .then((result) => {
+        if (active) setCount(result.rules.length);
+      })
+      .catch(() => {
+        if (active) setCount(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [serverId, version]);
+  return (
+    <Pressable
+      accessibilityRole="link"
+      style={[ui.group, ui.row, styles.card]}
+      onPress={() => router.push(buildSettingsHostSectionRoute(serverId, "access-rules") as Href)}
+    >
+      <Ban size={15} color={theme.colors.foregroundMuted} />
+      <View style={ui.fill}>
+        <Text style={ui.text}>{t("sharing.rules")}</Text>
+        <Text style={ui.meta}>
+          {t("sharing.ruleLink", { host: label })}
+          {count !== null ? " · " + count : ""}
+        </Text>
+      </View>
+      <ChevronRight size={14} color={theme.colors.foregroundMuted} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, backgroundColor: theme.colors.surface0 },
   content: {
-    padding: theme.spacing[4],
-    paddingTop: theme.spacing[6],
+    padding: 16,
+    paddingTop: 28,
     width: "100%",
-    maxWidth: 720,
+    maxWidth: 744,
     alignSelf: "center",
+    gap: 28,
   },
-  pageHeader: { paddingBottom: theme.spacing[2] },
-  error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
-  loading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: theme.spacing[2],
-    padding: theme.spacing[4],
+  mobile: { paddingTop: 16, gap: 20 },
+  title: {
+    fontWeight: theme.fontWeight.semibold,
+    fontSize: 20,
+    color: theme.colors.foreground,
+    lineHeight: 28,
+    marginBottom: 4,
   },
-  meta: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-  actions: { flexWrap: "wrap", flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  description: { fontSize: 13, color: theme.colors.foregroundMuted, lineHeight: 20 },
+  card: { paddingHorizontal: 13, paddingVertical: 10, minHeight: 59, justifyContent: "center" },
+  grant: { flexDirection: "row", gap: 8, alignItems: "center" },
+  divider: { borderTopWidth: 1, borderTopColor: theme.colors.border },
+  actions: { flexWrap: "wrap", maxWidth: "65%" },
+  mobileActions: { marginTop: 7, maxWidth: "100%" },
 }));

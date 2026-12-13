@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { ui } from "./share-ui";
 import { useTranslation } from "react-i18next";
 import type { ShareSetting, SharePermission } from "@ait/protocol/messages";
 import { Combobox } from "@/components/ui/combobox";
@@ -30,6 +32,7 @@ export function ShareRole({
   onChange: (role: SharePermission) => void;
 }) {
   const { t } = useTranslation();
+  const highlighted = useIsCompactFormFactor() && setting.permission === "read_write";
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<View>(null);
   const roles: readonly SharePermission[] =
@@ -39,14 +42,15 @@ export function ShareRole({
     <View style={styles.control}>
       <ComboboxTrigger
         ref={anchorRef}
+        style={[ui.select, highlighted && styles.active]}
         disabled={disabled}
         onPress={() => setOpen(true)}
         accessibilityRole="button"
         accessibilityLabel={label}
         testID={`share-role-${setting.settingId}`}
       >
-        <Text numberOfLines={1} style={styles.value}>
-          {label}
+        <Text numberOfLines={1} style={[styles.value, highlighted && ui.positive]}>
+          {t(`sharing.permission.${setting.permission}`)}
         </Text>
       </ComboboxTrigger>
       <Combobox
@@ -66,6 +70,7 @@ export function ShareRole({
   );
 }
 const styles = StyleSheet.create((theme) => ({
-  control: { flexShrink: 1, maxWidth: 200 },
-  value: { color: theme.colors.foreground, fontSize: theme.fontSize.sm, flexShrink: 1 },
+  active: { backgroundColor: theme.colors.linkChip, borderColor: theme.colors.accent },
+  control: { flexShrink: 1, maxWidth: 150 },
+  value: { color: theme.colors.foreground, fontSize: 13, flexShrink: 1 },
 }));

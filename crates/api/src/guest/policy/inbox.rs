@@ -58,7 +58,7 @@ pub(super) async fn submission(
     Ok(request)
 }
 
-/// Return only opaque IDs, the submitted summary and lifecycle states. Never expose generated titles or output.
+/// Return the visitor's task receipts, including submission time but never generated titles or output.
 pub(super) async fn list(session: &Session, state: &Shared) -> Result<Value, ErrorCode> {
     let grant = session.registration.grant();
     let share = grant.share_id.to_string();
@@ -84,7 +84,11 @@ pub(super) async fn list(session: &Session, state: &Shared) -> Result<Value, Err
             )
             && super::reached(session, state, workspace).await.is_ok()
         {
-            tasks.push(json!({"id":id,"title":title,"status":status}));
+            let mut receipt = json!({"id":id,"title":title,"status":status});
+            if let Some(created_at) = agent["createdAt"].as_str() {
+                receipt["createdAt"] = json!(created_at);
+            }
+            tasks.push(receipt);
         }
     }
     Ok(json!({"tasks":tasks}))

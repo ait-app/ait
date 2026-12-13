@@ -1,11 +1,15 @@
 import { setStringAsync } from "expo-clipboard";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import { View, Text, Pressable } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { Globe, Monitor, Smartphone, Copy, Check, RefreshCw } from "lucide-react-native";
+import { ui, SectionHeading } from "./share-ui";
 import { Button } from "@/components/ui/button";
 import { listDevices, revokeDevice, useAccountState } from "@/runtime/account-state";
 
 export function Devices() {
+  const { theme } = useUnistyles();
   const { t } = useTranslation();
   const accountId = useAccountState((state) => state.accountId);
   const [devices, setDevices] = useState<Awaited<ReturnType<typeof listDevices>>>([]);
@@ -50,59 +54,119 @@ export function Devices() {
     }
   }
   return (
-    <SettingsSection
-      title={t("sharing.devices")}
-      trailing={
-        <Button disabled={busy} variant="ghost" size="sm" onPress={() => refresh((n) => n + 1)}>
-          {t("sharing.refresh")}
-        </Button>
-      }
-    >
-      <SettingsCard>
-        {failed ? (
-          <SettingsRow label={t("sharing.devices")} error={t("sharing.loadError")} />
-        ) : null}
-        {devices.map((device) => (
-          <SettingsRow
-            key={device.id}
-            label={device.display_name}
-            hint={[
-              device.platform,
-              device.fingerprint ?? t("sharing.unverified"),
-              device.current ? t("sharing.current") : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+    <View>
+      <View style={ui.inset}>
+        <SectionHeading title={t("sharing.devices")}>
+          <Pressable
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel={t("sharing.refresh")}
+            hitSlop={8}
+            onPress={() => refresh((n) => n + 1)}
           >
-            {device.fingerprint ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onPress={() => {
-                  void setStringAsync(device.id)
-                    .then((ok) => {
-                      if (ok) setCopied(device.id);
-                      else setFailed(true);
-                    })
-                    .catch(() => setFailed(true));
-                }}
-              >
-                {copied === device.id ? t("common.states.copied") : t("sharing.copyDeviceId")}
-              </Button>
-            ) : null}
-            {device.current ? null : (
-              <Button
-                size="sm"
-                disabled={busy}
-                variant={confirm === device.id ? "destructive" : "outline"}
-                onPress={() => void remove(device.id)}
-              >
-                {t(confirm === device.id ? "sharing.confirm" : "sharing.revoke")}
-              </Button>
+            <RefreshCw size={14} color={theme.colors.foregroundMuted} />
+          </Pressable>
+        </SectionHeading>
+        <Text style={ui.meta}>{t("sharing.deviceIntro")}</Text>
+        {failed && (
+          <Text accessibilityRole="alert" style={ui.danger}>
+            {t("sharing.loadError")}
+          </Text>
+        )}
+      </View>
+      {[true, false].map((current) => {
+        const group = devices.filter((device) => device.current === current);
+        if (!group.length) return null;
+        return (
+          <View key={String(current)} style={ui.section}>
+            <View style={ui.inset}>
+              <SectionHeading title={t(current ? "sharing.current" : "sharing.otherDevices")} />
+            </View>
+            {group.map((device) => {
+              const Icon = /web|browser/i.test(device.platform)
+                ? Globe
+                : /ios|android|iphone|ipad/i.test(device.platform)
+                  ? Smartphone
+                  : Monitor;
+              const family =
+                Icon === Globe
+                  ? t("sharing.web")
+                  : Icon === Smartphone
+                    ? t("sharing.mobile")
+                    : t("sharing.desktop");
+              const CopyIcon = copied === device.id ? Check : Copy;
+              const fingerprint = device.fingerprint?.match(/.{1,4}/g)?.join("·");
+              return (
+                <View key={device.id} style={ui.item}>
+                  <Icon size={16} color={theme.colors.foregroundMuted} />
+                  <View style={ui.fill}>
+                    <Text style={ui.text}>{device.display_name}</Text>
+                    <Text style={ui.meta} selectable>
+                      {family} · {device.platform} ·{" "}
+                      {fingerprint
+                        ? t("sharing.fingerprint") + " " + fingerprint
+                        : t("sharing.unverified")}
+                    </Text>
+                  </View>
+                  {device.fingerprint && (
+                    <Pressable
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      accessibilityLabel={
+                        (copied === device.id
+                          ? t("common.states.copied")
+                          : t("sharing.copyDeviceId")) +
+                        " · " +
+                        device.display_name
+                      }
+                      onPress={() => {
+                        void setStringAsync(device.id)
+                          .then((ok) => {
+                            if (ok) setCopied(device.id);
+                            else setFailed(true);
+                          })
+                          .catch(() => setFailed(true));
+                      }}
+                    >
+                      <CopyIcon
+                        size={14}
+                        color={
+                          copied === device.id
+                            ? theme.colors.accentBright
+                            : theme.colors.foregroundMuted
+                        }
+                      />
+                    </Pressable>
+                  )}
+                  {current ? (
+                    <Text style={[ui.meta, ui.positive]}>
+                      {t("common.connectionStatus.online")}
+                    </Text>
+                  ) : (
+                    <Button
+                      size="xs"
+                      style={ui.action}
+                      textStyle={[ui.actionText, ui.danger]}
+                      disabled={busy}
+                      variant="outline"
+                      onPress={() => void remove(device.id)}
+                    >
+                      {t(confirm === device.id ? "sharing.confirm" : "sharing.revoke")}
+                    </Button>
+                  )}
+                </View>
+              );
+            })}
+            {!current && (
+              <View style={ui.inset}>
+                <Text style={[ui.meta, styles.footer]}>{t("sharing.revokeHint")}</Text>
+              </View>
             )}
-          </SettingsRow>
-        ))}
-      </SettingsCard>
-    </SettingsSection>
+          </View>
+        );
+      })}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({ footer: { marginTop: 8 } });

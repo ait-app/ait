@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { UserRound, Users } from "lucide-react-native";
+import { TriangleAlert, UserRound, Users } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
+import { ui } from "./share-ui";
 import { ShareRole, changeRole } from "./share-permission";
 import type {
   SharePermission,
@@ -73,6 +74,7 @@ export function ShareManagerSheet({
       header={header}
       onClose={onClose}
       desktopMaxWidth={480}
+      contentStyle={styles.content}
       testID="share-manager-sheet"
     >
       {visible && target ? (
@@ -269,7 +271,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
 
   return (
     <View style={styles.body}>
-      <Text style={styles.description}>{t("sharing.defaultRole")}</Text>
+      <Text style={styles.description}>{t("sharing.intro")}</Text>
       {hostOptions.length > 0 ? (
         <View style={styles.hostField}>
           <Text style={styles.groupName}>{t("hostPicker.host")}</Text>
@@ -355,6 +357,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
               )}
               <Button
                 style={styles.manageInvitations}
+                textStyle={[ui.meta, ui.positive]}
                 variant="ghost"
                 size="sm"
                 onPress={openInvitations}
@@ -363,17 +366,13 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
               </Button>
             </View>
           ) : null}
-        </View>
-      ) : null}
-      {loadState === "loaded" && groups.length ? (
-        <View style={styles.groupList}>
           {groups.map((group) => {
             const setting = settings.find(
               (candidate) => candidate.groupId === group.groupId && candidate.state !== "revoked",
             );
             const selected = Boolean(setting);
             return (
-              <View key={group.groupId} style={styles.groupRow}>
+              <View key={group.groupId} style={[styles.groupRow, styles.divider]}>
                 <View style={styles.groupIcon}>
                   <Users size={16} color={theme.colors.foregroundMuted} />
                 </View>
@@ -418,18 +417,22 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
           {target.resourceKind === "agent" ? (
             <Text style={styles.description}>{t("sharing.agentWrite")}</Text>
           ) : null}
-          <Text style={styles.error}>{t("sharing.writeRisk")}</Text>
+          <View style={ui.row}>
+            <TriangleAlert size={13} color={theme.colors.statusWarning} />
+            <Text style={[ui.fill, ui.meta, ui.warning]}>{t("sharing.writeRisk")}</Text>
+          </View>
         </>
       ) : null}
+      <Text style={ui.meta}>{t("sharing.defaultRole")}</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
+  content: { paddingTop: 6, paddingBottom: 18, paddingHorizontal: 20 },
   body: {
     gap: theme.spacing[4],
-    paddingBottom: theme.spacing[2],
   },
   subtitle: {
     color: theme.colors.foregroundMuted,
@@ -463,7 +466,7 @@ const styles = StyleSheet.create((theme) => ({
   groupList: {
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderAccent,
     borderRadius: theme.borderRadius.xl,
   },
   groupRow: {
@@ -473,9 +476,8 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[3],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
   },
+  divider: { borderTopWidth: 1, borderTopColor: theme.colors.borderAccent },
   groupIcon: {
     width: 32,
     height: 32,
@@ -500,10 +502,15 @@ const styles = StyleSheet.create((theme) => ({
   },
   invitationActions: {
     gap: theme.spacing[2],
-    padding: theme.spacing[3],
+    paddingHorizontal: 12,
+    paddingStart: 56,
+    paddingBottom: 12,
   },
   manageInvitations: {
     alignSelf: "flex-start",
+    paddingHorizontal: 0,
+    minHeight: 20,
+    height: 20,
   },
   error: {
     color: theme.colors.destructive,

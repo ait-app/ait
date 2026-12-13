@@ -74,6 +74,34 @@ export const sharing = {
   mobile: "Celular",
   desktop: "Desktop",
   web: "Navegador",
+  otherDevices: "Outros dispositivos",
+  fingerprint: "Impressão digital",
+  deviceIntro:
+    "A chave privada fica no dispositivo. As assinaturas permitem restringir o acesso a um dispositivo.",
+  revokeHint:
+    "A revogação interrompe a emissão de tickets e desconecta o dispositivo. Será preciso entrar novamente.",
+  sharingDefaults: "Acesso padrão",
+  editShares: "Editar compartilhamentos",
+  ruleIntro: "Amplie ou restrinja o acesso dos convidados sem afetar suas permissões.",
+  ruleBuilder: "Adicionar regras",
+  preview: "Prévia",
+  ruleLimits:
+    "Convidados não gerenciam compartilhamentos, ajustes, Bots ou agendas. Compartilhar o espaço não permite controlar seus agentes.",
+  ruleLink: "Ajustar acesso · {{host}}",
+  readOnlyTitle: "Espaço somente para leitura",
+  readOnlyBody:
+    "Veja conversas, arquivos, alterações e saídas do terminal. Solicite escrita ao proprietário.",
+  sharedWrite: "Escrita compartilhada · Reabrir desativa todas as ferramentas MCP",
+  permission: {
+    read: "Leitura",
+    write: "Envio",
+    read_write: "Leitura e escrita",
+    operate: "Acesso antigo",
+  },
+  sharedNow: "Compartilhando",
+  opened: "Abriu a sessão",
+  sent: "Enviou uma mensagem",
+  noShare: "Convidados não podem ver nem usar recursos não compartilhados.",
   role: {
     read: "Leitor · somente leitura",
     write: "Remetente · somente escrita",
