@@ -203,7 +203,11 @@ fn subtree_credential_follows_current_bot_permissions() {
     let scopes = Scopes::new();
     let mut bot = active_bot(WORKSPACE);
     bot.permissions = BotPermissions {
-        groups: BTreeSet::from([ToolGroup::Observe, ToolGroup::Agents]),
+        groups: BTreeSet::from([
+            ToolGroup::Observe,
+            ToolGroup::CreateAgents,
+            ToolGroup::ManageAgents,
+        ]),
         modes: BTreeMap::from([("codex".to_owned(), vec!["auto".to_owned()])]),
     };
     scopes.publish(&catalog_with(bot.clone()));

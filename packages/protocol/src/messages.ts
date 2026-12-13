@@ -3949,6 +3949,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceBotGithubSetup: z.boolean().optional(),
         workspaceBotGithubCredentialSetup: z.boolean().optional(),
         workspaceBotGithubSlugDiscovery: z.boolean().optional(),
+        // COMPAT(botPermissionGroups): added in v0.3.16, remove gate after 2027-06-30.
+        workspaceBotPermissionGroups: z.boolean().optional(),
         providersSnapshot: z.boolean().optional(),
         // COMPAT(providersSnapshotCwd): added in v0.3.2, remove gate after 2027-02-10.
         providersSnapshotCwd: z.boolean().optional(),

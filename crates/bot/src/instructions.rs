@@ -80,6 +80,22 @@ You can read every conversation of this Bot from every entry point. When asked a
 started in another chat, look it up with bot_read conversations and tickets before answering. \
 Keep the current reply separate from a task's original notification destination.";
 
+const CONFIRMATION: &str = "Ask the user and wait for a yes before a destructive or \
+outward-facing step they did not ask for, such as cancelling or archiving agents, deleting \
+schedules, merging a pull request, sending messages outside Ait or changing production. Work the \
+user asked for, including opening a pull request for it, needs no further confirmation.";
+
+const NO_AGENT_CREATION: &str = "Starting agents is turned off in the Bot settings, so \
+agent_create is not available: you cannot hand new work to an agent. Follow up on existing \
+agents with the tools you have, and when a request needs a new agent, tell the user to start one \
+in Ait or to enable Create agents in the Bot settings.";
+
+const WORKSPACES: &str = "For separate or parallel work that needs its own branch and \
+checkout, create a new worktree workspace in this workspace's project with workspace_create \
+(isolation worktree), then start the agent there by passing the new workspace's id as \
+workspaceId to agent_create. Keep work that belongs to this workspace here. Tell the user which \
+workspace each task runs in.";
+
 const SCHEDULES: &str = "Use schedule_create to run recurring work on a cron schedule, and \
 schedule_update, schedule_pause or schedule_resume to change it.";
 
@@ -122,7 +138,20 @@ pub(crate) fn compose(memory: &str, permissions: &BotPermissions) -> String {
     } else {
         escape(memory)
     };
-    let mut sections = vec![MANAGER_ROLE, WORKFLOW, PULL_REQUESTS, NOTIFICATIONS, RECALL];
+    let mut sections = vec![
+        MANAGER_ROLE,
+        WORKFLOW,
+        PULL_REQUESTS,
+        NOTIFICATIONS,
+        RECALL,
+        CONFIRMATION,
+    ];
+    if !permissions.groups.contains(&ToolGroup::CreateAgents) {
+        sections.push(NO_AGENT_CREATION);
+    }
+    if permissions.groups.contains(&ToolGroup::CreateWorkspaces) {
+        sections.push(WORKSPACES);
+    }
     if permissions.groups.contains(&ToolGroup::Schedules) {
         sections.push(SCHEDULES);
     }

@@ -53,13 +53,13 @@ const providers = [
 ] as unknown as ProviderSnapshotEntry[];
 
 const defaults: BotPermissions = {
-  groups: ["observe", "agents", "stop", "schedules"],
+  groups: ["observe", "create_agents", "manage_agents", "stop", "schedules"],
   modes: { codex: ["read-only"] },
 };
 
 afterEach(cleanup);
 
-function renderFields(value: BotPermissions = defaults, disabled = false) {
+function renderFields(value: BotPermissions = defaults, disabled = false, legacyGroups = false) {
   const onChange = vi.fn();
   render(
     <BotPermissionFields
@@ -67,6 +67,7 @@ function renderFields(value: BotPermissions = defaults, disabled = false) {
       value={value}
       onChange={onChange}
       disabled={disabled}
+      legacyGroups={legacyGroups}
     />,
   );
   return onChange;
@@ -92,7 +93,7 @@ it("toggles groups and flags risky ones", () => {
   fireEvent.click(screen.getByTestId("bot-group-schedules"));
   expect(onChange).toHaveBeenLastCalledWith({
     ...defaults,
-    groups: ["observe", "agents", "stop"],
+    groups: ["observe", "create_agents", "manage_agents", "stop"],
   });
 });
 
@@ -102,9 +103,35 @@ it("shows both warnings", () => {
   expect(screen.getByText("bots.commandReachWarning")).toBeTruthy();
 });
 
-it("offers no way to grant workspace creation", () => {
-  renderFields();
+it("turns agent creation off without losing agent management", () => {
+  const onChange = renderFields();
+  expect(screen.getByText("bots.sectionAgents")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("bot-group-create_agents"));
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...defaults,
+    groups: ["observe", "manage_agents", "stop", "schedules"],
+  });
+});
+
+it("offers workspace creation off by default", () => {
+  const onChange = renderFields();
+  const create = screen.getByTestId("bot-group-create_workspaces");
+  expect(create.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByText("bots.createWorkspacesHint")).toBeTruthy();
+  fireEvent.click(create);
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...defaults,
+    groups: [...defaults.groups, "create_workspaces"],
+  });
   expect(screen.queryByTestId("bot-group-workspaces")).toBeNull();
+});
+
+it("shows the single agents switch and no workspace creation on older hosts", () => {
+  renderFields({ ...defaults, groups: ["observe", "agents", "stop"] }, false, true);
+  expect(screen.getByTestId("bot-group-agents").getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByTestId("bot-group-create_agents")).toBeNull();
+  expect(screen.queryByTestId("bot-group-create_workspaces")).toBeNull();
+  expect(screen.queryByText("bots.sectionAgents")).toBeNull();
 });
 
 it("has exactly one mode selector per provider showing the configured mode", () => {
@@ -136,7 +163,10 @@ it("choosing not allowed removes the provider", () => {
 
 it("disables every control when read-only", () => {
   renderFields(defaults, true);
-  expect(screen.getByTestId("bot-group-agents").getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByTestId("bot-group-create_agents").getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByTestId("bot-group-create_workspaces").getAttribute("aria-disabled")).toBe(
+    "true",
+  );
   expect(screen.getByTestId("bot-mode-codex")).toHaveProperty("disabled", true);
 });
 

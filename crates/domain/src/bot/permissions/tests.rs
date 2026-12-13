@@ -19,7 +19,6 @@ fn every_tool_has_one_access_class_and_never_tools_are_host_only() {
         "workspace_archive",
         "workspace_rename",
         "workspace_list",
-        "workspace_create",
         "host_list",
         "unknown",
     ] {
@@ -29,7 +28,10 @@ fn every_tool_has_one_access_class_and_never_tools_are_host_only() {
     assert!(TOOLS.contains(&("host_list", ToolAccess::HostOnly)));
     assert!(!grantable_tools().any(|tool| tool == "host_list"));
     assert!(!grantable_tools().any(|tool| tool == "permission_respond"));
-    assert!(!grantable_tools().any(|tool| tool == "workspace_create"));
+    assert_eq!(
+        tool_access("workspace_create"),
+        ToolAccess::Group(ToolGroup::CreateWorkspaces)
+    );
     assert!(grantable_tools().any(|tool| tool == "bot_memory_update"));
     assert!(grantable_tools().any(|tool| tool == "bot_ticket_update"));
     assert_eq!(tool_access("ticket_report"), ToolAccess::Worker);
@@ -162,4 +164,33 @@ fn invalid_profiles_are_rejected() {
             Err(PermissionError::Invalid)
         );
     }
+}
+
+#[test]
+fn agent_creation_and_management_are_separate_groups() {
+    let mut permissions = BotPermissions::default();
+    assert!(permissions.allows("agent_create", Holder::Bot));
+    assert!(permissions.allows("agent_prompt", Holder::Bot));
+    assert!(!permissions.allows("workspace_create", Holder::Bot));
+    permissions.groups.remove(&ToolGroup::CreateAgents);
+    assert!(!permissions.allows("agent_create", Holder::Bot));
+    assert!(permissions.allows("agent_prompt", Holder::Subtree));
+    permissions.groups.insert(ToolGroup::CreateWorkspaces);
+    assert!(permissions.allows("workspace_create", Holder::Bot));
+}
+
+#[test]
+fn retired_agents_group_grants_both_agent_groups() {
+    let saved: BotPermissions =
+        serde_json::from_value(serde_json::json!({"groups":["agents"],"modes":{}})).unwrap();
+    assert!(saved.allows("agent_create", Holder::Bot));
+    assert!(saved.allows("agent_mode_set", Holder::Bot));
+    assert_eq!(
+        saved.normalized().unwrap().groups,
+        BTreeSet::from([
+            ToolGroup::Observe,
+            ToolGroup::CreateAgents,
+            ToolGroup::ManageAgents
+        ])
+    );
 }

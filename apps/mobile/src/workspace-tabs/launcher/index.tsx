@@ -4,7 +4,6 @@ import { panelCanLaunchInPane, panelSupportsHost, type PaneHost } from "@/panels
 import type { PanelIconProps } from "@/panels/panel-registry";
 import {
   botPanelPresentation,
-  workspaceManagerPanelPresentation,
   changesTreePanelPresentation,
   filesPanelPresentation,
   notebookPanelPresentation,
@@ -80,7 +79,6 @@ export function NewTabLauncherProvider({
 const BUILT_IN_SELECTIONS = {
   agent: { kind: "agent" },
   bot: { kind: "target", target: { kind: "bot" } },
-  workspaceManager: { kind: "target", target: { kind: "workspace_manager" } },
   notebook: { kind: "target", target: { kind: "notebook" } },
   terminal: { kind: "terminal" },
   changes: { kind: "target", target: { kind: "changes_tree" } },
@@ -139,15 +137,6 @@ export function useWorkspaceTabLaunchCatalog(input: {
         hidden: !experimentalFeatures,
         panelKind: "bot",
         launch: launchSelection(BUILT_IN_SELECTIONS.bot),
-      },
-      workspaceManager: {
-        id: "workspace-manager",
-        label: workspaceManagerPanelPresentation.label(t),
-        Icon: workspaceManagerPanelPresentation.icon,
-        disabled: false,
-        hidden: !experimentalFeatures,
-        panelKind: "workspace_manager",
-        launch: launchSelection(BUILT_IN_SELECTIONS.workspaceManager),
       },
       notebook: {
         id: "notebook",

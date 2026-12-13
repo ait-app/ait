@@ -1384,9 +1384,8 @@ describe("workspace-layout-store actions", () => {
     });
   });
 
-  // @deprecated Covers the compatibility shim evictUnsupportedExplorerSidebarTabs.
-  // TODO(0.4.0): remove together with that shim.
-  it("moves a saved workspace manager tab out of the Explorer sidebar on restore", async () => {
+  // COMPAT(workspaceManagerTab): remove with the storage schema entry.
+  it("restores a saved workspace manager tab as the Bot tab", async () => {
     const workspaceKey = createWorkspaceKey();
     const root: SplitNode = {
       kind: "group",
@@ -1400,7 +1399,7 @@ describe("workspace-layout-store actions", () => {
             tabIds: ["files", "workspace_manager"],
             targetsByTabId: {
               files: { kind: "files" },
-              workspace_manager: { kind: "workspace_manager" },
+              workspace_manager: { kind: "workspace_manager" } as unknown as WorkspaceTabTarget,
             },
           }),
         ],
@@ -1421,9 +1420,11 @@ describe("workspace-layout-store actions", () => {
     const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
     await restored.persist.rehydrate();
     const layout = restored.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual(["files"]);
-    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["draft_main", "workspace_manager"]);
-    expect(layout.focusedPaneId).toBe("main");
+    expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual(["files", "bot"]);
+    expect(collectAllTabs(layout.root).find((tab) => tab.tabId === "bot")?.target).toEqual({
+      kind: "bot",
+    });
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["draft_main"]);
   });
 
   it("migrates legacy layouts to include the hidden registered explorer pane", async () => {

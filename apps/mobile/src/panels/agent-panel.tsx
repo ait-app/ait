@@ -496,7 +496,7 @@ type AgentLookupState =
   | { tag: "not_found"; message: string }
   | { tag: "error"; message: string };
 
-export function AgentPanelContent({
+function AgentPanelContent({
   serverId,
   workspaceId,
   agentId,

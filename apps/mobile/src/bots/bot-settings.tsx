@@ -200,6 +200,7 @@ function BotPermissionsSection({
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState(permissions);
   const { providers } = useBotProviders(serverId, cwd, interactive);
+  const legacyGroups = !useHostFeature(serverId, "workspaceBotPermissionGroups");
   const save = useMutation({
     mutationFn: async () => {
       if (!client) throw new Error(t("bots.disconnected"));
@@ -226,6 +227,7 @@ function BotPermissionsSection({
           setDraft(next);
         }}
         disabled={disabled}
+        legacyGroups={legacyGroups}
       />
       {save.error ? <Text style={styles.error}>{save.error.message}</Text> : null}
       {saved ? <Text style={styles.hint}>{t("bots.permissionsHint")}</Text> : null}

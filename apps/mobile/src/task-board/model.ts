@@ -1,4 +1,3 @@
-import { isWorkspaceManagerAgentLabels } from "@ait/protocol/agent-labels";
 import {
   deriveAgentStateBucket,
   getWorkspaceStateBucketPriority,
@@ -96,7 +95,7 @@ export function buildTaskBoard(hosts: readonly TaskBoardHost[]): TaskBoardModel 
   const byKey = new Map<string, BoardTask>();
   for (const host of hosts) {
     for (const agent of host.agents.values()) {
-      if (agent.archivedAt || isWorkspaceManagerAgentLabels(agent.labels)) continue;
+      if (agent.archivedAt) continue;
       const workspace = agent.workspaceId ? host.workspaces.get(agent.workspaceId) : undefined;
       if (workspace?.archivingAt) continue;
       const projectName = workspace?.projectDisplayName || pathName(agent.cwd);

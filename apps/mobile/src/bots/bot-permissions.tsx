@@ -2,22 +2,47 @@ import React from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
-import { BOT_TOOL_GROUPS, type BotPermissions } from "@ait/protocol/bot/types";
+import {
+  LEGACY_BOT_TOOL_GROUPS,
+  type BotPermissions,
+  type BotToolGroup,
+} from "@ait/protocol/bot/types";
 import { getUnattendedModeId } from "@ait/protocol/provider-manifest";
 import { BotCheckbox } from "./allow-groups-checkbox";
 import { BotSelect } from "./bot-select";
 import { botStyles as styles } from "./styles";
 
-type GrantableGroup = (typeof BOT_TOOL_GROUPS)[number];
+type GrantableGroup = Exclude<BotToolGroup, "workspaces">;
 
 const GROUP_LABEL_KEYS: Record<GrantableGroup, string> = {
   observe: "bots.groupObserve",
   agents: "bots.groupAgents",
+  create_agents: "bots.groupCreateAgents",
+  manage_agents: "bots.groupManageAgents",
+  create_workspaces: "bots.groupCreateWorkspaces",
   stop: "bots.groupStop",
   schedules: "bots.groupSchedules",
   scripts: "bots.groupScripts",
   terminals: "bots.groupTerminals",
 };
+
+/** Switches shown under one heading; the legacy layout is one untitled section. */
+interface GroupSection {
+  titleKey: string | null;
+  groups: readonly GrantableGroup[];
+}
+
+const SECTIONS: readonly GroupSection[] = [
+  { titleKey: null, groups: ["observe"] },
+  { titleKey: "bots.sectionAgents", groups: ["create_agents", "manage_agents", "stop"] },
+  { titleKey: "bots.sectionWorkspaces", groups: ["create_workspaces"] },
+  { titleKey: "bots.sectionAutomation", groups: ["schedules", "scripts", "terminals"] },
+];
+
+/** COMPAT(botPermissionGroups): hosts with the single Agents switch and no Workspace creation. */
+const LEGACY_SECTIONS: readonly GroupSection[] = [
+  { titleKey: null, groups: LEGACY_BOT_TOOL_GROUPS },
+];
 
 /** Groups whose tools run commands. */
 const RISKY_GROUPS: ReadonlySet<GrantableGroup> = new Set(["scripts", "terminals"]);
@@ -96,17 +121,64 @@ function ProviderMode({
   );
 }
 
-/** Tool-group switches and the per-provider Agent mode shared by setup and settings. */
+function GroupSwitch({
+  group,
+  checked,
+  disabled,
+  onPress,
+}: {
+  group: GrantableGroup;
+  checked: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.permissionBlock}>
+      <BotCheckbox
+        checked={checked}
+        disabled={disabled || group === "observe"}
+        label={t(GROUP_LABEL_KEYS[group])}
+        onPress={onPress}
+        testID={`bot-group-${group}`}
+      />
+      {RISKY_GROUPS.has(group) ? (
+        <Text style={styles.hint}>{t("bots.permissionRiskHint")}</Text>
+      ) : null}
+      {group === "agents" || group === "manage_agents" ? (
+        <Text style={styles.warning} testID="bot-command-reach-warning">
+          {t("bots.commandReachWarning")}
+        </Text>
+      ) : null}
+      {group === "create_workspaces" ? (
+        <Text style={styles.hint}>{t("bots.createWorkspacesHint")}</Text>
+      ) : null}
+      {group === "terminals" ? (
+        <Text style={styles.warning} testID="bot-terminals-warning">
+          {t("bots.terminalsWarning")}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Tool-group switches and the per-provider Agent mode shared by setup and settings. Hosts
+ * without separate agent groups (`legacyGroups`) get the single Agents switch and no Workspace
+ * creation.
+ */
 export function BotPermissionFields({
   providers,
   value,
   onChange,
   disabled,
+  legacyGroups = false,
 }: {
   providers: ProviderSnapshotEntry[];
   value: BotPermissions;
   onChange: (value: BotPermissions) => void;
   disabled: boolean;
+  legacyGroups?: boolean;
 }) {
   const { t } = useTranslation();
   const toggleGroup = (group: GrantableGroup) => {
@@ -123,28 +195,18 @@ export function BotPermissionFields({
   };
   return (
     <View style={styles.permissionBlock} testID="bot-permissions">
-      {BOT_TOOL_GROUPS.map((group) => (
-        <View key={group} style={styles.permissionBlock}>
-          <BotCheckbox
-            checked={group === "observe" || value.groups.includes(group)}
-            disabled={disabled || group === "observe"}
-            label={t(GROUP_LABEL_KEYS[group])}
-            onPress={() => toggleGroup(group)}
-            testID={`bot-group-${group}`}
-          />
-          {RISKY_GROUPS.has(group) ? (
-            <Text style={styles.hint}>{t("bots.permissionRiskHint")}</Text>
-          ) : null}
-          {group === "agents" ? (
-            <Text style={styles.warning} testID="bot-command-reach-warning">
-              {t("bots.commandReachWarning")}
-            </Text>
-          ) : null}
-          {group === "terminals" ? (
-            <Text style={styles.warning} testID="bot-terminals-warning">
-              {t("bots.terminalsWarning")}
-            </Text>
-          ) : null}
+      {(legacyGroups ? LEGACY_SECTIONS : SECTIONS).map((section) => (
+        <View key={section.titleKey ?? "groups"} style={styles.permissionBlock}>
+          {section.titleKey ? <Text style={styles.subtitle}>{t(section.titleKey)}</Text> : null}
+          {section.groups.map((group) => (
+            <GroupSwitch
+              key={group}
+              group={group}
+              checked={group === "observe" || value.groups.includes(group)}
+              disabled={disabled}
+              onPress={() => toggleGroup(group)}
+            />
+          ))}
         </View>
       ))}
       <Text style={styles.text}>{t("bots.modeCap")}</Text>

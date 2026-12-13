@@ -247,3 +247,18 @@ fn review_sessions_read_their_checkout_and_keep_only_the_memory() {
     let manager = compose("", &BotPermissions::default());
     assert!(!with_memory.contains(manager.lines().next().unwrap()));
 }
+
+#[test]
+fn compose_follows_agent_and_workspace_creation() {
+    let defaults = compose("", &BotPermissions::default());
+    assert!(defaults.contains("wait for a yes before a destructive"));
+    assert!(!defaults.contains("Starting agents is turned off"));
+    assert!(!defaults.contains("workspace_create"));
+
+    let mut permissions = BotPermissions::default();
+    permissions.groups.remove(&ToolGroup::CreateAgents);
+    permissions.groups.insert(ToolGroup::CreateWorkspaces);
+    let text = compose("", &permissions);
+    assert!(text.contains("Starting agents is turned off"));
+    assert!(text.contains("workspace_create"));
+}

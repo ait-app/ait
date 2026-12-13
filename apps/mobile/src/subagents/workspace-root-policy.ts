@@ -1,19 +1,13 @@
-import { isWorkspaceManagerAgentLabels } from "@ait/protocol/agent-labels";
 import type { Agent } from "@/stores/session-store";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 
-type WorkspaceAgent = Pick<Agent, "parentAgentId" | "workspaceId"> & Partial<Pick<Agent, "labels">>;
+type WorkspaceAgent = Pick<Agent, "parentAgentId" | "workspaceId">;
 
 export function isWorkspaceRootAgent(
   agent: WorkspaceAgent,
-  parentAgent: (Pick<Agent, "workspaceId"> & Partial<Pick<Agent, "labels">>) | undefined,
+  parentAgent: Pick<Agent, "workspaceId"> | undefined,
 ): boolean {
-  // The manager Agent lives in its own Workspace Manager tab, never as a root Agent tab.
-  if (isWorkspaceManagerAgentLabels(agent.labels)) {
-    return false;
-  }
-  // Agents the hidden manager starts are the user's work: they open as ordinary root tabs.
-  if (!agent.parentAgentId || isWorkspaceManagerAgentLabels(parentAgent?.labels)) {
+  if (!agent.parentAgentId) {
     return true;
   }
 

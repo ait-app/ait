@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use bot::mcp::{Caller, CallerKind, Grant};
 use domain::ConversationId;
 use domain::bot::permissions::BotPermissions;
-use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL};
+use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL, BOT_WORKSPACES};
 use model::ErrorCode;
 use serde_json::{Map, Value, json};
 
@@ -148,6 +148,8 @@ enum Rule {
     /// The notepad of a Workspace in scope, defaulting to the caller's own Workspace; refused
     /// for callers restricted to an external conversation's work.
     Notepad,
+    /// A worktree of the root Workspace's project, recorded in the Bot's scope.
+    CreateWorkspace,
 }
 
 /// Return the rule of `tool`; tools must be registered here explicitly to be usable.
@@ -179,6 +181,7 @@ fn rule(tool: &str) -> Option<Rule> {
         "schedule_update" => Rule::UpdateSchedule,
         "schedule_create" => Rule::CreateSchedule,
         "heartbeat_create" => Rule::CreateHeartbeat,
+        "workspace_create" => Rule::CreateWorkspace,
         _ => return None,
     })
 }
@@ -196,7 +199,8 @@ fn rule(tool: &str) -> Option<Rule> {
 /// heartbeats; a guided refusal for an Agent a caller restricted to an external conversation's
 /// work may not reach (ADR-280 §4), for
 /// editing a schedule not created by a Bot or for running or resuming such a schedule without a
-/// stored mode; and propagates target lookup failures.
+/// stored mode; `ResourceExhausted` when the Bot already records its maximum of Workspaces; and
+/// propagates target lookup failures.
 pub(super) async fn confine(
     state: &Shared,
     scope: &Scope,
@@ -256,6 +260,10 @@ pub(super) async fn confine(
             active(state, workspace).await.map(drop)
         }
         Rule::Notepad => return notepad(state, scope, arguments, context).await,
+        Rule::CreateWorkspace => {
+            let root = active(state, root).await?;
+            rewrite_create_workspace(scope, &root, arguments)
+        }
         Rule::Terminal => terminal(state, scope, arguments).await,
         rule @ (Rule::Schedule | Rule::ScheduleControl | Rule::UpdateSchedule) => {
             let schedule = schedule(state, scope, arguments).await?;
@@ -307,6 +315,33 @@ async fn reachable(
     }
 }
 
+/// Record a Workspace created by a scoped `workspace_create` in the Bot's scope.
+///
+/// `project` is the root project `confine` placed the worktree in. Business failures without a
+/// Workspace pass through unchanged.
+/// # Errors
+/// Returns `Forbidden` when the created Workspace is not in `project`, and Bot service or
+/// recording failures, including `ResourceExhausted` once the Bot records its maximum.
+pub(super) async fn adopt(
+    state: &Shared,
+    scope: &Scope,
+    project: Option<&Value>,
+    created: &Value,
+) -> Result<(), ErrorCode> {
+    let Some(workspace) = created.pointer("/workspace/id").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    if project.is_none() || created.pointer("/workspace/projectId") != project {
+        return Err(ErrorCode::Forbidden);
+    }
+    let bots = state
+        .bot
+        .bots
+        .as_ref()
+        .ok_or(ErrorCode::UnsupportedCapability)?;
+    bots.record_workspace(&scope.caller.root, workspace).await
+}
+
 /// Remove out-of-scope entries from list results that cannot be filtered at the source.
 pub(super) fn filter(scope: &Scope, tool: &str, result: &mut Value) {
     if tool != "schedule_list" {
@@ -349,6 +384,43 @@ fn admit(tool: &str, arguments: &Value) -> Result<Rule, ErrorCode> {
         return Err(ErrorCode::Forbidden);
     }
     Ok(rule)
+}
+
+/// Confine a `workspace_create` to a new worktree cut from the `root` Workspace's project.
+///
+/// Replaying an idempotency key could return an earlier creation and adopt an arbitrary
+/// Workspace, so keys are refused; the capacity is checked before anything is created.
+/// # Errors
+/// Returns `Forbidden` for directory isolation, a `path`, another project, an idempotency key or
+/// a root outside any project, and `ResourceExhausted` when the Bot already records its maximum
+/// of Workspaces.
+fn rewrite_create_workspace(
+    scope: &Scope,
+    root: &Value,
+    arguments: &mut Value,
+) -> Result<(), ErrorCode> {
+    let project = &root["projectId"];
+    let worktree = matches!(
+        arguments["isolation"].as_str(),
+        Some("worktree" | "sandboxed-worktree")
+    );
+    let foreign = arguments
+        .get("projectId")
+        .is_some_and(|requested| requested != project);
+    if !worktree
+        || foreign
+        || !project.is_string()
+        || arguments.get("path").is_some()
+        || arguments.get("idempotencyKey").is_some()
+    {
+        return Err(ErrorCode::Forbidden);
+    }
+    // The grant always contains the root itself besides the Bot's recorded Workspaces.
+    if scope.grant.workspaces.len().saturating_sub(1) >= BOT_WORKSPACES {
+        return Err(ErrorCode::ResourceExhausted);
+    }
+    arguments["projectId"] = project.clone();
+    Ok(())
 }
 
 /// Place, label and cap a scoped `agent_create`.

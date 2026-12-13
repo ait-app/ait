@@ -13,16 +13,31 @@ export const BotStateSchema = z.discriminatedUnion("kind", [
 ]);
 export const BOT_TOOL_GROUPS = [
   "observe",
+  "create_agents",
+  "manage_agents",
+  "stop",
+  "create_workspaces",
+  "schedules",
+  "scripts",
+  "terminals",
+] as const;
+/**
+ * Groups of hosts without `workspaceBotPermissionGroups`, where `agents` covers both creating
+ * and managing Agents and Workspaces cannot be created.
+ * COMPAT(botPermissionGroups): remove after 2027-06-30.
+ */
+export const LEGACY_BOT_TOOL_GROUPS = [
+  "observe",
   "agents",
   "stop",
   "schedules",
   "scripts",
   "terminals",
 ] as const;
-// `workspaces` is retired but may still appear in profiles saved earlier or sent by older hosts.
-export const BotToolGroupSchema = z.enum([...BOT_TOOL_GROUPS, "workspaces"]);
+// `agents` and `workspaces` are retired but may still appear in profiles from older hosts.
+export const BotToolGroupSchema = z.enum([...BOT_TOOL_GROUPS, "agents", "workspaces"]);
 export const BotPermissionsSchema = z.strictObject({
-  groups: z.array(BotToolGroupSchema).max(7),
+  groups: z.array(BotToolGroupSchema).max(10),
   modes: z.record(z.string().min(1), z.array(z.string().min(1)).min(1).max(16)),
 });
 /** Which Workspace notifications wake the Bot: its own work only, or the whole Workspace. */

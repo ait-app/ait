@@ -2,17 +2,31 @@ import type { BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
 import type { BotSessionSupport, ProviderSnapshotEntry } from "@ait/protocol/agent-types";
 import { getUnattendedModeId } from "@ait/protocol/provider-manifest";
 
-const DEFAULT_GROUPS: BotToolGroup[] = ["observe", "agents", "stop", "schedules"];
+const DEFAULT_GROUPS: BotToolGroup[] = [
+  "observe",
+  "create_agents",
+  "manage_agents",
+  "stop",
+  "schedules",
+];
+/** COMPAT(botPermissionGroups): defaults of hosts with the single `agents` group. */
+const LEGACY_DEFAULT_GROUPS: BotToolGroup[] = ["observe", "agents", "stop", "schedules"];
 
-/** Default profile: default groups and, per ready provider, its default attended mode. */
-export function defaultBotPermissions(providers: ProviderSnapshotEntry[]): BotPermissions {
+/**
+ * Default profile: default groups and, per ready provider, its default attended mode. Workspace
+ * creation stays off until the user turns it on.
+ */
+export function defaultBotPermissions(
+  providers: ProviderSnapshotEntry[],
+  legacyGroups = false,
+): BotPermissions {
   const modes: Record<string, string[]> = {};
   for (const entry of providers) {
     if (entry.status !== "ready" || !entry.enabled) continue;
     const mode = defaultAgentMode(entry);
     if (mode) modes[entry.provider] = [mode];
   }
-  return { groups: [...DEFAULT_GROUPS], modes };
+  return { groups: [...(legacyGroups ? LEGACY_DEFAULT_GROUPS : DEFAULT_GROUPS)], modes };
 }
 
 /** The provider's default mode, or its first attended one when the default is unattended. */

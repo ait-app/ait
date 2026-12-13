@@ -13,8 +13,13 @@ const MAX_MODES: usize = 16;
 pub enum ToolGroup {
     /// Inspection and the Workspace notepad; cannot be disabled.
     Observe,
-    /// Create, prompt and reconfigure Agents.
+    /// Retired: granted both agent groups. Still parsed so saved profiles and older clients
+    /// keep working; normalization replaces it with `CreateAgents` and `ManageAgents`.
     Agents,
+    /// Start new Agents.
+    CreateAgents,
+    /// Prompt and reconfigure Agents.
+    ManageAgents,
     /// Cancel, archive and kill Agents.
     Stop,
     /// Manage schedules and heartbeats.
@@ -25,6 +30,8 @@ pub enum ToolGroup {
     Terminals,
     /// Retired: still parsed so saved profiles load, but grants nothing and is dropped on save.
     Workspaces,
+    /// Create worktree Workspaces in the root Workspace's project.
+    CreateWorkspaces,
 }
 
 /// How a tool may be reached by Bot-scoped callers.
@@ -53,7 +60,9 @@ pub enum Holder {
 }
 
 use ToolAccess::{BotOnly, Group, HostOnly, Worker};
-use ToolGroup::{Agents, Observe, Schedules, Scripts, Stop, Terminals};
+use ToolGroup::{
+    CreateAgents, CreateWorkspaces, ManageAgents, Observe, Schedules, Scripts, Stop, Terminals,
+};
 
 /// Every daemon MCP tool name with its access class; unknown names are `HostOnly`.
 pub const TOOLS: &[(&str, ToolAccess)] = &[
@@ -74,10 +83,10 @@ pub const TOOLS: &[(&str, ToolAccess)] = &[
     ("provider_usage_get", Group(Observe)),
     ("provider_get", Group(Observe)),
     ("permission_list", Group(Observe)),
-    ("agent_create", Group(Agents)),
-    ("agent_prompt", Group(Agents)),
-    ("agent_update", Group(Agents)),
-    ("agent_mode_set", Group(Agents)),
+    ("agent_create", Group(CreateAgents)),
+    ("agent_prompt", Group(ManageAgents)),
+    ("agent_update", Group(ManageAgents)),
+    ("agent_mode_set", Group(ManageAgents)),
     ("agent_cancel", Group(Stop)),
     ("agent_archive", Group(Stop)),
     ("schedule_create", Group(Schedules)),
@@ -107,7 +116,7 @@ pub const TOOLS: &[(&str, ToolAccess)] = &[
     ("bot_read", BotOnly),
     ("ticket_report", Worker),
     ("ticket_read", Worker),
-    ("workspace_create", HostOnly),
+    ("workspace_create", Group(CreateWorkspaces)),
     ("permission_respond", HostOnly),
     ("workspace_archive", HostOnly),
     ("workspace_rename", HostOnly),
@@ -192,7 +201,7 @@ pub struct BotPermissions {
 impl Default for BotPermissions {
     fn default() -> Self {
         Self {
-            groups: BTreeSet::from([Observe, Agents, Stop, Schedules]),
+            groups: BTreeSet::from([Observe, CreateAgents, ManageAgents, Stop, Schedules]),
             modes: BTreeMap::new(),
         }
     }
@@ -210,8 +219,9 @@ fn valid_modes(modes: &[String]) -> bool {
 }
 
 impl BotPermissions {
-    /// Insert `Observe`, drop the retired group, validate bounds and identifiers, and keep only
-    /// each provider's first mode.
+    /// Insert `Observe`, split the retired `Agents` group into both agent groups, drop the
+    /// retired `Workspaces` group, validate bounds and identifiers, and keep only each
+    /// provider's first mode.
     ///
     /// # Errors
     ///
@@ -221,6 +231,9 @@ impl BotPermissions {
     pub fn normalized(mut self) -> Result<Self, PermissionError> {
         self.groups.insert(Observe);
         self.groups.remove(&ToolGroup::Workspaces);
+        if self.groups.remove(&ToolGroup::Agents) {
+            self.groups.extend([CreateAgents, ManageAgents]);
+        }
         let valid = self.modes.len() <= MAX_PROVIDERS
             && self
                 .modes
@@ -243,7 +256,12 @@ impl BotPermissions {
             HostOnly => false,
             BotOnly => holder == Holder::Bot,
             Worker => holder == Holder::Worker,
-            Group(group) => group == Observe || self.groups.contains(&group),
+            Group(group) => {
+                group == Observe
+                    || self.groups.contains(&group)
+                    || (matches!(group, CreateAgents | ManageAgents)
+                        && self.groups.contains(&ToolGroup::Agents))
+            }
         }
     }
 

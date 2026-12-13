@@ -6,7 +6,6 @@ describe("getBuiltInLaunchOrder", () => {
     expect(getBuiltInLaunchOrder("primary")).toEqual([
       "agent",
       "bot",
-      "workspaceManager",
       "notebook",
       "terminal",
       "changes",
@@ -26,7 +25,6 @@ describe("getBuiltInLaunchOrder", () => {
       "files",
       "agent",
       "bot",
-      "workspaceManager",
       "notebook",
       "browser",
       "pullRequest",

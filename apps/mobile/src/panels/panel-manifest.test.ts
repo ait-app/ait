@@ -19,8 +19,6 @@ describe("panel manifest", () => {
     expect(panelSupportsHost("files", "explorer")).toBe(true);
     expect(panelSupportsHost("files", "main")).toBe(false);
     expect(panelSupportsHost("setup", "explorer")).toBe(false);
-    expect(panelSupportsHost("workspace_manager", "main")).toBe(true);
-    expect(panelSupportsHost("workspace_manager", "explorer")).toBe(false);
   });
 
   it("supports the sheet exactly for kinds with a compact sheet rule", () => {

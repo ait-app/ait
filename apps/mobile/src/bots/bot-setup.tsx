@@ -164,10 +164,11 @@ export function BotSetup({
   const [wakeScope, setWakeScope] = useState<BotWakeScope>("own");
   const supportsPermissions = useHostFeature(serverId, "workspaceBotPermissions");
   const supportsNotifications = useHostFeature(serverId, "workspaceBotNotifications");
+  const legacyGroups = !useHostFeature(serverId, "workspaceBotPermissionGroups");
   const { providers, error } = useBotProviders(serverId, cwd, interactive);
   const execution = resolveExecution(draft, providers);
   // Providers load after mount, so the default profile is derived until the user edits it.
-  const permissions = permissionsDraft ?? defaultBotPermissions(providers);
+  const permissions = permissionsDraft ?? defaultBotPermissions(providers, legacyGroups);
   const mutation = useMutation({
     mutationFn: async (clearingMemory: boolean) => {
       if (!client) throw new Error(t("bots.disconnected"));
@@ -212,6 +213,7 @@ export function BotSetup({
           value={permissions}
           onChange={setPermissionsDraft}
           disabled={disabled}
+          legacyGroups={legacyGroups}
         />
       ) : null}
       {supportsNotifications ? (
