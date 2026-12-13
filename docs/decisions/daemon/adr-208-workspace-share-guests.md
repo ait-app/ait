@@ -18,6 +18,8 @@ workspace 的目录（含 worktree 根），文件名按 ASCII 大小写不敏�
 
 后续修订：[ADR-315](adr-315-direct-share-recipients.md) 增加由中心授权接收人的直接分享。
 
+后续修订：[ADR-1042](adr-1042-hub-collaboration.md) 收紧本机访客准入，恢复跨重启的终端归属，并区分访客的个人已读。
+
 ## 背景
 
 中心新增群组：账号可以把本机的一个 workspace、一个项目或整个节点（Host）共享给群组成员。访客通过 Hub 向分享人的 serve 链路开会话。Hub 只转发字节，看不到业务 RPC，所以「访客只能用被分享的资源」只能由 daemon 执行。

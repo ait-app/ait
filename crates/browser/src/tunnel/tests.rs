@@ -29,6 +29,7 @@ async fn request(tunnels: &mut Tunnels, runtime: &Runtime, method: &str, params:
             },
             runtime,
             outbound: &outbound,
+            actor: model::share::Actor::Owner,
             available_subscriptions: 16 - tunnels.len(),
         })
         .unwrap();
@@ -205,6 +206,7 @@ async fn validation_capacity_and_ownership_are_enforced() {
             },
             runtime: &runtime,
             outbound: &outbound,
+            actor: model::share::Actor::Owner,
             available_subscriptions: 0,
         })
         .unwrap();
@@ -242,6 +244,7 @@ async fn releasing_a_tunnel_cancels_pending_reads_and_closes_the_remote_socket()
             },
             runtime: &runtime,
             outbound: &outbound,
+            actor: model::share::Actor::Owner,
             available_subscriptions: 15,
         })
         .unwrap();

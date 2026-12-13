@@ -5,6 +5,9 @@
 - **Restart to update** on macOS installs the update the first time. The restart could be
   requested while the app was still checking the downloaded update once more, and the app then
   reopened a minute later on the old version.
+- People sharing a workspace or project through Hub can now mark conversations read independently.
+  Other people's agents and terminals show as read-only. When the daemon reconnects to a running
+  terminal host, each guest can resume their own terminals through the original share.
 
 ## 0.3.15 - 2026-12-13
 

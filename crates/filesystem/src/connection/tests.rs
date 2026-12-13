@@ -87,6 +87,7 @@ impl Harness {
             },
             runtime: &self.state.runtime,
             outbound: &self.outbound,
+            actor: model::share::Actor::Owner,
             available_subscriptions: self.available,
         });
         dispatch(&mut context, &self.state, &mut self.connection)

@@ -64,6 +64,7 @@ impl AgentManager {
                     if next.last_status == AgentRuntimeStatus::Running {
                         next.last_status = AgentRuntimeStatus::Error;
                         next.last_error = Some(INTERRUPTED.to_owned());
+                        next.shared_attention = None;
                         next.requires_attention = true;
                         next.attention_reason = Some(AgentAttentionReason::Error);
                         next.attention_timestamp = Some(now.clone());

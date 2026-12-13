@@ -23,6 +23,7 @@ pub(crate) fn execute(
     service: &mut Terminals,
     method: &str,
     params: Value,
+    actor: model::share::Actor,
 ) -> Result<Value, Error> {
     match method {
         "terminal.list.request" => {
@@ -35,7 +36,10 @@ pub(crate) fn execute(
             Ok(result)
         }
         "terminal.create.request" => {
-            let request: CreateRequest = decode(params)?;
+            let mut request: CreateRequest = decode(params)?;
+            if let model::share::Actor::Guest(grant) = actor {
+                request.created_by = Some(grant);
+            }
             Ok(match service.create(&request) {
                 Ok(terminal) => json!({"terminal":terminal,"error":null}),
                 Err(error) => json!({"terminal":null,"error":error.to_string()}),

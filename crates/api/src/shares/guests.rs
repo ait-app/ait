@@ -3,19 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use model::share::VisitorGrant as Grant;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use super::Shares;
-
-/// One visiting account's access through one share.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Grant {
-    /// Center share identity.
-    pub(crate) share_id: Uuid,
-    /// Visiting account.
-    pub(crate) user_id: Uuid,
-}
 
 /// A grant that lost authorization, with the terminals its guests created.
 #[derive(Debug)]

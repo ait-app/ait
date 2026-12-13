@@ -736,6 +736,7 @@ impl AgentManager {
                     domain::agent_runtime::AgentRuntimeStatus::Error
                 };
                 next.last_error = Some(message.clone());
+                next.shared_attention = None;
                 next.requires_attention = !queued;
                 next.attention_reason =
                     (!queued).then_some(domain::agent_runtime::AgentAttentionReason::Error);

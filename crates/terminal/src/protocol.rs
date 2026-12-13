@@ -53,6 +53,9 @@ pub(crate) struct ListRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CreateRequest {
+    /// Only populated from the authenticated request context.
+    #[serde(skip)]
+    pub(crate) created_by: Option<model::share::VisitorGrant>,
     /// Absolute process working directory.
     pub(crate) cwd: String,
     /// Active workspace; omitted values resolve the deepest matching workspace root.
@@ -119,6 +122,9 @@ const fn default_true() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TerminalInfo {
+    /// Creation grant for a guest terminal, absent for the Host's own terminals.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) created_by: Option<model::share::VisitorGrant>,
     /// Process identity.
     pub(crate) id: String,
     /// Creation name.

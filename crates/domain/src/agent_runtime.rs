@@ -153,6 +153,18 @@ pub struct ModelPresetState {
     pub owned: std::collections::BTreeSet<String>,
 }
 
+/// The execution's original attention before the Host owner changed their read state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedAttention {
+    /// Stable version of this completion, also when initially read.
+    pub generation: String,
+    /// Whether execution raised an alert.
+    pub unread: bool,
+    /// Original reason, if any.
+    pub reason: Option<AgentAttentionReason>,
+}
+
 /// Durable Agent runtime snapshot translated from Paseo `StoredAgentRecord`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -225,6 +237,9 @@ pub struct PersistedAgentRuntimeRecord {
     /// turn ended while the Host mutes those; read it through [`Self::mutes_attention`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muted_attention: Option<String>,
+    /// Original attention preserved across manual Host read and unread operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_attention: Option<Box<SharedAttention>>,
     /// Internal runtime records never appear in the public directory.
     #[serde(default)]
     pub internal: bool,
@@ -240,6 +255,33 @@ pub struct PersistedAgentRuntimeRecord {
 }
 
 impl PersistedAgentRuntimeRecord {
+    /// Return the execution state from which each collaborator starts reading.
+    #[must_use]
+    pub fn execution_attention(&self) -> SharedAttention {
+        self.shared_attention
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| SharedAttention {
+                generation: self
+                    .attention_timestamp
+                    .as_ref()
+                    .or(self.last_activity_at.as_ref())
+                    .unwrap_or(&self.created_at)
+                    .clone(),
+                unread: self.requires_attention,
+                reason: self.attention_reason,
+            })
+    }
+
+    /// Preserve the execution's original state on the first manual owner read or unread.
+    pub fn preserve_attention(&mut self) {
+        if self.shared_attention.is_none()
+            && self.attention_reason != Some(AgentAttentionReason::Permission)
+        {
+            self.shared_attention = Some(Box::new(self.execution_attention()));
+        }
+    }
+
     /// Whether the current attention must not raise a client or native notification.
     ///
     /// The mark names the attention it was set for, so one left by an earlier turn never

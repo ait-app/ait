@@ -7053,6 +7053,7 @@ export const ListCommandsV2ResponseSchema = z.object({
 // ============================================================================
 
 const TerminalInfoSchema = z.object({
+  createdBy: z.object({ userId: z.uuid(), shareId: z.uuid() }).optional(),
   id: z.string(),
   name: z.string(),
   cwd: z.string(),

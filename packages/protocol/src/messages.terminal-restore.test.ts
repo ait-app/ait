@@ -1,8 +1,34 @@
 import { describe, expect, test } from "vitest";
 
-import { ServerInfoStatusPayloadSchema, SubscribeTerminalRequestSchema } from "./messages.js";
+import {
+  ListTerminalsResponseSchema,
+  ServerInfoStatusPayloadSchema,
+  SubscribeTerminalRequestSchema,
+} from "./messages.js";
 
 describe("terminal restore schemas", () => {
+  test("preserves terminal creation grants while accepting older lists", () => {
+    const createdBy = {
+      userId: "63b48039-19a6-4d8d-8c6f-9552b9269b30",
+      shareId: "9a2f0797-e861-4e2e-b6af-15940839d387",
+    };
+    const terminals = [
+      { id: "old", name: "shell" },
+      { id: "guest", name: "work", createdBy },
+    ];
+    const response = { type: "terminal.list.response", payload: { terminals, requestId: "r" } };
+    expect(ListTerminalsResponseSchema.parse(response).payload.terminals).toEqual(terminals);
+    expect(
+      ListTerminalsResponseSchema.safeParse({
+        ...response,
+        payload: {
+          requestId: "r",
+          terminals: [{ ...terminals[1], createdBy: { userId: createdBy.userId } }],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   test("accepts legacy terminal subscribe requests without restore options", () => {
     expect(
       SubscribeTerminalRequestSchema.parse({

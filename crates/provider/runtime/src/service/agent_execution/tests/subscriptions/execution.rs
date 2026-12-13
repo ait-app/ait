@@ -20,6 +20,7 @@ impl Peer {
             },
             runtime: &self.state.runtime,
             outbound: &self.outbound,
+            actor: model::share::Actor::Owner,
             available_subscriptions: 8,
         });
         tokio::time::timeout(

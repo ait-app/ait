@@ -55,6 +55,7 @@ pub async fn dispatch(
                 id: context.request.id,
                 method: context.request.method,
                 params: context.request.params,
+                actor: context.actor,
                 available: context.available_subscriptions,
             },
             state,

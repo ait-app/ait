@@ -29,6 +29,7 @@ async fn admitted_rpc_waits_for_the_shared_job_instead_of_rejecting_another_lane
         request: request(),
         runtime: &runtime,
         outbound: &outbound,
+        actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };
     let mut queued = Box::pin(context.rpc(
@@ -65,6 +66,7 @@ async fn shutdown_cancels_an_admitted_rpc_waiting_for_the_shared_job() {
         request: request(),
         runtime: &runtime,
         outbound: &outbound,
+        actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };
     let mut queued = Box::pin(context.rpc(
@@ -95,6 +97,7 @@ async fn rpc_runs_the_selected_operation_with_the_owned_request() {
         request: request(),
         runtime: &runtime,
         outbound: &outbound,
+        actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };
     context
@@ -126,6 +129,7 @@ async fn missing_services_and_business_failures_use_one_error_envelope() {
             request: request(),
             runtime: &runtime,
             outbound: &outbound,
+            actor: crate::share::Actor::Owner,
             available_subscriptions: 16,
         };
         context
@@ -151,6 +155,7 @@ fn workspace_events_follow_the_response_and_absent_events_stay_absent() {
             request: request(),
             runtime: &runtime,
             outbound: &outbound,
+            actor: crate::share::Actor::Owner,
             available_subscriptions: 16,
         };
         context
@@ -177,6 +182,7 @@ fn failed_response_prevents_the_workspace_event() {
         request: request(),
         runtime: &runtime,
         outbound: &outbound,
+        actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };
     assert!(matches!(
@@ -194,6 +200,7 @@ fn declining_a_request_preserves_its_context() {
         request: request(),
         runtime: &runtime,
         outbound: &outbound,
+        actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     });
     Context::assert_unhandled(&pending, "test::declining_handler");

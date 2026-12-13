@@ -3,9 +3,10 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::guest::admit;
+use crate::guest::admit_visitor;
 use crate::test_support::{Workspaces, address};
 
+mod attention;
 mod btw;
 mod node;
 mod regressions;
@@ -31,7 +32,7 @@ impl Guest {
             ResourceKind::Node => String::new(),
         };
         let visitor = fixture.accept(kind, &key).await;
-        let session = admit(&fixture.api.shared, &visitor.encode()).await.unwrap();
+        let session = admit_visitor(&fixture.api.shared, &visitor).await.unwrap();
         Self {
             fixture,
             session,
@@ -79,6 +80,13 @@ impl Guest {
         match self.decide(method, params).await {
             Decision::Private(request, Private::AgentCreate) => request.params,
             decision => panic!("{method} was not tracked creation: {decision:?}"),
+        }
+    }
+
+    async fn personal_params(&self, method: &str, params: Value) -> Value {
+        match self.decide(method, params).await {
+            Decision::Private(request, Private::Personal) => request.params,
+            decision => panic!("{method} expected a viewer-specific response: {decision:?}"),
         }
     }
 
@@ -354,10 +362,10 @@ async fn workspace_methods_name_only_the_shared_workspace() {
     let shared = guest.fixture.shared.clone();
     let other = guest.fixture.other.clone();
     guest
-        .forwarded("workspace.get.request", json!({"workspaceId": shared}))
+        .personal_params("workspace.get.request", json!({"workspaceId": shared}))
         .await;
     guest
-        .forwarded(
+        .personal_params(
             "workspace.clear_attention.request",
             json!({"workspaceId": [shared]}),
         )
@@ -576,6 +584,7 @@ async fn agent_creation_is_forced_into_the_workspace() {
     assert_eq!(created["config"]["cwd"], json!(guest.root()));
     let grant = guest.session.registration.grant();
     assert_eq!(created["labels"]["topic"], "demo");
+    assert_eq!(created["labels"]["ait.guest.display-name"], "Guest");
     assert_eq!(
         created["labels"][GUEST_SHARE],
         json!(grant.share_id.to_string())
@@ -592,6 +601,7 @@ async fn agent_creation_is_forced_into_the_workspace() {
         json!({"config": {"provider": "codex", "mcpServers": {"x": {}}}}),
         json!({"config": {"provider": "codex", "providerOptions": {}}}),
         json!({"config": {"provider": "codex"}, "labels": {GUEST_SHARE: "forged"}}),
+        json!({"config": {"provider": "codex"}, "labels": {"ait.guest.display-name": "Owner"}}),
         json!({"config": {"provider": "codex"}, "labels": {"ait.bot.scope": "forged"}}),
         json!({"config": {"provider": "codex"}, "labels": {"ait.bot.ticket": "forged"}}),
         json!({"config": {"provider": "codex"}, "labels": {"ait.parent.agent-id": "forged"}}),
@@ -616,14 +626,14 @@ async fn agent_directories_are_filtered_and_unknown_agents_forbidden() {
     let guest = Guest::new().await;
     let workspaces = json!([guest.fixture.shared]);
     let listed = guest
-        .forwarded(
+        .personal_params(
             "agent.list.request",
             json!({"filter": {"workspaceIds": [guest.fixture.other]}}),
         )
         .await;
     assert_eq!(listed["filter"]["workspaceIds"], workspaces);
     let history = guest
-        .forwarded("agent.history.get.request", json!(null))
+        .personal_params("agent.history.get.request", json!(null))
         .await;
     assert_eq!(history["filter"]["workspaceIds"], workspaces);
     for (method, params) in [
@@ -792,10 +802,10 @@ async fn visitors_drive_only_terminals_they_created() {
     // Ownership follows the visitor to new connections, not other visitors of the share.
     let state = &guest.fixture.api.shared;
     let mut visitor = guest.visitor.clone();
-    let again = admit(state, &visitor.encode()).await.unwrap();
+    let again = admit_visitor(state, &visitor).await.unwrap();
     assert!(again.owns_terminal("mine"));
     visitor.user_id = uuid::Uuid::new_v4();
-    let other = admit(state, &visitor.encode()).await.unwrap();
+    let other = admit_visitor(state, &visitor).await.unwrap();
     assert!(!other.owns_terminal("mine"));
     assert_eq!(
         event(&other, "terminal.input", &json!({"terminalId": "mine"})),

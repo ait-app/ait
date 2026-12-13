@@ -38,6 +38,7 @@ fn record(id: &str, last_user_message_at: Option<&str>) -> PersistedAgentRuntime
         attention_reason: None,
         attention_timestamp: None,
         muted_attention: None,
+        shared_attention: None,
         internal: false,
         archived_at: None,
         owner: None,

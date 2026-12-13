@@ -383,6 +383,7 @@ fn new_record(
         attention_reason: None,
         attention_timestamp: None,
         muted_attention: None,
+        shared_attention: None,
         internal: root.internal,
         archived_at: None,
         owner: None,

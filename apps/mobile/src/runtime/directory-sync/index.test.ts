@@ -2045,6 +2045,56 @@ describe("snapshot-only host directories", () => {
     }
   });
 
+  it("refreshes shared snapshots after personal read actions without waiting for the next poll", async () => {
+    vi.useFakeTimers();
+    const serverId = "shared:read-state";
+    const { client, directory } = createDirectory(serverId);
+    const info = {
+      status: "server_info" as const,
+      serverId,
+      features: { directorySubscriptions: false, projectList: false, workspaceMultiplicity: true },
+    };
+    Object.assign(client, { getLastServerInfoMessage: () => info });
+    const store = useSessionStore.getState();
+    store.initializeSession(serverId, client as unknown as DaemonClient, 1);
+    store.updateSessionServerInfo(serverId, { ...info, hostname: null, version: "test" });
+    const demand = {};
+    const mark = () =>
+      client.emit({
+        type: "workspace.mark_unread.response",
+        payload: {
+          requestId: "r",
+          workspaceId: "w",
+          markedAgentId: "a",
+          success: true,
+          error: null,
+        },
+      });
+    try {
+      directory.setDemand(demand, true);
+      await directory.refreshDemand();
+      const agents = client.fetchAgentsCalls;
+      const workspaces = client.fetchWorkspacesCalls;
+      mark();
+      await vi.advanceTimersByTimeAsync(0); // virtual time
+      expect(client.fetchAgentsCalls).toBe(agents + 1);
+      expect(client.fetchWorkspacesCalls).toBe(workspaces + 1);
+      client.emit({
+        type: "clear_agent_attention_response",
+        payload: { requestId: "r2", agentId: "a", agents: [] },
+      });
+      await vi.advanceTimersByTimeAsync(0); // virtual time
+      expect(client.fetchWorkspacesCalls).toBe(workspaces + 2);
+      directory.setDemand(demand, false);
+      mark();
+      await vi.advanceTimersByTimeAsync(0); // virtual time
+      expect(client.fetchWorkspacesCalls).toBe(workspaces + 2);
+    } finally {
+      directory.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("loads a workspace-only share into the project and workspace lists without listing projects", async () => {
     const serverId = "shared:workspace-only";
     const { client, directory } = createDirectory(serverId);

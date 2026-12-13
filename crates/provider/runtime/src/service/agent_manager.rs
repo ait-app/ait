@@ -813,6 +813,7 @@ impl AgentManager {
             attention_reason: None,
             attention_timestamp: None,
             muted_attention: None,
+            shared_attention: None,
             internal: registration.internal,
             archived_at: None,
             owner: registration.owner,
@@ -982,6 +983,7 @@ impl AgentManager {
                     == Some(domain::agent_runtime::AgentAttentionReason::Permission)
                     && !durable_permissions
                 {
+                    next.shared_attention = None;
                     next.requires_attention = false;
                     next.attention_reason = None;
                     next.attention_timestamp = None;
@@ -1233,8 +1235,8 @@ impl AgentManager {
                     quota_resume::settle(&mut next, agent, ended);
                     next.updated_at.clone_from(&now);
                     next.last_activity_at = Some(now.clone());
-                    next.requires_attention =
-                        session_permission || (!permission && !cancelled && !queued);
+                    next.shared_attention = None;
+                    next.requires_attention = session_permission || ended;
                     next.attention_reason =
                         next.requires_attention.then_some(if session_permission {
                             domain::agent_runtime::AgentAttentionReason::Permission
@@ -1578,6 +1580,7 @@ fn begin_input_status(
             }
             next.last_activity_at = Some(now.clone());
             next.last_error = None;
+            next.shared_attention = None;
             next.requires_attention = false;
             next.attention_reason = None;
             next.attention_timestamp = None;
@@ -1620,6 +1623,7 @@ fn restore_command_admission(
                     .clone_from(&before.last_user_message_at);
                 next.last_activity_at.clone_from(&before.last_activity_at);
                 next.last_error.clone_from(&before.last_error);
+                next.shared_attention.clone_from(&before.shared_attention);
                 next.requires_attention = before.requires_attention;
                 next.attention_reason = before.attention_reason;
                 next.attention_timestamp

@@ -61,6 +61,7 @@ impl Fixture {
             },
             runtime: &self.api.shared,
             outbound,
+            actor: model::share::Actor::Owner,
             available_subscriptions: 16,
         }
     }
