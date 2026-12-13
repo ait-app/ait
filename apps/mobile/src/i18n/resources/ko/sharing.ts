@@ -80,6 +80,7 @@ export const sharing = {
   revoke: "철회",
   confirm: "철회 확인",
   unverified: "미인증",
+  recentDenials: "최근 차단된 요청",
   rules: "접근 규칙",
   priority: "거부가 우선합니다. 공유된 리소스에만 적용되며 호스트 시간을 사용합니다.",
   who: "대상",

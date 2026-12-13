@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AccessRule, ShareGroup, ShareSetting } from "@ait/protocol/messages";
+import type { AccessRule, RecentDenial, ShareGroup, ShareSetting } from "@ait/protocol/messages";
 import { SettingsCard, SettingsRow, SettingsSection, SettingsSelect } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
@@ -12,7 +12,12 @@ const times = ["always", "night", "weekend"] as const;
 const kinds = ["web", "desktop", "mobile"] as const;
 type Target = (typeof subjects)[number];
 type Kind = (typeof kinds)[number];
-type Data = { rules: AccessRule[]; groups: ShareGroup[]; shares: ShareSetting[] };
+type Data = {
+  rules: AccessRule[];
+  recentDenials: RecentDenial[];
+  groups: ShareGroup[];
+  shares: ShareSetting[];
+};
 
 function buildSubject(target: Target, id: string, kind: Kind): AccessRule["subject"] | null {
   if (target === "everyone") return "everyone";
@@ -24,9 +29,10 @@ function buildSubject(target: Target, id: string, kind: Kind): AccessRule["subje
 }
 
 export function AccessRules({ serverId }: { serverId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const [data, setData] = useState<Data | null>(null);
+  const [version, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<Target>("everyone");
@@ -42,10 +48,11 @@ export function AccessRules({ serverId }: { serverId: string }) {
     setData(null);
     if (!client) return;
     void Promise.all([client.listAccessRules(), client.listShares()])
-      .then(([{ rules }, { groups, shares }]) => {
+      .then(([{ rules, recentDenials = [] }, { groups, shares }]) => {
         if (active)
           setData({
             rules,
+            recentDenials,
             groups,
             shares: shares.filter((s) => s.state === "accepted" && s.shareId),
           });
@@ -56,14 +63,14 @@ export function AccessRules({ serverId }: { serverId: string }) {
     return () => {
       active = false;
     };
-  }, [client, t]);
+  }, [client, t, version]);
   async function save(rules: AccessRule[]) {
     if (!client || busy || !data) return;
     setBusy(true);
     setError(null);
     try {
       const result = await client.setAccessRules(rules);
-      setData({ ...data, rules: result.rules });
+      setData({ ...data, rules: result.rules, recentDenials: result.recentDenials ?? [] });
     } catch {
       setError(t("sharing.updateError"));
     } finally {
@@ -86,6 +93,16 @@ export function AccessRules({ serverId }: { serverId: string }) {
       ].join(" · "),
     })),
   ];
+  function actionLabel(method: string) {
+    if (method === "agent.permission.resolve.request") return name("approve");
+    if (method === "fs.file.download_token.request" || method === "agent.timeline.export.request")
+      return name("download");
+    if (method.startsWith("terminal.")) return name("terminal");
+    if (method === "agent.message.send.request" || method === "share.task.submit.request")
+      return name("change");
+    if (method === "fs.file.write.request" || method.startsWith("fs.entry.")) return name("files");
+    return method;
+  }
   const subject = buildSubject(target, id, kind);
   function describe(who: AccessRule["subject"]) {
     if (who === "everyone") return name(who);
@@ -94,7 +111,20 @@ export function AccessRules({ serverId }: { serverId: string }) {
     return "user" in who ? who.user : who.device;
   }
   return (
-    <SettingsSection title={name("rules")} description={name("priority")}>
+    <SettingsSection
+      title={name("rules")}
+      description={name("priority")}
+      trailing={
+        <Button
+          disabled={busy || !client}
+          variant="ghost"
+          size="sm"
+          onPress={() => refresh((n) => n + 1)}
+        >
+          {name("refresh")}
+        </Button>
+      }
+    >
       {error || !client ? (
         <SettingsRow label={name("rules")} error={error ?? t("sharing.hostUnavailable")} />
       ) : null}
@@ -215,6 +245,34 @@ export function AccessRules({ serverId }: { serverId: string }) {
               </Button>
             </SettingsRow>
           </SettingsCard>
+          {data.recentDenials.length ? (
+            <SettingsSection title={name("recentDenials")}>
+              <SettingsCard>
+                {data.recentDenials.map((denial, index) => (
+                  <SettingsRow
+                    key={`${denial.at}-${index}`}
+                    label={[
+                      denial.displayName,
+                      t("sharing.guestBy", { id: denial.userId.slice(0, 8) }),
+                      denial.deviceName,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    hint={[
+                      new Date(denial.at).toLocaleTimeString(i18n.resolvedLanguage, {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }),
+                      scopes.find((s) => s.value === denial.shareId)?.label,
+                      actionLabel(denial.method),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  />
+                ))}
+              </SettingsCard>
+            </SettingsSection>
+          ) : null}
         </>
       ) : null}
     </SettingsSection>

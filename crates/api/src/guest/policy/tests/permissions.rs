@@ -208,3 +208,37 @@ async fn task_receipts_exclude_other_visitors_and_workspaces_even_on_the_same_sh
     );
     execution.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn recent_denials_are_owner_only_bounded_and_omit_untrusted_input() {
+    let mut guest = Guest::new().await;
+    guest.session.visitor.permission = Permission::Read;
+    for _ in 0..12 {
+        assert_eq!(
+            guest
+                .refused(
+                    "agent.message.send.request",
+                    json!({"text":"private-input"})
+                )
+                .await,
+            ErrorCode::Forbidden
+        );
+    }
+    assert_eq!(
+        guest.refused("rules.list.request", json!({})).await,
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        guest.refused("private-input", json!({})).await,
+        ErrorCode::Forbidden
+    );
+    let shares = &guest.fixture.api.shared.shares;
+    let rules = shares.rules();
+    let entries = rules["recentDenials"].as_array().unwrap();
+    assert_eq!(entries.len(), 10);
+    assert_eq!(entries[0]["method"], "rules.list.request");
+    assert_eq!(entries[1]["method"], "agent.message.send.request");
+    assert_eq!(entries[1]["userId"], guest.visitor.user_id.to_string());
+    assert!(!rules.to_string().contains("private-input"));
+    assert!(shares.list().get("recentDenials").is_none());
+}

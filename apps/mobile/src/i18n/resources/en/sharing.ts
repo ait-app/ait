@@ -21,6 +21,7 @@ export const sharing = {
   revoke: "Revoke",
   confirm: "Confirm revocation",
   unverified: "Unverified",
+  recentDenials: "Recently blocked",
   rules: "Access rules",
   priority: "Denials take priority. Rules apply only to shared resources and use host time.",
   who: "Who",

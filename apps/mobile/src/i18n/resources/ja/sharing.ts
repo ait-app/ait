@@ -79,6 +79,7 @@ export const sharing = {
   revoke: "取り消す",
   confirm: "取り消しを確定",
   unverified: "未確認",
+  recentDenials: "最近ブロックした操作",
   rules: "アクセスルール",
   priority: "拒否が優先されます。共有済みのリソースのみが対象で、ホスト時刻を使用します。",
   who: "対象者",

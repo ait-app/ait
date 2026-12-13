@@ -15,6 +15,13 @@ static METHODS: LazyLock<HashMap<&'static str, MethodSpec>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Arbitrary guest strings, unknown methods and request parameters must never enter the log.
+pub(crate) fn record_denial(session: &Session, state: &crate::Shared, method: &str) {
+    if let Some(spec) = METHODS.get(method) {
+        state.shares.record_denial(&session.author, spec.name);
+    }
+}
+
 pub(super) fn allows(session: &Session, method: &str) -> bool {
     let Some(&spec) = METHODS.get(method) else {
         return false;

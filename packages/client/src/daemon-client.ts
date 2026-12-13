@@ -35,6 +35,7 @@ export type {
 import type {
   ShareAudience,
   AccessRule,
+  RecentDenial,
   SharePermission,
   ShareListResponse,
   ShareRemoveResponse,
@@ -2728,11 +2729,13 @@ export class DaemonClient {
     });
   }
 
-  listAccessRules(): Promise<{ rules: AccessRule[] }> {
+  listAccessRules(): Promise<{ rules: AccessRule[]; recentDenials?: RecentDenial[] }> {
     return this.sendNamespacedCorrelatedSessionRequest({ message: { type: "rules.list.request" } });
   }
 
-  setAccessRules(rules: AccessRule[]): Promise<{ rules: AccessRule[] }> {
+  setAccessRules(
+    rules: AccessRule[],
+  ): Promise<{ rules: AccessRule[]; recentDenials?: RecentDenial[] }> {
     return this.sendNamespacedCorrelatedSessionRequest({
       message: { type: "rules.set.request", rules },
     });

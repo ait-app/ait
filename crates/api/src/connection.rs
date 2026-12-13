@@ -390,7 +390,9 @@ async fn terminal_frame(
         return Err(ErrorCode::NotImplemented);
     }
     if let Some(guest) = guest {
-        policy::terminals::owned(guest, terminals.binary_target(bytes)?)?;
+        policy::terminals::owned(guest, terminals.binary_target(bytes)?).inspect_err(|_| {
+            policy::record_denial(guest, state, "terminal.input");
+        })?;
     }
     terminals.binary(bytes, &state.terminal).await
 }
@@ -566,7 +568,12 @@ async fn process_event(
         match policy::event(guest, &method, &params) {
             EventDecision::Forward => {}
             EventDecision::Drop => return Ok(()),
-            EventDecision::Refuse(code) => return error(outbound, None, code),
+            EventDecision::Refuse(code) => {
+                if code == ErrorCode::Forbidden {
+                    policy::record_denial(guest, state, &method);
+                }
+                return error(outbound, None, code);
+            }
         }
     }
     if validation::lookup(&method).is_some_and(|metadata| metadata.kind == InboundKind::Event)

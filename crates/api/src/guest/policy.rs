@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 use super::{Session, conceal};
 use crate::Shared;
 
-pub(crate) use access::time_boundary;
+pub(crate) use access::{record_denial, time_boundary};
 use private::Private;
 
 /// What the connection does with a guest request.
@@ -273,7 +273,15 @@ fn classify_resource(method: &str) -> Rule {
 }
 
 /// Confine one guest request to the guest's shared scope.
-pub(crate) async fn request(session: &Session, state: &Shared, mut request: Request) -> Decision {
+pub(crate) async fn request(session: &Session, state: &Shared, request: Request) -> Decision {
+    let decision = decide(session, state, request).await;
+    if let Decision::Refuse(request, ErrorCode::Forbidden) = &decision {
+        record_denial(session, state, &request.method);
+    }
+    decision
+}
+
+async fn decide(session: &Session, state: &Shared, mut request: Request) -> Decision {
     if !access::allows(session, &request.method) {
         return Decision::Refuse(request, ErrorCode::Forbidden);
     }

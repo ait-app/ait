@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use model::ErrorCode;
 use model::hub::{OutboxStore, StoreError};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use model::share::{
     Group, MAX_SHARES, MAX_VISITORS, Outcome, Publication, ResourceKind, ShareBook, Visitor,
@@ -87,6 +87,8 @@ struct Book {
     guests: Guests,
     reads: reads::Reads,
     policies: Arc<authz::Policies>,
+    // Host-only, never included in the share document or a publication.
+    recent_denials: VecDeque<Value>,
 }
 
 impl Book {
@@ -249,7 +251,27 @@ impl Shares {
 
     /// Get the current validated guest rules for the owner.
     pub(crate) fn rules(&self) -> Value {
-        json!({"rules":lock(&self.book).policies.rules()})
+        let book = lock(&self.book);
+        let mut response = json!({"rules":book.policies.rules()});
+        if !book.recent_denials.is_empty() {
+            response["recentDenials"] = json!(book.recent_denials);
+        }
+        response
+    }
+
+    /// Keep a bounded owner diagnostic with only the registered method and attribution.
+    pub(crate) fn record_denial(&self, author: &model::share::GuestAuthor, method: &'static str) {
+        let entry = json!({
+            "at":chrono::Utc::now().to_rfc3339(),
+            "method":method,
+            "userId":author.grant.user_id,
+            "shareId":author.grant.share_id,
+            "displayName": author.display_name,
+            "deviceName": author.device_name,
+        });
+        let mut book = lock(&self.book);
+        book.recent_denials.truncate(9);
+        book.recent_denials.push_front(entry);
     }
 
     /// Atomically replace guest rules and end subscriptions granted under the previous policy.

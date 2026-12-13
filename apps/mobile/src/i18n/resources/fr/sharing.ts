@@ -85,6 +85,7 @@ export const sharing = {
   revoke: "Révoquer",
   confirm: "Confirmer la révocation",
   unverified: "Non vérifié",
+  recentDenials: "Blocages récents",
   rules: "Règles d’accès",
   priority:
     "Les refus priment. Les règles concernent les ressources partagées et suivent l’heure de l’hôte.",

@@ -19,6 +19,7 @@ export const sharing = {
   revoke: "撤销",
   confirm: "确认撤销",
   unverified: "未验证",
+  recentDenials: "最近被拦下",
   rules: "访问规则",
   priority: "拒绝优先。规则只对已分享的资源生效，时间以主机为准。",
   who: "谁",

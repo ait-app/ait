@@ -70,6 +70,16 @@ const h = vi.hoisted(() => ({
   recordRenderProfileReasons: vi.fn(),
 }));
 
+// These assertions use translation keys. A transitive import may initialize the
+// app's real locale before this isolated viewport test mounts.
+vi.mock("react-i18next", async (importOriginal) => {
+  const original = await importOriginal<typeof import("react-i18next")>();
+  const translation = {
+    t: (key: string, options?: { id?: string }) => (options?.id ? `${key} ${options.id}` : key),
+  };
+  return { ...original, useTranslation: () => translation };
+});
+
 vi.mock("@/components/message", async () => {
   const { createElement } = await import("react");
   const stub = (name: string) => h.createStub(createElement, name);
@@ -433,6 +443,23 @@ afterEach(() => {
 });
 
 describe("AgentStreamView rows", () => {
+  it("shows verified attribution and leaves imported messages unattributed", () => {
+    const item = userMessage("u1", 1, {
+      author: {
+        kind: "guest",
+        userId: "3e27d140-1111",
+        shareId: "team",
+        displayName: "Alex",
+        groupName: "Engineering",
+        deviceName: "Phone",
+      },
+    });
+    render(createProps({ streamItems: [item, userMessage("u2", 2)] }));
+    expect(container?.textContent).toContain(
+      "sharing.guestBy 3e27d140 · Alex · Engineering · Phone",
+    );
+    expect(container?.textContent).not.toContain("sharing.owner");
+  });
   it("shows the empty state only while there is nothing to show", () => {
     render(createProps());
     expect(container?.textContent).toContain("Start chatting with this agent...");

@@ -1693,13 +1693,30 @@ const RulesSetRequestSchema = z.object({
   requestId: z.string(),
   rules,
 });
+const RecentDenialSchema = z.object({
+  at: z.string(),
+  method: z.string(),
+  userId: z.string().uuid(),
+  shareId: z.string().uuid(),
+  displayName: z.string().nullish(),
+  deviceName: z.string().nullish(),
+});
+export type RecentDenial = z.infer<typeof RecentDenialSchema>;
 const RulesListResponseSchema = z.object({
   type: z.literal("rules.list.response"),
-  payload: z.object({ requestId: z.string(), rules }),
+  payload: z.object({
+    requestId: z.string(),
+    rules,
+    recentDenials: z.array(RecentDenialSchema).max(10).optional(),
+  }),
 });
 const RulesSetResponseSchema = z.object({
   type: z.literal("rules.set.response"),
-  payload: z.object({ requestId: z.string(), rules }),
+  payload: z.object({
+    requestId: z.string(),
+    rules,
+    recentDenials: z.array(RecentDenialSchema).max(10).optional(),
+  }),
 });
 
 export const ShareSettingSchema = z.object({
