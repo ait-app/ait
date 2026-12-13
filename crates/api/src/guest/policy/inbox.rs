@@ -8,6 +8,9 @@ use super::{Session, Shared, agents};
 use crate::guest::Reach;
 use crate::shares::rpc::all_workspaces;
 
+// Only this Host can attach the task receipt. Never use a provider-generated title.
+const TASK_LABEL: &str = "ait.guest.task";
+
 /// Construct the entire Agent request on the Host. A broad share with several
 /// workspaces requires the sender to supply an exact workspace ID out of band.
 pub(super) async fn submission(
@@ -43,10 +46,19 @@ pub(super) async fn submission(
     let mut request = json!({"workspaceId":workspace.workspace_id,"initialPrompt":prompt,
         "config":{"cwd":workspace.cwd,"provider":provider},"subscribe":false});
     agents::create(session, state, &mut request).await?;
+    let title: String = prompt
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(64)
+        .collect();
+    request["labels"][TASK_LABEL] = json!(title);
     Ok(request)
 }
 
-/// Return only opaque IDs and lifecycle states. Never expose generated titles or output.
+/// Return only opaque IDs, the submitted summary and lifecycle states. Never expose generated titles or output.
 pub(super) async fn list(session: &Session, state: &Shared) -> Result<Value, ErrorCode> {
     let grant = session.registration.grant();
     let share = grant.share_id.to_string();
@@ -64,6 +76,7 @@ pub(super) async fn list(session: &Session, state: &Shared) -> Result<Value, Err
     for entry in reply["entries"].as_array().into_iter().flatten() {
         let agent = &entry["agent"];
         if agents::created_under(agent, &share, &user)
+            && let Some(title) = agent["labels"][TASK_LABEL].as_str()
             && let (Some(id), Some(status), Some(workspace)) = (
                 agent["id"].as_str(),
                 agent["status"].as_str(),
@@ -71,7 +84,7 @@ pub(super) async fn list(session: &Session, state: &Shared) -> Result<Value, Err
             )
             && super::reached(session, state, workspace).await.is_ok()
         {
-            tasks.push(json!({"id":id,"status":status}));
+            tasks.push(json!({"id":id,"title":title,"status":status}));
         }
     }
     Ok(json!({"tasks":tasks}))

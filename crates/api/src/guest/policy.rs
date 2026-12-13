@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 use super::{Session, conceal};
 use crate::Shared;
 
+pub(crate) use access::time_boundary;
 use private::Private;
 
 /// What the connection does with a guest request.

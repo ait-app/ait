@@ -60,7 +60,7 @@ pub(super) async fn guest_with_attention(reason: &str) -> (Guest, AgentExecution
         ("foreign-agent", &fixture.other, true),
     ] {
         let labels = if guest_created {
-            json!({GUEST_SHARE: visitor.share_id.to_string(), GUEST_USER: visitor.user_id.to_string()})
+            json!({GUEST_SHARE: visitor.share_id.to_string(), GUEST_USER: visitor.user_id.to_string(), "ait.guest.task": "Fix sign-in"})
         } else {
             json!({})
         };

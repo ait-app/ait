@@ -85,7 +85,11 @@ export function SharedAgent({ share }: { share: HubShare }) {
               return (
                 <View
                   key={seqStart}
-                  style={item.type === "user_message" ? styles.user : styles.reply}
+                  style={
+                    item.type === "user_message"
+                      ? [styles.user, item.author?.kind === "guest" && styles.guest]
+                      : styles.reply
+                  }
                 >
                   <Text style={styles.author}>{author}</Text>
                   <Text selectable style={styles.text}>
@@ -116,5 +120,6 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.lg,
     backgroundColor: theme.colors.surface2,
   },
+  guest: { borderLeftWidth: 3, borderLeftColor: theme.colors.accent },
   reply: { paddingVertical: theme.spacing[4] },
 }));

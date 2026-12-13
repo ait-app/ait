@@ -172,6 +172,10 @@ fn since(adapter: &Adapter<'_>, seen: usize) -> Vec<Opening> {
 /// # Panics
 /// Panics when an expectation fails or the temporary registry cannot be set up.
 pub async fn verify(adapter: &Adapter<'_>) {
+    Box::pin(verify_all(adapter)).await;
+}
+
+async fn verify_all(adapter: &Adapter<'_>) {
     let root = tempfile::tempdir().expect("create the temporary registry root");
     let registry = FileBackedAgentRuntimeRegistry::new(root.path().join("agents.json"));
     registry

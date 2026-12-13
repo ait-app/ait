@@ -496,7 +496,7 @@ fn upsert(book: &mut Book, request: SetRequest) -> Result<(Setting, bool), Share
             *setting = request.into_setting();
             return Ok((setting.clone(), true));
         }
-        if setting.permission != request.permission
+        if request.changes_admission(setting)
             && let Some(id) = setting.share_id
         {
             book.guests.disconnect(|grant| grant.share_id == id);

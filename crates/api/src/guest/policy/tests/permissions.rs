@@ -118,6 +118,7 @@ async fn submitters_only_create_plain_tasks_with_host_assigned_identity() {
         .unwrap();
     assert_eq!(task["config"]["cwd"], guest.root());
     assert_eq!(task["initialPrompt"], "test");
+    assert_eq!(task["labels"]["ait.guest.task"], "test");
     assert_eq!(task["subscribe"], false);
     assert!(!task["labels"].to_string().contains("spoof"));
     assert!(
@@ -166,4 +167,44 @@ async fn single_timeline_never_opens_parents_siblings_or_owner_credentials() {
             ErrorCode::Forbidden
         );
     }
+}
+
+#[test]
+fn host_clock_changes_guest_policy_at_local_boundaries() {
+    let at = |day, hour, minute| {
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        access::time_at(date.and_hms_opt(hour, minute, 0).unwrap())
+    };
+    assert!(!at(11, 21, 59).night);
+    assert!(at(11, 22, 0).night);
+    assert!(!at(11, 23, 59).weekend);
+    assert!(at(12, 0, 0).weekend);
+    assert!(at(13, 7, 59).night);
+    assert!(!at(13, 8, 0).night);
+    assert!(at(13, 23, 59).weekend);
+    assert!(!at(14, 0, 0).weekend);
+}
+
+#[tokio::test]
+async fn task_receipts_exclude_other_visitors_and_workspaces_even_on_the_same_share() {
+    let (mut guest, execution) = btw::guest_with_agent_directory().await;
+    guest.session.visitor.permission = Permission::Write;
+    let tasks = guest.private("share.task.list.request", json!({})).await;
+    assert_eq!(
+        tasks,
+        json!({"tasks":[{"id":"guest-agent","title":"Fix sign-in","status":"closed"}]})
+    );
+    let other = model::share::Visitor {
+        user_id: uuid::Uuid::new_v4(),
+        ..guest.visitor.clone()
+    };
+    guest.session = admit_visitor(&guest.fixture.api.shared, &other)
+        .await
+        .unwrap();
+    guest.session.visitor.permission = Permission::Write;
+    assert_eq!(
+        guest.private("share.task.list.request", json!({})).await,
+        json!({"tasks":[]})
+    );
+    execution.shutdown().await.unwrap();
 }

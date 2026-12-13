@@ -2722,7 +2722,7 @@ export class DaemonClient {
     });
   }
 
-  listSharedTasks(): Promise<{ tasks: { id: string; status: string }[] }> {
+  listSharedTasks(): Promise<{ tasks: { id: string; title: string; status: string }[] }> {
     return this.sendNamespacedCorrelatedSessionRequest({
       message: { type: "share.task.list.request" },
     });
@@ -2746,6 +2746,7 @@ export class DaemonClient {
 
   setShare(input: {
     permission?: SharePermission;
+    requiredDeviceId?: string | null;
     resourceKind: ShareResourceKind;
     resourceKey: string;
     groupId?: string;
@@ -2761,6 +2762,9 @@ export class DaemonClient {
         resourceKey: input.resourceKey,
         ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
         permission: input.permission ?? "read",
+        ...(input.requiredDeviceId === undefined
+          ? {}
+          : { requiredDeviceId: input.requiredDeviceId }),
         audience: input.audience ?? "group",
         recipients: input.recipients ?? [],
         ...(input.displayName ? { displayName: input.displayName } : {}),

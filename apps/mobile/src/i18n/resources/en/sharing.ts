@@ -48,6 +48,20 @@ export const sharing = {
   add: "Add rule",
   remove: "Remove",
   submit: "Submit task",
+  taskStatus: {
+    initializing: "Starting",
+    idle: "Idle",
+    running: "Running",
+    error: "Failed",
+    closed: "Closed",
+  },
+  copyDeviceId: "Copy device ID",
+  limitDevice: "Limit to device",
+  limitHint:
+    "Only this verified device will be allowed. Ask the recipient to copy its ID from My devices.",
+  clearLimit: "Remove limit",
+  submitHint:
+    "Submitter · Write only. You can see your own submissions and their status. Conversations, files and other tasks stay private.",
   ownTasks: "My submissions",
   prompt: "Describe the task",
   pageDescription:

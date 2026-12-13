@@ -1,3 +1,4 @@
+import { setStringAsync } from "expo-clipboard";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
@@ -8,6 +9,7 @@ export function Devices() {
   const { t } = useTranslation();
   const accountId = useAccountState((state) => state.accountId);
   const [devices, setDevices] = useState<Awaited<ReturnType<typeof listDevices>>>([]);
+  const [copied, setCopied] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -18,6 +20,7 @@ export function Devices() {
     setDevices([]);
     setBusy(true);
     setConfirm(null);
+    setCopied(null);
     void listDevices()
       .then((data) => {
         if (active) setDevices(data);
@@ -71,6 +74,22 @@ export function Devices() {
               .filter(Boolean)
               .join(" · ")}
           >
+            {device.fingerprint ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => {
+                  void setStringAsync(device.id)
+                    .then((ok) => {
+                      if (ok) setCopied(device.id);
+                      else setFailed(true);
+                    })
+                    .catch(() => setFailed(true));
+                }}
+              >
+                {copied === device.id ? t("common.states.copied") : t("sharing.copyDeviceId")}
+              </Button>
+            ) : null}
             {device.current ? null : (
               <Button
                 size="sm"

@@ -30,6 +30,9 @@ pub(super) enum ShareState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Setting {
+    /// A Host-only admission constraint, independent of the publication.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    required_device_id: Option<Uuid>,
     pub(super) resource_kind: ResourceKind,
     #[serde(default)]
     pub(super) resource_key: String,
@@ -102,6 +105,12 @@ impl Setting {
             &visitor.resource_key,
             visitor.group_id,
         ) && self.permission == visitor.permission
+            && self.required_device_id.is_none_or(|device| {
+                visitor
+                    .client
+                    .as_ref()
+                    .is_some_and(|proof| proof.node_id == device)
+            })
             && self.grants(visitor.share_id, visitor.user_id)
     }
 
@@ -133,10 +142,22 @@ impl Setting {
     }
 }
 
+/// Omission preserves a lock when an older client edits a share. Only an explicit null clears it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+enum DeviceUpdate {
+    #[serde(skip)]
+    #[default]
+    Keep,
+    Set(Option<Uuid>),
+}
+
 /// Owner request to create or change one share; the center assigns its identity.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SetRequest {
+    #[serde(default)]
+    required_device_id: DeviceUpdate,
     pub(super) resource_kind: ResourceKind,
     #[serde(default)]
     pub(super) resource_key: String,
@@ -244,8 +265,19 @@ impl SetRequest {
         ShareScope::new(self.resource_kind, &self.resource_key)
     }
 
+    /// A new device constraint requires fresh admission even if the role stays the same.
+    pub(super) fn changes_admission(&self, setting: &Setting) -> bool {
+        setting.permission != self.permission
+            || matches!(
+                self.required_device_id, DeviceUpdate::Set(id) if id != setting.required_device_id
+            )
+    }
+
     /// Write this request over `setting`, returning whether anything published changed.
     pub(super) fn update(self, setting: &mut Setting) -> bool {
+        if let DeviceUpdate::Set(id) = self.required_device_id {
+            setting.required_device_id = id;
+        }
         let changed = setting.permission != self.permission
             || setting.audience != self.audience
             || setting.recipients != self.recipients
@@ -268,6 +300,10 @@ impl SetRequest {
     /// Create a new pending setting with a fresh setting ID and no center identity.
     pub(super) fn into_setting(self) -> Setting {
         Setting {
+            required_device_id: match self.required_device_id {
+                DeviceUpdate::Keep => None,
+                DeviceUpdate::Set(id) => id,
+            },
             resource_kind: self.resource_kind,
             resource_key: self.resource_key,
             group_id: self.group_id,

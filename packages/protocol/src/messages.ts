@@ -1671,7 +1671,7 @@ const TaskListResponseSchema = z.object({
   type: z.literal("share.task.list.response"),
   payload: z.object({
     requestId: z.string(),
-    tasks: z.array(z.object({ id: z.string(), status: z.string() })),
+    tasks: z.array(z.object({ id: z.string(), title: z.string(), status: AgentStatusSchema })),
   }),
 });
 const RulesListRequestSchema = z.object({
@@ -1698,6 +1698,7 @@ export const ShareSettingSchema = z.object({
   // Absent for a direct share (`audience: "people"`).
   groupId: z.string().uuid().nullable().optional(),
   permission: SharePermissionSchema,
+  requiredDeviceId: z.string().uuid().nullish(),
   audience: ShareAudienceSchema,
   recipients: z.array(z.string().uuid()).default([]),
   displayName: z.string().nullable().optional(),
@@ -1727,6 +1728,7 @@ export const ShareSetRequestSchema = z.object({
   // Omitted for a direct share (`audience: "people"`).
   groupId: z.string().uuid().optional(),
   permission: SharePermissionSchema,
+  requiredDeviceId: z.string().uuid().nullish(),
   audience: ShareAudienceSchema,
   recipients: z.array(z.string().uuid()).default([]),
   displayName: z.string().optional(),

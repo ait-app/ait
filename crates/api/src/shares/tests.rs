@@ -883,3 +883,44 @@ async fn validated_rules_survive_restart_and_cancel_existing_subscriptions() {
     let restored = shares(Some(store));
     assert_eq!(restored.rules(), json!({"rules":[rule]}));
 }
+
+#[tokio::test]
+async fn device_lock_survives_legacy_edits_and_requires_an_exact_verified_installation() {
+    let store = Arc::new(MemoryStore::default());
+    let host = shares(Some(store.clone()));
+    let group = Uuid::new_v4();
+    let device = Uuid::new_v4();
+    let mut guest = visitor(Uuid::new_v4(), group, Uuid::new_v4());
+    host.set(set("w", group, &[])).await.unwrap();
+    host.apply(accepted(&host, "w", group, guest.share_id));
+    let old = host.admit(&guest).unwrap();
+    let publication = host.publication();
+    let lock = |id: Option<Uuid>| {
+        serde_json::from_value(json!({
+            "resourceKind":"workspace","resourceKey":"w","groupId":group,
+            "permission":"operate","audience":"group","requiredDeviceId":id,
+        }))
+        .unwrap()
+    };
+    host.set(lock(Some(device))).await.unwrap();
+    assert!(old.cancellation().is_cancelled());
+    host.set(set("w", group, &[])).await.unwrap();
+    assert_eq!(host.publication(), publication);
+    let restored = shares(Some(store));
+    assert!(restored.admit(&guest).is_none());
+    let client = |node_id| {
+        Some(Box::new(model::share::VerifiedClient {
+            node_id,
+            kind: model::share::ClientKind::Mobile,
+            name: "phone".into(),
+        }))
+    };
+    guest.client = client(Uuid::new_v4());
+    assert!(restored.admit(&guest).is_none());
+    guest.client = client(device);
+    let current = restored.admit(&guest).unwrap();
+    restored.set(lock(None)).await.unwrap();
+    assert!(current.cancellation().is_cancelled());
+    guest.client = None;
+    assert!(restored.admit(&guest).is_some());
+}

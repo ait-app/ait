@@ -113,6 +113,20 @@ export const sharing = {
   add: "Añadir regla",
   remove: "Quitar",
   submit: "Enviar tarea",
+  taskStatus: {
+    initializing: "Iniciando",
+    idle: "Inactivo",
+    running: "En ejecución",
+    error: "Error",
+    closed: "Cerrado",
+  },
+  copyDeviceId: "Copiar ID",
+  limitDevice: "Limitar a dispositivo",
+  limitHint:
+    "Solo se permitirá este dispositivo verificado. Pide al destinatario que copie el ID desde Mis dispositivos.",
+  clearLimit: "Quitar límite",
+  submitHint:
+    "Solo envío. Puedes ver tus tareas y su estado. Las conversaciones, los archivos y las demás tareas son privados.",
   ownTasks: "Mis tareas enviadas",
   prompt: "Describe la tarea",
   pageDescription:

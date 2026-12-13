@@ -149,3 +149,32 @@ it("accepts explicit roles and rejects an owner grant or an arbitrary rule opera
   expect(set([{ ...rule, operation: "admin" }])).toBe(false);
   expect(set(Array(65).fill(rule))).toBe(false);
 });
+it("distinguishes keeping a device restriction from binding or clearing it", () => {
+  const message = {
+    type: "share.set.request",
+    requestId: "update",
+    resourceKind: "workspace",
+    resourceKey: "work",
+    permission: "read",
+    audience: "people",
+  };
+  expect(SessionInboundMessageSchema.parse(message)).not.toHaveProperty("requiredDeviceId");
+  for (const requiredDeviceId of [settingId, null]) {
+    expect(SessionInboundMessageSchema.parse({ ...message, requiredDeviceId })).toMatchObject({
+      requiredDeviceId,
+    });
+  }
+  expect(
+    SessionInboundMessageSchema.safeParse({ ...message, requiredDeviceId: "phone" }).success,
+  ).toBe(false);
+});
+
+it("decodes only a task receipt without a conversation or generated output", () => {
+  const task = { id: "task", title: "Fix sign-in", status: "running" };
+  const payload = { requestId: "submissions", tasks: [task] };
+  const response = SessionOutboundMessageSchema.parse({
+    type: "share.task.list.response",
+    payload: { ...payload, tasks: [{ ...task, output: "private" }] },
+  });
+  expect(response.payload).toEqual(payload);
+});

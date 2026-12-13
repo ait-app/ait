@@ -15,7 +15,7 @@ export function TaskInbox({ share }: { share: HubShare }) {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tasks, setTasks] = useState<{ id: string; status: string }[]>([]);
+  const [tasks, setTasks] = useState<{ id: string; title: string; status: string }[]>([]);
   const [version, refresh] = useState(0);
   const [reset, clear] = useState(0);
   useEffect(() => {
@@ -44,7 +44,10 @@ export function TaskInbox({ share }: { share: HubShare }) {
         provider,
         workspaceId: workspaceId.trim() || undefined,
       });
-      setTasks((current) => [{ id, status: t("sharing.status.waiting") }, ...current]);
+      setTasks((current) => [
+        { id, title: prompt.trim().split("\n")[0], status: "initializing" },
+        ...current,
+      ]);
       clear((n) => n + 1);
       setPrompt("");
       refresh((n) => n + 1);
@@ -57,7 +60,7 @@ export function TaskInbox({ share }: { share: HubShare }) {
   return (
     <SettingsSection
       title={share.displayName || share.hostName}
-      description={t("sharing.role.write")}
+      description={t("sharing.submitHint")}
     >
       <SettingsCard>
         {share.resourceKind !== "workspace" ? (
@@ -100,7 +103,11 @@ export function TaskInbox({ share }: { share: HubShare }) {
           </Button>
         </SettingsRow>
         {tasks.map((task) => (
-          <SettingsRow key={task.id} label={task.id} hint={task.status} />
+          <SettingsRow
+            key={task.id}
+            label={task.title || task.id}
+            hint={t(`sharing.taskStatus.${task.status}`)}
+          />
         ))}
         <Button
           size="sm"

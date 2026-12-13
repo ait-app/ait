@@ -227,6 +227,7 @@ pub(super) async fn serve_frames<K>(
             () = stopped.cancelled() => {},
             () = outbound_failure.cancelled() => {},
             () = revoked.cancelled() => {},
+            () = policy::time_boundary(admitted.guest()) => {},
             _ = read(stream, &state, &lanes, hello, &admitted) => {},
         }
         stopped.cancel();

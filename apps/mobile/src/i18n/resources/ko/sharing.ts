@@ -107,6 +107,19 @@ export const sharing = {
   add: "규칙 추가",
   remove: "삭제",
   submit: "작업 제출",
+  taskStatus: {
+    initializing: "시작 중",
+    idle: "대기 중",
+    running: "실행 중",
+    error: "실패",
+    closed: "종료",
+  },
+  copyDeviceId: "기기 ID 복사",
+  limitDevice: "기기 제한",
+  limitHint: "지정한 인증 기기만 허용합니다. 상대방에게 내 기기에서 ID를 복사해 달라고 요청하세요.",
+  clearLimit: "제한 해제",
+  submitHint:
+    "제출 전용입니다. 제출한 작업과 상태만 볼 수 있습니다. 대화, 파일, 다른 사람의 작업은 비공개입니다.",
   ownTasks: "내가 제출한 작업",
   prompt: "작업 설명",
   pageDescription:

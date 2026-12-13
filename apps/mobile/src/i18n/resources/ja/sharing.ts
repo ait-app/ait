@@ -106,6 +106,20 @@ export const sharing = {
   add: "ルールを追加",
   remove: "削除",
   submit: "タスクを送信",
+  taskStatus: {
+    initializing: "起動中",
+    idle: "待機中",
+    running: "実行中",
+    error: "失敗",
+    closed: "終了",
+  },
+  copyDeviceId: "デバイス ID をコピー",
+  limitDevice: "端末を制限",
+  limitHint:
+    "指定した認証済み端末のみ許可します。相手に「マイデバイス」で ID をコピーしてもらってください。",
+  clearLimit: "制限を解除",
+  submitHint:
+    "送信専用。自分が送信したタスクと状態だけを確認できます。会話、ファイル、他の人のタスクは表示されません。",
   ownTasks: "送信したタスク",
   prompt: "タスクを説明",
   pageDescription:

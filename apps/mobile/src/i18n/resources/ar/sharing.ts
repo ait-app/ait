@@ -105,6 +105,19 @@ export const sharing = {
   add: "إضافة قاعدة",
   remove: "إزالة",
   submit: "إرسال مهمة",
+  taskStatus: {
+    initializing: "جارٍ البدء",
+    idle: "خامل",
+    running: "قيد التشغيل",
+    error: "فشل",
+    closed: "مغلق",
+  },
+  copyDeviceId: "نسخ معرّف الجهاز",
+  limitDevice: "تقييد الجهاز",
+  limitHint: "سيُسمح لهذا الجهاز الموثّق فقط. اطلب من المستلم نسخ معرّفه من أجهزتي.",
+  clearLimit: "إزالة القيد",
+  submitHint:
+    "إرسال فقط. يمكنك رؤية مهامك وحالتها فقط، ولا يمكنك رؤية المحادثات أو الملفات أو مهام الآخرين.",
   ownTasks: "مهامي المرسلة",
   prompt: "صف المهمة",
   pageDescription:

@@ -1,3 +1,4 @@
+import { DeviceLimit } from "@/components/sharing/device-limit";
 import { SharedAgent } from "@/components/sharing/shared-agent";
 import { TaskInbox } from "@/components/sharing/task-inbox";
 import { AccessRules } from "@/components/sharing/access-rules";
@@ -58,14 +59,18 @@ export function SharedResourcesScreen() {
   }, []);
 
   const update = useCallback(
-    async (entry: OutgoingShare, permission?: SharePermission) => {
+    async (
+      entry: OutgoingShare,
+      permission?: SharePermission,
+      requiredDeviceId?: string | null,
+    ) => {
       const client = getHostRuntimeStore().getClient(entry.serverId);
       if (!client) return;
       setRemoving(entry.setting.settingId);
       setStopError(null);
       try {
         if (permission) {
-          await client.setShare(changeRole(entry.setting, permission));
+          await client.setShare({ ...changeRole(entry.setting, permission), requiredDeviceId });
           refreshOutgoingShares(entry.serverId);
           return;
         }
@@ -207,6 +212,11 @@ export function SharedResourcesScreen() {
                         setting={entry.setting}
                         disabled={removing !== null}
                         onChange={(p) => void update(entry, p)}
+                      />
+                      <DeviceLimit
+                        setting={entry.setting}
+                        disabled={removing !== null}
+                        onChange={(device) => void update(entry, entry.setting.permission, device)}
                       />
                       <Button
                         variant="ghost"
