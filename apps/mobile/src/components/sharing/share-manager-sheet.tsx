@@ -414,7 +414,12 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
         </View>
       ) : null}
       {settings.some((s) => s.state !== "revoked" && s.permission !== "read") ? (
-        <Text style={styles.error}>{t("sharing.writeRisk")}</Text>
+        <>
+          {target.resourceKind === "agent" ? (
+            <Text style={styles.description}>{t("sharing.agentWrite")}</Text>
+          ) : null}
+          <Text style={styles.error}>{t("sharing.writeRisk")}</Text>
+        </>
       ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>

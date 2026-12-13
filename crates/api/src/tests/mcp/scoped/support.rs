@@ -389,7 +389,28 @@ fn metadata(
     })
 }
 
-fn provider(base: &std::path::Path, registries: &Registries) -> provider::Service {
+fn session_mcp(
+    data: &std::path::Path,
+    listener: &TcpListener,
+    scopes: &Arc<Scopes>,
+) -> provider::service::agent_mcp::AgentMcp {
+    provider::service::agent_mcp::AgentMcp::new(
+        listener.local_addr().unwrap(),
+        AGENT_MCP_TOKEN.into(),
+        Arc::new(
+            persistence::storage::daemon_config::FileDaemonConfigStore::with_defaults(
+                data.join("config.json"),
+            ),
+        ),
+    )
+    .with_scopes(scopes.clone())
+}
+
+fn provider(
+    base: &std::path::Path,
+    registries: &Registries,
+    mcp: Option<provider::service::agent_mcp::AgentMcp>,
+) -> provider::Service {
     let data = base.join("data");
     let codex = base.join("codex");
     symlink(
@@ -401,6 +422,9 @@ fn provider(base: &std::path::Path, registries: &Registries) -> provider::Servic
     let mut manager = AgentManager::new(Box::new(registries.agents.clone())).with_timeline(
         provider::storage::timeline::Timeline::open(&data.join("timeline.sqlite3")).unwrap(),
     );
+    if let Some(mcp) = mcp {
+        manager = manager.with_agent_mcp(mcp);
+    }
     provider_builtin::configured(&data, |name| {
         (name == "AIT_SERVER_CODEX_BIN").then(|| codex.clone().into_os_string())
     })
@@ -440,6 +464,15 @@ impl Scoped {
     /// Start with `server_id` as this daemon's id and, when given, `peers` answering for the
     /// account's sibling Hosts in place of the Hub link.
     pub(super) async fn start_as(server_id: &str, peers: Option<Arc<dyn Peers>>) -> Self {
+        Self::start_inner(server_id, peers, false).await
+    }
+
+    /// Enable session injection for tests that check the actual native launch configuration.
+    pub(super) async fn with_injection() -> Self {
+        Self::start_inner("stable", None, true).await
+    }
+
+    async fn start_inner(server_id: &str, peers: Option<Arc<dyn Peers>>, inject: bool) -> Self {
         let root = tempfile::tempdir().unwrap();
         // Canonical paths keep macOS temporary directories under `/var` consistent.
         let base = root.path().canonicalize().unwrap();
@@ -499,6 +532,7 @@ impl Scoped {
             Box::new(Pty(terminal_exited.clone())),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mcp = inject.then(|| session_mcp(&data, &listener, &scopes));
         let mut api = Api::new(
             listener.local_addr().unwrap(),
             server_id.to_owned(),
@@ -509,7 +543,7 @@ impl Scoped {
                 bot: Some(bots.clone()),
                 filesystem: Some(chunks::filesystem_service::service(&data)),
                 metadata: Some(metadata(&data, &registries, directory)),
-                provider: Some(provider(&base, &registries)),
+                provider: Some(provider(&base, &registries, mcp)),
                 schedule: Some(schedules),
                 terminal: Some(terminals),
                 wait_observer: Some(reads.clone()),

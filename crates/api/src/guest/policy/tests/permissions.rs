@@ -242,3 +242,63 @@ async fn recent_denials_are_owner_only_bounded_and_omit_untrusted_input() {
     assert!(!rules.to_string().contains("private-input"));
     assert!(shares.list().get("recentDenials").is_none());
 }
+
+#[tokio::test]
+async fn single_agent_collaborators_only_send_plain_idle_text_to_the_exact_agent() {
+    let mut guest = Guest::new().await;
+    let id = uuid::Uuid::new_v4().to_string();
+    let message = uuid::Uuid::new_v4();
+    guest.session.visitor.resource_kind = ResourceKind::Agent;
+    guest.session.visitor.resource_key = id.clone();
+    guest.session.visitor.permission = Permission::ReadWrite;
+    let method = "agent.message.send.request";
+    let params = json!({"agentId":id,"text":" hello ","messageId":message,
+        "author":{"kind":"owner"},"waiterAgentId":"other","activeTurnBehavior":"interrupt",
+        "attachments":[{"path":"private"}],"quotaFailureId":message});
+    assert_eq!(
+        guest.forwarded(method, params).await,
+        json!({"agentId":id,"text":"hello","messageId":message,"activeTurnBehavior":"idle"})
+    );
+    for other in ["sibling", &id[..8]] {
+        assert_eq!(
+            guest
+                .refused(
+                    method,
+                    json!({"agentId":other,"text":"hello","messageId":message})
+                )
+                .await,
+            ErrorCode::Forbidden
+        );
+    }
+    for method in [
+        "agent.permission.resolve.request",
+        "agent.cancel.request",
+        "agent.get.request",
+        "agent.create.request",
+    ] {
+        assert_eq!(
+            guest.refused(method, json!({"agentId":id})).await,
+            ErrorCode::Forbidden
+        );
+    }
+    for text in ["", " /command"] {
+        assert_eq!(
+            guest
+                .refused(
+                    method,
+                    json!({"agentId":id,"text":text,"messageId":message})
+                )
+                .await,
+            ErrorCode::InvalidMessage
+        );
+    }
+    assert_eq!(
+        guest
+            .refused(
+                method,
+                json!({"agentId":id,"text":"ok","messageId":"host:restart:1"})
+            )
+            .await,
+        ErrorCode::InvalidMessage
+    );
+}

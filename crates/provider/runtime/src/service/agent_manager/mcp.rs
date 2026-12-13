@@ -41,6 +41,78 @@ impl LaunchOverlay {
 }
 
 impl AgentManager {
+    /// An owner session may predate its share. Reopen only an idle, resumable session
+    /// and verify the actual binding. Never deliver to the old process on failure.
+    pub(super) async fn prepare_shared_input(
+        &mut self,
+        record: &PersistedAgentRuntimeRecord,
+        grant: model::share::VisitorGrant,
+    ) -> Result<(), model::ErrorCode> {
+        let id = &record.id;
+        if !self.admits_writer(record, grant) || record.persistence.is_none() {
+            return Err(model::ErrorCode::Forbidden);
+        }
+        if self.active_turn(id).is_some()
+            || self.has_pending_input(id)?
+            || self.live.get(id).is_some_and(|live| live.exclusive)
+        {
+            return Err(model::ErrorCode::CatalogBusy);
+        }
+        if !self.stripped(id) {
+            self.close(id)
+                .await
+                .map_err(|_| model::ErrorCode::Forbidden)?;
+            self.resume(id)
+                .await
+                .map_err(|_| model::ErrorCode::Forbidden)?;
+        }
+        if !self.stripped(id) || !self.admits_writer(record, grant) {
+            return Err(model::ErrorCode::Forbidden);
+        }
+        Ok(())
+    }
+
+    fn stripped(&self, id: &str) -> bool {
+        self.live
+            .get(id)
+            .is_some_and(|live| matches!(live.overlay.mcp, Some(Binding::Conversation)))
+    }
+
+    fn admits_writer(
+        &self,
+        record: &PersistedAgentRuntimeRecord,
+        grant: model::share::VisitorGrant,
+    ) -> bool {
+        matches!(record.provider.as_str(), "codex" | "claude")
+            && !record.internal
+            && record.owner.is_none()
+            && record.archived_at.is_none()
+            && record.observation.is_none()
+            && !record.labels.contains_key(domain::bot::BOT_SCOPE_LABEL)
+            && self
+                .mcp
+                .as_ref()
+                .is_some_and(|mcp| mcp.admits_writer(&record.id, grant))
+    }
+
+    /// Check the live credential again at native input, including after durable queue recovery.
+    pub(super) fn guest_input_allowed(
+        &self,
+        record: &PersistedAgentRuntimeRecord,
+        grant: model::share::VisitorGrant,
+    ) -> bool {
+        if record
+            .labels
+            .contains_key(crate::service::agent_mcp::GUEST_SHARE_LABEL)
+        {
+            return self
+                .live
+                .get(&record.id)
+                .is_some_and(|live| matches!(live.overlay.mcp, Some(Binding::Strip)));
+        }
+        self.stripped(&record.id) && self.admits_writer(record, grant)
+    }
+
     /// Bind the daemon MCP for an interactive session; guest-created Agents are stripped.
     ///
     /// The daemon MCP reaches every Workspace on this Host, so an Agent labelled with

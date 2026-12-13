@@ -38,6 +38,7 @@ pub(in crate::service) enum Grant {
     Scoped(String, bool),
     /// A worker credential: an Agent working on a Bot ticket.
     Worker(String),
+    Conversation,
     Denied,
 }
 
@@ -72,6 +73,10 @@ impl FakeScopes {
 }
 
 impl McpScopes for FakeScopes {
+    fn admits_writer(&self, agent: &str, grant: model::share::VisitorGrant) -> bool {
+        agent == "agent-1" && grant.share_id.is_nil()
+    }
+
     fn access(&self, subject: &McpSubject<'_>) -> McpAccess {
         self.calls
             .lock()
@@ -94,6 +99,7 @@ impl McpScopes for FakeScopes {
                 bot_session: false,
                 worker: true,
             },
+            Grant::Conversation => McpAccess::Conversation,
             Grant::Denied => McpAccess::Denied,
         }
     }

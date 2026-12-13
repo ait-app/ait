@@ -19,7 +19,7 @@ Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端�
 这些页面只写标识、层次、按用途分组的关键字段和不变量；完整字段、默认值与序列化细节以所链接的源码为准。
 Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 
-[分享](share.md)的访问规则由 Host 在准入后执行，方法声明与资源约束见 [ADR-1048](../decisions/daemon/adr-1048-share-permissions.md)。
+[分享](share.md)的访问规则由 Host 在准入后执行，单会话写入还需要 [MCP 凭据检查](mcp.md#单会话共享写入)。方法声明与资源约束见 [ADR-1048](../decisions/daemon/adr-1048-share-permissions.md)。
 
 表里有两类概念。一类是有持久记录的东西（Project、Workspace、Agent、Bot、Schedule、分享）；
 另一类没有自己的记录，是进程内的状态或跨组件的约定（Client、Session、终端、轮次、attention、目录同步、MCP 接口）。

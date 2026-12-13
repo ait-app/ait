@@ -65,7 +65,12 @@ const sharedSharing = {
 export const sharing = {
   owner: "Propriétaire",
   guestBy: "Invité {{id}}",
-  agentOnly: "Seul cet historique est partagé. Les autres sessions et fichiers restent privés.",
+  agentOnly:
+    "Seule cette session est partagée. Les autres sessions et les fichiers restent privés.",
+  agentWrite:
+    "Les collaborateurs peuvent envoyer du texte quand Codex ou Claude est disponible. Tous les outils MCP sont désactivés pour cette session partagée.",
+  agentSendError:
+    "Message non envoyé. Vérifiez que l’agent est inactif et que vous avez le droit d’écrire.",
   openAgent: "Ouvrir la session",
   mobile: "Mobile",
   desktop: "Bureau",

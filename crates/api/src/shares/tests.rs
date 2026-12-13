@@ -924,3 +924,72 @@ async fn device_lock_survives_legacy_edits_and_requires_an_exact_verified_instal
     guest.client = None;
     assert!(restored.admit(&guest).is_some());
 }
+
+#[tokio::test]
+async fn single_agent_mcp_tracks_only_accepted_collaborators_and_restores_after_revocation() {
+    use model::share::Permission;
+    use provider::ports::mcp_scope::{AgentShares, McpAccess, McpScopes, McpSubject};
+    let shares = shares(None);
+    let book: Arc<dyn AgentShares> = shares.clone();
+    let scopes = bot::mcp::Scopes::new();
+    assert!(scopes.attach_shares(Arc::downgrade(&book)));
+    let group = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    let id = Uuid::new_v4().to_string();
+    let grant = VisitorGrant {
+        share_id: Uuid::new_v4(),
+        user_id: user,
+    };
+    let subject = McpSubject {
+        agent_id: &id,
+        internal: false,
+        owner: None,
+        labels: &std::collections::BTreeMap::new(),
+    };
+    let mut request = set(&id, group, &[user]);
+    request.resource_kind = ResourceKind::Agent;
+    request.permission = Permission::Write;
+    assert_eq!(
+        shares.set(request.clone()).await,
+        Err(ErrorCode::InvalidMessage)
+    );
+    request.permission = Permission::ReadWrite;
+    shares.set(request).await.unwrap();
+    assert!(!scopes.admits_writer(&id, grant));
+    let setting_id = shares.publication().shares[0].setting_id;
+    shares.apply(Outcome {
+        revision: 1,
+        accepted: vec![Accepted {
+            share_id: grant.share_id,
+            resource_kind: ResourceKind::Agent,
+            resource_key: id.clone(),
+            group_id: Some(group),
+            setting_id,
+            missing_recipients: vec![],
+        }],
+        ..Outcome::default()
+    });
+    assert!(matches!(scopes.access(&subject), McpAccess::Conversation));
+    assert!(scopes.admits_writer(&id, grant));
+    assert!(!scopes.admits_writer("other", grant));
+    assert!(!scopes.admits_writer(
+        &id,
+        VisitorGrant {
+            user_id: Uuid::new_v4(),
+            ..grant
+        }
+    ));
+    assert!(!scopes.admits_writer(
+        &id,
+        VisitorGrant {
+            share_id: Uuid::new_v4(),
+            ..grant
+        }
+    ));
+    shares
+        .remove(ResourceKind::Agent, &id, Some(group))
+        .await
+        .unwrap();
+    assert!(!scopes.admits_writer(&id, grant));
+    assert!(matches!(scopes.access(&subject), McpAccess::Shared));
+}

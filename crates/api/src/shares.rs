@@ -188,6 +188,21 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+impl provider::ports::mcp_scope::AgentShares for Shares {
+    fn writable(&self, agent: &str, grant: Option<Grant>) -> bool {
+        let book = lock(&self.book);
+        book.settings.iter().any(|setting| {
+            setting.resource_kind == ResourceKind::Agent
+                && setting.resource_key == agent
+                && setting.permission == model::share::Permission::ReadWrite
+                && setting.state == setting::ShareState::Accepted
+                && grant.is_none_or(|grant| {
+                    !book.denied.contains(&grant) && setting.grants(grant.share_id, grant.user_id)
+                })
+        })
+    }
+}
+
 impl Shares {
     /// Create an empty, memory-only book whose revocations reach `terminal` and `provider`.
     pub(crate) fn new(

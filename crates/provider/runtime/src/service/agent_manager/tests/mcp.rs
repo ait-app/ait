@@ -571,3 +571,87 @@ async fn failed_registration_releases_the_issued_credential() {
     );
     assert!(manager.live_snapshot("invalid").is_none());
 }
+
+fn shared_text() -> provider_core::protocol::prompt::AgentPrompt {
+    let mut prompt = provider_core::protocol::prompt::AgentPrompt::text("hello");
+    prompt.client_message_id = Some(uuid::Uuid::new_v4().to_string());
+    prompt.author = Some(
+        serde_json::from_value(json!({
+            "kind":"guest", "userId":uuid::Uuid::new_v4(),"shareId":uuid::Uuid::nil()
+        }))
+        .unwrap(),
+    );
+    prompt
+}
+
+#[tokio::test]
+async fn guest_input_reopens_idle_owner_session_without_owner_credentials() {
+    use crate::protocol::agent_execution::ActiveTurnBehavior;
+    let (manager, registry, client, scopes) = scoped(Grant::Shared, json!({}));
+    let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
+    let mut record = stored_record();
+    record.config = Some(user_ait_spec().config);
+    registry.upsert(&record).unwrap();
+    // The fake client cannot replay native history. The owner already loaded the timeline.
+    manager.mark_history_loaded("agent-1");
+    manager.resume("agent-1").await.unwrap();
+    *scopes.grant.lock().unwrap() = Grant::Conversation;
+    let prompt = shared_text();
+    assert_eq!(
+        manager
+            .deliver("agent-1", &prompt, ActiveTurnBehavior::Steer)
+            .await,
+        Err(ErrorCode::Forbidden)
+    );
+    manager
+        .deliver("agent-1", &prompt, ActiveTurnBehavior::Idle)
+        .await
+        .unwrap();
+    assert_eq!(
+        manager
+            .deliver("agent-1", &shared_text(), ActiveTurnBehavior::Idle)
+            .await,
+        Err(ErrorCode::CatalogBusy)
+    );
+    let state = client.0.lock().unwrap();
+    assert_eq!(state.resume_specs.len(), 2);
+    assert!(
+        state.resume_specs[0]
+            .config
+            .mcp_servers
+            .as_ref()
+            .unwrap()
+            .contains_key("ait")
+    );
+    assert_eq!(state.start_configs.len(), 1);
+    for config in [&state.resume_specs[1].config, &state.start_configs[0]] {
+        assert!(config.mcp_servers.is_none());
+        assert_eq!(
+            config.tool_policy,
+            Some(json!({"preapproved":[],"mcp":{"inherited":"none"}}))
+        );
+    }
+    assert_eq!(
+        registry.get("agent-1").unwrap().unwrap().config,
+        record.config
+    );
+    assert_eq!(state.cancel_turn_calls, 0);
+}
+
+#[tokio::test]
+async fn a_writer_grant_without_a_stripped_binding_never_reaches_native_input() {
+    use crate::protocol::agent_execution::ActiveTurnBehavior;
+    let (manager, registry, client, _) = scoped(Grant::Shared, json!({}));
+    let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
+    registry.upsert(&stored_record()).unwrap();
+    manager.mark_history_loaded("agent-1");
+    let prompt = shared_text();
+    assert_eq!(
+        manager
+            .deliver("agent-1", &prompt, ActiveTurnBehavior::Idle)
+            .await,
+        Err(ErrorCode::Forbidden)
+    );
+    assert!(manager.send_input("agent-1", &prompt).await.is_err());
+    assert_eq!(client.0.lock().unwrap().start_calls, 0);
+}

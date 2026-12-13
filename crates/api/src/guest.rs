@@ -98,7 +98,12 @@ pub(crate) async fn admit_visitor(
     visitor: &Visitor,
 ) -> Result<Session, AdmissionError> {
     let scope = visitor.scope().ok_or(AdmissionError::Forbidden)?;
-    let reach = resolve(state, scope).await?;
+    let reach = resolve(
+        state,
+        scope,
+        visitor.permission == model::share::Permission::ReadWrite,
+    )
+    .await?;
     let registration = state
         .shares
         .admit(visitor)
@@ -108,12 +113,16 @@ pub(crate) async fn admit_visitor(
 }
 
 /// Resolve the directories a scope reaches, refusing inactive workspaces and projects.
-async fn resolve(state: &Shared, scope: ShareScope) -> Result<Reach, AdmissionError> {
+async fn resolve(
+    state: &Shared,
+    scope: ShareScope,
+    writable: bool,
+) -> Result<Reach, AdmissionError> {
     let agent = matches!(scope, ShareScope::Agent(_));
     match scope {
         ShareScope::Workspace(id) | ShareScope::Agent(id) => {
             let id = if agent {
-                crate::shares::rpc::agent_workspace(state, &id)
+                crate::shares::rpc::agent_workspace(state, &id, writable)
                     .await
                     .map_err(|_| AdmissionError::Forbidden)?
             } else {

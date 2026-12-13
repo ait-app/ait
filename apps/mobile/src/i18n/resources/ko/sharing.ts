@@ -60,7 +60,11 @@ const sharedSharing = {
 export const sharing = {
   owner: "소유자",
   guestBy: "게스트 {{id}}",
-  agentOnly: "이 대화 기록만 공유됩니다. 다른 대화와 파일은 비공개로 유지됩니다.",
+  agentOnly: "이 세션만 공유합니다. 다른 세션과 파일은 비공개입니다.",
+  agentWrite:
+    "협업자는 Codex 또는 Claude가 대기 중일 때 텍스트를 보낼 수 있습니다. 쓰기 권한을 공유하는 동안 이 세션의 모든 MCP 도구가 비활성화됩니다.",
+  agentSendError:
+    "메시지를 보내지 못했습니다. 에이전트가 대기 중이고 쓰기 권한이 있는지 확인하세요.",
   openAgent: "대화 열기",
   mobile: "모바일",
   desktop: "데스크톱",

@@ -54,7 +54,12 @@ async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> 
         "share.groups.list.request" => Ok(state.shares.groups()),
         "share.set.request" => {
             let set: SetRequest = decode(&request.params)?;
-            require_active(state, set.scope().ok_or(ShareError::Resource)?).await?;
+            require_active(
+                state,
+                set.scope().ok_or(ShareError::Resource)?,
+                set.permission,
+            )
+            .await?;
             state.shares.set(set).await
         }
         "share.remove.request" => {
@@ -69,10 +74,19 @@ async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> 
 }
 
 /// Require the shared workspace or project to exist and be active; a node always exists.
-async fn require_active(state: &Shared, scope: ShareScope) -> Result<(), ErrorCode> {
+async fn require_active(
+    state: &Shared,
+    scope: ShareScope,
+    permission: model::share::Permission,
+) -> Result<(), ErrorCode> {
     match scope {
         ShareScope::Agent(id) => {
-            agent_workspace(state, &id).await?;
+            agent_workspace(
+                state,
+                &id,
+                permission == model::share::Permission::ReadWrite,
+            )
+            .await?;
         }
         ShareScope::Workspace(id) => {
             active_workspace(state, &id)
@@ -92,7 +106,11 @@ async fn require_active(state: &Shared, scope: ShareScope) -> Result<(), ErrorCo
 /// Resolve a complete, active Agent identifier without accepting aliases or prefixes.
 /// # Errors
 /// Returns Forbidden for an unknown, archived, or non-workspace Agent.
-pub(crate) async fn agent_workspace(state: &Shared, id: &str) -> Result<String, ErrorCode> {
+pub(crate) async fn agent_workspace(
+    state: &Shared,
+    id: &str,
+    writable: bool,
+) -> Result<String, ErrorCode> {
     let execution = state
         .provider
         .agent_execution
@@ -104,6 +122,16 @@ pub(crate) async fn agent_workspace(state: &Shared, id: &str) -> Result<String, 
         .map_err(|_| ErrorCode::Forbidden)?;
     let agent = &response["agent"];
     if agent["id"] != id || !agent["archivedAt"].is_null() {
+        return Err(ErrorCode::Forbidden);
+    }
+    if writable
+        && (state.bot.bots.is_none()
+            || !matches!(agent["provider"].as_str(), Some("codex" | "claude"))
+            || agent["labels"]
+                .get(provider::service::agent_mcp::GUEST_SHARE_LABEL)
+                .is_some()
+            || agent["labels"].get(domain::bot::BOT_SCOPE_LABEL).is_some())
+    {
         return Err(ErrorCode::Forbidden);
     }
     let workspace = agent["workspaceId"].as_str().ok_or(ErrorCode::Forbidden)?;

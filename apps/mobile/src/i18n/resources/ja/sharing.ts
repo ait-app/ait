@@ -61,7 +61,11 @@ const sharedSharing = {
 export const sharing = {
   owner: "所有者",
   guestBy: "ゲスト {{id}}",
-  agentOnly: "この会話の履歴のみを共有します。他の会話とファイルは非公開です。",
+  agentOnly: "このセッションだけを共有します。他のセッションやファイルは非公開です。",
+  agentWrite:
+    "共同編集者は Codex または Claude の待機中にテキストを送信できます。書き込み権限を共有している間、このセッションのすべての MCP ツールが無効になります。",
+  agentSendError:
+    "送信できませんでした。エージェントが待機中で、書き込み権限があることを確認してください。",
   openAgent: "会話を開く",
   mobile: "モバイル",
   desktop: "デスクトップ",

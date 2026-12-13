@@ -32,9 +32,9 @@ export function ShareRole({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<View>(null);
-  const roles = ["read", "write", "read_write"] as const;
+  const roles: readonly SharePermission[] =
+    setting.resourceKind === "agent" ? ["read", "read_write"] : ["read", "write", "read_write"];
   const label = t(`sharing.role.${setting.permission}`);
-  if (setting.resourceKind === "agent") return <Text style={styles.value}>{label}</Text>;
   return (
     <View style={styles.control}>
       <ComboboxTrigger

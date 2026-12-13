@@ -1,0 +1,102 @@
+//! Exercise the Host policy and the real Codex adapter with its offline app-server fixture.
+use super::*;
+use crate::connection::rpc;
+use crate::guest::{admit_visitor, policy};
+use model::share::{Accepted, Outcome, Permission, ResourceKind, Visitor};
+use uuid::Uuid;
+
+async fn share_agent(scoped: &Scoped, id: &str) -> Visitor {
+    let stored = scoped.rpc("share.set.request",json!({
+        "resourceKind":"agent","resourceKey":id,"permission":"read_write","audience":"people"
+    })).await;
+    let share_id = Uuid::new_v4();
+    scoped.fixture.api.share_book().apply(Outcome {
+        revision: 1,
+        accepted: vec![Accepted {
+            share_id,
+            resource_kind: ResourceKind::Agent,
+            resource_key: id.to_owned(),
+            group_id: None,
+            setting_id: serde_json::from_value(stored["share"]["settingId"].clone()).unwrap(),
+            missing_recipients: vec![],
+        }],
+        ..Outcome::default()
+    });
+    Visitor {
+        user_id: Uuid::new_v4(),
+        owner_id: Some(Uuid::new_v4()),
+        display_name: Some("Guest".into()),
+        client: None,
+        username: None,
+        group_id: None,
+        share_id,
+        resource_kind: ResourceKind::Agent,
+        resource_key: id.to_owned(),
+        permission: Permission::ReadWrite,
+    }
+}
+
+#[tokio::test]
+async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input() {
+    let scoped = Scoped::with_injection().await;
+    let id = scoped.agent(json!({})).await;
+    std::fs::write(
+        scoped.cwd.join("native-config.json"),
+        r#"{"mcp_servers":{"ait":{"enabled":true},"private":{"enabled":true}}}"#,
+    )
+    .unwrap();
+    let state = &scoped.fixture.api.shared;
+    let visitor = share_agent(&scoped, &id).await;
+    let session = admit_visitor(state, &visitor).await.unwrap();
+    let send = || model::Request {
+        id: "input".to_owned(),
+        method: "agent.message.send.request".to_owned(),
+        params: json!({"agentId":id,"text":"check this","messageId":Uuid::new_v4(),"author":{"kind":"owner"}}),
+    };
+    let policy::Decision::Forward(request) = policy::request(&session, state, send()).await else {
+        panic!("single conversation text should be forwarded");
+    };
+    let result = rpc::execute_observed(
+        state,
+        &request.method,
+        request.params,
+        session.actor(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["accepted"], true, "{result}");
+    let calls: Vec<Value> = std::fs::read_to_string(scoped.cwd.join("native-requests.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let first = calls
+        .iter()
+        .find(|c| c["method"] == "thread/start")
+        .unwrap();
+    assert!(first["params"]["config"]["mcp_servers"]["ait"]["url"].is_string());
+    let last = calls
+        .iter()
+        .rfind(|c| c["method"] == "thread/resume")
+        .unwrap();
+    let servers = &last["params"]["config"]["mcp_servers"];
+    assert_eq!(servers["ait"], json!({"enabled":false}));
+    assert_eq!(servers["private"], json!({"enabled":false}));
+    let turn = calls.iter().rfind(|c| c["method"] == "turn/start").unwrap();
+    assert_eq!(turn["pid"], last["pid"]);
+    assert_ne!(turn["pid"], first["pid"]);
+    scoped
+        .rpc(
+            "share.remove.request",
+            json!({"resourceKind":"agent","resourceKey":id}),
+        )
+        .await;
+    assert!(session.cancellation().is_cancelled());
+    assert!(matches!(
+        policy::request(&session, state, send()).await,
+        policy::Decision::Refuse(_, model::ErrorCode::Forbidden)
+    ));
+    drop(session);
+    scoped.stop().await;
+}

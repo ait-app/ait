@@ -1101,6 +1101,11 @@ impl AgentManager {
         if record.archived_at.is_some() || self.active_turn(agent_id).is_some() {
             return Err(AgentManagerError::Busy);
         }
+        if let Some(model::share::MessageAuthor::Guest(author)) = prompt.author.as_deref()
+            && !self.guest_input_allowed(&record, author.grant)
+        {
+            return Err(AgentManagerError::SessionRejected);
+        }
         let before_admission = Box::new(record.clone());
         let admission_record = Box::new(begin_input_status(
             self.registry.as_ref(),

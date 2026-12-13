@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { randomUUID } from "expo-crypto";
+import { useEffect, useRef, useState } from "react";
+import { FormTextInput } from "@/components/ui/form-field";
 import { ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -19,6 +21,32 @@ export function SharedAgent({ share }: { share: HubShare }) {
   const [version, refresh] = useState(0);
   const [page, setPage] = useState<FetchAgentTimelinePayload | null>(null);
   const [failed, setFailed] = useState(false);
+  const writable = share.permission === "read_write";
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const [reset, clear] = useState(0);
+  const retry = useRef<{ text: string; messageId: string } | null>(null);
+  async function send() {
+    const text = draft.trim();
+    if (!client || !writable || sending || !text || text.startsWith("/")) return;
+    setSending(true);
+    setSendFailed(false);
+    try {
+      if (retry.current?.text !== text) retry.current = { text, messageId: randomUUID() };
+      await client.sendAgentMessage(share.resourceKey, text, {
+        messageId: retry.current.messageId,
+      });
+      retry.current = null;
+      setDraft("");
+      clear((n) => n + 1);
+      refresh((n) => n + 1);
+    } catch {
+      setSendFailed(true);
+    } finally {
+      setSending(false);
+    }
+  }
   useEffect(() => {
     setPage(null);
     setFailed(false);
@@ -101,13 +129,35 @@ export function SharedAgent({ share }: { share: HubShare }) {
               {t("sharing.refresh")}
             </Button>
           </ScrollView>
+          {writable ? (
+            <View style={styles.compose}>
+              <Text style={styles.author}>{t("sharing.agentWrite")}</Text>
+              <FormTextInput
+                resetKey={reset}
+                initialValue={draft}
+                editable={!sending}
+                multiline
+                accessibilityLabel={t("composer.input.sendMessage")}
+                placeholder={t("composer.placeholders.fallback")}
+                onChangeText={setDraft}
+              />
+              {sendFailed ? <Text style={styles.text}>{t("sharing.agentSendError")}</Text> : null}
+              <Button
+                disabled={!client || !draft.trim() || draft.trim().startsWith("/") || sending}
+                onPress={() => void send()}
+              >
+                {t("composer.input.send")}
+              </Button>
+            </View>
+          ) : null}
         </AdaptiveModalSheet>
       ) : null}
     </SettingsRow>
   );
 }
 const styles = StyleSheet.create((theme) => ({
-  history: { maxHeight: 520 },
+  history: { maxHeight: 520, flexShrink: 1 },
+  compose: { gap: theme.spacing[2], paddingTop: theme.spacing[3] },
   author: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,

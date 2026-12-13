@@ -529,3 +529,26 @@ it("keeps the original member selection when switching from a legacy role to Vie
   );
   expect(remote.removeShare).not.toHaveBeenCalled();
 });
+
+it("offers Viewer and Collaborator on an individual session, without the task inbox", async () => {
+  const session = { ...share("agent-id", "agent"), permission: "read" as const };
+  const local = client([session]);
+  state.clients.set("local", local);
+  const view = render(
+    sheet({
+      serverId: "local",
+      resourceKind: "agent",
+      resourceKey: session.resourceKey,
+      displayName: "Home",
+    }),
+  );
+  fireEvent.click(await view.findByTestId(`share-role-${session.settingId}`));
+  expect(view.queryByRole("button", { name: i18n.t("sharing.role.write") })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.role.read_write") }));
+  await waitFor(() =>
+    expect(local.setShare).toHaveBeenCalledWith(
+      expect.objectContaining({ resourceKey: "agent-id", permission: "read_write" }),
+    ),
+  );
+  expect(await view.findByText(i18n.t("sharing.agentWrite"))).toBeTruthy();
+});

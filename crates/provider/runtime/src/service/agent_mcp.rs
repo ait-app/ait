@@ -48,6 +48,8 @@ pub(crate) enum Binding {
         agent_id: String,
         worker_tools: bool,
     },
+    /// A writable single-Agent share. Never inherit the owner's local servers.
+    Conversation,
     /// No daemon MCP; always removes any `ait` entry.
     Strip,
 }
@@ -105,6 +107,7 @@ impl AgentMcp {
         };
         match scopes.access(subject) {
             McpAccess::Shared => self.shared(subject.agent_id, shared),
+            McpAccess::Conversation => Ok(Some(Binding::Conversation)),
             McpAccess::Denied => Ok(Some(Binding::Strip)),
             McpAccess::Scoped {
                 token,
@@ -132,6 +135,13 @@ impl AgentMcp {
                 }
             }
         }
+    }
+
+    /// Whether the Host still recognizes this single-Agent writer.
+    pub(super) fn admits_writer(&self, agent: &str, grant: model::share::VisitorGrant) -> bool {
+        self.scopes
+            .as_ref()
+            .is_some_and(|scopes| scopes.admits_writer(agent, grant))
     }
 
     /// Revoke the scoped credential held by a session that left this manager.
@@ -189,6 +199,11 @@ impl Binding {
                     preapprove_worker_tools(effective);
                 }
                 (url, token, agent_id)
+            }
+            Self::Conversation => {
+                effective.mcp_servers = None;
+                effective.tool_policy = Some(json!({"preapproved":[],"mcp":{"inherited":"none"}}));
+                return;
             }
             Self::Strip => {
                 if let Some(servers) = &mut effective.mcp_servers {

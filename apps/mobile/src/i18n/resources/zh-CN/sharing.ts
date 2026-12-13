@@ -1,7 +1,10 @@
 export const sharing = {
   owner: "所有者",
   guestBy: "访客 {{id}}",
-  agentOnly: "只分享此会话的时间线。访客无法访问同一工作区的其他会话或文件。",
+  agentOnly: "只分享当前会话。访客无法浏览同一工作区的其他会话或文件。",
+  agentWrite:
+    "协作者可以在 Codex 或 Claude 空闲时发送纯文本。共享写入期间会停用此会话的所有 MCP 工具。",
+  agentSendError: "消息未发送。请确认 Agent 空闲且仍有写入权限后重试。",
   openAgent: "打开会话",
   mobile: "移动端",
   desktop: "桌面端",

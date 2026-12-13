@@ -125,6 +125,7 @@ impl AgentManager {
             .get(agent)
             .map_err(|_| ErrorCode::AgentIo)?
             .ok_or(ErrorCode::AgentNotFound)?;
+        self.check_guest_send(&record, prompt, behavior).await?;
         let behavior_policy = match behavior {
             ActiveTurnBehavior::Interrupt => "interrupt",
             ActiveTurnBehavior::Steer => "steer",
@@ -206,6 +207,34 @@ impl AgentManager {
         // Native terminal acknowledgement may arrive later; the durable FIFO owns the input.
         // Idle input never waits in the queue: its sender retries a failed start itself.
         Box::pin(self.dispatch_inputs(Some(agent), !idle)).await
+    }
+
+    async fn check_guest_send(
+        &mut self,
+        record: &domain::agent_runtime::PersistedAgentRuntimeRecord,
+        prompt: &AgentPrompt,
+        behavior: ActiveTurnBehavior,
+    ) -> Result<(), ErrorCode> {
+        if let Some(model::share::MessageAuthor::Guest(author)) = prompt.author.as_deref()
+            && !record
+                .labels
+                .contains_key(crate::service::agent_mcp::GUEST_SHARE_LABEL)
+        {
+            if !matches!(behavior, ActiveTurnBehavior::Idle)
+                || prompt.text.trim_start().starts_with('/')
+                || !prompt.images.is_empty()
+                || !prompt.attachments.is_empty()
+                || prompt.output_schema.is_some()
+                || self
+                    .clients
+                    .get(&record.provider)
+                    .is_some_and(|client| client.handles_out_of_band(&prompt.text))
+            {
+                return Err(ErrorCode::Forbidden);
+            }
+            self.prepare_shared_input(record, author.grant).await?;
+        }
+        Ok(())
     }
 
     /// Resolve routing from the current session; `None` means an input was already accepted.

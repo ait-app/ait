@@ -1,8 +1,11 @@
 export const sharing = {
   owner: "Owner",
   guestBy: "Guest {{id}}",
-  agentOnly:
-    "Only this timeline is shared. Other sessions and files in this workspace stay private.",
+  agentOnly: "Only this session is shared. Other sessions and files stay private.",
+  agentWrite:
+    "Collaborators can send plain text when Codex or Claude is idle. All MCP tools are disabled for the shared session.",
+  agentSendError:
+    "Message not sent. Check that the Agent is idle and you still have write access, then try again.",
   openAgent: "Open session",
   mobile: "Mobile",
   desktop: "Desktop",

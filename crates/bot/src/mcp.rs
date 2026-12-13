@@ -6,12 +6,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 use domain::bot::permissions::{BotPermissions, Holder};
 use domain::bot::{AgentOwner, BOT_SCOPE_LABEL, BOT_TICKET_LABEL, BotState, Catalog};
 use domain::{BotId, ConversationId, TicketId};
-use provider::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
+use provider::ports::mcp_scope::{AgentShares, McpAccess, McpScopes, McpSubject};
 use secrecy::SecretString;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -156,6 +156,7 @@ fn fingerprint(secret: &str) -> Fingerprint {
 /// Daemon-wide credential registry shared by the Bot worker, Provider and the MCP route.
 pub struct Scopes {
     inner: RwLock<Inner>,
+    shares: OnceLock<Weak<dyn AgentShares>>,
 }
 
 impl fmt::Debug for Scopes {
@@ -174,7 +175,15 @@ impl Scopes {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: RwLock::new(Inner::default()),
+            shares: OnceLock::new(),
         })
+    }
+
+    /// Connect the Host share book at composition. A weak reference avoids retaining services.
+    /// Returns false if a book was already attached to this registry.
+    #[must_use]
+    pub fn attach_shares(&self, shares: Weak<dyn AgentShares>) -> bool {
+        self.shares.set(shares).is_ok()
     }
 
     /// Resolve a presented bearer secret; `None` if unknown, superseded or stale.
@@ -286,11 +295,29 @@ impl Scopes {
 }
 
 impl McpScopes for Scopes {
+    fn admits_writer(&self, agent: &str, grant: model::share::VisitorGrant) -> bool {
+        self.shares
+            .get()
+            .and_then(Weak::upgrade)
+            .is_some_and(|book| book.writable(agent, Some(grant)))
+    }
+
     /// Issue a Bot credential for an active Bot's hidden Agent, a subtree credential for
     /// an Agent carrying the Bot scope label (recording its ticket label, if any, and marking
     /// the credential as a worker's), and leave
     /// every other Agent on the shared token. Any previous credential of the same Agent is revoked first.
     fn access(&self, subject: &McpSubject<'_>) -> McpAccess {
+        // A single conversation grants no workspace-wide orchestration tools. Remove
+        // the entire Ait binding, including any user-defined entry, on the next open.
+        if self
+            .shares
+            .get()
+            .and_then(Weak::upgrade)
+            .is_some_and(|book| book.writable(subject.agent_id, None))
+        {
+            self.release(subject.agent_id);
+            return McpAccess::Conversation;
+        }
         let owner = subject
             .owner
             .filter(|_| subject.internal)

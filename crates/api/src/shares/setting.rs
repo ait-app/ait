@@ -250,8 +250,10 @@ impl SetRequest {
         }
         self.display_name = name(self.display_name)?;
         self.project_name = name(self.project_name)?;
-        // An owner Agent may retain daemon-wide MCP credentials. Never lend them to a guest.
-        if self.resource_kind == ResourceKind::Agent && self.permission != Permission::Read {
+        // A task inbox needs a workspace, and an existing Agent never receives legacy access.
+        if self.resource_kind == ResourceKind::Agent
+            && !matches!(self.permission, Permission::Read | Permission::ReadWrite)
+        {
             return Err(ShareError::Resource);
         }
         if self.scope().is_none() {

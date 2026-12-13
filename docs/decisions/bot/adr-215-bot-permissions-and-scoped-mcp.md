@@ -29,6 +29,8 @@ paths:
 
 后续修订：[ADR-306](adr-306-shared-bot-context-and-chat-reception.md)；[ADR-1001](../daemon/adr-1001-mcp-caller-escalation-guard.md) 把第 3 节的保留标签扩大为 `ait.` 与 `paseo.` 两个前缀，并对全部 MCP 调用者生效。
 
+[ADR-1048](../daemon/adr-1048-share-permissions.md) 将凭据注册表用于单个 Agent 的共享写入。
+
 ## 背景
 
 ADR-213 的 Bot 只能对话。要让 Bot 作为管理者启动 Agent、建立定时任务，就要让它调用 daemon MCP；

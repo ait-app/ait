@@ -281,21 +281,50 @@ pub(crate) async fn request(session: &Session, state: &Shared, request: Request)
     decision
 }
 
+fn single_agent(session: &Session, mut request: Request) -> Decision {
+    // Do not expose a parent workspace, directory, sibling, subscription or Agent config.
+    match request.method.as_str() {
+        "server.info" | "connection.ping" => Decision::Forward(request),
+        "agent.timeline.get.request"
+            if request.params["agentId"] == session.visitor.resource_key =>
+        {
+            Decision::Private(request, Private::AgentTimeline)
+        }
+        "agent.message.send.request"
+            if session.visitor.permission == model::share::Permission::ReadWrite
+                && request.params["agentId"] == session.visitor.resource_key =>
+        {
+            let Some(text) = request.params["text"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.starts_with('/') && s.len() <= 65_536)
+            else {
+                return Decision::Refuse(request, ErrorCode::InvalidMessage);
+            };
+            let Some(message) = request.params["messageId"]
+                .as_str()
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+            else {
+                return Decision::Refuse(request, ErrorCode::InvalidMessage);
+            };
+            // Only text crosses the boundary. The provider enforces the narrow binding
+            // on its serialized execution lane before it admits the input.
+            request.params = json!({
+                "agentId":session.visitor.resource_key,
+                "text":text, "messageId":message, "activeTurnBehavior":"idle"
+            });
+            Decision::Forward(request)
+        }
+        _ => Decision::Refuse(request, ErrorCode::Forbidden),
+    }
+}
+
 async fn decide(session: &Session, state: &Shared, mut request: Request) -> Decision {
     if !access::allows(session, &request.method) {
         return Decision::Refuse(request, ErrorCode::Forbidden);
     }
     if session.kind() == ResourceKind::Agent {
-        // Do not expose a parent workspace, directory, sibling, subscription or Agent config.
-        return match request.method.as_str() {
-            "server.info" | "connection.ping" => Decision::Forward(request),
-            "agent.timeline.get.request"
-                if request.params["agentId"] == session.visitor.resource_key =>
-            {
-                Decision::Private(request, Private::AgentTimeline)
-            }
-            _ => Decision::Refuse(request, ErrorCode::Forbidden),
-        };
+        return single_agent(session, request);
     }
     if session.visitor.permission == model::share::Permission::Write {
         match request.method.as_str() {

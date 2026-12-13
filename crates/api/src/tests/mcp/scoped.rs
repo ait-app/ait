@@ -20,6 +20,7 @@ mod peer_acceptance;
 mod readonly;
 mod recall;
 mod schedules;
+mod shared_agent;
 mod support;
 mod terminals;
 mod tickets;

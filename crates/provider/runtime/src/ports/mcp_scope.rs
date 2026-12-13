@@ -36,12 +36,25 @@ pub enum McpAccess {
         /// tool adapters with additive pre-approval run without asking.
         worker: bool,
     },
+    /// Single-Agent writer. Disable configured and inherited MCP servers for the session.
+    Conversation,
     /// Inject no `ait` server and remove any configured `ait` entry.
     Denied,
 }
 
+/// Current permission to send text through a single-Agent share.
+pub trait AgentShares: std::fmt::Debug + Send + Sync {
+    /// Check one authenticated grant, or whether any writer exists at session launch.
+    fn writable(&self, agent: &str, grant: Option<model::share::VisitorGrant>) -> bool;
+}
+
 /// Issues and revokes scoped Ait MCP credentials for native sessions.
 pub trait McpScopes: std::fmt::Debug + Send + Sync {
+    /// Recheck the exact single-Agent share immediately before dispatching a guest prompt.
+    fn admits_writer(&self, _agent: &str, _grant: model::share::VisitorGrant) -> bool {
+        false
+    }
+
     /// Decide the credential for a session opening; a new credential supersedes the
     /// previous one issued for the same Agent.
     fn access(&self, subject: &McpSubject<'_>) -> McpAccess;
