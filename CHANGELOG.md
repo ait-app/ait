@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- **Restart to update** on macOS installs the update the first time. The restart could be
+  requested while the app was still checking the downloaded update once more, and the app then
+  reopened a minute later on the old version.
+
 ## 0.3.15 - 2026-12-13
 
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title

@@ -191,6 +191,11 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
   let configuredReleaseChannel: AppReleaseChannel | null = null;
   let preparationError: { version: string; message: string } | null = null;
   let preparingUpdateVersion: string | null = null;
+  // A check that finds a downloaded version again makes the runtime prepare it once more; this
+  // is that version until the runtime reports it downloaded or failed. On macOS preparing closes
+  // the local server Squirrel reads the update from and opens another, so a restart requested
+  // meanwhile points Squirrel at the closing server and the app never quits.
+  let repreparingUpdateVersion: string | null = null;
   let checkQueue: Promise<void> = Promise.resolve();
 
   function isReadyToInstallVersion(version: string): boolean {
@@ -202,6 +207,7 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
     downloadedUpdateVersion = null;
     preparationError = null;
     preparingUpdateVersion = null;
+    repreparingUpdateVersion = null;
   }
 
   function buildPreviouslyAdmittedUpdateResult(
@@ -245,6 +251,7 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
         const alreadyReady = downloadedUpdateVersion === info.version;
         cachedUpdateInfo = info;
         downloadedUpdateVersion = alreadyReady ? info.version : null;
+        repreparingUpdateVersion = alreadyReady ? info.version : null;
         if (!alreadyReady && preparingUpdateVersion === null) {
           preparingUpdateVersion = info.version;
         }
@@ -254,6 +261,9 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
         // the validated manifest as the install target in that case.
         cachedUpdateInfo ??= info;
         downloadedUpdateVersion = info.version;
+        if (repreparingUpdateVersion === info.version) {
+          repreparingUpdateVersion = null;
+        }
         if (preparingUpdateVersion === info.version) {
           preparingUpdateVersion = null;
         }
@@ -262,6 +272,7 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
         }
       },
       onError(error) {
+        repreparingUpdateVersion = null;
         if (preparingUpdateVersion) {
           preparationError = {
             version: preparingUpdateVersion,
@@ -438,6 +449,16 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
     return signal?.aborted ? "aborted" : "ready";
   }
 
+  /** Joins the runtime's renewed preparation of an already downloaded `version`, if one is running. */
+  async function waitForRepreparation(version: string): Promise<void> {
+    if (repreparingUpdateVersion !== version) return;
+    try {
+      await deps.runtime.downloadUpdate(version);
+    } finally {
+      if (repreparingUpdateVersion === version) repreparingUpdateVersion = null;
+    }
+  }
+
   async function installCachedUpdate(
     currentVersion: string,
     {
@@ -464,6 +485,10 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
     }
 
     try {
+      await waitForRepreparation(readyVersion);
+      if (signal?.aborted) {
+        return buildDeferredInstallResult(currentVersion);
+      }
       if (!isReadyToInstallVersion(readyVersion)) {
         const preparation = await ensureUpdateDownloaded(readyVersion, signal);
         if (preparation === "aborted") {
