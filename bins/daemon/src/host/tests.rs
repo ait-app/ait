@@ -133,7 +133,7 @@ async fn each_composite_service_installs_all_its_methods_without_other_component
             .json()
             .await
             .unwrap();
-        assert_eq!(info.implemented_capabilities.len(), 19 + methods.len());
+        assert_eq!(info.implemented_capabilities.len(), 23 + methods.len());
         assert!(methods.iter().all(|method| {
             info.implemented_capabilities
                 .iter()

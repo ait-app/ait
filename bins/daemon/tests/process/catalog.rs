@@ -2,13 +2,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{TOKEN, ready, start};
 
-const API_CONTROL_METHODS: [&str; 10] = [
+const API_CONTROL_METHODS: [&str; 14] = [
     "relay.status.request",
     "relay.start.request",
     "relay.stop.request",
     "publication.status.request",
     "publication.authorize.request",
     "publication.stop.request",
+    "share.task.submit.request",
+    "share.task.list.request",
+    "rules.list.request",
+    "rules.set.request",
     "share.list.request",
     "share.set.request",
     "share.remove.request",

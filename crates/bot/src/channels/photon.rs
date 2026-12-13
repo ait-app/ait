@@ -229,8 +229,8 @@ impl Connection<'_> {
                 }
                 Packet::Connected => {
                     let subscribe = json!({
-                        "startSeq":handled.unwrap_or(0),
                         "apiVersion":API_VERSION,
+                        "startSeq":handled.unwrap_or(0),
                     });
                     let frame = socket_io::event(SUBSCRIBE_ACK, "subscribe", &subscribe);
                     send_text(&mut socket, frame).await?;

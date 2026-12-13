@@ -154,6 +154,7 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
             "domain",
         ],
         "api" => &[
+            "authz",
             "bot",
             "persistence",
             "host-link",
@@ -218,7 +219,7 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         ],
         "metadata" | "schedule" | "filesystem" => &["domain", "model", "persistence"],
         "provider-core" | "terminal" => &["domain", "model"],
-        "voice" | "browser" | "relay" => &["model"],
+        "authz" | "voice" | "browser" | "relay" => &["model"],
         "model" => &["domain"],
         "domain" | "host-link" => &[],
         _ => return None,
