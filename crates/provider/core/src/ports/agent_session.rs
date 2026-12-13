@@ -474,6 +474,13 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
+    /// Whether a resumed session can exclude every inherited MCP server.
+    ///
+    /// Shared Agent input requires this guarantee even when the adapter accepts a private MCP.
+    fn supports_mcp_isolation(&self) -> bool {
+        false
+    }
+
     /// Whether this adapter launches its native process under `AgentSessionSpec::confinement`.
     ///
     /// Adapters that ignore the field must keep the default so sandboxed launches fail closed.

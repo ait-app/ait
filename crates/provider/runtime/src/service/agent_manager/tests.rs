@@ -280,10 +280,16 @@ impl AgentClient for FakeClient {
     fn commands_include_ownership(&self) -> bool {
         self.0.lock().unwrap().command_ownership == CommandOwnership::Supported
     }
+    fn supports_mcp_isolation(&self) -> bool {
+        matches!(
+            self.0.lock().unwrap().mcp_support,
+            mcp::Support::IsolatedHttp
+        )
+    }
     fn supports_agent_mcp(&self) -> bool {
         matches!(
             self.0.lock().unwrap().mcp_support,
-            mcp::Support::Http | mcp::Support::AdditiveHttp
+            mcp::Support::Http | mcp::Support::AdditiveHttp | mcp::Support::IsolatedHttp
         )
     }
 

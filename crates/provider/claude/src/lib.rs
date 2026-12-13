@@ -173,6 +173,10 @@ impl AgentClient for ClaudeClient {
         ))
     }
 
+    fn supports_mcp_isolation(&self) -> bool {
+        true
+    }
+
     fn supports_agent_mcp(&self) -> bool {
         true
     }

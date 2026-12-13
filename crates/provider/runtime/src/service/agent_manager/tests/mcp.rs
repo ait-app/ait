@@ -8,6 +8,8 @@ use crate::service::agent_mcp::{
 pub(super) enum Support {
     Unsupported,
     Http,
+    /// HTTP MCP, with the ability to exclude inherited servers on resume.
+    IsolatedHttp,
     /// HTTP MCP, with tool pre-approvals that only add to the session's own.
     AdditiveHttp,
 }
@@ -585,9 +587,27 @@ fn shared_text() -> provider_core::protocol::prompt::AgentPrompt {
 }
 
 #[tokio::test]
+async fn accepting_http_mcp_does_not_qualify_a_session_for_guest_input() {
+    use crate::protocol::agent_execution::ActiveTurnBehavior;
+    let (manager, registry, client, _) = scoped(Grant::Conversation, json!({}));
+    let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
+    registry.upsert(&stored_record()).unwrap();
+    manager.mark_history_loaded("agent-1");
+    manager.resume("agent-1").await.unwrap();
+    assert_eq!(
+        manager
+            .deliver("agent-1", &shared_text(), ActiveTurnBehavior::Idle)
+            .await,
+        Err(ErrorCode::Forbidden)
+    );
+    assert_eq!(client.0.lock().unwrap().start_calls, 0);
+}
+
+#[tokio::test]
 async fn guest_input_reopens_idle_owner_session_without_owner_credentials() {
     use crate::protocol::agent_execution::ActiveTurnBehavior;
     let (manager, registry, client, scopes) = scoped(Grant::Shared, json!({}));
+    client.0.lock().unwrap().mcp_support = Support::IsolatedHttp;
     let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
     let mut record = stored_record();
     record.config = Some(user_ait_spec().config);
@@ -642,6 +662,7 @@ async fn guest_input_reopens_idle_owner_session_without_owner_credentials() {
 async fn a_writer_grant_without_a_stripped_binding_never_reaches_native_input() {
     use crate::protocol::agent_execution::ActiveTurnBehavior;
     let (manager, registry, client, _) = scoped(Grant::Shared, json!({}));
+    client.0.lock().unwrap().mcp_support = Support::IsolatedHttp;
     let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
     registry.upsert(&stored_record()).unwrap();
     manager.mark_history_loaded("agent-1");

@@ -83,7 +83,9 @@ impl AgentManager {
         record: &PersistedAgentRuntimeRecord,
         grant: model::share::VisitorGrant,
     ) -> bool {
-        matches!(record.provider.as_str(), "codex" | "claude")
+        self.clients
+            .get(&record.provider)
+            .is_some_and(|client| client.supports_mcp_isolation())
             && !record.internal
             && record.owner.is_none()
             && record.archived_at.is_none()
