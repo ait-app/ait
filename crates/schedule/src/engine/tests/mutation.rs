@@ -149,7 +149,7 @@ fn new_agent_fields_update_independently_and_nullable_options_clear() {
         .request(
             "schedule.update.request",
             json!({"scheduleId":id,
-        "newAgentConfig":{"modeId":"full-access","archiveOnFinish":false}}),
+        "newAgentConfig":{"modeId":"full-access","archiveOnFinish":false,"title":"scheduled run"}}),
             now(),
         )
         .unwrap();
@@ -160,16 +160,17 @@ fn new_agent_fields_update_independently_and_nullable_options_clear() {
     assert_eq!(config["thinkingOptionId"], "low");
     assert_eq!(config["modeId"], "full-access");
     assert_eq!(config["archiveOnFinish"], false);
+    assert_eq!(config["title"], "scheduled run");
     let cleared = engine
         .request(
             "schedule.update.request",
             json!({"scheduleId":id,
-        "newAgentConfig":{"model":null,"modeId":" ","thinkingOptionId":""}}),
+        "newAgentConfig":{"model":null,"modeId":" ","thinkingOptionId":"","title":null}}),
             now(),
         )
         .unwrap();
     let config = &cleared["schedule"]["target"]["config"];
-    for key in ["model", "modeId", "thinkingOptionId"] {
+    for key in ["model", "modeId", "thinkingOptionId", "title"] {
         assert!(config.get(key).is_none());
     }
     assert_eq!(config["archiveOnFinish"], false);
@@ -207,6 +208,7 @@ fn invalid_new_agent_edits_reject_the_entire_mutation_atomically() {
         json!({"archiveOnFinish":"false"}),
         json!({"surprise":true}),
         json!({"model":123}),
+        json!({"title":123}),
     ] {
         assert_eq!(
             engine

@@ -105,6 +105,7 @@ export interface UpdateScheduleNewAgentConfig {
   archiveOnFinish?: boolean;
   isolation?: "local" | "worktree";
   cwd?: string;
+  title?: string | null;
 }
 
 export interface UpdateScheduleInput {

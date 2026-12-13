@@ -87,6 +87,7 @@ describe("schedule RPC schemas", () => {
           thinkingOptionId: "think-hard",
           archiveOnFinish: false,
           isolation: "worktree",
+          title: "scheduled run",
         },
       }),
     ).toEqual({
@@ -97,6 +98,7 @@ describe("schedule RPC schemas", () => {
         thinkingOptionId: "think-hard",
         archiveOnFinish: false,
         isolation: "worktree",
+        title: "scheduled run",
       },
     });
   });

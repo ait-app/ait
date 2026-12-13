@@ -37,17 +37,7 @@ pub(super) async fn create(
                 .ok_or(ErrorCode::InvalidMessage)?;
         }
         creation::directory(state, &mut arguments, caller).await?;
-        let provider = take(&mut arguments, "provider")?.ok_or(ErrorCode::InvalidMessage)?;
-        let (provider, model) = creation::provider_model(&provider, false)?;
-        let mut config = json!({"provider":provider,"cwd":take(&mut arguments,"cwd")?});
-        if let Some(model) = model {
-            config["model"] = json!(model);
-        }
-        // Only scoped confinement supplies a mode; the tool schema does not accept one.
-        if let Some(mode) = take(&mut arguments, "modeId")? {
-            config["modeId"] = mode;
-        }
-        json!({"type":"new-agent","config":config})
+        new_agent_target(&mut arguments)?
     };
     let cron = take(&mut arguments, "cron")?.ok_or(ErrorCode::InvalidMessage)?;
     let mut cadence = json!({"type":"cron","expression":cron});
@@ -60,6 +50,29 @@ pub(super) async fn create(
     arguments["cadence"] = cadence;
     arguments["target"] = target;
     rpc::execute(state, "schedule.create.request", arguments).await
+}
+
+/// Build the `new-agent` target for `arguments`, consuming its provider, cwd and run options.
+/// # Errors
+/// Returns `InvalidMessage` without a provider or with a malformed provider/model pair.
+fn new_agent_target(arguments: &mut Value) -> Result<Value, ErrorCode> {
+    let provider = take(arguments, "provider")?.ok_or(ErrorCode::InvalidMessage)?;
+    let (provider, model) = creation::provider_model(&provider, false)?;
+    let mut config = json!({"provider":provider,"cwd":take(arguments,"cwd")?});
+    if let Some(model) = model {
+        config["model"] = json!(model);
+    }
+    // Only scoped confinement supplies a mode; the tool schema does not accept one.
+    if let Some(mode) = take(arguments, "modeId")? {
+        config["modeId"] = mode;
+    }
+    if let Some(archive) = take(arguments, "archiveOnFinish")? {
+        config["archiveOnFinish"] = archive;
+    }
+    if let Some(title) = take(arguments, "title")? {
+        config["title"] = title;
+    }
+    Ok(json!({"type":"new-agent","config":config}))
 }
 
 /// Return new-Agent schedules from `state`, excluding heartbeat targets.
@@ -179,7 +192,7 @@ fn update(mut arguments: Value) -> Result<Value, ErrorCode> {
         }
         config["model"] = model;
     }
-    for key in ["cwd", "modeId"] {
+    for key in ["cwd", "modeId", "archiveOnFinish", "title"] {
         if let Some(value) = take(&mut arguments, key)? {
             config[key] = value;
         }

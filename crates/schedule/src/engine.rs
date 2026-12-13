@@ -699,6 +699,9 @@ fn validate(prompt: &str, target: &Target, max_runs: Option<u64>) -> Result<(), 
                 || config
                     .get("archiveOnFinish")
                     .is_some_and(|v| !v.is_boolean())
+                || config
+                    .get("title")
+                    .is_some_and(|v| !v.is_null() && v.as_str().is_none_or(|s| s.trim().is_empty()))
             {
                 return Err(Error::Invalid);
             }
@@ -717,13 +720,14 @@ fn patch_new_agent_config(target: &mut Target, value: &Value) -> Result<(), Erro
             "thinkingOptionId",
             "archiveOnFinish",
             "isolation",
+            "title",
         ],
     )?;
     let Target::NewAgent { config } = target else {
         return Err(Error::Invalid);
     };
     for (key, value) in value.as_object().ok_or(Error::Invalid)? {
-        if ["model", "modeId", "thinkingOptionId"].contains(&key.as_str())
+        if ["model", "modeId", "thinkingOptionId", "title"].contains(&key.as_str())
             && (value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty()))
         {
             config.as_object_mut().ok_or(Error::Invalid)?.remove(key);

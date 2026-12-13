@@ -873,6 +873,14 @@
         },
         "runOnCreate": {
           "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "archiveOnFinish": {
+          "type": "boolean"
         }
       },
       "required": ["prompt", "cron"],
@@ -988,6 +996,14 @@
         },
         "clearExpires": {
           "type": "boolean"
+        },
+        "archiveOnFinish": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 60
         }
       },
       "required": ["scheduleId"],

@@ -25,6 +25,37 @@ fn duration_parser_checks_the_entire_value_and_overflow() {
 }
 
 #[test]
+fn schedule_create_target_forwards_archive_and_title() {
+    let mut arguments = json!({"provider":"opencode/muse","cwd":"/repo",
+        "archiveOnFinish":false,"title":"daily check"});
+    let target = new_agent_target(&mut arguments).unwrap();
+    assert_eq!(
+        target,
+        json!({"type":"new-agent","config":{"provider":"opencode","cwd":"/repo",
+            "model":"muse","archiveOnFinish":false,"title":"daily check"}})
+    );
+    for key in ["provider", "cwd", "archiveOnFinish", "title"] {
+        assert!(arguments.get(key).is_none(), "{key}");
+    }
+    let mut bare = json!({"provider":"codex","cwd":"/repo"});
+    let target = new_agent_target(&mut bare).unwrap();
+    assert!(target["config"].get("archiveOnFinish").is_none());
+    assert!(target["config"].get("title").is_none());
+}
+
+#[test]
+fn schedule_patch_forwards_archive_on_finish_and_title() {
+    let value =
+        update(json!({"scheduleId":"s","archiveOnFinish":false,"title":"daily check"})).unwrap();
+    assert_eq!(
+        value["newAgentConfig"],
+        json!({"archiveOnFinish":false,"title":"daily check"})
+    );
+    let cleared = update(json!({"scheduleId":"s","title":null})).unwrap();
+    assert_eq!(cleared["newAgentConfig"], json!({"title":null}));
+}
+
+#[test]
 fn schedule_patch_translates_cadence_expiry_and_native_config() {
     let value = update(
         json!({"scheduleId":"s","cron":"0 * * * *","timezone":"Asia/Shanghai","clearExpires":true,
