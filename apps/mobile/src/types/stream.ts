@@ -293,6 +293,7 @@ function produceUserMessage(
   const presentation = useIncoming ? incoming : existing;
   const merged = createUserMessage({
     ...presentation,
+    author: incoming.author ?? existing.author,
     clientMessageId: incoming.clientMessageId ?? existing.clientMessageId,
     messageId: incoming.messageId ?? existing.messageId,
     timelineCursor: incoming.timelineCursor ?? existing.timelineCursor,
@@ -307,6 +308,7 @@ function produceUserMessage(
     existing.images === merged.images &&
     existing.imageSources === merged.imageSources &&
     existing.voiceTranscript === merged.voiceTranscript &&
+    existing.author === merged.author &&
     existing.origin === merged.origin &&
     existing.attachments === merged.attachments
   ) {
@@ -966,6 +968,7 @@ function appendUserMessage(
   imageSources?: string[],
   voiceTranscript?: VoiceTranscriptEntry[],
   origin?: UserMessageOrigin,
+  author?: MessageAuthor,
 ): StreamItem[] {
   const { chunk, hasContent } = normalizeChunk(text);
   if (!hasContent && !imageSources?.length && !voiceTranscript?.length) {
@@ -982,6 +985,7 @@ function appendUserMessage(
     text: chunk,
     imageSources,
     voiceTranscript,
+    author,
     origin,
     timestamp,
   });
@@ -1693,6 +1697,7 @@ function reduceTimelineEvent(
           item.imageSources,
           item.voiceTranscript,
           item.origin,
+          item.author,
         ),
       );
     case "assistant_message":

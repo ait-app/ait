@@ -9,6 +9,7 @@
 //! [`ShareScope`].
 
 use std::fmt;
+use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -240,20 +241,47 @@ pub struct Published {
 }
 
 /// Authenticated origin of a dispatched request. Never decoded from business parameters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Actor {
     /// Local or Hub connection of the sole Host owner.
     Owner,
     /// Visiting account and the particular grant checked at admission.
-    Guest(VisitorGrant),
+    Guest(Arc<GuestAuthor>),
     /// Center automation, independently confined by its own policy.
     Automation,
     /// Daemon service work without a client identity.
     Internal,
 }
 
+/// Snapshot of the authenticated guest at admission. Names are display-only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestAuthor {
+    /// The visiting account and share checked at admission.
+    #[serde(flatten)]
+    pub grant: VisitorGrant,
+    /// The sharing account, if known to the center.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Uuid>,
+    /// The name in use when this session opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Group through which the guest was admitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<Uuid>,
+    /// Name of the group in the accepted Host publication.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
+    /// Verified installation, absent for legacy clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<Uuid>,
+    /// Optional display label of the verified installation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+}
+
 /// Host-authenticated author of a human input. Provider imports have no inferred author.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "snake_case",
@@ -263,24 +291,16 @@ pub enum MessageAuthor {
     /// The owner connection.
     Owner,
     /// A guest and the share used for this input.
-    Guest {
-        /// Authenticated account identity.
-        user_id: Uuid,
-        /// The admitted share.
-        share_id: Uuid,
-    },
+    Guest(GuestAuthor),
 }
 
 impl Actor {
     /// Human identity for an admission receipt. Automation and daemon work remain unattributed.
     #[must_use]
-    pub const fn message_author(self) -> Option<MessageAuthor> {
+    pub fn message_author(&self) -> Option<MessageAuthor> {
         match self {
             Self::Owner => Some(MessageAuthor::Owner),
-            Self::Guest(grant) => Some(MessageAuthor::Guest {
-                user_id: grant.user_id,
-                share_id: grant.share_id,
-            }),
+            Self::Guest(author) => Some(MessageAuthor::Guest(author.as_ref().clone())),
             Self::Automation | Self::Internal => None,
         }
     }

@@ -7,6 +7,7 @@ import type { FetchAgentTimelinePayload } from "@ait/client/internal/daemon-clie
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/components/settings";
+import { authorLabel } from "@/sharing/author";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 
 // The page is intentionally independent of the workspace directory. Opening this
@@ -77,11 +78,9 @@ export function SharedAgent({ share }: { share: HubShare }) {
               const author =
                 item.type === "assistant_message"
                   ? t("importSession.sessionPreview.assistant")
-                  : item.author?.kind === "guest"
-                    ? t("sharing.guestBy", { id: item.author.userId.slice(0, 8) })
-                    : item.author
-                      ? t("sharing.owner")
-                      : t("sharing.user");
+                  : item.author
+                    ? authorLabel(item.author, share.owner, t)
+                    : t("sharing.user");
               return (
                 <View
                   key={seqStart}

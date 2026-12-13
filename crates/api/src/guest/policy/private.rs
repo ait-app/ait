@@ -129,9 +129,14 @@ async fn find_workspace(
     actor: model::share::Actor,
 ) -> Result<Value, ErrorCode> {
     for _ in 1..MAX_WORKSPACE_PAGES {
-        let reply =
-            crate::connection::rpc::execute_observed(state, method, params.clone(), actor, None)
-                .await?;
+        let reply = crate::connection::rpc::execute_observed(
+            state,
+            method,
+            params.clone(),
+            actor.clone(),
+            None,
+        )
+        .await?;
         let cursor = &reply["pageInfo"]["nextCursor"];
         if !matching(&reply["entries"], "id", id).is_empty()
             || reply["pageInfo"]["hasMore"] != true
@@ -302,6 +307,7 @@ async fn create(
 ) -> Result<Value, ErrorCode> {
     let state = state.clone();
     let grant = session.registration.grant();
+    let actor = session.actor();
     let cancellation = session.cancellation().clone();
     state
         .runtime
@@ -315,7 +321,7 @@ async fn create(
                 &state,
                 &creation.method,
                 creation.params,
-                model::share::Actor::Guest(grant),
+                actor,
                 creation.observer,
             )
             .await?;

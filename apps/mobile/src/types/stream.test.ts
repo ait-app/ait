@@ -178,6 +178,26 @@ describe("plugin timeline rows", () => {
 });
 
 describe("user message identity", () => {
+  it("keeps receipt attribution during replay and when reconciling optimistic input", () => {
+    const author = {
+      kind: "guest" as const,
+      userId: "user",
+      shareId: "share",
+      deviceName: "Pixel",
+    };
+    const input = { text: "hello", clientMessageId: "client" };
+    const event = {
+      type: "timeline",
+      provider: "codex",
+      item: { type: "user_message", ...input, author },
+    } satisfies AgentStreamEventPayload;
+    const timestamp = new Date(1);
+    expect(reduceStreamUpdate([], event, timestamp)[0]).toMatchObject({ author });
+    const optimistic = createUserMessage({ ...input, timestamp });
+    const result = applyStreamEvent({ tail: [optimistic], head: [], event, timestamp });
+    expect(result.tail).toHaveLength(1);
+    expect(result.tail[0]).toMatchObject({ author });
+  });
   it("replaces provisional optimistic turn membership with canonical membership", () => {
     const optimistic = createUserMessage({
       clientMessageId: "hello-client",

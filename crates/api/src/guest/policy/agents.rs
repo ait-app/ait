@@ -288,7 +288,7 @@ pub(super) async fn create(
         GUEST_USER_LABEL.to_owned(),
         json!(grant.user_id.to_string()),
     );
-    if let Some(name) = &session.display_name {
+    if let Some(name) = &session.author.display_name {
         labels.insert("ait.guest.display-name".to_owned(), json!(name));
     }
     if let Some(group) = session.visitor.group_id {

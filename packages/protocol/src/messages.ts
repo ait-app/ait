@@ -909,7 +909,17 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     author: z
       .discriminatedUnion("kind", [
         z.object({ kind: z.literal("owner") }),
-        z.object({ kind: z.literal("guest"), userId: z.uuid(), shareId: z.uuid() }),
+        z.object({
+          kind: z.literal("guest"),
+          userId: z.uuid(),
+          shareId: z.uuid(),
+          ownerId: z.uuid().optional(),
+          displayName: z.string().optional(),
+          groupId: z.uuid().optional(),
+          groupName: z.string().optional(),
+          deviceId: z.uuid().optional(),
+          deviceName: z.string().optional(),
+        }),
       ])
       .optional(),
     origin: UserMessageOriginSchema.optional(),

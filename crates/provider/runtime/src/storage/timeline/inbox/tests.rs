@@ -434,10 +434,20 @@ fn version_seven_queue_migrates_and_keeps_existing_inputs() {
 fn author_is_bound_to_an_agent_receipt_after_queue_cleanup() {
     let timeline = Timeline::memory().unwrap();
     let mut prompt = AgentPrompt::text("hello");
-    prompt.author = Some(Box::new(model::share::MessageAuthor::Guest {
-        user_id: uuid::Uuid::max(),
-        share_id: uuid::Uuid::nil(),
-    }));
+    prompt.author = Some(Box::new(model::share::MessageAuthor::Guest(
+        model::share::GuestAuthor {
+            grant: model::share::VisitorGrant {
+                user_id: uuid::Uuid::max(),
+                share_id: uuid::Uuid::nil(),
+            },
+            owner_id: Some(uuid::Uuid::new_v4()),
+            group_id: Some(uuid::Uuid::new_v4()),
+            device_id: Some(uuid::Uuid::new_v4()),
+            display_name: Some("Alice".into()),
+            device_name: Some("Phone".into()),
+            group_name: Some("Team".into()),
+        },
+    )));
     timeline
         .reserve_input("agent", "m", &prompt, "interrupt")
         .unwrap();
@@ -450,6 +460,9 @@ fn author_is_bound_to_an_agent_receipt_after_queue_cleanup() {
         serde_json::json!({"type":"user_message","clientMessageId":"m","author":{"kind":"owner"}});
     attribute(&database, "agent", &mut item).unwrap();
     assert_eq!(item["author"], serde_json::json!(prompt.author));
+    assert_eq!(item["author"]["userId"], uuid::Uuid::max().to_string());
+    assert_eq!(item["author"]["deviceName"], "Phone");
+    assert_eq!(item["author"]["groupName"], "Team");
     attribute(&database, "other", &mut item).unwrap();
     assert!(item.get("author").is_none());
 }

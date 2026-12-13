@@ -13,7 +13,7 @@ pub(crate) mod policy;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use domain::workspace::records::PersistedWorkspaceRecord;
@@ -82,7 +82,7 @@ pub(crate) struct Session {
     terminals: Mutex<BTreeSet<String>>,
     registration: Registration,
     visitor: Visitor,
-    display_name: Option<String>,
+    author: Arc<model::share::GuestAuthor>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -103,7 +103,8 @@ pub(crate) async fn admit_visitor(
         .shares
         .admit(visitor)
         .ok_or(AdmissionError::Forbidden)?;
-    Ok(Session::new(reach, registration, visitor))
+    let group = visitor.group_id.and_then(|id| state.shares.group_name(id));
+    Ok(Session::new(reach, registration, visitor, group.as_deref()))
 }
 
 /// Resolve the directories a scope reaches, refusing inactive workspaces and projects.
@@ -168,20 +169,40 @@ fn active(workspace: &PersistedWorkspaceRecord) -> bool {
 }
 
 impl Session {
-    fn new(reach: Reach, registration: Registration, visitor: &Visitor) -> Self {
-        let display_name = [visitor.display_name.as_deref(), visitor.username.as_deref()]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .find(|value| !value.is_empty() && !value.chars().any(char::is_control))
-            .map(|value| value.chars().take(80).collect());
+    fn new(
+        reach: Reach,
+        registration: Registration,
+        visitor: &Visitor,
+        group_name: Option<&str>,
+    ) -> Self {
+        let label = |name: &str| {
+            let name = name.trim();
+            (!name.is_empty() && !name.chars().any(char::is_control))
+                .then(|| name.chars().take(80).collect())
+        };
+        let author = Arc::new(model::share::GuestAuthor {
+            grant: registration.grant(),
+            display_name: visitor
+                .display_name
+                .as_deref()
+                .and_then(label)
+                .or_else(|| visitor.username.as_deref().and_then(label)),
+            owner_id: visitor.owner_id,
+            group_id: visitor.group_id,
+            group_name: group_name.and_then(label),
+            device_id: visitor.client.as_ref().map(|client| client.node_id),
+            device_name: visitor
+                .client
+                .as_ref()
+                .and_then(|client| label(&client.name)),
+        });
         Self {
             reach,
             downloads: Mutex::new(VecDeque::new()),
             terminals: Mutex::new(BTreeSet::new()),
             registration,
             visitor: visitor.clone(),
-            display_name,
+            author,
         }
     }
 
@@ -198,7 +219,7 @@ impl Session {
 
     /// Return the authenticated caller for dispatch beyond the connection policy.
     pub(crate) fn actor(&self) -> model::share::Actor {
-        model::share::Actor::Guest(self.registration.grant())
+        model::share::Actor::Guest(self.author.clone())
     }
 
     /// Kind of the shared resource.

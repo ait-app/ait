@@ -37,8 +37,8 @@ pub(crate) fn execute(
         }
         "terminal.create.request" => {
             let mut request: CreateRequest = decode(params)?;
-            if let model::share::Actor::Guest(grant) = actor {
-                request.created_by = Some(grant);
+            if let model::share::Actor::Guest(author) = actor {
+                request.created_by = Some(author.grant);
             }
             Ok(match service.create(&request) {
                 Ok(terminal) => json!({"terminal":terminal,"error":null}),

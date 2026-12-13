@@ -42,6 +42,8 @@ import { resolveContentMaxWidth, useSettings } from "@/hooks/use-settings";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
+import { authorLabel } from "@/sharing/author";
+import { useHubServices } from "@/runtime/hub-service-store";
 import { useSessionStore } from "@/stores/session-store";
 import { planTimelineTailFetch } from "@/timeline/timeline-sync-plan";
 import type { TurnPresentation } from "@/timeline/turn-liveness";
@@ -380,6 +382,12 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const resolvedServerId = serverId ?? context.serverId ?? "";
 
     const client = useSessionStore((state) => state.sessions[resolvedServerId]?.client ?? null);
+    const sharingOwner = useHubServices((state) =>
+      resolvedServerId.startsWith("shared:")
+        ? state.snapshot?.shares?.find((share) => share.shareId === resolvedServerId.slice(7))
+            ?.owner
+        : undefined,
+    );
     const sessionStreamHead = useSessionStore((state) =>
       state.sessions[resolvedServerId]?.agentStreamHead?.get(agentId),
     );
@@ -771,15 +779,21 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                   item.author.kind === "guest" ? stylesheet.guestAuthor : stylesheet.ownerAuthor
                 }
               >
-                {item.author.kind === "guest"
-                  ? t("sharing.guestBy", { id: item.author.userId.slice(0, 8) })
-                  : t("sharing.owner")}
+                {authorLabel(item.author, sharingOwner, t)}
               </Text>
             ) : null}
           </>
         );
       },
-      [context.capabilities, agentId, client, pendingClientMessageIds, resolvedServerId, t],
+      [
+        context.capabilities,
+        agentId,
+        client,
+        pendingClientMessageIds,
+        resolvedServerId,
+        sharingOwner,
+        t,
+      ],
     );
 
     const renderAssistantMessageItem = useCallback(
