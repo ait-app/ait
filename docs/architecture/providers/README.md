@@ -42,6 +42,15 @@
 
 ## Codex
 
+- 显式选择目录内的模型时，按会话账号下该模型的 `supportedReasoningEfforts` 校验思考等级。
+  切换到不支持当前等级的模型时，支持原子配置的客户端同时切到目标模型的默认等级。
+  未指定模型或隐藏模型不在目录里时，`persistent` 等内置等级由 Codex 解析。
+  自定义等级须在预检和会话的模型目录中均有声明，未指定模型时按目录默认项校验。
+  只读历史保留原生等级，不依赖当前账号仍能选择它。启动、恢复和 `thread/settings/updated`
+  返回的实际等级用于运行状态，不覆盖用户给下一轮保存的选择。
+  （[ADR-034](../../decisions/providers/adr-034-agent-config-session-events.md)）
+- Codex CLI 0.177 起，加载项目指令有独立的 5 分钟预算。启动、恢复、派生普通线程时给原生加载
+  留出这段时间。临时线程、禁用项目指令的请求和其他 RPC 仍使用 20 秒超时。
 - Codex 历史优先读取 `thread/timeline/list`，只在 `-32601` 或精确的 unknown-variant `-32600` 时
   回退 `thread/read`，其他错误保持可见
   （[ADR-191](../../decisions/providers/adr-191-codex-native-realtime-voice.md)，历史限制已由

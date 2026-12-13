@@ -29,7 +29,7 @@ import {
   buildSelectableProviderSelectorProviders,
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
-import { filterSelectableModels } from "@/provider-selection/model-catalog";
+import { filterSelectableModels, findModelByReference } from "@/provider-selection/model-catalog";
 import { useSessionStore } from "@/stores/session-store";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { resolveProviderDefinition } from "@/utils/provider-definitions";
@@ -301,6 +301,7 @@ type AgentControlsSlice = {
   provider: string;
   cwd: string | null;
   runtimeModelId: string | null;
+  runtimeThinkingOptionId: string | null;
   model: string | null | undefined;
   features: AgentFeature[] | undefined;
   thinkingOptionId: string | null | undefined;
@@ -322,6 +323,7 @@ function selectAgentControlsSlice(
     provider: currentAgent.provider,
     cwd: currentAgent.cwd,
     runtimeModelId: currentAgent.runtimeInfo?.model ?? null,
+    runtimeThinkingOptionId: currentAgent.runtimeInfo?.thinkingOptionId ?? null,
     model: currentAgent.model,
     features: currentAgent.features,
     thinkingOptionId: currentAgent.thinkingOptionId,
@@ -1276,6 +1278,9 @@ export const AgentControls = memo(function AgentControls({
   const supportsPresetSelection = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.agentModelPresetSelection === true,
   );
+  const supportsConfigApply = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.agentConfigApply === true,
+  );
   const commandCenterModes = toCommandCenterModes(modeControl);
   const modeProviderDefinitions = getModeProviderDefinitions(modeControl);
   const presetPermissionDenied = usePresetPermissionDenied(serverId);
@@ -1312,7 +1317,10 @@ export const AgentControls = memo(function AgentControls({
     [snapshotEntries, agent?.provider],
   );
 
-  const models = filterSelectableModels(snapshotSelectedEntry?.models ?? null);
+  const models = useMemo(
+    () => filterSelectableModels(snapshotSelectedEntry?.models ?? null),
+    [snapshotSelectedEntry?.models],
+  );
   const selectedProviderIsLoading = snapshotSelectedEntry?.status === "loading";
 
   const agentProviderDefinitions = useMemo(
@@ -1337,6 +1345,7 @@ export const AgentControls = memo(function AgentControls({
   const modelSelection = resolveAgentModelSelection({
     models,
     runtimeModelId: agent?.runtimeModelId,
+    runtimeThinkingOptionId: agent?.runtimeThinkingOptionId,
     configuredModelId: agent?.model,
     explicitThinkingOptionId: agent?.thinkingOptionId,
   });
@@ -1358,14 +1367,28 @@ export const AgentControls = memo(function AgentControls({
       }
       await gate.run(async () => {
         try {
-          const notice = await client.setAgentModel(agentId, modelId);
+          const target = findModelByReference(models, modelId);
+          const resetEffort =
+            agentProvider === "codex" &&
+            supportsConfigApply &&
+            agent?.thinkingOptionId &&
+            target?.thinkingOptions &&
+            !target.thinkingOptions.some((option) => option.id === agent.thinkingOptionId);
+          const effort = resetEffort ? (target.defaultThinkingOptionId ?? null) : undefined;
+          const notice =
+            effort === undefined
+              ? await client.setAgentModel(agentId, modelId)
+              : await client.applyAgentConfig(agentId, { modelId, thinkingOptionId: effort });
           showProviderNoticeToast(toast, notice);
           if (supportsPresetSelection && !presetPermissionDenied) void refreshPresetContext();
           await updatePreferences((current) =>
             mergeProviderPreferences({
               preferences: current,
               provider: agentProvider,
-              updates: { model: modelId },
+              updates: {
+                model: modelId,
+                ...(effort ? { thinkingByModel: { [modelId]: effort } } : {}),
+              },
             }),
           );
         } catch (error) {
@@ -1376,6 +1399,9 @@ export const AgentControls = memo(function AgentControls({
     [
       agentId,
       agentProvider,
+      agent?.thinkingOptionId,
+      models,
+      supportsConfigApply,
       client,
       gate,
       serverId,

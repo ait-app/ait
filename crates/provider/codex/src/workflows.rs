@@ -75,7 +75,7 @@ impl CodexClient {
 
     pub(super) fn features(&self, config: &StoredAgentConfig) -> Vec<Value> {
         let mut features = Vec::new();
-        if let Ok(catalog) = self.speed_catalog.read() {
+        if let Ok(catalog) = self.model_catalog.read() {
             let model = catalog.iter().find(|model| {
                 config
                     .model

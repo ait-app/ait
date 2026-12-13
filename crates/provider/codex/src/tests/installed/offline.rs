@@ -46,6 +46,31 @@ async fn response(State(requests): State<Arc<AtomicUsize>>) -> impl axum::respon
     ([("content-type", "text/event-stream")], body)
 }
 
+async fn offline_spec(client: &CodexClient, cwd: &Path) -> AgentSessionSpec {
+    let mut spec = AgentSessionSpec {
+        provider: "codex".into(),
+        cwd: cwd.to_str().unwrap().into(),
+        config: StoredAgentConfig {
+            model: Some("offline-model".into()),
+            ..StoredAgentConfig::default()
+        },
+        confinement: None,
+        prompt_suggestions: false,
+        workspace_id: None,
+    };
+    // Exercise Persistent on CLIs that bundle it, keeping the fallback for older installations.
+    let catalog = client.discover(&spec.cwd).await.unwrap();
+    if let Some(model) = catalog
+        .models
+        .iter()
+        .find(|model| discovery::supports_effort(model, "persistent"))
+    {
+        spec.config.model = Some(model["id"].as_str().unwrap().to_owned());
+        spec.config.thinking_option_id = Some("persistent".into());
+    }
+    spec
+}
+
 #[tokio::test]
 #[ignore = "requires installed Codex and loopback binding; uses no external model or credentials"]
 async fn installed_codex_offline_turns_rewind_and_unarchive_use_the_current_protocol() {
@@ -77,17 +102,7 @@ async fn installed_codex_offline_turns_rewind_and_unarchive_use_the_current_prot
         std::env::var_os("AIT_SERVER_CODEX_BIN").map_or_else(|| "codex".into(), Into::into),
     );
     client.environment = serde_json::from_value(json!({"CODEX_HOME":home})).unwrap();
-    let spec = AgentSessionSpec {
-        provider: "codex".into(),
-        cwd: cwd.to_str().unwrap().into(),
-        config: StoredAgentConfig {
-            model: Some("offline-model".into()),
-            ..StoredAgentConfig::default()
-        },
-        confinement: None,
-        prompt_suggestions: false,
-        workspace_id: None,
-    };
+    let spec = offline_spec(&client, &cwd).await;
     let mut session = client.create_session(&spec).await.unwrap();
     let handle = session.persistence().unwrap();
     for (index, prompt) in ["first", "second"].into_iter().enumerate() {
@@ -108,7 +123,14 @@ async fn installed_codex_offline_turns_rewind_and_unarchive_use_the_current_prot
         assert_eq!(outcome, Some(format!("Offline response {}", index + 1)));
     }
     session.close().await.unwrap();
-    let history = client.history(&handle, &spec.cwd).await.unwrap();
+    let saved = client.inspect_session(&handle, &spec.cwd).await.unwrap();
+    if spec.config.thinking_option_id.is_some() {
+        assert_eq!(
+            saved.config.thinking_option_id.as_deref(),
+            Some("persistent")
+        );
+    }
+    let history = saved.entries;
     let target = history
         .iter()
         .find(|entry| entry.item["type"] == "user_message" && entry.item["text"] == "second")

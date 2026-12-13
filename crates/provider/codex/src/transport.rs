@@ -25,6 +25,8 @@ const MAX_OUTBOUND_FRAME: usize = 64 * 1024 * 1024;
 const MAX_INBOUND_FRAME: usize = 4 * MAX_OUTBOUND_FRAME;
 const MAX_EVENTS: usize = 128;
 const MAX_BACKGROUND_REQUESTS: usize = 16;
+// Since Codex 0.177, discovery and reading of project instructions share five minutes.
+const PROJECT_INSTRUCTIONS_TIMEOUT: Duration = Duration::from_mins(5);
 
 mod events;
 
@@ -233,9 +235,10 @@ impl Transport {
         self.rpc_error = None;
         self.rpc_category = None;
         self.sequence += 1;
+        let extra = instruction_budget(self.user_agent.as_deref(), method, &params);
         let request = json!({"id":self.sequence,"method":method,"params":params});
-        let result = tokio::time::timeout(self.deadline, async {
-            write(&self.input, &request).await?;
+        let result = tokio::time::timeout(self.deadline + extra, async {
+            write_with_timeout(&self.input, &request, self.deadline).await?;
             loop {
                 let mut message = self
                     .messages
@@ -345,7 +348,7 @@ impl Transport {
         if self.closed {
             return Err(AgentSessionError::Failed);
         }
-        if write_response(
+        if write_with_timeout(
             &self.input,
             &json!({"id":id,"result":result}),
             self.deadline,
@@ -411,7 +414,7 @@ impl Transport {
         frame["result"] = result;
         let deadline = self.deadline;
         self.pending_response = Some(AbortOnDropHandle::new(tokio::spawn(async move {
-            write_response(&input, &frame, deadline).await
+            write_with_timeout(&input, &frame, deadline).await
         })));
         Ok(())
     }
@@ -582,7 +585,21 @@ fn process(
     Ok(command)
 }
 
-async fn write_response(
+fn instruction_budget(agent: Option<&str>, method: &str, params: &Value) -> Duration {
+    if matches!(method, "thread/start" | "thread/resume" | "thread/fork")
+        && params["ephemeral"] != true
+        && params["config"]["project_doc_max_bytes"] != 0
+        && agent
+            .and_then(super::workflows::version)
+            .is_some_and(|v| v >= (0, 177, 0))
+    {
+        PROJECT_INSTRUCTIONS_TIMEOUT
+    } else {
+        Duration::ZERO
+    }
+}
+
+async fn write_with_timeout(
     input: &Mutex<ChildStdin>,
     frame: &Value,
     deadline: Duration,
@@ -630,6 +647,7 @@ fn retained(method: Option<&str>) -> bool {
                 "error"
                     | "turn/completed"
                     | "thread/started"
+                    | "thread/settings/updated"
                     | "turn/plan/updated"
                     | "thread/goal/updated"
                     | "thread/goal/cleared"

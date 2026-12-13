@@ -74,7 +74,7 @@ pub struct CodexClient {
     images: provider_native::images::ImageStore,
     environment: provider_core::ports::environment::AgentEnvironment,
     usage_connection: inspection::connection::Shared,
-    speed_catalog: std::sync::Arc<std::sync::RwLock<Vec<Value>>>,
+    model_catalog: std::sync::Arc<std::sync::RwLock<Vec<Value>>>,
 }
 
 impl CodexClient {
@@ -95,7 +95,8 @@ impl CodexClient {
         Transport::spawn(&self.program, launch, self.deadline, &self.environment)
     }
 
-    /// Use `program` directly without invoking a shell. Requests have a twenty-second deadline.
+    /// Use `program` directly without invoking a shell. The twenty-second request budget
+    /// excludes the native project instruction loading allowance on Codex 0.177 and later.
     #[must_use]
     pub fn new(program: PathBuf) -> Self {
         Self {
@@ -106,7 +107,7 @@ impl CodexClient {
             images: provider_native::images::ImageStore::default(),
             environment: provider_core::ports::environment::AgentEnvironment::default(),
             usage_connection: inspection::connection::Shared::default(),
-            speed_catalog: std::sync::Arc::default(),
+            model_catalog: std::sync::Arc::default(),
         }
     }
 
@@ -154,7 +155,8 @@ impl CodexClient {
     async fn initialized_transport(
         &self,
         spec: &AgentSessionSpec,
-    ) -> Result<Transport, AgentSessionError> {
+        history: bool,
+    ) -> Result<(Transport, Vec<Value>), AgentSessionError> {
         let launch = |goals| transport::Launch {
             cwd: &spec.cwd,
             goals,
@@ -165,26 +167,36 @@ impl CodexClient {
         let result = async {
             transport.initialize().await?;
             self.inspect_workflows(&mut transport).await?;
-            self.ensure_models(&mut transport).await?;
+            let models = if history {
+                Vec::new()
+            } else {
+                self.validate_workflows(&spec.config)?;
+                let models = self.inspect_models(&mut transport).await?;
+                controls::validate_session_model(&spec.config, &models)?;
+                models
+            };
             if self.goals() {
                 transport.close().await?;
                 transport = self.launch_confined(launch(true))?;
                 transport.initialize().await?;
             }
-            Ok(())
+            Ok(models)
         }
         .await;
-        if let Err(error) = result {
-            let _ = transport.close().await;
-            return Err(error);
+        match result {
+            Ok(models) => Ok((transport, models)),
+            Err(error) => {
+                let _ = transport.close().await;
+                Err(error)
+            }
         }
-        Ok(transport)
     }
 
-    // Every session owns its quota pool, regardless of create/resume/environment entry point.
-    fn session_client(&self) -> Self {
+    // Later host discovery must not change an open session's account or model capabilities.
+    fn session_client(&self, models: Vec<Value>) -> Self {
         Self {
             usage_connection: inspection::connection::Shared::default(),
+            model_catalog: std::sync::Arc::new(std::sync::RwLock::new(models)),
             ..self.clone()
         }
     }
@@ -194,13 +206,13 @@ impl CodexClient {
         spec: &AgentSessionSpec,
         resume: Option<(&AgentPersistenceHandle, AgentResumePurpose)>,
     ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
-        self.validate_remote(spec).await?;
+        validate(spec)?;
         let history = resume.is_some_and(|(_, purpose)| purpose == AgentResumePurpose::History);
         // A resumed Goal may start immediately. Finish auxiliary discovery before opening
         // its writer so slow or failed discovery cannot interrupt that native continuation.
         let children = self.restore_children(resume, &spec.cwd).await;
         let confined = spec.confinement.is_some();
-        let mut transport = self.initialized_transport(spec).await?;
+        let (mut transport, models) = self.initialized_transport(spec, history).await?;
         let result = async {
             let mut sandbox = if history {
                 sandbox::Sandbox::default()
@@ -278,7 +290,7 @@ impl CodexClient {
                     child_requests: std::collections::BTreeMap::new(),
                     prediction: prediction::Prediction::new(spec.prompt_suggestions && !history),
                     config: spec.config.clone(),
-                    client: self.session_client(),
+                    client: self.session_client(models),
                 }))
             }
             Err(error) => {
@@ -339,6 +351,9 @@ impl AgentClient for CodexClient {
     ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
         let mut client = self.clone();
         client.environment = environment.clone();
+        if environment.entries().next().is_some() {
+            client.model_catalog = std::sync::Arc::default();
+        }
         client.open(spec, None).await
     }
 
@@ -1099,6 +1114,16 @@ impl AgentSession for CodexSession {
         })
     }
 
+    fn validate_config_update(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
+        validate_config(config)?;
+        let models = self
+            .client
+            .model_catalog
+            .read()
+            .map_err(|_| AgentSessionError::Failed)?;
+        controls::validate_session_model(config, &models)
+    }
+
     async fn start_turn(
         &mut self,
         text: &str,
@@ -1116,7 +1141,7 @@ impl AgentSession for CodexSession {
         prompt: &provider_core::protocol::prompt::AgentPrompt,
         config: &StoredAgentConfig,
     ) -> Result<String, AgentSessionError> {
-        validate_config(config)?;
+        self.validate_config_update(config)?;
         prompt.validate()?;
         if self.history || self.active_turn.is_some() {
             return Err(AgentSessionError::Failed);
@@ -1163,14 +1188,19 @@ impl AgentSession for CodexSession {
         self.dismiss_plan_for(prompt)?;
         self.latest_plan = None;
         self.active_turn = Some(id.clone());
-        self.config = config.clone();
         if config.model.is_some() {
             self.info.model.clone_from(&config.model);
         }
         self.info.mode_id = Some(config.mode_id.clone().unwrap_or_else(|| "auto".to_owned()));
-        self.info
-            .thinking_option_id
-            .clone_from(&config.thinking_option_id);
+        if config.thinking_option_id.is_some()
+            || self.config.thinking_option_id.is_some()
+            || config.model != self.config.model
+        {
+            self.info
+                .thinking_option_id
+                .clone_from(&config.thinking_option_id);
+        }
+        self.config = config.clone();
         self.last_message = None;
         let queued = std::mem::take(&mut self.stream.events);
         self.stream = streaming::Stream::default();
@@ -1365,7 +1395,17 @@ fn runtime_info(response: &Value, id: &str, spec: &AgentSessionSpec) -> StoredAg
             .and_then(Value::as_str)
             .map(str::to_owned)
             .or_else(|| spec.config.model.clone()),
-        thinking_option_id: spec.config.thinking_option_id.clone(),
+        // The nested thread can describe the last turn before a resume override.
+        thinking_option_id: response["reasoningEffort"]
+            .as_str()
+            .filter(|effort| valid_effort(effort))
+            .or(spec.config.thinking_option_id.as_deref())
+            .or_else(|| {
+                response["thread"]["reasoningEffort"]
+                    .as_str()
+                    .filter(|id| valid_effort(id))
+            })
+            .map(str::to_owned),
         mode_id: Some(
             spec.config
                 .mode_id
@@ -1386,18 +1426,25 @@ fn validate(spec: &AgentSessionSpec) -> Result<(), AgentSessionError> {
     validate_config(&spec.config)
 }
 
+// Codex accepts model-defined effort IDs as well as its built-in levels. History may
+// contain a level no longer offered by the current account.
+fn valid_effort(effort: &str) -> bool {
+    !effort.is_empty()
+        && effort.len() <= 256
+        && effort.trim() == effort
+        && !effort.chars().any(char::is_control)
+}
+
 fn validate_config(config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
     if config.model.as_ref().is_some_and(|model| {
         model.trim().is_empty() || model.len() > 256 || model.chars().any(char::is_control)
-    }) || config.thinking_option_id.as_deref().is_some_and(|effort| {
-        !matches!(
-            effort,
-            "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
-        )
     }) || config
-        .mode_id
+        .thinking_option_id
         .as_deref()
-        .is_some_and(|mode| !matches!(mode, "read-only" | "auto" | "auto-review" | "full-access"))
+        .is_some_and(|effort| !valid_effort(effort))
+        || config.mode_id.as_deref().is_some_and(|mode| {
+            !matches!(mode, "read-only" | "auto" | "auto-review" | "full-access")
+        })
         || config.feature_values.as_ref().is_some_and(|map| {
             map.iter().any(|(id, value)| match id.as_str() {
                 "service_tier" => !value

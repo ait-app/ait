@@ -7,6 +7,35 @@ struct Fixture {
     transport: Transport,
 }
 
+#[test]
+fn only_thread_loading_gets_the_native_project_instruction_budget() {
+    for agent in [None, Some("codex/0.176.0"), Some("unknown")] {
+        assert_eq!(
+            instruction_budget(agent, "thread/start", &json!({})),
+            Duration::ZERO
+        );
+    }
+    let agent = Some("ait/0.177.3");
+    for method in ["thread/start", "thread/resume", "thread/fork"] {
+        assert_eq!(
+            instruction_budget(agent, method, &json!({})),
+            Duration::from_mins(5)
+        );
+    }
+    for (method, params) in [
+        ("thread/start", json!({"ephemeral":true})),
+        (
+            "thread/start",
+            json!({"config":{"project_doc_max_bytes":0}}),
+        ),
+        ("thread/read", json!({})),
+        ("turn/start", json!({})),
+        ("turn/interrupt", json!({})),
+    ] {
+        assert_eq!(instruction_budget(agent, method, &params), Duration::ZERO);
+    }
+}
+
 #[tokio::test]
 async fn resume_writer_conflict_is_precise_and_keeps_transport_usable() {
     for (method, code, message, expected) in [

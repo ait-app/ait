@@ -140,6 +140,7 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
 vi.mock("expo-router", () => ({ router: { push: (route: unknown) => h.routerPush(route) } }));
 
 interface ClientMock {
+  applyAgentConfig: ReturnType<typeof vi.fn>;
   setAgentModel: ReturnType<typeof vi.fn>;
   setAgentThinkingOption: ReturnType<typeof vi.fn>;
   setAgentFeature: ReturnType<typeof vi.fn>;
@@ -309,6 +310,7 @@ beforeEach(() => {
   h.showConfigError = vi.fn();
   h.routerPush = vi.fn();
   client = {
+    applyAgentConfig: vi.fn(async () => undefined),
     setAgentModel: vi.fn(async () => ({ notice: "model changed" })),
     setAgentThinkingOption: vi.fn(async () => undefined),
     setAgentFeature: vi.fn(async () => undefined),
@@ -361,6 +363,58 @@ describe("AgentControls for a live agent", () => {
     expect(h.showNotice).toHaveBeenCalledWith(h.toast, { notice: "model changed" });
     expect(appliedPreferences()).toEqual([
       { provider: "claude", providerPreferences: { claude: { model: "opus" } } },
+    ]);
+  });
+
+  it("shows inherited Codex effort and switches away from Persistent in one request", async () => {
+    useSessionStore.getState().updateSessionServerInfo(SERVER, {
+      serverId: SERVER,
+      hostname: "host",
+      version: "1.0.0",
+      features: { agentConfigApply: true },
+    } as never);
+    const high = { id: "high", label: "high" };
+    const persistent = { id: "persistent", label: "persistent" };
+    const model = {
+      provider: "codex",
+      id: "astra",
+      label: "Astra",
+      thinkingOptions: [high, persistent],
+      defaultThinkingOptionId: "high",
+    };
+    h.snapshot = snapshot({
+      entries: [
+        {
+          ...snapshot().entries[0],
+          provider: "codex",
+          models: [model, { ...model, id: "limited", label: "Limited", thinkingOptions: [high] }],
+        },
+      ],
+    });
+    seedAgent({
+      provider: "codex",
+      model: "astra",
+      runtimeInfo: {
+        provider: "codex",
+        sessionId: null,
+        model: "astra",
+        thinkingOptionId: "persistent",
+      },
+    });
+    mountLive();
+    expect(modelSelector()).toMatchObject({ triggerDetail: "Persistent" });
+    seedAgent({ provider: "codex", model: "astra", thinkingOptionId: "persistent" });
+    await act(async () => modelSelector().onSelect("codex", "limited"));
+    expect(client.applyAgentConfig).toHaveBeenCalledWith(AGENT, {
+      modelId: "limited",
+      thinkingOptionId: "high",
+    });
+    expect(client.setAgentModel).not.toHaveBeenCalled();
+    expect(appliedPreferences()).toEqual([
+      {
+        provider: "codex",
+        providerPreferences: { codex: { model: "limited", thinkingByModel: { limited: "high" } } },
+      },
     ]);
   });
 

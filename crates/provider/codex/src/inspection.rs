@@ -24,6 +24,7 @@ impl CodexClient {
             Some("chatgpt") => "ChatGPT login",
             Some("apiKey") => "API key",
             Some("amazonBedrock") => "Amazon Bedrock",
+            Some("gcp") => "Google Cloud Vertex AI",
             _ => "not authenticated",
         };
         Ok(format!(

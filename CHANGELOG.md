@@ -8,6 +8,11 @@
 - People sharing a workspace or project through Hub can now mark conversations read independently.
   Other people's agents and terminals show as read-only. When the daemon reconnects to a running
   terminal host, each guest can resume their own terminals through the original share.
+- You can select Persistent on Codex models that offer it, switch reasoning levels between
+  turns, and reopen conversations that used Persistent. The agent shows the reasoning level
+  reported by Codex.
+- Codex diagnostics recognize Google Cloud Vertex AI accounts. On Codex CLI 0.177 and later,
+  opening a thread allows time for Codex to load project instructions on slow filesystems.
 
 ## 0.3.15 - 2026-12-13
 

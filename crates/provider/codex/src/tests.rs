@@ -8,6 +8,7 @@ mod installed;
 mod persistence;
 mod predictions;
 mod progress;
+mod reasoning;
 mod replay;
 
 #[tokio::test]

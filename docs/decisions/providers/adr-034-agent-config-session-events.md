@@ -15,6 +15,7 @@ paths:
 
 - 授权：继续实现独立 server 的 Agent 和 Session 接口，参考固定 Paseo 版本。
 - 更新：ADR-032 的配置边界，以及 ADR-029 的 heartbeat 占位状态。
+- 2026-12-13 修订说明：Codex 的思考等级改由[本机模型目录](../../architecture/providers/README.md#codex)声明，正文中的固定枚举已过期。
 
 ## Agent 配置
 

@@ -45,6 +45,17 @@ fn thread() -> Value {
 }
 
 #[test]
+fn persistent_threads_can_be_imported() {
+    let mut native = thread();
+    native["reasoningEffort"] = json!("persistent");
+    let parsed = history(&native).unwrap();
+    assert_eq!(
+        parsed.config.thinking_option_id.as_deref(),
+        Some("persistent")
+    );
+}
+
+#[test]
 fn native_history_validates_complete_identity_and_preserves_configuration() {
     let parsed = history(&thread()).unwrap();
     assert_eq!(parsed.descriptor.title.as_deref(), Some("Native title"));

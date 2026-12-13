@@ -142,7 +142,7 @@ impl super::CodexClient {
     pub(super) fn service_tier<'a>(&self, config: &'a StoredAgentConfig) -> &'a str {
         let selected = selected(config);
         if selected == "fast"
-            && let Ok(catalog) = self.speed_catalog.read()
+            && let Ok(catalog) = self.model_catalog.read()
         {
             let model = catalog.iter().find(|model| {
                 config
