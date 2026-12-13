@@ -3,7 +3,6 @@ import { Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { TriangleAlert, UserRound, Users } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
-import { ui } from "./share-ui";
 import { ShareRole, changeRole } from "./share-permission";
 import type {
   SharePermission,
@@ -18,6 +17,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { HostPicker } from "@/components/hosts/host-picker";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { isSharedResourceHost, useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
 import { useAccountState } from "@/runtime/account-state";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -90,6 +90,7 @@ export function ShareManagerSheet({
 function ShareManagerContent({ target: initialTarget }: { target: ShareResourceTarget }) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
+  const compact = useIsCompactFormFactor();
   const hosts = useHosts();
   const activeWorkspace = useActiveWorkspaceSelection();
   const localServerId = useLocalDaemonServerId();
@@ -310,9 +311,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
       ) : loadState === "loaded" ? (
         <View style={styles.groupList}>
           <View style={styles.groupRow}>
-            <View style={styles.groupIcon}>
-              <UserRound size={16} color={theme.colors.foregroundMuted} />
-            </View>
+            <UserRound size={16} color={theme.colors.foregroundMuted} />
             <View style={styles.groupCopy}>
               <Text style={styles.groupName}>{t("sharing.direct")}</Text>
               <Text style={styles.groupMeta}>
@@ -345,7 +344,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
             />
           </View>
           {direct?.state === "accepted" && direct.shareId ? (
-            <View style={styles.invitationActions}>
+            <View style={[styles.invitationActions, compact && styles.invitationActionsCompact]}>
               {signedIn ? (
                 <ShareInvitationForm
                   key={JSON.stringify([center, accountId, direct.shareId])}
@@ -357,7 +356,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
               )}
               <Button
                 style={styles.manageInvitations}
-                textStyle={[ui.meta, ui.positive]}
+                textStyle={[styles.groupMeta, styles.link]}
                 variant="ghost"
                 size="sm"
                 onPress={openInvitations}
@@ -373,9 +372,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
             const selected = Boolean(setting);
             return (
               <View key={group.groupId} style={[styles.groupRow, styles.divider]}>
-                <View style={styles.groupIcon}>
-                  <Users size={16} color={theme.colors.foregroundMuted} />
-                </View>
+                <Users size={16} color={theme.colors.foregroundMuted} />
                 <View style={styles.groupCopy}>
                   <Text style={styles.groupName}>{group.name}</Text>
                   <Text style={styles.groupMeta}>
@@ -413,23 +410,25 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
         </View>
       ) : null}
       {settings.some((s) => s.state !== "revoked" && s.permission !== "read") ? (
-        <>
+        <View style={styles.riskSection}>
           {target.resourceKind === "agent" ? (
             <Text style={styles.description}>{t("sharing.agentWrite")}</Text>
           ) : null}
-          <View style={ui.row}>
-            <TriangleAlert size={13} color={theme.colors.statusWarning} />
-            <Text style={[ui.fill, ui.meta, ui.warning]}>{t("sharing.writeRisk")}</Text>
+          <View style={styles.riskCallout}>
+            <TriangleAlert size={14} color={theme.colors.statusWarning} style={styles.riskIcon} />
+            <Text style={styles.warning}>{t("sharing.writeRisk")}</Text>
           </View>
-        </>
+        </View>
       ) : null}
-      <Text style={ui.meta}>{t("sharing.defaultRole")}</Text>
+      <Text style={styles.groupMeta}>{t("sharing.defaultRole")}</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
+  link: { color: theme.colors.accentText },
+  warning: { flex: 1, fontSize: theme.fontSize.sm, color: theme.colors.statusWarning },
   content: { paddingTop: 6, paddingBottom: 18, paddingHorizontal: 20 },
   body: {
     gap: theme.spacing[4],
@@ -466,26 +465,19 @@ const styles = StyleSheet.create((theme) => ({
   groupList: {
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: theme.colors.borderAccent,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface1,
     borderRadius: theme.borderRadius.xl,
   },
   groupRow: {
-    minHeight: 64,
+    minHeight: 62,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[3],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
   },
-  divider: { borderTopWidth: 1, borderTopColor: theme.colors.borderAccent },
-  groupIcon: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.surface3,
-  },
+  divider: { borderTopWidth: 1, borderTopColor: theme.colors.border },
   groupCopy: {
     minWidth: 0,
     flex: 1,
@@ -506,6 +498,21 @@ const styles = StyleSheet.create((theme) => ({
     paddingStart: 56,
     paddingBottom: 12,
   },
+  invitationActionsCompact: {
+    paddingStart: 12,
+  },
+  riskSection: {
+    gap: theme.spacing[2],
+  },
+  riskCallout: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  riskIcon: {
+    marginTop: 2,
+    flexShrink: 0,
+  },
   manageInvitations: {
     alignSelf: "flex-start",
     paddingHorizontal: 0,
@@ -513,7 +520,7 @@ const styles = StyleSheet.create((theme) => ({
     height: 20,
   },
   error: {
-    color: theme.colors.destructive,
+    color: theme.colors.statusDanger,
     fontSize: theme.fontSize.sm,
   },
 }));

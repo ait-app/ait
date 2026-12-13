@@ -2,6 +2,27 @@ use std::future::ready;
 
 use super::*;
 
+#[test]
+fn timeline_exposes_only_the_running_flag_from_the_agent_snapshot() {
+    for (agent, running) in [
+        (json!({"status":"running", "cwd":"/private"}), true),
+        (json!({"status":"initializing"}), true),
+        (
+            json!({"status":"idle", "activeTurn":{"id":"private"}}),
+            true,
+        ),
+        (json!({"status":"idle", "activeTurn":null}), false),
+        (json!({"status":"closed"}), false),
+        (Value::Null, false),
+    ] {
+        let page = guest_timeline(json!({"agent":agent, "entries":[]}));
+        assert_eq!(
+            page,
+            json!({"agent":null, "agentRunning":running, "entries":[]})
+        );
+    }
+}
+
 #[tokio::test]
 async fn agents_created_after_revocation_are_cancelled_in_both_response_shapes() {
     for reply in [json!({"agentId": "late"}), json!({"agent": {"id": "late"}})] {

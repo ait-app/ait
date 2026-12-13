@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HubShare } from "@ait/client/internal/hub";
 import { i18n } from "@/i18n/i18next";
@@ -15,6 +15,9 @@ const client = vi.hoisted(() => ({
   })),
   submitSharedTask: vi.fn(async () => ({ id: "3" })),
 }));
+const visibility = vi.hoisted(() => ({ app: true, focused: true }));
+vi.mock("@react-navigation/native", () => ({ useIsFocused: () => visibility.focused }));
+vi.mock("@/hooks/use-app-visible", () => ({ useAppVisible: () => visibility.app }));
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeClient: (id: string) => (id === "shared:inbox" ? client : null),
 }));
@@ -53,6 +56,7 @@ it("keeps dated and legacy receipts above the composer and provides a way back",
   const view = render(<TaskInbox share={share} onBack={back} />);
   const receipt = await view.findByText("First task");
   expect(view.getByText("Older receipt")).toBeTruthy();
+  expect(view.getByText("Sam's Host · Shared")).toBeTruthy();
   expect(view.getByText(/2026/)).toBeTruthy();
   expect(
     receipt.compareDocumentPosition(view.getByRole("textbox")) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -79,4 +83,39 @@ it("retains failed input and clears the composer only on accepted submission", a
     provider: "codex",
     workspaceId: undefined,
   });
+});
+
+it("refreshes active tasks quickly, then waits for the idle interval, pausing while hidden", async () => {
+  vi.useFakeTimers();
+  try {
+    client.listSharedTasks
+      .mockResolvedValueOnce({ tasks: [{ id: "1", status: "initializing", title: "Pending" }] })
+      .mockResolvedValueOnce({ tasks: [{ id: "1", status: "running", title: "Running task" }] })
+      .mockResolvedValueOnce({ tasks: [{ id: "1", status: "idle", title: "Done" }] });
+    const page = () => <TaskInbox share={share} onBack={vi.fn()} />;
+    const view = render(page());
+    const tick = async (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      }); // virtual time
+    await tick(1500);
+    expect(view.getByText("Running task")).toBeTruthy();
+    expect(view.queryByRole("button", { name: i18n.t("sharing.refresh") })).toBeNull();
+    await tick(1500);
+    expect(view.getByText("Done")).toBeTruthy();
+    await tick(11999);
+    expect(client.listSharedTasks).toHaveBeenCalledTimes(3);
+    await tick(1);
+    expect(client.listSharedTasks).toHaveBeenCalledTimes(4);
+    visibility.focused = false;
+    view.rerender(page());
+    await tick(24000);
+    expect(client.listSharedTasks).toHaveBeenCalledTimes(4);
+    visibility.focused = true;
+    view.rerender(page());
+    expect(client.listSharedTasks).toHaveBeenCalledTimes(5);
+  } finally {
+    visibility.focused = true;
+    vi.useRealTimers();
+  }
 });

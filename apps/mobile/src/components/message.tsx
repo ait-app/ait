@@ -333,7 +333,7 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   },
   guestBubble: {
     backgroundColor: theme.colors.linkChip,
-    borderColor: theme.colors.accent,
+    borderColor: theme.colors.linkChip,
     borderWidth: 1,
   },
   bubble: {
@@ -387,6 +387,9 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     height: 24,
     gap: theme.spacing[2],
     marginTop: theme.spacing[2],
+  },
+  trailingRowAttributed: {
+    marginTop: theme.spacing[0.5],
   },
   trailingRowHidden: {
     opacity: 0,
@@ -525,11 +528,12 @@ export const UserMessage = memo(function UserMessage({
   const trailingRowStyle = useMemo(
     () => [
       userMessageStylesheet.trailingRow,
+      attribution ? userMessageStylesheet.trailingRowAttributed : null,
       showTrailingRow
         ? userMessageStylesheet.trailingRowVisible
         : userMessageStylesheet.trailingRowHidden,
     ],
-    [showTrailingRow],
+    [attribution, showTrailingRow],
   );
 
   if (voiceTranscript?.length) {

@@ -266,6 +266,7 @@ function buildLightSemanticColors(tint: LightThemeConfig) {
     surfaceSidebarSelected: tint.surface3,
     surfaceWorkspace: tint.surface0,
     interactionHighlight: "rgba(0, 0, 0, 0.06)",
+    accentText: tint.accent,
     // Behind a URL in typed text: the composer and the user's own messages.
     linkChip: withAlpha(tint.accent, 0.12),
     quotaResume: {
@@ -412,6 +413,7 @@ function buildDarkSemanticColors(tint: DarkThemeConfig) {
     surfaceSidebarSelected: tint.surface2,
     surfaceWorkspace: tint.surface1,
     interactionHighlight: "rgba(255, 255, 255, 0.08)",
+    accentText: tint.accentBright,
     linkChip: withAlpha(tint.accentBright, 0.16),
     quotaResume: {
       background: "#192d28",

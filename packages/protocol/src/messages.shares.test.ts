@@ -42,6 +42,9 @@ describe("daemon share RPC messages", () => {
       type: "share.list.response",
       payload: {
         requestId: "list-1",
+        recentDevices: [
+          { shareId, userId: settingId, deviceId: groupId, lastSeenAt: "2026-11-13T00:00:00Z" },
+        ],
         timelineVisits: [
           {
             shareId,
@@ -49,7 +52,9 @@ describe("daemon share RPC messages", () => {
             openedAt: "2026-11-13T00:00:00Z",
             displayName: "Sam",
             deviceName: null,
+            deviceId: groupId,
           },
+          { shareId, userId: settingId, openedAt: "2026-11-12T00:00:00Z" },
         ],
         groups: [{ groupId, name: "Design", status: "active", myRole: "member" }],
         shares: [
@@ -72,7 +77,10 @@ describe("daemon share RPC messages", () => {
     });
     expect(message.type).toBe("share.list.response");
     if (message.type !== "share.list.response") throw new Error("unexpected response");
+    expect(message.payload.recentDevices?.[0].deviceId).toBe(groupId);
+    expect(message.payload.timelineVisits?.[1].deviceId).toBeUndefined();
     expect(message.payload.timelineVisits?.[0]).toMatchObject({
+      deviceId: groupId,
       shareId,
       userId: settingId,
       displayName: "Sam",

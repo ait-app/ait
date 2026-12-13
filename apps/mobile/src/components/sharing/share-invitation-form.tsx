@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import * as Clipboard from "expo-clipboard";
 import { useTranslation } from "react-i18next";
-import { ui } from "./share-ui";
+import { Check, Copy } from "lucide-react-native";
+import { SharePrimaryButton } from "./share-ui";
 import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
 import { createShareInvitation } from "@/runtime/account-state";
 
 export function ShareInvitationForm({ center, shareId }: { center: string; shareId: string }) {
+  const { theme } = useUnistyles();
   const { t } = useTranslation();
   const [recipient, setRecipient] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -67,27 +69,29 @@ export function ShareInvitationForm({ center, shareId }: { center: string; share
             returnKeyType="go"
           />
         </View>
-        <Button
-          size="sm"
-          variant="default"
-          style={ui.primary}
-          textStyle={ui.primaryText}
+        <SharePrimaryButton
           loading={submitting}
           disabled={!canSubmit}
           onPress={() => void generate()}
         >
           {t("sharing.invitation.generate")}
-        </Button>
-        {link ? (
-          <Button variant="secondary" size="sm" onPress={() => void copy()}>
-            {t(copied ? "common.states.copied" : "sharing.invitation.copyLink")}
-          </Button>
-        ) : null}
+        </SharePrimaryButton>
       </View>
       {link ? (
-        <Text selectable style={styles.link}>
-          {link}
-        </Text>
+        <View style={styles.linkBox}>
+          <Text selectable numberOfLines={2} style={styles.link}>
+            {link}
+          </Text>
+          <Button
+            variant="outline"
+            size="xs"
+            leftIcon={copied ? <Check size={12} color={theme.colors.statusSuccess} /> : Copy}
+            textStyle={copied && styles.copied}
+            onPress={() => void copy()}
+          >
+            {t(copied ? "common.states.copied" : "sharing.invitation.copyLink")}
+          </Button>
+        </View>
       ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -100,8 +104,26 @@ export function ShareInvitationForm({ center, shareId }: { center: string; share
 
 const styles = StyleSheet.create((theme) => ({
   form: { gap: theme.spacing[2] },
-  recipient: { flexGrow: 1, flexBasis: 124, minWidth: 0 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
-  link: { color: theme.colors.foreground, fontSize: theme.fontSize.sm },
-  error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
+  recipient: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
+  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[2] },
+  linkBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: theme.borderRadius.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface2,
+  },
+  copied: { color: theme.colors.statusSuccess },
+  link: {
+    flex: 1,
+    fontFamily: theme.fontFamily.mono,
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 17,
+  },
+  error: { color: theme.colors.statusDanger, fontSize: theme.fontSize.sm },
 }));

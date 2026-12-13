@@ -1,3 +1,5 @@
+import { sharedHostLabel } from "@/sharing/host-label";
+import { i18n } from "@/i18n/i18next";
 import { dispatchComposerAgentMessage, sendQueuedComposerMessageNow } from "@/composer/actions";
 import { resolveComposerAttachmentSubmitFormat } from "@/composer/attachments/submit";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
@@ -2239,9 +2241,7 @@ export class HostRuntimeStore {
         share.shareId,
         share.hostId,
         share.nodeId,
-        share.hostName,
-        share.owner.displayName,
-        share.owner.username,
+        sharedHostLabel(share, i18n.t),
         share.resourceKind,
         share.permission,
         share.state,
@@ -2259,9 +2259,6 @@ export class HostRuntimeStore {
     const retained = this.hosts.filter((host) => !isSharedResourceHost(host));
     const now = new Date().toISOString();
     const ephemeral = usable.map((share): HostProfile => {
-      const owner =
-        share.owner.displayName?.trim() ||
-        (share.owner.username ? `@${share.owner.username}` : share.hostName);
       const connection = createAccountRelayHostConnection({
         hostId: share.hostId,
         center: center!,
@@ -2272,7 +2269,7 @@ export class HostRuntimeStore {
       });
       return {
         serverId: sharedResourceServerId(share.shareId),
-        label: `${owner} · ${share.hostName}`,
+        label: sharedHostLabel(share, i18n.t),
         appearance: defaultHostAppearance(),
         lifecycle: {},
         connections: [connection],

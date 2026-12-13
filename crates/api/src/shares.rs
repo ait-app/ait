@@ -262,6 +262,9 @@ impl Shares {
     pub(crate) fn list(&self) -> Value {
         let book = lock(&self.book);
         let mut response = json!({"shares": book.settings, "groups": book.groups});
+        if !book.guests.recent_devices.is_empty() {
+            response["recentDevices"] = json!(book.guests.recent_devices);
+        }
         let visits = book.guests.timeline_visits();
         if !visits.is_empty() {
             response["timelineVisits"] = json!(visits);

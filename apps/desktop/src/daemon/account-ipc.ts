@@ -240,6 +240,10 @@ export function createAccountIpc(
         case "account_device_revoke":
           if (typeof args.id !== "string") throw new Error("Invalid device.");
           return manager.revokeDevice(args.id);
+        case "account_share_recipient":
+          if (typeof args.center !== "string" || typeof args.shareId !== "string")
+            throw new Error("Invalid share recipient request.");
+          return manager.soleShareRecipient(args.center, args.shareId);
         case "account_share_invite":
           if (
             typeof args.center !== "string" ||

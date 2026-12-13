@@ -1,3 +1,5 @@
+import { sharedHostLabel } from "@/sharing/host-label";
+import { i18n } from "@/i18n/i18next";
 import type { HubAccountConnection, HubShare } from "@ait/client/internal/hub";
 import {
   isSharedHostEnabled,
@@ -13,7 +15,10 @@ interface IncomingSharedHost {
 }
 
 /** Several grants from one Host share a single local visibility preference. */
-export function groupIncomingSharedHosts(shares: readonly HubShare[]): IncomingSharedHost[] {
+export function groupIncomingSharedHosts(
+  shares: readonly HubShare[],
+  t: typeof i18n.t,
+): IncomingSharedHost[] {
   const hosts = new Map<string, IncomingSharedHost>();
   for (const share of shares) {
     const existing = hosts.get(share.hostId);
@@ -21,12 +26,9 @@ export function groupIncomingSharedHosts(shares: readonly HubShare[]): IncomingS
       if (!existing.groupNames.includes(share.groupName)) existing.groupNames.push(share.groupName);
       continue;
     }
-    const owner =
-      share.owner.displayName?.trim() ||
-      (share.owner.username?.trim() ? `@${share.owner.username.trim()}` : "");
     hosts.set(share.hostId, {
       hostId: share.hostId,
-      label: owner ? `${owner} · ${share.hostName}` : share.hostName,
+      label: sharedHostLabel(share, t),
       groupNames: [share.groupName],
     });
   }
@@ -50,10 +52,12 @@ export function bindSharedHosts(
     runtime.setSharedAccountRelayResources(shares, snapshot.centerUrl);
   };
   const stopHub = hub.subscribe(sync);
+  i18n.on("languageChanged", sync);
   const stopPreferences = preferences.subscribe(sync);
   sync();
   return () => {
     stopHub();
+    i18n.off("languageChanged", sync);
     stopPreferences();
     runtime.setSharedAccountRelayResources([], null);
   };

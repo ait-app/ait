@@ -824,8 +824,7 @@ export class AccountSessionManager {
     };
   }
 
-  /** Issue a one-time link using the signed-in owner's account. */
-  async createShareInvitation(center: string, shareId: string, recipient: string): Promise<string> {
+  private shareAccount(center: string, shareId: string) {
     const account = this.account;
     const generation = this.generation;
     if (!account || this.suspended || this.closing) throw new Error("Sign in first.");
@@ -834,6 +833,28 @@ export class AccountSessionManager {
     if (shareId.length !== 36 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(shareId))
       throw new Error("Invalid share ID.");
 
+    return { account, generation };
+  }
+
+  /** Direct shares keep accepted recipients at the center, not on the publishing Host. */
+  async soleShareRecipient(center: string, shareId: string): Promise<string | null> {
+    const { account, generation } = this.shareAccount(center, shareId);
+    const result = await this.api<{ recipients?: { user_id?: unknown }[] }>(
+      `/v1/shares/${shareId}/recipients`,
+    );
+    if (this.account !== account || this.generation !== generation)
+      throw new Error("The account changed. Refresh and try again.");
+    const recipients = result?.recipients;
+    if (!Array.isArray(recipients) || recipients.length !== 1) return null;
+    const id = recipients[0]?.user_id;
+    return typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+      ? id
+      : null;
+  }
+
+  /** Issue a one-time link using the signed-in owner's account. */
+  async createShareInvitation(center: string, shareId: string, recipient: string): Promise<string> {
+    const { account, generation } = this.shareAccount(center, shareId);
     const contact = recipient.trim();
     if (!contact || contact === "@" || contact.length > 320)
       throw new Error("Enter an email address or username.");

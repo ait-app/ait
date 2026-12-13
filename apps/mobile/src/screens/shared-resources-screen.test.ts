@@ -23,8 +23,12 @@ const state = vi.hoisted(() => ({
   offline: new Set<string>(),
 }));
 
+const visibility = vi.hoisted(() => ({ app: true, focused: true }));
+vi.mock("@react-navigation/native", () => ({ useIsFocused: () => visibility.focused }));
+vi.mock("@/hooks/use-app-visible", () => ({ useAppVisible: () => visibility.app }));
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => state.hosts,
+  useHostRuntimeClient: () => null,
   isSharedResourceHost: () => false,
   useHostRuntimeConnectionStatuses: (serverIds: readonly string[]) =>
     new Map(
@@ -114,11 +118,11 @@ describe("SharedResourcesScreen", () => {
     expect(view.getByText("Shared with me (1)")).toBeTruthy();
     expect(await view.findByText("You are not sharing anything")).toBeTruthy();
     expect(view.getAllByRole("switch")).toHaveLength(1);
-    const toggle = () => view.getByRole("switch", { name: "Show Owner · Workstation in Hosts" });
+    const toggle = () => view.getByRole("switch", { name: "Show Owner's Workstation in Hosts" });
     expect(toggle().getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle());
     expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(view.getByText("Owner · Workstation")).toBeTruthy();
+    expect(view.getByText("Owner's Workstation")).toBeTruthy();
     expect(useHubServices.getState().snapshot?.shares).toBe(shares);
     view.unmount();
 
@@ -128,6 +132,41 @@ describe("SharedResourcesScreen", () => {
     expect(restoredToggle.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(restoredToggle);
     expect(restoredToggle.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("opens a single session from the host row, returns to the list and keeps the visibility switch independent", async () => {
+    const share: HubShare = {
+      shareId: "session-grant",
+      groupId: null,
+      groupName: null,
+      projectName: null,
+      hostId: "host",
+      nodeId: "node",
+      hostName: "Workstation",
+      owner: { userId: "owner", displayName: "Owner" },
+      resourceKind: "agent",
+      resourceKey: "agent",
+      displayName: "Design review",
+      permission: "read",
+      state: "online",
+    };
+    useHubServices.setState({
+      snapshot: {
+        state: "online",
+        linkId: "link",
+        centerUrl: "https://center.test/api",
+        methods: [],
+        shares: [share],
+      },
+    });
+    const view = render(screen());
+    const row = { name: /Owner's Workstation.*Design review/ };
+    fireEvent.click(await view.findByRole("button", row));
+    expect(view.queryByTestId("sharing-page-header")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: i18n.t("common.back") }));
+    fireEvent.click(view.getByRole("switch"));
+    expect(view.queryByRole("button", row)).toBeNull();
+    expect(view.getByText("Owner's Workstation")).toBeTruthy();
   });
 
   it("shows outgoing shares when another daemon does not implement sharing", async () => {

@@ -91,6 +91,14 @@ export async function revokeDevice(id: string): Promise<void> {
   await manager.revokeDevice(id);
 }
 
+export async function soleShareRecipient(center: string, shareId: string): Promise<string | null> {
+  const invoke = getDesktopHost()?.invoke;
+  if (invoke)
+    return (await invoke("account_share_recipient", { center, shareId })) as string | null;
+  const manager = await (supportsBrowserAccount() ? getBrowserAccount() : getNativeAccount());
+  return manager.soleShareRecipient(center, shareId);
+}
+
 /** Create a sharing link through the platform that owns the signed-in credentials. */
 export async function createShareInvitation(
   center: string,

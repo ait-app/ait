@@ -1,3 +1,4 @@
+import { devicesForShare, type SeenDevice } from "./share-devices";
 import { useMemo } from "react";
 import type { ShareSetting, ShareListResponse } from "@ait/protocol/messages";
 import type { HubAccountSnapshot } from "@ait/client/internal/hub";
@@ -11,9 +12,11 @@ import {
   useHosts,
   useHostRuntimeIsConnected,
 } from "@/runtime/host-runtime";
+import { soleShareRecipient, useAccountState } from "@/runtime/account-state";
 import { useHubServices } from "@/runtime/hub-service-store";
 
 export interface OutgoingShare {
+  devices?: SeenDevice[];
   serverId: string;
   hostLabel: string;
   groupName: string | null;
@@ -22,6 +25,7 @@ export interface OutgoingShare {
 
 /** One Host's answer. The Host label is joined at read time because it can be renamed. */
 interface HostShare {
+  devices?: SeenDevice[];
   visits: NonNullable<ShareListResponse["payload"]["timelineVisits"]>;
   groupName: string | null;
   setting: ShareSetting;
@@ -58,8 +62,9 @@ async function fetchHostShares(serverId: string): Promise<HostShare[] | null> {
   return result.shares
     .filter((setting) => setting.state !== "revoked")
     .map((setting) => ({
+      devices: devicesForShare(result, setting.shareId),
       visits: result.timelineVisits?.filter((visit) => visit.shareId === setting.shareId) ?? [],
-      groupName: setting.groupId ? (groupNames.get(setting.groupId) ?? setting.groupId) : null,
+      groupName: setting.groupId ? (groupNames.get(setting.groupId) ?? null) : null,
       setting,
     }));
 }
@@ -77,6 +82,34 @@ function hostSharesQuery(serverId: string) {
 /** One connected owner's Host. A null answer means sharing is unsupported. */
 export function useHostShares(serverId: string, enabled: boolean) {
   return useFetchQuery({ ...hostSharesQuery(serverId), enabled });
+}
+
+// The Host publishes an empty recipients array for people shares. Only the
+// center knows how many people have actually accepted their invitations.
+export function useSoleShareRecipient(serverId: string, setting: ShareSetting) {
+  const center = useAccountState((state) => state.center);
+  const accountId = useAccountState((state) => state.accountId);
+  const shareId = setting.shareId;
+  const eligible = Boolean(
+    shareId &&
+    accountId &&
+    setting.state === "accepted" &&
+    setting.audience === "people" &&
+    !setting.groupId &&
+    setting.recipients.length <= 1,
+  );
+  const query = useFetchQuery(
+    {
+      queryKey: [...outgoingSharesKey(serverId), "recipient", center, accountId, shareId],
+      queryFn: () => (shareId ? soleShareRecipient(center, shareId) : null),
+      enabled: eligible,
+      dataShape: "value",
+      staleTimeMs: 0,
+      retry: false,
+    },
+    queryClient,
+  );
+  return eligible && !query.error && !query.isFetching ? (query.data ?? null) : null;
 }
 
 /** Observe the same Host cache as the share manager, without polling sibling Hosts. */

@@ -3,6 +3,7 @@ import {
   ACCOUNT_HOST_OFFLINE_RETENTION_MS,
   accountCommand,
   createShareInvitation,
+  soleShareRecipient,
   loadAccountInfo,
   useAccountState,
 } from "./account-state";
@@ -43,6 +44,16 @@ describe("desktop account host persistence", () => {
     await expect(loadAccountInfo()).resolves.toEqual(info);
     expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("account_info");
     expect(mocks.discover).not.toHaveBeenCalled();
+  });
+  it("looks up the sole recipient via desktop IPC", async () => {
+    const center = "https://center.test/api",
+      shareId = "share";
+    mocks.invoke.mockResolvedValueOnce("sam");
+    await expect(soleShareRecipient(center, shareId)).resolves.toBe("sam");
+    expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("account_share_recipient", {
+      center,
+      shareId,
+    });
   });
   it("passes invitation creation to desktop without reading account credentials", async () => {
     const center = "https://center.test/api";

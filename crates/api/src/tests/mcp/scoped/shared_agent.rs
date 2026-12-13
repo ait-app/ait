@@ -46,7 +46,14 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     )
     .unwrap();
     let state = &scoped.fixture.api.shared;
-    let visitor = share_agent(&scoped, &id).await;
+    let mut visitor = share_agent(&scoped, &id).await;
+    let device_id = Uuid::new_v4();
+    visitor.client = Some(Box::new(model::share::VerifiedClient {
+        node_id: device_id,
+        name: "Phone".into(),
+        kind: model::share::ClientKind::Mobile,
+    }));
+    drop(admit_visitor(state, &visitor).await.unwrap());
     let session = admit_visitor(state, &visitor).await.unwrap();
     assert!(state.shares.list().get("timelineVisits").is_none());
     for _ in 0..2 {
@@ -60,10 +67,17 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
         .await
         .unwrap();
         assert!(page["agent"].is_null());
+        assert_eq!(page["agentRunning"], false);
     }
     let listed = state.shares.list();
     let visits = listed["timelineVisits"].as_array().unwrap();
     assert_eq!(visits.len(), 1);
+    assert_eq!(visits[0]["deviceId"], json!(device_id));
+    assert_eq!(visits[0]["deviceName"], "Phone");
+    let devices = listed["recentDevices"].as_array().unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0]["deviceId"], json!(device_id));
+    assert_eq!(devices[0]["shareId"], json!(visitor.share_id));
     assert_eq!(visits[0]["displayName"], "Guest");
     assert_eq!(visits[0]["shareId"], json!(visitor.share_id));
     assert_eq!(visits[0]["userId"], json!(visitor.user_id));
@@ -113,6 +127,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
         )
         .await;
     assert!(session.cancellation().is_cancelled());
+    assert!(state.shares.list().get("recentDevices").is_none());
     assert!(state.shares.list().get("timelineVisits").is_none());
     assert!(matches!(
         policy::request(&session, state, send()).await,

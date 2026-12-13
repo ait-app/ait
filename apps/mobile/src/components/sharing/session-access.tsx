@@ -1,3 +1,6 @@
+import { VisitorName } from "./visitor-name";
+import { settingsStyles } from "@/styles/settings";
+import { duplicateNames, visitorName } from "@/sharing/author";
 import { Pressable, View, Text } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -9,8 +12,9 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu";
+import { CONTROL_HEIGHTS } from "@/components/ui/control-geometry";
 import { Eye, Lock, Users, Shield } from "lucide-react-native";
-import { ui } from "./share-ui";
+import { PermissionBadge } from "./share-ui";
 
 export function OwnerSharing({
   serverId,
@@ -30,12 +34,16 @@ export function OwnerSharing({
       <View style={styles.bar}>
         <Pressable
           onPress={onPress}
-          style={styles.pill}
+          style={({ hovered, pressed }) => [
+            styles.ghostPill,
+            hovered && styles.ghostPillHover,
+            pressed && styles.pressed,
+          ]}
           accessibilityRole="button"
           accessibilityLabel={t("sharing.action")}
         >
-          <Users size={14} color={theme.colors.foregroundMuted} />
-          <Text style={ui.meta}>{t("sharing.action")}</Text>
+          <Users size={13} color={theme.colors.foregroundMuted} />
+          <Text style={styles.meta}>{t("sharing.action")}</Text>
         </Pressable>
       </View>
     );
@@ -53,12 +61,13 @@ export function OwnerSharing({
           accessibilityLabel={t("sharing.sharedNow")}
           style={[styles.pill, styles.active]}
         >
-          <Users size={14} color={theme.colors.accentBright} />
-          <Text style={[ui.meta, ui.positive]}>
+          <View style={styles.liveDot} />
+          <Users size={13} color={theme.colors.foregroundMuted} />
+          <Text style={[styles.meta, styles.pillLabel]}>
             {t("sharing.sharedNow")} · {shares.length}
           </Text>
         </DropdownMenuTrigger>
-        <DropdownMenuContent width={320} side="bottom" align="end">
+        <DropdownMenuContent width={332} side="bottom" align="end">
           {open && (
             <SharingDetails
               shares={shares}
@@ -90,86 +99,128 @@ export function SharingDetails({
   const { t, i18n } = useTranslation();
   const { theme } = useUnistyles();
   const tail = useSessionStore((state) => state.sessions[serverId]?.agentStreamTail?.get(agentId));
+  const ids = new Set(shares.map((s) => s.setting.shareId));
+  const recent = [];
+  if (tail) {
+    for (let i = tail.length - 1; i >= 0 && recent.length < 4; i--) {
+      const item = tail[i];
+      if (
+        item.kind === "user_message" &&
+        item.author?.kind === "guest" &&
+        ids.has(item.author.shareId)
+      ) {
+        recent.push({ author: item.author, timestamp: item.timestamp });
+      }
+    }
+  }
+  const duplicates = duplicateNames([
+    ...shares.flatMap((row) => row.visits),
+    ...recent.map((item) => item.author),
+  ]);
   const events = shares.flatMap((row) =>
     row.visits.map((visit) => ({
       at: new Date(visit.openedAt),
-      name: visit.displayName || t("sharing.guestBy", { id: visit.userId.slice(0, 8) }),
-      device: visit.deviceName,
+      userId: visit.userId,
+      name: visitorName(visit, duplicates, t),
+      device: visit.deviceName || t("sharing.unnamedDevice"),
       action: t("sharing.opened"),
     })),
   );
-  if (tail) {
-    const ids = new Set(shares.map((s) => s.setting.shareId));
-    for (let i = tail.length - 1, found = 0; i >= 0 && found < 4; i--) {
-      const item = tail[i];
-      if (
-        item.kind !== "user_message" ||
-        item.author?.kind !== "guest" ||
-        !ids.has(item.author.shareId)
-      )
-        continue;
-      events.push({
-        at: item.timestamp,
-        name:
-          item.author.displayName || t("sharing.guestBy", { id: item.author.userId.slice(0, 8) }),
-        device: item.author.deviceName,
-        action: t("sharing.sent"),
-      });
-      found++;
-    }
+  for (const item of recent) {
+    events.push({
+      at: item.timestamp,
+      userId: item.author.userId,
+      name: visitorName(item.author, duplicates, t),
+      device: item.author.deviceName || t("sharing.unnamedDevice"),
+      action: t("sharing.sent"),
+    });
   }
   events.sort((a, b) => b.at.getTime() - a.at.getTime());
   return (
     <View style={styles.details}>
-      <View style={ui.row}>
-        <Text style={[ui.heading, ui.fill]}>{t("sharing.sharedNow")}</Text>
-        <Pressable accessibilityRole="button" hitSlop={6} onPress={onManage}>
-          <Text style={[ui.meta, ui.positive]}>{t("sharing.manage")}…</Text>
+      <View style={settingsStyles.sectionHeader}>
+        <Text style={[settingsStyles.sectionHeaderTitle, settingsStyles.rowContent]}>
+          {t("sharing.sharedNow")}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={6}
+          style={({ pressed }) => [pressed && styles.pressed]}
+          onPress={onManage}
+        >
+          <Text style={[styles.meta, styles.link, styles.manageText]}>{t("sharing.manage")}…</Text>
         </Pressable>
       </View>
-      {shares.map((row) => {
-        const first = row.visits[0];
-        const name = row.groupName ?? first?.displayName ?? t("sharing.direct");
-        return (
-          <View style={ui.row} key={row.setting.settingId}>
-            <View style={[styles.avatar, !row.groupName && styles.round]}>
-              {row.groupName ? (
-                <Users size={14} color={theme.colors.foregroundMuted} />
-              ) : (
-                <Text style={ui.positive}>{Array.from(name)[0]}</Text>
-              )}
+      <View style={styles.grantList}>
+        {shares.map((row) => {
+          const first = row.visits[0];
+          const name =
+            row.groupName ?? (first ? visitorName(first, duplicates, t) : t("sharing.direct"));
+          return (
+            <View style={styles.grantRow} key={row.setting.settingId}>
+              <View style={[styles.avatar, !row.groupName && styles.round]}>
+                {row.groupName ? (
+                  <Users size={14} color={theme.colors.foregroundMuted} />
+                ) : (
+                  <Text style={styles.avatarText}>{Array.from(name)[0]}</Text>
+                )}
+              </View>
+              <View style={settingsStyles.rowContent}>
+                <VisitorName userId={row.groupName ? undefined : first?.userId} name={name}>
+                  <Text numberOfLines={1} style={settingsStyles.rowTitle}>
+                    {name}
+                  </Text>
+                </VisitorName>
+                {row.visits.length > 0 ? (
+                  row.visits.map((visit) => {
+                    const watcher = row.groupName || visit !== first;
+                    const display = visitorName(visit, duplicates, t);
+                    return (
+                      <VisitorName
+                        key={visit.openedAt + visit.userId}
+                        userId={watcher ? visit.userId : undefined}
+                        name={display}
+                      >
+                        <Text style={styles.meta}>
+                          {watcher ? (
+                            t("sharing.watching", { name: display })
+                          ) : (
+                            <Text style={styles.positive}>
+                              {t("common.connectionStatus.online")}
+                            </Text>
+                          )}
+                          {" · "}
+                          {visit.deviceName || t("sharing.unnamedDevice")}
+                        </Text>
+                      </VisitorName>
+                    );
+                  })
+                ) : (
+                  <Text style={styles.meta}>{t("sharing.status.shared")}</Text>
+                )}
+              </View>
+              <PermissionBadge permission={row.setting.permission} />
             </View>
-            <View style={ui.fill}>
-              <Text style={ui.text}>{name}</Text>
-              {row.visits.map((visit) => (
-                <Text key={visit.openedAt + visit.userId} style={[ui.meta, ui.positive]}>
-                  {[
-                    row.groupName || visit !== first ? visit.displayName : null,
-                    t("common.connectionStatus.online"),
-                    visit.deviceName,
-                    visit.userId.slice(0, 8),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-              ))}
-            </View>
-            <Text style={ui.meta}>{t(`sharing.permission.${row.setting.permission}`)}</Text>
-          </View>
-        );
-      })}
+          );
+        })}
+      </View>
       {events.length > 0 && (
         <View style={styles.activity}>
           {events.slice(0, 4).map((event, i) => (
-            <View key={i} style={ui.row}>
-              <Text style={ui.meta}>
+            <View key={i} style={styles.activityRow}>
+              <Text style={[styles.meta, styles.eventTime]}>
                 {event.at.toLocaleTimeString(i18n.resolvedLanguage, {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
               </Text>
-              <Text style={[ui.meta, ui.fill]}>
-                {[event.name, event.device].filter(Boolean).join(" · ")}　{event.action}
+              <VisitorName userId={event.userId} name={event.name} style={styles.actorSlot}>
+                <Text numberOfLines={1} style={[styles.meta, styles.eventActor]}>
+                  {[event.name, event.device].filter(Boolean).join(" · ")}
+                </Text>
+              </VisitorName>
+              <Text numberOfLines={1} style={[styles.meta, styles.eventAction]}>
+                {event.action}
               </Text>
             </View>
           ))}
@@ -186,9 +237,9 @@ export function WritingNotice({ serverId, agentId }: { serverId: string; agentId
   if (!shares.some((s) => s.setting.permission === "read_write")) return null;
   return (
     <View style={styles.rail}>
-      <View style={[styles.pill, styles.active, styles.banner]}>
-        <Shield size={13} color={theme.colors.accentBright} />
-        <Text style={[ui.meta, ui.positive, styles.name]}>{t("sharing.sharedWrite")}</Text>
+      <View style={[styles.pill, styles.banner]}>
+        <Shield size={13} color={theme.colors.foregroundMuted} />
+        <Text style={[styles.meta, styles.name]}>{t("sharing.sharedWrite")}</Text>
       </View>
     </View>
   );
@@ -199,9 +250,9 @@ export function ViewerBadge({ owner }: { owner: string }) {
   const { t } = useTranslation();
   return (
     <View style={styles.bar}>
-      <View style={styles.pill}>
-        <Eye size={14} color={theme.colors.foregroundMuted} />
-        <Text numberOfLines={1} style={[ui.meta, styles.name]}>
+      <View style={[styles.pill, styles.viewerPill]}>
+        <Eye size={13} color={theme.colors.foregroundMuted} />
+        <Text numberOfLines={1} style={[styles.meta, styles.name]}>
           {t("sharing.permission.read")} · {owner}
         </Text>
       </View>
@@ -213,70 +264,144 @@ export function ReadOnlyNotice() {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   return (
-    <View style={styles.notice}>
-      <Lock size={16} color={theme.colors.foregroundMuted} />
-      <View style={ui.fill}>
-        <Text style={ui.heading}>{t("sharing.readOnlyTitle")}</Text>
-        <Text style={ui.meta}>{t("sharing.readOnlyBody")}</Text>
+    <View style={styles.rail}>
+      <View style={styles.notice}>
+        <Lock size={16} color={theme.colors.foregroundMuted} />
+        <View style={settingsStyles.rowContent}>
+          <Text style={settingsStyles.sectionHeaderTitle}>{t("sharing.readOnlyTitle")}</Text>
+          <Text style={[styles.meta, styles.noticeBody]}>{t("sharing.readOnlyBody")}</Text>
+        </View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
-  rail: { width: "95%", maxWidth: theme.contentMaxWidth, alignSelf: "center", marginVertical: 8 },
-  banner: { alignSelf: "flex-start", borderRadius: 16, paddingVertical: 4 },
-  active: { backgroundColor: theme.colors.linkChip, borderColor: theme.colors.accent },
-  details: { padding: 12, gap: 12 },
+  meta: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
+  positive: { color: theme.colors.statusSuccess },
+  link: { color: theme.colors.accentText },
+  rail: {
+    width: "100%",
+    maxWidth: theme.contentMaxWidth,
+    alignSelf: "center",
+    paddingHorizontal: theme.spacing[4],
+    marginVertical: theme.spacing[2],
+  },
+  banner: {
+    alignSelf: "flex-start",
+    borderRadius: theme.borderRadius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    backgroundColor: theme.colors.surface1,
+  },
+  active: { backgroundColor: theme.colors.surface1 },
+  details: { padding: 14, gap: 12 },
+  manageText: { fontWeight: theme.fontWeight.medium },
+  grantList: { gap: 10 },
+  grantRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   avatar: {
-    height: 28,
-    width: 28,
+    height: 30,
+    width: 30,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: theme.colors.surface3,
-    borderRadius: 8,
+    backgroundColor: theme.colors.surface2,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.lg,
+    flexShrink: 0,
   },
-  round: { borderRadius: 14, backgroundColor: theme.colors.linkChip },
+  avatarText: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  round: {
+    borderRadius: 15,
+  },
   activity: {
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: theme.colors.borderAccent,
+    borderTopColor: theme.colors.border,
     gap: 6,
+  },
+  activityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  eventTime: {
+    fontVariant: ["tabular-nums"],
+    color: theme.colors.foregroundExtraMuted,
+    flexShrink: 0,
+  },
+  eventActor: { color: theme.colors.foreground },
+  actorSlot: {
+    flex: 1,
+    minWidth: 0,
+  },
+  eventAction: {
+    flexShrink: 0,
   },
   bar: {
     flexDirection: "row",
-    gap: 10,
+    gap: 8,
     alignItems: "center",
     justifyContent: "flex-end",
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
+  ghostPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: theme.borderRadius.lg,
+    borderWidth: 1,
+    borderColor: "transparent",
+    minHeight: CONTROL_HEIGHTS.tight,
+    paddingHorizontal: 9,
+    gap: 6,
+    maxWidth: "100%",
+  },
+  ghostPillHover: {
+    backgroundColor: theme.colors.surface2,
+    borderColor: theme.colors.border,
+  },
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    borderColor: theme.colors.borderAccent,
+    borderColor: theme.colors.border,
     borderWidth: 1,
-    borderRadius: 8,
-    minHeight: 28,
+    borderRadius: theme.borderRadius.lg,
+    minHeight: CONTROL_HEIGHTS.tight,
     paddingHorizontal: 10,
     gap: 6,
     maxWidth: "100%",
+  },
+  viewerPill: {
+    backgroundColor: theme.colors.surface1,
+  },
+  pillLabel: {
+    color: theme.colors.foreground,
+    fontWeight: theme.fontWeight.medium,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: theme.colors.statusDotSuccess,
   },
   name: { flexShrink: 1 },
   notice: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 18,
-    minHeight: 94,
-    marginVertical: 12,
-    alignSelf: "center",
-    width: "95%",
-    maxWidth: theme.contentMaxWidth,
-    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: theme.borderRadius.xl,
     borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: theme.colors.surface3,
+    borderColor: theme.colors.foregroundExtraMuted,
     backgroundColor: theme.colors.surface1,
   },
+  noticeBody: { marginTop: 2 },
+  pressed: { opacity: 0.8 },
 }));

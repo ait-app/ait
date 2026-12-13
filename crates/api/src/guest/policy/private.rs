@@ -172,14 +172,6 @@ pub(crate) async fn execute(
     params: Value,
     private: Private,
 ) -> Result<Value, ErrorCode> {
-    if private == Private::AgentTimeline {
-        let mut reply =
-            crate::connection::rpc::execute_observed(state, method, params, session.actor(), None)
-                .await?;
-        reply["agent"] = Value::Null;
-        session.registration.note_timeline_opened(&session.author);
-        return Ok(reply);
-    }
     if private == Private::Inbox {
         if method == "share.task.list.request" {
             return super::inbox::list(session, state).await;
@@ -239,9 +231,12 @@ pub(crate) async fn execute(
             Ok(listing)
         }
         (Private::ProjectList, Some(Keep::Project(id))) => Ok(filter_projects(&reply, id)),
+        (Private::AgentTimeline, _) => {
+            session.registration.note_timeline_opened(&session.author);
+            Ok(guest_timeline(reply))
+        }
         (
-            Private::AgentTimeline
-            | Private::Inbox
+            Private::Inbox
             | Private::Personal
             | Private::WorkspaceList
             | Private::ProjectList
@@ -269,6 +264,17 @@ pub(crate) async fn execute(
             }
         }
     }
+}
+
+/// A visitor can follow a turn without receiving a workspace or Agent snapshot.
+fn guest_timeline(mut reply: Value) -> Value {
+    let running = matches!(
+        reply["agent"]["status"].as_str(),
+        Some("initializing" | "running")
+    ) || !reply["agent"]["activeTurn"].is_null();
+    reply["agentRunning"] = Value::Bool(running);
+    reply["agent"] = Value::Null;
+    reply
 }
 
 struct Creation {

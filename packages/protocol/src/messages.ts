@@ -4926,6 +4926,13 @@ export const ProjectListResponseMessageSchema = z.object({
   }),
 });
 
+const ShareVisitorSchema = z.object({
+  shareId: z.string().uuid(),
+  userId: z.string().uuid(),
+  displayName: z.string().nullish(),
+  deviceName: z.string().nullish(),
+});
+
 export const ShareListResponseSchema = z.object({
   type: z.literal("share.list.response"),
   payload: z.object({
@@ -4934,12 +4941,17 @@ export const ShareListResponseSchema = z.object({
     groups: z.array(ShareGroupSchema),
     timelineVisits: z
       .array(
-        z.object({
-          shareId: z.string().uuid(),
-          userId: z.string().uuid(),
-          displayName: z.string().nullish(),
-          deviceName: z.string().nullish(),
+        ShareVisitorSchema.extend({
+          deviceId: z.string().uuid().nullish(),
           openedAt: z.string(),
+        }),
+      )
+      .optional(),
+    recentDevices: z
+      .array(
+        ShareVisitorSchema.extend({
+          deviceId: z.string().uuid(),
+          lastSeenAt: z.string(),
         }),
       )
       .optional(),
@@ -5276,6 +5288,7 @@ export const FetchAgentTimelineResponseMessageSchema = z.object({
     requestId: z.string(),
     agentId: z.string(),
     agent: AgentSnapshotPayloadSchema.nullable(),
+    agentRunning: z.boolean().optional(),
     direction: z.enum(["tail", "before", "after"]),
     projection: z.enum(["projected", "canonical"]),
     epoch: z.string(),

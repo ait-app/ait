@@ -1,3 +1,4 @@
+import { i18n } from "@/i18n/i18next";
 import { describe, expect, it, vi } from "vitest";
 import type { HubAccountSnapshot, HubShare } from "@ait/client/internal/hub";
 import {
@@ -74,10 +75,24 @@ function createHub() {
 
 describe("incoming shared Hosts", () => {
   it("groups grants by Host identity, including identically named Hosts", () => {
-    expect(groupIncomingSharedHosts(shares)).toEqual([
-      { hostId: "host", label: "Owner · Workstation", groupNames: ["Team", "Friends", null] },
-      { hostId: "other-host", label: "Owner · Workstation", groupNames: ["Team"] },
+    expect(groupIncomingSharedHosts(shares, i18n.getFixedT("en"))).toEqual([
+      { hostId: "host", label: "Owner's Workstation", groupNames: ["Team", "Friends", null] },
+      { hostId: "other-host", label: "Owner's Workstation", groupNames: ["Team"] },
     ]);
+  });
+
+  it("formats shared host titles in the current language without repeating unnamed owners", () => {
+    const t = i18n.getFixedT("zh-CN");
+    expect(
+      groupIncomingSharedHosts(
+        [{ ...share, hostName: "MacBook Pro", owner: { userId: "1", displayName: "林晓" } }],
+        t,
+      )[0].label,
+    ).toBe("林晓的 MacBook Pro");
+    expect(
+      groupIncomingSharedHosts([{ ...share, owner: { userId: "1", displayName: null } }], t)[0]
+        .label,
+    ).toBe("Workstation");
   });
 
   it("defaults on and remembers hidden Hosts across reloads, scoped to the recipient and center", async () => {

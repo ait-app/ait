@@ -70,16 +70,6 @@ const h = vi.hoisted(() => ({
   recordRenderProfileReasons: vi.fn(),
 }));
 
-// These assertions use translation keys. A transitive import may initialize the
-// app's real locale before this isolated viewport test mounts.
-vi.mock("react-i18next", async (importOriginal) => {
-  const original = await importOriginal<typeof import("react-i18next")>();
-  const translation = {
-    t: (key: string, options?: { id?: string }) => (options?.id ? `${key} ${options.id}` : key),
-  };
-  return { ...original, useTranslation: () => translation };
-});
-
 vi.mock("@/components/message", async () => {
   const { createElement } = await import("react");
   const stub = (name: string) => h.createStub(createElement, name);
@@ -447,6 +437,29 @@ afterEach(() => {
 });
 
 describe("AgentStreamView rows", () => {
+  it("preserves the duplicate set for history rows across normal appends and only changes it for a new collision", () => {
+    const guest = (id: string, second: number) =>
+      userMessage(id, second, {
+        author: { kind: "guest", displayName: "Alex", userId: id, shareId: "team" },
+      });
+    const first = guest("first", 1);
+    const second = guest("second", 2);
+    const ordinary = userMessage("ordinary", 3);
+    const duplicates = (items: StreamItem[]) => {
+      render(createProps({ streamItems: items }));
+      const line = propsOf<{
+        attribution: React.ReactElement<{ duplicates: ReadonlySet<string> }>;
+      }>("UserMessage")[0].attribution;
+      return line.props.duplicates;
+    };
+    const empty = duplicates([first]);
+    expect(empty.size).toBe(0);
+    expect(duplicates([first, ordinary])).toBe(empty);
+    const collision = duplicates([first, second]);
+    expect([...collision]).toEqual(["Alex"]);
+    expect(duplicates([first, second, ordinary])).toBe(collision);
+    expect(duplicates([first])).toBe(empty);
+  });
   it("shows verified attribution and leaves imported messages unattributed", () => {
     const item = userMessage("u1", 1, {
       author: {
@@ -461,8 +474,9 @@ describe("AgentStreamView rows", () => {
     render(createProps({ streamItems: [item, userMessage("u2", 2)] }));
     expect(container?.textContent).toContain("Alex");
     expect(container?.textContent).toContain("Engineering · Phone");
-    expect(container?.textContent).toContain("sharing.guestBy 3e27d140");
-    expect(container?.textContent).not.toContain("sharing.owner");
+    expect(container?.textContent).toContain("Guest");
+    expect(container?.textContent).not.toContain("3e27d140");
+    expect(container?.textContent).not.toContain("Owner");
   });
   it("shows the empty state only while there is nothing to show", () => {
     render(createProps());

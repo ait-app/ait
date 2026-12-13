@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   unpublish: vi.fn(),
   info: vi.fn(),
   invite: vi.fn(),
+  soleRecipient: vi.fn(),
   deleteAccount: vi.fn(),
   encryptionAvailable: true,
   deps: null as AccountDependencies | null,
@@ -74,6 +75,7 @@ vi.mock("./account-session.js", () => ({
     authorizeHost = mocks.publish;
     getAccountInfo = mocks.info;
     createShareInvitation = mocks.invite;
+    soleShareRecipient = mocks.soleRecipient;
   },
 }));
 vi.mock("./account-transport.js", () => ({ AccountTransportManager: class {} }));
@@ -121,6 +123,19 @@ describe("desktop built-in daemon synchronization preference", () => {
     mocks.info.mockResolvedValue(info);
     await expect(invoke()(event, "account_info")).resolves.toEqual(info);
     expect(mocks.info).toHaveBeenCalledExactlyOnceWith();
+  });
+  it("looks up the sole recipient through the signed-in account", async () => {
+    const center = "https://example.test/api";
+    const shareId = "55555555-5555-4555-8555-555555555555";
+    mocks.soleRecipient.mockResolvedValue("sam");
+    const command = invoke();
+    await expect(command(event, "account_share_recipient", { center, shareId })).resolves.toBe(
+      "sam",
+    );
+    await expect(command(event, "account_share_recipient", { center })).rejects.toThrow(
+      "Invalid share recipient",
+    );
+    expect(mocks.soleRecipient).toHaveBeenCalledExactlyOnceWith(center, shareId);
   });
   it("issues an invitation through the credential-owning manager", async () => {
     const center = "https://example.test/api";

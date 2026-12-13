@@ -1,6 +1,6 @@
 //! Live guest connections and the resources each visiting account created.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use model::share::VisitorGrant as Grant;
@@ -22,9 +22,23 @@ struct Live {
     timeline_visit: Option<serde_json::Value>,
 }
 
+/// Bounded, memory-only device picker entries. Separate from live timeline reads.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DeviceVisit {
+    #[serde(flatten)]
+    grant: Grant,
+    device_id: uuid::Uuid,
+    device_name: Option<String>,
+    display_name: Option<String>,
+    last_seen_at: chrono::DateTime<chrono::Utc>,
+}
+
 /// Registry of live guest connections and the grants seen since the daemon started.
 #[derive(Debug, Default)]
 pub(super) struct Guests {
+    /// Last verified admissions, newest first. Never used for authorization.
+    pub(super) recent_devices: VecDeque<DeviceVisit>,
     next: u64,
     live: BTreeMap<u64, Live>,
     grants: BTreeMap<Grant, BTreeSet<String>>,
@@ -117,6 +131,7 @@ impl Guests {
 
     /// End every connection of each grant for which `stale` holds and forget the grant.
     pub(super) fn revoke(&mut self, stale: impl Fn(&Grant) -> bool) -> Vec<Revoked> {
+        self.recent_devices.retain(|visit| !stale(&visit.grant));
         let revoked: Vec<Grant> = self.grants.keys().copied().filter(&stale).collect();
         for live in self.live.values().filter(|live| stale(&live.grant)) {
             live.cancel.cancel();
@@ -173,6 +188,27 @@ impl Registration {
         &self.cancel
     }
 
+    /// Remember the verified installation in `author` after successful admission.
+    pub(crate) fn note_device(&self, author: &model::share::GuestAuthor) {
+        let Some(device_id) = author.device_id else {
+            return;
+        };
+        let mut book = super::lock(&self.shares.book);
+        if self.cancel.is_cancelled() {
+            return;
+        }
+        let devices = &mut book.guests.recent_devices;
+        devices.retain(|visit| visit.grant != self.grant || visit.device_id != device_id);
+        devices.truncate(63);
+        devices.push_front(DeviceVisit {
+            grant: self.grant,
+            device_id,
+            device_name: author.device_name.clone(),
+            display_name: author.display_name.clone(),
+            last_seen_at: chrono::Utc::now(),
+        });
+    }
+
     /// Record the first successful read for this connection using Host-authenticated
     /// attribution. A connected client is not necessarily still looking at the Agent.
     pub(crate) fn note_timeline_opened(&self, author: &model::share::GuestAuthor) {
@@ -185,6 +221,7 @@ impl Registration {
                     "userId": self.grant.user_id,
                     "displayName": author.display_name,
                     "deviceName": author.device_name,
+                    "deviceId": author.device_id,
                 })
             });
         }

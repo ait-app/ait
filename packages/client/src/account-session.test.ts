@@ -242,6 +242,30 @@ describe("direct share invitations", () => {
   const share = "55555555-5555-4555-8555-555555555555";
   const center = "https://aitapp.cn/api";
   const token = "a".repeat(64);
+  it("only offers device binding for exactly one accepted direct recipient", async () => {
+    const f = fixture();
+    await f.login();
+    f.http.mockClear();
+    const user_id = "88888888-8888-4888-8888-888888888888";
+    for (const recipients of [[], [{ user_id }, { user_id: share }], [{}], [{ user_id: "bad" }]]) {
+      f.http.mockResolvedValueOnce(Response.json({ recipients }));
+      await expect(f.manager.soleShareRecipient(center, share)).resolves.toBeNull();
+    }
+    f.http.mockResolvedValueOnce(Response.json({ recipients: [{ user_id }] }));
+    await expect(f.manager.soleShareRecipient(center, share)).resolves.toBe(user_id);
+    expect(f.http).toHaveBeenLastCalledWith(
+      `${center}/v1/shares/${share}/recipients`,
+      expect.objectContaining({ method: "GET" }),
+    );
+    await expect(f.manager.soleShareRecipient(center, "../bad")).rejects.toThrow(
+      "Invalid share ID",
+    );
+    await expect(f.manager.soleShareRecipient("https://other.test", share)).rejects.toThrow(
+      "service changed",
+    );
+    expect(f.http).toHaveBeenCalledTimes(5);
+    await f.manager.logout();
+  });
 
   it.each([
     [" @alice ", { username: "alice" }],

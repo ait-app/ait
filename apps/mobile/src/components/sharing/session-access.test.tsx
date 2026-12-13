@@ -17,7 +17,7 @@ vi.mock("@/stores/session-store", () => ({
       kind: "user_message",
       timestamp: new Date("2026-11-13T11:00:00Z"),
       text: "private content",
-      author: { kind: "guest", displayName: "Sam", shareId: "one", userId: "user" },
+      author: { kind: "guest", displayName: "Sam", shareId: "one", userId: "12345678-9" },
     },
   ],
 }));
@@ -56,7 +56,7 @@ it("shows activity for the current grants without copying the message into the s
   );
   const content = view.container.textContent ?? "";
   expect(content).toContain("Phone");
-  expect(content).toContain("12345678");
+  expect(content).not.toContain("12345678");
   expect(content).toContain(i18n.t("sharing.opened"));
   expect(content).toContain(i18n.t("sharing.sent"));
   expect(content).not.toContain("Other");

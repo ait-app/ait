@@ -115,6 +115,7 @@ import {
   Globe,
   Info,
   Keyboard,
+  MonitorSmartphone,
   Network,
   Palette,
   PanelsTopLeft,
@@ -171,7 +172,7 @@ const SIDEBAR_SECTION_ITEMS: SidebarSectionItem[] = [
     icon: Shield,
     desktopOnly: true,
   },
-  { id: "devices", labelKey: "sharing.devices", icon: Network, accountOnly: true },
+  { id: "devices", labelKey: "sharing.devices", icon: MonitorSmartphone, accountOnly: true },
   { id: "diagnostics", labelKey: "settings.sections.diagnostics", icon: Stethoscope },
   { id: "about", labelKey: "settings.sections.about", icon: Info },
 ];

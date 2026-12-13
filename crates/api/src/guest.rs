@@ -205,6 +205,7 @@ impl Session {
                 .as_ref()
                 .and_then(|client| label(&client.name)),
         });
+        registration.note_device(&author);
         Self {
             reach,
             downloads: Mutex::new(VecDeque::new()),
