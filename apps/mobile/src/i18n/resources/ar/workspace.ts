@@ -553,6 +553,7 @@ export const workspace = {
       checkingRepository: "جارٍ فحص المستودع...",
       notRepository: "ليس مستودع جيت",
       diffMode: "وضع الفرق",
+      all: "الكل",
       uncommitted: "غير ملتزم بها",
       committed: "ملتزم بها",
       branchUnknown: "مجهول",

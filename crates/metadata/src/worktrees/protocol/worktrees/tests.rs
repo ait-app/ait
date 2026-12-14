@@ -20,6 +20,7 @@ fn attachment_normalization_keeps_supported_shapes_and_filters_invalid_neighbors
         valid.push(json!({"type":kind,"mimeType":mime,"number":1,"title":"Change","url":"https://example.test/1"}));
     }
     valid.push(json!({"type":"review","mimeType":"application/paseo-review","cwd":"/repo","mode":"base","comments":[]}));
+    valid.push(json!({"type":"review","mimeType":"application/paseo-review","cwd":"/repo","mode":"all","comments":[]}));
     valid.push(json!({"type":"uploaded_file","id":"file","fileName":"image.png","mimeType":"image/png","path":"/file","size":0}));
     let mut mixed = valid.clone();
     mixed.extend([json!(false), json!({}), json!({"type":5}),

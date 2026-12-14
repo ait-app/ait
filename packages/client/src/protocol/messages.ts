@@ -246,6 +246,8 @@ export function serverInfo(
     ]),
     fsEntryDuplicate: has("fs.entry.duplicate.request"),
     checkoutDiscardChanges: has("checkout.discard_changes.request"),
+    checkoutDiffAll:
+      serverFeatures.has("checkout-diff-all-v1") && has("checkout.diff.subscribe.request"),
     agentProfiles:
       has("daemon.config.get.request") &&
       has("daemon.config.set.request") &&

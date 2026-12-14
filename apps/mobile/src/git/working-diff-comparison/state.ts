@@ -1,6 +1,10 @@
 import { normalizeCwd } from "@/utils/path";
 
-export type WorkingDiffComparison = "uncommitted" | "base";
+/**
+ * What the working diff shows: "all" is the base branch against the working tree, "uncommitted"
+ * is HEAD against the working tree, and "base" is the base branch against HEAD.
+ */
+export type WorkingDiffComparison = "all" | "uncommitted" | "base";
 
 export interface WorkingDiffComparisonOverride {
   serverId: string;
@@ -49,12 +53,17 @@ export function selectWorkingDiffComparisonInState(
 
 export function resolveWorkingDiffComparisonFromState(
   state: WorkingDiffComparisonState,
-  input: WorkingDiffCheckoutIdentity & { isDirty: boolean },
+  input: WorkingDiffCheckoutIdentity & { isDirty: boolean; allSupported: boolean },
 ): WorkingDiffComparison {
   const override = state.overrides[workingDiffComparisonKey(input)];
   // Status can render before boundary expiry runs, so resolution must also mask a stale
   // selection under any ordering of the two updates.
-  if (override?.isDirtyAtSelection === input.isDirty) {
+  // COMPAT(checkoutDiffAll): added in v0.3.17, remove gate after 2027-03-14. A selection of
+  // "all" does not carry over to a host that cannot compute it.
+  if (
+    override?.isDirtyAtSelection === input.isDirty &&
+    (override.comparison !== "all" || input.allSupported)
+  ) {
     return override.comparison;
   }
   return input.isDirty ? "uncommitted" : "base";

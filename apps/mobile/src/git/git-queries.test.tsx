@@ -217,7 +217,9 @@ describe("useCheckoutStatusQuery", () => {
     });
 
     await waitFor(() => expect(result.current.status).not.toBeNull());
-    expect(resolveWorkingDiffComparison({ serverId, cwd, isDirty: false })).toBe("base");
+    expect(
+      resolveWorkingDiffComparison({ serverId, cwd, isDirty: false, allSupported: true }),
+    ).toBe("base");
   });
 });
 
@@ -722,6 +724,33 @@ describe("useWorkingDiff", () => {
     );
   }
 
+  it("shows every change against the base once the user selects all changes", () => {
+    runtime.client = {};
+    seedFeatures({ checkoutDiffAll: true });
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(checkoutStatusQueryKey(serverId, cwd), gitStatus());
+    const files = [diffFile("src/a.ts")];
+    queryClient.setQueryData(checkoutDiffQueryKey(serverId, cwd, "all", "main", false), {
+      cwd,
+      files,
+      error: null,
+      requestId: "diff-1",
+    });
+    const { result } = mountWorkingDiff(queryClient);
+    expect(result.current.diffMode).toBe("uncommitted");
+
+    act(() => result.current.selectAll?.());
+    expect(result.current).toMatchObject({ diffMode: "all", files, isDiffLoading: false });
+    expect(runtime.reviewSnapshot).toMatchObject({
+      diffFiles: files,
+      mode: "all",
+      baseRef: "main",
+    });
+
+    act(() => result.current.selectUncommitted());
+    expect(result.current.diffMode).toBe("uncommitted");
+  });
+
   it("shows the uncommitted changes of a dirty checkout and lets the user switch to base", () => {
     runtime.client = {};
     const queryClient = createQueryClient();
@@ -746,6 +775,8 @@ describe("useWorkingDiff", () => {
       isDiffLoading: false,
       diffTooLarge: false,
     });
+    // COMPAT(checkoutDiffAll): added in v0.3.17, remove after 2027-03-14 with the gate.
+    expect(result.current.selectAll).toBeUndefined();
     expect(runtime.reviewSnapshot).toMatchObject({ diffFiles: files, mode: "uncommitted", cwd });
     expect(runtime.reviewController).toMatchObject({ presentation: "combined" });
 

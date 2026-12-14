@@ -4307,6 +4307,43 @@ test("subscribes to checkout diff updates via RPC handshake", async () => {
   });
 });
 
+test("sends each checkout diff comparison with only the fields it uses", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connectPromise = client.connect();
+  mock.triggerOpen();
+  await connectPromise;
+
+  const cases = [
+    {
+      compare: { mode: "all", baseRef: " main ", ignoreWhitespace: true },
+      sent: { mode: "all", baseRef: "main", ignoreWhitespace: true },
+    },
+    { compare: { mode: "all", baseRef: " " }, sent: { mode: "all" } },
+    { compare: { mode: "base", baseRef: "main" }, sent: { mode: "base", baseRef: "main" } },
+    {
+      compare: { mode: "uncommitted", baseRef: "main", ignoreWhitespace: false },
+      sent: { mode: "uncommitted" },
+    },
+  ] as const;
+  const subscriptions = cases.map(({ compare }) => client.observeCheckoutDiff("/repo", compare));
+  await vi.waitFor(() => expect(mock.sent).toHaveLength(cases.length));
+
+  expect(mock.sent.map((frame) => parseSentFrame(frame).compare)).toEqual(
+    cases.map(({ sent }) => sent),
+  );
+  for (const subscription of subscriptions) {
+    subscription.ready.catch(() => undefined);
+  }
+});
+
 test("requests branch suggestions via RPC", async () => {
   const logger = createMockLogger();
   const mock = createMockTransport();

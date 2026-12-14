@@ -50,7 +50,7 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
   emit: <K extends RouterMessageType>(message: Extract<RouterMessage, { type: K }>) => void;
   subscribeCheckoutDiffCalls: {
     cwd: string;
-    compare: { mode: "uncommitted" | "base"; baseRef?: string; ignoreWhitespace?: boolean };
+    compare: { mode: "uncommitted" | "base" | "all"; baseRef?: string; ignoreWhitespace?: boolean };
     subscriptionId: string;
   }[];
   unsubscribeCheckoutDiffCalls: string[];
@@ -66,7 +66,7 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
   };
   const subscribeCheckoutDiffCalls: {
     cwd: string;
-    compare: { mode: "uncommitted" | "base"; baseRef?: string; ignoreWhitespace?: boolean };
+    compare: { mode: "uncommitted" | "base" | "all"; baseRef?: string; ignoreWhitespace?: boolean };
     subscriptionId: string;
   }[] = [];
   const unsubscribeCheckoutDiffCalls: string[] = [];
@@ -443,6 +443,38 @@ describe("server data push router", () => {
 
     expect(fake.unsubscribeCheckoutDiffCalls).toEqual([serverSubscriptionId]);
 
+    unmount();
+  });
+
+  it("subscribes the all-changes comparison with its base ref", () => {
+    const queryClient = new QueryClient();
+    const fake = createFakeClient();
+    const serverId = "server-1";
+    const cwd = "/repo";
+    const queryKey = checkoutDiffQueryKey(serverId, cwd, "all", "main", false);
+    const compare = { mode: "all" as const, baseRef: "main", ignoreWhitespace: false };
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: skipToken,
+      enabled: true,
+      gcTime: Infinity,
+      staleTime: Infinity,
+      meta: checkoutDiffPushRoute({
+        enabled: true,
+        serverId,
+        subscriptionId: `checkoutDiff:${JSON.stringify(queryKey)}`,
+        cwd,
+        compare,
+      }),
+    });
+    const unsubscribeObserver = observer.subscribe(() => undefined);
+    const unmount = mountServerDataPushRouter({ client: fake.client, queryClient, serverId });
+
+    expect(fake.subscribeCheckoutDiffCalls).toEqual([
+      { cwd, compare, subscriptionId: expect.any(String) },
+    ]);
+
+    unsubscribeObserver();
     unmount();
   });
 

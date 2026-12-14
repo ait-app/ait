@@ -67,6 +67,10 @@ pub(super) fn features(services: &Services) -> Vec<String> {
             features.push("workspace-readonly-v1".to_owned());
         }
     }
+    if services.filesystem.is_some() {
+        // Checkout diffs accept the `all` comparison: the merge base against the working tree.
+        features.push("checkout-diff-all-v1".to_owned());
+    }
     if services.filesystem.is_some() && services.metadata.is_some() {
         features.push("checkout-git-events-v1".to_owned());
     }

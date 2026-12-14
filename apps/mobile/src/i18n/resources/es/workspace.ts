@@ -556,6 +556,7 @@ export const workspace = {
       checkingRepository: "Comprobando repositorio...",
       notRepository: "No es un repositorio de git",
       diffMode: "Modo de diferencias",
+      all: "Todo",
       uncommitted: "Sin confirmar",
       committed: "Confirmado",
       branchUnknown: "Desconocido",

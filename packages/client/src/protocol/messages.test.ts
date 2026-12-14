@@ -337,6 +337,16 @@ describe("Ait host capabilities", () => {
     expect(read(["workspace-sandbox-v1"], ["workspace.create.request"])).toBe(false);
     expect(read(["workspace-readonly-v1"], [])).toBe(false);
   });
+  it("offers the all-changes comparison only when the host advertises it", () => {
+    const read = (features: string[], methods: string[]) =>
+      parseServerInfoStatusPayload(
+        object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+      )?.features?.checkoutDiffAll;
+    const method = "checkout.diff.subscribe.request";
+    expect(read(["checkout-diff-all-v1"], [method])).toBe(true);
+    expect(read([], [method])).toBe(false);
+    expect(read(["checkout-diff-all-v1"], [])).toBe(false);
+  });
   it("advertises native approval and child events only with the producer feature", () => {
     const read = (features: string[], methods: string[]) =>
       parseServerInfoStatusPayload(

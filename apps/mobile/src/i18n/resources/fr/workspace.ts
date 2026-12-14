@@ -557,6 +557,7 @@ export const workspace = {
       checkingRepository: "Vérification du référentiel...",
       notRepository: "Pas un dépôt git",
       diffMode: "Mode diff",
+      all: "Tout",
       uncommitted: "Non validé",
       committed: "Validé",
       branchUnknown: "Inconnu",
