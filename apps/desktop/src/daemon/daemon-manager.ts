@@ -297,9 +297,30 @@ async function handOverDesktopDaemonForUpdate(): Promise<void> {
   await stopDesktopDaemon("app_update");
 }
 
-const DAEMON_UPGRADE_CHECK_INTERVAL_MS = 30_000;
-let daemonUpgradeTimer: NodeJS.Timeout | null = null;
+const DAEMON_OWNERSHIP_CHECK_INTERVAL_MS = 30_000;
+let daemonOwnershipTimer: NodeJS.Timeout | null = null;
+let daemonAdoptionInFlight = false;
 let daemonUpgradeInFlight = false;
+
+/**
+ * One retry of a kept daemon whose identity check failed at start. The renderer asks for a start
+ * only once, so without this the daemon would stay unowned until the user acted. Once adopted,
+ * the renderer's connection probes reach it with the restored credential.
+ */
+export async function retryPendingDaemonAdoption(): Promise<void> {
+  if (daemonAdoptionInFlight || !manager?.adoptionPending()) return;
+  const settings = await getDesktopSettingsStore().get();
+  if (!settings.daemon.manageBuiltInDaemon) return;
+  daemonAdoptionInFlight = true;
+  try {
+    await manager.start();
+    log.info("[desktop daemon] adopted the kept daemon on a retry");
+  } catch (error) {
+    log.warn("[desktop daemon] the kept daemon still cannot be adopted", error);
+  } finally {
+    daemonAdoptionInFlight = false;
+  }
+}
 
 /** One deferred-upgrade attempt: restart an adopted older daemon once it has no running work. */
 export async function upgradeAdoptedDaemonWhenIdle(): Promise<void> {
@@ -321,15 +342,16 @@ export async function upgradeAdoptedDaemonWhenIdle(): Promise<void> {
   }
 }
 
-function startDaemonUpgradeChecks(): void {
-  if (daemonUpgradeTimer) return;
-  daemonUpgradeTimer = setInterval(() => {
+function startDaemonOwnershipChecks(): void {
+  if (daemonOwnershipTimer) return;
+  daemonOwnershipTimer = setInterval(() => {
+    void retryPendingDaemonAdoption();
     void upgradeAdoptedDaemonWhenIdle();
-  }, DAEMON_UPGRADE_CHECK_INTERVAL_MS);
-  daemonUpgradeTimer.unref();
+  }, DAEMON_OWNERSHIP_CHECK_INTERVAL_MS);
+  daemonOwnershipTimer.unref();
   app.once("will-quit", () => {
-    if (daemonUpgradeTimer) clearInterval(daemonUpgradeTimer);
-    daemonUpgradeTimer = null;
+    if (daemonOwnershipTimer) clearInterval(daemonOwnershipTimer);
+    daemonOwnershipTimer = null;
   });
 }
 
@@ -458,7 +480,7 @@ export function registerDaemonManager(
   environmentReady: Promise<void> = Promise.resolve(),
 ): void {
   const handlers = createDaemonCommandHandlers();
-  startDaemonUpgradeChecks();
+  startDaemonOwnershipChecks();
   const account = createAccountIpc(getRustDaemon, isAccountAppWindow, () => desktopHost);
 
   ipcMain.handle("ait:invoke", async (_event, command: string, args?: Record<string, unknown>) => {

@@ -115,8 +115,10 @@ impl Router {
             }
         } else {
             let reads = if matches!(method.access(), Access::Catalog | Access::Discovery)
-                && !matches!(method, Operation::Snapshot | Operation::RefreshSnapshot)
-            {
+                && !matches!(
+                    method,
+                    Operation::Snapshot | Operation::RefreshSnapshot | Operation::KnownAvailable
+                ) {
                 self.providers.clone()
             } else {
                 self.reads.clone()

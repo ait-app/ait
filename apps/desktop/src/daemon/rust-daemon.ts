@@ -81,6 +81,13 @@ interface RetainedDaemon {
 /** Outcome of an attempt to move an adopted older daemon onto the bundled binary. */
 export type DaemonUpgradeResult = "current" | "busy" | "upgraded";
 
+/**
+ * How long one start waits for a daemon: a new child's readiness, or the status that proves a
+ * kept daemon's PID. That status waits on Provider discovery inside the daemon, which takes
+ * seconds on a live daemon, so it gets this deadline and not a lifecycle request's.
+ */
+const STARTUP_DEADLINE_MS = 30_000;
+
 /** Log progress belongs to the child, so a retry continues the same startup attempt. */
 interface PendingReadiness {
   offset: number;
@@ -423,6 +430,14 @@ export class RustDaemonManager {
   }
 
   /**
+   * Whether a kept daemon's handover record failed its identity check in this session and still
+   * waits to be adopted. A later start retries the check; an explicit stop abandons the record.
+   */
+  adoptionPending(): boolean {
+    return this.unverifiedRecord;
+  }
+
+  /**
    * Whether the running daemon was adopted from a session of another app version, so it still
    * runs the binary that version bundled. Such a daemon is kept until its work settles.
    */
@@ -572,7 +587,11 @@ export class RustDaemonManager {
     }
     const address = serverConnectAddress(retained.listen);
     this.unverifiedRecord = true;
-    const info = await probeRustDaemon(address, retained.token, this.options.timeoutMs ?? 5_000);
+    const info = await probeRustDaemon(
+      address,
+      retained.token,
+      this.options.timeoutMs ?? STARTUP_DEADLINE_MS,
+    );
     this.unverifiedRecord = false;
     if (info.pid !== retained.pid) {
       forgetRetainedDaemon(this.options.home);
@@ -684,7 +703,7 @@ export class RustDaemonManager {
     const child = this.child;
     if (!child) throw new Error("Rust daemon is not running.");
     this.state = { ...this.state, status: "starting", error: null };
-    const deadline = Date.now() + (this.options.timeoutMs ?? 30_000);
+    const deadline = Date.now() + (this.options.timeoutMs ?? STARTUP_DEADLINE_MS);
     const readiness = this.pendingReadiness;
     while (readiness && Date.now() < deadline) {
       if (readiness.failure) throw readiness.failure;

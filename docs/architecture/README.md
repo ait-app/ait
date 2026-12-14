@@ -319,7 +319,8 @@ Agent 记录的 `mutedAttention` 并在事件载荷带 `muted: true`，连接的
 通知配置和凭据归属见[移动端通知](../operations/mobile-notifications.md)。
 
 macOS/Linux Desktop 管理自己启动或验证接管的 daemon，Windows Desktop 只连接远端。
-就绪探测失败保留存活的自有进程供重试；退出时只交接已输出就绪日志的进程，未就绪进程被停止。
+就绪探测失败保留存活的自有进程供重试；接管探测与新进程就绪共用 30 秒期限，失败时保留交接记录，
+主进程每 30 秒重试接管。退出时只交接已输出就绪日志的进程，未就绪进程被停止。
 见 [ADR-207](../decisions/clients/adr-207-desktop-daemon-readiness-ownership.md)。
 一个桌面主进程管理多个窗口，Workspace 以主机与工作区身份在新窗口直接打开。
 窗口导航和当前布局独立，保存时按记录合并；聊天草稿在本地输入未变化时同步，附件由主进程聚合所有窗口引用后回收。

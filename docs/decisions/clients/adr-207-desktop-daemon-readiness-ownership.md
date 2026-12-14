@@ -12,6 +12,11 @@ paths:
 # ADR-207：桌面 daemon 就绪探测与进程生命周期分离
 
 - 关系：修订 [ADR-048](adr-048-paseo-desktop-rust-launcher.md) 的启动失败回收策略，以及 [ADR-128](adr-128-desktop-daemon-keep-running.md) 的探测、交接与接管失败处理。
+- 修订说明（2026-12-14）：接管探测原来只等 5 秒，而旧 daemon 的 `daemon.get_status` 要等一轮 Provider 重新发现
+  （空闲机器约 4 秒），「立即重启以更新」后的接管因此经常超时，且无人重试。现在接管探测与新进程就绪共用
+  30 秒期限，失败后主进程每 30 秒重试接管，不再只等渲染进程的一次启动请求；daemon 的状态查询改为读取
+  已发现的 Provider 条目，不等待重新发现，见 [Provider 规格](../../architecture/provider.md#执行与会话所有权)
+  与 `apps/desktop/src/daemon/daemon-manager.ts`。
 
 ## 背景
 

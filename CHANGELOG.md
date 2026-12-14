@@ -1,5 +1,14 @@
 # Ait changelog
 
+## Unreleased
+
+- After **Restart to update**, the desktop app reconnects to its running local daemon reliably.
+  The check that takes the daemon over could time out while the daemon refreshed its provider
+  list, which left the local host disconnected until you restarted the daemon or the app. The app
+  now waits for that check and retries it in the background, and the daemon answers status
+  requests without waiting for the refresh. The daemon half takes effect from the update after
+  this one, because the daemon that answers the check is the one already running.
+
 ## 0.3.16 - 2026-12-14
 
 - The experimental **Workspace Manager** tab is gone, and its features are now part of the Bot.

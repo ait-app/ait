@@ -536,3 +536,69 @@ async fn waiting_behind_other_discoveries_does_not_count_toward_the_timeout() {
     blocking.release.add_permits(1);
     catalog.close().await;
 }
+
+#[tokio::test]
+async fn known_availability_waits_for_a_first_discovery_but_not_for_a_refresh() {
+    let gate = Gate::new();
+    gate.release.add_permits(1);
+    let clients = clients(&[("codex", gate.clone())]);
+    let catalog = Catalog::default();
+    let events = SessionEvents::default();
+
+    let first = catalog
+        .read(
+            &clients,
+            &events,
+            "internal.provider.availability",
+            json!({}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        first["providers"],
+        json!([{"provider":"codex","available":true,"error":null}])
+    );
+    gate.entered(1).await;
+
+    catalog
+        .cache
+        .lock()
+        .unwrap()
+        .snapshots
+        .get_mut(&None)
+        .unwrap()
+        .entries
+        .get_mut("codex")
+        .unwrap()
+        .fetched = Some(Instant::now().checked_sub(Duration::from_secs(61)).unwrap());
+    // The stale entry answers at once; its rediscovery is still held at the gate.
+    let known = tokio::time::timeout(
+        Duration::from_secs(5),
+        catalog.read(
+            &clients,
+            &events,
+            "internal.provider.availability",
+            json!({}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(known["providers"], first["providers"]);
+    gate.entered(1).await;
+    assert_eq!(gate.calls.load(Ordering::SeqCst), 2);
+
+    gate.release.add_permits(1);
+    let listed = catalog
+        .read(
+            &clients,
+            &events,
+            "provider.available.list.request",
+            json!({}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed["providers"], first["providers"]);
+    assert_eq!(gate.calls.load(Ordering::SeqCst), 2);
+    catalog.close().await;
+}

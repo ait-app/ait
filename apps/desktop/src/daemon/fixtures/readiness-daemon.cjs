@@ -56,6 +56,21 @@ server.on("connection", (ws, request) => {
       setImmediate(() => process.exit(0));
       return;
     }
+    if (settings.holdStatus) {
+      // Answer only once the test releases the hold, like a status that waits on discovery.
+      const held = setInterval(() => {
+        if (config().holdStatus) return;
+        clearInterval(held);
+        ws.send(
+          JSON.stringify({
+            type: "response",
+            request_id: message.request_id,
+            result: { pid: process.pid },
+          }),
+        );
+      }, 10);
+      return;
+    }
     if (settings.busy) {
       ws.send(
         JSON.stringify({
