@@ -95,6 +95,9 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 Provider 预测的下一条提示词由 adapter 上报、运行时保存在 Agent 记录的运行时事实中并在下一轮开始时清除，
 客户端在空输入框中以占位文字展示；是否向原生程序索取由运行时在会话启动时决定
 （[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)，[Provider 规格](provider.md#后续提示词建议)）。
+主机系统提示（daemon 配置 `appendSystemPrompt`）由运行时在会话启动时接在 Agent 自己的系统提示之后，
+只进入本次启动的配置，不写入 Agent 记录；只有声明 `supports_system_prompt` 的 adapter 的会话才追加
+（[ADR-1055](../decisions/providers/adr-1055-host-system-prompt.md)，[Provider 规格](provider.md#主机系统提示)）。
 
 | Crate                       | 职责                                            | 生产代码的内部依赖                                                                                                                                                           |
 | --------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

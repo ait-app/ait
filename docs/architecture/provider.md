@@ -584,6 +584,7 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 - 系统提示合计不超过 64 KiB（各 adapter 共同接受的上限）且不含 NUL。主机文本自身超限或含 NUL 时不追加；
   与 Agent 自己的系统提示合计超限时保留 Agent 自己的、不追加主机文本。两种情况都只记录告警（不含文本内容），
   会话照常启动。
+- 决策过程见 [ADR-1055](../decisions/providers/adr-1055-host-system-prompt.md)。
 
 ## 技能与 MCP 注入
 
