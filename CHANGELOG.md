@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.17 - 2026-12-15
 
 - After **Restart to update**, the desktop app reconnects to its running local daemon reliably.
   The check that takes the daemon over could time out while the daemon refreshed its provider
