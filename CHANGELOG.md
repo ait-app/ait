@@ -11,6 +11,11 @@
 - A terminal open in two windows or on two devices now redraws correctly in the other one after
   one of them resizes it. The desktop and web terminal showed the resized screen on its own old
   grid, which cut off the right edge and top rows and drew later output in the wrong place.
+- The host **System prompt** setting now reaches agents. It was saved but never sent to any
+  agent. The text follows an agent's own system prompt, or stands alone when the agent has none,
+  on Claude Code, Codex, OpenCode, Oh My Pi and MiniMax Code; Pi, DeepSeek Harness and Antigravity
+  take no system prompt and start without it. A change applies from an agent's next start, not to
+  a session that is already running. The Host daemon must be upgraded.
 
 ## 0.3.16 - 2026-12-14
 

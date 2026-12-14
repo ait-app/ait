@@ -18,6 +18,7 @@ mod child_permissions;
 mod delivery;
 mod environment;
 mod generated_titles;
+mod host_instructions;
 mod idle_delivery;
 mod ledger;
 mod mcp;
@@ -147,6 +148,7 @@ enum ChildControlSupport {
 #[derive(Debug)]
 struct FakeState {
     mcp_support: mcp::Support,
+    system_prompt: SystemPrompt,
     create_specs: Vec<AgentSessionSpec>,
     start_configs: Vec<StoredAgentConfig>,
     validate_configs: Vec<StoredAgentConfig>,
@@ -197,10 +199,18 @@ enum InterruptedTurns {
     Report,
 }
 
+/// What the fake adapter does with a session's system prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SystemPrompt {
+    Delivered,
+    Refused,
+}
+
 impl Default for FakeState {
     fn default() -> Self {
         Self {
             mcp_support: mcp::Support::Unsupported,
+            system_prompt: SystemPrompt::Refused,
             create_specs: Vec::new(),
             start_configs: Vec::new(),
             validate_configs: Vec::new(),
@@ -282,6 +292,10 @@ impl AgentClient for FakeClient {
             self.0.lock().unwrap().mcp_support,
             mcp::Support::AdditiveHttp
         )
+    }
+
+    fn supports_system_prompt(&self) -> bool {
+        self.0.lock().unwrap().system_prompt == SystemPrompt::Delivered
     }
 
     async fn commands(&self, _spec: &AgentSessionSpec) -> Result<Vec<Value>, AgentSessionError> {

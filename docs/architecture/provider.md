@@ -566,6 +566,25 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   主机总开关或对应 Provider 开关关闭时，客户端立即不再展示已保存的建议。Provider 设置详情仅为
   `supportsPromptSuggestions` 为真的 Provider 显示独立开关。其他 adapter 上报同一事件后无需客户端改动。
 
+## 主机系统提示
+
+- daemon 配置 `appendSystemPrompt`（**设置 → 主机 → 系统提示词**）是主机追加给 Agent 的系统提示。运行时在会话
+  启动时读取它，去除首尾空白后接在 Agent 自己的 `systemPrompt` 之后（中间空一行）；Agent 没有自己的系统提示时，
+  它就是会话的系统提示。空文本表示没有。
+- 文本只进入本次启动的原生运行时设置，与 daemon MCP 注入同属会话私有的启动覆盖层
+  （`agent_manager::mcp::LaunchOverlay`）：不写入 Agent record、持久句柄或 Timeline，因此恢复、重启或导入
+  都只追加一份，清空设置后下一次启动不再携带。
+- 会话在整个存活期内沿用启动时取得的文本，之后的每次输入与配置更新都叠加同一份：adapter 会把收到的配置与启动
+  配置比较，MiniMax Code 等拒绝中途变化的系统提示。设置的修改在 Agent 下一次启动（新建、关闭后恢复、daemon
+  重启）时生效。
+- 只有声明 `supports_system_prompt` 的 adapter 的会话才追加，当前为 Claude Code、Codex、OpenCode、Oh My Pi 与
+  MiniMax Code；Pi、DeepSeek Harness 与 Antigravity 拒绝系统提示，它们的会话照常启动且不带该文本。
+- 不追加的会话：只读历史的启动（不运行轮次）和内部会话（Bot 自己的隐藏会话只使用 Bot 的指令）。标题、摘要等
+  元数据生成与 BTW 侧会话不经过该启动路径，同样不带该文本。访客在共享工作区创建的 Agent 与其他 Agent 一样追加。
+- 系统提示合计不超过 64 KiB（各 adapter 共同接受的上限）且不含 NUL。主机文本自身超限或含 NUL 时不追加；
+  与 Agent 自己的系统提示合计超限时保留 Agent 自己的、不追加主机文本。两种情况都只记录告警（不含文本内容），
+  会话照常启动。
+
 ## 技能与 MCP 注入
 
 - `ait-orchestration` Skill 编译进 provider。daemon 启动时先恢复事务，自动分发开启时按保存的

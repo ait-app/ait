@@ -517,6 +517,14 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
+    /// Whether a session of this adapter receives `StoredAgentConfig::system_prompt` as model
+    /// instructions, so the runtime may append the Host's own instructions to it.
+    ///
+    /// Adapters that refuse a system prompt keep the default.
+    fn supports_system_prompt(&self) -> bool {
+        false
+    }
+
     /// Whether native history can be replayed as a complete authoritative transcript.
     /// Adapters without replay retain the server's already persisted display timeline.
     fn supports_history_replay(&self) -> bool {

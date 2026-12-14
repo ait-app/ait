@@ -55,7 +55,7 @@ impl AgentManager {
             .persistence
             .as_ref()
             .ok_or_else(|| AgentManagerError::MissingPersistence(id.clone()))?;
-        let (launch, binding) = self.prepare_launch(
+        let (launch, overlay) = self.prepare_launch(
             &mcp_subject(&record),
             &spec,
             AgentResumePurpose::Interactive,
@@ -75,7 +75,7 @@ impl AgentManager {
             }
             Err(error) => Err(error),
         };
-        self.retain_mcp(&id, opened, binding)
+        self.retain_overlay(&id, opened, overlay)
     }
 
     /// Restore an explicitly selected Agent for interactive use, including archived Agents.
@@ -142,7 +142,7 @@ impl AgentManager {
             .as_ref()
             .ok_or_else(|| AgentManagerError::MissingPersistence(agent_id.to_owned()))?;
         let client = self.available_client(&record.provider).await?;
-        let (launch, binding) = self.prepare_launch(
+        let (launch, overlay) = self.prepare_launch(
             &mcp_subject(&record),
             &spec,
             AgentResumePurpose::Interactive,
@@ -168,7 +168,7 @@ impl AgentManager {
             }
             Err(error) => Err(error),
         };
-        self.retain_mcp(agent_id, opened, binding)
+        self.retain_overlay(agent_id, opened, overlay)
     }
 }
 
