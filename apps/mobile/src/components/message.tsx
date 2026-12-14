@@ -29,6 +29,7 @@ import { useRevealedText, type MarkdownPhase } from "@/hooks/use-revealed-text";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import { buildToolCallPresentation } from "@/tool-calls/presentation";
+import { isThinkingToolCall } from "@/utils/thinking-tool-call";
 import type { TaskActivity, TodoEntry, UserMessageImageAttachment } from "@/types/stream";
 import { setAssistantMessageHeight } from "@/utils/assistant-message-height-estimate";
 import { isRenderProfileEnabled } from "@/utils/render-profiler";
@@ -2392,6 +2393,7 @@ export const ToolCall = memo(function ToolCall({
   forceInline = false,
   maxDetailHeight = 400,
 }: ToolCallProps) {
+  const { t } = useTranslation();
   const { openToolCall } = useToolCallSheet();
   const [isExpanded, setIsExpanded] = useState(defaultExpanded ?? false);
 
@@ -2427,6 +2429,10 @@ export const ToolCall = memo(function ToolCall({
       }),
     [toolName, status, error, effectiveDetail, metadata, cwd, targetAgentTitle],
   );
+  // The protocol package titles a thinking block in English; the client localizes that title.
+  const displayName = isThinkingToolCall(toolName, effectiveDetail)
+    ? t("agentStream.thinking")
+    : presentation.displayName;
   const isInlineExpanded = shouldRenderInline && presentation.canOpenDetails && isExpanded;
   const handleOpenFile = useMemo(() => {
     const openFilePath = presentation.openFilePath;
@@ -2440,7 +2446,7 @@ export const ToolCall = memo(function ToolCall({
     if (!shouldRenderInline) {
       openToolCall({
         toolName,
-        displayName: presentation.displayName,
+        displayName,
         detail: effectiveDetail,
         errorText: presentation.errorText,
         icon: presentation.icon,
@@ -2453,7 +2459,7 @@ export const ToolCall = memo(function ToolCall({
     shouldRenderInline,
     openToolCall,
     toolName,
-    presentation.displayName,
+    displayName,
     presentation.errorText,
     presentation.icon,
     presentation.isLoadingDetails,
@@ -2494,7 +2500,7 @@ export const ToolCall = memo(function ToolCall({
   return (
     <ExpandableBadge
       testID="tool-call-badge"
-      label={presentation.displayName}
+      label={displayName}
       secondaryLabel={presentation.summary}
       icon={presentation.icon}
       isExpanded={isInlineExpanded}

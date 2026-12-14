@@ -228,6 +228,14 @@ describe("translation resources", () => {
     }
   });
 
+  it("translates the thinking block title in every supported language", () => {
+    expect(en.agentStream.thinking).toBe("Thinking");
+    expect(zhCN.agentStream.thinking).toBe("思考过程");
+    for (const [, resource] of nativeResources) {
+      expect(resource.agentStream.thinking).not.toBe(en.agentStream.thinking);
+    }
+  });
+
   it("keeps schedule template prompts and topic fields native", () => {
     const templateKeys = [
       "nightly-test-heal",

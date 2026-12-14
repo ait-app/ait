@@ -1274,4 +1274,27 @@ describe("ToolCall", () => {
     view.rerender(<ToolCall {...props} status="failed" />);
     expect(screen.getByTestId("tool-detail")).toBeTruthy();
   });
+
+  it("titles a thinking block in the active language", async () => {
+    render(<ToolCall toolName="thinking" status="executing" args="weighing the options" />);
+    expect(screen.getByTestId("tool-call-badge").textContent).toContain("Thinking");
+
+    await act(async () => {
+      await i18n.changeLanguage("zh-CN");
+    });
+    expect(screen.getByTestId("tool-call-badge").textContent).toContain("思考过程");
+  });
+
+  it("keeps the protocol title for a call that only shares the thinking name", () => {
+    render(
+      <ToolCall
+        toolName="thinking"
+        status="completed"
+        detail={{ type: "shell", command: "ls", output: "a.ts" }}
+      />,
+    );
+    const badge = screen.getByTestId("tool-call-badge").textContent ?? "";
+    expect(badge).toContain("Shell");
+    expect(badge).not.toContain("Thinking");
+  });
 });
