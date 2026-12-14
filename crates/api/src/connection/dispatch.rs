@@ -177,8 +177,10 @@ async fn daemon_snapshot(
 ) -> Result<serde_json::Value, ErrorCode> {
     let providers = match &state.provider.agent_execution {
         Some(execution) => {
+            // Status and diagnostics identify the running process, so they answer from the
+            // discovered catalog and never wait on a rediscovery of known Providers.
             let value = execution
-                .execute("provider.available.list.request", serde_json::json!({}))
+                .execute("internal.provider.availability", serde_json::json!({}))
                 .await?;
             serde_json::from_value(value["providers"].clone()).map_err(|_| ErrorCode::AgentIo)?
         }

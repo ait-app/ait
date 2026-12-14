@@ -50,6 +50,29 @@ fn attachments_preserve_forge_review_and_uploaded_file_context_without_reading_p
 }
 
 #[test]
+fn review_attachments_name_every_comparison_and_reject_unknown_ones() {
+    let review = |mode: &str| -> AgentPrompt {
+        serde_json::from_value(json!({"attachments":[
+            {"type":"review","mimeType":"application/paseo-review","cwd":"/project","mode":mode,"comments":[]}
+        ]}))
+        .unwrap()
+    };
+    for mode in ["all", "base", "uncommitted"] {
+        assert!(
+            review(mode).blocks().unwrap()[0]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("Review attachment ({mode})")),
+            "{mode}"
+        );
+    }
+    assert_eq!(
+        review("staged").validate(),
+        Err(AgentSessionError::Rejected)
+    );
+}
+
+#[test]
 fn malformed_inputs_are_rejected_atomically_before_admission() {
     for value in [
         json!({}),

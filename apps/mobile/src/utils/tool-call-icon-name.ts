@@ -1,5 +1,6 @@
 import type { ToolCallDetail, ToolCallIconName } from "@ait/protocol/agent-types";
 import { isAitToolName } from "@ait/protocol/tool-name-normalization";
+import { isThinkingToolCall } from "./thinking-tool-call";
 
 export type ToolCallIcon = ToolCallIconName | "paseo";
 
@@ -25,7 +26,7 @@ export function resolveToolCallIconName(toolName: string, detail?: ToolCallDetai
   }
 
   // Thoughts are rendered through ToolCall with unknown detail payloads.
-  if (lowerName === "thinking" && (!detail || detail.type === "unknown")) {
+  if (isThinkingToolCall(toolName, detail)) {
     return "brain";
   }
   if (lowerName === "speak") {

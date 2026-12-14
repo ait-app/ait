@@ -267,7 +267,7 @@ fn valid_attachment(value: &Value) -> bool {
                 && strings(object, &["cwd", "mode"])
                 && matches!(
                     object.get("mode").and_then(Value::as_str),
-                    Some("uncommitted" | "base")
+                    Some("uncommitted" | "base" | "all")
                 )
                 && object.get("comments").is_some_and(Value::is_array)
         }

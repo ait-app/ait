@@ -163,6 +163,12 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   带 `workspaceId` 时同时改写该 Workspace 记录的 `base_branch`，Workspace 不存在、已归档或登记在别的目录时先行拒绝。
   daemon 启动时为没有文件的未归档托管 worktree 按记录补写，保存的是提交、标签或 worktree 自己的分支时跳过；
   补写只读常规文件，只写进反向指回该 worktree 的 Git 目录，只为确认旧记录里的裸名字是分支才启动 Git。
+- 变更面板的 diff 有三种比较：`all` 是基础分支的合并基点对工作区，含暂存、未暂存和未跟踪文件；`uncommitted` 是 HEAD 对工作区；
+  `base` 是合并基点对 HEAD。默认随工作区是否有改动取 `uncommitted` 或 `base`，`all` 由用户选择，
+  手动选择在工作区的脏状态翻转时失效并回到默认。检出分支时 `all` 与侧边栏的行数统计取同一比较（游离 HEAD 时侧边栏只对 HEAD 计数）：
+  没有基础分支、基础分支不指向任何提交或没有共同祖先时退回 HEAD，首次提交前退回空树，这些情况下 `base` 会报错而 `all` 不会。
+  宿主以 `checkout-diff-all-v1` 声明支持，旧宿主上客户端不显示该项。
+  撤销改动只在 `uncommitted` 下提供：其余两种比较列出的文件可能只有已提交的改动，撤销对它们无效。
 - 切换分支按固定顺序拒绝：分支不存在；本地分支已被另一个 worktree 检出（错误带上该 worktree 的路径）；
   工作区有未合并路径（`MergeConflict`）；子模块被移动、新增或删除；工作区有未提交的变更。
   只有最后一种的错误信息含“uncommitted”，客户端据此提示先 stash 再切换，前四种 stash 解决不了，所以先报。

@@ -436,6 +436,11 @@ export interface CreatePaseoWorktreeInput extends Pick<
 > {}
 
 type CheckoutStatusPayload = CheckoutStatusResponse["payload"];
+interface CheckoutDiffCompare {
+  mode: "uncommitted" | "base" | "all";
+  baseRef?: string;
+  ignoreWhitespace?: boolean;
+}
 type SubscribeCheckoutDiffPayload = Extract<
   SessionOutboundMessage,
   { type: "checkout.diff.subscribe.response" }
@@ -4554,30 +4559,22 @@ export class DaemonClient {
     return responsePromise;
   }
 
-  private normalizeCheckoutDiffCompare(compare: {
-    mode: "uncommitted" | "base";
-    baseRef?: string;
-    ignoreWhitespace?: boolean;
-  }): { mode: "uncommitted" | "base"; baseRef?: string; ignoreWhitespace?: boolean } {
+  private normalizeCheckoutDiffCompare(compare: CheckoutDiffCompare): CheckoutDiffCompare {
+    const ignoreWhitespace = compare.ignoreWhitespace === true ? { ignoreWhitespace: true } : {};
     if (compare.mode === "uncommitted") {
-      return compare.ignoreWhitespace === true
-        ? { mode: "uncommitted", ignoreWhitespace: true }
-        : { mode: "uncommitted" };
+      return { mode: "uncommitted", ...ignoreWhitespace };
     }
     const trimmedBaseRef = compare.baseRef?.trim();
-    if (!trimmedBaseRef) {
-      return compare.ignoreWhitespace === true
-        ? { mode: "base", ignoreWhitespace: true }
-        : { mode: "base" };
-    }
-    return compare.ignoreWhitespace === true
-      ? { mode: "base", baseRef: trimmedBaseRef, ignoreWhitespace: true }
-      : { mode: "base", baseRef: trimmedBaseRef };
+    return {
+      mode: compare.mode,
+      ...(trimmedBaseRef ? { baseRef: trimmedBaseRef } : {}),
+      ...ignoreWhitespace,
+    };
   }
 
   observeCheckoutDiff(
     cwd: string,
-    compare: { mode: "uncommitted" | "base"; baseRef?: string; ignoreWhitespace?: boolean },
+    compare: CheckoutDiffCompare,
     options?: { requestId?: string; signal?: AbortSignal },
   ): OwnedSubscription<SubscribeCheckoutDiffPayload> {
     return this.observe(

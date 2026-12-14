@@ -146,6 +146,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-1055：主机系统提示作为会话私有的启动覆盖层](providers/adr-1055-host-system-prompt.md)
 - [ADR-995：Codex 使用 `thread/sample` 预测后续提示词与按 Provider 开关](providers/adr-995-codex-prompt-prediction.md)
 - [ADR-965：工作区 Agent 操作所属主机的桌面](providers/adr-965-workspace-host-computer-use.md)
 - [ADR-958：Provider 撤回已流出的输出](providers/adr-958-retract-discarded-provider-output.md)

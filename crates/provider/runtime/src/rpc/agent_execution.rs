@@ -203,6 +203,7 @@ impl ExecutionState {
             | Operation::SideTransfer => self.side_operation(method, params).await,
             Operation::Create => Box::pin(self.create(params)).await,
             Operation::Available
+            | Operation::KnownAvailable
             | Operation::Models
             | Operation::Modes
             | Operation::Features

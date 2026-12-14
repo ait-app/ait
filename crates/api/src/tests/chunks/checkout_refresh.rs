@@ -32,7 +32,14 @@ async fn checkout_refresh_survives_busy_catalog_jobs_and_keeps_the_socket_usable
             greeting["required_capabilities"] = json!(["connection.single.v1"]);
         }
         send(&mut socket, greeting).await;
-        receive(&mut socket).await;
+        let info = receive(&mut socket).await;
+        assert!(
+            info["info"]["features"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("checkout-diff-all-v1")),
+            "{info}"
+        );
         let held = fixture
             .api
             .shared

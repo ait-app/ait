@@ -546,6 +546,7 @@ export const workspace = {
       checkingRepository: "正在检查仓库...",
       notRepository: "不是 Git 仓库",
       diffMode: "差异模式",
+      all: "全部",
       uncommitted: "未提交",
       committed: "已提交",
       branchUnknown: "未知",

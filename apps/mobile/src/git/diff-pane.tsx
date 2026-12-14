@@ -95,6 +95,7 @@ import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { isWeb } from "@/constants/platform";
 import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-working-diff";
+import type { WorkingDiffComparison } from "@/git/working-diff-comparison";
 import type { CheckoutStatusPayload } from "@/git/use-status-query";
 import { DiffTooLargeState } from "@/git/diff-too-large-state";
 import { openDesktopTarget, useDesktopOpenTargets } from "@/workspace/desktop-open-targets";
@@ -120,14 +121,14 @@ interface SelectedDiffStat {
  * The stat beside the comparison picker. A diff too large to load arrives with no files, so
  * summing them would claim "+0 -0". The workspace's sidebar stat counts the merge base against
  * the working tree, untracked files included, with whitespace; it stands in only when that is
- * exactly the comparison shown: the committed one on a clean tree, or the uncommitted one when
- * HEAD is the merge base. Otherwise no stat is shown.
+ * exactly the comparison shown: all changes of a checked-out branch, the committed one on a
+ * clean tree, or the uncommitted one when HEAD is the merge base. Otherwise no stat is shown.
  */
 function computeSelectedDiffStat(input: {
   files: ParsedDiffFile[];
   isLoading: boolean;
   diffTooLarge: boolean;
-  diffMode: "uncommitted" | "base";
+  diffMode: WorkingDiffComparison;
   status: CheckoutStatusPayload | null;
   ignoreWhitespace: boolean;
   workspaceDiffStat: SelectedDiffStat | null;
@@ -148,7 +149,7 @@ function computeSelectedDiffStat(input: {
 }
 
 function workspaceStatMatchingComparison(input: {
-  diffMode: "uncommitted" | "base";
+  diffMode: WorkingDiffComparison;
   status: CheckoutStatusPayload | null;
   ignoreWhitespace: boolean;
   workspaceDiffStat: SelectedDiffStat | null;
@@ -157,9 +158,18 @@ function workspaceStatMatchingComparison(input: {
   if (!workspaceDiffStat || input.ignoreWhitespace || !status?.isGit) {
     return null;
   }
-  const matches =
-    input.diffMode === "base" ? status.isDirty === false : status.aheadBehind?.ahead === 0;
-  return matches ? workspaceDiffStat : null;
+  return comparisonMatchesWorkspaceStat(input.diffMode, status) ? workspaceDiffStat : null;
+}
+
+function comparisonMatchesWorkspaceStat(
+  diffMode: WorkingDiffComparison,
+  status: Extract<CheckoutStatusPayload, { isGit: true }>,
+): boolean {
+  if (diffMode === "all") {
+    // A detached HEAD is counted against itself, not against the base branch.
+    return Boolean(status.currentBranch) && status.currentBranch !== "HEAD";
+  }
+  return diffMode === "base" ? status.isDirty === false : status.aheadBehind?.ahead === 0;
 }
 
 function useDiscardChangesAction({
@@ -169,7 +179,7 @@ function useDiscardChangesAction({
 }: {
   serverId: string;
   cwd: string;
-  diffMode: "uncommitted" | "base";
+  diffMode: WorkingDiffComparison;
 }): ((path: string, oldPath?: string) => void) | undefined {
   const { t } = useTranslation();
   const toast = useToast();
@@ -298,21 +308,27 @@ export function DiffLayoutToggle({ layout, isMobile, testID, onToggle }: DiffLay
 }
 
 interface DiffModeMenuProps {
-  diffMode: "uncommitted" | "base";
-  committedDescription?: string;
+  diffMode: WorkingDiffComparison;
+  baseDescription?: string;
+  /** Absent when the host cannot compare the base branch against the working tree. */
+  onSelectAll?: () => void;
   onSelectUncommitted: () => void;
   onSelectBase: () => void;
 }
 
 function DiffModeMenu({
   diffMode,
-  committedDescription,
+  baseDescription,
+  onSelectAll,
   onSelectUncommitted,
   onSelectBase,
 }: DiffModeMenuProps) {
   const { t } = useTranslation();
-  const uncommittedLabel = t("workspace.git.diff.uncommitted");
-  const committedLabel = t("workspace.git.diff.committed");
+  const labels: Record<WorkingDiffComparison, string> = {
+    all: t("workspace.git.diff.all"),
+    uncommitted: t("workspace.git.diff.uncommitted"),
+    base: t("workspace.git.diff.committed"),
+  };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -326,7 +342,7 @@ function DiffModeMenu({
           return (
             <>
               <Text style={toolbarLabelTriggerTextStyle(highlighted)} numberOfLines={1}>
-                {diffMode === "uncommitted" ? uncommittedLabel : committedLabel}
+                {labels[diffMode]}
               </Text>
               <ToolbarLabelTriggerIcon>
                 <ThemedChevronDown size={12} uniProps={extraMutedIconColorMapping} />
@@ -336,21 +352,34 @@ function DiffModeMenu({
         }}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" width={260} testID="changes-diff-status-menu">
+        {onSelectAll ? (
+          <>
+            <DropdownMenuItem
+              testID="changes-diff-mode-all"
+              selected={diffMode === "all"}
+              description={baseDescription}
+              onSelect={onSelectAll}
+            >
+              {labels.all}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <DropdownMenuItem
           testID="changes-diff-mode-uncommitted"
           selected={diffMode === "uncommitted"}
           onSelect={onSelectUncommitted}
         >
-          {uncommittedLabel}
+          {labels.uncommitted}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           testID="changes-diff-mode-committed"
           selected={diffMode === "base"}
-          description={committedDescription}
+          description={baseDescription}
           onSelect={onSelectBase}
         >
-          {committedLabel}
+          {labels.base}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -485,10 +514,11 @@ interface ChangesRepositoryToolbarModel {
 }
 
 interface ChangesComparisonToolbarModel {
-  committedDescription?: string;
-  diffMode: "uncommitted" | "base";
+  baseDescription?: string;
+  diffMode: WorkingDiffComparison;
   mode: ChangesToolbarMode;
   selectedDiffStat: { additions: number; deletions: number } | null;
+  onSelectAll?: () => void;
   onSelectBase: () => void;
   onSelectUncommitted: () => void;
 }
@@ -503,13 +533,14 @@ interface ChangesHeaderProps {
 interface BuildChangesHeaderModelInput {
   baseBranch: GitBaseBranch | null;
   branchName: string | null;
-  committedDescription?: string;
+  baseDescription?: string;
   compact: boolean;
   cwd: string;
-  diffMode: "uncommitted" | "base";
+  diffMode: WorkingDiffComparison;
   gitControl: GitControl;
   mode: ChangesToolbarMode;
   onOpenPullRequest: () => void;
+  onSelectAll?: () => void;
   onSelectBase: () => void;
   onSelectUncommitted: () => void;
   pullRequest: PrHint | null;
@@ -535,10 +566,11 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
       workspaceId: input.workspaceId,
     },
     comparison: {
-      committedDescription: input.committedDescription,
+      baseDescription: input.baseDescription,
       diffMode: input.diffMode,
       mode: input.mode,
       selectedDiffStat: input.selectedDiffStat,
+      onSelectAll: input.onSelectAll,
       onSelectBase: input.onSelectBase,
       onSelectUncommitted: input.onSelectUncommitted,
     },
@@ -771,7 +803,8 @@ function ChangesComparisonToolbar({
       <ChangesToolbarLeading>
         <DiffModeMenu
           diffMode={model.diffMode}
-          committedDescription={model.committedDescription}
+          baseDescription={model.baseDescription}
+          onSelectAll={model.onSelectAll}
           onSelectUncommitted={model.onSelectUncommitted}
           onSelectBase={model.onSelectBase}
         />
@@ -1169,10 +1202,7 @@ function DiffBodyContent({
   return children;
 }
 
-function computeCommittedDiffDescription(
-  branchLabel: string,
-  baseRefLabel: string,
-): string | undefined {
+function computeBaseDiffDescription(branchLabel: string, baseRefLabel: string): string | undefined {
   if (!branchLabel || !baseRefLabel) {
     return undefined;
   }
@@ -1186,7 +1216,7 @@ interface ChangesEmptyAction {
 
 function computeChangesEmptyAction(input: {
   hideWhitespace: boolean;
-  diffMode: "uncommitted" | "base";
+  diffMode: WorkingDiffComparison;
   status: CheckoutStatusPayload | null;
   seeUncommittedLabel: string;
   seeCommittedLabel: string;
@@ -1556,6 +1586,7 @@ export function ChangesSurface({
     statusErrorMessage,
     currentBranchName,
     diffMode,
+    selectAll: handleSelectAll,
     selectUncommitted: handleSelectUncommitted,
     selectBase: handleSelectBase,
     files,
@@ -1795,8 +1826,8 @@ export function ChangesSurface({
   const diffErrorMessage = diffPayloadError?.message ?? null;
   const prErrorMessage = computePrErrorMessage(githubFeaturesEnabled, prPayloadError);
   const { gitControl, branchLabel, baseRefLabel, baseBranch } = useGitActions({ serverId, cwd });
-  const committedDiffDescription = useMemo(
-    () => computeCommittedDiffDescription(branchLabel, baseRefLabel),
+  const baseDiffDescription = useMemo(
+    () => computeBaseDiffDescription(branchLabel, baseRefLabel),
     [baseRefLabel, branchLabel],
   );
   const emptyMessage = t("diffViewer.empty");
@@ -1918,13 +1949,14 @@ export function ChangesSurface({
       buildChangesHeaderModel({
         baseBranch,
         branchName: currentBranchName,
-        committedDescription: committedDiffDescription,
+        baseDescription: baseDiffDescription,
         compact: isMobile,
         cwd,
         diffMode,
         gitControl,
         mode: toolbarMode,
         onOpenPullRequest: handleOpenPullRequest,
+        onSelectAll: handleSelectAll,
         onSelectBase: handleSelectBase,
         onSelectUncommitted: handleSelectUncommitted,
         pullRequest: selectPrHintFromStatus(pullRequestStatus, forge),
@@ -1934,12 +1966,13 @@ export function ChangesSurface({
       }),
     [
       baseBranch,
-      committedDiffDescription,
+      baseDiffDescription,
       currentBranchName,
       cwd,
       diffMode,
       gitControl,
       handleOpenPullRequest,
+      handleSelectAll,
       handleSelectBase,
       handleSelectUncommitted,
       isMobile,

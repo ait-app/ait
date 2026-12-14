@@ -77,7 +77,7 @@ fn forge(value: &Value) -> Result<String, AgentSessionError> {
 
 fn review(value: &Value) -> Result<String, AgentSessionError> {
     let mode = text(value, "mode")?;
-    if !matches!(mode, "base" | "uncommitted") {
+    if !matches!(mode, "all" | "base" | "uncommitted") {
         return Err(AgentSessionError::Rejected);
     }
     let comments = value["comments"]

@@ -47,6 +47,11 @@ fn child_and_plugin_operations_use_their_own_identity_fields() {
     );
     assert_eq!(Operation::Rewind.target().unwrap().pointer(), "/agentId");
     assert_eq!(Operation::Snapshot.access(), Access::Catalog);
+    let known = Operation::parse("internal.provider.availability").unwrap();
+    assert_eq!(known, Operation::KnownAvailable);
+    assert_eq!(known.as_str(), "internal.provider.availability");
+    assert_eq!(known.access(), Access::Catalog);
+    assert!(known.target().is_none());
     assert_eq!(Operation::Archive.access(), Access::Mutation);
 }
 

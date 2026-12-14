@@ -25,7 +25,12 @@ export interface TerminalStreamControllerOptions {
   onOutput: (input: { terminalId: string; data: TerminalOutputData }) => void;
   onSnapshot: (input: { terminalId: string; state: TerminalState }) => void;
   onExit?: (terminalId: string) => void;
-  onRestore?: (input: { terminalId: string; data: TerminalOutputData }) => void;
+  /** `size` is the terminal size the daemon announced for this subscription, when it has. */
+  onRestore?: (input: {
+    terminalId: string;
+    data: TerminalOutputData;
+    size?: TerminalStreamControllerSize;
+  }) => void;
   getRestoreOptions?: () => SubscribeTerminalRequest["restore"] | undefined;
   onStatusChange?: (status: TerminalStreamControllerStatus) => void;
 }
@@ -35,6 +40,9 @@ const TERMINAL_EXITED_ERROR = "Terminal exited";
 export class TerminalStreamController {
   private subscription: ReturnType<DaemonClient["observeTerminal"]> | null = null;
   private terminalId: string | null = null;
+  // The daemon announces a terminal's new size before the screen restored at that size, and
+  // sends later restores at it unannounced. Kept per subscription; never sent back.
+  private announced: { subscriptionId: string; size: TerminalStreamControllerSize } | null = null;
   private disposed = false;
 
   constructor(private readonly options: TerminalStreamControllerOptions) {}
@@ -47,9 +55,22 @@ export class TerminalStreamController {
       this.options.onSnapshot({ terminalId: event.terminalId, state: event.state });
       return;
     }
+    if (event.type === "resize") {
+      this.announced = {
+        subscriptionId: event.subscriptionId,
+        size: { rows: event.rows, cols: event.cols },
+      };
+      return;
+    }
     if (event.type === "restore") {
       if (event.data.length > 0) {
-        this.options.onRestore?.({ terminalId: event.terminalId, data: event.data });
+        const size =
+          this.announced?.subscriptionId === event.subscriptionId ? this.announced.size : null;
+        this.options.onRestore?.({
+          terminalId: event.terminalId,
+          data: event.data,
+          ...(size ? { size } : {}),
+        });
       }
       return;
     }

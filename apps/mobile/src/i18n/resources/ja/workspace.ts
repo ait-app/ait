@@ -554,6 +554,7 @@ export const workspace = {
       checkingRepository: "リポジトリを確認中...",
       notRepository: "gitリポジトリではありません",
       diffMode: "差分モード",
+      all: "すべて",
       uncommitted: "未コミット",
       committed: "コミット済み",
       branchUnknown: "不明",

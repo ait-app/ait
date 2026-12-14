@@ -100,6 +100,9 @@ mod opencode;
 #[path = "codex_recovery.rs"]
 mod codex_recovery;
 
+#[path = "host_system_prompt.rs"]
+mod host_system_prompt;
+
 #[path = "native.rs"]
 mod native;
 

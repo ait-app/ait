@@ -9,6 +9,7 @@ mod controls;
 mod delivery;
 mod execution;
 mod generated_titles;
+mod host_instructions;
 mod ledger;
 mod mcp;
 pub(crate) mod native_sessions;
@@ -121,7 +122,8 @@ pub(crate) struct AgentRegistration {
 
 #[derive(Debug)]
 struct LiveAgent {
-    mcp: Option<super::agent_mcp::Binding>,
+    /// What this session's launch layered over the Agent's durable configuration.
+    overlay: mcp::LaunchOverlay,
     usage_cache: usage::UsageCache,
     session: Box<dyn AgentSession>,
     _permit: tokio::sync::OwnedSemaphorePermit,
@@ -158,7 +160,7 @@ impl LiveAgent {
         calls: ledger::Calls,
     ) -> Self {
         Self {
-            mcp: None,
+            overlay: mcp::LaunchOverlay::default(),
             usage_cache: usage::UsageCache::default(),
             session,
             _permit: permit,
@@ -663,9 +665,7 @@ impl AgentManager {
             patch,
         );
         if let Some(agent) = self.live.get(agent_id) {
-            if let Some(binding) = &agent.mcp {
-                binding.apply(&mut effective);
-            }
+            agent.overlay.apply(&mut effective);
             agent
                 .session
                 .validate_config_update(&effective)
@@ -765,7 +765,7 @@ impl AgentManager {
         }
         let permit = self.reserve_session()?;
         let client = self.available_client(&spec.provider).await?;
-        let (launch, binding) = self.prepare_launch(
+        let (launch, overlay) = self.prepare_launch(
             &McpSubject {
                 agent_id,
                 internal: registration.internal,
@@ -785,7 +785,7 @@ impl AgentManager {
         .map_err(map_session);
         let session = match session {
             Ok(session) => session,
-            Err(error) => return self.retain_mcp(agent_id, Err(error), binding),
+            Err(error) => return self.retain_overlay(agent_id, Err(error), overlay),
         };
         let now = now_timestamp();
         let record = PersistedAgentRuntimeRecord {
@@ -822,7 +822,7 @@ impl AgentManager {
         let opened = self
             .register_session(agent_id, session, record, Registration::Create, permit)
             .await;
-        let record = self.retain_mcp(agent_id, opened, binding)?;
+        let record = self.retain_overlay(agent_id, opened, overlay)?;
         self.launch_environments
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -900,7 +900,7 @@ impl AgentManager {
             AgentResumePurpose::Interactive
         };
         let client = self.available_client(&record.provider).await?;
-        let (launch, binding) = self.prepare_launch(&mcp_subject(&record), &spec, purpose)?;
+        let (launch, overlay) = self.prepare_launch(&mcp_subject(&record), &spec, purpose)?;
         let launch = self.confine(launch, record.workspace_id.as_deref())?;
         let session = execution::native(
             &spec.provider,
@@ -921,7 +921,7 @@ impl AgentManager {
             }
             Err(error) => Err(error),
         };
-        self.retain_mcp(agent_id, opened, binding)
+        self.retain_overlay(agent_id, opened, overlay)
     }
 
     /// Close one live session while retaining its provider history and durable Agent record.
@@ -1083,9 +1083,7 @@ impl AgentManager {
         let previous_message = agent.last_message.take();
         let previous_observer = agent.last_message_observer.take();
         let mut effective = record.config.take().unwrap_or_default();
-        if let Some(binding) = &agent.mcp {
-            binding.apply(&mut effective);
-        }
+        agent.overlay.apply(&mut effective);
         let admission = agent.session.start_input(prompt, &effective).await;
         drop(preset_fence);
         if matches!(admission, Err(AgentSessionError::CommandCatalogChanged)) {

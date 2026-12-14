@@ -3,6 +3,7 @@ export const agentStream = {
   empty: "Commencez à discuter avec cet agent...",
   scrollToBottom: "Faire défiler vers le bas",
   historyLoadFailed: "Impossible de charger l’historique de l’agent",
+  thinking: "Réflexion",
   messageCapped: "Ce message a été tronqué ({{bytes}} octets).",
   permission: {
     waitingForHost: "En attente de la confirmation de l’hôte…",

@@ -12,7 +12,11 @@ interface StreamOptions {
   getPreferredSize: () => { rows: number; cols: number } | null;
   getRestoreOptions: () => unknown;
   onOutput: (input: { terminalId: string; data: Uint8Array }) => void;
-  onRestore: (input: { terminalId: string; data: Uint8Array }) => void;
+  onRestore: (input: {
+    terminalId: string;
+    data: Uint8Array;
+    size?: { rows: number; cols: number };
+  }) => void;
   onSnapshot: (input: { terminalId: string; state: TerminalState }) => void;
   onExit: (terminalId: string) => void;
   onStatusChange: (status: { isAttaching: boolean; error: string | null }) => void;
@@ -304,7 +308,19 @@ describe("terminal pane stream", () => {
       controller().options.onRestore({ terminalId: "term-2", data });
     });
     expect(h.handle.writeOutput.mock.calls).toEqual([[data]]);
-    expect(h.handle.restoreOutput.mock.calls).toEqual([[data]]);
+    expect(h.handle.restoreOutput.mock.calls).toEqual([[data, undefined]]);
+  });
+
+  it("restores a screen at the size the daemon announced without sending a resize", () => {
+    mountReady();
+    h.client.sendTerminalInput.mockClear();
+    const data = new Uint8Array([1, 2]);
+    const size = { rows: 30, cols: 100 };
+    act(() => {
+      controller().options.onRestore({ terminalId: "term-1", data, size });
+    });
+    expect(h.handle.restoreOutput.mock.calls).toEqual([[data, size]]);
+    expect(h.client.sendTerminalInput).not.toHaveBeenCalled();
   });
 
   it("caches snapshots per terminal and drops them on restore or exit", () => {

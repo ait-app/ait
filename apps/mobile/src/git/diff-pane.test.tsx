@@ -580,6 +580,32 @@ describe("ChangesSurface body states", () => {
     expect(screen.getByTestId("changes-selected-diff-stat").textContent).toBe("+1.3m-400.3k");
   });
 
+  it("shows the workspace total for all changes too large to load on a branch", () => {
+    harness.workingDiff = workingDiff({
+      diffTooLarge: true,
+      files: [],
+      diffMode: "all",
+      status: gitStatus({ currentBranch: "feature", aheadBehind: { ahead: 3, behind: 0 } }),
+    });
+    seedWorkspaceDiffStat({ additions: 1_272_970, deletions: 400_295 });
+    const first = renderSurface();
+    expect(screen.getByTestId("changes-selected-diff-stat").textContent).toBe("+1.3m-400.3k");
+    first.unmount();
+
+    // The workspace total of a detached HEAD counts from HEAD, not from the base branch.
+    for (const currentBranch of ["HEAD", null]) {
+      harness.workingDiff = workingDiff({
+        diffTooLarge: true,
+        files: [],
+        diffMode: "all",
+        status: gitStatus({ currentBranch }),
+      });
+      const detached = renderSurface();
+      expect(screen.queryByTestId("changes-selected-diff-stat")).toBeNull();
+      detached.unmount();
+    }
+  });
+
   it("shows no stat for a diff too large to load while whitespace is hidden", () => {
     harness.preferences = { ...harness.preferences, hideWhitespace: true };
     harness.workingDiff = workingDiff({ diffTooLarge: true, files: [] });
@@ -678,6 +704,18 @@ describe("ChangesSurface empty state", () => {
     expect(screen.queryByTestId("changes-empty-switch-mode")).toBeNull();
   });
 
+  it("offers no other comparison when all changes are empty", () => {
+    harness.workingDiff = workingDiff({
+      files: [],
+      diffMode: "all",
+      status: gitStatus({ aheadBehind: { ahead: 2, behind: 0 } }),
+    });
+    renderSurface();
+
+    expect(screen.getByText("No changes to display")).toBeTruthy();
+    expect(screen.queryByTestId("changes-empty-switch-mode")).toBeNull();
+  });
+
   it("offers no other comparison while whitespace is hidden, since the filter may be why it is empty", () => {
     harness.preferences = { ...harness.preferences, hideWhitespace: true };
     harness.workingDiff = workingDiff({ files: [], diffMode: "base" });
@@ -688,6 +726,29 @@ describe("ChangesSurface empty state", () => {
 });
 
 describe("ChangesSurface comparison toolbar", () => {
+  it("lists all changes first, against the base branch, and selects it", () => {
+    const selectAll = vi.fn();
+    harness.gitActions = { ...harness.gitActions, branchLabel: "feature", baseRefLabel: "main" };
+    harness.workingDiff = workingDiff({ diffMode: "all", selectAll });
+    renderSurface();
+
+    expect(screen.getByTestId("changes-diff-status-trigger").textContent).toBe("All");
+    const items = screen
+      .getAllByTestId(/^changes-diff-mode-[a-z]+$/)
+      .map((item) => [item.dataset.testid, item.dataset.selected]);
+    expect(items).toEqual([
+      ["changes-diff-mode-all", "true"],
+      ["changes-diff-mode-uncommitted", "false"],
+      ["changes-diff-mode-committed", "false"],
+    ]);
+    expect(screen.getByTestId("changes-diff-mode-all-description").textContent).toBe(
+      "feature -> main",
+    );
+
+    fireEvent.click(screen.getByTestId("changes-diff-mode-all"));
+    expect(selectAll).toHaveBeenCalledOnce();
+  });
+
   it("labels the trigger with the comparison in force and switches on selection", () => {
     const selectUncommitted = vi.fn();
     const selectBase = vi.fn();
@@ -696,6 +757,8 @@ describe("ChangesSurface comparison toolbar", () => {
     renderSurface();
 
     expect(screen.getByTestId("changes-diff-status-trigger").textContent).toBe("Uncommitted");
+    // COMPAT(checkoutDiffAll): added in v0.3.17, remove after 2027-03-14 with the gate.
+    expect(screen.queryByTestId("changes-diff-mode-all")).toBeNull();
     expect(screen.getByTestId("changes-diff-mode-uncommitted").dataset.selected).toBe("true");
     expect(screen.getByTestId("changes-diff-mode-committed-description").textContent).toBe(
       "feature -> main",
@@ -1285,10 +1348,12 @@ describe("ChangesSurface discard", () => {
     first.unmount();
 
     seedSession({ checkoutDiscardChanges: true });
-    harness.workingDiff = workingDiff({ diffMode: "base" });
-    const second = renderSurface();
-    expect(documentProps().mode.onRevert).toBeUndefined();
-    second.unmount();
+    for (const diffMode of ["base", "all"]) {
+      harness.workingDiff = workingDiff({ diffMode });
+      const committed = renderSurface();
+      expect(documentProps().mode.onRevert).toBeUndefined();
+      committed.unmount();
+    }
 
     harness.workingDiff = workingDiff();
     renderSurface();

@@ -3,6 +3,7 @@ export const agentStream = {
   empty: "Начните общаться с этим агентом...",
   scrollToBottom: "Прокрутить вниз",
   historyLoadFailed: "Не удалось загрузить историю агента",
+  thinking: "Размышление",
   messageCapped: "Это сообщение было обрезано ({{bytes}} байт).",
   permission: {
     waitingForHost: "Ожидание подтверждения хоста…",

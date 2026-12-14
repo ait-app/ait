@@ -3,6 +3,7 @@ export const agentStream = {
   empty: "ابدأ الدردشة مع هذا الوكيل...",
   scrollToBottom: "قم بالتمرير إلى الأسفل",
   historyLoadFailed: "تعذر تحميل سجل الوكيل",
+  thinking: "التفكير",
   messageCapped: "تم اقتطاع هذه الرسالة ({{bytes}} بايت).",
   permission: {
     waitingForHost: "في انتظار تأكيد المضيف…",

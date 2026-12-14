@@ -1,4 +1,5 @@
 import {
+  decodeTerminalResizePayload,
   decodeTerminalSnapshotPayload,
   TerminalStreamOpcode,
   type TerminalStreamFrame,
@@ -9,6 +10,8 @@ export type TerminalStreamEvent = { terminalId: string; subscriptionId: string }
   | { type: "output"; data: Uint8Array }
   | { type: "snapshot"; state: TerminalState }
   | { type: "restore"; data: Uint8Array }
+  // The terminal changed size; the daemon follows this with the screen at the new size.
+  | { type: "resize"; rows: number; cols: number }
 );
 
 export class TerminalStreamRouter {
@@ -68,6 +71,10 @@ export class TerminalStreamRouter {
         const state = decodeTerminalSnapshotPayload(frame.payload);
         if (!state) return;
         event = { ...identity, type: "snapshot", state };
+      } else if (frame.opcode === TerminalStreamOpcode.Resize) {
+        const size = decodeTerminalResizePayload(frame.payload);
+        if (!size) return;
+        event = { ...identity, type: "resize", rows: size.rows, cols: size.cols };
       } else return;
       registration.receive(event);
       for (const listener of this.listeners) {

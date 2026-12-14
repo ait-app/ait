@@ -12,6 +12,9 @@ pub(super) struct Scope<'a> {
     /// so an age-based rediscovery there would restart work that is merely slow elsewhere;
     /// staleness is refreshed explicitly instead.
     pub(super) reuse: bool,
+    /// Answer with what an entry already holds. Its rediscovery still starts by age, but only
+    /// an entry with no answer yet (`loading`) is waited for or reported as busy.
+    pub(super) known: bool,
 }
 
 struct Load {
@@ -27,10 +30,12 @@ struct Load {
     queued: Instant,
 }
 
-/// Discoveries [`Catalog::start`] joined or began, and whether the pending bound skipped any.
+/// Discoveries [`Catalog::start`] joined or began that the caller waits for, and whether the
+/// pending bound skipped any of them.
 pub(super) struct Started {
     pub(super) waits: Vec<watch::Receiver<bool>>,
-    /// Some discovery could not start; its entry keeps its current value until a later read.
+    /// Some awaited discovery could not start; its entry keeps its current value until a
+    /// later read.
     pub(super) busy: bool,
 }
 
@@ -61,9 +66,12 @@ impl Catalog {
                 .entries
                 .get_mut(provider)
                 .ok_or(ErrorCode::UnsupportedCapability)?;
+            let answered = scope.known && entry.value["status"] != "loading";
             if let Some(wait) = &entry.loading {
                 entry.refresh_again |= scope.refresh;
-                waits.push(wait.clone());
+                if !answered {
+                    waits.push(wait.clone());
+                }
                 continue;
             }
             if !scope.refresh
@@ -74,14 +82,16 @@ impl Catalog {
                 continue;
             }
             let Ok(pending) = self.pending.clone().try_acquire_owned() else {
-                busy = true;
+                busy |= !answered;
                 continue;
             };
             let (completion, wait) = watch::channel(false);
             entry.loading = Some(wait.clone());
             entry.generation = generation;
             snapshot.revision = generation;
-            waits.push(wait);
+            if !answered {
+                waits.push(wait);
+            }
             let load = Load {
                 key: scope.key.clone(),
                 provider: provider.clone(),

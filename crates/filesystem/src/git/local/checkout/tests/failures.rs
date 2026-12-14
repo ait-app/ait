@@ -73,15 +73,17 @@ fn invalid_revisions_cannot_be_interpreted_as_git_options_or_paths() {
         "main HEAD",
         &"x".repeat(257),
     ] {
-        let compare = CheckoutDiffCompare {
-            mode: CheckoutDiffMode::Base,
-            base_ref: Some(reference.to_owned()),
-            ignore_whitespace: false,
-        };
-        assert_eq!(
-            runtime.diff(cwd, &compare).unwrap_err().kind,
-            CheckoutFailureKind::NotAllowed
-        );
+        for mode in [CheckoutDiffMode::Base, CheckoutDiffMode::All] {
+            let compare = CheckoutDiffCompare {
+                mode,
+                base_ref: Some(reference.to_owned()),
+                ignore_whitespace: false,
+            };
+            assert_eq!(
+                runtime.diff(cwd, &compare).unwrap_err().kind,
+                CheckoutFailureKind::NotAllowed
+            );
+        }
     }
     assert!(git_output(&fixture.repo, &["status", "--porcelain"]).is_empty());
     for sha in ["HEAD", "--help", "abc", &"f".repeat(65)] {

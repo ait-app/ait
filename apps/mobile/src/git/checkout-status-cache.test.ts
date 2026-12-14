@@ -100,6 +100,10 @@ function selectBaseComparison(isDirtyAtSelection: boolean): void {
   });
 }
 
+function resolveComparison(isDirty: boolean) {
+  return resolveWorkingDiffComparison({ serverId, cwd, isDirty, allSupported: true });
+}
+
 function createQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
@@ -125,8 +129,8 @@ describe("fetchCheckoutStatus", () => {
 
     await fetchCheckoutStatus({ client, serverId, cwd });
 
-    expect(resolveWorkingDiffComparison({ serverId, cwd, isDirty: false })).toBe("base");
-    expect(resolveWorkingDiffComparison({ serverId, cwd, isDirty: true })).toBe("uncommitted");
+    expect(resolveComparison(false)).toBe("base");
+    expect(resolveComparison(true)).toBe("uncommitted");
   });
 });
 
@@ -250,7 +254,7 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
       message: checkoutStatusUpdate(checkoutStatus({ isDirty: true })),
     });
 
-    expect(resolveWorkingDiffComparison({ serverId, cwd, isDirty: true })).toBe("uncommitted");
+    expect(resolveComparison(true)).toBe("uncommitted");
   });
 
   it("keeps a manual working-diff comparison while the pushed dirty state still matches", () => {
@@ -263,7 +267,7 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
       message: checkoutStatusUpdate(checkoutStatus({ isDirty: true })),
     });
 
-    expect(resolveWorkingDiffComparison({ serverId, cwd, isDirty: true })).toBe("base");
+    expect(resolveComparison(true)).toBe("base");
   });
 
   it("invalidates PR detail queries when the prStatus changes, ignoring the volatile requestId", () => {

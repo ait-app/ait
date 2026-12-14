@@ -3,6 +3,7 @@ export const agentStream = {
   empty: "このエージェントとチャットを始めましょう...",
   scrollToBottom: "下にスクロール",
   historyLoadFailed: "エージェントの履歴を読み込めませんでした",
+  thinking: "思考プロセス",
   messageCapped: "このメッセージは上限で切り詰められました（{{bytes}}バイト）。",
   permission: {
     waitingForHost: "ホストの確認を待っています…",

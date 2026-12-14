@@ -77,6 +77,9 @@ pub(crate) enum Operation {
     UsageGet,
     UsageLedger,
     Available,
+    /// `internal.provider.availability`: availability from discovered entries, for daemon
+    /// status and diagnostics; waits only for a Provider that has no answer yet.
+    KnownAvailable,
     Models,
     Modes,
     Features,
@@ -185,6 +188,7 @@ impl Operation {
             "internal.realtime.start" => Ok(Self::Realtime),
             "internal.timeline.append" => Ok(Self::AppendTimeline),
             "internal.execution.wake" => Ok(Self::Wake),
+            "internal.provider.availability" => Ok(Self::KnownAvailable),
             _ => Err(ErrorCode::MethodNotFound),
         }
     }
@@ -228,6 +232,7 @@ impl Operation {
             Self::UsageGet => "provider.usage.get.request",
             Self::UsageLedger => "provider.usage.ledger.request",
             Self::Available => "provider.available.list.request",
+            Self::KnownAvailable => "internal.provider.availability",
             Self::Models => "provider.models.list.request",
             Self::Modes => "provider.modes.list.request",
             Self::Features => "provider.features.list.request",
@@ -318,6 +323,7 @@ impl Operation {
             | Self::Usage
             | Self::UsageGet => Access::Discovery,
             Self::Available
+            | Self::KnownAvailable
             | Self::Models
             | Self::Modes
             | Self::Features
@@ -398,6 +404,7 @@ impl Operation {
             | Self::PresetDelete
             | Self::UsageLedger
             | Self::Available
+            | Self::KnownAvailable
             | Self::Models
             | Self::Modes
             | Self::Features

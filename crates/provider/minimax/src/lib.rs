@@ -64,6 +64,10 @@ impl AgentClient for MiniMaxClient {
         true
     }
 
+    fn supports_system_prompt(&self) -> bool {
+        true
+    }
+
     fn provider(&self) -> &'static str {
         PROVIDER
     }

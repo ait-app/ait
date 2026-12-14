@@ -333,7 +333,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 快照读取复用任何已发现的条目，只为从未发现的条目启动发现；过期由显式刷新处理。客户端在发现进行中
   每秒轮询快照，按年龄重新发现会让慢 Provider 拖住的 scope 永远不收敛。单个 Provider 的模型、模式、功能
   查询仍对超过 60 秒的条目重新发现。待发现已满时，快照读取与刷新照常应答，未能启动的条目保持现值、由之后的
-  读取启动；只有单个 Provider 查询返回 `catalog_busy`。发现期限（默认 30 秒）只计原生工作，不计排队等待
+  读取启动；只有单个 Provider 查询返回 `catalog_busy`。daemon 状态与诊断里的 Provider 可用性取已发现条目的现值：
+  超过 60 秒的条目照常在后台重新发现，但只等待还没有结果（`loading`）的条目，所以桌面核对接管身份的状态查询
+  不随发现耗时变慢；对外的 `provider.available.list.request` 仍等待重新发现。发现期限（默认 30 秒）只计原生工作，不计排队等待
   并发预算的时间。
 - daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目依次取磁盘上该 scope 保存的条目、
   home（其次是最近发现的其他 scope）发现为 `ready` 的条目、磁盘上 home 保存的条目，标为 `refreshing` 并立即发现本目录；
@@ -563,6 +565,26 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   装饰性的 Tab 键帽，该行放不下或被输入框裁掉时不显示，读屏仍只读占位文字。
   主机总开关或对应 Provider 开关关闭时，客户端立即不再展示已保存的建议。Provider 设置详情仅为
   `supportsPromptSuggestions` 为真的 Provider 显示独立开关。其他 adapter 上报同一事件后无需客户端改动。
+
+## 主机系统提示
+
+- daemon 配置 `appendSystemPrompt`（**设置 → 主机 → 系统提示词**）是主机追加给 Agent 的系统提示。运行时在会话
+  启动时读取它，去除首尾空白后接在 Agent 自己的 `systemPrompt` 之后（中间空一行）；Agent 没有自己的系统提示时，
+  它就是会话的系统提示。空文本表示没有。
+- 文本只进入本次启动的原生运行时设置，与 daemon MCP 注入同属会话私有的启动覆盖层
+  （`agent_manager::mcp::LaunchOverlay`）：不写入 Agent record、持久句柄或 Timeline，因此恢复、重启或导入
+  都只追加一份，清空设置后下一次启动不再携带。
+- 会话在整个存活期内沿用启动时取得的文本，之后的每次输入与配置更新都叠加同一份：adapter 会把收到的配置与启动
+  配置比较，MiniMax Code 等拒绝中途变化的系统提示。设置的修改在 Agent 下一次启动（新建、关闭后恢复、daemon
+  重启）时生效。
+- 只有声明 `supports_system_prompt` 的 adapter 的会话才追加，当前为 Claude Code、Codex、OpenCode、Oh My Pi 与
+  MiniMax Code；Pi、DeepSeek Harness 与 Antigravity 拒绝系统提示，它们的会话照常启动且不带该文本。
+- 不追加的会话：只读历史的启动（不运行轮次）和内部会话（Bot 自己的隐藏会话只使用 Bot 的指令）。标题、摘要等
+  元数据生成与 BTW 侧会话不经过该启动路径，同样不带该文本。访客在共享工作区创建的 Agent 与其他 Agent 一样追加。
+- 系统提示合计不超过 64 KiB（各 adapter 共同接受的上限）且不含 NUL。主机文本自身超限或含 NUL 时不追加；
+  与 Agent 自己的系统提示合计超限时保留 Agent 自己的、不追加主机文本。两种情况都只记录告警（不含文本内容），
+  会话照常启动。
+- 决策过程见 [ADR-1055](../decisions/providers/adr-1055-host-system-prompt.md)。
 
 ## 技能与 MCP 注入
 

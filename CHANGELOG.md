@@ -5,6 +5,26 @@
 - Chat highlights Markdown as you type. Use the eye button to preview your draft while
   editing it, including in fullscreen. Sent messages show formatted text, lists, tables
   and code blocks. **Copy message** keeps the original Markdown.
+- After **Restart to update**, the desktop app reconnects to its running local daemon reliably.
+  The check that takes the daemon over could time out while the daemon refreshed its provider
+  list, which left the local host disconnected until you restarted the daemon or the app. The app
+  now waits for that check and retries it in the background, and the daemon answers status
+  requests without waiting for the refresh. The daemon half takes effect from the update after
+  this one, because the daemon that answers the check is the one already running.
+- A terminal open in two windows or on two devices now redraws correctly in the other one after
+  one of them resizes it. The desktop and web terminal showed the resized screen on its own old
+  grid, which cut off the right edge and top rows and drew later output in the wrong place.
+- The host **System prompt** setting now reaches agents. It was saved but never sent to any
+  agent. The text follows an agent's own system prompt, or stands alone when the agent has none,
+  on Claude Code, Codex, OpenCode, Oh My Pi and MiniMax Code; Pi, DeepSeek Harness and Antigravity
+  take no system prompt and start without it. A change applies from an agent's next start, not to
+  a session that is already running. The Host daemon must be upgraded.
+
+- The comparison menu in the Changes panel has a new **All** item. It shows everything the
+  workspace changed against its base branch, committed or not, including new files that are not
+  tracked yet; on a checked-out branch that is what the sidebar's line counts measure. The panel
+  still opens on **Uncommitted** or **Committed** as before. The Host daemon must be upgraded
+  for **All** to appear.
 
 ## 0.3.16 - 2026-12-14
 

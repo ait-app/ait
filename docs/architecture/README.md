@@ -95,6 +95,9 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 Provider 预测的下一条提示词由 adapter 上报、运行时保存在 Agent 记录的运行时事实中并在下一轮开始时清除，
 客户端在空输入框中以占位文字展示；是否向原生程序索取由运行时在会话启动时决定
 （[ADR-327](../decisions/providers/adr-327-provider-prompt-suggestions.md)，[Provider 规格](provider.md#后续提示词建议)）。
+主机系统提示（daemon 配置 `appendSystemPrompt`）由运行时在会话启动时接在 Agent 自己的系统提示之后，
+只进入本次启动的配置，不写入 Agent 记录；只有声明 `supports_system_prompt` 的 adapter 的会话才追加
+（[ADR-1055](../decisions/providers/adr-1055-host-system-prompt.md)，[Provider 规格](provider.md#主机系统提示)）。
 
 | Crate                       | 职责                                            | 生产代码的内部依赖                                                                                                                                                           |
 | --------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -319,7 +322,8 @@ Agent 记录的 `mutedAttention` 并在事件载荷带 `muted: true`，连接的
 通知配置和凭据归属见[移动端通知](../operations/mobile-notifications.md)。
 
 macOS/Linux Desktop 管理自己启动或验证接管的 daemon，Windows Desktop 只连接远端。
-就绪探测失败保留存活的自有进程供重试；退出时只交接已输出就绪日志的进程，未就绪进程被停止。
+就绪探测失败保留存活的自有进程供重试；接管探测与新进程就绪共用 30 秒期限，失败时保留交接记录，
+主进程每 30 秒重试接管。退出时只交接已输出就绪日志的进程，未就绪进程被停止。
 见 [ADR-207](../decisions/clients/adr-207-desktop-daemon-readiness-ownership.md)。
 一个桌面主进程管理多个窗口，Workspace 以主机与工作区身份在新窗口直接打开。
 窗口导航和当前布局独立，保存时按记录合并；聊天草稿在本地输入未变化时同步，附件由主进程聚合所有窗口引用后回收。

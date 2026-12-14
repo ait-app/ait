@@ -255,6 +255,10 @@ impl AgentClient for OmpClient {
         true
     }
 
+    fn supports_system_prompt(&self) -> bool {
+        true
+    }
+
     fn supports_session_import(&self) -> bool {
         true
     }

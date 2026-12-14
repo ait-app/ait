@@ -8,6 +8,7 @@ import {
 } from "./state";
 
 const checkout = { serverId: "server-1", workspaceId: "workspace-1", cwd: "/repo" };
+const current = { ...checkout, allSupported: true };
 
 function emptyState(): WorkingDiffComparisonState {
   return { overrides: {} };
@@ -27,11 +28,11 @@ describe("working diff comparison", () => {
   });
 
   it("defaults from checkout dirtiness and honors a matching manual selection", () => {
+    expect(resolveWorkingDiffComparisonFromState(emptyState(), { ...current, isDirty: true })).toBe(
+      "uncommitted",
+    );
     expect(
-      resolveWorkingDiffComparisonFromState(emptyState(), { ...checkout, isDirty: true }),
-    ).toBe("uncommitted");
-    expect(
-      resolveWorkingDiffComparisonFromState(emptyState(), { ...checkout, isDirty: false }),
+      resolveWorkingDiffComparisonFromState(emptyState(), { ...current, isDirty: false }),
     ).toBe("base");
 
     const selected = selectWorkingDiffComparisonInState(emptyState(), {
@@ -39,9 +40,30 @@ describe("working diff comparison", () => {
       comparison: "base",
       isDirty: true,
     });
-    expect(resolveWorkingDiffComparisonFromState(selected, { ...checkout, isDirty: true })).toBe(
+    expect(resolveWorkingDiffComparisonFromState(selected, { ...current, isDirty: true })).toBe(
       "base",
     );
+  });
+
+  it("honors a selection of all changes only on a host that can compute it", () => {
+    const selectedAll = selectWorkingDiffComparisonInState(emptyState(), {
+      ...checkout,
+      comparison: "all",
+      isDirty: true,
+    });
+    expect(resolveWorkingDiffComparisonFromState(selectedAll, { ...current, isDirty: true })).toBe(
+      "all",
+    );
+    expect(resolveWorkingDiffComparisonFromState(selectedAll, { ...current, isDirty: false })).toBe(
+      "base",
+    );
+    expect(
+      resolveWorkingDiffComparisonFromState(selectedAll, {
+        ...checkout,
+        allSupported: false,
+        isDirty: true,
+      }),
+    ).toBe("uncommitted");
   });
 
   it("masks and expires stale selections for every workspace on the checkout", () => {
@@ -64,7 +86,7 @@ describe("working diff comparison", () => {
       isDirty: true,
     });
 
-    expect(resolveWorkingDiffComparisonFromState(state, { ...checkout, isDirty: false })).toBe(
+    expect(resolveWorkingDiffComparisonFromState(state, { ...current, isDirty: false })).toBe(
       "base",
     );
     const expired = expireWorkingDiffComparisonsInState(state, {

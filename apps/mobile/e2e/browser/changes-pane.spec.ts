@@ -336,6 +336,16 @@ test("Changes comparison controls the working diff and tree selection focuses it
   await selectChangedFileAndExpectFocused(page, "uncommitted/50-target.ts");
 });
 
+test("the All comparison joins the committed and uncommitted changes", async ({ page }) => {
+  const workspace = await createWorkspaceWithScrollableComparisons();
+  await openWorkspaceChangesSurface(page, workspace);
+
+  await selectChangesComparison(page, "All");
+  const tree = changesTree(page);
+  await expect(tree.getByRole("button", { name: /^committed \+241 -0/ })).toBeVisible();
+  await expect(tree.getByRole("button", { name: /^uncommitted \+241 -0/ })).toBeVisible();
+});
+
 test("changes file actions open below the right-click without a reserved kebab", async ({
   page,
 }) => {
@@ -1764,7 +1774,7 @@ async function openChangesInVisibleExplorer(page: Page): Promise<void> {
 
 async function selectChangesComparison(
   page: Page,
-  comparison: "Committed" | "Uncommitted",
+  comparison: "All" | "Committed" | "Uncommitted",
 ): Promise<void> {
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
   await tree.getByTestId("changes-diff-status-trigger").click();
