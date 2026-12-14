@@ -6118,6 +6118,73 @@ test("emits snapshot events for the subscribed terminal stream", async () => {
   expect(snapshots).toEqual([state]);
 });
 
+test("tells a terminal observer its new size before the screen restored at it", async () => {
+  const logger = createMockLogger();
+  const mock = createMockTransport();
+
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger,
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+
+  const connectPromise = client.connect();
+  mock.triggerOpen();
+  await connectPromise;
+
+  const events: unknown[] = [];
+  const observation = client.observeTerminal("term-1", (event) => events.push(event), {
+    requestId: "sub-resize",
+  });
+  await vi.waitFor(() =>
+    expect(parseSentFrame(mock.sent.at(-1)).type).toBe("terminal.subscribe.request"),
+  );
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "terminal.subscribe.response",
+      payload: {
+        subscriptionId: "server-sub-resize",
+        terminalId: "term-1",
+        slot: 13,
+        error: null,
+        requestId: "sub-resize",
+      },
+    }),
+  );
+  await observation.ready;
+
+  // The daemon's frame: opcode 0x03, the slot, then the size as JSON.
+  const restored = new TextEncoder().encode("screen at 30x100");
+  mock.triggerMessage(
+    encodeTerminalStreamFrame({
+      opcode: TerminalStreamOpcode.Resize,
+      slot: 13,
+      payload: '{"rows":30,"cols":100}',
+    }),
+  );
+  mock.triggerMessage(
+    encodeTerminalStreamFrame({ opcode: TerminalStreamOpcode.Resize, slot: 13, payload: "{" }),
+  );
+  mock.triggerMessage(
+    encodeTerminalStreamFrame({
+      opcode: TerminalStreamOpcode.Restore,
+      slot: 13,
+      payload: restored,
+    }),
+  );
+
+  const identity = { terminalId: "term-1", subscriptionId: "server-sub-resize" };
+  expect(events).toEqual([
+    { ...identity, type: "resize", rows: 30, cols: 100 },
+    { ...identity, type: "restore", data: restored },
+  ]);
+  // Learning the size sends nothing: only the subscribe request ever left the client.
+  expect(mock.sent).toHaveLength(1);
+});
+
 test("sends explicit terminal input and resize commands", async () => {
   const logger = createMockLogger();
   const mock = createMockTransport();

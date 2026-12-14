@@ -8,6 +8,9 @@
   now waits for that check and retries it in the background, and the daemon answers status
   requests without waiting for the refresh. The daemon half takes effect from the update after
   this one, because the daemon that answers the check is the one already running.
+- A terminal open in two windows or on two devices now redraws correctly in the other one after
+  one of them resizes it. The desktop and web terminal showed the resized screen on its own old
+  grid, which cut off the right edge and top rows and drew later output in the wrong place.
 
 ## 0.3.16 - 2026-12-14
 

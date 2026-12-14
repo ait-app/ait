@@ -424,12 +424,20 @@ export function TerminalPane({
   );
 
   const handleStreamRestore = useStableEvent(
-    ({ terminalId: restoreTerminalId, data }: { terminalId: string; data: Uint8Array }) => {
+    ({
+      terminalId: restoreTerminalId,
+      data,
+      size,
+    }: {
+      terminalId: string;
+      data: Uint8Array;
+      size?: { rows: number; cols: number };
+    }) => {
       workspaceTerminalSession.snapshots.clear({ terminalId: restoreTerminalId });
       if (terminalIdRef.current !== restoreTerminalId) {
         return;
       }
-      emulatorRef.current?.restoreOutput(data);
+      emulatorRef.current?.restoreOutput(data, size);
     },
   );
 

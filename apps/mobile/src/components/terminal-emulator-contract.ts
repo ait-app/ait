@@ -18,7 +18,12 @@ import type { TerminalRendererReadyChange } from "../utils/terminal-renderer-rea
 export interface TerminalEmulatorHandle {
   find?: TerminalFindHandle;
   writeOutput: (data: TerminalOutputData) => void;
-  restoreOutput: (data: TerminalOutputData) => void;
+  /**
+   * Replace the screen with a daemon restore frame. `size` is the terminal's own size when the
+   * daemon announced one: the xterm renderer parses the frame on a grid of that size, like a
+   * snapshot; the native renderers keep their measured grid.
+   */
+  restoreOutput: (data: TerminalOutputData, size?: { rows: number; cols: number }) => void;
   renderSnapshot: (state: TerminalState | null) => void;
   paste: (text: string) => void;
   copySelection: (clipboard: TerminalClipboardWriter) => Promise<string>;
