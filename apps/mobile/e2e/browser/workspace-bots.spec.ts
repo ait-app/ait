@@ -39,13 +39,16 @@ async function submitSetupWithOfflineModel(page: Page): Promise<void> {
     .getByTestId("combobox-desktop-container")
     .getByText("Offline model", { exact: true })
     .click();
-  // The permission section shows the defaults and both risk warnings; submit keeps them.
+  // Setup asks for a level and keeps the Assistant defaults; the switches stay folded away.
   await expect(page.getByTestId("bot-permissions")).toBeVisible();
+  await expect(page.getByTestId("bot-level-summary")).toContainText("Starts, prompts and stops");
+  await expect(page.getByTestId("bot-group-scripts")).toHaveCount(0);
+  await page.getByTestId("bot-level-custom").click();
   await expect(page.getByTestId("bot-group-observe")).toBeVisible();
-  await expect(page.getByTestId("bot-group-agents")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("bot-group-create_agents")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("bot-group-scripts")).toHaveAttribute("aria-checked", "false");
-  await expect(page.getByTestId("bot-mode-cap-warning")).toBeVisible();
-  await expect(page.getByTestId("bot-command-reach-warning")).toBeVisible();
+  await expect(page.getByTestId("bot-group-scripts-risk")).toBeVisible();
+  await expect(page.getByTestId("bot-group-manage_agents-warning")).toBeVisible();
   await page.getByTestId("bot-setup-submit").click();
   await expect(page.getByTestId("bot-chat")).toBeVisible();
 }
