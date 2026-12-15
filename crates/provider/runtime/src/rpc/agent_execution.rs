@@ -364,7 +364,9 @@ impl ExecutionState {
         }
         // A queued warm read may run after rewind invalidates the shared hydration marker.
         // Readers still use the committed projection; only the owner may start native hydration.
-        if self.manager.owns_runtime(id) {
+        if self.manager.owns_runtime(id)
+            && !(method == Operation::Timeline && self.manager.pages_history(&record))
+        {
             self.manager.load_timeline(id).await?;
         }
         Ok(scope)
@@ -392,10 +394,11 @@ impl ExecutionState {
         let (id, scope, timeline) = self.timeline_target(Operation::Timeline, &params).await?;
         let mut request: crate::protocol::timeline::FetchRequest = decode(params)?;
         request.agent_id.clone_from(&id);
+        let verified = self.manager.prepare_page(&request).await?;
         let history_needs_refresh = request
             .allow_cached
             .filter(|allowed| *allowed)
-            .map(|_| !self.manager.history_loaded(&id));
+            .map(|_| !verified);
         super::timeline::fetch_stored(
             &request,
             &timeline,

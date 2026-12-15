@@ -525,6 +525,11 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
+    /// Whether this adapter can resume directly and independently page its display history.
+    fn supports_history_pages(&self) -> bool {
+        false
+    }
+
     /// Whether native history can be replayed as a complete authoritative transcript.
     /// Adapters without replay retain the server's already persisted display timeline.
     fn supports_history_replay(&self) -> bool {
@@ -869,6 +874,19 @@ pub trait AgentClient: Debug + Send + Sync {
         &self,
         _cwd: &str,
     ) -> Result<crate::protocol::provider::Details, AgentSessionError> {
+        Err(AgentSessionError::Unavailable)
+    }
+
+    /// Read the newest display window of `handle` in `cwd`, or continue with its private
+    /// `older` cursor. The read must not resume a writer or submit input.
+    /// # Errors
+    /// Returns unavailable, stale cursor, malformed history or transport errors.
+    async fn history_page(
+        &self,
+        _handle: &AgentPersistenceHandle,
+        _cwd: &str,
+        _older: Option<&str>,
+    ) -> Result<super::native_history::HistoryPage, AgentSessionError> {
         Err(AgentSessionError::Unavailable)
     }
 

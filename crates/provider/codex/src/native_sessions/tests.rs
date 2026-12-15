@@ -97,6 +97,30 @@ fn native_history_validates_complete_identity_and_preserves_configuration() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn history_checks_thread_and_directory_before_reading_pages() {
+    let fixture = crate::testing::Fixture::new();
+    let client = fixture.client();
+    for metadata in [json!({"id":"another"}), json!({"cwd":fixture.root.path()})] {
+        std::fs::write(
+            fixture.cwd.join("native-session-native.json"),
+            metadata.to_string(),
+        )
+        .unwrap();
+        assert!(matches!(
+            client.inspect_native("native", &fixture.spec().cwd).await,
+            Err(AgentSessionError::Failed)
+        ));
+    }
+    assert!(
+        fixture
+            .requests()
+            .iter()
+            .all(|r| r["method"] != "thread/timeline/list")
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn native_list_paginates_deduplicates_and_rejects_cursor_loops() {
     let fixture = crate::testing::Fixture::new();
     let mut second = thread();
