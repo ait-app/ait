@@ -29,10 +29,15 @@ export const bots = {
   levelSummary: {
     observe: "Responde sobre agentes e agendamentos. Não altera nada.",
     assistant:
-      "Inicia, instrui e para agentes e gerencia agendamentos. Não cria worktrees, não executa scripts nem usa terminais.",
+      "Inicia e para agentes, instrui os que iniciou e gerencia agendamentos. Não cria worktrees, não executa scripts nem usa terminais.",
     manager:
-      "Também cria worktrees neste projeto e executa scripts do workspace. Terminais continuam desligados.",
+      "Também instrui agentes que você iniciou, cria worktrees neste projeto e executa scripts do workspace. Terminais continuam desligados.",
     custom: "Escolha cada permissão abaixo.",
+  },
+  manageScope: {
+    off: "Desligado",
+    bot: "Só agentes iniciados pelo Bot",
+    all: "Todos os agentes",
   },
   alwaysAllowed: "Sempre ativo",
   highRisk: "Alto risco",

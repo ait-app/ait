@@ -110,7 +110,7 @@ pub struct Bot {
     /// UTC creation timestamp.
     pub created_at: String,
     /// User-configured MCP tool groups and per-provider mode cap.
-    #[serde(default)]
+    #[serde(default = "BotPermissions::legacy")]
     pub permissions: BotPermissions,
     /// Unarchived worktree Workspaces this Bot created; Agents working there stay in its scope.
     #[serde(default)]

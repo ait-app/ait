@@ -187,6 +187,27 @@ pub enum PermissionError {
     Mode,
 }
 
+/// Which Agents the `ManageAgents` group may prompt and reconfigure.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManageScope {
+    /// Only Agents started in the Bot's scope, which carry `BOT_SCOPE_LABEL` with the root.
+    Bot,
+    /// Every Agent in the Bot's Workspaces, including ones the user started. Profiles saved
+    /// before the field existed read as this, so their behavior does not change.
+    #[default]
+    All,
+}
+
+impl ManageScope {
+    /// Whether this is the scope that profiles without the field read as; it is not written,
+    /// so hosts and clients that predate the field keep reading those profiles.
+    #[must_use]
+    pub fn is_all(&self) -> bool {
+        *self == Self::All
+    }
+}
+
 /// User-configured Bot permission profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -196,13 +217,18 @@ pub struct BotPermissions {
     /// Native mode per provider for the Agents a Bot starts. Only the first entry applies; the
     /// list shape remains for profiles and clients that predate the single selector.
     pub modes: BTreeMap<String, Vec<String>>,
+    /// Which Agents `ManageAgents` reaches; absent means [`ManageScope::All`].
+    #[serde(default, skip_serializing_if = "ManageScope::is_all")]
+    pub manage_scope: ManageScope,
 }
 
 impl Default for BotPermissions {
+    /// New Bots manage only the Agents they started.
     fn default() -> Self {
         Self {
             groups: BTreeSet::from([Observe, CreateAgents, ManageAgents, Stop, Schedules]),
             modes: BTreeMap::new(),
+            manage_scope: ManageScope::Bot,
         }
     }
 }
@@ -283,12 +309,23 @@ impl BotPermissions {
         }
     }
 
+    /// Profile of a Bot saved before it had permissions: the default groups, and management of
+    /// every Agent as those Bots had.
+    #[must_use]
+    pub fn legacy() -> Self {
+        Self {
+            manage_scope: ManageScope::All,
+            ..Self::default()
+        }
+    }
+
     /// Observe-only profile used when a subtree has no current Bot.
     #[must_use]
     pub fn observe_only() -> Self {
         Self {
             groups: BTreeSet::from([Observe]),
             modes: BTreeMap::new(),
+            manage_scope: ManageScope::Bot,
         }
     }
 }

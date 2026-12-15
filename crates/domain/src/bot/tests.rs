@@ -106,7 +106,7 @@ fn phase_two_bot_json_loads_with_default_permissions() {
     let bot: super::Bot = serde_json::from_value(json).unwrap();
     assert_eq!(
         bot.permissions,
-        super::permissions::BotPermissions::default()
+        super::permissions::BotPermissions::legacy()
     );
     assert!(bot.workspaces.is_empty());
     let value = serde_json::to_value(&bot).unwrap();

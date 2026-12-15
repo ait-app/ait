@@ -55,6 +55,7 @@ fn capped(modes: &[&str]) -> BotPermissions {
             "codex".to_owned(),
             modes.iter().map(|mode| (*mode).to_owned()).collect(),
         )]),
+        manage_scope: ManageScope::All,
     }
 }
 
@@ -91,6 +92,7 @@ fn script_run_reads_are_observe_tools_confined_to_scoped_workspaces() {
     let observe_only = BotPermissions {
         groups: BTreeSet::from([ToolGroup::Observe]),
         modes: BTreeMap::new(),
+        manage_scope: ManageScope::All,
     };
     for kind in [bot(), subtree()] {
         let scope = scope(kind, observe_only.clone());
@@ -116,6 +118,7 @@ fn usage_query_is_observe_only_and_confined_to_the_root_directory() {
     let observe_only = BotPermissions {
         groups: BTreeSet::from([ToolGroup::Observe]),
         modes: BTreeMap::new(),
+        manage_scope: ManageScope::All,
     };
     for kind in [bot(), subtree(), worker()] {
         let scope = scope(kind, observe_only.clone());
@@ -627,4 +630,39 @@ fn workspace_creation_stops_at_the_recorded_maximum() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn bot_managed_scope_steers_only_agents_started_in_the_bot_scope() {
+    let own = json!({"id":"agent_own","labels":{BOT_SCOPE_LABEL:ROOT}});
+    let foreign_root = json!({"id":"agent_other","labels":{BOT_SCOPE_LABEL:"wks_other"}});
+    let user = json!({"id":"agent_user","labels":{}});
+    for kind in [bot(), subtree()] {
+        let mut limited = scope(kind, capped(&["auto"]));
+        limited.grant.permissions.manage_scope = ManageScope::Bot;
+        for tool in ["agent_prompt", "agent_update", "agent_mode_set"] {
+            assert_eq!(managed(&limited, tool, &own), Ok(()), "{tool}");
+            for agent in [&foreign_root, &user] {
+                assert_eq!(
+                    managed(&limited, tool, agent),
+                    Err(Failure::Refused(FOREIGN_AGENT)),
+                    "{tool}"
+                );
+            }
+        }
+        // Reading and stopping are not management; their own groups decide them.
+        for tool in ["agent_get", "agent_cancel", "agent_archive"] {
+            assert_eq!(managed(&limited, tool, &user), Ok(()), "{tool}");
+        }
+    }
+}
+
+#[test]
+fn all_managed_scope_steers_every_agent_in_scope() {
+    let user = json!({"id":"agent_user","labels":{}});
+    let all = scope(bot(), capped(&["auto"]));
+    assert_eq!(all.grant.permissions.manage_scope, ManageScope::All);
+    for tool in ["agent_prompt", "agent_update", "agent_mode_set"] {
+        assert_eq!(managed(&all, tool, &user), Ok(()), "{tool}");
+    }
 }

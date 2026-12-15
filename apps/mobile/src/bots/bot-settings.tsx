@@ -202,6 +202,7 @@ function BotPermissionsSection({
   const queryClient = useQueryClient();
   const { providers } = useBotProviders(serverId, cwd, interactive);
   const legacyGroups = !useHostFeature(serverId, "workspaceBotPermissionGroups");
+  const manageScope = useHostFeature(serverId, "workspaceBotManageScope");
   const save = useMutation({
     scope: { id: `bot-permissions:${serverId}:${workspaceId}` },
     mutationFn: async (next: BotPermissions) => {
@@ -226,6 +227,7 @@ function BotPermissionsSection({
         onChange={(next) => save.mutate(next)}
         disabled={readOnly || !interactive}
         legacyGroups={legacyGroups}
+        manageScope={manageScope}
       />
       {save.error ? (
         <Text style={styles.error} accessibilityRole="alert">

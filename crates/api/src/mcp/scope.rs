@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use bot::mcp::{Caller, CallerKind, Grant};
 use domain::ConversationId;
-use domain::bot::permissions::BotPermissions;
+use domain::bot::permissions::{BotPermissions, ManageScope, ToolAccess, ToolGroup, tool_access};
 use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL, BOT_WORKSPACES};
 use model::ErrorCode;
 use serde_json::{Map, Value, json};
@@ -30,6 +30,12 @@ const UNSET_MODE: &str = "This schedule has no explicit mode, so it would run at
 /// Refusal for editing a task the user created; its prompt and configuration stay the user's.
 const USER_SCHEDULE: &str = "Only schedules created by the Workspace Bot can be edited; ask the \
     user to change this schedule in Ait";
+
+/// Refusal for prompting or reconfiguring an Agent the Bot did not start, while the Bot settings
+/// limit management to the Bot's own Agents.
+const FOREIGN_AGENT: &str = "The Bot settings let you prompt and reconfigure only agents the \
+    Workspace Bot started, and this agent was started by someone else; ask the user to do it in \
+    Ait, or to allow managing all agents in the Bot settings";
 
 /// Refusal for a caller restricted to an external conversation's work; the notepad would show it
 /// what other conversations wrote.
@@ -224,6 +230,7 @@ pub(super) async fn confine(
         }
         rule @ (Rule::Agent | Rule::AgentMode | Rule::UpdateAgent) => {
             let agent = reachable(state, scope, &arguments["agentId"], context).await?;
+            managed(scope, tool, &agent)?;
             let id = text(&agent["id"])?;
             retarget(
                 scope,
@@ -285,6 +292,20 @@ pub(super) async fn confine(
         }
     };
     Ok(confined?)
+}
+
+/// Require the target of a `ManageAgents` tool to be an Agent started in the Bot's scope when the
+/// grant limits management to those (`ManageScope::Bot`); other tools and scopes pass.
+/// # Errors
+/// Returns the foreign-Agent refusal for an Agent without the root's `BOT_SCOPE_LABEL`.
+fn managed(scope: &Scope, tool: &str, agent: &Value) -> Result<(), Failure> {
+    let limited = scope.grant.permissions.manage_scope == ManageScope::Bot
+        && tool_access(tool) == ToolAccess::Group(ToolGroup::ManageAgents);
+    if limited && agent["labels"][BOT_SCOPE_LABEL].as_str() != Some(scope.caller.root.as_str()) {
+        Err(Failure::Refused(FOREIGN_AGENT))
+    } else {
+        Ok(())
+    }
 }
 
 /// Resolve Agent target `id` for `scope`'s caller and require that its sight reaches it

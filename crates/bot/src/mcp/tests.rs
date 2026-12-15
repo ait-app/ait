@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::bot::permissions::{BotPermissions, ToolGroup};
+use domain::bot::permissions::{BotPermissions, ManageScope, ToolGroup};
 use domain::bot::{
     AgentOwner, BOT_SCOPE_LABEL, Bot, BotState, Catalog, ExecutionConfig, PauseReason,
 };
@@ -209,6 +209,7 @@ fn subtree_credential_follows_current_bot_permissions() {
             ToolGroup::ManageAgents,
         ]),
         modes: BTreeMap::from([("codex".to_owned(), vec!["auto".to_owned()])]),
+        manage_scope: ManageScope::All,
     };
     scopes.publish(&catalog_with(bot.clone()));
     let labels = scope_labels(WORKSPACE);
@@ -219,6 +220,7 @@ fn subtree_credential_follows_current_bot_permissions() {
     bot.permissions = BotPermissions {
         groups: BTreeSet::from([ToolGroup::Observe, ToolGroup::Terminals]),
         modes: BTreeMap::new(),
+        manage_scope: ManageScope::All,
     };
     scopes.publish(&catalog_with(bot.clone()));
     let caller = scopes.resolve(token.expose_secret()).unwrap();

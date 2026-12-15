@@ -26,10 +26,15 @@ export const bots = {
   levelSummary: {
     observe: "Answers questions about agents and schedules. Changes nothing.",
     assistant:
-      "Starts, prompts and stops agents and manages schedules. Can't create worktrees, run scripts or use terminals.",
+      "Starts and stops agents, prompts the ones it started, and manages schedules. Can't create worktrees, run scripts or use terminals.",
     manager:
-      "Also creates worktrees in this project and runs workspace scripts. Terminals stay off.",
+      "Also prompts agents you started, creates worktrees in this project and runs workspace scripts. Terminals stay off.",
     custom: "Choose each permission below.",
+  },
+  manageScope: {
+    off: "Off",
+    bot: "Only agents the Bot started",
+    all: "All agents",
   },
   alwaysAllowed: "Always on",
   highRisk: "High risk",

@@ -1,4 +1,6 @@
-use domain::bot::permissions::{BotPermissions, ToolGroup};
+use std::collections::BTreeSet;
+
+use domain::bot::permissions::{BotPermissions, ManageScope, ToolGroup};
 
 use super::{SILENT_REPLY, compose, prefix, review, wake_input};
 
@@ -261,4 +263,20 @@ fn compose_follows_agent_and_workspace_creation() {
     let text = compose("", &permissions);
     assert!(text.contains("Starting agents is turned off"));
     assert!(text.contains("workspace_create"));
+}
+
+#[test]
+fn compose_states_the_management_scope() {
+    let own_only = "prompt and reconfigure only agents started by you";
+    assert!(compose("", &BotPermissions::default()).contains(own_only));
+    let all = BotPermissions {
+        manage_scope: ManageScope::All,
+        ..BotPermissions::default()
+    };
+    assert!(!compose("", &all).contains(own_only));
+    let no_management = BotPermissions {
+        groups: BTreeSet::from([ToolGroup::Observe]),
+        ..BotPermissions::default()
+    };
+    assert!(!compose("", &no_management).contains(own_only));
 }

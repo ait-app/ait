@@ -29,10 +29,15 @@ export const bots = {
   levelSummary: {
     observe: "Responde sobre agentes y programaciones. No cambia nada.",
     assistant:
-      "Inicia, instruye y detiene agentes y gestiona programaciones. No puede crear worktrees, ejecutar scripts ni usar terminales.",
+      "Inicia y detiene agentes, instruye a los que inició y gestiona programaciones. No puede crear worktrees, ejecutar scripts ni usar terminales.",
     manager:
-      "Además crea worktrees en este proyecto y ejecuta scripts del espacio de trabajo. Las terminales siguen desactivadas.",
+      "Además instruye a los agentes que iniciaste, crea worktrees en este proyecto y ejecuta scripts del espacio de trabajo. Las terminales siguen desactivadas.",
     custom: "Elige cada permiso abajo.",
+  },
+  manageScope: {
+    off: "Desactivado",
+    bot: "Solo agentes iniciados por el Bot",
+    all: "Todos los agentes",
   },
   alwaysAllowed: "Siempre activo",
   highRisk: "Alto riesgo",

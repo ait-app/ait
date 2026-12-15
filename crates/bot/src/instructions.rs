@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use chrono::SecondsFormat;
-use domain::bot::permissions::{BotPermissions, ToolGroup};
+use domain::bot::permissions::{BotPermissions, ManageScope, ToolGroup};
 use domain::bot::{StatusLanguage, notification::Notification};
 use domain::input_envelope;
 use serde_json::Value;
@@ -85,6 +85,11 @@ outward-facing step they did not ask for, such as cancelling or archiving agents
 schedules, merging a pull request, sending messages outside Ait or changing production. Work the \
 user asked for, including opening a pull request for it, needs no further confirmation.";
 
+const OWN_AGENTS_ONLY: &str = "The Bot settings let you prompt and reconfigure only agents \
+started by you or by agents you started. Agents the user started are not yours to steer: \
+agent_prompt, agent_update and agent_mode_set refuse them. Read their status freely, and when \
+one of them needs input, tell the user.";
+
 const NO_AGENT_CREATION: &str = "Starting agents is turned off in the Bot settings, so \
 agent_create is not available: you cannot hand new work to an agent. Follow up on existing \
 agents with the tools you have, and when a request needs a new agent, tell the user to start one \
@@ -148,6 +153,11 @@ pub(crate) fn compose(memory: &str, permissions: &BotPermissions) -> String {
     ];
     if !permissions.groups.contains(&ToolGroup::CreateAgents) {
         sections.push(NO_AGENT_CREATION);
+    }
+    if permissions.manage_scope == ManageScope::Bot
+        && permissions.groups.contains(&ToolGroup::ManageAgents)
+    {
+        sections.push(OWN_AGENTS_ONLY);
     }
     if permissions.groups.contains(&ToolGroup::CreateWorkspaces) {
         sections.push(WORKSPACES);

@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{BotPermissions, Holder, PermissionError, TOOLS, ToolAccess, ToolGroup};
+use super::{BotPermissions, Holder, ManageScope, PermissionError, TOOLS, ToolAccess, ToolGroup};
 use super::{grantable_tools, tool_access, worker_tools};
 
 fn with_modes(modes: BTreeMap<String, Vec<String>>) -> BotPermissions {
     BotPermissions {
         groups: BTreeSet::new(),
         modes,
+        manage_scope: ManageScope::All,
     }
 }
 
@@ -108,6 +109,7 @@ fn mode_cap_resolves_defaults_and_rejects_unlisted() {
     let permissions = BotPermissions {
         groups: BTreeSet::from([ToolGroup::Agents]),
         modes: BTreeMap::from([("claude".into(), vec!["default".into(), "plan".into()])]),
+        manage_scope: ManageScope::All,
     }
     .normalized()
     .unwrap();
@@ -192,5 +194,29 @@ fn retired_agents_group_grants_both_agent_groups() {
             ToolGroup::CreateAgents,
             ToolGroup::ManageAgents
         ])
+    );
+}
+
+#[test]
+fn manage_scope_defaults_to_bot_for_new_bots_and_all_for_saved_profiles() {
+    assert_eq!(BotPermissions::default().manage_scope, ManageScope::Bot);
+    let saved: BotPermissions =
+        serde_json::from_str(r#"{"groups":["observe"],"modes":{}}"#).unwrap();
+    assert_eq!(saved.manage_scope, ManageScope::All);
+    // `all` is not written, so hosts and clients without the field keep reading the profile.
+    assert_eq!(
+        serde_json::to_value(&saved).unwrap(),
+        serde_json::json!({"groups":["observe"],"modes":{}})
+    );
+    let limited: BotPermissions =
+        serde_json::from_str(r#"{"groups":["observe"],"modes":{},"manageScope":"bot"}"#).unwrap();
+    assert_eq!(limited.manage_scope, ManageScope::Bot);
+    assert_eq!(
+        serde_json::to_value(&limited).unwrap()["manageScope"],
+        serde_json::json!("bot")
+    );
+    assert!(
+        serde_json::from_str::<BotPermissions>(r#"{"groups":[],"modes":{},"manageScope":"x"}"#)
+            .is_err()
     );
 }

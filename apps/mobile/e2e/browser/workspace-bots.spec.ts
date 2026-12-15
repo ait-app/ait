@@ -48,7 +48,11 @@ async function submitSetupWithOfflineModel(page: Page): Promise<void> {
   await expect(page.getByTestId("bot-group-create_agents")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("bot-group-scripts")).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("bot-group-scripts-risk")).toBeVisible();
-  await expect(page.getByTestId("bot-group-manage_agents-warning")).toBeVisible();
+  // New Bots manage only the Agents they started.
+  await expect(page.getByTestId("bot-group-manage_agents")).toHaveText(
+    "Only agents the Bot started",
+  );
+  await expect(page.getByTestId("bot-group-manage_agents-warning")).toHaveCount(0);
   await page.getByTestId("bot-setup-submit").click();
   await expect(page.getByTestId("bot-chat")).toBeVisible();
 }

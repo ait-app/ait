@@ -1,4 +1,4 @@
-import type { BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
+import type { BotManageScope, BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
 import type { BotSessionSupport, ProviderSnapshotEntry } from "@ait/protocol/agent-types";
 import { getUnattendedModeId } from "@ait/protocol/provider-manifest";
 
@@ -18,6 +18,14 @@ export type BotPresetLevel = Exclude<BotPermissionLevel, "custom">;
 
 export const BOT_PRESET_LEVELS: readonly BotPresetLevel[] = ["observe", "assistant", "manager"];
 
+/** What the host understands of a profile. */
+export interface BotPermissionSupport {
+  /** COMPAT(botPermissionGroups): the host has the single `agents` group. */
+  legacyGroups?: boolean;
+  /** The host accepts `manageScope` (COMPAT(botManageScope)). */
+  manageScope?: boolean;
+}
+
 /**
  * Groups each preset grants. `assistant` is the default profile, so Bots that were never edited
  * read as Assistant. Terminals are in no preset: they can only be turned on one by one.
@@ -27,6 +35,13 @@ function presetGroups(level: BotPresetLevel, legacyGroups: boolean): BotToolGrou
   if (level === "observe") return ["observe"];
   if (level === "assistant") return [...assistant];
   return legacyGroups ? [...assistant, "scripts"] : [...assistant, "create_workspaces", "scripts"];
+}
+
+/** The Agents a preset may manage: Assistant only the Bot's own, Manager every Agent. */
+function presetManageScope(level: BotPresetLevel): BotManageScope | undefined {
+  if (level === "assistant") return "bot";
+  if (level === "manager") return "all";
+  return undefined;
 }
 
 /** The groups a profile grants as this client shows them; retired `agents` counts as both. */
@@ -42,45 +57,60 @@ function shownGroups(groups: readonly BotToolGroup[], legacyGroups: boolean): Se
   return shown;
 }
 
-/** The preset a profile's groups match exactly, or `custom`. Modes do not take part. */
+/**
+ * The preset a profile matches exactly, or `custom`. Where the host knows `manageScope`, a
+ * preset's management scope must match too (absent reads as `all`). Modes do not take part.
+ */
 export function botPermissionLevel(
   permissions: BotPermissions,
-  legacyGroups = false,
+  support: BotPermissionSupport = {},
 ): BotPermissionLevel {
+  const legacyGroups = support.legacyGroups ?? false;
   const shown = shownGroups(permissions.groups, legacyGroups);
+  const scope = permissions.manageScope ?? "all";
   return (
     BOT_PRESET_LEVELS.find((level) => {
       const groups = presetGroups(level, legacyGroups);
-      return groups.length === shown.size && groups.every((group) => shown.has(group));
+      const presetScope = presetManageScope(level);
+      return (
+        groups.length === shown.size &&
+        groups.every((group) => shown.has(group)) &&
+        (!support.manageScope || !presetScope || presetScope === scope)
+      );
     }) ?? "custom"
   );
 }
 
 /**
- * Apply a preset's groups. A preset that lets the Bot start Agents also fills each ready
- * provider's default attended mode when the profile allows no provider yet, so it works at once.
+ * Apply a preset's groups, and its management scope where the host knows it. A preset that lets
+ * the Bot start Agents also fills each ready provider's default attended mode when the profile
+ * allows no provider yet, so it works at once.
  */
 export function applyBotPermissionLevel(
   permissions: BotPermissions,
   level: BotPresetLevel,
   providers: ProviderSnapshotEntry[],
-  legacyGroups = false,
+  support: BotPermissionSupport = {},
 ): BotPermissions {
-  const groups = presetGroups(level, legacyGroups);
+  const groups = presetGroups(level, support.legacyGroups ?? false);
   const modes =
     level !== "observe" && Object.keys(permissions.modes).length === 0
-      ? defaultBotPermissions(providers, legacyGroups).modes
+      ? defaultBotPermissions(providers, support).modes
       : permissions.modes;
-  return { groups, modes };
+  const manageScope = support.manageScope
+    ? (presetManageScope(level) ?? permissions.manageScope)
+    : undefined;
+  return { groups, modes, ...(manageScope ? { manageScope } : {}) };
 }
 
 /**
- * Default profile: default groups and, per ready provider, its default attended mode. Workspace
- * creation stays off until the user turns it on.
+ * Default profile: default groups, management of the Bot's own Agents where the host knows
+ * `manageScope`, and per ready provider its default attended mode. Workspace creation stays off
+ * until the user turns it on.
  */
 export function defaultBotPermissions(
   providers: ProviderSnapshotEntry[],
-  legacyGroups = false,
+  support: BotPermissionSupport = {},
 ): BotPermissions {
   const modes: Record<string, string[]> = {};
   for (const entry of providers) {
@@ -88,7 +118,11 @@ export function defaultBotPermissions(
     const mode = defaultAgentMode(entry);
     if (mode) modes[entry.provider] = [mode];
   }
-  return { groups: [...(legacyGroups ? LEGACY_DEFAULT_GROUPS : DEFAULT_GROUPS)], modes };
+  return {
+    groups: [...(support.legacyGroups ? LEGACY_DEFAULT_GROUPS : DEFAULT_GROUPS)],
+    modes,
+    ...(support.manageScope ? { manageScope: "bot" as const } : {}),
+  };
 }
 
 /** The provider's default mode, or its first attended one when the default is unattended. */

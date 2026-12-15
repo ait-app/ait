@@ -25,9 +25,15 @@ export const bots = {
   },
   levelSummary: {
     observe: "回答 Agent 和定时任务的状态，不改动任何东西。",
-    assistant: "可以启动、指挥和停止 Agent，管理定时任务。不能新建工作树、运行脚本或使用终端。",
-    manager: "还能在本项目新建工作树、运行工作区脚本。终端保持关闭。",
+    assistant:
+      "可以启动和停止 Agent，指挥它自己启动的 Agent，管理定时任务。不能新建工作树、运行脚本或使用终端。",
+    manager: "还能指挥你启动的 Agent、在本项目新建工作树、运行工作区脚本。终端保持关闭。",
     custom: "在下面逐项选择。",
+  },
+  manageScope: {
+    off: "关闭",
+    bot: "只限 Bot 启动的",
+    all: "所有 Agent",
   },
   alwaysAllowed: "始终允许",
   highRisk: "高风险",

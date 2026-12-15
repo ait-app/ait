@@ -30,10 +30,15 @@ export const bots = {
   levelSummary: {
     observe: "Répond sur les agents et les planifications. Ne modifie rien.",
     assistant:
-      "Lance, instruit et arrête des agents et gère les planifications. Ne peut pas créer de worktrees, lancer de scripts ni utiliser de terminaux.",
+      "Lance et arrête des agents, instruit ceux qu'il a lancés et gère les planifications. Ne peut pas créer de worktrees, lancer de scripts ni utiliser de terminaux.",
     manager:
-      "Crée aussi des worktrees dans ce projet et lance les scripts de l'espace de travail. Les terminaux restent désactivés.",
+      "Instruit aussi les agents que vous avez lancés, crée des worktrees dans ce projet et lance les scripts de l'espace de travail. Les terminaux restent désactivés.",
     custom: "Choisissez chaque autorisation ci-dessous.",
+  },
+  manageScope: {
+    off: "Désactivé",
+    bot: "Seulement les agents lancés par le Bot",
+    all: "Tous les agents",
   },
   alwaysAllowed: "Toujours activé",
   highRisk: "Risque élevé",
