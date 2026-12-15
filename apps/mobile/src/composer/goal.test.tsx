@@ -84,6 +84,14 @@ it("omits the action footer for a read-only goal", async () => {
   expect(screen.queryByTestId("goal-actions")).toBeNull();
 });
 
+// A rejected action renders its alert before `busy` clears in the action's finally block, and a
+// disabled button ignores clicks. Under a loaded test run the click can land in between.
+async function clickWhenEnabled(text: string) {
+  const button = screen.getByText(text).closest('[role="button"]');
+  await waitFor(() => expect(button?.getAttribute("aria-disabled")).not.toBe("true"));
+  fireEvent.click(button ?? screen.getByText(text));
+}
+
 it("clears an earlier operation error when entering or leaving the editor", async () => {
   render(
     <GoalTrack goal={goal} onAction={vi.fn().mockRejectedValue(new Error("Native refusal"))} />,
@@ -91,11 +99,11 @@ it("clears an earlier operation error when entering or leaving the editor", asyn
   fireEvent.click(screen.getByTestId("agent-goal-pill"));
   fireEvent.click(await screen.findByText("暂停目标"));
   expect(await screen.findByRole("alert")).toBeTruthy();
-  fireEvent.click(screen.getByText("编辑目标"));
+  await clickWhenEnabled("编辑目标");
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.click(screen.getByText("保存"));
   expect(await screen.findByRole("alert")).toBeTruthy();
-  fireEvent.click(screen.getByText("取消"));
+  await clickWhenEnabled("取消");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByText("Ship the feature")).toBeTruthy();
 });
