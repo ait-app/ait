@@ -150,6 +150,12 @@ async fn queued_input_uses_the_saved_timeline_without_reading_a_single_native_pa
     assert_eq!(&entries[..2], before["entries"].as_array().unwrap());
     assert_eq!(entries[5]["item"]["text"], "Echo: next");
     assert_eq!(registry.get(&id).unwrap().unwrap().last_error, None);
+    let outline = execution
+        .execute("agent.timeline.list_prompts.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    assert_eq!(outline["prompts"][0]["preview"], "stored");
+    assert_eq!(outline["prompts"][2]["preview"], "next");
     let requests = fixture.requests();
     let count = |method: &str| requests.iter().filter(|r| r["method"] == method).count();
     assert_eq!(count("thread/timeline/list"), 0);
@@ -196,6 +202,13 @@ async fn scrolling_fetches_only_missing_windows_and_keeps_the_cursor_across_rest
     let tail = cached(&execution, id, json!({"limit":40})).await;
     assert_eq!(tail["entries"][39]["item"]["messageId"], "reply-4599");
     assert_eq!(tail["historyNeedsRefresh"], false);
+    let outline = execution
+        .execute("agent.timeline.list_prompts.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    assert_eq!(outline["epoch"], tail["epoch"]);
+    assert_eq!(outline["prompts"], json!([]));
+    assert_eq!(reads(), 1);
     let before =
         |page: &Value| json!({"direction":"before","cursor":page["startCursor"],"limit":100});
     let within = cached(&execution, id, before(&tail)).await;

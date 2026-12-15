@@ -156,6 +156,19 @@ describe("useChatOutline", () => {
     );
 
     expect(result.current.prompts.map((prompt) => prompt.seq)).toEqual([3]);
+
+    runtime.listAgentTimelinePrompts.mockResolvedValueOnce({
+      epoch: "epoch-1",
+      prompts: [1, 2, 3].map((seq) => ({
+        seq,
+        timestamp: new Date(seq).toISOString(),
+        preview: `prompt ${seq}`,
+      })),
+    });
+    rerender({ tail: [loadedPrompt(1), loadedPrompt(2), loadedPrompt(3)] });
+    await waitFor(() =>
+      expect(result.current.prompts.map((prompt) => prompt.seq)).toEqual([1, 2, 3]),
+    );
     expect(runtime.subscribeAgentTimeline).not.toHaveBeenCalled();
   });
 

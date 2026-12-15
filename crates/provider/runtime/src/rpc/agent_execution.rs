@@ -365,7 +365,10 @@ impl ExecutionState {
         // A queued warm read may run after rewind invalidates the shared hydration marker.
         // Readers still use the committed projection; only the owner may start native hydration.
         if self.manager.owns_runtime(id)
-            && !(method == Operation::Timeline && self.manager.pages_history(&record))
+            && !(matches!(
+                method,
+                Operation::Timeline | Operation::Prompts | Operation::AppendTimeline
+            ) && self.manager.pages_history(&record))
         {
             self.manager.load_timeline(id).await?;
         }
@@ -422,7 +425,8 @@ impl ExecutionState {
     async fn timeline_prompts(&mut self, params: Value) -> Result<Value, ErrorCode> {
         let (id, scope, timeline) = self.timeline_target(Operation::Prompts, &params).await?;
         only(&params, &["agentId"])?;
-        let (epoch, rows) = timeline.read(&scope)?;
+        // The web outline asks automatically on open. It must never force a native replay.
+        let (epoch, rows) = timeline.prompt_rows(&scope)?;
         super::timeline::prompts(&id, &epoch, &rows).map_err(Into::into)
     }
 

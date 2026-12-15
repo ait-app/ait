@@ -148,18 +148,7 @@ impl Timeline {
                 database.execute_batch(migration).map_err(io)?;
             }
         }
-        let has_cursor: bool = database
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('timelines') WHERE name='older')",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(io)?;
-        if !has_cursor {
-            database
-                .execute_batch("ALTER TABLE timelines ADD COLUMN older TEXT;")
-                .map_err(io)?;
-        }
+        pagination::migrate(&database)?;
         let has_creation_flag: bool = database.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='is_creation')",
             [], |row| row.get(0),
@@ -516,9 +505,15 @@ fn retain_diagnostics(entries: Vec<NativeItem>, previous: &[Row]) -> Vec<NativeI
 }
 
 fn read_rows(database: &Connection, agent: &str) -> Result<Vec<Row>, ErrorCode> {
-    let mut query = database
-        .prepare("SELECT seq, provider, entry FROM entries WHERE agent=? ORDER BY seq")
-        .map_err(io)?;
+    select_rows(
+        database,
+        agent,
+        "SELECT seq, provider, entry FROM entries WHERE agent=? ORDER BY seq",
+    )
+}
+
+fn select_rows(database: &Connection, agent: &str, sql: &str) -> Result<Vec<Row>, ErrorCode> {
+    let mut query = database.prepare(sql).map_err(io)?;
     let rows = query
         .query_map([agent], |row| {
             Ok((

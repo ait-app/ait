@@ -12,6 +12,29 @@ use super::{
 // Positive and exactly representable by JavaScript. Leave room on both sides of a partial tail.
 pub(super) const ORIGIN: u64 = 1 << 40;
 
+/// Add the private cursor and a partial index for the automatically requested web outline.
+pub(super) fn migrate(database: &Connection) -> Result<(), ErrorCode> {
+    let has_cursor: bool = database
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('timelines') WHERE name='older')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(io)?;
+    if !has_cursor {
+        database
+            .execute_batch("ALTER TABLE timelines ADD COLUMN older TEXT;")
+            .map_err(io)?;
+    }
+    database
+        .execute_batch(
+            "CREATE INDEX IF NOT EXISTS entries_prompts ON entries(agent,seq)
+                WHERE CASE WHEN json_valid(entry)
+                    THEN json_extract(entry,'$.item.type')='user_message' ELSE 0 END;",
+        )
+        .map_err(io)
+}
+
 /// Snapshot taken before a read-only native call. A concurrent change invalidates the result.
 #[derive(PartialEq, Eq)]
 pub(crate) struct Checkpoint {
@@ -76,6 +99,20 @@ impl Timeline {
                 |row| row.get(0),
             )
             .map_err(io)
+    }
+
+    /// Fetch only the user rows needed for the outline, within one cached generation.
+    pub(crate) fn prompt_rows(&self, agent: &str) -> Result<(String, Vec<Row>), ErrorCode> {
+        let db = self.database.lock().map_err(io)?;
+        let epoch = epoch(&db, agent)?;
+        let rows = super::select_rows(
+            &db,
+            agent,
+            "SELECT seq,provider,entry FROM entries INDEXED BY entries_prompts
+             WHERE agent=? AND CASE WHEN json_valid(entry)
+                 THEN json_extract(entry,'$.item.type')='user_message' ELSE 0 END ORDER BY seq",
+        )?;
+        Ok((epoch, rows))
     }
 
     /// Read Bot output since `seq` without loading earlier pages.
@@ -220,12 +257,20 @@ fn prepend(
     first: u64,
     entries: &[NativeItem],
 ) -> Result<(), ErrorCode> {
+    // Control notes can accompany both halves of a split turn. Reserve slots only for
+    // new identities. insert_rows still checks the payload of every repeated identity.
+    let keys: Vec<_> = entries.iter().map(|entry| entry.key.as_str()).collect();
+    let known: usize = db.query_row(
+        "SELECT count(*) FROM entries WHERE agent=? AND identity IN (SELECT value FROM json_each(?))",
+        params![agent, serde_json::to_string(&keys).map_err(io)?], |row| row.get(0)
+    ).map_err(io)?;
+    let count = entries.len() - known;
     let start = first
-        .checked_sub(entries.len() as u64)
+        .checked_sub(count as u64)
         .filter(|seq| *seq > 0)
         .ok_or(ErrorCode::ResourceExhausted)?;
     let inserted = insert_rows(db, agent, provider, entries, start)?;
-    if inserted.entries.len() != entries.len() {
+    if inserted.entries.len() != count || (count == 0 && !entries.is_empty()) {
         return Err(ErrorCode::IdempotencyConflict);
     }
     Ok(())

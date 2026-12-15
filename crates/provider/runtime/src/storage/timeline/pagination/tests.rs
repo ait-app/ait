@@ -94,3 +94,18 @@ fn a_replacement_invalidates_an_in_flight_native_window() {
     assert_eq!(timeline.read("agent").unwrap().1[0].entry.key, "rewritten");
     assert!(timeline.checkpoint("agent").unwrap().older.is_none());
 }
+
+#[test]
+fn an_identical_annotation_on_two_pages_occupies_one_sequence() {
+    let timeline = Timeline::memory().unwrap();
+    let saved = seed(&timeline);
+    let mut older = page("older", None);
+    older.entries.extend(page("tail", None).entries);
+    timeline
+        .cache_older("agent", "codex", &saved, &older)
+        .unwrap();
+    let (_, rows) = timeline.prompt_rows("agent").unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].seq, saved.first - 1);
+    assert_eq!(rows[1].seq, saved.first);
+}
