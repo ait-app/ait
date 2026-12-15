@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
@@ -51,7 +50,11 @@ pub(super) struct Stream {
     turn: Option<String>,
     current: Option<(String, String)>,
     counts: BTreeMap<String, usize>,
+    /// Calls awaiting their result, by native call id.
     tools: BTreeMap<String, Tool>,
+    /// How many calls each native call id has named in this session. Models that number
+    /// their calls per response (Kimi's `read:0`) reuse ids in later runs.
+    call_uses: BTreeMap<String, usize>,
     observation: u64,
     totals: AgentUsage,
     images: ImageStore,
@@ -88,16 +91,35 @@ struct Compactions {
 /// A native tool call awaiting its `toolResult` message.
 #[derive(Debug)]
 pub(super) struct Tool {
-    /// The assistant's call block, `{id, name, arguments}`.
+    /// The assistant's call block, `{id, name, arguments}`, whose `id` is the call's row
+    /// identity (see [`Stream::call_identity`]).
     call: Value,
     /// The rows OMP's `tool_execution_end` completed, shown if the turn ends before the
     /// result message.
     ended: Option<Vec<Value>>,
+    /// Anchor of the assistant message that named the call; none for a call known only from
+    /// its execution events.
+    anchor: Option<String>,
 }
 
 impl Tool {
     fn new(call: Value) -> Self {
-        Self { call, ended: None }
+        Self {
+            call,
+            ended: None,
+            anchor: None,
+        }
+    }
+
+    /// The call's row identity: its rows' keys and `callId` derive from it.
+    fn identity(&self) -> &str {
+        self.call["id"].as_str().unwrap_or_default()
+    }
+
+    /// Whether the assistant message at `anchor` names this same call rather than reusing
+    /// its native id for a new one.
+    fn named_by(&self, anchor: &str) -> bool {
+        self.anchor.as_deref().is_none_or(|known| known == anchor)
     }
 }
 
@@ -177,6 +199,7 @@ impl Stream {
             current: None,
             counts: BTreeMap::new(),
             tools: BTreeMap::new(),
+            call_uses: BTreeMap::new(),
             observation: 0,
             totals: AgentUsage::default(),
             images,
@@ -399,13 +422,14 @@ impl Stream {
     pub(super) fn terminalize(&mut self) {
         self.cards.clear();
         let timestamp = Utc::now().to_rfc3339();
-        for (id, tool) in std::mem::take(&mut self.tools) {
+        for tool in std::mem::take(&mut self.tools).into_values() {
+            let identity = tool.identity().to_owned();
             let items = tool
                 .ended
                 .unwrap_or_else(|| tool_detail::items(&tool.call, None, Status::Canceled));
             for item in items {
                 self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
-                    key: self.row_key(&id, &item),
+                    key: self.row_key(&identity, &item),
                     turn_id: None,
                     timestamp: timestamp.clone(),
                     item,
@@ -418,8 +442,21 @@ impl Stream {
         format!("native:omp:{}:tool:{id}", self.session)
     }
 
-    /// The key of one row of tool call `id`: the call's own for its first row, else the row's
-    /// derived call id (`<id>:file:N`).
+    /// The row identity of a new call named by native call id `id`: the id itself the first
+    /// time the session uses it, then `<id>#N` for its Nth reuse, so a reused id never
+    /// lands on an earlier call's rows. Live output and history count calls in the same order.
+    fn call_identity(&mut self, id: &str) -> String {
+        if let Some(uses) = self.call_uses.get_mut(id) {
+            let identity = format!("{id}#{uses}");
+            *uses += 1;
+            return identity;
+        }
+        self.call_uses.insert(id.to_owned(), 1);
+        id.to_owned()
+    }
+
+    /// The key of one row of the tool call whose row identity is `id`: the call's own for its
+    /// first row, else the row's derived call id (`<id>:file:N`).
     fn row_key(&self, id: &str, item: &Value) -> String {
         match item["callId"].as_str() {
             Some(call)
@@ -564,12 +601,15 @@ impl Stream {
             if results.contains(id) {
                 continue;
             }
-            let Some(mut item) = tool_detail::item(block, None, Status::Running) else {
+            // The replayed message tracked the call under its row identity.
+            let call = self.tools.get(id).map_or(block, |tool| &tool.call).clone();
+            let Some(mut item) = tool_detail::item(&call, None, Status::Running) else {
                 continue;
             };
             self.task_card(id, &mut item, None);
+            let identity = call["id"].as_str().unwrap_or(id);
             self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
-                key: self.tool_key(id),
+                key: self.tool_key(identity),
                 turn_id: None,
                 timestamp: timestamp.clone(),
                 item,
@@ -649,13 +689,14 @@ impl Stream {
             return;
         };
         let call_block = tool.call.clone();
+        let key = self.tool_key(tool.identity());
         self.cards.insert(call.to_owned(), next);
         let Some(mut item) = tool_detail::item(&call_block, None, Status::Running) else {
             return;
         };
         self.task_card(call, &mut item, None);
         self.progress(NativeItem {
-            key: self.tool_key(call),
+            key,
             turn_id: None,
             timestamp: Utc::now().to_rfc3339(),
             item,
@@ -763,6 +804,7 @@ impl Stream {
 
     fn assistant_message(&mut self, message: &Value) -> Result<(), Error> {
         let key = self.message_key(message)?;
+        let anchor = self.anchor(message)?;
         for (index, block) in message["content"]
             .as_array()
             .ok_or(Error::Field("message.content"))?
@@ -786,20 +828,7 @@ impl Stream {
                     self.events
                         .push_back(AgentTurnEvent::Timeline(Self::item(key, message, item)?));
                 }
-                Some("toolCall") => {
-                    let id = super::config::text(block, "id")
-                        .map_err(|_| Error::Field("toolCall.id"))?
-                        .to_owned();
-                    if self.tools.len() >= 4096 && !self.tools.contains_key(&id) {
-                        return Err(Error::ToolLimit);
-                    }
-                    match self.tools.entry(id) {
-                        Entry::Occupied(mut tool) => tool.get_mut().call = block.clone(),
-                        Entry::Vacant(tool) => {
-                            tool.insert(Tool::new(block.clone()));
-                        }
-                    }
-                }
+                Some("toolCall") => self.track_call(block, &anchor)?,
                 Some("image") => {
                     let key = format!("{key}:{index}");
                     let image = self.display_image(block)?;
@@ -816,6 +845,31 @@ impl Stream {
             self.add_totals(usage)?;
             self.push_request(&key, message);
         }
+        Ok(())
+    }
+
+    /// Track the call `block` that the assistant message at `anchor` names. A call already
+    /// tracked from this message or from its execution events keeps its row identity and
+    /// outcome; a native id an earlier message used names a new call with its own identity.
+    fn track_call(&mut self, block: &Value, anchor: &str) -> Result<(), Error> {
+        let id = super::config::text(block, "id").map_err(|_| Error::Field("toolCall.id"))?;
+        if let Some(tool) = self.tools.get_mut(id).filter(|tool| tool.named_by(anchor)) {
+            let identity = tool.call["id"].clone();
+            tool.call = block.clone();
+            tool.call["id"] = identity;
+            tool.anchor = Some(anchor.to_owned());
+            return Ok(());
+        }
+        if self.tools.len() >= 4096 && !self.tools.contains_key(id) {
+            return Err(Error::ToolLimit);
+        }
+        let mut call = block.clone();
+        call["id"] = json!(self.call_identity(id));
+        let tool = Tool {
+            anchor: Some(anchor.to_owned()),
+            ..Tool::new(call)
+        };
+        self.tools.insert(id.to_owned(), tool);
         Ok(())
     }
 
@@ -848,9 +902,10 @@ impl Stream {
             || json!({"id":id,"name":message["toolName"],"arguments":null}),
             |tool| tool.call,
         );
+        let identity = call["id"].as_str().unwrap_or(id);
         let name = call["name"].as_str().unwrap_or_default();
         if name == "todo" {
-            return self.recorded_todo(id, message);
+            return self.recorded_todo(identity, message);
         }
         let text = self.result_text(message)?;
         let report = Report {
@@ -870,7 +925,7 @@ impl Stream {
             if index == 0 {
                 self.task_card(id, &mut item, Some(report));
             }
-            let entry = Self::item(self.row_key(id, &item), message, item)?;
+            let entry = Self::item(self.row_key(identity, &item), message, item)?;
             self.events.push_back(AgentTurnEvent::Timeline(entry));
         }
         Ok(())
@@ -902,7 +957,7 @@ impl Stream {
                 if self.tools.len() >= 4096 {
                     return Err(Error::ToolLimit);
                 }
-                let call = json!({"id":id,"name":event["toolName"],
+                let call = json!({"id":self.call_identity(id),"name":event["toolName"],
                     "arguments":event.get("args").unwrap_or(&Value::Null)});
                 self.tools.insert(id.to_owned(), Tool::new(call));
             }
@@ -914,6 +969,7 @@ impl Stream {
             text: text.as_deref(),
         });
         let tool = self.tools.get(id).ok_or(Error::Field("toolCallId"))?;
+        let identity = tool.identity().to_owned();
         let name = tool.call["name"].as_str().unwrap_or_default();
         let status = match report {
             Some(report) if end && tool_detail::failed(name, report, event["isError"] == true) => {
@@ -932,7 +988,7 @@ impl Stream {
         }
         for item in items {
             self.progress(NativeItem {
-                key: self.row_key(id, &item),
+                key: self.row_key(&identity, &item),
                 turn_id: None,
                 timestamp: Utc::now().to_rfc3339(),
                 item,
@@ -941,7 +997,8 @@ impl Stream {
         Ok(())
     }
 
-    /// Show the todo list a todo tool result records, keyed by its call for replay.
+    /// Show the todo list a todo tool result records, keyed by the row identity `id` of its
+    /// call for replay.
     fn recorded_todo(&mut self, id: &str, message: &Value) -> Result<(), Error> {
         if message["isError"] == true {
             return Ok(());
