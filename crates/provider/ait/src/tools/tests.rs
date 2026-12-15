@@ -54,12 +54,28 @@ fn protects_private_paths_and_rejects_traversal() -> Result<()> {
 fn skips_unreadable_children_but_rejects_an_unreadable_start() -> Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
 
+    struct RestorePermissions<'a> {
+        directory: &'a Path,
+        original: fs::Permissions,
+    }
+
+    impl Drop for RestorePermissions<'_> {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(self.directory, self.original.clone());
+        }
+    }
+
     let root = tempfile::tempdir()?;
     let private = tempfile::tempdir()?;
     let workspace = Workspace::open(root.path(), private.path())?;
     let blocked = root.path().join("pgdata");
     fs::create_dir(&blocked)?;
     fs::write(root.path().join("main.rs"), "needle")?;
+    // Restore access before TempDir cleanup, including on a skipped test or panic.
+    let restore = RestorePermissions {
+        directory: &blocked,
+        original: fs::metadata(&blocked)?.permissions(),
+    };
     fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000))?;
     if fs::read_dir(&blocked).is_ok() {
         // Root and processes with DAC override can still open a mode-000 directory.
@@ -81,6 +97,8 @@ fn skips_unreadable_children_but_rejects_an_unreadable_start() -> Result<()> {
             "matches":[{"path":"main.rs","line":1,"text":"needle"}],"truncated":true
         })
     );
+    drop(restore);
+    root.close()?;
     Ok(())
 }
 
@@ -114,20 +132,33 @@ fn unix_names_round_trip_through_browse_search_and_read() -> Result<()> {
 // Some Unix filesystems (including APFS) reject invalid UTF-8 on creation.
 #[cfg(target_os = "linux")]
 #[test]
-fn search_reads_raw_names_and_only_replaces_invalid_utf8_for_display() -> Result<()> {
+fn traversal_skips_invalid_utf8_without_aliasing_a_real_filename() -> Result<()> {
     use std::os::unix::ffi::OsStrExt as _;
 
     let root = tempfile::tempdir()?;
     let private = tempfile::tempdir()?;
     let workspace = Workspace::open(root.path(), private.path())?;
-    fs::write(root.path().join("valid.txt"), "found")?;
+    let valid = "bad-\u{fffd}.txt";
+    fs::write(root.path().join(valid), "found valid")?;
     let invalid = std::ffi::OsStr::from_bytes(b"bad-\xff.txt");
-    fs::write(root.path().join(invalid), "found")?;
-    let search = workspace.search("found", &CancellationToken::new())?;
-    let matches = search["matches"].as_array().expect("matches");
-    assert_eq!(matches.len(), 2);
-    assert!(matches.iter().any(|row| row["path"] == "bad-\u{fffd}.txt"));
-    assert!(matches.iter().any(|row| row["path"] == "valid.txt"));
+    fs::write(root.path().join(invalid), "found invalid")?;
+    let cancel = CancellationToken::new();
+    let args = json!({"pattern":"*.txt"});
+    let args = args.as_object().expect("args");
+    assert_eq!(
+        workspace.execute("ls", args, &cancel)?["entries"],
+        json!([valid])
+    );
+    assert_eq!(
+        workspace.execute("find", args, &cancel)?["matches"],
+        json!([valid])
+    );
+    assert_eq!(
+        workspace.search("found", &cancel)?["matches"],
+        json!([{"path":valid,"line":1,"text":"found valid"}])
+    );
+    assert_eq!(workspace.read(Path::new(valid))?, "found valid");
+    assert!(workspace.read(Path::new(invalid)).is_err());
     Ok(())
 }
 

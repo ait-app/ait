@@ -44,9 +44,9 @@ impl Workspace {
 
     fn check(&self, path: &Path) -> Result<()> {
         ensure!(
-            !path.as_os_str().is_empty()
-                && path.as_os_str().len() <= 1024
-                && !path.to_string_lossy().chars().any(char::is_control),
+            path.to_str().is_some_and(|s| !s.is_empty()
+                && s.len() <= 1024
+                && !s.chars().any(char::is_control)),
             "Invalid path"
         );
         ensure!(

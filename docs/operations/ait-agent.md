@@ -90,7 +90,8 @@ can reach the configured endpoint. Use a trusted endpoint and keep sensitive fil
 project. The file tools require relative paths and reject symlinks, parent traversal, the daemon
 data directory, Git metadata and dotenv files. On Windows, components ending in a space or
 period and names containing a colon are also rejected. On Unix, backslashes are literal.
-The tools display undecodable bytes in names as the replacement character `�`.
+File tools require UTF-8 paths. `ls`, `find` and `search_files` skip names that cannot be
+passed back to the file tools as UTF-8.
 
 - `ls` lists a single directory, including dotfiles. Directories end in `/`. The default limit is 500.
 - `find` matches names such as `*.rs` or paths such as `src/**/*.rs`. The default limit is 1,000.
