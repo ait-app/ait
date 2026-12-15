@@ -10,9 +10,6 @@ vi.mock("@/panels/panel-registry", async (importOriginal) => {
   return { ...actual, registerPanel: vi.fn(actual.registerPanel) };
 });
 vi.mock("@/panels/bot-panel", () => ({ botPanelRegistration: mocks.stub("bot") }));
-vi.mock("@/panels/workspace-manager-panel", () => ({
-  workspaceManagerPanelRegistration: mocks.stub("workspace_manager"),
-}));
 vi.mock("@/desktop/browser/panel", () => ({ browserPanelRegistration: mocks.stub("browser") }));
 vi.mock("@/panels/agent-panel", () => ({ agentPanelRegistration: mocks.stub("agent") }));
 vi.mock("@/panels/diff-panel", () => ({
@@ -25,6 +22,9 @@ vi.mock("@/panels/draft-panel", () => ({ draftPanelRegistration: mocks.stub("dra
 vi.mock("@/panels/file-panel", () => ({ filePanelRegistration: mocks.stub("file") }));
 vi.mock("@/panels/files-panel", () => ({ filesPanelRegistration: mocks.stub("files") }));
 vi.mock("@/panels/new-tab-panel", () => ({ newTabPanelRegistration: mocks.stub("new_tab") }));
+vi.mock("@/panels/workspace-settings-panel", () => ({
+  workspaceSettingsPanelRegistration: mocks.stub("settings"),
+}));
 vi.mock("@/panels/notebook-panel", () => ({
   notebookPanelRegistration: mocks.stub("notebook"),
 }));
@@ -57,8 +57,8 @@ const BUILT_IN_KINDS = [
   "pull_request",
   "schedule",
   "bot",
-  "workspace_manager",
   "notebook",
+  "settings",
   "commit_diff",
   "turn_file_diff",
   "working_diff",

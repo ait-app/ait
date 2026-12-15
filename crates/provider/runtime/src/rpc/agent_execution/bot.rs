@@ -264,23 +264,17 @@ impl ExecutionState {
         if !exists {
             return Err(ErrorCode::AgentNotFound);
         }
-        // Hydrate and reconcile the durable timeline before capturing the cursor. A resumed
-        // session may replace its timeline generation while native history is being restored;
-        // capturing the cursor first would make the following poll look stale and strand the
-        // Bot turn as uncertain.
+        // Finish any required replacement before capturing the Bot's polling cursor.
         if self.manager.timeline().is_some() {
-            self.manager.load_timeline(&agent_id).await?;
+            self.manager.prepare_input_timeline(&agent_id).await?;
         }
         let cursor = self
             .manager
             .timeline()
             .map(|timeline| {
                 timeline
-                    .read(&agent_id)
-                    .map(|(epoch, rows)| TimelineCursor {
-                        epoch,
-                        seq: rows.last().map_or(0, |row| row.seq),
-                    })
+                    .tip(&agent_id)
+                    .map(|(epoch, seq)| TimelineCursor { epoch, seq })
             })
             .transpose()?;
         self.manager

@@ -198,8 +198,8 @@ impl super::AgentManager {
             .cloned()
             .ok_or(ErrorCode::UnsupportedCapability)?;
         let mut effective = record.config.clone().unwrap_or_default();
-        if let Some(binding) = self.live.get(id).and_then(|agent| agent.mcp.as_ref()) {
-            binding.apply(&mut effective);
+        if let Some(agent) = self.live.get(id) {
+            agent.overlay.apply(&mut effective);
         }
         let store_revision = service.revision();
         let name = name.to_owned();
@@ -299,9 +299,7 @@ impl super::AgentManager {
         }
         if let Some(agent) = self.live.get(&prepared.id) {
             let mut effective = prepared.config.clone();
-            if let Some(binding) = &agent.mcp {
-                binding.apply(&mut effective);
-            }
+            agent.overlay.apply(&mut effective);
             agent
                 .session
                 .validate_config_update(&effective)

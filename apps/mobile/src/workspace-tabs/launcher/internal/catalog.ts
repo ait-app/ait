@@ -1,7 +1,6 @@
 const PRIMARY_LAUNCH_ORDER = [
   "agent",
   "bot",
-  "workspaceManager",
   "notebook",
   "terminal",
   "changes",
@@ -10,6 +9,7 @@ const PRIMARY_LAUNCH_ORDER = [
   "browser",
   "pullRequest",
   "schedule",
+  "settings",
 ] as const;
 
 const SUPPORTING_LAUNCH_ORDER = [
@@ -19,11 +19,11 @@ const SUPPORTING_LAUNCH_ORDER = [
   "files",
   "agent",
   "bot",
-  "workspaceManager",
   "notebook",
   "browser",
   "pullRequest",
   "schedule",
+  "settings",
 ] as const;
 
 export type BuiltInLaunchItemId = (typeof PRIMARY_LAUNCH_ORDER)[number];

@@ -29,6 +29,9 @@ pub const BOT_TICKET_LABEL: &str = "ait.bot.ticket";
 /// Label namespace no MCP caller or guest may write; `BOT_SCOPE_LABEL` lives in it.
 pub const BOT_LABEL_PREFIX: &str = "ait.bot.";
 
+/// Most worktree Workspaces one Bot may record as its own.
+pub const BOT_WORKSPACES: usize = 64;
+
 /// Native execution selection; credentials remain provider-owned.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -109,8 +112,7 @@ pub struct Bot {
     /// User-configured MCP tool groups and per-provider mode cap.
     #[serde(default)]
     pub permissions: BotPermissions,
-    /// Unarchived worktree Workspaces this Bot created before Bots lost `workspace_create`; they
-    /// stay in scope so the Agents already working there keep their access.
+    /// Unarchived worktree Workspaces this Bot created; Agents working there stay in its scope.
     #[serde(default)]
     pub workspaces: BTreeSet<String>,
     /// Notifications that wake this Bot; omitted when `own` so older daemons still load it.

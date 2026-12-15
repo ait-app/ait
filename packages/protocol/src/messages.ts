@@ -1454,7 +1454,7 @@ export const ReviewAttachmentSchema = z.object({
   type: z.literal("review"),
   mimeType: z.literal("application/paseo-review"),
   cwd: z.string(),
-  mode: z.enum(["uncommitted", "base"]),
+  mode: z.enum(["uncommitted", "base", "all"]),
   baseRef: z.string().nullable().optional(),
   comments: z.array(ReviewAttachmentCommentSchema),
 });
@@ -2567,7 +2567,8 @@ const CheckoutErrorSchema = z.object({
 });
 
 const CheckoutDiffCompareSchema = z.object({
-  mode: z.enum(["uncommitted", "base"]),
+  // "all" is the merge base against the working tree; hosts advertise it as checkoutDiffAll.
+  mode: z.enum(["uncommitted", "base", "all"]),
   baseRef: z.string().optional(),
   ignoreWhitespace: z.boolean().optional(),
 });
@@ -3978,6 +3979,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceBotGithubSetup: z.boolean().optional(),
         workspaceBotGithubCredentialSetup: z.boolean().optional(),
         workspaceBotGithubSlugDiscovery: z.boolean().optional(),
+        // COMPAT(botPermissionGroups): added in v0.3.16, remove gate after 2027-06-30.
+        workspaceBotPermissionGroups: z.boolean().optional(),
         providersSnapshot: z.boolean().optional(),
         // COMPAT(providersSnapshotCwd): added in v0.3.2, remove gate after 2027-02-10.
         providersSnapshotCwd: z.boolean().optional(),
@@ -4140,6 +4143,9 @@ export const ServerInfoStatusPayloadSchema = z
         fsEntryDuplicate: z.boolean().optional(),
         // COMPAT(checkoutDiscardChanges): added in v0.3.0, remove gate after 2027-02-08.
         checkoutDiscardChanges: z.boolean().optional(),
+        // COMPAT(checkoutDiffAll): added in v0.3.17, remove gate after 2027-03-14.
+        // An older daemon rejects the "all" comparison and review attachments made in it.
+        checkoutDiffAll: z.boolean().optional(),
         // COMPAT(agentProfiles): added in v0.3.2, remove gate after 2027-02-11.
         // An older daemon parses its persisted config strictly, so writing
         // agentProfiles to one is silently dropped. The client hides the feature
@@ -7102,6 +7108,7 @@ export const ListCommandsV2ResponseSchema = z.object({
 // ============================================================================
 
 const TerminalInfoSchema = z.object({
+  createdBy: z.object({ userId: z.uuid(), shareId: z.uuid() }).optional(),
   id: z.string(),
   name: z.string(),
   cwd: z.string(),

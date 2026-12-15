@@ -37,14 +37,14 @@ function getFallbackTabOptionLabel(
     pullRequest: string;
     schedule: string;
     bot: string;
-    workspaceManager: string;
     notebook: string;
+    settings: string;
   },
 ): string {
   if (tab.target.kind === "schedule") return labels.schedule;
   if (tab.target.kind === "bot") return labels.bot;
-  if (tab.target.kind === "workspace_manager") return labels.workspaceManager;
   if (tab.target.kind === "notebook") return labels.notebook;
+  if (tab.target.kind === "settings") return labels.settings;
   if (tab.target.kind === "new_tab") {
     return labels.newTab;
   }
@@ -92,14 +92,14 @@ function getFallbackTabOptionDescription(
     pullRequest: string;
     schedule: string;
     bot: string;
-    workspaceManager: string;
     notebook: string;
+    settings: string;
   },
 ): string {
   if (tab.target.kind === "schedule") return labels.schedule;
   if (tab.target.kind === "bot") return labels.bot;
-  if (tab.target.kind === "workspace_manager") return labels.workspaceManager;
   if (tab.target.kind === "notebook") return labels.notebook;
+  if (tab.target.kind === "settings") return labels.settings;
   if (tab.target.kind === "new_tab") {
     return labels.newTab;
   }
@@ -315,8 +315,8 @@ export const MobileWorkspaceTabSwitcher = memo(function MobileWorkspaceTabSwitch
       pullRequest: t("panels.pullRequest.label"),
       schedule: t("schedules.product.schedule"),
       bot: t("bots.title"),
-      workspaceManager: t("panels.workspaceManager.label"),
       notebook: t("panels.notebook.label"),
+      settings: t("settings.title"),
     }),
     [t],
   );

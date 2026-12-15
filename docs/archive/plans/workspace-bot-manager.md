@@ -1,11 +1,18 @@
 # Workspace Bot 重设计：每个 Workspace 一个管理者
 
-- 状态：已批准，阶段 1 已发布（0.1.30）、阶段 2 已实现（[ADR-214](../decisions/clients/adr-214-workspace-bot-tab-v2.md)）、阶段 3 已实现（[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）；阶段 4 的通知与唤醒已实现（[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md)），剩余事项见下文“阶段 4 剩余工作”；
-  计划外新增的任务、指派与汇报已实现（[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)），剩余事项见下文“任务、指派与汇报”（实施计划：[阶段 1](../archive/plans/workspace-bot-manager-phase-1.md)、[阶段 2](../archive/plans/workspace-bot-manager-phase-2.md)、[阶段 3](../archive/plans/workspace-bot-manager-phase-3.md)）
+> 2026-12-13 归档。单一管理者、Bot 标签页、权限与作用域、通知与唤醒四个阶段均已实现。
+> 正文保留当时的设计与验收记录。Bot 后来取消了创建 Workspace 的权限，见
+> [ADR-222](../../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)。各入口改为共享执行上下文，见
+> [ADR-306](../../decisions/bot/adr-306-shared-bot-context-and-chat-reception.md)。
+> 现行行为见 [Bot 规格](../../architecture/bot.md)与[操作手册](../../operations/bots.md)，
+> 平台验收、工单和 PR 跟随等未完成事项见[后续工作](../../plans/workspace-bot-followups.md)。
+
+- 状态：已批准，阶段 1 已发布（0.1.30）、阶段 2 已实现（[ADR-214](../../decisions/clients/adr-214-workspace-bot-tab-v2.md)）、阶段 3 已实现（[ADR-215](../../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）；阶段 4 的通知与唤醒已实现（[ADR-271](../../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md)），剩余事项见下文“阶段 4 剩余工作”；
+  计划外新增的任务、指派与汇报已实现（[ADR-274](../../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)），剩余事项见下文“任务、指派与汇报”（实施计划：[阶段 1](workspace-bot-manager-phase-1.md)、[阶段 2](workspace-bot-manager-phase-2.md)、[阶段 3](workspace-bot-manager-phase-3.md)）
 - 日期：2026-11-05
-- 关系：已由 [ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)、[ADR-214](../decisions/clients/adr-214-workspace-bot-tab-v2.md)、[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 实施：取代 [ADR-139](../decisions/bot/adr-139-workspace-bots-and-owned-channels.md) 的多 Bot／人格模型、
-  修订 [ADR-141](../decisions/clients/adr-141-experimental-workspace-bots.md) 的标签页与
-  [ADR-145](../decisions/bot/adr-145-bot-permission-denial.md) 的权限规则；现行行为见 [Workspace Bot](../operations/bots.md)。
+- 关系：已由 [ADR-213](../../decisions/bot/adr-213-single-workspace-manager-bot.md)、[ADR-214](../../decisions/clients/adr-214-workspace-bot-tab-v2.md)、[ADR-215](../../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 实施：取代 [ADR-139](../../decisions/bot/adr-139-workspace-bots-and-owned-channels.md) 的多 Bot／人格模型、
+  修订 [ADR-141](../../decisions/clients/adr-141-experimental-workspace-bots.md) 的标签页与
+  [ADR-145](../../decisions/bot/adr-145-bot-permission-denial.md) 的权限规则；现行行为见 [Workspace Bot](../../operations/bots.md)。
 
 ## 意图
 
@@ -190,9 +197,9 @@ Bot 把“每天 22:00 发布”之类的请求转成 `schedule_create`（Cron�
 #### 阶段 4 剩余工作
 
 截至 2026-11-12，收件队列、合并唤醒、按发起对话路由、无需告知、唤醒范围设置、Workspace 事件源与 Bot 标签页的展示已实现，
-用户可见行为见 [Workspace Bot](../operations/bots.md#通知与唤醒)。合入前的修复轮已处理：Bot 已等待并回报的 Agent 不再重复唤醒、
+用户可见行为见 [Workspace Bot](../../operations/bots.md#通知与唤醒)。合入前的修复轮已处理：Bot 已等待并回报的 Agent 不再重复唤醒、
 卡住的对话不再占满收件箱、被重启打断的唤醒轮次重试、关闭与重启时的定时任务结果不再丢失、去重覆盖重放窗口，
-以及定时任务 Agent 的审批请求与心跳成功结果不再重复通知（[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 5、11、13、14 节）；
+以及定时任务 Agent 的审批请求与心跳成功结果不再重复通知（[ADR-271](../../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 5、11、13、14 节）；
 `archiveOnFinish: false` 保留的定时任务 Agent 之后被复用时照常通知（第 13 节，升级前已保留的 Agent 除外）。尚未完成：
 
 - **真实平台验收**：唤醒回复在 Telegram、飞书、QQ、微信上的投递只有模拟测试，尚无人用真实账号验证；
@@ -207,8 +214,8 @@ Bot 把“每天 22:00 发布”之类的请求转成 `schedule_create`（Cron�
 原计划没有这一阶段，在阶段 4 之后加入。通知唤醒之后，Bot 仍倾向于在一轮中 `agent_wait` 等 Agent 结束，阻塞对话，
 完成的工作也无人收尾。现在 Bot 交办的每项工作是一个持久的任务（工单）：Bot 启动的 Agent 自动加入任务，
 工作者用 `ticket_report` 汇报，Bot 交出工作后即结束本轮，在 Agent 结束、等待审批或汇报时被唤醒，告诉用户结果后关闭任务；
-用户在 Bot 标签页查看任务，并可关闭、取消或重新打开。契约见 [ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)，
-用户可见行为见 [Workspace Bot](../operations/bots.md#任务)。
+用户在 Bot 标签页查看任务，并可关闭、取消或重新打开。契约见 [ADR-274](../../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)，
+用户可见行为见 [Workspace Bot](../../operations/bots.md#任务)。
 
 截至 2026-11-13，daemon（记录、存储、状态机、通知挂接、作用域 MCP 工具与 `agent_create` 的任务流程、概览、访客规则）与客户端（协议、SDK 特性
 `workspaceBotTickets`、对话中的任务入口与详情、唤醒卡片的任务链接、九种语言）已实现，由单元、集成与组件测试覆盖。尚未完成：
@@ -228,8 +235,8 @@ Bot 把“每天 22:00 发布”之类的请求转成 `schedule_create`（Cron�
 
 原计划没有这一阶段，在任务之后加入，对照 DeepSeek 的 Chain of Recall 与 Inline／Spill。Bot 用 `bot_read` 按 id 读取任务、对话、轮次、通知与 Agent，
 概览与唤醒输入中被截断的文本带全文长度与读取指针；工作者用 `ticket_read` 读自己的任务；外部对话之间的读取由 daemon 按凭据隔离；
-Bot 标签页可只读查看外部对话。契约见 [ADR-280](../decisions/bot/adr-280-bot-recall-reads-and-spill.md)，
-用户可见行为见 [Workspace Bot](../operations/bots.md#任务)。
+Bot 标签页可只读查看外部对话。契约见 [ADR-280](../../decisions/bot/adr-280-bot-recall-reads-and-spill.md)，
+用户可见行为见 [Workspace Bot](../../operations/bots.md#任务)。
 
 截至 2026-11-14 已实现，由 `crates/bot`、`crates/api`、`crates/domain`、`crates/provider/*`、`packages/protocol` 与 `apps/mobile/src/bots` 的测试覆盖。尚未完成：
 
@@ -243,7 +250,7 @@ Bot 标签页可只读查看外部对话。契约见 [ADR-280](../decisions/bot/
 原计划没有这一阶段，在按 id 回读之后加入，对照 DeepSeek 的 Thread 订阅、扇出与 Attention。所有者决定保留共享检出：Bot 不为任务创建 Workspace 或 worktree，
 任务只因工作者或 Bot 报告才知道哪个拉取请求属于它。任务跟随报告的 PR：审查意见与失败的检查直接投递给任务的 Agent，合并、关闭与检查恢复唤醒 Bot，
 合并后任务自动完成并在 7 天内可被新评论恢复；受阻的 Agent 可以提一个问题，所有者在任务详情中回答或由 Bot 转交，回答直接送达 Agent。
-契约见 [ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md)，用户可见行为见 [Workspace Bot](../operations/bots.md#任务)。
+契约见 [ADR-287](../../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md)，用户可见行为见 [Workspace Bot](../../operations/bots.md#任务)。
 
 截至 2026-11-14 已实现，由 `crates/domain`、`crates/filesystem`、`crates/provider/runtime`、`crates/bot`、`crates/api`、`bins/daemon`、`packages/protocol`、
 `packages/client` 与 `apps/mobile/src/bots` 的测试覆盖。尚未完成：

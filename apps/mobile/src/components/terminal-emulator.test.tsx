@@ -243,6 +243,7 @@ describe("web terminal emulator", () => {
 
     terminal.handle().writeOutput(bytes);
     terminal.handle().restoreOutput(bytes);
+    terminal.handle().restoreOutput(bytes, { rows: 30, cols: 100 });
     terminal.handle().renderSnapshot(state);
     terminal.handle().clear();
     terminal.handle().blur();
@@ -253,6 +254,7 @@ describe("web terminal emulator", () => {
     expect(runtime.calls).toEqual([
       ["write", { data: bytes }],
       ["restoreOutput", { data: bytes }],
+      ["restoreOutput", { data: bytes, rows: 30, cols: 100 }],
       ["renderSnapshot", { state }],
       ["clear"],
       ["blur"],

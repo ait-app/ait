@@ -193,7 +193,7 @@ function ProviderGlyph({ provider, serverId }: { provider: string; serverId: str
   return <Icon size={PROVIDER_ICON_SIZE} color={styles.providerIcon.color} />;
 }
 
-/** One workspace's Bot. The whole row opens that workspace on its Bot tab. */
+/** One workspace's Bot. Paused Bots open their controls in workspace settings. */
 function BotRow({
   row,
   isFirst,
@@ -208,8 +208,12 @@ function BotRow({
   const { serverId, workspaceId } = row;
 
   const handlePress = useCallback(() => {
-    navigateToWorkspace({ serverId, workspaceId, target: { kind: "bot" } });
-  }, [serverId, workspaceId]);
+    navigateToWorkspace({
+      serverId,
+      workspaceId,
+      target: row.active ? { kind: "bot" } : { kind: "settings", botFocusRequestId: Date.now() },
+    });
+  }, [serverId, workspaceId, row.active]);
 
   const rowStyle = useCallback(
     ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [

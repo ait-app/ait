@@ -125,6 +125,12 @@ function codeBefore(source: string, index: number, start: number): number | unde
   return low;
 }
 
+/** Dollar delimiters next to a word need a space to be recognized by MD4C. */
+export function touchesWord(source: string, index: number, side: "before" | "after"): boolean {
+  const code = side === "before" ? codeBefore(source, index, 0) : source.codePointAt(index);
+  return level(code) === OTHER;
+}
+
 function width(code: number): number {
   return code > 0xffff ? 2 : 1;
 }

@@ -34,7 +34,8 @@ function terminalOutput(text: string): Uint8Array {
 type TerminalStreamEvent =
   | { terminalId: string; type: "output"; data: Uint8Array }
   | { terminalId: string; type: "snapshot"; state: TerminalSnapshot }
-  | { terminalId: string; type: "restore"; data: Uint8Array };
+  | { terminalId: string; type: "restore"; data: Uint8Array }
+  | { terminalId: string; type: "resize"; rows: number; cols: number };
 
 class FakeTerminalStreamClient implements TerminalStreamControllerClient {
   private readonly updates = new Set<(message: SessionOutboundMessage) => void>();
@@ -119,7 +120,11 @@ class FakeTerminalStreamClient implements TerminalStreamControllerClient {
 function createHarness(input?: { client?: FakeTerminalStreamClient }) {
   const client = input?.client ?? new FakeTerminalStreamClient();
   const outputs: Array<{ terminalId: string; data: Uint8Array }> = [];
-  const restores: Array<{ terminalId: string; data: Uint8Array }> = [];
+  const restores: Array<{
+    terminalId: string;
+    data: Uint8Array;
+    size?: { rows: number; cols: number };
+  }> = [];
   const snapshots: Array<{ terminalId: string; text: string }> = [];
   const statuses: TerminalStreamControllerStatus[] = [];
   const exits: string[] = [];
@@ -344,4 +349,73 @@ it("reports observation failure without declaring the PTY exited, then allows re
   expect(h.outputs).toHaveLength(1);
   expect(h.statuses.at(-1)?.error).toBe(null);
   h.controller.dispose();
+});
+
+describe("terminal size announced by the daemon", () => {
+  async function attach(h: ReturnType<typeof createHarness>, terminalId: string) {
+    h.client.nextSubscribeResults.push({ terminalId, error: null });
+    h.controller.setTerminal({ terminalId });
+    await flushAsyncWork();
+  }
+
+  it("restores the screen at the size the terminal changed to, without answering it", async () => {
+    const h = createHarness();
+    await attach(h, "term-1");
+    const data = terminalOutput("screen at 30x100");
+
+    h.client.emit({ terminalId: "term-1", type: "resize", rows: 30, cols: 100 });
+    expect(h.restores).toEqual([]);
+    expect(h.outputs).toEqual([]);
+    h.client.emit({ terminalId: "term-1", type: "restore", data });
+
+    expect(h.restores).toEqual([{ terminalId: "term-1", data, size: { rows: 30, cols: 100 } }]);
+    // Only the claim made while attaching: an announced size is never sent back.
+    expect(h.client.resizeCalls).toEqual([
+      { terminalId: "term-1", rows: 24, cols: 80, intent: "claim" },
+    ]);
+    h.controller.dispose();
+  });
+
+  it("keeps the announced size for later restores until the terminal changes size again", async () => {
+    const h = createHarness();
+    await attach(h, "term-1");
+    const data = terminalOutput("screen");
+
+    h.client.emit({ terminalId: "term-1", type: "restore", data });
+    h.client.emit({ terminalId: "term-1", type: "resize", rows: 30, cols: 100 });
+    h.client.emit({ terminalId: "term-1", type: "restore", data });
+    h.client.emit({ terminalId: "term-1", type: "output", data });
+    h.client.emit({ terminalId: "term-1", type: "restore", data });
+    h.client.emit({ terminalId: "term-1", type: "resize", rows: 10, cols: 40 });
+    h.client.emit({ terminalId: "term-1", type: "restore", data });
+
+    expect(h.restores.map((restore) => restore.size)).toEqual([
+      undefined,
+      { rows: 30, cols: 100 },
+      { rows: 30, cols: 100 },
+      { rows: 10, cols: 40 },
+    ]);
+    expect(h.outputs).toEqual([{ terminalId: "term-1", data }]);
+    h.controller.dispose();
+  });
+
+  it("does not carry a size over to another terminal or to a new subscription", async () => {
+    const h = createHarness();
+    const data = terminalOutput("screen");
+    await attach(h, "term-1");
+    h.client.emit({ terminalId: "term-1", type: "resize", rows: 30, cols: 100 });
+    h.client.emit({ terminalId: "term-2", type: "resize", rows: 5, cols: 5 });
+
+    await attach(h, "term-2");
+    h.client.emit({ terminalId: "term-2", type: "restore", data });
+    await attach(h, "term-1");
+    h.client.emit({ terminalId: "term-1", type: "restore", data });
+
+    expect(h.restores).toEqual([
+      { terminalId: "term-2", data },
+      { terminalId: "term-1", data },
+    ]);
+    expect(h.restores.some((restore) => "size" in restore)).toBe(false);
+    h.controller.dispose();
+  });
 });

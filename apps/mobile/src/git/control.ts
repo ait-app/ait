@@ -713,11 +713,13 @@ function getMergePrReason(
   }
   const capability = input.mergeCapability;
   if (capability === null) {
+    // A branch pushed without setting an upstream can still match its remote copy.
+    const inSync =
+      input.upstreamRef === null
+        ? input.remoteRef !== null && input.remoteAheadCount === 0 && input.remoteBehindCount === 0
+        : input.aheadOfOrigin === 0 && input.behindOfOrigin === 0;
     const readyFromGitState =
-      input.pullRequestMergeable === "MERGEABLE" &&
-      input.behindOfOrigin === 0 &&
-      input.aheadOfOrigin === 0 &&
-      !hasBaseUpdates(input);
+      input.pullRequestMergeable === "MERGEABLE" && inSync && !hasBaseUpdates(input);
     return readyFromGitState
       ? undefined
       : i18n.t("workspace.git.actions.reason.mergePrNotReady", forge);

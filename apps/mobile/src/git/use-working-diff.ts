@@ -12,6 +12,7 @@ import {
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useWorkingDiffComparison } from "@/git/working-diff-comparison";
+import { useSessionStore } from "@/stores/session-store";
 
 interface UseWorkingDiffOptions {
   serverId: string;
@@ -49,12 +50,18 @@ export function useWorkingDiff({
   const currentBranchName =
     gitStatus?.currentBranch && gitStatus.currentBranch !== "HEAD" ? gitStatus.currentBranch : null;
 
+  // COMPAT(checkoutDiffAll): added in v0.3.17, remove gate after 2027-03-14.
+  const allSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.checkoutDiffAll === true,
+  );
   const { comparison: diffMode, selectComparison } = useWorkingDiffComparison({
     serverId,
     workspaceId,
     cwd,
     isDirty: hasUncommittedChanges,
+    allSupported,
   });
+  const selectAll = useCallback(() => selectComparison("all"), [selectComparison]);
   const selectUncommitted = useCallback(() => selectComparison("uncommitted"), [selectComparison]);
   const selectBase = useCallback(() => selectComparison("base"), [selectComparison]);
 
@@ -109,6 +116,8 @@ export function useWorkingDiff({
     baseRef,
     currentBranchName,
     diffMode,
+    // Absent on a host that cannot compute the comparison.
+    selectAll: allSupported ? selectAll : undefined,
     selectUncommitted,
     selectBase,
     files,

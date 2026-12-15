@@ -224,6 +224,19 @@ describe("buildGitControl main button", () => {
     });
   });
 
+  it("offers Merge PR without an upstream when the same-named remote branch is in sync", () => {
+    const control = buildGitControl(
+      openPullRequest({
+        mergeCapability: null,
+        upstreamRef: null,
+        aheadOfOrigin: null,
+        behindOfOrigin: null,
+      }),
+    );
+
+    expect(control.primary).toMatchObject({ kind: "action", action: { id: "merge-pr" } });
+  });
+
   it("views an open PR otherwise", () => {
     const control = buildGitControl(
       openPullRequest({ mergeCapability: capability({ directMergeReady: false }) }),
@@ -461,6 +474,33 @@ describe("buildGitControl merge method", () => {
       "merge",
       "rebase",
     ]);
+  });
+
+  it.each([
+    ["no remote branch", { remoteRef: null, remoteAheadCount: null, remoteBehindCount: null }],
+    ["unknown counts", { remoteAheadCount: null, remoteBehindCount: null }],
+    ["unpushed commits", { remoteAheadCount: 1 }],
+    ["incoming commits", { remoteBehindCount: 1 }],
+  ])("keeps Merge PR unavailable with no upstream and %s", (_, remote) => {
+    const control = buildGitControl(
+      openPullRequest({
+        mergeCapability: null,
+        upstreamRef: null,
+        aheadOfOrigin: null,
+        behindOfOrigin: null,
+        ...remote,
+      }),
+    );
+
+    expect(findAction(control, "merge-pr")?.unavailableReason).toBe("PR isn't ready to merge");
+  });
+
+  it("respects an out-of-sync upstream even when the same-named remote branch matches", () => {
+    const control = buildGitControl(
+      openPullRequest({ mergeCapability: null, upstreamRef: "origin/other", behindOfOrigin: 1 }),
+    );
+
+    expect(findAction(control, "merge-pr")?.unavailableReason).toBe("PR isn't ready to merge");
   });
 
   it("offers no method while the PR status is still loading", () => {

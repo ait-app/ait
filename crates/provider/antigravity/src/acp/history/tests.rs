@@ -341,6 +341,7 @@ fn imported_record(
         attention_reason: None,
         attention_timestamp: None,
         muted_attention: None,
+        shared_attention: None,
         internal: false,
         archived_at: None,
         owner: None,
@@ -648,6 +649,32 @@ async fn inspect_session_rejects_invalid_handles_and_mismatched_load_responses()
             .unwrap_err(),
         AgentSessionError::Rejected
     );
+}
+
+#[test]
+fn replay_keeps_a_daemon_exit_with_its_launch_across_user_messages() {
+    let mut replay = Replay::new(SESSION_A, "2026-12-15T00:00:00Z", ImageStore::default());
+    for update in [
+        json!({"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"start"}}),
+        json!({"sessionUpdate":"tool_call","toolCallId":"server","name":"run_command",
+            "status":"in_progress","args":{"CommandLine":"serve","IsDaemon":true}}),
+        json!({"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"next"}}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"server","status":"completed",
+            "rawOutput":{"output":"stopped","exit_code":0}}),
+    ] {
+        replay.update(&update).unwrap();
+    }
+    let entries = replay.finish().unwrap();
+    assert_eq!(entries.len(), 4);
+    let launch = &entries[1];
+    let exit = &entries[3];
+    assert_eq!(launch.item["status"], "completed");
+    assert!(launch.item["detail"].get("exitCode").is_none());
+    assert_eq!(launch.turn_id, entries[0].turn_id);
+    assert_eq!(exit.turn_id, launch.turn_id);
+    assert_ne!(exit.turn_id, entries[2].turn_id);
+    assert_eq!(exit.item["detail"]["exitCode"], 0);
+    assert_eq!(exit.item["detail"]["command"], "serve");
 }
 
 #[tokio::test]

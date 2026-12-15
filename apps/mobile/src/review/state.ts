@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export type ReviewDraftMode = "uncommitted" | "base";
+export type ReviewDraftMode = "uncommitted" | "base" | "all";
 export type ReviewDraftSide = "old" | "new";
 
 export interface ReviewDraftComment {
@@ -19,7 +19,7 @@ export interface ReviewDraftStoreState {
 
 export interface SerializedReviewDraftState {
   drafts: Record<string, ReviewDraftComment[]>;
-  activeModesByScope?: Record<string, ReviewDraftMode>;
+  activeModesByScope?: Record<string, "uncommitted" | "base">;
 }
 
 const IsoDateTimeSchema = z.string().datetime({ offset: true });

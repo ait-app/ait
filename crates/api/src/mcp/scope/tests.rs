@@ -46,7 +46,11 @@ fn worker() -> CallerKind {
 
 fn capped(modes: &[&str]) -> BotPermissions {
     BotPermissions {
-        groups: BTreeSet::from([ToolGroup::Observe, ToolGroup::Agents]),
+        groups: BTreeSet::from([
+            ToolGroup::Observe,
+            ToolGroup::CreateAgents,
+            ToolGroup::ManageAgents,
+        ]),
         modes: BTreeMap::from([(
             "codex".to_owned(),
             modes.iter().map(|mode| (*mode).to_owned()).collect(),
@@ -556,4 +560,71 @@ fn every_tool_a_scoped_caller_may_hold_has_a_rule() {
             "{tool}"
         );
     }
+}
+
+fn workspace_creator(recorded: usize) -> Scope {
+    let mut permissions = BotPermissions::default();
+    permissions.groups.insert(ToolGroup::CreateWorkspaces);
+    let mut granted = scope(bot(), permissions);
+    granted
+        .grant
+        .workspaces
+        .extend((0..recorded).map(|index| format!("wks_{index}")));
+    granted
+}
+
+#[test]
+fn workspace_creation_needs_its_group() {
+    assert!(!scope(bot(), BotPermissions::default()).allows("workspace_create"));
+    assert!(workspace_creator(0).allows("workspace_create"));
+}
+
+#[test]
+fn created_workspaces_are_worktrees_of_the_root_project() {
+    let root = json!({"projectId":"prj_root","workspaceDirectory":"/repo"});
+    let mut arguments = json!({"isolation":"worktree","mode":"branch-off"});
+    rewrite_create_workspace(&workspace_creator(0), &root, &mut arguments).unwrap();
+    assert_eq!(
+        arguments,
+        json!({"isolation":"worktree","mode":"branch-off","projectId":"prj_root"})
+    );
+    let mut sandboxed = json!({"isolation":"sandboxed-worktree","projectId":"prj_root"});
+    assert!(rewrite_create_workspace(&workspace_creator(0), &root, &mut sandboxed).is_ok());
+    for refused in [
+        json!({"isolation":"local"}),
+        json!({"isolation":"readonly"}),
+        json!({"isolation":"worktree","path":"/elsewhere"}),
+        json!({"isolation":"worktree","projectId":"prj_other"}),
+        json!({"isolation":"worktree","idempotencyKey":"replay"}),
+    ] {
+        let mut arguments = refused.clone();
+        assert_eq!(
+            rewrite_create_workspace(&workspace_creator(0), &root, &mut arguments),
+            Err(ErrorCode::Forbidden),
+            "{refused}"
+        );
+    }
+    let mut outside = json!({"isolation":"worktree"});
+    assert_eq!(
+        rewrite_create_workspace(&workspace_creator(0), &json!({}), &mut outside),
+        Err(ErrorCode::Forbidden)
+    );
+}
+
+#[test]
+fn workspace_creation_stops_at_the_recorded_maximum() {
+    let root = json!({"projectId":"prj_root"});
+    let mut arguments = json!({"isolation":"worktree"});
+    assert_eq!(
+        rewrite_create_workspace(&workspace_creator(BOT_WORKSPACES), &root, &mut arguments),
+        Err(ErrorCode::ResourceExhausted)
+    );
+    assert!(
+        rewrite_create_workspace(
+            &workspace_creator(BOT_WORKSPACES - 1),
+            &root,
+            &mut arguments
+        )
+        .is_ok()
+    );
 }

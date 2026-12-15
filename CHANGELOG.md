@@ -12,6 +12,76 @@
   and shows individual edits for approval. Model errors distinguish authentication failures,
   exhausted credit, rate limits and context limits.
 
+- Sent messages and session previews now show Markdown headings, lists, tables and code
+  blocks in your prompts. **Copy message** keeps the original Markdown.
+- Chat now renders inline formulas written with `\(...\)` and display equations written
+  with `\[...\]` in both prompts and replies. Code examples stay literal.
+- Existing Codex agents can resume and accept messages while their history loads. Older messages
+  load as you scroll, including conversations over 32 MiB. The host upgrades the timeline database
+  to version 9. Earlier hosts cannot open the upgraded database.
+- Open **Workspace settings** from the workspace menu or the new tab menu to check isolation,
+  sharing and permissions. Set up and manage the workspace Bot on the same page, below permissions.
+  The Bot tab is available only while the workspace Bot is enabled. Turning it off pauses
+  the Bot and closes the tab. Turn it back on to continue the conversation.
+- Antigravity can leave a server or file watcher running after it replies. Ait now keeps the
+  session open for commands AGY explicitly starts as daemons and shows later exit results on
+  the original tool card. Ordinary commands still need a final result. Update the Host daemon
+  to get this fix.
+- **Merge PR** is now available for an otherwise mergeable pull request when you pushed
+  without setting an upstream and your branch matches the same-named remote branch.
+- Making a terminal shorter no longer loses the prompt and the latest output. The daemon kept
+  the top rows of the old screen and dropped the bottom ones, so a window, tab or device that
+  redrew the terminal after the resize showed old output without the prompt. Rows that no longer
+  fit above the cursor now scroll into history, as in other terminals. The Host daemon must be
+  upgraded.
+
+## 0.3.17 - 2026-12-15
+
+- After **Restart to update**, the desktop app reconnects to its running local daemon reliably.
+  The check that takes the daemon over could time out while the daemon refreshed its provider
+  list, which left the local host disconnected until you restarted the daemon or the app. The app
+  now waits for that check and retries it in the background, and the daemon answers status
+  requests without waiting for the refresh. The daemon half takes effect from the update after
+  this one, because the daemon that answers the check is the one already running.
+- A terminal open in two windows or on two devices now redraws correctly in the other one after
+  one of them resizes it. The desktop and web terminal showed the resized screen on its own old
+  grid, which cut off the right edge and top rows and drew later output in the wrong place.
+- The host **System prompt** setting now reaches agents. It was saved but never sent to any
+  agent. The text follows an agent's own system prompt, or stands alone when the agent has none,
+  on Claude Code, Codex, OpenCode, Oh My Pi and MiniMax Code; Pi, DeepSeek Harness and Antigravity
+  take no system prompt and start without it. A change applies from an agent's next start, not to
+  a session that is already running. The Host daemon must be upgraded.
+
+- The comparison menu in the Changes panel has a new **All** item. It shows everything the
+  workspace changed against its base branch, committed or not, including new files that are not
+  tracked yet; on a checked-out branch that is what the sidebar's line counts measure. The panel
+  still opens on **Uncommitted** or **Committed** as before. The Host daemon must be upgraded
+  for **All** to appear.
+
+## 0.3.16 - 2026-12-14
+
+- The experimental **Workspace Manager** tab is gone, and its features are now part of the Bot.
+  Turn on **Create workspaces** in the Bot's permissions to let it start separate or parallel work
+  in a new worktree workspace of the same project and run agents there. The Bot also asks before
+  destructive or outward-facing steps you did not ask for. Bot permissions are grouped under
+  Agents, Workspaces and Automation, with separate switches for creating and managing agents. A
+  saved Workspace Manager tab reopens as the Bot tab, and managers you already started show up as
+  ordinary agents that you can archive. The Host daemon must be upgraded for the new switches.
+
+- **Restart to update** on macOS installs the update the first time. The restart could be
+  requested while the app was still checking the downloaded update once more, and the app then
+  reopened a minute later on the old version.
+- People sharing a workspace or project through Hub can now mark conversations read independently.
+  Other people's agents and terminals show as read-only. When the daemon reconnects to a running
+  terminal host, each guest can resume their own terminals through the original share.
+- You can select Persistent on Codex models that offer it, switch reasoning levels between
+  turns, and reopen conversations that used Persistent. The agent shows the reasoning level
+  reported by Codex.
+- Codex diagnostics recognize Google Cloud Vertex AI accounts. On Codex CLI 0.177 and later,
+  opening a thread allows time for Codex to load project instructions on slow filesystems.
+
+## 0.3.15 - 2026-12-13
+
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
   needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short
   to fit, so a crowded row holds more tabs before it has to scroll.

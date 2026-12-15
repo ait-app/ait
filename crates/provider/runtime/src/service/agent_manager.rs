@@ -9,11 +9,13 @@ mod controls;
 mod delivery;
 mod execution;
 mod generated_titles;
+mod host_instructions;
 mod ledger;
 mod mcp;
 pub(crate) mod native_sessions;
 pub(crate) mod observed;
 pub(crate) mod ownership;
+mod pagination;
 pub(crate) mod preset_selection;
 pub(crate) mod quota_resume;
 mod realtime;
@@ -54,6 +56,19 @@ enum Registration<'a> {
     Read,
     Recovery,
     Restore(&'a crate::protocol::resume::Overrides),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TimelinePurpose {
+    Read,
+    Input,
+}
+
+#[derive(Debug)]
+enum HistoryState {
+    Loaded,
+    /// Only display readers await this lock. A verified tail can still have older pages.
+    Paging(Arc<tokio::sync::Mutex<bool>>),
 }
 
 /// Application failure while managing a live Agent session.
@@ -121,7 +136,8 @@ pub(crate) struct AgentRegistration {
 
 #[derive(Debug)]
 struct LiveAgent {
-    mcp: Option<super::agent_mcp::Binding>,
+    /// What this session's launch layered over the Agent's durable configuration.
+    overlay: mcp::LaunchOverlay,
     usage_cache: usage::UsageCache,
     session: Box<dyn AgentSession>,
     _permit: tokio::sync::OwnedSemaphorePermit,
@@ -158,7 +174,7 @@ impl LiveAgent {
         calls: ledger::Calls,
     ) -> Self {
         Self {
-            mcp: None,
+            overlay: mcp::LaunchOverlay::default(),
             usage_cache: usage::UsageCache::default(),
             session,
             _permit: permit,
@@ -225,7 +241,7 @@ pub struct AgentManager {
     >,
     catalog: super::provider_catalog::Catalog,
     creations: model::creation::Creations,
-    loaded_timelines: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    history_states: Arc<std::sync::Mutex<BTreeMap<String, HistoryState>>>,
     session_budget: Arc<tokio::sync::Semaphore>,
     history_budget: Arc<tokio::sync::Semaphore>,
     owner: Option<ownership::Owner>,
@@ -274,7 +290,7 @@ impl AgentManager {
             launch_environments: Arc::default(),
             catalog: super::provider_catalog::Catalog::default(),
             creations: model::creation::Creations::default(),
-            loaded_timelines: Arc::default(),
+            history_states: Arc::default(),
             session_budget: Arc::new(tokio::sync::Semaphore::new(32)),
             history_budget: Arc::new(tokio::sync::Semaphore::new(8)),
             owner: None,
@@ -419,7 +435,7 @@ impl AgentManager {
         after: &TimelineCursor,
     ) -> Result<Vec<(String, String)>, model::ErrorCode> {
         let timeline = self.timeline.as_ref().ok_or(model::ErrorCode::AgentIo)?;
-        let (epoch, rows) = timeline.read(agent_id)?;
+        let (epoch, rows) = timeline.since(agent_id, after.seq)?;
         if epoch != after.epoch {
             return Err(model::ErrorCode::BotConflict);
         }
@@ -446,18 +462,28 @@ impl AgentManager {
     /// # Errors
     /// Returns unavailable history, missing Agent, or durable projection failures.
     pub(crate) async fn load_timeline(&mut self, agent_id: &str) -> Result<(), model::ErrorCode> {
-        use model::ErrorCode;
-        self.load_timeline_for_input(agent_id)
+        self.replay_timeline(agent_id, TimelinePurpose::Read)
             .await
-            .map_err(|error| match error {
-                AgentManagerError::NotFound(_) => ErrorCode::AgentNotFound,
-                AgentManagerError::ProviderUnavailable(_)
-                | AgentManagerError::MissingPersistence(_) => ErrorCode::UnsupportedCapability,
-                _ => ErrorCode::AgentIo,
-            })
+            .map_err(|error| map_timeline(&error))
     }
 
-    async fn load_timeline_for_input(&mut self, agent_id: &str) -> Result<(), AgentManagerError> {
+    /// Prepare input on `agent_id`. Independent display readers never delay its native writer.
+    /// # Errors
+    /// Returns identity, pending replacement or required replay failures.
+    pub(crate) async fn prepare_input_timeline(
+        &mut self,
+        agent_id: &str,
+    ) -> Result<(), model::ErrorCode> {
+        self.replay_timeline(agent_id, TimelinePurpose::Input)
+            .await
+            .map_err(|error| map_timeline(&error))
+    }
+
+    async fn replay_timeline(
+        &mut self,
+        agent_id: &str,
+        purpose: TimelinePurpose,
+    ) -> Result<(), AgentManagerError> {
         if self.history_loaded(agent_id) {
             return Ok(());
         }
@@ -501,6 +527,11 @@ impl AgentManager {
         if !client.supports_history_replay() {
             self.mark_history_loaded(agent_id);
             return Ok(());
+        }
+        if purpose == TimelinePurpose::Input && client.supports_history_pages() {
+            return timeline
+                .reserve_history(agent_id)
+                .map_err(|_| AgentManagerError::Registry);
         }
         let _history = self
             .history_budget
@@ -663,9 +694,7 @@ impl AgentManager {
             patch,
         );
         if let Some(agent) = self.live.get(agent_id) {
-            if let Some(binding) = &agent.mcp {
-                binding.apply(&mut effective);
-            }
+            agent.overlay.apply(&mut effective);
             agent
                 .session
                 .validate_config_update(&effective)
@@ -765,7 +794,7 @@ impl AgentManager {
         }
         let permit = self.reserve_session()?;
         let client = self.available_client(&spec.provider).await?;
-        let (launch, binding) = self.prepare_launch(
+        let (launch, overlay) = self.prepare_launch(
             &McpSubject {
                 agent_id,
                 internal: registration.internal,
@@ -785,7 +814,7 @@ impl AgentManager {
         .map_err(map_session);
         let session = match session {
             Ok(session) => session,
-            Err(error) => return self.retain_mcp(agent_id, Err(error), binding),
+            Err(error) => return self.retain_overlay(agent_id, Err(error), overlay),
         };
         let now = now_timestamp();
         let record = PersistedAgentRuntimeRecord {
@@ -813,6 +842,7 @@ impl AgentManager {
             attention_reason: None,
             attention_timestamp: None,
             muted_attention: None,
+            shared_attention: None,
             internal: registration.internal,
             archived_at: None,
             owner: registration.owner,
@@ -821,7 +851,7 @@ impl AgentManager {
         let opened = self
             .register_session(agent_id, session, record, Registration::Create, permit)
             .await;
-        let record = self.retain_mcp(agent_id, opened, binding)?;
+        let record = self.retain_overlay(agent_id, opened, overlay)?;
         self.launch_environments
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -870,7 +900,8 @@ impl AgentManager {
             .map_err(map_registry)?
             .ok_or_else(|| AgentManagerError::NotFound(agent_id.to_owned()))?;
         if controls::replacement_pending(&record) {
-            self.load_timeline_for_input(agent_id).await?;
+            self.replay_timeline(agent_id, TimelinePurpose::Read)
+                .await?;
             record = self
                 .registry
                 .get(agent_id)
@@ -899,7 +930,7 @@ impl AgentManager {
             AgentResumePurpose::Interactive
         };
         let client = self.available_client(&record.provider).await?;
-        let (launch, binding) = self.prepare_launch(&mcp_subject(&record), &spec, purpose)?;
+        let (launch, overlay) = self.prepare_launch(&mcp_subject(&record), &spec, purpose)?;
         let launch = self.confine(launch, record.workspace_id.as_deref())?;
         let session = execution::native(
             &spec.provider,
@@ -920,7 +951,7 @@ impl AgentManager {
             }
             Err(error) => Err(error),
         };
-        self.retain_mcp(agent_id, opened, binding)
+        self.retain_overlay(agent_id, opened, overlay)
     }
 
     /// Close one live session while retaining its provider history and durable Agent record.
@@ -982,6 +1013,7 @@ impl AgentManager {
                     == Some(domain::agent_runtime::AgentAttentionReason::Permission)
                     && !durable_permissions
                 {
+                    next.shared_attention = None;
                     next.requires_attention = false;
                     next.attention_reason = None;
                     next.attention_timestamp = None;
@@ -1061,8 +1093,9 @@ impl AgentManager {
             .map_err(|_| AgentManagerError::InvalidRequest)?;
         let preset_fence = self.lock_ready_preset(agent_id)?;
         self.preset_ready.remove(agent_id);
-        if self.timeline.is_some() && !self.history_loaded(agent_id) {
-            self.load_timeline_for_input(agent_id).await?;
+        if self.timeline.is_some() {
+            self.replay_timeline(agent_id, TimelinePurpose::Input)
+                .await?;
         }
         let mut record = self.resume(agent_id).await?;
         if record.archived_at.is_some() || self.active_turn(agent_id).is_some() {
@@ -1081,9 +1114,7 @@ impl AgentManager {
         let previous_message = agent.last_message.take();
         let previous_observer = agent.last_message_observer.take();
         let mut effective = record.config.take().unwrap_or_default();
-        if let Some(binding) = &agent.mcp {
-            binding.apply(&mut effective);
-        }
+        agent.overlay.apply(&mut effective);
         let admission = agent.session.start_input(prompt, &effective).await;
         drop(preset_fence);
         if matches!(admission, Err(AgentSessionError::CommandCatalogChanged)) {
@@ -1233,8 +1264,8 @@ impl AgentManager {
                     quota_resume::settle(&mut next, agent, ended);
                     next.updated_at.clone_from(&now);
                     next.last_activity_at = Some(now.clone());
-                    next.requires_attention =
-                        session_permission || (!permission && !cancelled && !queued);
+                    next.shared_attention = None;
+                    next.requires_attention = session_permission || ended;
                     next.attention_reason =
                         next.requires_attention.then_some(if session_permission {
                             domain::agent_runtime::AgentAttentionReason::Permission
@@ -1578,6 +1609,7 @@ fn begin_input_status(
             }
             next.last_activity_at = Some(now.clone());
             next.last_error = None;
+            next.shared_attention = None;
             next.requires_attention = false;
             next.attention_reason = None;
             next.attention_timestamp = None;
@@ -1620,6 +1652,7 @@ fn restore_command_admission(
                     .clone_from(&before.last_user_message_at);
                 next.last_activity_at.clone_from(&before.last_activity_at);
                 next.last_error.clone_from(&before.last_error);
+                next.shared_attention.clone_from(&before.shared_attention);
                 next.requires_attention = before.requires_attention;
                 next.attention_reason = before.attention_reason;
                 next.attention_timestamp
@@ -1645,6 +1678,17 @@ const fn map_registry(
     _: domain::agent_runtime::registry::AgentRuntimeRegistryError,
 ) -> AgentManagerError {
     AgentManagerError::Registry
+}
+
+const fn map_timeline(error: &AgentManagerError) -> model::ErrorCode {
+    use model::ErrorCode;
+    match error {
+        AgentManagerError::NotFound(_) => ErrorCode::AgentNotFound,
+        AgentManagerError::ProviderUnavailable(_) | AgentManagerError::MissingPersistence(_) => {
+            ErrorCode::UnsupportedCapability
+        }
+        _ => ErrorCode::AgentIo,
+    }
 }
 
 fn map_session(error: AgentSessionError) -> AgentManagerError {

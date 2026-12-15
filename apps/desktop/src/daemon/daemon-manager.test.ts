@@ -9,6 +9,7 @@ import {
   createDaemonCommandHandlers,
   registerDaemonManager,
   registerDesktopHost,
+  retryPendingDaemonAdoption,
   upgradeAdoptedDaemonWhenIdle,
 } from "./daemon-manager";
 
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   restart: vi.fn(),
   retainForNextSession: vi.fn(),
+  adoptionPending: vi.fn(() => false),
   upgradePending: vi.fn(() => false),
   upgradeWhenIdle: vi.fn(),
   stopAccountForExit: vi.fn(),
@@ -75,6 +77,7 @@ vi.mock("./rust-daemon.js", () => ({
     stop = mocks.stop;
     restart = mocks.restart;
     retainForNextSession = mocks.retainForNextSession;
+    adoptionPending = mocks.adoptionPending;
     upgradePending = mocks.upgradePending;
     upgradeWhenIdle = mocks.upgradeWhenIdle;
     status = mocks.status;
@@ -333,6 +336,33 @@ describe("daemon-manager commands", () => {
     await upgradeAdoptedDaemonWhenIdle();
     expect(mocks.upgradeWhenIdle).toHaveBeenCalledOnce();
     mocks.upgradePending.mockReturnValue(false);
+  });
+
+  it("retries a kept daemon whose adoption failed only while built-in management is on", async () => {
+    const handlers = createDaemonCommandHandlers();
+    mocks.start.mockReset();
+    mocks.start.mockRejectedValueOnce(new Error("Rust daemon handshake timed out."));
+    await expect(handlers.start_desktop_daemon()).rejects.toThrow();
+    mocks.start.mockClear();
+
+    await retryPendingDaemonAdoption();
+    expect(mocks.start).not.toHaveBeenCalled();
+
+    mocks.adoptionPending.mockReturnValue(true);
+    mocks.settings = {
+      ...DEFAULT_DESKTOP_SETTINGS,
+      daemon: { ...DEFAULT_DESKTOP_SETTINGS.daemon, manageBuiltInDaemon: false },
+    };
+    await retryPendingDaemonAdoption();
+    expect(mocks.start).not.toHaveBeenCalled();
+
+    mocks.settings = DEFAULT_DESKTOP_SETTINGS;
+    mocks.start.mockRejectedValueOnce(new Error("Rust daemon handshake timed out."));
+    await expect(retryPendingDaemonAdoption()).resolves.toBeUndefined();
+    mocks.start.mockResolvedValue({ status: "running" });
+    await retryPendingDaemonAdoption();
+    expect(mocks.start).toHaveBeenCalledTimes(2);
+    mocks.adoptionPending.mockReturnValue(false);
   });
 
   it("returns the Electron main-process log tail from electron-log", () => {

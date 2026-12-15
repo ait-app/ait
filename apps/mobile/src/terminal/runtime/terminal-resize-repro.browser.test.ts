@@ -1,5 +1,5 @@
 import { page } from "@vitest/browser/context";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TerminalState } from "@ait/protocol/messages";
 import { encodeTerminalOutput, TerminalEmulatorRuntime } from "./terminal-emulator-runtime";
 
@@ -19,9 +19,11 @@ interface Mounted {
 }
 
 interface InspectableTerminal {
+  rows: number;
   cols: number;
   buffer: {
     active: {
+      baseY: number;
       length: number;
       getLine: (
         index: number,
@@ -178,5 +180,110 @@ describe("terminal resize reflow repro (Paseo terminal)", () => {
     // Snapshot-restored content reflows too, instead of staying frozen at the
     // snapshot width — the reported bug.
     expect(snapshotRowLen).toBeGreaterThan(narrowCols + 20);
+  });
+});
+
+// Regression: a terminal resized by another window or device. The daemon announces the new
+// size (0x03) and then sends the screen at that size as an ANSI restore, which carries no
+// dimensions of its own. Parsed on this observer's own grid, a larger screen loses its right
+// edge and top rows, and whatever the program draws next lands on the wrong cells.
+describe("restore of a terminal another client resized", () => {
+  function screenRows(size: { rows: number; cols: number }): string[] {
+    return Array.from(
+      { length: size.rows },
+      (_, row) => `row${String(row + 1).padStart(2, "0")}`.padEnd(size.cols - 3, ".") + "END",
+    );
+  }
+
+  // The daemon's restore frame: reset, the screen's rows with autowrap off, then the cursor.
+  function daemonRestore(size: { rows: number; cols: number }): Uint8Array {
+    return encodeTerminalOutput(
+      `\x1b[?1049l\x1b[0m\x1b[2J\x1b[3J\x1b[H\x1b[?7l${screenRows(size).join("\r\n")}\x1b[?7h\x1b[${size.rows};1H`,
+    );
+  }
+
+  function restoreCommitted(
+    runtime: TerminalEmulatorRuntime,
+    data: Uint8Array,
+    size: { rows: number; cols: number },
+  ) {
+    return new Promise<void>((resolve) => {
+      runtime.restoreOutput({ data, ...size, onCommitted: resolve });
+    });
+  }
+
+  function viewportRows(term: InspectableTerminal): string[] {
+    return dumpRows(term)
+      .slice(term.buffer.active.baseY)
+      .map((row) => row.text);
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function firstLayout(element: Element): Promise<void> {
+    return new Promise((resolve) => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(element);
+    });
+  }
+
+  // A mounting emulator refits to its container on timers for two seconds, when its fonts load
+  // and on its first layout notification. Let all of that happen first: a restore after a resize
+  // reaches a settled terminal, and a refit racing it would hide what the restore did.
+  async function mountObserver() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const m = mount(400, 200);
+    vi.advanceTimersByTime(2_000); // virtual time
+    await document.fonts.ready;
+    await firstLayout(m.root);
+    await nextFrame();
+    await waitFor(() => m.terminal.cols > 20 && m.terminal.rows > 5);
+    const resizes: Array<{ rows: number; cols: number }> = [];
+    m.runtime.setCallbacks({
+      callbacks: { onResize: ({ rows, cols }) => void resizes.push({ rows, cols }) },
+    });
+    return { ...m, resizes, fitted: { rows: m.terminal.rows, cols: m.terminal.cols } };
+  }
+
+  it("shows a larger screen whole and keeps later drawing on the right cells", async () => {
+    const m = await mountObserver();
+    const size = { rows: m.fitted.rows + 6, cols: m.fitted.cols + 30 };
+
+    await restoreCommitted(m.runtime, daemonRestore(size), size);
+    expect({ rows: m.terminal.rows, cols: m.terminal.cols }).toEqual(size);
+    expect(viewportRows(m.terminal)).toEqual(screenRows(size));
+    expect(m.terminal.buffer.active.baseY).toBe(0);
+
+    // The program repaints its bottom-right corner by absolute position.
+    await writeCommitted(m.runtime, encodeTerminalOutput(`\x1b[${size.rows};${size.cols - 2}H@@@`));
+    const expected = screenRows(size);
+    expected[size.rows - 1] = expected[size.rows - 1].slice(0, -3) + "@@@";
+    expect(viewportRows(m.terminal)).toEqual(expected);
+
+    // Adopting the announced size is local: nothing asks the daemon to resize in return.
+    await nextFrame();
+    await nextFrame();
+    expect(m.resizes).toEqual([]);
+  });
+
+  it("scrolls a smaller screen where the program expects its last row", async () => {
+    const m = await mountObserver();
+    const size = { rows: m.fitted.rows - 3, cols: m.fitted.cols - 8 };
+
+    await restoreCommitted(m.runtime, daemonRestore(size), size);
+    expect({ rows: m.terminal.rows, cols: m.terminal.cols }).toEqual(size);
+
+    // A line feed on the terminal's last row scrolls the screen by one.
+    await writeCommitted(m.runtime, encodeTerminalOutput(`\x1b[${size.rows};1H\nnext`));
+    expect(viewportRows(m.terminal)).toEqual([...screenRows(size).slice(1), "next"]);
+
+    await nextFrame();
+    await nextFrame();
+    expect(m.resizes).toEqual([]);
   });
 });

@@ -8,7 +8,6 @@ import { withUnistyles } from "react-native-unistyles";
 import type { BotTurn, BotView } from "@ait/protocol/bot/types";
 import { AssistantMessage, AssistantTurnFooter, UserMessage } from "@/components/message";
 import { SyncedLoader } from "@/components/synced-loader";
-import { Button } from "@/components/ui/button";
 import { mutedIconColorMapping } from "@/components/ui/icon-button-chrome";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { foregroundIconColorMapping } from "@/components/ui/icon-color";
@@ -370,16 +369,6 @@ export function BotChat({
       }
     },
   });
-  const resume = useMutation({
-    mutationFn: async () => {
-      if (readOnly) throw new Error(t("bots.requestFailed"));
-      if (!client) throw new Error(t("bots.disconnected"));
-      return (await client.botRequest("bot.resume.request", { workspaceId })).bot;
-    },
-    onSuccess: (resumed) => {
-      queryClient.setQueryData(botKeys.bot(serverId, workspaceId), resumed);
-    },
-  });
   const turns = history.data ?? [];
   const pendingTurn = turns.find(isBotTurnPending);
   const busy = Boolean(pendingTurn);
@@ -391,12 +380,6 @@ export function BotChat({
     },
     onSuccess: refresh,
   });
-  const pausedMessage =
-    bot.state.kind !== "paused"
-      ? null
-      : bot.state.reason === "directory_missing"
-        ? t("bots.directoryMissing")
-        : t("bots.paused");
   const disabled =
     !interactive ||
     !writable ||
@@ -428,7 +411,6 @@ export function BotChat({
     history.error,
     send.error,
     reset.error,
-    resume.error,
     cancel.error,
   ].filter(Boolean);
   const shownSession = viewed ? undefined : sessionAgentId;
@@ -528,22 +510,6 @@ export function BotChat({
           <Text style={[styles.hint, styles.grow]}>
             {t("bots.conversationReadOnly", { channel: conversationChannel(viewed, t) })}
           </Text>
-        </View>
-      ) : null}
-      {pausedMessage && !viewed ? (
-        <View style={chatStyles.notice}>
-          <Text style={[styles.hint, styles.grow]}>{pausedMessage}</Text>
-          {!readOnly ? (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={resume.isPending}
-              onPress={() => resume.mutate()}
-              testID="bot-resume"
-            >
-              {t("bots.resume")}
-            </Button>
-          ) : null}
         </View>
       ) : null}
       {errors.map((error, index) => (

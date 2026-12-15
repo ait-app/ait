@@ -61,6 +61,7 @@ impl Fixture {
         self.connection
             .request(
                 Request {
+                    actor: model::share::Actor::Owner,
                     id: "source-request".to_owned(),
                     method: method.to_owned(),
                     params,

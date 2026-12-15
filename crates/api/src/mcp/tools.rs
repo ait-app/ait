@@ -182,8 +182,13 @@ async fn dispatch(
     match tool.name.as_str() {
         "agent_create" => creation::agent(state, arguments, caller, waiter.is_some()).await,
         "workspace_create" => {
+            let project = arguments.get("projectId").cloned();
             let params = creation::workspace(arguments, caller)?;
-            rpc::execute(state, "workspace.create.request", params).await
+            let created = rpc::execute(state, "workspace.create.request", params).await?;
+            if let Some(scope) = scope {
+                scope::adopt(state, scope, project.as_ref(), &created).await?;
+            }
+            Ok(created)
         }
         "terminal_create" => {
             creation::directory(state, &mut arguments, caller).await?;

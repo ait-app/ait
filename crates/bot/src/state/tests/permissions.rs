@@ -16,7 +16,13 @@ fn setup_stores_default_permissions_and_normalizes_mode() {
     assert_eq!(created["bot"]["execution"]["modeId"], Value::Null);
     assert_eq!(
         created["bot"]["permissions"]["groups"],
-        json!(["observe", "agents", "stop", "schedules"])
+        json!([
+            "observe",
+            "create_agents",
+            "manage_agents",
+            "stop",
+            "schedules"
+        ])
     );
     assert!(created["bot"].get("workspaces").is_none());
     assert_eq!(
@@ -171,7 +177,7 @@ fn saved_permissions_are_normalized_on_load() {
         .unwrap();
     assert_eq!(
         view["bot"]["permissions"],
-        json!({"groups":["observe","agents"],"modes":{"codex":["auto"]}})
+        json!({"groups":["observe","create_agents","manage_agents"],"modes":{"codex":["auto"]}})
     );
     assert_eq!(
         state.execute("bot.setup.request", request).unwrap()["created"],

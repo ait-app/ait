@@ -2,6 +2,7 @@ import { classifyAssistantFileLink } from "@/assistant-file-links";
 import { ASSISTANT_FILE_EXTENSIONS } from "@/assistant-file-links/extensions";
 import { normalizeCjkEmphasis } from "./cjk-emphasis";
 import { normalizeMarkdownHtml } from "./html";
+import { normalizeLatexDelimiters } from "./latex";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import type { AssistantFileLinkSource } from "@/assistant-file-links";
@@ -110,6 +111,7 @@ export function prepareMarkdownSource(
   options: { supportsSvg?: boolean } = {},
 ) {
   source = normalizeMarkdownHtml(source);
+  source = normalizeLatexDelimiters(source);
   // Reorders characters without changing length; offsets below index this source.
   source = normalizeCjkEmphasis(source);
   const images: MarkdownImage[] = [];

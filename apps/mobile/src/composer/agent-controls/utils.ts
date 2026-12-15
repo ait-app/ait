@@ -175,6 +175,7 @@ function resolveThinkingDisplay(
 export function resolveAgentModelSelection(input: {
   models: AgentModelDefinition[] | null;
   runtimeModelId: string | null | undefined;
+  runtimeThinkingOptionId?: string | null;
   configuredModelId: string | null | undefined;
   explicitThinkingOptionId: string | null | undefined;
 }) {
@@ -199,7 +200,17 @@ export function resolveAgentModelSelection(input: {
   );
 
   const thinkingOptions = selectedModel?.thinkingOptions ?? null;
-  const resolvedThinkingId = resolveThinkingId(explicitThinkingOptionId, selectedModel);
+  // A saved next-turn choice takes precedence over settings from the current thread.
+  const inherited =
+    selectedModel?.provider === "codex" &&
+    selectedModel.id === runtimeSelectedModel?.id &&
+    thinkingOptions?.some((option) => option.id === input.runtimeThinkingOptionId)
+      ? input.runtimeThinkingOptionId
+      : null;
+  const resolvedThinkingId = resolveThinkingId(
+    explicitThinkingOptionId ?? inherited,
+    selectedModel,
+  );
   const effectiveThinking = resolveEffectiveThinking(thinkingOptions, resolvedThinkingId);
   const selectedThinkingId = effectiveThinking?.id ?? null;
   const displayThinking = resolveThinkingDisplay(

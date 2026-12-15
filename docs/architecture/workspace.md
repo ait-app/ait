@@ -163,6 +163,12 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   带 `workspaceId` 时同时改写该 Workspace 记录的 `base_branch`，Workspace 不存在、已归档或登记在别的目录时先行拒绝。
   daemon 启动时为没有文件的未归档托管 worktree 按记录补写，保存的是提交、标签或 worktree 自己的分支时跳过；
   补写只读常规文件，只写进反向指回该 worktree 的 Git 目录，只为确认旧记录里的裸名字是分支才启动 Git。
+- 变更面板的 diff 有三种比较：`all` 是基础分支的合并基点对工作区，含暂存、未暂存和未跟踪文件；`uncommitted` 是 HEAD 对工作区；
+  `base` 是合并基点对 HEAD。默认随工作区是否有改动取 `uncommitted` 或 `base`，`all` 由用户选择，
+  手动选择在工作区的脏状态翻转时失效并回到默认。检出分支时 `all` 与侧边栏的行数统计取同一比较（游离 HEAD 时侧边栏只对 HEAD 计数）：
+  没有基础分支、基础分支不指向任何提交或没有共同祖先时退回 HEAD，首次提交前退回空树，这些情况下 `base` 会报错而 `all` 不会。
+  宿主以 `checkout-diff-all-v1` 声明支持，旧宿主上客户端不显示该项。
+  撤销改动只在 `uncommitted` 下提供：其余两种比较列出的文件可能只有已提交的改动，撤销对它们无效。
 - 切换分支按固定顺序拒绝：分支不存在；本地分支已被另一个 worktree 检出（错误带上该 worktree 的路径）；
   工作区有未合并路径（`MergeConflict`）；子模块被移动、新增或删除；工作区有未提交的变更。
   只有最后一种的错误信息含“uncommitted”，客户端据此提示先 stash 再切换，前四种 stash 解决不了，所以先报。
@@ -193,6 +199,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   冲突、提交、分叉时的变基到远端、仅落后时的拉取、状态未知、打开的 PR 上的推送或合并 PR、查看 PR、创建 PR、基础分支上的推送、重置工作区。
   冲突、状态未知以及一键修复不适用的分叉与落后只显示状态名并打开面板；动作不能执行时落到下一行（需要推送而推送不可用的打开 PR 显示“查看 PR”，不显示“合并 PR”）。
   按钮上的拉取要求 `upstreamRef` 等于 `branchStatus.remoteRef`，否则显示的计数与拉取的引用会不一致。合并方式按宿主和项目记在设备上，不进入项目设置。
+  Forge 未提供详细合并能力时，“合并 PR”检查当前分支与上游是否同步。没有上游时，只有同名远端分支存在且领先、落后计数均为零才算同步。
   PR 已合并、工作区干净、与同名远端分支一致且没有活动 Agent 时推荐重置，但只限可以执行重置的托管 worktree
   （[ADR-084](../decisions/workspace/adr-084-workspace-primary-git-action.md)、
   [ADR-293](../decisions/workspace/adr-293-archive-in-workspace-menu-reset-recommendation.md)）。
@@ -353,24 +360,6 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 客户端提供一个由 `experimentalFeatures` 开关保护的 `notebook` Workspace tab，每个 Workspace 最多一个，tab 布局保留在客户端。
   它用 `get` 取得记事本文件的位置，然后用与打开文件相同的文件面板打开它：实时更新、带条件的保存、冲突提示和 Markdown 预览都来自文件面板。
   Web 与桌面端默认进入编辑，原生移动端的文件面板没有编辑器，只显示渲染后的预览。主机没有 `workspaceNotepad` 特性时提示需要更新主机。
-
-## Workspace 管理者（实验）
-
-客户端在测试功能开启时提供“Workspace 管理者”标签页，与 Bot、定时任务标签页一样从新建菜单按需打开、可以关闭，
-每个 Workspace 至多一个（标签 ID `workspace_manager`，目标 `{ kind: "workspace_manager" }`，设置视图为 `view: "settings"`）。
-
-- 管理者是一个普通 Agent，用户在标签页中选择 Provider、模型、模式与推理强度后经 `agent.create` 创建，
-  带标签 `ait.workspace-manager=true`、标题 `Workspace Manager`，归属当前 Workspace。它与 [Bot](bot.md) 无关：不使用 Bot 的隐藏会话、
-  Channel 或权限规则，权限请求照常由用户审批。
-- 管理者是协调者而非执行者：创建时客户端以 `systemPrompt` 写入协调指令（含 Workspace id 与 Project id），要求它把用户需求交给
-  通过注入的 `ait` MCP 工具启动的 Agent（当前 Workspace 内用 `agent_create`，需要独立分支与检出的工作先用 `workspace_create`
-  在同一 Project 新建 Workspace），用 `agent_list`、`agent_get`、`agent_activity_read`、`agent_wait` 跟进并汇报；归档或删除、推送、
-  合并与开 PR、对外发消息、改动生产环境或以免审批模式启动 Agent 之前先征得用户同意。`mcp.injectIntoAgents` 关闭时它没有这些工具，
-  只能说明情况。指令在创建时固定，修改后需重新启动管理者。
-- 隐藏由客户端按标签完成，Host 无需升级：带该标签的 Agent 不算 Workspace 的根 Agent，因此不会自动打开为 Agent 标签页，
-  也不计入 Workspace 活动状态、任务看板和 Agent 列表；对话只在管理者标签页中显示。早于本功能的客户端仍把它显示为普通 Agent。
-- 当前管理者是该 Workspace 中带标签、未归档、创建时间最新的 Agent。换用其他执行配置时先归档当前管理者再创建新的，
-  因此对话重新开始；旧对话随归档的 Agent 保留。
 
 ## 定时任务归属
 

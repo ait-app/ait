@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use domain::bot::notification::SkipReason;
-use domain::bot::{Bot, BotState, Catalog, Channel, ChannelConfig, ExecutionConfig, PauseReason};
+use domain::bot::{
+    BOT_WORKSPACES, Bot, BotState, Catalog, Channel, ChannelConfig, ExecutionConfig, PauseReason,
+};
 use domain::{BotId, ChannelId};
 use model::ErrorCode;
 use secrecy::SecretString;
@@ -423,6 +425,32 @@ impl State {
         let view = super::view(bot);
         self.save_catalog(catalog)?;
         Ok(json!({"bot":view,"appliesToNextTurn":true}))
+    }
+    /// Record a worktree Workspace created by the Workspace's current Bot; returns `null`.
+    ///
+    /// # Errors
+    /// `BotNotFound` without a current Bot, `ResourceExhausted` beyond `BOT_WORKSPACES`
+    /// recorded Workspaces, or a persistence failure.
+    pub(crate) fn record_workspace(
+        &mut self,
+        origin: &str,
+        created: &str,
+    ) -> Result<Value, ErrorCode> {
+        let id = self.current(origin)?.id;
+        let mut catalog = self.catalog.clone();
+        let bot = catalog
+            .bots
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .ok_or(ErrorCode::BotNotFound)?;
+        if bot.workspaces.contains(created) {
+            return Ok(Value::Null);
+        }
+        if bot.workspaces.len() >= BOT_WORKSPACES {
+            return Err(ErrorCode::ResourceExhausted);
+        }
+        bot.workspaces.insert(created.to_owned());
+        self.save_catalog(catalog).map(|()| Value::Null)
     }
     /// Pause the Workspace's active Bot at the user's request.
     pub(super) fn pause(&mut self, request: &WorkspaceRequest) -> Result<Value, ErrorCode> {

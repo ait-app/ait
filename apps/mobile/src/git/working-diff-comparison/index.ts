@@ -24,14 +24,20 @@ const useWorkingDiffComparisonStore = create<WorkingDiffComparisonStore>((set) =
 }));
 
 export function useWorkingDiffComparison(
-  input: WorkingDiffCheckoutIdentity & { isDirty: boolean },
+  input: WorkingDiffCheckoutIdentity & { isDirty: boolean; allSupported: boolean },
 ): {
   comparison: WorkingDiffComparison;
   selectComparison: (comparison: WorkingDiffComparison) => void;
 } {
-  const { serverId, workspaceId, cwd, isDirty } = input;
+  const { serverId, workspaceId, cwd, isDirty, allSupported } = input;
   const comparison = useWorkingDiffComparisonStore((state) =>
-    resolveWorkingDiffComparisonFromState(state, { serverId, workspaceId, cwd, isDirty }),
+    resolveWorkingDiffComparisonFromState(state, {
+      serverId,
+      workspaceId,
+      cwd,
+      isDirty,
+      allSupported,
+    }),
   );
   const select = useWorkingDiffComparisonStore((state) => state.select);
   const selectComparison = useCallback(
@@ -52,10 +58,12 @@ export function selectWorkingDiffComparison(
 }
 
 export function resolveWorkingDiffComparison(
-  input: WorkingDiffCheckoutIdentity & { isDirty: boolean },
+  input: WorkingDiffCheckoutIdentity & { isDirty: boolean; allSupported: boolean },
 ): WorkingDiffComparison {
   return resolveWorkingDiffComparisonFromState(useWorkingDiffComparisonStore.getState(), input);
 }
+
+export type { WorkingDiffComparison };
 
 export function expireWorkingDiffComparisons(input: {
   serverId: string;

@@ -1,6 +1,7 @@
 use super::*;
 
 mod paseo;
+mod shrink;
 
 #[test]
 fn primary_device_queries_are_answered_once_even_when_split_across_reads() {

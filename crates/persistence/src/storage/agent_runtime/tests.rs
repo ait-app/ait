@@ -31,6 +31,7 @@ fn record(id: &str) -> PersistedAgentRuntimeRecord {
         attention_reason: None,
         attention_timestamp: None,
         muted_attention: None,
+        shared_attention: None,
         internal: false,
         archived_at: None,
         owner: None,

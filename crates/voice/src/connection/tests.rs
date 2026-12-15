@@ -76,6 +76,7 @@ async fn unavailable_speech_requests_keep_correlation_and_do_not_emit_success_ev
             },
             runtime: &fixture.runtime,
             outbound: &fixture.outbound,
+            actor: model::share::Actor::Owner,
             available_subscriptions: 0,
         });
         crate::dispatch::dispatch(&mut context, &state, &mut fixture.connection)

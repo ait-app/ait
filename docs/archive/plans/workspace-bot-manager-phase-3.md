@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust（`domain`、`bot`、`provider`、`schedule`、`api`、`bins/daemon`）、serde、tokio、secrecy、sha2；TypeScript、zod、React Native（Expo）、@tanstack/react-query、vitest。
 
-**Spec:** [workspace-bot-manager.md](../../plans/workspace-bot-manager.md)（“能力与权限”“Bot 启动的 Agent”“Workspace 全貌”“记忆”“Bot 标签页（客户端）”，用户决策 3、4、5、10）；现行契约见 [ADR-213](../../decisions/bot/adr-213-single-workspace-manager-bot.md)、[ADR-214](../../decisions/clients/adr-214-workspace-bot-tab-v2.md)、[ADR-145](../../decisions/bot/adr-145-bot-permission-denial.md)、[ADR-148](../../decisions/daemon/adr-148-daemon-mcp.md)、[ADR-202](../../decisions/providers/adr-202-agent-mcp-injection.md)、[MCP 手册](../../operations/mcp.md)、[Workspace Bot](../../operations/bots.md)。
+**Spec:** [workspace-bot-manager.md](workspace-bot-manager.md)（“能力与权限”“Bot 启动的 Agent”“Workspace 全貌”“记忆”“Bot 标签页（客户端）”，用户决策 3、4、5、10）；现行契约见 [ADR-213](../../decisions/bot/adr-213-single-workspace-manager-bot.md)、[ADR-214](../../decisions/clients/adr-214-workspace-bot-tab-v2.md)、[ADR-145](../../decisions/bot/adr-145-bot-permission-denial.md)、[ADR-148](../../decisions/daemon/adr-148-daemon-mcp.md)、[ADR-202](../../decisions/providers/adr-202-agent-mcp-injection.md)、[MCP 手册](../../operations/mcp.md)、[Workspace Bot](../../operations/bots.md)。
 
 ## 范围
 

@@ -30,6 +30,7 @@ import { useArchiveAgent } from "@/hooks/use-archive-agent";
 import { useNavigateToImportedAgent } from "@/components/use-import-session";
 import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
 import { prefetchProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { useWorkspaceBotTab } from "@/bots/use-workspace-bot-tab";
 import { useSettings } from "@/hooks/use-settings";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { buildWorkspaceKeyboardHandlerId } from "@/keyboard/handler-id";
@@ -1865,6 +1866,13 @@ function WorkspaceScreenContent({
     createWorkspaceTab(persistenceKey, { kind: "schedule" }, FOCUSED_PANE_PLACEMENT);
   }, [createWorkspaceTab, persistenceKey]);
 
+  const { showBot, canLaunchBot } = useWorkspaceBotTab({
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    workspaceKey: persistenceKey,
+    tabs: uiTabs,
+    enabled: Boolean(isRouteFocused && isConnected && workspaceDirectory),
+  });
   const launchWorkspaceTab = useCallback(
     (selection: NewTabSelection, destination: WorkspaceTabLaunchDestination) => {
       if (!persistenceKey) {
@@ -1878,6 +1886,7 @@ function WorkspaceScreenContent({
         }
       };
       if (selection.kind === "target") {
+        if (selection.target.kind === "bot" && !canLaunchBot()) return;
         openTarget(selection.target);
         return;
       }
@@ -1898,7 +1907,7 @@ function WorkspaceScreenContent({
       const { browserId } = createWorkspaceBrowser();
       openTarget({ kind: "browser", browserId });
     },
-    [createTerminal, createWorkspaceTab, persistenceKey, replaceWorkspaceTabTarget],
+    [canLaunchBot, createTerminal, createWorkspaceTab, persistenceKey, replaceWorkspaceTabTarget],
   );
 
   const handleOpenUrlInBrowserTab = useCallback(
@@ -3285,6 +3294,7 @@ function WorkspaceScreenContent({
       showChanges: isGitCheckout,
       showPullRequest: hasPullRequest,
       showBrowser: showCreateBrowserTab,
+      showBot,
       terminalDisabled: createTerminalDisabled,
       launch: launchWorkspaceTab,
     }),
@@ -3293,6 +3303,7 @@ function WorkspaceScreenContent({
       hasPullRequest,
       isGitCheckout,
       launchWorkspaceTab,
+      showBot,
       showCreateBrowserTab,
     ],
   );

@@ -1,3 +1,5 @@
+import { markdownLiteralRanges } from "./markdown/literal-ranges";
+
 /**
  * Splits user-message text into prose and the XML-style context blocks that harnesses inject
  * into a prompt, such as Claude Code's `<system-reminder>`, pasted-content wrappers, or IDE
@@ -22,9 +24,15 @@ export function splitUserMessageTags(message: string): UserMessageSegment[] {
     return [{ kind: "text", text: message }];
   }
   const segments: UserMessageSegment[] = [];
+  const code = markdownLiteralRanges(message);
+  let codeIndex = 0;
   let cursor = 0;
   OPENING_TAG.lastIndex = 0;
   for (let open = OPENING_TAG.exec(message); open; open = OPENING_TAG.exec(message)) {
+    // A prompt can show an example of a harness tag inside a Markdown code block.
+    const tagStart = open.index + open[0].indexOf("<");
+    while (codeIndex < code.length && code[codeIndex].end <= tagStart) codeIndex++;
+    if (code[codeIndex]?.start <= tagStart) continue;
     const name = open[1];
     const bodyStart = open.index + open[0].length;
     const close = findClosingTag(message, name, bodyStart);

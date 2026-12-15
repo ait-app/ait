@@ -270,6 +270,27 @@ afterEach(() => {
 });
 
 describe("UserMessage", () => {
+  it("renders searchable Markdown around collapsed context and copies the source", async () => {
+    const source = "# Header\n<system-reminder>hidden</system-reminder>\n**body**";
+    render(<UserMessage message={source} timestamp={TIMESTAMP} />);
+    const prose = screen.getAllByTestId("markdown");
+    expect(prose.map((node) => node.textContent)).toEqual(["# Header", "**body**"]);
+    expect(prose.every((node) => node.closest('[data-message-text="true"]'))).toBe(true);
+    expect(screen.queryByText("hidden")).toBeNull();
+    fireEvent.click(screen.getByTestId("user-message-tag-toggle"));
+    expect(screen.getByTestId("user-message-tag-body").textContent).toBe("hidden");
+    fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
+    await waitFor(() =>
+      expect(mocks.writeClipboard).toHaveBeenCalledWith(source, "default-clipboard-environment"),
+    );
+  });
+
+  it("keeps a bare URL in an ordinary prompt as a link chip", () => {
+    render(<UserMessage message="read https://a.io/b" timestamp={TIMESTAMP} />);
+    expect(screen.queryByTestId("markdown")).toBeNull();
+    expect(screen.getByRole("link", { name: "https://a.io/b" })).toBeTruthy();
+  });
+
   it("shows the text with its timestamp once the pointer is over the message", () => {
     render(<UserMessage message="Ship it" timestamp={TIMESTAMP} />);
 
@@ -1273,5 +1294,28 @@ describe("ToolCall", () => {
 
     view.rerender(<ToolCall {...props} status="failed" />);
     expect(screen.getByTestId("tool-detail")).toBeTruthy();
+  });
+
+  it("titles a thinking block in the active language", async () => {
+    render(<ToolCall toolName="thinking" status="executing" args="weighing the options" />);
+    expect(screen.getByTestId("tool-call-badge").textContent).toContain("Thinking");
+
+    await act(async () => {
+      await i18n.changeLanguage("zh-CN");
+    });
+    expect(screen.getByTestId("tool-call-badge").textContent).toContain("思考过程");
+  });
+
+  it("keeps the protocol title for a call that only shares the thinking name", () => {
+    render(
+      <ToolCall
+        toolName="thinking"
+        status="completed"
+        detail={{ type: "shell", command: "ls", output: "a.ts" }}
+      />,
+    );
+    const badge = screen.getByTestId("tool-call-badge").textContent ?? "";
+    expect(badge).toContain("Shell");
+    expect(badge).not.toContain("Thinking");
   });
 });

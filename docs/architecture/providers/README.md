@@ -75,10 +75,23 @@
 
 ## Codex
 
+- 显式选择目录内的模型时，按会话账号下该模型的 `supportedReasoningEfforts` 校验思考等级。
+  切换到不支持当前等级的模型时，支持原子配置的客户端同时切到目标模型的默认等级。
+  未指定模型或隐藏模型不在目录里时，`persistent` 等内置等级由 Codex 解析。
+  自定义等级须在预检和会话的模型目录中均有声明，未指定模型时按目录默认项校验。
+  只读历史保留原生等级，不依赖当前账号仍能选择它。启动、恢复和 `thread/settings/updated`
+  返回的实际等级用于运行状态，不覆盖用户给下一轮保存的选择。
+  （[ADR-034](../../decisions/providers/adr-034-agent-config-session-events.md)）
+- Codex CLI 0.177 起，加载项目指令有独立的 5 分钟预算。启动、恢复、派生普通线程时给原生加载
+  留出这段时间。临时线程、禁用项目指令的请求和其他 RPC 仍使用 20 秒超时。
 - Codex 历史优先读取 `thread/timeline/list`，只在 `-32601` 或精确的 unknown-variant `-32600` 时
   回退 `thread/read`，其他错误保持可见
   （[ADR-191](../../decisions/providers/adr-191-codex-native-realtime-voice.md)，历史限制已由
   [ADR-192](../../decisions/providers/adr-192-codex-incremental-history-projection.md) 修订）。
+  [ADR-1062](../../decisions/providers/adr-1062-codex-on-demand-history.md) 取消会话累计展示字节限制。
+  已登记 Agent 的交互恢复设置 `excludeTurns: true`，展示历史[按需分页加载](../provider.md#时间线与历史投影)。
+  读取前核对线程 ID 和工作目录，每次请求最多 100 行。纯元数据页和跨页语音关联可能需要继续读取。
+  单次窗口或完整回放仍限制为 32768 条原生记录和 512 页，独立翻页不累计这些计数。
   交互恢复前先用独立只读连接发现可信子会话；目录读取或校验失败只记录告警，不拒绝主会话恢复。
   查询在原生 writer 恢复之前完成，避免 Goal 已自动续跑后被辅助查询失败中断；只读历史访问不查询子目录。
 - app-server 的每条 stdout 行上限 256 MiB（含换行），是出站请求上限 64 MiB 的四倍：`thread/resume`、

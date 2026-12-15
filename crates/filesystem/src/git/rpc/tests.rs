@@ -4,8 +4,8 @@ use super::execute;
 use crate::git::ports::checkout::{
     AheadBehind, CheckoutBranchResolution, CheckoutBranchSource, CheckoutBranchSuggestion,
     CheckoutCommit, CheckoutCommitFile, CheckoutCommitFileStatus, CheckoutCommits, CheckoutDiff,
-    CheckoutDiffCompare, CheckoutFailureKind, CheckoutMergeStrategy, CheckoutRuntime,
-    CheckoutRuntimeError, CheckoutStashEntry, CheckoutStatus, ParsedDiffFile,
+    CheckoutDiffCompare, CheckoutDiffMode, CheckoutFailureKind, CheckoutMergeStrategy,
+    CheckoutRuntime, CheckoutRuntimeError, CheckoutStashEntry, CheckoutStatus, ParsedDiffFile,
 };
 use crate::git::service::checkout::Checkout;
 
@@ -769,6 +769,30 @@ fn diff_observation_suppresses_duplicates_and_preserves_inline_errors() {
         super::DiffObservation::prepare(
             &checkout,
             json!({"cwd":"/repo","compare":{"mode":"uncommitted"},"subscriptionId":""})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn diff_requests_carry_every_comparison_mode_to_the_runtime() {
+    let checkout = checkout();
+    for (wire, mode) in [
+        ("uncommitted", CheckoutDiffMode::Uncommitted),
+        ("base", CheckoutDiffMode::Base),
+        ("all", CheckoutDiffMode::All),
+    ] {
+        let (observation, _) = super::DiffObservation::prepare(
+            &checkout,
+            json!({"cwd":"/repo","compare":{"mode":wire},"subscriptionId":"diff-modes"}),
+        )
+        .unwrap();
+        assert_eq!(observation.compare().mode, mode);
+    }
+    assert!(
+        super::DiffObservation::prepare(
+            &checkout,
+            json!({"cwd":"/repo","compare":{"mode":"unknown"},"subscriptionId":"diff-modes"}),
         )
         .is_err()
     );

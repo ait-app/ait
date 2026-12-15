@@ -55,6 +55,8 @@ pub(super) fn features(services: &Services) -> Vec<String> {
     if services.bot.is_some() {
         features.push("workspace-bots-v2".to_owned());
         features.push("github-app-slug-discovery-v1".to_owned());
+        // Separate agent creation and management groups, and Workspace creation (ADR-1046).
+        features.push("workspace-bot-permission-groups-v1".to_owned());
     }
     if services.metadata.is_some() {
         features.push("workspace-setup-events-v1".to_owned());
@@ -64,6 +66,10 @@ pub(super) fn features(services: &Services) -> Vec<String> {
             features.push("workspace-sandbox-v1".to_owned());
             features.push("workspace-readonly-v1".to_owned());
         }
+    }
+    if services.filesystem.is_some() {
+        // Checkout diffs accept the `all` comparison: the merge base against the working tree.
+        features.push("checkout-diff-all-v1".to_owned());
     }
     if services.filesystem.is_some() && services.metadata.is_some() {
         features.push("checkout-git-events-v1".to_owned());

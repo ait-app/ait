@@ -415,6 +415,7 @@ impl AgentRuntimeDirectory {
                 self.agents
                     .update(agent_id, &|current| {
                         let mut next = current.clone();
+                        next.preserve_attention();
                         next.requires_attention = false;
                         next.attention_reason = None;
                         next.attention_timestamp = None;

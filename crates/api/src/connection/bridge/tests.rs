@@ -103,7 +103,14 @@ async fn guest_sessions_are_confined_and_end_when_their_share_is_revoked() {
         .expect("admitted");
     send(
         &guest,
-        &hello(&json!(["connection.ping", "workspace.get.request"]), false),
+        &hello(
+            &json!([
+                "connection.ping",
+                "workspace.get.request",
+                "fs.explorer.request"
+            ]),
+            false,
+        ),
     )
     .await;
     assert_eq!(receive(&mut guest).await["type"], "server_info");
@@ -114,6 +121,24 @@ async fn guest_sessions_are_confined_and_end_when_their_share_is_revoked() {
     )
     .await;
     assert_eq!(other["code"], "forbidden");
+    for (method, params) in [
+        ("daemon.get_status.request", json!({})),
+        ("share.list.request", json!({})),
+        (
+            "fs.explorer.request",
+            json!({"cwd":fixture.root.path().join("other")}),
+        ),
+    ] {
+        let reply = request(&mut guest, method, params).await;
+        assert_eq!(reply["code"], "forbidden", "{method}");
+    }
+    let inside = request(
+        &mut guest,
+        "fs.explorer.request",
+        json!({"cwd":fixture.shared_path(),"mode":"list"}),
+    )
+    .await;
+    assert_eq!(inside["code"], "not_implemented");
     let ping = request(&mut guest, "connection.ping", json!({"nonce":"g"})).await;
     assert_eq!(ping["result"]["nonce"], "g");
 

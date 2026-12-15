@@ -325,6 +325,7 @@ fn agent(id: &str, workspace_id: &str, updated_at: &str) -> PersistedAgentRuntim
         attention_reason: Some(AgentAttentionReason::Finished),
         attention_timestamp: Some(updated_at.to_owned()),
         muted_attention: None,
+        shared_attention: None,
         internal: false,
         archived_at: None,
         owner: None,

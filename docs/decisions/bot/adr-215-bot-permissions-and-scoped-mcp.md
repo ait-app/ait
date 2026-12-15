@@ -25,7 +25,7 @@ paths:
   修订 [ADR-202](../providers/adr-202-agent-mcp-injection.md)（作用域凭据覆盖用户 `ait` 项，Bot 会话不受 `injectIntoAgents` 控制）；
   修订 [ADR-148](../daemon/adr-148-daemon-mcp.md)（`X-Ait-Agent-Id` 仍不是权限边界，作用域凭据才是）；
   修订 [ADR-214](../clients/adr-214-workspace-bot-tab-v2.md)（向导与设置增加权限）。
-- 计划：[阶段 3 实施计划](../../archive/plans/workspace-bot-manager-phase-3.md)、[Workspace Bot 管理者重设计](../../plans/workspace-bot-manager.md)。
+- 计划：[阶段 3 实施计划](../../archive/plans/workspace-bot-manager-phase-3.md)、[Workspace Bot 管理者重设计](../../archive/plans/workspace-bot-manager.md)。
 
 后续修订：[ADR-306](adr-306-shared-bot-context-and-chat-reception.md)；[ADR-1001](../daemon/adr-1001-mcp-caller-escalation-guard.md) 把第 3 节的保留标签扩大为 `ait.` 与 `paseo.` 两个前缀，并对全部 MCP 调用者生效。
 

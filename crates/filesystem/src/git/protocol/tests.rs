@@ -120,6 +120,14 @@ fn diff_requests_match_paseo_defaults_and_camel_case() {
     }))
     .unwrap();
     assert!(one_shot.compare.ignore_whitespace);
+
+    let all: CheckoutDiffGetRequest = serde_json::from_value(json!({
+        "cwd":"/repo",
+        "compare":{"mode":"all","baseRef":"main"}
+    }))
+    .unwrap();
+    assert_eq!(all.compare.mode, CheckoutDiffMode::All);
+    assert_eq!(all.compare.base_ref.as_deref(), Some("main"));
 }
 
 #[test]

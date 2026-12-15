@@ -30,7 +30,7 @@ fn fast_control_retains_legacy_native_priority_transport_when_required() {
     for (additional, expected_native) in [(json!([]), "priority"), (json!(["fast"]), "fast")] {
         let catalog = options(&json!({"serviceTiers":[{"id":"priority","name":"Fast"}],
             "additionalSpeedTiers":additional}));
-        *client.speed_catalog.write().unwrap() =
+        *client.model_catalog.write().unwrap() =
             vec![json!({"isDefault":true,"speedOptions":catalog})];
 
         let control = feature(&config, &catalog).unwrap();

@@ -22,7 +22,7 @@ paths:
   与 [ADR-280](adr-280-bot-recall-reads-and-spill.md) 增加了访客可读的方法，第 4 条的访客清单以 [Bot 规格](../../architecture/bot.md#访客与客户端契约)为准。
 - 修订说明（2026-11-23）：第 2 条的用户移除释放全部外部 Channel，不限于 Telegram／飞书：此后加入的 Lark、微信、QQ、iMessage 与 Webhook
   Channel 同样停用并标记为已删除，只保留内置 Channel（`crates/bot/src/state/catalog.rs` 的 `retire_bots`）。
-- 计划：[Workspace Bot 管理者重设计](../../plans/workspace-bot-manager.md)、[阶段 1 计划](../../archive/plans/workspace-bot-manager-phase-1.md)。
+- 计划：[Workspace Bot 管理者重设计](../../archive/plans/workspace-bot-manager.md)、[阶段 1 计划](../../archive/plans/workspace-bot-manager-phase-1.md)。
 
 ## 背景
 

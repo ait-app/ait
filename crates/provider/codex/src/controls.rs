@@ -32,42 +32,48 @@ impl CodexClient {
         result
     }
 
+    /// Check the host-visible selections in `spec` before saving an Agent configuration.
+    ///
+    /// # Errors
+    /// Propagates local validation and native discovery errors. Returns `Rejected` for
+    /// unsupported workflows, speed tiers or undeclared custom reasoning levels.
     pub(super) async fn validate_remote(
         &self,
         spec: &AgentSessionSpec,
     ) -> Result<(), AgentSessionError> {
         super::validate(spec)?;
-        if spec.config.mode_id.as_deref() == Some("auto-review")
-            || spec
+        // The host can recognize built-in protocol values without consulting a
+        // possibly different account. Other IDs need a model declaration.
+        let custom = spec
+            .config
+            .thinking_option_id
+            .as_deref()
+            .filter(|id| !built_in_effort(id));
+        let check_model = custom.is_some() || super::speed::selected(&spec.config) != "default";
+        if !check_model
+            && spec.config.mode_id.as_deref() != Some("auto-review")
+            && !spec
                 .config
                 .feature_values
                 .as_ref()
                 .is_some_and(|values| values.contains_key("plan_mode"))
         {
-            let mut transport = self.launch_transport(&spec.cwd, false)?;
-            let result = async {
-                transport.initialize().await?;
-                self.inspect_workflows(&mut transport).await?;
-                self.validate_workflows(&spec.config)
-            }
-            .await;
-            transport.close().await?;
-            result?;
-        }
-        if super::speed::selected(&spec.config) == "default" {
             return Ok(());
         }
-        let details = self.discover_native(&spec.cwd).await?;
-        let model = details.models.iter().find(|model| {
-            spec.config
-                .model
-                .as_ref()
-                .map_or(model["isDefault"] == true, |id| model["id"] == *id)
-        });
-        let options = model
-            .and_then(|model| model["speedOptions"].as_array())
-            .ok_or(AgentSessionError::Rejected)?;
-        super::speed::validate(&spec.config, options)
+        let mut transport = self.launch_transport(&spec.cwd, false)?;
+        let result = async {
+            transport.initialize().await?;
+            self.inspect_workflows(&mut transport).await?;
+            self.validate_workflows(&spec.config)?;
+            if check_model {
+                let models = self.inspect_models(&mut transport).await?;
+                validate_model_options(&spec.config, &models, custom)?;
+            }
+            Ok(())
+        }
+        .await;
+        transport.close().await?;
+        result
     }
 
     pub(super) async fn native_commands(&self, cwd: &str) -> Result<Vec<Value>, AgentSessionError> {
@@ -100,6 +106,63 @@ impl CodexClient {
         transport.close().await?;
         result
     }
+}
+
+fn built_in_effort(id: &str) -> bool {
+    matches!(
+        id,
+        "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent"
+    )
+}
+
+/// Check the effort and speed in `config` against the current session's `models`.
+///
+/// # Errors
+/// Returns `Rejected` when an option is unsupported by the selected model.
+pub(super) fn validate_session_model(
+    config: &StoredAgentConfig,
+    models: &[Value],
+) -> Result<(), AgentSessionError> {
+    // Local configuration may resolve an implicit model differently from the default.
+    let effort = config
+        .thinking_option_id
+        .as_deref()
+        .filter(|id| config.model.is_some() || !built_in_effort(id));
+    if effort.is_none() && super::speed::selected(config) == "default" {
+        return Ok(());
+    }
+    validate_model_options(config, models, effort)
+}
+
+/// Return `Rejected` if the model in `config` does not offer the requested speed or `effort`.
+/// An absent `effort` skips reasoning validation for this catalog.
+fn validate_model_options(
+    config: &StoredAgentConfig,
+    models: &[Value],
+    effort: Option<&str>,
+) -> Result<(), AgentSessionError> {
+    let model = models.iter().find(|model| {
+        config
+            .model
+            .as_ref()
+            .map_or(model["isDefault"] == true, |id| model["id"] == *id)
+    });
+    // Hidden models may be absent from model/list. Let Codex resolve built-in levels there.
+    if let Some(id) = effort
+        && !model.map_or_else(
+            || built_in_effort(id),
+            |model| super::discovery::supports_effort(model, id),
+        )
+    {
+        return Err(AgentSessionError::Rejected);
+    }
+    if super::speed::selected(config) == "default" {
+        return Ok(());
+    }
+    let options = model
+        .and_then(|model| model["speedOptions"].as_array())
+        .ok_or(AgentSessionError::Rejected)?;
+    super::speed::validate(config, options)
 }
 
 async fn child_pages(transport: &mut Transport) -> Result<Vec<NativeSubagent>, AgentSessionError> {

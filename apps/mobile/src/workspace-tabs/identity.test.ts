@@ -264,22 +264,24 @@ describe("Bot tab identity", () => {
     });
     expect(
       normalizeWorkspaceTabTarget({ kind: "bot", botId: "b1", view: "settings" } as never),
-    ).toEqual({ kind: "bot", view: "settings" });
+    ).toEqual({ kind: "settings", botFocusRequestId: 1 });
     expect(getPanelManifest("bot").singleton).toBe(true);
-    expect(getPanelManifest("bot").resourceKey({ kind: "bot", view: "settings" })).toBe("bot");
-    expect(panelResourceKey({ kind: "bot", view: "settings" })).toBe(
-      panelResourceKey({ kind: "bot" }),
-    );
+    expect(workspaceTabTargetsEqual({ kind: "bot" }, { kind: "bot" })).toBe(true);
   });
 
-  it("shares one tab id and distinguishes chat from settings", () => {
-    expect(buildDeterministicWorkspaceTabId({ kind: "bot" })).toBe(
-      buildDeterministicWorkspaceTabId({ kind: "bot", view: "settings" }),
-    );
-    expect(workspaceTabTargetsEqual({ kind: "bot" }, { kind: "bot", view: "settings" })).toBe(
+  it("treats repeated Bot scroll requests as updates to one settings tab", () => {
+    const botSettings = { kind: "settings", botFocusRequestId: 1 } as const;
+    const general = { kind: "settings" } as const;
+    expect(normalizeWorkspaceTabTarget(botSettings)).toEqual(botSettings);
+    expect(getPanelManifest("settings").singleton).toBe(true);
+    expect(panelResourceKey(general)).toBe(panelResourceKey(botSettings));
+    expect(buildDeterministicWorkspaceTabId({ kind: "bot" })).toBe("bot");
+    expect(buildDeterministicWorkspaceTabId(botSettings)).toBe("settings");
+    expect(buildDeterministicWorkspaceTabId(general)).toBe("settings");
+    expect(workspaceTabTargetsEqual(general, botSettings)).toBe(false);
+    expect(workspaceTabTargetsEqual(botSettings, { kind: "settings", botFocusRequestId: 2 })).toBe(
       false,
     );
-    expect(workspaceTabTargetsEqual({ kind: "bot" }, { kind: "bot" })).toBe(true);
   });
 });
 

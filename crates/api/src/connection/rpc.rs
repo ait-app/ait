@@ -17,7 +17,7 @@ pub(crate) async fn execute(
     method: &str,
     params: Value,
 ) -> Result<Value, ErrorCode> {
-    execute_observed(state, method, params, None).await
+    execute_observed(state, method, params, model::share::Actor::Internal, None).await
 }
 
 /// Dispatch one creation, relaying progress while retaining ownership of its final response.
@@ -28,6 +28,7 @@ pub(crate) async fn execute_observed(
     state: &Shared,
     method: &str,
     params: Value,
+    actor: model::share::Actor,
     observer: Option<(Outbound, usize)>,
 ) -> Result<Value, ErrorCode> {
     let (outbound, mut receiver) = Outbound::new();
@@ -41,6 +42,7 @@ pub(crate) async fn execute_observed(
     let mut subscriptions = ConnectionSubscriptions::default();
     let dispatch = super::dispatch::request(
         Context {
+            actor,
             request,
             runtime: state,
             outbound: &outbound,

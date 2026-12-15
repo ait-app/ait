@@ -13,6 +13,7 @@ interface ReadinessConfig {
   waitForReady?: boolean;
   exitBeforeReady?: boolean;
   wrongPid?: boolean;
+  holdStatus?: boolean;
   tokenLineEnding?: boolean;
 }
 
@@ -166,16 +167,48 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
       await first.retainForNextSession();
       fixture.configure(config);
       const next = fixture.manager();
+      expect(next.adoptionPending()).toBe(false);
       await expect(next.start()).rejects.toThrow();
+      expect(next.adoptionPending()).toBe(true);
       expect(existsSync(path.join(fixture.home, "desktop-daemon.json"))).toBe(true);
       expect(fixture.lines("pids")).toHaveLength(1);
       expect(() => process.kill(running.pid!, 0)).not.toThrow();
       expect(next.status().ownedByDesktop).toBe(false);
       fixture.configure({});
       await expect(next.start()).resolves.toMatchObject({ status: "running", pid: running.pid });
+      expect(next.adoptionPending()).toBe(false);
       expect(existsSync(path.join(fixture.home, "desktop-daemon.json"))).toBe(false);
     },
   );
+
+  it("adopts a retained daemon whose status answer outlasts a lifecycle request", async () => {
+    const fixture = create();
+    const first = fixture.manager();
+    const running = await first.start();
+    await first.retainForNextSession();
+    fixture.configure({ holdStatus: true });
+    // Default deadlines: the status of a live daemon waits on Provider discovery for seconds.
+    const next = new RustDaemonManager({
+      binary: "/missing/ait-server",
+      home: fixture.home,
+      listen: "127.0.0.1:0",
+    });
+    fixture.managers.push(next);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const adopted = next.start();
+      await vi.waitFor(() =>
+        expect(fixture.lines("requests")).toContain("daemon.get_status.request"),
+      );
+      vi.advanceTimersByTime(6_000); // virtual time
+      fixture.configure({});
+      await expect(adopted).resolves.toMatchObject({ status: "running", pid: running.pid });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(existsSync(path.join(fixture.home, "desktop-daemon.json"))).toBe(false);
+    expect(fixture.lines("pids")).toHaveLength(1);
+  });
 
   it("discards a record whose authenticated PID differs without signalling that process", async () => {
     const fixture = create();

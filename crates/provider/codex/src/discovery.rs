@@ -27,25 +27,7 @@ impl CodexClient {
         result
     }
 
-    /// Populate missing speed facts using the session's initialized native transport.
-    /// # Errors
-    /// Returns a native discovery failure or unavailable catalog cache.
-    pub(super) async fn ensure_models(
-        &self,
-        transport: &mut super::Transport,
-    ) -> Result<(), AgentSessionError> {
-        let catalog_empty = self
-            .speed_catalog
-            .read()
-            .map_err(|_| AgentSessionError::Failed)?
-            .is_empty();
-        if catalog_empty {
-            self.inspect_models(transport).await?;
-        }
-        Ok(())
-    }
-
-    /// Read bounded model pages from an initialized native transport and cache speed facts.
+    /// Read bounded model pages from an initialized native transport and cache model capabilities.
     /// # Errors
     /// Returns a native protocol failure, cyclic/oversized catalog or unavailable cache.
     pub(super) async fn inspect_models(
@@ -87,7 +69,7 @@ impl CodexClient {
             }
         }
         let models: Vec<_> = models.into_values().collect();
-        self.speed_catalog
+        self.model_catalog
             .write()
             .map_err(|_| AgentSessionError::Failed)?
             .clone_from(&models);
@@ -105,6 +87,13 @@ impl CodexClient {
     }
 }
 
+/// Whether the projected `model` advertises the exact native `effort` ID.
+pub(super) fn supports_effort(model: &Value, effort: &str) -> bool {
+    model["thinkingOptions"]
+        .as_array()
+        .is_some_and(|options| options.iter().any(|option| option["id"] == effort))
+}
+
 fn model(native: &Value) -> Result<Value, AgentSessionError> {
     let id = native["model"]
         .as_str()
@@ -118,17 +107,17 @@ fn model(native: &Value) -> Result<Value, AgentSessionError> {
         .ok_or(AgentSessionError::Failed)?;
     let options = efforts
         .iter()
-        .map(|effort| {
+        .filter_map(|effort| {
             let id = effort["reasoningEffort"]
                 .as_str()
-                .ok_or(AgentSessionError::Failed)?;
+                .filter(|id| super::valid_effort(id))?;
             let mut option = json!({"id":id,"label":id});
             if let Some(description) = effort["description"].as_str() {
                 option["description"] = json!(description);
             }
-            Ok(option)
+            Some(option)
         })
-        .collect::<Result<Vec<_>, AgentSessionError>>()?;
+        .collect::<Vec<_>>();
     let mut value = json!({"provider":"codex","id":id,"label":label,
         "isSelectable":native["hidden"].as_bool()!=Some(true),
         "isDefault":native["isDefault"].as_bool().unwrap_or(false),"thinkingOptions":options});
@@ -142,7 +131,9 @@ fn model(native: &Value) -> Result<Value, AgentSessionError> {
     if let Some(description) = native["description"].as_str() {
         value["description"] = json!(description);
     }
-    if let Some(effort) = native["defaultReasoningEffort"].as_str() {
+    if let Some(effort) = native["defaultReasoningEffort"].as_str()
+        && supports_effort(&value, effort)
+    {
         value["defaultThinkingOptionId"] = json!(effort);
     }
     Ok(value)

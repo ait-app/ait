@@ -3,18 +3,21 @@
 Adapter 测试除了手写假 CLI，还可以回放从真实 CLI 录下的 stdio 帧：测试启动真实 adapter，
 `provider_native::replay::StdioPeer` 替代原生程序按录制回答，adapter 发出录制外的帧时测试失败。
 格式与规则见 [ADR-298](../decisions/providers/adr-298-provider-stdio-replay-transcripts.md)。
-目前只有 Codex 接入，录制文件在 `crates/provider/codex/tests/fixtures/replay/`。
+已接入 [Codex 文本对话](../../crates/provider/codex/src/tests/replay.rs)和
+[Antigravity ACP](../../crates/provider/antigravity/src/acp/tests/native.rs)。
+后者覆盖多轮、配置切换、关闭恢复、图片、文件工具和原生子代理，范围见 [Antigravity 手册](antigravity.md#acp-运行状态)。
 
 ## 运行回放测试
 
 ```sh
 cargo test -p provider-codex --lib tests::replay
+cargo test -p provider-antigravity --lib acp::tests::native::replay_native_acp
 ```
 
 回放离线运行，需要 `python3`。失败信息给出第一条不符的帧（原因、录制帧与实际帧），
 或某次启动收到的帧数少于录制。
 
-## 录制或刷新
+## 录制或刷新 Codex 文本对话
 
 在 adapter 改变发给 CLI 的帧、或要对新版 CLI 复核时重新录制。录制会运行真实 CLI 并产生一次小额模型请求
 （`gpt-6-luna`，低推理强度），需要 CLI 已登录：
@@ -26,7 +29,7 @@ AIT_CODEX_REPLAY_RECORD="$(command -v codex)" \
 
 录制测试只把 `~/.codex/auth.json`（或 `$CODEX_HOME/auth.json`）复制到临时 `CODEX_HOME`，
 个人配置、MCP 服务器、插件和钩子不会进入录制；录制在一个临时工作目录中进行，结束后两个临时目录都会删除。
-录制会覆盖原文件，首行记录 CLI 版本与日期。
+录制会覆盖 `crates/provider/codex/tests/fixtures/replay/text-turn.jsonl`，首行记录 CLI 版本与日期。
 
 录制时自动替换：工作目录、临时 `CODEX_HOME` 与 Ait 版本写成占位符，本机用户名、主机名与邮箱改成固定值，
 `installationId` 写成 `redacted`。提交前仍须逐行复核，确认没有邮箱、账号或组织 ID、令牌、

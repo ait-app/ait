@@ -144,6 +144,8 @@ pub(crate) enum CheckoutDiffMode {
     Uncommitted,
     /// Committed branch changes against a merge base.
     Base,
+    /// Committed, staged, unstaged, and untracked changes against a merge base.
+    All,
 }
 
 /// Diff comparison options.
@@ -152,7 +154,7 @@ pub(crate) enum CheckoutDiffMode {
 pub(crate) struct CheckoutDiffCompare {
     /// Comparison mode.
     pub(crate) mode: CheckoutDiffMode,
-    /// Explicit base ref for base mode.
+    /// Explicit base ref for the base and all modes.
     #[serde(default)]
     pub(crate) base_ref: Option<String>,
     /// Ignore whitespace-only changes.

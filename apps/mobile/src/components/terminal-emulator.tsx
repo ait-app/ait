@@ -171,8 +171,8 @@ export default function TerminalEmulator({
       writeOutput: (data: TerminalOutputData) => {
         runtimeRef.current?.write({ data });
       },
-      restoreOutput: (data: TerminalOutputData) => {
-        runtimeRef.current?.restoreOutput({ data });
+      restoreOutput: (data: TerminalOutputData, size?: { rows: number; cols: number }) => {
+        runtimeRef.current?.restoreOutput({ data, ...size });
       },
       renderSnapshot: (state: TerminalState | null) => {
         runtimeRef.current?.renderSnapshot({ state });

@@ -366,6 +366,58 @@ describe("AgentControls for a live agent", () => {
     ]);
   });
 
+  it("shows inherited Codex effort and switches away from Persistent in one request", async () => {
+    useSessionStore.getState().updateSessionServerInfo(SERVER, {
+      serverId: SERVER,
+      hostname: "host",
+      version: "1.0.0",
+      features: { agentConfigApply: true },
+    } as never);
+    const high = { id: "high", label: "high" };
+    const persistent = { id: "persistent", label: "persistent" };
+    const model = {
+      provider: "codex",
+      id: "astra",
+      label: "Astra",
+      thinkingOptions: [high, persistent],
+      defaultThinkingOptionId: "high",
+    };
+    h.snapshot = snapshot({
+      entries: [
+        {
+          ...snapshot().entries[0],
+          provider: "codex",
+          models: [model, { ...model, id: "limited", label: "Limited", thinkingOptions: [high] }],
+        },
+      ],
+    });
+    seedAgent({
+      provider: "codex",
+      model: "astra",
+      runtimeInfo: {
+        provider: "codex",
+        sessionId: null,
+        model: "astra",
+        thinkingOptionId: "persistent",
+      },
+    });
+    mountLive();
+    expect(modelSelector()).toMatchObject({ triggerDetail: "Persistent" });
+    seedAgent({ provider: "codex", model: "astra", thinkingOptionId: "persistent" });
+    await act(async () => modelSelector().onSelect("codex", "limited"));
+    expect(client.applyAgentConfig).toHaveBeenCalledWith(AGENT, {
+      modelId: "limited",
+      thinkingOptionId: "high",
+    });
+    expect(client.setAgentModel).not.toHaveBeenCalled();
+    expect(appliedPreferences()).toEqual([
+      {
+        provider: "codex",
+        providerPreferences: { codex: { model: "limited", thinkingByModel: { limited: "high" } } },
+      },
+    ]);
+  });
+
   it("clears an incompatible AIT effort in the model change and preserves compatible levels", async () => {
     const provider = "ait-agent";
     useSessionStore.getState().updateSessionServerInfo(SERVER, {
@@ -386,6 +438,12 @@ describe("AgentControls for a live agent", () => {
           models: [
             reasoning,
             { ...reasoning, id: "two" },
+            {
+              ...reasoning,
+              id: "limited",
+              thinkingOptions: [{ id: "default", label: "Default" }],
+              defaultThinkingOptionId: "default",
+            },
             { provider, id: "plain", label: "Plain" },
           ],
         },
@@ -399,6 +457,11 @@ describe("AgentControls for a live agent", () => {
     expect(client.applyAgentConfig).toHaveBeenCalledWith(AGENT, {
       modelId: "plain",
       thinkingOptionId: null,
+    });
+    await act(async () => modelSelector().onSelect(provider, "limited"));
+    expect(client.applyAgentConfig).toHaveBeenCalledWith(AGENT, {
+      modelId: "limited",
+      thinkingOptionId: "default",
     });
     expect(client.setAgentModel).toHaveBeenCalledTimes(1);
   });

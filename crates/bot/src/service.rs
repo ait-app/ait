@@ -158,6 +158,7 @@ enum Operation {
     DeliveryNext(ChannelId),
     Delivery(BotTurnId, DeliveryStatus),
     Retire(Vec<String>),
+    RecordWorkspace(String, String),
     ChannelAdmission(String),
     ChatAdmission(ChannelId, String, bool, bool),
     AccountAvailable(String),
@@ -918,6 +919,19 @@ impl Bots {
             .map(|_| ())
     }
 
+    /// Record a worktree Workspace created by `origin`'s current Bot.
+    /// # Errors
+    /// `BotNotFound` without a current Bot, `ResourceExhausted` beyond the recorded maximum,
+    /// or persistence and worker lifecycle failures.
+    pub async fn record_workspace(&self, origin: &str, created: &str) -> Result<(), ErrorCode> {
+        self.call(Operation::RecordWorkspace(
+            origin.to_owned(),
+            created.to_owned(),
+        ))
+        .await
+        .map(|_| ())
+    }
+
     /// Wait for all channel tasks and native turn cancellations after stopping admission, and
     /// for the notifications offered until now.
     /// # Errors
@@ -1460,6 +1474,7 @@ fn apply(
         }
         Operation::Delivery(turn, status) => state.delivery(turn, status).map(|()| Value::Null),
         Operation::Retire(workspaces) => state.retire(&workspaces).map(|()| Value::Null),
+        Operation::RecordWorkspace(root, id) => state.record_workspace(&root, &id),
         Operation::ChannelAdmission(workspace) => state
             .check_channel_admission(&workspace)
             .map(|()| Value::Null),

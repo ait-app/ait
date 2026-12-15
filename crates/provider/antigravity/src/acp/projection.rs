@@ -13,12 +13,20 @@ use provider_native::{
 };
 use serde_json::{Value, json};
 
+use super::daemons::{Daemon, Daemons};
+
 /// Byte budget for each text field copied from a tool's full arguments into its card.
 const FIELD_BYTES: usize = 32 * 1024;
 /// Byte budget for the replacement text of all `Edits` of one call, and for the diff built from it.
 const EDITS_BYTES: usize = 64 * 1024;
 /// The header line that opens each replacement's hunk in a synthesized diff.
 const HUNK_HEADER: &str = "@@ @@\n";
+
+#[derive(Debug)]
+struct ActiveTool {
+    entry: NativeItem,
+    daemon: Option<Daemon>,
+}
 
 /// Shared streaming projection plus the still-running AGY tool cards to settle on failure.
 #[derive(Debug)]
@@ -27,7 +35,9 @@ pub(super) struct Projection {
     pub(super) stream: Stream,
     /// Only releases with verified native background-work completion avoid compatibility notices.
     pub(super) completion_fixes: bool,
-    tools: BTreeMap<String, NativeItem>,
+    tools: BTreeMap<String, ActiveTool>,
+    /// Shell processes explicitly allowed to outlive their prompt on this ACP connection.
+    pub(super) daemons: Daemons,
     /// Bounded card arguments of still-running tools, built from the full native `rawInput`.
     pub(super) inputs: BTreeMap<String, Value>,
     turn: String,
@@ -48,6 +58,7 @@ impl Projection {
             stream,
             completion_fixes: true,
             tools: BTreeMap::new(),
+            daemons: Daemons::default(),
             inputs: BTreeMap::new(),
             turn: turn.to_owned(),
             warned_background: false,
@@ -56,6 +67,9 @@ impl Projection {
 
     /// Preserve native names and enrich file, shell and subagent events without inventing IDs.
     pub(super) fn update(&mut self, update: &Value) -> Result<(), AgentSessionError> {
+        if self.daemons.observe(update, &mut self.stream.events)? {
+            return Ok(());
+        }
         if !self.completion_fixes
             && !self.warned_background
             && update["sessionUpdate"] == "tool_call"
@@ -73,6 +87,11 @@ impl Projection {
             Some("tool_call" | "tool_call_update")
         ) {
             let mut update = update.clone();
+            if update.get("rawInput").is_none()
+                && let Some(args) = update.get_mut("args")
+            {
+                update["rawInput"] = args.take();
+            }
             if let Some(name) = update["name"].as_str() {
                 update["title"] = json!(name);
             }
@@ -104,7 +123,15 @@ impl Projection {
                 .to_owned();
             enrich(entry, self.inputs.get(&id));
             if entry.item["status"] == "running" {
-                self.tools.insert(id, entry.clone());
+                let previous = self.tools.get(&id).and_then(|tool| tool.daemon);
+                let daemon = Daemon::track(previous, update);
+                self.tools.insert(
+                    id,
+                    ActiveTool {
+                        entry: entry.clone(),
+                        daemon,
+                    },
+                );
             } else {
                 self.tools.remove(&id);
                 self.inputs.remove(&id);
@@ -115,6 +142,11 @@ impl Projection {
 
     /// Display a refused approval without changing the native prompt's outcome.
     pub(super) fn permission_denied(&mut self, request: &Value) {
+        if let Some(id) = request["metadata"]["toolCallId"].as_str()
+            && let Some(tool) = self.tools.get_mut(id)
+        {
+            tool.daemon = None;
+        }
         self.stream.flush();
         self.stream
             .events
@@ -130,12 +162,30 @@ impl Projection {
             }));
     }
 
+    /// A normal prompt end acknowledges only the launch of a running daemon. Keep every
+    /// unresolved card for failure cleanup if this connection cannot be reused.
+    pub(super) fn detach_daemons(&mut self) {
+        if self.tools.len() > self.daemons.remaining_capacity()
+            || self.tools.values().any(|tool| {
+                tool.daemon != Some(Daemon::Running) || tool.entry.item["detail"]["type"] != "shell"
+            })
+        {
+            return;
+        }
+        for (id, tool) in std::mem::take(&mut self.tools) {
+            let launch = self.daemons.launch(&self.turn, id, tool.entry);
+            self.stream
+                .events
+                .push_back(AgentTurnEvent::Timeline(launch));
+        }
+    }
+
     /// Flush partial output and settle every still-running tool before the single turn terminal.
     pub(super) fn finish(&mut self, cancelled: bool) {
         self.stream.flush();
         self.stream.finish_compactions();
         self.inputs.clear();
-        for (_, mut entry) in std::mem::take(&mut self.tools) {
+        for ActiveTool { mut entry, .. } in std::mem::take(&mut self.tools).into_values() {
             entry.item["status"] = json!(if cancelled { "canceled" } else { "failed" });
             entry.item["error"] = json!({"message":if cancelled {"AGY tool cancelled"} else {"AGY tool ended without a completion update"}});
             self.stream
@@ -228,12 +278,7 @@ fn enrich(entry: &mut NativeItem, full: Option<&Value>) {
             if input["Cwd"].is_string() {
                 detail["cwd"] = input["Cwd"].clone();
             }
-            if let Some(output) = output.as_str().or_else(|| output["output"].as_str()) {
-                detail["output"] = json!(output);
-            }
-            if let Some(code) = output["exit_code"].as_i64() {
-                detail["exitCode"] = json!(code);
-            }
+            shell_output(&mut detail, output);
             detail
         }
         Some("invoke_subagent") => json!({"type":"sub_agent","log":"","actions":[],
@@ -244,6 +289,16 @@ fn enrich(entry: &mut NativeItem, full: Option<&Value>) {
     let preview = preview.clone();
     entry.item["metadata"]["nativeInput"] = preview;
     entry.item["detail"] = detail;
+}
+
+/// Copy a bounded command result, including a native nonzero exit code when provided.
+pub(super) fn shell_output(detail: &mut Value, output: &Value) {
+    if let Some(output) = output.as_str().or_else(|| output["output"].as_str()) {
+        detail["output"] = json!(truncate(output, FIELD_BYTES, MARKER));
+    }
+    if let Some(code) = output["exit_code"].as_i64() {
+        detail["exitCode"] = json!(code);
+    }
 }
 
 /// Build an edit card from AGY's native `Target`/`Replacement` arguments.

@@ -45,6 +45,17 @@ fn thread() -> Value {
 }
 
 #[test]
+fn persistent_threads_can_be_imported() {
+    let mut native = thread();
+    native["reasoningEffort"] = json!("persistent");
+    let parsed = history(&native).unwrap();
+    assert_eq!(
+        parsed.config.thinking_option_id.as_deref(),
+        Some("persistent")
+    );
+}
+
+#[test]
 fn native_history_validates_complete_identity_and_preserves_configuration() {
     let parsed = history(&thread()).unwrap();
     assert_eq!(parsed.descriptor.title.as_deref(), Some("Native title"));
@@ -82,6 +93,30 @@ fn native_history_validates_complete_identity_and_preserves_configuration() {
         .unwrap()
         .push(thread()["turns"][0].clone());
     assert!(history(&duplicate).is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn history_checks_thread_and_directory_before_reading_pages() {
+    let fixture = crate::testing::Fixture::new();
+    let client = fixture.client();
+    for metadata in [json!({"id":"another"}), json!({"cwd":fixture.root.path()})] {
+        std::fs::write(
+            fixture.cwd.join("native-session-native.json"),
+            metadata.to_string(),
+        )
+        .unwrap();
+        assert!(matches!(
+            client.inspect_native("native", &fixture.spec().cwd).await,
+            Err(AgentSessionError::Failed)
+        ));
+    }
+    assert!(
+        fixture
+            .requests()
+            .iter()
+            .all(|r| r["method"] != "thread/timeline/list")
+    );
 }
 
 #[cfg(unix)]

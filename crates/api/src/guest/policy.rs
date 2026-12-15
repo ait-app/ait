@@ -6,6 +6,7 @@
 //! shared scope.
 
 mod agents;
+mod attention;
 mod directory;
 mod node;
 pub(crate) mod private;
@@ -214,6 +215,7 @@ fn classify_resource(method: &str) -> Rule {
         "agent.create.request" => Rule::AgentCreate,
         "agent.timeline.export.request" => Rule::AgentDownload,
         "agent.get.request"
+        | "agent.attention.clear.request"
         | "agent.timeline.export.cancel.request"
         | "agent.finish.wait.request"
         | "agent.timeline.get.request"
@@ -226,7 +228,6 @@ fn classify_resource(method: &str) -> Rule {
             Rule::AgentDrive("agentId")
         }
         "agent.archive.request"
-        | "agent.attention.clear.request"
         | "agent.message.send.request"
         | "agent.cancel.request"
         | "agent.model.set.request"
@@ -277,8 +278,17 @@ pub(crate) async fn request(session: &Session, state: &Shared, mut request: Requ
         return Decision::Refuse(request, code);
     }
     let rule = classify(&request.method);
+    if request.method == "agent.attention.clear.request" && request.params["agentId"].is_array() {
+        return match agents::many(session, state, &mut request.params, "agentId", false).await {
+            Ok(()) => Decision::Private(request, Private::Personal),
+            Err(code) => Decision::Refuse(request, code),
+        };
+    }
     let params = std::mem::take(&mut request.params);
     match confine(session, state, rule, params).await {
+        Ok(Confined::Forward(params)) if attention::handles(&request.method) => {
+            Decision::Private(Request { params, ..request }, Private::Personal)
+        }
         Ok(Confined::Forward(params)) => Decision::Forward(Request { params, ..request }),
         Ok(Confined::Private(params, private)) => {
             Decision::Private(Request { params, ..request }, private)

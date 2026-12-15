@@ -97,6 +97,18 @@ impl CodexSession {
         method: &str,
         params: &Value,
     ) -> Result<Option<AgentTurnEvent>, AgentSessionError> {
+        if method == "thread/settings/updated" {
+            let effort = match params["threadSettings"].get("effort") {
+                Some(Value::String(id)) if super::valid_effort(id) => Some(id.as_str()),
+                Some(Value::Null) => None,
+                _ => return Ok(None),
+            };
+            if self.info.thinking_option_id.as_deref() != effort {
+                self.info.thinking_option_id = effort.map(str::to_owned);
+                return Ok(Some(AgentTurnEvent::RuntimeInfo(self.info.clone())));
+            }
+            return Ok(None);
+        }
         if matches!(method, "thread/goal/updated" | "thread/goal/cleared") {
             if params["threadId"].as_str() != Some(self.id.as_str()) {
                 return Ok(None);

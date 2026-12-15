@@ -69,3 +69,14 @@ describe("userMessageProse", () => {
     expect(userMessageProse("<system-reminder>noise</system-reminder>")).toBe("");
   });
 });
+
+it("keeps example tags in code and still collapses injected context outside it", () => {
+  const code = "```xml\n<system-reminder>example</system-reminder>\n```";
+  expect(splitUserMessageTags(`${code}\n<system-reminder>real</system-reminder>\n**ask**`)).toEqual(
+    [
+      { kind: "text", text: code },
+      { kind: "tag", name: "system-reminder", body: "real" },
+      { kind: "text", text: "**ask**" },
+    ],
+  );
+});

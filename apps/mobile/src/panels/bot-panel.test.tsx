@@ -11,9 +11,7 @@ interface BotTabProps {
   serverId: string;
   workspaceId: string;
   cwd: string;
-  view?: string;
   interactive: boolean;
-  onChat: () => void;
   onSettings: () => void;
 }
 
@@ -85,8 +83,8 @@ beforeEach(() => {
   h.pane = {
     serverId: SERVER,
     workspaceId: "workspace-a",
-    target: { kind: "bot", view: "settings" },
-    retargetCurrentTab: vi.fn(),
+    target: { kind: "bot" },
+    openTab: vi.fn(),
   };
   h.interactive = true;
   h.experimental = true;
@@ -134,9 +132,9 @@ describe("BotPanel", () => {
     expect(() => render(<BotPanel />)).toThrow(/requires bot target/);
   });
 
-  it("opens the workspace's bot on the requested view and switches views in place", async () => {
+  it("opens Bot settings in the workspace settings tab and leaves chat open", async () => {
     await open();
-    const pane = h.pane as { retargetCurrentTab: ReturnType<typeof vi.fn> };
+    const pane = h.pane as { openTab: ReturnType<typeof vi.fn> };
     const botTab = h.botTab as BotTabProps;
 
     expect(screen.getByTestId("bot-tab")).toBeTruthy();
@@ -144,14 +142,13 @@ describe("BotPanel", () => {
       serverId: SERVER,
       workspaceId: "workspace-a",
       cwd: "/repo",
-      view: "settings",
       interactive: true,
     });
 
-    botTab.onChat();
-    expect(pane.retargetCurrentTab).toHaveBeenLastCalledWith({ kind: "bot" });
-
     botTab.onSettings();
-    expect(pane.retargetCurrentTab).toHaveBeenLastCalledWith({ kind: "bot", view: "settings" });
+    expect(pane.openTab).toHaveBeenLastCalledWith({
+      kind: "settings",
+      botFocusRequestId: expect.any(Number),
+    });
   });
 });

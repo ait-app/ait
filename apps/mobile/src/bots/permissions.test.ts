@@ -42,8 +42,23 @@ describe("bot permissions defaults", () => {
       codex,
       { ...codex, provider: "opencode", status: "unavailable" },
     ]);
-    expect(profile.groups).toEqual(["observe", "agents", "stop", "schedules"]);
+    expect(profile.groups).toEqual([
+      "observe",
+      "create_agents",
+      "manage_agents",
+      "stop",
+      "schedules",
+    ]);
     expect(profile.modes).toEqual({ claude: ["default"], codex: ["auto"] });
+  });
+
+  it("keeps the single agents group for hosts without separate agent groups", () => {
+    expect(defaultBotPermissions([claude], true).groups).toEqual([
+      "observe",
+      "agents",
+      "stop",
+      "schedules",
+    ]);
   });
 
   it("bot_session_notes_describe_degraded_capabilities", () => {

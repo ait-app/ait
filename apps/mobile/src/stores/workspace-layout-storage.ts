@@ -28,13 +28,27 @@ const WorkspaceTabTargetStorageSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("files") }),
   z.strictObject({ kind: z.literal("pull_request") }),
   z.strictObject({ kind: z.literal("notebook") }),
+  z
+    .strictObject({
+      kind: z.literal("settings"),
+      botFocusRequestId: z.number().optional(),
+      view: z.literal("bot").optional(),
+    })
+    .transform(({ view, ...target }) =>
+      view === "bot" ? { kind: "settings" as const, botFocusRequestId: 1 } : target,
+    ),
   z.strictObject({
     kind: z.literal("bot"),
     // Legacy fields are accepted so old layouts load; identity normalization drops them.
     botId: z.string().trim().min(1).optional(),
     view: z.enum(["list", "create", "settings"]).optional(),
   }),
-  z.strictObject({ kind: z.literal("workspace_manager"), view: z.literal("settings").optional() }),
+  // COMPAT(workspaceManagerTab): the experimental Workspace Manager tab (0.3.x) merged into the
+  // Bot tab. The schema is strict, so its saved tabs are read as the Bot tab instead of failing
+  // the whole layout. Remove after 2027-06-30.
+  z
+    .strictObject({ kind: z.literal("workspace_manager"), view: z.literal("settings").optional() })
+    .transform(() => ({ kind: "bot" as const })),
   z.strictObject({
     kind: z.literal("schedule"),
     scheduleId: z.string().trim().min(1).optional(),

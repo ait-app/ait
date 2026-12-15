@@ -110,13 +110,19 @@ fn websocket_frame(frame: Frame) -> Message {
 }
 
 /// Serve one upgraded WebSocket: axum's, or the compressed one of [`crate::deflate`].
-pub(super) async fn serve<S>(socket: S, state: Arc<Shared>, guest: Option<Guest>)
+pub(super) async fn serve<S>(socket: S, state: Arc<Shared>)
 where
     S: Stream<Item = Result<Message, axum::Error>> + Sink<Message> + Send + 'static,
 {
     let (sink, stream) = socket.split();
-    let admitted = guest.map_or(Admitted::Owner, |guest| Admitted::Guest(Box::new(guest)));
-    serve_frames(sink, stream.boxed(), state, admitted, Some(WRITE_TIMEOUT)).await;
+    serve_frames(
+        sink,
+        stream.boxed(),
+        state,
+        Admitted::Owner,
+        Some(WRITE_TIMEOUT),
+    )
+    .await;
 }
 
 /// Serve one connection over any message transport. The WebSocket upgrade and
@@ -715,6 +721,11 @@ async fn process_request(
     }
     dispatch::request(
         Context {
+            actor: match peer.guest {
+                Some(guest) => guest.actor(),
+                None if peer.automation => model::share::Actor::Automation,
+                None => model::share::Actor::Owner,
+            },
             request,
             runtime: state,
             outbound,

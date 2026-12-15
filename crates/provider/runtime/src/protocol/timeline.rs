@@ -9,7 +9,7 @@ use serde_json::Value;
 pub(crate) struct Cursor {
     /// Opaque durable generation identity.
     pub(crate) epoch: String,
-    /// Sequence position; committed rows start at one.
+    /// Positive sequence position. Partial histories reserve space before the oldest cached row.
     pub(crate) seq: u64,
 }
 

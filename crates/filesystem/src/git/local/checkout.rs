@@ -201,21 +201,12 @@ impl CheckoutRuntime for LocalCheckout {
                 (head, None)
             }
             CheckoutDiffMode::Base => {
-                let base = compare
-                    .base_ref
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|base| !base.is_empty())
-                    .map(str::to_owned)
-                    .map_or_else(|| base::resolve(&cwd, None), |base| Ok(Some(base)))?
-                    .ok_or_else(|| {
-                        checkout_error(
-                            CheckoutFailureKind::Unknown,
-                            "Unable to resolve comparison base",
-                        )
-                    })?;
-                validate_ref(&base)?;
-                let base = comparison_base(&cwd, &base)?;
+                let base = diff_base(&cwd, compare.base_ref.as_deref())?.ok_or_else(|| {
+                    checkout_error(
+                        CheckoutFailureKind::Unknown,
+                        "Unable to resolve comparison base",
+                    )
+                })?;
                 verify_commit(&cwd, &base)?;
                 let merge_base =
                     git_required(&cwd, &["merge-base", &base, "HEAD"], SMALL_OUTPUT_LIMIT)?;
@@ -223,6 +214,11 @@ impl CheckoutRuntime for LocalCheckout {
                 let head = diff_head(&cwd)?;
                 arguments.push(head.clone());
                 (merge_base, Some(head))
+            }
+            CheckoutDiffMode::All => {
+                let start = all_changes_start(&cwd, compare.base_ref.as_deref())?;
+                arguments.push(start.clone());
+                (start, None)
             }
         };
         let argument_refs = arguments.iter().map(String::as_str).collect::<Vec<_>>();
@@ -234,7 +230,8 @@ impl CheckoutRuntime for LocalCheckout {
             Err(error) => return Err(error),
         };
         let mut text = tracked;
-        if compare.mode == CheckoutDiffMode::Uncommitted {
+        // Untracked files belong to every comparison whose new side is the working tree.
+        if new_ref.is_none() {
             let untracked = match run_git(
                 &cwd,
                 &["ls-files", "--others", "--exclude-standard", "-z"],
@@ -1770,9 +1767,17 @@ fn verify_commit(cwd: &Path, revision: &str) -> Result<(), CheckoutRuntimeError>
 }
 
 fn diff_head(cwd: &Path) -> Result<String, CheckoutRuntimeError> {
-    if let Some(head) = git_optional(cwd, &["rev-parse", "--verify", "HEAD^{commit}"])? {
-        return Ok(head);
+    match head_commit(cwd)? {
+        Some(head) => Ok(head),
+        None => empty_tree(cwd),
     }
+}
+
+fn head_commit(cwd: &Path) -> Result<Option<String>, CheckoutRuntimeError> {
+    git_optional(cwd, &["rev-parse", "--verify", "HEAD^{commit}"])
+}
+
+fn empty_tree(cwd: &Path) -> Result<String, CheckoutRuntimeError> {
     // Git reads empty stdin here. Resolve its empty tree using the repository's object format,
     // so staged and unstaged files remain visible before the first SHA-1 or SHA-256 commit.
     git_required(
@@ -1780,6 +1785,42 @@ fn diff_head(cwd: &Path) -> Result<String, CheckoutRuntimeError> {
         &["hash-object", "-t", "tree", "--stdin"],
         SMALL_OUTPUT_LIMIT,
     )
+}
+
+/// Comparison ref for the `requested` base, else for the checkout's recorded or default base
+/// branch; `None` when the checkout has neither. The ref is safe to pass to Git, but nothing
+/// here checks that it names a commit.
+fn diff_base(cwd: &Path, requested: Option<&str>) -> Result<Option<String>, CheckoutRuntimeError> {
+    let requested = requested.map(str::trim).filter(|base| !base.is_empty());
+    let Some(base) = requested.map_or_else(
+        || base::resolve(cwd, None),
+        |base| Ok(Some(base.to_owned())),
+    )?
+    else {
+        return Ok(None);
+    };
+    validate_ref(&base)?;
+    comparison_base(cwd, &base).map(Some)
+}
+
+/// Revision the working tree is compared against to show every change of the checkout: the merge
+/// base of `HEAD` and the base branch. It is `HEAD` when the checkout has no base branch, when
+/// that branch names no commit (a pruned default branch, for one) or shares no ancestor, and the
+/// empty tree before the first commit, as the sidebar statistics count them.
+fn all_changes_start(
+    cwd: &Path,
+    requested_base: Option<&str>,
+) -> Result<String, CheckoutRuntimeError> {
+    let base = diff_base(cwd, requested_base)?;
+    let Some(head) = head_commit(cwd)? else {
+        return empty_tree(cwd);
+    };
+    // No output covers both a base that shares no ancestor and one Git cannot resolve.
+    let merge_base = match base {
+        Some(base) => git_optional(cwd, &["merge-base", &base, "HEAD"])?,
+        None => None,
+    };
+    Ok(merge_base.unwrap_or(head))
 }
 
 fn parse_diff(text: &str) -> Vec<ParsedDiffFile> {

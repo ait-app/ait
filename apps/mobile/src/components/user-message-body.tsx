@@ -5,7 +5,9 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
 import { isWeb } from "@/constants/platform";
 import { ICON_SIZE } from "@/styles/theme";
+import { hasMessageMarkdown } from "@/utils/message-markdown";
 import { LinkedText } from "./linked-text";
+import { MarkdownRenderer } from "./markdown/renderer";
 import { splitUserMessageTags } from "./user-message-tags";
 
 interface UserMessageBodyProps {
@@ -15,7 +17,22 @@ interface UserMessageBodyProps {
   textDataSet?: Record<string, string>;
 }
 
-/** Renders user-message text with harness-injected tag blocks collapsed and URLs as chips. */
+/** Keep plain prompts and bare URL chips lightweight. Rich text uses the shared renderer. */
+const UserProse = memo(function UserProse({
+  message,
+  textStyle,
+  textDataSet,
+}: UserMessageBodyProps) {
+  if (hasMessageMarkdown(message)) {
+    return (
+      <View dataSet={textDataSet}>
+        <MarkdownRenderer text={message} />
+      </View>
+    );
+  }
+  return <LinkedText text={message} style={textStyle} dataSet={textDataSet} />;
+});
+
 export const UserMessageBody = memo(function UserMessageBody({
   message,
   textStyle,
@@ -23,7 +40,7 @@ export const UserMessageBody = memo(function UserMessageBody({
 }: UserMessageBodyProps) {
   const segments = useMemo(() => splitUserMessageTags(message), [message]);
   if (segments.length === 1 && segments[0].kind === "text") {
-    return <LinkedText text={segments[0].text} style={textStyle} dataSet={textDataSet} />;
+    return <UserProse message={segments[0].text} textStyle={textStyle} textDataSet={textDataSet} />;
   }
   return (
     <View style={styles.segments}>
@@ -31,7 +48,12 @@ export const UserMessageBody = memo(function UserMessageBody({
         segment.kind === "tag" ? (
           <TagBlock key={index} name={segment.name} body={segment.body} />
         ) : (
-          <LinkedText key={index} text={segment.text} style={textStyle} dataSet={textDataSet} />
+          <UserProse
+            key={index}
+            message={segment.text}
+            textStyle={textStyle}
+            textDataSet={textDataSet}
+          />
         ),
       )}
     </View>

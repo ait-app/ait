@@ -4,10 +4,10 @@ import { panelCanLaunchInPane, panelSupportsHost, type PaneHost } from "@/panels
 import type { PanelIconProps } from "@/panels/panel-registry";
 import {
   botPanelPresentation,
-  workspaceManagerPanelPresentation,
   changesTreePanelPresentation,
   filesPanelPresentation,
   notebookPanelPresentation,
+  workspaceSettingsPanelPresentation,
   pullRequestPanelPresentation,
   schedulePanelPresentation,
   workingDiffPanelPresentation,
@@ -41,6 +41,7 @@ export interface NewTabLauncher {
   showChanges: boolean;
   showPullRequest: boolean;
   showBrowser: boolean;
+  showBot: boolean;
   terminalDisabled: boolean;
   launch: (selection: NewTabSelection, destination: WorkspaceTabLaunchDestination) => void;
 }
@@ -80,7 +81,7 @@ export function NewTabLauncherProvider({
 const BUILT_IN_SELECTIONS = {
   agent: { kind: "agent" },
   bot: { kind: "target", target: { kind: "bot" } },
-  workspaceManager: { kind: "target", target: { kind: "workspace_manager" } },
+  settings: { kind: "target", target: { kind: "settings" } },
   notebook: { kind: "target", target: { kind: "notebook" } },
   terminal: { kind: "terminal" },
   changes: { kind: "target", target: { kind: "changes_tree" } },
@@ -136,18 +137,17 @@ export function useWorkspaceTabLaunchCatalog(input: {
         label: "Bot",
         Icon: botPanelPresentation.icon,
         disabled: false,
-        hidden: !experimentalFeatures,
+        hidden: !experimentalFeatures || !launcher.showBot,
         panelKind: "bot",
         launch: launchSelection(BUILT_IN_SELECTIONS.bot),
       },
-      workspaceManager: {
-        id: "workspace-manager",
-        label: workspaceManagerPanelPresentation.label(t),
-        Icon: workspaceManagerPanelPresentation.icon,
+      settings: {
+        id: "settings",
+        label: t("workspace.settings.title"),
+        Icon: workspaceSettingsPanelPresentation.icon,
         disabled: false,
-        hidden: !experimentalFeatures,
-        panelKind: "workspace_manager",
-        launch: launchSelection(BUILT_IN_SELECTIONS.workspaceManager),
+        panelKind: "settings",
+        launch: launchSelection(BUILT_IN_SELECTIONS.settings),
       },
       notebook: {
         id: "notebook",

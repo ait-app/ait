@@ -126,6 +126,10 @@ impl AgentClient for OpenCodeClient {
         true
     }
 
+    fn supports_system_prompt(&self) -> bool {
+        true
+    }
+
     async fn subagents(
         &self,
         cwd: &str,

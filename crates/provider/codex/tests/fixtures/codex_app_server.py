@@ -289,6 +289,15 @@ for line in sys.stdin:
         continue
     result = {}
     if method == "thread/timeline/list":
+        if mode == "long-timeline":
+            # Cross 32 MiB of projected text on page 46 without buffering the whole thread.
+            end = int(params.get("cursor") or 4600)
+            start = max(0, end - params["limit"])
+            data = [{"type": "item", "position": position, "turnId": "previous-turn",
+                     "item": {"type": "agentMessage", "id": f"reply-{position}", "text": "x" * (7 * 1024)}}
+                    for position in range(start, end)]
+            emit({"id": request["id"], "result": {"data": data, "nextCursor": str(start) if start else None}})
+            continue
         error_file = root / "timeline-error.json"
         if error_file.exists():
             emit({"id": request["id"], "error": json.loads(error_file.read_text())})
@@ -357,6 +366,8 @@ for line in sys.stdin:
         if method == "thread/start" and not ephemeral:
             (root / ("native-session-" + thread_id + ".json")).write_text(json.dumps(metadata))
         result = {"thread": {**metadata, "turns": load_history() if params.get("includeTurns") else []}, "model": "offline-model"}
+        if mode == "native-effort":
+            result["reasoningEffort"] = "persistent"
         sandbox_path = root / "native-sandbox.json"
         if method != "thread/read" and sandbox_path.exists():
             result["sandbox"] = json.loads(sandbox_path.read_text())[params.get("sandbox", "read-only")]
@@ -385,6 +396,8 @@ for line in sys.stdin:
         result = {"thread": {**thread_metadata(thread_id), "turns": turns}}
     elif method == "account/read":
         result = {"account": {"type": "chatgpt", "email": os.environ.get("AIT_TEST_USAGE_ACCOUNT", "private@example.test"), "planType": "plus"}, "requiresOpenaiAuth": True}
+        if mode == "vertex":
+            result = {"account": {"type": "gcp"}, "requiresOpenaiAuth": False}
     elif method == "account/rateLimits/read":
         refusal = root / "refuse-usage"
         if refusal.exists():
@@ -429,6 +442,13 @@ for line in sys.stdin:
         result = {"data": [{"id": "offline-model", "model": "offline-model", "displayName": "Offline model", "isDefault": True, "hidden": False, "description": "Offline fixture", "supportedReasoningEfforts": [{"reasoningEffort": "high", "description": "High effort"}], "defaultReasoningEffort": "high", "serviceTiers": [] if mode == "no-fast" else [{"id": "fast"}]}], "nextCursor": None}
         if (root / "speed-models.json").exists():
             result = json.loads((root / "speed-models.json").read_text())
+        elif mode == "workflows" or (
+            mode == "account-catalog"
+            and Path(os.environ.get("CODEX_HOME", "")).resolve() == root.resolve() / "agent-home"
+        ):
+            result["data"][0]["supportedReasoningEfforts"].extend(
+                {"reasoningEffort": level} for level in ("low", "max", "ultra", "persistent")
+            )
     elif method == "turn/start":
         if mode == "delayed-voice-admission":
             while not (root / "release-voice-admission").exists():
@@ -526,6 +546,11 @@ for line in sys.stdin:
         turn_text = text
         turn_content = params["input"]
         text = bot_message_body(text)
+        if mode == "native-effort":
+            for target, effort in [("other", "low"), (thread_id, "persistent"),
+                                   (thread_id, "high"), (thread_id, "high")]:
+                emit({"method": "thread/settings/updated", "params": {
+                    "threadId": target, "threadSettings": {"model": "offline-model", "effort": effort}}})
         if text == "ait-mcp-probe":
             complete(pending, probe_agent_mcp())
             continue

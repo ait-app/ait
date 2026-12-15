@@ -147,6 +147,7 @@ fn context<'a>(method: &str, state: &'a Shared, outbound: &'a Outbound) -> Conte
         },
         runtime: state,
         outbound,
+        actor: model::share::Actor::Owner,
         available_subscriptions: 16,
     }
 }

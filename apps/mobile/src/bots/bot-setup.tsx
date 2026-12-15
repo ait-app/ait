@@ -14,7 +14,8 @@ import { BotWakeScopeField } from "./bot-notifications";
 import { BotPermissionFields } from "./bot-permissions";
 import { BotSelect } from "./bot-select";
 import { botSessionNotes, defaultBotPermissions, type BotSessionNote } from "./permissions";
-import { botKeys, isBotConflict } from "./queries";
+import { BotSettingsSection } from "./bot-settings-section";
+import { botKeys, isBotConflict, setWorkspaceBot } from "./queries";
 import { botStyles as styles } from "./styles";
 
 /** Editable execution choice; an empty string stands for the provider default. */
@@ -158,16 +159,18 @@ export function BotSetup({
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const queryClient = useQueryClient();
+  const [configuring, setConfiguring] = useState(false);
   const [draft, setDraft] = useState(() => executionDraft());
   const [clearMemory, setClearMemory] = useState(false);
   const [permissionsDraft, setPermissionsDraft] = useState<BotPermissions | null>(null);
   const [wakeScope, setWakeScope] = useState<BotWakeScope>("own");
   const supportsPermissions = useHostFeature(serverId, "workspaceBotPermissions");
   const supportsNotifications = useHostFeature(serverId, "workspaceBotNotifications");
-  const { providers, error } = useBotProviders(serverId, cwd, interactive);
+  const legacyGroups = !useHostFeature(serverId, "workspaceBotPermissionGroups");
+  const { providers, error } = useBotProviders(serverId, cwd, interactive && configuring);
   const execution = resolveExecution(draft, providers);
   // Providers load after mount, so the default profile is derived until the user edits it.
-  const permissions = permissionsDraft ?? defaultBotPermissions(providers);
+  const permissions = permissionsDraft ?? defaultBotPermissions(providers, legacyGroups);
   const mutation = useMutation({
     mutationFn: async (clearingMemory: boolean) => {
       if (!client) throw new Error(t("bots.disconnected"));
@@ -184,8 +187,8 @@ export function BotSetup({
       // Conversation and channel caches are keyed by builtin channel; memory outlives a Bot.
       if (clearedMemory)
         queryClient.removeQueries({ queryKey: botKeys.memory(serverId, workspaceId) });
-      queryClient.setQueryData(botKeys.bot(serverId, workspaceId), bot);
-      onConfigured(bot);
+      setWorkspaceBot(queryClient, serverId, workspaceId, bot);
+      if (bot.state.kind === "active") onConfigured(bot);
     },
     onError: (cause) => {
       // Another device configured a Bot first; show it instead of the wizard.
@@ -195,47 +198,50 @@ export function BotSetup({
   });
   const disabled = mutation.isPending || !interactive;
   return (
-    <View style={styles.card} testID="bot-setup">
-      <Text style={styles.title}>{t("bots.setupTitle")}</Text>
-      <Text style={styles.hint}>{t("bots.setupHint")}</Text>
-      <BotExecutionFields
-        providers={providers}
-        error={error}
-        value={draft}
-        onChange={setDraft}
-        disabled={disabled}
-        showMode={!supportsPermissions}
-      />
-      {supportsPermissions ? (
-        <BotPermissionFields
-          providers={providers}
-          value={permissions}
-          onChange={setPermissionsDraft}
-          disabled={disabled}
-        />
+    <BotSettingsSection enabled={configuring} disabled={disabled} onChange={setConfiguring}>
+      {configuring ? (
+        <View style={styles.card} testID="bot-setup">
+          <BotExecutionFields
+            providers={providers}
+            error={error}
+            value={draft}
+            onChange={setDraft}
+            disabled={disabled}
+            showMode={!supportsPermissions}
+          />
+          {supportsPermissions ? (
+            <BotPermissionFields
+              providers={providers}
+              value={permissions}
+              onChange={setPermissionsDraft}
+              disabled={disabled}
+              legacyGroups={legacyGroups}
+            />
+          ) : null}
+          {supportsNotifications ? (
+            <BotWakeScopeField value={wakeScope} onChange={setWakeScope} disabled={disabled} />
+          ) : null}
+          <BotCheckbox
+            checked={clearMemory}
+            disabled={disabled}
+            label={t("bots.clearMemory")}
+            onPress={() => setClearMemory((checked) => !checked)}
+            testID="bot-clear-memory"
+          />
+          {mutation.error ? (
+            <Text style={styles.error} accessibilityRole="alert">
+              {mutation.error.message}
+            </Text>
+          ) : null}
+          <Button
+            onPress={() => mutation.mutate(clearMemory)}
+            disabled={disabled || !execution.provider}
+            testID="bot-setup-submit"
+          >
+            {t("bots.setup")}
+          </Button>
+        </View>
       ) : null}
-      {supportsNotifications ? (
-        <BotWakeScopeField value={wakeScope} onChange={setWakeScope} disabled={disabled} />
-      ) : null}
-      <BotCheckbox
-        checked={clearMemory}
-        disabled={disabled}
-        label={t("bots.clearMemory")}
-        onPress={() => setClearMemory((checked) => !checked)}
-        testID="bot-clear-memory"
-      />
-      {mutation.error ? (
-        <Text style={styles.error} accessibilityRole="alert">
-          {mutation.error.message}
-        </Text>
-      ) : null}
-      <Button
-        onPress={() => mutation.mutate(clearMemory)}
-        disabled={disabled || !execution.provider}
-        testID="bot-setup-submit"
-      >
-        {t("bots.setup")}
-      </Button>
-    </View>
+    </BotSettingsSection>
   );
 }

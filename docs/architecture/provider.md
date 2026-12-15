@@ -194,7 +194,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   主会话统一走官方 ACP，不保留 headless 主会话兼容层；旧版与无法识别版本号的 CLI 仍按握手能力使用，
   不因低于 1.5.15 禁用整个 Provider。没有 ACP 命令时提示升级；缺少图片能力仅拒绝图片输入，缺少恢复能力
   仍允许当前会话继续，但不能恢复或切换配置。旧版涉及后台命令、子代理、取消时在时间线提示升级到 1.5.15，
-  这些显示通知不会成为模型输入；不能确认工具已结束时仍失败收尾，不自动重发。
+  这些显示通知不会成为模型输入。仅对原生明确标记 `IsDaemon: true` 且正在执行的 `run_command`，
+  在无待决审批和取消请求的正常 `end_turn` 时确认启动，保留同一连接上原轮次与调用的对应关系，
+  后续退出状态归入原工具卡。其余未完成工具仍失败收尾，不自动重发。
   ACP 缺失原生子代理关联信息时，仅经自己启动进程的私有日志定位同进程 harness；版本与 schema
   校验失败时保留主会话、撤回扩展能力，不自动切换传输重发。原生创建结果与父子元数据共同确认子项
   身份和递归关系，子项保持只读 observed，不因打开历史创建 writer。Orchestrator 使用原始角色模型对、
@@ -341,7 +343,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 快照读取复用任何已发现的条目，只为从未发现的条目启动发现；过期由显式刷新处理。客户端在发现进行中
   每秒轮询快照，按年龄重新发现会让慢 Provider 拖住的 scope 永远不收敛。单个 Provider 的模型、模式、功能
   查询仍对超过 60 秒的条目重新发现。待发现已满时，快照读取与刷新照常应答，未能启动的条目保持现值、由之后的
-  读取启动；只有单个 Provider 查询返回 `catalog_busy`。发现期限（默认 30 秒）只计原生工作，不计排队等待
+  读取启动；只有单个 Provider 查询返回 `catalog_busy`。daemon 状态与诊断里的 Provider 可用性取已发现条目的现值：
+  超过 60 秒的条目照常在后台重新发现，但只等待还没有结果（`loading`）的条目，所以桌面核对接管身份的状态查询
+  不随发现耗时变慢；对外的 `provider.available.list.request` 仍等待重新发现。发现期限（默认 30 秒）只计原生工作，不计排队等待
   并发预算的时间。
 - daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目依次取磁盘上该 scope 保存的条目、
   home（其次是最近发现的其他 scope）发现为 `ready` 的条目、磁盘上 home 保存的条目，标为 `refreshing` 并立即发现本目录；
@@ -423,7 +427,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 ## 时间线与历史投影
 
 - 原生会话、认证与历史由原生程序持有；provider 的 Timeline SQLite 包含可重建的展示索引，
-  也持有避免输入重复执行的收据。预设创建首条输入的收据标记使用 schema v8；旧数据库自动升级，
+  也持有避免输入重复执行的收据。schema v9 在 v8 的预设创建首条输入收据标记基础上增加原生历史续读游标。旧数据库自动升级，
   不支持直接用旧版本打开已升级的数据库。历史校验时未变的原生前缀只追加；改写则在同一事务中退役旧 epoch、换新 epoch，保留宿主失败通知
   与 plugin 条目，提交后才发布 `agent.timeline.replacement`
   （[ADR-040](../decisions/providers/adr-040-native-session-import-refresh-context.md)、
@@ -448,6 +452,13 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - `allowCached` 仅在已有持久条目且没有未完成的 rewind 替换时走独立读取，响应以
   `historyNeedsRefresh` 标明尚未完成原生校验；daemon 以 `agent-timeline-cached-reads-v1` 宣告
   （[ADR-133](../decisions/providers/adr-133-cached-timeline-first.md)）。
+- 声明 `supports_history_pages` 的 adapter 独立读取已登记 Agent 的展示窗口。首次打开可先显示缓存，
+  随后校验最近窗口。`historyNeedsRefresh` 表示最近窗口尚待校验，`hasOlder` 同时覆盖本地和原生更早记录。
+  `before` 到达已存起点才请求上游，续读游标只保存在服务端。补页沿用 epoch 和已有序号，序号为正且起点可以大于 1。
+  读取失败保留已存页和游标。网页版对话大纲从已存用户消息生成，向前补入用户消息时更新。
+  输入、Bot 和交互恢复直接使用原生会话，实时事件继续追加。搜索、分叉、导入、
+  显式刷新与未完成的 rewind 替换仍要求完整历史
+  （[ADR-1062](../decisions/providers/adr-1062-codex-on-demand-history.md)）。
 - 服务端投影按 `callId` 合并同一 turn 的工具生命周期，只合并相邻且同一 turn 的 assistant/reasoning
   片段（assistant 还需 `messageId` 一致）；跨工具调用的每轮单一 Thinking 由共享客户端组合
   （[ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)、
@@ -572,6 +583,26 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   主机总开关或对应 Provider 开关关闭时，客户端立即不再展示已保存的建议。Provider 设置详情仅为
   `supportsPromptSuggestions` 为真的 Provider 显示独立开关。其他 adapter 上报同一事件后无需客户端改动。
 
+## 主机系统提示
+
+- daemon 配置 `appendSystemPrompt`（**设置 → 主机 → 系统提示词**）是主机追加给 Agent 的系统提示。运行时在会话
+  启动时读取它，去除首尾空白后接在 Agent 自己的 `systemPrompt` 之后（中间空一行）；Agent 没有自己的系统提示时，
+  它就是会话的系统提示。空文本表示没有。
+- 文本只进入本次启动的原生运行时设置，与 daemon MCP 注入同属会话私有的启动覆盖层
+  （`agent_manager::mcp::LaunchOverlay`）：不写入 Agent record、持久句柄或 Timeline，因此恢复、重启或导入
+  都只追加一份，清空设置后下一次启动不再携带。
+- 会话在整个存活期内沿用启动时取得的文本，之后的每次输入与配置更新都叠加同一份：adapter 会把收到的配置与启动
+  配置比较，MiniMax Code 等拒绝中途变化的系统提示。设置的修改在 Agent 下一次启动（新建、关闭后恢复、daemon
+  重启）时生效。
+- 只有声明 `supports_system_prompt` 的 adapter 的会话才追加，当前为 Claude Code、Codex、OpenCode、Oh My Pi 与
+  MiniMax Code；Pi、DeepSeek Harness 与 Antigravity 拒绝系统提示，它们的会话照常启动且不带该文本。
+- 不追加的会话：只读历史的启动（不运行轮次）和内部会话（Bot 自己的隐藏会话只使用 Bot 的指令）。标题、摘要等
+  元数据生成与 BTW 侧会话不经过该启动路径，同样不带该文本。访客在共享工作区创建的 Agent 与其他 Agent 一样追加。
+- 系统提示合计不超过 64 KiB（各 adapter 共同接受的上限）且不含 NUL。主机文本自身超限或含 NUL 时不追加；
+  与 Agent 自己的系统提示合计超限时保留 Agent 自己的、不追加主机文本。两种情况都只记录告警（不含文本内容），
+  会话照常启动。
+- 决策过程见 [ADR-1055](../decisions/providers/adr-1055-host-system-prompt.md)。
+
 ## 技能与 MCP 注入
 
 - `ait-orchestration` Skill 编译进 provider。daemon 启动时先恢复事务，自动分发开启时按保存的
@@ -663,9 +694,10 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   [ADR-249](../decisions/providers/adr-249-omp-adapter-crate.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
 - stdio JSON 行协议的 adapter 可用 `provider_native::replay::StdioPeer` 回放真实 CLI 的录制：录制文件
-  （`ait-stdio-replay` NDJSON，按启动序号记 `spawn`、`stdin`、`stdout` 原样帧）放在所属 adapter crate 的
-  `tests/fixtures/replay/`，由该 crate 中默认忽略的录制测试驱动真实 adapter 对真实 CLI 生成，使用只含凭据副本的隔离配置；
-  回放离线运行，adapter 发出与录制不符的帧（除请求 `id` 与 `{{any}}` 外逐值比较）即失败。目前只有 Codex 接入，
+  （`ait-stdio-replay` NDJSON，按启动序号记 `spawn`、`stdin`、`stdout` 原样帧）归所属 adapter crate，
+  由默认忽略的录制测试驱动真实 adapter 对真实 CLI 生成。Codex 使用只含凭据副本的隔离配置，
+  样本放在 `tests/fixtures/replay/`。Antigravity ACP 的[样本](../../crates/provider/antigravity/src/tests/fixtures/acp-native.ndjson)随 adapter 测试保存。
+  回放离线运行，adapter 发出与录制不符的帧（除请求 `id` 与 `{{any}}` 外逐值比较）即失败。
   其余场景仍用手写假 CLI（[ADR-298](../decisions/providers/adr-298-provider-stdio-replay-transcripts.md)、
   [操作说明](../operations/provider-replay.md)）。
 - 需要多个真实 adapter 与真实运行时协作的装配测试归 `crates/provider/builtin`，经 `provider::testing`

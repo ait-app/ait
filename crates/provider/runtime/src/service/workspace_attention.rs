@@ -180,6 +180,7 @@ impl WorkspaceAttention for AgentWorkspaceAttention {
         let agent_id = candidate.id.clone();
         let mut desired = candidate.clone();
         desired.updated_at = monotonic_timestamp(&candidate.updated_at, updated_at);
+        desired.preserve_attention();
         desired.requires_attention = true;
         desired.attention_reason = Some(AgentAttentionReason::Finished);
         desired.attention_timestamp = Some(desired.updated_at.clone());
@@ -229,6 +230,7 @@ impl WorkspaceAttentionScan for AttentionScan<'_> {
                 }
                 let mut next = current.clone();
                 next.updated_at.clone_from(&next_updated_at);
+                next.preserve_attention();
                 next.requires_attention = false;
                 next.attention_reason = None;
                 next.attention_timestamp = None;

@@ -85,6 +85,8 @@ pub(crate) enum CheckoutDiffMode {
     Uncommitted,
     /// HEAD against a branch merge base.
     Base,
+    /// Working tree and index against a branch merge base.
+    All,
 }
 
 /// Diff comparison request.

@@ -536,6 +536,80 @@ describe("app update service", () => {
     expect(events).toEqual(["daemon handed over", "restart requested 1.2.4", "quit and install"]);
   });
 
+  it("waits for the runtime to finish preparing a downloaded update again before installing it", async () => {
+    const events: string[] = [];
+    const { runtime, service } = createService();
+    runtime.onQuitAndInstall = () => events.push("quit and install");
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await service.checkForAppUpdate({
+      currentVersion: "1.2.3",
+      releaseChannel: "stable",
+      intent: "manual",
+    });
+    runtime.finishUpdateDownload(rolledOutUpdate);
+
+    // The install's own recheck finds the same version, and the runtime prepares it once more.
+    const recheck = runtime.deferNextCheck();
+    const installPending = service.downloadAndInstallUpdate(
+      { currentVersion: "1.2.3", releaseChannel: "stable" },
+      async () => {
+        events.push("daemon handed over");
+      },
+    );
+    const repreparation = runtime.beginUpdateDownload(rolledOutUpdate);
+    recheck.resolve({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual([]);
+
+    repreparation.resolve();
+    const result = await installPending;
+
+    expect(result.installed).toBe(true);
+    expect(events).toEqual(["daemon handed over", "quit and install"]);
+    expect(runtime.installedVersions).toEqual(["1.2.4"]);
+  });
+
+  it("keeps the session running when preparing a downloaded update again fails", async () => {
+    const events: string[] = [];
+    const reported: string[] = [];
+    const { runtime, service } = createService({
+      reportInstallError: (message) => reported.push(message),
+    });
+    runtime.onQuitAndInstall = () => events.push("quit and install");
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await service.checkForAppUpdate({
+      currentVersion: "1.2.3",
+      releaseChannel: "stable",
+      intent: "manual",
+    });
+    runtime.finishUpdateDownload(rolledOutUpdate);
+
+    const recheck = runtime.deferNextCheck();
+    const installPending = service.downloadAndInstallUpdate(
+      { currentVersion: "1.2.3", releaseChannel: "stable" },
+      async () => {
+        events.push("daemon handed over");
+      },
+    );
+    const repreparation = runtime.beginUpdateDownload(rolledOutUpdate);
+    recheck.resolve({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    repreparation.reject(new Error("update file is unreadable"));
+
+    await expect(installPending).rejects.toThrow("update file is unreadable");
+    expect(events).toEqual([]);
+    expect(reported).toEqual(["update file is unreadable"]);
+
+    // The failure belongs to that attempt: the download is still there for the next one.
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    const retry = await service.downloadAndInstallUpdate({
+      currentVersion: "1.2.3",
+      releaseChannel: "stable",
+    });
+    expect(retry.installed).toBe(true);
+    expect(events).toEqual(["quit and install"]);
+  });
+
   it("does not announce a restart when the update is installed while quitting", async () => {
     const requested: string[] = [];
     const { runtime, service } = createService({

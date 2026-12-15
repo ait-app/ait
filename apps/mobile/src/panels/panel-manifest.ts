@@ -122,15 +122,6 @@ const manifests = {
     singleton: true,
     resourceKey: () => "bot",
   },
-  workspace_manager: {
-    compactSheet: null,
-    kind: "workspace_manager",
-    // The workspace manager is a full-canvas surface; it never lives in the Explorer sidebar.
-    supportedHosts: ["main"],
-    showCloseButton: true,
-    singleton: true,
-    resourceKey: () => "workspace_manager",
-  },
   schedule: {
     compactSheet: null,
     kind: "schedule",
@@ -138,6 +129,14 @@ const manifests = {
     showCloseButton: true,
     singleton: true,
     resourceKey: () => "schedule",
+  },
+  settings: {
+    kind: "settings",
+    supportedHosts: ["main", "explorer"],
+    showCloseButton: true,
+    singleton: true,
+    compactSheet: null,
+    resourceKey: () => "settings",
   },
   notebook: {
     kind: "notebook",

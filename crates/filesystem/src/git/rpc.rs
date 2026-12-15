@@ -585,6 +585,7 @@ fn port_compare(compare: protocol::CheckoutDiffCompare) -> port::CheckoutDiffCom
         mode: match compare.mode {
             protocol::CheckoutDiffMode::Uncommitted => port::CheckoutDiffMode::Uncommitted,
             protocol::CheckoutDiffMode::Base => port::CheckoutDiffMode::Base,
+            protocol::CheckoutDiffMode::All => port::CheckoutDiffMode::All,
         },
         base_ref: compare.base_ref,
         ignore_whitespace: compare.ignore_whitespace,

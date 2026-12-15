@@ -10,7 +10,7 @@
 
 **Tech Stack:** Rust（`domain`、`model`、`persistence`、`bot`、`api`、`bins/daemon`），serde、tokio。
 
-**Spec:** [workspace-bot-manager.md](../../plans/workspace-bot-manager.md)
+**Spec:** [workspace-bot-manager.md](workspace-bot-manager.md)
 
 ## 路线图
 

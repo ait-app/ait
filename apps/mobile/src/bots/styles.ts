@@ -2,7 +2,8 @@ import { StyleSheet } from "react-native-unistyles";
 
 export const botStyles = StyleSheet.create((theme) => ({
   root: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 },
-  content: { padding: 20, gap: 18, maxWidth: 900, width: "100%", alignSelf: "center" },
+  settings: { marginTop: theme.spacing[4], paddingTop: theme.spacing[4] },
+  content: { gap: theme.spacing[4] },
   viewSwitch: {
     flex: 1,
     flexDirection: "row",

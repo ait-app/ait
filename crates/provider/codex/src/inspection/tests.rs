@@ -37,6 +37,10 @@ async fn diagnostics_do_not_expose_private_account_fields() {
     let diagnostic = fixture.client().diagnostic().await.unwrap();
     assert!(diagnostic.contains("ChatGPT login"));
     assert!(!diagnostic.contains("private@example.test"));
+    fixture.mode("vertex");
+    let diagnostic = fixture.client().diagnostic().await.unwrap();
+    assert!(diagnostic.contains("Google Cloud Vertex AI"));
+    fixture.mode("normal");
     let result = fixture.client().usage().await.unwrap();
     assert_eq!(result["status"], "available");
     assert_eq!(result["windows"][0]["usedPct"], 25);

@@ -12,7 +12,11 @@ interface StreamOptions {
   getPreferredSize: () => { rows: number; cols: number } | null;
   getRestoreOptions: () => unknown;
   onOutput: (input: { terminalId: string; data: Uint8Array }) => void;
-  onRestore: (input: { terminalId: string; data: Uint8Array }) => void;
+  onRestore: (input: {
+    terminalId: string;
+    data: Uint8Array;
+    size?: { rows: number; cols: number };
+  }) => void;
   onSnapshot: (input: { terminalId: string; state: TerminalState }) => void;
   onExit: (terminalId: string) => void;
   onStatusChange: (status: { isAttaching: boolean; error: string | null }) => void;
@@ -304,7 +308,19 @@ describe("terminal pane stream", () => {
       controller().options.onRestore({ terminalId: "term-2", data });
     });
     expect(h.handle.writeOutput.mock.calls).toEqual([[data]]);
-    expect(h.handle.restoreOutput.mock.calls).toEqual([[data]]);
+    expect(h.handle.restoreOutput.mock.calls).toEqual([[data, undefined]]);
+  });
+
+  it("restores a screen at the size the daemon announced without sending a resize", () => {
+    mountReady();
+    h.client.sendTerminalInput.mockClear();
+    const data = new Uint8Array([1, 2]);
+    const size = { rows: 30, cols: 100 };
+    act(() => {
+      controller().options.onRestore({ terminalId: "term-1", data, size });
+    });
+    expect(h.handle.restoreOutput.mock.calls).toEqual([[data, size]]);
+    expect(h.client.sendTerminalInput).not.toHaveBeenCalled();
   });
 
   it("caches snapshots per terminal and drops them on restore or exit", () => {
@@ -398,6 +414,33 @@ describe("terminal pane input", () => {
     await input("");
     await input("ls\r");
     expect(sentInputs()).toEqual([["term-1", { type: "input", data: "ls\r" }]]);
+  });
+
+  it("shows a shared terminal without sending input, queued keys or size claims", async () => {
+    h.compact = true;
+    h.features = { "terminal-restore-modes": true };
+    const pane = mountReady({ readOnly: true });
+    expect(h.keyStrip).toBeFalsy();
+    await input("echo hello");
+    resize({ rows: 20, cols: 80, shouldClaim: true });
+    act(() => {
+      void emulator().onTerminalKey?.({
+        key: "Enter",
+        ctrl: false,
+        alt: false,
+        shift: false,
+        meta: false,
+      });
+      vi.advanceTimersByTime(100); // virtual time
+    });
+    expect(sentInputs()).toEqual([]);
+    expect(controller().options.getPreferredSize()).toBeNull();
+    expect(controller().options.getRestoreOptions()).not.toHaveProperty("size");
+    expect(h.handle.claimSize).not.toHaveBeenCalled();
+    pane.rerender({ readOnly: false });
+    expect(h.handle.claimSize).toHaveBeenCalledOnce();
+    await input("pwd");
+    expect(sentInputs()).toEqual([["term-1", { type: "input", data: "pwd" }]]);
   });
 
   it("drops input while the host is disconnected", async () => {

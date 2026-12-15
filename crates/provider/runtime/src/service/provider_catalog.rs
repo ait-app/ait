@@ -172,6 +172,7 @@ impl Catalog {
                 providers: &selected,
                 refresh: scope.refresh,
                 reuse: method == "provider.snapshot.get.request",
+                known: method == "internal.provider.availability",
             },
         )?;
         let snapshot_method = method.starts_with("provider.snapshot.");
@@ -213,7 +214,7 @@ fn parse(
     params: Value,
 ) -> Result<ReplyScope, ErrorCode> {
     let (cwd, selected, if_none_match, refresh) = match method {
-        "provider.available.list.request" => {
+        "provider.available.list.request" | "internal.provider.availability" => {
             crate::rpc::agent_execution::only(&params, &[])?;
             (None, None, None, false)
         }
@@ -351,7 +352,10 @@ fn response(
         .map(|entry| entry.value.clone())
         .collect();
     let fetched_at = Utc::now().to_rfc3339();
-    if method == "provider.available.list.request" {
+    if matches!(
+        method,
+        "provider.available.list.request" | "internal.provider.availability"
+    ) {
         let providers: Vec<_> = entries.iter().map(|entry|json!({"provider":entry["provider"],"available":entry["status"]=="ready","error":entry.get("error")})).collect();
         return Ok(json!({"providers":providers,"error":null,"fetchedAt":fetched_at}));
     }

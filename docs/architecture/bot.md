@@ -381,11 +381,14 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 ## 工具分组与模式上限
 
 - 工具访问由 `domain::bot::permissions::TOOLS` 唯一定义：`observe` 总是授予，新 Bot 默认
-  `{observe, agents, stop, schedules}`；`observe` 还包含 Workspace 记事本的 `notepad_read` 与 `notepad_write`，
-  受限于外部对话的调用者不能使用记事本（[ADR-296](../decisions/workspace/adr-296-workspace-notepad.md)）；`workspace_create`、`permission_respond`、`workspace_archive`、
-  `workspace_rename`、`workspace_list` 及未登记的工具名永不授予。`workspaces` 分组仍可解析，但不授予工具且保存时移除
+  `{observe, create_agents, manage_agents, stop, schedules}`；`observe` 还包含 Workspace 记事本的 `notepad_read` 与 `notepad_write`，
+  受限于外部对话的调用者不能使用记事本（[ADR-296](../decisions/workspace/adr-296-workspace-notepad.md)）；`create_agents` 只含 `agent_create`，
+  `manage_agents` 含 `agent_prompt`、`agent_update`、`agent_mode_set`；`create_workspaces`（默认关闭）授予 `workspace_create`。
+  `permission_respond`、`workspace_archive`、`workspace_rename`、`workspace_list` 及未登记的工具名永不授予。
+  退役的 `agents` 分组规范化为两个 Agent 分组，`workspaces` 分组仍可解析，但不授予工具且保存时移除
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、
-  [ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)）。
+  [ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)、
+  [ADR-1046](../decisions/bot/adr-1046-bot-workspace-creation-and-agent-groups.md)）。
 - `bot_memory_read`、`bot_memory_update`、`bot_overview`、`bot_ticket_list`、`bot_ticket_update`、`bot_read` 只对 Bot 自身凭据可见，
   子树与主机令牌都看不到；`ticket_report`、`ticket_read`（`ToolAccess::Worker`）只对带工单标签的子树凭据可见，不进入 Bot 会话的工具预授权
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](../decisions/bot/adr-280-bot-recall-reads-and-spill.md)）。
@@ -417,6 +420,9 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   作用域为根 Workspace 加上 `Bot.workspaces` 中已记录且未归档的 worktree；违规以 `isError` 工具结果返回 `Forbidden`
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、
   [ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)）。
+- 作用域 `workspace_create` 只新建根 Workspace 所属项目的 `worktree` 或 `sandboxed-worktree` Workspace，`projectId` 由服务端填入，
+  拒绝 `path`、其他项目与 `idempotencyKey`；成功后经 `Bots::record_workspace` 记入 `Bot.workspaces`，至多 `BOT_WORKSPACES`（64）个
+  （[ADR-1046](../decisions/bot/adr-1046-bot-workspace-creation-and-agent-groups.md)）。
 - 作用域调用者创建的 Agent 被写入 `ait.bot.scope = <根 Workspace>`，其会话获得子树凭据。访客创建 Agent 不能写入 `ait.bot.` 前缀的标签；
   MCP `agent_create`、`agent_update` 对所有调用者拒绝 `ait.` 前缀与旧写法所在的 `paseo.` 前缀，这些标签只由 daemon 写入
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 第 3 节、
@@ -501,7 +507,9 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - `workspaceBotChatReception` 与 `workspaceBotSharedContext` 由完整方法集合协商；共享上下文重置使所有来源会话的列表与历史缓存失效。SDK 单连接保持一个 socket，兼容分拆模式将新增配置方法放在独立连接，所有 hello 均不超过 64 capability。
 - 客户端只在 Host 声明 `workspace-bots-v2` 且完整 Bot 方法可用时启用 Bot，权限设置另要求
   `bot.permissions.update.request`；整个功能仍受 `experimentalFeatures` 开关控制。每个 Workspace 至多一个 Bot 标签页，
-  标签 ID 固定为 `bot`
+  标签 ID 固定为 `bot`。工作区设置在权限详情下方展示 Bot 开关与配置。首次开启需提交配置，之后开关对应 `bot.resume` 和 `bot.pause`。
+  只有 `active` 的 Bot 可打开对话标签页。工作区按 Host 和 Workspace 订阅同一份 Bot 数据，确认暂停或移除时关闭该标签页，包括后台和恢复的标签页。
+  侧边栏中的已暂停 Bot 和旧布局中的 Bot 设置视图都定位到工作区设置中的 Bot 区域
   （[ADR-214](../decisions/clients/adr-214-workspace-bot-tab-v2.md)，修订
   [ADR-141](../decisions/clients/adr-141-experimental-workspace-bots.md)；权限门控见
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。

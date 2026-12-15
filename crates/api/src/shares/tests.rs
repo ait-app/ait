@@ -788,3 +788,45 @@ async fn terminal_tracking_keeps_live_owners_and_prunes_only_confirmed_exits() {
     assert!(!shares.grants(registration.grant()));
     assert!(shares.terminal_ids().is_empty());
 }
+
+#[tokio::test]
+async fn read_marks_survive_reopen_without_changing_the_publication() {
+    let store = Arc::new(MemoryStore::default());
+    let book = shares(Some(store.clone()));
+    let group = Uuid::new_v4();
+    let grant = Grant {
+        share_id: Uuid::new_v4(),
+        user_id: Uuid::new_v4(),
+    };
+    book.set(set("w", group, &[])).await.unwrap();
+    book.apply(accepted(&book, "w", group, grant.share_id));
+    let publication = book.publication();
+    let marks = vec![(
+        "agent".into(),
+        reads::Mark {
+            generation: "first".into(),
+            unread: false,
+            at: "now".into(),
+        },
+    )];
+    book.save_marks(grant, marks.clone()).await.unwrap();
+    let reopened = shares(Some(store));
+    assert_eq!(reopened.publication(), publication);
+    assert!(reopened.list().get("reads").is_none());
+    assert!(
+        !reopened
+            .mark(grant.user_id, "agent", "first")
+            .unwrap()
+            .unread
+    );
+    assert!(reopened.mark(grant.user_id, "agent", "second").is_none());
+    assert!(reopened.mark(Uuid::new_v4(), "agent", "first").is_none());
+    reopened
+        .remove(ResourceKind::Workspace, "w", Some(group))
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened.save_marks(grant, marks).await,
+        Err(ErrorCode::Forbidden)
+    );
+}

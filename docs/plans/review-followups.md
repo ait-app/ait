@@ -5,9 +5,8 @@
 [2026-11-03 daemon 审查](../archive/plans/daemon-review-2026-11-03.md)、
 [2026-11-10 文档后续事项](../archive/plans/docs-followups-2026-11-10.md)。
 
-每项保留原始触发条件和建议做法。修复后从本页删除该项，修复与回归测试写进 PR 描述。
-2026-11-27 合并三份清单时对照源码抽查了权限答复顺序、lane 出错分支、`agent.items.close`、
-排队 Agent 上限、DSH 取消和创建回执，均仍成立；其余条目没有重新核对。
+2026-12-13 对照源码复核了 2026-11-13 仓库审查的遗留项。下列条目保留触发条件和建议做法，
+实际影响仍需结合运行环境验证。修复后从本页删除该项，修复与回归测试写进 PR 描述。
 
 ## 需要先确认
 
@@ -48,11 +47,11 @@
       时提前返回，Provider 永远收不到这次权限答复，Agent 会一直停在 `permission` 状态。
       建议：先答复 Provider，再投递追问；追问失败不应跳过答复。
 
-- [ ] **lane 失败时不会关闭其原生会话。**
-      `crates/provider/runtime/src/service/agent_execution/lane.rs` 只在关停、通道关闭和空闲
-      过期时调用 `close(state)`；出错分支直接跳出，`ExecutionState` 连同其中的原生会话被丢弃。
-      子进程会随 `Drop` 结束，但持久状态仍是 `Running`，lane 的路由别名也不会释放。
-      建议：出错分支同样关闭 lane 的状态。
+- [ ] **lane 的阻塞任务异常退出时缺少清理。**
+      [lane.rs](../../crates/provider/runtime/src/service/agent_execution/lane.rs) 在
+      `spawn_blocking` 任务未能返回 `ExecutionState` 时直接退出循环，跳过 `close` 与路由释放，
+      持久状态可能停在 `Running`。普通轮询错误会记录日志并继续运行。
+      建议在任务异常退出时也能回收路由并核对原生会话状态。
 
 - [ ] **`agent.items.close.request` 会吞掉归档失败。**
       `crates/provider/runtime/src/rpc/agent_runtime.rs` 用 `filter_map` 丢弃归档错误，答复里
@@ -60,9 +59,9 @@
       同一路径还直接使用请求里的原始 id，而目录查询支持前缀解析，短 id 会静默关闭不到任何东西。
       建议：先解析 id，再逐个报告失败。
 
-- [ ] **运行时为每个被改动的 Agent 保留一条永久别名。**
+- [ ] **归档后可能保留路由别名和历史标记。**
       `Owners::agent` 会在每次改动时插入 `id -> agent:{id}`，只有 lane 拆除时才会移除；
-      `loaded_timelines` 也只在硬删除时清理，存活进程内的 Agent 越多，两个集合越大。
+      硬删除和会话回退会清除 `loaded_timelines` 标记，普通归档没有对应清理。
       建议：作用域查询不生成路由别名；归档时一并清理历史标记。
 
 - [ ] **排队输入的 Agent 列表被截断在 1024 个。**
@@ -83,13 +82,7 @@
       它的请求 id 永远收不到答复。OpenCode 适配器发送 `cancelled` 才是正确做法。
       建议：结算前先撤回待答复的权限。
 
-### 自动化与持久化
-
-- [ ] **自动化运行时从不释放每个工作区的状态。**
-      `crates/metadata/src/automation/local.rs` 的 `scripts`、`runs`、`setups` 与
-      `workspace_ports` 只有插入没有删除；工作区归档或删除后，其运行历史（每个运行最多 64 KiB
-      输出缓冲）和脚本进程仍然常驻，daemon 的内存随见过的工作区数量单调增长。
-      建议：工作区归档或删除时调用一个释放该工作区状态的入口。
+### 持久化
 
 - [ ] **创建回执永不淘汰。**
       `crates/persistence/src/storage/creation.rs` 的 `put` 只写入不删除，回执随 daemon 存活时间单调增长。

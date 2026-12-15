@@ -135,6 +135,11 @@ export function serverInfo(
       serverFeatures.has("workspace-bots-v2") &&
       serverFeatures.has("github-app-slug-discovery-v1") &&
       BOT_GITHUB_CREDENTIAL_METHODS.every(has),
+    workspaceBotPermissionGroups:
+      serverFeatures.has("workspace-bots-v2") &&
+      serverFeatures.has("workspace-bot-permission-groups-v1") &&
+      BOT_METHODS.every(has) &&
+      BOT_PERMISSION_METHODS.every(has),
     providersSnapshot: has("provider.snapshot.get.request"),
     providersSnapshotCwd: has("provider.snapshot.get.request"),
     directorySync: !scopedGuest && supportsDirectories && serverFeatures.has("directory-sync-v1"),
@@ -241,6 +246,8 @@ export function serverInfo(
     ]),
     fsEntryDuplicate: has("fs.entry.duplicate.request"),
     checkoutDiscardChanges: has("checkout.discard_changes.request"),
+    checkoutDiffAll:
+      serverFeatures.has("checkout-diff-all-v1") && has("checkout.diff.subscribe.request"),
     agentProfiles:
       has("daemon.config.get.request") &&
       has("daemon.config.set.request") &&

@@ -115,11 +115,15 @@ describe("resolveAgentModelSelection", () => {
           id: "b",
           provider: "codex",
           label: "Model B",
-          thinkingOptions: [{ id: "high", label: "High" }],
+          thinkingOptions: [
+            { id: "high", label: "High" },
+            { id: "low", label: "Low" },
+          ],
           defaultThinkingOptionId: "high",
         },
       ],
       runtimeModelId: "a",
+      runtimeThinkingOptionId: "low",
       configuredModelId: "b",
       explicitThinkingOptionId: null,
     });
@@ -144,6 +148,7 @@ describe("resolveAgentModelSelection", () => {
         },
       ],
       runtimeModelId: "a",
+      runtimeThinkingOptionId: "low",
       configuredModelId: null,
       explicitThinkingOptionId: "high",
     });
