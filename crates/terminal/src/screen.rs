@@ -96,12 +96,48 @@ impl Screen {
         Size { rows, cols }
     }
 
+    /// Resize the screen and invalidate every output cursor, so observers take a new snapshot.
     pub(super) fn resize(&mut self, size: Size) {
+        self.keep_cursor_row(size.rows);
         self.parser.screen_mut().set_size(size.rows, size.cols);
         self.revision += 1;
         self.floor = self.revision;
         self.output.clear();
         self.bytes = 0;
+    }
+
+    /// Scroll the main screen up until its cursor row fits in `rows`.
+    ///
+    /// `vt100` shrinks a grid by cutting rows off the bottom and clamping the cursor, which
+    /// drops the prompt and the newest output and keeps the oldest rows. This keeps the cursor
+    /// row as terminals do: the rows above it move into history, and only rows below it are
+    /// cut. An alternate screen has no history and its application redraws it, so it is left
+    /// to `vt100`.
+    fn keep_cursor_row(&mut self, rows: u16) {
+        let screen = self.parser.screen();
+        let (height, cols) = screen.size();
+        let (row, _) = screen.cursor_position();
+        if screen.alternate_screen() || row < rows {
+            return;
+        }
+        // The live parser may hold part of an escape sequence or a UTF-8 character, so the
+        // motion runs through a scratch parser that borrows the screen.
+        let mut scratch = Self::new(Size { rows: height, cols });
+        std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
+        // Line feeds on the last row scroll as output does. A zero count would move one row.
+        let below = height - 1 - row;
+        let mut motion = if below == 0 {
+            String::new()
+        } else {
+            format!("\x1b[{below}B")
+        };
+        motion.push_str(&"\n".repeat(usize::from(row + 1 - rows)));
+        scratch.parser.process(motion.as_bytes());
+        // Measure the row reached: a scroll region stops the cursor above the last row.
+        let (reached, _) = scratch.parser.screen().cursor_position();
+        let above = reached + 1 - rows;
+        scratch.parser.process(format!("\x1b[{above}A").as_bytes());
+        std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
     }
 
     pub(super) fn title(&self) -> Option<String> {

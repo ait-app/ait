@@ -130,6 +130,49 @@ fn native_pty_supports_tty_input_resize_capture_and_drop_cleanup() {
 
 #[cfg(unix)]
 #[test]
+fn shrinking_below_the_prompt_keeps_recent_output_in_the_replacement_restore() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = launch(
+        temp.path(),
+        r"printf 'OLD-HEADER\033[29;1HLIVE-BOTTOM\033[30;1Hprompt$ '; read line",
+    );
+    config.size = Size {
+        rows: 30,
+        cols: 100,
+    };
+    let restore = Restore {
+        mode: crate::protocol::RestoreMode::FullSnapshot,
+        scrollback_lines: None,
+        size: None,
+    };
+    let mut process = LocalRuntime.spawn(&config).unwrap();
+    until(process.as_ref(), |output| output.contains("prompt$"));
+    let initial = process.observe(None, Some(&restore)).unwrap();
+    let size = Size { rows: 8, cols: 100 };
+
+    process
+        .send(&Input::Resize(crate::protocol::Resize {
+            size,
+            intent: crate::protocol::ResizeIntent::Update,
+        }))
+        .unwrap();
+
+    let observed = process
+        .observe(Some(initial.revision), Some(&restore))
+        .unwrap();
+    assert_eq!(observed.size, size);
+    let mut restored = Screen::new(observed.size);
+    for (_, bytes) in &observed.frames {
+        restored.process(bytes);
+    }
+    let lines = restored.capture();
+    assert_eq!(lines[0], "OLD-HEADER");
+    assert_eq!(lines[lines.len() - 2..], ["LIVE-BOTTOM", "prompt$"]);
+    process.kill().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn same_size_claim_preserves_the_terminal_output_stream() {
     let temp = tempfile::tempdir().unwrap();
     let config = launch(

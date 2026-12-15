@@ -1,5 +1,13 @@
 # Ait changelog
 
+## Unreleased
+
+- Making a terminal shorter no longer loses the prompt and the latest output. The daemon kept
+  the top rows of the old screen and dropped the bottom ones, so a window, tab or device that
+  redrew the terminal after the resize showed old output without the prompt. Rows that no longer
+  fit above the cursor now scroll into history, as in other terminals. The Host daemon must be
+  upgraded.
+
 ## 0.3.17 - 2026-12-15
 
 - After **Restart to update**, the desktop app reconnects to its running local daemon reliably.
