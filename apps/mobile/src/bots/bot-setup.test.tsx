@@ -6,6 +6,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BotView } from "@ait/protocol/bot/types";
 import { BotSetup } from "./bot-setup";
 import { botKeys } from "./queries";
+import type { Switch } from "@/components/ui/switch";
+
+vi.mock("@/components/ui/switch", () => ({
+  Switch: ({ value, disabled, testID, onValueChange }: React.ComponentProps<typeof Switch>) => (
+    <button
+      role="switch"
+      data-testid={testID}
+      aria-checked={value}
+      disabled={disabled}
+      onClick={() => onValueChange?.(!value)}
+    />
+  ),
+}));
 
 const { botRequest, supported, notifications, snapshotEntries } = vi.hoisted(() => ({
   botRequest: vi.fn(),
@@ -143,8 +156,19 @@ function renderSetup(onConfigured = vi.fn()) {
       />
     </QueryClientProvider>,
   );
+  fireEvent.click(screen.getByTestId("bot-toggle-state"));
   return { queryClient, onConfigured };
 }
+
+it("can leave setup without creating a Bot", () => {
+  const { onConfigured } = renderSetup();
+  expect(screen.getByTestId("bot-setup")).toBeTruthy();
+  fireEvent.click(screen.getByTestId("bot-toggle-state"));
+  expect(screen.getByTestId("bot-toggle-state").getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByTestId("bot-setup")).toBeNull();
+  expect(botRequest).not.toHaveBeenCalled();
+  expect(onConfigured).not.toHaveBeenCalled();
+});
 
 it("setup_sends_clear_memory_only_when_checked", async () => {
   botRequest.mockResolvedValue({ bot, created: true });

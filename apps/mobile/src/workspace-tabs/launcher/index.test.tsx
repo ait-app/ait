@@ -49,6 +49,7 @@ function launcher(patch: Partial<NewTabLauncher> = {}): NewTabLauncher {
     showChanges: true,
     showPullRequest: true,
     showBrowser: true,
+    showBot: true,
     terminalDisabled: false,
     launch: vi.fn(),
     ...patch,
@@ -171,6 +172,16 @@ describe("useWorkspaceTabLaunchCatalog", () => {
       "settings",
     ]);
   });
+
+  it.each(["menu", "panel"] as const)(
+    "omits Bot from the %s until enabled in this workspace",
+    (surface) => {
+      h.experimentalFeatures.current = true;
+      const items = ids(catalog({ surface }, launcher({ showBot: false })).groups);
+      expect(items).not.toContain("bot");
+      expect(items).toContain("settings");
+    },
+  );
 
   it("hides what the workspace cannot show and disables terminals when unavailable", () => {
     h.terminalProfiles.current = [profile("zsh")];

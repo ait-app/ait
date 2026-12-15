@@ -14,7 +14,8 @@ import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { BotPermissionFields } from "./bot-permissions";
 import { BotExecutionFields, executionDraft, resolveExecution, useBotProviders } from "./bot-setup";
-import { botKeys, isBotConflict } from "./queries";
+import { BotSettingsSection } from "./bot-settings-section";
+import { botKeys, isBotConflict, setWorkspaceBot } from "./queries";
 import { closeBotSessionTab } from "./session-tab";
 import { botStyles as styles } from "./styles";
 
@@ -285,7 +286,7 @@ export function BotSettings({
       return (await client.botRequest(method, { workspaceId })).bot;
     },
     onSuccess: (updated) => {
-      queryClient.setQueryData(botKeys.bot(serverId, workspaceId), updated);
+      setWorkspaceBot(queryClient, serverId, workspaceId, updated);
     },
   });
   const remove = useMutation({
@@ -313,13 +314,25 @@ export function BotSettings({
       removed.forEach(({ sessionAgentId }) => {
         if (sessionAgentId) closeBotSessionTab(serverId, workspaceId, sessionAgentId);
       });
-      queryClient.setQueryData(botKeys.bot(serverId, workspaceId), null);
+      setWorkspaceBot(queryClient, serverId, workspaceId, null);
       onRemoved();
     },
   });
   const busy = toggle.isPending || remove.isPending;
   return (
-    <>
+    <BotSettingsSection
+      enabled={bot.state.kind === "active"}
+      disabled={readOnly || !interactive || busy || bot.state.kind === "retired"}
+      onChange={() => toggle.mutate()}
+    >
+      {bot.state.kind === "paused" && bot.state.reason === "directory_missing" ? (
+        <Text style={styles.hint}>{t("bots.directoryMissing")}</Text>
+      ) : null}
+      {toggle.error ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          {toggle.error.message}
+        </Text>
+      ) : null}
       <BotModelSection
         key={JSON.stringify(bot.execution)}
         serverId={serverId}
@@ -351,19 +364,6 @@ export function BotSettings({
         interactive={interactive}
         readOnly={readOnly}
       />
-      {!readOnly && bot.state.kind !== "retired" ? (
-        <View style={styles.card}>
-          {toggle.error ? <Text style={styles.error}>{toggle.error.message}</Text> : null}
-          <Button
-            variant="outline"
-            disabled={!interactive || busy}
-            onPress={() => toggle.mutate()}
-            testID="bot-toggle-state"
-          >
-            {bot.state.kind === "active" ? t("bots.pause") : t("bots.resume")}
-          </Button>
-        </View>
-      ) : null}
       {memory.isPending && interactive ? <BotLoadingSpinner /> : null}
       {memory.error ? <Text style={styles.error}>{memory.error.message}</Text> : null}
       {memory.data ? (
@@ -399,6 +399,6 @@ export function BotSettings({
           {t("bots.remove")}
         </Button>
       ) : null}
-    </>
+    </BotSettingsSection>
   );
 }

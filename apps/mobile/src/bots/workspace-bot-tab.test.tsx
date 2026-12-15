@@ -88,13 +88,18 @@ it("shows a spinner while the workspace bot loads", () => {
   expect(screen.queryByTestId("bot-setup")).toBeNull();
 });
 
-it("links an empty chat to the setup wizard in workspace settings", () => {
+it.each([null, { ...activeBot, state: { kind: "paused", reason: "user" } } as const])(
+  "does not render chat for an inactive Bot %o",
+  (data) => {
+    mockWorkspaceBot({ data });
+    renderTab();
+    expect(screen.queryByTestId("workspace-bot-tab")).toBeNull();
+    expect(screen.queryByTestId("bot-history")).toBeNull();
+  },
+);
+
+it("keeps setup in workspace settings", () => {
   mockWorkspaceBot({ data: null });
-  const chat = renderTab();
-  expect(screen.queryByTestId("bot-setup")).toBeNull();
-  fireEvent.click(screen.getByTestId("bot-show-settings"));
-  expect(openSettings).toHaveBeenCalledOnce();
-  chat.unmount();
   renderSettings();
   expect(screen.getByTestId("bot-setup")).toBeTruthy();
 });
@@ -102,7 +107,7 @@ it("links an empty chat to the setup wizard in workspace settings", () => {
 it("shows a read-only hint instead of the wizard for guests", () => {
   mockWorkspaceBot({ data: null });
   mockCanManage(false);
-  renderTab();
+  renderSettings();
   expect(screen.queryByTestId("bot-setup")).toBeNull();
   expect(screen.getByText("bots.notConfigured")).toBeTruthy();
 });

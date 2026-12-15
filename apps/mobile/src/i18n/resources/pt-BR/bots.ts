@@ -43,7 +43,7 @@ export const bots = {
   thinking: "Raciocínio",
   defaultOption: "Padrão do provedor",
   save: "Salvar",
-  setupTitle: "Configurar o Bot do espaço de trabalho",
+  enable: "Ativar Bot",
   setup: "Configurar Bot",
   clearMemory: "Limpar memória salva",
   notConfigured:
@@ -71,12 +71,10 @@ export const bots = {
   memoryConflict: "A memória foi alterada em outro lugar. Recarregue-a antes de salvar novamente.",
   resumeToEdit: "Retome o Bot para fazer alterações.",
   reload: "Recarregar",
-  pause: "Pausar",
   remove: "Remover Bot",
   removeConfirm:
     "Remover este Bot? O histórico de conversas não ficará mais visível, a memória é mantida e as conexões do Telegram e do Feishu serão desconectadas.",
   paused: "Pausado",
-  resume: "Retomar",
   directoryMissing:
     "O diretório do espaço de trabalho não foi encontrado, então o Bot está pausado. Restaure o diretório e retome.",
   requestFailed: "Falha na solicitação",
@@ -384,7 +382,7 @@ export const bots = {
       "Encaminhe mensagens de chat para um agente. Cada Bot pertence a um workspace e usa um modelo.",
     title: "Bots",
     empty: "Ainda não há Bots",
-    emptyDescription: "Abra um workspace e adicione uma aba de Bot para configurar um.",
+    emptyDescription: "Ative o Bot nas configurações do espaço de trabalho.",
     active: "Ativo",
     directoryMissing: "Diretório ausente",
     open: "Abrir o Bot de {{workspace}}",

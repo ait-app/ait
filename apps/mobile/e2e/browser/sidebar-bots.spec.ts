@@ -51,8 +51,22 @@ test("the sidebar Bots page lists the workspaces that have a Bot and opens their
 
     await botRow.click();
     await expect(page).toHaveURL(/\/workspace\//);
+    await expect(page.getByTestId("bot-toggle-state")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("workspace-tab-bot")).toHaveCount(0);
+    await page.getByTestId("bot-toggle-state").click();
+    await expect(page.getByTestId("bot-toggle-state")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("sidebar-bots").click();
+    await expect(botRow).toContainText("Active");
+    await botRow.click();
     await expect(page.getByTestId("workspace-bot-tab")).toBeVisible();
-    await expect(page.getByTestId("workspace-bot-tab")).toContainText("Paused");
+
+    // Restoring an old layout must not reopen a Bot paused on another client.
+    await client.botRequest("bot.pause.request", { workspaceId: withBot.workspaceId });
+    await page.reload();
+    await page.getByTestId("workspace-header-menu-trigger").filter({ visible: true }).click();
+    await page.getByTestId("workspace-header-open-settings").click();
+    await expect(page.getByTestId("bot-toggle-state")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("workspace-tab-bot")).toHaveCount(0);
   } finally {
     await withBot.cleanup();
     await withoutBot.cleanup();

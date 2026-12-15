@@ -42,7 +42,7 @@ export const bots = {
   thinking: "推論",
   defaultOption: "プロバイダーのデフォルト",
   save: "保存",
-  setupTitle: "ワークスペース Bot を設定",
+  enable: "Bot を有効にする",
   setup: "Bot を設定",
   clearMemory: "保存済みのメモリを消去",
   notConfigured:
@@ -70,12 +70,10 @@ export const bots = {
   memoryConflict: "メモリが別の場所で変更されました。再読み込みしてから保存してください。",
   resumeToEdit: "変更するには Bot を再開してください。",
   reload: "再読み込み",
-  pause: "一時停止",
   remove: "Bot を削除",
   removeConfirm:
     "この Bot を削除しますか？会話履歴は表示されなくなり、メモリは保持され、Telegram と Feishu の接続は切断されます。",
   paused: "一時停止中",
-  resume: "再開",
   directoryMissing:
     "ワークスペースのディレクトリが見つからないため、Bot は一時停止中です。ディレクトリを復元してから再開してください。",
   requestFailed: "リクエストに失敗しました",
@@ -385,7 +383,7 @@ export const bots = {
       "チャットのメッセージをエージェントに任せます。Bot はそれぞれ 1 つのワークスペースに属し、1 つのモデルを使います。",
     title: "Bot",
     empty: "Bot はまだありません",
-    emptyDescription: "ワークスペースを開き、Bot タブを追加して設定します。",
+    emptyDescription: "ワークスペース設定で Bot を有効にしてください。",
     active: "有効",
     directoryMissing: "ディレクトリがありません",
     open: "{{workspace}} の Bot を開く",

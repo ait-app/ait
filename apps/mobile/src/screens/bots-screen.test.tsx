@@ -178,6 +178,17 @@ describe("BotsScreen", () => {
     });
   });
 
+  it("opens settings for a paused Bot", () => {
+    show({ rows: [row("w1", { state: { kind: "paused", reason: "user" } })] });
+    const view = render(<BotsScreen />);
+    fireEvent.click(view.getByTestId("bots-row-host-a:w1"));
+    expect(state.navigate).toHaveBeenCalledWith({
+      serverId: "host-a",
+      workspaceId: "w1",
+      target: { kind: "settings", botFocusRequestId: expect.any(Number) },
+    });
+  });
+
   it("opens the Bot from anywhere on its row, the state badge included", () => {
     show({ rows: [row("w1")] });
     const view = render(<BotsScreen />);

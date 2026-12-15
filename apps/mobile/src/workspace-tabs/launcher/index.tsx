@@ -41,6 +41,7 @@ export interface NewTabLauncher {
   showChanges: boolean;
   showPullRequest: boolean;
   showBrowser: boolean;
+  showBot: boolean;
   terminalDisabled: boolean;
   launch: (selection: NewTabSelection, destination: WorkspaceTabLaunchDestination) => void;
 }
@@ -136,7 +137,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
         label: "Bot",
         Icon: botPanelPresentation.icon,
         disabled: false,
-        hidden: !experimentalFeatures,
+        hidden: !experimentalFeatures || !launcher.showBot,
         panelKind: "bot",
         launch: launchSelection(BUILT_IN_SELECTIONS.bot),
       },
