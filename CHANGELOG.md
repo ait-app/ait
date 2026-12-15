@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.18 - 2026-12-16
 
 - Set up AIT Agent under Settings → Providers. Save named connections to OpenAI, DeepSeek,
   Anthropic, Azure OpenAI, Google Gemini, Vertex AI Express or Amazon Bedrock. Choose a
