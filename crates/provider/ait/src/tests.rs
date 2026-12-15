@@ -261,6 +261,11 @@ async fn connections_are_private_and_deletion_invalidates_the_selected_id() -> R
     let mut fixture = Fixture::new().await?;
     let client = &fixture.client;
     assert!(client.is_available().await?);
+    assert_eq!(client.diagnostic().await?, "Model connection configured");
+    assert_eq!(client.provider(), "ait-agent");
+    let settings = client.settings(&fixture.spec.config);
+    assert_eq!(settings["availableModes"][0]["id"], "review");
+    assert_eq!(settings["availableModes"][1]["id"], "read-only");
     let models = client.discover("").await?.models;
     assert_eq!(models.len(), 1);
     assert!(!json!(models).to_string().contains("fixture-secret"));
@@ -304,6 +309,8 @@ async fn connections_are_private_and_deletion_invalidates_the_selected_id() -> R
         .model_connections(json!({"type":"delete","id":fixture.spec.config.model}))
         .await?;
     assert!(entries.is_empty());
+    assert!(!client.is_available().await?);
+    assert!(client.diagnostic().await?.contains("Add a model"));
     assert!(
         session
             .start_turn("hello", &fixture.spec.config)
@@ -317,6 +324,7 @@ async fn connections_are_private_and_deletion_invalidates_the_selected_id() -> R
 #[tokio::test]
 async fn reviews_then_streams_and_restores_context_without_replaying_tools() -> Result<()> {
     let mut f = Fixture::new().await?;
+    assert!(!f.client.supports_history_replay());
     let mut session = f.open().await?;
     let handle = session.persistence().context("handle")?;
     assert!(matches!(

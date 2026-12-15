@@ -16,6 +16,7 @@ export const newWorkspace = {
     composerStateRequired: "输入状态不能为空",
     selectModel: "请选择模型",
     chooseProject: "请选择项目",
+    chooseAitPlacement: "AIT Agent 无法强制执行工作区隔离。请重新选择工作区位置以继续。",
     chooseHost: "请为此项目选择 Host",
   },
   tooltips: {

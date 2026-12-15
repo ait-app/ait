@@ -107,3 +107,49 @@ async fn reviewed_snippets_use_the_version_of_the_whole_file() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn os_confinement_is_rejected_even_in_tool_read_only_mode() -> Result<()> {
+    use domain::workspace::sandbox::WriteConfinement;
+
+    let mut f = Fixture::new().await?;
+    let mut session = f.open().await?;
+    let handle = session.persistence().context("handle")?;
+    session.close().await?;
+    for confined in [
+        json!({"sandbox":"worktree_writes"}),
+        json!({"readOnly":true}),
+    ] {
+        let mut record = json!({
+            "workspaceId":"wks_0123456789abcdef", "projectId":"prj_1",
+            "kind":"worktree", "cwd":f.spec.cwd, "worktreeRoot":f.spec.cwd,
+            "displayName":"confined", "createdAt":"2026-01-01T00:00:00Z",
+            "updatedAt":"2026-01-01T00:00:00Z", "archivedAt":null
+        });
+        record
+            .as_object_mut()
+            .context("workspace")?
+            .extend(confined.as_object().context("policy")?.clone());
+        f.spec.confinement = WriteConfinement::for_workspace(&serde_json::from_value(record)?);
+        assert!(f.spec.confinement.is_some());
+        for mode in ["review", "read-only"] {
+            f.spec.config.mode_id = Some(mode.into());
+            assert_eq!(
+                f.client.validate_selection(&f.spec).await,
+                Err(Error::Rejected)
+            );
+            assert!(matches!(
+                f.client.create_session(&f.spec).await,
+                Err(Error::Rejected)
+            ));
+            assert!(matches!(
+                f.client
+                    .resume_session(&handle, &f.spec, AgentResumePurpose::Interactive)
+                    .await,
+                Err(Error::Rejected)
+            ));
+        }
+    }
+    assert!(f.requests.try_recv().is_err());
+    Ok(())
+}

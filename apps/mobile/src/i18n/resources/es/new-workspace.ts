@@ -16,6 +16,8 @@ export const newWorkspace = {
     composerStateRequired: "Se requiere el estado del editor de mensajes",
     selectModel: "Selecciona un modelo",
     chooseProject: "Selecciona un proyecto",
+    chooseAitPlacement:
+      "AIT Agent no puede garantizar el aislamiento del espacio de trabajo. Elige una ubicación para continuar.",
     chooseHost: "Selecciona un host para este proyecto",
   },
   tooltips: {

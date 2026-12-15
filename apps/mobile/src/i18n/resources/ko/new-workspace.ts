@@ -16,6 +16,8 @@ export const newWorkspace = {
     composerStateRequired: "작성기 상태가 필요합니다",
     selectModel: "모델을 선택하세요",
     chooseProject: "프로젝트를 선택하세요",
+    chooseAitPlacement:
+      "AIT Agent는 작업 공간 격리를 적용할 수 없습니다. 계속하려면 작업 공간 위치를 선택하세요.",
     chooseHost: "이 프로젝트의 호스트를 선택하세요",
   },
   tooltips: {

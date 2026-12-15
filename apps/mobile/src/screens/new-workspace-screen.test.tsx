@@ -664,6 +664,99 @@ describe("NewWorkspaceScreen form", () => {
     expect(unsandboxed.queryByTestId("workspace-create-isolation-sandboxed-worktree")).toBeNull();
   });
 
+  it.each([
+    ["sandboxed-worktree", "worktree"],
+    ["readonly", "local"],
+  ])("requires a new placement for AIT Agent after %s", async (previous, choice) => {
+    h.features = new Map([
+      ["local", new Set(["workspaceMultiplicity", "workspaceSandbox", "workspaceReadOnly"])],
+    ]);
+    h.preferences.current = { isolation: previous };
+    h.composerState.current = composerState({
+      selectedProvider: "ait-agent",
+      selectedMode: "review",
+    });
+    const view = renderScreen();
+    expect(view.getByRole("alert").textContent).toContain("AIT Agent");
+    await expect(composer().onCreateVoiceAgent?.()).rejects.toThrow("AIT Agent");
+    await submit({ text: "keep my draft" });
+    expect(local.createWorkspace).not.toHaveBeenCalled();
+    expect(local.createAgent).not.toHaveBeenCalled();
+    expect(h.updatePreferences).not.toHaveBeenCalledWith({ isolation: choice });
+    const menu = within(view.getByRole("dialog", { name: "Isolation" }));
+    expect(menu.getByTestId("workspace-create-isolation-local")).toBeTruthy();
+    expect(menu.getByTestId("workspace-create-isolation-worktree")).toBeTruthy();
+    expect(menu.queryByTestId("workspace-create-isolation-sandboxed-worktree")).toBeNull();
+    expect(menu.queryByTestId("workspace-create-isolation-readonly")).toBeNull();
+    fireEvent.click(menu.getByTestId(`workspace-create-isolation-${choice}`));
+    expect(view.queryByRole("alert")).toBeNull();
+    await submit({ text: "keep my draft" });
+    expect(local.createWorkspace).toHaveBeenCalledTimes(1);
+    const request = local.createWorkspace.mock.calls[0][0];
+    expect(request.source.kind).toBe(choice === "local" ? "directory" : "worktree");
+    expect(request.source.sandbox).toBeUndefined();
+    expect(request.agent.config.provider).toBe("ait-agent");
+    expect(request.agent.initialPrompt).toBe("keep my draft");
+  });
+
+  it("restores the previous isolation when switching back from AIT Agent", () => {
+    h.features = new Map([
+      ["local", new Set(["workspaceMultiplicity", "workspaceSandbox", "workspaceReadOnly"])],
+    ]);
+    const view = renderScreen();
+    const trigger = () => view.getByTestId("workspace-create-isolation-trigger");
+    fireEvent.click(trigger());
+    fireEvent.click(view.getByTestId("workspace-create-isolation-sandboxed-worktree"));
+    h.composerState.current = composerState({ selectedProvider: "ait-agent" });
+    fireEvent.click(trigger());
+    expect(view.queryByTestId("workspace-create-isolation-sandboxed-worktree")).toBeNull();
+    expect(view.queryByTestId("workspace-create-isolation-readonly")).toBeNull();
+    expect(view.getByRole("alert").textContent).toContain("AIT Agent");
+    fireEvent.click(view.getByTestId("workspace-create-isolation-worktree"));
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(within(trigger()).getByText("New worktree")).toBeTruthy();
+    h.composerState.current = composerState({ selectedProvider: "codex" });
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <NewWorkspaceScreen serverId="local" draftId="draft-1" />
+      </QueryClientProvider>,
+    );
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(within(trigger()).getByText("Sandboxed worktree")).toBeTruthy();
+    fireEvent.click(trigger());
+    expect(view.getByTestId("workspace-create-isolation-readonly")).toBeTruthy();
+    expect(h.updatePreferences).not.toHaveBeenCalledWith({ isolation: "worktree" });
+  });
+
+  it("lets AIT Agent explicitly choose local for a non-Git project", async () => {
+    h.projects = [project("p1", "Plain", "local", "unsupported")];
+    h.preferences.current = { isolation: "readonly" };
+    h.composerState.current = composerState({ selectedProvider: "ait-agent" });
+    const view = renderScreen();
+    await submit();
+    expect(local.createWorkspace).not.toHaveBeenCalled();
+    expect(view.queryByTestId("workspace-create-isolation-worktree")).toBeNull();
+    fireEvent.click(view.getByTestId("workspace-create-isolation-local"));
+    expect(view.queryByTestId("workspace-create-isolation-trigger")).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+    await submit();
+    expect(local.createWorkspace.mock.calls[0][0].source.kind).toBe("directory");
+  });
+
+  it("keeps the host options for a terminal launch with an inactive AIT draft", () => {
+    h.features = new Map([
+      ["local", new Set(["workspaceMultiplicity", "workspaceSandbox", "workspaceReadOnly"])],
+    ]);
+    h.terminalProfiles.current = profiles;
+    h.preferences.current = { launchTarget: { kind: "terminal", profileId: "claude" } };
+    h.composerState.current = composerState({ selectedProvider: "ait-agent" });
+    const view = renderScreen();
+    expect(composer().inputMode).toBe("terminal");
+    fireEvent.click(view.getByTestId("workspace-create-isolation-trigger"));
+    expect(view.getByTestId("workspace-create-isolation-readonly")).toBeTruthy();
+    expect(view.getByTestId("workspace-create-isolation-sandboxed-worktree")).toBeTruthy();
+  });
+
   it("offers read-only only where the host supports it, including non-git projects", () => {
     h.features = new Map([["local", new Set(["workspaceMultiplicity", "workspaceReadOnly"])]]);
     h.projects = [project("p1", "Plain", "local", "unsupported")];

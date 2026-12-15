@@ -16,6 +16,8 @@ export const newWorkspace = {
     composerStateRequired: "حالة محرر الرسائل مطلوبة",
     selectModel: "اختر نموذجا",
     chooseProject: "اختر مشروعًا",
+    chooseAitPlacement:
+      "لا يمكن لـ AIT Agent فرض عزل مساحة العمل. اختر موقعًا لمساحة العمل للمتابعة.",
     chooseHost: "اختر مضيفًا لهذا المشروع",
   },
   tooltips: {

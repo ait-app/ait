@@ -16,6 +16,8 @@ export const newWorkspace = {
     composerStateRequired: "Редактор сообщения ещё не готов.",
     selectModel: "Выберите модель",
     chooseProject: "Выберите проект",
+    chooseAitPlacement:
+      "AIT Agent не может обеспечить изоляцию рабочей области. Чтобы продолжить, выберите её расположение.",
     chooseHost: "Выберите хост для этого проекта",
   },
   tooltips: {

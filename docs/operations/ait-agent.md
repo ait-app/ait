@@ -58,6 +58,13 @@ toward the 32 model requests allowed per turn and may incur a charge.
 
 ## Workspace access
 
+Choose **Local** or, in a Git project, **New worktree** when creating a workspace for AIT Agent.
+AIT Agent runs inside the daemon, so **Sandboxed worktree** and **Read-only** workspace
+isolation are unavailable. If you previously selected either, choose a location explicitly.
+This leaves the saved isolation setting for other providers intact. Existing isolated workspaces
+reject AIT Agent sessions. The agent's **Read only** tool mode remains available in ordinary
+workspaces.
+
 At the start of each turn, Ait reads `AGENTS.md` from the workspace root and includes its
 project conventions in the prompt sent to the model. Changes take effect on the next turn.
 Ait skips links, unreadable files and non-text files. The prompt includes up to 32 KiB of

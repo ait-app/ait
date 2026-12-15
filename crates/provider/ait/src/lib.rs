@@ -86,6 +86,12 @@ impl AgentClient for AitClient {
         PROVIDER
     }
 
+    // Pi checkpoints resume model context. AIT already persists the display timeline,
+    // including approvals and compaction markers, so there is no native replay to fetch.
+    fn supports_history_replay(&self) -> bool {
+        false
+    }
+
     fn catalog_presentation(&self) -> Option<CatalogPresentation> {
         Some(CatalogPresentation {
             label: "AIT Agent",

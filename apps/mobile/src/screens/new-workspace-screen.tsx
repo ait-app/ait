@@ -733,7 +733,7 @@ function FormRow({ children }: { children: React.ReactNode }) {
 }
 
 interface WorkspaceIsolationState {
-  isolation: WorkspaceIsolation;
+  needsSelection: boolean;
   setIsolation: (value: WorkspaceIsolation) => void;
   effectiveIsolation: WorkspaceIsolation;
   canCreateWorktree: boolean;
@@ -745,6 +745,7 @@ interface WorkspaceIsolationState {
 // Preserve the user's worktree choice while route metadata is provisional. Once
 // the authoritative placement arrives, unsupported projects fall back to local.
 function useWorkspaceIsolation(input: {
+  embeddedAgent: boolean;
   supportsMultiplicity: boolean;
   supportsSandbox: boolean;
   supportsReadOnly: boolean;
@@ -756,11 +757,18 @@ function useWorkspaceIsolation(input: {
   // the remembered default until the screen remounts.
   const { preferences, updatePreferences } = useFormPreferences();
   const [manualIsolation, setManualIsolation] = useState<WorkspaceIsolation | null>(null);
-  const isolation = manualIsolation ?? preferences.isolation ?? "local";
+  const [embeddedPlacement, setEmbeddedPlacement] = useState<WorkspaceIsolation | null>(null);
+  const requested = manualIsolation ?? preferences.isolation ?? "local";
+  // An explicit placement for an embedded agent must not weaken the remembered
+  // confinement policy when switching back to an external provider.
+  const separatePlacement =
+    input.embeddedAgent && (requested === "sandboxed-worktree" || requested === "readonly");
+  const needsSelection = separatePlacement && !embeddedPlacement;
+  const isolation = separatePlacement ? (embeddedPlacement ?? requested) : requested;
   const canCreateWorktree = supportsMultiplicity && worktreeSupport !== "unsupported";
-  const canSandboxWorktree = canCreateWorktree && supportsSandbox;
+  const canSandboxWorktree = canCreateWorktree && supportsSandbox && !input.embeddedAgent;
   // Read-only keeps the local directory, so it needs no worktree support.
-  const canReadOnly = supportsMultiplicity && supportsReadOnly;
+  const canReadOnly = supportsMultiplicity && supportsReadOnly && !input.embeddedAgent;
   const effectiveIsolation = resolveEffectiveIsolation(isolation, {
     canCreateWorktree,
     canSandboxWorktree,
@@ -769,20 +777,27 @@ function useWorkspaceIsolation(input: {
 
   const setIsolation = useCallback(
     (value: WorkspaceIsolation) => {
+      if (input.embeddedAgent && (value === "sandboxed-worktree" || value === "readonly")) return;
+      if (separatePlacement) {
+        setEmbeddedPlacement(value);
+        return;
+      }
+      setEmbeddedPlacement(null);
       setManualIsolation(value);
       void updatePreferences({ isolation: value });
     },
-    [updatePreferences],
+    [input.embeddedAgent, separatePlacement, updatePreferences],
   );
 
   return {
-    isolation,
+    needsSelection,
     setIsolation,
     effectiveIsolation,
     canCreateWorktree,
     canSandboxWorktree,
     canReadOnly,
-    showRefPicker: !supportsMultiplicity || createsWorktree(effectiveIsolation),
+    showRefPicker:
+      !needsSelection && (!supportsMultiplicity || createsWorktree(effectiveIsolation)),
   };
 }
 
@@ -1462,6 +1477,7 @@ interface NewWorkspaceFormStackInput {
   };
   isolation: FormPickerControl & {
     effectiveIsolation: WorkspaceIsolation;
+    needsSelection: boolean;
     options: ComboboxOptionType[];
     onSelect: (id: string) => void;
     renderOption: RefPickerRenderOption;
@@ -1496,7 +1512,9 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
   const selectedHostLabel =
     host.allHosts.find((h) => h.serverId === host.selectedServerId)?.label ?? t("hostPicker.host");
   const showHostControl = groupHosts(host.allHosts).length > 1;
-  const isolationTriggerLabel = isolationLabel(t, isolation.effectiveIsolation);
+  const isolationTriggerLabel = isolation.needsSelection
+    ? t("newWorkspace.tooltips.isolation")
+    : isolationLabel(t, isolation.effectiveIsolation);
   const addProjectAction = useMemo(
     () => <AddProjectPickerAction onPress={project.onAddProject} />,
     [project.onAddProject],
@@ -1608,7 +1626,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
       />
       <Combobox
         options={isolation.options}
-        value={isolation.effectiveIsolation}
+        value={isolation.needsSelection ? "" : isolation.effectiveIsolation}
         onSelect={isolation.onSelect}
         title={t("newWorkspace.isolation.label")}
         open={isolation.openState}
@@ -1889,7 +1907,11 @@ export function NewWorkspaceScreen({
     ? getWorktreeSupportForHostProject({ project: selectedProject, serverId: selectedServerId })
     : "unsupported";
   const isPending = pendingAction !== null || isDraftHandoffActive;
+  // AIT Agent runs inside the daemon. The host cannot confine it as a child process.
+  // A terminal launch is independent of the provider in the inactive chat draft.
+  const embeddedAgent = !isTerminalLaunch && composerState?.selectedProvider === "ait-agent";
   const {
+    needsSelection: needsIsolationSelection,
     effectiveIsolation,
     setIsolation,
     canCreateWorktree,
@@ -1897,11 +1919,15 @@ export function NewWorkspaceScreen({
     canReadOnly,
     showRefPicker,
   } = useWorkspaceIsolation({
+    embeddedAgent,
     supportsMultiplicity: supportsWorkspaceMultiplicity,
     supportsSandbox: supportsWorkspaceSandbox,
     supportsReadOnly: supportsWorkspaceReadOnly,
     worktreeSupport,
   });
+  const isolationWarning = needsIsolationSelection
+    ? t("newWorkspace.errors.chooseAitPlacement")
+    : null;
 
   const branchSuggestionsQuery = useQuery({
     queryKey: [
@@ -2081,12 +2107,12 @@ export function NewWorkspaceScreen({
     (id: string) => {
       const nextIsolation = parseIsolationOptionId(id);
       setIsolation(nextIsolation);
-      if (nextIsolation !== effectiveIsolation) {
+      if (needsIsolationSelection || nextIsolation !== effectiveIsolation) {
         setErrorMessage(null);
       }
       setIsolationPickerOpen(false);
     },
-    [effectiveIsolation, setIsolation],
+    [effectiveIsolation, needsIsolationSelection, setIsolation],
   );
 
   const renderIsolationOption = useCallback(
@@ -2208,6 +2234,7 @@ export function NewWorkspaceScreen({
 
   const handleCreateVoiceAgent = useCallback(async () => {
     if (isPending) return null;
+    if (isolationWarning) throw new Error(isolationWarning);
     if (!composerState?.selectedProvider) {
       throw new Error(t("newWorkspace.errors.selectModel"));
     }
@@ -2253,6 +2280,7 @@ export function NewWorkspaceScreen({
     }
   }, [
     isPending,
+    isolationWarning,
     composerState,
     t,
     draftId,
@@ -2269,6 +2297,10 @@ export function NewWorkspaceScreen({
 
   const handleSubmitNewWorkspace = useCallback(
     async (payload: MessagePayload) => {
+      if (isolationWarning) {
+        openIsolationPicker();
+        return;
+      }
       try {
         setErrorMessage(null);
         await composerState?.persistFormPreferences();
@@ -2327,6 +2359,8 @@ export function NewWorkspaceScreen({
     },
     [
       composerState,
+      isolationWarning,
+      openIsolationPicker,
       draftContextScopeKey,
       creationDraftId,
       chatDraft.clear,
@@ -2499,13 +2533,13 @@ export function NewWorkspaceScreen({
       anchorRef: isolationPickerAnchorRef,
       open: openIsolationPicker,
       effectiveIsolation,
+      needsSelection: needsIsolationSelection,
       options: isolationOptions,
       onSelect: handleSelectIsolationOption,
       openState: isolationPickerOpen,
       onOpenChange: setIsolationPickerOpen,
       renderOption: renderIsolationOption,
-      // Local is always offered; show the picker only when there is something else to choose.
-      showPicker: isolationOptions.length > 1,
+      showPicker: needsIsolationSelection || isolationOptions.length > 1,
     },
     base: {
       anchorRef: pickerAnchorRef,
@@ -2609,9 +2643,9 @@ export function NewWorkspaceScreen({
           formStack={formStack}
         >
           {composer}
-          {errorMessage ? (
+          {isolationWarning || errorMessage ? (
             <Text accessibilityRole="alert" style={styles.errorText}>
-              {errorMessage}
+              {isolationWarning ?? errorMessage}
             </Text>
           ) : null}
         </NewWorkspaceLayout>

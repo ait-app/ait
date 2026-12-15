@@ -16,6 +16,8 @@ export const newWorkspace = {
     composerStateRequired: "コンポーザーの状態が必要です",
     selectModel: "モデルを選択してください",
     chooseProject: "プロジェクトを選択してください",
+    chooseAitPlacement:
+      "AIT Agent ではワークスペースの隔離を強制できません。続行するにはワークスペースの場所を選択してください。",
     chooseHost: "このプロジェクトのホストを選択してください",
   },
   tooltips: {

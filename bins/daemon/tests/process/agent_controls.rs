@@ -284,6 +284,16 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
     assert!(!created.to_string().contains(key));
     let agent = created["agentId"].as_str().unwrap();
     check_context_controls(&mut client, agent).await;
+    drop(client);
+    terminate(&mut process).await;
+    assert!(!std::fs::read_to_string(&log).unwrap().contains(key));
+
+    let log = dir.path().join("restarted.log");
+    let mut process = start_with_path(&dir.path().join("data"), &log, None);
+    let address = ready(&mut process, &log).await;
+    let mut client = connect(&address, methods).await;
+    success(&mut client, "workspace.open.request", json!({"cwd":cwd})).await;
+    check_compaction_history(&mut client, agent).await;
     check_thinking_controls(&mut client, agent, &catalog, selected).await;
     check_model_failure(&mut client, agent, key).await;
     let deleted = success(
@@ -414,8 +424,20 @@ async fn check_context_controls(client: &mut Socket, id: &str) {
         .await;
         success(client, "agent.finish.wait.request", agent.clone()).await;
     }
-    let page = success(client, "agent.timeline.get.request", agent).await;
-    assert!(page["entries"].as_array().unwrap().iter().any(|row| {
+    check_compaction_history(client, id).await;
+}
+
+async fn check_compaction_history(client: &mut Socket, id: &str) {
+    let page = success(client, "agent.timeline.get.request", json!({"agentId":id})).await;
+    let rows = page["entries"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["item"]["type"] == "user_message"
+                && row["item"]["text"] == "another question")
+            .count(),
+        1
+    );
+    assert!(rows.iter().any(|row| {
         let item = &row["item"];
         item["type"] == "compaction" && item["trigger"] == "manual" && item["status"] == "completed"
     }));

@@ -16,6 +16,8 @@ export const newWorkspace = {
     composerStateRequired: "Composer state is required",
     selectModel: "Select a model",
     chooseProject: "Choose a project",
+    chooseAitPlacement:
+      "AIT Agent cannot enforce workspace isolation. Choose a workspace location to continue.",
     chooseHost: "Choose a host for this project",
   },
   tooltips: {
