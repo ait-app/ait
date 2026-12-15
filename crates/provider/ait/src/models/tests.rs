@@ -54,6 +54,37 @@ fn page(names: &[&str]) -> Response {
 }
 
 #[tokio::test]
+async fn only_implicit_selection_skips_invalid_connections_and_cached_models() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let store = Connections::new(home.path().join("connections.json"));
+    let bad_id = Uuid::new_v4();
+    let bad = json!({
+        "id":bad_id,
+        "connection":{"name":"Broken","baseUrl":"http://remote.invalid","apiKey":"fixture","model":"a"}
+    });
+    storage::save(&store.path, &json!([bad])).await?;
+    assert!(!store.available().await?);
+    assert!(store.catalog().await?.is_empty());
+    assert!(store.select(None).await.is_err());
+
+    let good = json!({
+        "id":Uuid::new_v4(),
+        "connection":{"name":"Working","baseUrl":"https://example.invalid","apiKey":"fixture"},
+        "models":["bad\nname","a"]
+    });
+    storage::save(&store.path, &json!([bad, good])).await?;
+    assert!(store.available().await?);
+    let catalog = store.catalog().await?;
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0]["isDefault"], true);
+    assert_eq!(catalog[0]["label"], "Working · a");
+    assert_eq!(store.select(None).await?.id, catalog[0]["id"]);
+    assert!(store.select(Some(&bad_id.to_string())).await.is_err());
+    assert_eq!(store.configure(json!({"type":"list"})).await?.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
 async fn saves_many_models_once_and_resolves_the_selected_remote_name() -> Result<()> {
     let home = tempfile::tempdir()?;
     let path = home.path().join("connections.json");

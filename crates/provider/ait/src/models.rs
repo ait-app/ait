@@ -121,6 +121,13 @@ impl Entry {
             )
     }
 
+    // Keep invalid entries visible in settings for repair, but never offer them for inference.
+    fn selectable_names(&self) -> impl Iterator<Item = &str> {
+        let valid = self.connection.validate().is_ok();
+        self.names()
+            .filter(move |name| valid && self.connection.valid_model(name))
+    }
+
     // Scope each model to its immutable connection. Reordering, removing and rediscovering
     // a model must not make an existing session silently use a different endpoint or model.
     fn model_id(&self, name: &str) -> Uuid {
@@ -315,7 +322,7 @@ impl Connections {
             .entries()
             .await?
             .iter()
-            .any(|entry| entry.names().next().is_some()))
+            .any(|entry| entry.selectable_names().next().is_some()))
     }
 
     /// Apply a single settings action. Network requests never hold the file writer lock.
@@ -407,7 +414,7 @@ impl Connections {
     pub(super) async fn catalog(&self) -> Result<Vec<Value>, Error> {
         let mut models = Vec::new();
         for entry in self.entries().await? {
-            for name in entry.names() {
+            for name in entry.selectable_names() {
                 let mut row = json!({
                     "provider":PROVIDER, "id":entry.model_id(name),
                     "label":format!("{} · {name}",entry.connection.name),
@@ -422,24 +429,20 @@ impl Connections {
         Ok(models)
     }
 
-    /// Resolve the exact saved model, or the first one when creating without a selection.
+    /// Resolve the exact saved model, or the first usable one when no ID was requested.
     pub(super) async fn select(&self, id: Option<&str>) -> Result<Selection, Error> {
         let wanted = id
             .map(Uuid::parse_str)
             .transpose()
             .map_err(|_| Error::Rejected)?;
         for entry in self.entries().await? {
-            let selected = entry.names().find_map(|name| {
+            let selected = entry.selectable_names().find_map(|name| {
                 let model_id = entry.model_id(name);
                 wanted
                     .is_none_or(|id| id == model_id)
                     .then_some((model_id, name))
             });
             if let Some((model_id, name)) = selected {
-                entry.connection.validate()?;
-                if !entry.connection.valid_model(name) {
-                    return Err(Error::Rejected);
-                }
                 let mut model = entry.connection.target(name);
                 model.context_window = entry.window(name);
                 return Ok(Selection {
