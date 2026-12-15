@@ -17,6 +17,33 @@ vi.mock("@/hooks/use-schedule-mutations", () => ({
 vi.mock("@/components/provider-icons", () => ({ getProviderIcon: () => () => null }));
 const toast = vi.hoisted(() => ({ show: vi.fn(), copied: vi.fn(), error: vi.fn() }));
 vi.mock("@/contexts/toast-context", () => ({ useToast: () => toast }));
+// The real Switch animates with Reanimated, whose frames land after cleanup unmounts the row.
+vi.mock("@/components/ui/switch", () => ({
+  Switch: ({
+    value,
+    onValueChange,
+    disabled,
+    accessibilityLabel,
+    testID,
+  }: {
+    value: boolean;
+    onValueChange: (value: boolean) => void;
+    disabled?: boolean;
+    accessibilityLabel?: string;
+    testID?: string;
+  }) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={value}
+      aria-label={accessibilityLabel}
+      disabled={disabled}
+      aria-disabled={disabled}
+      data-testid={testID}
+      onClick={() => onValueChange(!value)}
+    />
+  ),
+}));
 
 vi.stubGlobal("React", React);
 const { SchedulesTable } = await import("@/components/schedules/schedules-table");
