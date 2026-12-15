@@ -21,6 +21,8 @@ paths:
 
 # ADR-1046：Workspace 管理者并入 Bot：Bot 可在本项目创建 Workspace，Agent 权限拆分
 
+后续修订：[ADR-1075](adr-1075-bot-manage-scope.md) 让 `manage_agents` 可限定为 Bot 自己启动的 Agent。
+
 - 关系：修订 [ADR-222](adr-222-single-agent-mode-no-bot-workspaces.md) 第 2–4 节（Bot 不创建 Workspace）
   与 [ADR-215](adr-215-bot-permissions-and-scoped-mcp.md) 的 `agents` 分组；移除 0.3.9 加入的实验性
   Workspace 管理者标签页（PR 963，未立 ADR）。

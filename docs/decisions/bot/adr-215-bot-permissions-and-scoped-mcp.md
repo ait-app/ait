@@ -20,6 +20,7 @@ paths:
 # ADR-215：Bot 权限与作用域 MCP 凭据
 
 - 后续修订：[ADR-222](adr-222-single-agent-mode-no-bot-workspaces.md) 将模式上限改为每个 Provider 单一模式，并取消 `workspaces` 分组。
+- 后续修订：[ADR-1075](adr-1075-bot-manage-scope.md) 为第 4 节的指挥范围增加 `manageScope`，新 Bot 默认只指挥自己启动的 Agent。
 - 关系：延续 [ADR-213](adr-213-single-workspace-manager-bot.md)；
   修订 [ADR-145](adr-145-bot-permission-denial.md) 第 4 条（Bot 会话按 Provider 能力选择最严格模式，取代模式改写）；
   修订 [ADR-202](../providers/adr-202-agent-mcp-injection.md)（作用域凭据覆盖用户 `ait` 项，Bot 会话不受 `injectIntoAgents` 控制）；

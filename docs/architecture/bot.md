@@ -383,7 +383,8 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - 工具访问由 `domain::bot::permissions::TOOLS` 唯一定义：`observe` 总是授予，新 Bot 默认
   `{observe, create_agents, manage_agents, stop, schedules}`；`observe` 还包含 Workspace 记事本的 `notepad_read` 与 `notepad_write`，
   受限于外部对话的调用者不能使用记事本（[ADR-296](../decisions/workspace/adr-296-workspace-notepad.md)）；`create_agents` 只含 `agent_create`，
-  `manage_agents` 含 `agent_prompt`、`agent_update`、`agent_mode_set`；`create_workspaces`（默认关闭）授予 `workspace_create`。
+  `manage_agents` 含 `agent_prompt`、`agent_update`、`agent_mode_set`，`manageScope = bot`（新 Bot 默认；缺省读作 `all` 且不写出）时
+  这三个工具只能作用于带根 Workspace `ait.bot.scope` 标签的 Agent（[ADR-1075](../decisions/bot/adr-1075-bot-manage-scope.md)）；`create_workspaces`（默认关闭）授予 `workspace_create`。
   `permission_respond`、`workspace_archive`、`workspace_rename`、`workspace_list` 及未登记的工具名永不授予。
   退役的 `agents` 分组规范化为两个 Agent 分组，`workspaces` 分组仍可解析，但不授予工具且保存时移除
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、
@@ -505,7 +506,7 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   [ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)、[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md) 第 9 节）。
 - 外部会话接收配置位于 Settings 中对应 Channel 的单层设置卡片内，使用统一设置分组、行与分割线；账号标题与说明气泡不放入卡片。群聊每行选择停用、仅提及或全部消息，私聊只选择停用或接收。未接入飞书/Lark 时不展示接收配置。查询仅在页面可交互时轮询，单个会话保存不锁住其他行。
 - 权限设置（设置页与创建向导共用 `BotPermissionFields`）顶部是只观察、助手、管理者、自定义四个级别。级别是客户端概念，由分组推导、不写入 `BotPermissions`：
-  只观察为 `{observe}`，助手为新 Bot 默认分组，管理者再加 `create_workspaces` 与 `scripts`，`terminals` 不进入任何级别；模式不参与推导，
+  只观察为 `{observe}`，助手为新 Bot 默认分组，管理者再加 `create_workspaces` 与 `scripts`，`terminals` 不进入任何级别；Host 宣告 `workspace-bot-manage-scope-v1` 时助手还要求 `manageScope = bot`、管理者要求 `all`，“指挥 Agent”行为关闭、只限 Bot 启动的、所有 Agent 三选一；模式不参与推导，
   应用需要启动 Agent 的级别且模式为空时填入各就绪 Provider 的默认非无人值守模式。下方用统一设置行列出分组开关与每个 Provider 的模式菜单，
   模式菜单沿用输入框的模式标签、图标与 `colorTier` 颜色，“不使用”移除该 Provider。脚本与终端带高风险标记，指挥 Agent、脚本、终端只在开启后显示说明，
   无人值守或 `dangerous` 模式在所在行提示。设置页每次修改立即以完整 `permissions` 调用 `bot.permissions.update.request`，修改按顺序排队，失败时回到 Host 保存的值；

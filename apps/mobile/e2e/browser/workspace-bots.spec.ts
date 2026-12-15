@@ -41,7 +41,7 @@ async function submitSetupWithOfflineModel(page: Page): Promise<void> {
     .click();
   // Setup asks for a level and keeps the Assistant defaults; the switches stay folded away.
   await expect(page.getByTestId("bot-permissions")).toBeVisible();
-  await expect(page.getByTestId("bot-level-summary")).toContainText("Starts, prompts and stops");
+  await expect(page.getByTestId("bot-level-summary")).toContainText("prompts the ones it started");
   await expect(page.getByTestId("bot-group-scripts")).toHaveCount(0);
   await page.getByTestId("bot-level-custom").click();
   await expect(page.getByTestId("bot-group-observe")).toBeVisible();
