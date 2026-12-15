@@ -90,9 +90,11 @@ jobs:
           VERIFY_SCOPE: ${{ github.event_name == 'push' && 'all' || 'closure' }}
         run: node scripts/verify.mjs --only rust --base "$VERIFY_BASE" --scope "$VERIFY_SCOPE"
 
+  # The UI checks and the hosted browser client (ADR-188) share one npm install. Each half runs
+  # only when the change plan asks for it.
   ui:
     needs: changes
-    if: needs.changes.outputs.ui == 'true'
+    if: needs.changes.outputs.ui == 'true' || needs.changes.outputs.web_client == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -108,30 +110,19 @@ jobs:
       - run: npm ci
       # Formatting is already checked repository-wide by the lint job.
       - name: Verify UI
+        if: needs.changes.outputs.ui == 'true'
         env:
           VERIFY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           VERIFY_SCOPE: ${{ github.event_name == 'push' && 'all' || 'closure' }}
         run: node scripts/verify.mjs --only ui --base "$VERIFY_BASE" --scope "$VERIFY_SCOPE"
-
-  # ADR-188: the hosted browser client ships as a static image at the site root.
-  web-client:
-    needs: changes
-    if: needs.changes.outputs.web_client == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      # Only the desktop app runs Electron; the browser client never needs its binary.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-    steps:
-      - uses: actions/checkout@v5
-      - *setup-node
-      - run: npm ci
       # Metro's transform cache, keyed in metro.config.cjs on the inlined settings. Only main saves it,
       # so pull requests restore main's entries without adding their own.
       - name: Locate Metro cache
+        if: needs.changes.outputs.web_client == 'true'
         id: metro
         run: echo "dir=$(node -p 'require("node:path").join(require("node:os").tmpdir(), "metro-cache")')" >> "$GITHUB_OUTPUT"
       - name: Restore Metro cache
+        if: needs.changes.outputs.web_client == 'true'
         id: metro-cache
         uses: actions/cache/restore@v5
         with:
@@ -139,14 +130,16 @@ jobs:
           key: metro-web-client-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: metro-web-client-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Build web client
+        if: needs.changes.outputs.web_client == 'true'
         run: npm run build:web-console --workspace=@ait/mobile
       - name: Save Metro cache
-        if: github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.web_client == 'true' && github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ steps.metro.outputs.dir }}
           key: ${{ steps.metro-cache.outputs.cache-primary-key }}
       - name: Build and check web client image
+        if: needs.changes.outputs.web_client == 'true'
         run: |
           docker build --tag ait-web-client:ci apps/mobile/web-console
           docker run --rm --detach --name ait-web-client --publish 127.0.0.1:8080:80 ait-web-client:ci
