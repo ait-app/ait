@@ -3,6 +3,7 @@
 #[cfg(unix)]
 mod bash;
 mod browse;
+mod files;
 
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -86,21 +87,39 @@ impl Workspace {
         Ok(())
     }
 
+    /// Load only the workspace root's regular AGENTS.md under the file tool policy.
+    /// Bound its contribution to roughly one eighth of the available context.
+    pub(super) fn guidance(&self, window: u64) -> Option<String> {
+        let mut text = self.read(Path::new("AGENTS.md")).ok()?;
+        if text.trim().is_empty() {
+            return None;
+        }
+        let bytes = usize::try_from(window / 8)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(3)
+            .min(MAX_TEXT);
+        if text.len() > bytes {
+            text.truncate(text.floor_char_boundary(bytes));
+            text.push_str("\n[AGENTS.md truncated. Use read_file to continue.]");
+        }
+        Some(text)
+    }
+
     fn read(&self, path: &Path) -> Result<String> {
         self.check(path)?;
         let meta = self.root.symlink_metadata(path)?;
         ensure!(
-            meta.is_file() && meta.len() <= MAX_TEXT as u64,
-            "Expected a small text file"
+            meta.is_file() && meta.len() <= files::MAX_FILE as u64,
+            "Expected a regular UTF-8 file up to 8 MiB"
         );
         let mut text = String::new();
         self.root
             .open(path)?
-            .take(MAX_TEXT as u64 + 1)
+            .take(files::MAX_FILE as u64 + 1)
             .read_to_string(&mut text)?;
         ensure!(
-            text.len() <= MAX_TEXT && !text.contains('\0'),
-            "Expected a small text file"
+            text.len() <= files::MAX_FILE && !text.contains('\0'),
+            "Expected a regular UTF-8 file up to 8 MiB"
         );
         Ok(text)
     }
@@ -108,6 +127,8 @@ impl Workspace {
     fn search(&self, query: &str, cancel: &CancellationToken) -> Result<Value> {
         ensure!(!query.is_empty(), "Empty search");
         let mut results = Vec::new();
+        // Larger per-file reads must not multiply the cost of a workspace search.
+        let mut remaining = 128 * 1024 * 1024_u64;
         let truncated = self.walk(Path::new(""), cancel, |path, is_dir| {
             let name = path.file_name().unwrap_or_default();
             if name.to_string_lossy().starts_with('.') || name == "node_modules" || name == "target" {
@@ -115,6 +136,15 @@ impl Workspace {
             }
             if is_dir {
                 return browse::Visit::Descend;
+            }
+            if let Ok(meta) = self.root.symlink_metadata(path) {
+                if meta.len() > files::MAX_FILE as u64 {
+                    return browse::Visit::Skip;
+                }
+                let Some(left) = remaining.checked_sub(meta.len()) else {
+                    return browse::Visit::Stop;
+                };
+                remaining = left;
             }
             if let Ok(text) = self.read(path) {
                 for (line, value) in text.lines().enumerate().filter(|(_, value)| value.contains(query)) {
@@ -130,10 +160,14 @@ impl Workspace {
     }
 
     fn write(&self, path: &Path, text: &str, expected: Option<&str>) -> Result<()> {
+        self.commit(path, text, expected, MAX_TEXT)
+    }
+
+    fn commit(&self, path: &Path, text: &str, expected: Option<&str>, limit: usize) -> Result<()> {
         self.check(path)?;
         ensure!(
-            text.len() <= MAX_TEXT && !text.contains('\0'),
-            "Invalid file content"
+            text.len() <= limit && !text.contains('\0'),
+            "Invalid or oversized file content"
         );
         let parent = path
             .parent()
@@ -151,9 +185,14 @@ impl Workspace {
             file.write_all(text.as_bytes())?;
             file.sync_all()?;
             if let Some(revision) = expected {
+                let current = self.read(path)?;
                 ensure!(
-                    digest(&self.read(path)?) == revision,
-                    "File changed since read"
+                    current.len() <= limit,
+                    "Use oldText and newText for large files"
+                );
+                ensure!(
+                    digest(&current) == revision,
+                    "File changed since read. Read it again"
                 );
                 file.set_permissions(self.root.metadata(path)?.permissions())?;
                 drop(file);
@@ -185,8 +224,11 @@ impl Workspace {
         }
         let path = Path::new(get("path")?);
         if name == "read_file" {
-            let text = self.read(path)?;
-            return Ok(json!({"path":path,"text":text,"revision":digest(&text)}));
+            return self.page(path, args);
+        }
+        if name == "edit_file" && (args.contains_key("oldText") || args.contains_key("newText")) {
+            let revision = self.edit(path, get("expectedRevision")?, args)?;
+            return Ok(json!({"path":path,"revision":revision}));
         }
         let revision = match name {
             "edit_file" => Some(get("expectedRevision")?),
@@ -202,20 +244,24 @@ impl Workspace {
         let specs = [
             (
                 "read_file",
-                "Read a UTF-8 file (up to 32 KiB) and its revision.",
+                "Read a UTF-8 file up to 8 MiB. offset is a 1-based line, limit counts lines. \
+                 Pages are at most 32 KiB. Continue with nextOffset and, for very long lines, \
+                 nextColumn as column. The revision covers the entire file.",
                 &["path"][..],
                 ToolEffect::Read,
             ),
             (
                 "search_files",
-                "Search small text files by literal substring. Returns up to 50 matches.",
+                "Search UTF-8 files up to 8 MiB by literal substring. Returns up to 50 matches.",
                 &["query"][..],
                 ToolEffect::Read,
             ),
             (
                 "edit_file",
-                "Replace an existing file after review. Supply the revision from read_file and the complete new text.",
-                &["path", "expectedRevision", "text"][..],
+                "Edit after approval using expectedRevision from read_file. Replace one exact, \
+                 unique oldText with newText (empty deletes). Each may be up to 32 KiB. \
+                 Alternatively supply text alone for full replacement of files up to 32 KiB.",
+                &["path", "expectedRevision"][..],
                 ToolEffect::Mutation,
             ),
             (
@@ -229,7 +275,7 @@ impl Workspace {
             .into_iter()
             .filter(|(_, _, _, effect)| !read_only || *effect == ToolEffect::Read)
             .map(|(name, description, keys, effect)| {
-                let properties: JsonObject = keys
+                let mut properties: JsonObject = keys
                     .iter()
                     .map(|key| {
                         (
@@ -238,6 +284,16 @@ impl Workspace {
                         )
                     })
                     .collect();
+                if name == "read_file" {
+                    for key in ["offset", "limit", "column"] {
+                        properties.insert(key.into(), json!({"type":"integer","minimum":1}));
+                    }
+                } else if name == "edit_file" {
+                    for key in ["oldText", "newText", "text"] {
+                        properties
+                            .insert(key.into(), json!({"type":"string","maxLength":MAX_TEXT}));
+                    }
+                }
                 let declaration = ToolDeclaration {
                     name: name.into(),
                     description: description.into(),
@@ -277,8 +333,11 @@ impl Workspace {
                     }
                     match root.execute(name, &args, &context.cancel) {
                         Ok(result) => ToolResult::json(result),
-                        Err(_) => ToolResult::failure(
-                            "Tool failed. Check the project-relative path, permissions, size and revision.",
+                        // Return only fixed tool guidance. OS errors may include private paths.
+                        Err(error) => ToolResult::failure(
+                            error.downcast_ref::<&'static str>().copied().unwrap_or(
+                                "Tool failed. Check path, permissions and UTF-8 encoding.",
+                            ),
                         ),
                     }
                 })

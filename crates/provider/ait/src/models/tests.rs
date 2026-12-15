@@ -187,3 +187,47 @@ async fn unavailable_or_invalid_catalogs_never_replace_working_models() -> Resul
     assert_eq!(endpoint.requests(), 7);
     Ok(())
 }
+
+#[tokio::test]
+async fn saves_and_refreshes_windows_by_model_id_with_local_fallbacks() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let path = home.path().join("connections.json");
+    let endpoint = Endpoint::new(vec![
+        Json(json!({"data":[
+            {"id":"host","context_length":8192},
+            {"id":"gpt-4o","context_window":65536},
+            {"id":"other","contextWindow":0},
+            {"id":"oversize","max_model_len":u64::MAX}
+        ]}))
+        .into_response(),
+        Json(json!({"data":[{"id":"gpt-4o"},{"id":"host","max_model_len":16384}]})).into_response(),
+    ])
+    .await?;
+    let saved = Connections::new(path.clone())
+        .configure(json!({"type":"save","connection":endpoint.connection("Test")}))
+        .await?;
+    let store = Connections::new(path);
+    let catalog = store.catalog().await?;
+    assert_eq!(catalog[0]["contextWindowMaxTokens"], 8192);
+    assert_eq!(catalog[1]["contextWindowMaxTokens"], 65536);
+    assert_eq!(catalog[2]["contextWindowMaxTokens"], DEFAULT_WINDOW);
+    assert_eq!(catalog[3]["contextWindowMaxTokens"], DEFAULT_WINDOW);
+    let selected = catalog[0]["id"].as_str().context("model id")?;
+    assert_eq!(
+        store.select(Some(selected)).await?.model.context_window,
+        8192
+    );
+    store
+        .configure(json!({"type":"refresh","id":saved[0]["id"]}))
+        .await?;
+    assert_eq!(
+        store.select(Some(selected)).await?.model.context_window,
+        16384
+    );
+    assert_eq!(
+        store.select(None).await?.model.context_window,
+        WINDOWS["gpt-4o"]
+    );
+    assert_eq!(endpoint.requests(), 2);
+    Ok(())
+}

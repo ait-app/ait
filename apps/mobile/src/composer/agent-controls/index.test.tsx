@@ -140,6 +140,7 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
 vi.mock("expo-router", () => ({ router: { push: (route: unknown) => h.routerPush(route) } }));
 
 interface ClientMock {
+  applyAgentConfig: ReturnType<typeof vi.fn>;
   setAgentModel: ReturnType<typeof vi.fn>;
   setAgentThinkingOption: ReturnType<typeof vi.fn>;
   setAgentFeature: ReturnType<typeof vi.fn>;
@@ -309,6 +310,7 @@ beforeEach(() => {
   h.showConfigError = vi.fn();
   h.routerPush = vi.fn();
   client = {
+    applyAgentConfig: vi.fn(async () => undefined),
     setAgentModel: vi.fn(async () => ({ notice: "model changed" })),
     setAgentThinkingOption: vi.fn(async () => undefined),
     setAgentFeature: vi.fn(async () => undefined),
@@ -362,6 +364,43 @@ describe("AgentControls for a live agent", () => {
     expect(appliedPreferences()).toEqual([
       { provider: "claude", providerPreferences: { claude: { model: "opus" } } },
     ]);
+  });
+
+  it("clears an incompatible AIT effort in the model change and preserves compatible levels", async () => {
+    const provider = "ait-agent";
+    useSessionStore.getState().updateSessionServerInfo(SERVER, {
+      serverId: SERVER,
+      hostname: "host",
+      version: "1.0.0",
+      features: { agentConfigApply: true },
+    } as never);
+    const reasoning = { ...MODELS[0], provider, id: "one" };
+    h.snapshot = snapshot({
+      entries: [
+        {
+          provider,
+          status: "ready",
+          enabled: true,
+          label: "AIT Agent",
+          modes: [],
+          models: [
+            reasoning,
+            { ...reasoning, id: "two" },
+            { provider, id: "plain", label: "Plain" },
+          ],
+        },
+      ],
+    });
+    seedAgent({ provider, model: "one", thinkingOptionId: "high" });
+    mountLive();
+    await act(async () => modelSelector().onSelect(provider, "two"));
+    expect(client.setAgentModel).toHaveBeenCalledWith(AGENT, "two");
+    await act(async () => modelSelector().onSelect(provider, "plain"));
+    expect(client.applyAgentConfig).toHaveBeenCalledWith(AGENT, {
+      modelId: "plain",
+      thinkingOptionId: null,
+    });
+    expect(client.setAgentModel).toHaveBeenCalledTimes(1);
   });
 
   it("ignores a model picked for another provider, which a running agent cannot switch to", async () => {

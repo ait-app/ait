@@ -29,6 +29,7 @@ describe("localized OMP controls", () => {
     expect(formatAgentModeLabel({ id: "ask-cached", label: "Ask and Remember" })).toBe(
       "询问并记住",
     );
+    expect(formatThinkingOptionLabel({ id: "default", label: "Default" })).toBe("默认");
     expect(formatThinkingOptionLabel({ id: "off", label: "off" })).toBe("关闭");
     expect(formatThinkingOptionLabel({ id: "max", label: "max" })).toBe("最高");
     expect(formatThinkingOptionLabel({ id: "xhigh", label: "xhigh" })).toBe("极高");

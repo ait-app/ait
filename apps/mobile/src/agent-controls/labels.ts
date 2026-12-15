@@ -25,6 +25,7 @@ const MODE_LABEL_KEYS = new Map([
 ]);
 
 const THINKING_LABEL_KEYS = new Map([
+  ["default", "schedules.modeLabels.default"],
   ["none", "schedules.thinking.none"],
   ["off", "schedules.thinking.off"],
   ["on", "schedules.thinking.on"],

@@ -29,8 +29,7 @@ cap-std = "4"
 # Match paths enumerated through the workspace directory handle.
 globset = "0.4"
 
-[target.'cfg(unix)'.dependencies]
-# Signal the process group owned by an approved command.
+# Classify model failures on every platform and signal approved process groups on Unix.
 provider-native.workspace = true
 
 [lints]

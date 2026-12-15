@@ -16,6 +16,11 @@ use tokio::sync::mpsc;
 
 use super::*;
 
+mod context;
+mod failures;
+mod thinking;
+mod workspace;
+
 fn frame(delta: &Value, finish: &Value) -> String {
     let chunk = json!({"id":"chatcmpl-local","model":"fixture","created":1_234_567_890,"object":"chat.completion.chunk",
         "choices":[{"index":0,"delta":delta,"finish_reason":finish}]});
@@ -39,6 +44,15 @@ fn reply(request: &Value) -> String {
     let messages = request["messages"].as_array().expect("chat messages");
     let last = messages.last().expect("user or tool");
     let input = last["content"].to_string();
+    if context::summarizing(request) {
+        return context::summary_reply(&input);
+    }
+    if input.contains("near-window") {
+        return context::measured_reply("hello", 25000);
+    }
+    if input.contains("post-window") {
+        return context::measured_reply("hello", 750);
+    }
     match (last["role"].as_str(), last["tool_call_id"].as_str()) {
         #[cfg(unix)]
         (Some("user"), _) if input.contains("run command") => {
@@ -54,11 +68,26 @@ fn reply(request: &Value) -> String {
         (Some("user"), _) if input.contains("create") => {
             call("write_file", &json!({"path":"new.txt","text":"hello"}))
         }
+        (Some("user"), _) if input.contains("patch snippet") => call(
+            "read_file",
+            &json!({"path":"large.txt","offset":4101,"limit":1}),
+        ),
         (Some("user"), _) if input.contains("edit") => {
             call("read_file", &json!({"path":"doc.txt"}))
         }
         (Some("user"), _) if input.contains("find") => {
             call("search_files", &json!({"query":"needle"}))
+        }
+        (Some("tool"), Some("call_read_file")) if input.contains("snippet before") => {
+            let page: Value = serde_json::from_str(last["content"].as_str().expect("page text"))
+                .expect("read result");
+            assert_eq!(page["text"], "snippet before\r\n");
+            assert_eq!(page["nextOffset"], 4102);
+            call(
+                "edit_file",
+                &json!({"path":"large.txt","oldText":"snippet before",
+                "newText":"snippet after","expectedRevision":page["revision"]}),
+            )
         }
         (Some("tool"), Some("call_read_file")) => {
             let revision = format!("{:x}", Sha256::digest(b"before"));
@@ -86,6 +115,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Result<Self> {
+        Self::with_model("fixture").await
+    }
+
+    async fn with_model(model: &'static str) -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let cwd = dir.path().join("project");
         std::fs::create_dir(&cwd)?;
@@ -99,12 +132,18 @@ impl Fixture {
             post(
                 move |headers: HeaderMap, Json(body): Json<Value>| async move {
                     assert_eq!(headers[header::AUTHORIZATION], "Bearer fixture-secret");
-                    assert_eq!(body["model"], "fixture");
+                    assert_eq!(body["model"], model);
                     assert_eq!(body["stream"], true);
                     let last = body["messages"]
                         .as_array()
                         .and_then(|messages| messages.last())
                         .expect("latest prompt");
+                    if context::summarizing(&body)
+                        && last["content"].to_string().contains("hold-summary")
+                    {
+                        tx.send(body).expect("summary request observer");
+                        return std::future::pending().await;
+                    }
                     if last["content"].to_string().contains("pending_response") {
                         tx.send(body).expect("request observer");
                         return std::future::pending().await;
@@ -116,6 +155,11 @@ impl Fixture {
                         )
                             .into_response();
                     }
+                    if let Some(response) = failures::response(&body, &last["content"].to_string())
+                    {
+                        tx.send(body).expect("request observer");
+                        return response;
+                    }
                     let response = reply(&body) + "data: [DONE]\n\n";
                     tx.send(body).expect("request observer");
                     ([(header::CONTENT_TYPE, "text/event-stream")], response).into_response()
@@ -126,7 +170,7 @@ impl Fixture {
             axum::serve(listener, app).await.expect("mock server");
         });
         let connection =
-            json!({"name":"Local","baseUrl":base_url,"model":"fixture","apiKey":"fixture-secret"});
+            json!({"name":"Local","baseUrl":base_url,"model":model,"apiKey":"fixture-secret"});
         assert!(!client.is_available().await?);
         let entries = client
             .model_connections(json!({"type":"save","connection":connection}))

@@ -1,8 +1,8 @@
 //! Only this adapter reads credentials. Public model ids identify an immutable endpoint binding.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use pi_ai::{Context, Message, Model, StopReason, StreamOptions, UserContent, UserMessage};
@@ -14,10 +14,26 @@ use tokio::sync::Mutex;
 use url::Url;
 use uuid::Uuid;
 
-use super::{Error, PROVIDER, storage};
+use super::{Error, PROVIDER, storage, thinking};
 
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_MODELS: usize = 4096;
+const DEFAULT_WINDOW: u64 = 32_768;
+
+// A compatible gateway can serve names from several vendors. Use the smallest
+// matching catalog window when the endpoint doesn't publish one of its own.
+static WINDOWS: LazyLock<HashMap<&str, u64>> = LazyLock::new(|| {
+    let mut windows = HashMap::new();
+    for model in pi_ai::models::builtin_models() {
+        if model.context_window > 0 {
+            windows
+                .entry(model.id.as_str())
+                .and_modify(|size: &mut u64| *size = (*size).min(model.context_window))
+                .or_insert(model.context_window);
+        }
+    }
+    windows
+});
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
@@ -44,15 +60,33 @@ struct Connection {
 struct Entry {
     id: Uuid,
     connection: Connection,
+    #[serde(flatten)]
+    catalog: Catalog,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct Catalog {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     models: Vec<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    windows: HashMap<String, u64>,
 }
 
 impl Entry {
+    fn window(&self, name: &str) -> u64 {
+        self.catalog
+            .windows
+            .get(name)
+            .or_else(|| WINDOWS.get(name))
+            .copied()
+            .unwrap_or(DEFAULT_WINDOW)
+    }
+
     fn names(&self) -> impl Iterator<Item = &str> {
         let pinned = self.connection.model.as_deref();
         pinned.into_iter().chain(
-            self.models
+            self.catalog
+                .models
                 .iter()
                 .map(String::as_str)
                 .filter(move |name| Some(*name) != pinned),
@@ -123,7 +157,7 @@ impl Connection {
             && !(self.api_key.len() >= 8 && name.contains(&self.api_key))
     }
 
-    async fn fetch_models(&self) -> Result<Vec<String>, Error> {
+    async fn fetch_models(&self) -> Result<Catalog, Error> {
         self.validate()?;
         let url = format!("{}/models", self.base_url.trim_end_matches('/'));
         let client = reqwest::Client::builder()
@@ -151,19 +185,34 @@ impl Connection {
         let body: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Failed)?;
         let rows = body["data"].as_array().ok_or(Error::Failed)?;
         let mut seen = HashSet::new();
-        let mut models = Vec::new();
-        for id in rows.iter().filter_map(|row| row["id"].as_str()) {
+        let mut catalog = Catalog::default();
+        for row in rows {
+            let Some(id) = row["id"].as_str() else {
+                continue;
+            };
             if self.valid_model(id) && seen.insert(id) {
-                if models.len() >= MAX_MODELS {
+                if catalog.models.len() >= MAX_MODELS {
                     return Err(Error::Failed);
                 }
-                models.push(id.to_owned());
+                catalog.models.push(id.to_owned());
+                if let Some(window) = [
+                    "context_length",
+                    "context_window",
+                    "contextWindow",
+                    "max_model_len",
+                ]
+                .iter()
+                .filter_map(|key| row[*key].as_u64())
+                .find(|size| (1_024..=16_777_216).contains(size))
+                {
+                    catalog.windows.insert(id.to_owned(), window);
+                }
             }
         }
-        if models.is_empty() {
+        if catalog.models.is_empty() {
             return Err(Error::Failed);
         }
-        Ok(models)
+        Ok(catalog)
     }
 
     fn target(&self, model: &str) -> Model {
@@ -262,9 +311,9 @@ impl Connections {
             }
             Action::List => Ok(self.entries().await?.iter().map(Entry::public).collect()),
             Action::Save { connection } => {
-                let models = if connection.model.is_some() {
+                let catalog = if connection.model.is_some() {
                     connection.validate()?;
-                    Vec::new()
+                    Catalog::default()
                 } else {
                     connection.fetch_models().await?
                 };
@@ -277,7 +326,7 @@ impl Connections {
                     entries.push(Entry {
                         id: Uuid::new_v4(),
                         connection,
-                        models,
+                        catalog,
                     });
                     Ok(())
                 })
@@ -290,13 +339,13 @@ impl Connections {
                     .into_iter()
                     .find(|entry| entry.id == id)
                     .ok_or(Error::Rejected)?;
-                let models = entry.connection.fetch_models().await?;
+                let catalog = entry.connection.fetch_models().await?;
                 self.update(move |entries| {
                     let entry = entries
                         .iter_mut()
                         .find(|entry| entry.id == id)
                         .ok_or(Error::Rejected)?;
-                    entry.models = models;
+                    entry.catalog = catalog;
                     Ok(())
                 })
                 .await
@@ -335,11 +384,14 @@ impl Connections {
         let mut models = Vec::new();
         for entry in self.entries().await? {
             for name in entry.names() {
-                models.push(json!({
+                let mut row = json!({
                     "provider":PROVIDER, "id":entry.model_id(name),
                     "label":format!("{} · {name}",entry.connection.name),
+                    "contextWindowMaxTokens":entry.window(name),
                     "isDefault":models.is_empty(), "isSelectable":true
-                }));
+                });
+                thinking::describe(&mut row, &entry.connection.base_url, name);
+                models.push(row);
             }
         }
         Ok(models)
@@ -363,9 +415,11 @@ impl Connections {
                 if !entry.connection.valid_model(name) {
                     return Err(Error::Rejected);
                 }
+                let mut model = entry.connection.target(name);
+                model.context_window = entry.window(name);
                 return Ok(Selection {
                     id: model_id.to_string(),
-                    model: entry.connection.target(name),
+                    model,
                     key: entry.connection.api_key.into(),
                 });
             }

@@ -1350,6 +1350,10 @@ export const AgentControls = memo(function AgentControls({
 
   const agentProvider = agent?.provider;
   const activeModelId = modelSelection.activeModelId;
+  const thinkingOptionId = agent?.thinkingOptionId;
+  const supportsConfigApply = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.agentConfigApply === true,
+  );
 
   const handleSelectModel = useCallback(
     async (modelId: string) => {
@@ -1358,7 +1362,17 @@ export const AgentControls = memo(function AgentControls({
       }
       await gate.run(async () => {
         try {
-          const notice = await client.setAgentModel(agentId, modelId);
+          // AIT Agent validates the model and effort together before accepting either.
+          const target = models?.find((model) => model.id === modelId);
+          const clearEffort =
+            agentProvider === "ait-agent" &&
+            supportsConfigApply &&
+            target &&
+            thinkingOptionId &&
+            !target.thinkingOptions?.some((option) => option.id === thinkingOptionId);
+          const notice = clearEffort
+            ? await client.applyAgentConfig(agentId, { modelId, thinkingOptionId: null })
+            : await client.setAgentModel(agentId, modelId);
           showProviderNoticeToast(toast, notice);
           if (supportsPresetSelection && !presetPermissionDenied) void refreshPresetContext();
           await updatePreferences((current) =>
@@ -1378,7 +1392,10 @@ export const AgentControls = memo(function AgentControls({
       agentProvider,
       client,
       gate,
+      models,
       serverId,
+      supportsConfigApply,
+      thinkingOptionId,
       supportsPresetSelection,
       presetPermissionDenied,
       refreshPresetContext,

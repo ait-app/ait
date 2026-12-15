@@ -179,6 +179,7 @@ async fn inspect_and_configure(client: &mut Socket, id: &str) {
 
 async fn model_endpoint() -> String {
     use axum::http::{HeaderMap, header};
+    use axum::response::IntoResponse as _;
     use axum::{
         Json, Router,
         routing::{get, post},
@@ -188,16 +189,23 @@ async fn model_endpoint() -> String {
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let server = Router::new().route("/v1/models", get(|headers:HeaderMap|async move {
         assert_eq!(headers[header::AUTHORIZATION],"Bearer local-fixture-credential");
-        Json(json!({"data":[{"id":"first"},{"id":"second"}]}))
+        Json(json!({"data":[{"id":"first"},{"id":"second","context_length":16384},{"id":"gpt-5.4"}]}))
     })).route("/v1/chat/completions",post(|headers:HeaderMap,Json(request): Json<Value>|async move{
         assert_eq!(headers[header::AUTHORIZATION],"Bearer local-fixture-credential");
+        if request["messages"].as_array().and_then(|messages| messages.last())
+            .is_some_and(|last| last["content"] == "billing failure") {
+            return (axum::http::StatusCode::TOO_MANY_REQUESTS, Json(json!({
+                "error":{"code":"insufficient_quota","message":"local-fixture-credential"}
+            }))).into_response();
+        }
         let chunk = json!({
             "id":"chatcmpl-models","model":request["model"],"object":"chat.completion.chunk",
-            "created":1_234_567_890,"choices":[{"index":0,"delta":{
-                "role":"assistant","content":request["model"]
+            "created":1_234_567_890,"usage":{"prompt_tokens":120,"completion_tokens":8},
+            "choices":[{"index":0,"delta":{
+                "role":"assistant","content":request.get("reasoning_effort").unwrap_or(&request["model"])
             },"finish_reason":"stop"}]
         });
-        ([(header::CONTENT_TYPE,"text/event-stream")],format!("data: {chunk}\n\ndata: [DONE]\n\n"))
+        ([(header::CONTENT_TYPE,"text/event-stream")],format!("data: {chunk}\n\ndata: [DONE]\n\n")).into_response()
     }));
     tokio::spawn(async move {
         axum::serve(listener, server).await.unwrap();
@@ -219,6 +227,11 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
         "workspace.open.request",
         "agent.create.request",
         "provider.models.list.request",
+        "agent.config.apply.request",
+        "agent.thinking.set.request",
+        "agent.commands.list.request",
+        "agent.get.request",
+        "agent.timeline.get.request",
         "agent.message.send.request",
         "agent.finish.wait.request",
     ];
@@ -236,7 +249,7 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
     assert!(!saved.to_string().contains(key));
     assert_eq!(
         saved["connections"][0]["models"],
-        json!(["first", "second"])
+        json!(["first", "second", "gpt-5.4"])
     );
     let id = saved["connections"][0]["id"].as_str().unwrap();
     let list = success(
@@ -260,6 +273,7 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
         .iter()
         .find(|model| model["label"] == "Test · second")
         .unwrap();
+    assert_eq!(selected["contextWindowMaxTokens"], 16_384);
     let created = success(
         &mut client,
         "agent.create.request",
@@ -268,15 +282,10 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
     .await;
     assert!(created["agentId"].is_string());
     assert!(!created.to_string().contains(key));
-    let agent = json!({"agentId":created["agentId"]});
-    success(
-        &mut client,
-        "agent.message.send.request",
-        json!({"agentId":created["agentId"],"text":"name"}),
-    )
-    .await;
-    let finished = success(&mut client, "agent.finish.wait.request", agent).await;
-    assert_eq!(finished["lastMessage"], "second");
+    let agent = created["agentId"].as_str().unwrap();
+    check_context_controls(&mut client, agent).await;
+    check_thinking_controls(&mut client, agent, &catalog, selected).await;
+    check_model_failure(&mut client, agent, key).await;
     let deleted = success(
         &mut client,
         method,
@@ -286,4 +295,128 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
     assert_eq!(deleted["connections"], json!([]));
     terminate(&mut process).await;
     assert!(!std::fs::read_to_string(&log).unwrap().contains(key));
+}
+
+async fn check_model_failure(client: &mut Socket, id: &str, key: &str) {
+    let agent = json!({"agentId":id});
+    success(
+        client,
+        "agent.message.send.request",
+        json!({
+            "agentId":id,"text":"billing failure"
+        }),
+    )
+    .await;
+    let finished = success(client, "agent.finish.wait.request", agent.clone()).await;
+    assert!(!finished.to_string().contains(key));
+    let page = success(client, "agent.timeline.get.request", agent).await;
+    assert!(!page.to_string().contains(key));
+    let errors: Vec<_> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["item"]["type"] == "error")
+        .collect();
+    assert_eq!(errors.len(), 1);
+    assert!(
+        errors[0]["item"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("quota")
+    );
+}
+
+async fn check_thinking_controls(client: &mut Socket, id: &str, catalog: &Value, plain: &Value) {
+    let model = catalog["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["label"] == "Test · gpt-5.4")
+        .unwrap();
+    assert!(
+        model["thinkingOptions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|option| option["id"] == "high")
+    );
+    assert!(plain["thinkingOptions"].is_null());
+    let apply = "agent.config.apply.request";
+    let change = success(
+        client,
+        apply,
+        json!({
+            "agentId":id,"config":{"modelId":model["id"],"thinkingOptionId":"low"}
+        }),
+    )
+    .await;
+    assert_eq!(change["accepted"], true);
+    for (effort, accepted) in [("high", true), ("max", false)] {
+        let result = success(
+            client,
+            "agent.thinking.set.request",
+            json!({"agentId":id,"thinkingOptionId":effort}),
+        )
+        .await;
+        assert_eq!(result["accepted"], accepted);
+    }
+    let agent = json!({"agentId":id});
+    for expected in ["high", "second"] {
+        if expected == "second" {
+            let reset = success(
+                client,
+                apply,
+                json!({
+                    "agentId":id,"config":{"modelId":plain["id"],"thinkingOptionId":null}
+                }),
+            )
+            .await;
+            assert_eq!(reset["accepted"], true);
+        }
+        success(
+            client,
+            "agent.message.send.request",
+            json!({"agentId":id,"text":"effort"}),
+        )
+        .await;
+        let finished = success(client, "agent.finish.wait.request", agent.clone()).await;
+        assert_eq!(finished["lastMessage"], expected);
+        let snapshot = success(client, "agent.get.request", agent.clone()).await;
+        assert_eq!(
+            snapshot["agent"]["thinkingOptionId"],
+            json!((expected == "high").then_some("high"))
+        );
+    }
+}
+
+async fn check_context_controls(client: &mut Socket, id: &str) {
+    let agent = json!({"agentId":id});
+    success(
+        client,
+        "agent.message.send.request",
+        json!({"agentId":id,"text":"name"}),
+    )
+    .await;
+    let finished = success(client, "agent.finish.wait.request", agent.clone()).await;
+    assert_eq!(finished["lastMessage"], "second");
+    let snapshot = success(client, "agent.get.request", agent.clone()).await;
+    let usage = &snapshot["agent"]["lastUsage"];
+    assert_eq!(usage["contextWindowUsedTokens"], 128);
+    assert_eq!(usage["contextWindowMaxTokens"], 16_384);
+    let catalog = success(client, "agent.commands.list.request", agent.clone()).await;
+    assert_eq!(catalog["commands"][0]["name"], "compact");
+    for text in ["another question", "/compact"] {
+        success(
+            client,
+            "agent.message.send.request",
+            json!({"agentId":id,"text":text}),
+        )
+        .await;
+        success(client, "agent.finish.wait.request", agent.clone()).await;
+    }
+    let page = success(client, "agent.timeline.get.request", agent).await;
+    assert!(page["entries"].as_array().unwrap().iter().any(|row| {
+        let item = &row["item"];
+        item["type"] == "compaction" && item["trigger"] == "manual" && item["status"] == "completed"
+    }));
 }

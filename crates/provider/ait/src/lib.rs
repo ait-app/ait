@@ -1,9 +1,12 @@
 //! AIT's in-process coding agent. Only this adapter knows Pi types or reads API keys.
 
+mod context;
+mod diagnostics;
 mod events;
 mod models;
 mod session;
 mod storage;
+mod thinking;
 mod tools;
 
 #[cfg(test)]
@@ -55,11 +58,11 @@ fn modes() -> Vec<Value> {
 }
 
 fn validate(config: &StoredAgentConfig) -> Result<(), Error> {
+    thinking::parse(config.thinking_option_id.as_deref())?;
     if !matches!(
         config.mode_id.as_deref(),
         None | Some("review" | "read-only")
-    ) || config.thinking_option_id.is_some()
-        || config.tool_policy.is_some()
+    ) || config.tool_policy.is_some()
         || [
             &config.provider_options,
             &config.feature_values,
@@ -120,6 +123,13 @@ impl AgentClient for AitClient {
         })
     }
 
+    async fn commands(&self, _spec: &AgentSessionSpec) -> Result<Vec<Value>, Error> {
+        Ok(vec![json!({
+            "name":"compact","kind":"command","argumentHint":"",
+            "description":"Summarize earlier turns and keep the latest exchange"
+        })])
+    }
+
     fn validate_config(&self, config: &StoredAgentConfig) -> Result<(), Error> {
         validate(config)
     }
@@ -129,9 +139,11 @@ impl AgentClient for AitClient {
             return Err(Error::Rejected);
         }
         validate(&spec.config)?;
-        self.connections
+        let mut target = self
+            .connections
             .select(spec.config.model.as_deref())
             .await?;
+        thinking::configure(&mut target.model, spec.config.thinking_option_id.as_deref())?;
         Ok(())
     }
 

@@ -80,6 +80,16 @@ impl State {
         if saved.cwd != self.cwd || saved.snapshot.id != self.id || saved.snapshot.version != 1 {
             return Err(Error::Rejected);
         }
+        // A conversation cut must retain a complete user turn and its tool batch.
+        let start = saved.snapshot.context_start;
+        match saved.snapshot.context_summary.as_deref() {
+            None if start == 0 => {}
+            Some(text)
+                if start > 0
+                    && !text.trim().is_empty()
+                    && matches!(saved.snapshot.messages.get(start), Some(Message::User(_))) => {}
+            _ => return Err(Error::Rejected),
+        }
         Ok((saved.connection, saved.snapshot))
     }
 }

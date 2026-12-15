@@ -4,21 +4,29 @@ use std::collections::{HashMap, VecDeque};
 
 use chrono::Utc;
 use pi_agent::AgentEvent;
-use pi_ai::{AssistantMessageEvent, Message};
-use pi_embedded::{EventPayload, SessionEvent, ToolInvocation};
+use pi_ai::{AssistantMessageEvent, Message, StopReason, Usage};
+use pi_embedded::{EventPayload, SessionEvent, SessionSnapshot, ToolInvocation};
 use provider_core::ports::agent_session::AgentTurnEvent as Event;
+use provider_core::ports::diagnostics::Diagnostic;
 use provider_core::ports::usage_ledger::{RequestUsage, UsageBoundary};
 use provider_core::protocol::prompt::AgentPrompt;
 use provider_core::protocol::timeline::NativeItem;
+use provider_core::protocol::usage::AgentUsage;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::PROVIDER;
+use super::{PROVIDER, context};
 
 #[derive(Default)]
 pub(super) struct Events {
     pub(super) queue: VecDeque<Event>,
     pub(super) pending: HashMap<String, (String, Value)>,
+    turn: String,
+    manual: bool,
+    compacting: bool,
+    window: u64,
+    pub(super) request_tokens: u64,
+    pub(super) failure: Option<Diagnostic>,
     cwd: String,
     message: u64,
     tools: HashMap<String, NativeItem>,
@@ -40,7 +48,19 @@ fn detail(name: &str, args: &Value, cwd: &str) -> Value {
         "find" => {
             json!({"type":"search","toolName":"glob","query":args["pattern"].as_str().unwrap_or_default()})
         }
-        "ls" | "read_file" => json!({"type":"read","filePath":path}),
+        "ls" | "read_file" => {
+            let mut read = json!({"type":"read","filePath":path});
+            for key in ["offset", "limit"] {
+                if let Some(value) = args[key].as_u64() {
+                    read[key] = json!(value);
+                }
+            }
+            read
+        }
+        "edit_file" if args["oldText"].is_string() && args["newText"].is_string() => {
+            json!({"type":"edit","filePath":path,
+                "oldString":args["oldText"],"newString":args["newText"]})
+        }
         "bash" => {
             json!({"type":"shell","command":args["command"].as_str().unwrap_or_default(),"cwd":cwd})
         }
@@ -76,11 +96,14 @@ fn add_result(item: &mut Value, result: &Value) {
 }
 
 impl Events {
-    pub(super) fn new(turn: &str, input: &AgentPrompt, cwd: String) -> Self {
+    pub(super) fn new(turn: &str, input: &AgentPrompt, cwd: String, window: u64) -> Self {
         // Pi does not echo the submitted user input. Only the first chunk reconciles the
         // optimistic client row. Keep each display entry below the timeline frame budget.
         let mut events = Self {
             cwd,
+            turn: turn.to_owned(),
+            manual: input.text.trim() == "/compact",
+            window,
             ..Self::default()
         };
         let mut text = input.text.as_str();
@@ -102,10 +125,43 @@ impl Events {
         events
     }
 
+    // Pi preserves the last user turn, so at most one boundary can advance per
+    // submission. Only its durable Compaction event confirms success.
+    pub(super) fn compaction(&mut self, status: &'static str) {
+        self.compacting = status == "loading";
+        let id = format!("{PROVIDER}:{}:compact", self.turn);
+        let trigger = if self.manual { "manual" } else { "auto" };
+        self.queue.push_back(Event::Timeline(item(
+            &self.turn,
+            format!("native:{id}:{status}"),
+            json!({"type":"compaction","compactionId":id,"status":status,"trigger":trigger}),
+        )));
+    }
+
+    pub(super) fn compacted_usage(&mut self, snapshot: &SessionSnapshot) {
+        self.usage(None, self.request_tokens + context::active_tokens(snapshot));
+    }
+
+    // Summary calls belong in the ledger. Only ordinary replies measure the live window.
+    fn usage(&mut self, reported: Option<&Usage>, used: u64) {
+        let usage = AgentUsage {
+            input_tokens: reported.map(|usage| usage.input),
+            cached_input_tokens: reported.map(|usage| usage.cache_read),
+            output_tokens: reported.map(|usage| usage.output),
+            context_window_used_tokens: Some(used),
+            context_window_max_tokens: Some(self.window),
+            ..AgentUsage::default()
+        };
+        if usage.is_valid() {
+            self.queue.push_back(Event::Usage(usage));
+        }
+    }
+
     pub(super) fn receive(&mut self, turn: &str, model: &str, ev: &SessionEvent) {
         let observation = format!("{PROVIDER}:{turn}:{}", ev.sequence);
         match &ev.payload {
             EventPayload::Agent { event } => self.agent(turn, observation, event),
+            EventPayload::Compaction { .. } => self.compaction("completed"),
             EventPayload::Approval { invocation } => self.approval(invocation),
             EventPayload::ApprovalDecision { invocation_id, .. } => {
                 if let Some((id, _)) = self.pending.remove(invocation_id) {
@@ -142,6 +198,7 @@ impl Events {
         let args = json!(invocation.args);
         let path = args["path"].as_str().unwrap_or_default();
         let (title, description) = match invocation.name.as_str() {
+            "edit_file" if args["oldText"].is_string() => ("Edit file", path),
             "edit_file" => ("Replace file", path),
             "bash" => (
                 "Run Bash command on host",
@@ -184,8 +241,20 @@ impl Events {
                 self.queue.push_back(Event::Progress { observation, entry });
             }
             AgentEvent::MessageEnd {
-                message: Message::Assistant(message),
+                message: reply @ Message::Assistant(message),
             } => {
+                if message.stop_reason == StopReason::Error {
+                    self.failure = Some(super::diagnostics::classify(message));
+                    return;
+                }
+                if message.stop_reason != StopReason::Aborted {
+                    let used = message.usage.total_tokens;
+                    if used > 0 {
+                        self.usage(Some(&message.usage), used);
+                    } else {
+                        self.usage(None, self.request_tokens + context::message_tokens(reply));
+                    }
+                }
                 let text = message.text();
                 if !text.is_empty() {
                     self.queue.push_back(Event::Timeline(item(
@@ -239,6 +308,9 @@ impl Events {
     }
 
     pub(super) fn finish(&mut self, event: Event) {
+        if self.compacting {
+            self.compaction("failed");
+        }
         for (id, _) in self.pending.drain().map(|(_, pair)| pair) {
             self.queue.push_back(Event::PermissionResolved(id));
         }

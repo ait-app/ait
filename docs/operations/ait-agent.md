@@ -28,7 +28,41 @@ its backups private. The client receives only connection names, IDs, URLs and mo
 To rotate a key, add a new connection, switch existing Agents to it and remove the old one.
 Removing a connection does not interrupt a request already in flight.
 
+If a chat or summary request fails, Ait shows a fixed explanation for recognized errors.
+For authentication failures, check the connection's API key. For exhausted quota or credits,
+check the provider's usage and billing. For rate limits, wait before retrying. If the context
+limit is exceeded, shorten the message, send `/compact` or start a new conversation.
+
+## Choose a thinking level
+
+For a supported model, use **Thinking** beside the model picker. **Default** lets the endpoint
+choose how much to reason. **Off** explicitly disables reasoning and appears only when the
+model supports that choice. Higher levels can take longer and use more tokens.
+
+Ait looks up the model ID and endpoint in Pi's bundled catalog for both discovered and manually
+entered models. If the available levels are unknown or ambiguous, Ait hides the picker. A proxy
+may support fewer levels than the catalog lists. Choose **Default** if it rejects a level.
+
+Changes take effect on the next message. All tool calls in the current turn keep the original
+level. Switching models in the composer keeps a compatible level and clears an incompatible one.
+
+## Manage conversation context
+
+Ait summarizes earlier turns as the conversation approaches the model's context limit. You can
+also send `/compact` after at least two user messages in the active context. The latest exchange
+stays in context and the full conversation remains in history. A summary can omit details, so
+repeat any critical constraints when needed.
+
+Each summary uses the selected model with its default thinking level and no tools. It counts
+toward the 32 model requests allowed per turn and may incur a charge.
+
 ## Workspace access
+
+At the start of each turn, Ait reads `AGENTS.md` from the workspace root and includes its
+project conventions in the prompt sent to the model. Changes take effect on the next turn.
+Ait skips links, unreadable files and non-text files. The prompt includes up to 32 KiB of
+guidance, less for small context windows. Parent and nested directories are not scanned.
+Project instructions cannot grant approval or change the selected access mode.
 
 Both modes let the model explore the project without prompting. File contents and tool output
 can reach the configured endpoint. Use a trusted endpoint and keep sensitive files outside the
@@ -40,15 +74,22 @@ data directory, Git metadata and dotenv files.
   It skips recursion into `node_modules` and `target`. It does not apply `.gitignore` rules.
 - Both accept an optional `path` (default `.`) and `limit` (1–5,000). Results are sorted relative
   to that directory. Each call visits at most 5,000 entries and returns up to 32 KiB of names.
-- `read_file` reads a UTF-8 file up to 32 KiB and returns a revision. `search_files` searches
-  small files for a literal string. It skips hidden entries, `node_modules` and `target`, visits
-  up to 5,000 entries and returns at most 50 matches.
+- `read_file` reads UTF-8 files up to 8 MiB in pages of up to 32 KiB. The optional `offset`
+  starts at line 1 and `limit` counts lines. Continue at `nextOffset` and, for a line that spans
+  pages, pass `nextColumn` as the one-based character `column`. Every page reports a revision
+  for the entire file.
+- `search_files` looks for a literal string in UTF-8 files up to 8 MiB each. It skips hidden
+  entries, `node_modules` and `target`. A search visits up to 5,000 entries, scans up to 128 MiB
+  and returns at most 50 matches.
 
 **Read only** exposes just these four tools. **Review edits and commands** also lets the model
 request one-time approval for each of the following operations.
 
-- `edit_file` shows the proposed replacement and checks that the revision still matches.
-- `write_file` creates a new file in an existing directory. It cannot overwrite a file.
+- `edit_file` shows the proposed change. It replaces one exact, unique `oldText` with `newText`
+  or deletes it when `newText` is empty. Each fragment can be up to 32 KiB. Whole-file
+  replacement with `text` remains available for files up to 32 KiB. If any part of the file
+  changes while approval is pending, the agent must read the file again.
+- `write_file` creates a file of up to 32 KiB in an existing directory. It cannot overwrite a file.
 - `bash` shows the command and working directory before running it. It is available on macOS
   and Linux hosts with Bash at `/bin/bash` or `/usr/bin/bash`.
 
@@ -68,5 +109,5 @@ and output. After an interruption, inspect the effects before requesting another
 daemon never automatically retries an interrupted tool. Start a fresh conversation if the model
 runs out of context.
 
-This version supports text prompts, up to 32 model requests per turn and ordinary workspaces.
-External extensions, image input and automatic context compaction are unavailable.
+This version supports text prompts and ordinary workspaces. External extensions and image input
+are unavailable.

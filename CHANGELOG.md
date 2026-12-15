@@ -6,6 +6,11 @@
   models available to your API key. You can refresh the list or enter a model ID manually.
   List directories, find files by glob and search their contents without installing another
   coding agent. Review each file change and host Bash command, or choose Read only to disable both.
+  Choose a thinking level on supported models. AIT Agent summarizes older turns automatically
+  as context fills up, or you can use `/compact` to summarize them sooner.
+  It loads project rules from the workspace root's `AGENTS.md`, reads large files in pages
+  and shows individual edits for approval. Model errors distinguish authentication failures,
+  exhausted credit, rate limits and context limits.
 
 - A desktop workspace tab with a short title, such as Changes or Diff, is as wide as its title
   needs and no wider. The 96-pixel minimum now applies only to tabs whose titles are cut short

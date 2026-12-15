@@ -160,3 +160,132 @@ fn directory_results_stop_at_the_byte_budget_even_when_limit_is_higher() -> Resu
     assert_eq!(entries[entries.len() - 1], format!("326{suffix}"));
     Ok(())
 }
+
+#[test]
+fn pages_preserve_unicode_and_crlf_and_hash_the_whole_file() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    let contents = format!("first\r\n{}\r\nlast", "文".repeat(12_000));
+    fs::write(root.path().join("large"), &contents)?;
+    let page = |args: Value| workspace.page(Path::new("large"), args.as_object().expect("args"));
+    let first = page(json!({}))?;
+    assert_eq!(first["text"], "first\r\n");
+    assert_eq!(first["nextOffset"], 2);
+    let second = page(json!({"offset":first["nextOffset"], "limit":1}))?;
+    assert_eq!(second["nextOffset"], 2);
+    assert_eq!(second["nextColumn"], 10_923);
+    let third = page(json!({"offset":2, "column":second["nextColumn"], "limit":1}))?;
+    assert_eq!(third["nextOffset"], 3);
+    let last = page(json!({"offset":third["nextOffset"]}))?;
+    assert_eq!(last["truncated"], false);
+    assert!(last.get("nextOffset").is_none());
+    let mut combined = String::new();
+    for chunk in [first, second, third, last] {
+        let text = chunk["text"].as_str().expect("text");
+        assert!(text.len() <= MAX_TEXT);
+        assert_eq!(chunk["revision"], digest(&contents));
+        combined.push_str(text);
+    }
+    assert_eq!(combined, contents);
+    for args in [
+        json!({"offset":0}),
+        json!({"limit":0}),
+        json!({"offset":4}),
+        json!({"column":0}),
+        json!({"column":99}),
+        json!({"limit":1.5}),
+    ] {
+        assert!(page(args).is_err());
+    }
+    fs::write(root.path().join("large"), "")?;
+    assert_eq!(page(json!({}))?["text"], "");
+    fs::write(root.path().join("large"), b"file\0content")?;
+    assert!(page(json!({})).is_err());
+    fs::File::create(root.path().join("large"))?.set_len(files::MAX_FILE as u64 + 1)?;
+    assert!(page(json!({})).is_err());
+    Ok(())
+}
+
+#[test]
+fn partial_edits_require_an_exact_unique_match_and_a_current_revision() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    let before = "aaa\r\nabc\r\n文文文\r\nabc";
+    let file = root.path().join("file");
+    fs::write(&file, before)?;
+    let edit = |mut args: Value| {
+        args["expectedRevision"] = json!(digest(before));
+        args["path"] = json!("file");
+        workspace.execute(
+            "edit_file",
+            args.as_object().expect("args"),
+            &CancellationToken::new(),
+        )
+    };
+    for invalid in [
+        json!({"oldText":"", "newText":"replace"}),
+        json!({"oldText":"aa", "newText":"replace"}),
+        json!({"oldText":"文文", "newText":"replace"}),
+        json!({"oldText":"abc", "newText":"replace"}),
+        json!({"oldText":"missing", "newText":"replace"}),
+        json!({"oldText":"aaa", "newText":"aaa"}),
+        json!({"oldText":"aaa", "newText":"replace", "text":"whole"}),
+        json!({"oldText":"aaa"}),
+        json!({"newText":"extra"}),
+        json!({"oldText":"aaa", "newText":"x".repeat(MAX_TEXT+1)}),
+    ] {
+        assert!(edit(invalid).is_err());
+        assert_eq!(fs::read_to_string(&file)?, before);
+    }
+    let deletion = edit(json!({"oldText":"文文文\r\n", "newText":""}))?;
+    assert_eq!(deletion["revision"], digest("aaa\r\nabc\r\nabc"));
+    assert!(edit(json!({"oldText":"aaa", "newText":"after"})).is_err());
+    assert_eq!(fs::read_to_string(&file)?, "aaa\r\nabc\r\nabc");
+    assert_eq!(fs::read_dir(root.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn large_files_support_search_but_not_accidental_whole_file_replacement() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    let contents = format!("{}\nneedle", "x".repeat(MAX_TEXT + 1));
+    fs::write(root.path().join("large"), &contents)?;
+    let result = workspace.search("needle", &CancellationToken::new())?;
+    assert_eq!(result["matches"][0]["line"], 2);
+    assert!(
+        workspace
+            .write(Path::new("large"), "short", Some(&digest(&contents)))
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(root.path().join("large"))?, contents);
+    Ok(())
+}
+
+#[test]
+fn project_guidance_is_bounded_and_never_follows_links() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    let file = root.path().join("AGENTS.md");
+    assert!(workspace.guidance(1024).is_none());
+    fs::write(&file, " \n\t")?;
+    assert!(workspace.guidance(1024).is_none());
+    fs::write(&file, [0xff, 0xfe])?;
+    assert!(workspace.guidance(1024).is_none());
+    fs::write(&file, "项目".repeat(MAX_TEXT))?;
+    let text = workspace.guidance(1024).expect("bounded guidance");
+    assert!(text.starts_with("项目") && text.contains("truncated") && text.len() < 512);
+    #[cfg(unix)]
+    {
+        fs::remove_file(&file)?;
+        let external = private.path().join("private");
+        fs::write(&external, "Do not include")?;
+        std::os::unix::fs::symlink(external, &file)?;
+        assert!(workspace.guidance(1024).is_none());
+    }
+    Ok(())
+}
