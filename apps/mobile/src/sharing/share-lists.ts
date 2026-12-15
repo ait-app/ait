@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import type { ShareSetting } from "@ait/protocol/messages";
 import type { HubAccountSnapshot } from "@ait/client/internal/hub";
-import { useFetchQueries } from "@/data/query";
+import { useFetchQueries, useFetchQuery } from "@/data/query";
 import { queryClient } from "@/data/query-client";
+import { i18n } from "@/i18n/i18next";
 import {
   getHostRuntimeStore,
   isSharedResourceHost,
@@ -42,15 +43,15 @@ export function selectIncomingShares(snapshot: Pick<HubAccountSnapshot, "shares"
   return snapshot?.shares ?? EMPTY_INCOMING_SHARES;
 }
 
-async function fetchHostShares(serverId: string): Promise<HostShare[]> {
+async function fetchHostShares(serverId: string): Promise<HostShare[] | null> {
   const client = getHostRuntimeStore().getClient(serverId);
-  if (!client) return [];
+  if (!client) throw new Error(i18n.t("sharing.hostUnavailable"));
   const result = await client.listShares().catch((cause: unknown) => {
     const code = cause && typeof cause === "object" && "code" in cause ? cause.code : null;
     if (code === "not_implemented") return null;
     throw cause;
   });
-  if (!result) return [];
+  if (!result) return null;
   const groupNames = new Map(result.groups.map((group) => [group.groupId, group.name]));
   return result.shares
     .filter((setting) => setting.state !== "revoked")
@@ -58,6 +59,21 @@ async function fetchHostShares(serverId: string): Promise<HostShare[]> {
       groupName: setting.groupId ? (groupNames.get(setting.groupId) ?? setting.groupId) : null,
       setting,
     }));
+}
+
+function hostSharesQuery(serverId: string) {
+  return {
+    queryKey: outgoingSharesKey(serverId),
+    queryFn: () => fetchHostShares(serverId),
+    dataShape: "list" as const,
+    staleTimeMs: 0,
+    retry: false,
+  };
+}
+
+/** One connected owner's Host. A null answer means sharing is unsupported. */
+export function useHostShares(serverId: string, enabled: boolean) {
+  return useFetchQuery({ ...hostSharesQuery(serverId), enabled });
 }
 
 /**
@@ -71,12 +87,8 @@ export function useOutgoingShares(): OutgoingShares {
   const statuses = useHostRuntimeConnectionStatuses(serverIds);
   const results = useFetchQueries(
     ownerHosts.map((host) => ({
-      queryKey: outgoingSharesKey(host.serverId),
-      queryFn: () => fetchHostShares(host.serverId),
+      ...hostSharesQuery(host.serverId),
       enabled: statuses.get(host.serverId) === "online",
-      dataShape: "list" as const,
-      staleTimeMs: 0,
-      retry: false,
     })),
   );
 
@@ -115,7 +127,7 @@ export async function forgetOutgoingShare(serverId: string, settingId: string): 
   const queryKey = outgoingSharesKey(serverId);
   // A list request started before the removal must not restore the stopped share.
   await queryClient.cancelQueries({ queryKey });
-  queryClient.setQueryData<HostShare[]>(queryKey, (current) =>
+  queryClient.setQueryData<HostShare[] | null>(queryKey, (current) =>
     current?.filter((share) => share.setting.settingId !== settingId),
   );
 }

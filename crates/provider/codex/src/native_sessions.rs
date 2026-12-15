@@ -28,8 +28,9 @@ pub(super) fn already_unarchived(message: &str, thread: &str) -> bool {
 /// Returns unrelated RPC errors without retrying the resume or submitting inference.
 pub(super) async fn resume(
     transport: &mut Transport,
-    params: Value,
+    mut params: Value,
 ) -> Result<Value, AgentSessionError> {
+    params["excludeTurns"] = json!(true);
     let response = transport.request("thread/resume", params.clone()).await;
     let thread = params["threadId"]
         .as_str()
@@ -85,35 +86,55 @@ impl CodexClient {
         id: &str,
         cwd: &str,
     ) -> Result<SessionHistory, AgentSessionError> {
+        self.inspect_window(id, cwd, super::realtime_history::Read::Complete)
+            .await
+            .map(|(history, _)| history)
+    }
+
+    /// Validate the native identity before reading a complete replay or an older display window.
+    pub(super) async fn inspect_window(
+        &self,
+        id: &str,
+        cwd: &str,
+        read: super::realtime_history::Read<'_>,
+    ) -> Result<(SessionHistory, Option<String>), AgentSessionError> {
         let mut transport = self.launch_transport(cwd, false)?;
         let result = async {
             transport.initialize().await?;
             let response = transport
                 .request("thread/read", json!({"threadId":id,"includeTurns":false}))
                 .await?;
-            let mut history = history_with_images(&response["thread"], &self.images)?;
-            if let Some(entries) =
-                super::realtime_history::read(&mut transport, &response["thread"], &self.images)
-                    .await?
+            let directory = Path::new(cwd)
+                .canonicalize()
+                .map_err(|_| AgentSessionError::Failed)?;
+            let checked_history = |thread: &Value| {
+                let history = history_with_images(thread, &self.images)?;
+                if history.descriptor.provider_handle_id != id
+                    || Path::new(&history.descriptor.cwd)
+                        .canonicalize()
+                        .map_err(|_| AgentSessionError::Failed)?
+                        != directory
+                {
+                    return Err(AgentSessionError::Failed);
+                }
+                Ok(history)
+            };
+            let mut history = checked_history(&response["thread"])?;
+            if let Some(page) = super::realtime_history::window(
+                &mut transport,
+                &response["thread"],
+                &self.images,
+                read,
+            )
+            .await?
             {
-                history.entries = entries;
-            } else {
-                let response = transport
-                    .request("thread/read", json!({"threadId":id,"includeTurns":true}))
-                    .await?;
-                history = history_with_images(&response["thread"], &self.images)?;
+                history.entries = page.entries;
+                return Ok((history, page.older));
             }
-            if history.descriptor.provider_handle_id != id
-                || Path::new(&history.descriptor.cwd).canonicalize().ok()
-                    != Some(
-                        Path::new(cwd)
-                            .canonicalize()
-                            .map_err(|_| AgentSessionError::Failed)?,
-                    )
-            {
-                return Err(AgentSessionError::Failed);
-            }
-            Ok(history)
+            let response = transport
+                .request("thread/read", json!({"threadId":id,"includeTurns":true}))
+                .await?;
+            Ok((checked_history(&response["thread"])?, None))
         }
         .await;
         transport.close().await?;

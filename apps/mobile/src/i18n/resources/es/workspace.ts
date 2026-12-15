@@ -1,4 +1,43 @@
 export const workspace = {
+  settings: {
+    guestTools: "Sin AIT MCP para agentes invitados",
+    title: "Ajustes del espacio de trabajo",
+    isolation: "Nivel de aislamiento",
+    writes: "Escritura de archivos del agente",
+    worktree: "Árbol de trabajo",
+    policy: {
+      local: "Según el host y el agente",
+      worktree: "Sin límites adicionales fuera del árbol",
+      sandboxedWorktree:
+        "Árbol de trabajo, datos Git permitidos, archivos temporales y estado del proveedor",
+      readOnly: "Solo archivos temporales y estado del proveedor",
+    },
+    tools: "Herramientas MCP",
+    sandboxTools: "Solo este host",
+    readOnlyTools: "Consultas, colaboración y gestión de agentes de este espacio",
+    sharing: "Uso compartido",
+    manage: "Compartir espacio…",
+    private: "Sin compartir",
+    direct: "Invitación directa",
+    operate: "Puede operar",
+    members: "Miembros seleccionados · {{total}}",
+    missing: "Miembros sin acceso · {{total}}",
+    rejected: "Solicitud rechazada",
+    permissions: "Permisos",
+    owner: "Tu rol · Propietario del host",
+    ownerHint: "Gestión del espacio, agentes, terminales y uso compartido",
+    guest: "Tu rol · Invitado",
+    scopedGuest: "Invitados del espacio o proyecto",
+    scopedGuestHint:
+      "Edición de archivos compartidos. Control solo de agentes y terminales creados con este acceso.",
+    projectGuest: "Permisos adicionales del proyecto",
+    projectGuestHint: "Crear, renombrar y archivar espacios",
+    nodeGuest: "Invitados de todo el host",
+    nodeGuestHint:
+      "Todos los espacios, agentes y terminales. Bots y tareas programadas de solo lectura.",
+    terminal: "Terminales independientes",
+    terminalHint: "Usuario del host, sin aislamiento del agente",
+  },
   computerUse: {
     label: "Control del escritorio",
     hint: "Ver y controlar aplicaciones en {{host}}.",

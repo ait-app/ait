@@ -17,6 +17,8 @@ paths:
 - Codex 适配器现位于 `crates/provider-codex`（[ADR-270](adr-270-provider-crate-family.md)）。
 - 修订说明（2026-12-09）：决策 2 中由传输完整解析的单个上游响应现在有上限：一条 stdout 行超过 256 MiB 时该连接按协议失败，
   原始历史总量仍不是拒绝条件，见 [Provider 规格](../../architecture/providers/README.md#codex)。
+- 修订说明（2026-12-15）：[ADR-1062](adr-1062-codex-on-demand-history.md) 修订决策 2 至 6，
+  取消累计展示字节限制，已登记会话独立恢复，时间线按需读取。
 
 ## 背景
 

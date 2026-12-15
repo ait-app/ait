@@ -231,7 +231,7 @@ async fn reads_all_pages_and_only_falls_back_on_method_not_found() {
 #[tokio::test]
 async fn image_heavy_history_exceeds_raw_budget_and_keeps_chronology_and_small_projection() {
     let fixture = crate::testing::Fixture::new();
-    assert!(crate::testing::codex_history::write_large_history(&fixture) > MAX_BYTES as u64);
+    assert!(crate::testing::codex_history::write_large_history(&fixture) > 32 * 1024 * 1024);
     let client = fixture
         .client()
         .with_image_directory(fixture.root.path().join("images"));
@@ -270,45 +270,25 @@ async fn image_heavy_history_exceeds_raw_budget_and_keeps_chronology_and_small_p
     )));
 }
 
-#[test]
-fn projected_budget_accepts_the_exact_boundary_and_reports_one_extra_byte() {
-    let images = provider_native::images::ImageStore::default();
-    let created = "1970-01-01T00:00:00+00:00";
-    let native = json!({"id":"a","type":"agentMessage","text":""});
-    let overhead =
-        display_bytes(&discovery::timeline_items(&native, "t", created, &images).unwrap()[0])
-            .unwrap();
-    for extra in [0, 1] {
-        let entry = json!({"type":"item","position":1,"turnId":"t","item":{
-            "id":"a","type":"agentMessage","text":"x".repeat(MAX_BYTES - overhead + extra)}});
-        let mut projection = Projection::default();
-        let result = projection.push(&entry, 3, created, &images);
-        assert_eq!(projection.bytes, MAX_BYTES + extra);
-        if extra == 0 {
-            result.unwrap();
-            assert_eq!(projection.finish(created, 3).unwrap().len(), 1);
-        } else {
-            let error = result.unwrap_err();
-            assert_eq!(
-                error,
-                AgentSessionError::History(HistoryError {
-                    method: METHOD,
-                    page: 3,
-                    bytes: MAX_BYTES + 1,
-                    failure: HistoryFailure::Limit {
-                        resource: "display bytes",
-                        limit: MAX_BYTES,
-                        actual: MAX_BYTES + 1
-                    }
-                })
-            );
-            let message = error.to_string();
-            assert!(message.contains("thread/timeline/list, page 3"));
-            assert!(message.contains("33554432"));
-            assert!(message.contains("33554433"));
-            assert!(message.contains("native client"));
-        }
-    }
+#[tokio::test]
+async fn complete_replay_can_exceed_32_mib_of_display_rows() {
+    let fixture = crate::testing::Fixture::new();
+    fixture.mode("long-timeline");
+    let history = fixture
+        .client()
+        .inspect_native("thread", fixture.cwd.to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(history.entries.len(), 4600);
+    assert_eq!(history.entries[0].key, "native:previous-turn:reply-0");
+    assert!(
+        history
+            .entries
+            .iter()
+            .map(|entry| display_bytes(entry).unwrap())
+            .sum::<usize>()
+            > 32 * 1024 * 1024
+    );
 }
 
 #[test]
@@ -440,4 +420,47 @@ async fn malformed_pages_late_rpc_failures_and_page_limits_do_not_fall_back() {
         }))
     );
     transport.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn display_windows_keep_voice_associations_and_validate_continuations() {
+    let fixture = crate::testing::Fixture::new();
+    let client = fixture.client();
+    let cwd = fixture.cwd.to_str().unwrap();
+    let path = fixture.cwd.join("timeline-pages.json");
+    let mut pages = json!({
+        "first":{"data":[
+            {"position":4,"type":"item","turnId":"t","item":{"id":"reply","type":"agentMessage","text":"reply"}}
+        ],"activeRealtimeSessionAtPageStart":"call","nextCursor":"voice"},
+        "voice":{"data":[
+            {"position":2,"type":"turnStarted","turnId":"t","startedAt":100},
+            {"position":3,"type":"realtime","item":{"type":"bemItemPromoted","turnId":"t","itemId":"reply"}}
+        ],"nextCursor":"older"},
+        "older":{"data":[
+            {"position":2,"type":"item","turnId":"old","item":{"id":"old","type":"agentMessage","text":"older"}}
+        ],"nextCursor":null}
+    });
+    std::fs::write(&path, pages.to_string()).unwrap();
+    let (tail, cursor) = client
+        .inspect_window("thread", cwd, Read::Page(None))
+        .await
+        .unwrap();
+    assert_eq!(tail.entries.len(), 1);
+    assert_eq!(tail.entries[0].timestamp, "1970-01-01T00:01:40+00:00");
+    let cursor = cursor.unwrap();
+    let read = Read::Page(Some(&cursor));
+    assert!(client.inspect_window("other", cwd, read).await.is_err());
+    assert!(matches!(
+        client.inspect_window("thread", cwd, read).await,
+        Err(AgentSessionError::History(HistoryError {
+            page: 3,
+            failure: HistoryFailure::Protocol(_),
+            ..
+        }))
+    ));
+    pages["older"]["data"][0]["position"] = json!(1);
+    std::fs::write(&path, pages.to_string()).unwrap();
+    let (older, end) = client.inspect_window("thread", cwd, read).await.unwrap();
+    assert!(end.is_none());
+    assert_eq!(older.entries[0].item["text"], "older");
 }

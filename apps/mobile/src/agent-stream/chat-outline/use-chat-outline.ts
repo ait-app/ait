@@ -45,14 +45,16 @@ export interface ChatOutline {
   reportReadingPosition: (seq: number | null) => void;
 }
 
-function latestPromptSeqIn(items: StreamItem[], timelineEpoch: string | null): number {
+function promptBoundsIn(items: StreamItem[], timelineEpoch: string | null) {
+  let earliest = Infinity;
   let latest = -1;
   for (const item of items) {
     if (item.kind === "user_message" && item.timelineCursor?.epoch === timelineEpoch) {
+      earliest = Math.min(earliest, item.timelineCursor.seq);
       latest = Math.max(latest, item.timelineCursor.seq);
     }
   }
-  return latest;
+  return { earliest, latest };
 }
 
 function findLoadedItem(
@@ -89,11 +91,14 @@ export function useChatOutline({
   // The viewed timeline already owns live delivery and reconnect catch-up. Its complete
   // loaded items (including rows outside the mounted window) invalidate the prompt index.
   // Only the head changes per streamed delta, so the tail's contribution is memoized.
-  const tailPromptSeq = useMemo(
-    () => latestPromptSeqIn(loadedTail, timelineEpoch),
+  const tailPrompts = useMemo(
+    () => promptBoundsIn(loadedTail, timelineEpoch),
     [loadedTail, timelineEpoch],
   );
-  const latestPromptSeq = Math.max(tailPromptSeq, latestPromptSeqIn(loadedHead, timelineEpoch));
+  const headPrompts = promptBoundsIn(loadedHead, timelineEpoch);
+  // Paging backward can add prompts to the daemon's index without changing the latest prompt.
+  const earliestPromptSeq = Math.min(tailPrompts.earliest, headPrompts.earliest);
+  const latestPromptSeq = Math.max(tailPrompts.latest, headPrompts.latest);
 
   useEffect(() => setIndex(null), [agentId, enabled, serverId, timelineEpoch]);
 
@@ -127,7 +132,7 @@ export function useChatOutline({
     return () => {
       active = false;
     };
-  }, [agentId, enabled, serverId, timelineEpoch, latestPromptSeq]);
+  }, [agentId, enabled, serverId, timelineEpoch, earliestPromptSeq, latestPromptSeq]);
 
   // The transcript resolves display rows (including Markdown blocks and plugin cards) to
   // timeline positions. The outline uses the complete index, including unloaded prompts.

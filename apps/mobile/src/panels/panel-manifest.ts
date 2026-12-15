@@ -130,6 +130,14 @@ const manifests = {
     singleton: true,
     resourceKey: () => "schedule",
   },
+  settings: {
+    kind: "settings",
+    supportedHosts: ["main", "explorer"],
+    showCloseButton: true,
+    singleton: true,
+    compactSheet: null,
+    resourceKey: () => "settings",
+  },
   notebook: {
     kind: "notebook",
     supportedHosts: ["main"],

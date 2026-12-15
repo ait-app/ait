@@ -5212,14 +5212,17 @@ describe("legacy Bot tab restore", () => {
     focusedPaneId: "main",
   };
 
-  it("collapses legacy bot tabs to one tab with the canonical id", () => {
+  it("restores legacy Bot settings separately from the single chat tab", () => {
     const layout = normalizeLayout(legacyLayout);
     const tabs = collectAllTabs(layout.root);
-    expect(tabs.map((tab) => [tab.tabId, tab.target])).toEqual([["bot", { kind: "bot" }]]);
-    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe("bot");
+    expect(tabs.map((tab) => [tab.tabId, tab.target])).toEqual([
+      ["bot", { kind: "bot" }],
+      ["settings", { kind: "settings", botFocusRequestId: 1 }],
+    ]);
+    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe("settings");
   });
 
-  it("keeps only the first Bot tab when legacy Bot tabs sit in several panes", () => {
+  it("keeps focus on the migrated settings tab in another pane", () => {
     const layout = normalizeLayout({
       root: {
         kind: "group",
@@ -5265,8 +5268,8 @@ describe("legacy Bot tab restore", () => {
     expect(botTabs.map((tab) => tab.tabId)).toEqual(["bot"]);
     expect(findPaneById(layout.root, "left")?.tabIds).toEqual(["agent_a", "bot"]);
     expect(findPaneById(layout.root, "left")?.focusedTabId).toBe("agent_a");
-    expect(findPaneById(layout.root, "right")?.tabIds).toEqual(["agent_b"]);
-    expect(findPaneById(layout.root, "right")?.focusedTabId).toBe("agent_b");
+    expect(findPaneById(layout.root, "right")?.tabIds).toEqual(["agent_b", "settings"]);
+    expect(findPaneById(layout.root, "right")?.focusedTabId).toBe("settings");
   });
 
   it("reuses the surviving tab when the launcher opens the Bot tab again", () => {
@@ -5279,6 +5282,9 @@ describe("legacy Bot tab restore", () => {
       explorerSidebarPaneId: null,
     });
     expect(result?.tabId).toBe("bot");
-    expect(collectAllTabs(result!.layout.root)).toHaveLength(1);
+    expect(collectAllTabs(result!.layout.root).map((tab) => tab.tabId)).toEqual([
+      "bot",
+      "settings",
+    ]);
   });
 });

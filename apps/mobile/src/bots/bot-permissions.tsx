@@ -150,9 +150,6 @@ function GroupSwitch({
           {t("bots.commandReachWarning")}
         </Text>
       ) : null}
-      {group === "create_workspaces" ? (
-        <Text style={styles.hint}>{t("bots.createWorkspacesHint")}</Text>
-      ) : null}
       {group === "terminals" ? (
         <Text style={styles.warning} testID="bot-terminals-warning">
           {t("bots.terminalsWarning")}
@@ -210,7 +207,6 @@ export function BotPermissionFields({
         </View>
       ))}
       <Text style={styles.text}>{t("bots.modeCap")}</Text>
-      <Text style={styles.hint}>{t("bots.modeCapHint")}</Text>
       <Text style={styles.warning} accessibilityRole="alert" testID="bot-mode-cap-warning">
         {t("bots.modeCapWarning")}
       </Text>

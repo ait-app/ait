@@ -89,6 +89,10 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 
 ## Rust 能力边界
 
+支持按需分页的 Provider 可以独立恢复已登记的原生会话。运行时按客户端需要读取展示窗口，
+把更早的记录与续读游标一起写入 Timeline，输入和实时事件无需等待历史回放
+（[ADR-1062](../decisions/providers/adr-1062-codex-on-demand-history.md)，[Provider 规格](provider.md#时间线与历史投影)）。
+
 原生 Goal 由 adapter 持有，通过已有运行时快照和带外命令接入共享 composer 胶囊与卡片；
 可用操作由原生能力声明，客户端不按 Provider 名称分支
 （[ADR-303](../decisions/providers/adr-303-native-goal-composer-track.md)）。

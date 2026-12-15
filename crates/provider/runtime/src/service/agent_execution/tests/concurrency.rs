@@ -15,6 +15,7 @@ enum Operation {
     Create,
     Resume,
     History,
+    Page,
     Discovery,
 }
 
@@ -78,6 +79,21 @@ impl AgentClient for GatedClient {
     > {
         self.gate.hold(Operation::Discovery).await;
         self.native.discover(cwd).await
+    }
+    fn supports_history_pages(&self) -> bool {
+        self.gate.operation == Operation::Page
+    }
+    async fn history_page(
+        &self,
+        handle: &AgentPersistenceHandle,
+        cwd: &str,
+        older: Option<&str>,
+    ) -> Result<
+        provider_core::ports::native_history::HistoryPage,
+        provider_core::ports::agent_session::AgentSessionError,
+    > {
+        self.gate.hold(Operation::Page).await;
+        self.native.history_page(handle, cwd, older).await
     }
     async fn history(
         &self,

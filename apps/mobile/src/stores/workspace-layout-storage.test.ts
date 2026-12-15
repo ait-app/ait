@@ -10,6 +10,9 @@ describe("Workspace layout persistence", () => {
     { kind: "bot", botId: "bot-a" },
     { kind: "bot", botId: "bot-a", view: "settings" },
     { kind: "notebook" },
+    { kind: "settings" },
+    { kind: "settings", botFocusRequestId: 3 },
+    { kind: "settings", view: "bot" },
   ])("restores %j alongside existing tabs", (target) => {
     const saved = {
       layoutByWorkspace: {
@@ -30,8 +33,18 @@ describe("Workspace layout persistence", () => {
         },
       },
     };
-    expect(WorkspaceLayoutPersistedStateSchema.parse(JSON.parse(JSON.stringify(saved)))).toEqual(
-      saved,
-    );
+    const restored = WorkspaceLayoutPersistedStateSchema.parse(JSON.parse(JSON.stringify(saved)));
+    if (target.kind === "settings" && target.view === "bot") {
+      expect(restored.layoutByWorkspace["server:workspace"].root).toMatchObject({
+        pane: {
+          tabs: [
+            { target: { kind: "agent", agentId: "agent-a" } },
+            { target: { kind: "settings", botFocusRequestId: 1 } },
+          ],
+        },
+      });
+    } else {
+      expect(restored).toEqual(saved);
+    }
   });
 });

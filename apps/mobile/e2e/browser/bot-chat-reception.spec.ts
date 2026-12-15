@@ -103,9 +103,17 @@ test("chat reception stays in scrollable Settings on desktop and mobile", async 
     ]) {
       await page.setViewportSize(viewport);
       await expect(chat.getByRole("textbox")).toBeVisible();
-      expect((await chat.boundingBox())!.height).toBeGreaterThan(viewport.height / 2);
+      // Changing form factor remounts the panel. Measure after the new layout settles.
+      await expect
+        .poll(async () => (await chat.boundingBox())?.height ?? 0)
+        .toBeGreaterThan(viewport.height / 2);
       await page.screenshot({ path: `${output}/${viewport.name}-chat.png` });
       await page.getByTestId("bot-show-settings").click();
+      // Workspace settings has its own lazy bundle. Wait for the editor before checking channels.
+      await expect(page.getByTestId("workspace-bot-settings")).toBeInViewport({ timeout: 60_000 });
+      await expect(page.getByText("Isolation level", { exact: true })).not.toBeInViewport();
+      await expect(page.getByTestId("bot-toggle-state")).toBeInViewport();
+      await expect(page.getByTestId("bot-toggle-state")).toHaveAttribute("aria-checked", "true");
       const accounts = page.getByTestId("bot-channels");
       await expect(
         accounts.locator('[data-testid^="bot-chat-policy-"][data-testid$="-trigger"]'),
@@ -152,9 +160,25 @@ test("chat reception stays in scrollable Settings on desktop and mobile", async 
       await privateMode.click();
       await expect(page.getByRole("menuitem")).toHaveCount(2);
       await page.getByRole("menuitem", { name: "On", exact: true }).click();
-      await page.getByTestId("bot-show-chat").click();
+      await page.getByTestId("workspace-header-menu-trigger").filter({ visible: true }).click();
+      await page.getByTestId("workspace-header-open-settings").click();
+      await expect(page.getByTestId("workspace-header-open-settings")).toBeHidden();
+      await expect(page.getByText("Isolation level", { exact: true })).toBeInViewport();
+      await expect(page.getByText("Your role · Host owner", { exact: true })).toBeInViewport();
+      await expect(accounts).toBeAttached();
+      await page.screenshot({ path: `${output}/${viewport.name}-workspace-settings.png` });
+      if (viewport.name === "mobile") {
+        await page.getByTestId("workspace-tab-switcher-trigger").click();
+        await expect(page.getByTestId("workspace-tab-menu-bot-trigger")).toBeVisible();
+        await page.getByText("Bot", { exact: true }).filter({ visible: true }).last().click();
+      } else {
+        await expect(
+          page.getByTestId("workspace-tab-settings").filter({ visible: true }),
+        ).toContainText("Settings");
+        await page.getByTestId("workspace-tab-bot").filter({ visible: true }).click();
+      }
       await expect(chat).toBeVisible();
-      await expect(accounts).toHaveCount(0);
+      await expect(accounts).toBeHidden();
     }
   } finally {
     await workspace.cleanup();

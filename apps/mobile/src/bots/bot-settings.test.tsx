@@ -6,6 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotView } from "@ait/protocol/bot/types";
 import { BotSettings } from "./bot-settings";
 import { botKeys } from "./queries";
+import type { Switch } from "@/components/ui/switch";
+
+vi.mock("@/components/ui/switch", () => ({
+  Switch: ({ value, disabled, testID, onValueChange }: React.ComponentProps<typeof Switch>) => (
+    <button
+      role="switch"
+      data-testid={testID}
+      aria-checked={value}
+      disabled={disabled}
+      onClick={() => onValueChange?.(!value)}
+    />
+  ),
+}));
 
 const { botRequest, canManage, confirmDialog, supported, notifications, client, closeTab } =
   vi.hoisted(() => ({
@@ -285,7 +298,9 @@ describe("BotSettings", () => {
       throw new Error(`unexpected ${method}`);
     });
     renderSettings();
+    expect(screen.queryByText("bots.configurationHint")).toBeNull();
     fireEvent.change(screen.getByTestId("bot-provider"), { target: { value: "claude" } });
+    expect(screen.getByText("bots.configurationHint")).toBeTruthy();
     fireEvent.click(screen.getByTestId("bot-settings-save"));
     await waitFor(() =>
       expect(botRequest).toHaveBeenCalledWith("bot.update.request", {
@@ -307,8 +322,8 @@ describe("BotSettings", () => {
       throw new Error(`unexpected ${method}`);
     });
     renderSettings();
-    expect(screen.queryByText("bots.resume")).toBeNull();
-    fireEvent.click(screen.getByText("bots.pause"));
+    expect(screen.getByTestId("bot-toggle-state").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByTestId("bot-toggle-state"));
     await waitFor(() =>
       expect(botRequest).toHaveBeenCalledWith("bot.pause.request", { workspaceId: "workspace" }),
     );
@@ -317,14 +332,26 @@ describe("BotSettings", () => {
     );
     cleanup();
     renderSettings(paused);
-    expect(screen.queryByText("bots.pause")).toBeNull();
-    fireEvent.click(screen.getByText("bots.resume"));
+    expect(screen.getByTestId("bot-toggle-state").getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByTestId("bot-toggle-state"));
     await waitFor(() =>
       expect(botRequest).toHaveBeenCalledWith("bot.resume.request", { workspaceId: "workspace" }),
     );
   });
 
-  it("remove_returns_to_wizard", async () => {
+  it("keeps the switch off when a missing directory prevents resuming", async () => {
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.resume.request") throw new Error("WorkspaceNotFound");
+      return { text: "memo", revision: "r1" };
+    });
+    renderSettings({ ...bot, state: { kind: "paused", reason: "directory_missing" } });
+    expect(screen.getByText("bots.directoryMissing")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("bot-toggle-state"));
+    expect(await screen.findByText("WorkspaceNotFound")).toBeTruthy();
+    expect(screen.getByTestId("bot-toggle-state").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("clears the cached Bot and reports its removal", async () => {
     botRequest.mockImplementation(async (method: string) => {
       if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
       if (method === "bot.remove.request") return { bot: { ...bot, state: { kind: "retired" } } };
@@ -371,8 +398,7 @@ describe("BotSettings", () => {
   it("hides pause, remove and save actions and disables edits for read-only users", async () => {
     canManage.mockReturnValue(false);
     renderSettings({ ...bot, state: { kind: "paused", reason: "user" } });
-    expect(screen.queryByText("bots.pause")).toBeNull();
-    expect(screen.queryByText("bots.resume")).toBeNull();
+    expect(screen.getByTestId("bot-toggle-state")).toHaveProperty("disabled", true);
     expect(screen.queryByText("bots.remove")).toBeNull();
     expect((screen.getByTestId("bot-provider") as HTMLSelectElement).disabled).toBe(true);
     expect(screen.queryByTestId("bot-settings-save")).toBeNull();
@@ -602,7 +628,7 @@ describe("BotSettings memory and removal edge cases", () => {
     fireEvent.click(screen.getByTestId("bot-settings-save"));
     fireEvent.click(screen.getByTestId("bot-group-schedules"));
     fireEvent.click(screen.getByTestId("bot-permissions-save"));
-    fireEvent.click(screen.getByText("bots.pause"));
+    fireEvent.click(screen.getByTestId("bot-toggle-state"));
     fireEvent.click(screen.getByText("bots.remove"));
 
     await waitFor(() =>

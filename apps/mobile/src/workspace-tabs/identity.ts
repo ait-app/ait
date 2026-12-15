@@ -58,9 +58,14 @@ function normalizeSimpleWorkspaceTabTarget(value: WorkspaceTabTarget): Workspace
     case "pull_request":
     case "notebook":
       return { kind: value.kind };
-    case "bot": {
-      // Legacy persisted targets carried botId and list/create views; only settings survives.
-      return value.view === "settings" ? { kind: "bot", view: "settings" } : { kind: "bot" };
+    case "bot":
+      // Restore the old Bot settings view in its new home.
+      return "view" in value && value.view === "settings"
+        ? { kind: "settings", botFocusRequestId: 1 }
+        : { kind: "bot" };
+    case "settings": {
+      const botFocusRequestId = normalizePositiveInteger(value.botFocusRequestId);
+      return botFocusRequestId ? { kind: "settings", botFocusRequestId } : { kind: "settings" };
     }
     case "schedule": {
       const scheduleId = trimNonEmpty(value.scheduleId);
@@ -172,8 +177,9 @@ function secondaryWorkspaceTabTargetsEqual(
   if (left.kind === "notebook" && right.kind === "notebook") {
     return true;
   }
-  if (left.kind === "bot" && right.kind === "bot") {
-    return left.view === right.view;
+  if (left.kind === "bot" && right.kind === "bot") return true;
+  if (left.kind === "settings" && right.kind === "settings") {
+    return left.botFocusRequestId === right.botFocusRequestId;
   }
   if (left.kind === "schedule" && right.kind === "schedule") {
     const view = (target: Extract<WorkspaceTabTarget, { kind: "schedule" }>) =>
@@ -233,9 +239,16 @@ function recordsShallowEqual(
   return true;
 }
 
-/** Bot, Cron, and notebook tabs exist at most once per workspace, and their tab id is their kind. */
-export function isWorkspaceSingletonTabTarget(target: { kind: string }): boolean {
-  return target.kind === "bot" || target.kind === "schedule" || target.kind === "notebook";
+/** Singleton tabs exist at most once per workspace, and their tab id is their kind. */
+export function isWorkspaceSingletonTabTarget(target: {
+  kind: string;
+}): target is { kind: "bot" | "schedule" | "notebook" | "settings" } {
+  return (
+    target.kind === "bot" ||
+    target.kind === "schedule" ||
+    target.kind === "notebook" ||
+    target.kind === "settings"
+  );
 }
 
 export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): string {
@@ -266,15 +279,7 @@ export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): st
   if (target.kind === "commit_diff") {
     return `commit_diff_${target.sha}`;
   }
-  if (target.kind === "bot") {
-    return "bot";
-  }
-  if (target.kind === "schedule") {
-    return "schedule";
-  }
-  if (target.kind === "notebook") {
-    return "notebook";
-  }
+  if (isWorkspaceSingletonTabTarget(target)) return target.kind;
   if (target.kind === "working_diff") {
     return "working_diff";
   }

@@ -3,7 +3,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BotView } from "@ait/protocol/bot/types";
-import { WorkspaceBotTab } from "./workspace-bot-tab";
+import { WorkspaceBotTab, WorkspaceBotSettings } from "./workspace-bot-tab";
 
 const { workspaceBot, canManage } = vi.hoisted(() => ({
   workspaceBot: vi.fn(),
@@ -60,22 +60,16 @@ function mockCanManage(value: boolean) {
   canManage.mockReturnValue(value);
 }
 
-function tabElement(view?: "settings") {
-  return (
-    <WorkspaceBotTab
-      serverId="server"
-      workspaceId="workspace"
-      cwd="/repo"
-      view={view}
-      interactive
-      onChat={vi.fn()}
-      onSettings={vi.fn()}
-    />
-  );
+const props = { serverId: "server", workspaceId: "workspace", cwd: "/repo", interactive: true };
+const openSettings = vi.fn();
+function tabElement() {
+  return <WorkspaceBotTab {...props} onSettings={openSettings} />;
 }
-
-function renderTab(view?: "settings") {
-  return render(tabElement(view));
+function renderTab() {
+  return render(tabElement());
+}
+function renderSettings() {
+  return render(<WorkspaceBotSettings {...props} onConfigured={vi.fn()} onRemoved={vi.fn()} />);
 }
 
 beforeEach(() => {
@@ -94,22 +88,31 @@ it("shows a spinner while the workspace bot loads", () => {
   expect(screen.queryByTestId("bot-setup")).toBeNull();
 });
 
-it("shows the setup wizard when the workspace has no bot", () => {
+it.each([null, { ...activeBot, state: { kind: "paused", reason: "user" } } as const])(
+  "does not render chat for an inactive Bot %o",
+  (data) => {
+    mockWorkspaceBot({ data });
+    renderTab();
+    expect(screen.queryByTestId("workspace-bot-tab")).toBeNull();
+    expect(screen.queryByTestId("bot-history")).toBeNull();
+  },
+);
+
+it("keeps setup in workspace settings", () => {
   mockWorkspaceBot({ data: null });
-  renderTab();
+  renderSettings();
   expect(screen.getByTestId("bot-setup")).toBeTruthy();
-  expect(screen.queryByTestId("bot-show-chat")).toBeNull();
 });
 
 it("shows a read-only hint instead of the wizard for guests", () => {
   mockWorkspaceBot({ data: null });
   mockCanManage(false);
-  renderTab();
+  renderSettings();
   expect(screen.queryByTestId("bot-setup")).toBeNull();
   expect(screen.getByText("bots.notConfigured")).toBeTruthy();
 });
 
-it("wizard_switches_to_chat_when_bot_appears", () => {
+it("shows chat when setup finishes in workspace settings", () => {
   mockWorkspaceBot({ data: null });
   const { rerender } = renderTab();
   mockWorkspaceBot({ data: activeBot });
@@ -118,19 +121,23 @@ it("wizard_switches_to_chat_when_bot_appears", () => {
   expect(screen.queryByTestId("bot-setup")).toBeNull();
 });
 
-it("shows settings for the settings view and toggles between chat and settings", () => {
+it("opens settings from the chat without replacing history with the editor", () => {
   mockWorkspaceBot({ data: activeBot });
-  renderTab("settings");
+  const chat = renderTab();
+  fireEvent.click(screen.getByTestId("bot-show-settings"));
+  expect(openSettings).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("bot-history")).toBeTruthy();
+  expect(screen.queryByTestId("bot-settings-editor")).toBeNull();
+  chat.unmount();
+  renderSettings();
   expect(screen.getByTestId("bot-settings-editor")).toBeTruthy();
   expect(screen.queryByTestId("bot-history")).toBeNull();
-  expect(screen.getByTestId("bot-show-chat")).toBeTruthy();
-  expect(screen.getByTestId("bot-show-settings")).toBeTruthy();
 });
 
 it("lets guests view settings of a configured bot", () => {
   mockWorkspaceBot({ data: activeBot });
   mockCanManage(false);
-  renderTab("settings");
+  renderSettings();
   expect(screen.getByTestId("bot-settings-editor")).toBeTruthy();
 });
 

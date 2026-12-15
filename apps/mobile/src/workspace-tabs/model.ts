@@ -47,7 +47,8 @@ export type WorkspaceTabTarget =
       view?: "list" | "create" | "edit";
       filter?: "upcoming" | "paused" | "completed";
     }
-  | { kind: "bot"; view?: "settings" }
+  | { kind: "bot" }
+  | { kind: "settings"; botFocusRequestId?: number }
   | { kind: "notebook" }
   | WorkspaceFileTabTarget
   | WorkspaceWorkingDiffTabTarget

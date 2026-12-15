@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Existing Codex agents can resume and accept messages while their history loads. Older messages
+  load as you scroll, including conversations over 32 MiB. The host upgrades the timeline database
+  to version 9. Earlier hosts cannot open the upgraded database.
+- Open **Workspace settings** from the workspace menu or the new tab menu to check isolation,
+  sharing and permissions. Set up and manage the workspace Bot on the same page, below permissions.
+  The Bot tab is available only while the workspace Bot is enabled. Turning it off pauses
+  the Bot and closes the tab. Turn it back on to continue the conversation.
 - Antigravity can leave a server or file watcher running after it replies. Ait now keeps the
   session open for commands AGY explicitly starts as daemons and shows later exit results on
   the original tool card. Ordinary commands still need a final result. Update the Host daemon
