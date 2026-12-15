@@ -28,6 +28,15 @@ const WorkspaceTabTargetStorageSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("files") }),
   z.strictObject({ kind: z.literal("pull_request") }),
   z.strictObject({ kind: z.literal("notebook") }),
+  z
+    .strictObject({
+      kind: z.literal("settings"),
+      botFocusRequestId: z.number().optional(),
+      view: z.literal("bot").optional(),
+    })
+    .transform(({ view, ...target }) =>
+      view === "bot" ? { kind: "settings" as const, botFocusRequestId: 1 } : target,
+    ),
   z.strictObject({
     kind: z.literal("bot"),
     // Legacy fields are accepted so old layouts load; identity normalization drops them.

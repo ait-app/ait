@@ -1,4 +1,43 @@
 export const workspace = {
+  settings: {
+    guestTools: "Pas d’AIT MCP pour les agents invités",
+    title: "Paramètres de l’espace de travail",
+    isolation: "Niveau d’isolation",
+    writes: "Écriture de fichiers par les agents",
+    worktree: "Arbre de travail",
+    policy: {
+      local: "Selon l’hôte et l’agent",
+      worktree: "Aucune limite supplémentaire hors de l’arbre",
+      sandboxedWorktree:
+        "Arbre de travail, données Git autorisées, fichiers temporaires et état du fournisseur",
+      readOnly: "Fichiers temporaires et état du fournisseur uniquement",
+    },
+    tools: "Outils MCP",
+    sandboxTools: "Cet hôte uniquement",
+    readOnlyTools: "Consultation, collaboration et gestion des agents de cet espace",
+    sharing: "État du partage",
+    manage: "Partager l’espace…",
+    private: "Non partagé",
+    direct: "Invitation directe",
+    operate: "Peut intervenir",
+    members: "Membres sélectionnés · {{total}}",
+    missing: "Membres sans accès · {{total}}",
+    rejected: "Partage refusé",
+    permissions: "Autorisations",
+    owner: "Votre rôle · Propriétaire de l’hôte",
+    ownerHint: "Gestion de l’espace, des agents, des terminaux et du partage",
+    guest: "Votre rôle · Invité",
+    scopedGuest: "Invités de l’espace ou du projet",
+    scopedGuestHint:
+      "Édition des fichiers partagés. Contrôle des seuls agents et terminaux créés via ce partage.",
+    projectGuest: "Droits supplémentaires sur le projet",
+    projectGuestHint: "Créer, renommer et archiver des espaces",
+    nodeGuest: "Invités de l’hôte entier",
+    nodeGuestHint:
+      "Tous les espaces, agents et terminaux. Bots et planifications en lecture seule.",
+    terminal: "Terminaux indépendants",
+    terminalHint: "Compte de l’hôte, hors isolation des agents",
+  },
   computerUse: {
     label: "Contrôle du bureau",
     hint: "Afficher et contrôler les applications sur {{host}}.",

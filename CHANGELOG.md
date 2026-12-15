@@ -5,6 +5,27 @@
 - Chat highlights Markdown as you type. Use the eye button to preview your draft while
   editing it, including in fullscreen. Sent messages show formatted text, lists, tables
   and code blocks. **Copy message** keeps the original Markdown.
+- Existing Codex agents can resume and accept messages while their history loads. Older messages
+  load as you scroll, including conversations over 32 MiB. The host upgrades the timeline database
+  to version 9. Earlier hosts cannot open the upgraded database.
+- Open **Workspace settings** from the workspace menu or the new tab menu to check isolation,
+  sharing and permissions. Set up and manage the workspace Bot on the same page, below permissions.
+  The Bot tab is available only while the workspace Bot is enabled. Turning it off pauses
+  the Bot and closes the tab. Turn it back on to continue the conversation.
+- Antigravity can leave a server or file watcher running after it replies. Ait now keeps the
+  session open for commands AGY explicitly starts as daemons and shows later exit results on
+  the original tool card. Ordinary commands still need a final result. Update the Host daemon
+  to get this fix.
+- **Merge PR** is now available for an otherwise mergeable pull request when you pushed
+  without setting an upstream and your branch matches the same-named remote branch.
+- Making a terminal shorter no longer loses the prompt and the latest output. The daemon kept
+  the top rows of the old screen and dropped the bottom ones, so a window, tab or device that
+  redrew the terminal after the resize showed old output without the prompt. Rows that no longer
+  fit above the cursor now scroll into history, as in other terminals. The Host daemon must be
+  upgraded.
+
+## 0.3.17 - 2026-12-15
+
 - After **Restart to update**, the desktop app reconnects to its running local daemon reliably.
   The check that takes the daemon over could time out while the daemon refreshed its provider
   list, which left the local host disconnected until you restarted the daemon or the app. The app

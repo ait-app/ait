@@ -11,6 +11,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Settings,
   Share2,
   Tag,
 } from "lucide-react-native";
@@ -19,6 +20,7 @@ import { getForgePresentation, normalizeForge } from "@/git/forge";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { useAppSettings } from "@/hooks/use-settings";
 import type { ShortcutKey } from "@/utils/format-shortcut";
+import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,6 +58,7 @@ const ThemedCircleCheck = withUnistyles(CircleCheck);
 const ThemedPin = withUnistyles(Pin);
 const ThemedPinOff = withUnistyles(PinOff);
 const ThemedShare2 = withUnistyles(Share2);
+const ThemedSettings = withUnistyles(Settings);
 const ThemedTag = withUnistyles(Tag);
 
 const copyLeadingIcon = <ThemedCopy size={14} uniProps={mutedIconColorMapping} />;
@@ -66,6 +69,7 @@ const archiveLeadingIcon = <ThemedArchive size={14} uniProps={mutedIconColorMapp
 const pinLeadingIcon = <ThemedPin size={14} uniProps={mutedIconColorMapping} />;
 const unpinLeadingIcon = <ThemedPinOff size={14} uniProps={mutedIconColorMapping} />;
 const shareLeadingIcon = <ThemedShare2 size={14} uniProps={mutedIconColorMapping} />;
+const settingsLeadingIcon = <ThemedSettings size={14} uniProps={mutedIconColorMapping} />;
 
 export function renderKebabTriggerIcon({ hovered }: { hovered?: boolean }) {
   return (
@@ -208,6 +212,18 @@ function SidebarWorkspaceMenuItems({
           onSelect={onTogglePin}
         >
           {isPinned ? t("sidebar.workspace.actions.unpin") : t("sidebar.workspace.actions.pin")}
+        </WorkspaceMenuItem>
+      ) : null}
+      {serverId && workspaceId ? (
+        <WorkspaceMenuItem
+          surface={surface}
+          testID={`sidebar-workspace-menu-open-settings-${workspaceKey}`}
+          leading={settingsLeadingIcon}
+          onSelect={() =>
+            navigateToWorkspace({ serverId, workspaceId, target: { kind: "settings" } })
+          }
+        >
+          {t("workspace.settings.title")}
         </WorkspaceMenuItem>
       ) : null}
       {onShare ? (

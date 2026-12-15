@@ -379,7 +379,8 @@ vi.mock("expo-clipboard", () => ({
 }));
 
 vi.mock("@/runtime/host-features", () => ({
-  useHostFeature: () => h.supportsSetupObservation,
+  useHostFeature: (_id: string, feature: string) =>
+    feature === "workspaceBots" || h.supportsSetupObservation,
 }));
 
 vi.mock("@/assistant-file-links", () => ({
@@ -531,6 +532,7 @@ function makeWorkspace(input: Partial<WorkspaceDescriptor> = {}): WorkspaceDescr
 }
 
 interface MockClient {
+  botRequest: Fn;
   scheduleList: Fn;
   updateAgent: Fn;
   refreshAgent: Fn;
@@ -541,6 +543,7 @@ interface MockClient {
 
 function makeClient(): MockClient {
   return {
+    botRequest: vi.fn(async () => ({ bot: null })),
     scheduleList: vi.fn(async () => ({ schedules: [], error: null })),
     updateAgent: vi.fn(async () => undefined),
     refreshAgent: vi.fn(async () => undefined),
@@ -2857,6 +2860,7 @@ describe("WorkspaceScreen terminals, launcher and links", () => {
   }
 
   interface Launcher {
+    showBot: boolean;
     showBrowser: boolean;
     showPullRequest: boolean;
     terminalDisabled: boolean;
@@ -2926,6 +2930,42 @@ describe("WorkspaceScreen terminals, launcher and links", () => {
       callbacks.onTerminalCreateFailed("zsh: command not found");
     });
     expect(toast().error).toHaveBeenLastCalledWith("zsh: command not found");
+  });
+
+  it("closes a background Bot tab on pause and rejects stale launcher actions until resumed", async () => {
+    h.settings.experimentalFeatures = true;
+    const active = { state: { kind: "active" } };
+    (h.client as MockClient).botRequest.mockResolvedValue({ bot: active });
+    const { queryClient } = await renderWithAgents(["agent-a"]);
+    const launcher = () => props<Launcher>("launcher");
+    await waitFor(() => expect(launcher().showBot).toBe(true));
+    const launch = launcher().launch;
+    const createBot = () => launch({ kind: "target", target: { kind: "bot" } }, { kind: "open" });
+    act(createBot);
+    expect(tabKinds()).toContain("bot");
+    openTab({ kind: "settings" });
+    const key = ["bot", SERVER_ID, WORKSPACE_ID];
+    act(() => {
+      queryClient.setQueryData(key, { state: { kind: "paused", reason: "user" } });
+    });
+    await waitFor(() => expect(tabKinds()).not.toContain("bot"));
+    expect(launcher().showBot).toBe(false);
+    expect(activeTab()?.target.kind).toBe("settings");
+    act(createBot);
+    expect(tabKinds()).not.toContain("bot");
+    act(() => {
+      queryClient.setQueryData(key, active);
+    });
+    await waitFor(() => expect(launcher().showBot).toBe(true));
+    act(createBot);
+    expect(tabKinds()).toContain("bot");
+    act(() => {
+      queryClient.setQueryData(key, null);
+    });
+    await waitFor(() => expect(tabKinds()).not.toContain("bot"));
+    expect(launcher().showBot).toBe(false);
+    openTab({ kind: "bot" });
+    expect(tabKinds()).not.toContain("bot");
   });
 
   it("launches every kind of new-tab selection", async () => {

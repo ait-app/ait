@@ -35,13 +35,13 @@ impl ExecutionState {
         } else {
             self.resume_unknown(request).await?
         };
-        self.manager.load_timeline(&id).await?;
+        self.manager.prepare_input_timeline(&id).await?;
         let timeline_size = self
             .manager
             .timeline()
-            .map(|timeline| timeline.read(&id))
+            .map(|timeline| timeline.size(&id))
             .transpose()?
-            .map_or(0, |(_, rows)| rows.len());
+            .unwrap_or(0);
         Ok(
             json!({"status":"agent_resumed","agentId":id,"agent":self.snapshot(&id)?,
             "timelineSize":timeline_size}),

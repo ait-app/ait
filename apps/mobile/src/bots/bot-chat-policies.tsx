@@ -83,18 +83,10 @@ export function BotChatPolicyRow({
         ]
       : [{ value: "direct" as const, label: t("bots.receptionDirect") }]),
   ];
-  const hint =
-    mode === "off"
-      ? t("bots.chatDisabledHint")
-      : mode === "all"
-        ? t("bots.listenAllPermissions", { platform })
-        : mode === "mentions"
-          ? t("bots.mentionsOnly")
-          : undefined;
   return (
     <SettingsSelect
       label={`${t(chat.group ? "bots.groupChat" : "bots.directChat")} · ${chat.peer}`}
-      hint={hint}
+      hint={mode === "all" ? t("bots.listenAllPermissions", { platform }) : undefined}
       error={update.error?.message}
       value={mode}
       options={options}

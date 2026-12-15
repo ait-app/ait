@@ -698,6 +698,7 @@ describe("WorkspaceDesktopTabsRow", () => {
       tab("t-pr", { kind: "pull_request" }),
       tab("t-bot", { kind: "bot" }),
       tab("t-notebook", { kind: "notebook" }),
+      tab("t-settings", { kind: "settings" }),
       tab("t-schedule", { kind: "schedule" }),
       agentA,
     ];
@@ -715,6 +716,7 @@ describe("WorkspaceDesktopTabsRow", () => {
       t("panels.pullRequest.label"),
       t("bots.title"),
       t("panels.notebook.label"),
+      t("settings.title"),
       t("schedules.product.schedule"),
       t("workspace.tabs.fallback.agent"),
     ]);

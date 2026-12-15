@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { BotTurn, BotView } from "@ait/protocol/bot/types";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
@@ -91,13 +91,30 @@ export async function fetchWorkspaceBot(
   return (await client.botRequest("bot.get.request", { workspaceId })).bot;
 }
 
-export function useWorkspaceBot(serverId: string, workspaceId: string, enabled: boolean) {
+/** Discard older bot.get responses when a lifecycle change succeeds. */
+export function setWorkspaceBot(
+  queryClient: QueryClient,
+  serverId: string,
+  workspaceId: string,
+  bot: BotView | null,
+) {
+  const queryKey = botKeys.bot(serverId, workspaceId);
+  void queryClient.cancelQueries({ queryKey, exact: true });
+  queryClient.setQueryData(queryKey, bot);
+}
+
+export function useWorkspaceBot(
+  serverId: string,
+  workspaceId: string,
+  enabled: boolean,
+  refetchInterval?: number,
+) {
   const client = useHostRuntimeClient(serverId);
   return useQuery({
     queryKey: botKeys.bot(serverId, workspaceId),
     enabled: Boolean(enabled && client),
     staleTime: 5_000,
-    refetchInterval: (query) => (query.state.data === null ? 5_000 : 10_000),
+    refetchInterval: refetchInterval ?? ((query) => (query.state.data === null ? 5_000 : 10_000)),
     queryFn: async (): Promise<BotView | null> => {
       if (!client) throw new Error("Bot unavailable");
       return fetchWorkspaceBot(client, workspaceId);

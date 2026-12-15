@@ -5,6 +5,14 @@ use serde::Serialize;
 
 use crate::protocol::timeline::NativeItem;
 
+/// A chronological window of an existing Agent's display history.
+pub struct HistoryPage {
+    /// Normalized rows. Only the newest page with no continuation is a complete replay.
+    pub entries: Vec<NativeItem>,
+    /// Private adapter continuation for the immediately preceding window.
+    pub older: Option<String>,
+}
+
 /// Payload-free context for a failed native history page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(

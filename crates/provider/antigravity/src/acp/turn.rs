@@ -12,14 +12,16 @@ use provider_core::ports::{
     agent_session::{AgentSessionError, AgentTurnEvent},
     diagnostics::{Category, Diagnostic},
 };
-use provider_native::{acp_permissions, acp_transport::Transport, images::ImageStore};
+use provider_native::{
+    acp_permissions, acp_transport::Transport, diagnostics::Diagnostics, images::ImageStore,
+};
 use serde_json::{Value, json};
 use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
 
-use super::{projection::Projection, questions, usage};
+use super::{daemons::Daemons, projection::Projection, questions, usage};
 
 type Pending = Arc<Mutex<BTreeMap<String, acp_permissions::Pending>>>;
 
@@ -140,7 +142,7 @@ pub(super) struct Running {
     pub(super) cancel: mpsc::Sender<()>,
     pending: Pending,
     answers: mpsc::Sender<Answer>,
-    task: Option<JoinHandle<Option<Transport>>>,
+    task: Option<JoinHandle<Option<(Transport, Daemons)>>>,
 }
 
 impl Running {
@@ -208,7 +210,9 @@ impl Running {
     }
 
     /// Reclaim an idle transport after the terminal event, or recycle a failed connection.
-    pub(super) async fn finish(mut self) -> Result<Option<Transport>, AgentSessionError> {
+    pub(super) async fn finish(
+        mut self,
+    ) -> Result<Option<(Transport, Daemons)>, AgentSessionError> {
         self.task
             .take()
             .ok_or(AgentSessionError::Failed)?
@@ -231,6 +235,7 @@ pub(super) fn spawn(
     identity: (&str, &str, &str),
     images: ImageStore,
     completion_fixes: bool,
+    daemons: Daemons,
 ) -> Running {
     let (session, turn, rpc) = identity;
     let (send, events) = mpsc::channel(128);
@@ -249,6 +254,7 @@ pub(super) fn spawn(
         let mut transport = transport;
         let mut projection = Projection::new(&turn, images);
         projection.completion_fixes = completion_fixes;
+        projection.daemons = daemons;
         let result = receive(
             &mut transport,
             (&session, &turn, &rpc),
@@ -275,7 +281,7 @@ pub(super) fn spawn(
         if drain(&mut projection, &send).await.is_err() || send.send(terminal).await.is_err() {
             return None;
         }
-        reusable.then_some(transport)
+        reusable.then_some((transport, projection.daemons))
     });
     Running {
         events,
@@ -320,11 +326,15 @@ async fn receive(
             }
             result = async {
                 if let Some(deadline) = cancellation {
-                    tokio::time::timeout_at(deadline,transport.receive()).await.unwrap_or_else(|_| {
-                        transport.diagnostics.observe(Diagnostic::new(Category::Timeout,"acp"),"session/cancel");
-                        Err(AgentSessionError::Failed)
-                    })
-                } else { transport.receive().await }
+                    tokio::time::timeout_at(deadline, projection.daemons.receive(transport))
+                        .await
+                        .unwrap_or_else(|_| {
+                            transport.diagnostics.observe(
+                                Diagnostic::new(Category::Timeout, "acp"), "session/cancel"
+                            );
+                            Err(AgentSessionError::Failed)
+                        })
+                } else { projection.daemons.receive(transport).await }
             } => result?,
         };
         match message["method"].as_str() {
@@ -359,22 +369,15 @@ async fn receive(
             }
             Some(_) => refuse(transport, &message, -32601, "Unsupported client method").await?,
             None if message["id"] == rpc => {
-                let mut terminal = projection.stream.settle(
+                let usage = usage::request(turn, &message["result"]["usage"])?;
+                let terminal = settle(
+                    projection,
                     &message,
-                    &mut controls.take_pending()?,
+                    controls.take_pending()?,
+                    cancellation.is_some(),
                     &transport.diagnostics,
                 );
-                if matches!(terminal, AgentTurnEvent::Completed(_))
-                    && projection.has_running_tools()
-                {
-                    transport.diagnostics.observe_failure(
-                        Diagnostic::new(Category::Protocol, "unfinished_tools"),
-                        "AGY ended the turn while tools were still running. Completion could not be confirmed. Upgrade agy to 1.5.15 or newer if using an older release; the input will not be retried automatically.",
-                        "session/prompt",
-                    );
-                    terminal = AgentTurnEvent::Failed;
-                }
-                if let Some(usage) = usage::request(turn, &message["result"]["usage"])? {
+                if let Some(usage) = usage {
                     projection
                         .stream
                         .events
@@ -385,6 +388,44 @@ async fn receive(
             None => return Err(AgentSessionError::Failed),
         }
     }
+}
+
+/// Only an ordinary prompt end with no pending callbacks can acknowledge a daemon launch.
+fn settle(
+    projection: &mut Projection,
+    response: &Value,
+    mut pending: BTreeMap<String, acp_permissions::Pending>,
+    cancelling: bool,
+    diagnostics: &Diagnostics,
+) -> AgentTurnEvent {
+    let can_detach =
+        !cancelling && pending.is_empty() && response["result"]["stopReason"] == "end_turn";
+    let terminal = projection
+        .stream
+        .settle(response, &mut pending, diagnostics);
+    if !matches!(terminal, AgentTurnEvent::Completed(_)) || !projection.has_running_tools() {
+        return terminal;
+    }
+    if can_detach {
+        projection.detach_daemons();
+        if !projection.has_running_tools() {
+            return terminal;
+        }
+    }
+    let hint = if projection.completion_fixes {
+        ""
+    } else {
+        " If you use an older release, upgrade agy to 1.5.15 or newer."
+    };
+    diagnostics.observe_failure(
+        Diagnostic::new(Category::Protocol, "unfinished_tools"),
+        &format!(
+            "AGY ended the turn without confirming all tool results. Check the affected \
+                  tools before retrying. Ait did not resend your input.{hint}"
+        ),
+        "session/prompt",
+    );
+    AgentTurnEvent::Failed
 }
 
 /// Project a native tool permission or question form into its retained host request.

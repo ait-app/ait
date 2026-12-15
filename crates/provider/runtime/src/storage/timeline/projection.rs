@@ -38,7 +38,16 @@ impl Timeline {
         );
         let tasks = query::tasks(&transaction, scope, &header.epoch)?;
         let bytes = budget(&header, tasks)?;
-        let page = query::read(&transaction, scope, request, &header, bytes)?;
+        let mut page = query::read(&transaction, scope, request, &header, bytes)?;
+        if !page.has_older && page.start_seq.is_some() {
+            page.has_older = transaction
+                .query_row(
+                    "SELECT older IS NOT NULL FROM timelines WHERE agent=?",
+                    [scope],
+                    |row| row.get(0),
+                )
+                .map_err(io)?;
+        }
         transaction.commit().map_err(io)?;
         Ok(page)
     }
@@ -96,17 +105,17 @@ pub(super) fn append(database: &Connection, agent: &str, row: &Row) -> Result<()
     let previous = if let Some(key) = &key {
         database
             .query_row(
-                "SELECT entry,bytes FROM display_entries WHERE agent=? AND identity=?
+                "SELECT entry,bytes FROM display_entries WHERE agent=? AND identity=? AND seq_start<?
              ORDER BY seq_start DESC LIMIT 1",
-                params![agent, key],
+                params![agent, key, row.seq],
                 stored,
             )
             .optional()
             .map_err(io)?
     } else {
         database.query_row(
-            "SELECT entry,bytes FROM display_entries WHERE agent=? ORDER BY seq_start DESC LIMIT 1",
-            [agent], stored,
+            "SELECT entry,bytes FROM display_entries WHERE agent=? AND seq_start<? ORDER BY seq_start DESC LIMIT 1",
+            params![agent, row.seq], stored,
         ).optional().map_err(io)?
     };
     let mut entry = incoming.clone();
@@ -186,9 +195,9 @@ fn append_range(
     let extended = database
         .execute(
             "UPDATE display_ranges SET end_seq=? WHERE agent=?
-         AND start_seq=(SELECT MAX(start_seq) FROM display_ranges WHERE agent=? )
+         AND start_seq=(SELECT MAX(start_seq) FROM display_ranges WHERE agent=? AND start_seq<? )
          AND end_seq=? AND entry_seq=?",
-            params![seq, agent, agent, seq.saturating_sub(1), entry_seq],
+            params![seq, agent, agent, seq, seq.saturating_sub(1), entry_seq],
         )
         .map_err(io)?;
     if extended == 0 {

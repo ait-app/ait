@@ -24,6 +24,14 @@ async function openBotTab(page: Page): Promise<void> {
   await expect(page.getByTestId("workspace-bot-tab")).toBeVisible();
 }
 
+async function expectBotUnavailable(page: Page): Promise<void> {
+  await expect(page.getByTestId("workspace-tab-bot")).toHaveCount(0);
+  await openNewTabMenu(page);
+  await expect(page.getByTestId("workspace-new-tab-menu-agent")).toBeVisible();
+  await expect(page.getByTestId("workspace-new-tab-menu-bot")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+}
+
 async function submitSetupWithOfflineModel(page: Page): Promise<void> {
   await expect(page.getByTestId("bot-setup")).toBeVisible();
   await page.getByTestId("bot-model-trigger").click();
@@ -65,7 +73,9 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
     await gotoWorkspace(page, workspaceId);
     await openNewTabMenu(page);
     await expect(page.getByTestId("workspace-new-tab-menu-bot")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await page.getByTestId("workspace-new-tab-menu-settings").click();
+    await expect(page.getByText("Isolation level", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("workspace-bot-settings")).toHaveCount(0);
     await setExperimentalFeatures(page, true);
     await page.reload();
     await expect(page.getByTestId("settings-experimental-features")).toHaveAttribute(
@@ -73,10 +83,20 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
       "true",
     );
 
-    // Opening the tab must not configure anything until the wizard is submitted.
+    // Only configured, active Bots can be opened, even while the setup form is expanded.
     await gotoWorkspace(page, workspaceId);
-    await openBotTab(page);
+    const botSwitch = page.getByTestId("bot-toggle-state");
+    const botTab = page.getByTestId("workspace-tab-bot");
+    const isolation = page.getByText("Isolation level", { exact: true });
+    await page.getByTestId("workspace-header-menu-trigger").filter({ visible: true }).click();
+    await page.getByTestId("workspace-header-open-settings").click();
+    await expect(page.getByTestId("workspace-tab-settings")).toBeVisible();
+    await expect(botSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("bot-setup")).toHaveCount(0);
+    await expectBotUnavailable(page);
+    await botSwitch.click();
     await expect(page.getByTestId("bot-setup")).toBeVisible();
+    await expectBotUnavailable(page);
     expect(await getBot()).toBeNull();
     await submitSetupWithOfflineModel(page);
     await expect.poll(async () => (await getBot())?.state.kind).toBe("active");
@@ -112,10 +132,20 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
     await expect(chat).toBeVisible();
 
     await page.getByTestId("bot-show-settings").click();
+    await expect(isolation).not.toBeInViewport();
+    await isolation.scrollIntoViewIfNeeded();
+    await expect(isolation).toBeInViewport();
+    await expect(botSwitch).toBeAttached();
+    await botTab.filter({ visible: true }).click();
+    await page.getByTestId("bot-show-settings").click();
+    await expect(page.getByTestId("workspace-tab-settings").filter({ visible: true })).toHaveCount(
+      1,
+    );
+    await expect(isolation).not.toBeInViewport();
     await page.getByTestId("bot-memory").fill("Remember this workspace.");
     await page.getByTestId("bot-memory-save").click();
     await expect.poll(getMemory).toBe("Remember this workspace.");
-    await page.getByTestId("bot-show-chat").click();
+    await page.getByTestId("workspace-tab-bot").filter({ visible: true }).click();
 
     // The restored tab is the same singleton Bot with its conversation intact.
     await page.reload();
@@ -130,31 +160,32 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
     await page.getByTestId("bot-show-settings").click();
     await expect(page.getByTestId("bot-memory")).toHaveValue("Remember this workspace.");
 
-    await page.getByTestId("bot-toggle-state").click();
+    await expect(botSwitch).toHaveAttribute("aria-checked", "true");
+    await botSwitch.click();
     await expect.poll(async () => (await getBot())?.state.kind).toBe("paused");
-    await page.getByTestId("bot-show-chat").click();
-    await expect(page.getByTestId("bot-chat")).toContainText("Paused");
-    await expect(botInput(page)).not.toBeEditable();
-    await expect(page.getByTestId("bot-message-send")).toHaveCount(0);
-    // A fresh load reads the paused Bot's history without reopening its conversation.
+    await expect(botSwitch).toHaveAttribute("aria-checked", "false");
+    await expectBotUnavailable(page);
     await page.reload();
-    await expect(page.getByTestId("bot-chat")).toContainText("Echo: Hello Bot", {
-      timeout: 30_000,
-    });
-    await expect(page.getByTestId("bot-chat")).toContainText("Paused");
-    await expect(botInput(page)).not.toBeEditable();
-    await expect(page.getByTestId("bot-message-send")).toHaveCount(0);
-    await page.getByTestId("bot-resume").click();
+    await expect(botSwitch).toHaveAttribute("aria-checked", "false");
+    await expectBotUnavailable(page);
+    await botSwitch.click();
     await expect.poll(async () => (await getBot())?.state.kind).toBe("active");
+    await expect(botSwitch).toHaveAttribute("aria-checked", "true");
+    await openBotTab(page);
+    await expect(page.getByTestId("bot-chat")).toContainText("Echo: Hello Bot");
     await expect(botInput(page)).toBeEditable();
     await sendBotMessage(page, "After resume", "Echo: After resume");
 
-    // Removing returns to the wizard; setting up again keeps memory but starts a new history.
+    // Setting up again keeps memory but starts a new history.
     await page.getByTestId("bot-show-settings").click();
     page.once("dialog", (dialog) => void dialog.accept());
     await page.getByTestId("bot-remove").click();
-    await expect(page.getByTestId("bot-setup")).toBeVisible();
+    await expect(page.getByText("Isolation level", { exact: true })).toBeVisible();
+    await expect(botSwitch).toHaveAttribute("aria-checked", "false");
+    await expectBotUnavailable(page);
+    await expect(page.getByTestId("bot-setup")).toHaveCount(0);
     expect(await getBot()).toBeNull();
+    await botSwitch.click();
     // The retired session's tab goes with its Bot.
     await expect(page.getByTestId(`workspace-tab-agent_${sessionAgentId}`)).toHaveCount(0);
     await submitSetupWithOfflineModel(page);
@@ -166,6 +197,7 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
     await expect(page.getByTestId("bot-memory")).toHaveValue("Remember this workspace.");
     expect(await getMemory()).toBe("Remember this workspace.");
 
+    await page.getByTestId("workspace-tab-bot").filter({ visible: true }).click();
     // Disabling the experiment disables the open tab without touching the server Bot. Toggle
     // in-app: a cold load of a non-workspace route currently drops saved tab layouts.
     await clickSidebarSettings(page);

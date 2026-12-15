@@ -4,6 +4,7 @@
 pub(crate) mod activity;
 mod export;
 pub(crate) mod inbox;
+pub(crate) mod pagination;
 mod progress;
 mod projection;
 mod side_context;
@@ -91,7 +92,7 @@ impl Timeline {
                 | (3, 0x4154_544C, 4)
                 | (4, 0x4154_544C, 5)
                 | (5, 0x4154_544C, 6)
-                | (6..=8, 0x4154_544C, 10)
+                | (6..=9, 0x4154_544C, 10)
         ) {
             return Err(ErrorCode::UnsupportedFormat);
         }
@@ -147,6 +148,7 @@ impl Timeline {
                 database.execute_batch(migration).map_err(io)?;
             }
         }
+        pagination::migrate(&database)?;
         let has_creation_flag: bool = database.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='is_creation')",
             [], |row| row.get(0),
@@ -158,7 +160,7 @@ impl Timeline {
                 )
                 .map_err(io)?;
         }
-        database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=8; COMMIT;").map_err(io)?;
+        database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=9; COMMIT;").map_err(io)?;
         Ok(Self {
             database: Arc::new(Mutex::new(database)),
             events: EventHub::default(),
@@ -240,9 +242,25 @@ impl Timeline {
         provider: &str,
         entries: &[NativeItem],
     ) -> Result<String, ErrorCode> {
+        self.reconcile_checked(agent, provider, entries, None)
+    }
+
+    fn reconcile_checked(
+        &self,
+        agent: &str,
+        provider: &str,
+        entries: &[NativeItem],
+        expected: Option<&pagination::Checkpoint>,
+    ) -> Result<String, ErrorCode> {
         let mut database = self.database.lock().map_err(io)?;
         let transaction = database.transaction().map_err(io)?;
+        if let Some(expected) = expected {
+            expected.verify(&transaction, agent)?;
+        }
         let old_epoch = epoch(&transaction, agent)?;
+        transaction
+            .execute("UPDATE timelines SET older=NULL WHERE agent=?", [agent])
+            .map_err(io)?;
         let previous = read_rows(&transaction, agent)?;
         let native: Vec<_> = previous
             .iter()
@@ -487,9 +505,15 @@ fn retain_diagnostics(entries: Vec<NativeItem>, previous: &[Row]) -> Vec<NativeI
 }
 
 fn read_rows(database: &Connection, agent: &str) -> Result<Vec<Row>, ErrorCode> {
-    let mut query = database
-        .prepare("SELECT seq, provider, entry FROM entries WHERE agent=? ORDER BY seq")
-        .map_err(io)?;
+    select_rows(
+        database,
+        agent,
+        "SELECT seq, provider, entry FROM entries WHERE agent=? ORDER BY seq",
+    )
+}
+
+fn select_rows(database: &Connection, agent: &str, sql: &str) -> Result<Vec<Row>, ErrorCode> {
+    let mut query = database.prepare(sql).map_err(io)?;
     let rows = query
         .query_map([agent], |row| {
             Ok((
@@ -523,8 +547,18 @@ fn append_rows(
     provider: &str,
     entries: &[NativeItem],
 ) -> Result<Appended, ErrorCode> {
+    let next = progress::next(transaction, agent)?;
+    insert_rows(transaction, agent, provider, entries, next)
+}
+
+fn insert_rows(
+    transaction: &Connection,
+    agent: &str,
+    provider: &str,
+    entries: &[NativeItem],
+    mut next: u64,
+) -> Result<Appended, ErrorCode> {
     projection::ensure(transaction, agent)?;
-    let mut next = progress::next(transaction, agent)?;
     let mut positions = Vec::with_capacity(entries.len());
     let mut appended = Vec::new();
     for entry in entries {

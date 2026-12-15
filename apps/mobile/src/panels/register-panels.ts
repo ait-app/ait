@@ -11,6 +11,7 @@ import { draftPanelRegistration } from "@/panels/draft-panel";
 import { filePanelRegistration } from "@/panels/file-panel";
 import { filesPanelRegistration } from "@/panels/files-panel";
 import { newTabPanelRegistration } from "@/panels/new-tab-panel";
+import { workspaceSettingsPanelRegistration } from "@/panels/workspace-settings-panel";
 import { notebookPanelRegistration } from "@/panels/notebook-panel";
 import { registerPanel } from "@/panels/panel-registry";
 import { providerSubagentPanelRegistration } from "@/panels/provider-subagent-panel";
@@ -38,6 +39,7 @@ export function ensurePanelsRegistered(): void {
   registerPanel(schedulePanelRegistration);
   registerPanel(botPanelRegistration);
   registerPanel(notebookPanelRegistration);
+  registerPanel(workspaceSettingsPanelRegistration);
   registerPanel(commitDiffPanelRegistration);
   registerPanel(turnFileDiffPanelRegistration);
   registerPanel(workingDiffPanelRegistration);

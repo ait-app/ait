@@ -649,7 +649,9 @@ function normalizePaneNode(rawPane: SplitPaneInternal | undefined): SplitNodeInt
   return createPaneNode({
     id: paneId,
     tabs: mergedTabs,
-    focusedTabId: focusedSingletonTab?.target.kind ?? rawFocusedTabId,
+    focusedTabId: focusedSingletonTab
+      ? (normalizeWorkspaceTabTarget(focusedSingletonTab.target)?.kind ?? rawFocusedTabId)
+      : rawFocusedTabId,
     hidden: rawPane?.hidden === true,
   });
 }

@@ -14,6 +14,7 @@ describe("getBuiltInLaunchOrder", () => {
       "browser",
       "pullRequest",
       "schedule",
+      "settings",
     ]);
   });
 
@@ -29,6 +30,7 @@ describe("getBuiltInLaunchOrder", () => {
       "browser",
       "pullRequest",
       "schedule",
+      "settings",
     ]);
   });
 });

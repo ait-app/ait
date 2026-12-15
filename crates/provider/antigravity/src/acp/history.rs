@@ -16,7 +16,7 @@ use provider_native::images::{ImageStore, UNAVAILABLE_IMAGE};
 use provider_native::session_preview;
 use serde_json::{Value, json};
 
-use super::projection::Projection;
+use super::{daemons::Daemons, projection::Projection};
 use crate::{AntigravityClient, PROVIDER, discovery};
 
 /// First sentence of `summary::PREAMBLE`; AGY truncates long auto-generated titles.
@@ -407,6 +407,7 @@ struct Replay {
     user_text: String,
     user_images: Vec<String>,
     projection: Option<Projection>,
+    daemons: Daemons,
     entries: Vec<NativeItem>,
     bytes: usize,
 }
@@ -422,6 +423,7 @@ impl Replay {
             user_text: String::new(),
             user_images: Vec::new(),
             projection: None,
+            daemons: Daemons::default(),
             entries: Vec::new(),
             bytes: 0,
         }
@@ -491,21 +493,12 @@ impl Replay {
         self.flush_user()?;
         if self.projection.is_none() {
             let turn = format!("replay-{}", self.turn_index);
-            self.projection = Some(Projection::new(&turn, self.images.clone()));
+            let mut projection = Projection::new(&turn, self.images.clone());
+            projection.daemons = std::mem::take(&mut self.daemons);
+            self.projection = Some(projection);
         }
         let projection = self.projection.as_mut().ok_or(AgentSessionError::Failed)?;
-        if matches!(
-            update["sessionUpdate"].as_str(),
-            Some("tool_call" | "tool_call_update")
-        ) && update.get("rawInput").is_none()
-            && let Some(args) = update.get("args")
-        {
-            let mut normalized = update.clone();
-            normalized["rawInput"] = args.clone();
-            projection.update(&normalized)?;
-        } else {
-            projection.update(update)?;
-        }
+        projection.update(update)?;
         self.drain_projection()
     }
 
@@ -546,7 +539,9 @@ impl Replay {
 
     fn finish_projection(&mut self) -> Result<(), AgentSessionError> {
         if let Some(mut projection) = self.projection.take() {
+            projection.detach_daemons();
             projection.finish(false);
+            self.daemons = projection.daemons;
             for event in projection.stream.events.drain(..) {
                 if let AgentTurnEvent::Timeline(mut entry) = event {
                     entry.timestamp.clone_from(&self.timestamp);

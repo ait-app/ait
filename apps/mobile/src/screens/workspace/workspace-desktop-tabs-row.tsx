@@ -627,6 +627,7 @@ function getFallbackTabLabel(
     schedule: string;
     bot: string;
     notebook: string;
+    settings: string;
   },
 ): string {
   if (tab.target.kind === "new_tab") {
@@ -655,6 +656,7 @@ function getFallbackTabLabel(
   }
   if (tab.target.kind === "bot") return labels.bot;
   if (tab.target.kind === "notebook") return labels.notebook;
+  if (tab.target.kind === "settings") return labels.settings;
   if (tab.target.kind === "schedule") {
     return labels.schedule;
   }
@@ -1139,6 +1141,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       schedule: t("schedules.product.schedule"),
       bot: t("bots.title"),
       notebook: t("panels.notebook.label"),
+      settings: t("settings.title"),
     }),
     [t],
   );

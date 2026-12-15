@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BotTurn } from "@ait/protocol/bot/types";
-import { fetchBotHistory } from "./queries";
+import { QueryClient } from "@tanstack/react-query";
+import { botKeys, fetchBotHistory, setWorkspaceBot } from "./queries";
 
 vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeClient: vi.fn() }));
 
@@ -25,6 +26,20 @@ function turn(sequence: number, status: BotTurn["status"]): BotTurn {
     createdAt: "2026-10-12",
   };
 }
+
+it("does not let a pending status read undo removal or change another workspace", async () => {
+  const queryClient = new QueryClient();
+  const queryKey = botKeys.bot("server", "workspace");
+  const otherKey = botKeys.bot("server", "other");
+  const active = { state: { kind: "active" } };
+  const oldRead = queryClient.prefetchQuery({ queryKey, queryFn: async () => active });
+  const otherRead = queryClient.fetchQuery({ queryKey: otherKey, queryFn: async () => active });
+  setWorkspaceBot(queryClient, "server", "workspace", null);
+  await Promise.all([oldRead, otherRead]);
+  expect(queryClient.getQueryData(queryKey)).toBeNull();
+  expect(queryClient.getQueryData(otherKey)).toEqual(active);
+  queryClient.clear();
+});
 
 describe("Bot receipt history", () => {
   it("refreshes active work and reads new input without fetching completed history again", async () => {

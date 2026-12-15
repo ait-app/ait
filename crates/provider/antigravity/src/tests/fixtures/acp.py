@@ -52,6 +52,16 @@ def update(value):
 def text(value):
     update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': value}})
 
+def shell(daemon):
+    # AGY 1.5.30 leaves a daemon in progress when the correlated prompt ends.
+    args = {'CommandLine': 'serve', 'IsDaemon': daemon, 'WaitMsBeforeAsync': 500}
+    update({'sessionUpdate': 'tool_call', 'toolCallId': 'server', 'name': 'run_command',
+            'title': 'serve', 'kind': 'execute', 'status': 'in_progress', 'args': args, 'rawInput': args})
+
+def shell_exit():
+    update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'server', 'status': 'completed',
+            'rawOutput': {'output': 'server stopped', 'exit_code': 3}})
+
 def ask(content):
     """Send `ask_question` as AGY 1.5.22 does to a client that declares form elicitation."""
     database = [{'const': 'opt-pg', 'title': 'Postgres'}, {'const': 'opt-lite', 'title': 'SQLite'}]
@@ -158,6 +168,33 @@ for line in sys.stdin:
         prompt_id = request['id']
         turns += 1
         content = ''.join(x.get('text', '') for x in params['prompt'])
+        if content in ['daemon', 'daemon-idle', 'daemon-pending', 'daemon-mixed', 'ordinary-shell',
+                       'daemon-cancelled', 'daemon-limit', 'daemon-approval']:
+            shell(content != 'ordinary-shell')
+            if content in ['daemon', 'daemon-pending']:
+                update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'server', 'status': 'pending'})
+                if content == 'daemon':
+                    update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'server', 'status': 'in_progress'})
+            if content == 'daemon-mixed':
+                update({'sessionUpdate': 'tool_call', 'toolCallId': 'file',
+                        'name': 'write_file', 'status': 'in_progress'})
+            if content == 'daemon-approval':
+                emit({'id': 'ask-server', 'method': 'session/request_permission', 'params': {
+                    'sessionId': session, 'toolCall': {'toolCallId': 'server', 'title': 'serve'},
+                    'options': [{'optionId': 'yes', 'name': 'Allow once', 'kind': 'allow_once'}]}})
+            text('ready')
+            done({'daemon-cancelled': 'cancelled', 'daemon-limit': 'max_tokens'}.get(content, 'end_turn'))
+            if content == 'daemon-idle':
+                update({'sessionUpdate': 'session_info_update', 'title': 'test'})
+                update({'sessionUpdate': 'usage_update', 'used': 7, 'size': 1000})
+                shell_exit()
+            continue
+        if content == 'daemon-exit':
+            text('next ')
+            shell_exit()
+            text('reply')
+            done()
+            continue
         if content == 'sandbox-boundary':
             home = Path(os.environ['HOME'])
             cli = home / '.gemini' / 'antigravity-cli'

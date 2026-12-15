@@ -34,6 +34,7 @@ vi.mock("@/panels/panel-presentations", () => {
     botPanelPresentation: presentation("Bot"),
     changesTreePanelPresentation: presentation("Changes"),
     filesPanelPresentation: presentation("Files"),
+    workspaceSettingsPanelPresentation: presentation("Settings"),
     notebookPanelPresentation: presentation("Notebook"),
     pullRequestPanelPresentation: presentation("Pull request"),
     schedulePanelPresentation: presentation("Schedule"),
@@ -48,6 +49,7 @@ function launcher(patch: Partial<NewTabLauncher> = {}): NewTabLauncher {
     showChanges: true,
     showPullRequest: true,
     showBrowser: true,
+    showBot: true,
     terminalDisabled: false,
     launch: vi.fn(),
     ...patch,
@@ -124,6 +126,7 @@ describe("useWorkspaceTabLaunchCatalog", () => {
       "browser",
       "pull-request",
       "schedule",
+      "settings",
     ]);
     expect(groups[0]!.items.map((item) => item.label)).toEqual([
       "Agent",
@@ -132,6 +135,7 @@ describe("useWorkspaceTabLaunchCatalog", () => {
       "Browser",
       "Pull request",
       "Schedule",
+      "Workspace settings",
     ]);
     expect(groups[0]!.items.find((item) => item.id === "terminal")).toMatchObject({
       shortcutActionId: "workspace-terminal-new",
@@ -150,6 +154,7 @@ describe("useWorkspaceTabLaunchCatalog", () => {
       "agent",
       "pull-request",
       "schedule",
+      "settings",
     ]);
   });
 
@@ -164,8 +169,19 @@ describe("useWorkspaceTabLaunchCatalog", () => {
       "browser",
       "pull-request",
       "schedule",
+      "settings",
     ]);
   });
+
+  it.each(["menu", "panel"] as const)(
+    "omits Bot from the %s until enabled in this workspace",
+    (surface) => {
+      h.experimentalFeatures.current = true;
+      const items = ids(catalog({ surface }, launcher({ showBot: false })).groups);
+      expect(items).not.toContain("bot");
+      expect(items).toContain("settings");
+    },
+  );
 
   it("hides what the workspace cannot show and disables terminals when unavailable", () => {
     h.terminalProfiles.current = [profile("zsh")];
@@ -179,7 +195,7 @@ describe("useWorkspaceTabLaunchCatalog", () => {
       }),
     );
 
-    expect(ids(groups)).toEqual(["agent", "terminal", "files", "schedule"]);
+    expect(ids(groups)).toEqual(["agent", "terminal", "files", "schedule", "settings"]);
     expect(groups[0]!.items.find((item) => item.id === "terminal")!.disabled).toBe(true);
     expect(groups[1]!.items.map((item) => item.disabled)).toEqual([true]);
   });
@@ -250,15 +266,16 @@ describe("useWorkspaceTabLaunchCatalog", () => {
     const withOpenFiles = catalog({
       host: "explorer",
       surface: "menu",
-      panePanelKinds: ["files", "terminal", "schedule"],
+      panePanelKinds: ["files", "terminal", "schedule", "settings"],
     });
     expect(ids(withOpenFiles.groups)).toEqual(["terminal", "changes", "diff", "pull-request"]);
     cleanup();
 
     // The same pane's launcher panel still lists them: only menus de-duplicate.
-    const panel = catalog({ host: "explorer", panePanelKinds: ["files", "schedule"] });
+    const panel = catalog({ host: "explorer", panePanelKinds: ["files", "schedule", "settings"] });
     expect(ids(panel.groups)).toContain("files");
     expect(ids(panel.groups)).toContain("schedule");
+    expect(ids(panel.groups)).toContain("settings");
   });
 
   it("keeps agents and terminal profiles out of the explorer menu", () => {

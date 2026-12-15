@@ -507,7 +507,9 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - `workspaceBotChatReception` 与 `workspaceBotSharedContext` 由完整方法集合协商；共享上下文重置使所有来源会话的列表与历史缓存失效。SDK 单连接保持一个 socket，兼容分拆模式将新增配置方法放在独立连接，所有 hello 均不超过 64 capability。
 - 客户端只在 Host 声明 `workspace-bots-v2` 且完整 Bot 方法可用时启用 Bot，权限设置另要求
   `bot.permissions.update.request`；整个功能仍受 `experimentalFeatures` 开关控制。每个 Workspace 至多一个 Bot 标签页，
-  标签 ID 固定为 `bot`
+  标签 ID 固定为 `bot`。工作区设置在权限详情下方展示 Bot 开关与配置。首次开启需提交配置，之后开关对应 `bot.resume` 和 `bot.pause`。
+  只有 `active` 的 Bot 可打开对话标签页。工作区按 Host 和 Workspace 订阅同一份 Bot 数据，确认暂停或移除时关闭该标签页，包括后台和恢复的标签页。
+  侧边栏中的已暂停 Bot 和旧布局中的 Bot 设置视图都定位到工作区设置中的 Bot 区域
   （[ADR-214](../decisions/clients/adr-214-workspace-bot-tab-v2.md)，修订
   [ADR-141](../decisions/clients/adr-141-experimental-workspace-bots.md)；权限门控见
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。

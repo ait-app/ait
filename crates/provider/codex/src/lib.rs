@@ -589,6 +589,33 @@ impl AgentClient for CodexClient {
         self.discover_native(cwd).await
     }
 
+    fn supports_history_pages(&self) -> bool {
+        true
+    }
+
+    async fn history_page(
+        &self,
+        handle: &AgentPersistenceHandle,
+        cwd: &str,
+        older: Option<&str>,
+    ) -> Result<provider_core::ports::native_history::HistoryPage, AgentSessionError> {
+        if handle.provider != "codex" {
+            return Err(AgentSessionError::Unavailable);
+        }
+        let (mut history, next) = self
+            .inspect_window(&handle.session_id, cwd, realtime_history::Read::Page(older))
+            .await?;
+        restore_annotations(
+            handle,
+            &mut history.entries,
+            older.is_some() || next.is_some(),
+        )?;
+        Ok(provider_core::ports::native_history::HistoryPage {
+            entries: history.entries,
+            older: next,
+        })
+    }
+
     async fn history(
         &self,
         handle: &AgentPersistenceHandle,
@@ -598,20 +625,7 @@ impl AgentClient for CodexClient {
             return Err(AgentSessionError::Unavailable);
         }
         let mut entries = self.read_history(&handle.session_id, cwd).await?;
-        provider_native::notes::Notes::restore(
-            handle
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.get("controlNotes")),
-        )?
-        .history(&mut entries);
-        async_questions::Questions::restore(
-            handle
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.get("asyncQuestions")),
-        )?
-        .history(&mut entries)?;
+        restore_annotations(handle, &mut entries, false)?;
         Ok(entries)
     }
 
@@ -1514,4 +1528,29 @@ fn plan_updates(saved: Option<&Value>) -> std::collections::BTreeMap<String, u64
         })
         .take(1024)
         .collect()
+}
+
+fn restore_annotations(
+    handle: &AgentPersistenceHandle,
+    entries: &mut Vec<provider_core::protocol::timeline::NativeItem>,
+    partial: bool,
+) -> Result<(), AgentSessionError> {
+    let mut notes = provider_native::notes::Notes::restore(
+        handle
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("controlNotes")),
+    )?;
+    if partial {
+        notes.retain(entries);
+    }
+    notes.history(entries);
+    async_questions::Questions::restore(
+        handle
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get("asyncQuestions")),
+    )?
+    .history(entries)?;
+    Ok(())
 }

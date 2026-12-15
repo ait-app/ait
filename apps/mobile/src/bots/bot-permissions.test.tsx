@@ -117,7 +117,7 @@ it("offers workspace creation off by default", () => {
   const onChange = renderFields();
   const create = screen.getByTestId("bot-group-create_workspaces");
   expect(create.getAttribute("aria-checked")).toBe("false");
-  expect(screen.getByText("bots.createWorkspacesHint")).toBeTruthy();
+  expect(screen.getByText("bots.groupCreateWorkspaces")).toBeTruthy();
   fireEvent.click(create);
   expect(onChange).toHaveBeenLastCalledWith({
     ...defaults,

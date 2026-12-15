@@ -3,6 +3,7 @@
 
 mod child_events;
 mod config;
+mod daemons;
 pub(super) mod history;
 mod projection;
 mod questions;
@@ -78,6 +79,7 @@ pub(super) struct Session {
     completion_fixes: bool,
     warned_resume: bool,
     transport: Option<Transport>,
+    daemons: daemons::Daemons,
     diagnostics: Diagnostics,
     running: Option<turn::Running>,
     active: Option<String>,
@@ -217,6 +219,7 @@ async fn open_with_selection(
         warned_resume: false,
         diagnostics: transport.diagnostics.clone(),
         transport: Some(transport),
+        daemons: daemons::Daemons::default(),
         running: None,
         active: None,
         events: VecDeque::new(),
@@ -277,8 +280,11 @@ impl Session {
     }
 
     async fn reap(&mut self) -> Result<(), AgentSessionError> {
-        if let Some(running) = self.running.take() {
-            self.transport = running.finish().await?;
+        if let Some(running) = self.running.take()
+            && let Some((transport, daemons)) = running.finish().await?
+        {
+            self.transport = Some(transport);
+            self.daemons = daemons;
         }
         Ok(())
     }
@@ -431,6 +437,7 @@ impl Session {
             (&self.id, &turn, &rpc),
             self.client.images.clone(),
             self.completion_fixes,
+            std::mem::take(&mut self.daemons),
         ));
         self.active = Some(turn.clone());
         Ok(turn)
@@ -494,6 +501,24 @@ impl Session {
 
 #[async_trait::async_trait]
 impl AgentSession for Session {
+    async fn service_realtime(&mut self) -> Result<(), AgentSessionError> {
+        if self.active.is_none() && !self.closed {
+            self.reap().await?;
+            if let Some(transport) = &mut self.transport
+                && self
+                    .daemons
+                    .poll_idle(transport, &self.id, &mut self.events)
+                    .is_err()
+            {
+                // No active prompt can fail here. Reconnect on the next explicit input.
+                self.harness.take();
+                self.transport = None;
+                self.daemons = daemons::Daemons::default();
+            }
+        }
+        Ok(())
+    }
+
     fn supports_descendant_controls(&self) -> bool {
         self.harness
             .as_ref()

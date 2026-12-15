@@ -22,6 +22,9 @@ vi.mock("@/panels/draft-panel", () => ({ draftPanelRegistration: mocks.stub("dra
 vi.mock("@/panels/file-panel", () => ({ filePanelRegistration: mocks.stub("file") }));
 vi.mock("@/panels/files-panel", () => ({ filesPanelRegistration: mocks.stub("files") }));
 vi.mock("@/panels/new-tab-panel", () => ({ newTabPanelRegistration: mocks.stub("new_tab") }));
+vi.mock("@/panels/workspace-settings-panel", () => ({
+  workspaceSettingsPanelRegistration: mocks.stub("settings"),
+}));
 vi.mock("@/panels/notebook-panel", () => ({
   notebookPanelRegistration: mocks.stub("notebook"),
 }));
@@ -55,6 +58,7 @@ const BUILT_IN_KINDS = [
   "schedule",
   "bot",
   "notebook",
+  "settings",
   "commit_diff",
   "turn_file_diff",
   "working_diff",

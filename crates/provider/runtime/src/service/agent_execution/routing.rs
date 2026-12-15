@@ -358,7 +358,11 @@ fn existing_agent_lane(
             }
         } else if method.access() == Access::Timeline
             && (state.manager.history_loaded(&id)
-                || state.can_read_cached_timeline(method, params)?)
+                || state.can_read_cached_timeline(method, params)?
+                || (matches!(method, Operation::Timeline | Operation::Prompts)
+                    && record
+                        .as_ref()
+                        .is_some_and(|record| state.manager.pages_history(record))))
         {
             None
         } else {
