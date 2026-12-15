@@ -1,5 +1,13 @@
 # Ait changelog
 
+## 0.3.19 - 2026-12-16
+
+- A workspace Bot's **Prompt and configure agents** permission now has three levels: **Off**,
+  **Only agents the Bot started** and **All agents**. New Bots start with only the agents they
+  started, so a Bot no longer prompts or reconfigures agents you started yourself; existing Bots
+  keep reaching every agent until you change the setting. Reading, stopping and archiving are
+  unaffected. The Host daemon must be upgraded for the narrower scope to be enforced.
+
 ## 0.3.18 - 2026-12-16
 
 - Set up AIT Agent under Settings → Providers. Save named connections to OpenAI, DeepSeek,
