@@ -417,7 +417,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 ## 时间线与历史投影
 
 - 原生会话、认证与历史由原生程序持有；provider 的 Timeline SQLite 包含可重建的展示索引，
-  也持有避免输入重复执行的收据。预设创建首条输入的收据标记使用 schema v8；旧数据库自动升级，
+  也持有避免输入重复执行的收据。schema v9 在 v8 的预设创建首条输入收据标记基础上增加原生历史续读游标。旧数据库自动升级，
   不支持直接用旧版本打开已升级的数据库。历史校验时未变的原生前缀只追加；改写则在同一事务中退役旧 epoch、换新 epoch，保留宿主失败通知
   与 plugin 条目，提交后才发布 `agent.timeline.replacement`
   （[ADR-040](../decisions/providers/adr-040-native-session-import-refresh-context.md)、
@@ -442,6 +442,13 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - `allowCached` 仅在已有持久条目且没有未完成的 rewind 替换时走独立读取，响应以
   `historyNeedsRefresh` 标明尚未完成原生校验；daemon 以 `agent-timeline-cached-reads-v1` 宣告
   （[ADR-133](../decisions/providers/adr-133-cached-timeline-first.md)）。
+- 声明 `supports_history_pages` 的 adapter 独立读取已登记 Agent 的展示窗口。首次打开可先显示缓存，
+  随后校验最近窗口。`historyNeedsRefresh` 表示最近窗口尚待校验，`hasOlder` 同时覆盖本地和原生更早记录。
+  `before` 到达已存起点才请求上游，续读游标只保存在服务端。补页沿用 epoch 和已有序号，序号为正且起点可以大于 1。
+  读取失败保留已存页和游标。网页版对话大纲从已存用户消息生成，向前补入用户消息时更新。
+  输入、Bot 和交互恢复直接使用原生会话，实时事件继续追加。搜索、分叉、导入、
+  显式刷新与未完成的 rewind 替换仍要求完整历史
+  （[ADR-1062](../decisions/providers/adr-1062-codex-on-demand-history.md)）。
 - 服务端投影按 `callId` 合并同一 turn 的工具生命周期，只合并相邻且同一 turn 的 assistant/reasoning
   片段（assistant 还需 `messageId` 一致）；跨工具调用的每轮单一 Thinking 由共享客户端组合
   （[ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)、

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Existing Codex agents can resume and accept messages while their history loads. Older messages
+  load as you scroll, including conversations over 32 MiB. The host upgrades the timeline database
+  to version 9. Earlier hosts cannot open the upgraded database.
 - **Merge PR** is now available for an otherwise mergeable pull request when you pushed
   without setting an upstream and your branch matches the same-named remote branch.
 - Making a terminal shorter no longer loses the prompt and the latest output. The daemon kept
