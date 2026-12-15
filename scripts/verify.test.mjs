@@ -140,7 +140,7 @@ test("pull requests keep the whole UI suite, with builds before the suites that 
   assert.ok(steps.includes("npm run check:ui -- abc"));
   assert.ok(!steps.includes("npm run check:ui"));
   assert.ok(steps.includes("npm run test:release"));
-  assert.ok(steps.some((step) => /--workspace=@ait\/mobile -- .*src\/timeline/.test(step)));
+  assert.ok(steps.includes("npm run test --workspace=@ait/mobile -- --project=unit"));
   assert.ok(steps.includes("node --test scripts/verify.test.mjs"));
   assert.ok(
     steps.indexOf("npm run build:desktop-main") <

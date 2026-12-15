@@ -86,7 +86,7 @@ function WorkspaceHeaderStatus({
   }
   return (
     <View style={styles.status} testID="workspace-header-status">
-      <View style={[styles.statusDot, STATUS_DOT_STYLES[bucket]]} />
+      <View style={[styles.statusDot, statusDotStyle(bucket)]} />
       <Text style={styles.statusLabel} numberOfLines={1}>
         {t(`workspace.headerStatus.${bucket}`)}
       </Text>
@@ -134,8 +134,14 @@ const styles = StyleSheet.create((theme) => ({
   },
 }));
 
-const STATUS_DOT_STYLES = {
-  running: styles.statusDotRunning,
-  needs_input: styles.statusDotNeedsInput,
-  failed: styles.statusDotFailed,
-} satisfies Record<ShownStatus, unknown>;
+// Read at render time: a module-scope map would capture the styles before the persisted theme loads.
+function statusDotStyle(status: ShownStatus) {
+  switch (status) {
+    case "running":
+      return styles.statusDotRunning;
+    case "needs_input":
+      return styles.statusDotNeedsInput;
+    case "failed":
+      return styles.statusDotFailed;
+  }
+}
