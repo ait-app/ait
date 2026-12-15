@@ -101,7 +101,7 @@ it.each([agentTarget, newAgentTarget])(
 
     view.rerender(<SchedulesTable rows={[paused(row)]} onEditSchedule={onEdit} />);
     const resume = screen.getByTestId("schedule-toggle-status-daily-release");
-    expect(resume.textContent).toContain("Resume");
+    expect(resume.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(resume);
     await waitFor(() => expect(mutations.resumeSchedule).toHaveBeenCalledWith("daily-release"));
     expect(onEdit).not.toHaveBeenCalled();

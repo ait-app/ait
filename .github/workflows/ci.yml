@@ -204,6 +204,12 @@ jobs:
           # A selected root survives worker teardown, which keeps server.log for the next step.
           E2E_AIT_DATA_ROOT: ${{ runner.temp }}/ait-e2e
         run: npm run test:e2e:smoke --workspace=@ait/mobile
+      # A brand-new user's first session: sign-up, `aitd login`, first project, workspace and reply,
+      # reload, daemon restart and sign-out. About three minutes; first-use breakage blocks the merge.
+      - name: Run new-user onboarding journey
+        env:
+          E2E_AITD_BIN: ${{ github.workspace }}/target/debug/daemon
+        run: npm run test:e2e:onboarding --workspace=@ait/mobile
       - name: Save Metro cache
         if: github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5

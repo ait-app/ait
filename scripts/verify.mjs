@@ -46,7 +46,8 @@ const UI_WIDE = [
 const UI_RELEASE =
   /^(?:\.github\/workflows\/|scripts\/(?:.*release|dev-build|source-version|verify-|prepare-desktop|edit-windows))/;
 const UI_TESTED_PACKAGES = ["protocol", "client", "highlight"];
-// Only these mobile suites are held green in CI; move additions here deliberately.
+// CI runs the whole mobile unit project. A local owners-scope run takes these suites, which cover
+// the shared runtime, plus the tests that changed.
 const MOBILE_SUITES = [
   "src/btw",
   "src/components/provider-side-questions.test.tsx",
@@ -325,8 +326,9 @@ function uiSteps({ changed, scope, ci, base, exists, hasNodeModules }) {
   }
   if (desktop) steps.push(step("ui", "npm", "test", "--workspace=@ait/desktop"));
   if (mobile) {
-    // `vitest related` would reach suites outside this list, some of which fail to load.
-    const suites = full ? MOBILE_SUITES : [...MOBILE_SUITES, ...needs.mobileTests];
+    // Pull requests and main run every unit suite: a suite outside CI goes stale unnoticed, and
+    // first-launch regressions (theme, empty states, onboarding copy) live in those suites.
+    const suites = full ? ["--project=unit"] : [...MOBILE_SUITES, ...needs.mobileTests];
     steps.push(step("ui", "npm", "run", "test", "--workspace=@ait/mobile", "--", ...suites));
   }
   const scriptTests = new Set(needs.scriptTests);

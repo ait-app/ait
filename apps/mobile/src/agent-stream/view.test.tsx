@@ -435,10 +435,10 @@ afterEach(() => {
 describe("AgentStreamView rows", () => {
   it("shows the empty state only while there is nothing to show", () => {
     render(createProps());
-    expect(container?.textContent).toContain("agentStream.empty");
+    expect(container?.textContent).toContain("Start chatting with this agent...");
 
     render(createProps({ streamItems: [userMessage("u1", 1)] }));
-    expect(container?.textContent).not.toContain("agentStream.empty");
+    expect(container?.textContent).not.toContain("Start chatting with this agent...");
   });
 
   it("renders a user message with its identity and marks a submission still in flight", () => {
@@ -697,7 +697,7 @@ describe("AgentStreamView tool call groups", () => {
       isExpanded: false,
       isLoading: false,
     });
-    expect(lastProps("ExpandableBadge").label).toBe("ToolCallGroup.commands.other");
+    expect(lastProps("ExpandableBadge").label).toBe("Ran 2 commands");
     expect(propsOf("ToolCall")).toEqual([]);
   });
 
@@ -767,7 +767,7 @@ describe("AgentStreamView permissions and tail spacing", () => {
     expect(propsOf("PermissionRequestCard").map((props) => props.permission)).toEqual([
       { key: `${AGENT_ID}:perm-1`, agentId: AGENT_ID, request: { id: "perm-1", kind: "tool" } },
     ]);
-    expect(container?.textContent).not.toContain("agentStream.empty");
+    expect(container?.textContent).not.toContain("Start chatting with this agent...");
   });
 
   it("keeps a permission whose response the daemon has not confirmed yet", () => {
@@ -1122,7 +1122,7 @@ describe("AgentStreamView viewport controls", () => {
     act(() => lastRenderInput().onNearBottomChange(false));
 
     const button = scrollButton();
-    expect(button?.getAttribute("aria-label")).toBe("agentStream.scrollToBottom");
+    expect(button?.getAttribute("aria-label")).toBe("Scroll to bottom");
     expect(button?.parentElement?.parentElement?.style.bottom).toBe("72px");
 
     act(() => button?.click());
@@ -1159,7 +1159,7 @@ describe("AgentStreamView viewport controls", () => {
       scrollButton()?.click();
     });
 
-    expect(toast.error).toHaveBeenCalledWith("agentStream.historyLoadFailed");
+    expect(toast.error).toHaveBeenCalledWith("Couldn't load agent history");
     expect(viewport.scrollToBottom).not.toHaveBeenCalled();
   });
 
@@ -1287,7 +1287,7 @@ describe("AgentStreamView chat outline and find", () => {
     const outlineInput = h.chatOutlineInputs.at(-1) as { onJumpError: () => void };
     outlineInput.onJumpError();
 
-    expect(toast.error).toHaveBeenCalledWith("agentStream.historyLoadFailed");
+    expect(toast.error).toHaveBeenCalledWith("Couldn't load agent history");
   });
 
   it("gives chat find the whole conversation and which messages are mounted", () => {
