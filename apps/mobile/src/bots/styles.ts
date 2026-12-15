@@ -81,6 +81,36 @@ export const botStyles = StyleSheet.create((theme) => ({
   checkboxChecked: { backgroundColor: theme.colors.accent, borderColor: theme.colors.accent },
 }));
 
+/** Bot permission rows reuse the settings rows; these fill in what they leave to the caller. */
+export const botPermissionStyles = StyleSheet.create((theme) => ({
+  root: { gap: theme.spacing[4] },
+  summary: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+    marginTop: theme.spacing[2],
+  },
+  warning: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.statusWarning,
+    marginTop: theme.spacing[1],
+  },
+  control: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  riskBadge: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.semibold,
+    color: theme.colors.statusDanger,
+    borderWidth: 1,
+    borderColor: theme.colors.statusDanger,
+    borderRadius: theme.borderRadius.full,
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: 1,
+    overflow: "hidden",
+  },
+  modeValue: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1] },
+  value: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
+  mutedValue: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.base },
+}));
+
 /** The chat shares the session page's rail, so a Bot reads like any other conversation. */
 export const botChatStyles = StyleSheet.create((theme) => ({
   transcript: { flex: 1, minHeight: 0, position: "relative" },

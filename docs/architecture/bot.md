@@ -504,6 +504,12 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)、
   [ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)、[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md) 第 9 节）。
 - 外部会话接收配置位于 Settings 中对应 Channel 的单层设置卡片内，使用统一设置分组、行与分割线；账号标题与说明气泡不放入卡片。群聊每行选择停用、仅提及或全部消息，私聊只选择停用或接收。未接入飞书/Lark 时不展示接收配置。查询仅在页面可交互时轮询，单个会话保存不锁住其他行。
+- 权限设置（设置页与创建向导共用 `BotPermissionFields`）顶部是只观察、助手、管理者、自定义四个级别。级别是客户端概念，由分组推导、不写入 `BotPermissions`：
+  只观察为 `{observe}`，助手为新 Bot 默认分组，管理者再加 `create_workspaces` 与 `scripts`，`terminals` 不进入任何级别；模式不参与推导，
+  应用需要启动 Agent 的级别且模式为空时填入各就绪 Provider 的默认非无人值守模式。下方用统一设置行列出分组开关与每个 Provider 的模式菜单，
+  模式菜单沿用输入框的模式标签、图标与 `colorTier` 颜色，“不使用”移除该 Provider。脚本与终端带高风险标记，指挥 Agent、脚本、终端只在开启后显示说明，
+  无人值守或 `dangerous` 模式在所在行提示。设置页每次修改立即以完整 `permissions` 调用 `bot.permissions.update.request`，修改按顺序排队，失败时回到 Host 保存的值；
+  向导只问级别和模式，选“自定义”才展开分组开关。
 - `workspaceBotChatReception` 与 `workspaceBotSharedContext` 由完整方法集合协商；共享上下文重置使所有来源会话的列表与历史缓存失效。SDK 单连接保持一个 socket，兼容分拆模式将新增配置方法放在独立连接，所有 hello 均不超过 64 capability。
 - 客户端只在 Host 声明 `workspace-bots-v2` 且完整 Bot 方法可用时启用 Bot，权限设置另要求
   `bot.permissions.update.request`；整个功能仍受 `experimentalFeatures` 开关控制。每个 Workspace 至多一个 Bot 标签页，

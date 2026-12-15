@@ -178,6 +178,10 @@ function BotModelSection({
   );
 }
 
+/**
+ * Permissions save as they change, like the chat reception rows: each change sends the whole
+ * profile, and changes made while one is in flight queue behind it in order.
+ */
 function BotPermissionsSection({
   serverId,
   workspaceId,
@@ -185,8 +189,6 @@ function BotPermissionsSection({
   permissions,
   interactive,
   readOnly,
-  saved,
-  onSaved,
 }: {
   serverId: string;
   workspaceId: string;
@@ -194,54 +196,46 @@ function BotPermissionsSection({
   permissions: BotPermissions;
   interactive: boolean;
   readOnly: boolean;
-  /** Whether this screen saved the current permissions; kept by the parent across re-keys. */
-  saved: boolean;
-  onSaved: (saved: boolean) => void;
 }) {
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState(permissions);
   const { providers } = useBotProviders(serverId, cwd, interactive);
   const legacyGroups = !useHostFeature(serverId, "workspaceBotPermissionGroups");
   const save = useMutation({
-    mutationFn: async () => {
+    scope: { id: `bot-permissions:${serverId}:${workspaceId}` },
+    mutationFn: async (next: BotPermissions) => {
       if (!client) throw new Error(t("bots.disconnected"));
       return await client.botRequest("bot.permissions.update.request", {
         workspaceId,
-        permissions: draft,
+        permissions: next,
       });
     },
     onSuccess: ({ bot }) => {
-      onSaved(true);
       queryClient.setQueryData(botKeys.bot(serverId, workspaceId), bot);
     },
   });
-  const disabled = readOnly || save.isPending;
+  // The change being saved shows at once; a failed one falls back to what the host holds.
+  const value = save.isPending && save.variables ? save.variables : permissions;
   return (
     <View style={styles.card} testID="bot-permissions-section">
       <Text style={styles.title}>{t("bots.permissions")}</Text>
       <BotPermissionFields
         providers={providers}
-        value={draft}
-        onChange={(next) => {
-          save.reset();
-          onSaved(false);
-          setDraft(next);
-        }}
-        disabled={disabled}
+        value={value}
+        onChange={(next) => save.mutate(next)}
+        disabled={readOnly || !interactive}
         legacyGroups={legacyGroups}
       />
-      {save.error ? <Text style={styles.error}>{save.error.message}</Text> : null}
-      {saved ? <Text style={styles.hint}>{t("bots.permissionsHint")}</Text> : null}
-      {!readOnly ? (
-        <Button
-          onPress={() => save.mutate()}
-          disabled={disabled || !interactive}
-          testID="bot-permissions-save"
-        >
-          {t("bots.save")}
-        </Button>
+      {save.error ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          {save.error.message}
+        </Text>
+      ) : null}
+      {save.isSuccess ? (
+        <Text style={styles.hint} testID="bot-permissions-saved">
+          {t("bots.permissionsHint")}
+        </Text>
       ) : null}
     </View>
   );
@@ -267,7 +261,6 @@ export function BotSettings({
   const queryClient = useQueryClient();
   const readOnly = !canManageBackgroundTasks(serverId);
   const supportsPermissions = useHostFeature(serverId, "workspaceBotPermissions");
-  const [permissionsSaved, setPermissionsSaved] = useState(false);
   const memory = useQuery({
     queryKey: botKeys.memory(serverId, workspaceId),
     enabled: interactive && Boolean(client),
@@ -345,16 +338,12 @@ export function BotSettings({
       />
       {supportsPermissions && bot.permissions ? (
         <BotPermissionsSection
-          // A change saved elsewhere replaces the draft.
-          key={JSON.stringify(bot.permissions)}
           serverId={serverId}
           workspaceId={workspaceId}
           cwd={cwd}
           permissions={bot.permissions}
           interactive={interactive}
           readOnly={readOnly}
-          saved={permissionsSaved}
-          onSaved={setPermissionsSaved}
         />
       ) : null}
       <BotNotificationSettings

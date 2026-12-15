@@ -1,8 +1,6 @@
 export const bots = {
   modeCapWarning:
     "Modes that let agents run commands also let them read this computer's Ait credentials and bypass the Bot's Ait limits. Allow them only for work you would let an agent do unattended.",
-  commandReachWarning:
-    "The Bot can prompt and reconfigure every agent in this workspace, including ones you started. Those agents keep their own permissions, so a prompt from the Bot can reach capabilities beyond the Bot's own limits.",
   terminalsWarning:
     "Terminals run commands on this computer, so they can read its Ait credentials and bypass the Bot's Ait limits. Enable them only for work you would let an agent do unattended.",
   noteInstructionsInInput:
@@ -14,22 +12,43 @@ export const bots = {
   noteNoAitTools: "This provider does not support Ait tool connections, so the Bot can only chat.",
   permissions: "Permissions",
   permissionsHint: "Permission changes take effect on the Bot's next turn.",
-  groupObserve: "View agents, activity and providers (always on)",
+  groupObserve: "View agents, schedules and providers, and edit the notepad",
+  sectionAutomation: "Workspaces and automation",
+  modeCap: "Agents the Bot starts use",
+  modeNotAllowed: "Don't use",
+  levelTitle: "What the Bot can do",
+  level: {
+    observe: "Observe",
+    assistant: "Assistant",
+    manager: "Manager",
+    custom: "Custom",
+  },
+  levelSummary: {
+    observe: "Answers questions about agents and schedules. Changes nothing.",
+    assistant:
+      "Starts, prompts and stops agents and manages schedules. Can't create worktrees, run scripts or use terminals.",
+    manager:
+      "Also creates worktrees in this project and runs workspace scripts. Terminals stay off.",
+    custom: "Choose each permission below.",
+  },
+  alwaysAllowed: "Always on",
+  highRisk: "High risk",
+  commandRiskHint:
+    "Runs commands on this computer, which can read Ait credentials and bypass the Bot's limits.",
+  commandReachHint: "Also reaches agents you started yourself. They keep their own permissions.",
+  unattendedModeHint: "Runs commands without asking, so these agents can bypass the Bot's limits.",
+  agentModeFor: "Mode for {{provider}} agents",
+  providerUnavailableHint: "Unavailable. Choose Don't use to remove it.",
+  noProviders: "No provider is ready yet.",
   groupAgents: "Create, prompt and configure agents",
   groupCreateAgents: "Create agents",
   groupManageAgents: "Prompt and configure agents",
   groupCreateWorkspaces: "Create worktrees in this project",
   sectionAgents: "Agents",
-  sectionWorkspaces: "Workspaces",
-  sectionAutomation: "Automation",
   groupStop: "Cancel and stop agents",
   groupSchedules: "Create and manage schedules",
   groupScripts: "Run workspace scripts",
   groupTerminals: "Create and type into terminals",
-  permissionRiskHint: "Can run commands.",
-  modeCap: "Default agent mode",
-  modeNotAllowed: "Not allowed",
-  providerUnavailable: "{{provider}} (unavailable)",
   readOnlyHint:
     "The Bot runs in the strictest mode its provider offers (for Claude, the default mode, where your own allow rules still apply) and leaves changes to the agents it starts.",
   title: "Bot",

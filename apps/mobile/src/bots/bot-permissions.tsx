@@ -1,22 +1,40 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
+import { useUnistyles } from "react-native-unistyles";
+import type { AgentMode, ProviderSnapshotEntry } from "@ait/protocol/agent-types";
+import type { BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
 import {
-  LEGACY_BOT_TOOL_GROUPS,
-  type BotPermissions,
-  type BotToolGroup,
-} from "@ait/protocol/bot/types";
-import { getUnattendedModeId } from "@ait/protocol/provider-manifest";
-import { aitModeLabel } from "@/agent-controls/ait-labels";
-import { BotCheckbox } from "./allow-groups-checkbox";
-import { BotSelect } from "./bot-select";
-import { botStyles as styles } from "./styles";
+  getModeVisuals,
+  getUnattendedModeId,
+  type AgentModeColorTier,
+  type AgentProviderDefinition,
+} from "@ait/protocol/provider-manifest";
+import { aitModeDescription } from "@/agent-controls/ait-labels";
+import { getAgentModeIcon } from "@/agent-controls/icons";
+import { formatAgentModeLabel } from "@/agent-controls/labels";
+import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { DropdownTrigger } from "@/components/ui/dropdown-trigger";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Switch } from "@/components/ui/switch";
+import { buildProviderDefinitions } from "@/utils/provider-definitions";
+import {
+  applyBotPermissionLevel,
+  BOT_PRESET_LEVELS,
+  botPermissionLevel,
+  type BotPermissionLevel,
+} from "./permissions";
+import { botPermissionStyles as styles } from "./styles";
 
-type GrantableGroup = Exclude<BotToolGroup, "workspaces">;
+type GrantableGroup = Exclude<BotToolGroup, "observe" | "workspaces">;
 
 const GROUP_LABEL_KEYS: Record<GrantableGroup, string> = {
-  observe: "bots.groupObserve",
   agents: "bots.groupAgents",
   create_agents: "bots.groupCreateAgents",
   manage_agents: "bots.groupManageAgents",
@@ -27,35 +45,31 @@ const GROUP_LABEL_KEYS: Record<GrantableGroup, string> = {
   terminals: "bots.groupTerminals",
 };
 
-/** Switches shown under one heading; the legacy layout is one untitled section. */
-interface GroupSection {
-  titleKey: string | null;
-  groups: readonly GrantableGroup[];
-}
-
-const SECTIONS: readonly GroupSection[] = [
-  { titleKey: null, groups: ["observe"] },
-  { titleKey: "bots.sectionAgents", groups: ["create_agents", "manage_agents", "stop"] },
-  { titleKey: "bots.sectionWorkspaces", groups: ["create_workspaces"] },
-  { titleKey: "bots.sectionAutomation", groups: ["schedules", "scripts", "terminals"] },
+const AGENT_GROUPS: readonly GrantableGroup[] = ["create_agents", "manage_agents", "stop"];
+const AUTOMATION_GROUPS: readonly GrantableGroup[] = [
+  "create_workspaces",
+  "schedules",
+  "scripts",
+  "terminals",
 ];
-
 /** COMPAT(botPermissionGroups): hosts with the single Agents switch and no Workspace creation. */
-const LEGACY_SECTIONS: readonly GroupSection[] = [
-  { titleKey: null, groups: LEGACY_BOT_TOOL_GROUPS },
-];
+const LEGACY_AGENT_GROUPS: readonly GrantableGroup[] = ["agents", "stop"];
+const LEGACY_AUTOMATION_GROUPS: readonly GrantableGroup[] = ["schedules", "scripts", "terminals"];
 
-/** Groups whose tools run commands. */
+/** Groups whose tools run commands on this machine. */
 const RISKY_GROUPS: ReadonlySet<GrantableGroup> = new Set(["scripts", "terminals"]);
+/** Groups that reach Agents the user started, not only the Bot's own. */
+const REACHING_GROUPS: ReadonlySet<GrantableGroup> = new Set(["agents", "manage_agents"]);
 
-/** Selector value for a provider the Bot may not start Agents with. */
+/** Menu value for a provider the Bot may not start Agents with. */
 const NOT_ALLOWED = "";
 
 /** One provider's mode choices. */
 interface ProviderModeChoices {
   provider: string;
   label: string;
-  modes: readonly { id: string; label: string }[];
+  available: boolean;
+  modes: readonly AgentMode[];
 }
 
 /**
@@ -65,106 +79,193 @@ interface ProviderModeChoices {
 function modeChoices(
   providers: ProviderSnapshotEntry[],
   modes: BotPermissions["modes"],
-  unavailableLabel: (provider: string) => string,
 ): ProviderModeChoices[] {
   const available = new Set(providers.map((entry) => entry.provider));
   return [
     ...providers.map((entry) => ({
       provider: entry.provider,
       label: entry.label || entry.provider,
+      available: true,
       modes: entry.modes ?? [],
     })),
     ...Object.entries(modes)
       .filter(([provider]) => !available.has(provider))
       .map(([provider, ids]) => ({
         provider,
-        label: unavailableLabel(provider),
+        label: provider,
+        available: false,
         modes: ids.slice(0, 1).map((id) => ({ id, label: id })),
       })),
   ];
 }
 
-function ProviderMode({
+function tierColor(
+  tier: AgentModeColorTier | undefined,
+  colors: ReturnType<typeof useUnistyles>["theme"]["colors"],
+): string {
+  if (tier === "safe") return colors.statusSuccess;
+  if (tier === "moderate") return colors.statusWarning;
+  if (tier === "dangerous") return colors.statusDanger;
+  return colors.foregroundMuted;
+}
+
+/** Whether a mode lets Agents act without approval: the provider's unattended or a dangerous mode. */
+function isUnattendedMode(
+  provider: string,
+  modeId: string | undefined,
+  definitions: AgentProviderDefinition[],
+): boolean {
+  if (!modeId) return false;
+  return (
+    modeId === getUnattendedModeId(provider) ||
+    getModeVisuals(provider, modeId, definitions)?.colorTier === "dangerous"
+  );
+}
+
+/** The mode a provider's Agents get, picked from the same labels and icons as the composer. */
+function ProviderModeRow({
   choices,
   selected,
+  definitions,
   disabled,
   onChange,
 }: {
   choices: ProviderModeChoices;
   selected: string | undefined;
+  definitions: AgentProviderDefinition[];
   disabled: boolean;
   onChange: (mode: string) => void;
 }) {
   const { t } = useTranslation();
+  const { theme } = useUnistyles();
   const { provider } = choices;
-  const unattended = getUnattendedModeId(provider);
   // A saved mode the provider stopped listing stays selectable, so nothing clears it by accident.
-  const retired =
+  const modes =
     selected && !choices.modes.some((mode) => mode.id === selected)
-      ? [{ id: selected, label: selected }]
-      : [];
+      ? [...choices.modes, { id: selected, label: selected }]
+      : choices.modes;
+  // Only modes the provider lists get its labels; a retired or unavailable one shows its id.
+  const label = (mode: AgentMode) =>
+    choices.available && choices.modes.includes(mode) ? formatAgentModeLabel(mode, t) : mode.id;
+  const current = modes.find((mode) => mode.id === selected);
+  const CurrentIcon = getAgentModeIcon(provider, selected ?? "", definitions);
+  const currentTier = selected
+    ? getModeVisuals(provider, selected, definitions)?.colorTier
+    : undefined;
+  const unattended = isUnattendedMode(provider, selected, definitions);
+  const hint = !choices.available ? (
+    t("bots.providerUnavailableHint")
+  ) : unattended ? (
+    <Text style={styles.warning} testID={`bot-mode-${provider}-warning`}>
+      {t("bots.unattendedModeHint")}
+    </Text>
+  ) : undefined;
   return (
-    <BotSelect
-      label={choices.label}
-      value={selected ?? NOT_ALLOWED}
-      options={[
-        { id: NOT_ALLOWED, label: t("bots.modeNotAllowed") },
-        ...choices.modes.map((mode) => {
-          const label =
-            provider === "ait-agent" ? (aitModeLabel(mode, t) ?? mode.label) : mode.label;
-          return { id: mode.id, label: mode.id === unattended ? `⚠ ${label}` : label };
-        }),
-        ...retired,
-      ]}
-      onChange={onChange}
-      disabled={disabled}
-      testID={`bot-mode-${provider}`}
-    />
+    <SettingsRow label={choices.label} hint={hint} testID={`bot-mode-row-${provider}`}>
+      <DropdownMenu>
+        <DropdownTrigger
+          accessibilityRole="button"
+          accessibilityLabel={t("bots.agentModeFor", { provider: choices.label })}
+          disabled={disabled}
+          testID={`bot-mode-${provider}`}
+        >
+          <View style={styles.modeValue}>
+            {current ? (
+              <CurrentIcon size={14} color={tierColor(currentTier, theme.colors)} />
+            ) : null}
+            <Text style={current ? styles.value : styles.mutedValue}>
+              {current ? label(current) : t("bots.modeNotAllowed")}
+            </Text>
+          </View>
+        </DropdownTrigger>
+        <DropdownMenuContent side="bottom" align="end" width={260}>
+          <DropdownMenuItem
+            selected={!current}
+            onSelect={() => onChange(NOT_ALLOWED)}
+            testID={`bot-mode-${provider}-option-none`}
+          >
+            {t("bots.modeNotAllowed")}
+          </DropdownMenuItem>
+          {modes.length ? <DropdownMenuSeparator /> : null}
+          {modes.map((mode) => {
+            const Icon = getAgentModeIcon(provider, mode.id, definitions);
+            const tier = getModeVisuals(provider, mode.id, definitions)?.colorTier;
+            return (
+              <DropdownMenuItem
+                key={mode.id}
+                selected={mode.id === selected}
+                leading={<Icon size={16} color={tierColor(tier, theme.colors)} />}
+                description={provider === "ait-agent" ? aitModeDescription(mode, t) : undefined}
+                onSelect={() => onChange(mode.id)}
+                testID={`bot-mode-${provider}-option-${mode.id}`}
+              >
+                {label(mode)}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SettingsRow>
   );
 }
 
-function GroupSwitch({
+function GroupRow({
   group,
   checked,
   disabled,
-  onPress,
+  onChange,
 }: {
   group: GrantableGroup;
   checked: boolean;
   disabled: boolean;
-  onPress: () => void;
+  onChange: (checked: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const label = t(GROUP_LABEL_KEYS[group]);
+  const risky = RISKY_GROUPS.has(group);
+  // Spell out a group's reach only once it is on, next to the switch that grants it.
+  const warningKey = !checked
+    ? null
+    : risky
+      ? "bots.commandRiskHint"
+      : REACHING_GROUPS.has(group)
+        ? "bots.commandReachHint"
+        : null;
   return (
-    <View style={styles.permissionBlock}>
-      <BotCheckbox
-        checked={checked}
-        disabled={disabled || group === "observe"}
-        label={t(GROUP_LABEL_KEYS[group])}
-        onPress={onPress}
-        testID={`bot-group-${group}`}
-      />
-      {RISKY_GROUPS.has(group) ? (
-        <Text style={styles.hint}>{t("bots.permissionRiskHint")}</Text>
-      ) : null}
-      {group === "agents" || group === "manage_agents" ? (
-        <Text style={styles.warning} testID="bot-command-reach-warning">
-          {t("bots.commandReachWarning")}
-        </Text>
-      ) : null}
-      {group === "terminals" ? (
-        <Text style={styles.warning} testID="bot-terminals-warning">
-          {t("bots.terminalsWarning")}
-        </Text>
-      ) : null}
-    </View>
+    <SettingsRow
+      label={label}
+      hint={
+        warningKey ? (
+          <Text style={styles.warning} testID={`bot-group-${group}-warning`}>
+            {t(warningKey)}
+          </Text>
+        ) : undefined
+      }
+      testID={`bot-group-row-${group}`}
+    >
+      <View style={styles.control}>
+        {risky ? (
+          <Text style={styles.riskBadge} testID={`bot-group-${group}-risk`}>
+            {t("bots.highRisk")}
+          </Text>
+        ) : null}
+        <Switch
+          value={checked}
+          onValueChange={onChange}
+          disabled={disabled}
+          accessibilityLabel={label}
+          testID={`bot-group-${group}`}
+        />
+      </View>
+    </SettingsRow>
   );
 }
 
 /**
- * Tool-group switches and the per-provider Agent mode shared by setup and settings. Hosts
- * without separate agent groups (`legacyGroups`) get the single Agents switch and no Workspace
- * creation.
+ * Bot permissions shared by setup and settings: a preset level on top, the tool-group switches
+ * below it, and the mode each provider's Agents get. `collapsed` (setup) shows the switches only
+ * for the custom level. Hosts without separate agent groups (`legacyGroups`) get the single
+ * Agents switch and no Workspace creation.
  */
 export function BotPermissionFields({
   providers,
@@ -172,19 +273,41 @@ export function BotPermissionFields({
   onChange,
   disabled,
   legacyGroups = false,
+  collapsed = false,
 }: {
   providers: ProviderSnapshotEntry[];
   value: BotPermissions;
   onChange: (value: BotPermissions) => void;
   disabled: boolean;
   legacyGroups?: boolean;
+  collapsed?: boolean;
 }) {
   const { t } = useTranslation();
-  const toggleGroup = (group: GrantableGroup) => {
-    const groups = value.groups.includes(group)
-      ? value.groups.filter((id) => id !== group)
-      : [...value.groups, group];
+  const [customPicked, setCustomPicked] = useState(false);
+  const definitions = useMemo(() => buildProviderDefinitions(providers), [providers]);
+  const derived = botPermissionLevel(value, legacyGroups);
+  const level: BotPermissionLevel = customPicked ? "custom" : derived;
+  const granted = (group: GrantableGroup) =>
+    value.groups.includes(group) ||
+    (!legacyGroups &&
+      (group === "create_agents" || group === "manage_agents") &&
+      value.groups.includes("agents"));
+  const setGroup = (group: GrantableGroup, on: boolean) => {
+    // Saving a profile the client edited drops the retired `agents` in favour of what it shows.
+    const current = value.groups.flatMap((id): BotToolGroup[] =>
+      id === "agents" && !legacyGroups ? ["create_agents", "manage_agents"] : [id],
+    );
+    const groups = on ? [...new Set([...current, group])] : current.filter((id) => id !== group);
+    setCustomPicked(false);
     onChange({ ...value, groups });
+  };
+  const setLevel = (next: BotPermissionLevel) => {
+    if (next === "custom") {
+      setCustomPicked(true);
+      return;
+    }
+    setCustomPicked(false);
+    onChange(applyBotPermissionLevel(value, next, providers, legacyGroups));
   };
   const setMode = (provider: string, mode: string) => {
     const next = { ...value.modes };
@@ -192,37 +315,85 @@ export function BotPermissionFields({
     else next[provider] = [mode];
     onChange({ ...value, modes: next });
   };
+  const levelOptions = [...BOT_PRESET_LEVELS, "custom" as const].map((id) => ({
+    value: id,
+    label: t(`bots.level.${id}`),
+    disabled,
+    testID: `bot-level-${id}`,
+  }));
+  const showGroups = !collapsed || level === "custom";
+  const choices = modeChoices(providers, value.modes);
   return (
-    <View style={styles.permissionBlock} testID="bot-permissions">
-      {(legacyGroups ? LEGACY_SECTIONS : SECTIONS).map((section) => (
-        <View key={section.titleKey ?? "groups"} style={styles.permissionBlock}>
-          {section.titleKey ? <Text style={styles.subtitle}>{t(section.titleKey)}</Text> : null}
-          {section.groups.map((group) => (
-            <GroupSwitch
-              key={group}
-              group={group}
-              checked={group === "observe" || value.groups.includes(group)}
-              disabled={disabled}
-              onPress={() => toggleGroup(group)}
-            />
-          ))}
-        </View>
-      ))}
-      <Text style={styles.text}>{t("bots.modeCap")}</Text>
-      <Text style={styles.warning} accessibilityRole="alert" testID="bot-mode-cap-warning">
-        {t("bots.modeCapWarning")}
-      </Text>
-      {modeChoices(providers, value.modes, (provider) =>
-        t("bots.providerUnavailable", { provider }),
-      ).map((choices) => (
-        <ProviderMode
-          key={choices.provider}
-          choices={choices}
-          selected={value.modes[choices.provider]?.[0]}
-          disabled={disabled}
-          onChange={(mode) => setMode(choices.provider, mode)}
+    <View style={styles.root} testID="bot-permissions">
+      <SettingsSection title={t("bots.levelTitle")} flush>
+        <SegmentedControl
+          size="sm"
+          options={levelOptions}
+          value={level}
+          onValueChange={(next) => {
+            if (!disabled) setLevel(next);
+          }}
+          testID="bot-level"
         />
-      ))}
+        <Text style={styles.summary} testID="bot-level-summary">
+          {t(`bots.levelSummary.${level}`)}
+        </Text>
+      </SettingsSection>
+      {showGroups ? (
+        <>
+          <SettingsSection title={t("bots.sectionAgents")} flush>
+            <SettingsCard>
+              <SettingsRow label={t("bots.groupObserve")} testID="bot-group-observe">
+                <Text style={styles.mutedValue}>{t("bots.alwaysAllowed")}</Text>
+              </SettingsRow>
+              {(legacyGroups ? LEGACY_AGENT_GROUPS : AGENT_GROUPS).map((group) => (
+                <GroupRow
+                  key={group}
+                  group={group}
+                  checked={granted(group)}
+                  disabled={disabled}
+                  onChange={(on) => setGroup(group, on)}
+                />
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection
+            title={t("bots.sectionAutomation")}
+            info={t("bots.terminalsWarning")}
+            flush
+          >
+            <SettingsCard>
+              {(legacyGroups ? LEGACY_AUTOMATION_GROUPS : AUTOMATION_GROUPS).map((group) => (
+                <GroupRow
+                  key={group}
+                  group={group}
+                  checked={granted(group)}
+                  disabled={disabled}
+                  onChange={(on) => setGroup(group, on)}
+                />
+              ))}
+            </SettingsCard>
+          </SettingsSection>
+        </>
+      ) : null}
+      <SettingsSection title={t("bots.modeCap")} info={t("bots.modeCapWarning")} flush>
+        {choices.length ? (
+          <SettingsCard testID="bot-modes">
+            {choices.map((choice) => (
+              <ProviderModeRow
+                key={choice.provider}
+                choices={choice}
+                selected={value.modes[choice.provider]?.[0]}
+                definitions={definitions}
+                disabled={disabled}
+                onChange={(mode) => setMode(choice.provider, mode)}
+              />
+            ))}
+          </SettingsCard>
+        ) : (
+          <Text style={styles.summary}>{t("bots.noProviders")}</Text>
+        )}
+      </SettingsSection>
     </View>
   );
 }

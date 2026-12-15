@@ -3,8 +3,6 @@ import { bots as enBots } from "../en/bots";
 export const bots = {
   modeCapWarning:
     "Les modes qui permettent aux agents d'exécuter des commandes leur permettent aussi de lire les identifiants Ait de cet ordinateur et de contourner les limites Ait du Bot. N'autorisez-les que pour un travail que vous laisseriez un agent faire sans surveillance.",
-  commandReachWarning:
-    "Le Bot peut envoyer des instructions à chaque agent de cet espace de travail, y compris ceux que vous avez lancés, et modifier leurs réglages. Ces agents conservent leurs propres autorisations : une instruction du Bot peut donc atteindre des capacités au-delà des limites du Bot.",
   terminalsWarning:
     "Les terminaux exécutent des commandes sur cet ordinateur : ils peuvent donc lire ses identifiants Ait et contourner les limites Ait du Bot. Ne les activez que pour un travail que vous laisseriez un agent faire sans surveillance.",
   noteInstructionsInInput:
@@ -17,22 +15,46 @@ export const bots = {
     "Ce fournisseur ne prend pas en charge la connexion aux outils Ait ; le Bot ne peut donc que discuter.",
   permissions: "Autorisations",
   permissionsHint: "Les changements d'autorisations prennent effet au prochain tour du Bot.",
-  groupObserve: "Voir les agents, l’activité et les fournisseurs (toujours actif)",
+  groupObserve:
+    "Voir les agents, les planifications et les fournisseurs, et modifier le bloc-notes",
+  sectionAutomation: "Espaces de travail et automatisation",
+  modeCap: "Les agents lancés par le Bot utilisent",
+  modeNotAllowed: "Ne pas utiliser",
+  levelTitle: "Ce que le Bot peut faire",
+  level: {
+    observe: "Observer",
+    assistant: "Assistant",
+    manager: "Gestionnaire",
+    custom: "Personnalisé",
+  },
+  levelSummary: {
+    observe: "Répond sur les agents et les planifications. Ne modifie rien.",
+    assistant:
+      "Lance, instruit et arrête des agents et gère les planifications. Ne peut pas créer de worktrees, lancer de scripts ni utiliser de terminaux.",
+    manager:
+      "Crée aussi des worktrees dans ce projet et lance les scripts de l'espace de travail. Les terminaux restent désactivés.",
+    custom: "Choisissez chaque autorisation ci-dessous.",
+  },
+  alwaysAllowed: "Toujours activé",
+  highRisk: "Risque élevé",
+  commandRiskHint:
+    "Exécute des commandes sur cet ordinateur, ce qui permet de lire les identifiants Ait et de contourner les limites du Bot.",
+  commandReachHint:
+    "Atteint aussi les agents que vous avez lancés. Ils gardent leurs propres autorisations.",
+  unattendedModeHint:
+    "Exécute des commandes sans demander : ces agents peuvent contourner les limites du Bot.",
+  agentModeFor: "Mode des agents {{provider}}",
+  providerUnavailableHint: "Indisponible. Choisissez Ne pas utiliser pour le retirer.",
+  noProviders: "Aucun fournisseur n'est encore prêt.",
   groupAgents: "Créer, diriger et configurer les agents",
   groupCreateAgents: "Créer des agents",
   groupManageAgents: "Donner des instructions aux agents et les configurer",
   groupCreateWorkspaces: "Créer des worktrees dans ce projet",
   sectionAgents: "Agents",
-  sectionWorkspaces: "Espaces de travail",
-  sectionAutomation: "Automatisation",
   groupStop: "Annuler et arrêter les agents",
   groupSchedules: "Créer et gérer les planifications",
   groupScripts: "Exécuter les scripts de l’espace",
   groupTerminals: "Créer des terminaux et y saisir du texte",
-  permissionRiskHint: "Peut exécuter des commandes.",
-  modeCap: "Mode d'agent par défaut",
-  modeNotAllowed: "Non autorisé",
-  providerUnavailable: "{{provider}} (indisponible)",
   readOnlyHint:
     "Le Bot s'exécute dans le mode le plus strict de son fournisseur (pour Claude, le mode par défaut, où vos propres règles d'autorisation s'appliquent toujours) et laisse les modifications aux agents qu'il lance.",
   title: "Bot",

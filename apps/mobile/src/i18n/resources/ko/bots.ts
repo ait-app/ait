@@ -3,8 +3,6 @@ import { bots as enBots } from "../en/bots";
 export const bots = {
   modeCapWarning:
     "에이전트가 명령을 실행할 수 있는 모드는 이 컴퓨터의 Ait 자격 증명을 읽고 Bot의 Ait 제한을 우회하는 것도 허용합니다. 에이전트가 무인으로 처리해도 되는 작업에만 허용하세요.",
-  commandReachWarning:
-    "Bot은 직접 시작한 에이전트를 포함해 이 워크스페이스의 모든 에이전트에 프롬프트를 보내고 설정을 변경할 수 있습니다. 이러한 에이전트는 각자의 권한을 유지하므로 Bot의 프롬프트가 Bot 자체의 제한을 넘는 기능에 닿을 수 있습니다.",
   terminalsWarning:
     "터미널은 이 컴퓨터에서 명령을 실행하므로 이 컴퓨터의 Ait 자격 증명을 읽고 Bot의 Ait 제한을 우회할 수 있습니다. 에이전트가 무인으로 처리해도 되는 작업에만 사용하세요.",
   noteInstructionsInInput:
@@ -16,22 +14,43 @@ export const bots = {
   noteNoAitTools: "이 프로바이더는 Ait 도구 연결을 지원하지 않으므로 Bot은 대화만 할 수 있습니다.",
   permissions: "권한",
   permissionsHint: "권한 변경은 Bot의 다음 턴부터 적용됩니다.",
-  groupObserve: "Agent, 활동 및 제공업체 보기(항상 허용)",
+  groupObserve: "Agent, 예약 작업, 프로바이더 보기 및 메모장 편집",
+  sectionAutomation: "워크스페이스와 자동화",
+  modeCap: "Bot이 시작하는 Agent의 모드",
+  modeNotAllowed: "사용 안 함",
+  levelTitle: "Bot이 할 수 있는 일",
+  level: {
+    observe: "보기만",
+    assistant: "어시스턴트",
+    manager: "매니저",
+    custom: "사용자 지정",
+  },
+  levelSummary: {
+    observe: "Agent와 예약 작업 상태에 답하기만 하고 아무것도 바꾸지 않습니다.",
+    assistant:
+      "Agent를 시작하고 지시하고 중지하며 예약 작업을 관리합니다. 워크트리 생성, 스크립트, 터미널은 사용할 수 없습니다.",
+    manager:
+      "이 프로젝트에 워크트리를 만들고 워크스페이스 스크립트도 실행합니다. 터미널은 꺼진 상태로 둡니다.",
+    custom: "아래에서 항목별로 선택하세요.",
+  },
+  alwaysAllowed: "항상 허용",
+  highRisk: "고위험",
+  commandRiskHint:
+    "이 컴퓨터에서 명령을 실행하므로 Ait 자격 증명을 읽고 Bot의 제한을 우회할 수 있습니다.",
+  commandReachHint: "직접 시작한 Agent에도 적용됩니다. 그 Agent들은 각자의 권한을 유지합니다.",
+  unattendedModeHint: "확인 없이 명령을 실행하므로 Agent가 Bot의 제한을 우회할 수 있습니다.",
+  agentModeFor: "{{provider}} Agent 모드",
+  providerUnavailableHint: "사용할 수 없습니다. '사용 안 함'을 선택하면 제거됩니다.",
+  noProviders: "아직 준비된 프로바이더가 없습니다.",
   groupAgents: "Agent 생성, 지시 및 설정",
   groupCreateAgents: "Agent 생성",
   groupManageAgents: "Agent 지시 및 설정 변경",
   groupCreateWorkspaces: "이 프로젝트에 워크트리 생성",
   sectionAgents: "에이전트",
-  sectionWorkspaces: "워크스페이스",
-  sectionAutomation: "자동화",
   groupStop: "Agent 취소 및 중지",
   groupSchedules: "일정 생성 및 관리",
   groupScripts: "작업 공간 스크립트 실행",
   groupTerminals: "터미널 생성 및 입력",
-  permissionRiskHint: "명령을 실행할 수 있습니다.",
-  modeCap: "기본 에이전트 모드",
-  modeNotAllowed: "허용 안 함",
-  providerUnavailable: "{{provider}} (사용할 수 없음)",
   readOnlyHint:
     "Bot은 프로바이더가 제공하는 가장 엄격한 모드로 실행되며(Claude는 기본 모드이고 직접 설정한 허용 규칙은 계속 적용됩니다) 변경은 Bot이 시작한 에이전트에 맡깁니다.",
   title: "Bot",

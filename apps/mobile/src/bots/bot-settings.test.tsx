@@ -39,7 +39,7 @@ vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("./styles", () => ({ botStyles: {} }));
+vi.mock("./styles", () => ({ botStyles: {}, botPermissionStyles: {} }));
 vi.mock("./loading", () => ({ BotLoadingSpinner: () => null }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog }));
 vi.mock("@/stores/session-store", () => ({
@@ -102,6 +102,42 @@ vi.mock("@/components/ui/select-field", () => ({
         </option>
       ))}
     </select>
+  ),
+}));
+// Menus render their items inline so a test can pick one without opening a popover.
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuSeparator: () => null,
+  DropdownMenuItem: ({
+    children,
+    selected,
+    onSelect,
+    testID,
+  }: {
+    children: React.ReactNode;
+    selected?: boolean;
+    onSelect?: () => void;
+    testID?: string;
+  }) => (
+    <button data-testid={testID} aria-selected={selected} onClick={onSelect}>
+      {children}
+    </button>
+  ),
+}));
+vi.mock("@/components/ui/dropdown-trigger", () => ({
+  DropdownTrigger: ({
+    children,
+    disabled,
+    testID,
+  }: {
+    children: React.ReactNode;
+    disabled?: boolean;
+    testID?: string;
+  }) => (
+    <button data-testid={testID} disabled={disabled}>
+      {children}
+    </button>
   ),
 }));
 vi.mock("@/components/ui/button", () => ({
@@ -206,7 +242,7 @@ const withPermissions: BotView = {
 };
 
 describe("BotSettings permissions", () => {
-  it("settings_saves_permissions_with_workspace_id", async () => {
+  it("saves each permission change at once with the workspace id", async () => {
     const saved: BotView = {
       ...withPermissions,
       permissions: {
@@ -214,62 +250,91 @@ describe("BotSettings permissions", () => {
         modes: withPermissions.permissions!.modes,
       },
     };
+    let resolve: (value: { bot: BotView; appliesToNextTurn: boolean }) => void = () => {};
     botRequest.mockImplementation(async (method: string) => {
       if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
       if (method === "bot.permissions.update.request")
-        return { bot: saved, appliesToNextTurn: true };
+        return new Promise((done) => {
+          resolve = done;
+        });
       throw new Error(`unexpected ${method}`);
     });
     const { rerender } = renderSettings(withPermissions);
-    expect(screen.getByText("bots.modeCapWarning")).toBeTruthy();
+    expect(screen.queryByTestId("bot-permissions-save")).toBeNull();
     fireEvent.click(screen.getByTestId("bot-group-schedules"));
-    fireEvent.click(screen.getByTestId("bot-permissions-save"));
     await waitFor(() =>
       expect(botRequest).toHaveBeenCalledWith("bot.permissions.update.request", {
         workspaceId: "workspace",
         permissions: saved.permissions,
       }),
     );
+    // The change shows while it saves.
+    expect(screen.getByTestId("bot-group-schedules").getAttribute("aria-checked")).toBe("false");
+    resolve({ bot: saved, appliesToNextTurn: true });
     await waitFor(() =>
       expect(queryClient.getQueryData(botKeys.bot("host", "workspace"))).toEqual(saved),
     );
-    expect(await screen.findByText("bots.permissionsHint")).toBeTruthy();
-    // The parent re-renders with the saved Bot from the cache; the hint stays visible.
+    expect(await screen.findByTestId("bot-permissions-saved")).toBeTruthy();
     rerender(settings(saved));
-    expect(screen.getByText("bots.permissionsHint")).toBeTruthy();
+    expect(screen.getByTestId("bot-permissions-saved")).toBeTruthy();
     expect(screen.getByTestId("bot-group-schedules").getAttribute("aria-checked")).toBe("false");
   });
 
-  it("a_permission_change_from_elsewhere_replaces_the_draft", () => {
-    const { rerender } = renderSettings(withPermissions);
+  it("falls back to the host's permissions when a save fails", async () => {
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
+      if (method === "bot.permissions.update.request") throw new Error("refused");
+      throw new Error(`unexpected ${method}`);
+    });
+    renderSettings(withPermissions);
     fireEvent.click(screen.getByTestId("bot-group-schedules"));
-    expect(screen.getByTestId("bot-group-schedules").getAttribute("aria-checked")).toBe("false");
+    expect(await screen.findByText("refused")).toBeTruthy();
+    expect(screen.getByTestId("bot-group-schedules").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("applies a level in one save", async () => {
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
+      if (method === "bot.permissions.update.request")
+        return { bot: withPermissions, appliesToNextTurn: true };
+      throw new Error(`unexpected ${method}`);
+    });
+    renderSettings(withPermissions);
+    fireEvent.click(screen.getByTestId("bot-level-observe"));
+    await waitFor(() =>
+      expect(botRequest).toHaveBeenCalledWith("bot.permissions.update.request", {
+        workspaceId: "workspace",
+        permissions: { groups: ["observe"], modes: withPermissions.permissions!.modes },
+      }),
+    );
+  });
+
+  it("shows a permission change made elsewhere", () => {
+    const { rerender } = renderSettings(withPermissions);
     const remote: BotView = {
       ...withPermissions,
       permissions: {
-        groups: ["observe", "agents", "stop", "schedules", "terminals"],
+        groups: ["observe", "agents", "stop", "terminals"],
         modes: { codex: ["auto"] },
       },
     };
     queryClient.setQueryData(botKeys.bot("host", "workspace"), remote);
     rerender(settings(remote));
-    expect(screen.getByTestId("bot-group-schedules").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("bot-group-schedules").getAttribute("aria-checked")).toBe("false");
     expect(screen.getByTestId("bot-group-terminals").getAttribute("aria-checked")).toBe("true");
-    expect((screen.getByTestId("bot-mode-codex") as HTMLSelectElement).value).toBe("auto");
+    expect(screen.getByTestId("bot-mode-codex").textContent).toBe("Auto");
   });
 
   it("stays editable while the Bot is paused", () => {
     renderSettings({ ...withPermissions, state: { kind: "paused", reason: "user" } });
-    expect(screen.getByTestId("bot-group-agents").getAttribute("aria-disabled")).not.toBe("true");
-    expect(screen.getByTestId("bot-permissions-save")).toHaveProperty("disabled", false);
+    expect(screen.getByTestId("bot-group-agents")).toHaveProperty("disabled", false);
   });
 
   it("guest_sees_permissions_read_only", () => {
     canManage.mockReturnValue(false);
     renderSettings(withPermissions);
-    expect(screen.getByTestId("bot-group-agents").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("bot-group-agents")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("bot-mode-codex")).toHaveProperty("disabled", true);
-    expect(screen.queryByTestId("bot-permissions-save")).toBeNull();
   });
 
   it("hides permissions on hosts without the permissions method", () => {
@@ -627,7 +692,6 @@ describe("BotSettings memory and removal edge cases", () => {
     fireEvent.change(screen.getByTestId("bot-provider"), { target: { value: "claude" } });
     fireEvent.click(screen.getByTestId("bot-settings-save"));
     fireEvent.click(screen.getByTestId("bot-group-schedules"));
-    fireEvent.click(screen.getByTestId("bot-permissions-save"));
     fireEvent.click(screen.getByTestId("bot-toggle-state"));
     fireEvent.click(screen.getByText("bots.remove"));
 

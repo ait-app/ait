@@ -216,6 +216,7 @@ export function BotSetup({
               onChange={setPermissionsDraft}
               disabled={disabled}
               legacyGroups={legacyGroups}
+              collapsed
             />
           ) : null}
           {supportsNotifications ? (

@@ -12,6 +12,68 @@ const DEFAULT_GROUPS: BotToolGroup[] = [
 /** COMPAT(botPermissionGroups): defaults of hosts with the single `agents` group. */
 const LEGACY_DEFAULT_GROUPS: BotToolGroup[] = ["observe", "agents", "stop", "schedules"];
 
+/** A named set of tool groups; `custom` is any set that matches none of them. */
+export type BotPermissionLevel = "observe" | "assistant" | "manager" | "custom";
+export type BotPresetLevel = Exclude<BotPermissionLevel, "custom">;
+
+export const BOT_PRESET_LEVELS: readonly BotPresetLevel[] = ["observe", "assistant", "manager"];
+
+/**
+ * Groups each preset grants. `assistant` is the default profile, so Bots that were never edited
+ * read as Assistant. Terminals are in no preset: they can only be turned on one by one.
+ */
+function presetGroups(level: BotPresetLevel, legacyGroups: boolean): BotToolGroup[] {
+  const assistant = legacyGroups ? LEGACY_DEFAULT_GROUPS : DEFAULT_GROUPS;
+  if (level === "observe") return ["observe"];
+  if (level === "assistant") return [...assistant];
+  return legacyGroups ? [...assistant, "scripts"] : [...assistant, "create_workspaces", "scripts"];
+}
+
+/** The groups a profile grants as this client shows them; retired `agents` counts as both. */
+function shownGroups(groups: readonly BotToolGroup[], legacyGroups: boolean): Set<BotToolGroup> {
+  const shown = new Set<BotToolGroup>(["observe"]);
+  for (const group of groups) {
+    if (group === "workspaces") continue;
+    if (group === "agents" && !legacyGroups) {
+      shown.add("create_agents");
+      shown.add("manage_agents");
+    } else shown.add(group);
+  }
+  return shown;
+}
+
+/** The preset a profile's groups match exactly, or `custom`. Modes do not take part. */
+export function botPermissionLevel(
+  permissions: BotPermissions,
+  legacyGroups = false,
+): BotPermissionLevel {
+  const shown = shownGroups(permissions.groups, legacyGroups);
+  return (
+    BOT_PRESET_LEVELS.find((level) => {
+      const groups = presetGroups(level, legacyGroups);
+      return groups.length === shown.size && groups.every((group) => shown.has(group));
+    }) ?? "custom"
+  );
+}
+
+/**
+ * Apply a preset's groups. A preset that lets the Bot start Agents also fills each ready
+ * provider's default attended mode when the profile allows no provider yet, so it works at once.
+ */
+export function applyBotPermissionLevel(
+  permissions: BotPermissions,
+  level: BotPresetLevel,
+  providers: ProviderSnapshotEntry[],
+  legacyGroups = false,
+): BotPermissions {
+  const groups = presetGroups(level, legacyGroups);
+  const modes =
+    level !== "observe" && Object.keys(permissions.modes).length === 0
+      ? defaultBotPermissions(providers, legacyGroups).modes
+      : permissions.modes;
+  return { groups, modes };
+}
+
 /**
  * Default profile: default groups and, per ready provider, its default attended mode. Workspace
  * creation stays off until the user turns it on.

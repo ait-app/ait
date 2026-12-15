@@ -31,7 +31,7 @@ vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("./styles", () => ({ botStyles: {} }));
+vi.mock("./styles", () => ({ botStyles: {}, botPermissionStyles: {} }));
 vi.mock("@/stores/session-store", () => ({
   useSessionStore: (select: (state: unknown) => unknown) =>
     select({
@@ -69,6 +69,42 @@ vi.mock("@/components/ui/select-field", () => ({
         </option>
       ))}
     </select>
+  ),
+}));
+// Menus render their items inline so a test can pick one without opening a popover.
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuSeparator: () => null,
+  DropdownMenuItem: ({
+    children,
+    selected,
+    onSelect,
+    testID,
+  }: {
+    children: React.ReactNode;
+    selected?: boolean;
+    onSelect?: () => void;
+    testID?: string;
+  }) => (
+    <button data-testid={testID} aria-selected={selected} onClick={onSelect}>
+      {children}
+    </button>
+  ),
+}));
+vi.mock("@/components/ui/dropdown-trigger", () => ({
+  DropdownTrigger: ({
+    children,
+    disabled,
+    testID,
+  }: {
+    children: React.ReactNode;
+    disabled?: boolean;
+    testID?: string;
+  }) => (
+    <button data-testid={testID} disabled={disabled}>
+      {children}
+    </button>
   ),
 }));
 vi.mock("@/components/ui/button", () => ({
@@ -248,8 +284,10 @@ it("setup_sends_default_permissions_when_supported", async () => {
     (screen.getByTestId("bot-provider") as HTMLSelectElement).options,
   ).map((option) => option.value);
   expect(providerOptions).toEqual(["claude", "codex", "minimax"]);
-  expect(screen.getByText("bots.modeCapWarning")).toBeTruthy();
-  expect(screen.getByText("bots.commandReachWarning")).toBeTruthy();
+  // Setup asks for a level; the switches stay hidden until Custom.
+  expect(screen.getByTestId("bot-level-summary").textContent).toBe("bots.levelSummary.assistant");
+  expect(screen.queryByTestId("bot-group-agents")).toBeNull();
+  expect(screen.getByTestId("bot-mode-claude").textContent).toBeTruthy();
   expect(screen.queryByTestId("bot-mode")).toBeNull();
   expect(screen.getByText("bots.readOnlyHint")).toBeTruthy();
 
@@ -267,8 +305,9 @@ it("setup_sends_edited_permissions", async () => {
   supported.current = true;
   botRequest.mockResolvedValue({ bot, created: true });
   renderSetup();
+  fireEvent.click(screen.getByTestId("bot-level-custom"));
   fireEvent.click(screen.getByTestId("bot-group-schedules"));
-  fireEvent.change(screen.getByTestId("bot-mode-claude"), { target: { value: "plan" } });
+  fireEvent.click(screen.getByTestId("bot-mode-claude-option-plan"));
   fireEvent.click(screen.getByTestId("bot-setup-submit"));
   await waitFor(() => expect(botRequest).toHaveBeenCalledTimes(1));
   expect(botRequest.mock.calls[0][1].permissions).toEqual({
@@ -281,7 +320,7 @@ it("setup_omits_permissions_on_old_hosts", async () => {
   botRequest.mockResolvedValue({ bot, created: true });
   renderSetup();
   expect(screen.queryByTestId("bot-permissions")).toBeNull();
-  expect(screen.queryByText("bots.modeCapWarning")).toBeNull();
+  expect(screen.queryByTestId("bot-level")).toBeNull();
   fireEvent.click(screen.getByTestId("bot-setup-submit"));
   await waitFor(() => expect(botRequest).toHaveBeenCalledTimes(1));
   expect(botRequest.mock.calls[0][1]).not.toHaveProperty("permissions");

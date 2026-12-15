@@ -3,8 +3,6 @@ import { bots as enBots } from "../en/bots";
 export const bots = {
   modeCapWarning:
     "Os modos que permitem aos agentes executar comandos também permitem que eles leiam as credenciais do Ait deste computador e contornem os limites do Ait do Bot. Permita-os apenas para trabalho que você deixaria um agente fazer sem supervisão.",
-  commandReachWarning:
-    "O Bot pode enviar prompts a todos os agentes deste workspace, inclusive os que você iniciou, e alterar as configurações deles. Esses agentes mantêm as próprias permissões, então um prompt do Bot pode alcançar recursos além dos limites do próprio Bot.",
   terminalsWarning:
     "Os terminais executam comandos neste computador, então podem ler as credenciais do Ait dele e contornar os limites do Ait do Bot. Ative-os apenas para trabalho que você deixaria um agente fazer sem supervisão.",
   noteInstructionsInInput:
@@ -17,22 +15,45 @@ export const bots = {
     "Este provedor não oferece suporte à conexão com ferramentas do Ait, então o Bot só pode conversar.",
   permissions: "Permissões",
   permissionsHint: "As alterações de permissões entram em vigor no próximo turno do Bot.",
-  groupObserve: "Ver agentes, atividades e provedores (sempre ativo)",
+  groupObserve: "Ver agentes, agendamentos e provedores, e editar o bloco de notas",
+  sectionAutomation: "Workspaces e automação",
+  modeCap: "Agentes que o Bot inicia usam",
+  modeNotAllowed: "Não usar",
+  levelTitle: "O que o Bot pode fazer",
+  level: {
+    observe: "Observar",
+    assistant: "Assistente",
+    manager: "Gestor",
+    custom: "Personalizado",
+  },
+  levelSummary: {
+    observe: "Responde sobre agentes e agendamentos. Não altera nada.",
+    assistant:
+      "Inicia, instrui e para agentes e gerencia agendamentos. Não cria worktrees, não executa scripts nem usa terminais.",
+    manager:
+      "Também cria worktrees neste projeto e executa scripts do workspace. Terminais continuam desligados.",
+    custom: "Escolha cada permissão abaixo.",
+  },
+  alwaysAllowed: "Sempre ativo",
+  highRisk: "Alto risco",
+  commandRiskHint:
+    "Executa comandos neste computador, o que permite ler credenciais do Ait e contornar os limites do Bot.",
+  commandReachHint:
+    "Também alcança agentes que você mesmo iniciou. Eles mantêm as próprias permissões.",
+  unattendedModeHint:
+    "Executa comandos sem perguntar, então esses agentes podem contornar os limites do Bot.",
+  agentModeFor: "Modo dos agentes de {{provider}}",
+  providerUnavailableHint: "Indisponível. Escolha Não usar para removê-lo.",
+  noProviders: "Nenhum provedor está pronto ainda.",
   groupAgents: "Criar, orientar e configurar agentes",
   groupCreateAgents: "Criar agentes",
   groupManageAgents: "Orientar e configurar agentes",
   groupCreateWorkspaces: "Criar worktrees neste projeto",
   sectionAgents: "Agentes",
-  sectionWorkspaces: "Espaços de trabalho",
-  sectionAutomation: "Automação",
   groupStop: "Cancelar e parar agentes",
   groupSchedules: "Criar e gerenciar agendamentos",
   groupScripts: "Executar scripts do espaço",
   groupTerminals: "Criar terminais e digitar neles",
-  permissionRiskHint: "Pode executar comandos.",
-  modeCap: "Modo padrão do agente",
-  modeNotAllowed: "Não permitido",
-  providerUnavailable: "{{provider}} (indisponível)",
   readOnlyHint:
     "O Bot é executado no modo mais restrito que o provedor oferece (no Claude, o modo padrão, em que suas próprias regras de permissão continuam valendo) e deixa as alterações para os agentes que ele inicia.",
   title: "Bot",

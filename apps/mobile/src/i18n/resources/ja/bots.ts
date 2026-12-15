@@ -3,8 +3,6 @@ import { bots as enBots } from "../en/bots";
 export const bots = {
   modeCapWarning:
     "エージェントがコマンドを実行できるモードでは、このコンピューターの Ait 認証情報を読み取り、Bot の Ait 制限を回避することもできます。エージェントに無人で任せてよい作業にのみ許可してください。",
-  commandReachWarning:
-    "Bot は、あなたが起動したものを含め、このワークスペース内のすべてのエージェントにプロンプトを送信し、設定を変更できます。これらのエージェントは各自の権限を保持するため、Bot のプロンプトは Bot 自身の制限を超える機能に及ぶ可能性があります。",
   terminalsWarning:
     "ターミナルはこのコンピューター上でコマンドを実行するため、その Ait 認証情報を読み取り、Bot の Ait 制限を回避できます。エージェントに無人で任せてよい作業にのみ有効にしてください。",
   noteInstructionsInInput:
@@ -16,22 +14,43 @@ export const bots = {
   noteNoAitTools: "このプロバイダーは Ait ツール接続に対応していないため、Bot は会話のみ可能です。",
   permissions: "権限",
   permissionsHint: "権限の変更は Bot の次のターンから反映されます。",
-  groupObserve: "Agent、アクティビティ、プロバイダーの閲覧（常時有効）",
+  groupObserve: "Agent・スケジュール・プロバイダーの閲覧とメモ帳の編集",
+  sectionAutomation: "ワークスペースと自動化",
+  modeCap: "Bot が起動する Agent のモード",
+  modeNotAllowed: "使わない",
+  levelTitle: "Bot にできること",
+  level: {
+    observe: "閲覧のみ",
+    assistant: "アシスタント",
+    manager: "マネージャー",
+    custom: "カスタム",
+  },
+  levelSummary: {
+    observe: "Agent やスケジュールの状況に答えるだけで、何も変更しません。",
+    assistant:
+      "Agent の起動・指示・停止とスケジュール管理ができます。ワークツリー作成、スクリプト、ターミナルは使えません。",
+    manager:
+      "さらにこのプロジェクトでワークツリーを作成し、ワークスペーススクリプトを実行できます。ターミナルはオフのままです。",
+    custom: "下で項目ごとに選びます。",
+  },
+  alwaysAllowed: "常に許可",
+  highRisk: "高リスク",
+  commandRiskHint:
+    "このコンピューターでコマンドを実行するため、Ait の認証情報を読み取り Bot の制限を回避できます。",
+  commandReachHint: "あなたが起動した Agent にも及びます。それらは各自の権限を保ちます。",
+  unattendedModeHint: "確認なしでコマンドを実行するため、Agent が Bot の制限を回避できます。",
+  agentModeFor: "{{provider}} Agent のモード",
+  providerUnavailableHint: "利用できません。「使わない」を選ぶと削除されます。",
+  noProviders: "利用可能なプロバイダーがまだありません。",
   groupAgents: "Agent の作成、指示、設定",
   groupCreateAgents: "Agent の作成",
   groupManageAgents: "Agent への指示と設定変更",
   groupCreateWorkspaces: "このプロジェクト内での作業ツリー作成",
   sectionAgents: "エージェント",
-  sectionWorkspaces: "ワークスペース",
-  sectionAutomation: "自動化",
   groupStop: "Agent のキャンセルと停止",
   groupSchedules: "スケジュールの作成と管理",
   groupScripts: "ワークスペースのスクリプト実行",
   groupTerminals: "端末の作成と入力",
-  permissionRiskHint: "コマンドを実行できます。",
-  modeCap: "デフォルトのエージェントモード",
-  modeNotAllowed: "許可しない",
-  providerUnavailable: "{{provider}}（利用不可）",
   readOnlyHint:
     "Bot はプロバイダーが提供する最も厳格なモードで実行され（Claude ではデフォルトモードで、あなた自身の許可ルールは引き続き適用されます）、変更は Bot が起動するエージェントに任せます。",
   title: "Bot",
