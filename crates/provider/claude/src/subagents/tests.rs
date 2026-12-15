@@ -10,6 +10,13 @@ fn record(kind: &str, content: Value, root: &str, cwd: &str) -> Value {
     record
 }
 
+fn parent_records(client: &ClaudeClient, root: &str, cwd: &str) -> Vec<Value> {
+    let path = history::project_dir(client, cwd)
+        .unwrap()
+        .join(format!("{root}.jsonl"));
+    history::read_active_records(&path).unwrap()
+}
+
 fn write(path: &Path, records: &[Value]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut content = String::new();
@@ -182,7 +189,9 @@ fn fork_transcript_repeating_its_launch_call_is_listed_read_and_restored() {
             .any(|entry| entry.item["text"] == "fork reply")
     );
     let mut resumed = live::Live::new(client.images.clone());
-    resumed.restore(&client, &root, cwd).unwrap();
+    resumed
+        .restore(&client, &root, cwd, &parent_records(&client, &root, cwd))
+        .unwrap();
     assert_eq!(resumed.children().len(), 1);
 }
 
@@ -211,7 +220,9 @@ fn legacy_agent_links_are_used_only_for_declared_native_task_calls() {
 
 fn assert_resumed_alias(client: &ClaudeClient, root: &str, cwd: &str) {
     let mut resumed = live::Live::new(client.images.clone());
-    resumed.restore(client, root, cwd).unwrap();
+    resumed
+        .restore(client, root, cwd, &parent_records(client, root, cwd))
+        .unwrap();
     resumed.observe(&json!({"type":"system","subtype":"task_started","task_type":"local_agent","task_id":"child","tool_use_id":"new-call"}),root,cwd).unwrap();
     assert_eq!(resumed.children().len(), 2);
     let reply = record(

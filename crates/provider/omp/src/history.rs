@@ -134,6 +134,13 @@ impl Lookup {
 
     /// Locate and read the journal; this blocks on file-system I/O.
     fn load(self) -> Result<Journal, AgentSessionError> {
+        self.read_with(reader::read)
+    }
+
+    fn read_with(
+        self,
+        read: impl FnOnce(&Path) -> Result<reader::Snapshot, AgentSessionError>,
+    ) -> Result<Journal, AgentSessionError> {
         let Self {
             known,
             root,
@@ -167,7 +174,7 @@ impl Lookup {
                 parent: None,
             });
         }
-        let snapshot = reader::read(&path)?;
+        let snapshot = read(&path)?;
         if snapshot.header["id"] != id.as_str()
             || !Workspace::new(&cwd).matches(&snapshot.header["cwd"])
         {
@@ -184,8 +191,8 @@ impl Lookup {
     }
 }
 
-/// Load a resumable journal and, when it is persisted, replay it for the live stream.
-/// Reading, branch projection and image materialization all run off the async runtime.
+/// A writer needs only the native header and persisted input correlations.
+/// OMP supplies the current state over RPC after opening the same session file.
 /// Returns a rejected foreign handle, a missing journal, or an unreadable session file.
 pub(super) async fn resume(
     client: &OmpClient,
@@ -196,13 +203,56 @@ pub(super) async fn resume(
     let client = client.clone();
     let handle = handle.clone();
     tokio::task::spawn_blocking(move || {
-        let journal = lookup.load()?;
+        let journal = lookup.read_with(reader::identity)?;
         let stream = if journal.path.is_file() {
-            Some(journal.project(&client, &handle)?.1)
+            config::text(&journal.header, "timestamp")?;
+            let mut stream = Stream::new(journal.identity.clone(), client.images.clone());
+            restore_input_ids(&mut stream, &handle);
+            Some(stream)
         } else {
             None
         };
         Ok((journal, stream))
+    })
+    .await
+    .map_err(|_| AgentSessionError::Failed)?
+}
+
+/// Read the preceding active-branch window, skipping invisible control-only ranges.
+/// Reject a foreign handle or a journal rewritten inside the fixed cut.
+pub(super) async fn page(
+    client: &OmpClient,
+    handle: &AgentPersistenceHandle,
+    cwd: &str,
+    older: Option<&str>,
+) -> Result<provider_core::ports::native_history::HistoryPage, AgentSessionError> {
+    let mut cursor = older
+        .map(serde_json::from_str::<reader::Cursor>)
+        .transpose()
+        .map_err(|_| AgentSessionError::Rejected)?;
+    let (client, handle, cwd) = (client.clone(), handle.clone(), cwd.to_owned());
+    tokio::task::spawn_blocking(move || {
+        loop {
+            let mut counts = reader::Counts::new();
+            let mut lookup = Lookup::new(&client, &handle, &cwd)?;
+            if cursor.is_some() {
+                lookup.empty = None;
+            }
+            let journal = lookup.read_with(|path| reader::page(path, &mut cursor, &mut counts))?;
+            let entries = journal
+                .project_with_counts(&client, &handle, counts)?
+                .0
+                .entries;
+            if entries.is_empty() && cursor.is_some() {
+                continue;
+            }
+            let older = cursor
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|_| AgentSessionError::Failed)?;
+            return Ok(provider_core::ports::native_history::HistoryPage { entries, older });
+        }
     })
     .await
     .map_err(|_| AgentSessionError::Failed)?
@@ -290,7 +340,17 @@ impl Journal {
         client: &OmpClient,
         handle: &AgentPersistenceHandle,
     ) -> Result<(SessionHistory, Stream), AgentSessionError> {
+        self.project_with_counts(client, handle, reader::Counts::new())
+    }
+
+    fn project_with_counts(
+        &self,
+        client: &OmpClient,
+        handle: &AgentPersistenceHandle,
+        counts: reader::Counts,
+    ) -> Result<(SessionHistory, Stream), AgentSessionError> {
         let mut stream = Stream::new(self.identity.clone(), client.images.clone())
+            .with_counts(counts)
             .with_blobs(paths::blobs(client, self.header["cwd"].as_str())?);
         restore_input_ids(&mut stream, handle);
         stream.replay_images(true);

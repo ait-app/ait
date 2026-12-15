@@ -97,6 +97,18 @@ fn tree(
     let directory = history::project_dir(client, cwd)?;
     let parent = history::read_active_records(&directory.join(format!("{root}.jsonl")))
         .map_err(|_| AgentSessionError::Failed)?;
+    tree_for_records(client, cwd, root, &parent)
+}
+
+/// Resolve only links explicitly declared in the supplied parent records. Full
+/// inspection supplies the whole journal, interactive restoration the recent window.
+fn tree_for_records(
+    client: &ClaudeClient,
+    cwd: &str,
+    root: &str,
+    parent: &[Value],
+) -> Result<Vec<(NativeSubagent, SessionHistory)>, AgentSessionError> {
+    let directory = history::project_dir(client, cwd)?;
     let child_root = directory
         .join(root)
         .symlink_metadata()
@@ -104,7 +116,7 @@ fn tree(
     if !child_root.is_dir() || child_root.file_type().is_symlink() {
         return Err(AgentSessionError::Rejected);
     }
-    let parent_history = history::parse(&parent, root, &client.images)?;
+    let parent_history = history::parse(parent, root, &client.images)?;
     if std::fs::canonicalize(&parent_history.descriptor.cwd).ok() != std::fs::canonicalize(cwd).ok()
     {
         return Err(AgentSessionError::Rejected);
@@ -112,7 +124,7 @@ fn tree(
     let mut children = read_children(&directory.join(root).join("subagents"), root)?;
     let mut declarations = BTreeMap::new();
     let mut legacy = BTreeMap::new();
-    collect_declarations(&parent, root, None, &mut declarations, &mut legacy)?;
+    collect_declarations(parent, root, None, &mut declarations, &mut legacy)?;
     for child in &children {
         collect_declarations(
             &child.records,
@@ -143,7 +155,7 @@ fn tree(
                 .map(|call| (child.native_id.clone(), call.clone()))
         })
         .collect();
-    let mut result = workflow::replay::histories(client, (cwd, root), &parent_history, &parent)?;
+    let mut result = workflow::replay::histories(client, (cwd, root), &parent_history, parent)?;
     for child in children {
         let Some(call) = &child.call else {
             continue;

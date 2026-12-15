@@ -214,6 +214,19 @@ impl AgentClient for DeepSeekHarnessClient {
         self.interactive
     }
 
+    fn supports_history_pages(&self) -> bool {
+        self.interactive
+    }
+
+    async fn history_page(
+        &self,
+        handle: &AgentPersistenceHandle,
+        cwd: &str,
+        older: Option<&str>,
+    ) -> Result<provider_core::ports::native_history::HistoryPage, AgentSessionError> {
+        native::preview::history_page(self, handle, cwd, older).await
+    }
+
     async fn history(
         &self,
         handle: &AgentPersistenceHandle,

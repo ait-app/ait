@@ -146,7 +146,6 @@
   "crates/provider/opencode/src/session/tests.rs": 3,
   "crates/provider/opencode/src/side/tests.rs": 1,
   "crates/provider/opencode/src/tests.rs": 6,
-  "crates/provider/opencode/src/tests/compaction.rs": 1,
   "crates/provider/opencode/src/tests/execution.rs": 2,
   "crates/provider/opencode/src/tests/installed/settlement.rs": 1,
   "crates/provider/opencode/src/tests/installed/side_questions.rs": 1,

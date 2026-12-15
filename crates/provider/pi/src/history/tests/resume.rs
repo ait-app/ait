@@ -1,6 +1,7 @@
 use super::*;
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
 use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use provider::service::agent_execution::AgentExecution;
@@ -124,6 +125,13 @@ async fn observed_resume_recovers_renamed_history_by_session_id() {
         ]));
         if native_path {
             saved.native_handle = Some(json!(file));
+            // A renamed session can outgrow the full inspector's record budget.
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&file)
+                .unwrap()
+                .write_all(b"{}\n".repeat(MAX_HISTORY_RECORDS).as_slice())
+                .unwrap();
         }
         let renamed = file.with_file_name("rotated.jsonl");
         std::fs::rename(&file, &renamed).unwrap();
@@ -293,4 +301,28 @@ async fn imported_thinking_from_an_earlier_model_is_clamped_before_the_first_pro
         .unwrap();
     assert!(registry.get(id).unwrap().unwrap().last_error.is_none());
     execution.shutdown().await.unwrap();
+}
+
+#[test]
+fn recovering_a_moved_file_checks_only_the_header_and_rejects_foreign_workspaces() {
+    let (_directory, client, file, cwd) = fixture();
+    let mut saved = handle();
+    saved.metadata = Some(BTreeMap::from([
+        ("cwd".into(), json!(cwd)),
+        ("hasInput".into(), json!(true)),
+    ]));
+    write(&file, &cwd, Vec::new());
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(MAX_HISTORY + 1)
+        .unwrap();
+    let resolved = recover(&client, saved.clone(), &cwd).unwrap();
+    assert_eq!(resolved.metadata.unwrap()["sessionFile"], canonical(&file));
+    write(&file, "/another-project", Vec::new());
+    assert!(matches!(
+        recover(&client, saved, &cwd),
+        Err(AgentSessionError::Rejected)
+    ));
 }

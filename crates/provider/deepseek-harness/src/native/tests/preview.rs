@@ -645,3 +645,87 @@ async fn preview_rejects_unknown_activity_at_the_shared_native_page_budget() {
     assert!(fixture.requests("session/follow").is_empty());
     assert!(fixture.requests("session/prompt").is_empty());
 }
+
+fn timeline_handle(fixture: &Fixture) -> domain::agent_runtime::AgentPersistenceHandle {
+    domain::agent_runtime::AgentPersistenceHandle {
+        provider: "deepseek-harness".into(),
+        session_id: "session".into(),
+        native_handle: None,
+        metadata: Some(std::collections::BTreeMap::from([(
+            "cwd".into(),
+            json!(fixture.spec.cwd),
+        )])),
+    }
+}
+
+#[tokio::test]
+async fn timeline_pages_only_the_requested_cut_in_chronological_order() {
+    let fixture = Fixture::new().await;
+    let handle = timeline_handle(&fixture);
+    fixture.seed_records(turn_records(6));
+    assert!(fixture.client.supports_history_pages());
+    let mut page = fixture
+        .client
+        .history_page(&handle, &fixture.spec.cwd, None)
+        .await
+        .unwrap();
+    assert_eq!(fixture.requests("session/page").len(), 1);
+    assert_eq!(page.entries.last().unwrap().item["text"], "answer 5");
+    let mut entries = page.entries;
+    fixture.seed_records(turn_records(7));
+    while let Some(cursor) = page.older {
+        page = fixture
+            .client
+            .history_page(&handle, &fixture.spec.cwd, Some(&cursor))
+            .await
+            .unwrap();
+        page.entries.append(&mut entries);
+        entries = page.entries;
+    }
+    assert_eq!(entries.len(), 12);
+    assert_eq!(entries[0].item["text"], "question 0");
+    assert_eq!(entries[11].item["text"], "answer 5");
+    assert_eq!(fixture.requests("session/projections").len(), 1);
+    assert!(fixture.requests("session/follow").is_empty());
+}
+
+#[tokio::test]
+async fn timeline_pairs_a_result_with_its_call_on_the_previous_wire_page() {
+    let fixture = Fixture::new().await;
+    let handle = timeline_handle(&fixture);
+    let records = [
+        ("turn/start",json!({"turn":1})),
+        ("tool/call",json!({"turn":1,"callId":"call","name":"test","arguments":"{}"})),
+        ("tool/result",json!({"turn":1,"message":{"toolCallId":"call","content":[{"type":"text","text":"done"}]}})),
+        ("turn/end",json!({"turn":1,"reason":{"kind":"completed"}})),
+    ].into_iter().enumerate().map(|(seq,(kind,data))|json!({"type":"event","event":{"seq":seq,"type":kind,"time":1_700_000_000_000_i64,"data":data}})).collect();
+    fixture.seed_records(records);
+    let page = fixture
+        .client
+        .history_page(&handle, &fixture.spec.cwd, None)
+        .await
+        .unwrap();
+    assert!(page.older.is_none());
+    assert_eq!(page.entries.len(), 1);
+    assert_eq!(page.entries[0].item["status"], "completed");
+    assert_eq!(fixture.requests("session/page").len(), 2);
+}
+
+#[tokio::test]
+async fn timeline_skips_control_only_windows_without_losing_the_frontier() {
+    let fixture = Fixture::new().await;
+    let handle = timeline_handle(&fixture);
+    let mut records = turn_records(1);
+    for seq in 4..=40 {
+        records.push(json!({"type":"event","event":{"seq":seq,"type":"session/metadata","data":{},"time":1_700_000_000_000_i64}}));
+    }
+    fixture.seed_records(records);
+    let page = fixture
+        .client
+        .history_page(&handle, &fixture.spec.cwd, None)
+        .await
+        .unwrap();
+    assert_eq!(page.entries.last().unwrap().item["text"], "answer 0");
+    assert_eq!(fixture.requests("session/projections").len(), 1);
+    assert!(page.older.is_some());
+}

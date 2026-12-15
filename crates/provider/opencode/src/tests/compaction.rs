@@ -61,7 +61,7 @@ async fn automatic_compaction_continuations_settle_and_survive_replay_and_resume
 
 #[tokio::test]
 async fn automatic_compaction_continuations_respect_the_persisted_identity_budget() {
-    for existing in [4093, 4094] {
+    for existing in [4093, 4094, 4096] {
         let (_root, client, spec) = fixture("auto-compaction");
         let mut initial = client.create_session(&spec).await.unwrap();
         let mut handle = initial.persistence().unwrap();
@@ -80,37 +80,21 @@ async fn automatic_compaction_continuations_respect_the_persisted_identity_budge
             .await
             .unwrap();
         session.start_turn("compact", &spec.config).await.unwrap();
-        if existing == 4093 {
-            completed(session.as_mut()).await;
-            let handle = session.persistence().unwrap();
-            assert_eq!(session::clients(&handle).unwrap().len(), 4096);
-            assert_eq!(
-                session
-                    .start_turn("beyond budget", &spec.config)
-                    .await
-                    .unwrap_err(),
-                AgentSessionError::Rejected,
-            );
-            session.close().await.unwrap();
-        } else {
-            tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    match session.poll_turn() {
-                        Err(error) => {
-                            assert_eq!(error, AgentSessionError::Failed);
-                            break;
-                        }
-                        Ok(Some(AgentTurnEvent::Completed(_))) => {
-                            panic!("identity budget exceeded")
-                        }
-                        Ok(Some(_)) => {}
-                        Ok(None) => tokio::time::sleep(Duration::from_millis(5)).await,
-                    }
-                }
-            })
+        completed(session.as_mut()).await;
+        let handle = session.persistence().unwrap();
+        let clients = session::clients(&handle).unwrap();
+        assert_eq!(clients.len(), 4096);
+        assert_eq!(clients["user1"], clients["continue1"]);
+        let turn = session
+            .start_turn("beyond budget", &spec.config)
             .await
             .unwrap();
-        }
+        completed(session.as_mut()).await;
+        let clients = session::clients(&session.persistence().unwrap()).unwrap();
+        assert_eq!(clients.len(), 4096);
+        assert_eq!(clients["user2"], turn);
+        assert!(clients.contains_key("user1"));
+        session.close().await.unwrap();
     }
 }
 

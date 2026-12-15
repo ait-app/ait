@@ -406,3 +406,55 @@ async fn waiting_writer(root: &Path) -> u32 {
     .await
     .expect("OpenCode fixture must accept the native turn before the crash")
 }
+
+#[tokio::test]
+async fn long_session_accepts_input_before_the_first_timeline_read() {
+    let fixture = fixture();
+    let execution = worker(&fixture);
+    let created = request(
+        &execution,
+        "agent.create.request",
+        json!({"config":{
+            "provider":"opencode","cwd":fixture.cwd,"model":"local/model","modeId":"build"
+        }}),
+    )
+    .await;
+    let id = created["agentId"].as_str().unwrap();
+    execution.shutdown().await.unwrap();
+
+    let path = fixture.root.path().join("native-fixture.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["history"] = Value::Array((1..=120).map(|index|
+        json!({"id":format!("user{index}"),"type":"user","text":format!("prompt {index}")})
+    ).collect());
+    saved["seq"] = json!(120);
+    std::fs::write(&path, saved.to_string()).unwrap();
+    let restarted = worker(&fixture);
+    send_and_finish(&restarted, id, "next", Some("after-restart".into())).await;
+    let page = request(
+        &restarted,
+        "agent.timeline.get.request",
+        json!({"agentId":id,"limit":100}),
+    )
+    .await;
+    assert_eq!(page["hasOlder"], true, "{page}");
+    let entries = page["entries"].as_array().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| entry["item"]["text"] == "next")
+            .count(),
+        1
+    );
+    assert_eq!(entries[entries.len() - 2]["item"]["text"], "next");
+    assert_eq!(
+        entries.last().unwrap()["item"]["text"],
+        "authoritative answer"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["item"]["text"] == "prompt 120")
+    );
+    restarted.shutdown().await.unwrap();
+}

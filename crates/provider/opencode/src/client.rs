@@ -272,6 +272,19 @@ impl AgentClient for OpenCodeClient {
                 as Box<dyn AgentSession>,
         )
     }
+    fn supports_history_pages(&self) -> bool {
+        true
+    }
+
+    async fn history_page(
+        &self,
+        handle: &AgentPersistenceHandle,
+        cwd: &str,
+        older: Option<&str>,
+    ) -> Result<provider_core::ports::native_history::HistoryPage, AgentSessionError> {
+        history::page(self, handle, cwd, older).await
+    }
+
     async fn history(
         &self,
         handle: &AgentPersistenceHandle,

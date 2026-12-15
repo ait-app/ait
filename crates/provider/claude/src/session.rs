@@ -114,34 +114,22 @@ pub(super) async fn open(
         validated: None,
     };
     if !history_only {
-        session.restore_observations().await?;
         session.launch().await?;
-        if resume.is_some() {
-            session.children.restore(client, &session.id, &spec.cwd)?;
-        }
     }
     Ok(Box::new(session))
 }
 
 impl ClaudeSession {
-    async fn restore_observations(&mut self) -> Result<(), AgentSessionError> {
-        let path =
-            history::project_dir(&self.client, &self.spec.cwd)?.join(format!("{}.jsonl", self.id));
-        let records = super::blocking(move || match history::read_records(&path) {
-            Ok(records) => Ok(Some(records)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(_) => Err(AgentSessionError::Failed),
-        })
-        .await?;
-        let Some(records) = records else {
-            return Ok(());
-        };
-        for record in &records {
+    fn restore_observations(&mut self, records: &[Value]) -> Result<(), AgentSessionError> {
+        for record in records {
             if record["isSidechain"] == true || record["parent_tool_use_id"].is_string() {
                 continue;
             }
+            self.inputs.recent(record);
             self.usage.observe(record);
-            self.stream.tasks.observe(record)?;
+            if self.stream.tasks.observe(record).is_err() {
+                self.stream.tasks = super::tasks::Tasks::default();
+            }
         }
         if let Some(saved) = self
             .metadata
@@ -167,13 +155,32 @@ impl ClaudeSession {
         // An existing transcript validated earlier keeps both, so relaunches skip re-parsing it;
         // a missing one is always re-read so a lost accepted conversation is never recreated.
         if !existing || self.validated.as_deref() != Some(self.id.as_str()) {
-            if super::read_history(&self.client, &self.handle(), &self.spec.cwd)
-                .await?
-                .is_none()
-            {
+            let (client, handle, cwd) = (self.client.clone(), self.handle(), self.spec.cwd.clone());
+            let restore_children = self.validated.is_none();
+            let (observations, children) = super::blocking(move || {
+                let records = history::windows::resume(&client, &handle, &cwd)?;
+                // Child cards are optional. Install only a fully verified tree and
+                // never re-read the parent transcript on the async runtime.
+                let children = records
+                    .as_ref()
+                    .filter(|_| restore_children)
+                    .and_then(|parent| {
+                        let mut live = super::subagents::live::Live::new(client.images.clone());
+                        live.restore(&client, &handle.session_id, &cwd, parent)
+                            .ok()
+                            .map(|()| live)
+                    });
+                Ok((records, children))
+            })
+            .await?;
+            if let Some(children) = children {
+                self.children = children;
+            }
+            if existing != observations.is_some() {
                 return Err(AgentSessionError::Unavailable);
             }
-            if existing {
+            if let Some(records) = observations {
+                self.restore_observations(&records)?;
                 self.validated = Some(self.id.clone());
             }
         }

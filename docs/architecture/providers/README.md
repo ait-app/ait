@@ -7,6 +7,14 @@
 
 - [Oh My Pi](omp.md)
 
+## Claude Code
+
+- 交互恢复校验会话 UUID、常规文件和首个主链工作目录。只有带新建标记且尚未写入的会话允许缺少文件。
+  最近窗口用于补充用量、任务和已验证的子任务信息。恢复不了这些展示信息时仍可继续发送。
+- 时间线从 JSONL 文件末尾分块倒读，以字节位置和边界摘要续读。通常每页读取 100 条记录或 4 MiB，
+  工具结果与对应调用一起读取。完整导入和显式检查仍受 128 MiB 和 65536 条记录限制。
+  最多保留 512 条非 UUID 客户端输入映射，优先保留近期输入，较早的消息可由原生 UUID 标识。
+
 ## DeepSeek Harness
 
 - DeepSeek Harness 默认启动原生 Web Host；仅在 `AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT=acp` 时使用
@@ -19,6 +27,8 @@
   缺失权威投影时失败而不回退 follow。类型化 `provider.sessions.preview.get` 由快照
   `supportsSessionPreview` 逐 Provider 广告，浏览不创建或激活原生写入者
   （[ADR-240](../../decisions/providers/adr-240-dsh-inactive-history-preview.md)）。
+- 已登记 Agent 的时间线沿用固定截面和分页校验。取得可展示内容即可返回，工具结果缺少对应调用时
+  继续向前取页。翻看旧消息无需另行查找最新活动状态。交互恢复沿用原生订阅。
 - 原生 Host 支持会话回退（仅 `conversation`），ACP 传输不支持。回退调用 `session/fork`，把所选用户消息
   入队事件之前的事件前缀复制为新会话，原会话不变；新会话须与该前缀逐事件相同，否则失败。前缀必须结束在
   回合之外且收件箱为空，因此运行中追加或排队的消息、同一回合认领的第二条及以后的消息不能作为目标。
@@ -32,6 +42,10 @@
   [ADR-143](../../decisions/providers/adr-143-opencode-2-0-25-compatibility.md) 修订）。
   已验证归属的子会话可只读核对 V2 持久终态，以修复遗漏的完成通知
   （[ADR-237](../../decisions/providers/adr-237-opencode-child-terminal-readback.md)）。
+- ACP 的 `session/load` 仍传输整段会话。交互恢复只提取输入、压缩标识和子任务关联。
+  回放时仅目标会话的内容更新续期等待，其他控制请求沿用原有期限。时间线按原生条目键向前取页，
+  每次保留最多 100 条 ACP 展示记录。长会话结算只发布已确认的新轮次，不用局部结果替换整段时间线。
+  原生输入与客户端消息的映射最多保留 4096 条，优先保留当前轮次及最近的原生输入。
 - OpenCode 2.2.0 及以上且 ACP 提供历史加载与会话列表时支持会话回退（仅 `conversation`）。ACP 的
   `session/fork` 只能复制整个会话，因此截断由一次固定的
   `opencode api --standalone session.fork`（带 `before`）完成：该命令自带的私有服务随命令结束，不使用用户的
@@ -86,6 +100,8 @@
 
 ## Pi
 
+- 已登记会话的保存路径失效时，在对应会话目录按 v3 文件头的会话 ID 和工作目录查找唯一匹配项。
+  该查找不读取历史正文。必须恢复的会话缺失或存在多个匹配项时拒绝启动。
 - Pi 的模型与 thinking 修改在下一条 prompt 前应用；slash 命令每次请求用临时
   `pi --mode rpc --no-session` 进程探测，不缓存结果
   （[ADR-156](../../decisions/providers/adr-156-pi-native-rpc-provider.md)，已由

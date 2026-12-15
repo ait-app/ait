@@ -44,3 +44,47 @@ sys.stdout.write(frame.ljust({MAX_FRAME}) + '\n{{"jsonrpc":"2.0","method":"next"
     );
     transport.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn only_target_replay_progress_renews_the_idle_deadline() {
+    for matching in [true, false] {
+        let mut transport = transport("import sys\nsys.stdin.read()");
+        let (frames, receiver) = mpsc::channel(4);
+        transport.messages = receiver;
+        let (observed, mut progress) = mpsc::unbounded_channel();
+        let pending = tokio::spawn(async move {
+            let result = transport
+                .load_session(json!({"sessionId":"target"}), |_| {
+                    observed.send(()).unwrap();
+                    Ok(())
+                })
+                .await;
+            let _ = transport.close().await;
+            result
+        });
+        let update = |session: &str| json!({"method":"session/update","params":{"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk"}}});
+        frames.send(update("target")).await.unwrap();
+        progress.recv().await.unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(2)).await; // virtual time
+        frames
+            .send(update(if matching { "target" } else { "other" }))
+            .await
+            .unwrap();
+        progress.recv().await.unwrap();
+        tokio::time::advance(Duration::from_secs(2)).await; // virtual time
+        if matching {
+            frames
+                .send(json!({"id":"ait-1","result":{"sessionId":"target"}}))
+                .await
+                .unwrap();
+        }
+        tokio::time::resume();
+        let result = pending.await.unwrap();
+        if matching {
+            assert_eq!(result.unwrap()["sessionId"], "target");
+        } else {
+            assert_eq!(result, Err(AgentSessionError::Failed));
+        }
+    }
+}

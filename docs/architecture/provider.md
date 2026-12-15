@@ -444,7 +444,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - `allowCached` 仅在已有持久条目且没有未完成的 rewind 替换时走独立读取，响应以
   `historyNeedsRefresh` 标明尚未完成原生校验；daemon 以 `agent-timeline-cached-reads-v1` 宣告
   （[ADR-133](../decisions/providers/adr-133-cached-timeline-first.md)）。
-- 声明 `supports_history_pages` 的 adapter 独立读取已登记 Agent 的展示窗口。首次打开可先显示缓存，
+- Codex、Claude Code、Oh My Pi、DeepSeek Harness 原生 Host 和 OpenCode 通过 `supports_history_pages`
+  独立读取已登记 Agent 的展示窗口。首次打开可先显示缓存，
   随后校验最近窗口。`historyNeedsRefresh` 表示最近窗口尚待校验，`hasOlder` 同时覆盖本地和原生更早记录。
   `before` 到达已存起点才请求上游，续读游标只保存在服务端。补页沿用 epoch 和已有序号，序号为正且起点可以大于 1。
   读取失败保留已存页和游标。网页版对话大纲从已存用户消息生成，向前补入用户消息时更新。

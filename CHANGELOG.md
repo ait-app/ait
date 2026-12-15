@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Existing Claude Code, Oh My Pi, DeepSeek Harness and OpenCode agents can accept messages
+  without waiting for the full conversation to render. Older messages load as you scroll.
+  Pi can reopen a renamed session file even when its history exceeds the import limit.
 - Sent messages and session previews now show Markdown headings, lists, tables and code
   blocks in your prompts. **Copy message** keeps the original Markdown.
 - Chat now renders inline formulas written with `\(...\)` and display equations written

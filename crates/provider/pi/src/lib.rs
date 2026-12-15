@@ -308,13 +308,15 @@ impl AgentClient for PiClient {
                     .is_none_or(|path| !std::path::Path::new(path).is_file())
         });
         let resolved = if needs_lookup {
-            match self.inspect_session(handle, &spec.cwd).await {
-                Ok(history) => {
-                    let mut resolved = handle.clone();
-                    resolved.native_handle = None;
-                    resolved.metadata = Some(history.resume_metadata);
-                    Cow::Owned(resolved)
-                }
+            let client = self.clone();
+            let saved = handle.clone();
+            let cwd = spec.cwd.clone();
+            let lookup =
+                tokio::task::spawn_blocking(move || history::recover(&client, saved, &cwd))
+                    .await
+                    .map_err(|error| history_task_failed("recover", &error))?;
+            match lookup {
+                Ok(resolved) => Cow::Owned(resolved),
                 // Observed work may never have been saved. A required file stays mandatory.
                 Err(AgentSessionError::Unavailable) if !required => Cow::Borrowed(handle),
                 Err(error) => return Err(error),

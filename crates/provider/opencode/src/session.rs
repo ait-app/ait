@@ -146,6 +146,29 @@ pub(super) fn clients(
     Ok(clients)
 }
 
+/// Bound persisted correlations without making a full map an admission failure.
+/// Keep this input first, then the newest native inputs in actual replay order.
+fn retain_clients(clients: &mut BTreeMap<String, String>, order: &[String], turn: &str) {
+    if clients.len() <= 4096 {
+        return;
+    }
+    let mut keep = BTreeSet::new();
+    for key in clients
+        .iter()
+        .filter_map(|(key, value)| (value == turn).then_some(key))
+        .chain(order.iter().rev())
+        .chain(clients.keys())
+    {
+        if clients.contains_key(key) {
+            keep.insert(key.clone());
+            if keep.len() == 4096 {
+                break;
+            }
+        }
+    }
+    clients.retain(|key, _| keep.contains(key));
+}
+
 /// Create or load an owned ACP session for the supplied spec and optional resume purpose.
 /// Invalid configuration rejects; native initialization and replay errors are propagated.
 pub(super) async fn open(
@@ -309,6 +332,7 @@ async fn reload(
         id: &handle.session_id,
         cwd,
         servers,
+        scope: history::Scope::Writer,
     };
     let (options, stream, location) = history::attach(
         transport,
@@ -381,7 +405,6 @@ impl Session {
             || self.history_only
             || self.turn.is_some()
             || prompt.output_schema.is_some()
-            || self.clients.len() >= 4096
             || selected.mcp_servers != self.spec.config.mcp_servers
         {
             return Err(AgentSessionError::Rejected);
@@ -496,6 +519,7 @@ impl Session {
                     id: &self.id,
                     cwd: location,
                     servers: &servers,
+                    scope: history::Scope::Writer,
                 };
                 history::attach(
                     &mut transport,
@@ -726,6 +750,11 @@ impl Execution {
                 && !matches!(&event, AgentTurnEvent::Progress { entry, .. }
                     if entry.item["type"] == "user_message")
             {
+                if let AgentTurnEvent::Progress { entry, .. } | AgentTurnEvent::Timeline(entry) =
+                    &event
+                {
+                    stream.provisional.insert(entry.key.clone());
+                }
                 self.emit(event).await?;
             }
         }
@@ -884,6 +913,7 @@ impl Execution {
         )))
         .await?;
         for entry in std::mem::take(&mut self.submitted) {
+            stream.provisional.insert(entry.key.clone());
             self.emit(AgentTurnEvent::Timeline(entry)).await?;
         }
         if let Some(observation) = &mut connection.observation {
@@ -952,10 +982,9 @@ impl Execution {
             );
         }
         stream.finish_compactions();
-        for event in stream.events.drain(..) {
-            self.emit(event).await?;
-        }
-        self.settle(connection, terminal, failure).await
+        self.publish(&mut stream).await?;
+        self.settle(connection, terminal, failure, stream.provisional)
+            .await
     }
 
     /// Read authoritative history through a short-lived ACP process. Loading the root on the live
@@ -970,10 +999,14 @@ impl Execution {
             &StoredAgentConfig::default(),
         )
         .await?;
-        let result = history::replay(
+        let result = history::attach(
             &mut transport,
-            &self.id,
-            &connection.location,
+            &history::Attachment {
+                id: &self.id,
+                cwd: &connection.location,
+                servers: &[],
+                scope: history::Scope::Settle(&connection.identities),
+            },
             self.client.images.clone(),
             self.client.deadline,
         )
@@ -991,6 +1024,7 @@ impl Execution {
         mut connection: Connection,
         mut event: AgentTurnEvent,
         failure: Option<String>,
+        provisional: BTreeSet<String>,
     ) -> Result<Finished, AgentSessionError> {
         let pending =
             std::mem::take(&mut *self.pending.lock().map_err(|_| AgentSessionError::Failed)?);
@@ -1015,6 +1049,7 @@ impl Execution {
                 id: &self.id,
                 cwd: &connection.location,
                 servers: &connection.servers,
+                scope: history::Scope::Settle(&connection.identities),
             };
             history::attach(
                 &mut connection.transport,
@@ -1039,9 +1074,6 @@ impl Execution {
         let new = identities
             .difference(&connection.identities)
             .collect::<Vec<_>>();
-        if connection.clients.len() + new.len() > 4096 {
-            return Err(AgentSessionError::Failed);
-        }
         // Native commands such as /compact may complete without inserting a user message.
         // Compactions and synthetic continuation inputs retain this accepted prompt's identity.
         for user in &new {
@@ -1059,7 +1091,22 @@ impl Execution {
         if let Some(observation) = &connection.observation {
             observation.history(&mut entries, &connection.clients);
         }
-        self.emit(AgentTurnEvent::History(entries)).await?;
+        retain_clients(&mut connection.clients, &replay.replay_ids, &self.turn);
+        if replay.partial {
+            // Reconcile just this accepted turn. A partial History event would erase
+            // cached older rows and the frontier that can still retrieve them.
+            // Withdraw deltas too, otherwise the answer precedes its replacement
+            // user row and the host subtracts the already streamed text twice.
+            self.emit(AgentTurnEvent::Retracted(provisional.into_iter().collect()))
+                .await?;
+            for entry in entries {
+                if entry.turn_id.as_ref() == Some(&self.turn) {
+                    self.emit(AgentTurnEvent::Timeline(entry)).await?;
+                }
+            }
+        } else {
+            self.emit(AgentTurnEvent::History(entries)).await?;
+        }
         connection.options = options;
         if matches!(event, AgentTurnEvent::Completed(_)) {
             event = AgentTurnEvent::Completed(last_message);

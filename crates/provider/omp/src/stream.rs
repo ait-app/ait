@@ -190,6 +190,12 @@ impl Stream {
         }
     }
 
+    /// Seed timestamp ordinals contributed by records before this display window.
+    pub(super) fn with_counts(mut self, counts: BTreeMap<String, usize>) -> Self {
+        self.counts = counts;
+        self
+    }
+
     /// Hold each live user message that arrives without a native entry id until the owner
     /// resolves it with [`Stream::resolve_identities`] (D9).
     pub(super) fn with_identity_lookups(mut self) -> Self {

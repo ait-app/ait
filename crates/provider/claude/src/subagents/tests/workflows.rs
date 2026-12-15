@@ -63,7 +63,8 @@ fn workflow_replay_requires_a_parent_tool_link_and_restores_terminal_output() {
             .any(|entry| entry.item["text"] == "Nested workflow work")
     );
     let mut live = live::Live::new(client.images.clone());
-    live.restore(&client, &root, cwd).unwrap();
+    live.restore(&client, &root, cwd, &parent_records(&client, &root, cwd))
+        .unwrap();
     assert_eq!(live.children()[0].id, "workflow-call");
     std::fs::write(
         summaries.join("wf_123.json"),

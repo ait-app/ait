@@ -370,6 +370,25 @@ impl AgentClient for ClaudeClient {
         session::open(self, spec, Some((handle, purpose))).await
     }
 
+    fn supports_history_pages(&self) -> bool {
+        true
+    }
+
+    async fn history_page(
+        &self,
+        handle: &AgentPersistenceHandle,
+        cwd: &str,
+        older: Option<&str>,
+    ) -> Result<provider_core::ports::native_history::HistoryPage, AgentSessionError> {
+        let (client, handle, cwd, older) = (
+            self.clone(),
+            handle.clone(),
+            cwd.to_owned(),
+            older.map(str::to_owned),
+        );
+        blocking(move || history::windows::page(&client, &handle, &cwd, older.as_deref())).await
+    }
+
     async fn history(
         &self,
         handle: &AgentPersistenceHandle,
