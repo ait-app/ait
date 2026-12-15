@@ -109,7 +109,7 @@ async fn saves_many_models_once_and_resolves_the_selected_remote_name() -> Resul
 }
 
 #[tokio::test]
-async fn names_are_scoped_to_the_connection_and_old_session_ids_remain_selectable() -> Result<()> {
+async fn replacing_an_upstream_invalidates_old_bindings_even_for_the_same_model() -> Result<()> {
     let home = tempfile::tempdir()?;
     let store = Connections::new(home.path().join("connections.json"));
     let endpoint = Endpoint::new(vec![page(&["other", "same"]), page(&["same"])]).await?;
@@ -121,24 +121,109 @@ async fn names_are_scoped_to_the_connection_and_old_session_ids_remain_selectabl
         .configure(json!({"type":"refresh","id":original}))
         .await?;
     assert_eq!(refreshed[0]["models"], json!(["same", "other"]));
-    let entries = store
-        .configure(json!({"type":"save","connection":endpoint.connection("Second")}))
-        .await?;
-    assert_eq!(entries.len(), 2);
+    assert_eq!(store.catalog().await?[0]["id"], original.to_string());
+    let next = endpoint.connection("Second");
+    let save = json!({"type":"save","connection":endpoint.connection("old")});
+    assert_eq!(store.configure(save).await, Err(Error::Rejected));
+    assert_eq!(endpoint.requests(), 1);
+    assert_eq!(store.select(None).await?.model.name, "Old");
+
+    let replace = json!({"type":"save","connection":next,"replaceId":original});
+    let entries = store.configure(replace.clone()).await?;
+    assert_eq!(entries.len(), 1);
+    assert_ne!(entries[0]["id"], original.to_string());
+    assert_eq!(store.configure(replace).await, Err(Error::Rejected));
+    assert_eq!(endpoint.requests(), 2);
     let catalog = store.catalog().await?;
-    assert_eq!(catalog[0]["id"], original.to_string());
-    let other = catalog[2]["id"].as_str().context("second binding")?;
-    assert_ne!(catalog[0]["id"], other);
-    assert_eq!(
-        store.select(Some(&original.to_string())).await?.model.name,
-        "Old"
-    );
-    assert_eq!(store.select(Some(other)).await?.model.name, "Second");
-    store
-        .configure(json!({"type":"delete","id":original}))
-        .await?;
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0]["label"], "Second · same");
     assert!(store.select(Some(&original.to_string())).await.is_err());
-    assert_eq!(store.select(Some(other)).await?.model.id, "same");
+    assert_eq!(store.select(None).await?.model.name, "Second");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_replacement_preserves_the_working_key_and_model_list() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let store = Connections::new(home.path().join("connections.json"));
+    let endpoint = Endpoint::new(vec![
+        page(&["a", "b"]),
+        StatusCode::UNAUTHORIZED.into_response(),
+    ])
+    .await?;
+    let connection = endpoint.connection("Existing");
+    let saved = store
+        .configure(json!({"type":"save","connection":connection}))
+        .await?;
+    let before = tokio::fs::read(&store.path).await?;
+    let failed = store
+        .configure(json!({
+            "type":"save", "connection":connection, "replaceId":saved[0]["id"]
+        }))
+        .await;
+    assert_eq!(failed, Err(Error::Failed));
+    assert_eq!(tokio::fs::read(&store.path).await?, before);
+    assert_eq!(store.catalog().await?.len(), 2);
+    assert_eq!(store.select(None).await?.model.id, "a");
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_saves_with_the_same_name_never_overwrite_the_winner() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let store = Connections::new(home.path().join("connections.json"));
+    let endpoint = Endpoint::new(vec![page(&["a"]), page(&["b"])]).await?;
+    let (one, two) = tokio::join!(
+        store.configure(json!({"type":"save","connection":endpoint.connection("First")})),
+        store.configure(json!({"type":"save","connection":endpoint.connection("first")}))
+    );
+    let ((Ok(winner), Err(Error::Rejected)) | (Err(Error::Rejected), Ok(winner))) = (one, two)
+    else {
+        anyhow::bail!("expected exactly one successful save");
+    };
+    assert_eq!(winner.len(), 1);
+    assert_eq!(store.configure(json!({"type":"list"})).await?, winner);
+    Ok(())
+}
+
+#[tokio::test]
+async fn duplicate_remote_names_are_bound_to_their_own_provider_and_key() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let store = Connections::new(home.path().join("connections.json"));
+    let old = Uuid::new_v4();
+    let legacy =
+        json!({"name":"A · B","baseUrl":"https://a.test","model":"same","apiKey":"first-key"});
+    storage::save(&store.path, &json!([{"id":old,"connection":legacy}])).await?;
+    let new = json!({"name":"B","baseUrl":"https://b.test","model":"same","additionalModels":["other"],"api":"deepseek","apiKey":"second-key"});
+    let rows = store
+        .configure(json!({"type":"save","connection":new}))
+        .await?;
+    assert_eq!(rows[0]["api"], "openai-completions");
+    assert_eq!(rows[1]["api"], "deepseek");
+    assert!(!json!(rows).to_string().contains("-key"));
+    let store = Connections::new(store.path.clone());
+    let models = store.catalog().await?;
+    assert_eq!(models.len(), 3);
+    assert_eq!(models[0]["metadata"]["connectionName"], "A · B");
+    assert_eq!(models[1]["metadata"]["connectionId"], rows[1]["id"]);
+    assert_eq!(models[1]["metadata"]["remoteModelId"], "same");
+    assert_eq!(models[2]["label"], "B · other");
+    assert_ne!(models[0]["id"], models[1]["id"]);
+    let target = store.select(models[1]["id"].as_str()).await?;
+    assert_eq!(target.model.base_url, "https://b.test");
+    assert_eq!(target.model.api, "openai-completions");
+    assert_eq!(target.model.provider, "deepseek");
+    assert_eq!(target.key.expose_secret(), "second-key");
+    let other = store.select(Some(&old.to_string())).await?;
+    assert_eq!(other.key.expose_secret(), "first-key");
+    let update = store
+        .configure(json!({"type":"save","connection":new,"replaceId":rows[1]["id"]}))
+        .await?;
+    assert_eq!(update[0], rows[0]);
+    assert!(store.select(Some(&target.id)).await.is_err());
+    store.configure(json!({"type":"delete","id":old})).await?;
+    assert!(store.select(Some(&old.to_string())).await.is_err());
+    assert_eq!(store.select(None).await?.model.name, "B");
     Ok(())
 }
 
@@ -181,9 +266,9 @@ async fn unavailable_or_invalid_catalogs_never_replace_working_models() -> Resul
     let mut manual = endpoint.connection("Manual");
     manual["model"] = json!("entered-by-user");
     let connections = store
-        .configure(json!({"type":"save","connection":manual}))
+        .configure(json!({"type":"save","connection":manual,"replaceId":saved[0]["id"]}))
         .await?;
-    assert_eq!(connections[1]["models"], json!(["entered-by-user"]));
+    assert_eq!(connections[0]["models"], json!(["entered-by-user"]));
     assert_eq!(endpoint.requests(), 7);
     Ok(())
 }
@@ -229,5 +314,31 @@ async fn saves_and_refreshes_windows_by_model_id_with_local_fallbacks() -> Resul
         WINDOWS["gpt-4o"]
     );
     assert_eq!(endpoint.requests(), 2);
+    Ok(())
+}
+
+mod transports;
+
+#[tokio::test]
+async fn deepseek_dialect_keeps_native_thinking_on_a_custom_gateway() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let store = Connections::new(root.path().join("config"));
+    let url = "https://gateway.example.org/v1";
+    store.configure(json!({"type":"save","connection":{
+        "name":"Proxy","api":"deepseek","baseUrl":url,"apiKey":"test-key","model":"deepseek-v4-pro"
+    }})).await?;
+    let rows = store.catalog().await?;
+    let options = rows[0]["thinkingOptions"]
+        .as_array()
+        .context("DeepSeek levels")?;
+    assert!(options.iter().any(|option| option["id"] == "max"));
+    assert!(options.iter().any(|option| option["id"] == "off"));
+    let mut selected = store.select(rows[0]["id"].as_str()).await?;
+    thinking::configure(&mut selected.model, Some("max"))?;
+    assert_eq!(selected.model.base_url, url);
+    assert_eq!(
+        selected.model.compat.context("format")?["thinkingFormat"],
+        "deepseek"
+    );
     Ok(())
 }

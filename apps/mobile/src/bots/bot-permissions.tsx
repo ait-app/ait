@@ -8,6 +8,7 @@ import {
   type BotToolGroup,
 } from "@ait/protocol/bot/types";
 import { getUnattendedModeId } from "@ait/protocol/provider-manifest";
+import { aitModeLabel } from "@/agent-controls/ait-labels";
 import { BotCheckbox } from "./allow-groups-checkbox";
 import { BotSelect } from "./bot-select";
 import { botStyles as styles } from "./styles";
@@ -108,10 +109,11 @@ function ProviderMode({
       value={selected ?? NOT_ALLOWED}
       options={[
         { id: NOT_ALLOWED, label: t("bots.modeNotAllowed") },
-        ...choices.modes.map((mode) => ({
-          id: mode.id,
-          label: mode.id === unattended ? `⚠ ${mode.label}` : mode.label,
-        })),
+        ...choices.modes.map((mode) => {
+          const label =
+            provider === "ait-agent" ? (aitModeLabel(mode, t) ?? mode.label) : mode.label;
+          return { id: mode.id, label: mode.id === unattended ? `⚠ ${label}` : label };
+        }),
         ...retired,
       ]}
       onChange={onChange}

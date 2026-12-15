@@ -122,6 +122,20 @@ export const agentControls = {
     archive: "会話をアーカイブ",
     newConversation: "新しい会話",
   },
+  ait: {
+    review: "変更とコマンドを都度承認",
+    reviewDescription: "ファイルの変更やホストでの Bash コマンドの実行には毎回承認が必要です。",
+    readOnly: "読み取り専用",
+    readOnlyDescription:
+      "プロジェクト内のファイルの閲覧と検索のみ可能です。変更やコマンドの実行はできません。",
+    createFile: "ファイルを作成",
+    editFile: "ファイルを編集",
+    replaceFile: "ファイルを置換",
+    runBash: "ホストで Bash コマンドを実行",
+    bashWarning:
+      "このコマンドはプロジェクト外のファイルやネットワークにアクセスできます。出力はモデルに送信されます。",
+    approveOnce: "今回のみ承認",
+  },
   mode: {
     allowFileWrites: "ファイルへの書き込みを許可",
     askAndRemember: "確認して記憶",

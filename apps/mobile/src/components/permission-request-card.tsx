@@ -13,6 +13,7 @@ import type {
   AgentPermissionResponse,
   ToolCallDetail,
 } from "@ait/protocol/agent-types";
+import { permissionPresentation } from "@/agent-controls/ait-labels";
 import { respondToQuestionWithTimeout } from "@/agent-stream/question-response";
 import { PlanCard } from "@/components/plan-card";
 import { QuestionFormCard } from "@/components/question-form-card";
@@ -120,6 +121,7 @@ export function PermissionRequestCard({
   const isMobile = useIsCompactFormFactor();
 
   const { request } = permission;
+  const presentation = useMemo(() => permissionPresentation(request, t), [request, t]);
   const mismatchedRequester = Boolean(
     request.requestingAgentId && request.requestingAgentId !== permission.agentId,
   );
@@ -136,10 +138,10 @@ export function PermissionRequestCard({
   const isCommand = request.name === "commandExecution";
   const title = isPlanRequest
     ? t("agentStream.permission.plan")
-    : isCommand && (!request.title || request.title === request.name)
+    : isCommand && (!presentation.title || presentation.title === request.name)
       ? t("taskBoard.runCommand")
-      : (request.title ?? request.name ?? t("agentStream.permission.required"));
-  const description = request.description ?? "";
+      : (presentation.title ?? request.name ?? t("agentStream.permission.required"));
+  const description = presentation.description ?? "";
   const resolvedToolCallDetail = useMemo<ToolCallDetail>(() => {
     // Unrecognized command arguments fall through to the raw input so none are hidden.
     if (
@@ -167,8 +169,8 @@ export function PermissionRequestCard({
     if (request.kind === "question") {
       return [];
     }
-    if (Array.isArray(request.actions) && request.actions.length > 0) {
-      return request.actions;
+    if (presentation.actions?.length) {
+      return presentation.actions;
     }
     return [
       {
@@ -187,7 +189,7 @@ export function PermissionRequestCard({
         variant: "primary",
       },
     ];
-  }, [isPlanRequest, request, t]);
+  }, [isPlanRequest, presentation.actions, request.kind, t]);
 
   const planMarkdown = useMemo(() => {
     const planFromMetadata =

@@ -2027,6 +2027,19 @@ export const RefreshProvidersSnapshotRequestMessageSchema = z.object({
 });
 
 const ModelConnectionSchema = z.object({
+  api: z
+    .enum([
+      "openai-completions",
+      "openai-responses",
+      "deepseek",
+      "anthropic-messages",
+      "azure-openai-responses",
+      "google-generative-ai",
+      "google-vertex",
+      "bedrock-converse-stream",
+    ])
+    .optional(),
+  additionalModels: z.array(z.string()).optional(),
   name: z.string(),
   baseUrl: z.string(),
 });
@@ -2043,7 +2056,12 @@ export const ProviderConnectionRequestMessageSchema = z.object({
   requestId: z.string(),
   action: z.discriminatedUnion("type", [
     z.object({ type: z.literal("list") }),
-    z.object({ type: z.literal("save"), connection: ModelConnectionInputSchema }),
+    z.object({
+      type: z.literal("save"),
+      connection: ModelConnectionInputSchema,
+      // Omit for a new provider. Editing requires its current immutable binding id.
+      replaceId: z.string().optional(),
+    }),
     z.object({ type: z.literal("test"), connection: ModelConnectionInputSchema }),
     z.object({ type: z.literal("refresh"), id: z.string() }),
     z.object({ type: z.literal("delete"), id: z.string() }),
@@ -3992,6 +4010,8 @@ export const ServerInfoStatusPayloadSchema = z
         daemonPairing: z.boolean().optional(),
         // False when providers are managed by their native CLIs, not daemon overrides.
         providerConfiguration: z.boolean().optional(),
+        // Host-managed model endpoints have their own RPC, independent of the CLI editor.
+        providerConnections: z.boolean().optional(),
         // COMPAT(workspaceLabels): added in v0.5.0, remove after 2027-08-14.
         workspaceLabels: z.boolean().optional(),
         // COMPAT(workspaceSetupRun): added in v0.8.0, remove gate after 2027-09-02.
@@ -6802,6 +6822,7 @@ export const ProviderConnectionResponseMessageSchema = z.object({
     connections: z.array(
       ModelConnectionSchema.extend({
         id: z.string(),
+        manual: z.boolean().optional(),
         // The first model remains available to single-model clients.
         model: z.string(),
         models: z.array(z.string()).optional(),

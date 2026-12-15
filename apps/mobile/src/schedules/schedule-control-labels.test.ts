@@ -32,6 +32,14 @@ describe("scheduleModeLabel", () => {
     expect(scheduleModeLabel({ id: "mode", label }, t)).toBe(`«schedules.modeLabels.${key}»`);
   });
 
+  it("uses the same AIT approval labels as the composer", async () => {
+    await i18n.changeLanguage("zh-CN");
+    expect(scheduleModeLabel({ id: "review", label: "Review edits and commands" }, t)).toBe(
+      "逐次审批",
+    );
+    expect(scheduleModeLabel({ id: "read-only", label: "Read only" }, t)).toBe("只读");
+  });
+
   it("recognises a mode by id when it has no label", () => {
     expect(scheduleModeLabel({ id: "Plan", label: null }, t)).toBe("«schedules.modeLabels.plan»");
   });

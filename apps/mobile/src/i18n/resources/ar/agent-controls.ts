@@ -122,6 +122,19 @@ export const agentControls = {
     archive: "أرشفة المحادثة",
     newConversation: "محادثة جديدة",
   },
+  ait: {
+    review: "مراجعة التعديلات والأوامر",
+    reviewDescription: "يلزم الحصول على موافقتك على كل تعديل لملف وكل أمر Bash على المضيف.",
+    readOnly: "للقراءة فقط",
+    readOnlyDescription: "يمكنك عرض ملفات المشروع والبحث فيها دون تعديلها أو تشغيل أوامر.",
+    createFile: "إنشاء ملف",
+    editFile: "تعديل ملف",
+    replaceFile: "استبدال ملف",
+    runBash: "تشغيل أمر Bash على المضيف",
+    bashWarning:
+      "يمكن لهذا الأمر الوصول إلى ملفات خارج المشروع وإلى الشبكة. ستُرسل مخرجاته إلى النموذج.",
+    approveOnce: "الموافقة لمرة واحدة",
+  },
   mode: {
     allowFileWrites: "السماح بكتابة الملفات",
     askAndRemember: "السؤال وتذكّر القرار",

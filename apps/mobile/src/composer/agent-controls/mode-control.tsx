@@ -8,6 +8,7 @@ import { type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { Combobox, ComboboxItem, type ComboboxOption } from "@/components/ui/combobox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Shortcut } from "@/components/ui/shortcut";
+import { aitModeDescription } from "@/agent-controls/ait-labels";
 import { formatAgentModeLabel } from "@/agent-controls/labels";
 import { getAgentControlHintKey } from "@/composer/agent-controls/utils";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
@@ -54,6 +55,8 @@ function ModeComboboxOption({
   return (
     <ComboboxItem
       label={option.label}
+      description={option.description}
+      descriptionBelow
       selected={selected}
       active={active}
       onPress={onPress}
@@ -106,8 +109,13 @@ export function AgentModeControl({
   const selectedModeLabel = selectedMode ? formatAgentModeLabel(selectedMode, t) : "";
 
   const allOptions = useMemo<ComboboxOption[]>(
-    () => modeOptions.map((m) => ({ id: m.id, label: formatAgentModeLabel(m, t) })),
-    [modeOptions, t],
+    () =>
+      modeOptions.map((mode) => ({
+        id: mode.id,
+        label: formatAgentModeLabel(mode, t),
+        description: provider === "ait-agent" ? aitModeDescription(mode, t) : undefined,
+      })),
+    [modeOptions, provider, t],
   );
   const options = useMemo<ComboboxOption[]>(() => {
     const q = normalizeSearchQuery(searchQuery);

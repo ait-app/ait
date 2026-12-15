@@ -12,7 +12,7 @@ paths:
   - crates/provider/runtime/src/service/agent_manager/controls.rs
   - packages/protocol/src/messages.ts
   - packages/client/src/daemon-client.ts
-  - apps/mobile/src/screens/settings/ait-connections.tsx
+  - apps/mobile/src/components/ait-connections.tsx
 ---
 
 # ADR-1040：在 daemon 内运行 AIT Agent，由工作区主机管理模型连接
@@ -41,11 +41,15 @@ paths:
 设置页通过 `provider.connection.request` 管理连接，运行时按 Provider 将操作交给
 `AgentClient::model_connections`。没有实现该能力的 adapter 默认返回不支持。
 客户端仅在测试和保存时提供密钥。主机负责访问模型端点，响应只包含公开的连接和模型信息。
-变更端点需要新增连接，避免把已保存的密钥转发到另一个地址。
+每台主机只有一个外层 AIT Agent，内部可以保存多个具名连接，各自指定协议、地址和密钥。
+客户端用模型的公开元数据按连接 UUID 分组，先显示用户起的名称，再在该连接下选择模型。
+新增连接时名称不能重复。更改配置时，客户端提交原连接的 `replaceId`
+和重新输入的密钥。主机核对原连接后原子替换，分配新的连接 UUID，避免把已保存的密钥转发到另一个地址。
+旧连接沿用 OpenAI Chat Completions。保存、刷新或删除后，该 Provider 在各工作区的模型目录缓存失效。
 
 主机缓存模型列表，只有显式刷新才会重新查询已保存的连接。刷新失败保留原列表。
 自动发现的模型以连接 UUID 和上游模型 ID 派生本地 UUID，避免列表重新排序或不同供应商使用同名模型时切换目标。
-手动指定的模型沿用连接 UUID，使旧会话在刷新列表后仍能选中原模型。模型失效时由用户重新选择。
+首个手动指定的模型沿用连接 UUID，使旧会话在刷新列表后仍能选中原模型。模型失效时由用户重新选择，不自动切换连接。
 
 ### 会话恢复和工具授权
 

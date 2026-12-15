@@ -105,6 +105,78 @@ function mount(
   );
 }
 
+describe("AIT Agent approval translations", () => {
+  const bash: PendingPermission = {
+    ...permission,
+    request: {
+      ...permission.request,
+      provider: "ait-agent",
+      name: "bash",
+      title: "Run Bash command on host",
+      description:
+        "This command can access files outside the project and the network. Its output goes to the model.",
+      detail: { type: "shell", command: "python3 hello.py", cwd: "/tmp/hello" },
+      actions: [
+        { id: "deny", label: "Deny", behavior: "deny", variant: "danger", intent: "dismiss" },
+        { id: "allow", label: "Approve once", behavior: "allow", variant: "primary" },
+      ],
+    },
+  };
+
+  it.each([
+    ["write_file", "Create file", "创建文件"],
+    ["edit_file", "Edit file", "编辑文件"],
+    ["edit_file", "Replace file", "替换文件"],
+  ])("keeps the original path for %s / %s", async (name, title, translated) => {
+    await i18n.changeLanguage("zh-CN");
+    const path = "src/Deny/Approve once.ts";
+    mount(null, {
+      ...permission,
+      request: { ...permission.request, provider: "ait-agent", name, title, description: path },
+    });
+    expect(screen.getByText(translated)).toBeTruthy();
+    expect(screen.getByText(path)).toBeTruthy();
+  });
+
+  it.each([
+    ["仅批准一次", "allow", false],
+    ["拒绝", "deny", true],
+  ] as const)("preserves the host action for %s", async (label, id, compact) => {
+    await i18n.changeLanguage("zh-CN");
+    const respondToPermissionAndWait = vi.fn().mockResolvedValue({});
+    const original = structuredClone(bash.request);
+    mount({ respondToPermissionAndWait }, bash, { compact, panel: false });
+    if (compact) {
+      expect(screen.getByText(/python3 hello.py/)).toBeTruthy();
+    } else {
+      expect(screen.getByText("在主机上运行 Bash 命令")).toBeTruthy();
+      expect(
+        screen.getByText("此命令可以访问项目外的文件和网络。命令输出会发送给模型。"),
+      ).toBeTruthy();
+      expect(screen.getByTestId("tool-detail").textContent).toContain("python3 hello.py");
+    }
+    fireEvent.click(screen.getByText(label));
+    await waitFor(() =>
+      expect(respondToPermissionAndWait).toHaveBeenCalledWith(
+        "agent-1",
+        "request-1",
+        expect.objectContaining({ behavior: id, selectedActionId: id }),
+      ),
+    );
+    expect(bash.request).toEqual(original);
+  });
+
+  it("leaves provider-specific and new host warnings intact", async () => {
+    await i18n.changeLanguage("zh-CN");
+    const view = mount(null, { ...bash, request: { ...bash.request, provider: "codex" } });
+    expect(screen.getByText("Run Bash command on host")).toBeTruthy();
+    expect(screen.getByText("Approve once")).toBeTruthy();
+    view.unmount();
+    mount(null, { ...bash, request: { ...bash.request, description: "Additional host warning" } });
+    expect(screen.getByText("Additional host warning")).toBeTruthy();
+  });
+});
+
 describe("shared permission card", () => {
   it("opens the full question from a compact card without approving it", () => {
     const onOpenDetails = vi.fn();

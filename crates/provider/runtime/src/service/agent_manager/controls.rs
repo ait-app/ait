@@ -173,6 +173,10 @@ impl AgentManager {
             .clients
             .get(provider)
             .ok_or(ErrorCode::UnsupportedCapability)?;
+        let changes_catalog = matches!(
+            request["type"].as_str(),
+            Some("save" | "delete" | "refresh")
+        );
         let connections = client
             .model_connections(request)
             .await
@@ -181,6 +185,9 @@ impl AgentManager {
                 AgentSessionError::Unavailable => ErrorCode::UnsupportedCapability,
                 _ => ErrorCode::AgentIo,
             })?;
+        if changes_catalog {
+            self.catalog.connections_changed(provider);
+        }
         Ok(json!({"provider":provider, "connections":connections}))
     }
 

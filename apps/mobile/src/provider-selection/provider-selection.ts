@@ -22,6 +22,7 @@ export interface ProviderSelectionModelRow {
   providerLabel: string;
   modelId: string;
   modelLabel: string;
+  connection?: { id: string; name: string; remoteModelId: string };
   description?: string;
   isDefault?: boolean;
 }
@@ -57,6 +58,17 @@ export interface ProviderSelectionReadiness {
   reason?: string;
 }
 
+function aitConnection(model: AgentModelDefinition): ProviderSelectionModelRow["connection"] {
+  const { connectionId, connectionName, remoteModelId } = model.metadata ?? {};
+  if (
+    typeof connectionId !== "string" ||
+    typeof connectionName !== "string" ||
+    typeof remoteModelId !== "string"
+  )
+    return undefined;
+  return { id: connectionId, name: connectionName, remoteModelId };
+}
+
 function buildModelRows(
   provider: string,
   providerLabel: string,
@@ -68,7 +80,9 @@ function buildModelRows(
     providerLabel,
     modelId: model.id,
     modelLabel: model.label,
-    description: model.description ?? model.id,
+    ...(provider === "ait-agent" ? { connection: aitConnection(model) } : {}),
+    // AIT embeds the upstream model name in the label. Its id only binds the session.
+    description: model.description ?? (provider === "ait-agent" ? undefined : model.id),
     isDefault: model.isDefault,
   }));
 }

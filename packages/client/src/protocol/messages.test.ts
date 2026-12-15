@@ -507,6 +507,21 @@ describe("Ait host capabilities", () => {
       importSessionSearch: false,
     });
   });
+  it("negotiates model connections separately from provider configuration", () => {
+    const method = "provider.connection.request";
+    expect(info([])?.features?.providerConnections).toBe(false);
+    expect(info([method])?.features).toMatchObject({
+      providerConnections: true,
+      providerConfiguration: false,
+    });
+    for (const scope of ["workspace", "project", "node"] as const) {
+      const status = serverInfo({ server_id: "shared-host" }, new Set([method]), scope);
+      expect(
+        parseServerInfoStatusPayload(object(status).payload)?.features?.providerConnections,
+      ).toBe(scope === "node");
+    }
+  });
+
   it("exposes preset management only with every required provider method", () => {
     const methods = [
       "provider.presets.describe.request",

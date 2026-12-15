@@ -122,6 +122,20 @@ export const agentControls = {
     archive: "대화 보관",
     newConversation: "새 대화",
   },
+  ait: {
+    review: "변경 및 명령 개별 승인",
+    reviewDescription: "파일을 변경하거나 호스트에서 Bash 명령을 실행할 때마다 승인이 필요합니다.",
+    readOnly: "읽기 전용",
+    readOnlyDescription:
+      "프로젝트 파일을 보고 검색할 수만 있습니다. 파일 변경과 명령 실행은 허용되지 않습니다.",
+    createFile: "파일 만들기",
+    editFile: "파일 편집",
+    replaceFile: "파일 교체",
+    runBash: "호스트에서 Bash 명령 실행",
+    bashWarning:
+      "이 명령은 프로젝트 외부 파일과 네트워크에 접근할 수 있습니다. 출력은 모델로 전송됩니다.",
+    approveOnce: "이번만 승인",
+  },
   mode: {
     allowFileWrites: "파일 쓰기 허용",
     askAndRemember: "확인 후 기억",

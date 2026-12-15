@@ -67,6 +67,29 @@ describe("combined model selector data", () => {
     ]);
   });
 
+  it("keeps AIT Agent binding ids out of the displayed model description", () => {
+    const model = {
+      provider: "ait-agent",
+      id: "local-binding",
+      label: "A · B · gpt-5.4",
+      metadata: { connectionId: "a", connectionName: "A · B", remoteModelId: "gpt-5.4" },
+    };
+    const [provider] = buildSelectableProviderSelectorProviders([
+      snapshotEntry({ provider: model.provider, models: [model] }),
+    ]);
+    expect(provider?.modelSelection).toMatchObject({
+      kind: "models",
+      rows: [
+        {
+          modelId: model.id,
+          modelLabel: model.label,
+          description: undefined,
+          connection: { id: "a", name: "A · B", remoteModelId: "gpt-5.4" },
+        },
+      ],
+    });
+  });
+
   it("hides compatibility-only model entries from new clients", () => {
     const compatibilityModel: AgentModelDefinition = {
       ...codexModel,

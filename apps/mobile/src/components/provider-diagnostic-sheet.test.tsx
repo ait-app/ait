@@ -15,6 +15,7 @@ interface AdditionalModel {
 const host = vi.hoisted(() => ({
   isCompact: false,
   providerConfiguration: undefined as boolean | undefined,
+  providerConnections: false,
   entries: undefined as unknown,
   isRefreshing: false,
   refresh: vi.fn(async (_providers?: string[]) => undefined),
@@ -35,6 +36,7 @@ const host = vi.hoisted(() => ({
   patchConfig: vi.fn(async (_patch: unknown) => undefined),
   client: null as {
     getProviderDiagnostic: (provider: string) => Promise<unknown>;
+    manageModelConnections?: ReturnType<typeof vi.fn>;
   } | null,
   refreshPresets: vi.fn(async (_client: unknown, _input: unknown, pending: Promise<unknown>) => {
     await pending;
@@ -85,6 +87,7 @@ vi.mock("@/stores/session-store", () => ({
           serverInfo: {
             features: {
               providerConfiguration: host.providerConfiguration,
+              providerConnections: host.providerConnections,
             },
           },
         },
@@ -106,6 +109,50 @@ vi.mock("@/components/ui/scrollable-code-surface", () => ({
   ),
   SurfaceCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
+vi.mock("@/components/ui/select-field", () => ({
+  SelectField: ({
+    testID,
+    options,
+    value,
+    onChange,
+  }: {
+    testID: string;
+    options: { value: string; label: string }[];
+    value: string;
+    onChange: (api: string) => void;
+  }) => (
+    <select data-testid={testID} value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((item) => (
+        <option value={item.value} key={item.value}>
+          {item.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+vi.mock("@/components/ui/form-field", () => ({
+  Field: ({ children }: { children: React.ReactNode }) =>
+    React.createElement("label", null, children),
+  FormTextInput: ({
+    testID,
+    initialValue,
+    secureTextEntry,
+    onChangeText,
+  }: {
+    testID: string;
+    initialValue: string;
+    secureTextEntry: boolean;
+    onChangeText: (value: string) => void;
+  }) =>
+    React.createElement("input", {
+      "data-testid": testID,
+      defaultValue: initialValue,
+      type: secureTextEntry ? "password" : "text",
+      onInput: (e: React.FormEvent<HTMLInputElement>) => onChangeText(e.currentTarget.value),
+    }),
+}));
+
+vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: vi.fn(async () => true) }));
 vi.mock("@/components/ui/button", () => ({
   Button: ({
     onPress,
@@ -246,6 +293,7 @@ beforeEach(async () => {
   vi.stubGlobal("React", React);
   host.isCompact = false;
   host.providerConfiguration = undefined;
+  host.providerConnections = false;
   host.entries = [entry()];
   host.isRefreshing = false;
   host.additionalModels = undefined;
@@ -784,5 +832,268 @@ describe("ProviderDiagnosticSheet prompt suggestions toggle", () => {
     renderSheet();
 
     expect(main().queryByTestId("provider-prompt-suggestions-card-codex")).toBeNull();
+  });
+});
+
+describe("AIT Agent upstream connections", () => {
+  const provider = "ait-agent";
+  const setup = () => {
+    const rpc = vi.fn().mockResolvedValue({ connections: [] });
+    host.client = { getProviderDiagnostic: vi.fn(), manageModelConnections: rpc };
+    host.entries = [
+      entry({ provider, label: "AIT Agent", status: "unavailable", source: "builtin", models: [] }),
+    ];
+    host.providerConfiguration = false;
+    host.providerConnections = true;
+    return rpc;
+  };
+
+  const panel = () => screen.getByTestId("ait-agent-connections");
+  const connectionButton = (name: string) => within(panel()).getByRole("button", { name });
+  const field = (key: string) => main().getByTestId(`ait-agent-${key}`) as HTMLInputElement;
+  const fillConnectionField = (key: string, value: string) =>
+    fireEvent.input(field(key), { target: { value } });
+
+  async function openConnectionForm() {
+    const rpc = setup();
+    await act(async () => {
+      renderSheet({ provider });
+    });
+    expect(rpc).toHaveBeenCalledWith(provider, { type: "list" });
+    fireEvent.click(connectionButton("Add model provider"));
+    expect(main().queryByTestId("ait-agent-model")).toBeNull();
+    expect(field("apiKey").type).toBe("password");
+    const fields = { name: "Local", apiKey: "fixture-secret" };
+    for (const [key, value] of Object.entries(fields)) fillConnectionField(key, value);
+    return {
+      rpc,
+      connection: { ...fields, api: "openai-completions", baseUrl: "https://api.openai.com/v1" },
+    };
+  }
+
+  it("displays the upstream model name without the local binding id", () => {
+    host.entries = [
+      entry({ provider, models: [{ provider, id: "local-binding", label: "OpenAI · gpt-5.4" }] }),
+    ];
+    renderSheet({ provider });
+    expect(main().getByText("OpenAI · gpt-5.4")).toBeTruthy();
+    expect(main().queryByText("local-binding")).toBeNull();
+  });
+
+  it("never reads connections on other providers, unsupported hosts or closed sheets", () => {
+    const rpc = setup();
+    host.providerConnections = false;
+    const view = renderSheet({ provider });
+    expect(screen.queryByTestId("ait-agent-connections")).toBeNull();
+    host.providerConnections = true;
+    view.rerender({ provider: "codex" });
+    view.rerender({ visible: false });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("edits a connection with a fresh key and retains it after failed discovery", async () => {
+    const { rpc } = await openConnectionForm();
+    const first = {
+      name: "Local",
+      baseUrl: "https://api.openai.com/v1",
+      model: "same-model",
+      id: "first",
+    };
+    const second = {
+      name: "Team",
+      baseUrl: "https://example.org/v1",
+      model: "same-model",
+      id: "second",
+    };
+    rpc.mockResolvedValueOnce({ connections: [first] });
+    await act(async () => connectionButton("Save").click());
+    expect(connectionButton("Add model provider")).toBeTruthy();
+    fireEvent.click(connectionButton("Edit connection"));
+    expect(field("name").value).toBe(first.name);
+    expect(field("baseUrl").value).toBe(first.baseUrl);
+    expect(field("apiKey").value).toBe("");
+    expect(connectionButton("Save").hasAttribute("disabled")).toBe(true);
+    fillConnectionField("name", second.name);
+    fillConnectionField("baseUrl", second.baseUrl);
+    fillConnectionField("apiKey", "second-secret");
+    rpc.mockRejectedValueOnce(new Error("second-secret"));
+    await act(async () => connectionButton("Save").click());
+    expect(panel().textContent).not.toContain("second-secret");
+    fireEvent.click(connectionButton("Cancel"));
+    expect(panel().textContent).toContain("Local · same-model");
+    fireEvent.click(connectionButton("Edit connection"));
+    expect(field("apiKey").value).toBe("");
+    fillConnectionField("name", second.name);
+    fillConnectionField("baseUrl", second.baseUrl);
+    fillConnectionField("apiKey", "second-secret");
+    rpc.mockResolvedValueOnce({ connections: [second] });
+    await act(async () => connectionButton("Save").click());
+    expect(rpc).toHaveBeenLastCalledWith(provider, {
+      type: "save",
+      replaceId: first.id,
+      connection: {
+        name: second.name,
+        api: "openai-completions",
+        baseUrl: second.baseUrl,
+        apiKey: "second-secret",
+      },
+    });
+    expect(panel().textContent).not.toContain("Local · same-model");
+    expect(panel().textContent).toContain("Team · same-model");
+    expect(panel().textContent).not.toContain("second-secret");
+    expect(connectionButton("Add model provider")).toBeTruthy();
+  });
+
+  it("keeps each named provider independently editable and removable", async () => {
+    const rpc = setup();
+    const first = {
+      name: "Local",
+      baseUrl: "https://api.openai.com/v1",
+      model: "same-model",
+      id: "first",
+    };
+    const second = {
+      name: "Team",
+      baseUrl: "https://example.org/v1",
+      model: "same-model",
+      id: "second",
+    };
+    rpc.mockResolvedValueOnce({ connections: [first, second] });
+    await act(async () => {
+      renderSheet({ provider });
+    });
+    expect(within(panel()).getAllByRole("button", { name: "Edit connection" })).toHaveLength(2);
+    expect(connectionButton("Add model provider")).toBeTruthy();
+    expect(within(panel()).getAllByRole("button", { name: "Refresh models" })).toHaveLength(2);
+    fireEvent.click(connectionButton("Add model provider"));
+    fillConnectionField("name", " local ");
+    fillConnectionField("apiKey", "new-key");
+    expect(connectionButton("Save").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(connectionButton("Cancel"));
+    rpc.mockResolvedValueOnce({ connections: [first] });
+    await act(async () => within(panel()).getAllByRole("button", { name: "Remove" })[1]!.click());
+    expect(rpc).toHaveBeenLastCalledWith(provider, { type: "delete", id: second.id });
+    expect(panel().textContent).toContain("Local · same-model");
+    expect(connectionButton("Edit connection")).toBeTruthy();
+  });
+
+  it("adds a named DeepSeek provider without replacing the existing one or copying its key", async () => {
+    const { rpc } = await openConnectionForm();
+    const first = {
+      id: "first",
+      name: "Local",
+      baseUrl: "https://api.openai.com/v1",
+      model: "same",
+    };
+    rpc.mockResolvedValueOnce({ connections: [first] });
+    await act(async () => connectionButton("Save").click());
+    fireEvent.click(connectionButton("Add model provider"));
+    fillConnectionField("name", "My DeepSeek");
+    fillConnectionField("apiKey", "wrong");
+    fireEvent.change(field("api"), { target: { value: "deepseek" } });
+    expect(field("apiKey").value).toBe("");
+    expect(field("baseUrl").value).toBe("https://api.deepseek.com");
+    fillConnectionField("apiKey", "new-key");
+    rpc.mockResolvedValueOnce({
+      connections: [
+        first,
+        {
+          id: "second",
+          name: "My DeepSeek",
+          api: "deepseek",
+          baseUrl: "https://api.deepseek.com",
+          model: "same",
+        },
+      ],
+    });
+    await act(async () => connectionButton("Save").click());
+    expect(rpc).toHaveBeenLastCalledWith(provider, {
+      type: "save",
+      connection: {
+        name: "My DeepSeek",
+        api: "deepseek",
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "new-key",
+      },
+    });
+    expect(panel().textContent).toContain("Local · same");
+    expect(panel().textContent).toContain("My DeepSeek · same");
+  });
+
+  it("pins Azure deployments and clears a draft key when the address changes", async () => {
+    const { rpc } = await openConnectionForm();
+    fireEvent.change(field("api"), { target: { value: "azure-openai-responses" } });
+    fillConnectionField("apiKey", "wrong");
+    fillConnectionField("baseUrl", "https://sample.openai.azure.com");
+    expect(field("apiKey").value).toBe("");
+    fillConnectionField("apiKey", "new-key");
+    expect(connectionButton("Save").hasAttribute("disabled")).toBe(true);
+    fillConnectionField("model", "first， second");
+    await act(async () => connectionButton("Save").click());
+    expect(rpc).toHaveBeenLastCalledWith(provider, {
+      type: "save",
+      connection: {
+        name: "Local",
+        api: "azure-openai-responses",
+        baseUrl: "https://sample.openai.azure.com",
+        apiKey: "new-key",
+        model: "first",
+        additionalModels: ["second"],
+      },
+    });
+  });
+
+  it("discovers multiple models with one key and refreshes without resending it", async () => {
+    const { rpc, connection } = await openConnectionForm();
+    await act(async () => connectionButton("Test connection").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "test", connection });
+    expect(host.refresh).not.toHaveBeenCalled();
+    const entry = {
+      name: "Local",
+      model: "fixture",
+      models: ["fixture", "second"],
+      baseUrl: connection.baseUrl,
+      id: "saved",
+    };
+    rpc.mockResolvedValueOnce({ connections: [entry] });
+    await act(async () => connectionButton("Save").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "save", connection });
+    expect(host.refresh).toHaveBeenCalledWith(["ait-agent"]);
+    expect(main().queryByTestId("ait-agent-apiKey")).toBeNull();
+    expect(panel().textContent).toContain("Local · 2 models");
+    expect(panel().textContent).toContain("fixture, second");
+    rpc.mockRejectedValueOnce(new Error("fixture-secret"));
+    await act(async () => connectionButton("Refresh models").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "refresh", id: "saved" });
+    expect(panel().textContent).toContain("fixture, second");
+    expect(panel().textContent).not.toContain("fixture-secret");
+    expect(panel().textContent).toContain(i18n.t("settings.providers.ait.refreshError"));
+    rpc.mockResolvedValueOnce({ connections: [{ ...entry, models: ["fixture", "updated"] }] });
+    await act(async () => connectionButton("Refresh models").click());
+    expect(panel().textContent).toContain("fixture, updated");
+    expect(host.refresh).toHaveBeenCalledTimes(2);
+    await act(async () => connectionButton("Remove").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", { type: "delete", id: "saved" });
+    expect(panel().textContent).not.toContain("Local · 2 models");
+  });
+
+  it("keeps the draft and supports a manual model when discovery fails", async () => {
+    const { rpc, connection } = await openConnectionForm();
+    rpc.mockRejectedValueOnce(new Error("fixture-secret"));
+    await act(async () => connectionButton("Save").click());
+    expect(panel().textContent).not.toContain("fixture-secret");
+    expect(panel().textContent).toContain(i18n.t("settings.providers.ait.discoveryError"));
+    expect(host.refresh).not.toHaveBeenCalled();
+    act(() => connectionButton("Enter model ID manually").click());
+    fillConnectionField("model", "my-model");
+    rpc.mockResolvedValueOnce({
+      connections: [{ id: "old", name: "Local", baseUrl: connection.baseUrl, model: "my-model" }],
+    });
+    await act(async () => connectionButton("Save").click());
+    expect(rpc).toHaveBeenLastCalledWith("ait-agent", {
+      type: "save",
+      connection: { ...connection, model: "my-model" },
+    });
+    expect(panel().textContent).toContain("Local · my-model");
   });
 });

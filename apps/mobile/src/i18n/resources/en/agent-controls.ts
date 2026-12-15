@@ -122,6 +122,19 @@ export const agentControls = {
     archive: "Archive conversation",
     newConversation: "New conversation",
   },
+  ait: {
+    review: "Review edits and commands",
+    reviewDescription: "Approve each file change and Bash command on the host.",
+    readOnly: "Read only",
+    readOnlyDescription: "List, find, read and search project files without running commands.",
+    createFile: "Create file",
+    editFile: "Edit file",
+    replaceFile: "Replace file",
+    runBash: "Run Bash command on host",
+    bashWarning:
+      "This command can access files outside the project and the network. Its output goes to the model.",
+    approveOnce: "Approve once",
+  },
   mode: {
     allowFileWrites: "Allow file writes",
     askAndRemember: "Ask and remember",

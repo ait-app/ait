@@ -48,6 +48,8 @@ import { useProviderSettingsStore } from "@/stores/provider-settings-store";
 import { useCurrentOverlayLayer } from "@/lib/overlay-root";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import {
+  groupModelRows,
+  type ModelConnection,
   resolveInitialModelBrowserView,
   resolveDesktopFixedHeight,
   resolveModelBrowserAllView,
@@ -161,7 +163,7 @@ export interface ModelBrowserState {
   prepareToOpen: () => void;
   showAll: () => void;
   reset: () => void;
-  drillDown: (providerId: string, providerLabel: string) => void;
+  drillDown: (providerId: string, providerLabel: string, connection?: ModelConnection) => void;
 }
 
 interface ModelBrowserProps {
@@ -260,8 +262,8 @@ export function useModelBrowser({
   }, [reset]);
 
   const drillDown = useCallback(
-    (providerId: string, providerLabel: string) => {
-      setView({ kind: "provider", providerId, providerLabel });
+    (providerId: string, providerLabel: string, connection?: ModelConnection) => {
+      setView({ kind: "provider", providerId, providerLabel, connection });
       reset();
     },
     [reset],
@@ -284,7 +286,7 @@ export function useModelBrowser({
       };
     }
     return {
-      title: view.providerLabel,
+      title: view.connection?.name ?? view.providerLabel,
       leading: (
         <ModelProviderGlyph
           provider={view.providerId}
@@ -293,7 +295,11 @@ export function useModelBrowser({
           tone="foreground"
         />
       ),
-      back: singleProviderView ? undefined : { onPress: showAll },
+      back: view.connection
+        ? { onPress: () => drillDown(view.providerId, view.providerLabel) }
+        : singleProviderView
+          ? undefined
+          : { onPress: showAll },
       actions: (
         <View style={styles.headerActionRow}>
           <ProviderSettingsAction
@@ -316,7 +322,17 @@ export function useModelBrowser({
         testID: "model-search-input",
       },
     };
-  }, [autoFocusSearch, cwd, searchResetKey, serverId, singleProviderView, showAll, t, view]);
+  }, [
+    autoFocusSearch,
+    cwd,
+    drillDown,
+    searchResetKey,
+    serverId,
+    singleProviderView,
+    showAll,
+    t,
+    view,
+  ]);
 
   const selectedModelLabel = useMemo(
     () =>
@@ -985,6 +1001,7 @@ function OrchestrationConfigSection({
 function ProviderModelBrowserContent({
   serverId,
   view,
+  drillDown,
   provider,
   profiles,
   selectedProvider,
@@ -1001,6 +1018,7 @@ function ProviderModelBrowserContent({
   scrolling,
 }: {
   serverId: string | null;
+  drillDown: ModelBrowserState["drillDown"];
   view: Extract<ModelBrowserView, { kind: "provider" }>;
   provider: ProviderSelectorProvider | null;
   profiles: AgentProfilePicker | null;
@@ -1018,9 +1036,13 @@ function ProviderModelBrowserContent({
   scrolling: "sheet" | "independent";
 }) {
   const { t } = useTranslation();
-  const visibleRows = useMemo(
-    () => (provider ? filterAndRankModelRows(getProviderModelRows(provider), normalizedQuery) : []),
-    [normalizedQuery, provider],
+  const { rows: visibleRows, connections } = useMemo(
+    () =>
+      groupModelRows(
+        provider ? filterAndRankModelRows(getProviderModelRows(provider), normalizedQuery) : [],
+        view.connection,
+      ),
+    [normalizedQuery, provider, view.connection],
   );
   const providerProfileRows = useMemo(
     () => profiles?.rows.filter((row) => row.provider === view.providerId) ?? [],
@@ -1104,27 +1126,53 @@ function ProviderModelBrowserContent({
     />
   ) : undefined;
   const modelRowsHeading =
-    visibleRows.length > 0 && presetChoices.presets.length > 0 ? (
+    !view.connection && visibleRows.length > 0 && presetChoices.presets.length > 0 ? (
       <View style={styles.sectionHeading}>
         <Text style={styles.sectionHeadingText}>{t("modelSelector.defaultModelHeading")}</Text>
       </View>
     ) : null;
-  const header = selection.error ? (
+  const header = (
     <>
-      <ProviderErrorEmptyState
-        providerId={view.providerId}
-        message={selection.error}
-        onRetryProvider={onRetryProvider}
-        isRetryingProvider={isRetryingProvider}
-      />
-      {profileHeader}
-      {presetSection}
-    </>
-  ) : (
-    <>
-      {profileHeader}
-      {presetSection}
+      {selection.error ? (
+        <ProviderErrorEmptyState
+          providerId={view.providerId}
+          message={selection.error}
+          onRetryProvider={onRetryProvider}
+          isRetryingProvider={isRetryingProvider}
+        />
+      ) : null}
+      {!view.connection && (connections.length === 0 || providerProfileRows.length > 0)
+        ? profileHeader
+        : null}
+      {!view.connection ? presetSection : null}
       {modelRowsHeading}
+      {connections.map(({ id, name, count }) => (
+        <ModelBrowserRow
+          key={id}
+          label={name}
+          leadingSlot={
+            <ModelProviderGlyph
+              provider={view.providerId}
+              serverId={serverId}
+              size={ICON_SIZE.sm}
+            />
+          }
+          trailingSlot={
+            <View style={styles.drillDownTrailing}>
+              <Text style={styles.drillDownCount}>
+                {t(count === 1 ? "modelSelector.modelCount" : "modelSelector.modelCountPlural", {
+                  count,
+                })}
+              </Text>
+              <ThemedChevronRight size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />
+            </View>
+          }
+          tone="drillDown"
+          spacing="provider"
+          onPress={() => drillDown(view.providerId, view.providerLabel, { id, name })}
+          testID={`model-connection-${id}`}
+        />
+      ))}
     </>
   );
   const orchestrationFooter =
@@ -1132,11 +1180,17 @@ function ProviderModelBrowserContent({
       <OrchestrationConfigSection configuration={orchestrationConfig} />
     ) : undefined;
   if (visibleRows.length === 0) {
-    return (
+    const content = (
       <View>
         {header}
         {orchestrationFooter}
+        {view.connection ? <ModelSearchEmptyState /> : null}
       </View>
+    );
+    return connections.length > 0 && scrolling === "independent" ? (
+      <IndependentProviderList>{content}</IndependentProviderList>
+    ) : (
+      content
     );
   }
   return (
@@ -1216,6 +1270,7 @@ export function ModelBrowser({
       <ProviderModelBrowserContent
         serverId={serverId}
         view={view}
+        drillDown={drillDown}
         provider={selectedViewProvider}
         profiles={profiles}
         selectedProvider={selectedProvider}
@@ -1223,7 +1278,7 @@ export function ModelBrowser({
         normalizedQuery={normalizedQuery}
         onSelect={onSelect}
         onApplyProfile={onApplyProfile}
-        modelPresets={modelPresets}
+        modelPresets={view.connection ? undefined : modelPresets}
         onEditProfiles={onEditProfiles}
         showProfilesSection={showProfilesSection}
         orchestrationConfig={orchestrationConfig}

@@ -634,7 +634,13 @@ export const settings = {
   },
   providers: {
     ait: {
-      hint: "스트리밍과 도구 호출을 지원하는 OpenAI 호환 모델에 연결합니다. 별도 에이전트 설치가 필요 없습니다.",
+      title: "모델 공급자",
+      api: "공급자 유형",
+      hint: "대화에서 공급자 이름을 선택한 다음 모델을 선택하세요.",
+      duplicate: "다른 공급자 이름을 사용하세요.",
+      deployment: "배포 이름",
+      multiple: "여러 이름을 쉼표로 구분하세요. 첫 번째 이름으로 테스트합니다.",
+      edit: "연결 편집",
       add: "모델 제공업체 추가",
       name: "제공업체 이름",
       automatic: "모델 자동 조회",

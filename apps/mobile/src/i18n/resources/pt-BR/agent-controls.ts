@@ -122,6 +122,21 @@ export const agentControls = {
     archive: "Arquivar conversa",
     newConversation: "Nova conversa",
   },
+  ait: {
+    review: "Aprovar alterações e comandos",
+    reviewDescription:
+      "Cada alteração de arquivo e cada comando Bash no host exigem sua aprovação.",
+    readOnly: "Somente leitura",
+    readOnlyDescription:
+      "Permite consultar e pesquisar arquivos do projeto sem alterá-los nem executar comandos.",
+    createFile: "Criar arquivo",
+    editFile: "Editar arquivo",
+    replaceFile: "Substituir arquivo",
+    runBash: "Executar comando Bash no host",
+    bashWarning:
+      "Este comando pode acessar arquivos fora do projeto e a rede. A saída será enviada ao modelo.",
+    approveOnce: "Aprovar uma vez",
+  },
   mode: {
     allowFileWrites: "Permitir gravação de arquivos",
     askAndRemember: "Perguntar e lembrar",

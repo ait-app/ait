@@ -267,6 +267,7 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
     )
     .await;
     assert!(!catalog.to_string().contains(key));
+    check_connection_cache(&mut client, &cwd, &endpoint, key, &catalog).await;
     let selected = catalog["models"]
         .as_array()
         .unwrap()
@@ -305,6 +306,45 @@ async fn model_connections_cross_the_host_transport_without_returning_credential
     assert_eq!(deleted["connections"], json!([]));
     terminate(&mut process).await;
     assert!(!std::fs::read_to_string(&log).unwrap().contains(key));
+}
+
+async fn check_connection_cache(
+    client: &mut Socket,
+    cwd: &std::path::Path,
+    endpoint: &str,
+    key: &str,
+    catalog: &Value,
+) {
+    let method = "provider.connection.request";
+    let provider = "ait-agent";
+    let second = success(
+        client,
+        method,
+        json!({"provider":provider,"action":{"type":"save","connection":{
+            "name":"Another","api":"openai-responses","model":"second","baseUrl":endpoint,"apiKey":key
+        }}}),
+    ).await;
+    let list_models = "provider.models.list.request";
+    let scope = json!({"provider":provider,"cwd":cwd});
+    let updated = success(client, list_models, scope.clone()).await;
+    let added = updated["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["metadata"]["connectionName"] == "Another")
+        .unwrap();
+    assert_eq!(added["metadata"]["remoteModelId"], "second");
+    assert!(!updated.to_string().contains(key));
+    success(
+        client,
+        method,
+        json!({"provider":provider,"action":{
+            "type":"delete","id":second["connections"][1]["id"]
+        }}),
+    )
+    .await;
+    let restored = success(client, list_models, scope).await;
+    assert_eq!(restored["models"], catalog["models"]);
 }
 
 async fn check_model_failure(client: &mut Socket, id: &str, key: &str) {

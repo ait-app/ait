@@ -22,6 +22,7 @@ import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { refreshProviderPresetSettings } from "@/data/provider-presets";
+import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { settingsStyles } from "@/styles/settings";
@@ -34,6 +35,7 @@ import {
   resolveProviderDiscoveredModels,
   type ProviderDiscoveredModelsCache,
 } from "./provider-diagnostic-models";
+import { AitConnections } from "./ait-connections";
 import { ProviderPresetsSection } from "./provider-presets-section";
 
 interface ProviderDiagnosticSheetProps {
@@ -61,14 +63,16 @@ function DiscoveredModelRow({ model }: { model: AgentModelDefinition }) {
       <Text style={sheetStyles.modelTitle} numberOfLines={1}>
         {model.label}
       </Text>
-      <Text
-        style={sheetStyles.monoHint}
-        numberOfLines={1}
-        selectable
-        dataSet={CODE_SURFACE_DATASET}
-      >
-        {model.id}
-      </Text>
+      {model.provider !== "ait-agent" ? (
+        <Text
+          style={sheetStyles.monoHint}
+          numberOfLines={1}
+          selectable
+          dataSet={CODE_SURFACE_DATASET}
+        >
+          {model.id}
+        </Text>
+      ) : null}
       {model.description ? (
         <Text style={sheetStyles.descriptionInline} numberOfLines={1}>
           {model.description}
@@ -626,6 +630,7 @@ export function ProviderDiagnosticSheet({
   serverId,
   cwd,
 }: ProviderDiagnosticSheetProps) {
+  const supportsConnections = useHostFeature(serverId, "providerConnections");
   const canConfigure = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.providerConfiguration !== false,
   );
@@ -808,6 +813,16 @@ export function ProviderDiagnosticSheet({
         })}
         snapPoints={MAIN_SNAP_POINTS}
       >
+        {visible &&
+        supportsConnections &&
+        provider === "ait-agent" &&
+        providerEntry?.source === "builtin" ? (
+          <AitConnections
+            key={serverId}
+            serverId={serverId}
+            onChanged={() => refresh([provider])}
+          />
+        ) : null}
         {showPromptSuggestionsToggle ? (
           <ProviderPromptSuggestionsSection
             provider={provider}

@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { aitModeLabel } from "@/agent-controls/ait-labels";
 import { formatThinkingOptionLabel } from "@/agent-controls/labels";
 
 interface ControlOption {
@@ -25,7 +26,7 @@ const MODE_LABEL_KEYS = {
 export function scheduleModeLabel(option: ControlOption, t: TFunction): string {
   const label = option.label ?? option.id;
   const key = MODE_LABEL_KEYS[label as keyof typeof MODE_LABEL_KEYS];
-  return key ? t(`schedules.modeLabels.${key}`) : label;
+  return key ? t(`schedules.modeLabels.${key}`) : (aitModeLabel(option, t) ?? label);
 }
 
 export function scheduleThinkingLabel(option: ControlOption, t: TFunction): string {

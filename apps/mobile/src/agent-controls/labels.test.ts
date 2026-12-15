@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { i18n } from "@/i18n/i18next";
+import { aitModeDescription } from "./ait-labels";
 import { formatAgentFeatureLabel, formatAgentModeLabel, formatThinkingOptionLabel } from "./labels";
 
 afterEach(async () => {
@@ -7,6 +8,31 @@ afterEach(async () => {
 });
 
 describe("formatAgentModeLabel", () => {
+  it("translates AIT permission modes and their descriptions without changing custom wording", async () => {
+    const review = {
+      id: "review",
+      label: "Review edits and commands",
+      description: "Approve each file change and Bash command on the host.",
+    };
+    const read = {
+      id: "read-only",
+      label: "Read only",
+      description: "List, find, read and search project files without running commands.",
+    };
+    await i18n.changeLanguage("zh-CN");
+    expect(formatAgentModeLabel(review)).toBe("逐次审批");
+    expect(formatAgentModeLabel(read)).toBe("只读");
+    expect(aitModeDescription(review, i18n.t)).toContain("每次修改文件");
+    expect(aitModeDescription(read, i18n.t)).toContain("不能修改文件或运行命令");
+    expect(formatAgentModeLabel({ ...review, label: "Custom review" })).toBe("Custom review");
+    expect(aitModeDescription({ ...read, description: "Custom limits" }, i18n.t)).toBe(
+      "Custom limits",
+    );
+    await i18n.changeLanguage("en");
+    expect(formatAgentModeLabel(review)).toBe(review.label);
+    expect(aitModeDescription(read, i18n.t)).toBe(read.description);
+  });
+
   it("sentence-cases provider mode labels", () => {
     expect(formatAgentModeLabel({ id: "plan", label: "Plan" })).toBe("Plan");
     expect(formatAgentModeLabel({ id: "full-access", label: "Full Access" })).toBe("Full access");

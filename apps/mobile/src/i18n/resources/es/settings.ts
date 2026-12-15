@@ -642,7 +642,13 @@ export const settings = {
   },
   providers: {
     ait: {
-      hint: "Conecta un modelo compatible con OpenAI que admita transmisión y llamadas a herramientas. No hace falta instalar un agente.",
+      title: "Proveedores de modelos",
+      api: "Tipo de proveedor",
+      hint: "Elige el proveedor por nombre y luego un modelo para la conversación.",
+      duplicate: "Usa otro nombre para el proveedor.",
+      deployment: "Nombre de implementación",
+      multiple: "Separa los nombres con comas. La prueba usa el primero.",
+      edit: "Editar conexión",
       add: "Añadir proveedor de modelos",
       name: "Nombre del proveedor",
       automatic: "Obtener modelos automáticamente",

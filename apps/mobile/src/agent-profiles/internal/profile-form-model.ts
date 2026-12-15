@@ -6,6 +6,8 @@ import type {
   ProviderSnapshotEntry,
 } from "@ait/protocol/agent-types";
 import type { AgentProfile } from "@ait/protocol/messages";
+import { aitModeDescription } from "@/agent-controls/ait-labels";
+import { i18n } from "@/i18n/i18next";
 import { formatAgentModeLabel, formatThinkingOptionLabel } from "@/agent-controls/labels";
 import { applyFeatureValues, pruneFeatureValues } from "@/hooks/feature-preferences";
 import { filterSelectableModels, findModelByReference } from "@/provider-selection/model-catalog";
@@ -220,7 +222,7 @@ function buildModeOptions(modes: readonly AgentMode[]): AgentProfileFormOption[]
     formOption({
       id: mode.id,
       label: formatAgentModeLabel(mode),
-      description: mode.description,
+      description: aitModeDescription(mode, i18n.t),
       testID: `agent-profile-mode-option-${mode.id}`,
     }),
   );

@@ -12,12 +12,17 @@ const DEFAULT: &str = "default";
 
 // OpenAI's own catalog entries use Responses, but the effort names and mappings
 // are also useful for compatible Chat Completions endpoints.
-static CANDIDATES: LazyLock<HashMap<&str, Vec<&Model>>> = LazyLock::new(|| {
+static CANDIDATES: LazyLock<HashMap<(&str, &str), Vec<&Model>>> = LazyLock::new(|| {
     let mut index = HashMap::new();
     for model in models::builtin_models() {
-        if model.api == "openai-completions" || model.provider == "openai" {
+        let id = model.id.as_str();
+        index
+            .entry((model.api.as_str(), id))
+            .or_insert_with(Vec::new)
+            .push(model);
+        if model.provider == "openai" && model.api != "openai-completions" {
             index
-                .entry(model.id.as_str())
+                .entry(("openai-completions", id))
                 .or_insert_with(Vec::new)
                 .push(model);
         }
@@ -30,14 +35,28 @@ fn endpoint(url: &str) -> &str {
     url.strip_suffix("/v1").unwrap_or(url)
 }
 
-fn profile(url: &str, id: &str) -> Option<&'static Model> {
-    let candidates = CANDIDATES.get(id)?;
-    let url = endpoint(url);
-    if let Some(model) = candidates.iter().find(|m| endpoint(&m.base_url) == url) {
-        return Some(model);
+fn same_dialect(model: &Model, profile: &Model) -> bool {
+    model.api == profile.api
+        && (endpoint(&model.base_url) == endpoint(&profile.base_url)
+            || (model.provider == "deepseek" && profile.provider == "deepseek"))
+}
+
+fn profile(model: &Model) -> Option<&'static Model> {
+    let candidates = CANDIDATES.get(&(model.api.as_str(), model.id.as_str()))?;
+    if model.provider == "deepseek" {
+        return candidates
+            .iter()
+            .copied()
+            .find(|m| m.provider == "deepseek");
     }
-    if let Some(model) = candidates.iter().find(|m| m.provider == "openai") {
-        return Some(model);
+    if let Some(matched) = candidates
+        .iter()
+        .find(|m| endpoint(&m.base_url) == endpoint(&model.base_url))
+    {
+        return Some(matched);
+    }
+    if let Some(openai) = candidates.iter().find(|m| m.provider == "openai") {
+        return Some(openai);
     }
     // Do not guess which vendor's mapping a gateway uses for an ambiguous ID.
     let first = *candidates.first()?;
@@ -59,11 +78,11 @@ fn supports_effort(profile: &Model) -> bool {
             .is_some_and(|c| c["supportsReasoningEffort"] == false)
 }
 
-fn levels(profile: &Model, url: &str) -> Vec<ThinkingLevel> {
+fn levels(profile: &Model, model: &Model) -> Vec<ThinkingLevel> {
     if !supports_effort(profile) {
         return Vec::new();
     }
-    let native_switch = endpoint(url) == endpoint(&profile.base_url)
+    let native_switch = same_dialect(model, profile)
         && matches!(
             profile
                 .compat
@@ -87,11 +106,11 @@ fn levels(profile: &Model, url: &str) -> Vec<ThinkingLevel> {
 }
 
 /// Add only selectable efforts to a public model row. Never expose upstream routing metadata.
-pub(super) fn describe(row: &mut Value, url: &str, id: &str) {
-    let Some(profile) = profile(url, id) else {
+pub(super) fn describe(row: &mut Value, model: &Model) {
+    let Some(profile) = profile(model) else {
         return;
     };
-    let levels = levels(profile, url);
+    let levels = levels(profile, model);
     if levels.is_empty() {
         return;
     }
@@ -129,16 +148,15 @@ pub(super) fn configure(
     let Some(level) = parse(id)? else {
         return Ok(None);
     };
-    let profile = profile(&model.base_url, &model.id).ok_or(Error::Rejected)?;
-    if !levels(profile, &model.base_url).contains(&level) {
+    let profile = profile(model).ok_or(Error::Rejected)?;
+    if !levels(profile, model).contains(&level) {
         return Err(Error::Rejected);
     }
     model.reasoning = true;
     model
         .thinking_level_map
         .clone_from(&profile.thinking_level_map);
-    if profile.api == model.api
-        && endpoint(&profile.base_url) == endpoint(&model.base_url)
+    if same_dialect(model, profile)
         && let Some(compat) = profile.compat.as_ref().and_then(Value::as_object)
     {
         // Keep the wire format and reasoning replay rules. Other catalog settings

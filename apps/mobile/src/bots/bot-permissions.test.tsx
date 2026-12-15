@@ -73,6 +73,32 @@ function renderFields(value: BotPermissions = defaults, disabled = false, legacy
   return onChange;
 }
 
+it("translates AIT permission labels while saving the original mode ID", () => {
+  const onChange = vi.fn();
+  const provider = {
+    ...providers[0],
+    provider: "ait-agent",
+    label: "AIT Agent",
+    modes: [
+      { id: "review", label: "Review edits and commands" },
+      { id: "read-only", label: "Read only" },
+    ],
+  };
+  render(
+    <BotPermissionFields
+      providers={[provider]}
+      disabled={false}
+      value={{ ...defaults, modes: {} }}
+      onChange={onChange}
+    />,
+  );
+  const select = screen.getByTestId("bot-mode-ait-agent");
+  expect(select.textContent).toContain("agentControls.ait.review");
+  expect(select.textContent).toContain("agentControls.ait.readOnly");
+  fireEvent.change(select, { target: { value: "review" } });
+  expect(onChange).toHaveBeenCalledWith({ ...defaults, modes: { "ait-agent": ["review"] } });
+});
+
 it("observe_group_cannot_be_disabled", () => {
   const onChange = renderFields();
   const observe = screen.getByTestId("bot-group-observe");

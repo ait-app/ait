@@ -6,9 +6,39 @@ import {
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
 
+export type ModelConnection = { id: string; name: string };
+
 export type ModelBrowserView =
   | { kind: "all" }
-  | { kind: "provider"; providerId: string; providerLabel: string };
+  | { kind: "provider"; providerId: string; providerLabel: string; connection?: ModelConnection };
+
+/** Older servers have no connection metadata, so their rows remain directly selectable. */
+export function groupModelRows(rows: ProviderSelectionModelRow[], connection?: ModelConnection) {
+  if (connection) {
+    return {
+      connections: [],
+      rows: rows.flatMap((row) =>
+        row.connection?.id === connection.id
+          ? [{ ...row, modelLabel: row.connection.remoteModelId }]
+          : [],
+      ),
+    };
+  }
+  if (!rows.some((row) => row.connection)) return { connections: [], rows };
+  const groups = new Map<string, ModelConnection & { count: number }>();
+  const direct = [];
+  for (const row of rows) {
+    if (!row.connection) {
+      direct.push(row);
+      continue;
+    }
+    const { id, name } = row.connection;
+    const found = groups.get(id);
+    if (found) found.count++;
+    else groups.set(id, { id, name, count: 1 });
+  }
+  return { connections: [...groups.values()], rows: direct };
+}
 
 export function resolveModelBrowserScrolling({
   isNative,
@@ -133,13 +163,14 @@ function measureDesktopList({
 }): number {
   if (view.kind === "provider") {
     const provider = providers.find((entry) => entry.id === view.providerId);
-    const modelRows = provider ? getProviderModelRows(provider).length : 0;
+    const groups = groupModelRows(provider ? getProviderModelRows(provider) : [], view.connection);
+    const modelRows = groups.rows.length + groups.connections.length;
     // The provider's own profiles sit under a heading above its models.
+    const profileCount = profileRows?.filter((row) => row.provider === view.providerId).length ?? 0;
     const profiles =
-      profileRows === null
+      profileRows === null || view.connection || (groups.connections.length > 0 && !profileCount)
         ? 0
-        : DESKTOP_HEADING_HEIGHT +
-          profileRows.filter((row) => row.provider === view.providerId).length * DESKTOP_ROW_HEIGHT;
+        : DESKTOP_HEADING_HEIGHT + profileCount * DESKTOP_ROW_HEIGHT;
     return profiles + modelRows * DESKTOP_ROW_HEIGHT;
   }
   // Keep the search frame stable while typing instead of resizing per keystroke.

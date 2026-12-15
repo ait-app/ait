@@ -9,16 +9,18 @@
 
 ## AIT Agent
 
-- `ait-agent` 在 daemon 中运行 Rust 版 `pi-embedded`，由 `pi-ai` 请求 OpenAI 兼容的 Chat Completions 接口。
+- `ait-agent` 在 daemon 中运行 Rust 版 `pi-embedded`，由 `pi-ai` 按连接类型调用模型。
   adapter 直接消费 `pi-agent` 事件。三个依赖固定在同一修订。外部 Pi 的命令、凭证和历史各自独立
   （[ADR-1040](../../decisions/providers/adr-1040-embedded-ait-agent.md)）。
-- 一个连接保存一组凭证和多条模型 ID。测试和保存默认向 `<baseUrl>/models` 发送带 Bearer 令牌的 GET 请求。
+- 同一主机的 AIT Agent 可以保存多个具名连接。每个连接独立保存类型、地址和密钥，选择器按连接名称分组。
+  OpenAI Chat Completions、OpenAI Responses、DeepSeek、Anthropic Messages 和 Google Gemini 可自动发现或手动指定模型。
+  Azure OpenAI Responses 手动指定部署名，Vertex AI Express 和 Bedrock ConverseStream 使用 API Key 和手动填写的模型 ID。
   `refresh` 仅接收连接 UUID，重新拉取并原子替换该连接的模型列表。失败时沿用本地列表。
   模型目录读取、会话启动和恢复都不额外请求列表。连接文件位于数据目录的 `agents/ait-agent/connections.json`。
 - 自动发现的模型以连接 UUID 和上游模型 ID 派生稳定的本地 UUID，列表顺序变化不影响已选模型。
-  手动指定的模型保留原连接 UUID，刷新后仍列在该连接首位。首条连接的第一个模型作为默认值。
+  首个手动指定的模型保留原连接 UUID，其余模型以相同规则派生。第一个模型作为默认值。
   已选模型失效后必须重新选择，不能自动切换到另一模型或供应商。
-- 适配器按连接地址和模型 ID 查询 Pi 内置目录，通过 `thinkingOptions` 暴露可用的推理等级。
+- 适配器按协议、连接地址和模型 ID 查询 Pi 内置目录，通过 `thinkingOptions` 暴露可用的推理等级。
   无法确认等级时隐藏选择器。默认值不携带推理参数，显式选择由 `pi-ai` 映射到请求。
   每轮开始时校验并固定等级，工具调用沿用本轮选择。切换模型时，输入栏通过已有的
   `agent.config.apply` 同时清除不兼容的等级。

@@ -122,6 +122,21 @@ export const agentControls = {
     archive: "Archiver la conversation",
     newConversation: "Nouvelle conversation",
   },
+  ait: {
+    review: "Valider les modifications et commandes",
+    reviewDescription:
+      "Chaque modification de fichier et chaque commande Bash sur l’hôte nécessitent votre accord.",
+    readOnly: "Lecture seule",
+    readOnlyDescription:
+      "Consultez et recherchez les fichiers du projet sans les modifier ni exécuter de commandes.",
+    createFile: "Créer un fichier",
+    editFile: "Modifier un fichier",
+    replaceFile: "Remplacer un fichier",
+    runBash: "Exécuter une commande Bash sur l’hôte",
+    bashWarning:
+      "Cette commande peut accéder aux fichiers hors du projet et au réseau. Sa sortie sera envoyée au modèle.",
+    approveOnce: "Approuver une fois",
+  },
   mode: {
     allowFileWrites: "Autoriser l’écriture de fichiers",
     askAndRemember: "Demander et mémoriser",

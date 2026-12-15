@@ -5,7 +5,15 @@ use pi_ai::{Context, StreamOptions};
 
 fn choices(url: &str, name: &str) -> Vec<String> {
     let mut row = json!({});
-    describe(&mut row, url, name);
+    describe(
+        &mut row,
+        &Model {
+            api: "openai-completions".into(),
+            base_url: url.into(),
+            id: name.into(),
+            ..Model::default()
+        },
+    );
     row["thinkingOptions"]
         .as_array()
         .into_iter()
@@ -96,7 +104,7 @@ fn uses_vendor_format_only_on_the_matching_endpoint() {
         compat: Some(json!({"supportsReasoningEffort":false})),
         ..Model::default()
     };
-    assert!(levels(&toggle, "https://proxy.example.org").is_empty());
+    assert!(levels(&toggle, &Model::default()).is_empty());
 }
 
 // Exercise the pinned Pi encoder without connecting to any upstream host.

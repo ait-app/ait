@@ -6,26 +6,40 @@ The separate [Pi provider](pi.md) continues to use the installed Pi CLI.
 ## Connect a model provider
 
 1. Open **Settings → Providers → AIT Agent → Add model provider** on the workspace host.
-2. Enter a unique provider name, a base URL such as `https://api.openai.com/v1` and the API key.
-   HTTP is allowed only for loopback addresses on the daemon host.
-3. **Test connection** and **Save** each request `GET <baseUrl>/models` using the key.
-   **Save** caches the returned model IDs on the host. Testing alone saves nothing.
-4. Create an Agent, select **AIT Agent** and choose a model under your provider name.
-   Select a Chat Completions model that supports streaming and function calls. A model listing
-   can include models without those capabilities.
+2. Select a provider type, give the connection a unique name and enter its API key. You can
+   change the base URL for every type. Include the API prefix, such as `/v1`, when required.
+   Use HTTPS except for loopback addresses on the daemon host. Changing the address clears the key field.
+3. For automatic discovery, **Test connection** fetches the model list. **Save** fetches it again
+   and caches the IDs. For manual setup, enter one or more model IDs or deployment names separated
+   by commas. Testing sends a short request to the first model and may incur a charge.
+4. Repeat for other connections. Create an Agent, select **AIT Agent**, choose your saved provider
+   name and then choose a model. Pick one that supports streaming and function calls.
+   Model listings can also include models that lack those capabilities.
 
-Use **Refresh models** to update a saved provider without re-entering its key. A failed refresh
-keeps the previous list. Ait reads the cached list when you open the picker. If a model is removed
-from the list, choose another model to continue its sessions.
+| Provider type                        | Example base URL                                   | Model selection                                                       |
+| ------------------------------------ | -------------------------------------------------- | --------------------------------------------------------------------- |
+| OpenAI Chat Completions or Responses | `https://api.openai.com/v1`                        | Automatic or manual                                                   |
+| DeepSeek                             | `https://api.deepseek.com`                         | Automatic or manual, using Chat Completions                           |
+| Anthropic Messages                   | `https://api.anthropic.com`                        | Automatic or manual                                                   |
+| Azure OpenAI Responses               | `https://RESOURCE.openai.azure.com/openai/v1`      | Enter your deployment names                                           |
+| Google Gemini                        | `https://generativelanguage.googleapis.com/v1beta` | Automatic or manual                                                   |
+| Vertex AI Express                    | `https://aiplatform.googleapis.com/v1`             | Enter model IDs and an Express API key                                |
+| Amazon Bedrock ConverseStream        | `https://bedrock-runtime.us-east-1.amazonaws.com`  | Use your region, a Bedrock API key and model or inference profile IDs |
 
-If your provider does not offer `/models`, choose **Enter model ID manually**. In manual mode
-**Test connection** sends a short chat request which may incur a charge. Existing single-model
-connections remain usable. Refreshing one adds the discovered models and keeps its original model.
+Each host can store up to 64 named connections and 4,096 models in total. Sessions use only
+the chosen connection. Two providers can offer the same model ID without sharing keys.
+Older connections use OpenAI Chat Completions by default.
+
+Use **Refresh models** on providers that support discovery to update a saved list without
+re-entering the key. A failed refresh keeps the previous list. Manually entered models remain
+pinned. If a selected model disappears, choose another model to continue its sessions.
 
 The daemon stores API keys in plaintext in `agents/ait-agent/connections.json` under its data
 directory. On Unix the file is readable and writable only by the owner. Keep this directory and
-its backups private. The client receives only connection names, IDs, URLs and model names.
-To rotate a key, add a new connection, switch existing Agents to it and remove the old one.
+its backups private. The client receives the provider type, name, URL, IDs and model information. The host never returns the key.
+Use **Edit connection** to change the endpoint or rotate the key. Enter the key again, test the
+connection, then save. Failed discovery leaves the previous configuration intact. After a
+successful change, reselect the model in sessions using that connection.
 Removing a connection does not interrupt a request already in flight.
 
 If a chat or summary request fails, Ait shows a fixed explanation for recognized errors.

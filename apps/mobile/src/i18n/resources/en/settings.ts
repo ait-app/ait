@@ -665,7 +665,13 @@ export const settings = {
   },
   providers: {
     ait: {
-      hint: "Connect an OpenAI-compatible model with streaming and tool calls. No separate agent installation is required.",
+      title: "Model providers",
+      api: "Provider type",
+      hint: "Choose a provider by name, then select one of its models for the conversation.",
+      duplicate: "Use a unique provider name.",
+      deployment: "Deployment name",
+      multiple: "Separate multiple names with commas. Testing uses the first one.",
+      edit: "Edit connection",
       add: "Add model provider",
       name: "Provider name",
       automatic: "Fetch models automatically",
@@ -682,7 +688,7 @@ export const settings = {
       apiKey: "API key",
       test: "Test connection",
       ok: "Connection successful",
-      error: "Connection failed. Check the unique name, URL, model ID and key.",
+      error: "Connection failed. Check the URL, model ID and key, or reopen settings.",
       remove: "Sessions using this connection will need another model.",
     },
     promptSuggestions: {

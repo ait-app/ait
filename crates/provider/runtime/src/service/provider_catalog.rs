@@ -116,6 +116,20 @@ impl Catalog {
         }
     }
 
+    /// Model connections are host-wide. A write makes this provider stale in every
+    /// workspace, including any discovery that started before the write completed.
+    pub(crate) fn connections_changed(&self, provider: &str) {
+        let Ok(mut cache) = self.cache.lock() else {
+            return;
+        };
+        for snapshot in cache.snapshots.values_mut() {
+            if let Some(entry) = snapshot.entries.get_mut(provider) {
+                entry.fetched = None;
+                entry.refresh_again = entry.loading.is_some();
+            }
+        }
+    }
+
     /// Run a catalog request and wait for discovery when the method requires a snapshot.
     /// # Errors
     /// Rejects invalid scopes, unsupported providers, shutdown and unavailable storage.

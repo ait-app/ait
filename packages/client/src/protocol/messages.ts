@@ -150,6 +150,7 @@ export function serverInfo(
       serverFeatures.has("directory-subscriptions-v1"),
     daemonPairing: false,
     providerConfiguration: false,
+    providerConnections: !scopedGuest && has("provider.connection.request"),
     workspaceLabels: !scopedGuest && has("workspace.label.list.request"),
     workspaceSetupRun: has("workspace.setup.run.request"),
     workspaceSetupObservation:

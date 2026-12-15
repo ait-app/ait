@@ -14,8 +14,12 @@ use tokio::sync::Mutex;
 use url::Url;
 use uuid::Uuid;
 
-use super::{Error, PROVIDER, storage, thinking};
+mod api;
 
+use super::{Error, PROVIDER, storage, thinking};
+use api::Api;
+
+const MAX_CONNECTIONS: usize = 64;
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_MODELS: usize = 4096;
 const DEFAULT_WINDOW: u64 = 32_768;
@@ -39,20 +43,34 @@ static WINDOWS: LazyLock<HashMap<&str, u64>> = LazyLock::new(|| {
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Action {
     List,
-    Save { connection: Connection },
-    Delete { id: Uuid },
-    Refresh { id: Uuid },
-    Test { connection: Connection },
+    Save {
+        connection: Connection,
+        #[serde(rename = "replaceId")]
+        replace_id: Option<Uuid>,
+    },
+    Delete {
+        id: Uuid,
+    },
+    Refresh {
+        id: Uuid,
+    },
+    Test {
+        connection: Connection,
+    },
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Connection {
+    #[serde(default)]
+    api: Api,
     name: String,
     base_url: String,
     // Present only for manual connections, including single-model files from older hosts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    additional_models: Vec<String>,
     api_key: String,
 }
 
@@ -84,13 +102,23 @@ impl Entry {
 
     fn names(&self) -> impl Iterator<Item = &str> {
         let pinned = self.connection.model.as_deref();
-        pinned.into_iter().chain(
-            self.catalog
-                .models
-                .iter()
-                .map(String::as_str)
-                .filter(move |name| Some(*name) != pinned),
-        )
+        pinned
+            .into_iter()
+            .chain(self.connection.additional_models.iter().map(String::as_str))
+            .chain(
+                self.catalog
+                    .models
+                    .iter()
+                    .map(String::as_str)
+                    .filter(move |name| {
+                        Some(*name) != pinned
+                            && !self
+                                .connection
+                                .additional_models
+                                .iter()
+                                .any(|pin| pin == name)
+                    }),
+            )
     }
 
     // Scope each model to its immutable connection. Reordering, removing and rediscovering
@@ -112,7 +140,8 @@ impl Entry {
         let models: Vec<_> = self.names().collect();
         json!({
             "id":self.id, "name":self.connection.name, "baseUrl":self.connection.base_url,
-            "model":models.first(), "models":models
+            "api":self.connection.api, "model":models.first(), "models":models,
+            "manual":self.connection.model.is_some(), "additionalModels":self.connection.additional_models
         })
     }
 }
@@ -133,7 +162,19 @@ impl Connection {
             Some(url::Host::Domain(name)) => name == "localhost",
             None => false,
         };
-        if !url.has_host()
+        let mut seen = HashSet::new();
+        if self.model.is_none() && !self.additional_models.is_empty()
+            || self.additional_models.len() >= MAX_MODELS
+            || self
+                .model
+                .iter()
+                .chain(&self.additional_models)
+                .any(|s| !self.valid_model(s) || !seen.insert(s))
+            || matches!(self.api, Api::GoogleVertex)
+                && (self.base_url.contains("{location}")
+                    || self.api_key == "gcp-vertex-credentials"
+                    || self.api_key.starts_with('<'))
+            || !url.has_host()
             || !(url.scheme() == "https" || (url.scheme() == "http" && local))
             || !url.username().is_empty()
             || url.password().is_some()
@@ -142,7 +183,6 @@ impl Connection {
             || !valid_field(&self.name, 128)
             || !valid_field(&self.base_url, 2048)
             || !valid_field(&self.api_key, 8192)
-            || self.model.as_deref().is_some_and(|s| !self.valid_model(s))
             || !self.api_key.is_ascii()
         {
             return Err(Error::Rejected);
@@ -153,73 +193,28 @@ impl Connection {
     fn valid_model(&self, name: &str) -> bool {
         // An endpoint may echo credentials, even in a successful response.
         valid_field(name, 512)
+            && self.api.valid_model(name)
             && name != self.api_key
             && !(self.api_key.len() >= 8 && name.contains(&self.api_key))
     }
 
-    async fn fetch_models(&self) -> Result<Catalog, Error> {
-        self.validate()?;
-        let url = format!("{}/models", self.base_url.trim_end_matches('/'));
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|_| Error::Failed)?;
-        let mut response = client
-            .get(url)
-            .bearer_auth(&self.api_key)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|_| Error::Failed)?;
-        if !response.status().is_success() {
-            return Err(Error::Failed);
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Failed)? {
-            if chunk.len() > MAX_RESPONSE_BYTES - bytes.len() {
-                return Err(Error::Failed);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let body: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Failed)?;
-        let rows = body["data"].as_array().ok_or(Error::Failed)?;
-        let mut seen = HashSet::new();
-        let mut catalog = Catalog::default();
-        for row in rows {
-            let Some(id) = row["id"].as_str() else {
-                continue;
-            };
-            if self.valid_model(id) && seen.insert(id) {
-                if catalog.models.len() >= MAX_MODELS {
-                    return Err(Error::Failed);
-                }
-                catalog.models.push(id.to_owned());
-                if let Some(window) = [
-                    "context_length",
-                    "context_window",
-                    "contextWindow",
-                    "max_model_len",
-                ]
-                .iter()
-                .filter_map(|key| row[*key].as_u64())
-                .find(|size| (1_024..=16_777_216).contains(size))
-                {
-                    catalog.windows.insert(id.to_owned(), window);
-                }
-            }
-        }
-        if catalog.models.is_empty() {
-            return Err(Error::Failed);
-        }
-        Ok(catalog)
-    }
-
     fn target(&self, model: &str) -> Model {
         Model {
-            provider: PROVIDER.into(),
-            api: "openai-completions".into(),
-            base_url: self.base_url.trim_end_matches('/').to_owned(),
+            // DeepSeek uses its own Chat Completions dialect even through a custom gateway.
+            provider: if matches!(self.api, Api::Deepseek) {
+                "deepseek"
+            } else {
+                PROVIDER
+            }
+            .into(),
+            api: self.api.transport().into(),
+            base_url: self.api.base(&self.base_url).to_owned(),
+            // Messages requires max_tokens. Other APIs can use the server's default.
+            max_tokens: if matches!(self.api, Api::AnthropicMessages) {
+                4096
+            } else {
+                0
+            },
             id: model.to_owned(),
             name: self.name.clone(),
             input: vec!["text".into()],
@@ -242,12 +237,11 @@ impl Connection {
             ..Context::default()
         };
         let options = StreamOptions {
-            api_key: Some(self.api_key),
             max_tokens: Some(16),
-            max_retries: Some(0),
             timeout_ms: Some(15_000),
             ..StreamOptions::default()
         };
+        let options = api::options(&model, self.api_key, options);
         let cancel = options.cancel.clone().drop_guard();
         let reply = tokio::time::timeout(
             Duration::from_secs(20),
@@ -292,7 +286,30 @@ impl Connections {
         }
     }
 
-    /// Return whether at least one model is configured, without contacting a remote server.
+    fn check_target(
+        entries: &[Entry],
+        name: &str,
+        expected: Option<Uuid>,
+    ) -> Result<Option<usize>, Error> {
+        let name = name.to_lowercase();
+        if entries
+            .iter()
+            .any(|entry| Some(entry.id) != expected && entry.connection.name.to_lowercase() == name)
+        {
+            return Err(Error::Rejected);
+        }
+        match expected {
+            Some(id) => entries
+                .iter()
+                .position(|entry| entry.id == id)
+                .map(Some)
+                .ok_or(Error::Rejected),
+            None if entries.len() < MAX_CONNECTIONS => Ok(None),
+            None => Err(Error::Rejected),
+        }
+    }
+
+    /// Check the saved catalogs without contacting a provider.
     pub(super) async fn available(&self) -> Result<bool, Error> {
         Ok(self
             .entries()
@@ -310,7 +327,11 @@ impl Connections {
                 Ok(Vec::new())
             }
             Action::List => Ok(self.entries().await?.iter().map(Entry::public).collect()),
-            Action::Save { connection } => {
+            Action::Save {
+                connection,
+                replace_id,
+            } => {
+                Self::check_target(&self.entries().await?, &connection.name, replace_id)?;
                 let catalog = if connection.model.is_some() {
                     connection.validate()?;
                     Catalog::default()
@@ -318,16 +339,19 @@ impl Connections {
                     connection.fetch_models().await?
                 };
                 self.update(move |entries| {
-                    if entries.len() >= 64
-                        || entries.iter().any(|e| e.connection.name == connection.name)
-                    {
-                        return Err(Error::Rejected);
-                    }
-                    entries.push(Entry {
+                    // Discovery runs outside the writer gate. Recheck under the gate so a
+                    // concurrent save or a stale settings sheet cannot replace another key.
+                    let index = Self::check_target(entries, &connection.name, replace_id)?;
+                    let entry = Entry {
                         id: Uuid::new_v4(),
                         connection,
                         catalog,
-                    });
+                    };
+                    if let Some(index) = index {
+                        entries[index] = entry;
+                    } else {
+                        entries.push(entry);
+                    }
                     Ok(())
                 })
                 .await
@@ -388,9 +412,10 @@ impl Connections {
                     "provider":PROVIDER, "id":entry.model_id(name),
                     "label":format!("{} · {name}",entry.connection.name),
                     "contextWindowMaxTokens":entry.window(name),
+                    "metadata":{"connectionId":entry.id, "connectionName":entry.connection.name, "remoteModelId":name},
                     "isDefault":models.is_empty(), "isSelectable":true
                 });
-                thinking::describe(&mut row, &entry.connection.base_url, name);
+                thinking::describe(&mut row, &entry.connection.target(name));
                 models.push(row);
             }
         }
@@ -429,10 +454,8 @@ impl Connections {
 }
 
 impl Selection {
-    pub(super) fn options(&self, mut options: StreamOptions) -> StreamOptions {
-        options.api_key = Some(self.key.expose_secret().to_owned());
-        options.max_retries = Some(0);
-        options
+    pub(super) fn options(&self, options: StreamOptions) -> StreamOptions {
+        api::options(&self.model, self.key.expose_secret().to_owned(), options)
     }
 }
 

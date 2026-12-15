@@ -122,6 +122,18 @@ export const agentControls = {
     archive: "归档会话",
     newConversation: "新建会话",
   },
+  ait: {
+    review: "逐次审批",
+    reviewDescription: "每次修改文件或在主机上运行 Bash 命令前，都需要你批准。",
+    readOnly: "只读",
+    readOnlyDescription: "只能查看和搜索项目文件，不能修改文件或运行命令。",
+    createFile: "创建文件",
+    editFile: "编辑文件",
+    replaceFile: "替换文件",
+    runBash: "在主机上运行 Bash 命令",
+    bashWarning: "此命令可以访问项目外的文件和网络。命令输出会发送给模型。",
+    approveOnce: "仅批准一次",
+  },
   mode: {
     allowFileWrites: "允许写入文件",
     askAndRemember: "询问并记住",
