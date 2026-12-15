@@ -18,7 +18,7 @@ const WorkspaceBotTab = lazy(() =>
 
 function BotPanel() {
   const { t } = useTranslation();
-  const { serverId, workspaceId, target, retargetCurrentTab } = usePaneContext();
+  const { serverId, workspaceId, target, openTab } = usePaneContext();
   const { isInteractive } = usePaneFocus();
   const {
     settings: { experimentalFeatures },
@@ -55,10 +55,8 @@ function BotPanel() {
         serverId={serverId}
         workspaceId={workspaceId}
         cwd={cwd}
-        view={target.view}
         interactive={isInteractive}
-        onChat={() => retargetCurrentTab({ kind: "bot" })}
-        onSettings={() => retargetCurrentTab({ kind: "bot", view: "settings" })}
+        onSettings={() => openTab({ kind: "settings", botFocusRequestId: Date.now() })}
       />
     </Suspense>
   );

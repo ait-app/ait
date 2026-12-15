@@ -8,8 +8,12 @@ import type { WorkspaceLabelTarget } from "@/workspace-labels/picker";
 import { SidebarWorkspaceContextMenu, SidebarWorkspaceMenu } from "./sidebar-workspace-menu";
 
 const seen = vi.hoisted(() => ({
+  navigate: vi.fn(),
   labelTargets: [] as (WorkspaceLabelTarget | null)[],
   titleSource: "branch" as string,
+}));
+vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  navigateToWorkspace: seen.navigate,
 }));
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -81,6 +85,7 @@ function item(name: string): HTMLElement | null {
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   seen.titleSource = "branch";
+  seen.navigate.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -106,6 +111,7 @@ describe("workspace kebab menu", () => {
       "mark-as-unread",
       "pin",
       "share",
+      "open-settings",
       "labels",
       "open-new-window",
       "open-folder",
@@ -145,6 +151,16 @@ describe("workspace kebab menu", () => {
       expect(actions[action], name).toHaveBeenCalledTimes(1);
       cleanup();
     }
+  });
+
+  it("opens the selected row's settings from its kebab menu", async () => {
+    await open({ serverId: "host", workspaceId: "ws" });
+    fireEvent.click(item("open-settings") as HTMLElement);
+    expect(seen.navigate).toHaveBeenCalledWith({
+      serverId: "host",
+      workspaceId: "ws",
+      target: { kind: "settings" },
+    });
   });
 
   it("offers to unpin a pinned workspace", async () => {
@@ -223,6 +239,12 @@ describe("workspace row context menu", () => {
     expect(item("open-new-window")?.textContent).toBe("host/ws");
     expect(item("open-folder")?.textContent).toBe("/ait/fix-login");
 
+    fireEvent.click(item("open-settings") as HTMLElement);
+    expect(seen.navigate).toHaveBeenCalledWith({
+      serverId: "host",
+      workspaceId: "ws",
+      target: { kind: "settings" },
+    });
     fireEvent.click(item("rename") as HTMLElement);
     expect(onRename).toHaveBeenCalledTimes(1);
     fireEvent.click(item("archive") as HTMLElement);

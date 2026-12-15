@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Open **Workspace settings** from the workspace menu or the new tab menu to check isolation,
+  sharing and permissions. Set up and manage the workspace Bot on the same page, below permissions.
+  The settings button in the Bot tab jumps straight to those controls.
 - **Merge PR** is now available for an otherwise mergeable pull request when you pushed
   without setting an upstream and your branch matches the same-named remote branch.
 - Making a terminal shorter no longer loses the prompt and the latest output. The daemon kept

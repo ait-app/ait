@@ -469,12 +469,34 @@ describe("ReplicaCache", () => {
   );
 
   it.each([
+    { ...workspacePayload(), readOnly: true },
+    { ...managedWorkspacePayload(), sandbox: "worktree_writes" as const },
+  ])("keeps the isolation of a cached $workspaceKind workspace", async (payload) => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const workspace = normalizeWorkspaceDescriptor(payload);
+    writer.commitDirectoryMutations(SERVER_ID, [
+      { kind: "workspace", type: "upsert", id: workspace.id, value: workspace },
+    ]);
+    await writer.flush();
+
+    const reader = createCache(storage);
+    const flags = { sandbox: payload.sandbox, readOnly: payload.readOnly };
+    expect((await reader.readDirectory(SERVER_ID)).workspaces.get(workspace.id)).toMatchObject(
+      flags,
+    );
+    expect((await reader.readWorkspace(SERVER_ID, workspace.id))?.workspace).toMatchObject(flags);
+  });
+
+  it.each([
     { readMode: "directory", projectionVersion: undefined },
     { readMode: "workspace", projectionVersion: undefined },
     { readMode: "directory", projectionVersion: 1 },
     { readMode: "workspace", projectionVersion: 1 },
-    { readMode: "directory", projectionVersion: 3 },
-    { readMode: "workspace", projectionVersion: 3 },
+    { readMode: "directory", projectionVersion: 2 },
+    { readMode: "workspace", projectionVersion: 2 },
+    { readMode: "directory", projectionVersion: 4 },
+    { readMode: "workspace", projectionVersion: 4 },
   ] as const)(
     "refetches workspace projection $projectionVersion and its cursor through $readMode reads",
     async ({ readMode, projectionVersion }) => {

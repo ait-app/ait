@@ -160,7 +160,12 @@ it("disables reception in one action and preserves its saved all-message setting
       listenAllMessages: true,
     }),
   );
-  expect(await within(row()).findByText("bots.chatDisabledHint")).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByTestId("bot-chat-policy-c-group-a-trigger").textContent).toBe(
+      "bots.receptionOff",
+    ),
+  );
+  expect(within(row()).queryByText("bots.listenAllPermissions:Lark")).toBeNull();
 });
 it("puts save errors in the native row without altering the stored mode", async () => {
   const original = botRequest.getMockImplementation()!;

@@ -5,6 +5,7 @@ import {
   changesTreePanelPresentation,
   filesPanelPresentation,
   notebookPanelPresentation,
+  workspaceSettingsPanelPresentation,
   pullRequestPanelPresentation,
   schedulePanelPresentation,
   workingDiffPanelPresentation,
@@ -16,6 +17,7 @@ const presentations = {
   pullRequest: pullRequestPanelPresentation,
   schedule: schedulePanelPresentation,
   notebook: notebookPanelPresentation,
+  settings: workspaceSettingsPanelPresentation,
   workingDiff: workingDiffPanelPresentation,
   changesTree: changesTreePanelPresentation,
 };

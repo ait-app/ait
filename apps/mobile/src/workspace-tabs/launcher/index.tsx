@@ -7,6 +7,7 @@ import {
   changesTreePanelPresentation,
   filesPanelPresentation,
   notebookPanelPresentation,
+  workspaceSettingsPanelPresentation,
   pullRequestPanelPresentation,
   schedulePanelPresentation,
   workingDiffPanelPresentation,
@@ -79,6 +80,7 @@ export function NewTabLauncherProvider({
 const BUILT_IN_SELECTIONS = {
   agent: { kind: "agent" },
   bot: { kind: "target", target: { kind: "bot" } },
+  settings: { kind: "target", target: { kind: "settings" } },
   notebook: { kind: "target", target: { kind: "notebook" } },
   terminal: { kind: "terminal" },
   changes: { kind: "target", target: { kind: "changes_tree" } },
@@ -137,6 +139,14 @@ export function useWorkspaceTabLaunchCatalog(input: {
         hidden: !experimentalFeatures,
         panelKind: "bot",
         launch: launchSelection(BUILT_IN_SELECTIONS.bot),
+      },
+      settings: {
+        id: "settings",
+        label: t("workspace.settings.title"),
+        Icon: workspaceSettingsPanelPresentation.icon,
+        disabled: false,
+        panelKind: "settings",
+        launch: launchSelection(BUILT_IN_SELECTIONS.settings),
       },
       notebook: {
         id: "notebook",

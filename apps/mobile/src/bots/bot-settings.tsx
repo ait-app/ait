@@ -79,7 +79,7 @@ function BotMemoryEditor({
   });
   return (
     <View style={styles.card}>
-      <Field label={t("bots.memory")} hint={t("bots.memoryHint")}>
+      <Field label={t("bots.memory")}>
         <FormTextInput
           multiline
           initialValue={draft.text}
@@ -160,7 +160,9 @@ function BotModelSection({
         disabled={disabled}
         showMode={showMode}
       />
-      <Text style={styles.hint}>{t("bots.configurationHint")}</Text>
+      {execution.model !== bot.execution.model || execution.provider !== bot.execution.provider ? (
+        <Text style={styles.hint}>{t("bots.configurationHint")}</Text>
+      ) : null}
       {save.error ? <Text style={styles.error}>{save.error.message}</Text> : null}
       {!readOnly ? (
         <Button

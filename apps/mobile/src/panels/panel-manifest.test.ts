@@ -68,7 +68,7 @@ describe("panel manifest", () => {
     [{ kind: "changes_tree" }, "changes_tree:changes_tree"],
     [{ kind: "files" }, "files:files"],
     [{ kind: "pull_request" }, "pull_request:pull_request"],
-    [{ kind: "bot", view: "settings" }, "bot:bot"],
+    [{ kind: "settings", botFocusRequestId: 1 }, "settings:settings"],
     [{ kind: "schedule", scheduleId: "schedule-1" }, "schedule:schedule"],
     [{ kind: "notebook" }, "notebook:notebook"],
     [{ kind: "setup", workspaceId: "workspace-1" }, "setup:workspace-1"],

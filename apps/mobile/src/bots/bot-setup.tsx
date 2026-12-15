@@ -198,7 +198,6 @@ export function BotSetup({
   return (
     <View style={styles.card} testID="bot-setup">
       <Text style={styles.title}>{t("bots.setupTitle")}</Text>
-      <Text style={styles.hint}>{t("bots.setupHint")}</Text>
       <BotExecutionFields
         providers={providers}
         error={error}

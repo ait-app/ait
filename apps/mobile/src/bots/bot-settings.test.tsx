@@ -285,7 +285,9 @@ describe("BotSettings", () => {
       throw new Error(`unexpected ${method}`);
     });
     renderSettings();
+    expect(screen.queryByText("bots.configurationHint")).toBeNull();
     fireEvent.change(screen.getByTestId("bot-provider"), { target: { value: "claude" } });
+    expect(screen.getByText("bots.configurationHint")).toBeTruthy();
     fireEvent.click(screen.getByTestId("bot-settings-save"));
     await waitFor(() =>
       expect(botRequest).toHaveBeenCalledWith("bot.update.request", {
@@ -324,7 +326,7 @@ describe("BotSettings", () => {
     );
   });
 
-  it("remove_returns_to_wizard", async () => {
+  it("clears the cached Bot and reports its removal", async () => {
     botRequest.mockImplementation(async (method: string) => {
       if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
       if (method === "bot.remove.request") return { bot: { ...bot, state: { kind: "retired" } } };

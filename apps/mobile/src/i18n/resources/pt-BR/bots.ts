@@ -17,30 +17,25 @@ export const bots = {
     "Este provedor não oferece suporte à conexão com ferramentas do Ait, então o Bot só pode conversar.",
   permissions: "Permissões",
   permissionsHint: "As alterações de permissões entram em vigor no próximo turno do Bot.",
-  groupObserve: "Observar (sempre ativo): ver agentes, atividade e provedores",
-  groupAgents: "Agentes: criar agentes, enviar prompts e reconfigurá-los",
-  groupCreateAgents: "Criar agentes: iniciar novos agentes para as tarefas",
-  groupManageAgents: "Gerenciar agentes: enviar prompts e reconfigurá-los",
-  groupCreateWorkspaces: "Criar espaços de trabalho: novos worktrees neste projeto",
-  createWorkspacesHint:
-    "O Bot pode dar a um trabalho separado ou paralelo seu próprio branch e checkout e então iniciar agentes nele. Ele não pode criar espaços de trabalho em outros projetos.",
+  groupObserve: "Ver agentes, atividades e provedores (sempre ativo)",
+  groupAgents: "Criar, orientar e configurar agentes",
+  groupCreateAgents: "Criar agentes",
+  groupManageAgents: "Orientar e configurar agentes",
+  groupCreateWorkspaces: "Criar worktrees neste projeto",
   sectionAgents: "Agentes",
   sectionWorkspaces: "Espaços de trabalho",
   sectionAutomation: "Automação",
-  groupStop: "Parar: cancelar e parar agentes",
-  groupSchedules: "Agendamentos: criar e gerenciar agendamentos",
-  groupScripts: "Scripts: executar scripts do workspace",
-  groupTerminals: "Terminais: criar terminais e digitar neles",
+  groupStop: "Cancelar e parar agentes",
+  groupSchedules: "Criar e gerenciar agendamentos",
+  groupScripts: "Executar scripts do espaço",
+  groupTerminals: "Criar terminais e digitar neles",
   permissionRiskHint: "Pode executar comandos.",
   modeCap: "Modo padrão do agente",
   modeNotAllowed: "Não permitido",
-  modeCapHint:
-    "Escolha o modo dos agentes que o Bot inicia para cada provedor. O Bot só pode usar este modo; escolha Não permitido para impedir que ele use um provedor.",
   providerUnavailable: "{{provider}} (indisponível)",
   readOnlyHint:
     "O Bot é executado no modo mais restrito que o provedor oferece (no Claude, o modo padrão, em que suas próprias regras de permissão continuam valendo) e deixa as alterações para os agentes que ele inicia.",
   title: "Bot",
-  chat: "Chat",
   settings: "Configurações",
   provider: "Provedor",
   model: "Modelo",
@@ -49,8 +44,6 @@ export const bots = {
   defaultOption: "Padrão do provedor",
   save: "Salvar",
   setupTitle: "Configurar o Bot do espaço de trabalho",
-  setupHint:
-    "O Bot gerencia este espaço de trabalho e continua em execução depois que você fecha esta aba.",
   setup: "Configurar Bot",
   clearMemory: "Limpar memória salva",
   notConfigured:
@@ -74,8 +67,6 @@ export const bots = {
     "Reset this conversation? Existing messages will be kept and the latest Bot settings will take effect.",
   configurationHint: "Model changes take effect after you reset the Bot conversation.",
   memory: "Memória",
-  memoryHint:
-    "Preferências que o Bot lê antes de cada resposta, como o idioma do título de PRs ou o estilo de resposta.",
   saveMemory: "Salvar memória",
   memoryConflict: "A memória foi alterada em outro lugar. Recarregue-a antes de salvar novamente.",
   resumeToEdit: "Retome o Bot para fazer alterações.",
@@ -108,7 +99,6 @@ export const bots = {
   receptionMentions: "Mentions only",
   receptionAll: "All messages",
   receptionDirect: "On",
-  chatDisabledHint: "Messages from this chat are ignored.",
   chatReception: "Chat reception",
   chatReceptionHint:
     "Each chat has its own reception settings. Chats connected to this Bot share its conversation.",
@@ -117,7 +107,6 @@ export const bots = {
   directChat: "Direct message",
   listenAllPermissions:
     "Requires {{platform}} permission to receive group messages from users and bots.",
-  mentionsOnly: "Only messages that mention the Bot are processed.",
   noReplyNeeded: "No reply needed.",
   channelEnabled: "Ativado",
   channelConnected: "Conectado",
@@ -263,7 +252,7 @@ export const bots = {
     wakeScopeOwn: "Apenas o próprio trabalho (padrão)",
     wakeScopeAll: "Tudo neste espaço de trabalho",
     wakeScopeHint:
-      "O próprio trabalho abrange os agentes e agendamentos que o Bot iniciou. Com Tudo, qualquer outro evento de agente, agendamento ou terminal deste espaço de trabalho também inicia um turno do Bot, o que usa mais chamadas ao modelo.",
+      "Por padrão, apenas agentes e agendamentos do Bot o ativam. Todas as notificações podem aumentar o uso do modelo.",
     recent: "Notificações recentes",
     empty: "Nenhuma notificação ainda.",
     state: {

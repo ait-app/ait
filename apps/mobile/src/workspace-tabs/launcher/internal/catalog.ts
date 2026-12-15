@@ -9,6 +9,7 @@ const PRIMARY_LAUNCH_ORDER = [
   "browser",
   "pullRequest",
   "schedule",
+  "settings",
 ] as const;
 
 const SUPPORTING_LAUNCH_ORDER = [
@@ -22,6 +23,7 @@ const SUPPORTING_LAUNCH_ORDER = [
   "browser",
   "pullRequest",
   "schedule",
+  "settings",
 ] as const;
 
 export type BuiltInLaunchItemId = (typeof PRIMARY_LAUNCH_ORDER)[number];

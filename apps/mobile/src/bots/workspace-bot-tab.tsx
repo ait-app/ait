@@ -1,7 +1,8 @@
 import React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { type LayoutChangeEvent, Text, View } from "react-native";
+import { SettingsSection } from "@/components/settings";
 import { useTranslation } from "react-i18next";
-import type { BotView } from "@ait/protocol/bot/types";
+import { Settings } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
 import { canManageBackgroundTasks } from "@/hosts/background-task-access";
@@ -12,18 +13,14 @@ import { BotLoadingSpinner } from "./loading";
 import { useWorkspaceBot } from "./queries";
 import { botStyles as styles } from "./styles";
 
-export interface WorkspaceBotTabProps {
+interface WorkspaceBotProps {
   serverId: string;
   workspaceId: string;
   cwd: string;
-  view?: "settings";
   interactive: boolean;
-  onChat: () => void;
-  onSettings: () => void;
 }
 
-export function WorkspaceBotTab(props: WorkspaceBotTabProps) {
-  const { serverId, workspaceId, view, interactive, onChat, onSettings } = props;
+function useBotDetail({ serverId, workspaceId, interactive }: WorkspaceBotProps) {
   const { t } = useTranslation();
   const detail = useWorkspaceBot(serverId, workspaceId, interactive);
   const bot = detail.data;
@@ -43,22 +40,24 @@ export function WorkspaceBotTab(props: WorkspaceBotTabProps) {
       </Button>
     </View>
   ) : null;
+  return { bot, feedback: detail.isPending ? <BotLoadingSpinner /> : refreshError };
+}
+
+export function WorkspaceBotTab({
+  onSettings,
+  ...props
+}: WorkspaceBotProps & { onSettings: () => void }) {
+  const { t } = useTranslation();
+  const { bot, feedback } = useBotDetail(props);
   return (
     <View style={styles.root} testID="workspace-bot-tab">
       {bot ? (
         <PaneContentToolbar>
           <View style={styles.viewSwitch}>
             <Button
-              variant={view === "settings" ? "ghost" : "outline"}
+              variant="ghost"
               size="sm"
-              onPress={onChat}
-              testID="bot-show-chat"
-            >
-              {t("bots.chat")}
-            </Button>
-            <Button
-              variant={view === "settings" ? "outline" : "ghost"}
-              size="sm"
+              leftIcon={Settings}
               onPress={onSettings}
               testID="bot-show-settings"
             >
@@ -67,61 +66,51 @@ export function WorkspaceBotTab(props: WorkspaceBotTabProps) {
           </View>
         </PaneContentToolbar>
       ) : null}
-      {bot && view !== "settings" ? (
-        <>
-          {refreshError}
-          <BotChat
-            key={bot.builtinChannelId}
-            serverId={serverId}
-            workspaceId={workspaceId}
-            cwd={props.cwd}
-            bot={bot}
-            interactive={interactive}
-          />
-        </>
-      ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          <WorkspaceBotBody {...props} bot={bot} />
-          {detail.isPending ? <BotLoadingSpinner /> : null}
-          {refreshError}
-        </ScrollView>
-      )}
+      {feedback}
+      {bot ? (
+        <BotChat key={bot.builtinChannelId} {...props} bot={bot} />
+      ) : bot === null ? (
+        <View style={styles.empty}>
+          {canManageBackgroundTasks(props.serverId) ? (
+            <Button onPress={onSettings} testID="bot-show-settings">
+              {t("bots.setup")}
+            </Button>
+          ) : (
+            <Text style={styles.hint}>{t("bots.notConfigured")}</Text>
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
 
-/** Settings of a configured Bot, or the setup wizard once the host reports no Bot. */
-function WorkspaceBotBody({
-  serverId,
-  workspaceId,
-  cwd,
-  interactive,
-  onChat,
-  bot,
-}: WorkspaceBotTabProps & { bot: BotView | null | undefined }) {
+export function WorkspaceBotSettings({
+  onConfigured,
+  onRemoved,
+  onLayout,
+  ...props
+}: WorkspaceBotProps & {
+  onConfigured: () => void;
+  onRemoved: () => void;
+  onLayout?: (event: LayoutChangeEvent) => void;
+}) {
   const { t } = useTranslation();
-  if (bot)
-    return (
-      <BotSettings
-        key={bot.builtinChannelId}
-        serverId={serverId}
-        workspaceId={workspaceId}
-        cwd={cwd}
-        bot={bot}
-        interactive={interactive}
-        onRemoved={onChat}
-      />
-    );
-  if (bot === undefined) return null;
-  if (!canManageBackgroundTasks(serverId))
-    return <Text style={styles.hint}>{t("bots.notConfigured")}</Text>;
+  const { bot, feedback } = useBotDetail(props);
+  if (bot === undefined) return feedback;
   return (
-    <BotSetup
-      serverId={serverId}
-      workspaceId={workspaceId}
-      cwd={cwd}
-      interactive={interactive}
-      onConfigured={onChat}
-    />
+    <View onLayout={onLayout} style={styles.settings} testID="workspace-bot-settings">
+      <SettingsSection title={t("bots.title")} flush>
+        <View style={styles.content}>
+          {feedback}
+          {bot ? (
+            <BotSettings key={bot.builtinChannelId} {...props} bot={bot} onRemoved={onRemoved} />
+          ) : canManageBackgroundTasks(props.serverId) ? (
+            <BotSetup {...props} onConfigured={onConfigured} />
+          ) : (
+            <Text style={styles.hint}>{t("bots.notConfigured")}</Text>
+          )}
+        </View>
+      </SettingsSection>
+    </View>
   );
 }

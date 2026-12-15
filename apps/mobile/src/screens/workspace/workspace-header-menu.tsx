@@ -9,6 +9,7 @@ import {
   Globe,
   Import as ImportIcon,
   Settings,
+  Settings2,
 } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -32,6 +33,7 @@ import {
   type UseWorkspaceScriptsMenuPagesInput,
 } from "@/screens/workspace/scripts/workspace-scripts-menu-pages";
 import { useWorkspaceScreenArchive } from "@/workspace/use-workspace-screen-archive";
+import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedArchive = withUnistyles(Archive);
@@ -40,12 +42,14 @@ const ThemedCalendarClock = withUnistyles(CalendarClock);
 const ThemedGlobe = withUnistyles(Globe);
 const ThemedImport = withUnistyles(ImportIcon);
 const ThemedSettings = withUnistyles(Settings);
+const ThemedSettings2 = withUnistyles(Settings2);
 
 const MENU_NEW_BROWSER_ICON = <ThemedGlobe size={16} uniProps={mutedIconColorMapping} />;
 const MENU_NEW_SCHEDULE_ICON = <ThemedCalendarClock size={16} uniProps={mutedIconColorMapping} />;
 const MENU_IMPORT_ICON = <ThemedImport size={16} uniProps={mutedIconColorMapping} />;
 const MENU_COPY_ICON = <ThemedCopy size={16} uniProps={mutedIconColorMapping} />;
 const MENU_SETTINGS_ICON = <ThemedSettings size={16} uniProps={mutedIconColorMapping} />;
+const MENU_SETUP_ICON = <ThemedSettings2 size={16} uniProps={mutedIconColorMapping} />;
 const MENU_ARCHIVE_ICON = <ThemedArchive size={16} uniProps={mutedIconColorMapping} />;
 function WorkspaceHeaderMenuTriggerIcon() {
   return (
@@ -91,6 +95,8 @@ export interface WorkspaceHeaderWorkspaceActions {
 }
 
 function WorkspaceHeaderWorkspaceActionItems({
+  serverId,
+  workspaceId,
   currentBranchName,
   showWorkspaceSetup,
   importAgentDisabled,
@@ -99,7 +105,7 @@ function WorkspaceHeaderWorkspaceActionItems({
   onCopyWorkspacePath,
   onCopyBranchName,
   onOpenSetupTab,
-}: Omit<WorkspaceHeaderWorkspaceActions, "serverId" | "workspaceId">) {
+}: WorkspaceHeaderWorkspaceActions) {
   const { t } = useTranslation();
   return (
     <>
@@ -128,17 +134,24 @@ function WorkspaceHeaderWorkspaceActionItems({
       >
         {t("workspace.header.actions.importSession")}
       </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        testID="workspace-header-open-settings"
+        leading={MENU_SETTINGS_ICON}
+        onSelect={() =>
+          navigateToWorkspace({ serverId, workspaceId, target: { kind: "settings" } })
+        }
+      >
+        {t("workspace.settings.title")}
+      </DropdownMenuItem>
       {showWorkspaceSetup ? (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            testID="workspace-header-show-setup"
-            leading={MENU_SETTINGS_ICON}
-            onSelect={onOpenSetupTab}
-          >
-            {t("workspace.header.actions.showSetup")}
-          </DropdownMenuItem>
-        </>
+        <DropdownMenuItem
+          testID="workspace-header-show-setup"
+          leading={MENU_SETUP_ICON}
+          onSelect={onOpenSetupTab}
+        >
+          {t("workspace.header.actions.showSetup")}
+        </DropdownMenuItem>
       ) : null}
     </>
   );
@@ -212,7 +225,11 @@ export function WorkspaceHeaderMenuDesktop({
         <WorkspaceHeaderMenuTriggerIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" width={DESKTOP_MENU_WIDTH} testID="workspace-header-menu">
-        <WorkspaceHeaderWorkspaceActionItems {...workspaceActions} />
+        <WorkspaceHeaderWorkspaceActionItems
+          serverId={serverId}
+          workspaceId={workspaceId}
+          {...workspaceActions}
+        />
         <WorkspaceHeaderArchiveItem archive={archive} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -290,7 +307,11 @@ export function WorkspaceHeaderMenuMobile({
         >
           {t("schedules.new")}
         </DropdownMenuItem>
-        <WorkspaceHeaderWorkspaceActionItems {...workspaceActions} />
+        <WorkspaceHeaderWorkspaceActionItems
+          serverId={serverId}
+          workspaceId={workspaceId}
+          {...workspaceActions}
+        />
         <WorkspaceHeaderArchiveItem archive={archive} />
       </DropdownMenuContent>
     </DropdownMenu>

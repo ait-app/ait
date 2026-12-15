@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
 import { WorkspaceHeaderMenuDesktop, WorkspaceHeaderMenuMobile } from "./workspace-header-menu";
 
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("@/stores/navigation-active-workspace-store", () => ({ navigateToWorkspace: navigate }));
+
 const { archiveState, scriptsMenu } = vi.hoisted(() => ({
   archiveState: { archive: vi.fn(), canArchive: true, isArchiving: false },
   scriptsMenu: {
@@ -107,6 +110,7 @@ function renderMenu() {
 beforeEach(() => {
   vi.stubGlobal("React", React);
   archiveState.archive.mockReset();
+  navigate.mockClear();
   scriptsMenu.input = null;
   scriptsMenu.pages = [];
   scriptsMenu.trigger = null;
@@ -120,6 +124,16 @@ afterEach(() => {
 });
 
 describe("workspace header menu", () => {
+  it("opens settings even when the workspace has no setup script", () => {
+    renderMenu();
+    fireEvent.click(screen.getByTestId("workspace-header-open-settings"));
+    expect(navigate).toHaveBeenCalledWith({
+      serverId: "server-1",
+      workspaceId: "workspace-1",
+      target: { kind: "settings" },
+    });
+  });
+
   it("archives the workspace from the last menu item", () => {
     renderMenu();
 
@@ -258,6 +272,8 @@ describe("compact workspace header menu", () => {
       "workspace-header-copy-branch-name",
       "workspace-header-import-agent",
       null,
+      "workspace-header-open-settings",
+      null,
       "workspace-archive-action",
     ]);
 
@@ -265,6 +281,12 @@ describe("compact workspace header menu", () => {
     expect(handlers.onCreateBrowser).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByTestId("workspace-header-new-schedule"));
     expect(handlers.onCreateSchedule).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId("workspace-header-open-settings"));
+    expect(navigate).toHaveBeenCalledWith({
+      serverId: "server-1",
+      workspaceId: "workspace-1",
+      target: { kind: "settings" },
+    });
     fireEvent.click(screen.getByTestId("workspace-archive-action"));
     expect(archiveState.archive).toHaveBeenCalledOnce();
   });
