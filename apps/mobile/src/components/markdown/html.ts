@@ -30,6 +30,28 @@ const BLOCK_TAGS = new Set([
 ]);
 const EMPHASIS: Readonly<Record<string, string>> = { b: "**", strong: "**", i: "*", em: "*" };
 
+/** Find literal code even inside HTML wrappers. Math also skips links and images. */
+export function markdownLiteralRanges(source: string, { skipLinks = false } = {}) {
+  const ranges: { start: number; end: number }[] = [];
+  // Disable HTML parsing so code inside <details> remains visible to the Markdown parser.
+  const tree = fromMarkdown(source, {
+    extensions: [{ disable: { null: ["htmlFlow", "htmlText"] } }],
+  });
+  function visit(node: Nodes) {
+    if (
+      node.type === "code" ||
+      node.type === "inlineCode" ||
+      (skipLinks && (node.type === "link" || node.type === "image" || node.type === "definition"))
+    ) {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start !== undefined && end !== undefined) ranges.push({ start, end });
+    } else if ("children" in node) node.children.forEach(visit);
+  }
+  visit(tree);
+  return ranges;
+}
+
 /** Convert comment HTML to Markdown while preserving the original spelling of code. */
 export function normalizeMarkdownHtml(source: string): string {
   if (!source.includes("<")) return source;
@@ -40,19 +62,7 @@ export function normalizeMarkdownHtml(source: string): string {
     } else if ("children" in node) node.children.forEach(findHtml);
   }
   findHtml(fromMarkdown(source));
-  const codeRanges: { start: number; end: number }[] = [];
-  // Disable HTML parsing so code inside <details> remains visible to the Markdown parser.
-  const tree = fromMarkdown(source, {
-    extensions: [{ disable: { null: ["htmlFlow", "htmlText"] } }],
-  });
-  function protectCode(node: Nodes) {
-    if (node.type === "code" || node.type === "inlineCode") {
-      const start = node.position?.start.offset;
-      const end = node.position?.end.offset;
-      if (start !== undefined && end !== undefined) codeRanges.push({ start, end });
-    } else if ("children" in node) node.children.forEach(protectCode);
-  }
-  protectCode(tree);
+  const codeRanges = markdownLiteralRanges(source);
   const links: (string | undefined)[] = [];
   let previousTag: { name: string; end: number } | null = null;
   const convert = (raw: string, offset: number): string => {

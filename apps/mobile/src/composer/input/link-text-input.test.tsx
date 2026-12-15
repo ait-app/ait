@@ -3,7 +3,6 @@ import React, { createRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditingTextInputHandle } from "@/components/ui/text-input";
-import { darkTheme, lightTheme } from "@/styles/theme";
 import { LinkTextInput } from "./link-text-input.web";
 import type { LinkTextInputProps } from "./link-text-input.types";
 
@@ -68,20 +67,6 @@ function marks(): HTMLElement[] {
 afterEach(cleanup);
 
 describe("LinkTextInput", () => {
-  it("updates the draft palette without changing the text or selection", () => {
-    const text = "**bold** and `code`";
-    const harness = mount(text, { syntaxColors: lightTheme.colors.syntax });
-    harness.textarea.setSelectionRange(2, 6);
-    const [bold, code] = marks();
-    expect(bold.style.color).not.toBe(code.style.color);
-    expect(code.style.backgroundColor).toBe(CHIP_COLOR);
-    const previousColor = bold.style.color;
-    harness.rerender({ syntaxColors: darkTheme.colors.syntax });
-    expect(bold.style.color).not.toBe(previousColor);
-    expect(harness.textarea.value).toBe(text);
-    expect([harness.textarea.selectionStart, harness.textarea.selectionEnd]).toEqual([2, 6]);
-  });
-
   it("shows every character of a long URL and lets it be edited in place", () => {
     const harness = mount(`read ${URL} now`);
     expect(harness.textarea.value).toBe(`read ${URL} now`);

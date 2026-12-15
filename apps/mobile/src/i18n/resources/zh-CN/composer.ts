@@ -11,7 +11,6 @@ export const composer = {
   input: {
     accessibilityLabel: "给 Agent 发消息...",
     terminalAccessibilityLabel: "终端提示词",
-    markdownPreview: "Markdown 预览",
     fullscreen: "全屏",
     exitFullscreen: "退出全屏",
     focusHint: "{{shortcut}} 聚焦",

@@ -5,7 +5,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
 import { isWeb } from "@/constants/platform";
 import { ICON_SIZE } from "@/styles/theme";
-import { messageMarkdownMarks } from "@/utils/message-markdown";
+import { hasMessageMarkdown } from "@/utils/message-markdown";
 import { LinkedText } from "./linked-text";
 import { MarkdownRenderer } from "./markdown/renderer";
 import { splitUserMessageTags } from "./user-message-tags";
@@ -23,7 +23,7 @@ const UserProse = memo(function UserProse({
   textStyle,
   textDataSet,
 }: UserMessageBodyProps) {
-  if (messageMarkdownMarks(message).length || /\$(?:\$|[^$\n]+\$)/.test(message)) {
+  if (hasMessageMarkdown(message)) {
     return (
       <View dataSet={textDataSet}>
         <MarkdownRenderer text={message} />

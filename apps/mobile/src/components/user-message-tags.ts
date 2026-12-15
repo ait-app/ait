@@ -1,4 +1,4 @@
-import { messageMarkdownMarks } from "@/utils/message-markdown";
+import { markdownLiteralRanges } from "./markdown/html";
 
 /**
  * Splits user-message text into prose and the XML-style context blocks that harnesses inject
@@ -24,7 +24,7 @@ export function splitUserMessageTags(message: string): UserMessageSegment[] {
     return [{ kind: "text", text: message }];
   }
   const segments: UserMessageSegment[] = [];
-  const code = messageMarkdownMarks(message).filter((mark) => mark.kind === "code");
+  const code = markdownLiteralRanges(message);
   let codeIndex = 0;
   let cursor = 0;
   OPENING_TAG.lastIndex = 0;

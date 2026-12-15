@@ -11,7 +11,6 @@ export const composer = {
   input: {
     accessibilityLabel: "エージェントにメッセージ...",
     terminalAccessibilityLabel: "ターミナルのプロンプト",
-    markdownPreview: "Markdown プレビュー",
     fullscreen: "全画面表示",
     exitFullscreen: "全画面表示を終了",
     focusHint: "{{shortcut}}でフォーカス",

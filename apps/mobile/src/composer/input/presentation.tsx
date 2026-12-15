@@ -29,8 +29,6 @@ export function ComposerInputPresentation({
   fullscreen,
   sendIconSize,
   surface,
-  preview,
-  previewButton,
   toolbar,
   send,
   error,
@@ -46,8 +44,6 @@ export function ComposerInputPresentation({
   fullscreen: boolean;
   sendIconSize: number;
   surface: ReactNode;
-  preview?: ReactNode;
-  previewButton?: ReactNode;
   toolbar: ReactNode;
   send: ReactNode;
   error: ReactNode;
@@ -89,7 +85,6 @@ export function ComposerInputPresentation({
     >
       {fullscreen ? (
         <View style={styles.exitRow}>
-          {previewButton}
           <Button
             variant="ghost"
             size="xs"
@@ -111,7 +106,6 @@ export function ComposerInputPresentation({
           pointerEvents={inputPointerEvents}
         >
           {fullscreen ? null : attachmentSlot}
-          {preview}
           <View style={fullscreen ? styles.fullscreenTextSurface : styles.inlineTextSurface}>
             {surface}
             {showFullscreenButton && !fullscreen ? (
@@ -171,12 +165,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   fullscreenInputWrapper: { flex: 1, minHeight: 0 },
   fullscreenTextSurface: { flex: 1, minHeight: 0 },
-  exitRow: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: theme.spacing[2],
-    flexShrink: 0,
-  },
+  exitRow: { alignItems: "flex-end", flexShrink: 0 },
   // The send error rides the keyboard with Send; below the body it would sit behind it.
   footer: { flexShrink: 0, gap: theme.spacing[3] },
   sendRow: { alignItems: "flex-end" },

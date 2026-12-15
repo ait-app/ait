@@ -4,9 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { createStore } from "zustand/vanilla";
 import { UserMessageBody } from "../user-message-body";
-import { MarkdownPreview } from "@/composer/input/markdown-preview";
 import { MarkdownRenderer } from "./renderer";
 import { createAssistantSelectionClipboardContent } from "@/assistant-selection-copy/content.web";
 import { TAI_MATH_ANSWER, TAI_P95_FORMULA } from "./math-fixture";
@@ -79,6 +77,19 @@ it("typesets the real Tai display formula and inline follow-up using local MathM
   expect(longFormula.scrollWidth).toBeGreaterThan(longFormula.clientWidth);
 });
 
+it("typesets TeX delimiters as streaming text completes, including next to Chinese text", async () => {
+  const text = String.raw`变量\(w_i\)和\(n_i\)。
+
+\[
+n_i = \min(w_i, \lambda)`;
+  const host = await renderMath(text, true);
+  await expect.poll(() => host.querySelectorAll("[role=math] math").length).toBe(2);
+  await renderMath(text + "\n\\]", true);
+  await expect.poll(() => host.querySelectorAll("[role=math] math").length).toBe(3);
+  expect(host.querySelector('math[display="block"]')?.textContent).toContain("λ");
+  expect(host.querySelectorAll("msub").length).toBeGreaterThanOrEqual(4);
+});
+
 it("keeps code and incomplete streaming formulas intact, then typesets the completed expression", async () => {
   const literal = "`$n=20$`\n\n```tex\n$$x^2$$\n```\n\nCost: \\$5 and \\$10.";
   const host = await renderMath(`${literal}\n\n$$\\frac{1}{`, true);
@@ -144,29 +155,24 @@ it("renders real Markdown paragraphs, code and tables with selectable copy marku
   expect(content?.html).toContain("<strong>bold</strong>");
 });
 
-it("renders the same headings, emphasis, lists, tables and code in draft and sent text", async () => {
+it("renders sent Markdown and keeps XML examples inside code blocks", async () => {
   const text =
     "# 标题\n\n**重点**\n\n- item\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```xml\n<system-reminder>example</system-reminder>\n```";
-  const draft = createStore(() => text);
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root!.render(
       <QueryClientProvider client={client!}>
-        <MarkdownPreview draft={draft} maxHeight={120} />
-        <div data-testid="sent">
-          <UserMessageBody message={text} textStyle={{}} />
-        </div>
+        <UserMessageBody message={text} textStyle={{}} />
       </QueryClientProvider>,
     ),
   );
-  for (const id of ["composer-markdown-preview", "sent"]) {
-    const body = host.querySelector(`[data-testid="${id}"]`)!;
-    await expect.poll(() => body.querySelector("h1")?.textContent).toBe("标题");
-    expect(body.querySelector("strong")?.textContent).toBe("重点");
-    expect(body.querySelector("li")?.textContent).toContain("item");
-    expect(body.querySelector("table")?.textContent).toContain("2");
-    expect(body.textContent).toContain("<system-reminder>example</system-reminder>");
-  }
+  await expect.poll(() => host.querySelector("h1")?.textContent).toBe("标题");
+  expect(host.querySelector("strong")?.textContent).toBe("重点");
+  expect(host.querySelector("li")?.textContent).toContain("item");
+  expect(host.querySelector("table")?.textContent).toContain("2");
+  await expect
+    .poll(() => host.querySelector('[data-paseo-markdown-language="xml"]')?.textContent)
+    .toContain("<system-reminder>example</system-reminder>");
 });

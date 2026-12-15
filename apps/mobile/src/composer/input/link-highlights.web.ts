@@ -1,29 +1,26 @@
-import { draftMarks, type DraftMark } from "@/utils/message-markdown";
-import type { Theme } from "@/styles/theme";
+import type { TextRange } from "@/utils/text-links";
 
 /**
- * Paint Markdown and links over the textarea, without changing the font, spacing or
- * source text. The textarea owns editing, selection, the caret and the clipboard.
+ * A textarea draws its text in one style, so the composer marks the URLs in a draft with a layer
+ * over the textarea: it lays out the same text in the same box and draws it, each URL in link
+ * colour on a chip, while the textarea's own glyphs are transparent. The textarea still holds
+ * every character and owns the caret, the selection and each edit, so the URL stays plain text
+ * that is edited in place. A draft without a URL has no layer; the textarea draws it itself.
  */
 export interface LinkHighlights {
-  show(text: string): void;
+  /** Marks `links`, given as offsets into `text`, which is what the textarea holds now. */
+  show(text: string, links: readonly TextRange[]): void;
+  /** Takes up the textarea's style as it is now, and the colours to mark with. */
   refresh(colors: LinkColors): void;
   detach(): void;
 }
 
 export interface LinkColors {
+  /** The URL's own characters. */
   text: string;
+  /** The chip behind them. */
   chip: string;
-  syntax?: Theme["colors"]["syntax"];
 }
-
-const roles = {
-  heading: "heading",
-  emphasis: "definition",
-  code: "string",
-  marker: "keyword",
-  link: "link",
-} as const;
 
 /** What decides where the textarea puts each character, and how it draws it. */
 export const MIRRORED_PROPERTIES = [
@@ -93,7 +90,7 @@ export function attachLinkHighlights(
   // After the textarea, the layer paints over it: its text over the selection, as text is drawn.
   textArea.parentNode?.insertBefore(layer, textArea.nextSibling);
 
-  let palette = colors;
+  let linkColors = colors;
   let visible = false;
   let shown = "";
 
@@ -119,18 +116,10 @@ export function attachLinkHighlights(
     layer.scrollLeft = textArea.scrollLeft;
   };
 
-  const paint = (span: HTMLElement, kind: DraftMark["kind"]) => {
-    if (kind === "url") {
-      span.style.color = palette.text;
-      span.style.backgroundColor = palette.chip;
-      span.style.boxShadow = `0 0 0 ${CHIP_REACH}px ${palette.chip}`;
-      span.style.borderRadius = `${CHIP_RADIUS}px`;
-      span.style.setProperty("box-decoration-break", "clone");
-      span.style.setProperty("-webkit-box-decoration-break", "clone");
-    } else {
-      span.style.color = palette.syntax?.[roles[kind]] ?? palette.text;
-      if (kind === "code") span.style.backgroundColor = palette.chip;
-    }
+  const paint = (chip: HTMLElement) => {
+    chip.style.color = linkColors.text;
+    chip.style.backgroundColor = linkColors.chip;
+    chip.style.boxShadow = `0 0 0 ${CHIP_REACH}px ${linkColors.chip}`;
   };
 
   const resizeObserver =
@@ -143,28 +132,32 @@ export function attachLinkHighlights(
   textArea.addEventListener("scroll", follow);
 
   return {
-    show(text) {
-      if (text === shown) {
+    show(text, links) {
+      const key = `${links.map((link) => `${link.start}-${link.end}`).join(",")}:${text}`;
+      if (key === shown) {
         place();
         return;
       }
-      shown = text;
-      const marks = draftMarks(text);
-      setVisible(marks.length > 0);
+      shown = key;
+      setVisible(links.length > 0);
       if (!visible) {
         layer.replaceChildren();
         return;
       }
       const nodes: Node[] = [];
       let consumed = 0;
-      for (const { start, end, kind } of marks) {
-        if (start > consumed) nodes.push(document.createTextNode(text.slice(consumed, start)));
-        const span = document.createElement("span");
-        span.dataset.draftMark = kind;
-        span.textContent = text.slice(start, end);
-        paint(span, kind);
-        nodes.push(span);
-        consumed = end;
+      for (const link of links) {
+        if (link.start > consumed) {
+          nodes.push(document.createTextNode(text.slice(consumed, link.start)));
+        }
+        const chip = document.createElement("span");
+        chip.textContent = text.slice(link.start, link.end);
+        chip.style.borderRadius = `${CHIP_RADIUS}px`;
+        chip.style.setProperty("box-decoration-break", "clone");
+        chip.style.setProperty("-webkit-box-decoration-break", "clone");
+        paint(chip);
+        nodes.push(chip);
+        consumed = link.end;
       }
       // A textarea gives a trailing line break a line of its own; a div does not without text on it.
       nodes.push(document.createTextNode(`${text.slice(consumed)}​`));
@@ -172,15 +165,9 @@ export function attachLinkHighlights(
       place();
     },
     refresh(next) {
-      if (
-        next.text !== palette.text ||
-        next.chip !== palette.chip ||
-        next.syntax !== palette.syntax
-      ) {
-        palette = next;
-        for (const span of layer.querySelectorAll("span")) {
-          paint(span, span.dataset.draftMark as DraftMark["kind"]);
-        }
+      if (next.text !== linkColors.text || next.chip !== linkColors.chip) {
+        linkColors = next;
+        for (const chip of layer.querySelectorAll("span")) paint(chip);
       }
       place();
     },

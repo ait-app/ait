@@ -72,7 +72,8 @@ vi.mock("@/runtime/host-runtime", () => ({
 }));
 
 vi.mock("@/components/markdown/renderer", () => ({
-  MarkdownRenderer: ({ text }: { text: string }) => React.createElement("span", null, text),
+  MarkdownRenderer: ({ text }: { text: string }) =>
+    React.createElement("span", { "data-testid": "markdown" }, text),
 }));
 
 vi.mock("@/components/adaptive-modal-sheet", () => ({
@@ -302,8 +303,9 @@ describe("SessionPreviewSheet pagination", () => {
 });
 
 describe("SessionPreviewSheet user messages", () => {
-  it("collapses an injected tag block and expands it on press", async () => {
-    const reminder = "<system-reminder>\nYou are in a worktree.\n</system-reminder>\nFix the test";
+  it("renders the prompt as Markdown beside an expandable context block", async () => {
+    const reminder =
+      "<system-reminder>\nYou are in a worktree.\n</system-reminder>\nFix **the test**";
     const fetchProviderSessionPreview = vi.fn().mockResolvedValueOnce({
       ...olderPage,
       entries: [message("m1", reminder)],
@@ -323,7 +325,7 @@ describe("SessionPreviewSheet user messages", () => {
       ),
     );
 
-    await waitFor(() => expect(screen.getByText("Fix the test")).toBeTruthy());
+    expect((await screen.findByTestId("markdown")).textContent).toBe("Fix **the test**");
     expect(screen.getByText("system-reminder")).toBeTruthy();
     expect(screen.queryByText("You are in a worktree.")).toBeNull();
 

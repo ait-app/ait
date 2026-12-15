@@ -232,19 +232,3 @@ describe("LinkTextInput link marks", () => {
     expect(editor.textarea.value).toBe(URL);
   });
 });
-
-it("highlights Markdown without changing the editable source, selection or undo", async () => {
-  const editor = mount("标题 ");
-  paste("**重点** 和 `code`");
-  const layer = layerOf(editor)!;
-  expect(layer.textContent).toBe(editor.textarea.value + "\u200b");
-  expect(layer.querySelector('[data-draft-mark="emphasis"]')?.textContent).toBe("**重点**");
-  expect(layer.querySelector('[data-draft-mark="code"]')?.textContent).toBe("`code`");
-  editor.textarea.setSelectionRange(5, 7);
-  paste("内容");
-  expect(editor.handle.getText()).toBe("标题 **内容** 和 `code`");
-  expect(editor.textarea.selectionStart).toBe(7);
-  await userEvent.keyboard(UNDO);
-  expect(editor.handle.getText()).toBe("标题 **重点** 和 `code`");
-  expect(layer.textContent).toBe(editor.handle.getText() + "\u200b");
-});

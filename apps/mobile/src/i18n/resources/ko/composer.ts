@@ -11,7 +11,6 @@ export const composer = {
   input: {
     accessibilityLabel: "에이전트에게 메시지...",
     terminalAccessibilityLabel: "터미널 프롬프트",
-    markdownPreview: "Markdown 미리보기",
     fullscreen: "전체 화면",
     exitFullscreen: "전체 화면 종료",
     focusHint: "{{shortcut}}로 포커스",
