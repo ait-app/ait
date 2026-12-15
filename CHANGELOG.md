@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Merge PR** is now available for an otherwise mergeable pull request when you pushed
+  without setting an upstream and your branch matches the same-named remote branch.
 - Making a terminal shorter no longer loses the prompt and the latest output. The daemon kept
   the top rows of the old screen and dropped the bottom ones, so a window, tab or device that
   redrew the terminal after the resize showed old output without the prompt. Rows that no longer
