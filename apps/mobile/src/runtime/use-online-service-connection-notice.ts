@@ -11,6 +11,12 @@ export function useOnlineServiceConnectionNotice(): void {
   const { t } = useTranslation();
   const toast = useToast();
   const signedIn = useAccountState((state) => state.status !== "logged_out");
+  const replaced = useAccountState((state) => state.deviceReplaced);
+  const notified = useRef(false);
+  useEffect(() => {
+    if (replaced && !notified.current) toast.show(t("sharing.deviceReplaced"));
+    notified.current = Boolean(replaced);
+  }, [replaced, t, toast]);
   const center = useAccountState((state) => state.center);
   const connection = useHubServices((state) => state.connection);
   const state = useHubServices((state) => state.snapshot?.state);

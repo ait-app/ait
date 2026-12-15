@@ -28,6 +28,12 @@ pub const DOWNLOAD_VISITOR_HEADER: &str = "x-ait-download-visitor";
 /// Center method that replaces this Host's published share list.
 pub const PUBLISH_METHOD: &str = "hub.shares.publish";
 
+/// A center that can route a share of an individual Agent.
+pub const AGENT_SHARES: &str = "agent-shares-v1";
+
+/// A center that verifies client proofs and supplies the visitor's device identity.
+pub const VERIFIED_CLIENTS: &str = "verified-clients-v1";
+
 /// A share admits at most this many entries per Host, matching the center.
 pub const MAX_SHARES: usize = 64;
 
@@ -176,7 +182,7 @@ pub struct Visitor {
     pub resource_kind: ResourceKind,
     /// Workspace or project ID; empty for a node share.
     pub resource_key: String,
-    /// Permission asserted for this publication.
+    /// Legacy wire placeholder. Only the Host setting determines the effective permission.
     pub permission: Permission,
 }
 
@@ -222,7 +228,7 @@ pub struct Published {
     /// Group the resource is shared into; absent for [`Audience::People`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_id: Option<Uuid>,
-    /// Permission asserted for this publication.
+    /// Legacy wire placeholder. Only the Host setting determines the effective permission.
     pub permission: Permission,
     /// Whole group, listed members, or invited people.
     pub audience: Audience,

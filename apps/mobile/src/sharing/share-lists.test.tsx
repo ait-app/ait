@@ -8,6 +8,7 @@ import type { HubAccountSnapshot, HubShare } from "@ait/client/internal/hub";
 import type { ShareSetting } from "@ait/protocol/messages";
 import { queryClient } from "@/data/query-client";
 import { useHubServices } from "@/runtime/hub-service-store";
+import { openableShare, useViewerShare } from "./use-viewer-share";
 import { refreshOutgoingShares, selectIncomingShares, useHasAnyShares } from "./share-lists";
 
 type ShareListing = Awaited<ReturnType<DaemonClient["listShares"]>>;
@@ -163,4 +164,27 @@ describe("useHasAnyShares", () => {
     act(() => refreshOutgoingShares("owned"));
     await waitFor(() => expect(result.current).toBe(false));
   });
+});
+
+it("ignores presence permission until the Host enables a viewer, inbox or session", () => {
+  const share = { shareId: "grant", resourceKind: "workspace", permission: "operate" } as HubShare;
+  incoming([share]);
+  const session = { ...share, resourceKind: "agent" as const };
+  const connection = state.hosts[1]!.connections[0]!;
+  const { result, rerender } = renderHook(() => useViewerShare("shared:grant"));
+  expect(result.current).toBeUndefined();
+  expect(openableShare(share)).toBeUndefined();
+  expect(openableShare(session)).toBeUndefined();
+  state.hosts = state.hosts.map((host) =>
+    host.serverId === "shared:grant"
+      ? { ...host, connections: [{ ...connection, sharePermission: "read" }] }
+      : host,
+  );
+  rerender();
+  expect(result.current).toMatchObject({ shareId: "grant", permission: "read" });
+  expect(openableShare(share, "write")?.permission).toBe("write");
+  expect(openableShare(share, "operate")).toBeUndefined();
+  expect(openableShare(session, "read")?.permission).toBe("read");
+  expect(openableShare(session, "read_write")?.permission).toBe("read_write");
+  state.hosts[1]!.connections[0] = connection;
 });

@@ -74,7 +74,7 @@ impl Setting {
             resource_kind: self.resource_kind,
             resource_key: self.resource_key.clone(),
             group_id: self.group_id,
-            permission: self.permission,
+            permission: Permission::Operate,
             audience: self.audience,
             recipients: self.recipients.clone(),
             display_name: self.display_name.clone(),
@@ -104,14 +104,12 @@ impl Setting {
             visitor.resource_kind,
             &visitor.resource_key,
             visitor.group_id,
-        ) && self.permission == visitor.permission
-            && self.required_device_id.is_none_or(|device| {
-                visitor
-                    .client
-                    .as_ref()
-                    .is_some_and(|proof| proof.node_id == device)
-            })
-            && self.grants(visitor.share_id, visitor.user_id)
+        ) && self.required_device_id.is_none_or(|device| {
+            visitor
+                .client
+                .as_ref()
+                .is_some_and(|proof| proof.node_id == device)
+        }) && self.grants(visitor.share_id, visitor.user_id)
     }
 
     /// Record the center's acceptance of this entry.
@@ -267,6 +265,11 @@ impl SetRequest {
         ShareScope::new(self.resource_kind, &self.resource_key)
     }
 
+    /// Removing a device lock must remain possible after a center downgrade.
+    pub(super) fn requires_verified_client(&self) -> bool {
+        matches!(self.required_device_id, DeviceUpdate::Set(Some(_)))
+    }
+
     /// A new device constraint requires fresh admission even if the role stays the same.
     pub(super) fn changes_admission(&self, setting: &Setting) -> bool {
         setting.permission != self.permission
@@ -280,13 +283,13 @@ impl SetRequest {
         if let DeviceUpdate::Set(id) = self.required_device_id {
             setting.required_device_id = id;
         }
-        let changed = setting.permission != self.permission
-            || setting.audience != self.audience
+        // A local grant change disconnects guests but leaves the publication unchanged.
+        setting.permission = self.permission;
+        let changed = setting.audience != self.audience
             || setting.recipients != self.recipients
             || setting.display_name != self.display_name
             || setting.project_name != self.project_name;
         if changed {
-            setting.permission = self.permission;
             setting.audience = self.audience;
             setting.recipients = self.recipients;
             setting.display_name = self.display_name;

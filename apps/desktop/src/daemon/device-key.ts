@@ -4,8 +4,11 @@ import path from "node:path";
 import { safeStorage } from "electron";
 import type { DeviceSigner } from "@ait/client/internal/account-session";
 
-async function openKey(directory: string) {
-  const file = path.join(directory, "device-key.p256");
+async function openKey(directory: string, installationId?: string) {
+  const file = path.join(
+    directory,
+    installationId ? `device-key.${installationId}.p256` : "device-key.p256",
+  );
   try {
     const encrypted = await readFile(file);
     return createPrivateKey(safeStorage.decryptString(encrypted));
@@ -20,7 +23,10 @@ async function openKey(directory: string) {
 }
 
 /** Without an OS key store, remain an unverified client. Never persist plaintext keys. */
-export function desktopDeviceSigner(directory: string): DeviceSigner | undefined {
+export function desktopDeviceSigner(
+  directory: string,
+  installationId?: string,
+): DeviceSigner | undefined {
   if (
     !safeStorage.isEncryptionAvailable() ||
     (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text")
@@ -30,7 +36,7 @@ export function desktopDeviceSigner(directory: string): DeviceSigner | undefined
   return {
     kind: "desktop",
     async sign(message) {
-      const key = await (pending ??= openKey(directory));
+      const key = await (pending ??= openKey(directory, installationId));
       const { x, y } = createPublicKey(key).export({ format: "jwk" });
       if (!x || !y) throw new Error("Invalid device public key.");
       return {

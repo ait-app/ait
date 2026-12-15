@@ -21,6 +21,9 @@ export const sharing = {
   clientSubjects: { web: "浏览器", desktop: "桌面端", mobile: "移动端" },
 
   ownerHost: "{{owner}}的 {{host}}",
+  deviceLimitUnsupported: "限定设备需要支持设备验证的中心",
+  agentUnsupported: "当前中心不支持分享单个会话",
+  deviceReplaced: "设备密钥已更换，已注册为新设备。可在「我的设备」中移除旧设备。",
   deviceLimitHint: "只有选中的设备能打开这条分享。下面是最近访问过的设备。",
   deviceLimitEmpty: "对方打开过一次后，设备会出现在这里。也可以手动输入设备 ID。",
   ruleLinkShort: "在共享之上继续加策略 · {{total}} 条",

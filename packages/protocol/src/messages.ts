@@ -4063,6 +4063,8 @@ const ServerCapabilitiesFromUnknownSchema = z
 export const ServerInfoStatusPayloadSchema = z
   .object({
     status: z.literal("server_info"),
+    // Only guest handshakes carry a Host grant.
+    sharePermission: SharePermissionSchema.optional(),
     serverId: z.string().trim().min(1),
     hostname: ServerInfoHostnameSchema.optional(),
     version: ServerInfoVersionSchema.optional(),
@@ -4939,6 +4941,7 @@ export const ShareListResponseSchema = z.object({
     requestId: z.string(),
     shares: z.array(ShareSettingSchema),
     groups: z.array(ShareGroupSchema),
+    verifiedClients: z.boolean().optional(),
     timelineVisits: z
       .array(
         ShareVisitorSchema.extend({

@@ -15,7 +15,7 @@ export function canManageHost(host: HostProfile | null, shares: readonly HubShar
         (share) =>
           share.shareId === connection.shareId &&
           share.resourceKind === "node" &&
-          (!share.permission || share.permission === "operate"),
+          connection.sharePermission === "operate",
       ),
   );
 }

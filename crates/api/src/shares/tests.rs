@@ -834,7 +834,7 @@ async fn read_marks_survive_reopen_without_changing_the_publication() {
 }
 
 #[tokio::test]
-async fn role_changes_disconnect_and_refuse_stale_center_permissions() {
+async fn local_role_changes_disconnect_without_changing_the_wire_grant() {
     let host = shares(None);
     let group = Uuid::new_v4();
     let guest = visitor(Uuid::new_v4(), group, Uuid::new_v4());
@@ -845,16 +845,21 @@ async fn role_changes_disconnect_and_refuse_stale_center_permissions() {
     request.permission = model::share::Permission::Read;
     host.set(request).await.unwrap();
     assert!(old.cancellation().is_cancelled());
-    let mut outcome = accepted(&host, "w", group, guest.share_id);
-    outcome.revision = host.publication().revision;
-    host.apply(outcome);
-    assert!(host.admit(&guest).is_none());
-    assert!(
-        host.admit(&Visitor {
-            permission: model::share::Permission::Read,
-            ..guest
-        })
-        .is_some()
+    assert_eq!(
+        host.publication().shares[0].permission,
+        model::share::Permission::Operate
+    );
+    assert_eq!(
+        host.admit(&guest).unwrap().permission,
+        model::share::Permission::Read
+    );
+    let stale = Visitor {
+        permission: model::share::Permission::ReadWrite,
+        ..guest
+    };
+    assert_eq!(
+        host.admit(&stale).unwrap().permission,
+        model::share::Permission::Read
     );
 }
 

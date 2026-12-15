@@ -19,8 +19,18 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div data-testid="menu">{children}</div>,
   DropdownMenuTrigger: () => null,
   DropdownMenuContent: ({ children }: { children: ReactNode }) => children,
-  DropdownMenuItem: ({ children, onSelect }: { children: ReactNode; onSelect: () => void }) => (
-    <button onClick={onSelect}>{children}</button>
+  DropdownMenuItem: ({
+    children,
+    onSelect,
+    disabled,
+  }: {
+    children: ReactNode;
+    onSelect: () => void;
+    disabled?: boolean;
+  }) => (
+    <button disabled={disabled} onClick={onSelect}>
+      {children}
+    </button>
   ),
 }));
 vi.mock("@/components/adaptive-modal-sheet", () => ({
@@ -178,6 +188,7 @@ it.each(["group", "members"] as const)(
     const onChange = vi.fn();
     const row = (requiredDeviceId?: string) => (
       <DeviceLimit
+        verifiedClients
         serverId="host"
         setting={{ ...setting, audience, groupId: "team", requiredDeviceId }}
         disabled={false}
@@ -200,6 +211,7 @@ it("hides the menu for direct shares until there is exactly one confirmed recipi
   lookup.mockResolvedValueOnce(null).mockResolvedValueOnce("sam");
   const row = (shareId: string) => (
     <DeviceLimit
+      verifiedClients
       serverId="host"
       setting={{ ...setting, shareId }}
       disabled={false}
@@ -213,4 +225,24 @@ it("hides the menu for direct shares until there is exactly one confirmed recipi
   view.rerender(row("one"));
   fireEvent.click(await view.findByText(i18n.t("sharing.limitDevice")));
   expect(view.getByText(i18n.t("sharing.anyDevice"))).toBeTruthy();
+});
+
+it("explains unavailable device verification and still permits clearing a previous lock", async () => {
+  lookup.mockResolvedValue("sam");
+  const onChange = vi.fn();
+  const view = render(
+    <DeviceLimit
+      serverId="host"
+      verifiedClients={false}
+      setting={{ ...setting, requiredDeviceId: "old" }}
+      disabled={false}
+      onChange={onChange}
+    />,
+  );
+  const unavailable = await view.findByText(i18n.t("sharing.deviceLimitUnsupported"));
+  expect(unavailable.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(unavailable);
+  expect(view.queryByText(i18n.t("sharing.anyDevice"))).toBeNull();
+  fireEvent.click(view.getByText(i18n.t("sharing.clearDeviceLimit")));
+  expect(onChange).toHaveBeenCalledWith(null);
 });

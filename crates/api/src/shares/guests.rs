@@ -159,6 +159,8 @@ impl Guests {
 #[derive(Debug)]
 pub(crate) struct Registration {
     shares: Arc<Shares>,
+    /// Local grant captured under the admission lock together with the rules.
+    pub(crate) permission: model::share::Permission,
     /// Policy snapshot taken under the same lock as admission and disconnect.
     pub(crate) policies: Arc<authz::Policies>,
     id: u64,
@@ -169,14 +171,15 @@ pub(crate) struct Registration {
 impl Registration {
     pub(super) fn new(
         shares: &Arc<Shares>,
-        guests: &mut Guests,
+        book: &mut super::Book,
         grant: Grant,
-        policies: Arc<authz::Policies>,
+        permission: model::share::Permission,
     ) -> Self {
-        let (id, cancel) = guests.register(grant);
+        let (id, cancel) = book.guests.register(grant);
         Self {
             shares: shares.clone(),
-            policies,
+            permission,
+            policies: book.policies.clone(),
             id,
             grant,
             cancel,

@@ -85,6 +85,10 @@ export const sharing = {
   clientSubjects: { web: "Clients web", desktop: "Clients de bureau", mobile: "Clients mobiles" },
 
   ownerHost: "{{host}} de {{owner}}",
+  deviceLimitUnsupported: "La restriction nécessite un serveur qui vérifie les appareils",
+  agentUnsupported: "Ce serveur ne permet pas de partager une session individuelle.",
+  deviceReplaced:
+    "La clé a changé. Cet appareil a été réenregistré. Vous pouvez supprimer l’ancienne entrée dans Mes appareils.",
   deviceLimitHint:
     "Seul l’appareil choisi peut ouvrir ce partage. Les appareils utilisés récemment sont indiqués ci-dessous.",
   deviceLimitEmpty:

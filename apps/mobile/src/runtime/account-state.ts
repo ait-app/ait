@@ -22,6 +22,7 @@ import type {
 export type { AccountHost } from "@ait/client/internal/account-session";
 
 export interface AccountState {
+  deviceReplaced?: boolean;
   status: "logged_out" | "connecting" | "online" | "error";
   center: string;
   name: string;

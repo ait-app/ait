@@ -88,6 +88,10 @@ export const sharing = {
   },
 
   ownerHost: "{{host}} de {{owner}}",
+  deviceLimitUnsupported: "A restrição exige um servidor que verifique dispositivos",
+  agentUnsupported: "Este servidor não permite compartilhar sessões individuais.",
+  deviceReplaced:
+    "A chave mudou e este dispositivo foi registrado novamente. Remova o registro antigo em Meus dispositivos.",
   deviceLimitHint:
     "Somente o dispositivo escolhido pode abrir este compartilhamento. Veja os dispositivos usados recentemente.",
   deviceLimitEmpty:

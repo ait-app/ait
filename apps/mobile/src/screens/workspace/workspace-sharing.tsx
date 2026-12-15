@@ -12,9 +12,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { sharedResourceServerId } from "@/runtime/host-runtime";
-import { useHubServices } from "@/runtime/hub-service-store";
-import { selectIncomingShares, useHostShares } from "@/sharing/share-lists";
+import { useHostShares } from "@/sharing/share-lists";
+import { useGuestShare } from "@/sharing/use-viewer-share";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { HostProfile } from "@/types/host-connection";
 
@@ -35,6 +34,8 @@ function coversWorkspace(
       return share.resourceKey === workspace.projectId;
     case "node":
       return true;
+    case "agent":
+      return false;
   }
 }
 
@@ -76,13 +77,8 @@ function AccessDetails({ owner, scopes }: { owner: boolean; scopes: ShareResourc
 
 export function IncomingSharing({ host, workspace }: WorkspaceSharingProps) {
   const { t } = useTranslation();
-  const grant = useHubServices((state) =>
-    selectIncomingShares(state.snapshot).find(
-      (share) =>
-        sharedResourceServerId(share.shareId) === host.serverId &&
-        coversWorkspace(share, workspace),
-    ),
-  );
+  const guest = useGuestShare(host.serverId);
+  const grant = guest && coversWorkspace(guest, workspace) ? guest : undefined;
   return (
     <>
       <SettingsSection title={t("workspace.settings.sharing")}>
@@ -96,7 +92,7 @@ export function IncomingSharing({ host, workspace }: WorkspaceSharingProps) {
                 label={
                   grant.permission === "operate"
                     ? t("workspace.settings.operate")
-                    : grant.permission
+                    : t(`sharing.permission.${grant.permission}`)
                 }
               />
             </SettingsRow>
@@ -123,7 +119,13 @@ function ShareRow({ setting, groupName }: { setting: ShareSetting; groupName: st
       details.push(t("workspace.settings.missing", { total: setting.missingRecipients.length }));
     }
   }
-  if (accepted) details.push(t("workspace.settings.operate"));
+  if (accepted) {
+    details.push(
+      setting.permission === "operate"
+        ? t("workspace.settings.operate")
+        : t(`sharing.permission.${setting.permission}`),
+    );
+  }
   return (
     <SettingsRow
       label={groupName ?? t("workspace.settings.direct")}
@@ -208,7 +210,7 @@ export function OutgoingSharing({ host, workspace, interactive }: WorkspaceShari
       <AccessDetails
         owner
         scopes={shares
-          .filter(({ setting }) => setting.state === "accepted")
+          .filter(({ setting }) => setting.state === "accepted" && setting.permission === "operate")
           .map(({ setting }) => setting.resourceKind)}
       />
       <ShareManagerSheet

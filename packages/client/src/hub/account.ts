@@ -98,6 +98,7 @@ export interface HubShare {
   resourceKey: string;
   displayName: string;
   projectName: string | null;
+  /** Legacy wire placeholder. Only the guest handshake establishes effective access. */
   permission: string;
   state: "online" | "reconnecting";
 }

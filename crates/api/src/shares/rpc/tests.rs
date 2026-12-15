@@ -61,6 +61,19 @@ async fn owner_methods_validate_and_report_settings() {
         .unwrap();
     assert_eq!(listed["shares"].as_array().unwrap().len(), 1);
     assert_eq!(listed["groups"], json!([]));
+    assert_eq!(listed["verifiedClients"], false);
+    let mut restricted = share(&fixture, "workspace", &fixture.shared);
+    restricted["requiredDeviceId"] = json!(Uuid::new_v4());
+    assert_eq!(
+        execute(state, "share.set.request", restricted.clone()).await,
+        Err(ErrorCode::UnsupportedCapability)
+    );
+    restricted["requiredDeviceId"] = Value::Null;
+    assert!(
+        execute(state, "share.set.request", restricted)
+            .await
+            .is_ok()
+    );
     assert_eq!(
         execute(state, "share.groups.list.request", json!({}))
             .await

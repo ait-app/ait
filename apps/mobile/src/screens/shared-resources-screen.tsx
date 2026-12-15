@@ -1,5 +1,6 @@
 import type { HubShare } from "@ait/client/internal/hub";
 import { settingsStyles } from "@/styles/settings";
+import { openableShare, useSharePermissions } from "@/sharing/use-viewer-share";
 import { deviceRestriction } from "@/sharing/share-devices";
 import { VisitorName } from "@/components/sharing/visitor-name";
 import { DeviceLimit } from "@/components/sharing/device-limit";
@@ -59,12 +60,13 @@ export function SharedResourcesScreen() {
   const [version, reload] = useState(0);
   const enabled = (hostId: string) =>
     isSharedHostEnabled({ disabledHostKeys }, { center, accountId }, hostId);
-  const inbox = incoming.find(
-    (s) =>
-      s.shareId === selected &&
-      (s.permission === "write" || s.resourceKind === "agent") &&
-      enabled(s.hostId),
-  );
+  const permissions = useSharePermissions();
+  const inbox = selected
+    ? openableShare(
+        incoming.find((s) => s.shareId === selected && enabled(s.hostId)),
+        permissions.get(selected),
+      )
+    : undefined;
   const [stopError, setStopError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const error = stopError ?? (listError ? listError.message || t("sharing.listError") : null);
@@ -169,11 +171,11 @@ export function SharedResourcesScreen() {
                         <IncomingRow
                           key={share.shareId}
                           share={share}
+                          permission={visible ? permissions.get(share.shareId) : undefined}
                           hostLabel={grants.length === 1 ? host.label : undefined}
                           toggle={grants.length === 1 ? toggle : null}
                           onOpen={
-                            visible &&
-                            (share.permission === "write" || share.resourceKind === "agent")
+                            visible && openableShare(share, permissions.get(share.shareId))
                               ? () => setSelected(share.shareId)
                               : undefined
                           }
@@ -230,9 +232,11 @@ export function SharedResourcesScreen() {
                         ? t("sharing.active")
                         : setting.state === "pending"
                           ? t("sharing.status.waiting")
-                          : t("sharing.status.rejected", {
-                              code: setting.code ?? setting.state,
-                            });
+                          : setting.code === "agent_shares_unsupported"
+                            ? t("sharing.agentUnsupported")
+                            : t("sharing.status.rejected", {
+                                code: setting.code ?? setting.state,
+                              });
                     return (
                       <View
                         key={setting.settingId}
@@ -307,6 +311,7 @@ export function SharedResourcesScreen() {
                               serverId={entry.serverId}
                               setting={setting}
                               devices={entry.devices}
+                              verifiedClients={entry.verifiedClients === true}
                               disabled={removing !== null}
                               onChange={(device, recipient) =>
                                 void update(entry, setting.permission, device, recipient)
@@ -339,11 +344,13 @@ export function SharedResourcesScreen() {
 
 function IncomingRow({
   share,
+  permission,
   hostLabel,
   toggle,
   onOpen,
 }: {
   share: HubShare;
+  permission?: SharePermission;
   hostLabel?: string;
   toggle: React.ReactNode;
   onOpen?: () => void;
@@ -360,11 +367,15 @@ function IncomingRow({
         {hostLabel && <Text style={settingsStyles.rowTitle}>{hostLabel}</Text>}
         <Text style={settingsStyles.rowHint}>{subtitle}</Text>
       </View>
-      <PermissionBadge permission={share.permission} />
+      {permission && <PermissionBadge permission={permission} />}
       {onOpen && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={[hostLabel, subtitle, t("sharing.permission." + share.permission)]
+          accessibilityLabel={[
+            hostLabel,
+            subtitle,
+            permission && t("sharing.permission." + permission),
+          ]
             .filter(Boolean)
             .join(" · ")}
           style={({ hovered, pressed }) => [

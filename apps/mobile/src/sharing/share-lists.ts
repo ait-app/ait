@@ -16,6 +16,7 @@ import { soleShareRecipient, useAccountState } from "@/runtime/account-state";
 import { useHubServices } from "@/runtime/hub-service-store";
 
 export interface OutgoingShare {
+  verifiedClients?: boolean;
   devices?: SeenDevice[];
   serverId: string;
   hostLabel: string;
@@ -25,6 +26,7 @@ export interface OutgoingShare {
 
 /** One Host's answer. The Host label is joined at read time because it can be renamed. */
 interface HostShare {
+  verifiedClients?: boolean;
   devices?: SeenDevice[];
   visits: NonNullable<ShareListResponse["payload"]["timelineVisits"]>;
   groupName: string | null;
@@ -62,6 +64,7 @@ async function fetchHostShares(serverId: string): Promise<HostShare[] | null> {
   return result.shares
     .filter((setting) => setting.state !== "revoked")
     .map((setting) => ({
+      verifiedClients: result.verifiedClients === true,
       devices: devicesForShare(result, setting.shareId),
       visits: result.timelineVisits?.filter((visit) => visit.shareId === setting.shareId) ?? [],
       groupName: setting.groupId ? (groupNames.get(setting.groupId) ?? null) : null,

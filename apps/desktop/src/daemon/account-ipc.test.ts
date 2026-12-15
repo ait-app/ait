@@ -103,6 +103,21 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(mocks.userDataPath, { recursive: true, force: true }));
 
+it("keeps the replacement installation and its new signing key across restarts", async () => {
+  invoke();
+  const id = "11111111-1111-4111-8111-111111111111";
+  const challenge = new Uint8Array([1, 2, 3]);
+  const original = await mocks.deps!.deviceSigner!.sign(challenge);
+  const rotated = await mocks.deps!.replaceDevice!(id);
+  const fresh = await rotated.sign(challenge);
+  expect(fresh.publicKey).not.toEqual(original.publicKey);
+  expect(stored().installationId).toBe(id);
+  invoke();
+  expect(mocks.deps!.installationId).toBe(id);
+  const restored = await mocks.deps!.deviceSigner!.sign(challenge);
+  expect(restored.publicKey).toEqual(fresh.publicKey);
+});
+
 it("persists the entry preference separately and restores it after restart", async () => {
   const command = invoke();
   await command(event, "account_change_entry", { entry: { mode: "global" } });

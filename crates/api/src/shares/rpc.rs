@@ -1,6 +1,7 @@
 //! Owner RPC methods for share settings; guest connections never reach them.
 
 use domain::workspace::records::{PersistedProjectRecord, PersistedWorkspaceRecord};
+use model::hub::Center;
 use model::methods::MethodSpec;
 use model::share::ShareScope;
 use model::{Context, DispatchError, ErrorCode, Request};
@@ -50,10 +51,17 @@ async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> 
                 .set_rules(decode(&request.params["rules"])?)
                 .await
         }
-        "share.list.request" => Ok(state.shares.list()),
+        "share.list.request" => {
+            let mut list = state.shares.list();
+            list["verifiedClients"] = Value::Bool(verified_clients(state));
+            Ok(list)
+        }
         "share.groups.list.request" => Ok(state.shares.groups()),
         "share.set.request" => {
             let set: SetRequest = decode(&request.params)?;
+            if set.requires_verified_client() && !verified_clients(state) {
+                return Err(ErrorCode::UnsupportedCapability);
+            }
             require_active(
                 state,
                 set.scope().ok_or(ShareError::Resource)?,
@@ -71,6 +79,15 @@ async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> 
         }
         _ => Err(ErrorCode::MethodNotFound),
     }
+}
+
+fn verified_clients(state: &Shared) -> bool {
+    state
+        .relay
+        .hub()
+        .state()
+        .borrow()
+        .supports(model::share::VERIFIED_CLIENTS)
 }
 
 /// Require the shared workspace or project to exist and be active; a node always exists.

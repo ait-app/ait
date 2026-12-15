@@ -80,6 +80,10 @@ export const sharing = {
   clientSubjects: { web: "브라우저", desktop: "데스크톱", mobile: "모바일" },
 
   ownerHost: "{{owner}}의 {{host}}",
+  deviceLimitUnsupported: "기기 제한에는 기기 인증을 지원하는 서버가 필요합니다",
+  agentUnsupported: "이 서버는 개별 세션 공유를 지원하지 않습니다.",
+  deviceReplaced:
+    "기기 키가 변경되어 새 기기로 등록했습니다. 내 기기에서 이전 기기를 삭제할 수 있습니다.",
   deviceLimitHint: "선택한 기기만 이 공유를 열 수 있습니다. 최근 접속한 기기 목록입니다.",
   deviceLimitEmpty: "상대방이 공유를 열면 기기가 표시됩니다. 기기 ID를 직접 입력할 수도 있습니다.",
   ruleLinkShort: "공유 권한 조정 · {{total}}개",

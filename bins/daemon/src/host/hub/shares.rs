@@ -137,10 +137,10 @@ async fn publish(
     }
     let revision = publisher.revision_for(&entries);
     let legacy = publisher.legacy_link.is_some() && publisher.legacy_link == state.link;
-    // Never turn a restricted grant into an unrestricted legacy grant.
+    // Only the new resource kind needs center support. Grants stay on this Host.
     let supported = |entry: &Published| {
-        entry.permission == model::share::Permission::Operate
-            || state.supports("share-permissions-v1")
+        entry.resource_kind != model::share::ResourceKind::Agent
+            || state.supports(model::share::AGENT_SHARES)
     };
     let shares: Vec<_> = entries
         .iter()
@@ -168,7 +168,7 @@ async fn publish(
                             resource_key: entry.resource_key.clone(),
                             group_id: entry.group_id,
                             setting_id: entry.setting_id,
-                            code: "share_permissions_unsupported".to_owned(),
+                            code: "agent_shares_unsupported".to_owned(),
                         }),
                 );
             if legacy {

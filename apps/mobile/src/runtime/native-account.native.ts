@@ -52,6 +52,10 @@ async function createAccount(): Promise<AccountSessionManager> {
   const manager = new AccountSessionManager({
     installationId,
     deviceSigner: nativeDeviceSigner(installationId),
+    replaceDevice: async (id) => {
+      await AsyncStorage.setItem(INSTALLATION_KEY, id);
+      return nativeDeviceSigner(id);
+    },
     deviceName: platform === "ios" ? "Ait iOS" : "Ait Android",
     platform,
     browserLogin: platform === "ios" ? iosBrowserLogin : androidBrowserLogin,

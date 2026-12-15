@@ -98,16 +98,19 @@ pub(crate) async fn admit_visitor(
     visitor: &Visitor,
 ) -> Result<Session, AdmissionError> {
     let scope = visitor.scope().ok_or(AdmissionError::Forbidden)?;
-    let reach = resolve(
-        state,
-        scope,
-        visitor.permission == model::share::Permission::ReadWrite,
-    )
-    .await?;
     let registration = state
         .shares
         .admit(visitor)
         .ok_or(AdmissionError::Forbidden)?;
+    let reach = resolve(
+        state,
+        scope,
+        registration.permission == model::share::Permission::ReadWrite,
+    )
+    .await?;
+    if registration.cancellation().is_cancelled() {
+        return Err(AdmissionError::Forbidden);
+    }
     let group = visitor.group_id.and_then(|id| state.shares.group_name(id));
     Ok(Session::new(reach, registration, visitor, group.as_deref()))
 }
@@ -210,10 +213,18 @@ impl Session {
             reach,
             downloads: Mutex::new(VecDeque::new()),
             terminals: Mutex::new(BTreeSet::new()),
+            visitor: Visitor {
+                permission: registration.permission,
+                ..visitor.clone()
+            },
             registration,
-            visitor: visitor.clone(),
             author,
         }
+    }
+
+    /// Local permission advertised in the guest handshake.
+    pub(crate) fn permission(&self) -> model::share::Permission {
+        self.visitor.permission
     }
 
     /// Only the original whole-host grant retains broad administrative privileges.

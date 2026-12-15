@@ -1,5 +1,9 @@
 export const sharing = {
   ownerHost: "{{owner}}'s {{host}}",
+  deviceLimitUnsupported: "Device limits require a server that verifies devices",
+  agentUnsupported: "This server does not support sharing individual sessions.",
+  deviceReplaced:
+    "Your device key changed. This device was registered again. You can remove the old entry in My devices.",
   deviceLimitHint:
     "Only the selected device can open this share. Recently used devices are listed below.",
   deviceLimitEmpty:

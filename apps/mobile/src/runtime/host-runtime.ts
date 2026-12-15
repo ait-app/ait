@@ -2243,7 +2243,6 @@ export class HostRuntimeStore {
         share.nodeId,
         sharedHostLabel(share, i18n.t),
         share.resourceKind,
-        share.permission,
         share.state,
       ]),
     );
@@ -2259,16 +2258,24 @@ export class HostRuntimeStore {
     const retained = this.hosts.filter((host) => !isSharedResourceHost(host));
     const now = new Date().toISOString();
     const ephemeral = usable.map((share): HostProfile => {
+      const serverId = sharedResourceServerId(share.shareId);
+      const previous = currentShared.find((item) => item.serverId === serverId)?.connections[0];
       const connection = createAccountRelayHostConnection({
         hostId: share.hostId,
         center: center!,
         shareId: share.shareId,
         nodeId: share.nodeId,
         shareResourceKind: share.resourceKind,
-        sharePermission: share.permission,
+        sharePermission:
+          previous?.type === "accountRelay" &&
+          previous.center === center &&
+          previous.hostId === share.hostId &&
+          previous.nodeId === share.nodeId
+            ? previous.sharePermission
+            : undefined,
       });
       return {
-        serverId: sharedResourceServerId(share.shareId),
+        serverId,
         label: sharedHostLabel(share, i18n.t),
         appearance: defaultHostAppearance(),
         lifecycle: {},
@@ -2460,15 +2467,24 @@ export class HostRuntimeStore {
     for (const storedHost of hosts) {
       const host = {
         ...storedHost,
-        connections: storedHost.connections.filter(
-          (connection) =>
-            !this.pendingDesktopConnections.has(connection.id) &&
-            !isSelfAccountRelay(connection, storedHost) &&
-            (connection.type !== "accountRelay" ||
-              (connection.shareId !== undefined && connection.center === this.accountRelayCenter) ||
-              (connection.center === this.accountRelayCenter &&
-                this.availableAccountRelayServers.has(storedHost.serverId))),
-        ),
+        // The handshake grant belongs to presentation. Feeding it back as a
+        // transport setting would reconnect whenever Hub presence refreshes.
+        connections: storedHost.connections
+          .map((connection) =>
+            connection.type === "accountRelay" && connection.shareId
+              ? { ...connection, sharePermission: undefined }
+              : connection,
+          )
+          .filter(
+            (connection) =>
+              !this.pendingDesktopConnections.has(connection.id) &&
+              !isSelfAccountRelay(connection, storedHost) &&
+              (connection.type !== "accountRelay" ||
+                (connection.shareId !== undefined &&
+                  connection.center === this.accountRelayCenter) ||
+                (connection.center === this.accountRelayCenter &&
+                  this.availableAccountRelayServers.has(storedHost.serverId))),
+          ),
       };
       // The local daemon never falls back to relay: while the account would have offered one,
       // keep connecting until the managed daemon is admitted.
@@ -2527,6 +2543,7 @@ export class HostRuntimeStore {
       this.lastConnectionStatusByServer.set(host.serverId, initialSnapshot.connectionStatus);
       controller.subscribe(() => {
         const snapshot = controller.getSnapshot();
+        if (isSharedResourceServerId(snapshot.serverId)) this.syncGuestGrant(snapshot);
         this.syncSessionReplica(snapshot.serverId, snapshot);
         this.syncDirectoryConnection(snapshot.serverId);
         this.emit(snapshot.serverId);
@@ -2554,6 +2571,22 @@ export class HostRuntimeStore {
     const sessionStore = useSessionStore.getState();
     sessionStore.initializeSession(serverId, snapshot.client, snapshot.clientGeneration);
     sessionStore.updateSessionClient(serverId, snapshot.client, snapshot.clientGeneration);
+  }
+
+  // Refresh presentation only. Grant changes must not trigger another transport switch.
+  private syncGuestGrant(snapshot: HostRuntimeSnapshot): void {
+    const host = this.hosts.find((item) => item.serverId === snapshot.serverId);
+    const connection = host?.connections[0];
+    if (!host || connection?.type !== "accountRelay" || !connection.shareId) return;
+    const sharePermission =
+      snapshot.connectionStatus === "online"
+        ? snapshot.client?.getLastServerInfoMessage()?.sharePermission
+        : undefined;
+    if (connection.sharePermission === sharePermission) return;
+    this.hosts = this.hosts.map((item) =>
+      item === host ? { ...host, connections: [{ ...connection, sharePermission }] } : item,
+    );
+    this.emitHostList();
   }
 
   private clearHostReplica(serverId: string): void {

@@ -86,6 +86,39 @@ afterEach(() => {
 });
 
 describe("native mobile account storage and lifecycle", () => {
+  it("moves to a new persisted mobile installation when its key no longer matches", async () => {
+    mocks.get.mockResolvedValue(
+      JSON.stringify({
+        center: "https://center.test/api",
+        token: "saved-jwt",
+        expiresAt: Date.now() + 3600000,
+        name: "Me",
+      }),
+    );
+    const ids: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, options?: RequestInit) => {
+        if (url.endsWith("/register")) {
+          ids.push(JSON.parse(String(options?.body)).installation_id);
+          if (ids.length === 1)
+            return Response.json({ error: { code: "device_key_mismatch" } }, { status: 403 });
+        }
+        return center(url);
+      }),
+    );
+    const { getNativeAccount } = await import("./native-account.native");
+    const manager = await getNativeAccount();
+    await vi.advanceTimersByTimeAsync(3); // virtual time
+    expect(ids).toEqual([
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ]);
+    expect(mocks.setInstallation).toHaveBeenCalledWith("@ait:account-installation-v1", ids[1]);
+    expect(manager.snapshot().deviceReplaced).toBe(true);
+    await manager.shutdown();
+  });
+
   it.each(["android", "ios"])(
     "replaces a silent %s hub connection immediately after foreground verification",
     async (platform) => {

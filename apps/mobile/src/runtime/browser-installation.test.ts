@@ -88,6 +88,22 @@ describe("acquireBrowserInstallation", () => {
     });
   });
 
+  it("replaces the held installation even in a full pool without disturbing other tabs", async () => {
+    const pool = Array.from({ length: 16 }, (_, i) => id(i));
+    localStorage.setItem(POOL_KEY, JSON.stringify(pool));
+    const old = await acquireBrowserInstallation();
+    const fresh = await acquireBrowserInstallation({ previous: old.installationId, next: id(99) });
+    old.release();
+    expect(savedPool()).toEqual([...pool.slice(1), id(99)]);
+    expect(locks.held.has(nodeLock(id(99)))).toBe(true);
+    await vi.waitFor(() => expect(locks.held.has(nodeLock(old.installationId))).toBe(false));
+    fresh.release();
+    await vi.waitFor(() => expect(locks.held.size).toBe(0));
+    const restarted = await acquireBrowserInstallation();
+    expect(restarted.installationId).toBe(id(99));
+    restarted.release();
+  });
+
   it("creates and remembers an installation for the first tab", async () => {
     const lease = await acquireBrowserInstallation();
 

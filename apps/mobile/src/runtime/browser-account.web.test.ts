@@ -11,6 +11,19 @@ let request: ReturnType<typeof vi.fn>;
 const windowListeners: [string, EventListenerOrEventListenerObject | null][] = [];
 const addWindowListener = window.addEventListener.bind(window);
 
+async function defaultResponse(url: string) {
+  if (url.endsWith("/v1/me")) return Response.json({ email: "web@example.test" });
+  if (url.endsWith("/v1/nodes/register"))
+    return Response.json({
+      node_id: "node",
+      node_session_id: "session",
+      host_id: null,
+      control_required: false,
+      ...REGISTRATION_HUB,
+    });
+  return new Response(null, { status: 204 });
+}
+
 beforeEach(() => {
   vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
     windowListeners.push([type, listener]);
@@ -21,18 +34,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.stubEnv("EXPO_PUBLIC_AIT_CONSOLE", "1");
-  request = vi.fn(async (url: string) => {
-    if (url.endsWith("/v1/me")) return Response.json({ email: "web@example.test" });
-    if (url.endsWith("/v1/nodes/register"))
-      return Response.json({
-        node_id: "node",
-        node_session_id: "session",
-        host_id: null,
-        control_required: false,
-        ...REGISTRATION_HUB,
-      });
-    return new Response(null, { status: 204 });
-  });
+  request = vi.fn(defaultResponse);
   vi.stubGlobal("fetch", request);
   HubWebSocket.reset();
   vi.stubGlobal("WebSocket", HubWebSocket);
@@ -50,6 +52,40 @@ afterEach(async () => {
 });
 
 describe("browser console account", () => {
+  it("rotates the browser lease, signer and saved session together after a key mismatch", async () => {
+    localStorage.setItem("ait.access-token", token());
+    const ids: string[] = [];
+    const signer = vi.fn((id: string) => ({
+      kind: "web",
+      sign: async () => ({
+        publicKey: new TextEncoder().encode(id),
+        signature: new Uint8Array([1]),
+      }),
+    }));
+    vi.doMock("./device-key.web", () => ({ browserDeviceSigner: signer }));
+    request.mockImplementation(async (url: string, options?: RequestInit) => {
+      if (url.endsWith("/register")) {
+        ids.push(JSON.parse(String(options?.body)).installation_id);
+        if (ids.length === 1)
+          return Response.json({ error: { code: "device_key_mismatch" } }, { status: 403 });
+      }
+      return defaultResponse(url);
+    });
+    try {
+      const { getBrowserAccount } = await import("./browser-account.web");
+      manager = await getBrowserAccount();
+      await vi.advanceTimersByTimeAsync(3); // virtual time
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).not.toBe(ids[0]);
+      expect(signer.mock.calls.map(([id]) => id)).toEqual(ids);
+      expect(sessionStorage.getItem("ait.browser.installation")).toBe(ids[1]);
+      expect(localStorage.getItem("ait.browser.node-session." + ids[1])).toBe("session");
+      expect(manager.snapshot().deviceReplaced).toBe(true);
+    } finally {
+      vi.doUnmock("./device-key.web");
+    }
+  });
+
   it("reuses the website login and registers a client-only node with the same-origin service", async () => {
     const saved = token();
     localStorage.setItem("ait.access-token", saved);

@@ -285,7 +285,8 @@ async fn read(
             .retain(|method| policy::advertises(session, method));
     }
     outbound.send(&ServerMessage::ServerInfo {
-        info,
+        info: Box::new(info),
+        share_permission: guest.map(crate::guest::Session::permission),
         connection_id: session.id().to_owned(),
         negotiated_capabilities: capabilities.clone(),
     })?;

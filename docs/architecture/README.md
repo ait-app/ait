@@ -19,7 +19,7 @@ Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端�
 这些页面只写标识、层次、按用途分组的关键字段和不变量；完整字段、默认值与序列化细节以所链接的源码为准。
 Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 
-[分享](share.md)的访问规则由 Host 在准入后执行，单会话写入还需要 [MCP 凭据检查](mcp.md#单会话共享写入)。方法声明与资源约束见 [ADR-1048](../decisions/daemon/adr-1048-share-permissions.md)。
+[分享](share.md)的权限只由 Host 保存和执行，中心负责路由、受众和设备验证，单会话写入还需要 [MCP 凭据检查](mcp.md#单会话共享写入)。方法声明与资源约束见 [ADR-1048](../decisions/daemon/adr-1048-share-permissions.md)。
 
 表里有两类概念。一类是有持久记录的东西（Project、Workspace、Agent、Bot、Schedule、分享）；
 另一类没有自己的记录，是进程内的状态或跨组件的约定（Client、Session、终端、轮次、attention、目录同步、MCP 接口）。
@@ -30,7 +30,7 @@ Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 | [Host](host.md)                      | 一台运行 daemon 的机器，即一个数据目录；全部业务数据的所有者    | `server-id` 与整个数据目录                    |
 | [Client](client.md)                  | 连到 Host 的一方；Host 一侧只有连接，没有客户端记录             | 无                                            |
 | [Hub](hub.md)                        | 账号中心提供的在线通道；Client 与 Host 各自连到中心，由中心转发 | 无（票据与链路状态只在内存）                  |
-| [分享](share.md)                     | Host 把一个 Workspace、一个 Project 或整台 Host 开放给其他账号  | `hub/shares.json`，分享身份在中心             |
+| [分享](share.md)                     | 将单个 Agent、Workspace、Project 或整台 Host 分享给其他账号     | `hub/shares.json`，分享身份在中心             |
 | [目录同步](directory.md)             | 客户端的 Project、Workspace、Agent 副本跟上 Host 的差量办法     | 无（序号只在 daemon 进程内）                  |
 | [Project](project.md)                | 主机上登记的一个根目录，Workspace 的分组与共享配置的载体        | `projects/projects.json`                      |
 | [Workspace](workspace.md#结构)       | Project 之下的一个具体工作目录（checkout、worktree 或普通目录） | `projects/workspaces.json`                    |
@@ -62,7 +62,7 @@ Client ──直连，或经 Hub──> Host（一个 daemon 数据目录）
   │                │                       ├──0..1──> Bot ──> 隐藏 Agent、工单 ──> Agent
   │                │                       └──1:N──> Schedule ──每次触发──> Agent
   │                ├── Provider（adapter）──> 模型预设（由 Agent 按身份引用）
-  │                └── 分享 ──> 一个 Workspace、一个 Project 或整台 Host
+  │                └── 分享 ──> 单个 Agent、Workspace、Project 或整台 Host
   └── 本地副本 <──目录同步── Project、Workspace、Agent 的目录
 
 Agent 里的模型 ──MCP 接口──> Host

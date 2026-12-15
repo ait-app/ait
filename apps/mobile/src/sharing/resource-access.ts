@@ -15,11 +15,9 @@ export function canDriveResource(
 ): boolean {
   if (!connection) return false;
   if (connection.type !== "accountRelay" || !connection.shareId) return true;
-  if (connection.sharePermission === "read" || connection.sharePermission === "write") return false;
-  if (
-    connection.shareResourceKind === "node" &&
-    (!connection.sharePermission || connection.sharePermission === "operate")
-  )
+  if (connection.sharePermission !== "operate" && connection.sharePermission !== "read_write")
+    return false;
+  if (connection.shareResourceKind === "node" && connection.sharePermission === "operate")
     return true;
   return (
     (connection.shareResourceKind === "workspace" ||

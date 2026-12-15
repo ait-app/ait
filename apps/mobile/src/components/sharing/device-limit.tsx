@@ -29,7 +29,9 @@ interface DeviceLimitProps {
   onChange: (id: string | null, recipient?: string) => void;
 }
 
-export function DeviceLimit(props: DeviceLimitProps & { serverId: string }) {
+export function DeviceLimit(
+  props: DeviceLimitProps & { serverId: string; verifiedClients: boolean },
+) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const [openFor, setOpenFor] = useState<string | null>(null);
@@ -52,14 +54,26 @@ export function DeviceLimit(props: DeviceLimitProps & { serverId: string }) {
           <Ellipsis size={16} color={theme.colors.foregroundMuted} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onSelect={() => (recipient ? setOpenFor(recipient) : props.onChange(null))}
-          >
-            {t(recipient ? "sharing.limitDevice" : "sharing.clearDeviceLimit")}
-          </DropdownMenuItem>
+          {recipient && (
+            <DropdownMenuItem
+              disabled={!props.verifiedClients}
+              onSelect={() => {
+                if (props.verifiedClients) setOpenFor(recipient);
+              }}
+            >
+              {props.verifiedClients
+                ? t("sharing.limitDevice")
+                : t("sharing.deviceLimitUnsupported")}
+            </DropdownMenuItem>
+          )}
+          {(!recipient || !props.verifiedClients) && props.setting.requiredDeviceId && (
+            <DropdownMenuItem onSelect={() => props.onChange(null)}>
+              {t("sharing.clearDeviceLimit")}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {recipient && openFor === recipient && (
+      {recipient && props.verifiedClients && openFor === recipient && (
         <DevicePicker
           {...props}
           recipient={recipient}

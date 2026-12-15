@@ -322,7 +322,9 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                     : direct?.state === "rejected"
                       ? direct.code === "direct_shares_unsupported"
                         ? t("sharing.directUnsupported")
-                        : t("sharing.status.rejected", { code: direct.code ?? "rejected" })
+                        : direct.code === "agent_shares_unsupported"
+                          ? t("sharing.agentUnsupported")
+                          : t("sharing.status.rejected", { code: direct.code ?? "rejected" })
                       : t("sharing.directHint")}
               </Text>
             </View>
@@ -379,7 +381,9 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                     {setting?.state === "accepted"
                       ? t("sharing.status.shared")
                       : setting?.state === "rejected"
-                        ? t("sharing.status.rejected", { code: setting.code ?? "rejected" })
+                        ? setting.code === "agent_shares_unsupported"
+                          ? t("sharing.agentUnsupported")
+                          : t("sharing.status.rejected", { code: setting.code ?? "rejected" })
                         : setting
                           ? t("sharing.status.waiting")
                           : group.myRole === "admin"

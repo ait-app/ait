@@ -170,6 +170,11 @@ fn only_accepted_matching_shares_admit_visitors() {
     });
     assert!(setting.admits(&visitor));
     assert_eq!(setting.published().setting_id, setting.id);
+    for permission in [Permission::Read, Permission::Write, Permission::ReadWrite] {
+        setting.permission = permission;
+        assert_eq!(setting.published().permission, Permission::Operate);
+        assert!(setting.admits(&visitor));
+    }
     let stranger = Visitor {
         user_id: Uuid::from_u128(1),
         ..visitor.clone()

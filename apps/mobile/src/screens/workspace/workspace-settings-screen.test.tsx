@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   supported: true,
   onOpenChat: vi.fn(),
   status: "online",
+  grant: "operate" as ShareSetting["permission"] | undefined,
   workspaces: new Map<string, Partial<WorkspaceDescriptor>>(),
 }));
 
@@ -48,7 +49,11 @@ vi.mock("@/stores/session-store-hooks", () => ({
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => [
     { serverId: "host", label: "Studio" },
-    { serverId: "shared:grant", label: "Lee · Studio" },
+    {
+      serverId: "shared:grant",
+      label: "Lee · Studio",
+      connections: [{ type: "accountRelay", shareId: "grant", sharePermission: state.grant }],
+    },
   ],
   isSharedResourceHost: (host: { serverId: string }) => host.serverId.startsWith("shared:"),
   sharedResourceServerId: (id: string) => `shared:${id}`,
@@ -94,6 +99,7 @@ beforeEach(async () => {
   state.supported = true;
   state.onOpenChat.mockClear();
   state.status = "online";
+  state.grant = "operate";
   state.workspaces.clear();
   const workspace = {
     id: "ws",
@@ -217,6 +223,49 @@ describe("workspace settings", () => {
       expect(state.listShares).not.toHaveBeenCalled();
     },
   );
+
+  it("uses the Host grant for workspace access and hides legacy permissions before hello", () => {
+    const grant = {
+      shareId: "grant",
+      resourceKind: "workspace",
+      resourceKey: "ws",
+      groupName: "Reviewers",
+      permission: "operate",
+    } as HubShare;
+    useHubServices.setState({
+      snapshot: {
+        state: "online",
+        linkId: "link",
+        centerUrl: "https://center.test",
+        methods: [],
+        shares: [grant],
+      },
+    });
+    state.grant = undefined;
+    const pending = show("shared:grant");
+    expect(screen.queryByText(i18n.t("workspace.settings.operate"))).toBeNull();
+    pending.unmount();
+    state.grant = "read";
+    show("shared:grant");
+    expect(screen.getByText(i18n.t("sharing.permission.read"))).toBeTruthy();
+    expect(screen.queryByText(i18n.t("workspace.settings.operate"))).toBeNull();
+    expect(screen.queryByText(i18n.t("workspace.settings.scopedGuestHint"))).toBeNull();
+  });
+
+  it("does not extend an agent share or legacy write hints to a read-only workspace", async () => {
+    state.listShares.mockResolvedValue({
+      requestId: "list",
+      groups: [],
+      shares: [
+        share("direct", { permission: "read" }),
+        share("session", { resourceKind: "agent" }),
+      ],
+    });
+    show();
+    expect(await screen.findByText("Workspace · Read only")).toBeTruthy();
+    expect(screen.getAllByText("Shared")).toHaveLength(1);
+    expect(screen.queryByText(i18n.t("workspace.settings.scopedGuestHint"))).toBeNull();
+  });
 
   it("does not show an unavailable guest grant as owner access", () => {
     show("shared:grant");

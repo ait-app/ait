@@ -81,6 +81,10 @@ export const sharing = {
   clientSubjects: { web: "ブラウザー", desktop: "デスクトップ", mobile: "モバイル" },
 
   ownerHost: "{{owner}} の {{host}}",
+  deviceLimitUnsupported: "端末の制限には端末認証に対応したサーバーが必要です",
+  agentUnsupported: "このサーバーでは個別の会話を共有できません。",
+  deviceReplaced:
+    "端末鍵が変わったため新しい端末として登録しました。「自分の端末」から古い登録を削除できます。",
   deviceLimitHint: "選択したデバイスのみが共有を開けます。最近アクセスしたデバイスを表示します。",
   deviceLimitEmpty: "相手が共有を開くとデバイスが表示されます。デバイス ID の手動入力も可能です。",
   ruleLinkShort: "共有の権限を調整 · {{total}} 件",

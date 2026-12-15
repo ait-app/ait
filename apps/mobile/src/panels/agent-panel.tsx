@@ -88,7 +88,7 @@ import {
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { useArchiveFinishedSubagents, useSubagentsForParent } from "@/subagents";
 import { TimelineSyncStatus } from "@/components/timeline-sync-status";
-import { useViewerShare } from "@/sharing/use-viewer-share";
+import { useGuestShare } from "@/sharing/use-viewer-share";
 import { useHubServices } from "@/runtime/hub-service-store";
 import type { ViewedTimelineStatus, ViewedTimelineUiBridge } from "@/timeline/viewed-timeline-sync";
 import type { PendingPermission } from "@/types/shared";
@@ -1115,14 +1115,18 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   onOpenWorkspaceFile?: (request: WorkspaceFileOpenRequest) => void;
 }) {
   const { t } = useTranslation();
-  const viewer = useViewerShare(serverId);
+  const guest = useGuestShare(serverId);
+  const grant = guest?.permission;
+  const viewer = grant === "read" ? guest : undefined;
   const [sharing, setSharing] = useState(false);
   const shareTitle = useSessionStore(
     (state) => state.sessions[serverId]?.agents.get(agentId)?.title,
   );
   // The workspace sheet is for looking; Open as tab brings the agent back with its composer.
   const showsComposer =
-    usePaneContext().host !== "sheet" && agentState.capabilities?.supportsMessageSend !== false;
+    usePaneContext().host !== "sheet" &&
+    (!serverId.startsWith("shared:") || grant === "operate" || grant === "read_write") &&
+    agentState.capabilities?.supportsMessageSend !== false;
   // The dock lays out fullscreen for the same session the composer edits in.
   const connectionRecovering = useHubServices((state) => state.connectionRecovering);
   const composerEditingSession = useComposerEditingSession("chat");

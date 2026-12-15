@@ -1920,6 +1920,63 @@ describe("HostRuntimeStore", () => {
     store.syncHosts([]);
   });
 
+  it("takes the grant from the active Host handshake and clears it while disconnected", async () => {
+    useHostRuntimeClock();
+    const center = "https://center.test/api";
+    const storage = createMemoryHostRuntimeStorage({ "@paseo:e2e": "1" });
+    const share = {
+      shareId: "22222222-2222-4222-8222-222222222222",
+      groupId: null,
+      groupName: null,
+      hostId: "11111111-1111-4111-8111-111111111111",
+      nodeId: "serve-node",
+      hostName: "Host",
+      owner: { userId: "owner", displayName: "Alice" },
+      resourceKind: "workspace" as const,
+      resourceKey: "workspace",
+      displayName: "Project",
+      projectName: null,
+      permission: "operate",
+      state: "online" as const,
+    };
+    const id = createAccountRelayHostConnection({ ...share, center }).id;
+    const serverId = "shared:" + share.shareId;
+    let grant: "read" | "write" = "read";
+    const serverInfo = vi
+      .spyOn(FakeDaemonClient.prototype, "getLastServerInfoMessage")
+      .mockImplementation(() => ({
+        status: "server_info",
+        serverId: "physical",
+        hostname: null,
+        version: "test",
+        sharePermission: grant,
+      }));
+    const store = new HostRuntimeStore({ storage, deps: makeDeps({ [id]: 1 }, []) });
+    const permission = () => {
+      const connection = store.getHosts()[0]?.connections[0];
+      return connection?.type === "accountRelay" ? connection.sharePermission : undefined;
+    };
+    try {
+      await store.boot();
+      store.setAccountRelayCenter(center);
+      store.setSharedAccountRelayResources([share], center);
+      expect(permission()).toBeUndefined();
+      await waitForHostOnline(store, serverId);
+      expect(permission()).toBe("read");
+      store.setSharedAccountRelayResources([{ ...share, hostName: "Renamed" }], center);
+      expect(permission()).toBe("read");
+      const client = store.getSnapshot(serverId)!.client as unknown as FakeDaemonClient;
+      client.setConnectionState({ status: "disconnected", reason: "client_closed" });
+      expect(permission()).toBeUndefined();
+      grant = "write";
+      client.setConnectionState({ status: "connected" });
+      expect(permission()).toBe("write");
+    } finally {
+      store.syncHosts([]);
+      serverInfo.mockRestore();
+    }
+  });
+
   it("keeps simultaneous resource shares ephemeral and isolated from the owned Host registry", async () => {
     useHostRuntimeClock();
     const center = "https://center.test/api";

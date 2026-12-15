@@ -20,6 +20,7 @@ it("only enables shared preset controls for the current whole-node grant", () =>
         hostId: "h",
         shareId,
         shareResourceKind: scope,
+        sharePermission: "operate",
       },
     ],
   });

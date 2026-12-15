@@ -1108,6 +1108,115 @@ it.each(["disconnect", "suspend", "logout"])(
   },
 );
 
+describe("device proofs", () => {
+  const signer = (key: number) => ({
+    kind: "mobile" as const,
+    sign: async () => ({ publicKey: new Uint8Array([key]), signature: new Uint8Array([1]) }),
+  });
+  const failure = (code: string, server_time?: number) =>
+    Response.json({ error: { code, details: { server_time } } }, { status: 403 });
+  const proof = (options?: RequestInit) =>
+    new Headers(options?.headers).get("X-Ait-Device-Proof")!.split(".");
+
+  it("re-signs registration with a fresh nonce and keeps the correction for main and bulk", async () => {
+    const { deps, login, http, manager } = fixture();
+    deps.deviceSigner = signer(1);
+    const original = http.getMockImplementation()!;
+    const serverTime = Math.floor(Date.now() / 1000) - 901;
+    let skew = true;
+    http.mockImplementation(async (url, options) => {
+      if (String(url).endsWith("/register") && skew) {
+        skew = false;
+        return failure("device_proof_clock_skew", serverTime);
+      }
+      return original(url, options);
+    });
+    await login();
+    await manager.openHubTicket();
+    await manager.openHubTicket("bulk");
+    const signed = http.mock.calls
+      .filter(([url]) => /\/(register|hub-tickets)$/.test(String(url)))
+      .map(([, options]) => proof(options));
+    expect(signed.map((p) => Number(p[2]))).toEqual([
+      serverTime + 901,
+      serverTime,
+      serverTime,
+      serverTime,
+    ]);
+    expect(new Set(signed.map((p) => p[3])).size).toBe(4);
+    await manager.logout();
+  });
+
+  it("corrects a ticket once and does not retry missing clock details or a generic refusal", async () => {
+    const { deps, login, http, manager, calls } = fixture();
+    deps.deviceSigner = signer(1);
+    await login();
+    const serverTime = Math.floor(Date.now() / 1000) + 600;
+    http.mockImplementation(async () => failure("device_proof_clock_skew", serverTime));
+    await expect(manager.openHubTicket()).rejects.toMatchObject({
+      code: "device_proof_clock_skew",
+    });
+    expect(calls("/hub-tickets")).toBe(2);
+    expect(Number(proof(http.mock.lastCall?.[1])[2])).toBe(serverTime);
+    for (const code of ["device_proof_clock_skew", "forbidden"]) {
+      http.mockImplementation(async () => failure(code));
+      await expect(manager.openHubTicket()).rejects.toMatchObject({ code });
+    }
+    expect(calls("/hub-tickets")).toBe(4);
+    await manager.logout();
+  });
+
+  it.each(["/register", "/hub-tickets"])(
+    "replaces only the local installation after a key mismatch on %s",
+    async (endpoint) => {
+      const { deps, login, http, manager } = fixture();
+      deps.deviceSigner = signer(1);
+      deps.replaceDevice = vi.fn(async () => signer(2));
+      const original = http.getMockImplementation()!;
+      let mismatch = true;
+      http.mockImplementation(async (url, options) => {
+        if (mismatch && String(url).endsWith(endpoint)) {
+          mismatch = false;
+          return failure("device_key_mismatch");
+        }
+        return original(url, options);
+      });
+      await login();
+      if (endpoint === "/hub-tickets")
+        await expect(manager.openHubTicket()).rejects.toMatchObject({
+          code: "device_key_mismatch",
+        });
+      await vi.advanceTimersByTimeAsync(2); // virtual time
+      const requests = http.mock.calls.filter(([url]) => String(url).endsWith("/register"));
+      expect(requests).toHaveLength(2);
+      const [first, second] = requests.map(([, options]) => JSON.parse(String(options?.body)));
+      expect(second.installation_id).not.toBe(first.installation_id);
+      expect(second.registration_id).not.toBe(first.registration_id);
+      expect(deps.replaceDevice).toHaveBeenCalledExactlyOnceWith(second.installation_id);
+      expect(requests.map(([, options]) => proof(options)[1])).toEqual(["01", "02"]);
+      expect(manager.snapshot()).toMatchObject({ status: "online", deviceReplaced: true });
+      expect(http.mock.calls.some(([, options]) => options?.method === "DELETE")).toBe(false);
+      await manager.logout();
+    },
+  );
+
+  it("does not keep creating devices on repeated mismatches", async () => {
+    const { deps, login, http, manager, calls } = fixture();
+    deps.deviceSigner = signer(1);
+    deps.replaceDevice = vi.fn(async () => signer(2));
+    const original = http.getMockImplementation()!;
+    http.mockImplementation(async (url, options) =>
+      String(url).endsWith("/register") ? failure("device_key_mismatch") : original(url, options),
+    );
+    await login();
+    await vi.advanceTimersByTimeAsync(2); // virtual time
+    expect(calls("/register")).toBe(2);
+    expect(deps.replaceDevice).toHaveBeenCalledOnce();
+    expect(manager.snapshot().status).toBe("error");
+    await manager.logout();
+  });
+});
+
 describe("hub tickets", () => {
   const hubGrant = {
     hub_ticket: "c".repeat(64),

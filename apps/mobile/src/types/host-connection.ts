@@ -15,6 +15,7 @@ import {
 } from "@ait/protocol/ssh-transport";
 import { z } from "zod";
 import { accountServiceCenter } from "@ait/client/internal/account-session";
+import type { SharePermission } from "@ait/protocol/messages";
 import type { HubShareResourceKind } from "@ait/client/internal/hub";
 
 export { DirectTcpHostConnectionSchema, type DirectTcpHostConnection };
@@ -51,7 +52,7 @@ export interface AccountRelayHostConnection {
   nodeId?: string;
   /** Guest scope used to select the supported directory synchronization mode. */
   shareResourceKind?: HubShareResourceKind;
-  sharePermission?: string;
+  sharePermission?: SharePermission;
 }
 
 export type HostConnection =
@@ -369,7 +370,7 @@ export function createAccountRelayHostConnection(input: {
   shareId?: string;
   nodeId?: string;
   shareResourceKind?: HubShareResourceKind;
-  sharePermission?: string;
+  sharePermission?: SharePermission;
 }): AccountRelayHostConnection {
   const hostId = z.uuid().parse(input.hostId.trim());
   const center = accountServiceCenter(input.center);

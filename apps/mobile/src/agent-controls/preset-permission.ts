@@ -13,7 +13,8 @@ export function isPresetPermissionDenied(
       connection.type === "accountRelay" &&
       connection.shareId !== undefined &&
       `shared:${connection.shareId}` === serverId &&
-      connection.shareResourceKind === "node",
+      connection.shareResourceKind === "node" &&
+      connection.sharePermission === "operate",
   );
 }
 

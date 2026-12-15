@@ -242,7 +242,10 @@ pub enum ServerMessage {
     /// Successful hello, with a fresh physical connection ID.
     ServerInfo {
         /// Server identity, lifecycle, and supported features.
-        info: ServerInfo,
+        info: Box<ServerInfo>,
+        /// Effective grant from this Host, only on guest connections.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        share_permission: Option<crate::share::Permission>,
         /// Physical connection identity, independent of `client_id`.
         connection_id: String,
         /// Capabilities negotiated on this connection.

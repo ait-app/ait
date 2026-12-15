@@ -8,8 +8,11 @@ interface InstallationLease {
 }
 
 /** Reuse a bounded set of browser nodes, while duplicate tabs own different leases. */
-export async function acquireBrowserInstallation(): Promise<InstallationLease> {
-  const preferred = sessionStorage.getItem(TAB_KEY);
+export async function acquireBrowserInstallation(replacement?: {
+  previous: string;
+  next: string;
+}): Promise<InstallationLease> {
+  const preferred = replacement?.next ?? sessionStorage.getItem(TAB_KEY);
   if (!navigator.locks) {
     const installationId = validId(preferred) ? preferred : crypto.randomUUID();
     sessionStorage.setItem(TAB_KEY, installationId);
@@ -36,14 +39,20 @@ export async function acquireBrowserInstallation(): Promise<InstallationLease> {
     } catch {
       // Invalid saved metadata does not invalidate the account credential.
     }
+    if (replacement) {
+      pool = pool.filter((id) => id !== replacement.previous);
+      if (pool.length >= 16)
+        throw new Error("Close another AIT client tab before opening a new one.");
+      pool.push(replacement.next);
+    }
     if (validId(preferred) && !pool.includes(preferred) && pool.length < 16) pool.push(preferred);
     const candidates = [...pool].sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : 0));
     let lease: InstallationLease | null = null;
-    for (const id of candidates) {
+    for (const id of replacement ? [replacement.next] : candidates) {
       lease = await claim(id);
       if (lease) break;
     }
-    if (!lease) {
+    if (!lease && !replacement) {
       if (pool.length >= 16)
         throw new Error("Close another AIT client tab before opening a new one.");
       const id = crypto.randomUUID();

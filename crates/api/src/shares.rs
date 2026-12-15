@@ -337,13 +337,15 @@ impl Shares {
             share_id: visitor.share_id,
             user_id: visitor.user_id,
         };
-        if book.denied.contains(&grant)
-            || !book.settings.iter().any(|setting| setting.admits(visitor))
-        {
+        if book.denied.contains(&grant) {
             return None;
         }
-        let policies = book.policies.clone();
-        Some(Registration::new(self, &mut book.guests, grant, policies))
+        let permission = book
+            .settings
+            .iter()
+            .find(|setting| setting.admits(visitor))?
+            .permission;
+        Some(Registration::new(self, &mut book, grant, permission))
     }
 
     /// Recover adopted terminals and guest Agent grants before publishing so the center can

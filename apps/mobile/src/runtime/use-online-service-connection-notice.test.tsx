@@ -74,6 +74,15 @@ function advance(ms = 2_000) {
 }
 
 describe("online service connection notice", () => {
+  it("announces a replacement only once even with repeated account snapshots", () => {
+    const view = mount();
+    act(() => useAccountState.setState({ deviceReplaced: true }));
+    view.rerender();
+    expect(toast.show).toHaveBeenCalledOnce();
+    expect(toast.show.mock.calls[0]?.[0]).toContain("My devices");
+    act(() => useAccountState.setState({ deviceReplaced: false }));
+  });
+
   it("holds one notice until the active host's business subscriptions recover", () => {
     host.active = true;
     const view = mount();

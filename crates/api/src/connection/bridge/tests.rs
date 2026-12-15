@@ -65,6 +65,7 @@ async fn owner_sessions_speak_the_business_protocol_in_both_connection_modes() {
         send(&connection, &hello(&json!(["connection.ping"]), single)).await;
         let info = receive(&mut connection).await;
         assert_eq!(info["type"], "server_info");
+        assert!(info.get("share_permission").is_none());
         assert!(
             info["info"]["features"]
                 .as_array()
@@ -80,6 +81,31 @@ async fn owner_sessions_speak_the_business_protocol_in_both_connection_modes() {
         } = connection;
         drop(sender);
         assert!(closed(&mut receiver).await, "closing the session ends it");
+    }
+}
+
+#[tokio::test]
+async fn guest_hello_uses_the_hosts_grant_in_both_connection_modes() {
+    let fixture = Workspaces::new(address());
+    let bridge = InProcess::new(&fixture.api.shared);
+    let visitor = fixture.accept_share().await;
+    for permission in ["read", "write", "read_write", "operate"] {
+        let setting = json!({
+            "resourceKind":"workspace", "resourceKey":fixture.shared, "groupId":fixture.group,
+            "permission":permission, "audience":"group"
+        });
+        fixture
+            .api
+            .shared
+            .shares
+            .set(serde_json::from_value(setting).unwrap())
+            .await
+            .unwrap();
+        for single in [false, true] {
+            let mut guest = bridge.connect(Admission::Guest(&visitor)).await.unwrap();
+            send(&guest, &hello(&json!(["connection.ping"]), single)).await;
+            assert_eq!(receive(&mut guest).await["share_permission"], permission);
+        }
     }
 }
 

@@ -112,10 +112,6 @@ async fn unadmitted_visitors_are_refused() {
             ..visitor.clone()
         },
         Visitor {
-            permission: model::share::Permission::Read,
-            ..visitor.clone()
-        },
-        Visitor {
             resource_key: "missing".into(),
             ..visitor.clone()
         },

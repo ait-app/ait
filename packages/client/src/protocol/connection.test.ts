@@ -82,11 +82,12 @@ function harness(
   transport.onError(errors);
   transport.onClose(closed);
   const stopHello = transport.onOpen(() => transport.send({ type: "hello", clientId: "test" }));
-  function ready(version?: string, features: string[] = []) {
+  function ready(version?: string, features: string[] = [], permission?: string) {
     for (const socket of sockets) socket.open();
     for (const [index, socket] of sockets.entries())
       socket.message({
         type: "server_info",
+        share_permission: permission,
         info: {
           server_id: "server",
           version,
@@ -706,6 +707,34 @@ describe("Rust v1 connection", () => {
     const info = h.received.find((message) => object(message).type === "status");
     expect(object(object(info).payload).features).toMatchObject({ workspaceBots: false });
   });
+  it.each(["read", "write", "read_write", "operate", undefined])(
+    "uses the guest hello grant %s for a node, including subsequent status events",
+    (permission) => {
+      const h = harness(
+        undefined,
+        "ait+desktop://account-relay/host?center=https://center.test",
+        "node",
+      );
+      try {
+        expect(h.received).toHaveLength(0);
+        const features = ["directory-sync-v1", "directory-subscriptions-v1"];
+        h.ready("test", features, permission);
+        h.sockets[0].message({
+          type: "event",
+          method: "status.server_info",
+          params: { info: { server_id: "server", features } },
+        });
+        expect(h.received).toHaveLength(2);
+        for (const message of h.received) {
+          expect(object(message.payload).sharePermission).toBe(permission ?? "operate");
+          if (permission && permission !== "operate")
+            expect(object(message.payload).sessionEventTypes).toEqual([]);
+        }
+      } finally {
+        h.transport.close();
+      }
+    },
+  );
   it.each(["workspace", "project"] as const)(
     "keeps %s guests on scoped directories through hello and later server-info updates",
     (scope) => {

@@ -32,7 +32,7 @@ async fn share_agent(scoped: &Scoped, id: &str) -> Visitor {
         share_id,
         resource_kind: ResourceKind::Agent,
         resource_key: id.to_owned(),
-        permission: Permission::ReadWrite,
+        permission: Permission::Operate,
     }
 }
 
