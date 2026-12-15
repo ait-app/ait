@@ -95,34 +95,19 @@ vi.mock("@/hooks/use-providers-snapshot", () => ({
     refresh: vi.fn(),
   }),
 }));
-vi.mock("@/composer/agent-controls", () => ({
-  DraftAgentControls: ({
-    selectedModel,
-    onSelectModel,
-    disabled,
-  }: {
-    selectedModel: string;
-    onSelectModel: (modelId: string) => void;
-    disabled?: boolean;
-  }) => (
-    <select
-      data-testid="bot-model"
-      value={selectedModel}
-      disabled={disabled}
-      onChange={(event) => onSelectModel(event.target.value)}
-    >
-      <option value="gpt-a">A</option>
-      <option value="gpt-b">B</option>
-    </select>
-  ),
-}));
+vi.mock("@/components/provider-icons", () => ({ getProviderIcon: () => () => null }));
 vi.mock("@/composer/agent-controls/control", () => ({
   AgentControlTrigger: React.forwardRef(function AgentControlTrigger(
-    { value, onPress, testID }: { value?: string; onPress: () => void; testID: string },
+    {
+      value,
+      onPress,
+      disabled,
+      testID,
+    }: { value?: string; onPress: () => void; disabled?: boolean; testID: string },
     _ref: React.Ref<unknown>,
   ) {
     return (
-      <button data-testid={testID} onClick={onPress}>
+      <button data-testid={testID} disabled={disabled} onClick={onPress}>
         {value}
       </button>
     );
@@ -573,41 +558,32 @@ describe("Bot conversation presentation", () => {
     expect(screen.queryByTestId(`subagent-${sessionAgentId}`)).toBeNull();
   });
 
-  it("picks the Bot's model from the composer and offers the reset that applies it", async () => {
-    botRequest.mockImplementation(async (method: string, params: { execution?: unknown }) => {
-      if (method === "bot.conversation.open.request") return { conversation };
-      if (method === "bot.history.get.request") return { turns: [receipt], nextSequence: null };
-      if (method === "bot.update.request") return { bot: { ...bot, execution: params.execution } };
-      if (method === "bot.conversation.reset.request")
-        return { conversation: { ...conversation, generation: 2, sessionAgentId: "next" } };
-      throw new Error(`Unexpected ${method}`);
-    });
+  it("shows the Bot's model like the session composer and opens settings instead of changing it", async () => {
+    withHistory([receipt]);
+    const onOpenSettings = vi.fn();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BotChat
+          serverId="host"
+          workspaceId="workspace"
+          cwd="/w"
+          bot={{ ...bot, execution: { ...bot.execution, model: "gpt-b" } }}
+          interactive
+          onOpenSettings={onOpenSettings}
+        />
+      </QueryClientProvider>,
+    );
+    const pill = await screen.findByTestId("bot-execution");
+    expect(pill.textContent).toBe("B");
+    fireEvent.click(pill);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(botRequest.mock.calls.map(([method]) => method)).not.toContain("bot.update.request");
+  });
+
+  it("names the provider default when the Bot chose no model", async () => {
+    withHistory([receipt]);
     renderChat({});
-    const model = (await screen.findByTestId("bot-model")) as HTMLSelectElement;
-    // No model chosen means the provider default, which the picker names.
-    expect(model.value).toBe("gpt-a");
-    expect(screen.queryByTestId("bot-execution-pending")).toBeNull();
-
-    fireEvent.change(model, { target: { value: "gpt-b" } });
-
-    await waitFor(() =>
-      expect(botRequest).toHaveBeenCalledWith("bot.update.request", {
-        workspaceId: "workspace",
-        execution: { provider: "codex", model: "gpt-b", modeId: null, thinking: null },
-      }),
-    );
-    expect(queryClient.getQueryData(botKeys.bot("host", "workspace"))).toMatchObject({
-      execution: { model: "gpt-b" },
-    });
-    await screen.findByTestId("bot-execution-pending");
-    fireEvent.click(screen.getByTestId("bot-execution-reset"));
-    await waitFor(() =>
-      expect(botRequest).toHaveBeenCalledWith("bot.conversation.reset.request", {
-        workspaceId: "workspace",
-        conversationId: conversation.id,
-      }),
-    );
-    await waitFor(() => expect(screen.queryByTestId("bot-execution-pending")).toBeNull());
+    expect((await screen.findByTestId("bot-execution")).textContent).toBe("A");
   });
 
   it("resets the Bot-wide context using the new capability", async () => {

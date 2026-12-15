@@ -66,7 +66,7 @@ export function WorkspaceBotTab({
         </View>
       </PaneContentToolbar>
       {feedback}
-      <BotChat key={bot.builtinChannelId} {...props} bot={bot} />
+      <BotChat key={bot.builtinChannelId} {...props} bot={bot} onOpenSettings={onSettings} />
     </View>
   );
 }
