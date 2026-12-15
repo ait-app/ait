@@ -35,7 +35,7 @@ import {
 } from "react-native-gesture-handler";
 import { ExternalLink, Settings, Plus, Share2, Trash2, Pin, PinOff } from "lucide-react-native";
 import { getHostRuntimeStore, useHosts } from "@/runtime/host-runtime";
-import type { PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
+import type { PinnedSidebarGroups, SidebarProjectGroup } from "@/hooks/use-sidebar-pins";
 import {
   useSidebarWorkspacePinController,
   type ToggleSidebarWorkspacePin,
@@ -139,7 +139,7 @@ import {
   type ShareResourceTarget,
 } from "@/components/sharing/share-manager-sheet";
 
-const INITIAL_VISIBLE_PROJECT_WORKSPACES = 5;
+const INITIAL_VISIBLE_UNPINNED_WORKSPACES = 5;
 const PROJECT_WORKSPACE_PAGE_SIZE = 10;
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedPlus = withUnistyles(Plus);
@@ -997,20 +997,19 @@ const MemoWorkspaceRowItem = memo(WorkspaceRowItem, areWorkspaceRowItemPropsEqua
 
 // Mounted only while the project is open, so collapsing it resets the visible count.
 function ProjectWorkspaceList({
-  projectViewKey,
-  workspaces,
+  project,
   renderWorkspaceRow,
 }: {
-  projectViewKey: string;
-  workspaces: readonly SidebarWorkspacePlacement[];
+  project: SidebarProjectGroup;
   renderWorkspaceRow: (workspace: SidebarWorkspacePlacement) => ReactElement;
 }) {
-  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_PROJECT_WORKSPACES);
+  const { viewKey: projectViewKey, workspaces, pinnedWorkspaceCount = 0 } = project;
+  const unpinnedCount = workspaces.length - pinnedWorkspaceCount;
+  const [unpinnedLimit, setUnpinnedLimit] = useState(INITIAL_VISIBLE_UNPINNED_WORKSPACES);
+  const visibleCount = pinnedWorkspaceCount + unpinnedLimit;
   const showMore = useCallback(() => {
-    setVisibleCount((current) =>
-      Math.min(current + PROJECT_WORKSPACE_PAGE_SIZE, workspaces.length),
-    );
-  }, [workspaces.length]);
+    setUnpinnedLimit((current) => Math.min(current + PROJECT_WORKSPACE_PAGE_SIZE, unpinnedCount));
+  }, [unpinnedCount]);
 
   return (
     <>
@@ -1048,7 +1047,7 @@ function ProjectBlock({
   supportsPinningByServerId,
   onToggleWorkspacePin,
 }: {
-  project: SidebarProjectEntry;
+  project: SidebarProjectGroup;
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
   collapsed: boolean;
   displayName: string;
@@ -1184,11 +1183,7 @@ function ProjectBlock({
   if (!collapsed) {
     if (project.workspaces.length > 0) {
       projectChildren = (
-        <ProjectWorkspaceList
-          projectViewKey={project.viewKey}
-          workspaces={project.workspaces}
-          renderWorkspaceRow={renderWorkspaceRow}
-        />
+        <ProjectWorkspaceList project={project} renderWorkspaceRow={renderWorkspaceRow} />
       );
     } else if (rowModel.trailingAction.kind === "new_workspace") {
       projectChildren = (
@@ -1507,7 +1502,7 @@ function ProjectModeList({
   } = useLimitedSidebarGroup(pinnedChats);
 
   const renderProjectBlock = useCallback(
-    (item: SidebarProjectEntry) => {
+    (item: SidebarProjectGroup) => {
       return (
         <MemoProjectBlock
           key={item.viewKey}

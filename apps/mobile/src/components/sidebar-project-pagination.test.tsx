@@ -55,7 +55,7 @@ interface TestProject extends SidebarProjectEntry {
   workspaces: SidebarWorkspaceEntry[];
 }
 
-function makeProject(viewKey: string, count: number): TestProject {
+function makeProject(viewKey: string, count: number, pinnedCount = 0): TestProject {
   const workspaces: SidebarWorkspaceEntry[] = Array.from({ length: count }, (_, index) => ({
     workspaceKey: `host:${viewKey}-${index}`,
     serverId: "host",
@@ -68,6 +68,7 @@ function makeProject(viewKey: string, count: number): TestProject {
     workspaceDirectory: `/repo/${viewKey}/${index}`,
     workspaceDirectoryLabel: `${index}`,
     title: null,
+    pinnedAt: index < pinnedCount ? new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString() : null,
     currentBranch: null,
     statusBucket: "done",
     statusEnteredAt: new Date(Date.UTC(2026, 0, 1, 0, index)),
@@ -103,13 +104,17 @@ function Sidebar({ projects }: { projects: TestProject[] }) {
       project.workspaces.map((workspace) => [workspace.workspaceKey, workspace] as const),
     ),
   );
+  const pinnedAtByKey: Record<string, string> = {};
+  for (const workspace of workspaceEntriesByKey.values()) {
+    if (workspace.pinnedAt) pinnedAtByKey[workspace.workspaceKey] = workspace.pinnedAt;
+  }
   const projection = buildSidebarProjection({
     projects,
     workspaceEntriesByKey,
     projectNamesByViewKey: new Map(
       projects.map((project) => [project.viewKey, project.projectName]),
     ),
-    pinnedKeys: { pinnedWorkspaceKeys: [], pinnedAtByKey: {} },
+    pinnedKeys: { pinnedWorkspaceKeys: Object.keys(pinnedAtByKey), pinnedAtByKey },
     groupMode: "project",
     pinnedCollapsed: false,
     collapsedProjectKeys,
@@ -163,6 +168,32 @@ describe("project workspace pagination", () => {
     const view = renderSidebar([makeProject("project", count)]);
     expect(workspaceRows(view.container)).toHaveLength(count);
     expect(view.queryByTestId("sidebar-project-show-more-project")).toBeNull();
+  });
+
+  it.each([0, 5])(
+    "shows all six pins alongside %i unpinned workspaces without pagination",
+    (count) => {
+      const view = renderSidebar([makeProject("project", 6 + count, 6)]);
+      expect(workspaceRows(view.container)).toHaveLength(6 + count);
+      expect(view.queryByTestId("sidebar-project-show-more-project")).toBeNull();
+    },
+  );
+
+  it("keeps the unpinned page size as pins change", () => {
+    const view = renderSidebar([makeProject("project", 18, 2)]);
+    const rows = () => workspaceRows(view.getByTestId("sidebar-workspace-list-project"));
+    expect(rows().map((row) => row.dataset.testid)).toEqual(
+      [1, 0, 17, 16, 15, 14, 13].map((index) => `sidebar-workspace-row-host:project-${index}`),
+    );
+
+    fireEvent.click(view.getByTestId("sidebar-project-show-more-project"));
+    expect(rows()).toHaveLength(17);
+    view.rerender(<Sidebar projects={[makeProject("project", 18, 3)]} />);
+    expect(rows()).toHaveLength(18);
+    expect(view.queryByTestId("sidebar-project-show-more-project")).toBeNull();
+    view.rerender(<Sidebar projects={[makeProject("project", 18)]} />);
+    expect(rows()).toHaveLength(15);
+    expect(view.getByTestId("sidebar-project-show-more-project")).toBeTruthy();
   });
 
   it("starts with the five most recent workspaces and reveals ten more on each press", () => {
