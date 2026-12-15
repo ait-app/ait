@@ -1,7 +1,10 @@
 //! ACP replay is the sole authoritative transcript; list/load never submit model input.
+mod collect;
 pub(super) mod previews;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+pub(super) use collect::Scope;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig};
 use serde_json::{Value, json};
@@ -32,6 +35,7 @@ pub(super) async fn replay(
         id,
         cwd,
         servers: &[],
+        scope: Scope::Full,
     };
     attach(transport, &attachment, images, timeout).await
 }
@@ -45,6 +49,7 @@ pub(super) struct Attachment<'a> {
     pub(super) cwd: &'a str,
     /// ACP launch descriptions the native process attaches at the session's directory.
     pub(super) servers: &'a [Value],
+    pub(super) scope: Scope<'a>,
 }
 
 /// Load a transcript like [`replay`], attaching `attachment.servers` to the native session.
@@ -101,81 +106,96 @@ async fn load(
     images: provider_native::images::ImageStore,
     timeout: std::time::Duration,
 ) -> Result<(Value, Stream), AgentSessionError> {
-    let Attachment { id, cwd, servers } = *attachment;
-    let mut stream = Stream::new(images).with_cwd(cwd);
-    let mut completed = VecDeque::new();
-    let mut child_bytes = 0usize;
+    let Attachment {
+        id,
+        cwd,
+        servers,
+        scope,
+    } = *attachment;
+    let mut replay = collect::Replay::new(Stream::new(images).with_cwd(cwd), scope);
     let ordinary_timeout = transport.control_deadline();
     transport.set_control_deadline(timeout);
     let result = transport
-        .request_with_updates(
-            "session/load",
+        .load_session(
             json!({"sessionId":id,"cwd":cwd,"mcpServers":servers}),
-            |message| {
-                if message["method"] == "opencode/session/child_update"
-                    || (message["method"] == "session/update"
-                        && message["params"]["update"]
-                            .pointer("/_meta/opencode~1child-session")
-                            .is_some())
-                {
-                    child_bytes = child_bytes.saturating_add(
-                        serde_json::to_vec(message)
-                            .map_err(|_| AgentSessionError::Failed)?
-                            .len(),
-                    );
-                    if stream.child_frames.len() >= 256 || child_bytes > 512 * 1024 {
-                        return Err(AgentSessionError::Failed);
-                    }
-                    stream.child_frames.push(message.clone());
-                    return Ok(());
-                }
-                if message["method"] == "session/update" {
-                    if message["params"]["sessionId"] != id {
-                        // One ACP process can load multiple native sessions. A preceding load
-                        // may publish its commands after its response; never mix those updates
-                        // into the selected transcript or reject the next child's replay.
-                        return Ok(());
-                    }
-                    stream.links.update(&message["params"]["update"])?;
-                    stream.update(&message["params"]["update"])?;
-                    // Progress does not belong in a complete history replay.
-                    completed.extend(stream.events.drain(..).filter(|event| {
-                        matches!(
-                            event,
-                            provider_core::ports::agent_session::AgentTurnEvent::Timeline(_)
-                        )
-                    }));
-                }
-                Ok(())
-            },
+            |message| replay.consume(id, message),
         )
         .await;
     transport.set_control_deadline(ordinary_timeout);
     let result = result?;
-    stream.flush();
-    completed.extend(stream.events.drain(..).filter(|event| {
-        matches!(
-            event,
-            provider_core::ports::agent_session::AgentTurnEvent::Timeline(_)
+    if result.get("sessionId").is_some_and(|loaded| loaded != id) {
+        return Err(AgentSessionError::Rejected);
+    }
+    Ok((acp_config::state(&result)?, replay.finish()?))
+}
+
+/// Read a chronological display page. ACP has no older-page RPC, so the collector
+/// retains just the window preceding a validated, session-bound native key.
+pub(super) async fn page(
+    client: &OpenCodeClient,
+    handle: &AgentPersistenceHandle,
+    cwd: &str,
+    older: Option<&str>,
+) -> Result<provider_core::ports::native_history::HistoryPage, AgentSessionError> {
+    super::session::validate_handle(handle)?;
+    if !std::path::Path::new(cwd).is_absolute() {
+        return Err(AgentSessionError::Rejected);
+    }
+    let clients = super::session::clients(handle)?;
+    let before = if let Some(cursor) = older {
+        let (session, workspace, key): (String, String, String) =
+            serde_json::from_str(cursor).map_err(|_| AgentSessionError::Rejected)?;
+        if session != handle.session_id || workspace != cwd || key.is_empty() {
+            return Err(AgentSessionError::Rejected);
+        }
+        Some(key)
+    } else {
+        None
+    };
+    let (mut transport, _, source) =
+        launcher::observed(client, cwd, &StoredAgentConfig::default()).await?;
+    let attachment = Attachment {
+        id: &handle.session_id,
+        cwd,
+        servers: &[],
+        scope: Scope::Page(before.as_deref()),
+    };
+    let result = attach(
+        &mut transport,
+        &attachment,
+        client.images.clone(),
+        client.startup_timeout,
+    )
+    .await;
+    // The read-only observation endpoint belongs to the ACP process.
+    let observation = match (&result, source) {
+        (Ok((_, _, location)), Some(source)) => {
+            source.bind(&handle.session_id, location).await.ok()
+        }
+        _ => None,
+    };
+    let closed = transport.close().await;
+    let (_, mut stream, _) = result?;
+    closed?;
+    let mut entries = entries(&mut stream, &clients);
+    let older = if stream.partial {
+        let first = entries.first().ok_or(AgentSessionError::Failed)?;
+        Some(
+            serde_json::to_string(&(&handle.session_id, cwd, &first.key))
+                .map_err(|_| AgentSessionError::Failed)?,
         )
-    }));
-    stream.events = completed;
-    Ok((acp_config::state(&result)?, stream))
+    } else {
+        None
+    };
+    if let Some(observation) = observation {
+        observation.history(&mut entries, &clients);
+    }
+    Ok(provider_core::ports::native_history::HistoryPage { entries, older })
 }
 
 /// Collect native inputs and standalone compactions before replay entries are drained.
 pub(super) fn identities(stream: &Stream) -> BTreeSet<String> {
-    stream
-        .users
-        .iter()
-        .cloned()
-        .chain(stream.events.iter().filter_map(|event| {
-            let provider_core::ports::agent_session::AgentTurnEvent::Timeline(entry) = event else {
-                return None;
-            };
-            entry.item["compactionId"].as_str().map(str::to_owned)
-        }))
-        .collect()
+    stream.replay_ids.iter().cloned().collect()
 }
 
 /// Restore accepted input identity for each user group and standalone native compaction.

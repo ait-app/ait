@@ -535,3 +535,90 @@ fn handles_with_more_than_4096_client_ids_restore_the_newest() {
     // The oldest message lost its client identity rather than failing the read.
     assert_eq!(history.entries[0].item.get("clientMessageId"), None);
 }
+
+#[tokio::test]
+async fn pages_keep_active_branch_ordinals_and_cut_while_writer_only_checks_header() {
+    use std::io::Write;
+    let root = tempfile::tempdir().unwrap();
+    let client = isolated_client(root.path());
+    let path = root.path().join("journal.jsonl");
+    let saved = handle(
+        IMAGE_SESSION,
+        Some(BTreeMap::from([("sessionFile".to_owned(), json!(path))])),
+    );
+    let mut file = std::fs::File::create(&path).unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"session","id":IMAGE_SESSION,"cwd":"/tmp","timestamp":"2026-10-21T00:00:00Z"})
+    )
+    .unwrap();
+    for i in 1..=132 {
+        writeln!(
+            file,
+            "{}",
+            record(
+                &i.to_string(),
+                Some(&(i - 1).to_string()),
+                &format!("prompt {i}")
+            )
+        )
+        .unwrap();
+    }
+    writeln!(file, "{}", record("discarded", Some("132"), "off-branch")).unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"model_usage","id":"usage","parentId":"discarded","activeLeafId":"132"})
+    )
+    .unwrap();
+    let full = inspect(&client, &saved, "/tmp").await.unwrap().entries;
+    let tail = page(&client, &saved, "/tmp", None).await.unwrap();
+    let cursor = tail.older.unwrap();
+    writeln!(file, "{}", record("later", Some("132"), "after cut")).unwrap();
+    let mut head = page(&client, &saved, "/tmp", Some(&cursor)).await.unwrap();
+    assert!(head.older.is_none());
+    head.entries.extend(tail.entries);
+    assert_eq!(head.entries, full);
+    assert_eq!(head.entries.len(), 132);
+    file.set_len(65 * 1024 * 1024).unwrap();
+    let (journal, stream) = resume(&client, &saved, "/tmp").await.unwrap();
+    assert!(journal.entries.is_empty());
+    assert!(stream.is_some());
+    assert!(resume(&client, &saved, "/other").await.is_err());
+    file.set_len(1).unwrap();
+    assert!(page(&client, &saved, "/tmp", Some(&cursor)).await.is_err());
+}
+
+#[tokio::test]
+async fn paged_branch_can_exceed_the_complete_inspection_entry_limit() {
+    use std::io::Write;
+    let root = tempfile::tempdir().unwrap();
+    let client = isolated_client(root.path());
+    let path = root.path().join("long.jsonl");
+    let saved = handle(
+        IMAGE_SESSION,
+        Some(BTreeMap::from([("sessionFile".into(), json!(path))])),
+    );
+    let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+    writeln!(
+        file,
+        "{}",
+        json!({"type":"session","id":IMAGE_SESSION,"cwd":"/tmp","timestamp":"2026-10-21T00:00:00Z"})
+    )
+    .unwrap();
+    writeln!(file, "{}", record("0", None, "retained")).unwrap();
+    for i in 1..=131_072 {
+        writeln!(
+            file,
+            r#"{{"type":"model_usage","id":"{i}","parentId":"{}"}}"#,
+            i - 1
+        )
+        .unwrap();
+    }
+    file.flush().unwrap();
+    let page = page(&client, &saved, "/tmp", None).await.unwrap();
+    assert_eq!(page.entries.len(), 1);
+    assert_eq!(page.entries[0].item["text"], "retained");
+    assert!(page.older.is_none());
+}

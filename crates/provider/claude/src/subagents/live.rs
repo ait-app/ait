@@ -34,20 +34,19 @@ impl Live {
         client: &super::ClaudeClient,
         root: &str,
         cwd: &str,
+        parent: &[Value],
     ) -> Result<(), AgentSessionError> {
         let directory = super::history::project_dir(client, cwd)?;
         if !directory.join(root).exists() {
             return Ok(());
         }
-        let children = super::tree(client, cwd, root)?;
-        for record in super::history::read_active_records(&directory.join(format!("{root}.jsonl")))
-            .map_err(|_| AgentSessionError::Failed)?
-        {
+        let children = super::tree_for_records(client, cwd, root, parent)?;
+        for record in parent {
             if record["type"] == "system" && record["subtype"] == "task_started" {
                 self.announces_tasks = true;
             }
             if record["isSidechain"] != true {
-                self.declare(&record, root)?;
+                self.declare(record, root)?;
             }
         }
         for (descriptor, _) in children {

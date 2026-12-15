@@ -782,24 +782,27 @@ fn is_session_file(path: &Path) -> bool {
 /// Return whether a regular `.jsonl` file has a matching v3 header and canonical `cwd`.
 /// Reads only the header; relative paths, symlink files/parents and invalid history return false.
 pub(super) fn matches_session_header(path: &Path, session_id: &str, cwd: &str) -> bool {
+    session_header(path).is_some_and(|header| {
+        header["id"].as_str() == Some(session_id)
+            && header["cwd"]
+                .as_str()
+                .is_some_and(|native_cwd| same_directory(cwd, native_cwd))
+    })
+}
+
+fn session_header(path: &Path) -> Option<Value> {
     if !is_session_file(path) {
-        return false;
+        return None;
     }
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
-    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
-        return false;
+    let file = File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
     }
     // Bound the header read independently of the growing history body.
     let mut reader = BufReader::new(file.take(MAX_HISTORY));
-    let Ok((header, _)) = read_session_header(&mut reader) else {
-        return false;
-    };
-    header["id"].as_str() == Some(session_id)
-        && header["cwd"]
-            .as_str()
-            .is_some_and(|native_cwd| same_directory(cwd, native_cwd))
+    read_session_header(&mut reader)
+        .ok()
+        .map(|(header, _)| header)
 }
 
 /// Validate a saved handle's path and header, including store containment for metadata paths.
@@ -1062,13 +1065,10 @@ pub(super) fn inspect(
     inspect_file(client, &path, history, cwd)
 }
 
-/// Find the one session file holding `handle`'s identity, preferring its saved file.
-/// Returns the file, its opened reader and the cwd spelling it was found under.
-fn locate<'a>(
-    client: &PiClient,
+fn lookup_cwd<'a>(
     handle: &'a AgentPersistenceHandle,
     cwd: &'a str,
-) -> Result<(PathBuf, HistoryReader, &'a str), AgentSessionError> {
+) -> Result<&'a str, AgentSessionError> {
     if handle.provider != PROVIDER || Uuid::parse_str(&handle.session_id).is_err() {
         return Err(AgentSessionError::Rejected);
     }
@@ -1081,7 +1081,51 @@ fn locate<'a>(
     if !same_directory(cwd, lookup_cwd) {
         return Err(AgentSessionError::Rejected);
     }
-    let cwd = lookup_cwd;
+    Ok(lookup_cwd)
+}
+
+/// Recover a moved session by its unique native header. A writer needs no display rows.
+pub(super) fn recover(
+    client: &PiClient,
+    mut handle: AgentPersistenceHandle,
+    cwd: &str,
+) -> Result<AgentPersistenceHandle, AgentSessionError> {
+    let native = lookup_cwd(&handle, cwd)?;
+    let mut candidate = None;
+    for path in files(client, Some(Path::new(native)), None)? {
+        let Some(header) = session_header(&path) else {
+            continue;
+        };
+        if header["id"].as_str() != Some(&handle.session_id) {
+            continue;
+        }
+        if !header["cwd"]
+            .as_str()
+            .is_some_and(|directory| same_directory(native, directory))
+            || candidate.replace(path).is_some()
+        {
+            return Err(AgentSessionError::Rejected);
+        }
+    }
+    let path = candidate.ok_or(AgentSessionError::Unavailable)?;
+    let path = path.canonicalize().map_err(|_| AgentSessionError::Failed)?;
+    let native = native.to_owned();
+    handle.native_handle = None;
+    let metadata = handle.metadata.get_or_insert_with(BTreeMap::new);
+    metadata.insert("sessionFile".into(), json!(path));
+    metadata.insert("nativeCwd".into(), json!(native));
+    metadata.insert("hasInput".into(), json!(true));
+    Ok(handle)
+}
+
+/// Find the one session file holding `handle`'s identity, preferring its saved file.
+/// Returns the file, its opened reader and the cwd spelling it was found under.
+fn locate<'a>(
+    client: &PiClient,
+    handle: &'a AgentPersistenceHandle,
+    cwd: &'a str,
+) -> Result<(PathBuf, HistoryReader, &'a str), AgentSessionError> {
+    let cwd = lookup_cwd(handle, cwd)?;
     if let Some(path) = saved_session_file(client, handle, Path::new(cwd)) {
         let history = HistoryReader::open(&path)?;
         if history.header["id"].as_str() != Some(&handle.session_id) {

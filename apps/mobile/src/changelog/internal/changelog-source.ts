@@ -25,7 +25,8 @@ export interface Changelog {
 }
 
 /**
- * Shows the repository changelog bundled with this build immediately, then
+ * Shows the released notes bundled with this build immediately (Unreleased is left out
+ * of the bundle, see released-changelog.cjs), then
  * checks for newer release notes. Offline or unpublished builds remain usable.
  *
  * The daemon is not involved: release notes describe the app and must not

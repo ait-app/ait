@@ -10,15 +10,16 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::super::config;
 use provider_core::ports::agent_session::AgentSessionError;
 
-/// A session file larger than this fails instead of being read.
+/// Budget for complete inspection and the largest individual record on a paged read.
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
-/// Entries indexed per file.
+/// Entries allowed during complete inspection.
 const MAX_ENTRIES: usize = 131_072;
 
 /// The parts of a session file that history needs.
@@ -72,6 +73,40 @@ struct Location {
     active: Leaf,
     offset: u64,
     length: usize,
+    stamp: Option<(String, i64)>,
+    control: bool,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Scan {
+    Header,
+    Page,
+    Complete,
+}
+
+/// A continuation walks the same active branch even after a later append or branch switch.
+#[derive(Deserialize, Serialize)]
+pub(super) struct Cursor {
+    size: u64,
+    skip: usize,
+    digest: [u8; 32],
+}
+
+/// Counts for messages sharing an anchor with an earlier record on this branch.
+pub(super) type Counts = std::collections::BTreeMap<String, usize>;
+
+/// Open only the identity record for native writer attachment.
+pub(super) fn identity(path: &Path) -> Result<Snapshot, AgentSessionError> {
+    scan(path, Scan::Header, &mut None, &mut Counts::new())
+}
+
+/// Read only the selected payloads, returning their key offsets and the next boundary.
+pub(super) fn page(
+    path: &Path,
+    cursor: &mut Option<Cursor>,
+    counts: &mut Counts,
+) -> Result<Snapshot, AgentSessionError> {
+    scan(path, Scan::Page, cursor, counts)
 }
 
 /// Read `path`'s header, title and active branch.
@@ -81,6 +116,15 @@ struct Location {
 /// Returns unavailable for a missing file, and failed for a file that is not a regular file,
 /// exceeds 64 MiB or 131072 entries, has no valid `session` header, or changed between passes.
 pub(super) fn read(path: &Path) -> Result<Snapshot, AgentSessionError> {
+    scan(path, Scan::Complete, &mut None, &mut Counts::new())
+}
+
+fn scan(
+    path: &Path,
+    mode: Scan,
+    cursor: &mut Option<Cursor>,
+    counts: &mut Counts,
+) -> Result<Snapshot, AgentSessionError> {
     let metadata = path
         .symlink_metadata()
         .map_err(|_| AgentSessionError::Unavailable)?;
@@ -93,12 +137,21 @@ pub(super) fn read(path: &Path) -> Result<Snapshot, AgentSessionError> {
         .metadata()
         .map_err(|_| AgentSessionError::Failed)?
         .len();
-    if size > MAX_BYTES {
+    if mode == Scan::Complete && size > MAX_BYTES {
         return Err(AgentSessionError::Failed);
     }
-    let index = index(&mut file, size)?;
-    let chain = chain(&index.locations);
-    let entries = reread(&mut file, &index.locations, &chain)?;
+    let size = cursor.as_ref().map_or(size, |saved| saved.size.min(size));
+    let index = index(&mut file, size, mode)?;
+    let mut chain = chain(&index.locations);
+    let selected = if mode == Scan::Page {
+        // Control entries still select the branch, but even a long run of them
+        // should not require another index pass or payload read.
+        chain.retain(|position| !index.locations[*position].control);
+        select(&index, &chain, size, cursor, counts)?
+    } else {
+        &chain
+    };
+    let entries = reread(&mut file, &index.locations, selected)?;
     Ok(Snapshot {
         header: index.header.ok_or(AgentSessionError::Failed)?,
         title: index.title,
@@ -111,24 +164,122 @@ struct Index {
     header: Option<Value>,
     title: Option<String>,
     locations: Vec<Location>,
+    digest: Sha256,
 }
 
-fn index(file: &mut std::fs::File, size: u64) -> Result<Index, AgentSessionError> {
+/// Project only a small slice of the leaf-first branch. Keep tool results with
+/// their assistant call and preserve ordinals when timestamps repeat across pages.
+fn select<'a>(
+    index: &Index,
+    chain: &'a [usize],
+    size: u64,
+    cursor: &mut Option<Cursor>,
+    counts: &mut Counts,
+) -> Result<&'a [usize], AgentSessionError> {
+    let digest: [u8; 32] = index.digest.clone().finalize().into();
+    let start = match cursor {
+        Some(saved)
+            if saved.size == size
+                && saved.digest == digest
+                && saved.skip > 0
+                && saved.skip < chain.len() =>
+        {
+            saved.skip
+        }
+        Some(_) => return Err(AgentSessionError::Rejected),
+        None => 0,
+    };
+    let id = index
+        .header
+        .as_ref()
+        .and_then(|header| header["id"].as_str())
+        .ok_or(AgentSessionError::Failed)?;
+    let mut end = start;
+    let mut bytes = 0_usize;
+    let mut need_call = false;
+    let mut anchors = HashSet::new();
+    for &position in &chain[start..] {
+        let location = &index.locations[position];
+        if let Some((role, stamp)) = &location.stamp {
+            match role.as_str() {
+                "toolResult" => need_call = true,
+                "assistant" | "user" => need_call = false,
+                _ => {}
+            }
+            anchors.insert((role.as_str(), *stamp));
+        }
+        bytes = bytes.saturating_add(location.length);
+        end += 1;
+        if !need_call && (end - start >= 100 || bytes >= 4 * 1024 * 1024) {
+            break;
+        }
+        if bytes as u64 > MAX_BYTES || end - start >= MAX_ENTRIES {
+            return Err(AgentSessionError::Failed);
+        }
+    }
+    for &position in &chain[end..] {
+        if let Some((role, stamp)) = &index.locations[position].stamp
+            && anchors.contains(&(role.as_str(), *stamp))
+        {
+            *counts
+                .entry(format!("native:omp:{id}:{role}:{stamp}"))
+                .or_default() += 1;
+        }
+    }
+    *cursor = (end < chain.len()).then_some(Cursor {
+        size,
+        skip: end,
+        digest,
+    });
+    Ok(&chain[start..end])
+}
+
+#[derive(Deserialize)]
+struct MessageStamp {
+    role: String,
+    timestamp: i64,
+}
+
+#[derive(Deserialize)]
+struct Stamped {
+    message: MessageStamp,
+}
+
+fn stamp(line: &[u8], kind: Option<&str>) -> Option<(String, i64)> {
+    match kind? {
+        "message" => {
+            let stamp = serde_json::from_slice::<Stamped>(line).ok()?.message;
+            Some((stamp.role, stamp.timestamp))
+        }
+        "custom_message" => {
+            let record = serde_json::from_slice::<Value>(line).ok()?;
+            Some(("custom".into(), super::entry_time(&record)?))
+        }
+        _ => None,
+    }
+}
+
+fn index(file: &mut std::fs::File, size: u64, mode: Scan) -> Result<Index, AgentSessionError> {
     let mut index = Index {
         header: None,
         title: None,
         locations: Vec::new(),
+        digest: Sha256::new(),
     };
     let mut reader = std::io::BufReader::with_capacity(64 * 1024, Read::by_ref(file).take(size));
     let mut buffer = Vec::new();
     let mut offset = 0;
     loop {
         buffer.clear();
-        let read = reader
+        let read = Read::by_ref(&mut reader)
+            .take(MAX_BYTES + 1)
             .read_until(b'\n', &mut buffer)
             .map_err(|_| AgentSessionError::Failed)?;
         if read == 0 {
             break;
+        }
+        if read as u64 > MAX_BYTES {
+            return Err(AgentSessionError::Failed);
         }
         let start = offset;
         offset += read as u64;
@@ -137,11 +288,18 @@ fn index(file: &mut std::fs::File, size: u64) -> Result<Index, AgentSessionError
         let Ok(parsed) = serde_json::from_slice::<Line<'_>>(line) else {
             continue;
         };
+        // OMP can edit the padded title slot in place without changing the branch.
+        if mode == Scan::Page && parsed.kind.as_deref() != Some("title") {
+            index.digest.update(line);
+        }
         match parsed.kind.as_deref() {
             // The header names the session, not a branch entry.
             Some("session") => {
                 if index.header.is_none() {
                     index.header = header(line);
+                    if mode == Scan::Header && index.header.is_some() {
+                        break;
+                    }
                 }
                 continue;
             }
@@ -155,7 +313,10 @@ fn index(file: &mut std::fs::File, size: u64) -> Result<Index, AgentSessionError
         let Some(id) = parsed.id else {
             continue;
         };
-        if index.locations.len() >= MAX_ENTRIES {
+        if mode == Scan::Header {
+            continue;
+        }
+        if mode == Scan::Complete && index.locations.len() >= MAX_ENTRIES {
             return Err(AgentSessionError::Failed);
         }
         index.locations.push(Location {
@@ -164,6 +325,14 @@ fn index(file: &mut std::fs::File, size: u64) -> Result<Index, AgentSessionError
             active: parsed.active,
             offset: start,
             length: line.len(),
+            control: parsed.kind.as_deref().is_none_or(|kind| {
+                super::CONTROL_ENTRIES.contains(&kind) || kind.starts_with("tool_execution")
+            }),
+            stamp: if mode == Scan::Page {
+                stamp(line, parsed.kind.as_deref())
+            } else {
+                None
+            },
         });
     }
     Ok(index)

@@ -406,7 +406,7 @@ async fn open_scoped(
     let mut stream = replayed.unwrap_or_else(|| Stream::new(id.to_owned(), client.images.clone()));
     let blobs = history::paths::blobs(client, Some(&spec.cwd))?;
     stream = stream.with_blobs(blobs.clone()).with_identity_lookups();
-    // OMP's todo state at attach, unless the replayed history already shows it (M4).
+    // Restore current todos from OMP without replaying the transcript.
     stream.state_todos(&state);
     let mcp = super::mcp::Mcp::open(&spec.config, &mut transport).await?;
     let mut vibe = if client.vibe_host {

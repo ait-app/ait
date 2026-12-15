@@ -940,3 +940,32 @@ async fn mcp_list_sees_the_servers_a_session_that_keeps_one_would_load() {
         ]
     );
 }
+
+#[tokio::test]
+async fn long_history_does_not_gate_a_resumed_turn() {
+    use std::io::Write;
+    let (_root, client, spec) = fixture();
+    let mut session = client.create_session(&spec).await.unwrap();
+    session.start_turn("initial", &spec.config).await.unwrap();
+    finish(session.as_mut()).await;
+    let handle = session.persistence().unwrap();
+    session.close().await.unwrap();
+    let path = crate::history::project_dir(&client, &spec.cwd)
+        .unwrap()
+        .join(format!("{}.jsonl", handle.session_id));
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    file.write_all(b"{}\n".repeat(65537).as_slice()).unwrap();
+    writeln!(file, "{{broken").unwrap();
+    drop(file);
+    assert!(client.history_page(&handle, &spec.cwd, None).await.is_err());
+    let mut resumed = client
+        .resume_session(&handle, &spec, AgentResumePurpose::Interactive)
+        .await
+        .unwrap();
+    resumed.start_turn("again", &spec.config).await.unwrap();
+    assert_eq!(finish(resumed.as_mut()).await, "Claude: again");
+    resumed.close().await.unwrap();
+}

@@ -3,11 +3,14 @@
 use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::protocol::timeline::NativeItem;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use uuid::Uuid;
 
 #[derive(Debug, Default)]
-pub(super) struct Inputs(BTreeMap<String, String>);
+pub(super) struct Inputs {
+    mappings: BTreeMap<String, String>,
+    order: VecDeque<String>,
+}
 
 impl Inputs {
     pub(super) fn restore(saved: Option<&Value>) -> Result<Self, AgentSessionError> {
@@ -16,14 +19,17 @@ impl Inputs {
         };
         let entries: BTreeMap<String, String> =
             serde_json::from_value(saved.clone()).map_err(|_| AgentSessionError::Failed)?;
-        let inputs = Self(entries);
+        let inputs = Self {
+            order: entries.keys().cloned().collect(),
+            mappings: entries,
+        };
         inputs.validate()?;
         Ok(inputs)
     }
 
     fn validate(&self) -> Result<(), AgentSessionError> {
-        if self.0.len() > 512
-            || self.0.iter().any(|(native, host)| {
+        if self.mappings.len() > 512
+            || self.mappings.iter().any(|(native, host)| {
                 Uuid::parse_str(native).is_err()
                     || host.is_empty()
                     || host.len() > 128
@@ -41,20 +47,33 @@ impl Inputs {
             .unwrap_or_else(Uuid::new_v4)
             .to_string();
         if let Some(client) = client.filter(|client| *client != id) {
-            if self.0.len() >= 512 {
+            if client.is_empty() || client.len() > 128 || client.chars().any(char::is_control) {
                 return Err(AgentSessionError::Rejected);
             }
-            self.0.insert(id.clone(), client.to_owned());
-            if let Err(error) = self.validate() {
-                self.0.remove(&id);
-                return Err(error);
+            if self.mappings.len() >= 512
+                && let Some(oldest) = self.order.pop_front()
+            {
+                self.mappings.remove(&oldest);
             }
+            self.mappings.insert(id.clone(), client.to_owned());
+            self.order.push_back(id.clone());
         }
         Ok(id)
     }
 
+    /// Protect recently replayed IDs when a legacy map has no insertion order.
+    pub(super) fn recent(&mut self, record: &Value) {
+        if record["type"] == "user"
+            && let Some(id) = record["uuid"].as_str()
+            && self.mappings.contains_key(id)
+        {
+            self.order.retain(|key| key != id);
+            self.order.push_back(id.to_owned());
+        }
+    }
+
     pub(super) fn saved(&self) -> Option<Value> {
-        (!self.0.is_empty()).then(|| serde_json::json!(self.0))
+        (!self.mappings.is_empty()).then(|| serde_json::json!(self.mappings))
     }
 
     pub(super) fn decorate(&self, item: &mut NativeItem) {
@@ -63,7 +82,7 @@ impl Inputs {
         }
         if let Some(id) = item.item["messageId"].as_str() {
             item.item["clientMessageId"] =
-                serde_json::json!(self.0.get(id).map_or(id, String::as_str));
+                serde_json::json!(self.mappings.get(id).map_or(id, String::as_str));
         }
     }
 }

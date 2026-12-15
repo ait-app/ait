@@ -26,6 +26,20 @@ pub(crate) async fn read(
     handle: &AgentPersistenceHandle,
     cwd: &str,
 ) -> Result<Vec<NativeItem>, AgentSessionError> {
+    validate(handle, cwd)?;
+    let mut runtime = Runtime::open(client, cwd).await?;
+    let result = read_snapshot(&runtime, client, &handle.session_id, cwd).await;
+    let closed = runtime.close().await;
+    let result = result?;
+    closed?;
+    Ok(result.entries)
+}
+
+/// Check the persisted root and workspace before opening a read-only runtime.
+pub(super) fn validate(
+    handle: &AgentPersistenceHandle,
+    cwd: &str,
+) -> Result<(), AgentSessionError> {
     if handle.provider != PROVIDER
         || handle.session_id.is_empty()
         || !std::path::Path::new(cwd).is_absolute()
@@ -38,12 +52,7 @@ pub(crate) async fn read(
     {
         return Err(AgentSessionError::Rejected);
     }
-    let mut runtime = Runtime::open(client, cwd).await?;
-    let result = read_snapshot(&runtime, client, &handle.session_id, cwd).await;
-    let closed = runtime.close().await;
-    let result = result?;
-    closed?;
-    Ok(result.entries)
+    Ok(())
 }
 
 /// A complete, fixed cut of one root session's native events, before display projection.

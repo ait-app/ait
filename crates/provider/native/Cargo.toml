@@ -25,6 +25,9 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 [features]
 # The stdio record/replay peer for adapter tests; never enabled by production dependents.
 test-support = []

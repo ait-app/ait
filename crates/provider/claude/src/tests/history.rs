@@ -294,3 +294,46 @@ fn history_replays_edit_patches_from_transcript_tool_results() {
     assert_eq!(detail["type"], "edit");
     assert_eq!(detail["unifiedDiff"], "@@ -1,1 +1,1 @@\n-old\n+new");
 }
+
+#[tokio::test]
+async fn timeline_reads_backwards_across_blocks_and_ignores_later_appends() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = ClaudeClient::new("unused".into());
+    client.config_dir = Some(root.path().join("config"));
+    let cwd = root.path().to_str().unwrap();
+    let handle = AgentPersistenceHandle {
+        provider: "claude".into(),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        native_handle: None,
+        metadata: None,
+    };
+    let dir = history::project_dir(&client, cwd).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{}.jsonl", handle.session_id));
+    let mut file = std::fs::File::create(&path).unwrap();
+    for index in 0..135 {
+        let line = json!({"type":"user","uuid":format!("id-{index}"),"sessionId":handle.session_id,
+            "cwd":if index == 0 {cwd} else {"/other"},"timestamp":"2026-12-07T00:00:00Z",
+            "padding":"x".repeat(if index == 64 {85000} else {500}),
+            "message":{"content":format!("prompt {index}")}});
+        writeln!(file, "{line}").unwrap();
+    }
+    let expected = client.history(&handle, cwd).await.unwrap();
+    let tail = client.history_page(&handle, cwd, None).await.unwrap();
+    let cursor = tail.older.unwrap();
+    writeln!(file, "{{broken").unwrap();
+    let mut head = client
+        .history_page(&handle, cwd, Some(&cursor))
+        .await
+        .unwrap();
+    assert!(head.older.is_none());
+    head.entries.extend(tail.entries);
+    assert_eq!(head.entries, expected);
+    file.set_len(10).unwrap();
+    assert!(
+        client
+            .history_page(&handle, cwd, Some(&cursor))
+            .await
+            .is_err()
+    );
+}

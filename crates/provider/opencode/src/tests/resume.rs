@@ -97,3 +97,81 @@ async fn moved_native_session_settles_resumes_and_inspects_at_its_new_directory(
         request["method"] == "session/load" && request["params"]["cwd"] == moved
     }));
 }
+
+#[tokio::test]
+async fn long_replay_settles_only_the_new_turn_after_restart() {
+    let (root, client, spec) = fixture("normal");
+    let history = (1..=120).map(|index|json!({"id":format!("user{index}"),"type":"user","text":format!("prompt {index}")})).collect::<Vec<_>>();
+    std::fs::write(
+        root.path().join("native-fixture.json"),
+        json!({"seq":120,"history":history}).to_string(),
+    )
+    .unwrap();
+    let handle = domain::agent_runtime::AgentPersistenceHandle {
+        provider: spec.provider.clone(),
+        session_id: "ses_one".into(),
+        native_handle: None,
+        metadata: None,
+    };
+    let mut session = client
+        .resume_session(&handle, &spec, AgentResumePurpose::Interactive)
+        .await
+        .unwrap();
+    let turn = session.start_turn("next", &spec.config).await.unwrap();
+    let mut rows = Vec::new();
+    loop {
+        match event(session.as_mut()).await {
+            AgentTurnEvent::Timeline(entry) => rows.push(entry),
+            AgentTurnEvent::Retracted(keys) => rows.retain(|entry| !keys.contains(&entry.key)),
+            AgentTurnEvent::History(_) => panic!("a partial replay must not replace earlier pages"),
+            AgentTurnEvent::Completed(_) => break,
+            AgentTurnEvent::Failed | AgentTurnEvent::Cancelled => panic!("new turn failed"),
+            _ => {}
+        }
+    }
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].item["messageId"], "user121");
+    assert_eq!(rows[0].item["clientMessageId"], turn);
+    assert_eq!(rows[1].item["text"], "authoritative answer");
+    let persisted = session.persistence().unwrap();
+    assert_eq!(session::clients(&persisted).unwrap().len(), 1);
+    session.close().await.unwrap();
+    assert_eq!(
+        requests(&root)
+            .iter()
+            .filter(|request| request["method"] == "session/prompt")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn malformed_display_content_does_not_prevent_a_verified_writer_from_continuing() {
+    let (root, client, spec) = fixture("normal");
+    std::fs::write(
+        root.path().join("native-fixture.json"),
+        json!({"seq":1,"history":[
+            {"id":"user1","type":"user","text":"earlier"},
+            {"id":"answer1","type":"assistant","content":[{"type":"text","text":null}]}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let handle = domain::agent_runtime::AgentPersistenceHandle {
+        provider: spec.provider.clone(),
+        session_id: "ses_one".into(),
+        native_handle: None,
+        metadata: None,
+    };
+    assert!(client.history_page(&handle, &spec.cwd, None).await.is_err());
+    let mut session = client
+        .resume_session(&handle, &spec, AgentResumePurpose::Interactive)
+        .await
+        .unwrap();
+    let turn = session.start_turn("continue", &spec.config).await.unwrap();
+    completed(session.as_mut()).await;
+    let clients = session::clients(&session.persistence().unwrap()).unwrap();
+    assert_eq!(clients.len(), 1);
+    assert_eq!(clients["user2"], turn);
+    session.close().await.unwrap();
+}

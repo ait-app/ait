@@ -629,6 +629,18 @@ async fn acp_replays_more_than_the_control_queue_without_truncating_history() {
         Some("user 159")
     );
     assert_eq!(imported.entries.last().unwrap().item["text"], "answer 159");
+    let mut page = client.history_page(&handle, &spec.cwd, None).await.unwrap();
+    assert_eq!(page.entries.len(), 100);
+    let mut all = page.entries;
+    while let Some(cursor) = page.older {
+        page = client
+            .history_page(&handle, &spec.cwd, Some(&cursor))
+            .await
+            .unwrap();
+        page.entries.append(&mut all);
+        all = page.entries;
+    }
+    assert_replay(&imported.entries, &all);
     assert!(
         requests(&root)
             .iter()

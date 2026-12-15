@@ -3,6 +3,7 @@ const { resolve } = require("metro-resolver");
 const fs = require("fs");
 const path = require("path");
 const { createHash } = require("node:crypto");
+const { releasedChangelog } = require("./released-changelog.cjs");
 
 const projectRoot = __dirname;
 const reactRoot = path.dirname(require.resolve("react/package.json"));
@@ -25,12 +26,17 @@ config.watchFolders = [...(config.watchFolders ?? []), path.resolve(projectRoot,
 const manifestHash = createHash("sha256");
 for (const file of [
   "app.config.js",
+  "released-changelog.cjs",
   "package.json",
-  "../../CHANGELOG.md",
   "../../assets/brand/ait-mark.json",
 ]) {
   manifestHash.update(fs.readFileSync(path.resolve(projectRoot, file)));
 }
+// Only the released notes are bundled (released-changelog.cjs), so a commit that adds to
+// "## Unreleased" keeps the cache.
+manifestHash.update(
+  releasedChangelog(fs.readFileSync(path.resolve(projectRoot, "../../CHANGELOG.md"), "utf8")),
+);
 // Exports inline EXPO_PUBLIC_* into transformed modules, and AIT_WEB_PLATFORM selects platform
 // files. Keying the cache on them lets the web client, desktop and dev server share one cache
 // directory without serving each other's transforms.

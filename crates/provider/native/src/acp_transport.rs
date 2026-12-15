@@ -188,7 +188,7 @@ impl Transport {
     ) -> Result<Value, AgentSessionError> {
         let mut events = std::mem::take(&mut self.events);
         let result = self
-            .exchange(method, params, |message| {
+            .exchange(method, params, None, |message| {
                 if events.len() >= MAX_EVENTS {
                     return Err(AgentSessionError::Failed);
                 }
@@ -213,8 +213,29 @@ impl Transport {
         params: Value,
         mut update: impl FnMut(&Value) -> Result<(), AgentSessionError> + Send,
     ) -> Result<Value, AgentSessionError> {
-        self.exchange(method, params, |message| update(&message))
+        self.exchange(method, params, None, |message| update(&message))
             .await
+    }
+
+    /// Load a session, applying the existing control timeout to inactivity between
+    /// transcript updates for this session. Unrelated traffic never extends the wait.
+    ///
+    /// # Errors
+    ///
+    /// Returns transport, timeout, native rejection and update handler errors.
+    pub async fn load_session(
+        &mut self,
+        params: Value,
+        mut update: impl FnMut(&Value) -> Result<(), AgentSessionError> + Send,
+    ) -> Result<Value, AgentSessionError> {
+        let session = params["sessionId"]
+            .as_str()
+            .ok_or(AgentSessionError::Rejected)?
+            .to_owned();
+        self.exchange("session/load", params, Some(&session), |message| {
+            update(&message)
+        })
+        .await
     }
 
     /// Submit one request and await its response under the control deadline.
@@ -226,32 +247,54 @@ impl Transport {
         &mut self,
         method: &str,
         params: Value,
+        replay: Option<&str>,
         mut other: impl FnMut(Value) -> Result<(), AgentSessionError> + Send,
     ) -> Result<Value, AgentSessionError> {
         let id = self.begin(method, params).await?;
-        let result = tokio::time::timeout(self.deadline, async {
-            loop {
-                let message = self
-                    .messages
-                    .recv()
-                    .await
-                    .ok_or(AgentSessionError::Failed)?;
-                if message.get("method").is_none() && message["id"] == id {
-                    if let Some(error) = message.get("error") {
-                        self.diagnostics.observe_native(error, "rpc", method);
-                    }
-                    return response(&message);
+        let mut deadline = tokio::time::Instant::now() + self.deadline;
+        let result = loop {
+            let message = match tokio::time::timeout_at(deadline, self.messages.recv()).await {
+                Err(elapsed) => break Err(elapsed),
+                Ok(None) => break Ok(Err(AgentSessionError::Failed)),
+                Ok(Some(message)) => message,
+            };
+            if message.get("method").is_none() && message["id"] == id {
+                if let Some(error) = message.get("error") {
+                    self.diagnostics.observe_native(error, "rpc", method);
                 }
-                if message.get("id").is_some() && message["method"].is_string() {
-                    self.send(&json!({"jsonrpc":"2.0","id":message["id"],
-                        "error":{"code":-32601,"message":"Unsupported client method"}}))
-                        .await?;
-                    continue;
-                }
-                other(message)?;
+                break Ok(response(&message));
             }
-        })
-        .await;
+            if message.get("id").is_some() && message["method"].is_string() {
+                let rejection = json!({"jsonrpc":"2.0","id":message["id"],
+                    "error":{"code":-32601,"message":"Unsupported client method"}});
+                match tokio::time::timeout_at(deadline, self.send(&rejection)).await {
+                    Ok(Ok(())) => continue,
+                    Ok(Err(error)) => break Ok(Err(error)),
+                    Err(elapsed) => break Err(elapsed),
+                }
+            }
+            let progress = replay.is_some_and(|session| {
+                message["method"] == "session/update"
+                    && message["params"]["sessionId"] == session
+                    && matches!(
+                        message["params"]["update"]["sessionUpdate"].as_str(),
+                        Some(
+                            "user_message_chunk"
+                                | "agent_message_chunk"
+                                | "agent_thought_chunk"
+                                | "tool_call"
+                                | "tool_call_update"
+                                | "plan"
+                        )
+                    )
+            });
+            if let Err(error) = other(message) {
+                break Ok(Err(error));
+            }
+            if progress {
+                deadline = tokio::time::Instant::now() + self.deadline;
+            }
+        };
         match self
             .diagnostics
             .settle(result, method, &[AgentSessionError::Rejected])

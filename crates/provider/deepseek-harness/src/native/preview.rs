@@ -72,11 +72,56 @@ impl std::io::Write for PageBudget {
     }
 }
 
+/// Page a registered Agent without probing activity outside the requested window.
+pub(crate) async fn history_page(
+    client: &DeepSeekHarnessClient,
+    handle: &domain::agent_runtime::AgentPersistenceHandle,
+    cwd: &str,
+    older: Option<&str>,
+) -> Result<provider_core::ports::native_history::HistoryPage, AgentSessionError> {
+    history::validate(handle, cwd)?;
+    let request = PreviewRequest {
+        provider: PROVIDER.into(),
+        session_id: handle.session_id.clone(),
+        cwd: cwd.into(),
+        cursor: older
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| AgentSessionError::Rejected)?,
+        limit: MAX_PAGE_ITEMS,
+    };
+    let mut page = window(client, &request, Purpose::Timeline).await?;
+    page.entries.reverse();
+    Ok(provider_core::ports::native_history::HistoryPage {
+        entries: page.entries,
+        older: page
+            .older_cursor
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|_| AgentSessionError::Failed)?,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Preview,
+    Timeline,
+}
+
 /// Read one bounded newest-first preview page without creating or restoring a writer.
 /// Rejects unsupported transports, invalid limits, foreign identities and stale cursors.
 pub(crate) async fn read(
     client: &DeepSeekHarnessClient,
     request: &PreviewRequest,
+) -> Result<SessionPreview, AgentSessionError> {
+    window(client, request, Purpose::Preview).await
+}
+
+async fn window(
+    client: &DeepSeekHarnessClient,
+    request: &PreviewRequest,
+    purpose: Purpose,
 ) -> Result<SessionPreview, AgentSessionError> {
     if !client.interactive {
         return Err(AgentSessionError::Unavailable);
@@ -92,7 +137,19 @@ pub(crate) async fn read(
         validate_cursor(cursor, request)?;
     }
     let mut runtime = Runtime::open(client, &request.cwd).await?;
-    let result = read_page(&mut runtime, client, request).await;
+    let mut result = read_page(&mut runtime, client, request, purpose).await;
+    // An empty Agent page has no row to attach a scroll cursor to. Discard
+    // control-only windows and advance at the same cut, never buffering them all.
+    if purpose == Purpose::Timeline {
+        let mut next = request.clone();
+        while let Ok(page) = &mut result {
+            if !page.entries.is_empty() || page.older_cursor.is_none() {
+                break;
+            }
+            next.cursor = page.older_cursor.take();
+            result = read_page(&mut runtime, client, &next, purpose).await;
+        }
+    }
     let closed = runtime.close().await;
     let preview = result?;
     closed?;
@@ -126,6 +183,7 @@ async fn read_page(
     runtime: &mut Runtime,
     client: &DeepSeekHarnessClient,
     request: &PreviewRequest,
+    purpose: Purpose,
 ) -> Result<SessionPreview, AgentSessionError> {
     let summary = history::root_summary(runtime, &request.session_id, &request.cwd).await?;
     let (cut, values) = match &request.cursor {
@@ -153,7 +211,7 @@ async fn read_page(
         has_more = page["hasMore"].as_bool().ok_or(AgentSessionError::Failed)?;
         if page_records.is_empty() {
             // The first page of an empty journal legitimately ends at the native zero boundary.
-            if has_more || (before != 0 && before != cut + 1) {
+            if has_more || (before != 0 && (purpose == Purpose::Timeline || before != cut + 1)) {
                 return Err(AgentSessionError::Failed);
             }
             break;
@@ -161,7 +219,10 @@ async fn read_page(
         before = page_records[0]["event"]["seq"]
             .as_i64()
             .ok_or(AgentSessionError::Failed)?;
-        // Wire pages arrive newest-first; keep that order across the accumulated window.
+        if purpose == Purpose::Timeline && has_more != (before > 0) {
+            return Err(AgentSessionError::Failed);
+        }
+        // Each wire page is chronological and precedes the pages already read.
         let mut window = page_records.to_vec();
         window.extend(records);
         records = window;
@@ -182,9 +243,16 @@ async fn read_page(
             before = replay.start_seq;
             has_more = before > 0;
         }
+        if has_more && replay.is_none() && missing_call(&records) {
+            continue;
+        }
         entries =
             history::project_records(runtime, client, &request.session_id, records.clone()).await?;
-        if replay.is_some() || entries.len() >= request.limit || !has_more {
+        if replay.is_some()
+            || entries.len() >= request.limit
+            || !has_more
+            || (purpose == Purpose::Timeline && !entries.is_empty())
+        {
             break;
         }
         if before == 0 {
@@ -192,10 +260,13 @@ async fn read_page(
             break;
         }
     }
-    if replay.is_some_and(|window| before != window.start_seq) {
+    if replay.is_some_and(|window| before != window.start_seq) || missing_call(&records) {
         return Err(AgentSessionError::Failed);
     }
-    let active = if initial_before == cut + 1 {
+    let active = if purpose == Purpose::Timeline {
+        // Only previews expose activity. An older page must not scan back from the head.
+        false
+    } else if initial_before == cut + 1 {
         match latest_turn_boundary(&records) {
             Some(active) => active,
             None => activity_before(runtime, &address, cut, before, &mut budget).await?,
@@ -212,6 +283,35 @@ async fn read_page(
         entries,
         older_cursor,
     })
+}
+
+/// The native key for a tool result is the sequence of its call. Fetch the
+/// preceding wire page when that call fell just outside this display window.
+fn missing_call(records: &[Value]) -> bool {
+    let mut calls = std::collections::HashSet::new();
+    for record in records {
+        let event = &record["event"];
+        match event["type"].as_str() {
+            Some("turn/start") => calls.clear(),
+            Some("tool/call") => {
+                if let Some(id) = event["data"]["callId"].as_str() {
+                    calls.insert(id);
+                }
+            }
+            Some("tool/result") => {
+                let result = &event["data"]["message"];
+                if std::iter::once(result)
+                    .chain(result["content"].as_array().into_iter().flatten())
+                    .filter_map(|block| block["toolCallId"].as_str())
+                    .any(|id| !calls.contains(id))
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Find the latest recorded turn boundary in an ascending native sequence window.

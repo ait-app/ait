@@ -1,7 +1,7 @@
 //! Native ACP identities drive both streaming and authoritative history replay.
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
 };
 
 use serde_json::{Value, json};
@@ -34,6 +34,12 @@ pub(super) struct Stream {
     pub(super) last_message: Option<String>,
     pub(super) clients: BTreeMap<String, String>,
     pub(super) users: Vec<String>,
+    /// Input and compaction IDs in ACP replay order, independent of retained display rows.
+    pub(super) replay_ids: Vec<String>,
+    /// A partial projection cannot replace the complete local timeline.
+    pub(super) partial: bool,
+    /// Keys already shown for the current input, before authoritative settlement.
+    pub(super) provisional: BTreeSet<String>,
     current: Option<Text>,
     last_source: Option<String>,
     segments: BTreeMap<String, usize>,
@@ -61,6 +67,15 @@ impl Stream {
     pub(super) fn with_cwd(mut self, cwd: &str) -> Self {
         self.cwd = Some(cwd.to_owned());
         self
+    }
+
+    /// Drop a completed or unprojectable prefix while preserving native identities.
+    pub(super) fn discard_projection(&mut self) {
+        let mut fresh = Self::new(self.images.clone());
+        fresh.cwd = self.cwd.take();
+        fresh.replay_ids = std::mem::take(&mut self.replay_ids);
+        fresh.child_frames = std::mem::take(&mut self.child_frames);
+        *self = fresh;
     }
 
     /// Associate live ACP updates with the accepted input while native user IDs are unavailable.

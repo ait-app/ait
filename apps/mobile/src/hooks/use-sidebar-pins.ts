@@ -13,11 +13,16 @@ export interface PinnedSidebarKeys {
   pinnedAtByKey: Record<string, string>;
 }
 
+export interface SidebarProjectGroup extends SidebarProjectEntry {
+  /** Number of pinned workspaces at the start of this project's list. */
+  pinnedWorkspaceCount?: number;
+}
+
 export interface PinnedSidebarGroups {
   // A separate Pinned section for flat grouping modes; empty in project mode.
   pinnedChats: SidebarWorkspacePlacement[];
   // Project mode retains every chat under its parent, with pinned chats first.
-  unpinnedProjects: SidebarProjectEntry[];
+  unpinnedProjects: SidebarProjectGroup[];
 }
 
 function projectWithoutPinnedWorkspaces(
@@ -145,6 +150,7 @@ export function splitPinnedSidebarGroups(input: {
         if (pins.length === 0) return project;
         return {
           ...project,
+          pinnedWorkspaceCount: pins.length,
           workspaces: [
             ...pins,
             ...project.workspaces.filter(
