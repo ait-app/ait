@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn queued_admission_loads_canonical_history_from_newest_to_oldest_pages() {
+async fn queued_admission_is_independent_of_history_and_live_rows_survive_backfill() {
     let fixture = Fixture::new();
     let (execution, _) = worker(&fixture);
     let created = create(&execution, &fixture).await;
@@ -36,6 +36,29 @@ async fn queued_admission_loads_canonical_history_from_newest_to_oldest_pages() 
         .await
         .unwrap();
     let error = registry.get(id).unwrap().unwrap().last_error;
+    assert!(
+        !fixture
+            .requests()
+            .iter()
+            .any(|request| request["method"] == "thread/timeline/list")
+    );
+    let tail = restarted
+        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .await
+        .unwrap();
+    assert_eq!(tail["entries"][0]["item"]["text"], "Newer reply");
+    assert_eq!(tail["entries"][2]["item"]["text"], "Echo: after history");
+    let older = restarted
+        .execute(
+            "agent.timeline.get.request",
+            json!({"agentId":id, "direction":"before",
+        "cursor":tail["startCursor"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(older["entries"][0]["item"]["text"], "Older reply");
+    assert_eq!(older["hasOlder"], false);
+    assert_eq!(older["epoch"], tail["epoch"]);
     restarted.shutdown().await.unwrap();
     assert_eq!(sent["accepted"], true, "{error:?}");
     assert_eq!(finished["lastMessage"], "Echo: after history", "{error:?}");
@@ -484,7 +507,7 @@ async fn failed_queued_admission_does_not_block_an_independent_agent() {
 }
 
 #[tokio::test]
-async fn restart_reloads_large_completed_and_interrupted_histories_before_one_native_turn() {
+async fn restart_resumes_large_completed_and_interrupted_histories_without_turn_payloads() {
     for status in ["completed", "interrupted"] {
         let fixture = Fixture::new();
         let (execution, registry) = worker(&fixture);
@@ -544,7 +567,8 @@ async fn restart_reloads_large_completed_and_interrupted_histories_before_one_na
             requests
                 .iter()
                 .filter(|request| request["method"] == "thread/resume")
-                .all(|request| request["params"]["threadId"] == native_id)
+                .all(|request| request["params"]["threadId"] == native_id
+                    && request["params"]["excludeTurns"] == true)
         );
         assert!(
             requests
@@ -559,7 +583,7 @@ async fn restart_reloads_large_completed_and_interrupted_histories_before_one_na
 }
 
 #[tokio::test]
-async fn failed_history_admission_preserves_diagnostics_and_never_replays_uncertain_input() {
+async fn malformed_display_history_fails_the_read_without_blocking_or_duplicating_input() {
     let fixture = Fixture::new();
     let (execution, _) = worker(&fixture);
     let created = create(&execution, &fixture).await;
@@ -575,43 +599,17 @@ async fn failed_history_admission_preserves_diagnostics_and_never_replays_uncert
     let prompt = json!({"agentId":id,"text":"Continue","messageId":"failed-history"});
     assert_eq!(
         restarted
+            .execute("agent.timeline.get.request", json!({"agentId":id}))
+            .await,
+        Err(ErrorCode::AgentIo)
+    );
+    for _ in 0..2 {
+        let sent = restarted
             .execute("agent.message.send.request", prompt.clone())
             .await
-            .unwrap()["accepted"],
-        false
-    );
-    let error = registry.get(id).unwrap().unwrap().last_error.unwrap();
-    assert!(error.contains("thread/timeline/list, page 1"), "{error}");
-    assert!(error.contains("invalid history protocol"), "{error}");
-    assert!(!error.contains("registry"), "{error}");
-    assert!(
-        !fixture
-            .requests()
-            .iter()
-            .any(|request| request["method"] == "turn/start")
-    );
-    std::fs::write(
-        &path,
-        json!({"first":{"data":[],"nextCursor":null}}).to_string(),
-    )
-    .unwrap();
-    // Failed admission is conservatively fenced. Reusing its key cannot create a duplicate turn.
-    assert_ne!(
-        restarted
-            .execute("agent.message.send.request", prompt)
-            .await
-            .ok()
-            .map(|value| value["accepted"].clone()),
-        Some(json!(true))
-    );
-    let sent = restarted
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"Continue","messageId":"after-recovery"}),
-        )
-        .await
-        .unwrap();
-    assert_eq!(sent["accepted"], true);
+            .unwrap();
+        assert_eq!(sent["accepted"], true);
+    }
     let finished = restarted
         .execute(
             "agent.finish.wait.request",

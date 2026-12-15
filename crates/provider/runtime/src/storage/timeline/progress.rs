@@ -97,6 +97,17 @@ pub(super) fn next(database: &Connection, agent: &str) -> Result<u64, ErrorCode>
             |row| row.get(0),
         )
         .map_err(io)?;
+    if previous == 0
+        && database
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM timelines WHERE agent=? AND older='')",
+                [agent],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(io)?
+    {
+        return Ok(super::pagination::ORIGIN);
+    }
     previous.checked_add(1).ok_or(ErrorCode::ResourceExhausted)
 }
 
@@ -128,14 +139,22 @@ pub(super) fn completion(
 }
 
 pub(super) fn read(database: &Connection, agent: &str) -> Result<Vec<Row>, ErrorCode> {
+    read_after(database, agent, 0)
+}
+
+pub(super) fn read_after(
+    database: &Connection,
+    agent: &str,
+    after: u64,
+) -> Result<Vec<Row>, ErrorCode> {
     let mut query = database
         .prepare(
-            "SELECT seq,provider,entry,0 FROM entries WHERE agent=?1
-         UNION ALL SELECT seq,provider,entry,1 FROM progress WHERE agent=?1 ORDER BY seq",
+            "SELECT seq,provider,entry,0 FROM entries WHERE agent=?1 AND seq>?2
+         UNION ALL SELECT seq,provider,entry,1 FROM progress WHERE agent=?1 AND seq>?2 ORDER BY seq",
         )
         .map_err(io)?;
     let rows = query
-        .query_map([agent], |row| {
+        .query_map(params![agent, after], |row| {
             Ok((
                 row.get::<_, u64>(0)?,
                 row.get::<_, String>(1)?,

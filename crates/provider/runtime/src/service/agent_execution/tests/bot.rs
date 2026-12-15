@@ -6,6 +6,26 @@ use domain::{BotId, ConversationId};
 mod profile;
 
 #[tokio::test]
+async fn bot_input_after_restart_does_not_read_the_display_history() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let (owner, id) = create_permission_bot(&execution, "codex", None).await;
+    execution.shutdown().await.unwrap();
+    fixture.mode("long-timeline");
+    let (restarted, _) = worker(&fixture);
+    assert_bot_reply(&restarted, &owner, &id, "continue", "Echo: continue").await;
+    restarted.shutdown().await.unwrap();
+    assert_eq!(
+        fixture
+            .requests()
+            .iter()
+            .filter(|request| request["method"] == "thread/timeline/list")
+            .count(),
+        0
+    );
+}
+
+#[tokio::test]
 async fn codex_bot_denies_commands_files_questions_and_computer_use() {
     for prompt in [
         "permit-command",

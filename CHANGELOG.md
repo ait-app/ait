@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Existing Codex agents can resume and accept messages while their history loads. Older messages
+  load as you scroll, including conversations over 32 MiB. The host upgrades the timeline database
+  to version 9. Earlier hosts cannot open the upgraded database.
 - Open **Workspace settings** from the workspace menu or the new tab menu to check isolation,
   sharing and permissions. Set up and manage the workspace Bot on the same page, below permissions.
   The Bot tab is available only while the workspace Bot is enabled. Turning it off pauses

@@ -15,6 +15,7 @@ mod mcp;
 pub(crate) mod native_sessions;
 pub(crate) mod observed;
 pub(crate) mod ownership;
+mod pagination;
 pub(crate) mod preset_selection;
 pub(crate) mod quota_resume;
 mod realtime;
@@ -55,6 +56,19 @@ enum Registration<'a> {
     Read,
     Recovery,
     Restore(&'a crate::protocol::resume::Overrides),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TimelinePurpose {
+    Read,
+    Input,
+}
+
+#[derive(Debug)]
+enum HistoryState {
+    Loaded,
+    /// Only display readers await this lock. A verified tail can still have older pages.
+    Paging(Arc<tokio::sync::Mutex<bool>>),
 }
 
 /// Application failure while managing a live Agent session.
@@ -227,7 +241,7 @@ pub struct AgentManager {
     >,
     catalog: super::provider_catalog::Catalog,
     creations: model::creation::Creations,
-    loaded_timelines: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    history_states: Arc<std::sync::Mutex<BTreeMap<String, HistoryState>>>,
     session_budget: Arc<tokio::sync::Semaphore>,
     history_budget: Arc<tokio::sync::Semaphore>,
     owner: Option<ownership::Owner>,
@@ -276,7 +290,7 @@ impl AgentManager {
             launch_environments: Arc::default(),
             catalog: super::provider_catalog::Catalog::default(),
             creations: model::creation::Creations::default(),
-            loaded_timelines: Arc::default(),
+            history_states: Arc::default(),
             session_budget: Arc::new(tokio::sync::Semaphore::new(32)),
             history_budget: Arc::new(tokio::sync::Semaphore::new(8)),
             owner: None,
@@ -421,7 +435,7 @@ impl AgentManager {
         after: &TimelineCursor,
     ) -> Result<Vec<(String, String)>, model::ErrorCode> {
         let timeline = self.timeline.as_ref().ok_or(model::ErrorCode::AgentIo)?;
-        let (epoch, rows) = timeline.read(agent_id)?;
+        let (epoch, rows) = timeline.since(agent_id, after.seq)?;
         if epoch != after.epoch {
             return Err(model::ErrorCode::BotConflict);
         }
@@ -448,18 +462,28 @@ impl AgentManager {
     /// # Errors
     /// Returns unavailable history, missing Agent, or durable projection failures.
     pub(crate) async fn load_timeline(&mut self, agent_id: &str) -> Result<(), model::ErrorCode> {
-        use model::ErrorCode;
-        self.load_timeline_for_input(agent_id)
+        self.replay_timeline(agent_id, TimelinePurpose::Read)
             .await
-            .map_err(|error| match error {
-                AgentManagerError::NotFound(_) => ErrorCode::AgentNotFound,
-                AgentManagerError::ProviderUnavailable(_)
-                | AgentManagerError::MissingPersistence(_) => ErrorCode::UnsupportedCapability,
-                _ => ErrorCode::AgentIo,
-            })
+            .map_err(|error| map_timeline(&error))
     }
 
-    async fn load_timeline_for_input(&mut self, agent_id: &str) -> Result<(), AgentManagerError> {
+    /// Prepare input on `agent_id`. Independent display readers never delay its native writer.
+    /// # Errors
+    /// Returns identity, pending replacement or required replay failures.
+    pub(crate) async fn prepare_input_timeline(
+        &mut self,
+        agent_id: &str,
+    ) -> Result<(), model::ErrorCode> {
+        self.replay_timeline(agent_id, TimelinePurpose::Input)
+            .await
+            .map_err(|error| map_timeline(&error))
+    }
+
+    async fn replay_timeline(
+        &mut self,
+        agent_id: &str,
+        purpose: TimelinePurpose,
+    ) -> Result<(), AgentManagerError> {
         if self.history_loaded(agent_id) {
             return Ok(());
         }
@@ -503,6 +527,11 @@ impl AgentManager {
         if !client.supports_history_replay() {
             self.mark_history_loaded(agent_id);
             return Ok(());
+        }
+        if purpose == TimelinePurpose::Input && client.supports_history_pages() {
+            return timeline
+                .reserve_history(agent_id)
+                .map_err(|_| AgentManagerError::Registry);
         }
         let _history = self
             .history_budget
@@ -871,7 +900,8 @@ impl AgentManager {
             .map_err(map_registry)?
             .ok_or_else(|| AgentManagerError::NotFound(agent_id.to_owned()))?;
         if controls::replacement_pending(&record) {
-            self.load_timeline_for_input(agent_id).await?;
+            self.replay_timeline(agent_id, TimelinePurpose::Read)
+                .await?;
             record = self
                 .registry
                 .get(agent_id)
@@ -1063,8 +1093,9 @@ impl AgentManager {
             .map_err(|_| AgentManagerError::InvalidRequest)?;
         let preset_fence = self.lock_ready_preset(agent_id)?;
         self.preset_ready.remove(agent_id);
-        if self.timeline.is_some() && !self.history_loaded(agent_id) {
-            self.load_timeline_for_input(agent_id).await?;
+        if self.timeline.is_some() {
+            self.replay_timeline(agent_id, TimelinePurpose::Input)
+                .await?;
         }
         let mut record = self.resume(agent_id).await?;
         if record.archived_at.is_some() || self.active_turn(agent_id).is_some() {
@@ -1647,6 +1678,17 @@ const fn map_registry(
     _: domain::agent_runtime::registry::AgentRuntimeRegistryError,
 ) -> AgentManagerError {
     AgentManagerError::Registry
+}
+
+const fn map_timeline(error: &AgentManagerError) -> model::ErrorCode {
+    use model::ErrorCode;
+    match error {
+        AgentManagerError::NotFound(_) => ErrorCode::AgentNotFound,
+        AgentManagerError::ProviderUnavailable(_) | AgentManagerError::MissingPersistence(_) => {
+            ErrorCode::UnsupportedCapability
+        }
+        _ => ErrorCode::AgentIo,
+    }
 }
 
 fn map_session(error: AgentSessionError) -> AgentManagerError {

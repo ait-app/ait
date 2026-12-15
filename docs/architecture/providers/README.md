@@ -55,6 +55,10 @@
   回退 `thread/read`，其他错误保持可见
   （[ADR-191](../../decisions/providers/adr-191-codex-native-realtime-voice.md)，历史限制已由
   [ADR-192](../../decisions/providers/adr-192-codex-incremental-history-projection.md) 修订）。
+  [ADR-1062](../../decisions/providers/adr-1062-codex-on-demand-history.md) 取消会话累计展示字节限制。
+  已登记 Agent 的交互恢复设置 `excludeTurns: true`，展示历史[按需分页加载](../provider.md#时间线与历史投影)。
+  读取前核对线程 ID 和工作目录，每次请求最多 100 行。纯元数据页和跨页语音关联可能需要继续读取。
+  单次窗口或完整回放仍限制为 32768 条原生记录和 512 页，独立翻页不累计这些计数。
   交互恢复前先用独立只读连接发现可信子会话；目录读取或校验失败只记录告警，不拒绝主会话恢复。
   查询在原生 writer 恢复之前完成，避免 Goal 已自动续跑后被辅助查询失败中断；只读历史访问不查询子目录。
 - app-server 的每条 stdout 行上限 256 MiB（含换行），是出站请求上限 64 MiB 的四倍：`thread/resume`、

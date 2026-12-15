@@ -289,6 +289,15 @@ for line in sys.stdin:
         continue
     result = {}
     if method == "thread/timeline/list":
+        if mode == "long-timeline":
+            # Cross 32 MiB of projected text on page 46 without buffering the whole thread.
+            end = int(params.get("cursor") or 4600)
+            start = max(0, end - params["limit"])
+            data = [{"type": "item", "position": position, "turnId": "previous-turn",
+                     "item": {"type": "agentMessage", "id": f"reply-{position}", "text": "x" * (7 * 1024)}}
+                    for position in range(start, end)]
+            emit({"id": request["id"], "result": {"data": data, "nextCursor": str(start) if start else None}})
+            continue
         error_file = root / "timeline-error.json"
         if error_file.exists():
             emit({"id": request["id"], "error": json.loads(error_file.read_text())})
