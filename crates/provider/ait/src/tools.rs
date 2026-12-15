@@ -44,9 +44,9 @@ impl Workspace {
 
     fn check(&self, path: &Path) -> Result<()> {
         ensure!(
-            path.to_str().is_some_and(|s| !s.is_empty()
-                && s.len() <= 1024
-                && !s.chars().any(char::is_control)),
+            !path.as_os_str().is_empty()
+                && path.as_os_str().len() <= 1024
+                && !path.to_string_lossy().chars().any(char::is_control),
             "Invalid path"
         );
         ensure!(
@@ -72,9 +72,12 @@ impl Workspace {
                     && !text.eq_ignore_ascii_case(".env")
                     && !text
                         .get(..5)
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(".env."))
-                    && !text.ends_with(['.', ' '])
-                    && !text.contains([':', '\\']),
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(".env.")),
+                "Protected path"
+            );
+            #[cfg(windows)]
+            ensure!(
+                !text.ends_with(['.', ' ']) && !text.contains([':', '\\']),
                 "Protected path"
             );
             current.push(name);
@@ -131,7 +134,8 @@ impl Workspace {
         let mut remaining = 128 * 1024 * 1024_u64;
         let truncated = self.walk(Path::new(""), cancel, |path, is_dir| {
             let name = path.file_name().unwrap_or_default();
-            if name.to_string_lossy().starts_with('.') || name == "node_modules" || name == "target" {
+            if name.to_string_lossy().starts_with('.') || name == "node_modules" || name == "target"
+            {
                 return browse::Visit::Skip;
             }
             if is_dir {
@@ -147,8 +151,16 @@ impl Workspace {
                 remaining = left;
             }
             if let Ok(text) = self.read(path) {
-                for (line, value) in text.lines().enumerate().filter(|(_, value)| value.contains(query)) {
-                    results.push(json!({"path":path,"line":line+1,"text":value.chars().take(240).collect::<String>()}));
+                for (line, value) in text
+                    .lines()
+                    .enumerate()
+                    .filter(|(_, value)| value.contains(query))
+                {
+                    results.push(json!({
+                        "path": path.to_string_lossy(),
+                        "line": line + 1,
+                        "text": value.chars().take(240).collect::<String>()
+                    }));
                     if results.len() == 50 {
                         return browse::Visit::Stop;
                     }
@@ -176,7 +188,7 @@ impl Workspace {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
-        {
+        if expected.is_some() {
             use cap_std::fs::OpenOptionsExt as _;
             options.mode(0o600);
         }

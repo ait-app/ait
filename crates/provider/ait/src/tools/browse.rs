@@ -68,7 +68,7 @@ fn matcher(pattern: &str) -> Result<GlobMatcher> {
 }
 
 impl Workspace {
-    /// Return true if the visit budget was exhausted or the visitor stopped early.
+    /// Return true for incomplete results. Only opening the requested directory is mandatory.
     pub(super) fn walk(
         &self,
         start: &Path,
@@ -77,11 +77,20 @@ impl Workspace {
     ) -> Result<bool> {
         let mut stack = vec![start.to_path_buf()];
         let mut remaining = MAX_ENTRIES;
+        let mut incomplete = false;
         while let Some(dir) = stack.pop() {
             let entries = if dir.as_os_str().is_empty() {
-                self.root.entries()?
+                self.root.entries()
             } else {
-                self.root.read_dir(&dir)?
+                self.root.read_dir(&dir)
+            };
+            let entries = match entries {
+                Ok(entries) => entries,
+                Err(error) if dir == start => return Err(error.into()),
+                Err(_) => {
+                    incomplete = true;
+                    continue;
+                }
             };
             for entry in entries {
                 ensure!(!cancel.is_cancelled(), "Cancelled");
@@ -89,9 +98,15 @@ impl Workspace {
                     return Ok(true);
                 }
                 remaining -= 1;
-                let entry = entry?;
+                let Ok(entry) = entry else {
+                    incomplete = true;
+                    continue;
+                };
                 let path = dir.join(entry.file_name());
-                let kind = entry.file_type()?;
+                let Ok(kind) = entry.file_type() else {
+                    incomplete = true;
+                    continue;
+                };
                 if !(kind.is_file() || kind.is_dir()) || self.check(&path).is_err() {
                     continue;
                 }
@@ -102,7 +117,7 @@ impl Workspace {
                 }
             }
         }
-        Ok(false)
+        Ok(incomplete)
     }
 
     pub(super) fn browse(
@@ -146,7 +161,11 @@ impl Workspace {
                 return Visit::Skip;
             };
             if glob.as_ref().is_none_or(|g| g.is_match(relative)) {
-                let mut display = relative.to_string_lossy().replace('\\', "/");
+                let mut display = relative.to_string_lossy().into_owned();
+                #[cfg(windows)]
+                {
+                    display = display.replace('\\', "/");
+                }
                 if is_dir {
                     display.push('/');
                 }

@@ -18,7 +18,9 @@ fn protects_private_paths_and_rejects_traversal() -> Result<()> {
         ".git/config",
         ".ENV.local",
         "sub/.env",
+        #[cfg(windows)]
         "C:\\private",
+        #[cfg(windows)]
         "a:b",
     ] {
         assert!(workspace.check(Path::new(name)).is_err(), "{name}");
@@ -44,6 +46,111 @@ fn protects_private_paths_and_rejects_traversal() -> Result<()> {
             .is_err()
     );
     assert_eq!(fs::read_dir(&managed)?.count(), 1);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn skips_unreadable_children_but_rejects_an_unreadable_start() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    let blocked = root.path().join("pgdata");
+    fs::create_dir(&blocked)?;
+    fs::write(root.path().join("main.rs"), "needle")?;
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000))?;
+    if fs::read_dir(&blocked).is_ok() {
+        // Root and processes with DAC override can still open a mode-000 directory.
+        return Ok(());
+    }
+    let cancel = CancellationToken::new();
+    let find = |path| {
+        let args = json!({"pattern":"*.rs","path":path});
+        workspace.execute("find", args.as_object().expect("args"), &cancel)
+    };
+    assert!(find("pgdata").is_err());
+    assert_eq!(
+        find(".")?,
+        json!({"path":".","matches":["main.rs"],"truncated":true})
+    );
+    assert_eq!(
+        workspace.search("needle", &cancel)?,
+        json!({
+            "matches":[{"path":"main.rs","line":1,"text":"needle"}],"truncated":true
+        })
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_names_round_trip_through_browse_search_and_read() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    let names = ["a:b.snap", "trailing.", "trailing ", r"back\slash"];
+    for name in names {
+        fs::write(root.path().join(name), "found")?;
+        assert_eq!(workspace.read(Path::new(name))?, "found");
+    }
+    let cancel = CancellationToken::new();
+    let args = json!({"pattern":"*"});
+    let args = args.as_object().expect("args");
+    let listed = workspace.execute("ls", args, &cancel)?;
+    let found = workspace.execute("find", args, &cancel)?;
+    let search = workspace.search("found", &cancel)?;
+    let entries = listed["entries"].as_array().expect("entries");
+    let matches = search["matches"].as_array().expect("matches");
+    assert_eq!(listed["entries"], found["matches"]);
+    for name in names {
+        assert!(entries.contains(&json!(name)));
+        assert!(matches.iter().any(|row| row["path"] == name));
+    }
+    Ok(())
+}
+
+// Some Unix filesystems (including APFS) reject invalid UTF-8 on creation.
+#[cfg(target_os = "linux")]
+#[test]
+fn search_reads_raw_names_and_only_replaces_invalid_utf8_for_display() -> Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    fs::write(root.path().join("valid.txt"), "found")?;
+    let invalid = std::ffi::OsStr::from_bytes(b"bad-\xff.txt");
+    fs::write(root.path().join(invalid), "found")?;
+    let search = workspace.search("found", &CancellationToken::new())?;
+    let matches = search["matches"].as_array().expect("matches");
+    assert_eq!(matches.len(), 2);
+    assert!(matches.iter().any(|row| row["path"] == "bad-\u{fffd}.txt"));
+    assert!(matches.iter().any(|row| row["path"] == "valid.txt"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn new_files_follow_the_host_umask_and_edits_preserve_permissions() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = tempfile::tempdir()?;
+    let private = tempfile::tempdir()?;
+    let workspace = Workspace::open(root.path(), private.path())?;
+    let path = Path::new("index.html");
+    let file = root.path().join(path);
+    let reference = root.path().join("reference");
+    fs::write(&reference, "control")?;
+    workspace.write(path, "first", None)?;
+    assert_eq!(
+        fs::metadata(&file)?.permissions().mode(),
+        fs::metadata(reference)?.permissions().mode()
+    );
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o750))?;
+    workspace.write(path, "second", Some(&digest("first")))?;
+    assert_eq!(fs::metadata(&file)?.permissions().mode() & 0o777, 0o750);
     Ok(())
 }
 
