@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Antigravity can leave a server or file watcher running after it replies. Ait now keeps the
+  session open for commands AGY explicitly starts as daemons and shows later exit results on
+  the original tool card. Ordinary commands still need a final result. Update the Host daemon
+  to get this fix.
 - **Merge PR** is now available for an otherwise mergeable pull request when you pushed
   without setting an upstream and your branch matches the same-named remote branch.
 - Making a terminal shorter no longer loses the prompt and the latest output. The daemon kept
