@@ -31,6 +31,20 @@ export const bots = {
       "Also prompts agents you started, creates worktrees in this project and runs workspace scripts. Terminals stay off.",
     custom: "Choose each permission below.",
   },
+  channelAccess: {
+    title: "Permissions",
+    option: {
+      same: "Same as Ait",
+      observe: "View only",
+      chat: "Chat only",
+    },
+    summary: {
+      same: "Anyone who can message this account gets everything the Bot is allowed in Ait.",
+      observe:
+        "Senders can ask about agents, schedules and tickets; the Bot changes nothing for them.",
+      chat: "Senders can only talk with the Bot; it uses no Ait tools for them.",
+    },
+  },
   manageScope: {
     off: "Off",
     bot: "Only agents the Bot started",

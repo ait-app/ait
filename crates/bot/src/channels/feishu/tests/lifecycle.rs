@@ -252,6 +252,7 @@ async fn feishu_adapter_rejects_builtin_channel_configuration_before_contacting_
         cursor: None,
         sync_token: None,
         deleted: false,
+        access: domain::bot::permissions::ChannelAccess::Same,
         config: ChannelConfig::Builtin,
     };
     let result = run(

@@ -186,6 +186,7 @@ fn capacity_counts_only_live_bots_and_channels() {
             cursor: None,
             sync_token: None,
             deleted: true,
+            access: domain::bot::permissions::ChannelAccess::Same,
             config: ChannelConfig::Telegram {
                 token_ref: "env:AIT_SERVER_CREDENTIAL_TEST".into(),
                 allowed_senders: vec!["1".into()],

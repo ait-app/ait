@@ -34,6 +34,20 @@ export const bots = {
       "Também instrui agentes que você iniciou, cria worktrees neste projeto e executa scripts do workspace. Terminais continuam desligados.",
     custom: "Escolha cada permissão abaixo.",
   },
+  channelAccess: {
+    title: "Permissões",
+    option: {
+      same: "Igual ao Ait",
+      observe: "Só visualizar",
+      chat: "Só conversa",
+    },
+    summary: {
+      same: "Quem pode enviar mensagens a esta conta recebe tudo o que o Bot pode fazer no Ait.",
+      observe:
+        "Podem perguntar sobre agentes, agendamentos e tickets; o Bot não altera nada por eles.",
+      chat: "Só podem conversar com o Bot; ele não usa ferramentas do Ait para eles.",
+    },
+  },
   manageScope: {
     off: "Desligado",
     bot: "Só agentes iniciados pelo Bot",

@@ -12,6 +12,7 @@ fn channel() -> Channel {
         cursor: None,
         sync_token: None,
         deleted: false,
+        access: domain::bot::permissions::ChannelAccess::Same,
         config: ChannelConfig::Telegram {
             token_ref: "env:AIT_SERVER_CREDENTIAL_TELEGRAM".into(),
             allowed_senders: vec!["1".into()],

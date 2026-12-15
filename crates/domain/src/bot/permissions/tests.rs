@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{BotPermissions, Holder, ManageScope, PermissionError, TOOLS, ToolAccess, ToolGroup};
+use super::{
+    BotPermissions, ChannelAccess, Holder, ManageScope, PermissionError, TOOLS, ToolAccess,
+    ToolGroup,
+};
 use super::{grantable_tools, tool_access, worker_tools};
 
 fn with_modes(modes: BTreeMap<String, Vec<String>>) -> BotPermissions {
@@ -219,4 +222,68 @@ fn manage_scope_defaults_to_bot_for_new_bots_and_all_for_saved_profiles() {
         serde_json::from_str::<BotPermissions>(r#"{"groups":[],"modes":{},"manageScope":"x"}"#)
             .is_err()
     );
+}
+
+#[test]
+fn channel_access_narrows_to_reads_or_to_nothing() {
+    for (tool, _) in TOOLS {
+        assert!(ChannelAccess::Same.allows(tool), "{tool}");
+        assert!(!ChannelAccess::Chat.allows(tool), "{tool}");
+    }
+    for tool in [
+        "agent_list",
+        "agent_activity_read",
+        "schedule_list",
+        "notepad_read",
+    ] {
+        assert!(ChannelAccess::Observe.allows(tool), "{tool}");
+    }
+    for tool in ["bot_overview", "bot_ticket_list"] {
+        assert!(ChannelAccess::Observe.allows(tool), "{tool}");
+    }
+    for tool in [
+        "agent_create",
+        "agent_prompt",
+        "agent_cancel",
+        "schedule_create",
+        "script_start",
+        "terminal_create",
+        "workspace_create",
+        "notepad_write",
+        "bot_memory_read",
+        "bot_memory_update",
+        "bot_ticket_update",
+        "bot_read",
+        "ticket_report",
+        "permission_respond",
+    ] {
+        assert!(!ChannelAccess::Observe.allows(tool), "{tool}");
+    }
+}
+
+#[test]
+fn channels_saved_without_access_read_as_same_and_same_is_not_written() {
+    let stored = serde_json::json!({
+        "id": "00000000-0000-4000-8000-000000000001",
+        "botId": "00000000-0000-4000-8000-000000000002",
+        "config": {"kind": "builtin"},
+        "enabled": true,
+        "cursor": null,
+    });
+    let channel: crate::bot::Channel = serde_json::from_value(stored).unwrap();
+    assert_eq!(channel.access, ChannelAccess::Same);
+    assert!(
+        serde_json::to_value(&channel)
+            .unwrap()
+            .get("access")
+            .is_none()
+    );
+    let observe = crate::bot::Channel {
+        access: ChannelAccess::Observe,
+        ..channel
+    };
+    let written = serde_json::to_value(&observe).unwrap();
+    assert_eq!(written["access"], "observe");
+    let read: crate::bot::Channel = serde_json::from_value(written).unwrap();
+    assert_eq!(read.access, ChannelAccess::Observe);
 }

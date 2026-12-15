@@ -135,6 +135,7 @@ pub(crate) async fn create(bots: &Bots, request: WebhookCreate) -> Result<Value,
                 url: issued.url,
             },
             enabled: true,
+            access: None,
         })
         .await;
     match created {

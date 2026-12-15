@@ -4,6 +4,7 @@ import {
   BotPermissionsSchema,
   BotExecutionSchema,
   BotChannelSchema,
+  BotChannelAccessSchema,
   BotChannelConfigSchema,
   GithubRepositoryBindingSchema,
   BotChatSchema,
@@ -115,6 +116,7 @@ export const BOT_REQUEST_SCHEMAS = [
     channelId: z.guid(),
     config: BotChannelConfigSchema,
     enabled: z.boolean().optional(),
+    access: BotChannelAccessSchema.optional(),
   }),
   z.strictObject({
     type: z.literal("bot.channel.update.request"),
@@ -123,6 +125,7 @@ export const BOT_REQUEST_SCHEMAS = [
     channelId: z.guid(),
     config: BotChannelConfigSchema.optional(),
     enabled: z.boolean(),
+    access: BotChannelAccessSchema.optional(),
   }),
   z.strictObject({
     type: z.literal("bot.channel.delete.request"),
@@ -237,6 +240,7 @@ export const BOT_REQUEST_SCHEMAS = [
     channelId: z.guid(),
     config: BotChannelConfigSchema,
     enabled: z.boolean().optional(),
+    access: BotChannelAccessSchema.optional(),
   }),
   z.strictObject({
     type: z.literal("bot.channel.github.configure.request"),

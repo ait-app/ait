@@ -145,6 +145,10 @@ export function serverInfo(
       serverFeatures.has("workspace-bot-manage-scope-v1") &&
       BOT_METHODS.every(has) &&
       BOT_PERMISSION_METHODS.every(has),
+    workspaceBotChannelAccess:
+      serverFeatures.has("workspace-bots-v2") &&
+      serverFeatures.has("workspace-bot-channel-access-v1") &&
+      BOT_METHODS.every(has),
     providersSnapshot: has("provider.snapshot.get.request"),
     providersSnapshotCwd: has("provider.snapshot.get.request"),
     directorySync: !scopedGuest && supportsDirectories && serverFeatures.has("directory-sync-v1"),

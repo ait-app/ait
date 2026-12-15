@@ -224,6 +224,7 @@ fn caller_context_follows_the_credential_and_rejects_other_headers() {
         grant: bot::mcp::Grant {
             permissions: domain::bot::permissions::BotPermissions::default(),
             workspaces: std::collections::BTreeSet::new(),
+            access: domain::bot::permissions::ChannelAccess::Same,
         },
     };
     assert_eq!(claimed(None, None), Ok(None));

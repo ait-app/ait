@@ -18,6 +18,7 @@ fn scope(kind: CallerKind, permissions: BotPermissions) -> Scope {
         grant: Grant {
             permissions,
             workspaces: BTreeSet::from([ROOT.to_owned()]),
+            access: domain::bot::permissions::ChannelAccess::Same,
         },
     }
 }

@@ -280,3 +280,10 @@ fn compose_states_the_management_scope() {
     };
     assert!(!compose("", &no_management).contains(own_only));
 }
+
+#[test]
+fn compose_explains_narrowed_channel_access() {
+    let text = compose("", &BotPermissions::default());
+    assert!(text.contains("access observe"));
+    assert!(text.contains("access chat"));
+}
