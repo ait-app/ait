@@ -134,6 +134,23 @@ test("static Rust checks run before the long compile", () => {
   );
 });
 
+test("CI can leave the whole mobile unit project to its own shards", () => {
+  const options = { scope: "closure", ci: true, base: "abc" };
+  const kept = commands(plan(["apps/mobile/src/app/index.tsx"], options), "ui");
+  const left = commands(
+    plan(["apps/mobile/src/app/index.tsx"], { ...options, mobileUnit: false }),
+    "ui",
+  );
+  assert.ok(kept.includes("npm run test --workspace=@ait/mobile -- --project=unit"));
+  assert.deepEqual(
+    left,
+    kept.filter((command) => !command.includes("--project=unit")),
+  );
+  // A local owners-scope run keeps its suites: only the full project moves to CI's shards.
+  const local = commands(plan(["apps/mobile/src/btw/index.ts"], { mobileUnit: false }), "ui");
+  assert.ok(local.some((command) => command.startsWith("npm run test --workspace=@ait/mobile")));
+});
+
 test("pull requests keep the whole UI suite, with builds before the suites that import them", () => {
   const result = plan(["apps/desktop/src/main.ts"], { scope: "closure", ci: true, base: "abc" });
   const steps = commands(result, "ui");

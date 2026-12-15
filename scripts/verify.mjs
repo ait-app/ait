@@ -273,7 +273,7 @@ function siblingTests(file, exists) {
 
 const CLIENT_WORKSPACES = { desktop: "@ait/desktop", mobile: "@ait/mobile" };
 
-function uiSteps({ changed, scope, ci, base, exists, hasNodeModules }) {
+function uiSteps({ changed, scope, ci, base, exists, hasNodeModules, mobileUnit }) {
   const needs = classifyUi(changed, exists);
   if (scope !== "all" && !needs.touched) return [];
   const full = scope !== "owners" || needs.wide;
@@ -328,8 +328,11 @@ function uiSteps({ changed, scope, ci, base, exists, hasNodeModules }) {
   if (mobile) {
     // Pull requests and main run every unit suite: a suite outside CI goes stale unnoticed, and
     // first-launch regressions (theme, empty states, onboarding copy) live in those suites.
+    // CI runs the whole project in parallel shards of its own (`mobile-unit` in ci.yml) and asks
+    // the ui job to leave it out.
     const suites = full ? ["--project=unit"] : [...MOBILE_SUITES, ...needs.mobileTests];
-    steps.push(step("ui", "npm", "run", "test", "--workspace=@ait/mobile", "--", ...suites));
+    if (!full || mobileUnit)
+      steps.push(step("ui", "npm", "run", "test", "--workspace=@ait/mobile", "--", ...suites));
   }
   const scriptTests = new Set(needs.scriptTests);
   if (full) scriptTests.add("scripts/verify.test.mjs");
@@ -352,6 +355,7 @@ export function planVerification({
   oxfmtVersion,
   exists = () => false,
   hasNodeModules = true,
+  mobileUnit = true,
 }) {
   const effectiveScope = changed === null ? "all" : scope;
   const files = changed ?? [];
@@ -363,6 +367,7 @@ export function planVerification({
     base,
     exists,
     hasNodeModules,
+    mobileUnit,
   };
   const rust = rustSteps(context);
   const ui = uiSteps(context);
@@ -442,6 +447,7 @@ function parseOptions(argv) {
       only: { type: "string", default: GROUPS.join(",") },
       plan: { type: "boolean", default: false },
       "github-output": { type: "boolean", default: false },
+      "skip-mobile-unit": { type: "boolean", default: false },
     },
   });
   const only = values.only.split(",").filter(Boolean);
@@ -506,6 +512,7 @@ function main(argv) {
     oxfmtVersion: manifest.devDependencies.oxfmt,
     exists: (file) => existsSync(path.join(repository, file)),
     hasNodeModules: existsSync(path.join(repository, "node_modules")),
+    mobileUnit: !options["skip-mobile-unit"],
   });
 
   if (options["github-output"]) {
