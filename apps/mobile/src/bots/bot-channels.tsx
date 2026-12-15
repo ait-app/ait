@@ -51,7 +51,7 @@ function connectionSummary(connection: unknown, fallback: string): string {
 
 const CHANNEL_ACCESS: readonly BotChannelAccess[] = ["same", "observe", "chat"];
 
-/** How much of the Bot's permissions this Channel's senders get (ADR-1078). */
+/** How much of the Bot's permissions this Channel's senders get (ADR-1076). */
 function ChannelAccessRow({
   channel,
   disabled,

@@ -208,7 +208,7 @@ impl ManageScope {
     }
 }
 
-/// How much of its Bot's permissions an external Channel's turns may use (ADR-1078).
+/// How much of its Bot's permissions an external Channel's turns may use (ADR-1076).
 ///
 /// The effective grant is the intersection with the Bot's own permissions, so a Channel never
 /// gets more than the Bot. The built-in Ait channel is always `Same`.

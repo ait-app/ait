@@ -284,7 +284,7 @@ export const BotChannelConfigSchema = z.discriminatedUnion("kind", [
     statusLanguage: z.enum(["en", "zh-cn"]).optional(),
   }),
 ]);
-// How much of the Bot's permissions a Channel's turns may use (ADR-1078); absent means "same".
+// How much of the Bot's permissions a Channel's turns may use (ADR-1076); absent means "same".
 export const BotChannelAccessSchema = z.enum(["same", "observe", "chat"]);
 export const BotChannelSchema = z.object({
   id: z.guid(),

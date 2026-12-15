@@ -19,7 +19,7 @@ use crate::protocol::{
 };
 
 /// Access of a new external Channel that does not name one: chat Channels start read-only so
-/// that whoever can message the account does not get the owner's permissions (ADR-1078); a
+/// that whoever can message the account does not get the owner's permissions (ADR-1076); a
 /// GitHub review Channel already admits only its listed senders and keeps the Bot's grant.
 fn new_channel_access(config: &ChannelConfig) -> ChannelAccess {
     if matches!(config, ChannelConfig::Github { .. }) {
@@ -579,7 +579,7 @@ impl State {
             return Err(ErrorCode::IdempotencyConflict);
         }
         self.under_channel_limit(bot)?;
-        // New external Channels start read-only; the owner widens them in Ait (ADR-1078).
+        // New external Channels start read-only; the owner widens them in Ait (ADR-1076).
         let access = request
             .access
             .unwrap_or_else(|| new_channel_access(&request.config));

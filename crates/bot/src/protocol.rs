@@ -54,7 +54,7 @@ pub(crate) struct ChannelCreate {
     pub(crate) config: ChannelConfig,
     #[serde(default)]
     pub(crate) enabled: bool,
-    /// Access for a new external Channel; absent starts a chat Channel read-only (ADR-1078).
+    /// Access for a new external Channel; absent starts a chat Channel read-only (ADR-1076).
     #[serde(default)]
     pub(crate) access: Option<ChannelAccess>,
 }

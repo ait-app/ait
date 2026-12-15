@@ -84,7 +84,7 @@ pub struct Grant {
     /// The root Workspace and the unarchived worktrees its Bot created.
     pub workspaces: BTreeSet<String>,
     /// What the Channel of the caller's current turn allows on top of `permissions`; `Same`
-    /// for subtree Agents and the built-in channel (ADR-1078).
+    /// for subtree Agents and the built-in channel (ADR-1076).
     pub access: ChannelAccess,
 }
 

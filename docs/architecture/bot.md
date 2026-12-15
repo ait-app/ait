@@ -42,7 +42,9 @@ Bot（每个 Workspace 至多一个未退役）
 
 **`Channel`**：归一个 Bot 独占的消息入口。`config` 是按平台区分的枚举（内置、Webhook、Telegram、飞书、
 Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存。`cursor` 与 `syncToken` 记录在平台消息流中的位置，
-在输入入队之后才推进。删除是软删除：`deleted` 的 Channel 保留路由身份，供历史回执引用。
+在输入入队之后才推进。删除是软删除：`deleted` 的 Channel 保留路由身份，供历史回执引用。`access`（`same`、`observe`、`chat`，缺省读作 `same` 且不写出）
+收窄该 Channel 轮次可用的 Bot 权限；新建的聊天 Channel 默认 `observe`，GitHub 与内置 Channel 为 `same`
+（[ADR-1076](../decisions/bot/adr-1076-bot-channel-access.md)）。
 
 **`Conversation`**：`channelId`、`peer`、`sender`、`thread` 四项合起来标识一个来源。它保存这个来源的历史与
 回执路由，并记录执行所用的隐藏 Agent（`sessionId`）、代次 `generation` 和该代固定的 `execution`。
@@ -393,6 +395,9 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - `bot_memory_read`、`bot_memory_update`、`bot_overview`、`bot_ticket_list`、`bot_ticket_update`、`bot_read` 只对 Bot 自身凭据可见，
   子树与主机令牌都看不到；`ticket_report`、`ticket_read`（`ToolAccess::Worker`）只对带工单标签的子树凭据可见，不进入 Bot 会话的工具预授权
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](../decisions/bot/adr-280-bot-recall-reads-and-spill.md)）。
+- Bot 凭据的授权按本轮来源 Channel 的 `access` 取交集：`observe` 只留 `observe` 分组中不写入的工具与 `bot_overview`、`bot_ticket_list`，
+  `chat` 不留任何工具；`Scopes::origin` 记录每轮来源的 Channel，修改在下一次 MCP 请求生效。子树凭据不受影响
+  （[ADR-1076](../decisions/bot/adr-1076-bot-channel-access.md)）。
 - `modes` 线上形状仍为 `{ [provider]: string[] }`，保存时截断为第一项，执行时也只放行第一项；未列出的 Provider
   不可使用。`agent_create` 未指定模式时取该项；`agent_mode_set` 与 `agent_update` 按目标 Agent 当前 Provider 校验，
   `agent_update` 的 features 只允许 `fast_mode`
@@ -511,6 +516,8 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   模式菜单沿用输入框的模式标签、图标与 `colorTier` 颜色，“不使用”移除该 Provider。脚本与终端带高风险标记，指挥 Agent、脚本、终端只在开启后显示说明，
   无人值守或 `dangerous` 模式在所在行提示。设置页每次修改立即以完整 `permissions` 调用 `bot.permissions.update.request`，修改按顺序排队，失败时回到 Host 保存的值；
   向导只问级别和模式，选“自定义”才展开分组开关。
+- Host 宣告 `workspace-bot-channel-access-v1`（客户端特性 `workspaceBotChannelAccess`）时，每个非 GitHub 外部 Channel 卡片多一行“权限”：
+  与 Ait 相同、只查看、只对话，改动以 `bot.channel.update.request` 携带 `access` 立即保存（[ADR-1076](../decisions/bot/adr-1076-bot-channel-access.md)）。
 - `workspaceBotChatReception` 与 `workspaceBotSharedContext` 由完整方法集合协商；共享上下文重置使所有来源会话的列表与历史缓存失效。SDK 单连接保持一个 socket，兼容分拆模式将新增配置方法放在独立连接，所有 hello 均不超过 64 capability。
 - 客户端只在 Host 声明 `workspace-bots-v2` 且完整 Bot 方法可用时启用 Bot，权限设置另要求
   `bot.permissions.update.request`；整个功能仍受 `experimentalFeatures` 开关控制。每个 Workspace 至多一个 Bot 标签页，

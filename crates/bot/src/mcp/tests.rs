@@ -400,7 +400,7 @@ fn channel_access_narrows_the_grant_of_the_turn_source() {
     catalog.channels = vec![same.clone(), observe.clone(), chat.clone()];
     scopes.publish(&catalog);
     let labels = BTreeMap::new();
-    let mut access = |channel: Option<ChannelId>| {
+    let access = |channel: Option<ChannelId>| {
         let conversation = ConversationId::generate();
         if let Some(channel) = channel {
             scopes.origin("shared", conversation, channel);
