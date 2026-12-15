@@ -15,6 +15,7 @@ describe("sent user message formatting", () => {
     "| A | B |\n|---|---|\n| a | b |",
     "```xml\n<system-reminder>example</system-reminder>\n```",
     "$x^2$",
+    String.raw`读取 $PATH，再计算 \(n_i\)`,
     "变量\\(w_i\\)和\\(n_i\\)",
     "\\[\nn_i = \\min(w_i, \\lambda)\n\\]",
     "||hidden||",
@@ -30,6 +31,7 @@ describe("sent user message formatting", () => {
     "<config>ok</config>",
     "a * b",
     "Cost: $12.50.",
+    "Use $PATH and $HOME",
     "an unfinished \\(x",
   ])("keeps plain text and URL chips for %s", (text) => {
     expect(hasMessageMarkdown(text)).toBe(false);

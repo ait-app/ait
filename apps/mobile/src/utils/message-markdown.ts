@@ -1,5 +1,5 @@
 import { normalizeCjkEmphasis } from "@/components/markdown/cjk-emphasis";
-import { normalizeLatexDelimiters } from "@/components/markdown/latex";
+import { mathSpans } from "@/components/markdown/latex";
 import { createMarkdownParser } from "./markdown-parser";
 import { findLinks } from "./text-links";
 
@@ -18,9 +18,11 @@ export function hasMessageMarkdown(text: string): boolean {
     cursor = end;
   }
   source += text.slice(cursor);
+  // A code span or a link is already Markdown. No need to parse these ranges
+  // or build a normalized rendering copy just to choose the message component.
   if (
-    /\$(?:\$|[^$\n]+\$)|\|\|[^|\n]+\|\|/.test(source) ||
-    normalizeLatexDelimiters(source) !== source
+    /\|\|[^|\n]+\|\|/.test(source) ||
+    mathSpans(source, []).some((span) => span.kind !== "literal")
   )
     return true;
   return parser.parse(normalizeCjkEmphasis(source), {}).some((token) => {

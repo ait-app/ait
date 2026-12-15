@@ -1,4 +1,4 @@
-import { markdownLiteralRanges } from "./markdown/html";
+import { markdownLiteralRanges } from "./markdown/literal-ranges";
 
 /**
  * Splits user-message text into prose and the XML-style context blocks that harnesses inject

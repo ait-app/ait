@@ -1,3 +1,5 @@
+import { markdownLiteralRanges } from "./literal-ranges";
+import { mathSpans } from "./latex";
 import { Parser } from "htmlparser2";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { decodeString } from "micromark-util-decode-string";
@@ -29,28 +31,30 @@ const BLOCK_TAGS = new Set([
   "pre",
 ]);
 const EMPHASIS: Readonly<Record<string, string>> = { b: "**", strong: "**", i: "*", em: "*" };
-
-/** Find literal code even inside HTML wrappers. Math also skips links and images. */
-export function markdownLiteralRanges(source: string, { skipLinks = false } = {}) {
-  const ranges: { start: number; end: number }[] = [];
-  // Disable HTML parsing so code inside <details> remains visible to the Markdown parser.
-  const tree = fromMarkdown(source, {
-    extensions: [{ disable: { null: ["htmlFlow", "htmlText"] } }],
-  });
-  function visit(node: Nodes) {
-    if (
-      node.type === "code" ||
-      node.type === "inlineCode" ||
-      (skipLinks && (node.type === "link" || node.type === "image" || node.type === "definition"))
-    ) {
-      const start = node.position?.start.offset;
-      const end = node.position?.end.offset;
-      if (start !== undefined && end !== undefined) ranges.push({ start, end });
-    } else if ("children" in node) node.children.forEach(visit);
-  }
-  visit(tree);
-  return ranges;
-}
+// These HTML wrappers contribute only their contents. Unrecognized XML is prose.
+const WRAPPERS = new Set([
+  "span",
+  "sup",
+  "sub",
+  "picture",
+  "source",
+  "thead",
+  "tbody",
+  "tfoot",
+  "td",
+  "th",
+  "kbd",
+  "samp",
+  "small",
+  "mark",
+  "ins",
+  "del",
+  "strike",
+  "s",
+  "u",
+  "code",
+  "img",
+]);
 
 /** Convert comment HTML to Markdown while preserving the original spelling of code. */
 export function normalizeMarkdownHtml(source: string): string {
@@ -63,10 +67,15 @@ export function normalizeMarkdownHtml(source: string): string {
   }
   findHtml(fromMarkdown(source));
   const codeRanges = markdownLiteralRanges(source);
+  const formulas = mathSpans(source, codeRanges).filter((span) => span.kind !== "literal");
+  let formulaIndex = 0;
   const links: (string | undefined)[] = [];
   let previousTag: { name: string; end: number } | null = null;
   const convert = (raw: string, offset: number): string => {
     if (codeRanges.some(({ start, end }) => offset >= start && offset < end)) return raw;
+    // A comparison such as 0<i>1 can look exactly like an HTML emphasis tag.
+    while (formulaIndex < formulas.length && formulas[formulaIndex].end <= offset) formulaIndex++;
+    if (formulas[formulaIndex]?.start <= offset) return raw;
     if (raw.startsWith("<!--")) return "";
     const summary = /^<summary\b[^>]*>([\s\S]*?)<\/summary\s*>$/i.exec(raw);
     if (summary) {
@@ -93,7 +102,7 @@ export function normalizeMarkdownHtml(source: string): string {
       ? BLOCK_TAGS.has(previousTag.name) && /^\s*$/.test(source.slice(previousTag.end, offset))
       : /^\s*$/.test(source.slice(0, offset));
     previousTag = { name, end: offset + raw.length };
-    if (EMPHASIS[name]) return EMPHASIS[name];
+    if (Object.hasOwn(EMPHASIS, name)) return EMPHASIS[name];
     const boundary = layoutBoundary(name, source, raw, offset, closing, startsAfterBoundary);
     if (boundary !== null) return boundary;
     if (name === "a") return markdownAnchor(raw, closing, links);
@@ -101,7 +110,8 @@ export function normalizeMarkdownHtml(source: string): string {
       const { src, alt = "" } = attributes(raw);
       return src ? `![${alt.replace(/[[\]\\]/g, "\\$&")}](<${markdownUrl(src)}>)` : alt;
     }
-    return "";
+    // Keep custom markup visible, including Markdown punctuation in attributes.
+    return WRAPPERS.has(name) ? "" : raw.replace(/[\\*_`$[\]~|]/g, "\\$&");
   };
   let result = "";
   let cursor = 0;

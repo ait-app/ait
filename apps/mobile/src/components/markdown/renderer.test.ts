@@ -421,6 +421,16 @@ it.each([darkTheme, lightTheme])("supplies the theme selection colour to the ren
 });
 
 describe("GitHub comment HTML normalization", () => {
+  it("shows unknown XML tags and attributes literally alongside Markdown and supported HTML", async () => {
+    const xml = '<config id="**literal**"><option enabled="true"/></config>';
+    const source = prepareMarkdownSource("**配置** " + xml + " <i>note</i>").render();
+    const tree = await parseMarkdown(source);
+    const children = tree.children?.[0].children;
+    expect(children?.[0].type).toBe("Strong");
+    expect(children?.[1].content).toBe(" " + xml + " ");
+    expect(children?.[2].type).toBe("Emphasis");
+  });
+
   it.each([
     [
       '<img alt="P1" src="https://example.com/p1.svg" align="top">',

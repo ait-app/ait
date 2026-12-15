@@ -1,63 +1,91 @@
 import { touchesWord } from "./cjk-emphasis";
-import { markdownLiteralRanges } from "./html";
+import { markdownLiteralRanges } from "./literal-ranges";
 
-/** Adapt complete TeX pairs for MD4C without changing the stored or copied message. */
-export function normalizeLatexDelimiters(source: string): string {
-  if (!source.includes("\\(") && !source.includes("\\[")) return source;
-  const ranges = /`|~~~|\][(:]|^(?: {4}|\t)/m.test(source)
-    ? markdownLiteralRanges(source, { skipLinks: true })
-    : [];
+type Range = { start: number; end: number };
+type Span = Range & { kind: "tex" | "dollar" | "literal" };
+
+/** Only a matched dollar pair owns its contents. A shell variable or a price can
+ * otherwise hide every following TeX pair until the next paragraph. */
+export function mathSpans(source: string, literals: Range[]): Span[] {
+  const spans: Span[] = [];
   let rangeIndex = 0;
-  let open = -1;
-  let dollars = "";
-  let result = "";
-  let cursor = 0;
-
-  // Consume escaped backslashes in pairs. In particular, a TeX row break
-  // followed by [spacing] is not a display-math opener.
+  let tex = -1;
+  let dollar = -1;
+  // Consume escaped backslashes in pairs, including TeX row breaks before [spacing].
   for (const match of source.matchAll(/\\[\\$()[\]]|\$+|\r?\n[ \t]*\r?\n/g)) {
-    const { index } = match;
+    const start = match.index;
     const token = match[0];
-    while (rangeIndex < ranges.length && ranges[rangeIndex].end <= index) {
+    const end = start + token.length;
+    while (rangeIndex < literals.length && literals[rangeIndex].end <= start) {
       rangeIndex++;
-      open = -1;
-      dollars = "";
+      tex = dollar = -1;
     }
-    if (ranges[rangeIndex]?.start <= index) continue;
+    if (literals[rangeIndex]?.start <= start) continue;
     if (token === "\\\\" || token === "\\$") continue;
     if (token[0] === "$") {
-      open = -1;
-      if (token === dollars) dollars = "";
-      else if (!dollars && !touchesWord(source, index, "before")) {
-        // A price or a lone closing dollar must not consume later TeX pairs.
-        if (token === "$$" || (token === "$" && !/[\s\d]/.test(source[index + 1] ?? " ")))
-          dollars = token;
+      tex = -1;
+      const opener = spans[dollar];
+      if (
+        opener &&
+        opener.end - opener.start === token.length &&
+        !touchesWord(source, end, "after") &&
+        source.slice(opener.end, start).trim()
+      ) {
+        // Discard tentative TeX pairs nested in an existing dollar formula.
+        spans.length = dollar;
+        spans.push({ start: opener.start, end, kind: "dollar" });
+        dollar = -1;
+      } else if (token.length <= 2 && !touchesWord(source, start, "before")) {
+        dollar = spans.length;
+        spans.push({ start, end, kind: "literal" });
       }
       continue;
     }
     if (token[0] !== "\\") {
-      // No pair can cross a paragraph break.
-      open = -1;
-      dollars = "";
+      tex = dollar = -1;
       continue;
     }
-    if (dollars) continue;
     if (token === "\\(" || token === "\\[") {
-      open = index;
+      tex = start;
       continue;
     }
-    if (open < 0) continue;
-    const display = source[open + 1] === "[";
-    const start = open;
-    open = -1;
-    if (token !== (display ? "\\]" : "\\)")) continue;
-    const body = source.slice(start + 2, index);
-    if (!body.trim()) continue;
-    const marker = display ? "$$" : "$";
-    const end = index + 2;
+    if (tex < 0) continue;
+    const closing = source[tex + 1] === "[" ? "\\]" : "\\)";
+    if (token === closing && source.slice(tex + 2, start).trim()) {
+      spans.push({ start: tex, end, kind: "tex" });
+    }
+    tex = -1;
+  }
+  return spans;
+}
+
+/** Adapt complete TeX pairs for MD4C without changing the stored or copied message. */
+export function normalizeLatexDelimiters(source: string): string {
+  if (!source.includes("\\(") && !source.includes("\\[")) return source;
+  const literals = /`|~~~|\][(:]|^(?: {4}|\t)/m.test(source)
+    ? markdownLiteralRanges(source, { skipLinks: true })
+    : [];
+  const spans = mathSpans(source, literals);
+  let result = "";
+  let cursor = 0;
+  let pending = 0;
+  for (const [index, { start, end, kind }] of spans.entries()) {
+    if (kind === "literal") continue;
+    // Before a command such as \lambda, MD4C can pair the new opening $
+    // with an earlier $PATH or price. A word such as n_i already prevents it.
+    if (kind === "tex" && !touchesWord(source, start + 2, "after")) {
+      for (let i = pending; i < index; i++) {
+        const literal = spans[i];
+        result += source.slice(cursor, literal.start) + "\\$".repeat(literal.end - literal.start);
+        cursor = literal.end;
+      }
+    }
+    pending = index + 1;
+    if (kind === "dollar") continue;
+    const marker = source[start + 1] === "[" ? "$$" : "$";
     result += source.slice(cursor, start);
     if (touchesWord(source, start, "before") || result.endsWith("$")) result += " ";
-    result += marker + body + marker;
+    result += marker + source.slice(start + 2, end - 2) + marker;
     if (touchesWord(source, end, "after") || source[end] === "$") result += " ";
     cursor = end;
   }

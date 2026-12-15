@@ -155,6 +155,32 @@ it("renders real Markdown paragraphs, code and tables with selectable copy marku
   expect(content?.html).toContain("<strong>bold</strong>");
 });
 
+it("preserves literal XML, shell variables and comparisons in prompts and replies", async () => {
+  const text = String.raw`**配置** <config>ok</config>，读取 $PATH，再计算 \(0<x>1\)`;
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () =>
+    root!.render(
+      <QueryClientProvider client={client!}>
+        <div>
+          <UserMessageBody message={text} textStyle={{}} />
+        </div>
+        <div>
+          <MarkdownRenderer text={text} />
+        </div>
+      </QueryClientProvider>,
+    ),
+  );
+  await expect.poll(() => host.querySelectorAll("[role=math] math").length).toBe(2);
+  for (const message of host.children) {
+    expect(message.querySelector("strong")?.textContent).toBe("配置");
+    expect(message.textContent).toContain("<config>ok</config>，读取 $PATH");
+    expect(message.querySelector("config")).toBeNull();
+    expect(message.querySelector("[role=math]")?.getAttribute("aria-label")).toBe("0<x>1");
+  }
+});
+
 it("renders sent Markdown and keeps XML examples inside code blocks", async () => {
   const text =
     "# 标题\n\n**重点**\n\n- item\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```xml\n<system-reminder>example</system-reminder>\n```";
