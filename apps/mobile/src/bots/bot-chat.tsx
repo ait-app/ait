@@ -9,6 +9,7 @@ import type { BotTurn, BotView } from "@ait/protocol/bot/types";
 import { AssistantMessage, AssistantTurnFooter, UserMessage } from "@/components/message";
 import { SyncedLoader } from "@/components/synced-loader";
 import { mutedIconColorMapping } from "@/components/ui/icon-button-chrome";
+import { Button } from "@/components/ui/button";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { foregroundIconColorMapping } from "@/components/ui/icon-color";
 import { ComposerDock } from "@/composer/dock";
@@ -29,8 +30,9 @@ import { TURN_LIVENESS_IDLE, type TurnLiveness } from "@/timeline/turn-liveness"
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { openPreferredWorkspaceTarget } from "@/workspace-tabs/open-beside";
+import { useBotExecutionControls } from "./bot-composer-controls";
 import {
-  BotConversationSwitch,
+  BotConversationPicker,
   conversationChannel,
   fetchBotConversations,
   useBotConversations,
@@ -355,6 +357,7 @@ export function BotChat({
     },
     onSuccess: (updated) => {
       if (updated) {
+        setExecutionChanged(false);
         queryClient.setQueryData(conversationKey, updated);
         if (sharedContext) {
           void queryClient.invalidateQueries({
@@ -402,6 +405,27 @@ export function BotChat({
     }
     previousSession.current = publishedSession;
   }, [publishedSession, serverId, workspaceId]);
+  // A new model reaches this conversation once it is reset; say so until then.
+  const [executionChanged, setExecutionChanged] = useState(false);
+  const executionControls = useBotExecutionControls({
+    serverId,
+    workspaceId,
+    cwd,
+    bot,
+    enabled: interactive && !readOnly,
+    onSaved: () => setExecutionChanged(true),
+  });
+  const conversationPicker = (
+    <BotConversationPicker
+      conversations={conversations.data ?? []}
+      builtinChannelId={bot.builtinChannelId}
+      value={viewed ? viewed.id : null}
+      onChange={(id) => {
+        atBottom.current = true;
+        setViewedId(id);
+      }}
+    />
+  );
   const handleSubmit = (payload: MessagePayload) => {
     if (payload.text.trim()) send.mutate(payload.text);
   };
@@ -412,21 +436,13 @@ export function BotChat({
     send.error,
     reset.error,
     cancel.error,
+    executionControls.error,
   ].filter(Boolean);
   const shownSession = viewed ? undefined : sessionAgentId;
   const trackShown = Boolean(shownSession) || ticketsShown;
   const paddingBottom = trackShown ? resolveComposerTrackTailClearance(compact) : undefined;
   const content = (
     <View style={chatStyles.transcript}>
-      <BotConversationSwitch
-        conversations={conversations.data ?? []}
-        builtinChannelId={bot.builtinChannelId}
-        value={viewed ? viewed.id : null}
-        onChange={(id) => {
-          atBottom.current = true;
-          setViewedId(id);
-        }}
-      />
       {conversation.isPending && !conversation.data && bot.state.kind !== "retired" ? (
         <BotLoadingSpinner />
       ) : null}
@@ -507,9 +523,26 @@ export function BotChat({
     <View style={chatStyles.composerRail}>
       {viewed ? (
         <View style={chatStyles.notice} testID="bot-conversation-read-only">
+          {conversationPicker}
           <Text style={[styles.hint, styles.grow]}>
             {t("bots.conversationReadOnly", { channel: conversationChannel(viewed, t) })}
           </Text>
+        </View>
+      ) : readOnly ? (
+        conversationPicker
+      ) : null}
+      {executionChanged && !viewed && !readOnly ? (
+        <View style={chatStyles.notice} testID="bot-execution-pending">
+          <Text style={[styles.hint, styles.grow]}>{t("bots.configurationHint")}</Text>
+          <Button
+            variant="ghost"
+            size="sm"
+            onPress={() => reset.mutate()}
+            disabled={disabled || busy || send.isPending}
+            testID="bot-execution-reset"
+          >
+            {t("bots.reset")}
+          </Button>
         </View>
       ) : null}
       {errors.map((error, index) => (
@@ -539,11 +572,10 @@ export function BotChat({
           defaultSendBehavior="interrupt"
           textReplacement={INITIAL_TEXT}
           leftContent={
-            <Text style={styles.hint} numberOfLines={1} testID="bot-execution">
-              {bot.execution.model
-                ? `${bot.execution.provider} · ${bot.execution.model}`
-                : bot.execution.provider}
-            </Text>
+            <View style={chatStyles.composerControls} testID="bot-execution">
+              {executionControls.controls}
+              {conversationPicker}
+            </View>
           }
           beforeVoiceContent={
             <ToolbarButton

@@ -1,15 +1,17 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useQuery } from "@tanstack/react-query";
+import { MessagesSquare } from "lucide-react-native";
+import { StyleSheet } from "react-native-unistyles";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { BotConversation } from "@ait/protocol/bot/types";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { KIND_LABELS } from "./channel-kinds";
-import { BotSelect } from "./bot-select";
 import { botKeys } from "./queries";
-import { botChatStyles as chatStyles } from "./styles";
 
 /** Whether `conversation` is the Bot's built-in Ait conversation, the only one Ait can send to. */
 function isBuiltinConversation(conversation: BotConversation, builtinChannelId: string): boolean {
@@ -74,9 +76,10 @@ export function useBotConversations(
 
 /**
  * Chooses which conversation the Bot chat shows: the built-in one (`null`), which stays the
- * default, or another channel's conversation read-only. Hidden until one exists.
+ * default, or another channel's conversation read-only. A composer pill beside the model, hidden
+ * until another conversation exists.
  */
-export function BotConversationSwitch({
+export function BotConversationPicker({
   conversations,
   builtinChannelId,
   value,
@@ -88,27 +91,54 @@ export function BotConversationSwitch({
   onChange: (conversationId: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const external = useMemo(
-    () => conversations.filter((item) => !isBuiltinConversation(item, builtinChannelId)),
-    [builtinChannelId, conversations],
-  );
-  if (external.length === 0) return null;
-  const options = [
-    { id: "", label: t("bots.conversationOwner") },
-    ...external.map((item) => ({
-      id: item.id,
-      label: conversationLabel(item, builtinChannelId, t),
-    })),
-  ];
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<View>(null);
+  const options = useMemo<ComboboxOption[]>(() => {
+    const external = conversations.filter((item) => !isBuiltinConversation(item, builtinChannelId));
+    if (external.length === 0) return [];
+    return [
+      { id: "", label: t("bots.conversationOwner") },
+      ...external.map((item) => ({
+        id: item.id,
+        label: conversationLabel(item, builtinChannelId, t),
+      })),
+    ];
+  }, [builtinChannelId, conversations, t]);
+  if (options.length === 0) return null;
+  const selected = options.find((option) => option.id === (value ?? "")) ?? options[0];
   return (
-    <View style={chatStyles.conversationSwitch}>
-      <BotSelect
+    <View style={styles.picker}>
+      <AgentControlTrigger
+        ref={anchor}
+        icon={MessagesSquare}
+        surface="toolbar"
         label={t("bots.conversation")}
-        value={value ?? ""}
-        options={options}
-        onChange={(id) => onChange(id || null)}
+        value={selected?.label}
+        showCaret
+        open={open}
+        onPress={() => setOpen((current) => !current)}
+        accessibilityLabel={t("bots.conversation")}
         testID="bot-conversation"
+      />
+      <Combobox
+        options={options}
+        value={value ?? ""}
+        onSelect={(id) => {
+          setOpen(false);
+          onChange(id || null);
+        }}
+        searchable={options.length > 8}
+        title={t("bots.conversation")}
+        open={open}
+        onOpenChange={setOpen}
+        anchorRef={anchor}
+        desktopPlacement="top-start"
+        desktopMinWidth={240}
       />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  picker: { minWidth: 0, flexShrink: 1 },
+});

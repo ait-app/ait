@@ -95,12 +95,15 @@ export const botChatStyles = StyleSheet.create((theme) => ({
   },
   emptyChat: { flex: 1, alignItems: "center", justifyContent: "center" },
   // Picks the conversation the transcript shows, above it and aligned with its content.
-  conversationSwitch: {
-    width: "100%",
-    maxWidth: theme.contentMaxWidth,
-    alignSelf: "center",
-    paddingHorizontal: { xs: theme.spacing[3], md: theme.spacing[4] },
-    paddingTop: theme.spacing[3],
+  // The composer's left controls: model pickers first, then the conversation pill.
+  composerControls: {
+    minWidth: 0,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    overflow: "hidden",
   },
   turnStatus: {
     flexDirection: "row",
@@ -132,7 +135,7 @@ export const botChatStyles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[4],
     paddingBottom: theme.spacing[4],
   },
-  notice: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  notice: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[2] },
 }));
 
 /** Ticket rows in the chat's track panel and the ticket sheet, on the same rails as the chat. */
