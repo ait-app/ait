@@ -14,6 +14,7 @@ use pi_embedded::{
 };
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::Error;
@@ -94,12 +95,43 @@ impl State {
     }
 }
 
+// Pi appends finalized messages and invocations. Compaction advances context_start;
+// a result changes the invocation to Completed before its tool message is appended.
+// Track every outstanding call, including earlier calls in the same batch.
+#[derive(PartialEq, Eq)]
+struct RecoveryPoint {
+    status: SessionStatus,
+    needs_response: bool,
+    messages: usize,
+    context_start: usize,
+    outstanding: Vec<(usize, InvocationPhase, Option<bool>)>,
+}
+
+impl From<&SessionSnapshot> for RecoveryPoint {
+    fn from(snapshot: &SessionSnapshot) -> Self {
+        Self {
+            status: snapshot.status,
+            needs_response: snapshot.needs_response,
+            messages: snapshot.messages.len(),
+            context_start: snapshot.context_start,
+            outstanding: snapshot
+                .invocations
+                .iter()
+                .enumerate()
+                .filter(|(_, call)| call.phase != InvocationPhase::Completed)
+                .map(|(index, call)| (index, call.phase, call.approved))
+                .collect(),
+        }
+    }
+}
+
 // One store per live writer. Pi's disposal marker is local to the writer; the last durable
 // revision remains available to the next writer, which has to acquire the exclusive lease.
 pub(super) struct Store {
     state: std::sync::Arc<State>,
     connection: String,
     memory: MemorySessionStore,
+    durable: Mutex<Option<RecoveryPoint>>,
 }
 
 impl Store {
@@ -119,6 +151,7 @@ impl Store {
             state,
             connection,
             memory,
+            durable: Mutex::new(None),
         })
     }
 }
@@ -133,23 +166,33 @@ impl SessionStore for Store {
     }
     async fn save(&self, next: &SessionSnapshot, expected: Option<u64>) -> Result<()> {
         ensure!(next.id == self.state.id, "invalid writer");
+        let mut durable = self.durable.lock().await;
         self.memory.save(next, expected).await?;
-        if next.status != SessionStatus::Disposed && next.partial.is_none() {
-            let mut snapshot = next.clone();
-            // Transport errors can contain arbitrary upstream response bodies.
-            snapshot.error = None;
-            for msg in &mut snapshot.messages {
-                if let Message::Assistant(message) = msg {
-                    message.error_message = None;
-                }
-            }
-            let checkpoint = Checkpoint {
-                cwd: self.state.cwd.clone(),
-                connection: self.connection.clone(),
-                snapshot,
-            };
-            save(&self.state.path, &checkpoint).await?;
+        if next.status == SessionStatus::Disposed || next.partial.is_some() {
+            return Ok(());
         }
+        // Progress, usage and TurnEnd notifications still advance Pi's in-memory revision.
+        // The next recovery boundary includes those updates in its complete snapshot.
+        let point = RecoveryPoint::from(next);
+        if durable.as_ref() == Some(&point) {
+            return Ok(());
+        }
+        let mut snapshot = next.clone();
+        // Transport errors can contain arbitrary upstream response bodies.
+        snapshot.error = None;
+        for msg in &mut snapshot.messages {
+            if let Message::Assistant(message) = msg {
+                message.error_message = None;
+            }
+        }
+        let checkpoint = Checkpoint {
+            cwd: self.state.cwd.clone(),
+            connection: self.connection.clone(),
+            snapshot,
+        };
+        // Pi waits for this write before entering the tool or publishing the result.
+        save(&self.state.path, &checkpoint).await?;
+        *durable = Some(point);
         Ok(())
     }
 }
@@ -205,3 +248,6 @@ fn recover(snapshot: &mut SessionSnapshot) {
         call.approved = None;
     }
 }
+
+#[cfg(test)]
+mod tests;
