@@ -88,7 +88,9 @@ Project instructions cannot grant approval or change the selected access mode.
 Both modes let the model explore the project without prompting. File contents and tool output
 can reach the configured endpoint. Use a trusted endpoint and keep sensitive files outside the
 project. The file tools require relative paths and reject symlinks, parent traversal, the daemon
-data directory, Git metadata and dotenv files.
+data directory, Git metadata and dotenv files. On Windows, components ending in a space or
+period and names containing a colon are also rejected. On Unix, backslashes are literal.
+The tools display undecodable bytes in names as the replacement character `�`.
 
 - `ls` lists a single directory, including dotfiles. Directories end in `/`. The default limit is 500.
 - `find` matches names such as `*.rs` or paths such as `src/**/*.rs`. The default limit is 1,000.
@@ -103,6 +105,10 @@ data directory, Git metadata and dotenv files.
   entries, `node_modules` and `target`. A search visits up to 5,000 entries, scans up to 128 MiB
   and returns at most 50 matches.
 
+If the starting directory cannot be opened, the tool reports an error. When a child directory
+cannot be opened or an entry cannot be enumerated, the tool continues and sets `truncated`
+to `true`. This flag also indicates that a result or traversal limit was reached.
+
 **Read only** exposes just these four tools. **Review edits and commands** also lets the model
 request one-time approval for each of the following operations.
 
@@ -111,6 +117,7 @@ request one-time approval for each of the following operations.
   replacement with `text` remains available for files up to 32 KiB. If any part of the file
   changes while approval is pending, the agent must read the file again.
 - `write_file` creates a file of up to 32 KiB in an existing directory. It cannot overwrite a file.
+  On Unix, new files follow the daemon's umask. Edits preserve the existing file's permissions.
 - `bash` shows the command and working directory before running it. It is available on macOS
   and Linux hosts with Bash at `/bin/bash` or `/usr/bin/bash`.
 
@@ -119,8 +126,17 @@ credentials on disk and change files outside the project. The file tool restrict
 to Bash. Check the entire command, including any scripts it runs, before approving.
 
 Bash starts in the project root without interactive input or startup files. It inherits only
-basic path, home, user, locale and temporary directory settings. The model receives the exit
-code and the last 32 KiB of combined output. Commands time out after 120 seconds by default.
+`PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TMPDIR` from the daemon.
+
+- Ait omits `SSH_AUTH_SOCK` to avoid granting automatic access to the host's signing agent.
+  Git over SSH may fail if authentication requires that agent.
+- Proxy URLs can contain credentials. Ait omits `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
+  `NO_PROXY`, their lowercase forms and `SSL_CERT_FILE`. Package managers that rely on those
+  settings may fail to connect, bypass a proxy or reject a private certificate authority.
+- Ait does not forward `TERM` or allocate a terminal. Use noninteractive commands.
+
+The model receives the exit code and the last 32 KiB of combined output. Commands time out
+after 120 seconds by default.
 The model can request a `timeout` of 1–600 seconds. Stopping a turn withdraws pending approvals.
 On cancellation, timeout or shell exit, Ait stops the command's process group. A detached process
 can outlive the group. Stopping a turn cannot undo changes already made.
