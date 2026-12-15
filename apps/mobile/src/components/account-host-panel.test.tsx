@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import React from "react";
 import "@/i18n/i18next";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountCommand } from "@/runtime/account-state";
 import { confirmDialog } from "@/utils/confirm-dialog";
@@ -20,14 +20,26 @@ vi.mock("@/runtime/account-state", () => ({
   }),
 }));
 
+// react-native-web's Pressable syncs `disabled` into PressResponder inside a passive useEffect
+// (scheduled via setImmediate), which can lag behind waitFor's setTimeout(0) under load.
+// Driving async clicks inside async act flushes both the state update and PressResponder's effect.
+async function clickAndSettle(element: Element) {
+  await act(async () => {
+    fireEvent.click(element);
+  });
+}
+
 beforeEach(() => {
   state.loginPending = false;
   state.status = "logged_out";
   state.accountId = "first";
+  vi.mocked(confirmDialog).mockReset().mockResolvedValue(false);
+  vi.mocked(accountCommand)
+    .mockReset()
+    .mockResolvedValue({ status: "connecting" } as Awaited<ReturnType<typeof accountCommand>>);
 });
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
 });
 
 describe("AccountHostPanel browser login", () => {
@@ -39,10 +51,8 @@ describe("AccountHostPanel browser login", () => {
     expect(view.queryByTestId("account-legacy-login")).toBeNull();
     expect(view.queryByTestId("account-login")).toBeNull();
     expect(view.queryByTestId("account-delete")).toBeNull();
-    fireEvent.click(view.getByTestId("account-unified-login"));
-    await waitFor(() =>
-      expect(accountCommand).toHaveBeenCalledExactlyOnceWith("account_login_hosted"),
-    );
+    await clickAndSettle(view.getByTestId("account-unified-login"));
+    expect(accountCommand).toHaveBeenCalledExactlyOnceWith("account_login_hosted");
     expect(signedIn).toHaveBeenCalledOnce();
   });
 
@@ -58,16 +68,12 @@ describe("AccountHostPanel browser login", () => {
     fireEvent.change(view.getByLabelText("Service URL"), {
       target: { value: "https://private.example/api" },
     });
-    fireEvent.click(view.getByTestId("account-unified-login"));
-    await waitFor(() =>
-      expect(accountCommand).toHaveBeenNthCalledWith(1, "account_change_entry", {
-        entry: { mode: "custom", center: "https://private.example/api" },
-      }),
-    );
+    await clickAndSettle(view.getByTestId("account-unified-login"));
+    expect(accountCommand).toHaveBeenNthCalledWith(1, "account_change_entry", {
+      entry: { mode: "custom", center: "https://private.example/api" },
+    });
     expect(accountCommand).toHaveBeenNthCalledWith(2, "account_login_hosted");
-    await waitFor(() =>
-      expect(view.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(false),
-    );
+    expect(view.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(false);
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
     expect(cancel).toHaveBeenCalledOnce();
   });
@@ -79,15 +85,15 @@ describe("AccountHostPanel browser login", () => {
     vi.mocked(accountCommand).mockRejectedValueOnce(new Error(message));
     const signedIn = vi.fn();
     const view = render(<AccountHostPanel onSignedIn={signedIn} />);
-    fireEvent.click(view.getByTestId("account-unified-login"));
-    await waitFor(() => expect(view.getByRole("alert").textContent).toBe(message));
+    await clickAndSettle(view.getByTestId("account-unified-login"));
+    expect(view.getByRole("alert").textContent).toBe(message);
     expect(signedIn).not.toHaveBeenCalled();
     expect(view.queryByTestId("account-email")).toBeNull();
     expect(view.queryByTestId("account-password")).toBeNull();
     expect(view.queryByTestId("account-legacy-login")).toBeNull();
-    fireEvent.click(view.getByTestId("account-unified-login"));
-    await waitFor(() => expect(accountCommand).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
+    await clickAndSettle(view.getByTestId("account-unified-login"));
+    expect(accountCommand).toHaveBeenCalledTimes(2);
+    expect(view.queryByRole("alert")).toBeNull();
     expect(
       vi.mocked(accountCommand).mock.calls.every(([command]) => command === "account_login_hosted"),
     ).toBe(true);
@@ -97,10 +103,8 @@ describe("AccountHostPanel browser login", () => {
     state.loginPending = true;
     const view = render(<AccountHostPanel />);
     expect(view.getByTestId("account-unified-login").hasAttribute("disabled")).toBe(true);
-    fireEvent.click(view.getByTestId("account-cancel-login"));
-    await waitFor(() =>
-      expect(accountCommand).toHaveBeenCalledExactlyOnceWith("account_cancel_login"),
-    );
+    await clickAndSettle(view.getByTestId("account-cancel-login"));
+    expect(accountCommand).toHaveBeenCalledExactlyOnceWith("account_cancel_login");
   });
 });
 
@@ -115,8 +119,8 @@ describe("AccountHostPanel account deletion", () => {
     const signOut = view.getByRole("button", { name: "Sign out" });
     expect(remove.parentElement).toBe(signOut.parentElement);
     expect(remove.compareDocumentPosition(signOut) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(remove);
-    await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
+    await clickAndSettle(remove);
+    expect(confirmDialog).toHaveBeenCalledOnce();
     expect(confirmDialog).toHaveBeenCalledWith({
       title: "Delete your account?",
       message: expect.stringContaining("This cannot be undone"),
@@ -124,7 +128,7 @@ describe("AccountHostPanel account deletion", () => {
       cancelLabel: "Cancel",
       destructive: true,
     });
-    await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+    expect(remove.hasAttribute("disabled")).toBe(false);
     expect(accountCommand).not.toHaveBeenCalled();
   });
 
@@ -165,17 +169,15 @@ describe("AccountHostPanel account deletion", () => {
     vi.mocked(confirmDialog).mockResolvedValueOnce(true);
     vi.mocked(accountCommand).mockRejectedValueOnce(new Error("Account service unavailable"));
     const view = render(<AccountHostPanel />);
-    fireEvent.click(view.getByTestId("account-delete"));
-    await waitFor(() =>
-      expect(view.getByRole("alert").textContent).toBe("Account service unavailable"),
-    );
+    await clickAndSettle(view.getByTestId("account-delete"));
+    expect(view.getByRole("alert").textContent).toBe("Account service unavailable");
     expect(view.getByTestId("account-delete").hasAttribute("disabled")).toBe(false);
     expect(view.getByRole("button", { name: "Sign out" })).toBeTruthy();
     expect(accountCommand).toHaveBeenCalledExactlyOnceWith("account_delete");
     vi.mocked(confirmDialog).mockResolvedValueOnce(true);
-    fireEvent.click(view.getByTestId("account-delete"));
-    await waitFor(() => expect(accountCommand).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
+    await clickAndSettle(view.getByTestId("account-delete"));
+    expect(accountCommand).toHaveBeenCalledTimes(2);
+    expect(view.queryByRole("alert")).toBeNull();
   });
 
   it("tells the user to finish deletion in the browser when the session remains", async () => {
@@ -184,11 +186,9 @@ describe("AccountHostPanel account deletion", () => {
       ReturnType<typeof accountCommand>
     >);
     const view = render(<AccountHostPanel />);
-    fireEvent.click(view.getByTestId("account-delete"));
-    await waitFor(() =>
-      expect(view.getByTestId("account-delete-notice").textContent).toBe(
-        "Finish deleting your account in the browser. You will be signed out here once you confirm.",
-      ),
+    await clickAndSettle(view.getByTestId("account-delete"));
+    expect(view.getByTestId("account-delete-notice").textContent).toBe(
+      "Finish deleting your account in the browser. You will be signed out here once you confirm.",
     );
     expect(view.queryByRole("alert")).toBeNull();
   });
