@@ -317,6 +317,45 @@ afterEach(() => {
 });
 
 describe("ProviderDiagnosticSheet model list", () => {
+  it("shows and searches AIT connection names and upstream IDs without exposing local IDs", () => {
+    const provider = "ait-agent";
+    const internalId = "70c6a9d3-4827-805f-ab8d-92d7c6f81234";
+    host.entries = [
+      entry({
+        provider,
+        label: "AIT Agent",
+        models: [
+          {
+            provider,
+            id: internalId,
+            label: "Work · remote-chat",
+            metadata: { connectionName: "Work", remoteModelId: "remote-chat" },
+          },
+          {
+            provider,
+            id: "second-local-id",
+            label: "Legacy",
+            metadata: { remoteModelId: "upstream-reasoner" },
+          },
+          { provider, id: "third-local-id", label: "Offline" },
+        ],
+      }),
+    ];
+    renderSheet({ provider });
+    expect(main().getByText("Work")).toBeTruthy();
+    expect(main().getByText("remote-chat")).toBeTruthy();
+    expect(main().queryByText("Work · remote-chat")).toBeNull();
+    expect(main().getByText("Offline")).toBeTruthy();
+    expect(main().queryByText("third-local-id")).toBeNull();
+    expect(main().queryByText(internalId)).toBeNull();
+    const search = screen.getByPlaceholderText("Search models");
+    fireEvent.change(search, { target: { value: "reasoner" } });
+    expect(main().getByText("upstream-reasoner")).toBeTruthy();
+    expect(main().queryByText("Work")).toBeNull();
+    fireEvent.change(search, { target: { value: internalId } });
+    expect(main().queryByText("remote-chat")).toBeNull();
+  });
+
   it("titles the sheet with the provider label and lists discovered and custom models", () => {
     host.additionalModels = [{ id: "local/llama", label: "Local Llama" }];
     renderSheet();

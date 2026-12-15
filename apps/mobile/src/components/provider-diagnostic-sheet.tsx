@@ -57,20 +57,35 @@ function rankModels<T>(items: T[], query: string, fields: (item: T) => string[])
   return scored.map((entry) => entry.item);
 }
 
+// AIT binds sessions to a local UUID. Show and search the upstream ID instead.
+function discoveredModelFields(model: AgentModelDefinition) {
+  if (model.provider !== "ait-agent") return { label: model.label, id: model.id };
+  const { connectionName, remoteModelId } = model.metadata ?? {};
+  if (typeof remoteModelId !== "string" || !remoteModelId.trim()) {
+    return { label: model.label, id: null };
+  }
+  const label =
+    typeof connectionName === "string" && connectionName.trim() ? connectionName : model.label;
+  return { label: label === remoteModelId ? null : label, id: remoteModelId };
+}
+
 function DiscoveredModelRow({ model }: { model: AgentModelDefinition }) {
+  const { label, id } = discoveredModelFields(model);
   return (
     <View style={sheetStyles.modelRow}>
-      <Text style={sheetStyles.modelTitle} numberOfLines={1}>
-        {model.label}
-      </Text>
-      {model.provider !== "ait-agent" ? (
+      {label ? (
+        <Text style={sheetStyles.modelTitle} numberOfLines={1}>
+          {label}
+        </Text>
+      ) : null}
+      {id ? (
         <Text
           style={sheetStyles.monoHint}
           numberOfLines={1}
           selectable
           dataSet={CODE_SURFACE_DATASET}
         >
-          {model.id}
+          {id}
         </Text>
       ) : null}
       {model.description ? (
@@ -712,7 +727,11 @@ export function ProviderDiagnosticSheet({
 
   const q = query.trim();
   const filteredDiscovered = useMemo(
-    () => rankModels(discoveredModels, q, (m) => [m.label, m.id, m.description ?? ""]),
+    () =>
+      rankModels(discoveredModels, q, (model) => {
+        const { label, id } = discoveredModelFields(model);
+        return [label ?? "", id ?? "", model.description ?? ""];
+      }),
     [discoveredModels, q],
   );
   const filteredCustom = useMemo(
