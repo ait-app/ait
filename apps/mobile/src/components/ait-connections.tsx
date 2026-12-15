@@ -63,13 +63,16 @@ export function AitConnections({
   const [draft, setDraft] = useState(blank);
   const [editing, setEditing] = useState(false);
   const [replaceId, setReplaceId] = useState<string>();
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(Boolean(client));
   const [manual, setManual] = useState(false);
   const [error, setError] = useState<"error" | "discoveryError" | "refreshError" | null>(null);
   const [tested, setTested] = useState(false);
 
   useEffect(() => {
-    if (!client) return;
+    if (!client) {
+      setBusy(false);
+      return;
+    }
     let active = true;
     setBusy(true);
     setError(null);
@@ -90,6 +93,14 @@ export function AitConnections({
       active = false;
     };
   }, [client]);
+
+  if (!client) {
+    return (
+      <SettingsSection title={t("settings.providers.ait.title")} testID="ait-agent-connections">
+        <Text style={settingsStyles.rowError}>{t("common.errors.daemonClientDisconnected")}</Text>
+      </SettingsSection>
+    );
+  }
 
   function reset() {
     setDraft(blank);

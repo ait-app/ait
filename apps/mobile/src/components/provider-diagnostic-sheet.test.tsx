@@ -854,6 +854,24 @@ describe("AIT Agent upstream connections", () => {
   const fillConnectionField = (key: string, value: string) =>
     fireEvent.input(field(key), { target: { value } });
 
+  it("shows a disconnected host instead of loading and lists connections when it returns", async () => {
+    const rpc = setup();
+    const client = host.client;
+    host.client = null;
+    const view = renderSheet({ provider });
+    expect(within(panel()).getByText("Daemon client is disconnected")).toBeTruthy();
+    expect(within(panel()).queryByText(/Loading/)).toBeNull();
+    expect(rpc).not.toHaveBeenCalled();
+
+    host.client = client;
+    await act(async () => view.rerender());
+    expect(rpc).toHaveBeenCalledWith(provider, { type: "list" });
+    expect(connectionButton("Add model provider").hasAttribute("disabled")).toBe(false);
+    host.client = null;
+    view.rerender();
+    expect(within(panel()).getByText("Daemon client is disconnected")).toBeTruthy();
+  });
+
   async function openConnectionForm() {
     const rpc = setup();
     await act(async () => {
