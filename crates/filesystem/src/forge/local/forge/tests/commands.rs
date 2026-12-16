@@ -293,6 +293,81 @@ fn timeline_distinguishes_missing_pull_requests_forbidden_access_and_unrelated_f
 }
 
 #[test]
+fn status_reports_github_merge_readiness_and_the_target_repository_methods() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "pr view") cat "$root/pr.json" ;;
+  "api graphql") cat "$root/policy.json" ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    fixture.payload(
+        "pr.json",
+        &json!({
+            "number": 7, "url": "https://github.com/parent/upstream/pull/7",
+            "title": "Work", "state": "OPEN", "mergeable": "MERGEABLE",
+            "mergeStateStatus": "CLEAN", "autoMergeRequest": null
+        }),
+    );
+    let policy = json!({
+        "mergeCommitAllowed": false, "squashMergeAllowed": true, "rebaseMergeAllowed": false
+    });
+    fixture.payload("policy.json", &json!({"data": {"repository": policy}}));
+
+    let status = fixture
+        .forge
+        .current_pull_request_status(fixture.cwd())
+        .unwrap()
+        .status
+        .unwrap();
+
+    let facts = status.forge_specific.unwrap();
+    assert_eq!(facts["forge"], "github");
+    assert_eq!(facts["mergeStateStatus"], "CLEAN");
+    assert_eq!(facts["repository"], policy);
+    assert_eq!(status.github.unwrap()["repository"], policy);
+    let calls = fixture.calls();
+    assert!(calls.contains("mergeStateStatus"));
+    assert!(calls.contains("-f\nowner=parent\n-f\nname=upstream\n"));
+}
+
+#[test]
+fn status_keeps_github_restrictions_when_the_method_lookup_fails() {
+    let fixture = Fixture::new(r#"test "$1" = pr || exit 1; cat "$root/pr.json""#);
+    fixture.payload(
+        "pr.json",
+        &json!({
+            "number": 7, "url": "https://github.com/acme/app/pull/7",
+            "title": "Work", "state": "OPEN", "mergeable": "MERGEABLE",
+            "mergeStateStatus": "BLOCKED",
+            "autoMergeRequest": {
+                "mergeMethod": "SQUASH", "enabledBy": {"login": "octocat"},
+                "enabledAt": "2026-12-15T01:00:00Z", "commitBody": "private body"
+            }
+        }),
+    );
+
+    let status = fixture
+        .forge
+        .current_pull_request_status(fixture.cwd())
+        .unwrap()
+        .status
+        .unwrap();
+
+    let facts = status.forge_specific.unwrap();
+    assert_eq!(facts["mergeStateStatus"], "BLOCKED");
+    assert!(facts.get("repository").is_none());
+    assert_eq!(
+        facts["autoMergeRequest"],
+        json!({
+            "mergeMethod": "SQUASH", "enabledBy": "octocat", "enabledAt": "2026-12-15T01:00:00Z"
+        })
+    );
+    assert!(fixture.calls().contains("autoMergeRequest"));
+}
+
+#[test]
 fn status_distinguishes_an_unmatched_branch_from_authentication_failure() {
     let fixture = Fixture::new("cat \"$root/error\" >&2\nexit 1");
     for (message, expected) in [

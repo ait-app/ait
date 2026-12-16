@@ -25,14 +25,7 @@ const GithubRepositoryPolicySchema = z
     rebaseMergeAllowed: z.boolean().optional().default(false),
     viewerDefaultMergeMethod: z.string().nullable().optional().default(null),
   })
-  .optional()
-  .default({
-    autoMergeAllowed: false,
-    mergeCommitAllowed: false,
-    squashMergeAllowed: false,
-    rebaseMergeAllowed: false,
-    viewerDefaultMergeMethod: null,
-  });
+  .optional();
 
 export const GithubMergeFactsSchema = z
   .object({
@@ -63,20 +56,20 @@ function normalizeGithubMergeMethod(value: string | null): CheckoutPrMergeMethod
 function deriveGithubMergeCapability(github: GithubMergeFacts): MergeCapability {
   const repository = github.repository;
   const allowedMethods: CheckoutPrMergeMethod[] = [];
-  if (repository.mergeCommitAllowed) allowedMethods.push("merge");
-  if (repository.squashMergeAllowed) allowedMethods.push("squash");
-  if (repository.rebaseMergeAllowed) allowedMethods.push("rebase");
+  if (repository?.mergeCommitAllowed) allowedMethods.push("merge");
+  if (repository?.squashMergeAllowed) allowedMethods.push("squash");
+  if (repository?.rebaseMergeAllowed) allowedMethods.push("rebase");
   return {
     directMergeReady: GITHUB_DIRECT_MERGE_STATE_ALLOWLIST.has(github.mergeStateStatus ?? ""),
     canEnableAutoMerge:
       github.mergeStateStatus === "BLOCKED" &&
-      repository.autoMergeAllowed &&
+      repository?.autoMergeAllowed === true &&
       github.viewerCanEnableAutoMerge,
     autoMergeEnabled: github.autoMergeRequest !== null,
     canDisableAutoMerge: github.viewerCanDisableAutoMerge === true,
     mergeBlockedByQueue: github.isMergeQueueEnabled || github.isInMergeQueue,
-    allowedMethods,
-    preferredMethod: normalizeGithubMergeMethod(repository.viewerDefaultMergeMethod ?? null),
+    allowedMethods: repository ? allowedMethods : null,
+    preferredMethod: normalizeGithubMergeMethod(repository?.viewerDefaultMergeMethod ?? null),
   };
 }
 

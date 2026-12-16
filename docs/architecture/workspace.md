@@ -199,7 +199,10 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   冲突、提交、分叉时的变基到远端、仅落后时的拉取、状态未知、打开的 PR 上的推送或合并 PR、查看 PR、创建 PR、基础分支上的推送、重置工作区。
   冲突、状态未知以及一键修复不适用的分叉与落后只显示状态名并打开面板；动作不能执行时落到下一行（需要推送而推送不可用的打开 PR 显示“查看 PR”，不显示“合并 PR”）。
   按钮上的拉取要求 `upstreamRef` 等于 `branchStatus.remoteRef`，否则显示的计数与拉取的引用会不一致。合并方式按宿主和项目记在设备上，不进入项目设置。
-  Forge 未提供详细合并能力时，“合并 PR”检查当前分支与上游是否同步。没有上游时，只有同名远端分支存在且领先、落后计数均为零才算同步。
+  “合并 PR”要求当前分支与上游同步。没有上游时，只有同名远端分支存在且领先、落后计数均为零才算同步。
+  是否要求跟上目标分支由 Forge 判定，工作区选作比较基准的分支前进不单独阻止合并。
+  GitHub 的合并状态随 PR 刷新，允许的合并方式取自 PR 目标仓库。读不到仓库设置时仍按 PR 状态判断，并提供全部合并方式。
+  只有宿主未提供详细合并能力时，客户端才回退到 PR 的 `mergeable` 标记。
   PR 已合并、工作区干净、与同名远端分支一致且没有活动 Agent 时推荐重置，但只限可以执行重置的托管 worktree
   （[ADR-084](../decisions/workspace/adr-084-workspace-primary-git-action.md)、
   [ADR-293](../decisions/workspace/adr-293-archive-in-workspace-menu-reset-recommendation.md)）。

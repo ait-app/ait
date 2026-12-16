@@ -434,7 +434,6 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   } = workspaceActionState;
   const actionsDisabled = !isGit || Boolean(status?.error) || isStatusLoading;
   const aheadCount = gitStatus?.aheadBehind?.ahead ?? 0;
-  const behindBaseCount = gitStatus?.aheadBehind?.behind ?? 0;
   const aheadOfOrigin = gitStatus?.aheadOfOrigin ?? null;
   const behindOfOrigin = gitStatus?.behindOfOrigin ?? null;
   const hasRemote = gitStatus?.hasRemote ?? false;
@@ -542,7 +541,6 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
       baseRefAvailable: Boolean(baseRef),
       baseRefLabel,
       aheadCount,
-      behindBaseCount,
       upstreamRef,
       remoteRef,
       aheadOfOrigin,
@@ -606,7 +604,6 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     rememberedMergeMethod,
     handleSelectMergeMethod,
     aheadCount,
-    behindBaseCount,
     isPaseoOwnedWorktree,
     initialBranch,
     isOnBaseBranch,

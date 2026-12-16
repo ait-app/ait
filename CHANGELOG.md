@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Merge PR** stays available when the base branch advances and GitHub still allows the
+  merge. The Git menu uses the target repository's merge methods and checks that your branch
+  is in sync with its remote.
 - Stopping a Codex agent that does not react no longer leaves it refusing new messages: press
   Stop again after a couple of seconds and Ait ends the stuck Codex process, then continues the
   same conversation with your next message. A Codex agent can be reloaded before its first

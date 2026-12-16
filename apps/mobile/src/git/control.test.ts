@@ -65,7 +65,6 @@ function createInput(overrides: Partial<BuildGitControlInput> = {}): BuildGitCon
     baseRefAvailable: true,
     baseRefLabel: "main",
     aheadCount: 0,
-    behindBaseCount: 0,
     upstreamRef: "origin/main",
     remoteRef: "origin/main",
     aheadOfOrigin: 0,
@@ -492,6 +491,14 @@ describe("buildGitControl merge method", () => {
       }),
     );
 
+    expect(findAction(control, "merge-pr")?.unavailableReason).toBe("PR isn't ready to merge");
+  });
+
+  it.each([
+    ["unpushed commits", { aheadOfOrigin: 1, remoteAheadCount: 1, needsPushForOpenPr: true }],
+    ["incoming commits", { behindOfOrigin: 1, remoteBehindCount: 1 }],
+  ])("keeps Merge PR unavailable with %s even when the forge is ready", (_, changes) => {
+    const control = buildGitControl(openPullRequest(changes));
     expect(findAction(control, "merge-pr")?.unavailableReason).toBe("PR isn't ready to merge");
   });
 

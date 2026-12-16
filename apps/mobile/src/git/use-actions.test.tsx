@@ -495,6 +495,68 @@ describe("useGitActions handlers", () => {
     expect(api.error).not.toHaveBeenCalled();
   });
 
+  it("offers a synced mergeable PR behind main on a host without merge facts", () => {
+    seedClient();
+    setCheckout({ aheadBehind: { ahead: 1, behind: 3 } });
+    queries.prStatus = {
+      ...(queries.prStatus as object),
+      state: "open",
+      isMerged: false,
+      mergeable: "MERGEABLE",
+    };
+
+    const { gitControl } = renderPanel(toastApi()).result.current;
+    offered(gitControl, "merge-pr");
+    expect(gitControl.primary).toMatchObject({ action: { id: "merge-pr" } });
+  });
+
+  it.each([
+    {
+      policy: "known",
+      repository: { mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: true },
+      methods: ["squash", "rebase"],
+    },
+    { policy: "unknown", repository: undefined, methods: ["squash", "merge", "rebase"] },
+  ])(
+    "offers a clean GitHub PR behind main with a $policy repository policy",
+    ({ repository, methods }) => {
+      seedClient();
+      openPullRequest({ mergeStateStatus: "CLEAN", repository });
+      setCheckout({ aheadBehind: { ahead: 1, behind: 3 } });
+
+      const { gitControl } = renderPanel(toastApi()).result.current;
+      offered(gitControl, "merge-pr");
+      expect(gitControl.primary).toMatchObject({ action: { id: "merge-pr" } });
+      expect(gitControl.mergeMethod?.options.map((option) => option.method)).toEqual(methods);
+    },
+  );
+
+  it("respects a GitHub policy that explicitly disables all merge methods", () => {
+    seedClient();
+    openPullRequest({
+      mergeStateStatus: "CLEAN",
+      repository: {
+        mergeCommitAllowed: false,
+        squashMergeAllowed: false,
+        rebaseMergeAllowed: false,
+      },
+    });
+    const { gitControl } = renderPanel(toastApi()).result.current;
+    expect(listed(gitControl, "merge-pr").unavailableReason).toBe("PR isn't ready to merge");
+    expect(gitControl.mergeMethod).toBeNull();
+  });
+
+  it.each(["BEHIND", "BLOCKED", "UNKNOWN"])(
+    "honors GitHub's %s state even without a repository policy",
+    (mergeStateStatus) => {
+      seedClient();
+      openPullRequest({ mergeStateStatus, repository: undefined });
+      const { gitControl } = renderPanel(toastApi()).result.current;
+      expect(listed(gitControl, "merge-pr").unavailableReason).toBe("PR isn't ready to merge");
+      expect(gitControl.primary).toMatchObject({ action: { id: "pr" } });
+    },
+  );
+
   it("merges an open PR with the method picked for it and links to the PR", async () => {
     const client = seedClient();
     openPullRequest({ mergeStateStatus: "CLEAN" });
