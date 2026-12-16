@@ -229,11 +229,13 @@
   [ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md) 推广到全部启动方式；
   [daemon 手册](../operations/daemon.md#启动与配置)）。
 - MCP 位于同一 TCP 监听的 `/mcp/agents`，为无状态 Streamable HTTP，HTTP 上限 65 秒。接受 daemon
-  token、Agent MCP 专用 token 或 Bot 作用域凭据；专用 token 只被 MCP 路由接受。`X-Ait-Agent-Id`
-  只是调用上下文，权限边界是作用域凭据（[ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)、
+  token、每个会话一个的 Agent 令牌或 Bot 作用域凭据；后两者只被 MCP 路由接受，调用者 Agent 由凭据决定。
+  `X-Ait-Agent-Id` 只在 daemon token 下指明调用上下文，不是权限边界
+  （[ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)、
   [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)、
-  [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、[MCP 手册](../operations/mcp.md)）。
-  第三类调用者是经 Hub peer 会话到达的同账号其他主机，只能调用带跨主机标记的 13 个工具，不经 HTTP 入口。
+  [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)、
+  [ADR-1080](../decisions/daemon/adr-1080-per-agent-mcp-tokens.md)、[MCP 手册](../operations/mcp.md)）。
+  另一类调用者是经 Hub peer 会话到达的同账号其他主机，只能调用带跨主机标记的 13 个工具，不经 HTTP 入口。
 - 浏览器工具按 Host 显式启用。daemon 从调用者 Agent 记录取得工作区，桌面窗口以来源 Host 和工作区限定标签。多窗口建标签需要明确选择；标签列举汇总已应答窗口并单列失败窗口，标签路由记录有上限，满时淘汰最久未确认的记录，详见 [ADR-335](../decisions/daemon/adr-335-agent-browser-tools.md)。
 - 可选 MCP Unix socket 只暴露 `/mcp/agents`，HTTP authority 固定为 `localhost`，鉴权与 TCP 的 MCP
   路由相同。父目录须为当前用户所有的 0700 非符号链接目录，socket 为 0600；只回收无监听者的旧

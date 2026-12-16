@@ -26,6 +26,9 @@ paths:
   [ADR-223](adr-223-linux-worktree-sandbox.md) 的 Linux 后端上增加第二个隔离级别；记录与描述符的
   编码、MCP `isolation` 取值、跨主机调用的拒绝范围和 Linux 挂载顺序以本 ADR 为准，其余不变。
 
+- 后续修订：[ADR-1080](../daemon/adr-1080-per-agent-mcp-tokens.md) 让注入的凭据自带调用者，第 13 条的尽力而为只剩
+  daemon token 一条路径。
+
 ## 背景
 
 `sandboxed-worktree` 把 Agent 的写入限制在一个新建的 worktree 内。审查、排查和问答这类任务不需要

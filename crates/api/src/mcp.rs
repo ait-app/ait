@@ -52,7 +52,7 @@ pub(super) enum Principal {
     /// The daemon token.
     Host,
     /// The token injected into one session of the named Agent, which is outside any Bot scope:
-    /// the Host's tools, as that Agent only.
+    /// the Host's tools, as that Agent only (ADR-1080).
     Agent(String),
     /// A Bot session or Bot-scoped Agent credential.
     Scoped(Caller),

@@ -1,4 +1,4 @@
-//! Per-Agent capability tokens for the injected daemon MCP.
+//! Per-Agent capability tokens for the injected daemon MCP (ADR-1080).
 //!
 //! A token names one Agent and lives only in daemon memory, indexed by SHA-256 digest, from the
 //! opening of the native session it is injected into until that session's binding is dropped.

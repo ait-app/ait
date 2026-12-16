@@ -283,7 +283,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   按记录的 `workspaceId` 写入 `AgentSessionSpec.workspace_id`，不随 Agent 持久化；adapter 在会话进程上
   调用 `provider_native::workspace::export`，宿主的值优先于调用方的环境覆盖
   （[ADR-344](../decisions/workspace/adr-344-agent-workspace-id-environment.md)）。
-- 该变量只用于定位，不是凭据：MCP 调用仍按 `X-Ait-Agent-Id` 与 MCP 令牌鉴别调用者。
+- 该变量只用于定位，不是凭据：MCP 调用仍按凭据（主机凭据下再加 `X-Ait-Agent-Id`）鉴别调用者。
 
 ## 沙箱
 
@@ -330,8 +330,10 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 只读 Workspace 中的 MCP 调用者只能使用只读工具、写 daemon 协作记录的工具，以及作用于自身
   Workspace 内 Agent 的工具；终端、脚本、Workspace 与 Schedule 的创建和修改被拒绝，Provider 查询工具
   不能指定 `cwd`。沙箱化 worktree 和
-  只读 Workspace 的调用者都不能调用其他主机。两者都按 `X-Ait-Agent-Id` 判断，不是权限边界
-  （[ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
+  只读 Workspace 的调用者都不能调用其他主机。两者都按调用者 Agent 判断：注入的 Agent 令牌确定调用者，
+  主机凭据下由 `X-Ait-Agent-Id` 指明，不是权限边界
+  （[ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)、
+  [ADR-1080](../decisions/daemon/adr-1080-per-agent-mcp-tokens.md)）。
 - 受限会话中 Codex sandbox 固定为 `danger-full-access`，Claude Code 合并 `sandbox.enabled: false`，
   Antigravity 传入 `--settings {"enableTerminalSandbox":false}`，以避免嵌套沙箱失败；写入边界由外层沙箱提供
   （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
@@ -353,7 +355,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - `write` 的 `replace`（默认）要求 `expected` 等于当前 `revision`（记事本为空时可省略），允许空文本；`append` 在末尾追加一段并由服务端写入
   `[作者 · 时间]`，不需要 `expected`。修订号不符或写入后超过 256 KiB 返回 `accepted: false`、`error` 与当前 `revision`。
   写入以临时文件加重命名完成，重命名前发现文件已被别人改动时按新的内容重新决定。
-- 作者为可选的 `author`，缺省为 `user`，只用于 `append` 的署名；MCP 层按凭据或 `X-Ait-Agent-Id` 填写，主机凭据下只是说明而不是身份证明。
+- 作者为可选的 `author`，缺省为 `user`，只用于 `append` 的署名；MCP 层按凭据填写，主机凭据下取 `X-Ait-Agent-Id`，只是说明而不是身份证明。
 - 访客按 Workspace 分享使用这两个方法，请求中的 `author` 被移除；访客的 `fs.explorer.request`、`fs.file.subscribe.request` 与
   `fs.file.write.request` 还可以把所分享 Workspace 的记事本目录作为 `cwd`。Bot 作用域内两个工具总是可用，受限于外部对话的调用者除外，
   见 [Bot 规格](bot.md#工具分组与模式上限)；工具见 [MCP 手册](../operations/mcp.md#workspace-记事本)。

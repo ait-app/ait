@@ -253,7 +253,7 @@ fn validate_listener(address: SocketAddr, token: &SecretString) -> Result<(), Co
 
 impl Api {
     /// Accept the per-Agent tokens of `tokens` on the Agent MCP route only, each acting as the
-    /// Agent it names.
+    /// Agent it names (ADR-1080).
     /// Configure before sharing or serving this API; a token is never returned to clients.
     /// # Errors
     /// Returns a shared-configuration error once the API is shared or serving.

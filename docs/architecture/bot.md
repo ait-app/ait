@@ -404,15 +404,15 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - 凭据由 `bot::mcp::Scopes` 在 daemon 内存签发：64 个十六进制字符，只保存 SHA-256 摘要，容量满时淘汰最早一项，
   每次启动重新生成。同一 Agent 再次打开会话时先撤销旧凭据
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。
-- Provider 绑定为 `Shared`、`Scoped` 或 `Strip`。被拒绝的会话和无法交付作用域凭据的会话一律 `Strip` 并撤销刚签发的凭据，
-  不回退到共享令牌；Bot 自身会话不受 `injectIntoAgents` 控制，子树会话受其控制
+- Provider 绑定为 `Unscoped`、`Scoped` 或 `Strip`。被拒绝的会话和无法交付作用域凭据的会话一律 `Strip` 并撤销刚签发的凭据，
+  不回退到普通 Agent 的令牌；Bot 自身会话不受 `injectIntoAgents` 控制，子树会话受其控制
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)，修订
   [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)）。
 - 授权在每次 MCP 请求时按根 Workspace 当前非 `retired` Bot 读取。Bot 凭据只在其 Bot 仍是当前 Bot 且为 `active` 时有效；
   暂停只使 Bot 自身凭据失效，子树保留完整授权；没有非 `retired` Bot 时子树降为只读观察，作用域只含根 Workspace
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。
 - 未授权工具不出现在 `tools/list`，调用返回 `-32602`。作用域凭据的 `X-Ait-Agent-Id` 必须是其自身身份；
-  Bot 会话没有调用者上下文，子树以自身为上下文。共享令牌经 `X-Ait-Agent-Id` 指向带 `ait.bot.scope` 的 Agent 时返回 `-32602`
+  Bot 会话没有调用者上下文，子树以自身为上下文。非作用域凭据以带 `ait.bot.scope` 的 Agent 为调用者时返回 `-32602`
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)，修订
   [ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)）。
 - 作用域调用的每个工具必须在 `api::mcp::scope` 登记规则才会执行；`cwd` 一律拒绝，目标解析为规范 ID 后回写。

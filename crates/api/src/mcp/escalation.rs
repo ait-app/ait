@@ -3,8 +3,8 @@
 //! An Agent that runs under approvals could otherwise lift them itself: move itself, or an Agent
 //! it created and then steers, to a more permissive mode, or answer its own permission request.
 //! Calls that name no caller Agent, and changes to Agents outside the caller's lineage, are not
-//! judged here. An Agent's own token names the caller, so the rule binds its injected tools;
-//! under the daemon token it is best effort, as every caller rule is: there
+//! judged here. An Agent's own token names the caller, so the rule binds its injected tools
+//! (ADR-1080); under the daemon token it is best effort, as every caller rule is: there
 //! `X-Ait-Agent-Id` is not a permission boundary (ADR-1001).
 
 use model::ErrorCode;

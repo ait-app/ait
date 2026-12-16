@@ -613,14 +613,16 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   [Skill 手册](../operations/agent-skills.md)）。
 - daemon MCP 只在交互式打开会话时注入，且仅限声明 `supports_agent_mcp` 的 adapter；当前内置 adapter
   全部声明，各自的交付方式见 [MCP 手册](../operations/mcp.md#provider-自动注入)。注入配置只进入
-  原生运行时设置，不写入 record 或持久句柄；策略在会话打开时读取，用户自定义的 `ait` 项优先于共享令牌
+  原生运行时设置，不写入 record 或持久句柄；策略在会话打开时读取，用户自定义的 `ait` 项优先于 Agent 令牌
   （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)、
   [ADR-232](../decisions/providers/adr-232-agent-mcp-session-delivery.md)、
   [ADR-320](../decisions/providers/adr-320-antigravity-agent-mcp-over-acp.md)）。
-- 注入用的令牌每次 daemon 启动生成，API 只在 `/mcp/agents` 接受它
-  （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)）。
+- 普通 Agent 的每次会话打开都签发一个只指向该 Agent 的令牌，由会话的绑定持有，绑定释放（关闭、归档、打开失败、
+  daemon 退出）即作废；API 只在 `/mcp/agents` 接受它，并以令牌所属的 Agent 为调用者
+  （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md) 已由
+  [ADR-1080](../decisions/daemon/adr-1080-per-agent-mcp-tokens.md) 修订）。
 - Bot 会话与 Bot 子树改用作用域凭据并覆盖用户的 `ait` 项；Bot 会话不受 `injectIntoAgents` 控制，
-  无法交付时移除 `ait` 项而不回退共享令牌。带访客分享标签的 Agent 一律移除 `ait` 项
+  无法交付时移除 `ait` 项而不回退到普通 Agent 的令牌。带访客分享标签的 Agent 一律移除 `ait` 项
   （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md) 已由
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 修订；
   [ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)）。
