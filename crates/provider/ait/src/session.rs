@@ -50,7 +50,7 @@ pub(super) struct AitSession {
     id: String,
     state: Option<Arc<State>>,
     model: Option<String>,
-    mode: Option<String>,
+    mode: Mode,
     thinking: Option<String>,
     active: Option<Active>,
     failure: Option<Diagnostic>,
@@ -188,11 +188,10 @@ impl Active {
 
 fn prompt(config: &StoredAgentConfig, mode: Mode, guidance: Option<&str>) -> String {
     let policy = match mode {
-        Mode::ReadOnly => "This turn is read-only.",
         Mode::Plan => {
-            "This turn is read-only. Investigate the project and propose an actionable \
-            implementation plan with affected files, risks and verification steps. Ask about \
-            missing requirements. Do not implement the plan or run commands."
+            "This turn is read-only. Answer questions about the project directly. For a \
+            requested change, propose an implementation plan with affected files, risks and \
+            verification steps. Ask about missing requirements. Do not edit files or run commands."
         }
         Mode::Review => "Every file change and Bash command requires separate user approval.",
         Mode::AcceptEdits => {
@@ -235,7 +234,7 @@ impl AitSession {
             id: id.to_string(),
             state: None,
             model: spec.config.model.clone(),
-            mode: spec.config.mode_id.clone(),
+            mode: Mode::parse(spec.config.mode_id.as_deref())?,
             thinking: spec.config.thinking_option_id.clone(),
             active: None,
             failure: None,
@@ -386,7 +385,7 @@ impl AgentSession for AitSession {
             provider: PROVIDER.into(),
             session_id: Some(self.id.clone()),
             model: self.model.clone(),
-            mode_id: Some(self.mode.clone().unwrap_or_else(|| "review".into())),
+            mode_id: Some(self.mode.id().into()),
             thinking_option_id: self.thinking.clone(),
             extra: None,
         })
@@ -440,7 +439,7 @@ impl AgentSession for AitSession {
             .writer(&state, config, target, Some((snapshot, input)))
             .await?;
         self.model = Some(id);
-        self.mode.clone_from(&config.mode_id);
+        self.mode = writer.mode;
         self.thinking.clone_from(&config.thinking_option_id);
         let turn = Active::start(writer, input);
         let turn_id = turn.id.clone();

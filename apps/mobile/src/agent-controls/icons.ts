@@ -3,7 +3,6 @@ import type { AgentFeature } from "@ait/protocol/agent-types";
 import {
   Bot,
   Brain,
-  Eye,
   Hammer,
   ListTodo,
   Minimize2,
@@ -33,7 +32,6 @@ export const PlanModeIcon = ListTodo;
 
 const MODE_ICONS: Record<string, AgentControlIcon> = {
   Bot,
-  Eye,
   Hammer,
   Shield,
   ShieldAlert,

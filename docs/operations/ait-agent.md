@@ -93,17 +93,19 @@ that requested them. **Review edits and commands** is the default.
 | Mode                      | Create and edit files | Run Bash commands |
 | ------------------------- | --------------------- | ----------------- |
 | Review edits and commands | Ask each time         | Ask each time     |
-| Read only                 | Unavailable           | Unavailable       |
 | Plan Mode                 | Unavailable           | Unavailable       |
-| Accept File Edits         | Automatic             | Ask each time     |
+| Auto-edit files           | Automatic             | Ask each time     |
 | YOLO                      | Automatic             | Automatic         |
 
-Use **Read only** to ask questions about the project. **Plan Mode** asks the agent to investigate
-and propose implementation and verification steps. Switch modes before asking it to implement
-the plan. Review changes to scripts and configuration before running the project.
+Use **Plan Mode** to ask questions about the project or request an implementation and verification
+plan. Older **Read only** sessions continue in Plan Mode with the same tool restrictions.
+Switch modes before asking the agent to implement the plan. Review changes to scripts and
+configuration before running the project.
 
-**YOLO** skips confirmation for all file changes and Bash commands. Only select it for trusted
-work. A command can read credentials, change files outside the project and access the network
+**YOLO** skips confirmation for file changes and Bash commands in the current session.
+Choose it explicitly in the mode menu. Shift+Tab skips YOLO. New conversations, including
+`/new`, `/clear` and forks, use your previous non-YOLO preference or the default.
+Only select YOLO for trusted work. A command can read credentials, change files outside the project and access the network
 with the host user's permissions. Switching modes does not stop a command already in progress.
 
 ### File and command tools

@@ -5,6 +5,7 @@ import type {
   ProviderSnapshotEntry,
 } from "@ait/protocol/agent-types";
 import type { FormPreferences } from "@/hooks/use-form-preferences";
+import { isSessionOnlyMode, resolveLegacyModeId } from "@/agent-controls/policy";
 import { findModelByReference, storedModelRoute } from "./model-catalog";
 
 export interface FormInitialValues {
@@ -195,20 +196,21 @@ export function resolveThinkingOptionId(args: {
 const normalizeSelectedModeId = normalizeSelectedModelId;
 
 function resolvePreferredModeId(input: {
+  provider: AgentProvider;
   initialModeId?: string | null;
   preferredModeId?: string | null;
   providerDef: AgentProviderDefinition | undefined;
 }): string {
   // Saved modes are user intent. Provider create config validates unknown modes
   // at submission time, so background form resolution should not erase them.
-  const initialModeId = normalizeSelectedModeId(input.initialModeId);
-  if (initialModeId) return initialModeId;
-
+  const modes = input.providerDef?.modes ?? [];
   const preferredModeId = normalizeSelectedModeId(input.preferredModeId);
-  if (preferredModeId) return preferredModeId;
+  const selected =
+    normalizeSelectedModeId(input.initialModeId) ||
+    (isSessionOnlyMode(input.provider, preferredModeId) ? "" : preferredModeId);
+  if (selected) return resolveLegacyModeId(input.provider, selected, modes);
 
   const defaultModeId = input.providerDef?.defaultModeId;
-  const modes = input.providerDef?.modes ?? [];
   if (defaultModeId && (modes.length === 0 || modes.some((mode) => mode.id === defaultModeId))) {
     return defaultModeId;
   }
@@ -279,6 +281,7 @@ function resolveModeId(input: {
   if (userModified) return currentModeId;
   if (!provider) return "";
   return resolvePreferredModeId({
+    provider,
     initialModeId: initialValues?.modeId,
     preferredModeId: providerPrefs?.mode,
     providerDef,
@@ -456,6 +459,7 @@ function pickNextModeForProviderAndModel(input: {
   const currentModeId = normalizeSelectedModeId(input.currentModeId);
   if (input.currentProvider === input.provider && currentModeId) return currentModeId;
   return resolvePreferredModeId({
+    provider: input.provider,
     preferredModeId: input.providerPrefs?.mode,
     providerDef: input.providerDef,
   });
@@ -528,8 +532,13 @@ function applyProfile(state: AgentFormReducerState, action: ApplyProfileAction) 
   const normalizedModelId = resolveCanonicalModelId(action.providerModels, preferredModelId);
   const nextModelId =
     normalizedModelId || preferredModelId || resolveDefaultModelId(action.providerModels);
-  const preferredModeId = action.modeId || action.providerPrefs?.mode || "";
   const providerModes = action.providerDef?.modes ?? [];
+  const saved = action.providerPrefs?.mode;
+  const preferredModeId = resolveLegacyModeId(
+    action.provider,
+    action.modeId || (isSessionOnlyMode(action.provider, saved) ? "" : (saved ?? "")),
+    providerModes,
+  );
   // A known mode catalog proves a stale preference unusable, including a
   // modeless provider; an absent definition keeps the persisted value intact.
   const nextModeId = !action.providerDef

@@ -16,7 +16,10 @@ import {
   type UserModifiedFields,
 } from "./resolve-agent-form";
 import { buildProviderDefinitions } from "@/utils/provider-definitions";
-import type { AgentProviderDefinition } from "@ait/protocol/provider-manifest";
+import {
+  getAgentProviderDefinition,
+  type AgentProviderDefinition,
+} from "@ait/protocol/provider-manifest";
 import type {
   AgentModelDefinition,
   AgentProvider,
@@ -136,6 +139,55 @@ describe("resolveDefaultModel", () => {
       { provider: "codex", id: "b", label: "B", isDefault: false },
     ];
     expect(resolveDefaultModel(models)?.id).toBe("a");
+  });
+});
+
+describe("AIT Agent mode preferences", () => {
+  const provider = "ait-agent";
+  const definition = getAgentProviderDefinition(provider);
+  function resolve(mode: string, def = definition) {
+    return resolveFormState(
+      undefined,
+      { provider, providerPreferences: { [provider]: { mode } } },
+      null,
+      INITIAL_USER_MODIFIED,
+      makeState().form,
+      makeProviderMap(def),
+    ).modeId;
+  }
+
+  it("ignores a saved YOLO mode when starting a new conversation", () => {
+    expect(resolve("yolo")).toBe("review");
+    expect(resolve("acceptEdits")).toBe("acceptEdits");
+  });
+
+  it("resolves old profile modes without inheriting YOLO from preferences", () => {
+    for (const [modeId, expected] of [
+      ["read-only", "plan"],
+      ["", "review"],
+    ] as const) {
+      const next = resolveAgentForm(makeState(), {
+        type: "APPLY_PROFILE_FROM_USER",
+        provider,
+        modelId: "demo",
+        modeId,
+        thinkingOptionId: "",
+        providerDef: definition,
+        providerModels: null,
+        providerPrefs: { mode: "yolo" },
+      });
+      expect(next.form.modeId).toBe(expected);
+    }
+  });
+
+  it("retains read-only permissions on both new and older hosts", () => {
+    expect(resolve("read-only")).toBe("plan");
+    expect(
+      resolve("read-only", {
+        ...definition,
+        modes: [{ id: "read-only", label: "Read only", icon: "Eye", colorTier: "safe" }],
+      }),
+    ).toBe("read-only");
   });
 });
 

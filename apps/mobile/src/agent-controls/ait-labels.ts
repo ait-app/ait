@@ -10,6 +10,8 @@ export function aitModeLabel(mode: { id: string; label?: string | null }, t: TFu
   if (mode.id === "review" && mode.label === original.review) return t("agentControls.ait.review");
   if (mode.id === "read-only" && mode.label === original.readOnly)
     return t("agentControls.ait.readOnly");
+  if (mode.id === "acceptEdits" && mode.label === original.autoEdit)
+    return t("agentControls.ait.autoEdit");
   if (mode.id === "yolo" && mode.label === original.yolo) return t("agentControls.ait.yolo");
   return undefined;
 }

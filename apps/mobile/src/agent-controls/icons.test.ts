@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   Bot,
   Brain,
-  Eye,
   Hammer,
   Minimize2,
   RotateCcw,
@@ -25,7 +24,6 @@ vi.mock("lucide-react-native", () =>
     [
       "Bot",
       "Brain",
-      "Eye",
       "Hammer",
       "ListTodo",
       "Minimize2",
@@ -57,7 +55,6 @@ const definitions: AgentProviderDefinition[] = [
 describe("AIT Agent control icons", () => {
   it.each([
     ["review", Shield],
-    ["read-only", Eye],
     ["plan", ShieldEllipsis],
     ["acceptEdits", ShieldPlus],
     ["yolo", ShieldOff],

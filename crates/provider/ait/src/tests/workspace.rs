@@ -13,6 +13,10 @@ async fn current_root_guidance_survives_compaction_without_overriding_mode() -> 
     f.spec.config.mode_id = Some("read-only".into());
     f.spec.config.system_prompt = Some("Preserve this user rule.".into());
     let mut session = f.open().await?;
+    assert_eq!(
+        session.runtime_info().await?.mode_id.as_deref(),
+        Some("plan")
+    );
     for rule in ["ALPHA", "BETA"] {
         if rule == "BETA" {
             fs::write(&guide, "Use parser convention BETA.")?;

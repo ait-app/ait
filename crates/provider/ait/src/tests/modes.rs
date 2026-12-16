@@ -10,7 +10,7 @@ async fn only_explicit_yolo_grants_unattended_access() -> Result<()> {
         f.client.settings(&f.spec.config)["availableModes"],
         json!(catalog)
     );
-    let ids = ["review", "read-only", "plan", "acceptEdits", "yolo"];
+    let ids = ["review", "plan", "acceptEdits", "yolo"];
     assert_eq!(catalog.len(), ids.len());
     for (mode, id) in catalog.iter().zip(ids) {
         assert_eq!(mode["id"], id);
@@ -39,11 +39,9 @@ async fn plan_asks_for_steps_and_rejects_unsolicited_writes() -> Result<()> {
     session.start_turn("create", &f.spec.config).await?;
     complete(&mut *session).await?;
     let request = f.requests.try_recv()?;
-    assert!(
-        request["messages"]
-            .to_string()
-            .contains("implementation plan")
-    );
+    let instructions = request["messages"].to_string();
+    assert!(instructions.contains("Answer questions"));
+    assert!(instructions.contains("implementation plan"));
     let tools = request["tools"].as_array().context("tools")?;
     assert_eq!(tools.len(), 4);
     for name in ["ls", "find", "read_file", "search_files"] {

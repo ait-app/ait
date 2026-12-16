@@ -1,4 +1,5 @@
 import type { AgentConfigApply, AgentProfile } from "@ait/protocol/messages";
+import { resolveLegacyModeId } from "@/agent-controls/policy";
 
 /**
  * A profile with its blank fields resolved away. Storage keeps every field
@@ -36,10 +37,9 @@ export function reconcileMaterializedProfileMode(
   if (availableModeIds === null) {
     return null;
   }
-  if (!profile.modeId || availableModeIds.includes(profile.modeId)) {
-    return profile;
-  }
-  return { ...profile, modeId: "" };
+  const modeId = resolveLegacyModeId(profile.provider, profile.modeId, availableModeIds);
+  if (modeId === profile.modeId && (!modeId || availableModeIds.includes(modeId))) return profile;
+  return { ...profile, modeId: availableModeIds.includes(modeId) ? modeId : "" };
 }
 
 /**

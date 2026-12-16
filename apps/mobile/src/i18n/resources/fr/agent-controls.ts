@@ -130,12 +130,13 @@ export const agentControls = {
     readOnlyDescription:
       "Consultez et recherchez les fichiers du projet sans les modifier ni exécuter de commandes.",
     planDescription:
-      "Explore le projet et propose un plan sans modifier de fichiers ni exécuter de commandes.",
+      "Répond aux questions ou propose un plan sans modifier de fichiers ni exécuter de commandes.",
+    autoEdit: "Édition automatique",
     acceptEditsDescription:
       "Crée et modifie automatiquement les fichiers du projet. Chaque commande Bash nécessite votre accord.",
     yolo: "YOLO (sans confirmation)",
     yoloDescription:
-      "Les commandes utilisent les droits de l’utilisateur hôte et peuvent accéder au réseau et aux fichiers hors du projet.",
+      "Les confirmations sont désactivées pour cette session uniquement. Les commandes utilisent les droits de l’utilisateur hôte et peuvent accéder au réseau et aux fichiers hors du projet.",
     createFile: "Créer un fichier",
     editFile: "Modifier un fichier",
     replaceFile: "Remplacer un fichier",

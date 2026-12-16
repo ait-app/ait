@@ -160,6 +160,23 @@ describe("useForkAgent into a workspace tab", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it("does not grant a fork the AIT session's unattended mode", async () => {
+    const { result } = mount();
+    await result.current({
+      agentId: AGENT_ID,
+      agent: source({
+        provider: "ait-agent",
+        runtimeInfo: { modeId: "yolo", model: "demo" },
+      } as Partial<ForkSource>),
+      workspaceId: "ws-1",
+      target: "tab",
+    });
+    expect(env.navigateToWorkspace.mock.calls[0]?.[0].target.setup).toMatchObject({
+      modeId: null,
+      model: "demo",
+    });
+  });
+
   it("falls back to the running session's mode and model", async () => {
     const { result } = mount();
 

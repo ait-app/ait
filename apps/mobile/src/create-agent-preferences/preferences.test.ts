@@ -10,6 +10,36 @@ import {
 import { FakeCreateAgentPreferenceStorage } from "./test-utils/fake-preference-storage";
 
 describe("create agent preferences", () => {
+  it("keeps the last attended AIT mode when choosing YOLO for one session", () => {
+    const provider = "ait-agent";
+    for (const previous of [undefined, "plan", "acceptEdits", "yolo"]) {
+      const next = mergeCreateAgentSelectionPreferences({
+        preferences: { providerPreferences: { [provider]: { mode: previous } } },
+        provider,
+        modeId: "yolo",
+        modelId: "demo",
+      });
+      expect(next.providerPreferences?.[provider]?.mode).toBe(
+        previous === "yolo" ? undefined : previous,
+      );
+      expect(next.providerPreferences?.[provider]?.model).toBe("demo");
+    }
+  });
+
+  it("drops old saved AIT YOLO preferences without changing other providers or models", () => {
+    const stored = {
+      providerPreferences: {
+        "ait-agent": { mode: "yolo", model: "demo", thinkingByModel: { demo: "high" } },
+        other: { mode: "yolo" },
+      },
+    };
+    expect(parseFormPreferences(stored).providerPreferences).toEqual({
+      "ait-agent": { model: "demo", thinkingByModel: { demo: "high" } },
+      other: { mode: "yolo" },
+    });
+    expect(stored.providerPreferences["ait-agent"].mode).toBe("yolo");
+  });
+
   it("keeps the selected mode after saving model and thinking", async () => {
     const storage = new FakeCreateAgentPreferenceStorage();
     const preferences = new CreateAgentPreferencesService(storage);

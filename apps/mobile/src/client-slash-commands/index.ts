@@ -1,4 +1,5 @@
-import type { Agent } from "@/stores/session-store";
+import type { AgentScreenAgent } from "@/hooks/use-agent-screen-state-machine";
+import { isSessionOnlyMode } from "@/agent-controls/policy";
 import type { WorkspaceDraftTabSetup } from "@/workspace-tabs/model";
 
 export type ClientSlashCommandKind = "archive-agent" | "replace-agent-with-draft";
@@ -150,16 +151,22 @@ export function resolveClientSlashCommand(input: {
   return COMMAND_BY_NAME.get(commandName) ?? null;
 }
 
-export function buildDraftAgentSetup(agent: Agent): WorkspaceDraftTabSetup {
+export function buildDraftAgentSetup(
+  agent: Pick<
+    AgentScreenAgent,
+    "cwd" | "currentModeId" | "model" | "thinkingOptionId" | "runtimeInfo" | "features"
+  > & { provider: string },
+): WorkspaceDraftTabSetup {
   const featureValues: Record<string, unknown> = {};
   for (const feature of agent.features ?? []) {
     featureValues[feature.id] = feature.value;
   }
 
+  const modeId = agent.currentModeId ?? agent.runtimeInfo?.modeId ?? null;
   return {
     provider: agent.provider,
     cwd: agent.cwd,
-    modeId: agent.currentModeId ?? agent.runtimeInfo?.modeId ?? null,
+    modeId: isSessionOnlyMode(agent.provider, modeId) ? null : modeId,
     model: agent.model ?? agent.runtimeInfo?.model ?? null,
     thinkingOptionId: agent.thinkingOptionId ?? agent.runtimeInfo?.thinkingOptionId ?? null,
     featureValues,
