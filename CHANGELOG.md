@@ -20,6 +20,10 @@
   keeps your list. Upgrade both the Host and the client to use this feature. Existing provider
   grants stay in effect until you clear them or save the first configuration.
 
+- Completed turns in Git workspaces show the net file changes, including edits made by
+  scripts and changes committed during the turn. Open a file to review the recorded diff.
+  Upgrade the Host daemon to record changes for new turns.
+
 - **Merge PR** stays available when the base branch advances and GitHub still allows the
   merge. The Git menu uses the target repository's merge methods and checks that your branch
   is in sync with its remote.
