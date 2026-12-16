@@ -827,3 +827,32 @@ async fn a_steer_that_runs_as_its_own_turn_keeps_the_waiter_registered_until_tha
     assert_eq!(registered(&registry, &target), [caller.as_str()]);
     execution.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn deleting_an_agent_announces_it_with_the_waiters_it_had() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let caller = agent_id(&create(&execution, &fixture).await);
+    let request = json!({"callerAgentId":caller,"notifyCaller":true,"initialPrompt":"hang",
+        "idempotencyKey":"deleted-with-waiter"});
+    let child = agent_id(&create_with(&execution, &fixture, request).await);
+    let events = execution.0.template.lock().unwrap().manager.events();
+    let mut deleted = events.subscribe_agent_deleted();
+
+    execution
+        .execute("agent.delete.request", json!({"agentId":"missing"}))
+        .await
+        .unwrap_err();
+    assert!(deleted.try_recv().is_err(), "a failed delete is not told");
+    execution
+        .execute("agent.delete.request", json!({"agentId":child}))
+        .await
+        .unwrap();
+
+    let event = deleted.try_recv().unwrap();
+    assert_eq!(event.record.id, child);
+    assert_eq!(labels::waiters(&event.record.labels), [caller.as_str()]);
+    assert!(!event.at.is_empty());
+    assert!(deleted.try_recv().is_err());
+    assert!(registry.get(&child).unwrap().is_none());
+}

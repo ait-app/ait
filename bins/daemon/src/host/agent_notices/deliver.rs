@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::agent_runtime::{AgentAttentionReason, PersistedAgentRuntimeRecord, labels};
+use domain::agent_runtime::{AgentAttentionReason, PersistedAgentRuntimeRecord};
 use provider::rpc::ErrorCode;
 use provider::service::agent_execution::AgentExecution;
 use serde_json::{Value, json};
@@ -21,13 +21,30 @@ const TIMELINE_ENTRIES: u64 = 20;
 /// Longest time a wait cycle holds a notice back; it is delivered after that even when the
 /// cycle did not resolve, so a held notice is late at worst and never lost.
 const CYCLE_HOLD: Duration = Duration::from_mins(5);
+/// Longest time a finished target that is registered only on Agents at rest, with no notice on
+/// its way to it, is still taken to wait. The end of one of those Agents may be committed but
+/// not offered yet; a registration that outlived its notice delays the news by this much.
+const SETTLE: Duration = Duration::from_secs(10);
+
+/// How an idle target still waits to be woken, for a waiter that would be told it finished.
+enum Wait {
+    /// A notice is on its way to the target, or this Agent, which the target is registered
+    /// on, is in a turn or has admitted input waiting to run.
+    On(String),
+    /// The target is registered on this Agent, and every Agent it is registered on is at
+    /// rest: the notice of that end is yet to be offered, or it will never come.
+    Unsettled(String),
+    /// Nothing is going to wake the target, or it waits on the waiter itself.
+    Over,
+}
 
 /// What revalidating a notice against its target's current record decided.
 enum Verdict {
     /// Tell the waiter now.
     Current(Detailed),
-    /// Keep the notice for a later attempt: input of the target still waits to run, or the
-    /// target waits on the waiter around a cycle in which another end is told first.
+    /// Keep the notice for a later attempt: input of the target still waits to run, the
+    /// finished target still waits on another Agent, or it waits on the waiter around a cycle
+    /// in which another end is told first.
     Held(Notice),
     /// Drop the notice; the registration stays and a later end of the target is told instead.
     Stale,
@@ -119,14 +136,14 @@ impl Notices {
         if !idle(record.last_status) {
             return;
         }
-        // Only a waiter that is itself waited on can be part of a wait cycle.
-        let agents = if labels::waiters(&record.labels).is_empty() {
-            None
-        } else {
+        let taken = self.lock().inbox.take(waiter);
+        // Who waits on whom decides only whether the end of a turn is news yet.
+        let agents = if taken.iter().any(|notice| ends_turn(notice.kind)) {
             self.snapshot().await
+        } else {
+            None
         };
         let waits = agents.as_deref().map(Waits::of);
-        let taken = self.lock().inbox.take(waiter);
         let mut current = Vec::with_capacity(taken.len());
         let mut held = Vec::new();
         for notice in taken {
@@ -165,9 +182,10 @@ impl Notices {
                     state.notice_turns.insert(waiter.to_owned());
                     state.failing.remove(waiter);
                 }
+                // An approval keeps the registration; a deleted target took it along.
                 for notice in notices
                     .iter()
-                    .filter(|notice| notice.kind != Kind::Permission)
+                    .filter(|notice| !matches!(notice.kind, Kind::Permission | Kind::Deleted))
                 {
                     self.release(&notice.target, waiter).await;
                 }
@@ -192,16 +210,24 @@ impl Notices {
     /// target's record.
     ///
     /// An approval is current only while the target still waits for the same one; an archiving
-    /// always. The end of a turn is current only while the target is not running, and a newer
-    /// end recorded on the target replaces it; it is held while admitted input of the target
-    /// still waits to run, and while `waits` shows the target waiting on `waiter` around a
-    /// cycle in which another Agent's end comes first (see [`Waits::held_by`]).
+    /// always, and a deletion while the deleted record is kept. The end of a turn is current
+    /// only while the target is not running, and a newer end recorded on the target replaces
+    /// it; it is held while admitted input of the target still waits to run, while a finished
+    /// target still waits on another Agent (see [`Self::still_waits`]), and while `waits` shows
+    /// the target waiting on `waiter` around a cycle in which another Agent's end comes first
+    /// (see [`Waits::held_by`]).
     async fn revalidate(&self, notice: Notice, waiter: &str, waits: Option<&Waits<'_>>) -> Verdict {
-        let Ok(Some(record)) = self.record(&notice.target).await else {
+        // A deleted target has no record left but the one its delete announced.
+        let record = if notice.kind == Kind::Deleted {
+            self.lock().deleted.get(&notice.target).cloned()
+        } else {
+            self.record(&notice.target).await.ok().flatten()
+        };
+        let Some(record) = record else {
             return Verdict::Stale;
         };
         match notice.kind {
-            Kind::Archived => Verdict::Current((notice, record, None)),
+            Kind::Archived | Kind::Deleted => Verdict::Current((notice, record, None)),
             Kind::Permission => {
                 let waiting = record.attention_reason == Some(AgentAttentionReason::Permission)
                     && record.attention_timestamp.as_deref() == Some(notice.at.as_str());
@@ -220,7 +246,9 @@ impl Notices {
                     return Verdict::Held(notice);
                 }
                 let notice = newer(notice, &record);
-                if self.cycle_holds(waiter, &notice, waits) {
+                if self.still_waits(waiter, &notice, waits).await
+                    || self.cycle_holds(waiter, &notice, waits)
+                {
                     return Verdict::Held(notice);
                 }
                 let message = if notice.kind == Kind::Finished {
@@ -231,6 +259,66 @@ impl Notices {
                 Verdict::Current((notice, record, message))
             }
         }
+    }
+
+    /// Whether the taken `notice` that its target finished is kept from `waiter` because the
+    /// target has not finished for it: it ended its turn only to be woken again (see
+    /// [`Self::awaited`]). The notice is dropped when that turn starts and the end of that turn
+    /// is told instead, so a wait that is certain has no time limit; one that is not is given
+    /// up after [`SETTLE`]. The start of the hold is logged.
+    async fn still_waits(&self, waiter: &str, notice: &Notice, waits: Option<&Waits<'_>>) -> bool {
+        let target = notice.target.as_str();
+        let wait = match waits {
+            Some(waits) if notice.kind == Kind::Finished => {
+                self.awaited(target, waiter, waits).await
+            }
+            _ => Wait::Over,
+        };
+        let now = now();
+        let mut state = self.lock();
+        let unsettled = matches!(wait, Wait::Unsettled(_));
+        let since = state.inbox.unsettled(waiter, target, unsettled, now);
+        let (held, waits_on) = match &wait {
+            Wait::Over => (false, ""),
+            Wait::On(agent) => (true, agent.as_str()),
+            Wait::Unsettled(agent) => (
+                since.is_some_and(|since| now.saturating_duration_since(since) < SETTLE),
+                agent.as_str(),
+            ),
+        };
+        let started = state.inbox.awaiting(waiter, target, held);
+        drop(state);
+        if started {
+            tracing::info!(
+                waiter,
+                target,
+                waits_on,
+                "agent notice held: its target still waits on another Agent"
+            );
+        }
+        held
+    }
+
+    /// How idle `target` still waits to be woken: a notice waits to be delivered to it, or it
+    /// is registered on an Agent that is in a turn or has admitted input waiting to run.
+    /// [`Wait::Over`] also when `target` waits on `waiter` itself, directly or through other
+    /// Agents: [`Self::cycle_holds`] decides about a cycle.
+    async fn awaited(&self, target: &str, waiter: &str, waits: &Waits<'_>) -> Wait {
+        if waits.waits_on(target, waiter) {
+            return Wait::Over;
+        }
+        let pending = self.lock().inbox.pending_target(target).map(str::to_owned);
+        if let Some(pending) = pending {
+            return Wait::On(pending);
+        }
+        let mut at_rest = None;
+        for (agent, record) in waits.awaited_by(target) {
+            if !idle(record.last_status) || self.execution.awaits_turn(agent).await == Ok(true) {
+                return Wait::On(agent.to_owned());
+            }
+            at_rest.get_or_insert(agent);
+        }
+        at_rest.map_or(Wait::Over, |agent| Wait::Unsettled(agent.to_owned()))
     }
 
     /// Whether a wait cycle holds the taken `notice` back from `waiter`: the target waits on
@@ -323,6 +411,11 @@ impl Notices {
             .ok()?;
         permission_summary(agent["agent"]["pendingPermissions"].as_array()?.first()?)
     }
+}
+
+/// Whether a `kind` notice tells the end of a turn of its target.
+fn ends_turn(kind: Kind) -> bool {
+    matches!(kind, Kind::Finished | Kind::Error | Kind::Stopped)
 }
 
 /// `notice` about the end of a turn, replaced by the end `record` committed later, if any.

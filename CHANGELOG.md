@@ -1,5 +1,17 @@
 # Ait changelog
 
+## Unreleased
+
+- An agent that waits on another agent is now told when that agent is deleted, instead of
+  waiting for a result that never comes.
+- An agent is no longer told that an agent it started has finished while that agent is itself
+  still waiting on agents of its own. It is told when that agent finishes for good.
+- A reply is no longer split in two when a notice or plugin item is recorded while it streams;
+  a reply recorded after the upgrade shows as one message once the conversation reloads.
+- Retrying a plain agent creation (no initial prompt, new worktree, model preset or
+  auto-archive) that a daemon restart interrupted now returns the agent that was already saved
+  instead of failing.
+
 ## 0.3.19 - 2026-12-16
 
 - A workspace Bot's **Prompt and configure agents** permission now has three levels: **Off**,

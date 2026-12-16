@@ -160,6 +160,164 @@ fn incremental_groups_match_the_reference_through_progress_completion_and_replac
 }
 
 #[test]
+fn incremental_groups_keep_a_reply_whole_across_a_record_made_before_it() {
+    let timeline = Timeline::memory().unwrap();
+    let fragment = |text: &str| json!({"type":"assistant_message","text":text,"messageId":"reply"});
+    let plugin = json!({"type":"plugin","pluginId":"demo","id":"status","kind":"status",
+        "version":1,"data":{}});
+    // The record is updated in place while the reply streams, then once more after a notice.
+    let entries = [
+        item(1, plugin.clone()),
+        item(2, fragment("First")),
+        item(3, plugin.clone()),
+        item(4, fragment(" second")),
+        item(
+            5,
+            json!({"type":"notification","level":"info","message":"notice"}),
+        ),
+        item(6, fragment(" third")),
+        item(7, plugin),
+        item(8, fragment(" fourth")),
+        // A fragment without a message identity joins the reply it directly follows.
+        item(9, json!({"type":"assistant_message","text":" fifth"})),
+    ];
+    for entry in &entries {
+        timeline
+            .append("agent", "codex", std::slice::from_ref(entry))
+            .unwrap();
+        compare(&timeline);
+    }
+
+    let request: FetchRequest =
+        serde_json::from_value(json!({"agentId":"agent","direction":"tail","limit":0})).unwrap();
+    let page = fetch_stored(&request, &timeline, "agent", &Value::Null, None).unwrap();
+    let texts: Vec<_> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["item"]["type"] == "assistant_message")
+        .map(|entry| entry["item"]["text"].clone())
+        .collect();
+    assert_eq!(texts, ["First second third fourth fifth"]);
+}
+
+#[test]
+fn incremental_groups_keep_a_reply_whole_across_rows_recorded_while_it_streams() {
+    let timeline = Timeline::memory().unwrap();
+    let fragment = |text: &str| json!({"type":"assistant_message","text":text,"messageId":"reply"});
+    let plugin = json!({"type":"plugin","pluginId":"demo","id":"notice","kind":"notice",
+        "version":1,"data":{}});
+    let entries = [
+        item(1, fragment("First")),
+        item(2, plugin.clone()),
+        item(3, fragment(" half")),
+        item(
+            4,
+            json!({"type":"notification","level":"info","message":"notice"}),
+        ),
+        // The plugin record is updated in place, then the reply goes on.
+        item(5, plugin),
+        item(6, fragment(" and second half")),
+        item(7, fragment(".")),
+        // Another message, then a tool call and an input, which the reply does not continue
+        // across.
+        item(
+            8,
+            json!({"type":"assistant_message","text":"Next","messageId":"next"}),
+        ),
+        item(
+            9,
+            json!({"type":"tool_call","callId":"call","status":"running"}),
+        ),
+        item(10, fragment("Later")),
+        item(11, json!({"type":"user_message","text":"steer"})),
+        item(12, fragment(" on")),
+    ];
+    for entry in &entries {
+        timeline
+            .append("agent", "codex", std::slice::from_ref(entry))
+            .unwrap();
+        compare(&timeline);
+    }
+
+    let request: FetchRequest =
+        serde_json::from_value(json!({"agentId":"agent","direction":"tail","limit":0})).unwrap();
+    let page = fetch_stored(&request, &timeline, "agent", &Value::Null, None).unwrap();
+    let texts: Vec<_> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["item"]["type"] == "assistant_message")
+        .map(|entry| (entry["item"]["text"].clone(), entry["seqStart"].clone()))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            (json!("First half and second half."), json!(1)),
+            (json!("Next"), json!(8)),
+            (json!("Later"), json!(10)),
+            (json!(" on"), json!(12)),
+        ]
+    );
+    // The derived index rebuilt from the source rows agrees with the incremental one.
+    clear(&timeline.database.lock().unwrap(), "agent").unwrap();
+    compare(&timeline);
+    assert_eq!(
+        fetch_stored(&request, &timeline, "agent", &Value::Null, None).unwrap(),
+        page
+    );
+}
+
+/// The assistant texts of the forward page after `cursor`, with their first source position.
+fn texts_after(timeline: &Timeline, cursor: u64, limit: usize) -> Vec<(String, u64)> {
+    let epoch = timeline.generation("agent").unwrap();
+    let request: FetchRequest = serde_json::from_value(json!({"agentId":"agent",
+        "direction":"after","limit":limit,"cursor":{"epoch":epoch,"seq":cursor}}))
+    .unwrap();
+    let page = fetch_stored(&request, timeline, "agent", &Value::Null, None).unwrap();
+    page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["item"]["type"] == "assistant_message")
+        .map(|entry| {
+            (
+                entry["item"]["text"].as_str().unwrap().to_owned(),
+                entry["seqStart"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_forward_page_never_repeats_the_part_of_an_interrupted_reply_before_it() {
+    let timeline = Timeline::memory().unwrap();
+    let fragment = |text: &str| json!({"type":"assistant_message","text":text,"messageId":"reply"});
+    let entries = [
+        item(1, fragment("First")),
+        item(
+            2,
+            json!({"type":"notification","level":"info","message":"notice"}),
+        ),
+        item(3, fragment(" second")),
+        item(4, fragment(" half")),
+    ];
+    timeline.append("agent", "codex", &entries).unwrap();
+    compare(&timeline);
+    let text = |text: &str, seq| (text.to_owned(), seq);
+
+    // A client that holds nothing of the reply receives it whole.
+    assert_eq!(texts_after(&timeline, 0, 0), [text("First second half", 1)]);
+    // One that already holds its first part receives only what follows its cursor, as
+    // appendable text: the whole reply would repeat what it holds.
+    assert_eq!(texts_after(&timeline, 1, 0), [text(" second half", 3)]);
+    assert_eq!(texts_after(&timeline, 2, 0), [text(" second half", 3)]);
+    assert_eq!(texts_after(&timeline, 3, 0), [text(" half", 4)]);
+    // A page that ends inside the reply holds only the rows of its own window.
+    assert_eq!(texts_after(&timeline, 0, 1), [text("First", 1)]);
+}
+
+#[test]
 fn durable_index_reads_only_the_requested_window_after_reopening() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("timeline.sqlite");

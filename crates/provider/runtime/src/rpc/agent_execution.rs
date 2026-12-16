@@ -244,8 +244,13 @@ impl ExecutionState {
             | Operation::Detach
             | Operation::ClearAttention
             | Operation::CloseItems => {
+                let deleting = self.record_to_delete(method, &params);
                 let result =
                     super::agent_runtime::execute(&mut self.directory, method.as_str(), params);
+                if let (Some(record), Ok(_)) = (deleting, &result) {
+                    let at = crate::support::time::now_timestamp();
+                    self.manager.events().publish_agent_deleted(record, &at);
+                }
                 // Archive may cascade and can partially succeed. Reconcile even on RPC failure.
                 self.manager
                     .reconcile()
@@ -256,6 +261,22 @@ impl ExecutionState {
                 Ok(value)
             }
         }
+    }
+
+    /// The record a delete request is about to remove, read while it still exists: the delete
+    /// leaves nothing to tell the Agent's waiters from.
+    fn record_to_delete(
+        &self,
+        method: Operation,
+        params: &Value,
+    ) -> Option<std::sync::Arc<PersistedAgentRuntimeRecord>> {
+        if method != Operation::Delete {
+            return None;
+        }
+        self.registry
+            .get_shared(params["agentId"].as_str()?)
+            .ok()
+            .flatten()
     }
 
     async fn cancel(&mut self, params: Value) -> Result<Value, ErrorCode> {
@@ -488,8 +509,12 @@ impl ExecutionState {
             .take()
             .unwrap_or_else(|| Uuid::new_v4().to_string());
         let creations = self.manager.creations();
-        let admission = creations.begin(domain::creation::protocol::Kind::Agent, &key, intent)?;
+        let mut admission =
+            creations.begin(domain::creation::protocol::Kind::Agent, &key, intent)?;
         if !admission.execute {
+            if prompt.is_none() {
+                admission.snapshot = self.resume_saved_creation(&request, admission.snapshot)?;
+            }
             if admission.snapshot.phase == Phase::Completed
                 && let Some(id) = &admission.snapshot.agent_id
                 && !self
@@ -563,6 +588,68 @@ impl ExecutionState {
             (workspace_id, created_worktree, None),
         ))
         .await
+    }
+
+    /// The replayed creation `snapshot` of `request`, which carries no initial prompt, completed
+    /// with the saved Agent when a restart interrupted the creation after the Agent was saved.
+    ///
+    /// The saved Agent is the whole result only of a plain creation: one that sets up no
+    /// worktree, applies no model preset and arms no auto-archive, and whose Agent passes the
+    /// checks an attempt makes after the save (see [`Self::saved_whole`]). Any other snapshot
+    /// is returned unchanged and stays uncertain, also when no Agent was saved under the
+    /// reserved identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AgentIo` when the Agent cannot be read, `InvalidMessage` for a contradictory
+    /// worktree request, and receipt storage failures.
+    fn resume_saved_creation(
+        &self,
+        request: &CreateRequest,
+        snapshot: domain::creation::protocol::Snapshot,
+    ) -> Result<domain::creation::protocol::Snapshot, ErrorCode> {
+        // The coordinator tells an interrupted creation from one that failed with a recorded
+        // error; both replay as an unknown outcome.
+        let uncertain = snapshot.outcome_unknown;
+        let Some(id) = snapshot.agent_id.as_deref().filter(|_| uncertain) else {
+            return Ok(snapshot);
+        };
+        let plain = request.model_preset.is_none()
+            && !request.auto_archive
+            && worktrees::intent(request)?.is_none();
+        let saved = plain
+            && self
+                .registry
+                .get(id)
+                .map_err(|_| ErrorCode::AgentIo)?
+                .is_some_and(|record| self.saved_whole(&record));
+        if !saved {
+            return Ok(snapshot);
+        }
+        let agent = self.snapshot(id)?;
+        Ok(self
+            .manager
+            .creations()
+            .complete_interrupted(&snapshot, &agent)?)
+    }
+
+    /// Whether `record`, saved by an interrupted creation, is an Agent that creation would
+    /// have reported: not internal, not archived (an attempt archives the Agent it rejects),
+    /// placed in a Workspace that still exists unarchived, and under a parent, if it names
+    /// one, that still exists unarchived. Keep in step with the checks that
+    /// [`Self::register_prepared_creation`] makes after it saves the Agent.
+    fn saved_whole(&self, record: &PersistedAgentRuntimeRecord) -> bool {
+        if record.internal || record.archived_at.is_some() {
+            return false;
+        }
+        let placed = record
+            .workspace_id
+            .as_deref()
+            .is_some_and(|workspace| self.workspace(Some(workspace), &record.cwd).is_ok());
+        let parented = record.labels.get(PARENT_AGENT_ID_LABEL).is_none_or(|parent| {
+            matches!(self.registry.get(parent), Ok(Some(parent)) if parent.archived_at.is_none())
+        });
+        placed && parented
     }
 
     async fn register_creation(

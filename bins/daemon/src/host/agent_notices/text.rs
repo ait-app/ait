@@ -82,6 +82,13 @@ fn paragraph(
         Kind::Archived => {
             let _ = write!(text, " was archived at {at}.");
         }
+        Kind::Deleted => {
+            let _ = write!(
+                text,
+                " was deleted at {at}. Its record and history are gone; it cannot be read or \
+                 prompted any more."
+            );
+        }
     }
 }
 

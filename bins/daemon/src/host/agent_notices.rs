@@ -1,11 +1,13 @@
 //! Notices that wake a waiting agent when a target agent ends a turn or needs approval.
 //!
-//! Committed attention (`finished`, `error`, `permission`) and stopped turns of a target are
-//! offered to every waiter registered on it under its waiters label; a scan every second offers
-//! archived targets, and the start-up and lag rescans requeue the current state of settled
-//! targets. Waiters whose notices are due are delivered to in [`deliver`], which holds a notice
-//! back while its target has not really finished for that waiter: see [`cycle`]. Nothing here
-//! is persisted: the registrations live in the target's labels.
+//! Committed attention (`finished`, `error`, `permission`), stopped turns and the deletion of a
+//! target are offered to every waiter registered on it under its waiters label; a scan every
+//! second offers archived targets, and the start-up and lag rescans requeue the current state of
+//! settled targets. Waiters whose notices are due are delivered to in [`deliver`], which holds a
+//! notice back while its target has not really finished for that waiter: it still waits on
+//! another Agent, or on the waiter itself around a cycle (see [`cycle`]). Nothing here is
+//! persisted: the registrations live in the target's labels, so the notice of a deleted target
+//! does not survive a restart.
 
 mod cycle;
 mod deliver;
@@ -20,7 +22,7 @@ use domain::agent_runtime::registry::AgentRuntimeRegistry;
 use domain::agent_runtime::{AgentAttentionReason, PersistedAgentRuntimeRecord, labels};
 use domain::session::protocol::SessionEventKind;
 use model::agent_wait::{Observed, WaitObserver};
-use model::session::{AgentStopped, SessionEvents};
+use model::session::{AgentDeleted, AgentStopped, SessionEvents};
 use model::storage::daemon_config::DaemonConfigStore;
 use provider::rpc::ErrorCode;
 use provider::service::agent_execution::AgentExecution;
@@ -72,13 +74,14 @@ fn start(
 ) -> Arc<dyn WaitObserver> {
     let attention = events.subscribe_committed_attention();
     let stopped = events.subscribe_agent_stopped();
+    let deleted = events.subscribe_agent_deleted();
     let notices = Arc::new(Notices {
         state: Mutex::default(),
         agents,
         execution,
         config,
     });
-    tokio::spawn(run(notices.clone(), attention, stopped));
+    tokio::spawn(run(notices.clone(), attention, stopped, deleted));
     Arc::new(Observer {
         notices,
         runtime: tokio::runtime::Handle::current(),
@@ -95,6 +98,8 @@ struct State {
     failing: HashSet<String>,
     /// Archived targets, with their archive time, that a scan already offered.
     archived: HashSet<(String, String)>,
+    /// The last record of each deleted target whose notice still waits to be delivered.
+    deleted: HashMap<String, Arc<PersistedAgentRuntimeRecord>>,
 }
 
 /// The notice component shared by its event loop and its [`WaitObserver`].
@@ -120,6 +125,7 @@ async fn run(
     notices: Arc<Notices>,
     mut attention: broadcast::Receiver<(SessionEventKind, Value)>,
     mut stopped: broadcast::Receiver<AgentStopped>,
+    mut deleted: broadcast::Receiver<AgentDeleted>,
 ) {
     notices.scan(Scan::Full).await;
     let mut ticks = tokio::time::interval(SCAN);
@@ -142,6 +148,14 @@ async fn run(
                 Err(RecvError::Lagged(count)) => {
                     tracing::warn!(count, "agent notice stop feed lagged; rescanning Agents");
                     notices.scan(Scan::Full).await;
+                }
+                Err(RecvError::Closed) => break,
+            },
+            event = deleted.recv() => match event {
+                Ok(event) => notices.deleted(&event).await,
+                // A deleted target left no record to rescan: its waiters are not told.
+                Err(RecvError::Lagged(count)) => {
+                    tracing::warn!(count, "agent notice delete feed lagged; deletes went untold");
                 }
                 Err(RecvError::Closed) => break,
             },
@@ -208,6 +222,19 @@ impl Notices {
             Ok(None) => {}
             Err(_) => tracing::warn!(agent = event.agent_id, "cannot read a stopped Agent"),
         }
+    }
+
+    /// Offer the deletion of a target to the waiters its last record names, keeping that record
+    /// for the notice text until the notice is delivered or dropped.
+    async fn deleted(&self, event: &AgentDeleted) {
+        let record = &event.record;
+        if labels::waiters(&record.labels).is_empty() {
+            return;
+        }
+        self.lock()
+            .deleted
+            .insert(record.id.clone(), record.clone());
+        self.enqueue(record, Kind::Deleted, &event.at).await;
     }
 
     /// Note that a turn of Agent `id` ended, telling whether it was a notice turn.
@@ -346,6 +373,8 @@ impl Notices {
                 offers.push((record.clone(), kind, at.to_owned()));
             }
             state.archived = archived;
+            let State { inbox, deleted, .. } = &mut *state;
+            deleted.retain(|target, _| inbox.tells(target, Kind::Deleted));
         }
         for (target, waiter) in releases {
             self.release(&target, &waiter).await;

@@ -15,6 +15,11 @@ paths:
 
 > 单项预算与按字节分页由 [ADR-090](adr-090-timeline-entry-and-page-budgets.md) 修订为
 > 768 KiB；下面的 256 KiB 记录初始决策。
+>
+> 修订说明（2026-12-16）：“重启发现非终态回执时返回 failed/outcomeUnknown”对不带首条输入的 Agent 创建不再完全适用。
+> 回执预留的 Agent 已登记、未归档且仍通过登记后的检查时，同一幂等键的重试以这个 Agent 完成回执，不重放原生创建；
+> 带首条输入、新建 worktree、模型预设或自动归档的创建，以及未登记的情形不变。
+> 见 [`Creations::complete_interrupted`](../../../crates/model/src/creation.rs)。
 
 ## 边界
 

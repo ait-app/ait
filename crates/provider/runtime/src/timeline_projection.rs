@@ -28,7 +28,7 @@ enum Collapse {
     ToolLifecycle,
     /// Successive plugin records with the same identity.
     Identity,
-    /// Adjacent assistant text fragments.
+    /// Assistant text fragments of one reply.
     AssistantMerge,
     /// Adjacent reasoning fragments.
     ReasoningMerge,
@@ -68,6 +68,23 @@ impl Entry {
         self.source_seq_ranges
             .iter()
             .any(|range| range.start_seq <= seq && seq <= range.end_seq)
+    }
+
+    /// Whether this entry is an assistant reply joined across rows that interrupted it, with
+    /// source rows outside the inclusive window `start..=end`.
+    ///
+    /// A client that follows the timeline forward appends the text of a reply it already
+    /// holds in part, and can only tell the part a page repeats when the reply's coverage has
+    /// no gap. A forward page therefore serves such a reply whole only when it lies within
+    /// the page, and otherwise serves the page's source rows.
+    ///
+    /// # Returns
+    ///
+    /// `false` for every other entry and for a joined reply that lies within the window.
+    pub(crate) fn interrupted_reply_beyond(&self, start: u64, end: u64) -> bool {
+        self.item["type"] == "assistant_message"
+            && self.source_seq_ranges.len() > 1
+            && (self.seq_start < start || self.seq_end > end)
     }
 }
 
@@ -177,6 +194,29 @@ fn normalize_item(mut item: Value) -> Value {
     item
 }
 
+/// Most rows recorded beside a streaming assistant reply that the reply continues across.
+pub(crate) const MAX_INTERRUPTIONS: usize = 16;
+
+/// Whether `item` is recorded beside an assistant reply instead of as part of it: a
+/// notification or a plugin record. Such a row does not end the reply. Input sent while the
+/// reply streams still does, as clients pair it with the reply themselves.
+pub(crate) fn interrupts_reply(item: &Value) -> bool {
+    matches!(item["type"].as_str(), Some("notification" | "plugin"))
+}
+
+/// The message identity under which the assistant fragment `item` continues an earlier
+/// fragment that is not its direct predecessor.
+///
+/// # Returns
+///
+/// `None` for any other item and for a fragment without a message identity.
+pub(crate) fn continued_message(item: &Value) -> Option<&str> {
+    (item["type"] == "assistant_message")
+        .then(|| item["messageId"].as_str())
+        .flatten()
+        .filter(|id| !id.is_empty())
+}
+
 /// Merge one adjacent text source row into its existing display group.
 /// Mutates `previous` only when `incoming` has compatible type, turn and message identity.
 /// Returns whether the fragment was merged; neither argument is consumed.
@@ -196,6 +236,46 @@ pub(crate) fn merge_adjacent(previous: &mut Entry, incoming: &Entry) -> bool {
     {
         return false;
     }
+    absorb(previous, incoming, kind, collapse);
+    true
+}
+
+/// Whether the assistant fragment `incoming` may continue `previous`, a display group that is
+/// not its direct predecessor: both are assistant text of one turn and carry the same message
+/// identity.
+pub(crate) fn continues_reply(previous: &Entry, incoming: &Entry) -> bool {
+    continued_message(&incoming.item).is_some_and(|message| {
+        continued_message(&previous.item) == Some(message) && previous.turn_id == incoming.turn_id
+    })
+}
+
+/// Merge the assistant fragment `incoming` into `previous`, the display group before it once
+/// the groups that interrupted the stream are skipped (see [`interrupts_reply`]).
+///
+/// The two are not adjacent, so they must be the same message with nothing but interruptions
+/// between them: mutates `previous` only when [`continues_reply`] holds and `interruptions`,
+/// the number of source rows between the two that belong to interrupting groups, accounts for
+/// every source row between them. A gap in the source rows still ends the reply. Returns
+/// whether the fragment was merged.
+pub(crate) fn merge_continued(previous: &mut Entry, incoming: &Entry, interruptions: u64) -> bool {
+    let adjoining = previous
+        .seq_end
+        .saturating_add(interruptions)
+        .checked_add(1);
+    if !continues_reply(previous, incoming) || adjoining != Some(incoming.seq_start) {
+        return false;
+    }
+    absorb(
+        previous,
+        incoming,
+        "assistant_message",
+        Collapse::AssistantMerge,
+    );
+    true
+}
+
+/// Append the text and source coverage of `incoming` to `previous`, a group of the same `kind`.
+fn absorb(previous: &mut Entry, incoming: &Entry, kind: &str, collapse: Collapse) {
     let message_id = previous.item.get("messageId").cloned();
     let mut text = match &mut previous.item["text"] {
         Value::String(text) => std::mem::take(text),
@@ -218,10 +298,10 @@ pub(crate) fn merge_adjacent(previous: &mut Entry, incoming: &Entry) -> bool {
         append_kind(&mut previous.collapsed, *kind);
     }
     append_kind(&mut previous.collapsed, collapse);
-    true
 }
 
-/// Collapse tool lifecycles, then adjacent assistant and reasoning fragments in `rows`.
+/// Collapse tool lifecycles, then assistant and reasoning fragments in `rows`: adjacent ones,
+/// and assistant fragments of one message across rows that interrupted its stream.
 pub(crate) fn project(rows: &[Row]) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::with_capacity(rows.len());
     let mut identities = HashMap::new();
@@ -361,16 +441,75 @@ fn merge_tool(previous: &mut Value, incoming: &Value) {
 }
 
 fn merge_text(entries: Vec<Entry>, kind: &str) -> Vec<Entry> {
+    let interruptions = interrupting_ranges(&entries);
     let mut output: Vec<Entry> = Vec::with_capacity(entries.len());
     for entry in entries {
-        if !output
-            .last_mut()
-            .is_some_and(|previous| entry.item["type"] == kind && merge_adjacent(previous, &entry))
-        {
+        let merged = entry.item["type"] == kind
+            && (output
+                .last_mut()
+                .is_some_and(|previous| merge_adjacent(previous, &entry))
+                || merge_interrupted(&mut output, &entry, &interruptions));
+        if !merged {
             output.push(entry);
         }
     }
     output
+}
+
+/// The source rows of the groups in `entries` that interrupt a reply (see
+/// [`interrupts_reply`]), as inclusive ranges in source order.
+fn interrupting_ranges(entries: &[Entry]) -> Vec<(u64, u64)> {
+    let mut ranges: Vec<(u64, u64)> = entries
+        .iter()
+        .filter(|entry| interrupts_reply(&entry.item))
+        .flat_map(|entry| &entry.source_seq_ranges)
+        .map(|range| (range.start_seq, range.end_seq))
+        .collect();
+    ranges.sort_unstable();
+    ranges
+}
+
+/// How many source rows of the sorted, disjoint `ranges` lie strictly between the positions
+/// `after` and `before`.
+fn rows_between(ranges: &[(u64, u64)], after: u64, before: u64) -> u64 {
+    let first = ranges.partition_point(|&(_, end)| end <= after);
+    ranges[first..]
+        .iter()
+        .take_while(|&&(start, _)| start < before)
+        .map(|&(start, end)| {
+            let start = start.max(after.saturating_add(1));
+            let end = end.min(before.saturating_sub(1));
+            if start <= end { end - start + 1 } else { 0 }
+        })
+        .sum()
+}
+
+/// Merge the assistant fragment `entry` into the reply it continues at the end of `entries`,
+/// looking past at most [`MAX_INTERRUPTIONS`] groups that interrupted the stream.
+/// `interruptions` are the source rows of every interrupting group, wherever it is placed: a
+/// record made before the reply and updated in place while it streams interrupts it too.
+///
+/// A reply joined across an interruption is placed before it and still ends at its last
+/// fragment, so the next source row may be adjacent to the reply without being the last group.
+fn merge_interrupted(entries: &mut [Entry], entry: &Entry, interruptions: &[(u64, u64)]) -> bool {
+    if entry.item["type"] != "assistant_message" {
+        return false;
+    }
+    let skipped = entries
+        .iter()
+        .rev()
+        .take(MAX_INTERRUPTIONS + 1)
+        .take_while(|previous| interrupts_reply(&previous.item))
+        .count();
+    if skipped > MAX_INTERRUPTIONS {
+        return false;
+    }
+    let Some(index) = entries.len().checked_sub(skipped + 1) else {
+        return false;
+    };
+    let previous = &mut entries[index];
+    let between = rows_between(interruptions, previous.seq_end, entry.seq_start);
+    (skipped > 0 && merge_adjacent(previous, entry)) || merge_continued(previous, entry, between)
 }
 
 fn append_kind(kinds: &mut Vec<Collapse>, kind: Collapse) {

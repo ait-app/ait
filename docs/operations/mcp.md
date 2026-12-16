@@ -407,7 +407,9 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
 `currentModeId`、`thinkingOptionId`、`requiresAttention`、`attentionReason`、`attentionTimestamp`、`lastError`、
 `createdAt` 与 `lastUserMessageAt`；选项目录、用量、运行时与持久化信息只经客户端 RPC 提供。
 复用 `idempotencyKey` 的重放没有 `status`，Agent 就绪前 `agent` 为 null；失败的尝试可能已留下 Agent 时带
-`outcomeUnknown: true`。
+`outcomeUnknown: true`。不带 `initialPrompt` 的创建被 daemon 重启打断时，若 Agent 已经保存且未归档，用原 `idempotencyKey`
+重试会以这个 Agent 完成创建（`phase: "completed"`），不再创建第二个。带 `initialPrompt` 的创建仍返回 `outcomeUnknown: true`，
+因为首条输入是否送出无从得知；同时新建 worktree、选用模型预设或设置自动归档的创建也是如此。这时先用 `agent_get` 检查。
 
 `agent_list` 的 `level` 决定以调用者 Agent（`X-Ait-Agent-Id`）为中心列出的范围：`workspace`（默认）只列它所在的
 Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的全部 Workspace，`host` 列本机全部 Agent。
@@ -421,7 +423,7 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 ### 等待与通知
 
 带 `X-Ait-Agent-Id`（或子树凭据）的本机 Agent 调用 `agent_create`（带 `initialPrompt`）、`agent_prompt`，或在目标正执行一轮时调用 `agent_wait`，
-即登记为目标的等待者，结果带 `notifies: true`。目标这一轮结束、失败、被停止、被归档或等待审批时，调用者在空闲时收到一条
+即登记为目标的等待者，结果带 `notifies: true`。目标这一轮结束、失败、被停止、被归档、被删除或等待审批时，调用者在空闲时收到一条
 `<ait-input kind="agent_notice">` 输入并开始新的一轮；正在执行的一轮不会被打断，通知等它结束。已登记时 `agent_wait` 立即返回
 `status: "waiting"`，不要再对同一个 Agent 调用它或轮询。通知写明目标的标题、完整 id、状态与时间，引用最后一条回复的前 2000 个字符或错误；
 客户端把它显示为“Agent 通知”。
@@ -431,6 +433,9 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 - 登记只覆盖调用者发起或等待的工作：目标还有排队的输入（例如被拒绝后排队、单独成为一轮的 steer）时，通知等最后一轮结束才发。
   之后用户在目标里直接发起的一轮不通知它。要继续关注，再用 `agent_prompt` 或 `agent_wait`。
 - 调用者自己用 `agent_get`、`agent_activity_read` 或 `agent_wait` 读到目标已经停下时，不再收到那条通知；目标还有排队的输入时，读取不取消通知。
+- 目标结束一轮时自己还在等别的 Agent（它登记的 Agent 还在一轮中，或它有通知尚未送达）不算完成：它的 `finished` 通知保留，
+  等它被唤醒后的那一轮结束才发，写的是那一轮的结果。失败、被停止、被归档、被删除和等待审批照常通知。
+- 被删除的 Agent 没有记录可读，通知只写明它的标题、id 与删除时间；这条通知不跨 daemon 重启保留。
 - 两个 Agent 互相等待、或几个 Agent 的等待连成环时，只有最晚停下的那个 Agent 的结果先送达，其余的通知保留到环解开，
   最多 5 分钟后照常送达。这样每个 Agent 各被唤醒一次，而不是被对方“停下来等你”的通知轮流唤醒。保留与到期都写入 daemon 日志。
 - 通知在等待者的收件箱合并：最后一条到达后静默 3 秒或最早一条已等 30 秒时送达，每个等待者每小时至多 12 轮由通知发起；

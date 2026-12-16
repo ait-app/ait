@@ -236,7 +236,10 @@ impl Read<'_> {
                 Ok(entry)
             })
             .collect::<Result<Vec<_>, ErrorCode>>()?;
-        if used + expanded > self.bytes {
+        let splits_reply = entries
+            .iter()
+            .any(|entry| entry.interrupted_reply_beyond(start, end));
+        if used + expanded > self.bytes || splits_reply {
             return self.sources(start, end);
         }
         Ok(page::after(

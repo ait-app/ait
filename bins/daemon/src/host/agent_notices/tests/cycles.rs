@@ -1,5 +1,5 @@
-//! Notices between Agents that wait on each other, and for targets whose next turn has yet to
-//! start.
+//! Notices between Agents that wait on each other or along a chain, and for targets whose next
+//! turn has yet to start.
 
 use super::*;
 
@@ -48,29 +48,139 @@ fn start_turns(harness: &Harness) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_chain_of_waits_notifies_every_link() {
-    // A waits on B, B waits on C. B ended its turn while it still waits on C: A is told.
+async fn a_target_that_still_waits_on_a_running_agent_is_not_told_as_finished() {
+    // A waits on B, B waits on C. B ended its turn only to wait for C: that is no news for A.
     let mut harness = Harness::new(&[record(A, &json!({})), running(B, &[A]), running(C, &[B])]);
+    start_turns(&harness);
     let _observer = harness.start();
+    harness.finish(B, T1);
+    harness.assert_quiet().await;
+    assert_eq!(harness.waiters(B), [A], "A still waits for B's result");
 
-    harness.finish(C, T1);
-    harness.finish(B, T2);
-    let mut woken = [wake(&mut harness).await, wake(&mut harness).await];
-    woken.sort();
+    // C's end wakes B; the turn that follows is still not told to A.
+    harness.finish(C, T2);
+    assert_eq!(wake(&mut harness).await, (B.to_owned(), C.to_owned()));
+    harness.assert_quiet().await;
 
-    assert_eq!(
-        woken,
-        [(A.to_owned(), B.to_owned()), (B.to_owned(), C.to_owned())]
-    );
+    // B, woken with C's result, finishes for real: now A is told.
+    harness.finish(B, T3);
+    let input = harness.input().await;
+    assert_eq!(woken(&input), (A, B));
+    assert!(text(&input).contains(&format!("finished at {T3}")));
+    harness.release().await;
     assert!(harness.waiters(B).is_empty());
     assert!(harness.waiters(C).is_empty());
     harness.assert_quiet().await;
 }
 
 #[tokio::test(start_paused = true)]
-async fn waits_that_share_a_target_without_a_cycle_all_notify() {
+async fn a_chain_of_waits_is_told_from_its_far_end() {
+    // WAITER waits on A, A on B, B on C; only C is still in a turn.
+    let mut harness = Harness::new(&[
+        record(WAITER, &json!({})),
+        running(A, &[WAITER]),
+        running(B, &[A]),
+        running(C, &[B]),
+    ]);
+    start_turns(&harness);
+    let _observer = harness.start();
+    // B's end is kept from A while C runs, and A's end from WAITER while that notice waits.
+    harness.finish(B, T1);
+    harness.finish(A, T2);
+    harness.assert_quiet().await;
+
+    harness.finish(C, T3);
+    assert_eq!(wake(&mut harness).await, (B.to_owned(), C.to_owned()));
+    harness.finish(B, T4);
+    assert_eq!(wake(&mut harness).await, (A.to_owned(), B.to_owned()));
+    harness.assert_quiet().await;
+    harness.finish(A, T5);
+
+    let input = harness.input().await;
+    assert_eq!(input["agentId"], WAITER);
+    assert!(text(&input).contains(&format!("({A}) finished at {T5}")));
+    harness.assert_quiet().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_or_stopped_target_is_told_although_it_still_waits() {
+    // A waits on B and on C, which both wait on OTHER, still in its turn.
+    let mut harness = Harness::new(&[
+        record(A, &json!({})),
+        running(B, &[A]),
+        running(C, &[A]),
+        running(OTHER, &[B, C]),
+    ]);
+    let _observer = harness.start();
+
+    harness.change(
+        B,
+        &json!({"lastStatus":"error","lastError":"quota","requiresAttention":true,
+            "attentionReason":"error","attentionTimestamp":T1}),
+    );
+    harness.attention(B, "error", T1);
+    harness.change(C, &json!({"lastStatus":"idle","lastActivityAt":T1}));
+    harness.events.publish_agent_stopped(C, T1);
+
+    let input = harness.input().await;
+    assert_eq!(input["agentId"], A);
+    assert!(text(&input).contains(&format!("({B}) failed at {T1}: quota")));
+    assert!(text(&input).contains(&format!("({C}) was stopped at {T1}")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_held_notice_is_told_once_its_target_waits_no_more() {
+    let mut harness = Harness::new(&[record(A, &json!({})), running(B, &[A]), running(C, &[B])]);
+    let observer = harness.start();
+    harness.finish(B, T1);
+    harness.assert_quiet().await;
+
+    // B read C's result itself before the notice of it was due: nothing is going to wake B,
+    // so the end already seen is told.
+    harness.finish(C, T2);
+    tokio::time::sleep(Duration::from_secs(1)).await; // virtual time
+    observer.observed(B, C, Observed::Terminal);
+    assert_eq!(harness.release().await, (C.to_owned(), B.to_owned()));
+
+    let input = harness.input().await;
+    assert_eq!(woken(&input), (A, B));
+    assert!(text(&input).contains(&format!("finished at {T1}")));
+    harness.assert_quiet().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_registration_that_outlived_its_notice_delays_the_news_only_briefly() {
+    // B is registered on C, which is at rest, and the notice of C's end is lost: every
+    // delivery to B fails until it is dropped. Nothing is going to wake B then.
+    let mut harness = Harness::new(&[record(A, &json!({})), running(B, &[A]), running(C, &[B])]);
+    harness
+        .fake
+        .replies
+        .lock()
+        .unwrap()
+        .extend(std::iter::repeat_n(Err(ErrorCode::AgentIo), 5));
+    let _observer = harness.start();
+    harness.finish(C, T1);
+    harness.finish(B, T2);
+    for _ in 0..5 {
+        assert_eq!(woken(&harness.input().await), (B, C));
+    }
+    let dropped = tokio::time::Instant::now();
+
+    let input = harness.input().await;
+
+    assert_eq!(woken(&input), (A, B));
+    assert!(text(&input).contains(&format!("finished at {T2}")));
+    assert!(dropped.elapsed() >= Duration::from_secs(10), "it settles");
+    assert!(dropped.elapsed() < Duration::from_secs(15));
+    assert_eq!(harness.waiters(C), [B], "the registration is still there");
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_that_share_a_target_tell_each_end_when_it_is_news() {
     // A waits on B and on C, B waits on C.
     let mut harness = Harness::new(&[record(A, &json!({})), running(B, &[A]), running(C, &[A, B])]);
+    start_turns(&harness);
     let _observer = harness.start();
 
     harness.finish(B, T1);
@@ -78,11 +188,17 @@ async fn waits_that_share_a_target_without_a_cycle_all_notify() {
     let mut inputs = [harness.input().await, harness.input().await];
     inputs.sort_by_key(|input| input["agentId"].as_str().map(str::to_owned));
 
-    assert_eq!(inputs[0]["agentId"], A);
-    assert!(text(&inputs[0]).contains(&format!("({B}) finished at {T1}")));
-    assert!(text(&inputs[0]).contains(&format!("({C}) finished at {T2}")));
+    // C's end is told to both; B's end, made to wait for C, is not.
+    assert_eq!(woken(&inputs[0]), (A, C));
+    assert!(!text(&inputs[0]).contains(&format!("({B})")));
     assert_eq!(woken(&inputs[1]), (B, C));
     harness.assert_quiet().await;
+
+    harness.finish(A, T3);
+    harness.finish(B, T4);
+    let input = harness.input().await;
+    assert_eq!(woken(&input), (A, B));
+    assert!(text(&input).contains(&format!("finished at {T4}")));
 }
 
 #[tokio::test(start_paused = true)]
@@ -124,19 +240,23 @@ async fn a_triangle_of_waits_is_held_except_for_its_latest_end() {
 
     // Around the cycle only C's end, the latest, is told.
     assert_eq!(wake(&mut harness).await, (B.to_owned(), C.to_owned()));
-    // That broke the cycle: A's end is told down the chain that is left, while B's earlier
-    // end is never told, because B runs again.
-    assert_eq!(wake(&mut harness).await, (C.to_owned(), A.to_owned()));
+    // That broke the cycle and left a chain: C waits on A, A on B, and B runs again. B's
+    // earlier end is never told, and A's end is no news for C while A still waits for B.
     harness.assert_quiet().await;
     assert_eq!(harness.waiters(B), [A], "A still waits for B");
+    assert_eq!(harness.waiters(A), [C], "C still waits for A");
 
     harness.finish(B, T4);
     let input = harness.input().await;
     assert_eq!(woken(&input), (A, B));
     assert!(text(&input).contains(&format!("finished at {T4}")));
     harness.release().await;
-    harness.finish(C, T5);
     harness.finish(A, T5);
+    let input = harness.input().await;
+    assert_eq!(woken(&input), (C, A));
+    assert!(text(&input).contains(&format!("finished at {T5}")));
+    harness.release().await;
+    harness.finish(C, T5);
 
     harness.assert_quiet().await;
     for agent in [A, B, C] {
