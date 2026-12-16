@@ -34,6 +34,7 @@ mod start_retry;
 mod stopped;
 mod suggestions;
 mod titles;
+mod turn_changes;
 mod usage;
 mod workspace_identity;
 

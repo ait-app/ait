@@ -985,6 +985,9 @@ fn compose_provider(
         .with_timeline(timeline)
         .with_creations(directory.creations())
         .with_summary_generation(generator)
+        .with_turn_changes(Arc::new(
+            filesystem::git::local::turn_changes::GitTurnChanges::default(),
+        ))
         .with_workspace_names(Arc::new(names))
         .with_workspaces(Arc::new(workspace_registry.clone()))
         .with_daemon_config(presets.daemon_config())

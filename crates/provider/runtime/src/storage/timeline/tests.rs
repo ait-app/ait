@@ -478,3 +478,27 @@ fn retraction_withdraws_streamed_and_completed_rows_in_a_new_generation() {
     let projected = crate::timeline_projection::project(&rows);
     assert_eq!(projected.len(), 2);
 }
+
+#[test]
+fn turn_changes_follow_their_native_turn_across_history_replacement() {
+    let timeline = Timeline::memory().unwrap();
+    let mut snapshot = item("host:turn-changes:1", "");
+    snapshot.item = json!({"type":"plugin","kind":"turn-changes","data":{"files":[]}});
+    let mut second = item("second", "next");
+    second.turn_id = Some("other".to_owned());
+    timeline
+        .append(
+            "a",
+            "codex",
+            &[item("first", "old"), snapshot.clone(), second.clone()],
+        )
+        .unwrap();
+    timeline
+        .reconcile("a", "codex", &[item("first", "new"), second.clone()])
+        .unwrap();
+    let (_, rows) = timeline.read("a").unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1].entry, snapshot);
+    timeline.reconcile("a", "codex", &[second]).unwrap();
+    assert_eq!(timeline.read("a").unwrap().1.len(), 1);
+}

@@ -465,3 +465,59 @@ describe("createTurnChangesIndexer", () => {
     expect(again.get("a1")).toBe(rooted.get("a1"));
   });
 });
+
+describe("recorded checkout changes", () => {
+  const file = { path: "generated.ts", added: true, deleted: false, additions: 3, deletions: 0 };
+  const snapshot = (files: (typeof file)[]): StreamItem => ({
+    kind: "plugin",
+    id: "ait/s",
+    pluginId: "ait",
+    pluginItemId: "s",
+    itemKind: "turn-changes",
+    version: 1,
+    timestamp,
+    data: { files },
+  });
+
+  it("replaces live estimates and survives loading only the end of a long response", () => {
+    const index = createTurnChangesIndexer();
+    const tail = [user("user"), write("w1", "temp", "a"), assistant("answer")];
+    const head = [snapshot([file])];
+    expect(index({ tail, head: [], cwd: "/repo" }).get("answer")?.files[0].filePath).toBe(
+      "/repo/temp",
+    );
+    const recorded = index({ tail, head, cwd: "/repo" }).get("answer");
+    expect(recorded?.files).toEqual([
+      {
+        filePath: "/repo/generated.ts",
+        kind: "added",
+        additions: 3,
+        deletions: 0,
+        anchorCallId: "ait/s",
+      },
+    ]);
+    const partial = index({ tail: [assistant("answer"), ...head], head: [], cwd: "/repo" });
+    expect(partial.get("answer")?.files).toEqual(recorded?.files);
+  });
+
+  it("treats an empty snapshot as a net revert and preserves external writes", () => {
+    const index = createTurnChangesIndexer();
+    const tail = [write("w1", "temp", "a"), assistant("answer")];
+    expect(index({ tail, head: [snapshot([])], cwd: "/repo" }).get("answer")).toBeNull();
+    const external = write("w2", "/repo-other/path", "a");
+    expect(
+      index({ tail: [external, ...tail], head: [snapshot([])], cwd: "/repo" }).latest?.files,
+    ).toEqual([expect.objectContaining({ filePath: "/repo-other/path" })]);
+  });
+
+  it("falls back for invalid or unrelated snapshots", () => {
+    const tail = [{ ...assistant("answer"), turnId: "first" }];
+    for (const item of [
+      { ...snapshot([file]), turnId: "other" },
+      snapshot([{ ...file, path: "../outside" }]),
+      { ...snapshot([file]), version: 2 },
+    ]) {
+      expect(createTurnChangesIndexer()({ tail, head: [item], cwd: "/repo" }).latest).toBeNull();
+    }
+  });
+});

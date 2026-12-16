@@ -10,7 +10,11 @@ import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
 import { isWeb } from "@/constants/platform";
 import { useShallow } from "zustand/shallow";
 import type { StreamItem } from "@/types/stream";
-import { buildTurnFileDiff, selectTurnFileCalls } from "@/agent-stream/turn-changes/file-diff";
+import {
+  buildSnapshotDiff,
+  buildTurnFileDiff,
+  selectTurnFileCalls,
+} from "@/agent-stream/turn-changes/file-diff";
 import { useSessionStore } from "@/stores/session-store";
 import { fileNameForPath } from "@/git/file-header-presentation";
 import { DiffDocument } from "@/git/diff-document";
@@ -236,11 +240,12 @@ function TurnFileDiffPanel() {
   const selectCalls = useShallow((stream: StreamItem[]) =>
     selectTurnFileCalls(stream, path, anchorCallId, cwd),
   );
+  const snapshot = items.find((item) => item.kind === "plugin" && item.id === anchorCallId);
   const calls = selectCalls(items);
   const files = useMemo(() => {
-    const file = buildTurnFileDiff(calls, cwd);
+    const file = snapshot ? buildSnapshotDiff(snapshot, path, cwd) : buildTurnFileDiff(calls, cwd);
     return file?.hunks.length ? [file] : [];
-  }, [calls, cwd]);
+  }, [snapshot, path, calls, cwd]);
 
   return (
     <View style={styles.container} testID="turn-file-diff-panel">

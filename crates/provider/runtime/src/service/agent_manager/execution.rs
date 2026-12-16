@@ -61,6 +61,7 @@ impl AgentManager {
             history_budget: self.history_budget.clone(),
             owner,
             generated_titles: super::generated_titles::Titles::default(),
+            turn_changes: self.turn_changes.clone(),
             workspace_names: self.workspace_names.clone(),
             workspaces: self.workspaces.clone(),
             usage_cache: self.usage_cache.clone(),

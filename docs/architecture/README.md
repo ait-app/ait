@@ -36,7 +36,7 @@ Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 | [Provider](provider.md#结构)         | 可由 adapter 接入的进程内或外部编码工具                         | 通用设置在 `config.json`，连接由 adapter 保存 |
 | [Agent](agent.md)                    | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`                          |
 | [Session](agent.md#agent-与-session) | 一个 Agent 当前持有的活动原生会话，即 `AgentSession`            | 无（只在 daemon 进程内）                      |
-| [轮次与输入](turn.md)                | 一段前台执行、发给 Agent 的一条提示词，以及执行中途的权限请求   | 轮次无；输入收据在 `agents/timeline.sqlite3`  |
+| [轮次与输入](turn.md)                | 一段前台执行、发给 Agent 的一条提示词，以及执行中途的权限请求   | 改动摘要和收据在 `agents/timeline.sqlite3`    |
 | [Timeline](timeline.md)              | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`                     |
 | [attention 与通知](attention.md)     | Agent 或终端“需要人看一眼”的标记，以及由它引出的通知            | Agent 记录；推送令牌在 `push-tokens.json`     |
 | [模型预设](model-preset.md)          | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库             |
@@ -187,6 +187,8 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   本地 Git、Forge 与目录操作由 `filesystem` 通过 model 端口提供。
   PR 面板提交写操作时，`filesystem` 在执行前重新解析当前分支关联的变更请求，核对其身份和状态
   （[ADR-1089](../decisions/workspace/adr-1089-pull-request-actions.md)）。
+- `filesystem` 通过 `model` 的工作树观察接口提供轮次前后的净改动，`provider` 将其保存在 Timeline
+  （[ADR-1092](../decisions/providers/adr-1092-turn-changes.md)）。
 - `provider` 拥有原生历史适配、Timeline SQLite 展示索引和 preset catalog；沙箱 Workspace 的写入
   confinement 由 agent manager 解析，`provider_native::sandbox` 负责生成平台命令（Linux bubblewrap 见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)，macOS Seatbelt 见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)，只读 Workspace 见 [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）；
   原生 Provider 的认证、工具和会话仍由各原生程序持有，不能合并为一个通用数据库入口。

@@ -43,6 +43,11 @@ adapter 报告完成、取消或失败这三种终止事件之一，轮次才算
 客户端从两处得知轮次：流事件 `turn_started`、`turn_completed`、`turn_failed`、`turn_canceled`，
 以及 Agent 快照里的 `activeTurn`。事件可能错过，重连后以快照为准。
 
+### 文件改动
+
+宿主在 Git 工作树根目录观察轮次开始和结束时的磁盘内容，将净改动作为 [Timeline](timeline.md) 的展示条目保存。
+轮次本身仍只在进程内有效。观察范围、并发限制与估算回退见 [Provider 规格](provider.md#时间线与历史投影)。
+
 ## 输入
 
 一条输入包含文本、图片和附件，可以带一个要求结构化输出的 schema。模型、模式等配置不随输入传递：

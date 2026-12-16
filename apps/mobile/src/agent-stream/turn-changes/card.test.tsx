@@ -70,6 +70,21 @@ describe("TurnChangesCard", () => {
     ]);
   });
 
+  it("identifies a deleted path in the recorded diff", () => {
+    render(
+      <TurnChangesCard
+        changes={{ ...changes, files: [{ ...changes.files[0]!, kind: "deleted" }] }}
+        cwd="/repo"
+        expanded
+        onExpandedChange={vi.fn()}
+        onOpenFile={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("turn-changes-file").getAttribute("aria-label")).toBe(
+      "workspace.git.diff.deletedFile: src/a.ts",
+    );
+  });
+
   it("opens a file by its reported path", () => {
     const onOpenFile = vi.fn();
     render(<ControlledCard onOpenFile={onOpenFile} />);

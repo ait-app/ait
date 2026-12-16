@@ -3,8 +3,8 @@
 Timeline 是一个 [Agent](agent.md) 的对话在 Ait 这一侧的持久展示记录：用户输入、助手回复、推理、
 工具调用、TODO、通知等条目，按提交顺序编号。客户端看到的对话就是它的投影。
 
-Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline 的条目可以从原生历史重建；
-它独自持有的只有输入收据。生效规则见 [Provider 规格](provider.md#时间线与历史投影)。
+Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline 的原生展示条目可以从原生历史重建。
+输入收据和[轮次改动摘要](../decisions/providers/adr-1092-turn-changes.md)由宿主持有。生效规则见 [Provider 规格](provider.md#时间线与历史投影)。
 
 ## 标识
 
@@ -56,7 +56,7 @@ Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline �
 
 ## 输入收据
 
-输入收据不是展示数据，是 Timeline 库里唯一不能从原生历史重建的部分。它同时是 Agent 的持久输入队列，
+输入收据不是展示数据，不能从原生历史重建。它同时是 Agent 的持久输入队列，
 排队和打断的语义见[轮次与输入](turn.md#输入)：
 
 - 键是 Agent 标识加客户端给出的消息标识，并带内容指纹。同一消息标识重复提交时，

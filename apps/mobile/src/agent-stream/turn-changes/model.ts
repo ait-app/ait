@@ -6,16 +6,16 @@ import {
 import type { StreamItem, ToolCallItem } from "@/types/stream";
 import { continuesResponse } from "@/types/turn-membership";
 import { parseUnifiedDiff } from "@/utils/tool-call-parsers";
+import { readTurnSnapshot, type TurnSnapshot } from "./snapshot";
 import { changesShellDirectory, parseShellRemovals, type ShellRemoval } from "./shell-removals";
 
-/** A file the turn created or overwrote with `write`, or changed with `edit`. */
-export type TurnFileChangeKind = "added" | "edited";
+/** Net checkout status, or the first tool action when only an estimate is available. */
+export type TurnFileChangeKind = "added" | "edited" | "deleted";
 
 export interface TurnFileChange {
   filePath: string;
-  /** First call on this path, used to locate its response even after older history loads. */
+  /** Timeline id of the recorded snapshot or the first call on this path. */
   anchorCallId: string;
-  /** How the turn first touched the file. */
   kind: TurnFileChangeKind;
   additions: number;
   deletions: number;
@@ -334,20 +334,32 @@ export function summarizeTurnFile(
   return trackTurnFiles(readFileEffects(calls), cwd)[0]?.change ?? null;
 }
 
-/**
- * The files the turn's own edit and write calls changed (see `trackTurnFiles`). A file the turn
- * added and then removed, with `rm` or with a patch that deletes it, is left out: the turn did
- * not change it in the end. Git is not consulted, so working-tree changes made outside the turn
- * never appear here.
- */
+/** A complete checkout observation supersedes tool estimates only inside that checkout. */
 function summarizeFileEffects(
   key: string,
   effects: readonly FileEffect[],
   cwd: string | undefined,
+  snapshot?: TurnSnapshot,
 ): TurnChanges | null {
-  const files = trackTurnFiles(effects, cwd).flatMap((file) =>
-    file.removedNames ? [] : [file.change],
-  );
+  const files: TurnFileChange[] =
+    snapshot?.files.map((file) => ({
+      filePath: normalizeChangedFilePath(file.path, cwd),
+      anchorCallId: snapshot.anchor,
+      kind: file.deleted ? "deleted" : file.added ? "added" : "edited",
+      additions: file.additions,
+      deletions: file.deletions,
+    })) ?? [];
+  const root = normalizeChangedFilePath("", cwd);
+  for (const { change, removedNames } of trackTurnFiles(effects, cwd)) {
+    if (removedNames) continue;
+    if (
+      snapshot &&
+      (!isAbsolutePath(change.filePath) || (root && change.filePath.startsWith(root)))
+    ) {
+      continue;
+    }
+    files.push(change);
+  }
   if (files.length === 0) {
     return null;
   }
@@ -369,6 +381,8 @@ export function summarizeTurnChanges(
 }
 
 interface ResponseSegment {
+  snapshot?: TurnSnapshot;
+  turnId?: string;
   key: string;
   effects: FileEffect[];
   messageIds: string[];
@@ -402,6 +416,12 @@ function scanResponses(
       }
       open = { key: item.id, effects: [], messageIds: [] };
     }
+    const snapshot = readTurnSnapshot(item);
+    if (snapshot) {
+      if (!open.turnId || !item.turnId || open.turnId === item.turnId) open.snapshot = snapshot;
+      continue;
+    }
+    if (item.kind !== "voice" && item.turnId) open.turnId = item.turnId;
     const effect = item.kind === "tool_call" ? readFileEffect(item) : null;
     if (effect) {
       open.effects.push(effect);
@@ -421,6 +441,7 @@ function sameEffects(left: readonly FileEffect[], right: readonly FileEffect[]):
 }
 
 interface CachedChanges {
+  snapshot?: TurnSnapshot;
   effects: readonly FileEffect[];
   cwd: string | undefined;
   changes: TurnChanges | null;
@@ -448,12 +469,16 @@ export function createTurnChangesIndexer() {
   ): TurnChanges | null {
     const previous = cache.get(segment.key);
     const entry =
-      previous && previous.cwd === cwd && sameEffects(previous.effects, segment.effects)
+      previous &&
+      previous.snapshot === segment.snapshot &&
+      previous.cwd === cwd &&
+      sameEffects(previous.effects, segment.effects)
         ? previous
         : {
+            snapshot: segment.snapshot,
             effects: segment.effects,
             cwd,
-            changes: summarizeFileEffects(segment.key, segment.effects, cwd),
+            changes: summarizeFileEffects(segment.key, segment.effects, cwd, segment.snapshot),
           };
     next.set(segment.key, entry);
     return entry.changes;

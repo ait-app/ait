@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ChevronRight, FileDiff, FilePen, FilePlus } from "lucide-react-native";
+import { ChevronRight, FileDiff, FileMinus, FilePen, FilePlus } from "lucide-react-native";
 import { stripCwdPrefix } from "@ait/protocol/path-utils";
 import { DiffStat } from "@/components/diff-stat";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
@@ -11,8 +11,11 @@ import type { TurnChanges, TurnFileChange } from "./model";
 const ICON_SIZE = 14;
 
 const ThemedFileDiff = withUnistyles(FileDiff);
-const ThemedFilePen = withUnistyles(FilePen);
-const ThemedFilePlus = withUnistyles(FilePlus);
+const changeKinds = {
+  added: { icon: withUnistyles(FilePlus), label: "turnChanges.added" },
+  edited: { icon: withUnistyles(FilePen), label: "turnChanges.edited" },
+  deleted: { icon: withUnistyles(FileMinus), label: "workspace.git.diff.deletedFile" },
+} as const;
 const ThemedChevronRight = withUnistyles(ChevronRight);
 
 type HoverablePressableState = PressableStateCallbackType & { hovered?: boolean };
@@ -36,8 +39,8 @@ const TurnChangeRow = memo(function TurnChangeRow({
 }) {
   const { t } = useTranslation();
   const displayPath = stripCwdPrefix(file.filePath, cwd);
-  const kindLabel = t(file.kind === "added" ? "turnChanges.added" : "turnChanges.edited");
-  const KindIcon = file.kind === "added" ? ThemedFilePlus : ThemedFilePen;
+  const { icon: KindIcon, label } = changeKinds[file.kind];
+  const kindLabel = t(label);
   const handlePress = useCallback(() => onOpenFile(file), [file, onOpenFile]);
   return (
     <Pressable
@@ -57,8 +60,7 @@ const TurnChangeRow = memo(function TurnChangeRow({
 });
 
 /**
- * The files one response changed in the end, from its own edit and write calls. The header updates
- * live while the turn runs; the file list is shown only when expanded.
+ * Show live tool estimates while the turn runs and the recorded net changes once available.
  */
 export const TurnChangesCard = memo(function TurnChangesCard({
   changes,

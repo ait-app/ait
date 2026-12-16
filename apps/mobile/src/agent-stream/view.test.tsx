@@ -949,6 +949,38 @@ describe("AgentStreamView turn changes", () => {
     },
   );
 
+  it("keeps the completed footer on the assistant when the snapshot is the last row", () => {
+    const snapshot: StreamItem = {
+      kind: "plugin",
+      id: "ait/s",
+      pluginId: "ait",
+      pluginItemId: "s",
+      itemKind: "turn-changes",
+      timestamp: at(4),
+      version: 1,
+      data: {
+        files: [{ path: "generated.ts", added: true, deleted: false, additions: 19, deletions: 0 }],
+      },
+    };
+    render(
+      createProps({ streamItems: [assistantMessage("a1", 3), snapshot, userMessage("u2", 5)] }),
+    );
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]?.textContent).toContain("+19-0");
+    pressHeader('[data-row="a1:block:0"]');
+    pressFile(0);
+    expect(h.openWorkspaceTargetAtLocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: {
+          kind: "turn_file_diff",
+          agentId: AGENT_ID,
+          path: "/repo/generated.ts",
+          anchorCallId: "ait/s",
+        },
+      }),
+    );
+  });
+
   it("updates the running turn's card as its calls arrive", () => {
     const tail = [userMessage("u1", 1), writeCall("w1", 2, "/repo/a.ts", "a")];
     render(createProps({ streamItems: tail, turnPresentation: RUNNING_TURN }));
@@ -971,7 +1003,7 @@ describe("AgentStreamView turn changes", () => {
     { diffsBeside: false, location: "main" },
     { diffsBeside: true, location: "side" },
   ])(
-    "opens a changed file focused in the working diff on desktop (diffs beside: $diffsBeside)",
+    "opens the recorded turn diff on desktop (diffs beside: $diffsBeside)",
     ({ diffsBeside, location }) => {
       h.settings.openInSidePane.diffs = diffsBeside;
       render(createProps({ streamItems: twoTurns }));
@@ -981,14 +1013,19 @@ describe("AgentStreamView turn changes", () => {
       // Without the setting the diff is a new tab; it must not split the workspace.
       expect(h.openWorkspaceTargetAtLocation).toHaveBeenCalledWith(
         expect.objectContaining({
-          target: expect.objectContaining({ kind: "working_diff", focusPath: "src/a.ts" }),
+          target: {
+            kind: "turn_file_diff",
+            path: "/repo/src/a.ts",
+            agentId: AGENT_ID,
+            anchorCallId: "w1",
+          },
           location,
         }),
       );
     },
   );
 
-  it("navigates to the working diff on a compact layout", () => {
+  it("navigates to the recorded turn diff on a compact layout", () => {
     h.compact = true;
     render(createProps({ streamItems: twoTurns }));
     pressHeader('[data-row="a1:block:0"]');
@@ -997,7 +1034,12 @@ describe("AgentStreamView turn changes", () => {
     expect(h.navigateToWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: "workspace-1",
-        target: expect.objectContaining({ kind: "working_diff", focusPath: "src/a.ts" }),
+        target: {
+          kind: "turn_file_diff",
+          path: "/repo/src/a.ts",
+          agentId: AGENT_ID,
+          anchorCallId: "w1",
+        },
       }),
     );
   });

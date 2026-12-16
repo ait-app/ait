@@ -54,7 +54,6 @@ import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { openWorkspaceTargetAtLocation } from "@/workspace-tabs/open-beside";
 import {
   createWorkspaceFileTabTarget,
-  resolveWorkspaceFilePaths,
   normalizeWorkspaceFileLocation,
   type OpenFileDisposition,
   type WorkspaceFileOpenRequest,
@@ -506,18 +505,12 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
 
     const handleOpenTurnChangedFile = useStableEvent(
       ({ filePath, anchorCallId }: TurnFileChange) => {
-        const focusPath = resolveWorkspaceFilePaths({
-          path: filePath,
-          workspaceRoot,
-        })?.relativePath;
-        // A provided stream (e.g. a provider subagent) is not in this agent's session timeline.
-        if (!context.workspaceId || (!focusPath && providedStreamHead !== undefined)) {
+        // A provided subagent stream cannot be looked up in the parent session store.
+        if (!context.workspaceId || providedStreamHead !== undefined) {
           handleToolCallOpenFile(filePath);
           return;
         }
-        const target = focusPath
-          ? { kind: "working_diff" as const, focusPath, focusRequestId: Date.now() }
-          : { kind: "turn_file_diff" as const, path: filePath, agentId, anchorCallId };
+        const target = { kind: "turn_file_diff" as const, path: filePath, agentId, anchorCallId };
         if (isMobile) {
           navigateToWorkspace({
             serverId: resolvedServerId,

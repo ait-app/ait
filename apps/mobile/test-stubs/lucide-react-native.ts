@@ -63,6 +63,7 @@ export const File = StubIcon;
 export const Feather = StubIcon;
 export const FileDiff = StubIcon;
 export const FilePen = StubIcon;
+export const FileMinus = StubIcon;
 export const FilePlus = StubIcon;
 export const FileText = StubIcon;
 export const FileSymlink = StubIcon;

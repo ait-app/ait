@@ -26,6 +26,7 @@ mod side_recovery;
 mod streaming;
 mod suggestions;
 mod titles;
+mod turn_changes;
 mod usage;
 
 use std::collections::BTreeMap;
@@ -143,6 +144,7 @@ struct LiveAgent {
     _permit: tokio::sync::OwnedSemaphorePermit,
     record: PersistedAgentRuntimeRecord,
     registered: bool,
+    baseline: Option<Box<dyn model::workspace::git::TurnBaseline>>,
     turn: Option<String>,
     last_message: Option<String>,
     last_message_observer: Option<tokio::sync::watch::Sender<Option<String>>>,
@@ -180,6 +182,7 @@ impl LiveAgent {
             _permit: permit,
             record,
             registered,
+            baseline: None,
             turn: None,
             last_message: None,
             last_message_observer: None,
@@ -246,6 +249,7 @@ pub struct AgentManager {
     history_budget: Arc<tokio::sync::Semaphore>,
     owner: Option<ownership::Owner>,
     generated_titles: generated_titles::Titles,
+    turn_changes: Option<Arc<dyn model::workspace::git::TurnChangeObserver>>,
     workspace_names: Option<Arc<dyn model::workspace::lifecycle::WorkspaceNaming>>,
     workspaces: Option<Arc<dyn model::workspace::registry::WorkspaceRegistry>>,
     auto_archives: auto_archive::AutoArchives,
@@ -295,6 +299,7 @@ impl AgentManager {
             history_budget: Arc::new(tokio::sync::Semaphore::new(8)),
             owner: None,
             generated_titles: generated_titles::Titles::default(),
+            turn_changes: None,
             workspace_names: None,
             workspaces: None,
             auto_archives: auto_archive::AutoArchives::default(),
@@ -1115,6 +1120,7 @@ impl AgentManager {
         let previous_observer = agent.last_message_observer.take();
         let mut effective = record.config.take().unwrap_or_default();
         agent.overlay.apply(&mut effective);
+        let baseline = turn_changes::begin(self.turn_changes.as_ref(), &record.cwd).await;
         let admission = agent.session.start_input(prompt, &effective).await;
         drop(preset_fence);
         if matches!(admission, Err(AgentSessionError::CommandCatalogChanged)) {
@@ -1137,6 +1143,7 @@ impl AgentManager {
             );
         }
         if let Ok(turn) = admission {
+            agent.baseline = baseline;
             let runtime = agent.session.runtime_info().await;
             agent
                 .calls
