@@ -65,7 +65,7 @@ fn supported_raster_headers_preserve_mime_and_reject_missing_dimensions() {
 fn discovery_searches_monorepos_and_bounds_recursive_and_oversized_candidates() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
-    let store = LocalProjectIconStore::new(root.join("icons"));
+    let store = LocalProjectIconStore::new(root.join("icons"), &root.join("data"));
     for ignored in ["public/node_modules", "public/one/two/three"] {
         let directory = root.join(ignored);
         std::fs::create_dir_all(&directory).unwrap();
@@ -84,7 +84,10 @@ fn discovery_searches_monorepos_and_bounds_recursive_and_oversized_candidates() 
         let path = root.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, PNG_1X1).unwrap();
-        assert_eq!(find_automatic_path(root), Some(path.clone()));
+        assert_eq!(
+            find_automatic_path(root, &store.state()),
+            Some(path.clone())
+        );
         assert_eq!(
             store
                 .find_automatic(root.to_str().unwrap())
@@ -125,7 +128,8 @@ fn discovery_searches_monorepos_and_bounds_recursive_and_oversized_candidates() 
 #[test]
 fn custom_icon_storage_distinguishes_missing_corrupt_and_failed_io() {
     let fixture = tempfile::tempdir().unwrap();
-    let store = LocalProjectIconStore::new(fixture.path().join("icons"));
+    let store =
+        LocalProjectIconStore::new(fixture.path().join("icons"), &fixture.path().join("data"));
     store.remove_custom("missing").unwrap();
     assert!(store.read_custom("missing").unwrap().is_none());
     std::fs::create_dir_all(&store.icon_directory).unwrap();
@@ -144,7 +148,8 @@ fn custom_icon_storage_distinguishes_missing_corrupt_and_failed_io() {
     let bad_root = fixture.path().join("file");
     std::fs::write(&bad_root, b"file").unwrap();
     assert_eq!(
-        LocalProjectIconStore::new(bad_root).write_custom("id", PNG_1X1),
+        LocalProjectIconStore::new(bad_root, &fixture.path().join("data"))
+            .write_custom("id", PNG_1X1),
         Err(ProjectIconStoreError::Io)
     );
 }
@@ -152,7 +157,8 @@ fn custom_icon_storage_distinguishes_missing_corrupt_and_failed_io() {
 #[test]
 fn stores_reads_and_removes_validated_custom_icons() {
     let fixture = tempfile::tempdir().unwrap();
-    let store = LocalProjectIconStore::new(fixture.path().join("icons"));
+    let store =
+        LocalProjectIconStore::new(fixture.path().join("icons"), &fixture.path().join("data"));
     store.write_custom("prj_a", PNG_1X1).unwrap();
     let icon = store.read_custom("prj_a").unwrap().unwrap();
     assert_eq!(icon.bytes, PNG_1X1);
@@ -164,7 +170,8 @@ fn stores_reads_and_removes_validated_custom_icons() {
 #[test]
 fn rejects_unsupported_non_square_and_oversized_custom_icons() {
     let fixture = tempfile::tempdir().unwrap();
-    let store = LocalProjectIconStore::new(fixture.path().join("icons"));
+    let store =
+        LocalProjectIconStore::new(fixture.path().join("icons"), &fixture.path().join("data"));
     assert_eq!(
         store.write_custom("prj_a", b"not an image"),
         Err(ProjectIconStoreError::Invalid)
@@ -192,10 +199,41 @@ fn automatic_discovery_prefers_priority_directories_and_accepts_svg() {
         "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
     )
     .unwrap();
-    let store = LocalProjectIconStore::new(fixture.path().join("icons"));
+    let store =
+        LocalProjectIconStore::new(fixture.path().join("icons"), &fixture.path().join("data"));
     let icon = store
         .find_automatic(fixture.path().to_str().unwrap())
         .unwrap()
         .unwrap();
     assert_eq!(icon.mime_type, "image/svg+xml");
+}
+
+// Paseo #12818: automatic discovery reads nothing that resolves into daemon state.
+#[test]
+fn automatic_discovery_skips_directories_that_resolve_into_daemon_state() {
+    let fixture = tempfile::tempdir().unwrap();
+    let data = fixture.path().join("data");
+    let project = fixture.path().join("project");
+    let worktree = data.join("worktrees/repo");
+    for directory in [&data.join("assets"), &project, &worktree] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    for directory in [&data, &data.join("assets"), &worktree] {
+        std::fs::write(directory.join("favicon.png"), PNG_1X1).unwrap();
+    }
+    let store = LocalProjectIconStore::new(data.join("projects/icons"), &data);
+    let find = |root: &Path| store.find_automatic(root.to_str().unwrap()).unwrap();
+
+    assert_eq!(find(&data), None);
+    assert_eq!(find(&data.join("assets")), None);
+    // Managed worktrees are projects, not daemon state.
+    assert_eq!(find(&worktree).unwrap().mime_type, "image/png");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(data.join("assets"), project.join("public")).unwrap();
+        assert_eq!(find(&project), None);
+        // A lower-priority icon outside daemon state still wins over the refused directory.
+        std::fs::write(project.join("logo.svg"), "<svg/>").unwrap();
+        assert_eq!(find(&project).unwrap().mime_type, "image/svg+xml");
+    }
 }

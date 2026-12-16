@@ -76,10 +76,39 @@ impl FileUpload for Upload {
         }
         self.file.sync_all()?;
         if let Some(directory) = self.directory.take() {
+            // A failed check drops the directory, which removes whatever now sits at the path.
+            verify_stored(
+                &directory.path().join(&self.metadata.file_name),
+                self.metadata.size,
+            )?;
             let _ = directory.keep();
         }
         Ok(self.metadata.clone())
     }
+}
+
+/// Confirm `path` itself, not a link target, is a regular file of exactly `size` bytes.
+///
+/// The byte counter only proves what was handed to the open file; the receipt names a path, and
+/// that entry can have been removed, replaced or resized since.
+fn verify_stored(path: &Path, size: u64) -> Result<(), FileError> {
+    let stats = match fs::symlink_metadata(path) {
+        Ok(stats) => stats,
+        Err(error) if super::missing(&error) => {
+            return super::fail("Uploaded file is missing on disk.");
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !stats.is_file() {
+        return super::fail("Uploaded file is not a regular file.");
+    }
+    if stats.len() != size {
+        return super::fail(format!(
+            "Upload size mismatch: expected {size}, found {} on disk.",
+            stats.len()
+        ));
+    }
+    Ok(())
 }
 
 fn sanitize(value: &str) -> String {

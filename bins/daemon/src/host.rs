@@ -826,6 +826,7 @@ fn compose_directory(
         config_store: Box::new(LocalProjectConfigStore),
         icon_store: Box::new(LocalProjectIconStore::new(
             config.data_dir.join("projects/icons"),
+            &config.data_dir,
         )),
         server_id,
     })

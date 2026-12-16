@@ -53,13 +53,28 @@ const IGNORED_DIRS: &[&str] = &[
 #[derive(Debug)]
 pub struct LocalProjectIconStore {
     icon_directory: PathBuf,
+    data_directory: PathBuf,
 }
 
 impl LocalProjectIconStore {
-    /// Store custom icons below the server's private data directory.
+    /// Store custom icons in `icon_directory` and keep automatic discovery out of the daemon's
+    /// `data_directory`, where only the managed `worktrees` subtree holds projects.
     #[must_use]
-    pub fn new(icon_directory: PathBuf) -> Self {
-        Self { icon_directory }
+    pub fn new(icon_directory: PathBuf, data_directory: &Path) -> Self {
+        Self {
+            icon_directory,
+            data_directory: data_directory.to_owned(),
+        }
+    }
+
+    fn state(&self) -> DaemonState {
+        // Resolved per lookup: the directory may not exist yet when the store is built.
+        let root = std::fs::canonicalize(&self.data_directory)
+            .unwrap_or_else(|_| self.data_directory.clone());
+        DaemonState {
+            worktrees: root.join("worktrees"),
+            root,
+        }
     }
 
     fn path(&self, project_id: &str) -> PathBuf {
@@ -101,7 +116,7 @@ impl ProjectIconStore for LocalProjectIconStore {
         if !root.is_dir() {
             return Err(ProjectIconStoreError::Io);
         }
-        let candidate = find_automatic_path(&root);
+        let candidate = find_automatic_path(&root, &self.state());
         let Some(path) = candidate else {
             return Ok(None);
         };
@@ -223,10 +238,27 @@ fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-fn find_automatic_path(root: &Path) -> Option<PathBuf> {
+/// The daemon data directory as a canonical path, with the one subtree that holds projects.
+///
+/// The file tools refuse daemon state (ADR-956); discovery follows directory links, so it applies
+/// the same rule to every directory it reads icons from.
+#[derive(Debug)]
+struct DaemonState {
+    root: PathBuf,
+    worktrees: PathBuf,
+}
+
+impl DaemonState {
+    /// Whether the canonical `directory` is daemon state rather than a managed worktree.
+    fn protects(&self, directory: &Path) -> bool {
+        directory.starts_with(&self.root) && !directory.starts_with(&self.worktrees)
+    }
+}
+
+fn find_automatic_path(root: &Path, state: &DaemonState) -> Option<PathBuf> {
     for directory in PRIORITY_DIRS {
         let directory = root.join(directory);
-        if let Some(path) = find_in_tree(&directory, 0, 2) {
+        if let Some(path) = find_in_tree(&directory, 0, 2, state) {
             return Some(path);
         }
     }
@@ -237,24 +269,29 @@ fn find_automatic_path(root: &Path) -> Option<PathBuf> {
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 for directory in PRIORITY_DIRS {
-                    if let Some(path) = find_in_tree(&entry.path().join(directory), 0, 2) {
+                    if let Some(path) = find_in_tree(&entry.path().join(directory), 0, 2, state) {
                         return Some(path);
                     }
                 }
-                if let Some(path) = find_in_directory(&entry.path()) {
+                if let Some(path) = find_in_directory(&entry.path(), state) {
                     return Some(path);
                 }
             }
         }
     }
-    find_in_directory(root)
+    find_in_directory(root, state)
 }
 
-fn find_in_tree(directory: &Path, depth: usize, max_depth: usize) -> Option<PathBuf> {
+fn find_in_tree(
+    directory: &Path,
+    depth: usize,
+    max_depth: usize,
+    state: &DaemonState,
+) -> Option<PathBuf> {
     if depth > max_depth || !directory.is_dir() {
         return None;
     }
-    if let Some(path) = find_in_directory(directory) {
+    if let Some(path) = find_in_directory(directory, state) {
         return Some(path);
     }
     let entries = std::fs::read_dir(directory).ok()?;
@@ -265,14 +302,19 @@ fn find_in_tree(directory: &Path, depth: usize, max_depth: usize) -> Option<Path
         {
             continue;
         }
-        if let Some(path) = find_in_tree(&entry.path(), depth + 1, max_depth) {
+        if let Some(path) = find_in_tree(&entry.path(), depth + 1, max_depth, state) {
             return Some(path);
         }
     }
     None
 }
 
-fn find_in_directory(directory: &Path) -> Option<PathBuf> {
+// Every candidate comes from here, and candidates are never links, so checking the directory
+// they are read from covers each file that discovery can return.
+fn find_in_directory(directory: &Path, state: &DaemonState) -> Option<PathBuf> {
+    if state.protects(&std::fs::canonicalize(directory).ok()?) {
+        return None;
+    }
     let entries = std::fs::read_dir(directory)
         .ok()?
         .flatten()
