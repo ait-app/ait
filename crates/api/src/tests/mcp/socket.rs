@@ -26,7 +26,8 @@ async fn mcp_socket_router_limits_routes_and_enforces_source_and_bearer_policy()
             .header("accept", "application/json, text/event-stream")
             .json(&json!({"jsonrpc":"2.0","id":1,"method":"ping"}))
     };
-    for token in [TOKEN, AGENT_MCP_TOKEN] {
+    let agent = fixture.agent_token("agent-a");
+    for token in [TOKEN, agent.secret().expose_secret()] {
         let response = request().bearer_auth(token).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.json::<Value>().await.unwrap()["result"], json!({}));

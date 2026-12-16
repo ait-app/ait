@@ -13,7 +13,7 @@ use chrono::DateTime;
 use domain::workspace::protocol::workspace::{
     CheckStatus, ChecksStatus, Mergeable, ReviewDecision,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::forge::ports::{
     ChangeRequestDiffStat, CheckAnnotation, CheckDetails, CheckFailedJob, CheckOutput,
@@ -43,7 +43,17 @@ const CHECK_JOB_LIMIT: usize = 100;
 const FAILED_JOB_LIMIT: usize = 5;
 const ISSUE_SEARCH_FIELDS: &str = "number,title,url,state,body,labels,updatedAt,author";
 const CHANGE_REQUEST_SEARCH_FIELDS: &str = "number,title,url,state,body,labels,baseRefName,headRefName,updatedAt,author,additions,deletions,changedFiles";
-const STATUS_FIELDS: &str = "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,createdAt,mergedAt,reviewDecision,mergeable,statusCheckRollup";
+const STATUS_FIELDS: &str = concat!(
+    "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,createdAt,mergedAt,",
+    "reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,statusCheckRollup"
+);
+
+const MERGE_METHODS_QUERY: &str = r"
+query MergeMethods($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+  }
+}";
 
 const TIMELINE_QUERY: &str = r"
 query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
@@ -131,6 +141,38 @@ impl LocalForge {
             .env("GH_PROMPT_DISABLED", "1");
         command.env("GH_HOST", &context.host).env_remove("GH_REPO");
         run_command(command, timeout, CommandFamily::Forge).map(|output| output.stdout)
+    }
+
+    fn github_merge_methods(
+        &self,
+        cwd: &Path,
+        context: &ForgeContext,
+        owner: &str,
+        name: &str,
+    ) -> Option<Value> {
+        // Cache only repository settings across worktrees. PR readiness changes on each push.
+        let arguments = [
+            "api".to_owned(),
+            "graphql".to_owned(),
+            "--cache".to_owned(),
+            "1m".to_owned(),
+            "-f".to_owned(),
+            format!("query={MERGE_METHODS_QUERY}"),
+            "-f".to_owned(),
+            format!("owner={owner}"),
+            "-f".to_owned(),
+            format!("name={name}"),
+        ];
+        let output = self
+            .gh(cwd, context, &arguments, Duration::from_secs(5))
+            .ok()?;
+        let value = parse_json(&output).ok()?;
+        let repository = value.pointer("/data/repository")?;
+        Some(json!({
+            "mergeCommitAllowed": repository["mergeCommitAllowed"].as_bool()?,
+            "squashMergeAllowed": repository["squashMergeAllowed"].as_bool()?,
+            "rebaseMergeAllowed": repository["rebaseMergeAllowed"].as_bool()?,
+        }))
     }
 
     fn status_with_context(
@@ -373,7 +415,21 @@ impl ForgeRuntime for LocalForge {
             }
             Err(error) => return Err(error),
         };
-        self.status_with_context(&cwd, &context)
+        let mut read = self.status_with_context(&cwd, &context)?;
+        if let Some(status) = &mut read.status
+            && let Some(facts) = &mut status.github
+        {
+            // A fork's PR uses the target repository's policy, which may differ from origin.
+            if let (Some(owner), Some(name)) = (&status.repo_owner, &status.repo_name)
+                && let Some(methods) = self.github_merge_methods(&cwd, &context, owner, name)
+            {
+                facts["repository"] = methods;
+            }
+            let mut tagged = facts.clone();
+            tagged["forge"] = Value::from("github");
+            status.forge_specific = Some(tagged);
+        }
+        Ok(read)
     }
 
     fn merge_current_pull_request(
@@ -1106,6 +1162,19 @@ fn predates_reset(
     })
 }
 
+fn github_merge_facts(value: &Value) -> Option<Value> {
+    let merge_state = value["mergeStateStatus"].as_str()?;
+    // gh includes the proposed commit message and a full actor in the auto-merge request.
+    let auto_merge = value["autoMergeRequest"].as_object().map(|request| {
+        json!({
+            "enabledAt": request.get("enabledAt").and_then(Value::as_str),
+            "enabledBy": request.get("enabledBy").and_then(|actor| actor["login"].as_str()),
+            "mergeMethod": request.get("mergeMethod").and_then(Value::as_str),
+        })
+    });
+    Some(json!({"mergeStateStatus": merge_state, "autoMergeRequest": auto_merge}))
+}
+
 fn parse_status(
     value: &Value,
     fallback_head: &str,
@@ -1139,6 +1208,11 @@ fn parse_status(
     };
     let (repo_owner, repo_name) = parse_repo_from_pull_url(&url)
         .map_or((None, None), |(owner, name)| (Some(owner), Some(name)));
+    let github = if state == "open" {
+        github_merge_facts(value)
+    } else {
+        None
+    };
     Some(PullRequestStatus {
         forge: "github".to_owned(),
         project_path: Some(context.project_path.clone()),
@@ -1173,7 +1247,7 @@ fn parse_status(
             }),
         repo_owner,
         repo_name,
-        github: None,
+        github,
         forge_specific: None,
     })
 }

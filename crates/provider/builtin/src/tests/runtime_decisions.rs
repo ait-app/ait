@@ -121,7 +121,7 @@ fn catalog_presentation_keeps_the_legacy_labels_descriptions_and_default_modes()
                 (
                     "ait-agent",
                     "AIT Agent",
-                    "Built-in coding agent with reviewed edits and Bash commands",
+                    "Built-in coding agent with configurable file and Bash permissions",
                     r#"Fixed("review")"#.to_owned(),
                 ),
                 (

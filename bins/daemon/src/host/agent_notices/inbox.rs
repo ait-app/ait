@@ -33,6 +33,8 @@ pub(super) enum Kind {
     Stopped,
     /// The target was archived.
     Archived,
+    /// The target was deleted; its record is gone.
+    Deleted,
 }
 
 /// One event about a target, to be told to a waiter.
@@ -55,6 +57,11 @@ struct Entry {
     last: Instant,
     /// Since when a wait cycle holds the notice back, while it does.
     held: Option<Instant>,
+    /// Whether the notice is kept because its target still waits on another Agent.
+    awaiting: bool,
+    /// Since when the target is registered only on Agents at rest with no notice on its way
+    /// to it, while it is.
+    unsettled: Option<Instant>,
 }
 
 #[derive(Debug, Default)]
@@ -188,12 +195,16 @@ impl Inbox {
             entry.notice = notice;
             entry.last = now;
             entry.held = None;
+            entry.awaiting = false;
+            entry.unsettled = None;
         } else {
             state.pending.push(Entry {
                 notice,
                 first: now,
                 last: now,
                 held: None,
+                awaiting: false,
+                unsettled: None,
             });
         }
         state.trim()
@@ -315,6 +326,57 @@ impl Inbox {
         if let Some(entry) = self.taken_entry(waiter, target) {
             entry.held = None;
         }
+    }
+
+    /// Notes whether the taken notice of `waiter` about `target` is kept because the target
+    /// still waits on another Agent.
+    ///
+    /// Returns whether that starts now, for the caller to log it once; `false` when no such
+    /// notice is taken. A newer notice about the target starts anew.
+    pub(super) fn awaiting(&mut self, waiter: &str, target: &str, awaits: bool) -> bool {
+        let Some(entry) = self.taken_entry(waiter, target) else {
+            return false;
+        };
+        let started = awaits && !entry.awaiting;
+        entry.awaiting = awaits;
+        started
+    }
+
+    /// Notes at `now` whether the target of the taken notice of `waiter` about `target` is
+    /// `unsettled`: registered only on Agents at rest, with no notice on its way to it.
+    ///
+    /// Returns since when it has been without a break; `None` when it is not, or when no such
+    /// notice is taken. A newer notice about the target starts anew.
+    pub(super) fn unsettled(
+        &mut self,
+        waiter: &str,
+        target: &str,
+        unsettled: bool,
+        now: Instant,
+    ) -> Option<Instant> {
+        let entry = self.taken_entry(waiter, target)?;
+        if !unsettled {
+            entry.unsettled = None;
+        }
+        unsettled.then(|| *entry.unsettled.get_or_insert(now))
+    }
+
+    /// The target of a notice that waits to be delivered to `waiter`, if any: the waiter is
+    /// going to be woken about it.
+    pub(super) fn pending_target(&self, waiter: &str) -> Option<&str> {
+        let entry = self.waiters.get(waiter)?.pending.first()?;
+        Some(&entry.notice.target)
+    }
+
+    /// Whether a `kind` notice about `target` still waits to be delivered to some waiter.
+    pub(super) fn tells(&self, target: &str, kind: Kind) -> bool {
+        self.waiters.values().any(|state| {
+            state
+                .pending
+                .iter()
+                .chain(&state.taken)
+                .any(|entry| entry.notice.kind == kind && entry.notice.target == target)
+        })
     }
 
     fn taken_entry(&mut self, waiter: &str, target: &str) -> Option<&mut Entry> {

@@ -18,6 +18,8 @@ paths:
   修订 [ADR-338](adr-338-agent-wait-notifications.md) 中“主机凭据调用者仍可传旧写法”一条（现在拒绝，客户端 RPC 不变）。
   `X-Ait-Agent-Id` 不是权限边界这一点（ADR-215 的已接受风险、
   [ADR-340](../workspace/adr-340-read-only-workspace-isolation.md) 第 13 条）不变。
+- 后续修订：[ADR-1080](adr-1080-per-agent-mcp-tokens.md) 让注入的凭据自带调用者：第 1 条的“主机凭据调用”包括 Agent 令牌，
+  第 11 条的尽力而为只剩 daemon token 一条路径。
 - 来源：Paseo 0.20.0（#11862）在 Agent MCP 工具上执行调用方谱系、模式上限与保留标签规则，
   0.20.2（#12446）把模式上限收窄为只防自我提权。
 - 行为现状见 [MCP 规格](../../architecture/mcp.md#不变量)与 [MCP 手册](../../operations/mcp.md#调用者-agent-的权限上限)。

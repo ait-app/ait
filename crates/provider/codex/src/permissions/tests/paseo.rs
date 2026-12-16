@@ -10,6 +10,8 @@ fn session() -> CodexSession {
         pending_plan: None,
         latest_plan: None,
         pending_goal_start: false,
+        stop: crate::Stop::Idle,
+        unsaved: false,
         requests: provider_native::usage::requests::CodexRequests::default(),
         child_requests: std::collections::BTreeMap::new(),
         prediction: crate::prediction::Prediction::default(),

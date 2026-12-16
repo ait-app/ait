@@ -5,12 +5,6 @@ export const bots = {
     "에이전트가 명령을 실행할 수 있는 모드는 이 컴퓨터의 Ait 자격 증명을 읽고 Bot의 Ait 제한을 우회하는 것도 허용합니다. 에이전트가 무인으로 처리해도 되는 작업에만 허용하세요.",
   terminalsWarning:
     "터미널은 이 컴퓨터에서 명령을 실행하므로 이 컴퓨터의 Ait 자격 증명을 읽고 Bot의 Ait 제한을 우회할 수 있습니다. 에이전트가 무인으로 처리해도 되는 작업에만 사용하세요.",
-  noteInstructionsInInput:
-    "이 프로바이더는 업데이트 가능한 시스템 프롬프트를 지원하지 않으므로 Bot의 기본 지침과 메모리가 대화 입력에 추가됩니다.",
-  noteNoReadOnlyMode:
-    "이 프로바이더에는 읽기 전용 모드가 없어 Bot이 기본 모드로 실행됩니다. 승인이 필요한 쓰기는 자동으로 거부되지만 프로바이더가 승인 없이 허용하는 작업은 차단되지 않으며, 여기에는 이 컴퓨터의 Ait 자격 증명을 읽고 Bot의 Ait 제한을 우회하는 것도 포함됩니다.",
-  noteToolsNeedApproval:
-    "이 프로바이더는 Ait 도구를 사전 승인할 수 없으므로 승인이 필요한 Ait 도구 호출은 자동으로 거부됩니다. Bot은 대화만 가능하고 에이전트를 시작하거나 관리하지 못할 수 있습니다.",
   noteNoAitTools: "이 프로바이더는 Ait 도구 연결을 지원하지 않으므로 Bot은 대화만 할 수 있습니다.",
   permissions: "권한",
   permissionsHint: "권한 변경은 Bot의 다음 턴부터 적용됩니다.",
@@ -28,10 +22,28 @@ export const bots = {
   levelSummary: {
     observe: "Agent와 예약 작업 상태에 답하기만 하고 아무것도 바꾸지 않습니다.",
     assistant:
-      "Agent를 시작하고 지시하고 중지하며 예약 작업을 관리합니다. 워크트리 생성, 스크립트, 터미널은 사용할 수 없습니다.",
+      "Agent를 시작하고 중지하며, 자신이 시작한 Agent에 지시하고 예약 작업을 관리합니다. 워크트리 생성, 스크립트, 터미널은 사용할 수 없습니다.",
     manager:
-      "이 프로젝트에 워크트리를 만들고 워크스페이스 스크립트도 실행합니다. 터미널은 꺼진 상태로 둡니다.",
+      "직접 시작한 Agent에도 지시하고, 이 프로젝트에 워크트리를 만들고 워크스페이스 스크립트를 실행합니다. 터미널은 꺼진 상태로 둡니다.",
     custom: "아래에서 항목별로 선택하세요.",
+  },
+  channelAccess: {
+    title: "권한",
+    option: {
+      same: "Ait와 동일",
+      observe: "보기만",
+      chat: "대화만",
+    },
+    summary: {
+      same: "이 계정에 메시지를 보낼 수 있는 사람은 Ait에서 Bot에게 허용된 모든 것을 사용합니다.",
+      observe: "에이전트, 일정, 티켓 상태를 물어볼 수 있지만 Bot은 아무것도 바꾸지 않습니다.",
+      chat: "Bot과 대화만 할 수 있고, Ait 도구는 사용하지 않습니다.",
+    },
+  },
+  manageScope: {
+    off: "끔",
+    bot: "Bot이 시작한 Agent만",
+    all: "모든 Agent",
   },
   alwaysAllowed: "항상 허용",
   highRisk: "고위험",
@@ -51,8 +63,6 @@ export const bots = {
   groupSchedules: "일정 생성 및 관리",
   groupScripts: "작업 공간 스크립트 실행",
   groupTerminals: "터미널 생성 및 입력",
-  readOnlyHint:
-    "Bot은 프로바이더가 제공하는 가장 엄격한 모드로 실행되며(Claude는 기본 모드이고 직접 설정한 허용 규칙은 계속 적용됩니다) 변경은 Bot이 시작한 에이전트에 맡깁니다.",
   title: "Bot",
   settings: "설정",
   provider: "제공자",
@@ -74,8 +84,6 @@ export const bots = {
   conversation: "대화",
   conversationOwner: "Ait (나)",
   conversationOtherChannel: "기타 채널",
-  conversationReadOnly:
-    "읽기 전용: 이 대화는 {{channel}}에서 진행됩니다. 여기서는 Ait 대화에서만 메시지를 보낼 수 있습니다.",
   session: "Bot 세션",
   reset: "Reset conversation",
   resetSharedConfirm:

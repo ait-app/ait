@@ -42,8 +42,9 @@ pub(super) async fn execute(
     rpc::execute(state, &tool.methods[0], arguments).await
 }
 
-/// Who writes: the Bot session or Agent a scoped credential belongs to, the Agent a host caller
-/// names with `X-Ait-Agent-Id` (claimed, not verified), or an external caller.
+/// Who writes: the Bot session or Agent a scoped credential belongs to, the Agent an Agent
+/// token names, the Agent a daemon-token caller names with `X-Ait-Agent-Id` (claimed, not
+/// verified), or an external caller.
 fn author(scope: Option<&Scope>, caller: Option<&Value>) -> Value {
     if scope.is_some_and(|scope| matches!(scope.caller.kind, CallerKind::Bot { .. })) {
         return json!({"kind":"bot"});

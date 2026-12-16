@@ -5,12 +5,6 @@ export const bots = {
     "Los modos que permiten a los agentes ejecutar comandos también les permiten leer las credenciales de Ait de este equipo y eludir los límites de Ait del Bot. Permítelos solo para trabajo que dejarías hacer a un agente sin supervisión.",
   terminalsWarning:
     "Las terminales ejecutan comandos en este equipo, por lo que pueden leer sus credenciales de Ait y eludir los límites de Ait del Bot. Actívalas solo para trabajo que dejarías hacer a un agente sin supervisión.",
-  noteInstructionsInInput:
-    "Este proveedor no admite un prompt de sistema actualizable, así que las instrucciones integradas y la memoria del Bot se añaden a la entrada de la conversación.",
-  noteNoReadOnlyMode:
-    "Este proveedor no tiene modo de solo lectura, así que el Bot se ejecuta en su modo predeterminado. Las escrituras que requieren aprobación se deniegan automáticamente, pero las acciones que el proveedor permite sin aprobación no se bloquean, incluido leer las credenciales de Ait de este equipo y eludir los límites de Ait del Bot.",
-  noteToolsNeedApproval:
-    "Este proveedor no puede preaprobar herramientas de Ait, así que las llamadas a herramientas de Ait que requieren aprobación se deniegan automáticamente. Puede que el Bot solo pueda conversar, sin iniciar ni gestionar agentes.",
   noteNoAitTools:
     "Este proveedor no admite la conexión con herramientas de Ait, así que el Bot solo puede conversar.",
   permissions: "Permisos",
@@ -29,10 +23,29 @@ export const bots = {
   levelSummary: {
     observe: "Responde sobre agentes y programaciones. No cambia nada.",
     assistant:
-      "Inicia, instruye y detiene agentes y gestiona programaciones. No puede crear worktrees, ejecutar scripts ni usar terminales.",
+      "Inicia y detiene agentes, instruye a los que inició y gestiona programaciones. No puede crear worktrees, ejecutar scripts ni usar terminales.",
     manager:
-      "Además crea worktrees en este proyecto y ejecuta scripts del espacio de trabajo. Las terminales siguen desactivadas.",
+      "Además instruye a los agentes que iniciaste, crea worktrees en este proyecto y ejecuta scripts del espacio de trabajo. Las terminales siguen desactivadas.",
     custom: "Elige cada permiso abajo.",
+  },
+  channelAccess: {
+    title: "Permisos",
+    option: {
+      same: "Igual que en Ait",
+      observe: "Solo ver",
+      chat: "Solo chat",
+    },
+    summary: {
+      same: "Quien pueda escribir a esta cuenta obtiene todo lo que el Bot puede hacer en Ait.",
+      observe:
+        "Pueden preguntar por agentes, programaciones y tickets; el Bot no cambia nada por ellos.",
+      chat: "Solo pueden conversar con el Bot; no usa herramientas de Ait para ellos.",
+    },
+  },
+  manageScope: {
+    off: "Desactivado",
+    bot: "Solo agentes iniciados por el Bot",
+    all: "Todos los agentes",
   },
   alwaysAllowed: "Siempre activo",
   highRisk: "Alto riesgo",
@@ -54,8 +67,6 @@ export const bots = {
   groupSchedules: "Crear y gestionar tareas programadas",
   groupScripts: "Ejecutar scripts del espacio",
   groupTerminals: "Crear terminales y escribir en ellas",
-  readOnlyHint:
-    "El Bot se ejecuta en el modo más estricto que ofrece su proveedor (en Claude, el modo predeterminado, donde tus propias reglas de permiso siguen aplicándose) y deja los cambios a los agentes que inicia.",
   title: "Bot",
   settings: "Ajustes",
   provider: "Proveedor",
@@ -78,8 +89,6 @@ export const bots = {
   conversation: "Conversación",
   conversationOwner: "Ait (tú)",
   conversationOtherChannel: "Otro canal",
-  conversationReadOnly:
-    "Solo lectura: esta conversación ocurre en {{channel}}. Aquí solo tu conversación de Ait admite mensajes.",
   session: "Sesión del Bot",
   reset: "Reset conversation",
   resetSharedConfirm:

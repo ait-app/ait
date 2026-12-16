@@ -37,8 +37,9 @@ use metadata::worktrees::service::worktrees::provisioning::WorkspaceWorktrees;
 use model::server::{Lifecycle, Limits, ServerInfo, VERSION};
 use model::{LifecycleIntent, Runtime};
 use provider::service::agent_execution::AgentExecution;
+use provider::service::agent_mcp::tokens::AgentTokens;
 use schedule::service::Schedules;
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 use terminal::service::Terminals;
 use tokio::sync::Semaphore;
 use tower_http::timeout::TimeoutLayer;
@@ -85,7 +86,7 @@ struct Shared {
     managed_status: Arc<Mutex<serde_json::Value>>,
     runtime: Arc<Runtime>,
     token: SecretString,
-    agent_mcp_token: Option<SecretString>,
+    agent_tokens: Option<Arc<AgentTokens>>,
     browser_auth: browser_auth::BrowserAuth,
     authorities: Vec<String>,
     wildcard_listener: bool,
@@ -251,15 +252,15 @@ fn validate_listener(address: SocketAddr, token: &SecretString) -> Result<(), Co
 }
 
 impl Api {
-    /// Accept a private host credential on the Agent MCP route only.
-    /// Configure before sharing or serving this API; the credential is never returned to clients.
+    /// Accept the per-Agent tokens of `tokens` on the Agent MCP route only, each acting as the
+    /// Agent it names (ADR-1080).
+    /// Configure before sharing or serving this API; a token is never returned to clients.
     /// # Errors
-    /// Returns invalid credential or shared-configuration errors.
-    pub fn with_agent_mcp_token(mut self, token: SecretString) -> Result<Self, ConfigError> {
-        validate_token(token.expose_secret())?;
+    /// Returns a shared-configuration error once the API is shared or serving.
+    pub fn with_agent_tokens(mut self, tokens: Arc<AgentTokens>) -> Result<Self, ConfigError> {
         Arc::get_mut(&mut self.shared)
             .ok_or(ConfigError::SharedConfiguration)?
-            .agent_mcp_token = Some(token);
+            .agent_tokens = Some(tokens);
         Ok(self)
     }
 
@@ -482,7 +483,7 @@ impl Api {
                 provider,
                 terminal,
                 token,
-                agent_mcp_token: None,
+                agent_tokens: None,
                 browser_auth: browser_auth::BrowserAuth::default(),
                 authorities: allowed_authorities(address),
                 wildcard_listener: address.ip().is_unspecified(),

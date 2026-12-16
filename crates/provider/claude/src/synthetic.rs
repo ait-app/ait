@@ -82,9 +82,11 @@ impl TaskNotification {
 }
 
 /// Claude Code marks `user` records it writes for the model, such as skill bodies and subagent
-/// hand-backs, as meta or synthetic.
+/// hand-backs, as meta or synthetic. A host that switches the model over the SDK control
+/// channel leaves a `/model` command record marked `noCommandRan`, which nobody typed either;
+/// Ait sets the model at launch, so only imported sessions hold one.
 pub(super) fn injected(record: &Value) -> bool {
-    record["isMeta"] == true || record["isSynthetic"] == true
+    record["isMeta"] == true || record["isSynthetic"] == true || record["noCommandRan"] == true
 }
 
 /// Returns the text a user bubble should show, or `None` for transcript noise.

@@ -36,8 +36,9 @@ fn a_one_way_wait_is_never_held() {
 }
 
 #[test]
-fn a_chain_is_never_held() {
-    // a waits on b, b waits on c: b ended while it waits on c, and a is still told.
+fn a_chain_is_no_cycle() {
+    // a waits on b, b waits on c: no cycle holds b's end, the delivery decides whether b
+    // still waits.
     let records = [
         agent("a", &[], T1),
         agent("b", &["a"], T2),
@@ -133,4 +134,27 @@ fn an_approval_is_not_the_end_of_a_turn() {
     let waits = Waits::of(&records);
 
     assert_eq!(waits.held_by("b", T2, "a"), None);
+}
+
+#[test]
+fn an_agent_waits_on_the_unarchived_agents_it_is_registered_on_and_beyond() {
+    // a waits on b and on d, b waits on c; d is archived and "gone" names no Agent.
+    let records = [
+        agent("a", &[], T1),
+        agent("b", &["a", "gone"], T2),
+        with("c", &["b"], T3, &json!({"lastStatus":"running"})),
+        with("d", &["a"], T1, &json!({"archivedAt":T3})),
+    ];
+    let waits = Waits::of(&records);
+    let awaited = |agent| -> Vec<&str> { waits.awaited_by(agent).map(|(id, _)| id).collect() };
+
+    assert_eq!(awaited("a"), ["b"]);
+    assert_eq!(awaited("b"), ["c"]);
+    assert!(awaited("c").is_empty());
+    assert!(awaited("gone").is_empty());
+    assert!(waits.waits_on("a", "b"));
+    assert!(waits.waits_on("a", "c"), "through b");
+    assert!(!waits.waits_on("a", "d"));
+    assert!(!waits.waits_on("b", "a"));
+    assert!(!waits.waits_on("a", "a"), "only around a cycle");
 }

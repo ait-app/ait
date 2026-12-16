@@ -22,6 +22,7 @@ fn channel() -> Channel {
         cursor: None,
         sync_token: None,
         deleted: false,
+        access: domain::bot::permissions::ChannelAccess::Same,
         config: ChannelConfig::Weixin {
             account_id: ACCOUNT.into(),
             base_url: API.into(),

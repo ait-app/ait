@@ -57,6 +57,10 @@ pub(super) fn features(services: &Services) -> Vec<String> {
         features.push("github-app-slug-discovery-v1".to_owned());
         // Separate agent creation and management groups, and Workspace creation (ADR-1046).
         features.push("workspace-bot-permission-groups-v1".to_owned());
+        // `manageScope` in Bot permissions limits management to the Bot's own Agents (ADR-1075).
+        features.push("workspace-bot-manage-scope-v1".to_owned());
+        // Channels carry `access`, which narrows the Bot's grant for their turns (ADR-1076).
+        features.push("workspace-bot-channel-access-v1".to_owned());
     }
     if services.metadata.is_some() {
         features.push("workspace-setup-events-v1".to_owned());

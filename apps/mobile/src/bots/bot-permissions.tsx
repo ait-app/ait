@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useUnistyles } from "react-native-unistyles";
 import type { AgentMode, ProviderSnapshotEntry } from "@ait/protocol/agent-types";
-import type { BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
+import type { BotManageScope, BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
 import {
   getModeVisuals,
   getUnattendedModeId,
@@ -29,6 +29,7 @@ import {
   BOT_PRESET_LEVELS,
   botPermissionLevel,
   type BotPermissionLevel,
+  type BotPermissionSupport,
 } from "./permissions";
 import { botPermissionStyles as styles } from "./styles";
 
@@ -261,11 +262,68 @@ function GroupRow({
   );
 }
 
+type ManageChoice = "off" | BotManageScope;
+
+const MANAGE_CHOICES: readonly ManageChoice[] = ["off", "bot", "all"];
+
+/** Whether and which Agents the Bot may prompt and reconfigure, on hosts with `manageScope`. */
+function ManageRow({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: ManageChoice;
+  disabled: boolean;
+  onChange: (value: ManageChoice) => void;
+}) {
+  const { t } = useTranslation();
+  const label = t(GROUP_LABEL_KEYS.manage_agents);
+  return (
+    <SettingsRow
+      label={label}
+      hint={
+        value === "all" ? (
+          <Text style={styles.warning} testID="bot-group-manage_agents-warning">
+            {t("bots.commandReachHint")}
+          </Text>
+        ) : undefined
+      }
+      testID="bot-group-row-manage_agents"
+    >
+      <DropdownMenu>
+        <DropdownTrigger
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          disabled={disabled}
+          testID="bot-group-manage_agents"
+        >
+          <Text style={value === "off" ? styles.mutedValue : styles.value}>
+            {t(`bots.manageScope.${value}`)}
+          </Text>
+        </DropdownTrigger>
+        <DropdownMenuContent side="bottom" align="end" width={240}>
+          {MANAGE_CHOICES.map((choice) => (
+            <DropdownMenuItem
+              key={choice}
+              selected={choice === value}
+              onSelect={() => onChange(choice)}
+              testID={`bot-group-manage_agents-option-${choice}`}
+            >
+              {t(`bots.manageScope.${choice}`)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SettingsRow>
+  );
+}
+
 /**
  * Bot permissions shared by setup and settings: a preset level on top, the tool-group switches
  * below it, and the mode each provider's Agents get. `collapsed` (setup) shows the switches only
  * for the custom level. Hosts without separate agent groups (`legacyGroups`) get the single
- * Agents switch and no Workspace creation.
+ * Agents switch and no Workspace creation; hosts with `manageScope` choose which Agents the Bot
+ * manages instead of switching management on.
  */
 export function BotPermissionFields({
   providers,
@@ -273,6 +331,7 @@ export function BotPermissionFields({
   onChange,
   disabled,
   legacyGroups = false,
+  manageScope = false,
   collapsed = false,
 }: {
   providers: ProviderSnapshotEntry[];
@@ -280,12 +339,15 @@ export function BotPermissionFields({
   onChange: (value: BotPermissions) => void;
   disabled: boolean;
   legacyGroups?: boolean;
+  /** COMPAT(botManageScope): the host accepts `manageScope`. */
+  manageScope?: boolean;
   collapsed?: boolean;
 }) {
   const { t } = useTranslation();
   const [customPicked, setCustomPicked] = useState(false);
   const definitions = useMemo(() => buildProviderDefinitions(providers), [providers]);
-  const derived = botPermissionLevel(value, legacyGroups);
+  const support: BotPermissionSupport = { legacyGroups, manageScope: manageScope && !legacyGroups };
+  const derived = botPermissionLevel(value, support);
   const level: BotPermissionLevel = customPicked ? "custom" : derived;
   const granted = (group: GrantableGroup) =>
     value.groups.includes(group) ||
@@ -307,8 +369,27 @@ export function BotPermissionFields({
       return;
     }
     setCustomPicked(false);
-    onChange(applyBotPermissionLevel(value, next, providers, legacyGroups));
+    onChange(applyBotPermissionLevel(value, next, providers, support));
   };
+  const setManage = (choice: ManageChoice) => {
+    const groups = value.groups.flatMap((id): BotToolGroup[] =>
+      id === "agents" ? ["create_agents", "manage_agents"] : [id],
+    );
+    const others = groups.filter((id) => id !== "manage_agents");
+    setCustomPicked(false);
+    onChange(
+      choice === "off"
+        ? { ...value, groups: others }
+        : {
+            ...value,
+            groups: groups.includes("manage_agents") ? groups : [...others, "manage_agents"],
+            manageScope: choice,
+          },
+    );
+  };
+  const manageChoice: ManageChoice = granted("manage_agents")
+    ? (value.manageScope ?? "all")
+    : "off";
   const setMode = (provider: string, mode: string) => {
     const next = { ...value.modes };
     if (mode === NOT_ALLOWED) delete next[provider];
@@ -346,15 +427,24 @@ export function BotPermissionFields({
               <SettingsRow label={t("bots.groupObserve")} testID="bot-group-observe">
                 <Text style={styles.mutedValue}>{t("bots.alwaysAllowed")}</Text>
               </SettingsRow>
-              {(legacyGroups ? LEGACY_AGENT_GROUPS : AGENT_GROUPS).map((group) => (
-                <GroupRow
-                  key={group}
-                  group={group}
-                  checked={granted(group)}
-                  disabled={disabled}
-                  onChange={(on) => setGroup(group, on)}
-                />
-              ))}
+              {(legacyGroups ? LEGACY_AGENT_GROUPS : AGENT_GROUPS).map((group) =>
+                group === "manage_agents" && support.manageScope ? (
+                  <ManageRow
+                    key={group}
+                    value={manageChoice}
+                    disabled={disabled}
+                    onChange={setManage}
+                  />
+                ) : (
+                  <GroupRow
+                    key={group}
+                    group={group}
+                    checked={granted(group)}
+                    disabled={disabled}
+                    onChange={(on) => setGroup(group, on)}
+                  />
+                ),
+              )}
             </SettingsCard>
           </SettingsSection>
           <SettingsSection

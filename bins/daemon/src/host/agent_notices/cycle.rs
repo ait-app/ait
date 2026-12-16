@@ -70,6 +70,30 @@ impl<'a> Waits<'a> {
         seen
     }
 
+    /// Whether `target` waits on `waiter`, directly or through other Agents.
+    pub(super) fn waits_on(&self, target: &str, waiter: &str) -> bool {
+        self.ahead(target).contains(waiter)
+    }
+
+    /// The unarchived Agents `agent` is registered on as a waiter, each with its record.
+    pub(super) fn awaited_by(
+        &self,
+        agent: &str,
+    ) -> impl Iterator<Item = (&'a str, &'a PersistedAgentRuntimeRecord)> + '_ {
+        let targets = self.targets.get(agent).map_or(&[][..], Vec::as_slice);
+        targets
+            .iter()
+            .filter_map(|target| self.records.get_key_value(target))
+            .map(|(id, record)| (*id, *record))
+    }
+
+    /// Every Agent `target` waits on, directly or through other Agents.
+    fn ahead<'b>(&'b self, target: &'b str) -> HashSet<&'b str> {
+        Self::reach(target, |agent| {
+            self.targets.get(agent).map_or(&[][..], Vec::as_slice)
+        })
+    }
+
     /// The Agent that holds back telling `waiter` that `target` ended at `at`, if any.
     ///
     /// # Arguments
@@ -84,9 +108,7 @@ impl<'a> Waits<'a> {
     /// its end is the latest around every such cycle. Otherwise an Agent on a cycle that is in
     /// a turn or ended one after `target` did: its own end is told first.
     pub(super) fn held_by(&self, target: &str, at: &str, waiter: &str) -> Option<&'a str> {
-        let ahead = Self::reach(target, |agent| {
-            self.targets.get(agent).map_or(&[][..], Vec::as_slice)
-        });
+        let ahead = self.ahead(target);
         if !ahead.contains(waiter) {
             return None;
         }

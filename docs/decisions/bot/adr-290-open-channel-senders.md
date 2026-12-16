@@ -19,6 +19,7 @@ paths:
 # ADR-290：所有消息 Channel 对任意发送者开放
 
 后续修订：[ADR-306](adr-306-shared-bot-context-and-chat-reception.md)。
+后续修订：[ADR-1076](adr-1076-bot-channel-access.md) 让外部 Channel 按 `access` 收窄本轮可用的 Bot 权限，新聊天 Channel 默认只查看。
 
 ## 背景
 

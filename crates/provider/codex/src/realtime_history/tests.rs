@@ -241,7 +241,7 @@ async fn image_heavy_history_exceeds_raw_budget_and_keeps_chronology_and_small_p
     )
     .unwrap();
     let history = client
-        .inspect_native("thread", fixture.cwd.to_str().unwrap())
+        .inspect_native(&handle("thread"), fixture.cwd.to_str().unwrap())
         .await
         .unwrap();
     assert_eq!(history.entries.len(), 130);
@@ -276,7 +276,7 @@ async fn complete_replay_can_exceed_32_mib_of_display_rows() {
     fixture.mode("long-timeline");
     let history = fixture
         .client()
-        .inspect_native("thread", fixture.cwd.to_str().unwrap())
+        .inspect_native(&handle("thread"), fixture.cwd.to_str().unwrap())
         .await
         .unwrap();
     assert_eq!(history.entries.len(), 4600);
@@ -442,16 +442,21 @@ async fn display_windows_keep_voice_associations_and_validate_continuations() {
     });
     std::fs::write(&path, pages.to_string()).unwrap();
     let (tail, cursor) = client
-        .inspect_window("thread", cwd, Read::Page(None))
+        .inspect_window(&handle("thread"), cwd, Read::Page(None))
         .await
         .unwrap();
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.entries[0].timestamp, "1970-01-01T00:01:40+00:00");
     let cursor = cursor.unwrap();
     let read = Read::Page(Some(&cursor));
-    assert!(client.inspect_window("other", cwd, read).await.is_err());
+    assert!(
+        client
+            .inspect_window(&handle("other"), cwd, read)
+            .await
+            .is_err()
+    );
     assert!(matches!(
-        client.inspect_window("thread", cwd, read).await,
+        client.inspect_window(&handle("thread"), cwd, read).await,
         Err(AgentSessionError::History(HistoryError {
             page: 3,
             failure: HistoryFailure::Protocol(_),
@@ -460,7 +465,19 @@ async fn display_windows_keep_voice_associations_and_validate_continuations() {
     ));
     pages["older"]["data"][0]["position"] = json!(1);
     std::fs::write(&path, pages.to_string()).unwrap();
-    let (older, end) = client.inspect_window("thread", cwd, read).await.unwrap();
+    let (older, end) = client
+        .inspect_window(&handle("thread"), cwd, read)
+        .await
+        .unwrap();
     assert!(end.is_none());
     assert_eq!(older.entries[0].item["text"], "older");
+}
+
+fn handle(id: &str) -> domain::agent_runtime::AgentPersistenceHandle {
+    domain::agent_runtime::AgentPersistenceHandle {
+        provider: "codex".to_owned(),
+        session_id: id.to_owned(),
+        native_handle: None,
+        metadata: None,
+    }
 }

@@ -463,7 +463,7 @@ fn authorization(launch: &Value) -> String {
 }
 
 /// Assert that `authorization` carries a daemon-derived scoped credential: 64 hex characters,
-/// unlike the shared Agent MCP token.
+/// unlike the prefixed token of an Agent outside any Bot scope.
 fn derived(authorization: &str) {
     let secret = authorization
         .strip_prefix("Bearer ")

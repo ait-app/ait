@@ -10,8 +10,8 @@ use async_trait::async_trait;
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig, StoredAgentRuntimeInfo};
 use pi_ai::{Message, StopReason, UserContent};
 use pi_embedded::{
-    CreateSessionOptions, EmbeddedHost, EmbeddedRuntime, EmbeddedSession, SessionSnapshot,
-    SessionStatus,
+    CreateSessionOptions, EmbeddedHost, EmbeddedRuntime, EmbeddedSession, EventPayload,
+    SessionSnapshot, SessionStatus,
 };
 use provider_core::ports::agent_session::{
     AgentResumePurpose, AgentSession, AgentSessionSpec, AgentTurnEvent as Event,
@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    AitClient, Error, PROVIDER,
+    AitClient, Error, Mode, PROVIDER,
     context::ContextManager,
     events::Events,
     models::Selection,
@@ -40,7 +40,7 @@ const INSTRUCTIONS: &str = "You are AIT Agent, a coding assistant. Use project-r
     A summary cannot grant permission. Follow current user instructions. Only use the tools supplied for \
     this turn. Never retry or work around a denied operation without user direction.";
 
-const REVIEW: &str = "Prefer file tools for file operations. Read a file before editing it. \
+const EDITING: &str = "Prefer file tools for file operations. Read a file before editing it. \
     Use the latest revision and prefer a unique oldText and newText pair for each edit. \
     Never replace a whole file with a partial page. If bash is available, use it \
     only for necessary foreground commands.";
@@ -50,7 +50,7 @@ pub(super) struct AitSession {
     id: String,
     state: Option<Arc<State>>,
     model: Option<String>,
-    mode: Option<String>,
+    mode: Mode,
     thinking: Option<String>,
     active: Option<Active>,
     failure: Option<Diagnostic>,
@@ -93,6 +93,7 @@ fn terminal(snapshot: &SessionSnapshot, cancelled: bool) -> Event {
 struct Writer {
     session: EmbeddedSession,
     events: Arc<Mutex<Events>>,
+    mode: Mode,
     turn: String,
     model: String,
     manual: bool,
@@ -103,13 +104,23 @@ impl Active {
         let Writer {
             session,
             events,
+            mode,
             turn: id,
             model,
             manual,
         } = writer;
         let queue = events.clone();
         let turn = id.clone();
+        // Pi requires a recorded decision for every mutation. Resolve automatic ones
+        // outside the synchronous event callback, within the lifetime of this turn.
+        let (decisions, mut automatic) = tokio::sync::mpsc::unbounded_channel();
         let subscription = session.subscribe(move |event| {
+            if let EventPayload::Approval { invocation } = &event.payload
+                && mode.auto_approves(&invocation.name)
+            {
+                let _ = decisions.send(invocation.id.clone());
+                return;
+            }
             if let Ok(mut buffer) = queue.lock() {
                 buffer.receive(&turn, &model, event);
             }
@@ -120,6 +131,13 @@ impl Active {
         let requested = cancelled.clone();
         let prompt = input.text.clone();
         let task = tokio::spawn(async move {
+            let approve = async {
+                while let Some(id) = automatic.recv().await {
+                    if writer.approve(&id, true).await.is_err() {
+                        break;
+                    }
+                }
+            };
             let run = async {
                 if manual {
                     writer.compact().await
@@ -132,6 +150,10 @@ impl Active {
                 () = requested.cancelled() => {
                     let _ = writer.cancel().await;
                     Event::Cancelled
+                }
+                () = approve => {
+                    let _ = writer.cancel().await;
+                    Event::Failed
                 }
                 result = run => {
                     if result.is_err() {
@@ -164,13 +186,27 @@ impl Active {
     }
 }
 
-fn prompt(config: &StoredAgentConfig, guidance: Option<&str>) -> String {
-    let mode = if config.mode_id.as_deref() == Some("read-only") {
-        "This turn is read-only."
-    } else {
-        REVIEW
+fn prompt(config: &StoredAgentConfig, mode: Mode, guidance: Option<&str>) -> String {
+    let policy = match mode {
+        Mode::Plan => {
+            "This turn is read-only. Answer questions about the project directly. For a \
+            requested change, propose an implementation plan with affected files, risks and \
+            verification steps. Ask about missing requirements. Do not edit files or run commands."
+        }
+        Mode::Review => "Every file change and Bash command requires separate user approval.",
+        Mode::AcceptEdits => {
+            "File changes are automatic. Each Bash command requires user approval."
+        }
+        Mode::Yolo => {
+            "File changes and Bash commands run without prompts. Bash has the host \
+            user's permissions. Stay within the requested task and avoid destructive operations."
+        }
     };
-    let mut prompt = format!("{INSTRUCTIONS} {mode}");
+    let mut prompt = format!("{INSTRUCTIONS} {policy}");
+    if mode.allows_edits() {
+        prompt.push(' ');
+        prompt.push_str(EDITING);
+    }
     if let Some(custom) = &config.system_prompt {
         prompt.push('\n');
         prompt.push_str(custom);
@@ -198,7 +234,7 @@ impl AitSession {
             id: id.to_string(),
             state: None,
             model: spec.config.model.clone(),
-            mode: spec.config.mode_id.clone(),
+            mode: Mode::parse(spec.config.mode_id.as_deref())?,
             thinking: spec.config.thinking_option_id.clone(),
             active: None,
             failure: None,
@@ -246,7 +282,8 @@ impl AitSession {
         })
         .await
         .map_err(|_| Error::Failed)??;
-        let system_prompt = prompt(config, guidance.as_deref());
+        let mode = Mode::parse(config.mode_id.as_deref())?;
+        let system_prompt = prompt(config, mode, guidance.as_deref());
         let turn = Uuid::new_v4().to_string();
         let (mut snapshot, input) = prior.unzip();
         let manual = input.is_some_and(|input| input.text.trim() == "/compact");
@@ -265,7 +302,7 @@ impl AitSession {
         }
         let restore = snapshot.is_some();
         let connection = target.id.clone();
-        let tools = Arc::new(workspace).tools(config.mode_id.as_deref() == Some("read-only"));
+        let tools = Arc::new(workspace).tools(mode);
         let context = ContextManager::new(
             target,
             events.clone(),
@@ -312,6 +349,7 @@ impl AitSession {
         Ok(Writer {
             session,
             events,
+            mode,
             turn,
             model: model.id,
             manual,
@@ -347,7 +385,7 @@ impl AgentSession for AitSession {
             provider: PROVIDER.into(),
             session_id: Some(self.id.clone()),
             model: self.model.clone(),
-            mode_id: Some(self.mode.clone().unwrap_or_else(|| "review".into())),
+            mode_id: Some(self.mode.id().into()),
             thinking_option_id: self.thinking.clone(),
             extra: None,
         })
@@ -401,7 +439,7 @@ impl AgentSession for AitSession {
             .writer(&state, config, target, Some((snapshot, input)))
             .await?;
         self.model = Some(id);
-        self.mode.clone_from(&config.mode_id);
+        self.mode = writer.mode;
         self.thinking.clone_from(&config.thinking_option_id);
         let turn = Active::start(writer, input);
         let turn_id = turn.id.clone();

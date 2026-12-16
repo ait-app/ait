@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
 use crate::service::agent_manager::{AgentManager, AgentRegistration};
 use crate::service::agent_mcp::AgentMcp;
+use crate::service::agent_mcp::tokens::AgentTokens;
 use provider_core::ports::agent_session::{AgentClient, AgentSessionSpec};
 
 /// MCP servers one native opening received, keyed by server name.
@@ -80,14 +81,18 @@ impl McpScopes for Scopes {
     }
 }
 
-fn connection(port: u16, token: &str, policy: Value) -> AgentMcp {
-    AgentMcp::new(
+/// A daemon MCP on `port`, as one daemon process composes it, with the registry its route
+/// would resolve Agent tokens from.
+fn connection(port: u16, policy: Value) -> (AgentMcp, Arc<AgentTokens>) {
+    let tokens = AgentTokens::new();
+    let mcp = AgentMcp::new(
         format!("127.0.0.1:{port}")
             .parse()
             .expect("daemon MCP address parses"),
-        token.to_owned().into(),
+        tokens.clone(),
         Arc::new(Policy(Mutex::new(policy))),
-    )
+    );
+    (mcp, tokens)
 }
 
 fn manager(
@@ -142,6 +147,30 @@ fn injected(port: u16, token: &str, agent: &str) -> Value {
         "headers":{"Authorization":format!("Bearer {token}"),"X-Ait-Agent-Id":agent}})
 }
 
+/// The bearer secret of the `ait` entry `opening` received, if it received one.
+fn secret(opening: &Opening) -> Option<&str> {
+    opening.get("ait")?["headers"]["Authorization"]
+        .as_str()?
+        .strip_prefix("Bearer ")
+}
+
+/// Assert that `opening` received the daemon on `port` with a token of `tokens` naming
+/// `agent`, and return that token's secret.
+fn unscoped(opening: &Opening, port: u16, agent: &str, tokens: &AgentTokens) -> String {
+    let secret = secret(opening).expect("the opening receives a bearer credential");
+    assert_eq!(
+        opening["ait"],
+        injected(port, secret, agent),
+        "the opening receives the daemon address and caller identity"
+    );
+    assert_eq!(
+        tokens.resolve(secret).as_deref(),
+        Some(agent),
+        "the credential is a token naming this Agent only"
+    );
+    secret.to_owned()
+}
+
 fn user_ait() -> Value {
     json!({"url":"https://user.test/mcp","headers":{"Authorization":"Bearer user"}})
 }
@@ -166,8 +195,9 @@ fn since(adapter: &Adapter<'_>, seen: usize) -> Vec<Opening> {
 
 /// Verify injection, precedence, policy, scoped credentials, history and rebinding.
 ///
-/// Uses the shared token for ordinary sessions, rebinds it after a simulated restart and an
-/// import, and asserts that no credential reaches the durable registry or native handle.
+/// Gives every ordinary session a token of its own Agent, revokes it with the session, issues
+/// another after a simulated restart and an import, and asserts that no credential reaches the
+/// durable registry or native handle.
 ///
 /// # Panics
 /// Panics when an expectation fails or the temporary registry cannot be set up.
@@ -181,53 +211,53 @@ async fn verify_all(adapter: &Adapter<'_>) {
     registry
         .initialize()
         .expect("initialize the file-backed registry");
-    verify_shared(adapter, &registry, root.path()).await;
+    verify_unscoped(adapter, &registry, root.path()).await;
     verify_policy(adapter, &registry).await;
     verify_scoped(adapter, &registry).await;
     verify_history(adapter, &registry).await;
 }
 
 /// Release both simulated runtimes before driving the other fixtures.
-async fn verify_shared(
+async fn verify_unscoped(
     adapter: &Adapter<'_>,
     registry: &FileBackedAgentRuntimeRegistry,
     root: &Path,
 ) {
-    let first = uuid::Uuid::new_v4().to_string();
-    let renewed = uuid::Uuid::new_v4().to_string();
     let spec = with_servers(&adapter.spec, false);
 
-    let mut runtime = manager(adapter, registry, connection(7316, &first, json!({})));
+    let (mcp, tokens) = connection(7316, json!({}));
+    let mut runtime = manager(adapter, registry, mcp);
     runtime
         .create("agent-shared", &spec, AgentRegistration::default())
         .await
-        .expect("create the shared-token agent");
+        .expect("create the ordinary agent");
     if adapter.prompts {
         turn(&mut runtime, "agent-shared").await;
     }
-    let launched = since(adapter, 0);
-    assert_eq!(
-        launched[0]["ait"],
-        injected(7316, &first, "agent-shared"),
-        "the opening receives the daemon address, MCP token and caller identity"
-    );
+    let first = unscoped(&since(adapter, 0)[0], 7316, "agent-shared", &tokens);
     runtime
         .close("agent-shared")
         .await
-        .expect("close the shared-token agent");
+        .expect("close the ordinary agent");
+    assert_eq!(
+        tokens.resolve(&first),
+        None,
+        "closing the session revokes its token"
+    );
 
     let seen = (adapter.openings)().len();
-    let mut runtime = manager(adapter, registry, connection(8321, &renewed, json!({})));
+    let (mcp, tokens) = connection(8321, json!({}));
+    let mut runtime = manager(adapter, registry, mcp);
     if adapter.prompts {
         turn(&mut runtime, "agent-shared").await;
     } else {
         runtime
             .resume("agent-shared")
             .await
-            .expect("resume the shared-token agent after restart");
+            .expect("resume the ordinary agent after restart");
     }
-    let resumed = since(adapter, seen);
-    assert_eq!(resumed[0]["ait"], injected(8321, &renewed, "agent-shared"));
+    let renewed = unscoped(&since(adapter, seen)[0], 8321, "agent-shared", &tokens);
+    assert_ne!(renewed, first, "a reopened session receives a new token");
     runtime
         .close("agent-shared")
         .await
@@ -243,8 +273,7 @@ async fn verify_shared(
         .restore_new(imported)
         .await
         .expect("restore the imported agent");
-    let opened = since(adapter, seen);
-    assert_eq!(opened[0]["ait"], injected(8321, &renewed, "agent-imported"));
+    let other = unscoped(&since(adapter, seen)[0], 8321, "agent-imported", &tokens);
     runtime
         .close("agent-imported")
         .await
@@ -263,14 +292,15 @@ async fn verify_shared(
     );
     let durable =
         std::fs::read_to_string(root.join("agents.json")).expect("read the durable registry file");
-    assert!(!durable.contains(&first) && !durable.contains(&renewed));
+    for credential in [&first, &renewed, &other] {
+        assert!(!durable.contains(credential.as_str()));
+    }
 }
 
 /// A user's own `ait` entry wins, and disabled injection leaves only the user's entries.
 async fn verify_policy(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeRegistry) {
-    let token = uuid::Uuid::new_v4().to_string();
     let seen = (adapter.openings)().len();
-    let mut runtime = manager(adapter, registry, connection(7316, &token, json!({})));
+    let mut runtime = manager(adapter, registry, connection(7316, json!({})).0);
     runtime
         .create(
             "agent-user",
@@ -287,7 +317,7 @@ async fn verify_policy(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
 
     let seen = (adapter.openings)().len();
     let disabled = json!({"mcp":{"injectIntoAgents":false}});
-    let mut runtime = manager(adapter, registry, connection(7316, &token, disabled));
+    let mut runtime = manager(adapter, registry, connection(7316, disabled).0);
     runtime
         .create(
             "agent-disabled",
@@ -311,7 +341,6 @@ async fn verify_policy(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
 /// credential reaches the session as any scoped one does, so an adapter without additive
 /// tool pre-approval still starts its workers.
 async fn verify_scoped(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeRegistry) {
-    let shared = uuid::Uuid::new_v4().to_string();
     let bot_token = "b".repeat(64);
     for (agent, token, worker) in [
         ("agent-bot", Some(bot_token.clone()), false),
@@ -323,7 +352,7 @@ async fn verify_scoped(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
             worker,
             released: Mutex::default(),
         });
-        let mcp = connection(7316, &shared, json!({})).with_scopes(scopes.clone());
+        let mcp = connection(7316, json!({})).0.with_scopes(scopes.clone());
         let seen = (adapter.openings)().len();
         let mut runtime = manager(adapter, registry, mcp);
         runtime
@@ -339,6 +368,13 @@ async fn verify_scoped(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
         match token {
             Some(token) => {
                 assert_eq!(opened[0]["ait"], injected(7316, &token, agent));
+                assert!(
+                    opened
+                        .iter()
+                        .filter_map(secret)
+                        .all(|secret| secret == token),
+                    "a scoped session never falls back to an unscoped Agent token"
+                );
                 assert_eq!(
                     *scopes
                         .released
@@ -349,12 +385,6 @@ async fn verify_scoped(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
             }
             None => assert!(opened.iter().all(|opening| !opening.contains_key("ait"))),
         }
-        assert!(
-            !serde_json::to_string(&opened)
-                .expect("serialize the scoped openings")
-                .contains(&shared),
-            "a scoped session never falls back to the shared token"
-        );
     }
 }
 
@@ -375,8 +405,7 @@ pub async fn open_worker(adapter: &Adapter<'_>, token: &str) -> StoredAgentConfi
         worker: true,
         released: Mutex::default(),
     });
-    let shared = uuid::Uuid::new_v4().to_string();
-    let mcp = connection(7316, &shared, json!({})).with_scopes(scopes);
+    let mcp = connection(7316, json!({})).0.with_scopes(scopes);
     let mut runtime = manager(adapter, &registry, mcp);
     runtime
         .create("agent-worker", &adapter.spec, AgentRegistration::default())
@@ -399,7 +428,6 @@ pub async fn open_worker(adapter: &Adapter<'_>, token: &str) -> StoredAgentConfi
 
 /// Read-only history sessions of archived Agents receive no daemon MCP.
 async fn verify_history(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeRegistry) {
-    let token = uuid::Uuid::new_v4().to_string();
     let mut record = registry
         .get("agent-shared")
         .expect("read the shared agent record")
@@ -409,7 +437,7 @@ async fn verify_history(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntime
         .upsert(&record)
         .expect("archive the shared agent record");
     let seen = (adapter.openings)().len();
-    let mut runtime = manager(adapter, registry, connection(7316, &token, json!({})));
+    let mut runtime = manager(adapter, registry, connection(7316, json!({})).0);
     // Adapters without native history replay refuse the read-only session instead.
     if runtime.resume("agent-shared").await.is_ok() {
         runtime

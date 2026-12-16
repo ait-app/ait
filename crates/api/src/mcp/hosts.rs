@@ -1,5 +1,6 @@
 //! The calling side of calls between sibling Hosts of the account: `host_list`, and tool calls
-//! a host-credential caller runs on another Host by naming it with `hostId`.
+//! a host-credential caller runs on another Host by naming it with `hostId`. A host-credential
+//! caller holds the Host's tools: it presents the daemon token or an Agent token (ADR-1080).
 //!
 //! Only host-credential callers are offered either: `host_list` is host-only, and only their
 //! schemas of the tools marked for peers have `hostId`. A call naming this Host, or none, runs
@@ -289,8 +290,9 @@ async fn forward(
 
 /// Whether the caller Agent `agent` must stay on this Host. A sandboxed worktree or read-only
 /// Workspace confines what its Agents write to this Host, which a call to another Host would
-/// escape, and a guest's Agents never get this Host's MCP. Best effort: `X-Ait-Agent-Id` is not
-/// a permission boundary (ADR-215). A Workspace `workspace.get` does not describe counts as
+/// escape, and a guest's Agents never get this Host's MCP. Best effort under the daemon token,
+/// where `X-Ait-Agent-Id` is not a permission boundary (ADR-215); an Agent's own token names
+/// the caller (ADR-1080). A Workspace `workspace.get` does not describe counts as
 /// sandboxed: one that cannot be read, and one that is archived or missing, for which it
 /// answers without a `workspace`.
 async fn confined(state: &Shared, agent: &Value) -> bool {

@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import type { z } from "zod";
-import type { BotChannelSchema } from "@ait/protocol/bot/types";
+import type { BotChannelAccess, BotChannelSchema } from "@ait/protocol/bot/types";
 import { SettingsCard, SettingsGroup, SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
@@ -48,6 +49,48 @@ function connectionSummary(connection: unknown, fallback: string): string {
   return fallback;
 }
 
+const CHANNEL_ACCESS: readonly BotChannelAccess[] = ["same", "observe", "chat"];
+
+/** How much of the Bot's permissions this Channel's senders get (ADR-1076). */
+function ChannelAccessRow({
+  channel,
+  disabled,
+  pending,
+  error,
+  onChange,
+}: {
+  channel: BotChannel;
+  disabled: boolean;
+  pending: BotChannelAccess | undefined;
+  error: string | undefined;
+  onChange: (access: BotChannelAccess) => void;
+}) {
+  const { t } = useTranslation();
+  const access = pending ?? channel.access ?? "same";
+  return (
+    <SettingsRow
+      label={t("bots.channelAccess.title")}
+      hint={t(`bots.channelAccess.summary.${access}`)}
+      error={error}
+      testID={`bot-channel-access-${channel.id}`}
+    >
+      <SegmentedControl
+        size="sm"
+        options={CHANNEL_ACCESS.map((value) => ({
+          value,
+          label: t(`bots.channelAccess.option.${value}`),
+          disabled,
+          testID: `bot-channel-access-${channel.id}-${value}`,
+        }))}
+        value={access}
+        onValueChange={(next) => {
+          if (!disabled && next !== access) onChange(next);
+        }}
+      />
+    </SettingsRow>
+  );
+}
+
 function ChannelRow({
   serverId,
   workspaceId,
@@ -59,6 +102,7 @@ function ChannelRow({
   onChanged,
   chatList,
   onEdit,
+  accessSupported,
 }: {
   serverId: string;
   workspaceId: string;
@@ -70,6 +114,7 @@ function ChannelRow({
   onChanged: () => void;
   chatList?: ReturnType<typeof useBotChats>;
   onEdit?: () => void;
+  accessSupported?: boolean;
 }) {
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
@@ -103,6 +148,19 @@ function ChannelRow({
     },
     onSuccess: onChanged,
   });
+  const setAccess = useMutation({
+    scope: { id: `bot-channel-${channel.id}` },
+    mutationFn: async (access: BotChannelAccess) => {
+      if (!client) throw new Error(t("bots.disconnected"));
+      await client.botRequest("bot.channel.update.request", {
+        workspaceId,
+        channelId: channel.id,
+        enabled: channel.enabled,
+        access,
+      });
+    },
+    onSuccess: onChanged,
+  });
   const remove = useMutation({
     mutationFn: async () => {
       if (!client) throw new Error(t("bots.disconnected"));
@@ -123,7 +181,7 @@ function ChannelRow({
       onChanged();
     },
   });
-  const busy = toggle.isPending || remove.isPending;
+  const busy = toggle.isPending || remove.isPending || setAccess.isPending;
   const kind = channel.config.kind === "builtin" ? "" : t(KIND_LABELS[channel.config.kind]);
   const connection = status.data
     ? connectionSummary(
@@ -167,6 +225,15 @@ function ChannelRow({
             ) : null}
           </View>
         </SettingsRow>
+        {accessSupported && !readOnly && channel.config.kind !== "github" ? (
+          <ChannelAccessRow
+            channel={channel}
+            disabled={!active || !interactive || busy}
+            pending={setAccess.isPending ? setAccess.variables : undefined}
+            error={setAccess.error?.message}
+            onChange={(access) => setAccess.mutate(access)}
+          />
+        ) : null}
         {channel.config.kind === "webhook" && !readOnly ? (
           <View style={styles.cardBlock} testID={`bot-webhook-details-${channel.id}`}>
             <WebhookDetails
@@ -540,6 +607,7 @@ export function BotChannels({
   const webhookSupported = useHostFeature(serverId, "workspaceBotWebhookSetup");
   const githubSupported = useHostFeature(serverId, "workspaceBotGithubSetup");
   const receptionSupported = useHostFeature(serverId, "workspaceBotChatReception");
+  const accessSupported = useHostFeature(serverId, "workspaceBotChannelAccess");
   const enabled = interactive && Boolean(client);
   const list = useQuery({
     queryKey: botKeys.channels(serverId, workspaceId, builtinChannelId),
@@ -626,6 +694,7 @@ export function BotChannels({
               : undefined
           }
           onEdit={channel.config.kind === "github" ? () => setEditingGithub(channel) : undefined}
+          accessSupported={accessSupported}
         />
       ))}
       {!readOnly && editingGithub ? (

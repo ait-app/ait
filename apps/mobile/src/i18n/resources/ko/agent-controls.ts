@@ -128,6 +128,13 @@ export const agentControls = {
     readOnly: "읽기 전용",
     readOnlyDescription:
       "프로젝트 파일을 보고 검색할 수만 있습니다. 파일 변경과 명령 실행은 허용되지 않습니다.",
+    planDescription: "파일을 수정하거나 명령을 실행하지 않고 질문에 답하거나 계획을 제안합니다.",
+    autoEdit: "자동 편집",
+    acceptEditsDescription:
+      "프로젝트 파일을 자동으로 만들고 편집합니다. Bash 명령은 실행할 때마다 승인이 필요합니다.",
+    yolo: "YOLO(승인 생략)",
+    yoloDescription:
+      "이 세션에서만 승인을 건너뜁니다. 명령은 호스트 사용자 권한으로 실행되며 프로젝트 외부 파일과 네트워크에 접근할 수 있습니다.",
     createFile: "파일 만들기",
     editFile: "파일 편집",
     replaceFile: "파일 교체",

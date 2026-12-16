@@ -328,3 +328,63 @@ it("disables every control when read-only", () => {
   fireEvent.click(screen.getByTestId("bot-level-manager"));
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it("chooses which Agents the Bot manages on hosts with a management scope", () => {
+  const own: BotPermissions = { ...assistant, manageScope: "bot" };
+  const onChange = vi.fn();
+  render(
+    <BotPermissionFields
+      providers={providers}
+      value={own}
+      onChange={onChange}
+      disabled={false}
+      manageScope
+    />,
+  );
+  expect(level()).toBe("assistant");
+  const trigger = screen.getByTestId("bot-group-manage_agents");
+  expect(trigger.textContent).toBe("bots.manageScope.bot");
+  expect(screen.queryByTestId("bot-group-manage_agents-warning")).toBeNull();
+  fireEvent.click(screen.getByTestId("bot-group-manage_agents-option-all"));
+  expect(onChange).toHaveBeenLastCalledWith({ ...own, manageScope: "all" });
+  fireEvent.click(screen.getByTestId("bot-group-manage_agents-option-off"));
+  expect(onChange).toHaveBeenLastCalledWith({
+    ...own,
+    groups: ["observe", "create_agents", "stop", "schedules"],
+  });
+  fireEvent.click(screen.getByTestId("bot-level-manager"));
+  expect(onChange).toHaveBeenLastCalledWith({
+    groups: [...assistant.groups, "create_workspaces", "scripts"],
+    modes: assistant.modes,
+    manageScope: "all",
+  });
+});
+
+it("warns when the Bot manages every Agent and shows off when it manages none", () => {
+  renderFields({ ...assistant, manageScope: "all" });
+  cleanup();
+  render(
+    <BotPermissionFields
+      providers={providers}
+      value={{ ...assistant, manageScope: "all" }}
+      onChange={vi.fn()}
+      disabled={false}
+      manageScope
+    />,
+  );
+  expect(level()).toBe("custom");
+  expect(screen.getByTestId("bot-group-manage_agents-warning").textContent).toBe(
+    "bots.commandReachHint",
+  );
+  cleanup();
+  render(
+    <BotPermissionFields
+      providers={providers}
+      value={{ ...assistant, groups: ["observe", "create_agents"] }}
+      onChange={vi.fn()}
+      disabled={false}
+      manageScope
+    />,
+  );
+  expect(screen.getByTestId("bot-group-manage_agents").textContent).toBe("bots.manageScope.off");
+});

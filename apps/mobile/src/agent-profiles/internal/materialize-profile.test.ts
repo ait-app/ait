@@ -108,6 +108,13 @@ describe("reconcileMaterializedProfileMode", () => {
     ).toMatchObject({ modeId: "" });
   });
 
+  it("maps legacy AIT read-only profiles to Plan instead of retaining a running session's permissions", () => {
+    const old = materializeAgentProfile(profile({ provider: "ait-agent", modeId: "read-only" }));
+    expect(reconcileMaterializedProfileMode(old, ["review", "plan", "yolo"])).toMatchObject({
+      modeId: "plan",
+    });
+  });
+
   it("preserves a profile mode still offered by the provider", () => {
     expect(
       reconcileMaterializedProfileMode(materializeAgentProfile(profile({ modeId: "plan" })), [

@@ -393,10 +393,11 @@ fn session_mcp(
     data: &std::path::Path,
     listener: &TcpListener,
     scopes: &Arc<Scopes>,
+    tokens: Arc<AgentTokens>,
 ) -> provider::service::agent_mcp::AgentMcp {
     provider::service::agent_mcp::AgentMcp::new(
         listener.local_addr().unwrap(),
-        AGENT_MCP_TOKEN.into(),
+        tokens,
         Arc::new(
             persistence::storage::daemon_config::FileDaemonConfigStore::with_defaults(
                 data.join("config.json"),
@@ -493,7 +494,7 @@ impl Scoped {
             workspaces: Box::new(registries.workspaces.clone()),
             source: Box::new(LocalDirectorySource),
             config_store: Box::new(LocalProjectConfigStore),
-            icon_store: Box::new(LocalProjectIconStore::new(data.join("icons"))),
+            icon_store: Box::new(LocalProjectIconStore::new(data.join("icons"), &data)),
             server_id: "test-server".into(),
         });
         let open = |path: &PathBuf| {
@@ -532,7 +533,8 @@ impl Scoped {
             Box::new(Pty(terminal_exited.clone())),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mcp = inject.then(|| session_mcp(&data, &listener, &scopes));
+        let tokens = AgentTokens::new();
+        let mcp = inject.then(|| session_mcp(&data, &listener, &scopes, tokens.clone()));
         let mut api = Api::new(
             listener.local_addr().unwrap(),
             server_id.to_owned(),
@@ -551,7 +553,7 @@ impl Scoped {
             },
         )
         .unwrap()
-        .with_agent_mcp_token(AGENT_MCP_TOKEN.into())
+        .with_agent_tokens(tokens)
         .unwrap();
         if let Some(peers) = peers {
             api = api.with_peers(peers);

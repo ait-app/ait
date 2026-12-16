@@ -5,12 +5,6 @@ export const bots = {
     "Les modes qui permettent aux agents d'exécuter des commandes leur permettent aussi de lire les identifiants Ait de cet ordinateur et de contourner les limites Ait du Bot. N'autorisez-les que pour un travail que vous laisseriez un agent faire sans surveillance.",
   terminalsWarning:
     "Les terminaux exécutent des commandes sur cet ordinateur : ils peuvent donc lire ses identifiants Ait et contourner les limites Ait du Bot. Ne les activez que pour un travail que vous laisseriez un agent faire sans surveillance.",
-  noteInstructionsInInput:
-    "Ce fournisseur ne prend pas en charge un prompt système modifiable ; les instructions intégrées et la mémoire du Bot sont donc ajoutées à l'entrée de la conversation.",
-  noteNoReadOnlyMode:
-    "Ce fournisseur n'a pas de mode lecture seule ; le Bot s'exécute donc dans son mode par défaut. Les écritures qui nécessitent une approbation sont refusées automatiquement, mais les actions que le fournisseur autorise sans approbation ne sont pas bloquées, y compris la lecture des identifiants Ait de cet ordinateur et le contournement des limites Ait du Bot.",
-  noteToolsNeedApproval:
-    "Ce fournisseur ne peut pas pré-approuver les outils Ait ; les appels d'outils Ait qui nécessitent une approbation sont donc refusés automatiquement. Le Bot ne pourra peut-être que discuter, sans lancer ni gérer d'agents.",
   noteNoAitTools:
     "Ce fournisseur ne prend pas en charge la connexion aux outils Ait ; le Bot ne peut donc que discuter.",
   permissions: "Autorisations",
@@ -30,10 +24,29 @@ export const bots = {
   levelSummary: {
     observe: "Répond sur les agents et les planifications. Ne modifie rien.",
     assistant:
-      "Lance, instruit et arrête des agents et gère les planifications. Ne peut pas créer de worktrees, lancer de scripts ni utiliser de terminaux.",
+      "Lance et arrête des agents, instruit ceux qu'il a lancés et gère les planifications. Ne peut pas créer de worktrees, lancer de scripts ni utiliser de terminaux.",
     manager:
-      "Crée aussi des worktrees dans ce projet et lance les scripts de l'espace de travail. Les terminaux restent désactivés.",
+      "Instruit aussi les agents que vous avez lancés, crée des worktrees dans ce projet et lance les scripts de l'espace de travail. Les terminaux restent désactivés.",
     custom: "Choisissez chaque autorisation ci-dessous.",
+  },
+  channelAccess: {
+    title: "Autorisations",
+    option: {
+      same: "Comme dans Ait",
+      observe: "Lecture seule",
+      chat: "Discussion seule",
+    },
+    summary: {
+      same: "Toute personne pouvant écrire à ce compte obtient tout ce que le Bot peut faire dans Ait.",
+      observe:
+        "Ils peuvent demander l'état des agents, planifications et tickets ; le Bot ne modifie rien pour eux.",
+      chat: "Ils peuvent seulement discuter avec le Bot ; il n'utilise aucun outil Ait pour eux.",
+    },
+  },
+  manageScope: {
+    off: "Désactivé",
+    bot: "Seulement les agents lancés par le Bot",
+    all: "Tous les agents",
   },
   alwaysAllowed: "Toujours activé",
   highRisk: "Risque élevé",
@@ -55,8 +68,6 @@ export const bots = {
   groupSchedules: "Créer et gérer les planifications",
   groupScripts: "Exécuter les scripts de l’espace",
   groupTerminals: "Créer des terminaux et y saisir du texte",
-  readOnlyHint:
-    "Le Bot s'exécute dans le mode le plus strict de son fournisseur (pour Claude, le mode par défaut, où vos propres règles d'autorisation s'appliquent toujours) et laisse les modifications aux agents qu'il lance.",
   title: "Bot",
   settings: "Réglages",
   provider: "Fournisseur",
@@ -80,8 +91,6 @@ export const bots = {
   conversation: "Conversation",
   conversationOwner: "Ait (vous)",
   conversationOtherChannel: "Autre canal",
-  conversationReadOnly:
-    "Lecture seule : cette conversation a lieu sur {{channel}}. Ici, seule votre conversation Ait accepte des messages.",
   session: "Session du Bot",
   reset: "Reset conversation",
   resetSharedConfirm:

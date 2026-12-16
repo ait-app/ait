@@ -3,8 +3,9 @@
 //! An Agent that runs under approvals could otherwise lift them itself: move itself, or an Agent
 //! it created and then steers, to a more permissive mode, or answer its own permission request.
 //! Calls that name no caller Agent, and changes to Agents outside the caller's lineage, are not
-//! judged here. Like every caller rule, this is best effort: `X-Ait-Agent-Id` is not a
-//! permission boundary (ADR-1001).
+//! judged here. An Agent's own token names the caller, so the rule binds its injected tools
+//! (ADR-1080); under the daemon token it is best effort, as every caller rule is: there
+//! `X-Ait-Agent-Id` is not a permission boundary (ADR-1001).
 
 use model::ErrorCode;
 use serde_json::Value;
@@ -40,7 +41,7 @@ enum Standing {
     Unattended,
 }
 
-/// Admit `tool` with `arguments` for the caller Agent `caller` of a host-credential call,
+/// Admit `tool` with `arguments` for the caller Agent `caller` of an unscoped call,
 /// replacing `arguments.agentId` with the canonical id of the Agent it resolves to.
 ///
 /// A caller whose own mode is declared unattended may change any mode. Any other caller may

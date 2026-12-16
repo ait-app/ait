@@ -5,12 +5,6 @@ export const bots = {
     "エージェントがコマンドを実行できるモードでは、このコンピューターの Ait 認証情報を読み取り、Bot の Ait 制限を回避することもできます。エージェントに無人で任せてよい作業にのみ許可してください。",
   terminalsWarning:
     "ターミナルはこのコンピューター上でコマンドを実行するため、その Ait 認証情報を読み取り、Bot の Ait 制限を回避できます。エージェントに無人で任せてよい作業にのみ有効にしてください。",
-  noteInstructionsInInput:
-    "このプロバイダーは更新可能なシステムプロンプトに対応していないため、Bot の組み込み指示とメモリは会話の入力に付加されます。",
-  noteNoReadOnlyMode:
-    "このプロバイダーには読み取り専用モードがないため、Bot はデフォルトモードで実行されます。承認が必要な書き込みは自動的に拒否されますが、プロバイダーが承認なしで許可する操作はブロックされず、このコンピューターの Ait 認証情報の読み取りや Bot の Ait 制限の回避も含まれます。",
-  noteToolsNeedApproval:
-    "このプロバイダーは Ait ツールを事前承認できないため、承認が必要な Ait ツール呼び出しは自動的に拒否されます。Bot は会話のみ可能で、エージェントの起動や管理ができない場合があります。",
   noteNoAitTools: "このプロバイダーは Ait ツール接続に対応していないため、Bot は会話のみ可能です。",
   permissions: "権限",
   permissionsHint: "権限の変更は Bot の次のターンから反映されます。",
@@ -28,10 +22,29 @@ export const bots = {
   levelSummary: {
     observe: "Agent やスケジュールの状況に答えるだけで、何も変更しません。",
     assistant:
-      "Agent の起動・指示・停止とスケジュール管理ができます。ワークツリー作成、スクリプト、ターミナルは使えません。",
+      "Agent の起動と停止、自分が起動した Agent への指示、スケジュール管理ができます。ワークツリー作成、スクリプト、ターミナルは使えません。",
     manager:
-      "さらにこのプロジェクトでワークツリーを作成し、ワークスペーススクリプトを実行できます。ターミナルはオフのままです。",
+      "さらにあなたが起動した Agent への指示、このプロジェクトでのワークツリー作成、ワークスペーススクリプトの実行ができます。ターミナルはオフのままです。",
     custom: "下で項目ごとに選びます。",
+  },
+  channelAccess: {
+    title: "権限",
+    option: {
+      same: "Ait と同じ",
+      observe: "閲覧のみ",
+      chat: "会話のみ",
+    },
+    summary: {
+      same: "このアカウントにメッセージできる人は、Ait で Bot に許可されたすべてを使えます。",
+      observe:
+        "エージェント、スケジュール、チケットの状況を尋ねられますが、Bot は何も変更しません。",
+      chat: "Bot と会話できるだけで、Ait のツールは使いません。",
+    },
+  },
+  manageScope: {
+    off: "オフ",
+    bot: "Bot が起動した Agent のみ",
+    all: "すべての Agent",
   },
   alwaysAllowed: "常に許可",
   highRisk: "高リスク",
@@ -51,8 +64,6 @@ export const bots = {
   groupSchedules: "スケジュールの作成と管理",
   groupScripts: "ワークスペースのスクリプト実行",
   groupTerminals: "端末の作成と入力",
-  readOnlyHint:
-    "Bot はプロバイダーが提供する最も厳格なモードで実行され（Claude ではデフォルトモードで、あなた自身の許可ルールは引き続き適用されます）、変更は Bot が起動するエージェントに任せます。",
   title: "Bot",
   settings: "設定",
   provider: "プロバイダー",
@@ -75,8 +86,6 @@ export const bots = {
   conversation: "会話",
   conversationOwner: "Ait（あなた）",
   conversationOtherChannel: "その他のチャネル",
-  conversationReadOnly:
-    "閲覧のみ：この会話は {{channel}} で行われています。ここでメッセージを送れるのは Ait の会話だけです。",
   session: "Bot セッション",
   reset: "Reset conversation",
   resetSharedConfirm:

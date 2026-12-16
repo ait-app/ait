@@ -35,6 +35,7 @@ fn channel() -> Channel {
         cursor: None,
         sync_token: None,
         deleted: false,
+        access: domain::bot::permissions::ChannelAccess::Same,
         config: config(),
     }
 }

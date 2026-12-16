@@ -2,6 +2,7 @@
 import React, { type ComponentProps } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getAgentProviderDefinition } from "@ait/protocol/provider-manifest";
 import { ComposerKeyboardScopeProvider } from "@/composer/keyboard-scope";
 import "@/i18n/i18next";
 import { AgentModeControl } from "./mode-control";
@@ -154,6 +155,37 @@ describe("AgentModeControl", () => {
     expect(keyboard().handle({ id: "message-input.mode-cycle" })).toBe(true);
     expect(onSelectMode).toHaveBeenLastCalledWith("ask");
     expect(keyboard().handle({ id: "message-input.send" })).toBe(false);
+  });
+
+  it("skips AIT YOLO when cycling, allows explicit selection and cycles back out", () => {
+    const ait = getAgentProviderDefinition("ait-agent");
+    const { onSelectMode, rerender } = mount({
+      provider: ait.id,
+      providerDefinitions: [ait],
+      modeOptions: ait.modes,
+      selectedModeId: "acceptEdits",
+    });
+    expect(keyboard().handle({ id: "message-input.mode-cycle" })).toBe(true);
+    expect(onSelectMode).toHaveBeenLastCalledWith("review");
+    fireEvent.click(screen.getByTestId("mode-control"));
+    expect(screen.queryByTestId("mode-read-only")).toBeNull();
+    fireEvent.click(screen.getByText("YOLO"));
+    expect(onSelectMode).toHaveBeenLastCalledWith("yolo");
+    rerender({ selectedModeId: "yolo" });
+    expect(keyboard().handle({ id: "message-input.mode-cycle" })).toBe(true);
+    expect(onSelectMode).toHaveBeenLastCalledWith("review");
+  });
+
+  it("shows a saved AIT read-only session as Plan when the host has merged them", () => {
+    const ait = getAgentProviderDefinition("ait-agent");
+    const { onSelectMode } = mount({
+      provider: ait.id,
+      modeOptions: ait.modes,
+      selectedModeId: "read-only",
+    });
+    fireEvent.click(screen.getByTestId("mode-control"));
+    expect(screen.getByTestId("mode-menu").getAttribute("data-value")).toBe("plan");
+    expect(onSelectMode).not.toHaveBeenCalled();
   });
 
   it("leaves the cycle shortcut alone when disabled, inactive or with a single mode", () => {

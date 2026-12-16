@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Shortcut } from "@/components/ui/shortcut";
 import { aitModeDescription } from "@/agent-controls/ait-labels";
 import { formatAgentModeLabel } from "@/agent-controls/labels";
+import { resolveLegacyModeId } from "@/agent-controls/policy";
 import { getAgentControlHintKey } from "@/composer/agent-controls/utils";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
@@ -101,8 +102,9 @@ export function AgentModeControl({
 
   const selectedMode = useMemo(() => {
     if (modeOptions.length === 0) return null;
-    return modeOptions.find((m) => m.id === selectedModeId) ?? modeOptions[0];
-  }, [modeOptions, selectedModeId]);
+    const id = resolveLegacyModeId(provider, selectedModeId ?? "", modeOptions);
+    return modeOptions.find((m) => m.id === id) ?? modeOptions[0];
+  }, [provider, modeOptions, selectedModeId]);
 
   const Icon = getAgentModeIcon(provider, selectedMode?.id ?? "", providerDefinitions);
   const iconColor = theme.colors.foregroundMuted;
@@ -149,12 +151,16 @@ export function AgentModeControl({
     (action: KeyboardActionDefinition): boolean => {
       if (action.id !== "message-input.mode-cycle") return false;
       if (disabled || !isActiveComposer) return false;
-      const nextModeId = resolveNextAgentModeId({ modeOptions, selectedMode: selectedModeId });
+      const nextModeId = resolveNextAgentModeId({
+        provider,
+        modeOptions,
+        selectedMode: selectedMode?.id,
+      });
       if (!nextModeId) return false;
       onSelectMode(nextModeId);
       return true;
     },
-    [disabled, isActiveComposer, modeOptions, onSelectMode, selectedModeId],
+    [disabled, isActiveComposer, provider, modeOptions, onSelectMode, selectedMode],
   );
 
   useKeyboardActionHandler({

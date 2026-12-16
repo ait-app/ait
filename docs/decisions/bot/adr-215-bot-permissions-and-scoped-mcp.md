@@ -20,12 +20,16 @@ paths:
 # ADR-215：Bot 权限与作用域 MCP 凭据
 
 - 后续修订：[ADR-222](adr-222-single-agent-mode-no-bot-workspaces.md) 将模式上限改为每个 Provider 单一模式，并取消 `workspaces` 分组。
+- 后续修订：[ADR-1075](adr-1075-bot-manage-scope.md) 为第 4 节的指挥范围增加 `manageScope`，新 Bot 默认只指挥自己启动的 Agent。
 - 关系：延续 [ADR-213](adr-213-single-workspace-manager-bot.md)；
   修订 [ADR-145](adr-145-bot-permission-denial.md) 第 4 条（Bot 会话按 Provider 能力选择最严格模式，取代模式改写）；
   修订 [ADR-202](../providers/adr-202-agent-mcp-injection.md)（作用域凭据覆盖用户 `ait` 项，Bot 会话不受 `injectIntoAgents` 控制）；
   修订 [ADR-148](../daemon/adr-148-daemon-mcp.md)（`X-Ait-Agent-Id` 仍不是权限边界，作用域凭据才是）；
   修订 [ADR-214](../clients/adr-214-workspace-bot-tab-v2.md)（向导与设置增加权限）。
 - 计划：[阶段 3 实施计划](../../archive/plans/workspace-bot-manager-phase-3.md)、[Workspace Bot 管理者重设计](../../archive/plans/workspace-bot-manager.md)。
+
+后续修订：[ADR-1080](../daemon/adr-1080-per-agent-mcp-tokens.md) 把普通 Agent 的共享令牌改为每个会话一个、只代表该 Agent 的令牌；
+已接受风险中“使用共享令牌”的 Agent 现在使用各自的 Agent 令牌，风险本身不变。
 
 后续修订：[ADR-306](adr-306-shared-bot-context-and-chat-reception.md)；[ADR-1001](../daemon/adr-1001-mcp-caller-escalation-guard.md) 把第 3 节的保留标签扩大为 `ait.` 与 `paseo.` 两个前缀，并对全部 MCP 调用者生效。
 

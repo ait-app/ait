@@ -10,6 +10,9 @@ export function aitModeLabel(mode: { id: string; label?: string | null }, t: TFu
   if (mode.id === "review" && mode.label === original.review) return t("agentControls.ait.review");
   if (mode.id === "read-only" && mode.label === original.readOnly)
     return t("agentControls.ait.readOnly");
+  if (mode.id === "acceptEdits" && mode.label === original.autoEdit)
+    return t("agentControls.ait.autoEdit");
+  if (mode.id === "yolo" && mode.label === original.yolo) return t("agentControls.ait.yolo");
   return undefined;
 }
 
@@ -18,6 +21,12 @@ export function aitModeDescription(mode: AgentMode, t: TFunction) {
     return t("agentControls.ait.reviewDescription");
   if (mode.id === "read-only" && mode.description === original.readOnlyDescription)
     return t("agentControls.ait.readOnlyDescription");
+  if (mode.id === "plan" && mode.description === original.planDescription)
+    return t("agentControls.ait.planDescription");
+  if (mode.id === "acceptEdits" && mode.description === original.acceptEditsDescription)
+    return t("agentControls.ait.acceptEditsDescription");
+  if (mode.id === "yolo" && mode.description === original.yoloDescription)
+    return t("agentControls.ait.yoloDescription");
   return mode.description;
 }
 

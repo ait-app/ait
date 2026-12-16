@@ -19,7 +19,7 @@ function isBuiltinConversation(conversation: BotConversation, builtinChannelId: 
 }
 
 /** The channel a conversation happens in, as people know it; older hosts report no kind. */
-export function conversationChannel(conversation: BotConversation, t: TFunction): string {
+function conversationChannel(conversation: BotConversation, t: TFunction): string {
   const kind = conversation.channelKind;
   return kind && kind in KIND_LABELS
     ? t(KIND_LABELS[kind as keyof typeof KIND_LABELS])

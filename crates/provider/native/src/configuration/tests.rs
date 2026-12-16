@@ -49,6 +49,7 @@ fn workspace_desktop_environment_is_scoped_to_the_requested_driver() {
 fn codex_translates_transports_and_limits_preapprovals_to_named_tools() {
     let config = config(json!({"thinkingOptionId":"high", "providerOptions":{
         "sandbox_mode":"workspace-write", "web_search":"live",
+        "openai_base_url":"http://127.0.0.1:4100/session",
         "features":{"network_proxy":{"domains":{"example.com":"allow"}}}},
         "mcpServers":{
             "local":{"type":"stdio","command":"node","args":["server.js"],"env":{"DEMO":"test"}},
@@ -82,6 +83,7 @@ fn codex_translates_transports_and_limits_preapprovals_to_named_tools() {
     );
     assert_eq!(native["model_reasoning_effort"], "high");
     assert_eq!(native["web_search"], "live");
+    assert_eq!(native["openai_base_url"], "http://127.0.0.1:4100/session");
     assert!(native["mcp_servers"]["local"].get("type").is_none());
 }
 
@@ -196,6 +198,11 @@ fn an_empty_role_environment_adds_no_settings_argument() {
 fn rejects_unknown_invalid_or_overbroad_advanced_configuration() {
     for (provider, value) in [
         ("codex", json!({"providerOptions":{"unknown":true}})),
+        ("codex", json!({"providerOptions":{"openai_base_url":7}})),
+        (
+            "codex",
+            json!({"providerOptions":{"openai_base_url":"bad\u{0}url"}}),
+        ),
         ("codex", json!({"providerOptions":{"approval_policy":{}}})),
         (
             "codex",

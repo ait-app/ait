@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use self::notification::Wake;
-use self::permissions::BotPermissions;
+use self::permissions::{BotPermissions, ChannelAccess};
 
 use crate::{BotId, BotTurnId, ChannelId, ConversationId};
 
@@ -110,7 +110,7 @@ pub struct Bot {
     /// UTC creation timestamp.
     pub created_at: String,
     /// User-configured MCP tool groups and per-provider mode cap.
-    #[serde(default)]
+    #[serde(default = "BotPermissions::legacy")]
     pub permissions: BotPermissions,
     /// Unarchived worktree Workspaces this Bot created; Agents working there stay in its scope.
     #[serde(default)]
@@ -282,6 +282,9 @@ pub struct Channel {
     /// Deleted channels retain their routing identity for historical receipts.
     #[serde(default)]
     pub deleted: bool,
+    /// How much of the Bot's permissions this Channel's turns may use; absent reads as `Same`.
+    #[serde(default, skip_serializing_if = "ChannelAccess::is_same")]
+    pub access: ChannelAccess,
 }
 
 /// Scope verified by Provider before every private execution operation.

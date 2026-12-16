@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::bot::permissions::{BotPermissions, ToolGroup};
+use domain::bot::permissions::{BotPermissions, ChannelAccess, Holder, ManageScope, ToolGroup};
 use domain::bot::{
     AgentOwner, BOT_SCOPE_LABEL, Bot, BotState, Catalog, ExecutionConfig, PauseReason,
 };
@@ -209,6 +209,7 @@ fn subtree_credential_follows_current_bot_permissions() {
             ToolGroup::ManageAgents,
         ]),
         modes: BTreeMap::from([("codex".to_owned(), vec!["auto".to_owned()])]),
+        manage_scope: ManageScope::All,
     };
     scopes.publish(&catalog_with(bot.clone()));
     let labels = scope_labels(WORKSPACE);
@@ -219,6 +220,7 @@ fn subtree_credential_follows_current_bot_permissions() {
     bot.permissions = BotPermissions {
         groups: BTreeSet::from([ToolGroup::Observe, ToolGroup::Terminals]),
         modes: BTreeMap::new(),
+        manage_scope: ManageScope::All,
     };
     scopes.publish(&catalog_with(bot.clone()));
     let caller = scopes.resolve(token.expose_secret()).unwrap();
@@ -233,6 +235,7 @@ fn subtree_without_bot_falls_back_to_observe_only() {
     let observe_only = Grant {
         permissions: BotPermissions::observe_only(),
         workspaces: BTreeSet::from([WORKSPACE.to_owned()]),
+        access: domain::bot::permissions::ChannelAccess::Same,
     };
     assert!(scopes.resolve(token.expose_secret()).is_some());
     assert_eq!(scopes.grant(WORKSPACE), observe_only);
@@ -270,7 +273,7 @@ fn unrelated_internal_and_unlabelled_subjects_use_shared_access() {
         subject("public-owner", false, Some(&owner), &no_labels),
     ] {
         assert!(
-            matches!(scopes.access(&subject), McpAccess::Shared),
+            matches!(scopes.access(&subject), McpAccess::Unscoped),
             "{}",
             subject.agent_id
         );
@@ -356,13 +359,13 @@ fn shared_runtime_credentials_bind_each_turn_to_its_source_and_revoke_old_tokens
     scopes.publish(&catalog_with(bot));
     let labels = BTreeMap::new();
     let first_origin = ConversationId::generate();
-    scopes.origin("shared", first_origin);
+    scopes.origin("shared", first_origin, ChannelId::generate());
     let first = scoped_token(scopes.access(&subject("shared", true, Some(&owner), &labels)));
     assert!(
         matches!(scopes.resolve(first.expose_secret()).unwrap().kind, CallerKind::Bot {conversation_id,..} if conversation_id == first_origin)
     );
     let second_origin = ConversationId::generate();
-    scopes.origin("shared", second_origin);
+    scopes.origin("shared", second_origin, ChannelId::generate());
     assert!(scopes.resolve(first.expose_secret()).is_none());
     let second = scoped_token(scopes.access(&subject("shared", true, Some(&owner), &labels)));
     assert!(
@@ -370,4 +373,68 @@ fn shared_runtime_credentials_bind_each_turn_to_its_source_and_revoke_old_tokens
     );
     scopes.clear_origin("shared");
     assert!(scopes.resolve(second.expose_secret()).is_none());
+}
+
+fn channel(bot: &Bot, access: ChannelAccess) -> domain::bot::Channel {
+    domain::bot::Channel {
+        id: ChannelId::generate(),
+        bot_id: bot.id,
+        config: domain::bot::ChannelConfig::Builtin,
+        enabled: true,
+        cursor: None,
+        sync_token: None,
+        deleted: false,
+        access,
+    }
+}
+
+#[test]
+fn channel_access_narrows_the_grant_of_the_turn_source() {
+    let scopes = Scopes::new();
+    let bot = active_bot(WORKSPACE);
+    let owner = owner_of(&bot);
+    let same = channel(&bot, ChannelAccess::Same);
+    let observe = channel(&bot, ChannelAccess::Observe);
+    let chat = channel(&bot, ChannelAccess::Chat);
+    let mut catalog = catalog_with(bot.clone());
+    catalog.channels = vec![same.clone(), observe.clone(), chat.clone()];
+    scopes.publish(&catalog);
+    let labels = BTreeMap::new();
+    let access = |channel: Option<ChannelId>| {
+        let conversation = ConversationId::generate();
+        if let Some(channel) = channel {
+            scopes.origin("shared", conversation, channel);
+        } else {
+            scopes.origin("shared", conversation, ChannelId::generate());
+        }
+        let token = scoped_token(scopes.access(&subject("shared", true, Some(&owner), &labels)));
+        let caller = scopes.resolve(token.expose_secret()).unwrap();
+        scopes.grant_for(&caller)
+    };
+    let full = access(Some(same.id));
+    assert_eq!(full.access, ChannelAccess::Same);
+    assert!(full.allows("agent_create", Holder::Bot));
+    let observing = access(Some(observe.id));
+    assert_eq!(observing.permissions, bot.permissions);
+    assert!(observing.allows("agent_list", Holder::Bot));
+    assert!(!observing.allows("agent_create", Holder::Bot));
+    assert!(!observing.allows("notepad_write", Holder::Bot));
+    assert!(!access(Some(chat.id)).allows("agent_list", Holder::Bot));
+    // A turn bound to a Channel that is no longer published never gets more than read access.
+    assert_eq!(access(None).access, ChannelAccess::Observe);
+
+    // Subtree Agents keep the Bot's grant: only full-access turns can start them.
+    let subtree =
+        scoped_token(scopes.access(&subject("child", false, None, &scope_labels(WORKSPACE))));
+    let caller = scopes.resolve(subtree.expose_secret()).unwrap();
+    assert_eq!(scopes.grant_for(&caller).access, ChannelAccess::Same);
+
+    // A changed Channel applies to the next request without reissuing the credential.
+    let conversation = ConversationId::generate();
+    scopes.origin("shared", conversation, observe.id);
+    let token = scoped_token(scopes.access(&subject("shared", true, Some(&owner), &labels)));
+    let caller = scopes.resolve(token.expose_secret()).unwrap();
+    catalog.channels[1].access = ChannelAccess::Same;
+    scopes.publish(&catalog);
+    assert_eq!(scopes.grant_for(&caller).access, ChannelAccess::Same);
 }

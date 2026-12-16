@@ -404,6 +404,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （这两类从不产生通知，与 daemon 侧的入队规则保持一致）。不能登记时调用者得到 `notifies: false`，`agent_wait` 照旧有界阻塞。
 - 一轮被取消、没有排队的输入、也没有待处理审批时，运行时发布 `AgentStopped`；`finished`、`error`、`permission` 取自已提交的 attention，
   归档由 daemon 每秒扫描注册表发现。原生子 Agent 只有审批会通知，发给持有该会话的受管 Agent 的等待者。
+- `agent.delete.request` 移除记录后，运行时发布 `AgentDeleted`，带上删除前的记录：登记随记录一起消失，daemon 只能从这份记录得知该通知谁。
+  它的等待者收到 `deleted` 通知，替换尚未送达的终态通知；送达后没有登记可移除。删除不留下可重扫的状态，
+  事件广播落后或 daemon 在送达前重启时这条通知丢失。
 - `activeTurnBehavior: "idle"` 只在 Agent 没有进行中的一轮、独占操作或待处理输入时准入，先排空已到的事件，否则请求以错误码 `CatalogBusy` 失败
   （其他取值的拒绝仍是 `accepted: false` 的结果）；
   它从不打断、steer 或排队。空闲检查与输入发出之间开始的原生一轮 daemon 看不到，此时不打断，由适配器处理该输入。
@@ -413,11 +416,15 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   可能重复一次。
 - 送达前逐条按目标当前记录复核。终态通知在目标又在一轮中时丢弃（登记仍在，那一轮结束时再通知）；目标还有已准入、尚未开始的输入
   （`AgentExecution::awaits_turn`）时保留，等那一轮结束。保留的通知留在收件箱里，不算失败、不耗预算，同批的其他通知照常送达。
-- 互相等待不互相唤醒。等待关系就是各记录的 `ait.agent.waiters`；等待者自己也被别人等待时，送达前按一次注册表快照判断
-  （[`cycle.rs`](../../bins/daemon/src/host/agent_notices/cycle.rs)）：目标直接或经其他 Agent 又在等这个等待者时，它停下只是在等对方，
-  此时告知等待者只会让环上的 Agent 轮流空转。环上只有最晚结束的一端的终态通知送达（仍在一轮中的成员算更晚，时间相同按 id），
-  其余保留；送达即移除被唤醒一方的登记，环随之解开，被唤醒的一轮结束后它的等待者照常得到通知。单向、链式与共享目标但不成环的等待
-  不受影响，`permission` 与 `archived` 从不因成环保留。一次保留至多 5 分钟：开始时记一条 `info`，到期仍成环时记 `warn` 并照常送达。
+- 还在等别人的目标不算完成。等待关系就是各记录的 `ait.agent.waiters`，送达一轮的结束前按一次注册表快照判断
+  （[`cycle.rs`](../../bins/daemon/src/host/agent_notices/cycle.rs)）。目标的 `finished` 通知在它还会被唤醒时保留：它自己的收件箱里有待送达的通知，
+  或它登记在某个未归档的 Agent 上，而那个 Agent 在一轮中或有已准入、尚未开始的输入。这样的保留不设时限：目标被唤醒后，保留的通知因它又在一轮中而丢弃
+  （登记仍在），它真正结束时再通知。目标登记的 Agent 都已停下、又没有通知在路上时（结束已提交而事件尚未入队，或登记比它的通知留得久），
+  至多再保留 10 秒。`error`、`stopped`、`archived`、`deleted` 与 `permission` 不因此保留。保留开始时记一条 `info`。
+- 互相等待不互相唤醒。目标直接或经其他 Agent 又在等这个等待者时，它停下只是在等对方，
+  此时告知等待者只会让环上的 Agent 轮流空转，上一条的规则也不适用。环上只有最晚结束的一端的终态通知送达（仍在一轮中的成员算更晚，时间相同按 id），
+  其余保留；送达即移除被唤醒一方的登记，环随之解开，剩下的链按上一条处理。`permission`、`archived` 与 `deleted` 从不因成环保留。
+  一次保留至多 5 分钟：开始时记一条 `info`，到期仍成环时记 `warn` 并照常送达。
 - 本机非 Bot 调用者用 `agent_get`、`agent_activity_read` 或 `agent_wait` 读到目标不在一轮中时，经 `WaitObserver` 撤回终态通知、按 attention 时间戳去掉已读的审批通知。
   读取引起的撤回（`AgentExecution::release_settled_waiter`）在目标记录为 `Initializing` 或 `Running`、或目标还有已准入未开始的输入时不做，
   迟到的读取不撤回新一轮的登记。
@@ -460,8 +467,12 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   输入、Bot 和交互恢复直接使用原生会话，实时事件继续追加。搜索、分叉、导入、
   显式刷新与未完成的 rewind 替换仍要求完整历史
   （[ADR-1062](../decisions/providers/adr-1062-codex-on-demand-history.md)）。
-- 服务端投影按 `callId` 合并同一 turn 的工具生命周期，只合并相邻且同一 turn 的 assistant/reasoning
-  片段（assistant 还需 `messageId` 一致）；跨工具调用的每轮单一 Thinking 由共享客户端组合
+- 服务端投影按 `callId` 合并同一 turn 的工具生命周期，合并相邻且同一 turn 的 assistant/reasoning
+  片段（assistant 还需 `messageId` 一致）。一条回复流出途中记下的 `notification` 或 `plugin` 条目不把它拆开：
+  同一 turn、同一非空 `messageId` 的 assistant 片段之间的源行全部属于这两类条目（跳过的展示条目至多 16 条）时仍合并为一条，
+  它的 `sourceSeqRanges` 因此不连续，其间新建的条目排在它后面；用户消息、推理、工具调用、其他消息和源行序号的缺口照旧分隔。
+  `after` 页的起点或终点落在这样一条回复内部时改由源行逐条返回，追赶中的客户端不会再收到游标之前的文本。
+  跨工具调用的每轮单一 Thinking 由共享客户端组合
   （[ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)、
   [ADR-196](../decisions/providers/adr-196-provider-output-semantics.md)）。
 - `agent.fork_context.request` 的边界在完整投影中依次定位：cursor 不属于当前 epoch 时拒绝（替换后的旧边界仍失效）；
@@ -482,6 +493,15 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 留在 `user_message` 正文里的 harness 注入块（如导入的 Claude 会话中的 `<system-reminder>`）只在展示时折叠：
   客户端把标签名含 `-` 或 `_`、开标签位于行首且配对闭标签位于行尾的块显示为可展开的标签名，
   条目类型与 `text` 不变，复制与回退仍使用原文；导入列表的标题与提示词预览去掉这些块。
+- Claude Code 的 transcript 重放遵循原生程序的写法：
+  - 会话身份是文件名 `<UUID>.jsonl`，不是记录里的 `sessionId`。分叉出的 transcript（如 Claude Desktop 的
+    fork）开头是从父会话复制的记录，仍带父会话的 `sessionId`；列举、导入、分页和恢复都按文件名识别它，
+    不因记录的 `sessionId` 不同而拒绝。子 Agent 的 transcript 不在此列：`<UUID>/subagents/` 下的记录仍须带该
+    会话自己的 `sessionId`，分叉时一并复制过来的子 transcript 会让这个会话的子 Agent 读取被拒绝。
+  - `isMeta`、`isSynthetic` 与 `noCommandRan` 的 `user` 记录不是用户消息。`noCommandRan` 标在其他宿主经 SDK
+    切换模型时 Claude Code 写下的 `/model` 命令记录上；Ait 在启动参数中设置模型，自己的会话不产生这种记录。
+  - 子 Agent 以 `SubagentHandback` 调用结束运行时，最后一条 assistant 记录停在 `tool_use`。该调用的结果已送达
+    （不是错误，其后没有新的提示）且 sidecar 标 `finished: true` 的子 Agent 重放为 `completed`，其历史不再视为活动。
 - adapter 识别原生压缩开始/结束并输出 `compaction` 条目；原生执行结束时仍未关闭的压缩标为
   `failed`（[ADR-150](../decisions/providers/adr-150-provider-compaction-lifecycle.md)）。
 
@@ -613,14 +633,16 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   [Skill 手册](../operations/agent-skills.md)）。
 - daemon MCP 只在交互式打开会话时注入，且仅限声明 `supports_agent_mcp` 的 adapter；当前内置 adapter
   全部声明，各自的交付方式见 [MCP 手册](../operations/mcp.md#provider-自动注入)。注入配置只进入
-  原生运行时设置，不写入 record 或持久句柄；策略在会话打开时读取，用户自定义的 `ait` 项优先于共享令牌
+  原生运行时设置，不写入 record 或持久句柄；策略在会话打开时读取，用户自定义的 `ait` 项优先于 Agent 令牌
   （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)、
   [ADR-232](../decisions/providers/adr-232-agent-mcp-session-delivery.md)、
   [ADR-320](../decisions/providers/adr-320-antigravity-agent-mcp-over-acp.md)）。
-- 注入用的令牌每次 daemon 启动生成，API 只在 `/mcp/agents` 接受它
-  （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)）。
+- 普通 Agent 的每次会话打开都签发一个只指向该 Agent 的令牌，由会话的绑定持有，绑定释放（关闭、归档、打开失败、
+  daemon 退出）即作废；API 只在 `/mcp/agents` 接受它，并以令牌所属的 Agent 为调用者
+  （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md) 已由
+  [ADR-1080](../decisions/daemon/adr-1080-per-agent-mcp-tokens.md) 修订）。
 - Bot 会话与 Bot 子树改用作用域凭据并覆盖用户的 `ait` 项；Bot 会话不受 `injectIntoAgents` 控制，
-  无法交付时移除 `ait` 项而不回退共享令牌。带访客分享标签的 Agent 一律移除 `ait` 项
+  无法交付时移除 `ait` 项而不回退到普通 Agent 的令牌。带访客分享标签的 Agent 一律移除 `ait` 项
   （[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md) 已由
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 修订；
   [ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)）。

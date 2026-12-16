@@ -4,6 +4,7 @@ mod context;
 mod diagnostics;
 mod events;
 mod models;
+mod modes;
 mod session;
 mod storage;
 mod thinking;
@@ -25,6 +26,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use models::Connections;
+use modes::{Mode, modes};
 use session::AitSession;
 
 const PROVIDER: &str = "ait-agent";
@@ -50,19 +52,10 @@ impl AitClient {
     }
 }
 
-fn modes() -> Vec<Value> {
-    vec![
-        json!({"id":"review","label":"Review edits and commands","description":"Approve each file change and Bash command on the host.","colorTier":"safe","isUnattended":false}),
-        json!({"id":"read-only","label":"Read only","description":"List, find, read and search project files without running commands.","colorTier":"safe","isUnattended":false}),
-    ]
-}
-
 fn validate(config: &StoredAgentConfig) -> Result<(), Error> {
     thinking::parse(config.thinking_option_id.as_deref())?;
-    if !matches!(
-        config.mode_id.as_deref(),
-        None | Some("review" | "read-only")
-    ) || config.tool_policy.is_some()
+    Mode::parse(config.mode_id.as_deref())?;
+    if config.tool_policy.is_some()
         || [
             &config.provider_options,
             &config.feature_values,
@@ -95,7 +88,7 @@ impl AgentClient for AitClient {
     fn catalog_presentation(&self) -> Option<CatalogPresentation> {
         Some(CatalogPresentation {
             label: "AIT Agent",
-            description: "Built-in coding agent with reviewed edits and Bash commands",
+            description: "Built-in coding agent with configurable file and Bash permissions",
             default_mode: DefaultMode::Fixed("review"),
         })
     }

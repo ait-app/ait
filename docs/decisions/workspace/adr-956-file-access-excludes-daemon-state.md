@@ -5,6 +5,7 @@ date: 2026-12-05
 paths:
   - crates/filesystem/src/files/local.rs
   - crates/filesystem/src/files/local/daemon_state.rs
+  - crates/persistence/src/storage/project_icon.rs
 ---
 
 # ADR-956：文件工具拒绝访问 daemon 数据目录
@@ -13,6 +14,9 @@ paths:
   落盘在前者，Timeline 条目以绝对路径引用，客户端经文件方法读取，`agents/` 的其余内容仍然拒绝；后者是记事本文件，
   客户端以其所在目录为工作区根经文件方法读写（[ADR-297](adr-297-notepad-file-in-data-directory.md)）。
   见 [`daemon_state.rs`](../../../crates/filesystem/src/files/local/daemon_state.rs)。
+- 修订说明（2026-12-16）：Project 图标的自动发现会跟随目录符号链接，却不经过文件工具的作用域检查。它现在对每个
+  读取图标的目录应用同一规则：解析符号链接后落在数据目录内的目录一律跳过，例外只有能承载 Project 的 `worktrees/`。
+  见 [`project_icon.rs`](../../../crates/persistence/src/storage/project_icon.rs)。
 
 ## 背景
 

@@ -317,6 +317,24 @@ async fn installed_omp_plugins_use_generic_commands_ui_and_custom_message_histor
     );
     assert!(events.iter().any(|event|matches!(event,AgentTurnEvent::Timeline(entry)
         if entry.item["type"]=="tool_call" && entry.item["name"]=="compat_dynamic_tool" && entry.item["status"]=="completed")),"{events:?}");
+    // OMP 19.4.3 honours `set_event_filter` and streams delta-only updates; an older OMP
+    // sends whole messages. Either way the reply streams onto the row that then shows it.
+    let reply = events
+        .iter()
+        .find_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["text"] == "Fixture complete" => {
+                Some(&entry.key)
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        events.iter().any(
+            |event| matches!(event, AgentTurnEvent::Progress { entry, .. }
+            if entry.key == *reply && entry.item["type"] == "assistant_message")
+        ),
+        "{events:?}"
+    );
     let handle = session.persistence().unwrap();
     session.close().await.unwrap();
     let history = client.history(&handle, &spec.cwd).await.unwrap();

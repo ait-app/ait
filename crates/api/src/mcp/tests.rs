@@ -216,34 +216,44 @@ fn only_archiving_killing_and_deleting_tools_are_destructive() {
 
 #[test]
 fn caller_context_follows_the_credential_and_rejects_other_headers() {
-    let scoped = |kind| Scope {
-        caller: Caller {
-            root: "wks_root".to_owned(),
-            kind,
-        },
-        grant: bot::mcp::Grant {
-            permissions: domain::bot::permissions::BotPermissions::default(),
-            workspaces: std::collections::BTreeSet::new(),
-        },
+    let scoped = |kind| {
+        Identity::Scoped(Scope {
+            caller: Caller {
+                root: "wks_root".to_owned(),
+                kind,
+            },
+            grant: bot::mcp::Grant {
+                permissions: domain::bot::permissions::BotPermissions::default(),
+                workspaces: std::collections::BTreeSet::new(),
+                access: domain::bot::permissions::ChannelAccess::Same,
+            },
+        })
     };
-    assert_eq!(claimed(None, None), Ok(None));
-    assert_eq!(claimed(None, Some("agent")), Ok(Some("agent")));
+    let agent = Identity::Agent("agent".to_owned());
+    assert_eq!(claimed(&Identity::Host, None), Ok(None));
+    assert_eq!(claimed(&Identity::Host, Some("agent")), Ok(Some("agent")));
+    assert_eq!(claimed(&agent, None), Ok(Some("agent")));
+    assert_eq!(claimed(&agent, Some("agent")), Ok(Some("agent")));
+    assert_eq!(
+        claimed(&agent, Some("other")),
+        Err((-32602, "Caller does not match credential"))
+    );
     let bot = scoped(CallerKind::Bot {
         bot_id: domain::BotId::generate(),
         conversation_id: domain::ConversationId::generate(),
         session_id: "session".to_owned(),
     });
-    assert_eq!(claimed(Some(&bot), None), Ok(None));
-    assert_eq!(claimed(Some(&bot), Some("session")), Ok(None));
+    assert_eq!(claimed(&bot, None), Ok(None));
+    assert_eq!(claimed(&bot, Some("session")), Ok(None));
     let subtree = scoped(CallerKind::Subtree {
         agent_id: "child".to_owned(),
         ticket: None,
     });
-    assert_eq!(claimed(Some(&subtree), None), Ok(Some("child")));
-    assert_eq!(claimed(Some(&subtree), Some("child")), Ok(Some("child")));
+    assert_eq!(claimed(&subtree, None), Ok(Some("child")));
+    assert_eq!(claimed(&subtree, Some("child")), Ok(Some("child")));
     for (scope, header) in [(&bot, "child"), (&subtree, "session")] {
         assert_eq!(
-            claimed(Some(scope), Some(header)),
+            claimed(scope, Some(header)),
             Err((-32602, "Caller does not match credential"))
         );
     }

@@ -13,7 +13,7 @@ use crate::{Api, ApiError, Shared, auth};
 
 impl Api {
     /// Return MCP-only HTTP routes for a Unix socket, sharing tools and shutdown state.
-    /// Clients use `http://localhost/mcp/agents` and either accepted MCP Bearer credential.
+    /// Clients use `http://localhost/mcp/agents` and any accepted MCP Bearer credential.
     /// Other routes return 404; invalid source headers, credentials or URL queries are rejected.
     pub fn mcp_socket_router(&self) -> Router {
         super::router()

@@ -40,10 +40,14 @@
   不改变权限模式或代替审批。摘要请求不包含项目规则，压缩后的对话使用当前规则。
 - 对话与摘要失败时，适配器只向运行时传递错误分类、HTTP 状态和固定提示。
   同为 HTTP 429 时，明确的额度耗尽信息优先于限流提示。
-- `read-only` 仅注册 `ls`、`find`、`read_file`、`search_files`。文件工具使用工作目录句柄，
-  遍历时排除受保护路径和符号链接。`review` 另提供逐次审批的 `edit_file`、`write_file` 和 `bash`。
+- `plan` 只注册 `ls`、`find`、`read_file`、`search_files`。模型可回答问题或提出实施和验证计划。
+  旧会话的 `read-only` 解析为 `plan`，不再单列。
+  默认 `review` 逐次审批文件修改和 Bash 命令。`acceptEdits` 自动批准文件修改，Bash 仍逐次审批。
+  仅 `yolo` 声明为无人值守模式，文件修改和 Bash 均免确认。客户端切换快捷键跳过该模式，
+  新建会话和分叉都不继承它。自动批准只作用于当轮已知工具，沿用 Pi 的审批记录和中断恢复流程。
+  文件工具使用工作目录句柄，遍历时排除受保护路径和符号链接。
   分页读取返回整份文件的版本。局部替换要求原文唯一匹配，审批后按完整版本校验并原子替换。
-- Bash 可用时，审批展示完整命令和工作目录。获批后在项目根目录启动主机 Bash，使用主机用户权限，
+- Bash 需要审批时展示完整命令和工作目录。运行命令时在项目根目录启动主机 Bash，使用主机用户权限，
   可访问项目外的文件和网络。退出、取消或超时会终止该进程组。要求 OS 写入隔离的工作区拒绝启动。
   详见 [AIT Agent 操作说明](../../operations/ait-agent.md)。
 
@@ -127,6 +131,19 @@
   新轮次开始或超时发 `thread/sample/cancel` 并丢弃迟到回复。若当前进程以 `-32601` 或 unknown-variant
   `-32600` 拒绝 `thread/sample`，则在该进程内停用采样直到重建传输层
   （[ADR-995](../../decisions/providers/adr-995-codex-prompt-prediction.md)）。
+- 停止发 `turn/interrupt`，Codex 中止轮次后才应答并发出终止通知。首次停止得到应答 2 秒后轮次仍未结束时，
+  再次停止不再重发请求：adapter 关闭该 app-server，把轮次记为已取消，并撤销它留下的权限请求和子 Agent。
+  请求本身因超时或进程退出而关闭连接时同样处理，不再报告为轮次失败。下一条提示词、带外命令或语音会话之前，
+  adapter 启动新进程并 `thread/resume` 原线程；恢复失败时会话保持无进程，下次重试（`lib.rs` 的 `retire_turn`、
+  `relaunch`）。未轮询的原生输出随进程丢弃。
+- Codex 在首个轮次才写入线程的 rollout，此前只有创建它的进程认识该线程。会话在首个轮次开始前把持久句柄的
+  adapter 私有元数据标为 `unsavedThread`。只有带该标记的句柄，且 Codex 以精确的
+  `thread not loaded: <id>` 或 `no rollout found for thread id <id>` 拒绝时，读取历史才返回空历史并保留标记，
+  交互恢复才改用 `thread/start` 新建线程接替，持久句柄随之换成新线程 ID。没有标记的线程遇到同样的拒绝仍然失败
+  （`native_sessions.rs`）。
+- `sleep` 条目（`durationMs`）在实时流和历史回放里都是一行工具调用，摘要为等待时长。失败的
+  `commandExecution` 带正数 `exitCode` 时，错误文本为 `Command exited with code <n>`；没有启动的命令
+  （`-1`）和其他原生工具仍用通用文本（`provider-native` 的 `tool_detail`）。
 
 ## Oh My Pi
 

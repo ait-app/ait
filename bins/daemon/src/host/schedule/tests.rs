@@ -151,7 +151,7 @@ fn directory(
         workspaces: Box::new(workspaces.clone()),
         source: Box::new(LocalDirectorySource),
         config_store: Box::new(LocalProjectConfigStore),
-        icon_store: Box::new(LocalProjectIconStore::new(data.join("icons"))),
+        icon_store: Box::new(LocalProjectIconStore::new(data.join("icons"), data)),
         server_id: "test-server".into(),
     });
     (directory, projects, workspaces)

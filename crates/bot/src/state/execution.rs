@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
 
+use domain::bot::permissions::ChannelAccess;
 use domain::bot::{
     Bot, BotState, ChannelConfig, Conversation, DeliveryStatus, GithubReviewContext, PauseReason,
     StatusLanguage, Turn, TurnContext, TurnMessage, TurnMessageStatus, TurnStatus,
@@ -250,23 +251,37 @@ impl State {
             context.review_language = review_language;
         }
         let (owner, config) = if conversation.execution_workspace_id.is_some() {
-            self.scopes
-                .origin(&conversation.session_id, conversation.id);
+            self.scopes.origin(
+                &conversation.session_id,
+                conversation.id,
+                conversation.channel_id,
+            );
             (self.owner(&conversation)?, conversation.execution.clone())
         } else {
             let bot = conversation.bot_id;
             let context_id = *self.catalog.contexts.get(&bot).ok_or(ErrorCode::BotIo)?;
             let context = self.conversation(bot, context_id)?;
             conversation.session_id.clone_from(&context.session_id);
-            self.scopes.origin(&context.session_id, conversation.id);
+            self.scopes.origin(
+                &context.session_id,
+                conversation.id,
+                conversation.channel_id,
+            );
             (self.owner(context)?, context.execution.clone())
         };
+        let access = self
+            .catalog
+            .channels
+            .iter()
+            .find(|channel| channel.id == conversation.channel_id)
+            .map_or(ChannelAccess::Observe, |channel| channel.access);
         Ok(Run {
             turn,
             owner,
             config,
             conversation,
             instructions,
+            access,
             cancel: CancellationToken::new(),
             output_cursor: None,
         })

@@ -95,6 +95,18 @@ async fn read_only_callers_cannot_run_commands_or_reach_other_workspaces() {
         );
         refused(&response);
     }
+    // An Agent token carries the caller itself, so the rule holds without the header.
+    let token = scoped.fixture.agent_token(&caller);
+    refused(
+        &scoped
+            .call(
+                token.secret().expose_secret(),
+                None,
+                "terminal_create",
+                json!({}),
+            )
+            .await,
+    );
 
     assert_eq!(
         scoped

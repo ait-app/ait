@@ -3,12 +3,6 @@ export const bots = {
     "允许 Agent 运行命令的模式，也让这些 Agent 能够读取本机的 Ait 凭据，从而绕过 Bot 的 Ait 权限限制。只为你愿意让 Agent 无人值守完成的工作开启这些模式。",
   terminalsWarning:
     "终端会在本机运行命令，因此能够读取本机的 Ait 凭据，从而绕过 Bot 的 Ait 权限限制。只为你愿意让 Agent 无人值守完成的工作开启。",
-  noteInstructionsInInput:
-    "该 Provider 不支持可更新的系统提示，Bot 的内置指令与记忆会附加在对话输入中。",
-  noteNoReadOnlyMode:
-    "该 Provider 没有只读模式，Bot 以其默认模式运行。需要审批的写入会被自动拒绝，但 Provider 无需审批即可执行的操作不会被阻止，包括读取本机的 Ait 凭据并绕过 Bot 的 Ait 权限限制。",
-  noteToolsNeedApproval:
-    "该 Provider 不能预先批准 Ait 工具，需要审批的 Ait 工具调用会被自动拒绝，Bot 可能只能对话、无法启动或管理 Agent。",
   noteNoAitTools: "该 Provider 不支持 Ait 工具连接，Bot 只能对话。",
   permissions: "权限",
   permissionsHint: "权限变更在 Bot 的下一轮对话生效。",
@@ -25,9 +19,28 @@ export const bots = {
   },
   levelSummary: {
     observe: "回答 Agent 和定时任务的状态，不改动任何东西。",
-    assistant: "可以启动、指挥和停止 Agent，管理定时任务。不能新建工作树、运行脚本或使用终端。",
-    manager: "还能在本项目新建工作树、运行工作区脚本。终端保持关闭。",
+    assistant:
+      "可以启动和停止 Agent，指挥它自己启动的 Agent，管理定时任务。不能新建工作树、运行脚本或使用终端。",
+    manager: "还能指挥你启动的 Agent、在本项目新建工作树、运行工作区脚本。终端保持关闭。",
     custom: "在下面逐项选择。",
+  },
+  channelAccess: {
+    title: "权限",
+    option: {
+      same: "与 Ait 相同",
+      observe: "只查看",
+      chat: "只对话",
+    },
+    summary: {
+      same: "能给这个账号发消息的人，可以使用 Bot 在 Ait 中的全部权限。",
+      observe: "对方可以询问 Agent、定时任务和工单的状态，Bot 不会替他们做任何改动。",
+      chat: "对方只能和 Bot 对话，Bot 不会为他们使用 Ait 工具。",
+    },
+  },
+  manageScope: {
+    off: "关闭",
+    bot: "只限 Bot 启动的",
+    all: "所有 Agent",
   },
   alwaysAllowed: "始终允许",
   highRisk: "高风险",
@@ -46,8 +59,6 @@ export const bots = {
   groupSchedules: "创建和管理定时任务",
   groupScripts: "运行工作区脚本",
   groupTerminals: "创建终端并输入命令",
-  readOnlyHint:
-    "Bot 以其 Provider 提供的最严格模式运行（Claude 为 default 模式，你自己的允许规则仍然生效），把改动交给它启动的 Agent。",
   title: "Bot",
   settings: "设置",
   provider: "服务提供方",
@@ -69,7 +80,6 @@ export const bots = {
   conversation: "对话",
   conversationOwner: "Ait（你）",
   conversationOtherChannel: "其他渠道",
-  conversationReadOnly: "只读：这段对话发生在 {{channel}}。这里只能在你的 Ait 对话中发送消息。",
   session: "Bot 会话",
   reset: "重置对话",
   resetSharedConfirm: "重置 Bot 在所有群聊、私聊和 Ait 中的对话？消息历史、记忆和会话设置会保留。",

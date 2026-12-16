@@ -18,6 +18,7 @@ use super::*;
 
 mod context;
 mod failures;
+mod modes;
 mod thinking;
 mod workspace;
 
@@ -54,6 +55,10 @@ fn reply(request: &Value) -> String {
         return context::measured_reply("hello", 750);
     }
     match (last["role"].as_str(), last["tool_call_id"].as_str()) {
+        #[cfg(unix)]
+        (Some("user"), _) if input.contains("list directory") => {
+            call("bash", &json!({"command":"ls -1"}))
+        }
         #[cfg(unix)]
         (Some("user"), _) if input.contains("run command") => {
             call("bash", &json!({"command":SCRIPT}))
@@ -265,7 +270,7 @@ async fn connections_are_private_and_deletion_invalidates_the_selected_id() -> R
     assert_eq!(client.provider(), "ait-agent");
     let settings = client.settings(&fixture.spec.config);
     assert_eq!(settings["availableModes"][0]["id"], "review");
-    assert_eq!(settings["availableModes"][1]["id"], "read-only");
+    assert_eq!(settings["availableModes"][1]["id"], "plan");
     let models = client.discover("").await?.models;
     assert_eq!(models.len(), 1);
     assert!(!json!(models).to_string().contains("fixture-secret"));

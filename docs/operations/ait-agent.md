@@ -85,7 +85,32 @@ Ait skips links, unreadable files and non-text files. The prompt includes up to 
 guidance, less for small context windows. Parent and nested directories are not scanned.
 Project instructions cannot grant approval or change the selected access mode.
 
-Both modes let the model explore the project without prompting. File contents and tool output
+### Choose a mode
+
+The composer selects the tool policy for the next turn. Existing approvals stay with the turn
+that requested them. **Review edits and commands** is the default.
+
+| Mode                      | Create and edit files | Run Bash commands |
+| ------------------------- | --------------------- | ----------------- |
+| Review edits and commands | Ask each time         | Ask each time     |
+| Plan Mode                 | Unavailable           | Unavailable       |
+| Auto-edit files           | Automatic             | Ask each time     |
+| YOLO                      | Automatic             | Automatic         |
+
+Use **Plan Mode** to ask questions about the project or request an implementation and verification
+plan. Older **Read only** sessions continue in Plan Mode with the same tool restrictions.
+Switch modes before asking the agent to implement the plan. Review changes to scripts and
+configuration before running the project.
+
+**YOLO** skips confirmation for file changes and Bash commands in the current session.
+Choose it explicitly in the mode menu. Shift+Tab skips YOLO. New conversations, including
+`/new`, `/clear` and forks, use your previous non-YOLO preference or the default.
+Only select YOLO for trusted work. A command can read credentials, change files outside the project and access the network
+with the host user's permissions. Switching modes does not stop a command already in progress.
+
+### File and command tools
+
+All modes let the model explore the project without prompting. File contents and tool output
 can reach the configured endpoint. Use a trusted endpoint and keep sensitive files outside the
 project. The file tools require relative paths and reject symlinks, parent traversal, the daemon
 data directory, Git metadata and dotenv files. On Windows, components ending in a space or
@@ -110,19 +135,18 @@ If the starting directory cannot be opened, the tool reports an error. When a ch
 cannot be opened or an entry cannot be enumerated, the tool continues and sets `truncated`
 to `true`. This flag also indicates that a result or traversal limit was reached.
 
-**Read only** exposes just these four tools. **Review edits and commands** also lets the model
-request one-time approval for each of the following operations.
+Other tools are available according to the mode table above.
 
-- `edit_file` shows the proposed change. It replaces one exact, unique `oldText` with `newText`
+- `edit_file` replaces one exact, unique `oldText` with `newText`
   or deletes it when `newText` is empty. Each fragment can be up to 32 KiB. Whole-file
   replacement with `text` remains available for files up to 32 KiB. If any part of the file
-  changes while approval is pending, the agent must read the file again.
+  changed since the last read, the agent must read it again, even when file edits are approved automatically.
 - `write_file` creates a file of up to 32 KiB in an existing directory. It cannot overwrite a file.
   On Unix, new files follow the daemon's umask. Edits preserve the existing file's permissions.
-- `bash` shows the command and working directory before running it. It is available on macOS
+- `bash` shows the command and working directory when requesting approval. It is available on macOS
   and Linux hosts with Bash at `/bin/bash` or `/usr/bin/bash`.
 
-**An approved command runs with the host user's permissions.** It can use the network, read
+**Every command runs with the host user's permissions.** It can use the network, read
 credentials on disk and change files outside the project. The file tool restrictions do not apply
 to Bash. Check the entire command, including any scripts it runs, before approving.
 

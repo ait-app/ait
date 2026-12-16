@@ -1,5 +1,6 @@
 //! Read a Claude transcript backwards in bounded blocks. The first main record owns
 //! the launch directory even after a shell changes directories later in the session.
+//! The file name owns the identity: a fork's copied records keep its parent's `sessionId`.
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -86,7 +87,6 @@ fn open(
         if record["isSidechain"] == true {
             continue;
         }
-        check_id(&record, &handle.session_id)?;
         if let Some(launch) = record["cwd"].as_str() {
             if Path::new(launch)
                 .canonicalize()
@@ -100,18 +100,8 @@ fn open(
     }
 }
 
-fn check_id(record: &Value, id: &str) -> Result<(), Error> {
-    if record["sessionId"]
-        .as_str()
-        .is_some_and(|actual| actual != id)
-    {
-        return Err(Error::Rejected);
-    }
-    Ok(())
-}
-
 /// Return recent optional observations for an existing writer, or none for a fresh one.
-/// Invalid native identity or workspace prevents resumption. Display errors do not.
+/// An invalid handle or workspace prevents resumption. Display errors do not.
 pub(crate) fn resume(
     client: &ClaudeClient,
     handle: &AgentPersistenceHandle,
@@ -121,12 +111,9 @@ pub(crate) fn resume(
         return Ok(None);
     };
     let end = file.metadata().map_err(|_| Error::Failed)?.len();
-    let records = match records(&mut file, end, &handle.session_id) {
-        Ok((_, records)) => records,
-        Err(Error::Rejected) => return Err(Error::Rejected),
-        Err(_) => Vec::new(),
-    };
-    Ok(Some(records))
+    Ok(Some(
+        records(&mut file, end).map_or_else(|_| Vec::new(), |(_, records)| records),
+    ))
 }
 
 /// Return one chronological window or an error for a changed boundary or invalid record.
@@ -154,7 +141,7 @@ pub(crate) fn page(
         end = saved.before;
     }
     loop {
-        let (before, window) = records(&mut file, end, &handle.session_id)?;
+        let (before, window) = records(&mut file, end)?;
         let mut stream = Stream::replay(client.images.clone());
         let mut entries = Vec::new();
         for record in window {
@@ -191,7 +178,7 @@ pub(crate) fn page(
 }
 
 /// Walk complete lines in reverse. Keep a tool result with the call needed to project it.
-fn records(file: &mut File, end: u64, id: &str) -> Result<(u64, Vec<Value>), Error> {
+fn records(file: &mut File, end: u64) -> Result<(u64, Vec<Value>), Error> {
     let mut position = end;
     let mut block = vec![0; BLOCK];
     let mut line = Vec::new();
@@ -226,7 +213,6 @@ fn records(file: &mut File, end: u64, id: &str) -> Result<(u64, Vec<Value>), Err
                 line.reverse();
                 let record: Value = serde_json::from_slice(&line).map_err(|_| Error::Failed)?;
                 if record["isSidechain"] != true {
-                    check_id(&record, id)?;
                     for part in record["message"]["content"]
                         .as_array()
                         .into_iter()

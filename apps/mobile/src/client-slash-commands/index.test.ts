@@ -214,6 +214,11 @@ describe("resolveClientSlashCommand", () => {
 });
 
 describe("buildDraftAgentSetup", () => {
+  it("does not copy AIT YOLO into a fresh draft", () => {
+    const agent = createAgent({ provider: "ait-agent", currentModeId: "yolo" });
+    expect(buildDraftAgentSetup(agent)).toMatchObject({ modeId: null, model: "agent-model" });
+  });
+
   it("builds draft setup from the active agent snapshot", () => {
     expect(buildDraftAgentSetup(createAgent())).toEqual({
       provider: "codex",

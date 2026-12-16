@@ -195,3 +195,59 @@ async fn a_failed_delivery_loop_ends_the_channel() {
     let result = supervise(&cancel, &stop, receiving, async { Err(ErrorCode::BotIo) }).await;
     assert_eq!(result, Err(ErrorCode::BotIo));
 }
+
+#[test]
+fn new_chat_channels_start_read_only_and_the_owner_can_change_their_access() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    state
+        .execute("bot.setup.request", setup(WORKSPACE))
+        .unwrap();
+    let create = |state: &mut crate::state::State, app: &str, access: Option<&str>| {
+        let mut request = json!({"workspaceId":WORKSPACE,"channelId":ChannelId::generate(),
+            "enabled":true,"config":{"kind":"feishu","appId":app,
+            "secretRef":"env:AIT_SERVER_CREDENTIAL_TEST"}});
+        if let Some(access) = access {
+            request["access"] = json!(access);
+        }
+        state
+            .execute("bot.channel.create.request", request)
+            .unwrap()["channel"]
+            .clone()
+    };
+    let observed = create(&mut state, "app-1", None);
+    assert_eq!(observed["access"], "observe");
+    assert_eq!(create(&mut state, "app-2", Some("same"))["access"], "same");
+
+    let id = observed["id"].clone();
+    let update = |state: &mut crate::state::State, access: Option<&str>| {
+        let mut request = json!({"workspaceId":WORKSPACE,"channelId":id,"enabled":true});
+        if let Some(access) = access {
+            request["access"] = json!(access);
+        }
+        state
+            .execute("bot.channel.update.request", request)
+            .unwrap()["channel"]["access"]
+            .clone()
+    };
+    assert_eq!(update(&mut state, Some("chat")), "chat");
+    assert_eq!(update(&mut state, None), "chat");
+
+    let channel: ChannelId = serde_json::from_value(id).unwrap();
+    state
+        .accept(Incoming {
+            channel_id: channel,
+            peer: "chat".into(),
+            sender: "alice".into(),
+            thread: None,
+            message_id: "m1".into(),
+            text: "status?".into(),
+            reply_to: None,
+            sender_type: None,
+            passive: false,
+            context: None,
+        })
+        .unwrap();
+    let run = state.ready().unwrap().pop().unwrap();
+    assert_eq!(run.access, domain::bot::permissions::ChannelAccess::Chat);
+}

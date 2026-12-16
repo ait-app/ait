@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentProvider } from "@ait/protocol/agent-types";
+import { isSessionOnlyMode } from "@/agent-controls/policy";
 
 const featureValuesSchema = z.record(
   z.string(),
@@ -108,7 +109,12 @@ export const DEFAULT_FORM_PREFERENCES: FormPreferences = {};
 
 export function parseFormPreferences(value: unknown): FormPreferences {
   const result = StoredFormPreferencesSchema.safeParse(value);
-  return result.success ? result.data : DEFAULT_FORM_PREFERENCES;
+  if (!result.success) return DEFAULT_FORM_PREFERENCES;
+  // Discard defaults saved by older clients without losing model or thinking preferences.
+  for (const [provider, prefs] of Object.entries(result.data.providerPreferences ?? {})) {
+    if (isSessionOnlyMode(provider, prefs.mode)) delete prefs.mode;
+  }
+  return result.data;
 }
 
 function mergeDefinedRecord<T>(
@@ -158,13 +164,18 @@ export function mergeProviderPreferences(args: {
   const { preferences, provider, updates } = args;
   const existingProviderPreferences = preferences.providerPreferences ?? {};
   const existing = existingProviderPreferences[provider] ?? {};
+  const next = applyProviderPreferenceUpdates(existing, updates);
+  if (isSessionOnlyMode(provider, next.mode)) {
+    if (existing.mode && !isSessionOnlyMode(provider, existing.mode)) next.mode = existing.mode;
+    else delete next.mode;
+  }
 
   return {
     ...preferences,
     provider,
     providerPreferences: {
       ...existingProviderPreferences,
-      [provider]: applyProviderPreferenceUpdates(existing, updates),
+      [provider]: next,
     },
   };
 }

@@ -76,8 +76,8 @@ export interface MergeCapability {
   canDisableAutoMerge: boolean;
   /** A merge queue is blocking both direct merge and auto-merge. */
   mergeBlockedByQueue: boolean;
-  /** Merge methods the forge permits for this change request. */
-  allowedMethods: CheckoutPrMergeMethod[];
+  /** Null when the forge did not report a policy, empty when it permits no method. */
+  allowedMethods: CheckoutPrMergeMethod[] | null;
   /** The forge's preferred/default merge method, if it reports one. */
   preferredMethod: CheckoutPrMergeMethod | null;
 }

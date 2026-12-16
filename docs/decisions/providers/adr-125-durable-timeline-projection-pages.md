@@ -10,6 +10,8 @@ paths:
 
 - 后续修订：[ADR-209](adr-209-observed-subagent-normalization.md) 将 Timeline schema 升至 7（`provider_subagents` 增加宿主 ID 与观测标志）；下文的版本 6 是本决策当时的版本。
 - 关系：保留 [ADR-065](../workspace/adr-065-paseo-directory-and-timeline-projections.md) 的投影与游标语义，以及 [ADR-090](adr-090-timeline-entry-and-page-budgets.md) 的字节预算。
+- 修订说明（2026-12-16）：文本合并不再只限相邻片段。同一条 assistant 消息流出途中记下的 `notification` 或 `plugin` 条目不把它拆开，
+  起点或终点落在这样一条回复内部的 `after` 页与超预算的展示组一样改读源窗口。现状见 [Provider 规格](../../architecture/provider.md#时间线与历史投影)。
 
 ## 背景
 

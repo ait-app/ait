@@ -9,13 +9,14 @@ use persistence::storage::daemon_config::FileDaemonConfigStore;
 use super::*;
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_mcp::AgentMcp;
+use provider::service::agent_mcp::tokens::AgentTokens;
 use provider::testing::Manager;
 
 fn manager(
     root: &std::path::Path,
     client: MiniMaxClient,
     port: u16,
-    token: &str,
+    tokens: &Arc<AgentTokens>,
 ) -> (Manager, FileBackedAgentRuntimeRegistry) {
     let registry = FileBackedAgentRuntimeRegistry::new(root.join("agents.json"));
     registry.initialize().unwrap();
@@ -25,7 +26,7 @@ fn manager(
     let mut manager = Manager::new(
         AgentManager::new(Box::new(registry.clone())).with_agent_mcp(AgentMcp::new(
             format!("127.0.0.1:{port}").parse().unwrap(),
-            token.to_owned().into(),
+            tokens.clone(),
             policy,
         )),
     );
@@ -46,13 +47,56 @@ async fn turn(manager: &mut Manager, id: &str) {
     assert_eq!(manager.last_message(id), Some("Hello from MiniMax"));
 }
 
+/// The session openings the fake `MiniMax` process has received so far.
+fn openings(root: &std::path::Path) -> Vec<Value> {
+    std::fs::read_to_string(root.join("requests.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|request| {
+            matches!(
+                request["method"].as_str(),
+                Some("session/new" | "session/resume")
+            )
+        })
+        .collect()
+}
+
+/// Assert that `opening` received the daemon on `port` for Agent `id`, and return the bearer
+/// credential it received.
+fn credential(opening: &Value, port: u16, id: &str) -> String {
+    let servers = opening["params"]["mcpServers"].as_array().unwrap();
+    let internal = servers
+        .iter()
+        .find(|server| server["name"] == "ait")
+        .expect("ACP receives the injected ait server");
+    assert_eq!(
+        internal["url"],
+        format!("http://127.0.0.1:{port}/mcp/agents")
+    );
+    assert_eq!(internal["type"], "http");
+    let credential = internal["headers"][0]["value"]
+        .as_str()
+        .and_then(|authorization| authorization.strip_prefix("Bearer "))
+        .expect("ACP receives a bearer credential")
+        .to_owned();
+    assert_eq!(
+        internal["headers"],
+        json!([
+            {"name":"Authorization","value":format!("Bearer {credential}")},
+            {"name":"X-Ait-Agent-Id","value":id}
+        ])
+    );
+    credential
+}
+
 #[tokio::test]
 async fn injected_mcp_survives_configuration_changes_and_rebinds_on_reopening() {
     let (root, client, spec) = fixture();
     let id = "minimax-agent";
-    let token = uuid::Uuid::new_v4().to_string();
-    let renewed = uuid::Uuid::new_v4().to_string();
-    let (mut runtime, _) = manager(root.path(), client.clone(), 7316, &token);
+    let tokens = AgentTokens::new();
+    let renewed_tokens = AgentTokens::new();
+    let (mut runtime, _) = manager(root.path(), client.clone(), 7316, &tokens);
     runtime.create(id, &spec).await.unwrap();
     turn(&mut runtime, id).await;
     runtime
@@ -75,26 +119,19 @@ async fn injected_mcp_survives_configuration_changes_and_rebinds_on_reopening() 
             .is_err(),
         "a live ACP session still rejects real MCP configuration changes"
     );
+    let token = credential(&openings(root.path())[0], 7316, id);
+    assert_eq!(tokens.resolve(&token).as_deref(), Some(id));
     runtime.close(id).await.unwrap();
+    assert_eq!(
+        tokens.resolve(&token),
+        None,
+        "closing the session revoked its token"
+    );
 
-    let (mut runtime, registry) = manager(root.path(), client, 8321, &renewed);
+    let (mut runtime, registry) = manager(root.path(), client, 8321, &renewed_tokens);
     turn(&mut runtime, id).await;
-    runtime.close(id).await.unwrap();
 
-    let requests: Vec<Value> = std::fs::read_to_string(root.path().join("requests.jsonl"))
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    let openings: Vec<_> = requests
-        .iter()
-        .filter(|request| {
-            matches!(
-                request["method"].as_str(),
-                Some("session/new" | "session/resume")
-            )
-        })
-        .collect();
+    let openings = openings(root.path());
     assert_eq!(
         openings.len(),
         2,
@@ -102,26 +139,11 @@ async fn injected_mcp_survives_configuration_changes_and_rebinds_on_reopening() 
     );
     assert_eq!(openings[0]["method"], "session/new");
     assert_eq!(openings[1]["method"], "session/resume");
-    for (opening, port, credential) in [(openings[0], 7316, &token), (openings[1], 8321, &renewed)]
-    {
-        let servers = opening["params"]["mcpServers"].as_array().unwrap();
-        let internal = servers
-            .iter()
-            .find(|server| server["name"] == "ait")
-            .expect("ACP receives the injected ait server");
-        assert_eq!(
-            internal["url"],
-            format!("http://127.0.0.1:{port}/mcp/agents")
-        );
-        assert_eq!(internal["type"], "http");
-        assert_eq!(
-            internal["headers"],
-            json!([
-                {"name":"Authorization","value":format!("Bearer {credential}")},
-                {"name":"X-Ait-Agent-Id","value":id}
-            ])
-        );
-    }
+    assert_eq!(credential(&openings[0], 7316, id), token);
+    let renewed = credential(&openings[1], 8321, id);
+    assert_eq!(renewed_tokens.resolve(&renewed).as_deref(), Some(id));
+    runtime.close(id).await.unwrap();
+    assert_eq!(renewed_tokens.resolve(&renewed), None);
     let record = registry.get(id).unwrap().unwrap();
     assert_eq!(
         record.config.as_ref().unwrap().model.as_deref(),

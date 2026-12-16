@@ -1,7 +1,8 @@
 use super::*;
 use crate::service::agent_mcp::{
     AgentMcp,
-    tests::{FakeScopes, Grant, Policy, TOKEN},
+    tests::{FakeScopes, Grant, Policy, bearer},
+    tokens::AgentTokens,
 };
 
 #[derive(Debug)]
@@ -15,9 +16,14 @@ pub(super) enum Support {
 }
 
 fn connection(policy: Arc<Policy>, port: u16) -> AgentMcp {
+    issuing(&AgentTokens::new(), policy, port)
+}
+
+/// A connection whose sessions receive tokens that `tokens` resolves.
+fn issuing(tokens: &Arc<AgentTokens>, policy: Arc<Policy>, port: u16) -> AgentMcp {
     AgentMcp::new(
         format!("127.0.0.1:{port}").parse().unwrap(),
-        TOKEN.into(),
+        tokens.clone(),
         policy,
     )
 }
@@ -51,6 +57,7 @@ async fn mcp_is_private_and_preserved_for_subsequent_inputs() {
             .push_back(AgentTurnEvent::Completed(Some("done".into())));
         manager.poll().await.unwrap();
     }
+    let secret = bearer(&launched);
     assert_eq!(
         client.0.lock().unwrap().start_configs,
         vec![launched.clone(), launched]
@@ -58,13 +65,63 @@ async fn mcp_is_private_and_preserved_for_subsequent_inputs() {
     assert!(
         !serde_json::to_string(&registry.list().unwrap())
             .unwrap()
-            .contains(TOKEN)
+            .contains(&secret)
     );
     assert!(
         !serde_json::to_string(&manager.live["agent-a"].record)
             .unwrap()
-            .contains(TOKEN)
+            .contains(&secret)
     );
+}
+
+#[tokio::test]
+async fn an_agent_token_names_its_agent_and_lives_as_long_as_its_session() {
+    let (manager, _, client) = make_manager();
+    client.0.lock().unwrap().mcp_support = Support::Http;
+    let tokens = AgentTokens::new();
+    let policy = Arc::new(Policy(Mutex::new(json!({}))));
+    let mut manager = manager.with_agent_mcp(issuing(&tokens, policy, 7316));
+    let created = |index: usize| bearer(&client.0.lock().unwrap().create_specs[index].config);
+
+    manager
+        .create("agent-a", &spec(), AgentRegistration::default())
+        .await
+        .unwrap();
+    manager
+        .create("agent-b", &spec(), AgentRegistration::default())
+        .await
+        .unwrap();
+    let (first, second) = (created(0), created(1));
+    assert_ne!(first, second);
+    assert_eq!(tokens.resolve(&first).as_deref(), Some("agent-a"));
+    assert_eq!(tokens.resolve(&second).as_deref(), Some("agent-b"));
+
+    manager.close("agent-a").await.unwrap();
+    assert_eq!(tokens.resolve(&first), None);
+    assert_eq!(tokens.resolve(&second).as_deref(), Some("agent-b"));
+
+    manager.resume("agent-a").await.unwrap();
+    let resumed = bearer(&client.0.lock().unwrap().resume_specs[0].config);
+    assert_ne!(resumed, first);
+    assert_eq!(tokens.resolve(&first), None);
+    assert_eq!(tokens.resolve(&resumed).as_deref(), Some("agent-a"));
+
+    client.0.lock().unwrap().create_error = Some(AgentSessionError::Failed);
+    assert!(
+        manager
+            .create("broken", &spec(), AgentRegistration::default())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        tokens.resolve(&created(2)),
+        None,
+        "a session that did not open leaves no token"
+    );
+
+    drop(manager);
+    assert_eq!(tokens.resolve(&resumed), None);
+    assert_eq!(tokens.resolve(&second), None);
 }
 
 #[tokio::test]
@@ -103,6 +160,7 @@ async fn resume_restore_and_import_rebind_without_persisting_launch_settings() {
         state.resume_specs[2].config.mcp_servers.as_ref().unwrap()["ait"]["headers"]["X-Ait-Agent-Id"],
         "imported"
     );
+    let secret = bearer(&state.resume_specs[2].config);
     drop(state);
     assert!(
         registry
@@ -114,7 +172,7 @@ async fn resume_restore_and_import_rebind_without_persisting_launch_settings() {
     assert!(
         !serde_json::to_string(&registry.list().unwrap())
             .unwrap()
-            .contains(TOKEN)
+            .contains(&secret)
     );
 }
 
@@ -314,7 +372,6 @@ async fn resumed_subtree_agent_rebinds_scoped_credential() {
     let second = authorization(&state.resume_specs[0].config);
     assert_eq!(first, format!("Bearer {}", "c".repeat(64)));
     assert_eq!(second, format!("Bearer {}", "d".repeat(64)));
-    assert_ne!(first, json!(format!("Bearer {TOKEN}")));
     let subjects = scopes.subjects.lock().unwrap();
     assert_eq!(subjects.len(), 2);
     assert!(
@@ -606,7 +663,7 @@ async fn accepting_http_mcp_does_not_qualify_a_session_for_guest_input() {
 #[tokio::test]
 async fn guest_input_reopens_idle_owner_session_without_owner_credentials() {
     use crate::protocol::agent_execution::ActiveTurnBehavior;
-    let (manager, registry, client, scopes) = scoped(Grant::Shared, json!({}));
+    let (manager, registry, client, scopes) = scoped(Grant::Unscoped, json!({}));
     client.0.lock().unwrap().mcp_support = Support::IsolatedHttp;
     let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
     let mut record = stored_record();
@@ -661,7 +718,7 @@ async fn guest_input_reopens_idle_owner_session_without_owner_credentials() {
 #[tokio::test]
 async fn a_writer_grant_without_a_stripped_binding_never_reaches_native_input() {
     use crate::protocol::agent_execution::ActiveTurnBehavior;
-    let (manager, registry, client, _) = scoped(Grant::Shared, json!({}));
+    let (manager, registry, client, _) = scoped(Grant::Unscoped, json!({}));
     client.0.lock().unwrap().mcp_support = Support::IsolatedHttp;
     let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
     registry.upsert(&stored_record()).unwrap();

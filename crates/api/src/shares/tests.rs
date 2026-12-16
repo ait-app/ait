@@ -996,5 +996,5 @@ async fn single_agent_mcp_tracks_only_accepted_collaborators_and_restores_after_
         .await
         .unwrap();
     assert!(!scopes.admits_writer(&id, grant));
-    assert!(matches!(scopes.access(&subject), McpAccess::Shared));
+    assert!(matches!(scopes.access(&subject), McpAccess::Unscoped));
 }

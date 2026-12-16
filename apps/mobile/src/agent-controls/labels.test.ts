@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { getAgentProviderDefinition, getUnattendedModeId } from "@ait/protocol/provider-manifest";
 import { i18n } from "@/i18n/i18next";
 import { aitModeDescription } from "./ait-labels";
 import { formatAgentFeatureLabel, formatAgentModeLabel, formatThinkingOptionLabel } from "./labels";
@@ -8,6 +9,25 @@ afterEach(async () => {
 });
 
 describe("formatAgentModeLabel", () => {
+  it("explains the AIT file and Bash permissions in the mode picker", async () => {
+    const provider = getAgentProviderDefinition("ait-agent");
+    expect(provider.defaultModeId).toBe("review");
+    expect(getUnattendedModeId(provider.id)).toBe("yolo");
+    expect(provider.modes.find((mode) => mode.id === "yolo")?.colorTier).toBe("dangerous");
+    await i18n.changeLanguage("zh-CN");
+    expect(provider.modes.map((mode) => formatAgentModeLabel(mode))).toEqual([
+      "逐次审批",
+      "规划模式",
+      "自动编辑",
+      "YOLO（跳过权限确认）",
+    ]);
+    expect(provider.modes.slice(1).map((mode) => aitModeDescription(mode, i18n.t))).toEqual([
+      "解答项目问题或制定计划，不修改文件，也不运行命令。",
+      "自动创建和编辑项目文件，每条 Bash 命令仍需你批准。",
+      "仅本次会话免审批。命令以主机用户权限运行，可访问项目外文件和网络。",
+    ]);
+  });
+
   it("translates AIT permission modes and their descriptions without changing custom wording", async () => {
     const review = {
       id: "review",

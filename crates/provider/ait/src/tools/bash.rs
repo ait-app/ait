@@ -39,7 +39,7 @@ pub(super) fn tool(cwd: &Path) -> Option<Arc<dyn EmbeddedTool>> {
     let cwd = cwd.to_owned();
     let declaration = ToolDeclaration {
         name: "bash".into(),
-        description: "Run one reviewed, non-interactive Bash command on the host in the project root. Returns the last 32 KiB of combined output and exit code. Use file tools for file access.".into(),
+        description: "Run a non-interactive Bash command on the host in the project root. Returns the last 32 KiB of combined output and exit code. Use file tools for file access.".into(),
         parameters: json!({
             "type":"object","additionalProperties":false,"required":["command"],
             "properties":{

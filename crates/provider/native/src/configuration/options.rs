@@ -103,6 +103,11 @@ const CODEX: &[(&str, Rule)] = &[
         "web_search",
         Rule::Choice(&["disabled", "cached", "indexed", "live"]),
     ),
+    // Where the built-in OpenAI provider sends inference, as `openai_base_url` in Codex's
+    // runtime config layer: the per-session counterpart of `ANTHROPIC_BASE_URL` for Claude, for
+    // a host that routes one session through a local recording proxy. Codex no longer reads
+    // `OPENAI_BASE_URL` from the environment.
+    ("openai_base_url", Rule::Text),
     (
         "plugins",
         Rule::Map(&Rule::Object(&[(

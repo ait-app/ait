@@ -12,6 +12,65 @@ async fn turn_completes(client: &OmpClient, spec: &AgentSessionSpec) {
     session.close().await.unwrap();
 }
 
+/// Run one turn and return each progress entry's key, row type and text.
+async fn streamed(client: &OmpClient, spec: &AgentSessionSpec) -> Vec<(String, Value, Value)> {
+    let mut session = client.create_session(spec).await.unwrap();
+    session.start_turn("hello", &spec.config).await.unwrap();
+    let events = complete(session.as_mut()).await;
+    session.close().await.unwrap();
+    assert!(
+        matches!(events.last(), Some(AgentTurnEvent::Completed(_))),
+        "{events:?}"
+    );
+    let rows: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) => Some(entry.key.as_str()),
+            _ => None,
+        })
+        .collect();
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Progress { entry, .. } if entry.item["type"] != "tool_call" => {
+                // Every streamed delta lands on a row the finished message then shows.
+                assert!(rows.contains(&entry.key.as_str()), "{entry:?}");
+                let session = format!("native:omp:{}:", session_id(&entry.key));
+                Some((
+                    entry.key.replacen(&session, "", 1),
+                    entry.item["type"].clone(),
+                    entry.item["text"].clone(),
+                ))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The native session id inside a message key (`native:omp:<session>:<role>:…`).
+fn session_id(key: &str) -> &str {
+    key.split(':').nth(2).unwrap()
+}
+
+#[tokio::test]
+async fn message_updates_are_requested_as_deltas_and_an_omp_without_the_filter_still_streams() {
+    let (root, client, spec) = fixture();
+    let delta = streamed(&client, &spec).await;
+    let filters: Vec<_> = calls_after(root.path(), 0)
+        .into_iter()
+        .filter(|call| call["type"] == "set_event_filter")
+        .map(|call| (call["events"].clone(), call["messageUpdates"].clone()))
+        .collect();
+    assert_eq!(filters, [(Value::Null, json!("delta"))]);
+    assert!(!delta.is_empty());
+
+    // An OMP that predates `set_event_filter` keeps sending whole messages.
+    let (root, client, spec) = fixture_with(&[("OMP_FIXTURE_REJECT_EVENT_FILTER", "1")]);
+    let full = streamed(&client, &spec).await;
+    assert_eq!(count(&calls_after(root.path(), 0), "set_event_filter"), 1);
+    assert_eq!(full, delta);
+}
+
 #[tokio::test]
 async fn a_ready_without_matching_v2_frame_sizes_stays_on_protocol_v1() {
     for mode in ["v1", "sizes"] {

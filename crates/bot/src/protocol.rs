@@ -1,4 +1,4 @@
-use domain::bot::permissions::BotPermissions;
+use domain::bot::permissions::{BotPermissions, ChannelAccess};
 use domain::bot::ticket::TicketStatus;
 use domain::bot::{
     ChannelConfig, ExecutionConfig, GithubRepositoryBinding, StatusLanguage, WakeScope,
@@ -54,6 +54,9 @@ pub(crate) struct ChannelCreate {
     pub(crate) config: ChannelConfig,
     #[serde(default)]
     pub(crate) enabled: bool,
+    /// Access for a new external Channel; absent starts a chat Channel read-only (ADR-1076).
+    #[serde(default)]
+    pub(crate) access: Option<ChannelAccess>,
 }
 /// Configure a GitHub App. The PEM is request-only and deliberately excluded from Debug.
 #[derive(Deserialize)]
@@ -90,6 +93,9 @@ pub(crate) struct ChannelUpdate {
     pub(crate) channel_id: ChannelId,
     pub(crate) enabled: bool,
     pub(crate) config: Option<ChannelConfig>,
+    /// New access; absent keeps the Channel's current one.
+    #[serde(default)]
+    pub(crate) access: Option<ChannelAccess>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

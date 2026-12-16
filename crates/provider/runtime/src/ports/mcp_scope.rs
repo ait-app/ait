@@ -24,8 +24,9 @@ pub struct McpSubject<'a> {
 /// Credential decision for one native session opening.
 #[derive(Debug)]
 pub enum McpAccess {
-    /// Existing shared Agent MCP token and precedence rules.
-    Shared,
+    /// No scoped credential: the Agent's own token (ADR-1080) under the precedence rules of
+    /// ADR-202.
+    Unscoped,
     /// Scoped credential; `bot_session` sessions ignore `injectIntoAgents`.
     Scoped {
         /// Bearer credential, valid only in daemon memory until released or superseded.

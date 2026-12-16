@@ -343,13 +343,12 @@ describe("BotSettings permissions", () => {
     expect(screen.queryByTestId("bot-permissions-section")).toBeNull();
     expect(screen.getByTestId("bot-provider")).toBeTruthy();
     expect(screen.getByTestId("bot-mode")).toBeTruthy();
-    expect(screen.queryByText("bots.readOnlyHint")).toBeNull();
   });
 
   it("hides the mode picker on hosts with the permissions method", () => {
     renderSettings(withPermissions);
     expect(screen.queryByTestId("bot-mode")).toBeNull();
-    expect(screen.getByText("bots.readOnlyHint")).toBeTruthy();
+    expect(screen.queryByText("bots.readOnlyHint")).toBeNull();
   });
 });
 
