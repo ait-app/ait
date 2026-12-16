@@ -163,12 +163,12 @@ it("applies a level's groups and keeps the modes", () => {
   expect(onChange).toHaveBeenLastCalledWith({ groups: ["observe"], modes: assistant.modes });
 });
 
-it("fills default modes when a level that starts Agents meets an empty mode list", () => {
+it("keeps the launch list empty when enabling agent creation", () => {
   const onChange = renderFields({ groups: ["observe"], modes: {} });
   fireEvent.click(screen.getByTestId("bot-level-assistant"));
   expect(onChange).toHaveBeenLastCalledWith({
     groups: assistant.groups,
-    modes: { codex: ["auto"] },
+    modes: {},
   });
 });
 

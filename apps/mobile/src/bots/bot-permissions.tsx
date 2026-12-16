@@ -369,7 +369,7 @@ export function BotPermissionFields({
       return;
     }
     setCustomPicked(false);
-    onChange(applyBotPermissionLevel(value, next, providers, support));
+    onChange(applyBotPermissionLevel(value, next, support));
   };
   const setManage = (choice: ManageChoice) => {
     const groups = value.groups.flatMap((id): BotToolGroup[] =>

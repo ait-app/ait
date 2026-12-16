@@ -297,7 +297,7 @@ it("setup_sends_default_permissions_when_supported", async () => {
   expect(params.execution.modeId).toBeNull();
   expect(params.permissions).toEqual({
     groups: ["observe", "agents", "stop", "schedules"],
-    modes: { claude: ["default"], codex: ["read-only"] },
+    modes: {},
   });
 });
 
@@ -312,7 +312,7 @@ it("setup_sends_edited_permissions", async () => {
   await waitFor(() => expect(botRequest).toHaveBeenCalledTimes(1));
   expect(botRequest.mock.calls[0][1].permissions).toEqual({
     groups: ["observe", "agents", "stop"],
-    modes: { claude: ["plan"], codex: ["read-only"] },
+    modes: { claude: ["plan"] },
   });
 });
 

@@ -170,10 +170,9 @@ export function BotSetup({
   const manageScope = useHostFeature(serverId, "workspaceBotManageScope");
   const { providers, error } = useBotProviders(serverId, cwd, interactive && configuring);
   const execution = resolveExecution(draft, providers);
-  // Providers load after mount, so the default profile is derived until the user edits it.
   const permissions =
     permissionsDraft ??
-    defaultBotPermissions(providers, {
+    defaultBotPermissions({
       legacyGroups,
       manageScope,
     });

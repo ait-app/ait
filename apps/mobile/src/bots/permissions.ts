@@ -1,6 +1,5 @@
 import type { BotManageScope, BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
-import type { BotSessionSupport, ProviderSnapshotEntry } from "@ait/protocol/agent-types";
-import { getUnattendedModeId } from "@ait/protocol/provider-manifest";
+import type { BotSessionSupport } from "@ait/protocol/agent-types";
 
 const DEFAULT_GROUPS: BotToolGroup[] = [
   "observe",
@@ -81,55 +80,25 @@ export function botPermissionLevel(
   );
 }
 
-/**
- * Apply a preset's groups, and its management scope where the host knows it. A preset that lets
- * the Bot start Agents also fills each ready provider's default attended mode when the profile
- * allows no provider yet, so it works at once.
- */
+/** Presets only change tool groups and management scope. Launches are always opt-in. */
 export function applyBotPermissionLevel(
   permissions: BotPermissions,
   level: BotPresetLevel,
-  providers: ProviderSnapshotEntry[],
   support: BotPermissionSupport = {},
 ): BotPermissions {
   const groups = presetGroups(level, support.legacyGroups ?? false);
-  const modes =
-    level !== "observe" && Object.keys(permissions.modes).length === 0
-      ? defaultBotPermissions(providers, support).modes
-      : permissions.modes;
   const manageScope = support.manageScope
     ? (presetManageScope(level) ?? permissions.manageScope)
     : undefined;
-  return { groups, modes, ...(manageScope ? { manageScope } : {}) };
+  return { groups, modes: permissions.modes, ...(manageScope ? { manageScope } : {}) };
 }
 
-/**
- * Default profile: default groups, management of the Bot's own Agents where the host knows
- * `manageScope`, and per ready provider its default attended mode. Workspace creation stays off
- * until the user turns it on.
- */
-export function defaultBotPermissions(
-  providers: ProviderSnapshotEntry[],
-  support: BotPermissionSupport = {},
-): BotPermissions {
-  const modes: Record<string, string[]> = {};
-  for (const entry of providers) {
-    if (entry.status !== "ready" || !entry.enabled) continue;
-    const mode = defaultAgentMode(entry);
-    if (mode) modes[entry.provider] = [mode];
-  }
+export function defaultBotPermissions(support: BotPermissionSupport = {}): BotPermissions {
   return {
     groups: [...(support.legacyGroups ? LEGACY_DEFAULT_GROUPS : DEFAULT_GROUPS)],
-    modes,
+    modes: {},
     ...(support.manageScope ? { manageScope: "bot" as const } : {}),
   };
-}
-
-/** The provider's default mode, or its first attended one when the default is unattended. */
-export function defaultAgentMode(entry: ProviderSnapshotEntry): string | undefined {
-  const unattended = getUnattendedModeId(entry.provider);
-  const attended = (entry.modes ?? []).filter((mode) => mode.id !== unattended);
-  return (attended.find((mode) => mode.id === entry.defaultModeId) ?? attended[0])?.id;
 }
 
 export type BotSessionNote =
