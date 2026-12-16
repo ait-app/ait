@@ -9,8 +9,8 @@ use uuid::Uuid;
 use bot::mcp::{Caller, CallerKind, Grant};
 
 use super::{MIN_PEER_CALL_TIME, OUTCOME_UNKNOWN, PEER_CALL_TIMEOUT, destination, route, tagged};
-use crate::mcp::catalog;
 use crate::mcp::scope::Scope;
+use crate::mcp::{ToolCall, catalog};
 
 /// One sibling Host behind a fake Hub link, which records the time limit of every call.
 #[derive(Debug)]
@@ -91,9 +91,12 @@ fn api(link: &Arc<Link>) -> crate::Api {
 async fn routed(api: crate::Api, link: Arc<Link>) -> Value {
     let (tool, _) = catalog::resolve("agent_get").unwrap();
     let host = link.target.server_id.to_string();
-    route(api.shared.clone(), tool, json!({"agentId":"x"}), None, host)
-        .await
-        .unwrap()
+    let request = ToolCall {
+        tool,
+        arguments: json!({"agentId":"x"}),
+        caller: None,
+    };
+    route(api.shared.clone(), request, host).await.unwrap()
 }
 
 fn timeouts(link: &Link) -> Vec<Duration> {
@@ -109,6 +112,30 @@ fn failed(result: &Value, link: &Link, code: &str) {
         "{result}"
     );
     assert_eq!(result["structuredContent"]["code"], code, "{result}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_agent_wait_extends_both_the_peer_and_call_deadlines() {
+    let listing = Duration::from_secs(3);
+    let link = link(Some(listing), None);
+    let api = api(&link);
+    let host = link.target.server_id.to_string();
+    let (tool, _) = catalog::resolve("agent_wait").unwrap();
+    let request = ToolCall {
+        tool,
+        arguments: json!({"agentId":"x","timeoutMs":600_000}),
+        caller: None,
+    };
+
+    let started = tokio::time::Instant::now();
+    let result = route(api.shared.clone(), request, host).await.unwrap(); // virtual time
+
+    failed(&result, &link, "outcome_unknown");
+    assert_eq!(
+        timeouts(&link),
+        [Duration::from_secs(610).checked_sub(listing).unwrap()]
+    );
+    assert_eq!(started.elapsed(), Duration::from_secs(615));
 }
 
 #[tokio::test(start_paused = true)]

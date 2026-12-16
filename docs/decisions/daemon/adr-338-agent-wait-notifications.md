@@ -30,6 +30,7 @@ paths:
 
 # ADR-338：等待者登记与 Agent 状态通知
 
+- 修订说明（2026-12-17）：第 3 节的阻塞等待上限已调至 10 分钟，默认仍为 30 秒，通知规则不变。见 [MCP 手册](../../operations/mcp.md#等待与通知)。
 - 状态说明：接受，已实现。设计与实施计划已[归档](../../archive/plans/agent-wait-notifications.md)；
   行为现状见 [Provider 规格](../../architecture/provider.md#等待者与通知)与 [MCP 手册](../../operations/mcp.md#等待与通知)。
 - 后续修订：[ADR-1001](adr-1001-mcp-caller-escalation-guard.md) 取消“主机凭据调用者仍可传旧写法”：

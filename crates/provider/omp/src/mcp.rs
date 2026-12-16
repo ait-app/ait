@@ -119,12 +119,25 @@ struct Connection {
     url: reqwest::Url,
 }
 
+/// Leave another ten seconds for delivery beyond the daemon's HTTP deadline for long waits.
+/// Arguments come from the model and have not yet passed the daemon's schema validation.
+fn request_timeout(method: &str, params: &Value) -> Duration {
+    if method == "tools/call"
+        && params["name"] == "agent_wait"
+        && let Some(millis @ 45_001..=600_000) = params["arguments"]["timeoutMs"].as_u64()
+    {
+        return Duration::from_millis(millis) + Duration::from_secs(30);
+    }
+    Duration::from_secs(65)
+}
+
 impl Connection {
     async fn request(&self, method: &str, params: Value) -> Result<Value, RequestError> {
         let id = uuid::Uuid::new_v4().to_string();
         let mut response = self
             .client
             .post(self.url.clone())
+            .timeout(request_timeout(method, &params))
             .json(&json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}))
             .send()
             .await
@@ -192,7 +205,6 @@ impl Mcp {
         let client = reqwest::Client::builder()
             .default_headers(headers)
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(65))
             .build()
             .map_err(|_| AgentSessionError::Failed)?;
         let connection = Connection { client, url };

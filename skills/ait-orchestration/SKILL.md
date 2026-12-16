@@ -70,8 +70,10 @@ already stopped with `agent_get` or `agent_activity_read` withdraws its pending 
 
 Called by an Agent that can be notified, `agent_wait` returns at once: `status: "waiting"` with
 `notifies: true` means a notice will follow, so do not call it again for that Agent. Otherwise
-`agent_wait` defaults to 30 seconds and accepts at most 45 seconds. A `timeout` leaves the
-Agent running. Check status and continue waiting as the task requires; do not restart the Agent
+`agent_wait` defaults to 30 seconds and accepts up to 10 minutes (`timeoutMs: 600000`).
+Allow at least 630 seconds in the client for a full 10-minute wait. If the client has a shorter
+timeout, choose a shorter wait that leaves time for the reply. A `timeout` leaves the Agent
+running. Check status and continue waiting as the task requires. Do not restart the Agent
 or declare failure solely because a wait timed out.
 
 When work is blocked on permission, inspect `permission_list` or the Agent snapshot.

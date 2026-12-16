@@ -422,10 +422,14 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 跨主机调用在目标主机上没有调用者 Agent，因此按 `host` 列出。作用域凭据仍只列其可达的 Workspace 与 Agent。
 
 创建和 prompt 在输入接纳后返回。结果带 `notifies: true` 时，调用者会收到通知，见下节；
-否则用 `agent_get` / `agent_activity_read` 检查进展，或用 `agent_wait` 等待，默认 30 秒、最多 45 秒。超时返回 `status: "timeout"`，
-不会取消执行；通过 `agent_cancel` 显式取消。重试创建复用原 `idempotencyKey`，prompt 重试复用 `messageId`。
+否则用 `agent_get` / `agent_activity_read` 检查进展，或用 `agent_wait` 等待。重试创建复用原 `idempotencyKey`，prompt 重试复用 `messageId`。
 
 ### 等待与通知
+
+`agent_wait` 阻塞等待默认 30 秒，单次最长 10 分钟（`timeoutMs` 为 1 到 600000 的整数）。目标提前结束时立即返回。
+超时返回 `status: "timeout"`，Agent 继续执行，可以再次等待。要取消执行，请调用 `agent_cancel`。
+使用 `"timeoutMs": 600000` 时，建议把客户端的工具调用和 HTTP 超时都设为至少 630 秒，给结果回传留出时间。
+跨主机长等待需要两端的 daemon 都支持该时长。
 
 有调用者身份（Agent 令牌、子树凭据，或主机凭据的 `X-Ait-Agent-Id`）的本机 Agent 调用 `agent_create`（带 `initialPrompt`）、`agent_prompt`，或在目标正执行一轮时调用 `agent_wait`，
 即登记为目标的等待者，结果带 `notifies: true`。目标这一轮结束、失败、被停止、被归档、被删除或等待审批时，调用者在空闲时收到一条

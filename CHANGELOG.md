@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Ait's `agent_wait` MCP tool can now wait up to 10 minutes per call. The default is still 30
+  seconds. For a full 10-minute wait, set `timeoutMs` to `600000` and allow at least 630 seconds
+  in your MCP client. Upgrade the Host daemon on both ends for cross-host waits.
+
 - Claude Code processes that Ait starts briefly, to list models or MCP servers, write a summary or
   rewind files, now get up to two seconds to exit before they are killed. Killing one while it
   renewed its sign-in could sign you out of Claude Code.

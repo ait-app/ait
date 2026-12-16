@@ -9,6 +9,7 @@ paths:
 
 # ADR-229：Workspace 脚本运行记录、输出与参数
 
+- 修订说明（2026-12-17）：脚本等待上限仍为 45 秒，`wait_for_agent` 上限已调至 10 分钟。见 [MCP 手册](../../operations/mcp.md#等待与通知)。
 - 关系：扩展 [ADR-168](adr-168-scoped-setup-observation.md) 的 automation 运行时；在 [ADR-215（Bot）](../bot/adr-215-bot-permissions-and-scoped-mcp.md) 的 `observe` 组中增加两个只读工具；Guest 规则沿用 [ADR-208](../daemon/adr-208-workspace-share-guests.md)。
 
 ## 背景

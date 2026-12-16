@@ -197,7 +197,8 @@
 - 接受每个格式正确的 peer 会话，逐次调用时读取当前的 `mcp.enabled` 与 `mcp.acceptPeers` 决定是否执行（中心的发布可能滞后）。
   发布 `hub.peers.publish` 在每条新逻辑链路上重复（中心把新链路视为不接受），每次变化后重复，链路仍在而超时时重试。
 - 发现用 `hub.peers.list`，结果缓存 5 秒，没有按未知目标刷新；`hostId` 是 daemon 的 `serverId`。
-- `api` 只依赖 `model::peer::Peers` 端口，由 `relay` 实现、daemon 组装；`api` 不接触 Hub 帧。一次转发调用共用一个 55 秒期限，
+- `api` 只依赖 `model::peer::Peers` 端口，由 `relay` 实现、daemon 组装；`api` 不接触 Hub 帧。一次转发调用共用一个期限，
+  通常为 55 秒，`agent_wait` 长等待按 [MCP 入口的规则](#本地入口)延长。主机查询和路由也计入期限。
   请求发出后被放弃的调用以“结果未知”结束，从不重放。
 
 ## 授权与发布
@@ -228,7 +229,9 @@
   本地 token 与机器授权相互独立（[ADR-140](../decisions/daemon/adr-140-headless-local-api-token.md)，由
   [ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md) 推广到全部启动方式；
   [daemon 手册](../operations/daemon.md#启动与配置)）。
-- MCP 位于同一 TCP 监听的 `/mcp/agents`，为无状态 Streamable HTTP，HTTP 上限 65 秒。接受 daemon
+- MCP 位于同一 TCP 监听的 `/mcp/agents`，为无状态 Streamable HTTP。工具调用上限通常为 60 秒，HTTP 上限为 65 秒。
+  只有通过校验的 `agent_wait` 请求等待超过 45 秒时，跨主机转发、工具调用和 HTTP 的期限才各增加超出部分。
+  等待 10 分钟时，三者分别为 610、615、620 秒。读取请求体和配置仍共用原来的 65 秒期限。接受 daemon
   token、每个会话一个的 Agent 令牌或 Bot 作用域凭据；后两者只被 MCP 路由接受，调用者 Agent 由凭据决定。
   `X-Ait-Agent-Id` 只在 daemon token 下指明调用上下文，不是权限边界
   （[ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)、
