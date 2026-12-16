@@ -2,14 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 import {
   Bot,
   Brain,
+  Eye,
   Hammer,
   Minimize2,
   RotateCcw,
   Settings2,
+  Shield,
+  ShieldEllipsis,
+  ShieldOff,
+  ShieldPlus,
   Turtle,
   Zap,
 } from "lucide-react-native";
-import type { AgentProviderDefinition } from "@ait/protocol/provider-manifest";
+import {
+  AGENT_PROVIDER_DEFINITIONS,
+  type AgentProviderDefinition,
+} from "@ait/protocol/provider-manifest";
 import { getAgentFeatureIcon, getAgentFeatureValueIcon, getAgentModeIcon } from "./icons";
 
 vi.mock("lucide-react-native", () =>
@@ -17,6 +25,7 @@ vi.mock("lucide-react-native", () =>
     [
       "Bot",
       "Brain",
+      "Eye",
       "Hammer",
       "ListTodo",
       "Minimize2",
@@ -44,6 +53,18 @@ const definitions: AgentProviderDefinition[] = [
     modes: [{ id: "build", label: "Build", icon: "Hammer", colorTier: "moderate" }],
   },
 ];
+
+describe("AIT Agent control icons", () => {
+  it.each([
+    ["review", Shield],
+    ["read-only", Eye],
+    ["plan", ShieldEllipsis],
+    ["acceptEdits", ShieldPlus],
+    ["yolo", ShieldOff],
+  ] as const)("resolves the declared icon for %s", (id, icon) => {
+    expect(getAgentModeIcon("ait-agent", id, AGENT_PROVIDER_DEFINITIONS)).toBe(icon);
+  });
+});
 
 describe("OpenCode control icons", () => {
   it("shows the declared hammer in both the selected control and mode menu", () => {
