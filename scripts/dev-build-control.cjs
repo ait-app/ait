@@ -9,31 +9,70 @@ const POLL_ATTEMPTS = 120;
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-// The latest CI result for this commit's push to main: a conclusion, or "pending".
-async function ciResult({ github, context }) {
+// The ADR workflow pushes main's regenerated decision index with the workflow token, and such a
+// push starts no CI run. The index is generated from the ADRs its parent already carries, so that
+// parent's CI stands for it.
+const ADR_INDEX = "docs/decisions/README.md";
+const ADR_INDEX_AUTHOR = "github-actions[bot]";
+// Bounds the walk past consecutive index commits.
+const ADR_INDEX_HOPS = 5;
+
+// The parent of `sha` when `sha` only regenerates the ADR index, otherwise null.
+async function adrIndexParent({ github, context, sha }) {
+  const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: sha });
+  const generated =
+    data.author?.login === ADR_INDEX_AUTHOR &&
+    data.parents?.length === 1 &&
+    data.files?.length === 1 &&
+    data.files[0].filename === ADR_INDEX;
+  return generated ? data.parents[0].sha : null;
+}
+
+// The latest CI result for a commit's push to main: a conclusion, "pending", or null when no run
+// is listed yet.
+async function ciRun({ github, context, sha }) {
   const { data } = await github.rest.actions.listWorkflowRuns({
     ...context.repo,
     workflow_id: CI_WORKFLOW,
-    head_sha: context.sha,
+    head_sha: sha,
     event: "push",
     per_page: 20,
   });
   const [run] = data.workflow_runs
     .filter((candidate) => candidate.head_branch === "main")
     .sort((a, b) => b.run_number - a.run_number);
-  // A push's CI run can appear a moment after the push itself.
-  if (!run || run.status !== "completed") return "pending";
-  return run.conclusion;
+  if (!run) return null;
+  return run.status === "completed" ? run.conclusion : "pending";
+}
+
+// The latest CI result for this commit's push to main, or for the commit that ADR index commits
+// were made on: the commit CI ran on, and a conclusion or "pending".
+async function ciResult({ github, context }) {
+  let sha = context.sha;
+  for (let hop = 0; ; hop += 1) {
+    const result = await ciRun({ github, context, sha });
+    if (result !== null) return { sha, result };
+    // A push's CI run can appear a moment after the push itself.
+    const parent = hop < ADR_INDEX_HOPS ? await adrIndexParent({ github, context, sha }) : null;
+    if (parent === null) return { sha, result: "pending" };
+    sha = parent;
+  }
 }
 
 // Whether this run should build and publish `context.sha`: CI must have passed on the same
-// commit. A CI run that is still in progress is awaited.
+// commit, or on the commit that ADR index commits were made on. A CI run that is still in
+// progress is awaited.
 async function admit({ github, context, core, wait = sleep, attempts = POLL_ATTEMPTS }) {
+  let noticed = false;
   for (let attempt = 1; ; attempt += 1) {
-    const result = await ciResult({ github, context });
+    const { sha, result } = await ciResult({ github, context });
+    if (sha !== context.sha && !noticed) {
+      core.notice(`${context.sha} only regenerates the ADR index; CI on ${sha} decides.`);
+      noticed = true;
+    }
     if (result === "success") return true;
     if (result !== "pending" || attempt >= attempts) {
-      core.warning(`CI on ${context.sha} is ${result}; the previous dev build stays published.`);
+      core.warning(`CI on ${sha} is ${result}; the previous dev build stays published.`);
       return false;
     }
     await wait(POLL_INTERVAL_MS);

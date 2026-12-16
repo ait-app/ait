@@ -175,9 +175,11 @@ test("packaging and publication follow an admitted prepare job only", () => {
   assert.equal(steps.at(-1).if, undefined);
 });
 
-// A fake GitHub API whose CI listing returns `runs` in turn, or fails with `listError`.
-function admission({ runs = [[]], listError = null } = {}) {
+// A fake GitHub API whose CI listing returns `runs` in turn, or fails with `listError`. With
+// `commits`, listings are keyed by commit instead, and `commits` holds each commit's details.
+function admission({ runs = [[]], listError = null, byCommit = null, commits = {} } = {}) {
   const listed = [];
+  const looked = [];
   let call = 0;
   const github = {
     rest: {
@@ -185,13 +187,32 @@ function admission({ runs = [[]], listError = null } = {}) {
         listWorkflowRuns: async (args) => {
           listed.push(args);
           if (listError) throw listError;
+          if (byCommit) return { data: { workflow_runs: byCommit[args.head_sha] ?? [] } };
           return { data: { workflow_runs: runs[Math.min(call++, runs.length - 1)] } };
+        },
+      },
+      repos: {
+        getCommit: async ({ ref }) => {
+          looked.push(ref);
+          return { data: commits[ref] ?? humanCommit("parent") };
         },
       },
     },
   };
-  return { github, listed };
+  return { github, listed, looked };
 }
+
+const humanCommit = (parent) => ({
+  author: { login: "someone" },
+  parents: [{ sha: parent }],
+  files: [{ filename: "src/main.rs" }],
+});
+const indexCommit = (parent, overrides = {}) => ({
+  author: { login: "github-actions[bot]" },
+  parents: [{ sha: parent }],
+  files: [{ filename: "docs/decisions/README.md" }],
+  ...overrides,
+});
 
 const run = (overrides) => ({
   run_number: 1,
@@ -268,6 +289,56 @@ test("the newest main push decides; reruns and other branches do not mask it", a
   assert.equal((await decide(admission({ runs }))).publish, true);
   const failing = [[run({ run_number: 8, conclusion: "failure" }), run({ run_number: 7 })]];
   assert.equal((await decide(admission({ runs: failing }))).publish, false);
+});
+
+test("an ADR index commit on main is admitted by its parent's CI", async () => {
+  const state = admission({
+    byCommit: { merged: [run()] },
+    commits: { [context.sha]: indexCommit("merged") },
+  });
+
+  const result = await decide(state);
+
+  assert.equal(result.publish, true);
+  assert.deepEqual(
+    state.listed.map((args) => args.head_sha),
+    [context.sha, "merged"],
+  );
+  assert.equal(result.notices.length, 1);
+  assert.match(result.notices[0], /only regenerates the ADR index; CI on merged decides/);
+});
+
+test("a failing parent under an ADR index commit keeps the previous dev build", async () => {
+  const state = admission({
+    byCommit: { merged: [run({ conclusion: "failure" })] },
+    commits: { [context.sha]: indexCommit("merged") },
+  });
+
+  const result = await decide(state);
+
+  assert.equal(result.publish, false);
+  assert.match(result.warnings[0], /CI on merged is failure/);
+  assert.equal(result.notices.length, 1);
+});
+
+test("only a bot commit that changes nothing but the ADR index stands in for its parent", async () => {
+  for (const commit of [
+    indexCommit("merged", { author: { login: "someone" } }),
+    indexCommit("merged", { author: null }),
+    indexCommit("merged", { parents: [{ sha: "merged" }, { sha: "other" }] }),
+    indexCommit("merged", {
+      files: [{ filename: "docs/decisions/README.md" }, { filename: "src/main.rs" }],
+    }),
+    indexCommit("merged", { files: [{ filename: "docs/README.md" }] }),
+  ]) {
+    const state = admission({
+      byCommit: { merged: [run()] },
+      commits: { [context.sha]: commit },
+    });
+    const result = await decide(state);
+    assert.equal(result.publish, false);
+    assert.ok(state.listed.every((args) => args.head_sha === context.sha));
+  }
 });
 
 test("CI lookup errors fail the run instead of guessing", async () => {
