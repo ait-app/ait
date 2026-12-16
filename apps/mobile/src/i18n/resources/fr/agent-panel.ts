@@ -1,19 +1,18 @@
 export const agentPanel = {
   quotaResume: {
-    paused: "Tâche en pause, limite atteinte",
-    title: "Limite de l’abonnement {{provider}} atteinte",
-    reset: "Réinitialisation à {{time}} · {{remaining}} restantes",
-    unknown: "Heure de réinitialisation inconnue. Choisissez une heure de reprise.",
-    description:
-      "La reprise est prévue 2 minutes après la réinitialisation estimée ou à l’heure exacte de votre choix. Vous pouvez fermer l’application si l’hôte et le service AIT restent en ligne. Une reprise manuelle annule la programmation.",
-    name: "Programmer la reprise",
+    paused: "En pause (limite)",
+    title: "Limite {{provider}} atteinte",
+    reset: "Réinitialisation {{time}} · dans {{remaining}}",
+    name: "Reprise automatique",
     prompt:
       "Reprends la tâche interrompue. Vérifie d’abord l’avancement pour éviter de répéter les actions déjà effectuées.",
-    confirm: "Reprendre automatiquement",
-    custom: "Choisir une autre heure",
+    confirm: "Reprise auto",
+    confirmAt: "Reprendre à {{time}}",
+    custom: "Heure personnalisée",
     scheduled: "Reprise programmée",
-    waiting: "Reprise à {{time}} · {{remaining}} restantes",
-    cancel: "Annuler la reprise",
+    scheduledAt: "Reprise à {{time}}",
+    waiting: "dans {{remaining}}",
+    cancel: "Annuler",
   },
   states: {
     notFound: "Agent introuvable",

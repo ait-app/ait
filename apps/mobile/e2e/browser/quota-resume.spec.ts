@@ -54,9 +54,10 @@ test("the quota card schedules one continuation in the original session with the
     const card = page.getByTestId("quota-resume-card");
     const composer = page.getByTestId("message-input-root").filter({ visible: true }).first();
     await expect(card.getByText("5h")).toBeVisible({ timeout: 30_000 });
-    await expect(card.getByText("自定义时间")).toBeVisible();
-    await expect(card.getByText("到时自动接力")).toBeVisible();
-    await expect(card.getByText(/预计 .* 恢复/)).toBeVisible();
+    await expect(card.getByRole("button", { name: "指定时间" })).toBeVisible();
+    const confirm = card.getByRole("button", { name: /\d{2}:\d{2} 继续/ });
+    await expect(confirm).toBeVisible();
+    await expect(card.getByText(/重置 · .* 后/)).toBeVisible();
     await expect(composer).toBeVisible();
     const box = await card.boundingBox();
     const input = await composer.boundingBox();
@@ -65,11 +66,11 @@ test("the quota card schedules one continuation in the original session with the
     expect(box.width).toBeCloseTo(input.width, 0);
     expect(input.y - (box.y + box.height)).toBeGreaterThanOrEqual(0);
     expect(input.y - (box.y + box.height)).toBeLessThan(24);
-    await card.getByText("到时自动接力").click();
-    await expect(card.getByText("已预约接力")).toBeVisible();
+    await confirm.click();
+    await expect(card.getByText(/\d{2}:\d{2} 自动继续/)).toBeVisible();
     await page.reload();
-    await expect(card.getByText("取消接力")).toBeVisible();
-    await expect(page.getByText("额度用尽，任务暂停")).toBeVisible();
+    await expect(card.getByRole("button", { name: "取消" })).toBeVisible();
+    await expect(page.getByText("因额度上限暂停")).toBeVisible();
     const { schedules } = await client.scheduleList({ workspaceId });
     expect(schedules).toHaveLength(1);
     const [schedule] = schedules;
@@ -83,7 +84,7 @@ test("the quota card schedules one continuation in the original session with the
     const { resetsAt } = failure as { resetsAt: string };
     expect(Date.parse(schedule.nextRunAt ?? "") - Date.parse(resetsAt)).toBe(120_000);
     await page.goto(buildSchedulesRoute());
-    await expect(page.getByTestId("schedules-active-section").getByText("定时接力")).toBeVisible();
+    await expect(page.getByTestId("schedules-active-section").getByText("自动继续")).toBeVisible();
 
     // Bring the fixture's future reset forward and let the daemon deliver without a browser.
     await page.goto("about:blank");
@@ -116,9 +117,9 @@ test("the quota card schedules one continuation in the original session with the
     expect(resumed?.runtimeInfo?.extra?.quotaFailure).toBeUndefined();
     await page.goto(buildSchedulesRoute());
     await expect(page.getByText("暂无已结束的计划")).toBeVisible();
-    await expect(page.getByText("定时接力")).toHaveCount(0);
+    await expect(page.getByText("自动继续")).toHaveCount(0);
     await page.goto(url);
-    await expect(page.getByText("额度用尽，任务暂停")).toBeVisible();
+    await expect(page.getByText("因额度上限暂停")).toBeVisible();
     await expect(card).toHaveCount(0);
   } finally {
     await client.close();

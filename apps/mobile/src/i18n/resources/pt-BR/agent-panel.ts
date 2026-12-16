@@ -1,19 +1,18 @@
 export const agentPanel = {
   quotaResume: {
-    paused: "Tarefa pausada por limite de uso",
-    title: "Limite da assinatura do {{provider}} atingido",
-    reset: "Redefinição às {{time}} · Faltam {{remaining}}",
-    unknown: "O horário de redefinição não foi informado. Escolha quando retomar.",
-    description:
-      "A retomada ocorre 2 minutos após a redefinição prevista ou no horário exato que você escolher. Você pode fechar o aplicativo se o host e o serviço AIT continuarem online. Retomar manualmente cancela o agendamento.",
-    name: "Agendar retomada",
+    paused: "Pausado por limite",
+    title: "Limite do {{provider}} atingido",
+    reset: "Redefine {{time}} · em {{remaining}}",
+    name: "Retomada automática",
     prompt:
       "Continue a tarefa de onde parou. Verifique o progresso antes de prosseguir para evitar repetir ações já concluídas.",
     confirm: "Retomar automaticamente",
-    custom: "Escolher outro horário",
+    confirmAt: "Retomar {{time}}",
+    custom: "Horário personalizado",
     scheduled: "Retomada agendada",
-    waiting: "Retomada em {{time}} · Faltam {{remaining}}",
-    cancel: "Cancelar retomada",
+    scheduledAt: "Retoma às {{time}}",
+    waiting: "em {{remaining}}",
+    cancel: "Cancelar",
   },
   states: {
     notFound: "Agente não encontrado",
