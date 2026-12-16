@@ -56,8 +56,8 @@ async fn every_workspace_has_one_notepad_that_host_callers_share() {
 
     let question = scoped
         .call(
-            AGENT_MCP_TOKEN,
-            Some(&agent),
+            scoped.fixture.agent_token(&agent).secret().expose_secret(),
+            None,
             "notepad_write",
             json!({"text":"Which port?","mode":"append"}),
         )

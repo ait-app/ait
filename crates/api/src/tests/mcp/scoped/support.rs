@@ -517,7 +517,7 @@ impl Scoped {
             },
         )
         .unwrap()
-        .with_agent_mcp_token(AGENT_MCP_TOKEN.into())
+        .with_agent_tokens(AgentTokens::new())
         .unwrap();
         if let Some(peers) = peers {
             api = api.with_peers(peers);

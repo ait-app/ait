@@ -7,7 +7,14 @@ use serde_json::Value;
 use super::*;
 use crate::ports::mcp_scope::McpAccess;
 
-pub(in crate::service) const TOKEN: &str = "offline-agent-mcp-credential-at-least-32-characters";
+/// The bearer secret carried by the `ait` entry injected into `config`.
+pub(in crate::service) fn bearer(config: &StoredAgentConfig) -> String {
+    config.mcp_servers.as_ref().unwrap()["ait"]["headers"]["Authorization"]
+        .as_str()
+        .and_then(|authorization| authorization.strip_prefix("Bearer "))
+        .unwrap()
+        .to_owned()
+}
 
 #[derive(Debug)]
 pub(in crate::service) struct Policy(pub(in crate::service) Mutex<Value>);
@@ -34,7 +41,7 @@ impl DaemonConfigStore for Policy {
 /// Fixed decision returned by [`FakeScopes`].
 #[derive(Debug, Clone)]
 pub(in crate::service) enum Grant {
-    Shared,
+    Unscoped,
     Scoped(String, bool),
     /// A worker credential: an Agent working on a Bot ticket.
     Worker(String),
@@ -83,7 +90,7 @@ impl McpScopes for FakeScopes {
             labels: subject.labels.clone(),
         });
         match self.grant.lock().unwrap().clone() {
-            Grant::Shared => McpAccess::Shared,
+            Grant::Unscoped => McpAccess::Unscoped,
             Grant::Scoped(token, bot_session) => McpAccess::Scoped {
                 token: token.into(),
                 bot_session,
@@ -122,9 +129,10 @@ fn connection_maps_listener_and_preserves_user_configuration() {
         ("[::]:7317", "http://[::1]:7317/mcp/agents"),
         ("192.0.2.1:7318", "http://192.0.2.1:7318/mcp/agents"),
     ] {
+        let tokens = AgentTokens::new();
         let source = AgentMcp::new(
             listen.parse().unwrap(),
-            TOKEN.into(),
+            tokens.clone(),
             Arc::new(Policy(Mutex::new(json!({})))),
         );
         let stored = StoredAgentConfig {
@@ -144,18 +152,59 @@ fn connection_maps_listener_and_preserves_user_configuration() {
         binding.apply(&mut effective);
         let servers = effective.mcp_servers.as_ref().unwrap();
         assert_eq!(servers["ait"]["url"], expected);
-        assert_eq!(
-            servers["ait"]["headers"]["Authorization"],
-            format!("Bearer {TOKEN}")
-        );
+        let secret = bearer(&effective);
+        assert_eq!(tokens.resolve(&secret).as_deref(), Some("agent-a"));
         assert_eq!(servers["ait"]["headers"]["X-Ait-Agent-Id"], "agent-a");
         assert_eq!(
             servers["docs"],
             original.mcp_servers.as_ref().unwrap()["docs"]
         );
         assert_eq!(stored, original);
-        assert!(!format!("{source:?} {binding:?}").contains(TOKEN));
+        assert!(!format!("{source:?} {binding:?}").contains(&secret));
     }
+}
+
+#[test]
+fn each_unscoped_binding_holds_a_token_of_its_own_agent_while_it_lives() {
+    let tokens = AgentTokens::new();
+    let source = AgentMcp::new(
+        "127.0.0.1:7316".parse().unwrap(),
+        tokens.clone(),
+        Arc::new(Policy(Mutex::new(json!({})))),
+    );
+    let stored = StoredAgentConfig::default();
+    let labels = BTreeMap::new();
+    let injected = |agent: &str| {
+        let binding = source
+            .bind(&subject(agent, &labels), &stored, true, false)
+            .unwrap()
+            .unwrap();
+        let mut effective = stored.clone();
+        binding.apply(&mut effective);
+        let again = effective.clone();
+        binding.apply(&mut effective);
+        assert_eq!(effective, again, "every effective config gets one token");
+        (binding, bearer(&effective))
+    };
+
+    let (first, first_secret) = injected("agent-a");
+    let (second, second_secret) = injected("agent-b");
+    let (reopened, reopened_secret) = injected("agent-a");
+
+    assert_ne!(first_secret, second_secret);
+    assert_ne!(first_secret, reopened_secret);
+    assert_eq!(tokens.resolve(&first_secret).as_deref(), Some("agent-a"));
+    assert_eq!(tokens.resolve(&second_secret).as_deref(), Some("agent-b"));
+
+    // A failed or replaced opening of one Agent leaves its other session's token in force.
+    drop(reopened);
+    assert_eq!(tokens.resolve(&reopened_secret), None);
+    assert_eq!(tokens.resolve(&first_secret).as_deref(), Some("agent-a"));
+    drop(first);
+    assert_eq!(tokens.resolve(&first_secret), None);
+    assert_eq!(tokens.resolve(&second_secret).as_deref(), Some("agent-b"));
+    drop(second);
+    assert_eq!(tokens.resolve(&second_secret), None);
 }
 
 #[test]
@@ -165,7 +214,7 @@ fn flags_are_read_at_opening_and_existing_bindings_remain_stable() {
     )));
     let source = AgentMcp::new(
         "127.0.0.1:7316".parse().unwrap(),
-        TOKEN.into(),
+        AgentTokens::new(),
         policy.clone(),
     );
     let stored = StoredAgentConfig::default();
@@ -202,7 +251,7 @@ fn flags_are_read_at_opening_and_existing_bindings_remain_stable() {
 fn explicit_ait_server_is_never_replaced() {
     let source = AgentMcp::new(
         "127.0.0.1:7316".parse().unwrap(),
-        TOKEN.into(),
+        AgentTokens::new(),
         Arc::new(Policy(Mutex::new(json!({})))),
     );
     let labels = BTreeMap::new();
@@ -257,10 +306,10 @@ fn user_servers() -> StoredAgentConfig {
 fn scoped_and_denied_bindings_override_user_ait_entry_by_policy() {
     let credential = "s".repeat(64);
     let policy = Arc::new(Policy(Mutex::new(json!({}))));
-    let scopes = FakeScopes::new(Grant::Shared);
+    let scopes = FakeScopes::new(Grant::Unscoped);
     let source = AgentMcp::new(
         "127.0.0.1:7316".parse().unwrap(),
-        TOKEN.into(),
+        AgentTokens::new(),
         policy.clone(),
     )
     .with_scopes(scopes.clone());
@@ -292,7 +341,7 @@ fn scoped_and_denied_bindings_override_user_ait_entry_by_policy() {
             true,
         ),
         (Grant::Denied, json!({}), Some(false), false),
-        (Grant::Shared, json!({}), None, false),
+        (Grant::Unscoped, json!({}), None, false),
     ] {
         *scopes.grant.lock().unwrap() = grant;
         *policy.0.lock().unwrap() = json!({ "mcp": flags });
@@ -362,7 +411,7 @@ fn strip_removes_an_only_ait_entry_and_policy_failure_revokes_the_credential() {
     let scopes = FakeScopes::new(Grant::Scoped("s".repeat(64), true));
     let source = AgentMcp::new(
         "127.0.0.1:7316".parse().unwrap(),
-        TOKEN.into(),
+        AgentTokens::new(),
         Arc::new(Policy(Mutex::new(Value::Null))),
     )
     .with_scopes(scopes.clone());
@@ -387,7 +436,7 @@ fn undeliverable_sessions_strip_scoped_access_without_reading_policy() {
     let address = "127.0.0.1:7316".parse().unwrap();
     let stored = user_servers();
     let labels = BTreeMap::new();
-    let unscoped = AgentMcp::new(address, TOKEN.into(), unreadable.clone());
+    let unscoped = AgentMcp::new(address, AgentTokens::new(), unreadable.clone());
     for deliverable in [true, false] {
         assert!(
             unscoped
@@ -396,13 +445,13 @@ fn undeliverable_sessions_strip_scoped_access_without_reading_policy() {
                 .is_none()
         );
     }
-    let scopes = FakeScopes::new(Grant::Shared);
-    let source = AgentMcp::new(address, TOKEN.into(), unreadable).with_scopes(scopes.clone());
+    let scopes = FakeScopes::new(Grant::Unscoped);
+    let source = AgentMcp::new(address, AgentTokens::new(), unreadable).with_scopes(scopes.clone());
     for (grant, released, stripped) in [
         (Grant::Scoped("s".repeat(64), true), true, true),
         (Grant::Scoped("s".repeat(64), false), true, true),
         (Grant::Denied, false, true),
-        (Grant::Shared, false, false),
+        (Grant::Unscoped, false, false),
     ] {
         *scopes.grant.lock().unwrap() = grant;
         scopes.calls.lock().unwrap().clear();
@@ -424,10 +473,10 @@ fn only_worker_credentials_on_additive_adapters_preapprove_the_worker_tools() {
     let report = json!({"kind":"mcp","server":"ait","tool":"ticket_report"});
     let read = json!({"kind":"mcp","server":"ait","tool":"ticket_read"});
     let docs = json!({"kind":"mcp","server":"docs","tool":"search"});
-    let scopes = FakeScopes::new(Grant::Shared);
+    let scopes = FakeScopes::new(Grant::Unscoped);
     let source = AgentMcp::new(
         "127.0.0.1:7316".parse().unwrap(),
-        TOKEN.into(),
+        AgentTokens::new(),
         Arc::new(Policy(Mutex::new(json!({})))),
     )
     .with_scopes(scopes.clone());

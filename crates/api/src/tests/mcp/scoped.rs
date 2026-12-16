@@ -161,25 +161,97 @@ async fn permission_change_applies_on_next_request() {
 }
 
 #[tokio::test]
-async fn shared_token_rejected_for_subtree_caller() {
+async fn unscoped_credentials_are_rejected_for_subtree_caller() {
     let scoped = Scoped::start().await;
     scoped.setup(Value::Null).await;
     let child = scoped.subtree_agent().await;
     let external = scoped.agent(json!({})).await;
-    for token in [AGENT_MCP_TOKEN, TOKEN] {
-        rejected(
-            &scoped
-                .call(token, Some(&child), "agent_list", json!({}))
-                .await,
-            "Bot-scoped agents must use their own credential",
-        );
-        let listed = scoped.call(token, None, "agent_list", json!({})).await;
-        assert!(succeeded(&listed), "{listed}");
-        let inherited = scoped
-            .call(token, Some(&external), "agent_list", json!({}))
+    rejected(
+        &scoped
+            .call(TOKEN, Some(&child), "agent_list", json!({}))
+            .await,
+        "Bot-scoped agents must use their own credential",
+    );
+    let listed = scoped.call(TOKEN, None, "agent_list", json!({})).await;
+    assert!(succeeded(&listed), "{listed}");
+    let inherited = scoped
+        .call(TOKEN, Some(&external), "agent_list", json!({}))
+        .await;
+    assert!(succeeded(&inherited), "{inherited}");
+    // The provider never issues one, but an Agent token naming a Bot-scoped Agent is no way
+    // around its grant either.
+    let token = scoped.fixture.agent_token(&child);
+    rejected(
+        &scoped
+            .call(
+                token.secret().expose_secret(),
+                None,
+                "agent_list",
+                json!({}),
+            )
+            .await,
+        "Bot-scoped agents must use their own credential",
+    );
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_token_acts_as_its_agent_and_as_no_other() {
+    let scoped = Scoped::start().await;
+    let agent = scoped.agent(json!({})).await;
+    let other = scoped.agent(json!({})).await;
+    let token = scoped.fixture.agent_token(&agent);
+    let secret = token.secret().expose_secret().to_owned();
+
+    assert_eq!(scoped.tools(&secret).await, scoped.tools(TOKEN).await);
+    rejected(
+        &scoped
+            .call(&secret, Some(&other), "agent_list", json!({}))
+            .await,
+        "Caller does not match credential",
+    );
+    // The caller comes from the token: the header may agree with it or be left out.
+    for caller in [None, Some(agent.as_str())] {
+        let created = scoped
+            .call(
+                &secret,
+                caller,
+                "agent_create",
+                json!({"provider":"codex/offline-model","title":"Delegated child",
+                    "initialPrompt":"work"}),
+            )
             .await;
-        assert!(succeeded(&inherited), "{inherited}");
+        let child = structured(&created)["agentId"].as_str().unwrap().to_owned();
+        let snapshot = scoped
+            .rpc("agent.get.request", json!({"agentId":child}))
+            .await;
+        assert_eq!(
+            snapshot["agent"]["labels"]["ait.agent.parent-id"], agent,
+            "{snapshot}"
+        );
+        assert_eq!(
+            snapshot["agent"]["workspaceId"], scoped.workspace,
+            "{snapshot}"
+        );
     }
+    // Another Agent's token does not become this one by naming it.
+    let impostor = scoped.fixture.agent_token(&other);
+    rejected(
+        &scoped
+            .call(
+                impostor.secret().expose_secret(),
+                Some(&agent),
+                "agent_list",
+                json!({}),
+            )
+            .await,
+        "Caller does not match credential",
+    );
+    drop(token);
+    assert_eq!(
+        scoped.listing_status(&secret).await,
+        StatusCode::UNAUTHORIZED
+    );
     scoped.stop().await;
 }
 

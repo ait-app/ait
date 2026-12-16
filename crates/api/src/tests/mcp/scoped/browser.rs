@@ -5,7 +5,8 @@ use super::*;
 async fn browser_tools_follow_live_opt_in_and_route_only_the_callers_workspace() {
     let scoped = Scoped::start().await;
     let agent = scoped.agent(json!({})).await;
-    let token = AGENT_MCP_TOKEN;
+    let issued = scoped.fixture.agent_token(&agent);
+    let token = issued.secret().expose_secret();
     assert!(!scoped.tools(token).await.contains("browser_click"));
     scoped
         .rpc(
@@ -29,7 +30,7 @@ async fn browser_tools_follow_live_opt_in_and_route_only_the_callers_workspace()
             .contains("browser_snapshot")
     );
     let missing = scoped
-        .call(token, None, "browser_list_tabs", json!({}))
+        .call(TOKEN, None, "browser_list_tabs", json!({}))
         .await;
     assert_eq!(missing["result"]["isError"], true);
     let unavailable = scoped

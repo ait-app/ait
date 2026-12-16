@@ -272,7 +272,7 @@ fn unrelated_internal_and_unlabelled_subjects_use_shared_access() {
         subject("public-owner", false, Some(&owner), &no_labels),
     ] {
         assert!(
-            matches!(scopes.access(&subject), McpAccess::Shared),
+            matches!(scopes.access(&subject), McpAccess::Unscoped),
             "{}",
             subject.agent_id
         );

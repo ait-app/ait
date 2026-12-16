@@ -1,7 +1,7 @@
 //! A caller Agent does not raise its own permissions through MCP: not its mode, not that of
 //! the Agents it created, and not by answering its own permission request.
 
-use super::support::structured;
+use super::support::{rejected, structured};
 use super::*;
 
 impl Scoped {
@@ -143,6 +143,32 @@ async fn a_controlled_agent_cannot_raise_its_own_mode() {
         )
         .await;
     assert!(succeeded(&external), "{external}");
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_token_holds_its_agent_to_the_rule_whatever_the_caller_header_says() {
+    let scoped = Scoped::start().await;
+    let agent = scoped.agent_at("auto", json!({}), None).await;
+    let unattended = scoped.agent_at("full-access", json!({}), None).await;
+    let token = scoped.fixture.agent_token(&agent);
+    let secret = token.secret().expose_secret();
+    let raise = json!({"agentId":agent,"modeId":"full-access"});
+
+    // Leaving the header out does not turn the Agent into a caller without an Agent.
+    raised(
+        &scoped
+            .call(secret, None, "agent_mode_set", raise.clone())
+            .await,
+    );
+    // Nor does naming an Agent that runs unattended borrow its standing.
+    rejected(
+        &scoped
+            .call(secret, Some(&unattended), "agent_mode_set", raise)
+            .await,
+        "Caller does not match credential",
+    );
+    assert_eq!(scoped.mode(&agent).await, "auto");
     scoped.stop().await;
 }
 

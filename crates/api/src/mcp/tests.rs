@@ -226,24 +226,36 @@ fn caller_context_follows_the_credential_and_rejects_other_headers() {
             workspaces: std::collections::BTreeSet::new(),
         },
     };
-    assert_eq!(claimed(None, None), Ok(None));
-    assert_eq!(claimed(None, Some("agent")), Ok(Some("agent")));
+    assert_eq!(claimed(None, None, None), Ok(None));
+    assert_eq!(claimed(None, None, Some("agent")), Ok(Some("agent")));
+    assert_eq!(claimed(None, Some("agent"), None), Ok(Some("agent")));
+    assert_eq!(
+        claimed(None, Some("agent"), Some("agent")),
+        Ok(Some("agent"))
+    );
+    assert_eq!(
+        claimed(None, Some("agent"), Some("other")),
+        Err((-32602, "Caller does not match credential"))
+    );
     let bot = scoped(CallerKind::Bot {
         bot_id: domain::BotId::generate(),
         conversation_id: domain::ConversationId::generate(),
         session_id: "session".to_owned(),
     });
-    assert_eq!(claimed(Some(&bot), None), Ok(None));
-    assert_eq!(claimed(Some(&bot), Some("session")), Ok(None));
+    assert_eq!(claimed(Some(&bot), None, None), Ok(None));
+    assert_eq!(claimed(Some(&bot), None, Some("session")), Ok(None));
     let subtree = scoped(CallerKind::Subtree {
         agent_id: "child".to_owned(),
         ticket: None,
     });
-    assert_eq!(claimed(Some(&subtree), None), Ok(Some("child")));
-    assert_eq!(claimed(Some(&subtree), Some("child")), Ok(Some("child")));
+    assert_eq!(claimed(Some(&subtree), None, None), Ok(Some("child")));
+    assert_eq!(
+        claimed(Some(&subtree), None, Some("child")),
+        Ok(Some("child"))
+    );
     for (scope, header) in [(&bot, "child"), (&subtree, "session")] {
         assert_eq!(
-            claimed(Some(scope), Some(header)),
+            claimed(Some(scope), None, Some(header)),
             Err((-32602, "Caller does not match credential"))
         );
     }

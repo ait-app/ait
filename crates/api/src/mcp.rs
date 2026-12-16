@@ -49,25 +49,30 @@ const DETACHED_TIMEOUT: Duration = Duration::from_secs(300);
 /// Authenticated identity of one MCP request, inserted into its extensions by the guard.
 #[derive(Debug, Clone)]
 pub(super) enum Principal {
-    /// The daemon token or the shared Agent MCP token.
+    /// The daemon token.
     Host,
+    /// The token injected into one session of the named Agent, which is outside any Bot scope:
+    /// the Host's tools, as that Agent only.
+    Agent(String),
     /// A Bot session or Bot-scoped Agent credential.
     Scoped(Caller),
 }
 
-/// Authenticate an MCP request with the daemon token, the shared Agent MCP token or a scoped
+/// Authenticate an MCP request with the daemon token, an Agent's own token or a scoped
 /// credential issued by the installed Bot service, in that order.
 /// # Errors
 /// Returns 400 for malformed authorization headers and 401 for unknown credentials.
 pub(super) fn authenticate(state: &Shared, headers: &HeaderMap) -> Result<Principal, ApiError> {
     let presented = auth::bearer(headers)?;
-    if auth::matches(presented, &state.token)
-        || state
-            .agent_mcp_token
-            .as_ref()
-            .is_some_and(|token| auth::matches(presented, token))
-    {
+    if auth::matches(presented, &state.token) {
         return Ok(Principal::Host);
+    }
+    if let Some(agent) = state
+        .agent_tokens
+        .as_ref()
+        .and_then(|tokens| tokens.resolve(presented))
+    {
+        return Ok(Principal::Agent(agent));
     }
     state
         .bot
@@ -78,12 +83,22 @@ pub(super) fn authenticate(state: &Shared, headers: &HeaderMap) -> Result<Princi
         .ok_or(ApiError(StatusCode::UNAUTHORIZED))
 }
 
-/// Read the current grant of a scoped `principal` once for the whole request.
+/// What one request's credential allows and whom it acts as.
+struct Identity {
+    /// The grant of a scoped credential; `None` for the Host's tools.
+    scope: Option<Scope>,
+    /// The Agent an Agent token names. Unlike `X-Ait-Agent-Id` under the daemon token, it is
+    /// verified: the request acts as this Agent and as no other.
+    agent: Option<String>,
+}
+
+/// Resolve `principal` once for the whole request, reading the current grant of a scoped one.
 /// # Errors
 /// Returns 401 when the Bot service that issued the credential is not installed.
-fn scope(state: &Shared, principal: Principal) -> Result<Option<Scope>, ApiError> {
-    match principal {
-        Principal::Host => Ok(None),
+fn identify(state: &Shared, principal: Principal) -> Result<Identity, ApiError> {
+    let (scope, agent) = match principal {
+        Principal::Host => (None, None),
+        Principal::Agent(agent) => (None, Some(agent)),
         Principal::Scoped(caller) => {
             let grant = state
                 .bot
@@ -91,9 +106,10 @@ fn scope(state: &Shared, principal: Principal) -> Result<Option<Scope>, ApiError
                 .as_ref()
                 .map(|bots| bots.scopes().grant(&caller.root))
                 .ok_or(ApiError(StatusCode::UNAUTHORIZED))?;
-            Ok(Some(Scope { caller, grant }))
+            (Some(Scope { caller, grant }), None)
         }
-    }
+    };
+    Ok(Identity { scope, agent })
 }
 
 /// Return stateless MCP routes; the parent API supplies shared state and authentication.
@@ -164,7 +180,7 @@ async fn handle(
         .await?
         .is_some_and(|config| config["browserTools"]["enabled"] == true);
     validate_headers(&headers)?;
-    let scope = scope(&state, principal)?;
+    let identity = identify(&state, principal)?;
     let message: Value = match serde_json::from_slice(&body) {
         Ok(message) => message,
         Err(_) => {
@@ -203,14 +219,15 @@ async fn handle(
         });
     }
     let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+    let scope = identity.scope.as_ref();
     let result = match method {
-        "initialize" => initialize(&params, scope.as_ref()),
+        "initialize" => initialize(&params, scope),
         "ping" => Ok(json!({})),
         "tools/list" if params.get("cursor").is_none() => Ok(
-            json!({"tools":catalog::granted(&state, scope.as_ref(), browser_enabled).map(|tool| tool.descriptor(scope.as_ref())).collect::<Vec<_>>()}),
+            json!({"tools":catalog::granted(&state, scope, browser_enabled).map(|tool| tool.descriptor(scope)).collect::<Vec<_>>()}),
         ),
         "tools/list" => Err((-32602, "This catalog has no continuation cursor")),
-        "tools/call" => call(state, scope, &headers, params, browser_enabled).await,
+        "tools/call" => call(state, identity, &headers, params, browser_enabled).await,
         _ => Err((-32601, "Method not found")),
     };
     Ok(Json(match result {
@@ -294,11 +311,12 @@ fn initialize(params: &Value, scope: Option<&Scope>) -> Result<Value, (i32, &'st
 
 async fn call(
     state: Arc<Shared>,
-    scope: Option<Scope>,
+    identity: Identity,
     headers: &HeaderMap,
     params: Value,
     browser_enabled: bool,
 ) -> Result<Value, (i32, &'static str)> {
+    let Identity { scope, agent } = identity;
     let name = params["name"]
         .as_str()
         .ok_or((-32602, "Tool name is required"))?;
@@ -339,7 +357,7 @@ async fn call(
     }
     let header = auth::single_header(headers, "x-ait-agent-id")
         .map_err(|_| (-32602, "Invalid caller header"))?;
-    let caller = claimed(scope.as_ref(), header)?.map(str::to_owned);
+    let caller = claimed(scope.as_ref(), agent.as_deref(), header)?.map(str::to_owned);
     // Refused here and not in `tools::execute`: calls from sibling Hosts run unscoped through it
     // after this Host wrote their remote parent labels. Scoped callers are refused in
     // `scope::confine`, sibling Hosts in `peer::serve`.
@@ -475,7 +493,7 @@ where
 
 /// Resolve the `caller` Agent's context and execute `tool` as a tool result.
 /// # Errors
-/// Rejects host credentials naming a Bot-scoped Agent, which must use its own credential.
+/// Rejects unscoped credentials acting for a Bot-scoped Agent, which must use its own.
 async fn invoke(
     state: &Shared,
     tool: &catalog::Tool,
@@ -515,7 +533,7 @@ async fn caller_record(
     }
 }
 
-/// Refuse host credentials acting for the Bot-scoped Agent `context`, which must use its own.
+/// Refuse unscoped credentials acting for the Bot-scoped Agent `context`, which must use its own.
 /// # Errors
 /// Returns `-32602` when an unscoped caller names a Bot-scoped Agent.
 fn own_credential(
@@ -532,20 +550,22 @@ fn own_credential(
 
 /// Return the Agent whose record supplies the caller context, given the `header` identity.
 ///
-/// A Bot session has no public Agent record and gets no context; a subtree Agent always acts as
-/// itself; the host may name any Agent.
+/// The `agent` of an Agent token and a subtree Agent always act as themselves; a Bot session has
+/// no public Agent record and gets no context; only the daemon token may name any Agent.
 /// # Errors
-/// Rejects a header naming another identity than the scoped credential.
+/// Rejects a header naming another identity than the credential's.
 fn claimed<'a>(
     scope: Option<&'a Scope>,
+    agent: Option<&'a str>,
     header: Option<&'a str>,
 ) -> Result<Option<&'a str>, (i32, &'static str)> {
-    let Some(scope) = scope else {
-        return Ok(header);
-    };
-    let (own, context) = match &scope.caller.kind {
-        CallerKind::Bot { session_id, .. } => (session_id.as_str(), None),
-        CallerKind::Subtree { agent_id, .. } => (agent_id.as_str(), Some(agent_id.as_str())),
+    let (own, context) = match (agent, scope.map(|scope| &scope.caller.kind)) {
+        (Some(agent), _) => (agent, Some(agent)),
+        (None, None) => return Ok(header),
+        (None, Some(CallerKind::Bot { session_id, .. })) => (session_id.as_str(), None),
+        (None, Some(CallerKind::Subtree { agent_id, .. })) => {
+            (agent_id.as_str(), Some(agent_id.as_str()))
+        }
     };
     if header.is_some_and(|header| header != own) {
         return Err((-32602, "Caller does not match credential"));

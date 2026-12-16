@@ -76,7 +76,7 @@ async fn each_composite_service_installs_all_its_methods_without_other_component
         &configuration,
         "127.0.0.1:7316".parse().unwrap(),
         &instance,
-        uuid::Uuid::new_v4().to_string().into(),
+        AgentTokens::new(),
         None,
     )
     .unwrap();

@@ -30,6 +30,43 @@ fn assert_private(state: &std::path::Path, log: &std::path::Path, credential: &s
     }
 }
 
+/// Assert that the injected credential `authorization` acts as the Agent titled `title` in
+/// `workspace` and as no other: its calls are that Agent's without the caller header, and it
+/// cannot name another Agent.
+async fn assert_bound(client: &Client, authorization: &str, title: &str, workspace: &str) {
+    let write = |caller: Option<&str>| {
+        let mut request = client
+            .http
+            .post(&client.url)
+            .header("authorization", authorization)
+            .header("accept", "application/json, text/event-stream")
+            .json(
+                &json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                "name":"notepad_write","arguments":{"text":"bound","mode":"append"}}}),
+            );
+        if let Some(caller) = caller {
+            request = request.header("x-ait-agent-id", caller);
+        }
+        async move { request.send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let own = write(None).await;
+    assert_eq!(
+        own["result"]["structuredContent"]["workspaceId"], workspace,
+        "{own}"
+    );
+    let forged = write(Some("another-agent")).await;
+    assert_eq!(
+        forged["error"]["message"], "Caller does not match credential",
+        "{forged}"
+    );
+    let read = client
+        .tool("notepad_read", json!({"workspaceId":workspace}), None)
+        .await;
+    let text = read["text"].as_str().unwrap();
+    assert_eq!(text.matches("]\nbound\n").count(), 1, "{text}");
+    assert!(text.starts_with(&format!("[{title} · ")), "{text}");
+}
+
 async fn probe(client: &Client, id: &str) {
     client
         .tool(
@@ -87,6 +124,7 @@ async fn native_client_calls_injected_mcp_across_turns_and_daemon_restart() {
     let authorization = server["http_headers"]["Authorization"].as_str().unwrap();
     assert_ne!(authorization, format!("Bearer {TOKEN}"));
     assert_private(&state, &log, authorization.trim_start_matches("Bearer "));
+    assert_bound(&client, authorization, "MCP injection probe", workspace_id).await;
     let listed = client.tool("workspace_list", json!({}), None).await;
     assert_eq!(
         listed["workspaces"][0]["title"],

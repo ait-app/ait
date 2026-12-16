@@ -10,6 +10,10 @@ use serde_json::{Value, json};
 
 use crate::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
 
+pub mod tokens;
+
+use tokens::{AgentToken, AgentTokens};
+
 /// Label carrying the share identity of an Agent created by a guest session.
 ///
 /// Such Agents never receive the daemon MCP, which reaches every Workspace on this Host.
@@ -25,7 +29,7 @@ pub(crate) const SERVER: &str = "ait";
 #[derive(Debug, Clone)]
 pub struct AgentMcp {
     url: String,
-    token: SecretString,
+    tokens: Arc<AgentTokens>,
     config: Arc<dyn DaemonConfigStore>,
     scopes: Option<Arc<dyn McpScopes>>,
 }
@@ -34,10 +38,11 @@ pub struct AgentMcp {
 /// updates); never serialized or persisted.
 #[derive(Debug)]
 pub(crate) enum Binding {
-    /// Shared token; an existing user `ait` entry wins (ADR-202).
-    Shared {
+    /// The Agent's own token, in force while this binding lives; an existing user `ait`
+    /// entry wins (ADR-202).
+    Unscoped {
         url: String,
-        token: SecretString,
+        token: AgentToken,
         agent_id: String,
     },
     /// Scoped credential; always replaces any `ait` entry. `worker_tools` pre-approves the
@@ -53,12 +58,13 @@ pub(crate) enum Binding {
 }
 
 impl AgentMcp {
-    /// Construct a connection for an assigned local listener and its MCP-only credential.
+    /// Construct a connection for an assigned local listener and the registry its MCP route
+    /// resolves Agent tokens from.
     /// Wildcard listeners use a loopback client address. Policy is read at session opening.
     #[must_use]
     pub fn new(
         address: SocketAddr,
-        token: SecretString,
+        tokens: Arc<AgentTokens>,
         config: Arc<dyn DaemonConfigStore>,
     ) -> Self {
         let ip = match address.ip() {
@@ -68,7 +74,7 @@ impl AgentMcp {
         };
         Self {
             url: format!("http://{}/mcp/agents", SocketAddr::new(ip, address.port())),
-            token,
+            tokens,
             config,
             scopes: None,
         }
@@ -76,7 +82,7 @@ impl AgentMcp {
 
     /// Issue Bot-session and subtree credentials from `scopes` when sessions open.
     ///
-    /// Without scopes every session uses the shared token.
+    /// Without scopes every session receives its Agent's own token.
     #[must_use]
     pub fn with_scopes(mut self, scopes: Arc<dyn McpScopes>) -> Self {
         self.scopes = Some(scopes);
@@ -88,7 +94,7 @@ impl AgentMcp {
     /// `deliverable` is whether this session can receive the daemon MCP at all, and
     /// `additive_preapproval` whether its adapter's tool pre-approval is additive, so that a
     /// worker credential pre-approves the worker tools (ADR-274). `None` keeps the
-    /// configuration unchanged: a shared session that is not deliverable, whose policy
+    /// configuration unchanged: an unscoped session that is not deliverable, whose policy
     /// disables injection, or whose user configured an `ait` entry. Scoped and denied
     /// sessions that do not receive a scoped credential are stripped, and an issued
     /// credential that is not injected is revoked at once.
@@ -99,12 +105,12 @@ impl AgentMcp {
         deliverable: bool,
         additive_preapproval: bool,
     ) -> Result<Option<Binding>, model::ErrorCode> {
-        let shared = deliverable && !has_ait(config);
+        let unscoped = deliverable && !has_ait(config);
         let Some(scopes) = &self.scopes else {
-            return self.shared(subject.agent_id, shared);
+            return self.unscoped(subject.agent_id, unscoped);
         };
         match scopes.access(subject) {
-            McpAccess::Shared => self.shared(subject.agent_id, shared),
+            McpAccess::Unscoped => self.unscoped(subject.agent_id, unscoped),
             McpAccess::Denied => Ok(Some(Binding::Strip)),
             McpAccess::Scoped {
                 token,
@@ -141,14 +147,19 @@ impl AgentMcp {
         }
     }
 
-    /// Bind the shared token when `candidate` and the policy enables injection.
-    fn shared(&self, agent_id: &str, candidate: bool) -> Result<Option<Binding>, model::ErrorCode> {
+    /// Issue and bind a token naming `agent_id` when `candidate` and the policy enables
+    /// injection; no token exists for a session that is not injected.
+    fn unscoped(
+        &self,
+        agent_id: &str,
+        candidate: bool,
+    ) -> Result<Option<Binding>, model::ErrorCode> {
         if !candidate || !self.policy()?.1 {
             return Ok(None);
         }
-        Ok(Some(Binding::Shared {
+        Ok(Some(Binding::Unscoped {
             url: self.url.clone(),
-            token: self.token.clone(),
+            token: self.tokens.issue(agent_id),
             agent_id: agent_id.to_owned(),
         }))
     }
@@ -173,12 +184,12 @@ impl Binding {
     /// Apply this binding to a session's `effective` configuration, never the stored one.
     pub(crate) fn apply(&self, effective: &mut StoredAgentConfig) {
         let (url, token, agent_id) = match self {
-            Self::Shared { .. } if has_ait(effective) => return,
-            Self::Shared {
+            Self::Unscoped { .. } if has_ait(effective) => return,
+            Self::Unscoped {
                 url,
                 token,
                 agent_id,
-            } => (url, token, agent_id),
+            } => (url, token.secret(), agent_id),
             Self::Scoped {
                 url,
                 token,
@@ -210,6 +221,7 @@ impl Binding {
                 return;
             }
         };
+        // The route takes the caller from the credential; the header only has to agree with it.
         effective.mcp_servers.get_or_insert_default().insert(
             SERVER.to_owned(),
             json!({"type":"http","url":url,"headers":{

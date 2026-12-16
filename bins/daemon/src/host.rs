@@ -53,6 +53,7 @@ use provider::Providers;
 use provider::service::agent_execution::{AgentExecution, ExecutionDependencies};
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_mcp::AgentMcp;
+use provider::service::agent_mcp::tokens::AgentTokens;
 use provider::service::agent_runtime::AgentRuntimeDirectory;
 use provider::service::workspace_attention::AgentWorkspaceAttention;
 use provider::storage::usage_ledger::SqliteUsageLedger;
@@ -165,8 +166,8 @@ impl Server {
                 && (config.listen.port() == 0 || address.port() == config.listen.port()),
             "reserved server listener does not match startup configuration"
         );
-        let mcp_token = secrecy::SecretString::from(uuid::Uuid::new_v4().to_string());
-        let launch_mcp_token = mcp_token.clone();
+        let agent_tokens = AgentTokens::new();
+        let launch_agent_tokens = agent_tokens.clone();
         #[cfg(unix)]
         let mcp_socket = match mcp_socket_path {
             Some(path) => Some(mcp_socket::McpSocket::bind(&path).await?),
@@ -182,7 +183,7 @@ impl Server {
                     &config,
                     address,
                     &launch_instance,
-                    launch_mcp_token,
+                    launch_agent_tokens,
                     usage_ledger.as_ref(),
                 )?;
                 if let Some(diagnostics) = diagnostics {
@@ -203,7 +204,7 @@ impl Server {
             token,
             services,
         )?
-        .with_agent_mcp_token(mcp_token)?
+        .with_agent_tokens(agent_tokens)?
         .with_browser_origins(web_origins)?
         .with_share_store(Arc::new(persistence::storage::hub::FileOutbox::new(
             data_dir.join("hub/shares.json"),
@@ -383,7 +384,7 @@ fn compose_services(
     config: &Config,
     address: SocketAddr,
     instance: &Arc<InstanceLease>,
-    mcp_token: secrecy::SecretString,
+    agent_tokens: Arc<AgentTokens>,
     usage_ledger: Option<&Arc<SqliteUsageLedger>>,
 ) -> anyhow::Result<ComposedServices> {
     let storage = open_directory_registries(config)?;
@@ -410,7 +411,7 @@ fn compose_services(
         &storage.projects,
         &storage.agents,
     );
-    let (agent_mcp, scopes) = compose_agent_mcp(address, mcp_token, &config_store);
+    let (agent_mcp, scopes) = compose_agent_mcp(address, agent_tokens, &config_store);
     let daemon = compose_daemon(config_store.clone(), address, &server_id)?;
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
@@ -521,15 +522,16 @@ fn recover_agent_status(
 
 /// Compose the injected Agent MCP and the scoped-credential registry it issues from.
 ///
-/// The returned registry must be the one Bots and the scheduler use, so Bots' hidden Agents and
-/// Bot-scoped Agents receive credentials that the MCP route resolves.
+/// `tokens` must be the registry the API resolves Agent tokens from, and the returned registry
+/// the one Bots and the scheduler use, so every session receives a credential that the MCP
+/// route resolves.
 fn compose_agent_mcp(
     address: SocketAddr,
-    token: secrecy::SecretString,
+    tokens: Arc<AgentTokens>,
     config: &FileDaemonConfigStore,
 ) -> (AgentMcp, Arc<::bot::mcp::Scopes>) {
     let scopes = ::bot::mcp::Scopes::new();
-    let mcp = AgentMcp::new(address, token, Arc::new(config.clone())).with_scopes(scopes.clone());
+    let mcp = AgentMcp::new(address, tokens, Arc::new(config.clone())).with_scopes(scopes.clone());
     (mcp, scopes)
 }
 

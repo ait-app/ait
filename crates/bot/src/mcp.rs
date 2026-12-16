@@ -289,7 +289,7 @@ impl McpScopes for Scopes {
     /// Issue a Bot credential for an active Bot's hidden Agent, a subtree credential for
     /// an Agent carrying the Bot scope label (recording its ticket label, if any, and marking
     /// the credential as a worker's), and leave
-    /// every other Agent on the shared token. Any previous credential of the same Agent is revoked first.
+    /// every other Agent on its own unscoped token. Any previous credential of the same Agent is revoked first.
     fn access(&self, subject: &McpSubject<'_>) -> McpAccess {
         let owner = subject
             .owner
@@ -316,7 +316,7 @@ impl McpScopes for Scopes {
             };
         }
         let Some(root) = subject.labels.get(BOT_SCOPE_LABEL) else {
-            return McpAccess::Shared;
+            return McpAccess::Unscoped;
         };
         let ticket = subject
             .labels

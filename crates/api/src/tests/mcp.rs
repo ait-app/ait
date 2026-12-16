@@ -6,18 +6,21 @@ mod scoped;
 mod socket;
 
 #[tokio::test]
-async fn agent_mcp_credential_is_private_and_limited_to_its_route() {
+async fn agent_token_is_private_limited_to_its_route_and_revoked_when_dropped() {
     let fixture = Fixture::start().await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let token = fixture.agent_token("agent-a");
+    let secret = token.secret().expose_secret().to_owned();
     let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
-    let response = client
-        .post(fixture.url(crate::mcp::PATH))
-        .bearer_auth(AGENT_MCP_TOKEN)
-        .header("accept", "application/json, text/event-stream")
-        .json(&request)
-        .send()
-        .await
-        .unwrap();
+    let list = || {
+        client
+            .post(fixture.url(crate::mcp::PATH))
+            .bearer_auth(&secret)
+            .header("accept", "application/json, text/event-stream")
+            .json(&request)
+            .send()
+    };
+    let response = list().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let value: Value = response.json().await.unwrap();
     // Without installed services only `host_list`, which needs none, is offered.
@@ -32,7 +35,7 @@ async fn agent_mcp_credential_is_private_and_limited_to_its_route() {
         assert_eq!(
             client
                 .get(fixture.url(path))
-                .bearer_auth(AGENT_MCP_TOKEN)
+                .bearer_auth(&secret)
                 .send()
                 .await
                 .unwrap()
@@ -47,30 +50,14 @@ async fn agent_mcp_credential_is_private_and_limited_to_its_route() {
         .await
         .unwrap();
     assert_eq!(info.status(), StatusCode::OK);
-    assert!(!info.text().await.unwrap().contains(AGENT_MCP_TOKEN));
-    assert!(!format!("{:?}", fixture.api).contains(AGENT_MCP_TOKEN));
-    let rejected = fixture
-        .api
-        .clone()
-        .with_agent_mcp_token(AGENT_MCP_TOKEN.into());
+    assert!(!info.text().await.unwrap().contains(&secret));
+    assert!(!format!("{:?}", fixture.api).contains(&secret));
+    // The session the token was injected into ended: nothing it leaked still works.
+    drop(token);
+    assert_eq!(list().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let rejected = fixture.api.clone().with_agent_tokens(AgentTokens::new());
     assert!(matches!(rejected, Err(ConfigError::SharedConfiguration)));
     fixture.stop().await;
-}
-
-#[tokio::test]
-async fn invalid_agent_mcp_credential_is_rejected_before_serving() {
-    let api = Api::new(
-        "127.0.0.1:7316".parse().unwrap(),
-        "stable".into(),
-        "instance".into(),
-        TOKEN.into(),
-        Services::default(),
-    )
-    .unwrap();
-    assert!(matches!(
-        api.with_agent_mcp_token("invalid credential".into()),
-        Err(ConfigError::InvalidToken)
-    ));
 }
 
 fn post(client: &reqwest::Client, fixture: &Fixture, value: &Value) -> reqwest::RequestBuilder {

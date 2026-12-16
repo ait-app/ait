@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use domain::agent_runtime::registry::AgentRuntimeRegistry;
 use futures_util::{SinkExt, StreamExt};
+use provider::service::agent_mcp::tokens::AgentTokens;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_tungstenite::{accept_async, tungstenite::Message};
@@ -93,14 +94,8 @@ async fn composed_host_publishes_current_attention_and_three_directories_over_se
     let listener = TcpListener::bind(config.listen).await.unwrap();
     let address = listener.local_addr().unwrap();
     let instance = Arc::new(InstanceLease::acquire(directory.path()).unwrap());
-    let (services, sources, _agent_status) = compose_services(
-        &config,
-        address,
-        &instance,
-        Uuid::new_v4().to_string().into(),
-        None,
-    )
-    .unwrap();
+    let (services, sources, _agent_status) =
+        compose_services(&config, address, &instance, AgentTokens::new(), None).unwrap();
     // Exercise real publication and wire transport without the autonomous owner's fixed center.
     // The full daemon's rejection of external tickets is covered in host::tests::publication.
     let api = api::Api::new(
