@@ -2,6 +2,7 @@ use super::*;
 use provider_core::ports::agent_session::AgentTurnEvent;
 
 mod environment;
+mod exit;
 mod parity;
 mod suggestions;
 mod worker;

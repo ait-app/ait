@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Claude Code processes that Ait starts briefly, to list models or MCP servers, write a summary or
+  rewind files, now get up to two seconds to exit before they are killed. Killing one while it
+  renewed its sign-in could sign you out of Claude Code.
 - New workspace Bots start with an empty **Agents the Bot can start** list. Add each model,
   reasoning level, permission mode and session options together. Changing permission levels
   keeps your list. Upgrade both the Host and the client to use this feature. Existing provider

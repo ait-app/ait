@@ -77,7 +77,7 @@ impl ClaudeClient {
         };
         let mut transport = transport::Transport::spawn(self, spec, None, None)?;
         let result = transport.initialize().await;
-        transport.close().await?;
+        transport.finish().await?;
         if let Ok(response) = &result {
             self.remember_models(response)?;
         }
@@ -305,7 +305,7 @@ impl AgentClient for ClaudeClient {
             transport.request(json!({"subtype":"mcp_status"})).await
         }
         .await;
-        transport.close().await?;
+        transport.finish().await?;
         Ok(config::mcp_servers(&status?))
     }
 
