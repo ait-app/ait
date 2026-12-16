@@ -482,6 +482,15 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 留在 `user_message` 正文里的 harness 注入块（如导入的 Claude 会话中的 `<system-reminder>`）只在展示时折叠：
   客户端把标签名含 `-` 或 `_`、开标签位于行首且配对闭标签位于行尾的块显示为可展开的标签名，
   条目类型与 `text` 不变，复制与回退仍使用原文；导入列表的标题与提示词预览去掉这些块。
+- Claude Code 的 transcript 重放遵循原生程序的写法：
+  - 会话身份是文件名 `<UUID>.jsonl`，不是记录里的 `sessionId`。分叉出的 transcript（如 Claude Desktop 的
+    fork）开头是从父会话复制的记录，仍带父会话的 `sessionId`；列举、导入、分页和恢复都按文件名识别它，
+    不因记录的 `sessionId` 不同而拒绝。子 Agent 的 transcript 不在此列：`<UUID>/subagents/` 下的记录仍须带该
+    会话自己的 `sessionId`，分叉时一并复制过来的子 transcript 会让这个会话的子 Agent 读取被拒绝。
+  - `isMeta`、`isSynthetic` 与 `noCommandRan` 的 `user` 记录不是用户消息。`noCommandRan` 标在其他宿主经 SDK
+    切换模型时 Claude Code 写下的 `/model` 命令记录上；Ait 在启动参数中设置模型，自己的会话不产生这种记录。
+  - 子 Agent 以 `SubagentHandback` 调用结束运行时，最后一条 assistant 记录停在 `tool_use`。该调用的结果已送达
+    （不是错误，其后没有新的提示）且 sidecar 标 `finished: true` 的子 Agent 重放为 `completed`，其历史不再视为活动。
 - adapter 识别原生压缩开始/结束并输出 `compaction` 条目；原生执行结束时仍未关闭的压缩标为
   `failed`（[ADR-150](../decisions/providers/adr-150-provider-compaction-lifecycle.md)）。
 

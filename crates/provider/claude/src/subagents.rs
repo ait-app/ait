@@ -10,6 +10,7 @@ use domain::agent_runtime::AgentPersistenceHandle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::streaming::SUBAGENT_HANDBACK;
 use super::{ClaudeClient, history};
 use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::ports::controls::NativeSubagent;
@@ -318,6 +319,9 @@ fn project(
 ) -> Result<(NativeSubagent, SessionHistory), AgentSessionError> {
     let (cwd, root) = binding;
     let call = child.call.ok_or(AgentSessionError::Failed)?;
+    // Replay reads no completion notice from the parent, which has none when it ended first;
+    // the sidecar records the end of the run.
+    let finished = child.meta["finished"] == true && handed_back(&child.records);
     let status = child.records.iter().rev().find_map(|record| {
         if record["type"] == "result" {
             Some(if record["is_error"] == true {
@@ -349,6 +353,9 @@ fn project(
     }
     let mut history = history::parse(&records, &call, &client.images)?;
     history.parent_id = Some(parent.to_owned());
+    if finished {
+        history.active = false;
+    }
     let descriptor = json!({"id":call,"provider":"claude",
         "title":declaration.input["name"].as_str().or_else(||child.meta["agentType"].as_str()).or_else(||declaration.input["subagent_type"].as_str()),
         "description":child.meta["description"].as_str().or_else(||declaration.input["description"].as_str()),
@@ -374,6 +381,46 @@ fn project(
         },
         history,
     ))
+}
+
+/// Whether the child's transcript ends on a delivered `SubagentHandback` call.
+///
+/// An auto-mode child ends its run with that call, so its last assistant record stops on
+/// `tool_use` like one interrupted mid-tool. The call is delivered when its result is not an
+/// error; a prompt after it means the child was woken again.
+fn handed_back(records: &[Value]) -> bool {
+    let mut delivered = Vec::new();
+    for record in records.iter().rev() {
+        let blocks = record["message"]["content"].as_array();
+        match record["type"].as_str() {
+            Some("assistant") => {
+                return blocks.into_iter().flatten().any(|block| {
+                    block["type"] == "tool_use"
+                        && block["name"] == SUBAGENT_HANDBACK
+                        && block["id"]
+                            .as_str()
+                            .is_some_and(|call| delivered.contains(&call))
+                });
+            }
+            Some("user") => {
+                let Some(blocks) = blocks else {
+                    return false;
+                };
+                for block in blocks {
+                    if block["type"] != "tool_result" {
+                        return false;
+                    }
+                    if block["is_error"] != true
+                        && let Some(call) = block["tool_use_id"].as_str()
+                    {
+                        delivered.push(call);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn valid_component(id: &str) -> bool {

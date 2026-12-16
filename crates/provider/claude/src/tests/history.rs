@@ -115,9 +115,167 @@ fn history_rejects_corruption_and_cwd_mismatch_without_importing_partial_records
     moved["cwd"] = json!(root.path().join("nested"));
     std::fs::write(&path, format!("{record}\n{moved}\n")).unwrap();
     assert!(history::read(&client, &handle, cwd).is_ok());
-    record["sessionId"] = json!(uuid::Uuid::new_v4().to_string());
-    std::fs::write(&path, format!("{record}\n")).unwrap();
-    assert!(history::read(&client, &handle, cwd).is_err());
+}
+
+/// A fork made in Claude Desktop starts as a copy of its parent's records, which keep the
+/// parent's `sessionId`; records the fork adds may carry its own id (Claude Code 2.1.325).
+#[tokio::test]
+async fn forked_transcripts_keep_their_own_identity_when_listed_read_and_resumed() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = ClaudeClient::new("unused".into());
+    client.config_dir = Some(root.path().join("config"));
+    let cwd = root.path().to_str().unwrap();
+    let directory = history::project_dir(&client, cwd).unwrap();
+    std::fs::create_dir_all(&directory).unwrap();
+    let [parent, fork, untouched] = [(); 3].map(|()| uuid::Uuid::new_v4().to_string());
+    let prompt = |uuid: &str, session: &str, text: &str| {
+        json!({"type":"user","uuid":uuid,"sessionId":session,"cwd":cwd,
+            "timestamp":"2026-11-17T17:07:06Z","message":{"content":text}})
+    };
+    let copied = [
+        json!({"type":"queue-operation","operation":"enqueue","sessionId":parent,
+            "timestamp":"2026-11-17T17:07:05Z"}),
+        prompt("shared", &parent, "Shared parent prompt"),
+    ];
+    let write = |id: &str, records: &[Value]| {
+        let mut file = std::fs::File::create(directory.join(format!("{id}.jsonl"))).unwrap();
+        for record in records {
+            writeln!(file, "{record}").unwrap();
+        }
+    };
+    write(
+        &parent,
+        &[
+            copied[1].clone(),
+            prompt("later", &parent, "Parent-only later turn"),
+            json!({"type":"custom-title","customTitle":"Parent","sessionId":parent}),
+        ],
+    );
+    write(
+        &fork,
+        &[
+            copied[0].clone(),
+            copied[1].clone(),
+            prompt("own", &fork, "Fork-specific prompt"),
+            json!({"type":"custom-title","customTitle":"Parent (fork)","sessionId":fork}),
+        ],
+    );
+    // A fork nobody continued holds nothing but the parent's records.
+    write(&untouched, &copied);
+
+    let listed = history::list(
+        &client,
+        &ListOptions {
+            cwd: Some(cwd.into()),
+            scan_limit: 10,
+        },
+    )
+    .unwrap();
+
+    let mut ids: Vec<_> = listed
+        .iter()
+        .map(|session| session.provider_handle_id.clone())
+        .collect();
+    ids.sort_unstable();
+    let mut expected = [parent.clone(), fork.clone(), untouched.clone()];
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+    let descriptor = listed
+        .iter()
+        .find(|session| session.provider_handle_id == fork)
+        .unwrap();
+    assert_eq!(descriptor.title.as_deref(), Some("Parent (fork)"));
+    assert_eq!(
+        descriptor.first_prompt_preview.as_deref(),
+        Some("Shared parent prompt")
+    );
+    assert_eq!(
+        descriptor.last_prompt_preview.as_deref(),
+        Some("Fork-specific prompt")
+    );
+    for (id, own_records) in [(&fork, 4), (&untouched, 2)] {
+        let handle = AgentPersistenceHandle {
+            provider: "claude".into(),
+            session_id: id.clone(),
+            native_handle: None,
+            metadata: None,
+        };
+        let read = history::read(&client, &handle, cwd).unwrap().unwrap();
+        assert_eq!(&read.descriptor.provider_handle_id, id);
+        assert!(
+            read.entries
+                .iter()
+                .all(|entry| entry.item["text"] != "Parent-only later turn")
+        );
+        let page = client.history_page(&handle, cwd, None).await.unwrap();
+        assert_eq!(page.entries, read.entries);
+        assert_eq!(
+            history::windows::resume(&client, &handle, cwd)
+                .unwrap()
+                .unwrap()
+                .len(),
+            own_records
+        );
+    }
+}
+
+/// Another host that switches the model over the SDK control channel leaves a `/model` command
+/// record marked `noCommandRan`, between a meta caveat and the command's output (Claude Code
+/// 2.1.337). Ait sets the model at launch, so only imported sessions hold such records.
+#[test]
+fn model_switches_recorded_by_another_host_are_not_replayed_as_prompts() {
+    let root = tempfile::tempdir().unwrap();
+    let images = provider_native::images::ImageStore::new(root.path().join("images"));
+    let id = uuid::Uuid::new_v4().to_string();
+    let command = "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>claude-sonnet-5-5</command-args>";
+    let user = |uuid: &str, flag: Option<&str>, content: &str| {
+        let mut record = json!({"type":"user","uuid":uuid,"sessionId":id,"cwd":"/tmp",
+            "timestamp":"2026-12-07T00:00:00Z","message":{"content":content}});
+        if let Some(flag) = flag {
+            record[flag] = json!(true);
+        }
+        record
+    };
+    let records = [
+        user("first", None, "First prompt"),
+        json!({"type":"assistant","uuid":"reply","sessionId":id,"timestamp":"2026-12-07T00:00:01Z",
+            "message":{"id":"api","stop_reason":"end_turn",
+            "content":[{"type":"text","text":"First reply"}]}}),
+        user(
+            "caveat",
+            Some("isMeta"),
+            "<local-command-caveat>Caveat</local-command-caveat>",
+        ),
+        user("switch", Some("noCommandRan"), command),
+        user(
+            "stdout",
+            None,
+            "<local-command-stdout>Set model to `claude-sonnet-5-5`</local-command-stdout>",
+        ),
+    ];
+
+    let switched = history::parse(&records, &id, &images).unwrap();
+
+    let prompts = |history: &SessionHistory| -> Vec<String> {
+        history
+            .entries
+            .iter()
+            .filter(|entry| entry.item["type"] == "user_message")
+            .map(|entry| entry.item["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(prompts(&switched), ["First prompt"]);
+    assert_eq!(
+        switched.descriptor.last_prompt_preview.as_deref(),
+        Some("First prompt")
+    );
+    // The same command typed as a prompt carries no flag and stays the user's message.
+    let mut typed = records.to_vec();
+    typed[3] = user("typed", None, command);
+    assert_eq!(
+        prompts(&history::parse(&typed, &id, &images).unwrap()),
+        ["First prompt", "/model claude-sonnet-5-5"]
+    );
 }
 
 #[cfg(target_os = "macos")]

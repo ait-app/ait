@@ -46,6 +46,25 @@ fn transcript_noise_is_hidden_and_commands_read_back() {
 }
 
 #[test]
+fn records_claude_code_wrote_for_itself_are_injected() {
+    let command = "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>claude-sonnet-5-5</command-args>";
+    for flag in ["isMeta", "isSynthetic", "noCommandRan"] {
+        assert!(
+            injected(&json!({"type":"user",flag:true,"message":{"content":command}})),
+            "{flag}"
+        );
+        assert!(
+            !injected(&json!({"type":"user",flag:false,"message":{"content":command}})),
+            "{flag}"
+        );
+    }
+    // A `/model` the user typed carries no flag and stays their prompt.
+    assert!(!injected(
+        &json!({"type":"user","message":{"content":command}})
+    ));
+}
+
+#[test]
 fn prompts_that_mention_transcript_markers_stay_user_text() {
     let quoted = "what does <command-name> do?";
     assert_eq!(user_text(quoted).as_deref(), Some(quoted));

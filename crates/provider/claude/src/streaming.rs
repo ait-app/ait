@@ -12,7 +12,7 @@ const MAX_ITEMS: usize = 4096;
 const MAX_TEXT: usize = 192 * 1024;
 /// Since Claude Code 2.1.271 an auto-mode subagent hands its report to the caller through this
 /// tool instead of its final text, so the report is shown as the subagent's final message.
-const SUBAGENT_HANDBACK: &str = "SubagentHandback";
+pub(super) const SUBAGENT_HANDBACK: &str = "SubagentHandback";
 
 #[derive(Debug)]
 struct StreamBlock {
