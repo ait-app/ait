@@ -127,6 +127,13 @@ export const agentControls = {
     reviewDescription: "Approve each file change and Bash command on the host.",
     readOnly: "Read only",
     readOnlyDescription: "List, find, read and search project files without running commands.",
+    planDescription:
+      "Explore the project and propose a plan without editing files or running commands.",
+    acceptEditsDescription:
+      "Create and edit project files automatically. Approve each Bash command on the host.",
+    yolo: "YOLO",
+    yoloDescription:
+      "Skip approval for edits and Bash. Commands run as the host user with access outside the project and to the network.",
     createFile: "Create file",
     editFile: "Edit file",
     replaceFile: "Replace file",

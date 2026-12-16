@@ -132,7 +132,7 @@ async fn os_confinement_is_rejected_even_in_tool_read_only_mode() -> Result<()> 
             .extend(confined.as_object().context("policy")?.clone());
         f.spec.confinement = WriteConfinement::for_workspace(&serde_json::from_value(record)?);
         assert!(f.spec.confinement.is_some());
-        for mode in ["review", "read-only"] {
+        for mode in ["review", "read-only", "plan", "acceptEdits", "yolo"] {
             f.spec.config.mode_id = Some(mode.into());
             assert_eq!(
                 f.client.validate_selection(&f.spec).await,

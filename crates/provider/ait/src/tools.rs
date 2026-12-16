@@ -1,4 +1,4 @@
-//! Directory-relative file tools and separately approved host commands.
+//! Directory-relative file tools and host commands governed by the current turn's mode.
 
 #[cfg(unix)]
 mod bash;
@@ -252,7 +252,7 @@ impl Workspace {
         Ok(json!({"path":path,"revision":digest(text)}))
     }
 
-    pub(super) fn tools(self: Arc<Self>, read_only: bool) -> Vec<Arc<dyn EmbeddedTool>> {
+    pub(super) fn tools(self: Arc<Self>, mode: super::Mode) -> Vec<Arc<dyn EmbeddedTool>> {
         let specs = [
             (
                 "read_file",
@@ -270,7 +270,7 @@ impl Workspace {
             ),
             (
                 "edit_file",
-                "Edit after approval using expectedRevision from read_file. Replace one exact, \
+                "Edit using expectedRevision from read_file. Replace one exact, \
                  unique oldText with newText (empty deletes). Each may be up to 32 KiB. \
                  Alternatively supply text alone for full replacement of files up to 32 KiB.",
                 &["path", "expectedRevision"][..],
@@ -278,14 +278,14 @@ impl Workspace {
             ),
             (
                 "write_file",
-                "Create a new file after review. Parent must exist. Never overwrites.",
+                "Create a new file. Parent must exist. Never overwrites.",
                 &["path", "text"][..],
                 ToolEffect::Mutation,
             ),
         ];
         let mut tools: Vec<_> = specs
             .into_iter()
-            .filter(|(_, _, _, effect)| !read_only || *effect == ToolEffect::Read)
+            .filter(|(_, _, _, effect)| mode.allows_edits() || *effect == ToolEffect::Read)
             .map(|(name, description, keys, effect)| {
                 let mut properties: JsonObject = keys
                     .iter()
@@ -324,7 +324,9 @@ impl Workspace {
             tools.push(self.tool(name, declaration));
         }
         #[cfg(unix)]
-        if !read_only && let Some(tool) = bash::tool(&self.cwd) {
+        if mode.allows_edits()
+            && let Some(tool) = bash::tool(&self.cwd)
+        {
             tools.push(tool);
         }
         tools

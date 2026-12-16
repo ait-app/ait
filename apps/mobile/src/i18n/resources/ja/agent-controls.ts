@@ -128,6 +128,13 @@ export const agentControls = {
     readOnly: "読み取り専用",
     readOnlyDescription:
       "プロジェクト内のファイルの閲覧と検索のみ可能です。変更やコマンドの実行はできません。",
+    planDescription:
+      "ファイルの変更やコマンドの実行は行わず、プロジェクトを調査して実装計画を提案します。",
+    acceptEditsDescription:
+      "ファイルの作成と編集は自動で行います。Bash コマンドの実行には毎回承認が必要です。",
+    yolo: "YOLO（承認をスキップ）",
+    yoloDescription:
+      "コマンドはホストユーザーの権限で実行され、プロジェクト外のファイルやネットワークにアクセスできます。",
     createFile: "ファイルを作成",
     editFile: "ファイルを編集",
     replaceFile: "ファイルを置換",

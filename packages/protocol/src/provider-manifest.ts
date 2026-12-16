@@ -290,7 +290,7 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
   {
     id: "ait-agent",
     label: "AIT Agent",
-    description: "Built-in coding agent with reviewed edits and Bash commands",
+    description: "Built-in coding agent with configurable file and Bash permissions",
     defaultModeId: "review",
     modes: [
       {
@@ -306,6 +306,31 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
         description: "List, find, read and search project files without running commands.",
         icon: "Eye",
         colorTier: "safe",
+      },
+      {
+        id: "plan",
+        label: "Plan Mode",
+        description:
+          "Explore the project and propose a plan without editing files or running commands.",
+        icon: "ShieldEllipsis",
+        colorTier: "planning",
+      },
+      {
+        id: "acceptEdits",
+        label: "Accept File Edits",
+        description:
+          "Create and edit project files automatically. Approve each Bash command on the host.",
+        icon: "ShieldPlus",
+        colorTier: "moderate",
+      },
+      {
+        id: "yolo",
+        label: "YOLO",
+        description:
+          "Skip approval for edits and Bash. Commands run as the host user with access outside the project and to the network.",
+        icon: "ShieldOff",
+        colorTier: "dangerous",
+        isUnattended: true,
       },
     ],
   },
