@@ -32,7 +32,6 @@ import { openPreferredWorkspaceTarget } from "@/workspace-tabs/open-beside";
 import { BotExecutionPill } from "./bot-composer-controls";
 import {
   BotConversationPicker,
-  conversationChannel,
   fetchBotConversations,
   useBotConversations,
 } from "./bot-conversations";
@@ -509,24 +508,16 @@ export function BotChat({
       ) : null}
     </View>
   );
+  const showInput = !readOnly && !viewed;
   const composer = (
     <View style={chatStyles.composerRail}>
-      {viewed ? (
-        <View style={chatStyles.notice} testID="bot-conversation-read-only">
-          {conversationPicker}
-          <Text style={[styles.hint, styles.grow]}>
-            {t("bots.conversationReadOnly", { channel: conversationChannel(viewed, t) })}
-          </Text>
-        </View>
-      ) : readOnly ? (
-        conversationPicker
-      ) : null}
+      {showInput ? null : conversationPicker}
       {errors.map((error, index) => (
         <Text key={index} style={styles.error} accessibilityRole="alert">
           {error?.message}
         </Text>
       ))}
-      {!readOnly && !viewed ? (
+      {showInput ? (
         <MessageInput
           ref={input}
           value=""

@@ -165,7 +165,6 @@ export const botChatStyles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[4],
     paddingBottom: theme.spacing[4],
   },
-  notice: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[2] },
 }));
 
 /** Ticket rows in the chat's track panel and the ticket sheet, on the same rails as the chat. */

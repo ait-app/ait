@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyBotPermissionLevel,
-  botPermissionLevel,
-  botSessionNotes,
-  defaultBotPermissions,
-} from "./permissions";
+import { applyBotPermissionLevel, botPermissionLevel, defaultBotPermissions } from "./permissions";
 
 describe("bot permissions defaults", () => {
   it("grants no launches on setup or on switching levels", () => {
-    const profile = defaultBotPermissions();
+    const profile = defaultBotPermissions({ agentConfigs: true });
+    expect(profile.agentConfigs).toEqual([]);
     for (const level of ["observe", "assistant", "manager"] as const) {
-      expect(applyBotPermissionLevel(profile, level).modes).toEqual({});
+      expect(applyBotPermissionLevel(profile, level)).toMatchObject({
+        modes: {},
+        agentConfigs: [],
+      });
     }
     expect(profile.groups).toEqual([
       "observe",
@@ -29,34 +28,6 @@ describe("bot permissions defaults", () => {
       "stop",
       "schedules",
     ]);
-  });
-
-  it("bot_session_notes_describe_degraded_capabilities", () => {
-    expect(
-      botSessionNotes({
-        instructions: "system_prompt",
-        readOnlyMode: "read-only",
-        toolPreapproval: true,
-        aitTools: true,
-      }),
-    ).toEqual([]);
-    expect(botSessionNotes(undefined)).toEqual([]);
-    expect(
-      botSessionNotes({
-        instructions: "turn_prefix",
-        readOnlyMode: null,
-        toolPreapproval: false,
-        aitTools: true,
-      }),
-    ).toEqual(["instructionsInInput", "noReadOnlyMode", "toolsNeedApproval"]);
-    const none = botSessionNotes({
-      instructions: "turn_prefix",
-      readOnlyMode: null,
-      toolPreapproval: false,
-      aitTools: false,
-    });
-    expect(none).toContain("noAitTools");
-    expect(none).not.toContain("toolsNeedApproval");
   });
 });
 

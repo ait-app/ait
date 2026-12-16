@@ -1,5 +1,4 @@
 import type { BotManageScope, BotPermissions, BotToolGroup } from "@ait/protocol/bot/types";
-import type { BotSessionSupport } from "@ait/protocol/agent-types";
 
 const DEFAULT_GROUPS: BotToolGroup[] = [
   "observe",
@@ -106,21 +105,4 @@ export function defaultBotPermissions(support: BotPermissionSupport = {}): BotPe
     ...(support.agentConfigs ? { agentConfigs: [] } : {}),
     ...(support.manageScope ? { manageScope: "bot" as const } : {}),
   };
-}
-
-export type BotSessionNote =
-  | "instructionsInInput"
-  | "noReadOnlyMode"
-  | "toolsNeedApproval"
-  | "noAitTools";
-
-/** Capability notes for the Bot's own provider; empty for full support or unknown (old host). */
-export function botSessionNotes(support: BotSessionSupport | undefined): BotSessionNote[] {
-  if (!support) return [];
-  const notes: BotSessionNote[] = [];
-  if (support.instructions === "turn_prefix") notes.push("instructionsInInput");
-  if (support.readOnlyMode === null) notes.push("noReadOnlyMode");
-  if (!support.aitTools) notes.push("noAitTools");
-  else if (!support.toolPreapproval) notes.push("toolsNeedApproval");
-  return notes;
 }
