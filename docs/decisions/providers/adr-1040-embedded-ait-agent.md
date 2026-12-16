@@ -17,6 +17,7 @@ paths:
 
 # ADR-1040：在 daemon 内运行 AIT Agent，由工作区主机管理模型连接
 
+- 后续修订：[ADR-1086](adr-1086-ait-agent-tool-modes.md) 按模式区分文件修改与主机命令的审批权限，保留逐次审批作为默认值。
 - 修订 [ADR-270](adr-270-provider-crate-family.md) 的装配依赖图，`provider-builtin` 增加第九个 adapter `provider-ait`。
 
 ## 背景
