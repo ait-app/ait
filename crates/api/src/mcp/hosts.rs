@@ -1,5 +1,6 @@
 //! The calling side of calls between sibling Hosts of the account: `host_list`, and tool calls
-//! a host-credential caller runs on another Host by naming it with `hostId`.
+//! a host-credential caller runs on another Host by naming it with `hostId`. A host-credential
+//! caller holds the Host's tools: it presents the daemon token or an Agent token (ADR-1080).
 //!
 //! Only host-credential callers are offered either: `host_list` is host-only, and only their
 //! schemas of the tools marked for peers have `hostId`. A call naming this Host, or none, runs

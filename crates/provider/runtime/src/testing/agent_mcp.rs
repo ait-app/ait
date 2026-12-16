@@ -348,8 +348,7 @@ async fn verify_scoped(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
             worker,
             released: Mutex::default(),
         });
-        let (mcp, tokens) = connection(7316, json!({}));
-        let mcp = mcp.with_scopes(scopes.clone());
+        let mcp = connection(7316, json!({})).0.with_scopes(scopes.clone());
         let seen = (adapter.openings)().len();
         let mut runtime = manager(adapter, registry, mcp);
         runtime
@@ -365,6 +364,13 @@ async fn verify_scoped(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
         match token {
             Some(token) => {
                 assert_eq!(opened[0]["ait"], injected(7316, &token, agent));
+                assert!(
+                    opened
+                        .iter()
+                        .filter_map(secret)
+                        .all(|secret| secret == token),
+                    "a scoped session never falls back to an unscoped Agent token"
+                );
                 assert_eq!(
                     *scopes
                         .released
@@ -375,13 +381,6 @@ async fn verify_scoped(adapter: &Adapter<'_>, registry: &FileBackedAgentRuntimeR
             }
             None => assert!(opened.iter().all(|opening| !opening.contains_key("ait"))),
         }
-        assert!(
-            opened
-                .iter()
-                .filter_map(secret)
-                .all(|secret| tokens.resolve(secret).is_none()),
-            "a scoped session never falls back to an unscoped Agent token"
-        );
     }
 }
 

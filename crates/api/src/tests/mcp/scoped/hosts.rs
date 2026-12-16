@@ -569,7 +569,7 @@ async fn scoped_sandboxed_and_guest_callers_cannot_route() {
     }
 
     // Host credentials acting for an Agent in a sandboxed worktree or a read-only Workspace, or
-    // for a guest's Agent.
+    // for a guest's Agent: the daemon token naming it, and that Agent's own token.
     let sandboxed = agent_of_a_confined_workspace(&scoped, "sandboxed-worktree", "sandbox").await;
     let read_only = agent_of_a_confined_workspace(&scoped, "readonly", "readOnly").await;
     let guest = scoped
@@ -577,18 +577,25 @@ async fn scoped_sandboxed_and_guest_callers_cannot_route() {
         .await;
     let unplaced = agent_of_an_archived_workspace(&scoped).await;
     for caller in [sandboxed, guest, unplaced, read_only] {
-        let response = scoped
-            .call(
-                TOKEN,
-                Some(&caller),
-                "agent_get",
-                json!({"agentId":"x","hostId":host}),
-            )
-            .await;
-        let result = &response["result"];
-        assert_eq!(result["isError"], true, "{response}");
-        assert_eq!(result["structuredContent"]["code"], "caller_not_allowed");
-        assert_eq!(result["structuredContent"]["hostId"], host);
+        // The Agent's own token names it without the header.
+        let token = scoped.fixture.agent_token(&caller);
+        for (credential, header) in [
+            (TOKEN, Some(caller.as_str())),
+            (token.secret().expose_secret(), None),
+        ] {
+            let response = scoped
+                .call(
+                    credential,
+                    header,
+                    "agent_get",
+                    json!({"agentId":"x","hostId":host}),
+                )
+                .await;
+            let result = &response["result"];
+            assert_eq!(result["isError"], true, "{response}");
+            assert_eq!(result["structuredContent"]["code"], "caller_not_allowed");
+            assert_eq!(result["structuredContent"]["hostId"], host);
+        }
     }
     assert!(account.calls().is_empty());
     scoped.stop().await;
