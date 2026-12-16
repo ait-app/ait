@@ -615,6 +615,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: false,
       workspaceBotPermissionGroups: false,
       workspaceBotManageScope: false,
+      workspaceBotAgentConfigs: false,
       workspaceBotChannelAccess: false,
     });
     const previous = harness();
@@ -625,6 +626,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: false,
       workspaceBotPermissionGroups: false,
       workspaceBotManageScope: false,
+      workspaceBotAgentConfigs: false,
       workspaceBotChannelAccess: false,
     });
     const current = harness();
@@ -633,6 +635,7 @@ describe("Rust v1 connection", () => {
       "github-app-slug-discovery-v1",
       "workspace-bot-permission-groups-v1",
       "workspace-bot-manage-scope-v1",
+      "workspace-bot-agent-configs-v1",
       "workspace-bot-channel-access-v1",
     ]);
     const info = current.received.find((message) => object(message).type === "status");
@@ -657,6 +660,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: true,
       workspaceBotPermissionGroups: true,
       workspaceBotManageScope: true,
+      workspaceBotAgentConfigs: true,
       workspaceBotChannelAccess: true,
     });
   });

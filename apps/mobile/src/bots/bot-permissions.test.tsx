@@ -12,7 +12,8 @@ vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("./styles", () => ({ botPermissionStyles: {} }));
+vi.mock("./styles", () => ({ botPermissionStyles: {}, botStyles: {} }));
+vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeClient: () => null }));
 vi.mock("@/stores/session-store", () => ({ useSessionStore: () => true }));
 vi.mock("@/components/ui/switch", () => ({
   Switch: ({ value, disabled, testID, onValueChange }: React.ComponentProps<typeof Switch>) => (
@@ -288,7 +289,7 @@ it("translates AIT mode labels while saving the original mode ID", () => {
     <BotPermissionFields
       providers={[provider]}
       disabled={false}
-      value={{ ...assistant, modes: {} }}
+      value={{ ...assistant, modes: { "ait-agent": ["read-only"] } }}
       onChange={onChange}
     />,
   );

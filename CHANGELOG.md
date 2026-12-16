@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New workspace Bots start with an empty **Agents the Bot can start** list. Add each model,
+  reasoning level, permission mode and session options together. Changing permission levels
+  keeps your list. Upgrade both the Host and the client to use this feature. Existing provider
+  grants stay in effect until you clear them or save the first configuration.
+
 - **Merge PR** stays available when the base branch advances and GitHub still allows the
   merge. The Git menu uses the target repository's merge methods and checks that your branch
   is in sync with its remote.

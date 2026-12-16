@@ -53,6 +53,7 @@ async function submitSetupWithOfflineModel(page: Page): Promise<void> {
     "Only agents the Bot started",
   );
   await expect(page.getByTestId("bot-group-manage_agents-warning")).toHaveCount(0);
+  await expect(page.getByTestId("bot-agents-empty")).toBeVisible();
   await page.getByTestId("bot-setup-submit").click();
   await expect(page.getByTestId("bot-chat")).toBeVisible();
 }
@@ -149,6 +150,23 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
       1,
     );
     await expect(isolation).not.toBeInViewport();
+    expect((await getBot())?.permissions?.agentConfigs).toEqual([]);
+    await page.getByTestId("bot-agent-add").click();
+    const choose = async (field: string, label: RegExp) => {
+      await page.getByTestId(`bot-agent-${field}-trigger`).click();
+      await page.getByTestId("combobox-desktop-container").getByText(label).click();
+    };
+    await choose("provider", /^Codex$/i);
+    await choose("model", /offline-model/);
+    await choose("thinking", /^High$/);
+    await expect(page.getByTestId("bot-agent-save")).toBeDisabled();
+    await choose("mode", /^Default permissions$/i);
+    await page.getByTestId("bot-agent-save").click();
+    await expect
+      .poll(async () => (await getBot())?.permissions?.agentConfigs)
+      .toMatchObject([
+        { provider: "codex", model: "offline-model", thinkingOptionId: "high", modeId: "auto" },
+      ]);
     await page.getByTestId("bot-memory").fill("Remember this workspace.");
     await page.getByTestId("bot-memory-save").click();
     await expect.poll(getMemory).toBe("Remember this workspace.");
@@ -167,6 +185,9 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
     await page.getByTestId("bot-show-settings").click();
     await expect(page.getByTestId("bot-memory")).toHaveValue("Remember this workspace.");
 
+    await expect(page.getByTestId("bot-agent-row-0")).toContainText("offline-model");
+    await page.getByTestId("bot-agent-remove-0").click();
+    await expect.poll(async () => (await getBot())?.permissions?.agentConfigs).toEqual([]);
     await expect(botSwitch).toHaveAttribute("aria-checked", "true");
     await botSwitch.click();
     await expect.poll(async () => (await getBot())?.state.kind).toBe("paused");

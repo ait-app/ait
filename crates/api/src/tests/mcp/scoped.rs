@@ -458,3 +458,45 @@ fn bot_only_names() -> BTreeSet<String> {
     .map(str::to_owned)
     .into()
 }
+
+#[tokio::test]
+async fn exact_launch_receives_the_saved_session_and_revocation_denies_the_next_call() {
+    let scoped = Scoped::start().await;
+    let mut grant = json!({"groups":["create_agents","manage_agents"],"modes":{},
+        "agentConfigs":[{"provider":"codex","model":"offline-model","modeId":"auto",
+            "thinkingOptionId":"high","featureValues":{"service_tier":"default"}}]});
+    scoped.setup(grant.clone()).await;
+    let credential = scoped.owner_credential().await;
+    let mut args = json!({"provider":"codex/offline-model","title":"Task","initialPrompt":"work"});
+    let created = scoped
+        .call(&credential, None, "agent_create", args.clone())
+        .await;
+    let id = structured(&created)["agent"]["id"].clone();
+    let status = scoped.rpc("agent.get.request", json!({"agentId":id})).await;
+    let agent = &status["agent"];
+    assert_eq!(agent["model"], "offline-model");
+    assert_eq!(agent["currentModeId"], "auto");
+    assert_eq!(agent["thinkingOptionId"], "high");
+    for settings in [
+        json!({"model":"other"}),
+        json!({"thinkingOptionId":"low"}),
+        json!({"features":{"service_tier":"fast"}}),
+    ] {
+        support::forbidden(
+            &scoped
+                .call(
+                    &credential,
+                    None,
+                    "agent_update",
+                    json!({
+            "agentId":id,"settings":settings}),
+                )
+                .await,
+        );
+    }
+    grant["agentConfigs"] = json!([]);
+    scoped.permissions(grant).await;
+    args["title"] = json!("Second task");
+    support::forbidden(&scoped.call(&credential, None, "agent_create", args).await);
+    scoped.stop().await;
+}

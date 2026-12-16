@@ -751,3 +751,27 @@ async fn quota_resume_checks_the_failure_and_delivers_once_to_the_original_agent
     assert!(fixture.agents.calls("agent.create.request").is_empty());
     fixture.stop().await;
 }
+
+#[tokio::test]
+async fn bot_schedule_rechecks_the_whole_agent_config_on_every_run() {
+    let fixture = Fixture::start();
+    let config = json!({"provider":"codex","model":"vendor/model","modeId":"auto",
+        "thinkingOptionId":"high","featureValues":{"fast_mode":false}});
+    let mut grant = json!({"groups":GROUPS,"modes":{},"agentConfigs":[config]});
+    fixture.bot("bot.setup.request", grant.clone()).await;
+    let task = fixture
+        .schedule(json!({"type":"new-agent","config":config}), true)
+        .await;
+    let (run, _) = fixture.run(&task).await;
+    assert_eq!(run["status"], "succeeded", "{run}");
+    let created = fixture.agents.calls("agent.create.request");
+    for (key, value) in config.as_object().unwrap() {
+        assert_eq!(&created[0]["config"][key], value);
+    }
+    grant["agentConfigs"][0]["thinkingOptionId"] = json!("low");
+    fixture.bot("bot.permissions.update.request", grant).await;
+    let (run, _) = fixture.run(&task).await;
+    assert_eq!(run["error"], REVOKED);
+    assert_eq!(fixture.agents.calls("agent.create.request").len(), 1);
+    fixture.stop().await;
+}

@@ -23,6 +23,7 @@ export interface BotPermissionSupport {
   legacyGroups?: boolean;
   /** The host accepts `manageScope` (COMPAT(botManageScope)). */
   manageScope?: boolean;
+  agentConfigs?: boolean;
 }
 
 /**
@@ -90,13 +91,19 @@ export function applyBotPermissionLevel(
   const manageScope = support.manageScope
     ? (presetManageScope(level) ?? permissions.manageScope)
     : undefined;
-  return { groups, modes: permissions.modes, ...(manageScope ? { manageScope } : {}) };
+  return {
+    groups,
+    modes: permissions.modes,
+    ...(permissions.agentConfigs ? { agentConfigs: permissions.agentConfigs } : {}),
+    ...(manageScope ? { manageScope } : {}),
+  };
 }
 
 export function defaultBotPermissions(support: BotPermissionSupport = {}): BotPermissions {
   return {
     groups: [...(support.legacyGroups ? LEGACY_DEFAULT_GROUPS : DEFAULT_GROUPS)],
     modes: {},
+    ...(support.agentConfigs ? { agentConfigs: [] } : {}),
     ...(support.manageScope ? { manageScope: "bot" as const } : {}),
   };
 }

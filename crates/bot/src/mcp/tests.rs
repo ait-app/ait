@@ -209,6 +209,7 @@ fn subtree_credential_follows_current_bot_permissions() {
             ToolGroup::ManageAgents,
         ]),
         modes: BTreeMap::from([("codex".to_owned(), vec!["auto".to_owned()])]),
+        agent_configs: None,
         manage_scope: ManageScope::All,
     };
     scopes.publish(&catalog_with(bot.clone()));
@@ -220,6 +221,7 @@ fn subtree_credential_follows_current_bot_permissions() {
     bot.permissions = BotPermissions {
         groups: BTreeSet::from([ToolGroup::Observe, ToolGroup::Terminals]),
         modes: BTreeMap::new(),
+        agent_configs: None,
         manage_scope: ManageScope::All,
     };
     scopes.publish(&catalog_with(bot.clone()));

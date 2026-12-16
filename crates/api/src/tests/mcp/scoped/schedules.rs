@@ -389,3 +389,45 @@ async fn bot_cannot_create_heartbeat_targeting_itself() {
     );
     scoped.stop().await;
 }
+
+#[tokio::test]
+async fn exact_schedule_launch_settings_are_persisted_and_rechecked() {
+    let scoped = Scoped::start().await;
+    let entry = json!({"provider":"codex","model":"offline-model","modeId":"auto",
+        "thinkingOptionId":"high","featureValues":{"fast_mode":false}});
+    let mut permissions = json!({"groups":["schedules"],"modes":{},"agentConfigs":[entry]});
+    scoped.setup(permissions.clone()).await;
+    let bot = scoped.bot_credential();
+    let mut args = json!({"provider":"codex/offline-model","cron":CRON,"prompt":"report",
+        "settings":{"thinkingOptionId":"low"}});
+    forbidden(
+        &scoped
+            .call(&bot, None, "schedule_create", args.clone())
+            .await,
+    );
+    args["settings"]["thinkingOptionId"] = json!("high");
+    let created = scoped.call(&bot, None, "schedule_create", args).await;
+    let id = schedule_id(&created);
+    let stored = scoped.stored(&id).await;
+    for (key, value) in entry.as_object().unwrap() {
+        assert_eq!(&stored["target"]["config"][key], value, "{key}");
+    }
+    forbidden(
+        &scoped
+            .call(
+                &bot,
+                None,
+                "schedule_update",
+                json!({"scheduleId":id,"model":"other"}),
+            )
+            .await,
+    );
+    permissions["agentConfigs"] = json!([]);
+    scoped.permissions(permissions).await;
+    forbidden(
+        &scoped
+            .call(&bot, None, "schedule_run", json!({"scheduleId":id}))
+            .await,
+    );
+    scoped.stop().await;
+}

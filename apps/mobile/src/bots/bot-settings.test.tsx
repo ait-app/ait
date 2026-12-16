@@ -22,7 +22,7 @@ vi.mock("@/components/ui/switch", () => ({
 
 const { botRequest, canManage, confirmDialog, supported, notifications, client, closeTab } =
   vi.hoisted(() => ({
-    client: { connected: true },
+    client: { connected: true, exact: false, listProviderFeatures: vi.fn() },
     closeTab: vi.fn(),
     supported: { current: true },
     notifications: { current: true },
@@ -31,7 +31,8 @@ const { botRequest, canManage, confirmDialog, supported, notifications, client, 
     confirmDialog: vi.fn(async (_options: unknown) => true),
   }));
 vi.mock("@/runtime/host-runtime", () => ({
-  useHostRuntimeClient: () => (client.connected ? { botRequest } : null),
+  useHostRuntimeClient: () =>
+    client.connected ? { botRequest, listProviderFeatures: client.listProviderFeatures } : null,
 }));
 vi.mock("./session-tab", () => ({ closeBotSessionTab: closeTab }));
 vi.mock("@/hosts/background-task-access", () => ({ canManageBackgroundTasks: canManage }));
@@ -50,6 +51,7 @@ vi.mock("@/stores/session-store", () => ({
           serverInfo: {
             features: {
               workspaceBotPermissions: supported.current,
+              workspaceBotAgentConfigs: client.exact,
               workspaceBotNotifications: notifications.current,
             },
           },
@@ -66,7 +68,7 @@ vi.mock("@/hooks/use-providers-snapshot", () => ({
         label: "Codex",
         enabled: true,
         status: "ready",
-        models: [],
+        models: [{ id: "gpt", label: "GPT", thinkingOptions: [{ id: "high", label: "High" }] }],
         modes: [
           { id: "read-only", label: "Read only" },
           { id: "auto", label: "Auto" },
@@ -222,6 +224,8 @@ beforeEach(() => {
   });
   canManage.mockReturnValue(true);
   client.connected = true;
+  client.exact = false;
+  client.listProviderFeatures.mockResolvedValue({ features: [] });
   closeTab.mockClear();
   supported.current = true;
   notifications.current = true;
@@ -242,6 +246,90 @@ const withPermissions: BotView = {
 };
 
 describe("BotSettings permissions", () => {
+  it("replaces legacy grants in one save and removes the final entry on a current host", async () => {
+    client.exact = true;
+    const updated = {
+      ...withPermissions,
+      permissions: {
+        ...withPermissions.permissions!,
+        modes: {},
+        agentConfigs: [
+          {
+            provider: "codex",
+            model: "gpt",
+            modeId: "auto",
+            thinkingOptionId: "high",
+            featureValues: {},
+          },
+        ],
+      },
+    };
+    botRequest.mockImplementation(async (method: string, params) => {
+      if (method === "bot.memory.get.request") return { text: "memo", revision: "r1" };
+      if (method === "bot.permissions.update.request")
+        return {
+          bot: { ...withPermissions, permissions: params.permissions },
+          appliesToNextTurn: true,
+        };
+      throw new Error(method);
+    });
+    const { rerender } = renderSettings(withPermissions);
+    expect(screen.getByText("bots.agentLegacy")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("bot-agent-add"));
+    for (const [field, value] of [
+      ["provider", "codex"],
+      ["model", "gpt"],
+      ["thinking", "high"],
+      ["mode", "auto"],
+    ]) {
+      fireEvent.change(screen.getByTestId("bot-agent-" + field), { target: { value } });
+    }
+    await waitFor(() =>
+      expect(screen.getByTestId("bot-agent-save")).toHaveProperty("disabled", false),
+    );
+    expect(
+      botRequest.mock.calls.filter(([method]) => method === "bot.permissions.update.request"),
+    ).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("bot-agent-save"));
+    await waitFor(() =>
+      expect(queryClient.getQueryData(botKeys.bot("host", "workspace"))).toEqual(updated),
+    );
+    rerender(settings(updated));
+    expect(screen.queryByTestId("bot-agent-clear-legacy")).toBeNull();
+    fireEvent.click(screen.getByTestId("bot-agent-remove-0"));
+    await waitFor(() =>
+      expect(botRequest).toHaveBeenCalledWith("bot.permissions.update.request", {
+        workspaceId: "workspace",
+        permissions: { ...updated.permissions, agentConfigs: [] },
+      }),
+    );
+  });
+
+  it("shows missing models to read-only owners without permitting edits", () => {
+    client.exact = true;
+    canManage.mockReturnValue(false);
+    renderSettings({
+      ...withPermissions,
+      permissions: {
+        groups: ["observe"],
+        modes: {},
+        agentConfigs: [
+          {
+            provider: "gone",
+            model: "unavailable",
+            modeId: "auto",
+            thinkingOptionId: null,
+            featureValues: {},
+          },
+        ],
+      },
+    });
+    expect(screen.getByTestId("bot-agent-row-0").textContent).toContain("gone / unavailable");
+    for (const id of ["edit-0", "remove-0", "add"]) {
+      expect(screen.getByTestId("bot-agent-" + id)).toHaveProperty("disabled", true);
+    }
+  });
+
   it("saves each permission change at once with the workspace id", async () => {
     const saved: BotView = {
       ...withPermissions,

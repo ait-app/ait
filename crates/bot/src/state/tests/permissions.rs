@@ -84,7 +84,7 @@ fn permissions_update_is_validated_persisted_and_refused_after_removal() {
     let updated = state
         .execute(
             "bot.permissions.update.request",
-            permissions_request(&json!({"groups":["terminals"],"modes":{"codex":["auto"]}})),
+            permissions_request(&json!({"groups":["terminals"],"modes":{},"agentConfigs":[]})),
         )
         .unwrap();
     assert_eq!(updated["appliesToNextTurn"], true);
@@ -205,4 +205,53 @@ fn legacy_mode_is_normalized_on_load_and_identical_setup_is_idempotent() {
         state.execute("bot.setup.request", request).unwrap()["created"],
         false
     );
+}
+
+#[test]
+fn exact_agent_configs_round_trip_and_can_be_cleared_after_restart() {
+    let fixture = Fixture::new();
+    let mut request = setup(WORKSPACE);
+    let config = json!({"provider":"codex","model":"vendor/model","modeId":"auto",
+        "thinkingOptionId":"high","featureValues":{"fast_mode":false}});
+    let mut permissions = json!({"groups":["observe","create_agents"],"modes":{},
+        "agentConfigs":[config]});
+    request["permissions"] = permissions.clone();
+    fixture
+        .state()
+        .execute("bot.setup.request", request)
+        .unwrap();
+
+    let mut state = fixture.state();
+    let get = |state: &mut crate::state::State| {
+        state
+            .execute("bot.get.request", json!({"workspaceId":WORKSPACE}))
+            .unwrap()
+    };
+    assert_eq!(get(&mut state)["bot"]["permissions"], permissions);
+    let mut duplicate = permissions.clone();
+    duplicate["agentConfigs"] = json!([config, config]);
+    assert_eq!(
+        state.execute(
+            "bot.permissions.update.request",
+            permissions_request(&duplicate)
+        ),
+        Err(ErrorCode::InvalidMessage)
+    );
+    assert_eq!(get(&mut state)["bot"]["permissions"], permissions);
+    let legacy = json!({"groups":["create_agents"],"modes":{"codex":["auto"]}});
+    assert_eq!(
+        state.execute(
+            "bot.permissions.update.request",
+            permissions_request(&legacy)
+        ),
+        Err(ErrorCode::InvalidMessage)
+    );
+    permissions["agentConfigs"] = json!([]);
+    state
+        .execute(
+            "bot.permissions.update.request",
+            permissions_request(&permissions),
+        )
+        .unwrap();
+    assert_eq!(get(&mut fixture.state())["bot"]["permissions"], permissions);
 }

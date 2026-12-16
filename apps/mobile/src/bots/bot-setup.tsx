@@ -159,6 +159,7 @@ export function BotSetup({
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const queryClient = useQueryClient();
+  const [editingAgent, setEditingAgent] = useState(false);
   const [configuring, setConfiguring] = useState(false);
   const [draft, setDraft] = useState(() => executionDraft());
   const [clearMemory, setClearMemory] = useState(false);
@@ -168,6 +169,7 @@ export function BotSetup({
   const supportsNotifications = useHostFeature(serverId, "workspaceBotNotifications");
   const legacyGroups = !useHostFeature(serverId, "workspaceBotPermissionGroups");
   const manageScope = useHostFeature(serverId, "workspaceBotManageScope");
+  const agentConfigs = useHostFeature(serverId, "workspaceBotAgentConfigs");
   const { providers, error } = useBotProviders(serverId, cwd, interactive && configuring);
   const execution = resolveExecution(draft, providers);
   const permissions =
@@ -175,6 +177,7 @@ export function BotSetup({
     defaultBotPermissions({
       legacyGroups,
       manageScope,
+      agentConfigs,
     });
   const mutation = useMutation({
     mutationFn: async (clearingMemory: boolean) => {
@@ -203,7 +206,14 @@ export function BotSetup({
   });
   const disabled = mutation.isPending || !interactive;
   return (
-    <BotSettingsSection enabled={configuring} disabled={disabled} onChange={setConfiguring}>
+    <BotSettingsSection
+      enabled={configuring}
+      disabled={disabled}
+      onChange={(enabled) => {
+        setConfiguring(enabled);
+        setEditingAgent(false);
+      }}
+    >
       {configuring ? (
         <View style={styles.card} testID="bot-setup">
           <BotExecutionFields
@@ -222,6 +232,8 @@ export function BotSetup({
               disabled={disabled}
               legacyGroups={legacyGroups}
               manageScope={manageScope}
+              agentHost={agentConfigs ? { serverId, cwd } : undefined}
+              onEditingAgent={setEditingAgent}
               collapsed
             />
           ) : null}
@@ -242,7 +254,7 @@ export function BotSetup({
           ) : null}
           <Button
             onPress={() => mutation.mutate(clearMemory)}
-            disabled={disabled || !execution.provider}
+            disabled={disabled || editingAgent || !execution.provider}
             testID="bot-setup-submit"
           >
             {t("bots.setup")}

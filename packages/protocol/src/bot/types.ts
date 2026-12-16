@@ -41,11 +41,34 @@ export const BotToolGroupSchema = z.enum([...BOT_TOOL_GROUPS, "agents", "workspa
  * Agent in its Workspaces. Absent means `all`; hosts announce it with `workspaceBotManageScope`.
  */
 export const BotManageScopeSchema = z.enum(["bot", "all"]);
-export const BotPermissionsSchema = z.strictObject({
-  groups: z.array(BotToolGroupSchema).max(10),
-  modes: z.record(z.string().min(1), z.array(z.string().min(1)).min(1).max(16)),
-  manageScope: BotManageScopeSchema.optional(),
+const configId = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine(
+    (id) => id === id.trim() && !/[\p{Cc}]/u.test(id) && new TextEncoder().encode(id).length <= 128,
+  );
+/** An owner-approved session configuration. Task input and workspace placement are per call. */
+export const BotAgentConfigSchema = z.strictObject({
+  provider: configId.refine((id) => !id.includes("/")),
+  model: configId,
+  modeId: configId,
+  thinkingOptionId: configId.nullable(),
+  featureValues: z
+    .record(configId, z.union([z.boolean(), configId]))
+    .refine((values) => Object.keys(values).length <= 64),
 });
+export type BotAgentConfig = z.infer<typeof BotAgentConfigSchema>;
+export const BotPermissionsSchema = z
+  .strictObject({
+    groups: z.array(BotToolGroupSchema).max(10),
+    modes: z.record(z.string().min(1), z.array(z.string().min(1)).min(1).max(16)),
+    manageScope: BotManageScopeSchema.optional(),
+    agentConfigs: z.array(BotAgentConfigSchema).max(64).optional(),
+  })
+  .refine(
+    ({ agentConfigs, modes }) => agentConfigs === undefined || Object.keys(modes).length === 0,
+  );
 /** Which Workspace notifications wake the Bot: its own work only, or the whole Workspace. */
 export const BotWakeScopeSchema = z.enum(["own", "all"]);
 export const BOT_NOTIFICATION_KINDS = [

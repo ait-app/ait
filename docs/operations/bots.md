@@ -40,7 +40,7 @@ Bot 把工作交给 Agent 后即结束本轮，不在轮次中等待长时间的
 Bot 标签页仍在“设置 → 关于”的测试功能开关之后，且要求 Host 支持 `workspace-bots-v2`，否则显示升级提示。
 
 1. 开启测试功能后，在工作区的新建菜单中选择「工作区设置」。向下滚动到权限详情下方的 Bot 区域，也可以在 Bot 对话页点击「设置」直接定位。
-2. 打开 Bot 开关。首次配置时选择 Provider、模型、权限模式与推理强度后提交。可勾选“清空已保存的记忆”，否则保留之前移除的 Bot 留下的记忆。
+2. 打开 Bot 开关。首次配置时选择 Bot 自己使用的 Provider、模型与推理强度。要委派任务，在「Bot 可启动的 Agent」里逐条添加配置后提交。可勾选“清空已保存的记忆”，否则保留之前移除的 Bot 留下的记忆。
    访客只看到未配置提示。
 3. 设置完成后进入 Bot 对话标签页。只有启用后，新建菜单才会提供 Bot 入口。轮次显示状态与错误。由通知唤醒的轮次不显示为用户消息，见下文“通知与唤醒”；
    输入框上方的“任务”标签列出 Bot 正在做的工作，见下文“任务”。
@@ -319,13 +319,20 @@ Workspace（不能指定 `path`、其他项目或 `idempotencyKey`）；新建�
 `bot_memory_read`、`bot_memory_update`、`bot_ticket_list`、`bot_ticket_update`、`bot_read`、`bot_overview`（作用域概览，含未关闭的任务与记事本的修订号和字符数，输出上限 24 KiB，
 截断的文本带全文长度与读取指针）只对 Bot 自己可见；`ticket_report`、`ticket_read` 只对属于任务的 Agent 可见。
 
-**Agent 模式**为每个 Provider 选择一个原生模式（至多 32 个 Provider），Bot 与它启动的 Agent 只能使用该模式；
-未列出的 Provider 不能被使用。阶段 1／2 创建的 Bot 升级后得到默认分组但模式上限为空，不能启动 Agent，需在设置中配置。
-上限约束 Bot 与子树设置或创建的每一个模式。允许能运行命令的模式或 `terminals` 分组时，这些 Agent 与终端命令可读取本机 daemon 凭据并绕过 Bot 的 Ait 限制，
-设置页与向导在模式上限部分和终端分组下显示此警告。只读模式不阻止读取：即使 Codex `read-only` 下的 Bot 也能读取 `local-api.token`（见 ADR-215）。
+**Bot 可启动的 Agent** 默认是空列表。只有开启「创建 Agent」并添加配置后，Bot 才能直接启动 Agent。切换「助手」或「管理者」不会填充列表。
+
+1. 在工作区设置的 Bot 权限下点击「添加 Agent」。选择服务提供方、具体模型和权限模式。模型提供推理等级时必须选定一项。
+2. 检查该组合提供的会话选项（例如速度），再点「添加 Agent」。同一模型可以保存不同的推理等级、权限或选项组合。
+3. 在设置页用「编辑」或「移除」更新列表。保存后下一次工具调用即按新授权检查，已运行的 Agent 不会被停止。Bot 自己使用的模型单独设置。
+
+列表最多 64 条。升级前的旧授权仍允许在所列 Provider 下使用任意模型。可先「清空旧授权」，也可直接添加第一条配置替换全部旧授权。
+Host 还没有升级时，客户端只显示已有的模式授权。升级前请备份 `workspace-bots/`，旧版 Host 无法读取新的权限格式。
+
+允许能运行命令的模式或 `terminals` 分组时，这些 Agent 与终端命令可读取本机 daemon 凭据并绕过 Bot 的 Ait 限制，
+设置页与向导在启动配置部分和终端分组下显示此警告。只读模式不阻止读取：即使 Codex `read-only` 下的 Bot 也能读取 `local-api.token`（见 ADR-215）。
 
 **作用域**为 Bot 所在 Workspace，加上 Bot 新建且未归档的 worktree Workspace。Bot 可向作用域内的任何 Agent
-发送提示、修改设置，也可运行、暂停、恢复或删除任何定时任务（含用户启动和创建的），但受已授权分组与模式上限约束；
+发送提示、修改设置，也可运行、暂停、恢复或删除任何定时任务（含用户启动和创建的），但受已授权分组、指挥范围和启动配置约束；
 `schedule_update` 只能编辑 Bot 创建的定时任务，用户创建的任务需由用户自己修改；
 向用户启动的 Agent 发送提示可能触及超出 Bot 自身限制的能力，这是已接受的风险（见 ADR-215）。
 
@@ -341,21 +348,31 @@ Workspace（不能指定 `path`、其他项目或 `idempotencyKey`）；新建�
 {
   "workspaceId": "<workspaceId>",
   "permissions": {
-    "groups": ["observe", "agents", "stop", "schedules", "scripts"],
-    "modes": { "codex": ["read-only", "auto"], "claude": ["default"] }
+    "groups": ["observe", "create_agents", "manage_agents", "stop", "schedules"],
+    "manageScope": "bot",
+    "modes": {},
+    "agentConfigs": [
+      {
+        "provider": "codex",
+        "model": "<模型 ID>",
+        "modeId": "auto",
+        "thinkingOptionId": "high",
+        "featureValues": { "service_tier": "default" }
+      }
+    ]
   }
 }
 ```
 
 ### Bot 启动的 Agent
 
-Bot 创建的 Agent 带保留标签 `ait.bot.scope`、记录发起对话的 `ait.bot.conversation` 与所属任务的 `ait.bot.ticket`，其会话获得派生凭据，只能访问同一作用域并受同一模式上限约束，无 Bot 专属工具（属于任务时另有 `ticket_report` 与 `ticket_read`）；
+Bot 创建的 Agent 带保留标签 `ait.bot.scope`、记录发起对话的 `ait.bot.conversation` 与所属任务的 `ait.bot.ticket`，其会话获得派生凭据，只能访问同一作用域并受同一启动配置列表约束，无 Bot 专属工具（属于任务时另有 `ticket_report` 与 `ticket_read`）；
 作用域调用者不能写入任何 `ait.` 前缀的标签。Bot 暂停期间这些 Agent 保留完整授权（只有 Bot 自身的凭据失效）；Bot 移除后降为只读观察；
 同一 Workspace 设置新 Bot 后，新 Bot 的授权适用于该 Workspace 已有的这些 Agent 与定时任务。
 
 Bot 创建的定时任务记录 `botScope`（根 Workspace，而不是某个 Bot），每次运行前按当前授权复核；不再被允许时该次运行失败，任务保持启用。
 没有当前 Bot 时（例如 Bot 已移除），这些任务的每次运行都以 `REVOKED` 错误失败；同一 Workspace 设置新 Bot 后，它们按新 Bot 的授权运行。
-Bot 运行或恢复模式超出上限的任务会被拒绝；没有存储模式的用户任务需由用户先设置允许的模式。
+Bot 运行或恢复会新建 Agent 的任务时，保存的会话配置也必须与授权条目一致。旧任务缺少模型、推理等级或其他选项时，需要重新配置。
 凭据细节见 [MCP](mcp.md#bot-与子树凭据)。
 
 ## Telegram、飞书与 Lark 配置

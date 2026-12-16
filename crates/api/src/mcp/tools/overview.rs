@@ -44,12 +44,13 @@ const NOTIFICATION_FIELDS: [&str; 8] = [
     "at",
 ];
 /// Overview lists that may shrink to fit, as JSON pointers.
-const LISTS: [&str; 5] = [
+const LISTS: [&str; 6] = [
     "/botAgents",
     "/otherAgents/attention",
     "/schedules/bot",
     "/notifications",
     "/tickets",
+    "/permissions/agentConfigs",
 ];
 /// Texts reduced to their length and read pointer in every entry of a list before entries go:
 /// the list, the pointer of the object within an entry, and its field.
@@ -341,8 +342,13 @@ pub(super) fn project(sources: &Sources<'_>) -> Value {
             }
         }
     }
-    while overview.to_string().len() > MAX_BYTES {
+    if truncated || overview.to_string().len() > MAX_BYTES {
         overview["truncated"] = json!(true);
+        overview["more"] = json!({"tickets":{"read":"tickets"},
+            "notifications":{"read":"notifications"},"agents":{"tool":"agent_list"},
+            "schedules":{"tool":"schedule_list"}});
+    }
+    while overview.to_string().len() > MAX_BYTES {
         let longest = LISTS.iter().max_by_key(|path| {
             overview
                 .pointer(path)
@@ -355,11 +361,6 @@ pub(super) fn project(sources: &Sources<'_>) -> Value {
             }
             _ => break,
         }
-    }
-    if overview["truncated"] == true {
-        overview["more"] = json!({"tickets":{"read":"tickets"},
-            "notifications":{"read":"notifications"},"agents":{"tool":"agent_list"},
-            "schedules":{"tool":"schedule_list"}});
     }
     overview
 }

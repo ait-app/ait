@@ -43,7 +43,18 @@ pub(super) async fn create(
         if let Some(model) = model {
             config["model"] = json!(model);
         }
-        // Only scoped confinement supplies a mode; the tool schema does not accept one.
+        // Scoped confinement supplies either owner-pinned settings or a legacy mode.
+        if let Some(mut settings) = take(&mut arguments, "settings")? {
+            for (source, target) in [
+                ("modeId", "modeId"),
+                ("thinkingOptionId", "thinkingOptionId"),
+                ("features", "featureValues"),
+            ] {
+                if let Some(value) = take(&mut settings, source)? {
+                    config[target] = value;
+                }
+            }
+        }
         if let Some(mode) = take(&mut arguments, "modeId")? {
             config["modeId"] = mode;
         }

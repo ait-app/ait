@@ -10,6 +10,7 @@ fn with_modes(modes: BTreeMap<String, Vec<String>>) -> BotPermissions {
     BotPermissions {
         groups: BTreeSet::new(),
         modes,
+        agent_configs: None,
         manage_scope: ManageScope::All,
     }
 }
@@ -112,6 +113,7 @@ fn mode_cap_resolves_defaults_and_rejects_unlisted() {
     let permissions = BotPermissions {
         groups: BTreeSet::from([ToolGroup::Agents]),
         modes: BTreeMap::from([("claude".into(), vec!["default".into(), "plan".into()])]),
+        agent_configs: None,
         manage_scope: ManageScope::All,
     }
     .normalized()
@@ -286,4 +288,90 @@ fn channels_saved_without_access_read_as_same_and_same_is_not_written() {
     assert_eq!(written["access"], "observe");
     let read: crate::bot::Channel = serde_json::from_value(written).unwrap();
     assert_eq!(read.access, ChannelAccess::Observe);
+}
+
+#[test]
+fn exact_launch_lists_are_bounded_distinct_and_exclude_legacy_grants() {
+    use serde_json::{Value, json};
+
+    let config = json!({"provider":"codex","model":"vendor/model","modeId":"auto",
+        "thinkingOptionId":"high","featureValues":{"fast_mode":false,"service_tier":"standard"}});
+    let profile = |configs: Value| json!({"groups":[],"modes":{},"agentConfigs":configs});
+    let valid = |profile| {
+        serde_json::from_value::<BotPermissions>(profile)
+            .is_ok_and(|permissions| permissions.normalized().is_ok())
+    };
+
+    assert_eq!(BotPermissions::default().agent_configs, Some(Vec::new()));
+    assert!(valid(profile(json!([config]))));
+    assert!(!valid(profile(json!([config, config]))));
+    let mut mixed = profile(json!([]));
+    mixed["modes"] = json!({"codex":["auto"]});
+    assert!(!valid(mixed));
+    for key in [
+        "provider",
+        "model",
+        "modeId",
+        "thinkingOptionId",
+        "featureValues",
+    ] {
+        let mut missing = config.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(!valid(profile(json!([missing]))), "{key}");
+    }
+    for (key, value) in [
+        ("provider", json!("foo/bar")),
+        ("model", json!(" ")),
+        ("modeId", json!(" auto")),
+        ("thinkingOptionId", json!("")),
+        ("featureValues", json!({"x":{}})),
+        ("cwd", json!("/")),
+    ] {
+        let mut invalid = config.clone();
+        invalid[key] = value;
+        assert!(!valid(profile(json!([invalid]))), "{key}");
+    }
+    let mut many = Vec::new();
+    for id in 0..=64 {
+        let mut item = config.clone();
+        item["model"] = json!(format!("model-{id}"));
+        many.push(item);
+    }
+    assert!(!valid(profile(json!(many))));
+    many.pop();
+    assert!(valid(profile(json!(many))));
+}
+
+#[test]
+fn schedules_require_all_the_pinned_values_even_when_a_mode_matches() {
+    use serde_json::json;
+
+    let config = json!({"provider":"codex","model":"vendor/model","modeId":"auto",
+        "thinkingOptionId":"high","featureValues":{"fast_mode":false}});
+    let permissions: BotPermissions = serde_json::from_value(json!({
+        "groups":[],"modes":{},"agentConfigs":[config]
+    }))
+    .unwrap();
+    assert_eq!(permissions.schedule_mode(&config).unwrap(), "auto");
+    for field in [
+        "provider",
+        "model",
+        "modeId",
+        "thinkingOptionId",
+        "featureValues",
+    ] {
+        let mut partial = config.clone();
+        partial.as_object_mut().unwrap().remove(field);
+        assert!(permissions.schedule_mode(&partial).is_err(), "{field}");
+    }
+    for field in [
+        "providerOptions",
+        "systemPrompt",
+        "mcpServers",
+        "featureValues",
+    ] {
+        let mut changed = config.clone();
+        changed[field] = json!({"other":true});
+        assert!(permissions.schedule_mode(&changed).is_err(), "{field}");
+    }
 }

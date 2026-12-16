@@ -418,12 +418,19 @@ impl State {
         self.save_catalog(catalog)?;
         Ok(json!({"bot":view,"configurationAppliesToNewSessions":true}))
     }
-    /// Replace the current Bot's tool groups and mode caps; the next turn reads them.
+    /// Replace the current Bot's tool groups and Agent launch grants for the next turn.
     pub(super) fn update_permissions(
         &mut self,
         request: PermissionsUpdate,
     ) -> Result<Value, ErrorCode> {
-        let id = self.current(&request.workspace_id)?.id;
+        let current = self.current(&request.workspace_id)?;
+        // An older client must not replace an exact list with broader mode grants.
+        if current.permissions.agent_configs.is_some()
+            && request.permissions.agent_configs.is_none()
+        {
+            return Err(ErrorCode::InvalidMessage);
+        }
+        let id = current.id;
         let permissions = request
             .permissions
             .normalized()

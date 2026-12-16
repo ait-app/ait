@@ -191,11 +191,12 @@ Workspace Bot 的隐藏 Agent，以及 Bot 通过 `agent_create` 启动的 Agent
 
 - 调用携带的 `X-Ait-Agent-Id` 若存在必须与凭据所属 Agent 一致，否则 `-32602`。主机凭据通过该头指向带 `ait.bot.scope` 的 Agent 同样被拒绝，该 Agent 必须使用自己的凭据。
 - 每次请求按 Workspace 当前 Bot 的授权过滤：未授权工具不出现在 `tools/list`，调用返回 `-32602 "Unknown or unavailable tool"`；
-  作用域或模式上限违规返回 `isError: true` 的 `Forbidden` 结果。
+  作用域或启动配置违规返回 `isError: true` 的 `Forbidden` 结果。
 - 目标限于 Bot 的作用域（Bot 所在 Workspace 与它创建的未归档 worktree），目标 id 解析为规范 id 后再执行；`cwd` 参数被拒绝。
-- `agent_create`、`agent_mode_set`、`agent_update`、`schedule_create`、`schedule_update` 的 Provider 与模式须在 Bot 的模式上限内；
-  `schedule_update` 只能编辑带 `botScope` 的定时任务。
-- 作用域调用者不能使用 `workspace_create`。
+- 使用[逐项授权](bots.md#权限)时，`agent_create` 和 `schedule_create` 的 `provider` 为完整的 `provider/model`。
+  `settings` 可指定 `modeId`、`thinkingOptionId` 和 `features` 来区分同一模型的多条授权。Host 只在唯一匹配时补齐设置。
+  修改 Agent 设置、运行或恢复定时任务也要符合对应配置。`schedule_update` 只能编辑带 `botScope` 的定时任务。
+- `workspace_create` 需要 `create_workspaces` 授权，仅可在根工作区的项目内创建工作树。
 - `ait.` 与 `paseo.` 前缀对所有 MCP 调用者保留，由 daemon 写入：`agent_create`、`agent_update` 的标签键以它们开头时，
   主机凭据调用者得到 `-32602`（`Labels starting with ait. or paseo. are written by Ait only`），作用域调用者与对端得到 `Forbidden`。
   父子关系只能来自调用者身份（Agent 令牌、作用域凭据，或主机凭据的 `X-Ait-Agent-Id`），不能用标签指定。客户端 RPC 输入中的旧 `paseo.` 写法（如 `paseo.parent-agent-id`）仍被接受并改写为新名。
