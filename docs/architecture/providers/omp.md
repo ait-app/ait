@@ -27,8 +27,14 @@ flowchart LR
   `--append-system-prompt <文本>`（`config::launch_arguments`）。
 - 握手：等待 `ready`（默认 20 秒）。OMP 宣告支持 v2 且帧尺寸为 1 MiB / 64 MiB 时，发送
   `negotiate_protocol`，并要求返回 v2；否则留在 v1。随后依次执行 `set_ask_dialog`、
-  `set_subagent_subscription`（`events`，被拒绝时退到 `progress`）、`get_state`、恢复模型与 Fast。
-  OMP 拒绝前两项不算失败（`session::prepare`）。
+  `set_subagent_subscription`（`events`，被拒绝时退到 `progress`）、
+  `set_event_filter`（`events: null`、`messageUpdates: "delta"`）、`get_state`、恢复模型与 Fast。
+  OMP 拒绝前三项不算失败（`session::prepare`）。
+- `set_event_filter` 让主会话的 `message_update` 只带增量：`message` 缩为 `{role}`，行键与时间取自正在
+  流式输出的助手消息的 `message_start`；没有这样的消息时该增量不显示，完整文本仍由 `message_end` 给出。
+  不请求时 OMP 每次更新都重复整条已累积的消息，长回复的输出量按平方增长，Ait 读取落后时 OMP 需要暂存积压，
+  投递失败即中途退出。旧版 OMP 拒绝该命令或不回显 `delta` 时继续发送完整消息，两种形态得到相同的行；
+  `events` 必须显式给出，`null` 表示不按事件类型过滤。子 Agent 事件不经过该过滤（`stream::message_update`）。
 - 请求默认超时 60 秒；模型发现中的 `get_available_models` 不设超时，恢复时的同一请求受请求超时约束。
   `rpcTimeoutMs` 同时替换 ready 与请求超时。
 - 每条物理 stdout 行上限 64 MiB，超过即关闭连接。v2 分块按身份、顺序、数量（≤256）、单块
