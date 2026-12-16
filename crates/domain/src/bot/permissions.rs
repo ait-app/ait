@@ -446,11 +446,12 @@ impl BotPermissions {
         }
     }
 
-    /// Profile of a Bot saved before it had permissions: the default groups, and management of
-    /// every Agent as those Bots had.
+    /// Bots saved before permissions keep the legacy wire format until the owner opts in.
+    /// They have the default groups and manage every Agent as before.
     #[must_use]
     pub fn legacy() -> Self {
         Self {
+            agent_configs: None,
             manage_scope: ManageScope::All,
             ..Self::default()
         }
