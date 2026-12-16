@@ -12,6 +12,7 @@ const fixture = vi.hoisted(() => ({
   connected: true,
   guest: false,
   guestScope: "workspace",
+  guestPermission: "read_write",
   accountId: "visitor-1",
   accountCenter: "https://center.test",
   accountStatus: "online",
@@ -97,6 +98,7 @@ vi.mock("@/runtime/host-runtime", () => ({
               type: "accountRelay",
               shareId: "share-1",
               shareResourceKind: fixture.guestScope,
+              sharePermission: fixture.guestPermission,
               center: "https://center.test",
             },
           ]
@@ -215,6 +217,7 @@ function reset() {
   fixture.connected = true;
   fixture.guest = false;
   fixture.guestScope = "workspace";
+  fixture.guestPermission = "read_write";
   fixture.accountId = "visitor-1";
   fixture.accountCenter = "https://center.test";
   fixture.accountStatus = "online";
@@ -366,10 +369,28 @@ it("exposes no control without a feature, a managed parent writer or a current r
       ["native-guide-worker", "native-stop-worker"],
     ],
     [
-      "whole-node guest",
+      "read-only workspace guest's own agent",
+      () => {
+        fixture.guest = true;
+        fixture.guestPermission = "read";
+      },
+      [],
+    ],
+    [
+      "whole-node collaborator on another guest's agent",
       () => {
         fixture.guest = true;
         fixture.guestScope = "node";
+        fixture.parentUser = "other-user";
+      },
+      [],
+    ],
+    [
+      "legacy whole-node guest",
+      () => {
+        fixture.guest = true;
+        fixture.guestScope = "node";
+        fixture.guestPermission = "operate";
         fixture.parentUser = "other-user";
       },
       ["native-guide-worker", "native-stop-worker"],

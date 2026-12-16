@@ -478,9 +478,16 @@ function host(serverId: string, label: string, shareId?: string): HostProfile {
     appearance: {} as HostProfile["appearance"],
     lifecycle: {},
     connections: shareId
-      ? ([
-          { type: "accountRelay", id: shareId, shareId, center: "c", hostId: serverId },
-        ] as unknown as HostProfile["connections"])
+      ? [
+          {
+            type: "accountRelay",
+            id: shareId,
+            shareId,
+            center: "c",
+            hostId: serverId,
+            sharePermission: "operate",
+          },
+        ]
       : [],
     preferredConnectionId: null,
     createdAt: "2026-01-01T00:00:00.000Z",

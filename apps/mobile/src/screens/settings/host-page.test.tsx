@@ -327,7 +327,12 @@ const RELAY: HostConnection = {
   hostId: "host-1",
   center: "https://example.test/api",
 };
-const SHARED_RELAY: HostConnection = { ...RELAY, id: "shared-relay", shareId: "share-1" };
+const SHARED_RELAY: HostConnection = {
+  ...RELAY,
+  id: "shared-relay",
+  shareId: "share-1",
+  sharePermission: "operate",
+};
 
 function hostWith(connections: HostConnection[], overrides: Partial<HostProfile> = {}) {
   const host: HostProfile = {
@@ -959,7 +964,18 @@ describe("HostSettingsPage", () => {
       expect(view.queryByTestId("host-page-remove-host-button")).toBeNull();
     });
 
-    it("is offered for a shared host once the node grant is known", () => {
+    it.each([undefined, "read", "write", "read_write"] as const)(
+      "hides restart when the Host grant is %s even with a whole-node share",
+      (sharePermission) => {
+        hostWith([{ ...SHARED_RELAY, sharePermission }]);
+        mocks.shares = [{ shareId: "share-1", resourceKind: "node" }];
+        connectedClient();
+        const view = render(<HostSettingsPage serverId="remote" />);
+        expect(view.queryByTestId("host-page-restart-card")).toBeNull();
+      },
+    );
+
+    it("is offered for a shared host once a legacy node grant is known", () => {
       hostWith([SHARED_RELAY]);
       mocks.shares = [{ shareId: "share-1", resourceKind: "node" }];
       connectedClient();

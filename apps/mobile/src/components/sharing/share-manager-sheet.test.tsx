@@ -245,8 +245,8 @@ describe("project sharing host selection", () => {
     const view = render(sheet());
     let toggle = await view.findByRole("switch", { name: "Team" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    await act(async () => fireEvent.click(toggle));
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(remote.setShare).toHaveBeenCalledWith({
       resourceKind: "project",
       resourceKey: "remote-project",
@@ -259,8 +259,8 @@ describe("project sharing host selection", () => {
     chooseHost(view, "local");
     toggle = await view.findByRole("switch", { name: "Team" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    await act(async () => fireEvent.click(toggle));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(local.removeShare).toHaveBeenCalledWith({
       resourceKind: "project",
       resourceKey: "local-project",

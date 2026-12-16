@@ -29,6 +29,18 @@ vi.mock("@/components/status-ring", () => ({ StatusRing: () => null }));
 vi.mock("@/hooks/use-settings", () => ({ useAppSettings: () => ({ settings: {} }) }));
 vi.mock("@/workspace-labels", () => ({ useWorkspaceLabelDefinitions: () => [] }));
 
+vi.mock("@/runtime/host-runtime", () => ({
+  useHosts: () => [
+    {
+      serverId: "shared:first",
+      connections: [{ type: "accountRelay", shareId: "first", sharePermission: "read" }],
+    },
+    {
+      serverId: "shared:second",
+      connections: [{ type: "accountRelay", shareId: "second", sharePermission: "read_write" }],
+    },
+  ],
+}));
 vi.mock("@/runtime/hub-service-store", () => ({
   useHubServices: (
     select: (state: { snapshot: { shares: { shareId: string; permission: string }[] } }) => unknown,
@@ -36,13 +48,16 @@ vi.mock("@/runtime/hub-service-store", () => ({
     select({
       snapshot: {
         shares: [
-          { shareId: "first", permission: "read" },
-          { shareId: "second", permission: "read_write" },
+          { shareId: "first", permission: "operate" },
+          { shareId: "second", permission: "operate" },
         ],
       },
     }),
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-i18next")>()),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 
 afterEach(cleanup);
 beforeEach(() => {
