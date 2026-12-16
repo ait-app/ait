@@ -960,7 +960,7 @@ describe("Bot conversations in other channels", () => {
     expect(screen.getByTestId(`bot-wake-${woke.id}`)).toBeTruthy();
     expect(screen.getByTestId(`bot-silent-${woke.id}`)).toBeTruthy();
     expect(screen.queryByText("reply")).toBeNull();
-    expect(screen.getByTestId("bot-conversation-read-only")).toBeTruthy();
+    expect(screen.queryByText("bots.conversationReadOnly")).toBeNull();
     expect(screen.queryByTestId("bot-message-input")).toBeNull();
     expect(screen.queryByTestId("bot-reset")).toBeNull();
     expect(screen.queryByTestId(`subagent-${telegram.sessionAgentId}`)).toBeNull();
@@ -974,12 +974,10 @@ describe("Bot conversations in other channels", () => {
       "bot.message.send.request",
     );
 
-    // Choosing the built-in conversation again, from the pill beside the notice, restores the
-    // composer.
+    // Switching back to the built-in conversation restores the composer.
     fireEvent.change(screen.getByTestId("bot-conversation-options"), { target: { value: "" } });
     expect(await screen.findByText("reply")).toBeTruthy();
     expect(screen.getByTestId("bot-message-input")).toBeTruthy();
-    expect(screen.queryByTestId("bot-conversation-read-only")).toBeNull();
   });
 
   it("offers no switch while the Bot has only its built-in conversation", async () => {

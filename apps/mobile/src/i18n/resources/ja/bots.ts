@@ -5,12 +5,6 @@ export const bots = {
     "エージェントがコマンドを実行できるモードでは、このコンピューターの Ait 認証情報を読み取り、Bot の Ait 制限を回避することもできます。エージェントに無人で任せてよい作業にのみ許可してください。",
   terminalsWarning:
     "ターミナルはこのコンピューター上でコマンドを実行するため、その Ait 認証情報を読み取り、Bot の Ait 制限を回避できます。エージェントに無人で任せてよい作業にのみ有効にしてください。",
-  noteInstructionsInInput:
-    "このプロバイダーは更新可能なシステムプロンプトに対応していないため、Bot の組み込み指示とメモリは会話の入力に付加されます。",
-  noteNoReadOnlyMode:
-    "このプロバイダーには読み取り専用モードがないため、Bot はデフォルトモードで実行されます。承認が必要な書き込みは自動的に拒否されますが、プロバイダーが承認なしで許可する操作はブロックされず、このコンピューターの Ait 認証情報の読み取りや Bot の Ait 制限の回避も含まれます。",
-  noteToolsNeedApproval:
-    "このプロバイダーは Ait ツールを事前承認できないため、承認が必要な Ait ツール呼び出しは自動的に拒否されます。Bot は会話のみ可能で、エージェントの起動や管理ができない場合があります。",
   noteNoAitTools: "このプロバイダーは Ait ツール接続に対応していないため、Bot は会話のみ可能です。",
   permissions: "権限",
   permissionsHint: "権限の変更は Bot の次のターンから反映されます。",
@@ -70,8 +64,6 @@ export const bots = {
   groupSchedules: "スケジュールの作成と管理",
   groupScripts: "ワークスペースのスクリプト実行",
   groupTerminals: "端末の作成と入力",
-  readOnlyHint:
-    "Bot はプロバイダーが提供する最も厳格なモードで実行され（Claude ではデフォルトモードで、あなた自身の許可ルールは引き続き適用されます）、変更は Bot が起動するエージェントに任せます。",
   title: "Bot",
   settings: "設定",
   provider: "プロバイダー",
@@ -94,8 +86,6 @@ export const bots = {
   conversation: "会話",
   conversationOwner: "Ait（あなた）",
   conversationOtherChannel: "その他のチャネル",
-  conversationReadOnly:
-    "閲覧のみ：この会話は {{channel}} で行われています。ここでメッセージを送れるのは Ait の会話だけです。",
   session: "Bot セッション",
   reset: "Reset conversation",
   resetSharedConfirm:

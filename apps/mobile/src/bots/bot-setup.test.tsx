@@ -289,7 +289,7 @@ it("setup_sends_default_permissions_when_supported", async () => {
   expect(screen.queryByTestId("bot-group-agents")).toBeNull();
   expect(screen.getByTestId("bot-mode-claude").textContent).toBeTruthy();
   expect(screen.queryByTestId("bot-mode")).toBeNull();
-  expect(screen.getByText("bots.readOnlyHint")).toBeTruthy();
+  expect(screen.queryByText("bots.readOnlyHint")).toBeNull();
 
   fireEvent.click(screen.getByTestId("bot-setup-submit"));
   await waitFor(() => expect(botRequest).toHaveBeenCalledTimes(1));
@@ -329,14 +329,20 @@ it("setup_omits_permissions_on_old_hosts", async () => {
 it("setup_keeps_the_mode_picker_on_old_hosts", async () => {
   botRequest.mockResolvedValue({ bot, created: true });
   renderSetup();
-  expect(screen.queryByText("bots.readOnlyHint")).toBeNull();
   fireEvent.change(screen.getByTestId("bot-mode"), { target: { value: "plan" } });
   fireEvent.click(screen.getByTestId("bot-setup-submit"));
   await waitFor(() => expect(botRequest).toHaveBeenCalledTimes(1));
   expect(botRequest.mock.calls[0][1].execution.modeId).toBe("plan");
 });
 
-it("degraded_bot_provider_shows_capability_notes", () => {
+it("shows a provider note only when Ait tools are unavailable", () => {
+  supported.current = true;
+  const limited = {
+    instructions: "turn_prefix",
+    readOnlyMode: null,
+    toolPreapproval: false,
+    aitTools: true,
+  };
   snapshotEntries.current = [
     ...providerEntries(),
     {
@@ -345,28 +351,25 @@ it("degraded_bot_provider_shows_capability_notes", () => {
       enabled: true,
       status: "ready",
       models: [],
-      botSession: {
-        instructions: "turn_prefix",
-        readOnlyMode: null,
-        toolPreapproval: false,
-        aitTools: true,
-      },
+      botSession: limited,
+    },
+    {
+      provider: "chat",
+      label: "Chat",
+      enabled: true,
+      status: "ready",
+      models: [],
+      botSession: { ...limited, aitTools: false },
     },
   ];
   renderSetup();
-  const notes = () =>
-    screen.queryAllByTestId(/^bot-note-/).map((node) => node.getAttribute("data-testid"));
-  fireEvent.change(screen.getByTestId("bot-provider"), { target: { value: "acp" } });
-  expect(notes()).toEqual([
-    "bot-note-instructionsInInput",
-    "bot-note-noReadOnlyMode",
-    "bot-note-toolsNeedApproval",
-  ]);
-  expect(screen.getByText("bots.noteNoReadOnlyMode")).toBeTruthy();
-  fireEvent.change(screen.getByTestId("bot-provider"), { target: { value: "codex" } });
-  expect(notes()).toEqual([]);
-  fireEvent.change(screen.getByTestId("bot-provider"), { target: { value: "minimax" } });
-  expect(notes()).toEqual([]);
+  const provider = screen.getByTestId("bot-provider");
+  fireEvent.change(provider, { target: { value: "chat" } });
+  expect(screen.getByText("bots.noteNoAitTools")).toBeTruthy();
+  for (const value of ["acp", "codex", "minimax"]) {
+    fireEvent.change(provider, { target: { value } });
+    expect(screen.queryAllByText(/^bots\.note/)).toHaveLength(0);
+  }
 });
 
 it("setup_omits_wake_scope_on_old_hosts", async () => {

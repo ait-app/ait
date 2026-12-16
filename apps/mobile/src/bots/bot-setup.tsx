@@ -13,7 +13,7 @@ import { BotCheckbox } from "./allow-groups-checkbox";
 import { BotWakeScopeField } from "./bot-notifications";
 import { BotPermissionFields } from "./bot-permissions";
 import { BotSelect } from "./bot-select";
-import { botSessionNotes, defaultBotPermissions, type BotSessionNote } from "./permissions";
+import { defaultBotPermissions } from "./permissions";
 import { BotSettingsSection } from "./bot-settings-section";
 import { botKeys, isBotConflict, setWorkspaceBot } from "./queries";
 import { botStyles as styles } from "./styles";
@@ -44,13 +44,6 @@ export function useBotProviders(serverId: string, cwd: string, enabled: boolean)
   return { providers, error: snapshot.error };
 }
 
-const NOTE_KEYS: Record<BotSessionNote, string> = {
-  instructionsInInput: "bots.noteInstructionsInInput",
-  noReadOnlyMode: "bots.noteNoReadOnlyMode",
-  toolsNeedApproval: "bots.noteToolsNeedApproval",
-  noAitTools: "bots.noteNoAitTools",
-};
-
 /** Provider, model, optional permission mode and reasoning selectors shared by setup and settings. */
 export function BotExecutionFields({
   providers,
@@ -75,7 +68,6 @@ export function BotExecutionFields({
   const selectedProvider = value.provider || providers[0]?.provider || "";
   const entry = providers.find((candidate) => candidate.provider === selectedProvider);
   const defaultOption = { id: "", label: t("bots.defaultOption") };
-  const notes = botSessionNotes(entry?.botSession);
   const models = (entry?.models ?? []).filter((item) => item.isSelectable !== false);
   const chosenModel = findModelByReference(models, value.model);
   const selectedModel = chosenModel ?? models.find((item) => item.isDefault);
@@ -109,14 +101,12 @@ export function BotExecutionFields({
           disabled={disabled}
           testID="bot-mode"
         />
-      ) : (
-        <Text style={styles.hint}>{t("bots.readOnlyHint")}</Text>
-      )}
-      {notes.map((note) => (
-        <Text key={note} style={styles.hint} testID={`bot-note-${note}`}>
-          {t(NOTE_KEYS[note])}
+      ) : null}
+      {entry?.botSession?.aitTools === false ? (
+        <Text style={styles.hint} testID="bot-note-noAitTools">
+          {t("bots.noteNoAitTools")}
         </Text>
-      ))}
+      ) : null}
       <BotSelect
         label={t("bots.thinking")}
         value={value.thinking}

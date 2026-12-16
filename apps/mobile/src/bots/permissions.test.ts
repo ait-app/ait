@@ -3,7 +3,6 @@ import type { ProviderSnapshotEntry } from "@ait/protocol/agent-types";
 import {
   applyBotPermissionLevel,
   botPermissionLevel,
-  botSessionNotes,
   defaultAgentMode,
   defaultBotPermissions,
 } from "./permissions";
@@ -65,34 +64,6 @@ describe("bot permissions defaults", () => {
       "stop",
       "schedules",
     ]);
-  });
-
-  it("bot_session_notes_describe_degraded_capabilities", () => {
-    expect(
-      botSessionNotes({
-        instructions: "system_prompt",
-        readOnlyMode: "read-only",
-        toolPreapproval: true,
-        aitTools: true,
-      }),
-    ).toEqual([]);
-    expect(botSessionNotes(undefined)).toEqual([]);
-    expect(
-      botSessionNotes({
-        instructions: "turn_prefix",
-        readOnlyMode: null,
-        toolPreapproval: false,
-        aitTools: true,
-      }),
-    ).toEqual(["instructionsInInput", "noReadOnlyMode", "toolsNeedApproval"]);
-    const none = botSessionNotes({
-      instructions: "turn_prefix",
-      readOnlyMode: null,
-      toolPreapproval: false,
-      aitTools: false,
-    });
-    expect(none).toContain("noAitTools");
-    expect(none).not.toContain("toolsNeedApproval");
   });
 });
 

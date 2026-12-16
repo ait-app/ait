@@ -3,12 +3,6 @@ export const bots = {
     "Modes that let agents run commands also let them read this computer's Ait credentials and bypass the Bot's Ait limits. Allow them only for work you would let an agent do unattended.",
   terminalsWarning:
     "Terminals run commands on this computer, so they can read its Ait credentials and bypass the Bot's Ait limits. Enable them only for work you would let an agent do unattended.",
-  noteInstructionsInInput:
-    "This provider does not support an updatable system prompt, so the Bot's built-in instructions and memory are added to the conversation input.",
-  noteNoReadOnlyMode:
-    "This provider has no read-only mode, so the Bot runs in its default mode. Writes that need approval are denied automatically, but actions the provider allows without approval are not blocked, including reading this computer's Ait credentials and bypassing the Bot's Ait limits.",
-  noteToolsNeedApproval:
-    "This provider cannot pre-approve Ait tools, so Ait tool calls that need approval are denied automatically. The Bot may only be able to chat, not start or manage agents.",
   noteNoAitTools: "This provider does not support Ait tool connections, so the Bot can only chat.",
   permissions: "Permissions",
   permissionsHint: "Permission changes take effect on the Bot's next turn.",
@@ -68,8 +62,6 @@ export const bots = {
   groupSchedules: "Create and manage schedules",
   groupScripts: "Run workspace scripts",
   groupTerminals: "Create and type into terminals",
-  readOnlyHint:
-    "The Bot runs in the strictest mode its provider offers (for Claude, the default mode, where your own allow rules still apply) and leaves changes to the agents it starts.",
   title: "Bot",
   settings: "Settings",
   provider: "Provider",
@@ -91,8 +83,6 @@ export const bots = {
   conversation: "Conversation",
   conversationOwner: "Ait (you)",
   conversationOtherChannel: "Other channel",
-  conversationReadOnly:
-    "Read-only: this conversation happens in {{channel}}. Only your Ait conversation takes messages here.",
   session: "Bot session",
   reset: "Reset conversation",
   resetSharedConfirm:

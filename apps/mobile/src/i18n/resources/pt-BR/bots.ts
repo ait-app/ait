@@ -5,12 +5,6 @@ export const bots = {
     "Os modos que permitem aos agentes executar comandos também permitem que eles leiam as credenciais do Ait deste computador e contornem os limites do Ait do Bot. Permita-os apenas para trabalho que você deixaria um agente fazer sem supervisão.",
   terminalsWarning:
     "Os terminais executam comandos neste computador, então podem ler as credenciais do Ait dele e contornar os limites do Ait do Bot. Ative-os apenas para trabalho que você deixaria um agente fazer sem supervisão.",
-  noteInstructionsInInput:
-    "Este provedor não oferece suporte a um prompt de sistema atualizável, então as instruções integradas e a memória do Bot são adicionadas à entrada da conversa.",
-  noteNoReadOnlyMode:
-    "Este provedor não tem modo somente leitura, então o Bot é executado no modo padrão. Gravações que exigem aprovação são negadas automaticamente, mas ações que o provedor permite sem aprovação não são bloqueadas, incluindo ler as credenciais do Ait deste computador e contornar os limites do Ait do Bot.",
-  noteToolsNeedApproval:
-    "Este provedor não pode pré-aprovar ferramentas do Ait, então chamadas de ferramentas do Ait que exigem aprovação são negadas automaticamente. O Bot pode conseguir apenas conversar, sem iniciar nem gerenciar agentes.",
   noteNoAitTools:
     "Este provedor não oferece suporte à conexão com ferramentas do Ait, então o Bot só pode conversar.",
   permissions: "Permissões",
@@ -73,8 +67,6 @@ export const bots = {
   groupSchedules: "Criar e gerenciar agendamentos",
   groupScripts: "Executar scripts do espaço",
   groupTerminals: "Criar terminais e digitar neles",
-  readOnlyHint:
-    "O Bot é executado no modo mais restrito que o provedor oferece (no Claude, o modo padrão, em que suas próprias regras de permissão continuam valendo) e deixa as alterações para os agentes que ele inicia.",
   title: "Bot",
   settings: "Configurações",
   provider: "Provedor",
@@ -97,8 +89,6 @@ export const bots = {
   conversation: "Conversa",
   conversationOwner: "Ait (você)",
   conversationOtherChannel: "Outro canal",
-  conversationReadOnly:
-    "Somente leitura: esta conversa acontece em {{channel}}. Aqui, só a sua conversa do Ait aceita mensagens.",
   session: "Sessão do Bot",
   reset: "Reset conversation",
   resetSharedConfirm:
