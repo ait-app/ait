@@ -2,6 +2,7 @@ use super::*;
 
 mod command_actions;
 mod file_changes;
+mod sleep;
 mod user_images;
 mod voice_transcript;
 

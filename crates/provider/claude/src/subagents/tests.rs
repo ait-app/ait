@@ -1,6 +1,7 @@
 use super::*;
 use std::fmt::Write as _;
 
+mod handback;
 mod workflows;
 
 fn record(kind: &str, content: Value, root: &str, cwd: &str) -> Value {

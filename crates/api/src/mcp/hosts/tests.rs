@@ -219,6 +219,7 @@ async fn only_host_callers_of_marked_tools_are_routed() {
         grant: Grant {
             permissions: domain::bot::permissions::BotPermissions::default(),
             workspaces: std::collections::BTreeSet::new(),
+            access: domain::bot::permissions::ChannelAccess::Same,
         },
     };
 

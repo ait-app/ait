@@ -33,6 +33,19 @@ export const bots = {
       "직접 시작한 Agent에도 지시하고, 이 프로젝트에 워크트리를 만들고 워크스페이스 스크립트를 실행합니다. 터미널은 꺼진 상태로 둡니다.",
     custom: "아래에서 항목별로 선택하세요.",
   },
+  channelAccess: {
+    title: "권한",
+    option: {
+      same: "Ait와 동일",
+      observe: "보기만",
+      chat: "대화만",
+    },
+    summary: {
+      same: "이 계정에 메시지를 보낼 수 있는 사람은 Ait에서 Bot에게 허용된 모든 것을 사용합니다.",
+      observe: "에이전트, 일정, 티켓 상태를 물어볼 수 있지만 Bot은 아무것도 바꾸지 않습니다.",
+      chat: "Bot과 대화만 할 수 있고, Ait 도구는 사용하지 않습니다.",
+    },
+  },
   manageScope: {
     off: "끔",
     bot: "Bot이 시작한 Agent만",

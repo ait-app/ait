@@ -35,6 +35,20 @@ export const bots = {
       "Instruit aussi les agents que vous avez lancés, crée des worktrees dans ce projet et lance les scripts de l'espace de travail. Les terminaux restent désactivés.",
     custom: "Choisissez chaque autorisation ci-dessous.",
   },
+  channelAccess: {
+    title: "Autorisations",
+    option: {
+      same: "Comme dans Ait",
+      observe: "Lecture seule",
+      chat: "Discussion seule",
+    },
+    summary: {
+      same: "Toute personne pouvant écrire à ce compte obtient tout ce que le Bot peut faire dans Ait.",
+      observe:
+        "Ils peuvent demander l'état des agents, planifications et tickets ; le Bot ne modifie rien pour eux.",
+      chat: "Ils peuvent seulement discuter avec le Bot ; il n'utilise aucun outil Ait pour eux.",
+    },
+  },
   manageScope: {
     off: "Désactivé",
     bot: "Seulement les agents lancés par le Bot",

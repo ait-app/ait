@@ -11,6 +11,7 @@ fn configured_channel(kind: &str) -> Channel {
         cursor: None,
         sync_token: None,
         deleted: false,
+        access: domain::bot::permissions::ChannelAccess::Same,
         config: serde_json::from_value(json!({
             "kind":kind, "appId":"app-1", "secretRef":"env:AIT_SERVER_CREDENTIAL_TEST",
             "allowedSenders":["ou_alice"], "allowGroups":true,

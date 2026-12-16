@@ -528,3 +528,92 @@ fn a_cycle_hold_lasts_from_its_start_until_it_is_released_or_the_notice_is_repla
     let newer = again + 2 * SECOND;
     assert_eq!(inbox.hold(WAITER, "a", newer), Some((newer, true)));
 }
+
+#[test]
+fn a_wait_of_the_target_is_reported_when_it_starts_and_anew_for_a_newer_notice() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    assert!(!inbox.awaiting(WAITER, "a", true), "nothing is taken");
+    inbox.offer(WAITER, finished("a", 1), start);
+
+    let batch = inbox.take(WAITER);
+    assert!(inbox.awaiting(WAITER, "a", true));
+    assert!(!inbox.awaiting(WAITER, "a", true), "it goes on");
+    inbox.held(WAITER, batch);
+    let batch = inbox.take(WAITER);
+    assert!(!inbox.awaiting(WAITER, "a", true), "it survives the wait");
+    assert!(!inbox.awaiting(WAITER, "a", false));
+    assert!(inbox.awaiting(WAITER, "a", true), "it starts again");
+    inbox.held(WAITER, batch);
+
+    inbox.offer(WAITER, finished("a", 5), start + SECOND);
+    inbox.take(WAITER);
+    assert!(inbox.awaiting(WAITER, "a", true));
+}
+
+#[test]
+fn an_unsettled_target_is_timed_from_when_it_was_first_seen_so() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    assert_eq!(inbox.unsettled(WAITER, "a", true, start), None);
+    inbox.offer(WAITER, finished("a", 1), start);
+
+    let batch = inbox.take(WAITER);
+    let first = start + 10 * SECOND;
+    assert_eq!(inbox.unsettled(WAITER, "a", true, first), Some(first));
+    assert_eq!(inbox.unsettled(WAITER, "b", true, first), None);
+    inbox.held(WAITER, batch);
+    let batch = inbox.take(WAITER);
+    assert_eq!(
+        inbox.unsettled(WAITER, "a", true, first + SECOND),
+        Some(first)
+    );
+
+    // A wait that became certain, or ended, and is unsettled again is timed anew.
+    assert_eq!(inbox.unsettled(WAITER, "a", false, first + SECOND), None);
+    let again = first + 2 * SECOND;
+    assert_eq!(inbox.unsettled(WAITER, "a", true, again), Some(again));
+    inbox.held(WAITER, batch);
+
+    // So is a newer end of the target.
+    inbox.offer(WAITER, finished("a", 5), again + SECOND);
+    inbox.take(WAITER);
+    let newer = again + 2 * SECOND;
+    assert_eq!(inbox.unsettled(WAITER, "a", true, newer), Some(newer));
+}
+
+#[test]
+fn a_waiter_is_about_to_be_woken_only_while_a_notice_waits_for_it() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    assert_eq!(inbox.pending_target(WAITER), None);
+    inbox.offer(WAITER, finished("a", 1), start);
+    assert_eq!(inbox.pending_target(WAITER), Some("a"));
+    assert_eq!(inbox.pending_target("other"), None);
+
+    let batch = inbox.take(WAITER);
+    assert_eq!(inbox.pending_target(WAITER), None, "it is being delivered");
+    inbox.delivered(WAITER, &batch, start);
+
+    assert_eq!(inbox.pending_target(WAITER), None);
+}
+
+#[test]
+fn a_notice_is_told_until_it_is_delivered_or_dropped() {
+    let start = Instant::now();
+    let mut inbox = Inbox::default();
+    inbox.offer(WAITER, notice("a", Kind::Deleted, 1), start);
+    inbox.offer("second", notice("a", Kind::Deleted, 1), start);
+    inbox.offer(WAITER, finished("b", 1), start);
+    assert!(inbox.tells("a", Kind::Deleted));
+    assert!(!inbox.tells("b", Kind::Deleted), "another kind");
+    assert!(!inbox.tells("c", Kind::Deleted));
+
+    let batch = inbox.take(WAITER);
+    assert!(inbox.tells("a", Kind::Deleted), "taken, not delivered yet");
+    inbox.delivered(WAITER, &batch, start);
+    assert!(inbox.tells("a", Kind::Deleted), "the second waiter waits");
+    inbox.forget("second");
+
+    assert!(!inbox.tells("a", Kind::Deleted));
+}

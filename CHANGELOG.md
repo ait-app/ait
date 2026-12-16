@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Stopping a Codex agent that does not react no longer leaves it refusing new messages: press
+  Stop again after a couple of seconds and Ait ends the stuck Codex process, then continues the
+  same conversation with your next message. A Codex agent can be reloaded before its first
+  message. Archived Codex agents keep their thinking level after their history loads. Codex
+  `sleep` steps appear in the timeline, and a failed Codex command shows its exit code.
+- An agent that waits on another agent is now told when that agent is deleted, instead of
+  waiting for a result that never comes.
+- An agent is no longer told that an agent it started has finished while that agent is itself
+  still waiting on agents of its own. It is told when that agent finishes for good.
+- A reply is no longer split in two when a notice or plugin item is recorded while it streams;
+  a reply recorded after the upgrade shows as one message once the conversation reloads.
+- Retrying a plain agent creation (no initial prompt, new worktree, model preset or
+  auto-archive) that a daemon restart interrupted now returns the agent that was already saved
+  instead of failing.
 - Each agent now connects to Ait's built-in tools with a credential of its own. It works only
   while that agent's session is open and only acts as that agent, so one agent can no longer
   call the tools as another agent. The Host daemon must be upgraded for this to take effect.

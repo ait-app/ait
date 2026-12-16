@@ -30,6 +30,19 @@ export const bots = {
     manager: "还能指挥你启动的 Agent、在本项目新建工作树、运行工作区脚本。终端保持关闭。",
     custom: "在下面逐项选择。",
   },
+  channelAccess: {
+    title: "权限",
+    option: {
+      same: "与 Ait 相同",
+      observe: "只查看",
+      chat: "只对话",
+    },
+    summary: {
+      same: "能给这个账号发消息的人，可以使用 Bot 在 Ait 中的全部权限。",
+      observe: "对方可以询问 Agent、定时任务和工单的状态，Bot 不会替他们做任何改动。",
+      chat: "对方只能和 Bot 对话，Bot 不会为他们使用 Ait 工具。",
+    },
+  },
   manageScope: {
     off: "关闭",
     bot: "只限 Bot 启动的",

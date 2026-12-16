@@ -215,10 +215,60 @@ impl Creations {
         }
         let id = identity(snapshot.kind, &snapshot.idempotency_key);
         let mut state = self.state.lock().map_err(io)?;
-        let mut receipt = self.read(&state, &id)?.ok_or(ErrorCode::InvalidMessage)?;
+        let receipt = self.read(&state, &id)?.ok_or(ErrorCode::InvalidMessage)?;
         if receipt.snapshot.phase.is_terminal() || receipt.snapshot.revision != snapshot.revision {
             return Err(ErrorCode::IdempotencyConflict);
         }
+        self.commit(&mut state, receipt, phase, result, error)
+    }
+
+    /// Complete an Agent creation that a restart interrupted after its Agent was saved.
+    ///
+    /// Only for a creation whose saved Agent is its whole result. The caller establishes that:
+    /// the creation has no initial prompt (the Agent may have accepted one, which keeps such a
+    /// creation uncertain), nothing it does after saving its Agent is left undone, and the
+    /// saved Agent still passes what it checks after the save.
+    ///
+    /// # Arguments
+    ///
+    /// * `snapshot` - The creation as [`Self::begin`] or [`Self::snapshot`] reported it
+    /// * `agent` - Current projection of the Agent saved under the reserved identity
+    ///
+    /// # Returns
+    ///
+    /// The completed creation; or the creation as it is now, unchanged, when it is not an
+    /// interrupted Agent creation: another attempt runs it or it already ended.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidMessage` for an unknown creation, and storage failures, which leave the
+    /// receipt unchanged.
+    pub fn complete_interrupted(
+        &self,
+        snapshot: &Snapshot,
+        agent: &Value,
+    ) -> Result<Snapshot, ErrorCode> {
+        let id = identity(snapshot.kind, &snapshot.idempotency_key);
+        let mut state = self.state.lock().map_err(io)?;
+        let receipt = self.read(&state, &id)?.ok_or(ErrorCode::InvalidMessage)?;
+        let active = state.active.contains(&id);
+        if snapshot.kind != Kind::Agent || active || receipt.snapshot.phase.is_terminal() {
+            return Ok(observed(receipt.snapshot, active));
+        }
+        let result = json!({ "agent": agent });
+        self.commit(&mut state, receipt, Phase::Completed, Some(result), None)
+    }
+
+    /// Install the transition of `receipt` to `phase` with its `result` and `error`, then
+    /// publish it.
+    fn commit(
+        &self,
+        state: &mut State,
+        mut receipt: Receipt,
+        phase: Phase,
+        result: Option<Value>,
+        error: Option<String>,
+    ) -> Result<Snapshot, ErrorCode> {
         receipt.snapshot.revision = receipt
             .snapshot
             .revision
@@ -240,8 +290,9 @@ impl Creations {
         // Once an Agent is ready, a failure may follow acceptance of the initial prompt.
         receipt.snapshot.outcome_unknown =
             phase == Phase::Failed && receipt.snapshot.agent.is_some();
+        let id = receipt.id.clone();
         let snapshot = receipt.snapshot.clone();
-        self.write(&mut state, receipt)?;
+        self.write(state, receipt)?;
         if phase.is_terminal() {
             state.active.remove(&id);
         }

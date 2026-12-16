@@ -5,11 +5,13 @@ mod configuration;
 mod diagnostics;
 mod input_envelope;
 mod installed;
+mod interruption;
 mod persistence;
 mod predictions;
 mod progress;
 mod reasoning;
 mod replay;
+mod unsaved;
 
 #[tokio::test]
 async fn async_questions_preserve_the_completed_assistant_answer() {

@@ -535,6 +535,74 @@ fn upload_keeps_unicode_letters_and_numbers_but_replaces_unsafe_characters() {
     assert_eq!(fs::read(&result.path).unwrap(), b"abc");
 }
 
+// Paseo #12711: a success receipt names an existing regular file of the acknowledged size.
+#[test]
+fn upload_is_acknowledged_only_for_a_regular_file_of_the_declared_size() {
+    type Tamper = fn(&Path);
+    let mut cases: Vec<(Tamper, &str)> = vec![
+        (|path| fs::remove_file(path).unwrap(), "missing on disk"),
+        (
+            |path| open_for(path, false).set_len(1).unwrap(),
+            "found 1 on disk",
+        ),
+        (
+            |path| open_for(path, true).write_all(b"d").unwrap(),
+            "found 4 on disk",
+        ),
+        (
+            |path| {
+                fs::remove_file(path).unwrap();
+                fs::create_dir(path).unwrap();
+            },
+            "not a regular file",
+        ),
+    ];
+    #[cfg(unix)]
+    cases.push((
+        |path| {
+            // The link target has the declared size, so only the entry type can reject it.
+            let target = path.parent().unwrap().with_extension("target");
+            fs::write(&target, "xyz").unwrap();
+            fs::remove_file(path).unwrap();
+            std::os::unix::fs::symlink(&target, path).unwrap();
+        },
+        "not a regular file",
+    ));
+    for (tamper, expected) in cases {
+        let (_temp, files, _cwd) = fixture();
+        let mut upload = files
+            .upload(UploadedFile {
+                id: "upload_test".to_owned(),
+                file_name: "f.bin".to_owned(),
+                mime_type: "application/octet-stream".to_owned(),
+                size: 3,
+                path: String::new(),
+            })
+            .unwrap();
+        upload.write_all(b"abc").unwrap();
+        let directory = fs::read_dir(&files.uploads)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        tamper(&directory.join("f.bin"));
+
+        let error = upload.finish().unwrap_err().0;
+
+        assert!(error.contains(expected), "{expected}: {error}");
+        assert!(!directory.exists(), "{expected}");
+    }
+}
+
+fn open_for(path: &Path, append: bool) -> File {
+    File::options()
+        .write(true)
+        .append(append)
+        .open(path)
+        .unwrap()
+}
+
 #[test]
 fn tilde_and_absolute_paths_are_checked_against_the_root() {
     let (_temp, files, cwd) = fixture();

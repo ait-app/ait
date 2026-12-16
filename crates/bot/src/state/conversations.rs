@@ -332,7 +332,8 @@ impl State {
         }
         let mut context = self.context(renewed.bot_id)?;
         self.renew(&mut context)?;
-        self.scopes.origin(&context.session_id, renewed.id);
+        self.scopes
+            .origin(&context.session_id, renewed.id, renewed.channel_id);
         if renewed.id == context.id {
             renewed = context;
         } else {

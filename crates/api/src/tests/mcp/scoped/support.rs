@@ -460,7 +460,7 @@ impl Scoped {
             workspaces: Box::new(registries.workspaces.clone()),
             source: Box::new(LocalDirectorySource),
             config_store: Box::new(LocalProjectConfigStore),
-            icon_store: Box::new(LocalProjectIconStore::new(data.join("icons"))),
+            icon_store: Box::new(LocalProjectIconStore::new(data.join("icons"), &data)),
             server_id: "test-server".into(),
         });
         let open = |path: &PathBuf| {

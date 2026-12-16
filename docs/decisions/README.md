@@ -14,6 +14,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Bot
 
+- [ADR-1076：外部 Channel 可单独收窄 Bot 权限](bot/adr-1076-bot-channel-access.md)
 - [ADR-1075：Bot 可只指挥自己启动的 Agent](bot/adr-1075-bot-manage-scope.md)
 - [ADR-1046：Workspace 管理者并入 Bot：Bot 可在本项目创建 Workspace，Agent 权限拆分](bot/adr-1046-bot-workspace-creation-and-agent-groups.md)（经 [ADR-1075](bot/adr-1075-bot-manage-scope.md) 修订）
 - [ADR-323：每个 PR 只审阅最新提交](bot/adr-323-latest-github-review.md)
@@ -21,9 +22,9 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-321：GitHub App Channel 执行冻结版本的 PR Review](bot/adr-321-github-app-review-channel.md)（经 [ADR-322](bot/adr-322-github-app-credential-setup.md)、[ADR-323](bot/adr-323-latest-github-review.md) 修订）
 - [ADR-309：保留旧客户端的 Bot 能力协商](bot/adr-309-bot-legacy-client-negotiation.md)
 - [ADR-307：Bot 重启换代与有限回执排空](bot/adr-307-bot-restart-recovery-and-delivery-drain.md)
-- [ADR-306：Bot 共享执行上下文与外部会话接收策略](bot/adr-306-shared-bot-context-and-chat-reception.md)（经 [ADR-307](bot/adr-307-bot-restart-recovery-and-delivery-drain.md)、[ADR-309](bot/adr-309-bot-legacy-client-negotiation.md)、[ADR-321](bot/adr-321-github-app-review-channel.md) 修订）
+- [ADR-306：Bot 共享执行上下文与外部会话接收策略](bot/adr-306-shared-bot-context-and-chat-reception.md)（经 [ADR-307](bot/adr-307-bot-restart-recovery-and-delivery-drain.md)、[ADR-309](bot/adr-309-bot-legacy-client-negotiation.md)、[ADR-321](bot/adr-321-github-app-review-channel.md)、[ADR-1076](bot/adr-1076-bot-channel-access.md) 修订）
 - [ADR-292：按平台能力投递 Bot 图片回复](bot/adr-292-rich-media-channel-delivery.md)
-- [ADR-290：所有消息 Channel 对任意发送者开放](bot/adr-290-open-channel-senders.md)（经 [ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md) 修订）
+- [ADR-290：所有消息 Channel 对任意发送者开放](bot/adr-290-open-channel-senders.md)（经 [ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-1076](bot/adr-1076-bot-channel-access.md) 修订）
 - [ADR-289：QQ 群聊接纳所有成员对机器人的提及](bot/adr-289-qq-group-mention-admission.md)（已由 [ADR-290](bot/adr-290-open-channel-senders.md) 取代）
 - [ADR-287：工单跟随拉取请求、直接投递给工作者，以及结构化提问与回答](bot/adr-287-ticket-pull-request-follow-and-answers.md)（经 [ADR-338](daemon/adr-338-agent-wait-notifications.md)、[ADR-346](providers/adr-346-agent-messages-steer-by-default.md) 修订）
 - [ADR-280：Bot 按 id 回读（Chain of Recall）、内联与溢出指针](bot/adr-280-bot-recall-reads-and-spill.md)（经 [ADR-287](bot/adr-287-ticket-pull-request-follow-and-answers.md)、[ADR-296](workspace/adr-296-workspace-notepad.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md) 修订）

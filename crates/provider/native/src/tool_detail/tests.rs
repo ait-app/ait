@@ -100,6 +100,41 @@ fn codex_mcp_tool_projects_arguments_and_result_without_native_envelope() {
 }
 
 #[test]
+fn a_failed_command_reports_its_exit_code() {
+    let command = |exit: Value| {
+        json!({"type":"commandExecution","id":"call","command":"rg missing",
+            "status":"failed","exitCode":exit})
+    };
+    assert_eq!(
+        codex_error(&command(json!(1)), true),
+        "Command exited with code 1"
+    );
+    assert_eq!(codex_error(&command(json!(1)), false), Value::Null);
+    // A command that could not start, was declined or carries no code did not fail by exiting.
+    for exit in [json!(-1), json!(0), Value::Null] {
+        assert_eq!(codex_error(&command(exit), true), "Native tool failed");
+    }
+    let other = json!({"type":"fileChange","id":"call","status":"failed","exitCode":1});
+    assert_eq!(codex_error(&other, true), "Native tool failed");
+    let rows = codex_tools(&command(json!(2)), "failed");
+    assert_eq!(rows[0].1["error"], "Command exited with code 2");
+    assert_eq!(rows[0].1["detail"]["exitCode"], 2);
+}
+
+#[test]
+fn codex_sleep_items_become_duration_rows() {
+    let native = json!({"type":"sleep","id":"nap","durationMs":30_000});
+    let rows = codex_tools(&native, "running");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, "nap");
+    assert_eq!(
+        rows[0].1,
+        json!({"type":"tool_call","callId":"nap","name":"sleep","status":"running",
+            "error":null,"detail":{"type":"plain_text","label":"30s","text":"Sleep for 30s"}})
+    );
+}
+
+#[test]
 fn claude_results_populate_typed_cards_and_unknown_tools_preserve_structured_results() {
     for (name, input, kind, field) in [
         ("Bash", json!({"command":"pwd"}), "shell", "output"),

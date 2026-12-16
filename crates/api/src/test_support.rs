@@ -52,7 +52,10 @@ impl Workspaces {
             workspaces: Box::new(workspaces.clone()),
             source: Box::new(LocalDirectorySource),
             config_store: Box::new(LocalProjectConfigStore),
-            icon_store: Box::new(LocalProjectIconStore::new(registry.join("icons"))),
+            icon_store: Box::new(LocalProjectIconStore::new(
+                registry.join("icons"),
+                &registry,
+            )),
             server_id: "test-server".into(),
         });
         // Register canonical paths so macOS temp directories under the `/var` symlink match.

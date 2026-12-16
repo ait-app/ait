@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use domain::bot::permissions::{BotPermissions, Holder};
+use domain::bot::permissions::{BotPermissions, ChannelAccess, Holder};
 use domain::bot::{AgentOwner, BOT_SCOPE_LABEL, BOT_TICKET_LABEL, BotState, Catalog};
-use domain::{BotId, ConversationId, TicketId};
+use domain::{BotId, ChannelId, ConversationId, TicketId};
 use provider::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
 use secrecy::SecretString;
 use serde::Deserialize;
@@ -83,6 +83,18 @@ pub struct Grant {
     pub permissions: BotPermissions,
     /// The root Workspace and the unarchived worktrees its Bot created.
     pub workspaces: BTreeSet<String>,
+    /// What the Channel of the caller's current turn allows on top of `permissions`; `Same`
+    /// for subtree Agents and the built-in channel (ADR-1076).
+    pub access: ChannelAccess,
+}
+
+impl Grant {
+    /// Whether `tool` may be used by a credential of kind `holder`: granted to the Bot and
+    /// allowed by the current Channel.
+    #[must_use]
+    pub fn allows(&self, tool: &str, holder: Holder) -> bool {
+        self.permissions.allows(tool, holder) && self.access.allows(tool)
+    }
 }
 
 /// Published facts about a root Workspace's non-retired Bot.
@@ -106,6 +118,10 @@ struct Inner {
     order: BTreeMap<u64, Fingerprint>,
     next_sequence: u64,
     origins: HashMap<String, ConversationId>,
+    /// Access of every published Channel.
+    channels: BTreeMap<ChannelId, ChannelAccess>,
+    /// Channel of each Conversation a turn was bound to; a Conversation never changes Channel.
+    sources: BTreeMap<ConversationId, ChannelId>,
 }
 
 impl Inner {
@@ -203,11 +219,16 @@ impl Scopes {
         }
     }
 
-    /// Bind a shared hidden Agent's credential to the currently executing input route.
-    pub(crate) fn origin(&self, session: &str, conversation: ConversationId) {
+    /// Bind a shared hidden Agent's credential to the currently executing input route, received
+    /// on `channel`.
+    pub(crate) fn origin(&self, session: &str, conversation: ConversationId, channel: ChannelId) {
         let mut inner = self.write();
         inner.revoke(session);
         inner.origins.insert(session.to_owned(), conversation);
+        if inner.sources.len() >= CAPACITY && !inner.sources.contains_key(&conversation) {
+            inner.sources.clear();
+        }
+        inner.sources.insert(conversation, channel);
     }
 
     /// Invalidate a completed turn's credential before another source can use the runtime.
@@ -231,7 +252,31 @@ impl Scopes {
         Grant {
             permissions,
             workspaces,
+            access: ChannelAccess::Same,
         }
+    }
+
+    /// Current grant of `caller`: its root Workspace's grant, narrowed for a Bot's hidden Agent
+    /// by the access of the Channel its current turn came from. Every turn binds its source
+    /// before it is sent (ADR-306), so only a credential outside a turn has no Channel; it keeps
+    /// the Bot's grant as before. A bound Channel that is no longer published reads as `Observe`.
+    #[must_use]
+    pub fn grant_for(&self, caller: &Caller) -> Grant {
+        let mut grant = self.grant(&caller.root);
+        if let CallerKind::Bot {
+            conversation_id, ..
+        } = &caller.kind
+        {
+            let inner = self.read();
+            if let Some(channel) = inner.sources.get(conversation_id) {
+                grant.access = inner
+                    .channels
+                    .get(channel)
+                    .copied()
+                    .unwrap_or(ChannelAccess::Observe);
+            }
+        }
+        grant
     }
 
     /// Whether `workspace` had a current, active Bot in the last published catalog; a cheap
@@ -259,8 +304,14 @@ impl Scopes {
                 (bot.workspace_id.clone(), root)
             })
             .collect();
+        let channels = catalog
+            .channels
+            .iter()
+            .map(|channel| (channel.id, channel.access))
+            .collect();
         let mut inner = self.write();
         inner.roots = roots;
+        inner.channels = channels;
         let stale: Vec<String> = inner
             .credentials
             .values()

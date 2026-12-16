@@ -283,3 +283,180 @@ fn newer_origins_are_hidden_from_clients_that_do_not_know_them() {
     );
     assert_eq!(page["entries"][0]["item"]["text"], "Review");
 }
+
+/// Rows of one turn at successive positions from 1, one per item.
+fn turn(items: &[Value]) -> Vec<Row> {
+    let source: Vec<Value> = items
+        .iter()
+        .zip(1_u64..)
+        .map(|(item, seq)| {
+            json!({"seq":seq,"turnId":"turn","timestamp":"2026-12-16T00:00:00Z","item":item})
+        })
+        .collect();
+    rows(&json!({"rows":source}))
+}
+
+fn fragment(message: &str, text: &str) -> Value {
+    json!({"type":"assistant_message","messageId":message,"text":text})
+}
+
+/// The projected items of `rows`, each with its source coverage as `(start, end)` pairs.
+fn projected(rows: &[Row]) -> Vec<(Value, Vec<(u64, u64)>)> {
+    project(rows)
+        .into_iter()
+        .map(|entry| {
+            let coverage = entry
+                .source_seq_ranges
+                .iter()
+                .map(|range| (range.start_seq, range.end_seq))
+                .collect();
+            (entry.item, coverage)
+        })
+        .collect()
+}
+
+#[test]
+fn a_reply_stays_whole_across_rows_recorded_while_it_streams() {
+    let plugin = json!({"type":"plugin","pluginId":"demo","id":"notice","kind":"notice","version":1,"data":{}});
+    let interruptions = [
+        plugin.clone(),
+        json!({"type":"notification","level":"info","message":"switched session"}),
+    ];
+    for interruption in &interruptions {
+        let source = turn(&[
+            fragment("reply", "First half"),
+            interruption.clone(),
+            fragment("reply", " and second half"),
+            fragment("reply", "."),
+        ]);
+
+        assert_eq!(
+            projected(&source),
+            [
+                (
+                    fragment("reply", "First half and second half."),
+                    vec![(1, 1), (3, 4)]
+                ),
+                (interruption.clone(), vec![(2, 2)]),
+            ],
+            "{interruption}"
+        );
+    }
+    // A record updated in place while the reply streams collapses into its first row.
+    let source = turn(&[
+        plugin.clone(),
+        fragment("reply", "First"),
+        plugin.clone(),
+        fragment("reply", " second"),
+    ]);
+    assert_eq!(
+        projected(&source),
+        [
+            (plugin, vec![(1, 1), (3, 3)]),
+            (fragment("reply", "First second"), vec![(2, 2), (4, 4)]),
+        ]
+    );
+}
+
+#[test]
+fn only_fragments_of_one_message_join_across_an_interruption() {
+    let notice = json!({"type":"notification","level":"info","message":"notice"});
+    let unrelated = [
+        // Another message, and a fragment that names none.
+        fragment("other", " second"),
+        json!({"type":"assistant_message","text":" second"}),
+    ];
+    for second in unrelated {
+        let source = turn(&[fragment("reply", "First"), notice.clone(), second.clone()]);
+        assert_eq!(project(&source).len(), 3, "{second}");
+    }
+    // Provider output between the fragments keeps the provider's order, and so does input.
+    for between in [
+        json!({"type":"user_message","text":"also check the tests","messageId":"steer"}),
+        json!({"type":"reasoning","text":"thinking"}),
+        json!({"type":"tool_call","callId":"call","status":"running"}),
+        json!({"type":"error","message":"failed"}),
+    ] {
+        let source = turn(&[
+            fragment("reply", "First"),
+            between.clone(),
+            fragment("reply", " second"),
+        ]);
+        assert_eq!(project(&source).len(), 3, "{between}");
+    }
+    // The same message identity in another turn is another reply.
+    let mut source = turn(&[
+        fragment("reply", "First"),
+        notice.clone(),
+        fragment("reply", " second"),
+    ]);
+    source[2].entry.turn_id = Some("next".to_owned());
+    assert_eq!(project(&source).len(), 3);
+}
+
+#[test]
+fn a_reply_continues_across_a_bounded_run_of_interruptions() {
+    let notice = json!({"type":"notification","level":"info","message":"notice"});
+    for (interruptions, groups) in [
+        (MAX_INTERRUPTIONS, MAX_INTERRUPTIONS + 1),
+        (MAX_INTERRUPTIONS + 1, MAX_INTERRUPTIONS + 3),
+    ] {
+        let mut items = vec![fragment("reply", "First")];
+        items.extend(std::iter::repeat_n(notice.clone(), interruptions));
+        items.push(fragment("reply", " second"));
+
+        assert_eq!(project(&turn(&items)).len(), groups, "{interruptions}");
+    }
+}
+
+#[test]
+fn only_rows_that_interrupt_a_reply_may_lie_between_its_fragments() {
+    let notice = json!({"type":"notification","level":"info","message":"notice"});
+    let texts = |rows: &[Row]| -> Vec<Value> {
+        projected(rows)
+            .into_iter()
+            .filter(|(item, _)| item["type"] == "assistant_message")
+            .map(|(item, _)| item["text"].clone())
+            .collect()
+    };
+
+    // A source row is missing between the fragments, alone or beside a notice.
+    let mut gap = turn(&[
+        fragment("reply", "First"),
+        notice.clone(),
+        fragment("reply", " second"),
+    ]);
+    gap.remove(1);
+    assert_eq!(texts(&gap), ["First", " second"]);
+    let mut beside = turn(&[
+        fragment("reply", "First"),
+        notice.clone(),
+        notice,
+        fragment("reply", " second"),
+    ]);
+    beside.remove(2);
+    assert_eq!(texts(&beside), ["First", " second"]);
+}
+
+#[test]
+fn a_fragment_without_identity_still_joins_the_reply_it_directly_follows() {
+    let notice = json!({"type":"notification","level":"info","message":"notice"});
+    let anonymous = json!({"type":"assistant_message","text":" third"});
+    let joined = turn(&[
+        fragment("reply", "First"),
+        notice.clone(),
+        fragment("reply", " second"),
+        anonymous.clone(),
+    ]);
+    assert_eq!(
+        projected(&joined)[0],
+        (
+            fragment("reply", "First second third"),
+            vec![(1, 1), (3, 4)]
+        )
+    );
+
+    // Not across the interruption itself: nothing says it is the same message.
+    let apart = turn(&[fragment("reply", "First"), notice, anonymous]);
+    assert_eq!(project(&apart).len(), 3);
+}

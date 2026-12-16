@@ -265,6 +265,7 @@ async fn prepare(
         }
     }
     subscribe_subagents(transport).await?;
+    request_delta_updates(transport).await?;
     let mut state = transport.request("get_state", json!({})).await?;
     if let Some(model) = launch.resume_model {
         state = config::resume_model(transport, model, state).await?;
@@ -293,6 +294,41 @@ async fn subscribe_subagents(transport: &mut Transport) -> Result<(), AgentSessi
             }
             result => return result.map(|_| ()),
         }
+    }
+    Ok(())
+}
+
+/// Ask OMP to send each `message_update` as its delta alone, as Paseo does (#13400).
+///
+/// OMP otherwise repeats the whole accumulated message in every update. Ait shows the delta
+/// only, so a long reply, thought or tool-call argument stream costs quadratic output that
+/// OMP has to spool while Ait falls behind, and OMP exits mid-turn when delivery fails. The
+/// filter must name `events`; `null` keeps every event type. An OMP that predates the filter
+/// refuses it, and one that predates `messageUpdates` echoes no mode: both keep sending full
+/// updates, which are still shown.
+///
+/// # Errors
+///
+/// Returns transport failures; a refusal is not an error.
+async fn request_delta_updates(transport: &mut Transport) -> Result<(), AgentSessionError> {
+    match transport
+        .request(
+            "set_event_filter",
+            json!({"events":null,"messageUpdates":"delta"}),
+        )
+        .await
+    {
+        Ok(active) if active["messageUpdates"] == "delta" => {}
+        Ok(_) => {
+            tracing::debug!(
+                provider = LABEL,
+                "OMP did not confirm delta message updates"
+            );
+        }
+        Err(AgentSessionError::Rejected) => {
+            tracing::debug!(provider = LABEL, "OMP refused set_event_filter");
+        }
+        Err(error) => return Err(error),
     }
     Ok(())
 }

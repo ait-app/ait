@@ -537,3 +537,27 @@ fn setup_detail_is_workspace_and_connection_scoped_and_released_on_drop() {
             .is_err()
     );
 }
+
+#[test]
+fn a_deleted_agent_is_announced_with_its_last_record_once_someone_listens() {
+    let events = SessionEvents::default();
+    let record: Arc<PersistedAgentRuntimeRecord> = Arc::new(
+        serde_json::from_value(json!({"id":"agent","provider":"codex","cwd":"/tmp",
+            "createdAt":"then","updatedAt":"then","lastStatus":"idle",
+            "labels":{"ait.agent.waiters":"[\"waiter\"]"}}))
+        .unwrap(),
+    );
+    events.publish_agent_deleted(record.clone(), "ignored");
+    let mut deleted = events.subscribe_agent_deleted();
+
+    events.publish_agent_deleted(record.clone(), "now");
+
+    assert_eq!(
+        deleted.try_recv().unwrap(),
+        AgentDeleted {
+            record,
+            at: "now".to_owned()
+        }
+    );
+    assert!(deleted.try_recv().is_err());
+}

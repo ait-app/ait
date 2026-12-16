@@ -33,6 +33,20 @@ export const bots = {
       "さらにあなたが起動した Agent への指示、このプロジェクトでのワークツリー作成、ワークスペーススクリプトの実行ができます。ターミナルはオフのままです。",
     custom: "下で項目ごとに選びます。",
   },
+  channelAccess: {
+    title: "権限",
+    option: {
+      same: "Ait と同じ",
+      observe: "閲覧のみ",
+      chat: "会話のみ",
+    },
+    summary: {
+      same: "このアカウントにメッセージできる人は、Ait で Bot に許可されたすべてを使えます。",
+      observe:
+        "エージェント、スケジュール、チケットの状況を尋ねられますが、Bot は何も変更しません。",
+      chat: "Bot と会話できるだけで、Ait のツールは使いません。",
+    },
+  },
   manageScope: {
     off: "オフ",
     bot: "Bot が起動した Agent のみ",

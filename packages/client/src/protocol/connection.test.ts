@@ -615,6 +615,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: false,
       workspaceBotPermissionGroups: false,
       workspaceBotManageScope: false,
+      workspaceBotChannelAccess: false,
     });
     const previous = harness();
     previous.ready(undefined, ["workspace-bots-v2"]);
@@ -624,6 +625,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: false,
       workspaceBotPermissionGroups: false,
       workspaceBotManageScope: false,
+      workspaceBotChannelAccess: false,
     });
     const current = harness();
     current.ready(undefined, [
@@ -631,6 +633,7 @@ describe("Rust v1 connection", () => {
       "github-app-slug-discovery-v1",
       "workspace-bot-permission-groups-v1",
       "workspace-bot-manage-scope-v1",
+      "workspace-bot-channel-access-v1",
     ]);
     const info = current.received.find((message) => object(message).type === "status");
     expect(object(object(info).payload).features).toMatchObject({
@@ -654,6 +657,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: true,
       workspaceBotPermissionGroups: true,
       workspaceBotManageScope: true,
+      workspaceBotChannelAccess: true,
     });
   });
   it("requires both chat reception methods and routes new configuration off the full background connection", () => {

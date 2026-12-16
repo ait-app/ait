@@ -25,6 +25,7 @@ pub const MARKER: &str = "\n[Output truncated; full output remains in the native
 mod command_actions;
 mod file_rows;
 mod mcp;
+mod sleep;
 mod subagent;
 
 pub use file_rows::{FileRow, replace_rows};
@@ -94,7 +95,9 @@ pub fn codex_name(native: &Value) -> Cow<'_, str> {
 
 /// Return the error for `native` when `failed`, or null for a successful tool.
 ///
-/// MCP failures retain their native error; other failures use a generic message.
+/// MCP failures retain their native error and a command that ran reports its exit code; other
+/// failures use a generic message. A command without a positive exit code did not fail by
+/// exiting: Codex reports one it could not start as `-1`.
 #[must_use]
 pub fn codex_error(native: &Value, failed: bool) -> Value {
     if !failed {
@@ -102,6 +105,11 @@ pub fn codex_error(native: &Value, failed: bool) -> Value {
     }
     if native["type"] == "mcpToolCall" && !native["error"].is_null() {
         return mcp::error(&native["error"]);
+    }
+    if native["type"] == "commandExecution"
+        && let Some(code) = native["exitCode"].as_i64().filter(|code| *code > 0)
+    {
+        return json!(format!("Command exited with code {code}"));
     }
     json!("Native tool failed")
 }
@@ -326,6 +334,7 @@ pub fn codex(native: &Value) -> Value {
         Some("imageView" | "imageGeneration") => {
             json!({"type":"plain_text","label":"Image","text":native["path"].as_str().unwrap_or("")})
         }
+        Some("sleep") => sleep::detail(native),
         _ => unknown(native),
     }
 }

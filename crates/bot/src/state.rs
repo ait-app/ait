@@ -644,7 +644,7 @@ fn view(bot: &Bot) -> Value {
 /// Client projection of a channel; the owning Bot's storage identity is never exposed.
 fn project_channel(channel: &Channel) -> Value {
     json!({"id":channel.id,"config":channel.config,"enabled":channel.enabled,
-        "cursor":channel.cursor,"deleted":channel.deleted})
+        "cursor":channel.cursor,"deleted":channel.deleted,"access":channel.access})
 }
 
 #[cfg(test)]

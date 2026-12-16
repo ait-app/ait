@@ -208,6 +208,49 @@ impl ManageScope {
     }
 }
 
+/// How much of its Bot's permissions an external Channel's turns may use (ADR-1076).
+///
+/// The effective grant is the intersection with the Bot's own permissions, so a Channel never
+/// gets more than the Bot. The built-in Ait channel is always `Same`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelAccess {
+    /// Everything the Bot is granted. Channels saved before the field existed read as this.
+    #[default]
+    Same,
+    /// Read-only Ait tools: observe-group reads and the Bot's overview and ticket list.
+    Observe,
+    /// Conversation only: no Ait tools.
+    Chat,
+}
+
+/// Bot-only tools an `Observe` Channel may still use; both only read.
+const OBSERVE_BOT_TOOLS: &[&str] = &["bot_overview", "bot_ticket_list"];
+
+impl ChannelAccess {
+    /// Whether this is the access that Channels without the field read as; it is not written,
+    /// so hosts and clients that predate the field keep reading those Channels.
+    #[must_use]
+    pub fn is_same(&self) -> bool {
+        *self == Self::Same
+    }
+
+    /// Whether a turn from a Channel with this access may use `tool`; the Bot's own grant is
+    /// checked separately.
+    #[must_use]
+    pub fn allows(self, tool: &str) -> bool {
+        match self {
+            Self::Same => true,
+            Self::Observe => match tool_access(tool) {
+                Group(Observe) => tool != "notepad_write",
+                BotOnly => OBSERVE_BOT_TOOLS.contains(&tool),
+                Group(_) | Worker | HostOnly => false,
+            },
+            Self::Chat => false,
+        }
+    }
+}
+
 /// User-configured Bot permission profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -6,6 +6,7 @@ mod concurrency;
 mod contracts;
 mod environment;
 mod export;
+mod interrupted_creation;
 mod placement;
 mod preset_selection;
 mod realtime;

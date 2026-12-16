@@ -3,6 +3,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SegmentedControl } from "@/components/ui/segmented-control";
 import { BotChannels } from "./bot-channels";
 
 const {
@@ -10,6 +11,7 @@ const {
   confirmDialog,
   randomUUID,
   chatReception,
+  channelAccess,
   feishuSetup,
   larkSetup,
   telegramSetup,
@@ -23,6 +25,7 @@ const {
   openSmsUrl,
 } = vi.hoisted(() => ({
   chatReception: { current: false },
+  channelAccess: { current: false },
   feishuSetup: { current: false },
   larkSetup: { current: false },
   telegramSetup: { current: false },
@@ -47,6 +50,7 @@ vi.mock("@/stores/session-store", () => ({
           serverInfo: {
             features: {
               workspaceBotChatReception: chatReception.current,
+              workspaceBotChannelAccess: channelAccess.current,
               workspaceBotFeishuSetup: feishuSetup.current,
               workspaceBotLarkSetup: larkSetup.current,
               workspaceBotTelegramSetup: telegramSetup.current,
@@ -60,6 +64,27 @@ vi.mock("@/stores/session-store", () => ({
         },
       },
     }),
+}));
+vi.mock("@/components/ui/segmented-control", () => ({
+  SegmentedControl: ({
+    options,
+    value,
+    onValueChange,
+  }: React.ComponentProps<typeof SegmentedControl<string>>) => (
+    <div>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          data-testid={option.testID}
+          disabled={option.disabled}
+          aria-pressed={option.value === value}
+          onClick={() => onValueChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  ),
 }));
 vi.mock("react-native-svg", () => ({
   SvgXml: ({ xml }: { xml: string }) => <span data-testid="qr-xml">{xml}</span>,
@@ -218,6 +243,7 @@ function submitButton() {
 
 beforeEach(() => {
   chatReception.current = false;
+  channelAccess.current = false;
   feishuSetup.current = false;
   larkSetup.current = false;
   telegramSetup.current = false;
@@ -262,6 +288,42 @@ afterEach(() => {
 });
 
 describe("BotChannels", () => {
+  describe("channel access", () => {
+    it("is hidden on hosts without channel access", async () => {
+      renderChannels();
+      await screen.findByTestId(`bot-channel-${ID_B}`);
+      expect(screen.queryByTestId(`bot-channel-access-${ID_B}`)).toBeNull();
+    });
+
+    it("reads a channel without access as same and saves a new level with its toggle", async () => {
+      channelAccess.current = true;
+      renderChannels();
+      const same = await screen.findByTestId(`bot-channel-access-${ID_B}-same`);
+      expect(same.getAttribute("aria-pressed")).toBe("true");
+      expect(
+        within(screen.getByTestId(`bot-channel-access-${ID_B}`)).getByText(
+          "bots.channelAccess.summary.same",
+        ),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByTestId(`bot-channel-access-${ID_B}-observe`));
+      await waitFor(() =>
+        expect(botRequest).toHaveBeenCalledWith("bot.channel.update.request", {
+          workspaceId: "workspace",
+          channelId: ID_B,
+          enabled: false,
+          access: "observe",
+        }),
+      );
+    });
+
+    it("cannot be changed while the Bot is paused", async () => {
+      channelAccess.current = true;
+      renderChannels({ active: false });
+      const chat = await screen.findByTestId(`bot-channel-access-${ID_C}-chat`);
+      expect(chat).toHaveProperty("disabled", true);
+    });
+  });
+
   describe("Lark manual setup", () => {
     async function openLark() {
       larkSetup.current = true;

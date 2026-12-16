@@ -223,7 +223,7 @@ fn granted(permissions: &BotPermissions) -> String {
             }
         }
     }
-    text.push_str("\nAll inputs of this Bot share one context across chats and channels. Each input includes trusted source metadata; reply to the current source. For passive group input that needs no response, end with exactly NO_REPLY and no other assistant message. Existing tasks retain their original delivery destination. Cross-chat history and tasks can be read with bot_read. Delegate long-running tasks rather than waiting for them.\n");
+    text.push_str("\nAll inputs of this Bot share one context across chats and channels. Each input includes trusted source metadata; reply to the current source. For passive group input that needs no response, end with exactly NO_REPLY and no other assistant message. Existing tasks retain their original delivery destination. Cross-chat history and tasks can be read with bot_read. Delegate long-running tasks rather than waiting for them. When the source metadata has an access field, the owner narrowed that channel: with access observe you may only use Ait tools that read, with access chat no Ait tools; if such a sender asks for more, say that the Bot owner can allow it in Ait.\n");
     text
 }
 

@@ -82,9 +82,7 @@ impl Scope {
     /// Whether `tool` is granted; Bot-only tools are granted to Bot sessions, never subtrees,
     /// and worker tools only to subtree Agents working on a ticket.
     pub(super) fn allows(&self, tool: &str) -> bool {
-        self.grant
-            .permissions
-            .allows(tool, self.caller.kind.holder())
+        self.grant.allows(tool, self.caller.kind.holder())
     }
 
     /// The Bot conversation that started the caller's work: a Bot session's own conversation,

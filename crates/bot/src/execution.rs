@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain::bot::permissions::ChannelAccess;
 use domain::bot::{
     AgentOwner, Conversation, ExecutionConfig, Turn, TurnMessage, TurnMessageStatus, TurnStatus,
 };
@@ -17,6 +18,8 @@ pub(crate) struct Run {
     pub(crate) owner: AgentOwner,
     pub(crate) config: ExecutionConfig,
     pub(crate) instructions: String,
+    /// What the input's Channel allows; stated in the source metadata when narrowed.
+    pub(crate) access: ChannelAccess,
     pub(crate) cancel: CancellationToken,
     pub(crate) output_cursor: Option<TimelineCursor>,
 }
@@ -96,16 +99,26 @@ async fn perform(
     } else {
         run.turn.text.clone()
     };
+    let mut source = serde_json::json!({"conversationId":run.turn.conversation_id,"channelId":run.conversation.channel_id,
+        "peer":run.conversation.peer,"sender":run.conversation.sender,"thread":run.conversation.thread,
+        "messageId":run.turn.message_id,"passive":run.turn.passive,"senderType":run.turn.sender_type});
+    if !run.access.is_same() {
+        source["access"] = serde_json::json!(run.access);
+    }
     let send = executor.execute(
         run.owner.clone(),
         Action::Send {
             agent_id: run.conversation.session_id.clone(),
             message_id: run.turn.id.to_string(),
-            text: format!("<ait-input kind=\"bot_message\" source=\"{}\">\n{}\n</ait-input>",
-                serde_json::json!({"conversationId":run.turn.conversation_id,"channelId":run.conversation.channel_id,
-                    "peer":run.conversation.peer,"sender":run.conversation.sender,"thread":run.conversation.thread,
-                    "messageId":run.turn.message_id,"passive":run.turn.passive,"senderType":run.turn.sender_type}).to_string().replace('&', "&amp;").replace('\"', "&quot;").replace('<', "&lt;"),
-                text.replace("</", "<\\/")),
+            text: format!(
+                "<ait-input kind=\"bot_message\" source=\"{}\">\n{}\n</ait-input>",
+                source
+                    .to_string()
+                    .replace('&', "&amp;")
+                    .replace('\"', "&quot;")
+                    .replace('<', "&lt;"),
+                text.replace("</", "<\\/")
+            ),
             output_schema: review_schema(&run.turn, &run.config.provider),
         },
     );

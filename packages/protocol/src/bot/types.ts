@@ -284,12 +284,15 @@ export const BotChannelConfigSchema = z.discriminatedUnion("kind", [
     statusLanguage: z.enum(["en", "zh-cn"]).optional(),
   }),
 ]);
+// How much of the Bot's permissions a Channel's turns may use (ADR-1076); absent means "same".
+export const BotChannelAccessSchema = z.enum(["same", "observe", "chat"]);
 export const BotChannelSchema = z.object({
   id: z.guid(),
   config: BotChannelConfigSchema,
   enabled: z.boolean(),
   cursor: z.number().nullable(),
   deleted: z.boolean().default(false),
+  access: BotChannelAccessSchema.optional(),
 });
 export const BotConversationSchema = z.object({
   id: z.guid(),
@@ -352,6 +355,7 @@ export type BotManageScope = z.infer<typeof BotManageScopeSchema>;
 export type BotView = z.infer<typeof BotViewSchema>;
 export type BotExecution = z.infer<typeof BotExecutionSchema>;
 export type BotChannel = z.infer<typeof BotChannelSchema>;
+export type BotChannelAccess = z.infer<typeof BotChannelAccessSchema>;
 export type BotChannelConfig = z.infer<typeof BotChannelConfigSchema>;
 export type BotConversation = z.infer<typeof BotConversationSchema>;
 export type BotTurnMessage = z.infer<typeof BotTurnMessageSchema>;

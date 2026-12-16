@@ -21,6 +21,7 @@ fn channel(allow_groups: bool) -> Channel {
         cursor: None,
         sync_token: None,
         deleted: false,
+        access: domain::bot::permissions::ChannelAccess::Same,
         config: ChannelConfig::Qq {
             app_id: "app-1".into(),
             secret_ref: "env:AIT_SERVER_CREDENTIAL_QQ".into(),

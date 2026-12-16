@@ -54,6 +54,8 @@ struct Peer {
     auto_compaction: bool,
     todo_phases: Value,
     stream_messages: u64,
+    /// `set_event_filter` asked for delta-only `message_update` frames.
+    delta_updates: bool,
     ui_sequence: u64,
     pending_dialog: Option<Value>,
     dialog_commands: Vec<Value>,
@@ -188,6 +190,7 @@ impl Peer {
             auto_compaction: true,
             todo_phases: env_json("OMP_FIXTURE_TODO_PHASES", json!([])),
             stream_messages: 0,
+            delta_updates: false,
             ui_sequence: 0,
             pending_dialog: None,
             dialog_commands: Vec::new(),
@@ -373,11 +376,17 @@ impl Peer {
         {
             for (index, block) in blocks.iter().enumerate() {
                 if let Some(field @ ("text" | "thinking")) = block["type"].as_str() {
-                    self.emit(&json!({
+                    let mut update = json!({
                         "type": "message_update", "message": message,
                         "assistantMessageEvent": { "type": format!("{field}_delta"),
                             "contentIndex": index, "delta": block[field] },
-                    }));
+                    });
+                    if self.delta_updates {
+                        // OMP 19.4.3 projects the message down to its role.
+                        update["message"] = json!({ "role": role });
+                        update["messageId"] = json!(format!("msg-{}", self.stream_messages));
+                    }
+                    self.emit(&update);
                 }
             }
         }

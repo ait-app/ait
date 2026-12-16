@@ -302,3 +302,33 @@ fn rename_to_the_same_name_is_a_no_op_for_tracked_and_untracked_files() {
         before
     );
 }
+
+// Paseo #12388: one child that cannot be resolved must not hide the rest of the directory.
+#[cfg(unix)]
+#[test]
+fn listing_keeps_readable_siblings_when_a_child_cannot_be_resolved() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_temp, files, cwd) = fixture();
+    let root = Path::new(&cwd);
+    let locked = root.join("locked");
+    fs::create_dir_all(locked.join("child")).unwrap();
+    fs::create_dir(root.join("normal")).unwrap();
+    fs::write(root.join("visible.txt"), "readable").unwrap();
+    // The locked directory itself resolves, but nothing can be resolved through it.
+    std::os::unix::fs::symlink("locked/child", root.join("denied")).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let listed = files.list(&cwd, ".");
+    let inside = files.list(&cwd, "locked");
+    let enforced = fs::read_dir(&locked).is_err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+
+    // A privileged user ignores the mode bits, so there is nothing to observe.
+    if !enforced {
+        return;
+    }
+    let mut names: Vec<_> = listed.unwrap().1.into_iter().map(|e| e.name).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["locked", "normal", "visible.txt"]);
+    assert!(inside.is_err());
+}

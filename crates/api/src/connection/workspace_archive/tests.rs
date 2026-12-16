@@ -27,7 +27,7 @@ impl Fixture {
             )),
             source: Box::new(LocalDirectorySource),
             config_store: Box::new(LocalProjectConfigStore),
-            icon_store: Box::new(LocalProjectIconStore::new(root.join("icons"))),
+            icon_store: Box::new(LocalProjectIconStore::new(root.join("icons"), &root)),
             server_id: "test-server".into(),
         });
         let workspace = directory

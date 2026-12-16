@@ -39,7 +39,7 @@ impl AgentClient for ModeClient {
     }
 }
 
-fn history() -> SessionHistory {
+pub(super) fn history() -> SessionHistory {
     SessionHistory {
         resume_metadata: std::collections::BTreeMap::new(),
         parent_id: None,

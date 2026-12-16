@@ -107,4 +107,5 @@ Host 可以把一个 Workspace、一个 Project 或整台 Host 分享给其他�
 - 文件工具不能访问数据目录，即使工作区根包含它；只有 `worktrees/`、上传文件所在的 `uploads/`、
   Timeline 所引用图片所在的 `agents/provider-images/` 与记事本所在的 `notepads/` 例外
   （[ADR-956](../decisions/workspace/adr-956-file-access-excludes-daemon-state.md)）。
+  Project 图标的自动发现同样不读取数据目录，只有 `worktrees/` 例外。
 - 在线发布是可选的附加状态。清除机器凭据不影响任何业务记录。

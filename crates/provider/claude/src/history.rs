@@ -178,6 +178,10 @@ fn read_records_mode(path: &Path, allow_partial_tail: bool) -> std::io::Result<V
     Ok(records)
 }
 
+/// Replay the main records of the transcript named `id`.
+///
+/// Claude Code identifies a transcript by its `<id>.jsonl` file name. A record's own `sessionId`
+/// does not: a fork starts as a copy of its parent's records, which keep the parent's id.
 pub(super) fn parse(
     records: &[Value],
     id: &str,
@@ -195,13 +199,6 @@ pub(super) fn parse(
     for record in records {
         if record["isSidechain"] == true {
             continue;
-        }
-        if record
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .is_some_and(|session| session != id)
-        {
-            return Err(AgentSessionError::Failed);
         }
         // Later records follow the native shell's `cd`; the session belongs to its launch cwd.
         if cwd.is_none()

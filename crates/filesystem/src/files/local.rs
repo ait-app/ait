@@ -132,10 +132,9 @@ impl FileSystem for LocalFiles {
             let Ok(child) = child else {
                 continue;
             };
-            let stats = match fs::metadata(&child.resolved) {
-                Ok(stats) => stats,
-                Err(error) if missing(&error) => continue,
-                Err(error) => return Err(error.into()),
+            // One unavailable child must not hide the rest of the directory.
+            let Ok(stats) = fs::metadata(&child.resolved) else {
+                continue;
             };
             entries.push(FileEntry {
                 name,

@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, Weak};
 
 use chrono::{DateTime, Utc};
+use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use domain::session::SessionError;
 use domain::session::protocol::{EventsRequest, Heartbeat, SessionEventKind};
 use serde_json::Value;
@@ -43,6 +44,7 @@ struct State {
     attention: Option<broadcast::Sender<(SessionEventKind, Value)>>,
     committed_attention: Option<broadcast::Sender<(SessionEventKind, Value)>>,
     agent_stopped: Option<broadcast::Sender<AgentStopped>>,
+    agent_deleted: Option<broadcast::Sender<AgentDeleted>>,
     publisher: Option<Arc<dyn crate::hub::EventPublisher>>,
 }
 
@@ -55,6 +57,18 @@ pub struct AgentStopped {
     /// The stopped Agent.
     pub agent_id: String,
     /// Commit timestamp of the turn's end.
+    pub at: String,
+}
+
+/// A managed Agent was permanently deleted.
+///
+/// Published after the owning service removed the record. Nothing durable is left to read, so
+/// the event carries the record as it was last stored, with the labels that name its waiters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentDeleted {
+    /// The deleted Agent's record as it was before the delete.
+    pub record: Arc<PersistedAgentRuntimeRecord>,
+    /// Time of the delete.
     pub at: String,
 }
 
@@ -193,6 +207,40 @@ impl SessionEvents {
         if let Some(stopped) = stopped {
             let _ = stopped.send(AgentStopped {
                 agent_id: agent_id.to_owned(),
+                at: at.to_owned(),
+            });
+        }
+    }
+
+    /// Observe permanently deleted Agents, independently of client connections.
+    ///
+    /// The bounded channel retains at most 64 events; a lagging consumer loses the deletes it
+    /// missed, because a deleted Agent leaves no durable state to recover from.
+    #[must_use]
+    pub fn subscribe_agent_deleted(&self) -> broadcast::Receiver<AgentDeleted> {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .agent_deleted
+            .get_or_insert_with(|| broadcast::channel(64).0)
+            .subscribe()
+    }
+
+    /// Announce that the Agent of `record` was permanently deleted at `at`.
+    ///
+    /// Does nothing until someone subscribes with [`Self::subscribe_agent_deleted`].
+    pub fn publish_agent_deleted(&self, record: Arc<PersistedAgentRuntimeRecord>, at: &str) {
+        let deleted = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .agent_deleted
+            .clone();
+        if let Some(deleted) = deleted {
+            let _ = deleted.send(AgentDeleted {
+                record,
                 at: at.to_owned(),
             });
         }

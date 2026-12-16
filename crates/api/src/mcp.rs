@@ -124,7 +124,7 @@ fn identify(state: &Shared, principal: Principal) -> Result<Identity, ApiError> 
                 .bot
                 .bots
                 .as_ref()
-                .map(|bots| bots.scopes().grant(&caller.root))
+                .map(|bots| bots.scopes().grant_for(&caller))
                 .ok_or(ApiError(StatusCode::UNAUTHORIZED))?;
             Identity::Scoped(Scope { caller, grant })
         }

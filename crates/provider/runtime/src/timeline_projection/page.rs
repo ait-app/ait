@@ -92,7 +92,35 @@ pub(crate) fn select(
     match direction {
         Direction::Tail => tail(projected, last.seq, limit),
         Direction::Before => before(projected, first.seq, last.seq, cursor, limit),
-        Direction::After => after(projected, first.seq, last.seq, cursor, limit),
+        Direction::After => {
+            let page = after(projected, first.seq, last.seq, cursor, limit);
+            whole_replies(rows, page)
+        }
+    }
+}
+
+/// The forward `page`, projected from the source rows of its window instead when it holds an
+/// assistant reply joined across an interruption that reaches outside the window.
+#[cfg(test)]
+fn whole_replies(rows: &[Row], page: Page) -> Page {
+    let (Some(start), Some(end)) = (page.start_seq, page.end_seq) else {
+        return page;
+    };
+    if !page
+        .entries
+        .iter()
+        .any(|entry| entry.interrupted_reply_beyond(start, end))
+    {
+        return page;
+    }
+    let window: Vec<Row> = rows
+        .iter()
+        .filter(|row| start <= row.seq && row.seq <= end)
+        .cloned()
+        .collect();
+    Page {
+        entries: project(&window),
+        ..page
     }
 }
 

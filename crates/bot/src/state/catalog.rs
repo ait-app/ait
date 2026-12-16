@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use domain::bot::notification::SkipReason;
+use domain::bot::permissions::ChannelAccess;
 use domain::bot::{
     BOT_WORKSPACES, Bot, BotState, Catalog, Channel, ChannelConfig, ExecutionConfig, PauseReason,
 };
@@ -16,6 +17,17 @@ use crate::protocol::{
     ChannelCreate, ChannelRequest, ChannelUpdate, PermissionsUpdate, Setup, Update,
     WorkspaceRequest,
 };
+
+/// Access of a new external Channel that does not name one: chat Channels start read-only so
+/// that whoever can message the account does not get the owner's permissions (ADR-1076); a
+/// GitHub review Channel already admits only its listed senders and keeps the Bot's grant.
+fn new_channel_access(config: &ChannelConfig) -> ChannelAccess {
+    if matches!(config, ChannelConfig::Github { .. }) {
+        ChannelAccess::Same
+    } else {
+        ChannelAccess::Observe
+    }
+}
 
 /// Most undeleted Channels one Bot may own.
 const MAX_CHANNELS: usize = 16;
@@ -374,6 +386,7 @@ impl State {
             cursor: None,
             sync_token: None,
             deleted: false,
+            access: ChannelAccess::Same,
         });
         let view = super::view(&bot);
         let workspace_id = bot.workspace_id.clone();
@@ -566,6 +579,10 @@ impl State {
             return Err(ErrorCode::IdempotencyConflict);
         }
         self.under_channel_limit(bot)?;
+        // New external Channels start read-only; the owner widens them in Ait (ADR-1076).
+        let access = request
+            .access
+            .unwrap_or_else(|| new_channel_access(&request.config));
         let channel = Channel {
             id: request.channel_id,
             bot_id: bot,
@@ -574,6 +591,7 @@ impl State {
             cursor: None,
             sync_token: None,
             deleted: false,
+            access,
         };
         let mut catalog = self.catalog.clone();
         catalog.channels.push(channel.clone());
@@ -624,6 +642,7 @@ impl State {
             channel_id: id,
             config: channel.config,
             enabled: true,
+            access: None,
         };
         if self.catalog.channels.iter().any(|entry| entry.id == id) {
             return self.create_channel(request);
@@ -685,6 +704,7 @@ impl State {
                 channel_id: id,
                 enabled,
                 config: Some(channel.config),
+                access: None,
             })
         };
         let unused = if saved.is_err() && !self.frozen {
@@ -727,6 +747,9 @@ impl State {
             channel.config = config;
         }
         channel.enabled = request.enabled;
+        if let Some(access) = request.access {
+            channel.access = access;
+        }
         let mut catalog = self.catalog.clone();
         *catalog
             .channels
