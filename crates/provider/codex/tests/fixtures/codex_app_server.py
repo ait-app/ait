@@ -240,6 +240,18 @@ for line in sys.stdin:
         complete(params["turnId"], "raced")
         emit({"id": request["id"], "error": {"code": -32600, "message": "no active turn to interrupt"}})
         continue
+    if mode == "interrupt-ignored" and method == "turn/interrupt":
+        # The interruption is answered, but the turn never reports a terminal state.
+        emit({"id": request["id"], "result": {}})
+        continue
+    if mode == "interrupt-exit" and method == "turn/interrupt":
+        sys.exit(0)
+    if (mode == "unsaved-threads" and method in ("thread/read", "thread/resume")
+            and not (root / ("native-history-" + params["threadId"] + ".json")).exists()):
+        # Like Codex 0.177, a later app-server does not know a thread that has had no turn.
+        missing = "thread not loaded: " if method == "thread/read" else "no rollout found for thread id "
+        emit({"id": request["id"], "error": {"code": -32600, "message": missing + params["threadId"]}})
+        continue
     if mode == "timeout" or (mode == "slow-quota" and method == "account/rateLimits/read"):
         time.sleep(60)
     if mode == "malformed":

@@ -161,7 +161,7 @@ async fn full_access_computer_use_approval_is_reloaded_and_cleared_on_the_same_t
     let mut spec = fixture.spec();
     spec.config.mode_id = Some("auto".to_owned());
     let mut session = client.create_session(&spec).await.unwrap();
-    let handle = session.persistence();
+    let thread = session.persistence().unwrap().session_id;
     for mode in ["full-access", "auto-review", "auto"] {
         spec.config.mode_id = Some(mode.to_owned());
         session
@@ -185,7 +185,7 @@ async fn full_access_computer_use_approval_is_reloaded_and_cleared_on_the_same_t
             assert!(matches!(outcome, AgentTurnEvent::Completed(_)));
         }
     }
-    assert_eq!(session.persistence(), handle);
+    assert_eq!(session.persistence().unwrap().session_id, thread);
     session.close().await.unwrap();
     let requests = fixture.requests();
     let resumed: Vec<_> = requests
@@ -212,7 +212,7 @@ async fn auto_review_cua_approval_is_native_and_is_cleared_on_the_same_thread() 
     let mut spec = fixture.spec();
     spec.config.mode_id = Some("auto".to_owned());
     let mut session = client.create_session(&spec).await.unwrap();
-    let handle = session.persistence();
+    let thread = session.persistence().unwrap().session_id;
     session.start_turn("first", &spec.config).await.unwrap();
     assert!(matches!(
         terminal(session.as_mut()).await.unwrap(),
@@ -230,7 +230,7 @@ async fn auto_review_cua_approval_is_native_and_is_cleared_on_the_same_thread() 
         terminal(session.as_mut()).await.unwrap(),
         AgentTurnEvent::Completed(_)
     ));
-    assert_eq!(session.persistence(), handle);
+    assert_eq!(session.persistence().unwrap().session_id, thread);
     session.close().await.unwrap();
     let requests = fixture.requests();
     let start = &requests
@@ -317,7 +317,7 @@ async fn advanced_options_override_presets_and_reconfigure_the_same_native_threa
         "toolPolicy":{"preapproved":[{"kind":"mcp","server":"docs","tool":"search"}]}}))
     .unwrap();
     let mut session = client.create_session(&spec).await.unwrap();
-    let handle = session.persistence();
+    let thread = session.persistence().unwrap().session_id;
     session
         .start_turn("configured", &spec.config)
         .await
@@ -334,7 +334,7 @@ async fn advanced_options_override_presets_and_reconfigure_the_same_native_threa
         terminal(session.as_mut()).await.unwrap(),
         AgentTurnEvent::Completed(_)
     ));
-    assert_eq!(session.persistence(), handle);
+    assert_eq!(session.persistence().unwrap().session_id, thread);
     session.close().await.unwrap();
     let requests = fixture.requests();
     let start = &requests

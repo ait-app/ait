@@ -1,5 +1,13 @@
 # Ait changelog
 
+## Unreleased
+
+- Stopping a Codex agent that does not react no longer leaves it refusing new messages: press
+  Stop again after a couple of seconds and Ait ends the stuck Codex process, then continues the
+  same conversation with your next message. A Codex agent can be reloaded before its first
+  message. Archived Codex agents keep their thinking level after their history loads. Codex
+  `sleep` steps appear in the timeline, and a failed Codex command shows its exit code.
+
 ## 0.3.19 - 2026-12-16
 
 - A workspace Bot's **Prompt and configure agents** permission now has three levels: **Off**,

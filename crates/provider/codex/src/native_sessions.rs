@@ -6,8 +6,101 @@ use secrecy::ExposeSecret;
 use serde_json::{Value, json};
 
 use super::{CodexClient, Transport, discovery, validate_config};
-use provider_core::ports::agent_session::AgentSessionError;
+use domain::agent_runtime::AgentPersistenceHandle;
+use provider_core::ports::agent_session::{AgentResumePurpose, AgentSessionError};
 use provider_core::ports::native_history::{ListOptions, SessionDescriptor, SessionHistory};
+
+/// Handle metadata key of a thread that has had no turn. Codex writes a thread's rollout with
+/// its first turn, so until then only the app-server that started the thread knows it.
+pub(super) const UNSAVED: &str = "unsavedThread";
+
+/// Whether `handle` names a thread that had no turn when its session last described it.
+pub(super) fn unsaved(handle: &AgentPersistenceHandle) -> bool {
+    handle
+        .metadata
+        .as_ref()
+        .is_some_and(|metadata| metadata.get(UNSAVED) == Some(&Value::Bool(true)))
+}
+
+/// Recognize only the native rejections of reading or resuming a `thread` without a rollout.
+pub(super) fn missing(message: &str, thread: &str) -> bool {
+    !thread.is_empty()
+        && (message == format!("thread not loaded: {thread}")
+            || message == format!("no rollout found for thread id {thread}"))
+}
+
+/// Whether the request `transport` just rejected failed because Codex has no saved `thread`.
+pub(super) fn lost(transport: &Transport, thread: &str) -> bool {
+    transport
+        .rpc_error
+        .as_ref()
+        .is_some_and(|error| missing(error.expose_secret(), thread))
+}
+
+/// The empty history of thread `id` in `cwd`, which is still unsaved after it is read.
+fn unsaved_history(id: &str, cwd: &str) -> SessionHistory {
+    let now = discovery::timestamp();
+    SessionHistory {
+        resume_metadata: BTreeMap::from([(UNSAVED.to_owned(), json!(true))]),
+        parent_id: None,
+        descriptor: SessionDescriptor {
+            provider_id: "codex".to_owned(),
+            provider_label: "Codex".to_owned(),
+            provider_handle_id: id.to_owned(),
+            cwd: cwd.to_owned(),
+            title: None,
+            first_prompt_preview: None,
+            last_prompt_preview: None,
+            last_activity_at: now.clone(),
+        },
+        created_at: now,
+        config: domain::agent_runtime::StoredAgentConfig {
+            mode_id: Some("read-only".to_owned()),
+            ..Default::default()
+        },
+        active: false,
+        entries: Vec::new(),
+    }
+}
+
+/// Open the thread that `method` and `params` name on `transport`, standing in for one that
+/// `resume` marks unsaved and Codex no longer knows.
+///
+/// Returns the native response and whether a new thread replaced the requested one: a history
+/// read describes the empty thread under its own id, an interactive resume starts a thread with
+/// the same launch parameters.
+///
+/// # Errors
+/// Returns every other failure of the request, and the failure to start the replacement.
+pub(super) async fn open_thread(
+    transport: &mut Transport,
+    method: &str,
+    mut params: Value,
+    resume: Option<(&AgentPersistenceHandle, AgentResumePurpose)>,
+) -> Result<(Value, bool), AgentSessionError> {
+    let response = if method == "thread/resume" {
+        self::resume(transport, params.clone()).await
+    } else {
+        transport.request(method, params.clone()).await
+    };
+    let Some((handle, purpose)) = resume.filter(|(handle, _)| {
+        response == Err(AgentSessionError::Rejected)
+            && unsaved(handle)
+            && lost(transport, &handle.session_id)
+    }) else {
+        return Ok((response?, false));
+    };
+    if purpose == AgentResumePurpose::History {
+        return Ok((json!({"thread":{"id":handle.session_id}}), false));
+    }
+    if let Some(fields) = params.as_object_mut() {
+        fields.remove("threadId");
+    }
+    let started = transport.request("thread/start", params).await?;
+    transport.diagnostics.clear();
+    transport.failure.clear();
+    Ok((started, true))
+}
 
 /// Recognize only the native archived-thread rejection for the requested identity.
 pub(super) fn archived(message: &str, thread: &str) -> bool {
@@ -83,27 +176,37 @@ impl CodexClient {
 
     pub(super) async fn inspect_native(
         &self,
-        id: &str,
+        handle: &AgentPersistenceHandle,
         cwd: &str,
     ) -> Result<SessionHistory, AgentSessionError> {
-        self.inspect_window(id, cwd, super::realtime_history::Read::Complete)
+        self.inspect_window(handle, cwd, super::realtime_history::Read::Complete)
             .await
             .map(|(history, _)| history)
     }
 
     /// Validate the native identity before reading a complete replay or an older display window.
+    ///
+    /// A thread that `handle` marks unsaved has nothing to read once Codex no longer knows it:
+    /// that exact rejection yields an empty history instead of an error.
     pub(super) async fn inspect_window(
         &self,
-        id: &str,
+        handle: &AgentPersistenceHandle,
         cwd: &str,
         read: super::realtime_history::Read<'_>,
     ) -> Result<(SessionHistory, Option<String>), AgentSessionError> {
+        let id = handle.session_id.as_str();
         let mut transport = self.launch_transport(cwd, false)?;
         let result = async {
             transport.initialize().await?;
-            let response = transport
+            let response = match transport
                 .request("thread/read", json!({"threadId":id,"includeTurns":false}))
-                .await?;
+                .await
+            {
+                Err(AgentSessionError::Rejected) if unsaved(handle) && lost(&transport, id) => {
+                    return Ok((unsaved_history(id, cwd), None));
+                }
+                response => response?,
+            };
             let directory = Path::new(cwd)
                 .canonicalize()
                 .map_err(|_| AgentSessionError::Failed)?;

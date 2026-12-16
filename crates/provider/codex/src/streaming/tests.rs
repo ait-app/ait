@@ -38,6 +38,7 @@ fn compaction_legacy_only_then_modern_start_does_not_underflow_or_stay_loading()
 mod command_actions;
 mod file_changes;
 mod paseo;
+mod sleep;
 
 #[test]
 fn compaction_start_is_visible_once_and_stops_after_completion() {

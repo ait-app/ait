@@ -422,11 +422,19 @@ impl AgentManager {
             .rev()
             .find(|entry| entry.item["type"] == "user_message")
             .map(|entry| entry.timestamp.clone());
+        // History that names no thinking level, such as a Codex thread read without its last
+        // resume, must not clear the level the session reported.
+        let thinking_option_id = history.config.thinking_option_id.clone().or_else(|| {
+            record
+                .runtime_info
+                .as_ref()
+                .and_then(|info| info.thinking_option_id.clone())
+        });
         record.runtime_info = Some(StoredAgentRuntimeInfo {
             provider: record.provider.clone(),
             session_id: Some(history.descriptor.provider_handle_id.clone()),
             model: history.config.model.clone(),
-            thinking_option_id: history.config.thinking_option_id.clone(),
+            thinking_option_id,
             mode_id: record
                 .config
                 .as_ref()

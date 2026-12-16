@@ -47,10 +47,9 @@ async fn restart_continues_the_original_codex_session_without_replaying_its_prom
             .contains("host restarted unexpectedly")
     );
     assert!(registry.get(&id).unwrap().unwrap().last_error.is_none());
-    assert_eq!(
-        registry.get(&id).unwrap().unwrap().persistence,
-        Some(handle.clone())
-    );
+    // The handle's metadata follows the thread: Codex marks one unsaved until its first turn.
+    let persisted = registry.get(&id).unwrap().unwrap().persistence.unwrap();
+    assert_eq!(persisted.session_id, handle.session_id);
     let requests = fixture.requests();
     let turns: Vec<_> = requests
         .iter()
@@ -117,10 +116,8 @@ async fn failed_continuation_preserves_the_native_error_and_allows_a_later_retry
         .unwrap();
     assert_eq!(finished["status"], "idle", "{finished}");
     assert_eq!(finished["lastMessage"], "Echo: Continue");
-    assert_eq!(
-        registry.get(&id).unwrap().unwrap().persistence,
-        Some(handle)
-    );
+    let persisted = registry.get(&id).unwrap().unwrap().persistence.unwrap();
+    assert_eq!(persisted.session_id, handle.session_id);
     retried.shutdown().await.unwrap();
 }
 

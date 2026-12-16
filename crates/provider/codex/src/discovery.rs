@@ -78,10 +78,10 @@ impl CodexClient {
 
     pub(super) async fn read_history(
         &self,
-        id: &str,
+        handle: &domain::agent_runtime::AgentPersistenceHandle,
         cwd: &str,
     ) -> Result<Vec<NativeItem>, AgentSessionError> {
-        self.inspect_native(id, cwd)
+        self.inspect_native(handle, cwd)
             .await
             .map(|history| history.entries)
     }

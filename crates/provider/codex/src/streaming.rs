@@ -244,6 +244,7 @@ impl Stream {
                 | "webSearch"
                 | "collabAgentToolCall"
                 | "subAgentActivity"
+                | "sleep"
         ) {
             return Ok(None);
         }

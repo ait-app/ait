@@ -155,6 +155,8 @@ impl CodexSession {
         }
         if method == "turn/started" {
             self.pending_goal_start = false;
+            // Also a turn this session did not start, such as a goal continuation.
+            self.unsaved = false;
             let id = params["turn"]["id"]
                 .as_str()
                 .filter(|id| !id.is_empty() && id.len() <= 512)
