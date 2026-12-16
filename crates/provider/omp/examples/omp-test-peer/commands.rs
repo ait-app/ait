@@ -66,6 +66,7 @@ impl Peer {
             "set_subagent_subscription" if rejects_subscription(command) => {
                 self.reject(command, "Rejected");
             }
+            "set_event_filter" => self.set_event_filter(command),
             "set_auto_compaction" => {
                 self.auto_compaction = command["enabled"].as_bool().expect("auto compaction flag");
                 self.response(command, Value::Null);
@@ -108,6 +109,26 @@ impl Peer {
             _ => self.reject(command, "Rejected"),
         }
         true
+    }
+
+    /// Answer `set_event_filter` as OMP 19.4.3 does; an OMP that predates it refuses.
+    fn set_event_filter(&mut self, command: &Value) {
+        if env_set("OMP_FIXTURE_REJECT_EVENT_FILTER") {
+            self.reject(command, "Unknown command: set_event_filter");
+        } else if !matches!(command.get("events"), Some(Value::Null | Value::Array(_))) {
+            // A missing `events` is refused too.
+            self.reject(
+                command,
+                "events must be null or an array of non-empty event type strings",
+            );
+        } else {
+            self.delta_updates = command["messageUpdates"] == "delta";
+            let mode = if self.delta_updates { "delta" } else { "full" };
+            self.response(
+                command,
+                json!({"events": command["events"], "messageUpdates": mode}),
+            );
+        }
     }
 
     fn available_commands(&self, command: &Value) {

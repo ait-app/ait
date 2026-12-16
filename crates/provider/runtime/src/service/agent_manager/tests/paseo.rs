@@ -481,7 +481,9 @@ async fn oversized_codex_mcp_result_preserves_the_session_history_and_next_turn(
         let record = registry.get("agent").unwrap().unwrap();
         assert_eq!(record.last_status, AgentRuntimeStatus::Idle);
         assert!(record.last_error.is_none());
-        assert_eq!(record.persistence.as_ref(), Some(&handle));
+        // Codex marks the handle of a thread unsaved until its first turn.
+        let persisted = record.persistence.as_ref().unwrap();
+        assert_eq!(persisted.session_id, handle.session_id);
         assert!(manager.live_snapshot("agent").is_some());
     }
 

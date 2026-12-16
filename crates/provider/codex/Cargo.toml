@@ -54,6 +54,8 @@ base64.workspace = true
 # Offline native provider fixtures, without credentials or a model API.
 axum.workspace = true
 tracing-subscriber.workspace = true
+# Advance a paused clock past the stop grace period instead of waiting for it.
+tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 # Probe that a closed native query process was killed and reaped.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stopping a Codex agent that does not react no longer leaves it refusing new messages: press
+  Stop again after a couple of seconds and Ait ends the stuck Codex process, then continues the
+  same conversation with your next message. A Codex agent can be reloaded before its first
+  message. Archived Codex agents keep their thinking level after their history loads. Codex
+  `sleep` steps appear in the timeline, and a failed Codex command shows its exit code.
 - An agent that waits on another agent is now told when that agent is deleted, instead of
   waiting for a result that never comes.
 - An agent is no longer told that an agent it started has finished while that agent is itself

@@ -135,6 +135,7 @@ fn failed_commands_keep_their_parsed_actions_and_exit_status() {
     assert_eq!(mapped[0].item["detail"]["command"], "false");
     assert_eq!(mapped[0].item["detail"]["exitCode"], 1);
     assert_eq!(mapped[0].item["status"], "failed");
+    assert_eq!(mapped[0].item["error"], "Command exited with code 1");
 }
 
 #[test]
