@@ -85,6 +85,8 @@ import type {
   CheckoutPushResponse,
   CheckoutRefreshResponse,
   CheckoutPrCreateResponse,
+  CheckoutPrUpdate,
+  CheckoutPrUpdateResponse,
   CheckoutPrMergeResponse,
   CheckoutPrMergeMethod,
   CheckoutForgeSetAutoMergeResponse,
@@ -4758,9 +4760,26 @@ export class DaemonClient {
     });
   }
 
+  async checkoutPrUpdate(
+    cwd: string,
+    input: { expectedUrl: string; action: CheckoutPrUpdate },
+    requestId?: string,
+  ): Promise<CheckoutPrUpdateResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "checkout.pr.update.request",
+        cwd,
+        expectedUrl: input.expectedUrl,
+        action: input.action,
+      },
+      responseType: "checkout.pr.update.response",
+    });
+  }
+
   async checkoutPrMerge(
     cwd: string,
-    input: { method: CheckoutPrMergeMethod },
+    input: { method: CheckoutPrMergeMethod; expectedUrl?: string },
     requestId?: string,
   ): Promise<CheckoutPrMergePayload> {
     return this.sendCorrelatedSessionRequest({
@@ -4768,6 +4787,7 @@ export class DaemonClient {
       message: {
         type: "checkout.pr.merge.request",
         cwd,
+        expectedUrl: input.expectedUrl,
         mergeMethod: input.method,
       },
       responseType: "checkout.pr.merge.response",

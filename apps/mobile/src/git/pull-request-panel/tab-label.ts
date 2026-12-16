@@ -1,3 +1,4 @@
-export function formatPrTabLabel(prNumber: number | null): string {
-  return prNumber === null ? "—" : `${prNumber}`;
+export function formatPrTabLabel(prNumber: number | null, draftLabel?: string): string {
+  if (prNumber === null) return "—";
+  return draftLabel ? `${prNumber} · ${draftLabel}` : String(prNumber);
 }

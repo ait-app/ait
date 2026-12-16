@@ -39,6 +39,60 @@ impl Fixture {
 }
 
 #[test]
+fn updates_only_the_displayed_open_pull_request() {
+    let fixture = Fixture::new(r#"if [ "$2" = view ]; then cat "$root/pr"; fi"#);
+    let url = "https://github.com/upstream/app/pull/7";
+    let mut pull = json!({
+        "number":7, "title":"Feature", "url":url, "state":"OPEN", "isDraft":true
+    });
+    fixture.payload("pr", &pull);
+    let update = |expected, action| {
+        fixture
+            .forge
+            .update_current_pull_request(fixture.cwd(), Some(expected), action)
+    };
+    let merge = PullRequestAction::Merge(PullRequestMergeMethod::Squash);
+    assert!(update(url, merge).is_err());
+    assert!(
+        fixture
+            .forge
+            .update_current_pull_request(fixture.cwd(), None, PullRequestAction::Ready)
+            .is_err()
+    );
+    assert!(
+        update(
+            "https://github.com/other/app/pull/7",
+            PullRequestAction::Close
+        )
+        .is_err()
+    );
+    assert!(
+        update(
+            "https://github.com/upstream/app/pull/8",
+            PullRequestAction::Ready
+        )
+        .is_err()
+    );
+    update(url, PullRequestAction::Ready).unwrap();
+    update(url, PullRequestAction::Close).unwrap();
+    pull["isDraft"] = json!(false);
+    fixture.payload("pr", &pull);
+    assert!(update(url, PullRequestAction::Ready).is_err());
+    update(url, merge).unwrap();
+    pull["state"] = json!("CLOSED");
+    fixture.payload("pr", &pull);
+    assert!(update(url, PullRequestAction::Close).is_err());
+    assert!(update(url, merge).is_err());
+
+    let calls = fixture.calls();
+    for command in ["ready", "close", "merge"] {
+        assert_eq!(calls.matches(&format!("pr\n{command}\n")).count(), 1);
+        assert!(calls.contains(&format!("pr\n{command}\n{url}\n")));
+    }
+    assert!(!calls.contains("--delete-branch"));
+}
+
+#[test]
 fn enterprise_gh_calls_route_to_remote_host_with_interactive_prompts_disabled() {
     let fixture = Fixture::new("printf '[]'");
     run(

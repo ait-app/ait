@@ -21,6 +21,7 @@ pub(super) async fn forge(
                 | "github.search.request"
                 | "checkout.pr.create.request"
                 | "checkout.pr.merge.request"
+                | "checkout.pr.update.request"
                 | "checkout.pr.status.request"
                 | "checkout.pr.timeline.request"
                 | "checkout.forge.set_auto_merge.request"

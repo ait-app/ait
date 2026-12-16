@@ -56,10 +56,11 @@ impl ForgeRuntime for FakeForge {
         unimplemented!()
     }
 
-    fn merge_current_pull_request(
+    fn update_current_pull_request(
         &self,
         _cwd: &str,
-        _merge_method: PullRequestMergeMethod,
+        _expected_url: Option<&str>,
+        _action: PullRequestAction,
     ) -> Result<(), ForgeRuntimeError> {
         Ok(())
     }

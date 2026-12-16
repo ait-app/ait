@@ -9,10 +9,10 @@ use serde_json::Value;
 
 use super::{
     CommandFamily, ForgeAuthState, ForgeContext, ForgeFailureKind, ForgeRuntimeError, ForgeSearch,
-    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, LocalForge, PullRequestCreated,
-    PullRequestMergeMethod, PullRequestStatusRead, READ_TIMEOUT, WRITE_TIMEOUT, author_field,
-    current_number, forge_error, git_optional, integer, malformed, optional_string, parse_json,
-    run_command, string, strings, unavailable_search,
+    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, LocalForge, PullRequestAction,
+    PullRequestCreated, PullRequestMergeMethod, PullRequestStatusRead, PullRequestTarget,
+    READ_TIMEOUT, WRITE_TIMEOUT, author_field, current_number, forge_error, git_optional, integer,
+    malformed, optional_string, parse_json, run_command, string, strings, unavailable_search,
 };
 
 pub(super) mod checkout;
@@ -390,29 +390,45 @@ pub(super) fn create(
         })
 }
 
-/// Merge immediately only when GitLab's current MR facts allow it.
-/// Validates the fresh status in `read` before applying `method` in `cwd`/`context`.
+/// Publish a draft, close it, or merge using the current request in `target`.
+/// Uses the resolved `context` and `forge` CLI for `cwd`.
+///
 /// # Errors
-/// Rejects unavailable, closed, draft, blocked or scheduled MRs and CLI failures.
-pub(super) fn merge(
+/// Returns invalid state, identity or CLI failures.
+pub(super) fn update(
     forge: &LocalForge,
     cwd: &Path,
     context: &ForgeContext,
-    read: &PullRequestStatusRead,
+    target: PullRequestTarget<'_>,
+    action: PullRequestAction,
+) -> Result<(), ForgeRuntimeError> {
+    let number = target.number.to_string();
+    let arguments = match action {
+        PullRequestAction::Ready => strings(&["mr", "update", &number, "--ready"]),
+        PullRequestAction::Close => strings(&["mr", "close", &number]),
+        PullRequestAction::Merge(method) => return merge(forge, cwd, context, target, method),
+    };
+    run(forge, cwd, context, &arguments, WRITE_TIMEOUT)?;
+    Ok(())
+}
+
+/// Merge immediately only when GitLab's current MR facts allow it.
+/// Validates the fresh status in `target` before applying `method` in `cwd`/`context`.
+/// # Errors
+/// Rejects blocked or scheduled MRs and CLI failures.
+fn merge(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    target: PullRequestTarget<'_>,
     method: PullRequestMergeMethod,
 ) -> Result<(), ForgeRuntimeError> {
-    let number = current_number(read, "merge")?;
-    let mr = read
-        .status
-        .as_ref()
-        .ok_or_else(|| malformed("GitLab MR is unavailable"))?;
+    let PullRequestTarget { number, status: mr } = target;
     let facts = mr
         .forge_specific
         .as_ref()
         .ok_or_else(|| malformed("GitLab merge facts are unavailable"))?;
-    if mr.is_draft
-        || mr.state != "open"
-        || mr.mergeable != Mergeable::Mergeable
+    if mr.mergeable != Mergeable::Mergeable
         || facts
             .get("mergeWhenPipelineSucceeds")
             .and_then(Value::as_bool)

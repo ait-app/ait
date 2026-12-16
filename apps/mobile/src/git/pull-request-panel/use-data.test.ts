@@ -406,6 +406,17 @@ describe("selectPrPaneState", () => {
     expect(state.data?.forgeSpecific).toEqual({ ...gitlabFacts, mergeStatus: null });
   });
 
+  it("keeps the draft flag on the tab without loading activity and clears it after closing", () => {
+    const tab = (state: string) =>
+      selectPrPaneState({
+        ...baseSelectInput,
+        timelineEnabled: false,
+        status: prStatus({ state, isDraft: true }),
+      });
+    expect(tab("open")).toMatchObject({ data: null, prNumber: 42, isDraft: true });
+    expect(tab("closed").isDraft).toBe(false);
+  });
+
   it("returns null data when the consumer disabled timeline rendering", () => {
     const state = selectPrPaneState({
       ...baseSelectInput,

@@ -613,6 +613,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "Ready for review",
+        close: "Close {{noun}}",
+        confirmClose: "Close {{ref}} without merging?",
+        confirmMerge: "Merge {{ref}}?",
+        readySuccess: "{{ref}} is ready for review",
+        closeSuccess: "{{ref}} closed",
         viewPullRequest: "View",
         openOn: "Open on {{brand}}",
         addAllToChat: "Add all to chat",
@@ -645,6 +651,7 @@ export const workspace = {
         threadActions: "Thread actions",
       },
       states: {
+        draft: "Draft",
         open: "Open",
         merged: "Merged",
         closed: "Closed",
@@ -655,6 +662,7 @@ export const workspace = {
         outdated: "Outdated",
       },
       errors: {
+        updateFailed: "Could not update the request",
         statusLoadFailed: "Unable to load pull request status",
         activityLoadFailed: "Unable to load pull request activity",
       },

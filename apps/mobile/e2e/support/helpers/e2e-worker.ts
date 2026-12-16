@@ -83,6 +83,34 @@ if (origin === fixtureRemote) {
     process.stdout.write("[]");
     process.exit(0);
   }
+  const fs = require("node:fs");
+  const statePath = ".git/fixture-pr-state";
+  if (fs.existsSync(statePath)) {
+    const state = fs.readFileSync(statePath, "utf8");
+    const url = "https://github.com/paseo-e2e/local-fixture/pull/1";
+    const changes = { "pr ready": "OPEN", "pr close": "CLOSED", "pr merge": "MERGED" };
+    if (changes[command] && args[2] === url) {
+      fs.writeFileSync(statePath, changes[command]);
+      process.exit(0);
+    }
+    if (command === "pr view") {
+      process.stdout.write(JSON.stringify({
+        number: 1, title: "Show draft status in the sidebar", url,
+        state: state === "DRAFT" ? "OPEN" : state, isDraft: state === "DRAFT",
+        mergedAt: state === "MERGED" ? "2026-01-02T00:00:00Z" : null,
+        baseRefName: "main", headRefName: "feature", mergeable: "MERGEABLE",
+        mergeStateStatus: "CLEAN", statusCheckRollup: [],
+      }));
+      process.exit(0);
+    }
+    if (command === "api graphql") {
+      process.stdout.write(JSON.stringify({ data: { repository: {
+        mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: false,
+        pullRequest: { number: 1 },
+      } } }));
+      process.exit(0);
+    }
+  }
   if (command === "pr list" || command === "pr view") {
     const isFork = args.includes("2");
     const pr = {

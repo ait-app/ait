@@ -6,7 +6,7 @@ import {
   __resetCheckoutGitActionsStoreForTests,
   useCheckoutGitActionsStore,
 } from "@/git/actions-store";
-import { checkoutStatusQueryKey } from "@/git/query-keys";
+import { checkoutPrStatusQueryKey, checkoutStatusQueryKey } from "@/git/query-keys";
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
@@ -72,6 +72,32 @@ describe("checkout-git-actions-store", () => {
 
     vi.advanceTimersByTime(1000);
     expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("idle");
+  });
+
+  it("deduplicates PR changes, refreshes status and clears pending on refusal", async () => {
+    const response = createDeferred<unknown>();
+    const checkoutPrUpdate = vi.fn(() => response.promise);
+    useSessionStore.setState((state) => ({
+      sessions: {
+        [serverId]: { client: { checkoutPrUpdate } } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const store = useCheckoutGitActionsStore.getState();
+    const key = checkoutPrStatusQueryKey(serverId, cwd);
+    appQueryClient.setQueryData(key, {});
+    const expectedUrl = "https://github.com/acme/repo/pull/7";
+    const ready = { serverId, cwd, expectedUrl, action: "ready" as const };
+    const pending = [store.updatePr(ready), store.updatePr(ready)];
+    expect(store.getStatus({ serverId, cwd, actionId: "ready-pr" })).toBe("pending");
+    expect(checkoutPrUpdate).toHaveBeenCalledTimes(1);
+    expect(checkoutPrUpdate).toHaveBeenCalledWith(cwd, { expectedUrl, action: "ready" });
+    response.resolve({ success: true, error: null });
+    await Promise.all(pending);
+    expect(appQueryClient.getQueryState(key)?.isInvalidated).toBe(true);
+
+    checkoutPrUpdate.mockResolvedValueOnce({ success: false, error: { message: "PR changed" } });
+    await expect(store.updatePr({ ...ready, action: "close" })).rejects.toThrow("PR changed");
+    expect(store.getStatus({ serverId, cwd, actionId: "close-pr" })).toBe("idle");
   });
 
   it("uses the ordinary push request for an open PR", async () => {

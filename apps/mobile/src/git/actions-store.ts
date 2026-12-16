@@ -1,4 +1,4 @@
-import type { CheckoutPrMergeMethod } from "@ait/protocol/messages";
+import type { CheckoutPrMergeMethod, CheckoutPrUpdate } from "@ait/protocol/messages";
 import { create } from "zustand";
 import { queryClient as appQueryClient } from "@/data/query-client";
 import { useSessionStore } from "@/stores/session-store";
@@ -17,6 +17,8 @@ export type CheckoutGitAsyncActionId =
   | "set-base"
   | "refresh"
   | "create-pr"
+  | "ready-pr"
+  | "close-pr"
   | "merge-pr-squash"
   | "merge-pr-merge"
   | "merge-pr-rebase"
@@ -164,9 +166,16 @@ interface CheckoutGitActionsStoreState {
   }) => Promise<void>;
   refresh: (params: { serverId: string; cwd: string }) => Promise<void>;
   createPr: (params: { serverId: string; cwd: string }) => Promise<void>;
+  updatePr: (params: {
+    serverId: string;
+    cwd: string;
+    expectedUrl: string;
+    action: CheckoutPrUpdate;
+  }) => Promise<void>;
   mergePr: (params: {
     serverId: string;
     cwd: string;
+    expectedUrl: string;
     method: CheckoutPrMergeMethod;
   }) => Promise<void>;
   enablePrAutoMerge: (params: {
@@ -331,14 +340,36 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
     });
   },
 
-  mergePr: async ({ serverId, cwd, method }) => {
+  updatePr: async ({ serverId, cwd, expectedUrl, action }) => {
+    await runCheckoutAction({
+      serverId,
+      cwd,
+      actionId: `${action}-pr`,
+      variant: expectedUrl,
+      run: async () => {
+        const client = resolveClient(serverId);
+        const payload = await client.checkoutPrUpdate(cwd, { expectedUrl, action });
+        if (!payload.success) {
+          throw new Error(payload.error?.message ?? i18n.t("workspace.git.pr.errors.updateFailed"));
+        }
+      },
+    });
+  },
+
+  mergePr: async ({ serverId, cwd, method, expectedUrl }) => {
     await runCheckoutAction({
       serverId,
       cwd,
       actionId: `merge-pr-${method}`,
+      variant: expectedUrl,
       run: async () => {
         const client = resolveClient(serverId);
-        throwOnPayloadError(await client.checkoutPrMerge(cwd, { method }));
+        const payload = await client.checkoutPrMerge(cwd, { method, expectedUrl });
+        if (!payload.success) {
+          throw new Error(
+            payload.error?.message ?? i18n.t("workspace.git.actions.toasts.failedMergePr"),
+          );
+        }
       },
     });
   },

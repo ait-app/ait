@@ -31,10 +31,11 @@ impl ForgeRuntime for FailedForge {
     ) -> Result<PullRequestStatusRead, ForgeRuntimeError> {
         Err(self.0.clone())
     }
-    fn merge_current_pull_request(
+    fn update_current_pull_request(
         &self,
         _: &str,
-        _: PullRequestMergeMethod,
+        _: Option<&str>,
+        _: PullRequestAction,
     ) -> Result<(), ForgeRuntimeError> {
         Err(self.0.clone())
     }
@@ -103,6 +104,10 @@ fn unavailable_forges_preserve_auth_state_and_never_report_successful_mutations(
         assert_eq!(timeline["error"]["message"], "adapter failed");
         for (method, params) in [
             (
+                "checkout.pr.update.request",
+                json!({"cwd":"/repo","action":"ready","expectedUrl":"https://example/pull/4"}),
+            ),
+            (
                 "checkout.pr.merge.request",
                 json!({"cwd":"/repo","mergeMethod":"squash"}),
             ),
@@ -125,6 +130,15 @@ fn unavailable_forges_preserve_auth_state_and_never_report_successful_mutations(
 
 #[test]
 fn invalid_forge_queries_are_rejected_before_adapter_calls() {
+    for params in [
+        json!({"cwd":"/repo","action":"close"}),
+        json!({"cwd":"/repo","expectedUrl":"https://example/pull/4","action":"delete"}),
+    ] {
+        assert_eq!(
+            execute(&forge(), "checkout.pr.update.request", params),
+            Err(ErrorCode::InvalidMessage)
+        );
+    }
     for limit in [0, 51] {
         assert_eq!(
             execute(

@@ -4,8 +4,8 @@
 
 use crate::forge::ports::{
     CheckDetails, ForgeFailureKind, ForgeRuntime, ForgeRuntimeError, ForgeSearch, ForgeSearchKind,
-    ForgeSearchStates, PullRequestCreated, PullRequestMergeMethod, PullRequestStatusRead,
-    PullRequestTimeline,
+    ForgeSearchStates, PullRequestAction, PullRequestCreated, PullRequestMergeMethod,
+    PullRequestStatusRead, PullRequestTimeline,
 };
 
 /// Thin application boundary over the blocking forge adapter.
@@ -89,16 +89,19 @@ impl Forge {
         self.runtime.current_pull_request_status(cwd)
     }
 
-    /// Merge the current pull request.
+    /// Apply `action` to the current request of `cwd` if it still matches `expected_url`.
+    /// Only legacy merges may omit the URL.
     ///
     /// # Errors
     /// Returns current-request resolution, validation, or forge command failures.
-    pub(crate) fn merge_current_pull_request(
+    pub(crate) fn update_current_pull_request(
         &self,
         cwd: &str,
-        merge_method: PullRequestMergeMethod,
+        expected_url: Option<&str>,
+        action: PullRequestAction,
     ) -> Result<(), ForgeRuntimeError> {
-        self.runtime.merge_current_pull_request(cwd, merge_method)
+        self.runtime
+            .update_current_pull_request(cwd, expected_url, action)
     }
 
     /// Enable or disable auto-merge.

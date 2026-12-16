@@ -5,6 +5,9 @@
 - **Merge PR** stays available when the base branch advances and GitHub still allows the
   merge. The Git menu uses the target repository's merge methods and checks that your branch
   is in sync with its remote.
+- The PR tab now labels drafts. Mark a draft ready for review, merge with the method selected
+  in the Git menu, or close the request from the sidebar. Upgrade the Host daemon to use
+  these actions.
 - Stopping a Codex agent that does not react no longer leaves it refusing new messages: press
   Stop again after a couple of seconds and Ait ends the stuck Codex process, then continues the
   same conversation with your next message. A Codex agent can be reloaded before its first

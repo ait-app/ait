@@ -615,6 +615,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "جاهز للمراجعة",
+        close: "إغلاق {{noun}}",
+        confirmClose: "هل تريد إغلاق {{ref}} دون دمج؟",
+        confirmMerge: "هل تريد دمج {{ref}}؟",
+        readySuccess: "{{ref}} جاهز للمراجعة",
+        closeSuccess: "تم إغلاق {{ref}}",
         viewPullRequest: "عرض",
         openOn: "فتح على {{brand}}",
         addAllToChat: "إضافة الكل إلى الدردشة",
@@ -647,6 +653,7 @@ export const workspace = {
         threadActions: "إجراءات سلسلة المناقشة",
       },
       states: {
+        draft: "مسودة",
         open: "مفتوح",
         merged: "تم الدمج",
         closed: "مغلق",
@@ -657,6 +664,7 @@ export const workspace = {
         outdated: "قديم",
       },
       errors: {
+        updateFailed: "تعذّر تحديث الطلب",
         statusLoadFailed: "غير قادر على تحميل حالة طلب السحب",
         activityLoadFailed: "غير قادر على تحميل نشاط طلب السحب",
       },

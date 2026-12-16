@@ -53,7 +53,11 @@ fn github_cli_adapter_parses_search_status_timeline_checks_and_mutations() {
     assert_eq!(status.checks_status, ChecksStatus::Failure);
 
     forge
-        .merge_current_pull_request(repository.to_str().unwrap(), PullRequestMergeMethod::Squash)
+        .update_current_pull_request(
+            repository.to_str().unwrap(),
+            None,
+            PullRequestAction::Merge(PullRequestMergeMethod::Squash),
+        )
         .unwrap();
     forge
         .set_current_pull_request_auto_merge(
@@ -98,7 +102,10 @@ fn github_cli_adapter_parses_search_status_timeline_checks_and_mutations() {
     assert_eq!(details.failed_jobs[0].job_id, 70);
 
     let calls = fs::read_to_string(log).unwrap();
-    assert!(calls.contains("pr merge 2 --squash"), "{calls}");
+    assert!(
+        calls.contains("pr merge https://github.com/acme/app/pull/2 --squash"),
+        "{calls}"
+    );
     assert!(calls.contains("pr merge 2 --auto --rebase"), "{calls}");
     assert!(calls.contains("pr merge 2 --disable-auto"), "{calls}");
 }

@@ -2699,9 +2699,18 @@ export const CheckoutPrCreateRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const CheckoutPrUpdateRequestSchema = z.object({
+  type: z.literal("checkout.pr.update.request"),
+  cwd: z.string(),
+  expectedUrl: z.string().min(1),
+  action: z.enum(["ready", "close"]),
+  requestId: z.string(),
+});
+
 export const CheckoutPrMergeRequestSchema = z.object({
   type: z.literal("checkout.pr.merge.request"),
   cwd: z.string(),
+  expectedUrl: z.string().min(1).optional(),
   mergeMethod: z.enum(["merge", "squash", "rebase"]),
   requestId: z.string(),
 });
@@ -3709,6 +3718,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutDiscardChangesRequestSchema,
   CheckoutPrCreateRequestSchema,
   CheckoutPrMergeRequestSchema,
+  CheckoutPrUpdateRequestSchema,
   CheckoutForgeSetAutoMergeRequestSchema,
   CheckoutGithubSetAutoMergeRequestSchema,
   CheckoutCommitsListRequestSchema,
@@ -4029,6 +4039,7 @@ export const ServerInfoStatusPayloadSchema = z
         checkoutForgeSetAutoMerge: z.boolean().optional(),
         // COMPAT(checkoutRebase): added in v0.2.26, remove gate after 2027-05-24.
         checkoutRebase: z.boolean().optional(),
+        checkoutPrUpdate: z.boolean().optional(),
         // COMPAT(checkoutSetBase): added in v0.3.3, remove gate after 2027-06-01.
         checkoutSetBase: z.boolean().optional(),
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
@@ -6119,6 +6130,10 @@ export const CheckoutPrMergeResponseSchema = z.object({
   }),
 });
 
+export const CheckoutPrUpdateResponseSchema = CheckoutPrMergeResponseSchema.extend({
+  type: z.literal("checkout.pr.update.response"),
+});
+
 export const CheckoutForgeSetAutoMergeResponseSchema = z.object({
   type: z.literal("checkout.forge.set_auto_merge.response"),
   payload: z.object({
@@ -7498,6 +7513,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutDiscardChangesResponseSchema,
   CheckoutPrCreateResponseSchema,
   CheckoutPrMergeResponseSchema,
+  CheckoutPrUpdateResponseSchema,
   CheckoutForgeSetAutoMergeResponseSchema,
   CheckoutGithubSetAutoMergeResponseSchema,
   CheckoutCommitsListResponseSchema,
@@ -7690,6 +7706,8 @@ export type CheckoutCommitFile = z.infer<typeof CheckoutCommitFileSchema>;
 export type CheckoutCommit = z.infer<typeof CheckoutCommitSchema>;
 export type ParsedDiffFile = z.infer<typeof ParsedDiffFileSchema>;
 export type CheckoutPrCreateResponse = z.infer<typeof CheckoutPrCreateResponseSchema>;
+export type CheckoutPrUpdate = z.infer<typeof CheckoutPrUpdateRequestSchema>["action"];
+export type CheckoutPrUpdateResponse = z.infer<typeof CheckoutPrUpdateResponseSchema>;
 export type CheckoutPrMergeResponse = z.infer<typeof CheckoutPrMergeResponseSchema>;
 export type CheckoutPrMergeMethod = z.infer<typeof CheckoutPrMergeRequestSchema>["mergeMethod"];
 export type CheckoutForgeSetAutoMergeResponse = z.infer<

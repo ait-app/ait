@@ -64,7 +64,8 @@ import {
   canAddPullRequestActivityToChat,
 } from "./context-attachment";
 import { ChecksSection, getCheckIdentity } from "./checks-section";
-import { getActivityVerb, getStateLabel } from "./data";
+import { getActivityVerb } from "./data";
+import { PullRequestActions } from "./actions";
 import type { PrPaneActivity, PrPaneCheck, PrPaneData, PrState } from "./data";
 import type { ForgeSpecificStatusFacts } from "@/git/merge-capability";
 import { CheckPresentationIcon } from "@/git/check-presentation.view";
@@ -225,6 +226,9 @@ export function PullRequestPane({
     void openExternalUrl(data.url);
   }, [data.url]);
 
+  const updateSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.checkoutPrUpdate === true,
+  );
   const refreshSupported = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.checkoutRefresh === true,
   );
@@ -533,7 +537,7 @@ export function PullRequestPane({
               <View style={styles.metaLine}>
                 <StateIcon size={14} uniProps={statePresentation.iconColor} />
                 <Text style={stateLabelStyle(data.state)} testID="pr-pane-state">
-                  {getStateLabel(data.state)}
+                  {t(`workspace.git.pr.states.${data.state}`)}
                 </Text>
                 {nativeHeaderMeta}
                 {repoIdentity ? (
@@ -548,6 +552,10 @@ export function PullRequestPane({
             </>
           )}
         </Pressable>
+
+        {updateSupported && (data.state === "draft" || data.state === "open") ? (
+          <PullRequestActions key={data.url} serverId={serverId} cwd={cwd} data={data} />
+        ) : null}
 
         {nativeChecksSection ?? (
           <ChecksSection

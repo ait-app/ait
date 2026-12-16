@@ -613,6 +613,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "검토 준비 완료",
+        close: "{{noun}} 닫기",
+        confirmClose: "병합하지 않고 {{ref}}을(를) 닫을까요?",
+        confirmMerge: "{{ref}}을(를) 병합할까요?",
+        readySuccess: "{{ref}} 검토 준비 완료",
+        closeSuccess: "{{ref}} 닫힘",
         viewPullRequest: "보기",
         openOn: "{{brand}}에서 열기",
         addAllToChat: "모두 채팅에 추가",
@@ -645,6 +651,7 @@ export const workspace = {
         threadActions: "스레드 작업",
       },
       states: {
+        draft: "초안",
         open: "열림",
         merged: "병합됨",
         closed: "닫힘",
@@ -655,6 +662,7 @@ export const workspace = {
         outdated: "오래됨",
       },
       errors: {
+        updateFailed: "요청을 업데이트할 수 없습니다",
         statusLoadFailed: "풀 리퀘스트 상태를 불러올 수 없습니다",
         activityLoadFailed: "풀 리퀘스트 활동을 불러올 수 없습니다",
       },

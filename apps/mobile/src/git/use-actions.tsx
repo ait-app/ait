@@ -113,6 +113,8 @@ export interface GitBaseBranch {
 }
 
 interface UseGitActionsResult {
+  pullRequestUrl: string | null;
+  pendingPrAction: "ready" | "close" | "merge" | null;
   gitControl: GitControl;
   branchLabel: string;
   baseRefLabel: string;
@@ -214,6 +216,11 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   const prCreateStatus = useCheckoutGitActionsStore((s) =>
     s.getStatus({ serverId, cwd, actionId: "create-pr" }),
   );
+  const pendingUpdate = useCheckoutGitActionsStore((s) => {
+    if (s.getStatus({ serverId, cwd, actionId: "ready-pr" }) === "pending") return "ready";
+    if (s.getStatus({ serverId, cwd, actionId: "close-pr" }) === "pending") return "close";
+    return null;
+  });
   const mergePrSquashStatus = useCheckoutGitActionsStore((s) =>
     s.getStatus({ serverId, cwd, actionId: "merge-pr-squash" }),
   );
@@ -223,6 +230,11 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   const mergePrRebaseStatus = useCheckoutGitActionsStore((s) =>
     s.getStatus({ serverId, cwd, actionId: "merge-pr-rebase" }),
   );
+  const pendingPrAction =
+    pendingUpdate ??
+    ([mergePrSquashStatus, mergePrMergeStatus, mergePrRebaseStatus].includes("pending")
+      ? "merge"
+      : null);
   const enableAutoMergeSquashStatus = useCheckoutGitActionsStore((s) =>
     s.getStatus({ serverId, cwd, actionId: "enable-pr-auto-merge-squash" }),
   );
@@ -364,14 +376,15 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
 
   const handleMergePr = useCallback(
     (method: CheckoutPrMergeMethod) => {
+      if (!prStatus?.url) return;
       runWithToasts(
-        runMergePr({ serverId, cwd, method }),
+        runMergePr({ serverId, cwd, method, expectedUrl: prStatus.url }),
         "workspace.git.actions.mergePr.success",
         "workspace.git.actions.toasts.failedMergePr",
         forgeVocabulary(forge),
       );
     },
-    [cwd, forge, runMergePr, runWithToasts, serverId],
+    [cwd, forge, prStatus?.url, runMergePr, runWithToasts, serverId],
   );
 
   const handleEnablePrAutoMerge = useCallback(
@@ -508,6 +521,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
 
   const gitControlInput = useMemo<BuildGitControlInput>(() => {
     const presentation = getForgePresentation(forge);
+    const mergeDisabled = actionsDisabled || pendingPrAction !== null || !prStatusKnown;
     const runtime = (
       status: CheckoutGitActionStatus,
       icon: ReactElement,
@@ -561,9 +575,19 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
         rebase: runtime(rebaseStatus, icons.rebase, handleRebase),
         pr: runtime(prActionStatus, prIcon, handlePrAction, actionsDisabled || !prStatusKnown),
         "merge-pr": {
-          squash: runtime(mergePrSquashStatus, prIcon, () => handleMergePr("squash")),
-          merge: runtime(mergePrMergeStatus, prIcon, () => handleMergePr("merge")),
-          rebase: runtime(mergePrRebaseStatus, prIcon, () => handleMergePr("rebase")),
+          squash: runtime(
+            mergePrSquashStatus,
+            prIcon,
+            () => handleMergePr("squash"),
+            mergeDisabled,
+          ),
+          merge: runtime(mergePrMergeStatus, prIcon, () => handleMergePr("merge"), mergeDisabled),
+          rebase: runtime(
+            mergePrRebaseStatus,
+            prIcon,
+            () => handleMergePr("rebase"),
+            mergeDisabled,
+          ),
         },
         "enable-pr-auto-merge": {
           squash: runtime(enableAutoMergeSquashStatus, prIcon, () =>
@@ -633,6 +657,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     pullStatus,
     pushStatus,
     rebaseStatus,
+    pendingPrAction,
     mergePrSquashStatus,
     mergePrMergeStatus,
     mergePrRebaseStatus,
@@ -662,5 +687,13 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     [gitControlInput, t],
   );
 
-  return { gitControl, branchLabel, baseRefLabel, baseBranch, isGit };
+  return {
+    gitControl,
+    branchLabel,
+    baseRefLabel,
+    baseBranch,
+    isGit,
+    pendingPrAction,
+    pullRequestUrl: prStatus?.url ?? null,
+  };
 }

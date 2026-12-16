@@ -621,6 +621,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "Готово к ревью",
+        close: "Закрыть {{noun}}",
+        confirmClose: "Закрыть {{ref}} без слияния?",
+        confirmMerge: "Выполнить слияние {{ref}}?",
+        readySuccess: "{{ref}} готов к ревью",
+        closeSuccess: "{{ref}} закрыт",
         viewPullRequest: "Просмотреть",
         openOn: "Открыть на {{brand}}",
         addAllToChat: "Добавить всё в чат",
@@ -653,6 +659,7 @@ export const workspace = {
         threadActions: "Действия с веткой обсуждения",
       },
       states: {
+        draft: "Черновик",
         open: "Открыт",
         merged: "Объединён",
         closed: "Закрыт",
@@ -663,6 +670,7 @@ export const workspace = {
         outdated: "Устарело",
       },
       errors: {
+        updateFailed: "Не удалось обновить запрос",
         statusLoadFailed: "Не удалось загрузить статус PR",
         activityLoadFailed: "Не удалось загрузить активность PR",
       },

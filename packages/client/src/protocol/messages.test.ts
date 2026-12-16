@@ -418,6 +418,10 @@ describe("Ait host capabilities", () => {
       ).toBe(supported);
     }
   });
+  it("only advertises PR updates for a host supporting guarded mutations", () => {
+    expect(info(["checkout.pr.update.request"])?.features?.checkoutPrUpdate).toBe(true);
+    expect(info(["checkout.pr.merge.request"])?.features?.checkoutPrUpdate).toBe(false);
+  });
   it("enables rebase only when the host implements the method", () => {
     for (const supported of [false, true]) {
       const info = serverInfo(

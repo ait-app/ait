@@ -165,6 +165,17 @@ pub enum PullRequestMergeMethod {
     Rebase,
 }
 
+/// A change to the current pull request, resolved again before writing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullRequestAction {
+    /// Publish a draft for review.
+    Ready,
+    /// Close without merging.
+    Close,
+    /// Merge using the specified strategy.
+    Merge(PullRequestMergeMethod),
+}
+
 /// Created pull request identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequestCreated {
@@ -492,14 +503,15 @@ pub trait ForgeRuntime: std::fmt::Debug + Send {
         cwd: &str,
     ) -> Result<PullRequestStatusRead, ForgeRuntimeError>;
 
-    /// Merge the current pull request.
+    /// Apply `action` to the open request of `cwd`, checking `expected_url` when supplied.
     ///
     /// # Errors
     /// Returns resolution, validation, CLI, authentication, or forge failures.
-    fn merge_current_pull_request(
+    fn update_current_pull_request(
         &self,
         cwd: &str,
-        merge_method: PullRequestMergeMethod,
+        expected_url: Option<&str>,
+        action: PullRequestAction,
     ) -> Result<(), ForgeRuntimeError>;
 
     /// Enable or disable auto-merge on the current pull request.

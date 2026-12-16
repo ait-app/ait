@@ -8,6 +8,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("github.search.request"),
     MethodSpec::request("checkout.pr.create.request"),
     MethodSpec::request("checkout.pr.merge.request"),
+    MethodSpec::request("checkout.pr.update.request"),
     MethodSpec::request("checkout.pr.status.request"),
     MethodSpec::request("checkout.pr.timeline.request"),
     MethodSpec::request("checkout.forge.set_auto_merge.request"),
@@ -36,6 +37,7 @@ pub(crate) fn execute(forge: &Forge, method: &str, params: Value) -> Result<Valu
         "github.search.request" => search(forge, &decode(params)?, true),
         "checkout.pr.create.request" => create(forge, decode(params)?),
         "checkout.pr.merge.request" => merge(forge, &decode(params)?),
+        "checkout.pr.update.request" => update(forge, &decode(params)?),
         "checkout.pr.status.request" => status(forge, &decode(params)?),
         "checkout.pr.timeline.request" => timeline(forge, decode(params)?),
         "checkout.forge.set_auto_merge.request" | "checkout.github.set_auto_merge.request" => {
@@ -145,7 +147,22 @@ fn create(forge: &Forge, request: protocol::PullRequestCreateRequest) -> Result<
 fn merge(forge: &Forge, request: &protocol::PullRequestMergeRequest) -> Result<Value, ErrorCode> {
     mutation(
         &request.cwd,
-        forge.merge_current_pull_request(&request.cwd, port_merge_method(request.merge_method)),
+        forge.update_current_pull_request(
+            &request.cwd,
+            request.expected_url.as_deref(),
+            port::PullRequestAction::Merge(port_merge_method(request.merge_method)),
+        ),
+    )
+}
+
+fn update(forge: &Forge, request: &protocol::PullRequestUpdateRequest) -> Result<Value, ErrorCode> {
+    let action = match request.action {
+        protocol::PullRequestUpdate::Ready => port::PullRequestAction::Ready,
+        protocol::PullRequestUpdate::Close => port::PullRequestAction::Close,
+    };
+    mutation(
+        &request.cwd,
+        forge.update_current_pull_request(&request.cwd, Some(&request.expected_url), action),
     )
 }
 

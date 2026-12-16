@@ -16,10 +16,10 @@ use serde_json::Value;
 
 use super::{
     CommandFamily, ForgeAuthState, ForgeContext, ForgeFailureKind, ForgeRuntimeError, ForgeSearch,
-    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, LocalForge, PullRequestCreated,
-    PullRequestMergeMethod, PullRequestStatusRead, READ_TIMEOUT, WRITE_TIMEOUT, current_number,
-    forge_error, git_optional, malformed, optional_string, parse_json, run_command, string,
-    unavailable_search,
+    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, LocalForge, PullRequestAction,
+    PullRequestCreated, PullRequestMergeMethod, PullRequestStatusRead, PullRequestTarget,
+    READ_TIMEOUT, WRITE_TIMEOUT, forge_error, git_optional, malformed, optional_string, parse_json,
+    run_command, string, unavailable_search,
 };
 
 pub(super) mod checkout;
@@ -607,30 +607,69 @@ pub(super) fn create(
     })
 }
 
-/// Merge immediately only when CNB's current facts allow it.
+/// Publish a draft, close it, or merge using the current request in `target`.
+/// Uses the resolved `context` and `forge` CLI for `cwd`.
 ///
 /// # Errors
-/// Rejects unavailable, closed, draft, blocked or conflicting merge requests, and command or
-/// refusal failures.
-pub(super) fn merge(
+/// Returns invalid state, identity or CLI failures.
+pub(super) fn update(
     forge: &LocalForge,
     cwd: &Path,
     context: &ForgeContext,
-    read: &PullRequestStatusRead,
+    target: PullRequestTarget<'_>,
+    action: PullRequestAction,
+) -> Result<(), ForgeRuntimeError> {
+    let (field, value) = match action {
+        PullRequestAction::Ready => {
+            // CNB marks drafts with a leading [WIP] in the title.
+            let title = target
+                .status
+                .title
+                .strip_prefix("[WIP]")
+                .map(str::trim_start)
+                .filter(|title| !title.is_empty())
+                .ok_or_else(|| {
+                    forge_error(
+                        ForgeFailureKind::Invalid,
+                        "Expected a [WIP] title with text",
+                    )
+                })?;
+            ("--data", serde_json::json!({ "title": title }).to_string())
+        }
+        PullRequestAction::Close => ("--state", "closed".to_owned()),
+        PullRequestAction::Merge(method) => return merge(forge, cwd, context, target, method),
+    };
+    let mut arguments = repository_arguments(context, "pulls", "patch-pull");
+    arguments.extend([
+        "--number".to_owned(),
+        target.number.to_string(),
+        field.to_owned(),
+        value,
+    ]);
+    page(forge, cwd, context, &arguments, WRITE_TIMEOUT)?;
+    Ok(())
+}
+
+/// Merge immediately only when CNB's current facts allow it.
+///
+/// # Errors
+/// Rejects blocked or conflicting merge requests, command failures and refusals.
+fn merge(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    target: PullRequestTarget<'_>,
     method: PullRequestMergeMethod,
 ) -> Result<(), ForgeRuntimeError> {
-    let number = current_number(read, "merge")?;
-    let pull = read
-        .status
-        .as_ref()
-        .ok_or_else(|| malformed("CNB merge request is unavailable"))?;
+    let PullRequestTarget {
+        number,
+        status: pull,
+    } = target;
     let facts = pull
         .forge_specific
         .as_ref()
         .ok_or_else(|| malformed("CNB merge facts are unavailable"))?;
-    if pull.is_draft
-        || pull.state != "open"
-        || pull.mergeable != Mergeable::Mergeable
+    if pull.mergeable != Mergeable::Mergeable
         || facts.get("blockedOn").and_then(Value::as_str) != Some("unblocked")
         || facts.get("ban").and_then(Value::as_bool) == Some(true)
     {

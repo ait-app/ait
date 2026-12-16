@@ -46,6 +46,7 @@ case "$1 $2" in
   'pulls list-pull-reviews') cat "$root/reviews.json" ;;
   'pulls list-pull-review-comments') cat "$root/inline.json" ;;
   'pulls post-pull') cat "$root/created.json" ;;
+  'pulls patch-pull') cat "$root/pull.json" ;;
   'pulls merge-pull') cat "$root/merged.json" ;;
   'issues list-issues') cat "$root/issues.json" ;;
   'members list-all-members') cat "$root/members.json" ;;
@@ -539,11 +540,47 @@ fn create_pushes_the_branch_and_returns_the_pull_number() {
 }
 
 #[test]
+fn publishing_a_cnb_draft_removes_only_the_wip_marker_and_close_uses_state() {
+    let fixture = Fixture::new();
+    let mut draft = pull();
+    draft["is_wip"] = json!(true);
+    let update = |action| {
+        fixture.forge.update_current_pull_request(
+            fixture.cwd(),
+            Some("https://cnb.cool/group/team/project/-/pulls/42"),
+            action,
+        )
+    };
+    fixture.payload("pull", &draft);
+    assert!(update(PullRequestAction::Ready).is_err());
+    assert!(!fixture.calls().contains("patch-pull"));
+    draft["title"] = json!("[WIP]  [api] Fix");
+    fixture.payload("pull", &draft);
+    update(PullRequestAction::Ready).unwrap();
+    update(PullRequestAction::Close).unwrap();
+    let calls = fixture.calls();
+    assert!(calls.contains("--number\n42\n--data\n{\"title\":\"[api] Fix\"}\n"));
+    assert!(calls.contains("--number\n42\n--state\nclosed\n"));
+    fixture.write(
+        "error-patch-pull",
+        r#"{"status":403,"data":{"errmsg":"denied"}}"#,
+    );
+    assert_eq!(
+        update(PullRequestAction::Close).unwrap_err().kind,
+        ForgeFailureKind::Forbidden
+    );
+}
+
+#[test]
 fn merge_needs_ready_facts_and_reports_a_refusal_that_answered_200() {
     let fixture = Fixture::new();
     fixture
         .forge
-        .merge_current_pull_request(fixture.cwd(), PullRequestMergeMethod::Squash)
+        .update_current_pull_request(
+            fixture.cwd(),
+            None,
+            PullRequestAction::Merge(PullRequestMergeMethod::Squash),
+        )
         .unwrap();
     assert!(
         fixture.calls().contains(
@@ -557,7 +594,11 @@ fn merge_needs_ready_facts_and_reports_a_refusal_that_answered_200() {
     );
     let error = fixture
         .forge
-        .merge_current_pull_request(fixture.cwd(), PullRequestMergeMethod::Merge)
+        .update_current_pull_request(
+            fixture.cwd(),
+            None,
+            PullRequestAction::Merge(PullRequestMergeMethod::Merge),
+        )
         .unwrap_err();
     assert_eq!(error.kind, ForgeFailureKind::Invalid);
     assert_eq!(error.message, "merge request is blocked");
@@ -570,7 +611,11 @@ fn merge_needs_ready_facts_and_reports_a_refusal_that_answered_200() {
     assert!(
         fixture
             .forge
-            .merge_current_pull_request(fixture.cwd(), PullRequestMergeMethod::Merge)
+            .update_current_pull_request(
+                fixture.cwd(),
+                None,
+                PullRequestAction::Merge(PullRequestMergeMethod::Merge)
+            )
             .is_err()
     );
     assert_eq!(fixture.calls().matches("merge-pull").count(), before);

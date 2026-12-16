@@ -18,10 +18,10 @@ use serde_json::{Value, json};
 use crate::forge::ports::{
     ChangeRequestDiffStat, CheckAnnotation, CheckDetails, CheckFailedJob, CheckOutput,
     ForgeAuthState, ForgeFailureKind, ForgeRuntime, ForgeRuntimeError, ForgeSearch,
-    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestCheck, PullRequestCreated,
-    PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead, PullRequestTimeline,
-    PullRequestTimelineItem, TimelineCommentLocation, TimelineError, TimelineErrorKind,
-    TimelineReviewState,
+    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestAction, PullRequestCheck,
+    PullRequestCreated, PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead,
+    PullRequestTimeline, PullRequestTimelineItem, TimelineCommentLocation, TimelineError,
+    TimelineErrorKind, TimelineReviewState,
 };
 use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError, StderrTap};
@@ -432,33 +432,33 @@ impl ForgeRuntime for LocalForge {
         Ok(read)
     }
 
-    fn merge_current_pull_request(
+    fn update_current_pull_request(
         &self,
         cwd: &str,
-        merge_method: PullRequestMergeMethod,
+        expected_url: Option<&str>,
+        action: PullRequestAction,
     ) -> Result<(), ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let context = self.forge_context(&cwd)?;
-        let status = self.status_with_context(&cwd, &context)?;
-        if context.kind == ForgeKind::Gitlab {
-            return gitlab::merge(self, &cwd, &context, &status, merge_method);
+        let read = self.status_with_context(&cwd, &context)?;
+        let target = pull_request_target(&read, expected_url, action)?;
+        match context.kind {
+            ForgeKind::Gitlab => gitlab::update(self, &cwd, &context, target, action),
+            ForgeKind::Cnb => cnb::update(self, &cwd, &context, target, action),
+            ForgeKind::Github => {
+                // gh resolves the target repository from the URL, including for fork PRs.
+                let url = &target.status.url;
+                let arguments = match action {
+                    PullRequestAction::Ready => strings(&["pr", "ready", url]),
+                    PullRequestAction::Close => strings(&["pr", "close", url]),
+                    PullRequestAction::Merge(method) => {
+                        strings(&["pr", "merge", url, merge_method_flag(method)])
+                    }
+                };
+                self.gh(&cwd, &context, &arguments, WRITE_TIMEOUT)?;
+                Ok(())
+            }
         }
-        if context.kind == ForgeKind::Cnb {
-            return cnb::merge(self, &cwd, &context, &status, merge_method);
-        }
-        let number = current_number(&status, "merge")?;
-        self.gh(
-            &cwd,
-            &context,
-            &strings(&[
-                "pr",
-                "merge",
-                &number.to_string(),
-                merge_method_flag(merge_method),
-            ]),
-            WRITE_TIMEOUT,
-        )?;
-        Ok(())
     }
 
     fn set_current_pull_request_auto_merge(
@@ -1563,6 +1563,53 @@ fn parse_failed_jobs(value: &Value) -> Result<(Vec<CheckFailedJob>, bool), Forge
         })
         .collect::<Result<Vec<_>, ForgeRuntimeError>>()?;
     Ok((jobs, truncated))
+}
+
+/// A freshly resolved, open request with a known identity.
+#[derive(Debug, Clone, Copy)]
+struct PullRequestTarget<'a> {
+    number: u64,
+    status: &'a PullRequestStatus,
+}
+
+fn pull_request_target<'a>(
+    read: &'a PullRequestStatusRead,
+    expected_url: Option<&str>,
+    action: PullRequestAction,
+) -> Result<PullRequestTarget<'a>, ForgeRuntimeError> {
+    let status = read
+        .status
+        .as_ref()
+        .filter(|pull| {
+            !pull.is_merged
+                && pull.state == "open"
+                && match expected_url {
+                    Some(url) => url == pull.url,
+                    None => matches!(action, PullRequestAction::Merge(_)),
+                }
+        })
+        .ok_or_else(|| {
+            forge_error(
+                ForgeFailureKind::Invalid,
+                "The current pull request changed or is no longer open. Refresh and try again.",
+            )
+        })?;
+    if action == PullRequestAction::Ready && !status.is_draft {
+        return Err(forge_error(
+            ForgeFailureKind::Invalid,
+            "The pull request is not a draft",
+        ));
+    }
+    if matches!(action, PullRequestAction::Merge(_)) && status.is_draft {
+        return Err(forge_error(
+            ForgeFailureKind::Invalid,
+            "A draft cannot be merged",
+        ));
+    }
+    Ok(PullRequestTarget {
+        status,
+        number: current_number(read, "update")?,
+    })
 }
 
 fn current_number(
