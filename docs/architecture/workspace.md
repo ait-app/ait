@@ -207,6 +207,12 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   （[ADR-084](../decisions/workspace/adr-084-workspace-primary-git-action.md)、
   [ADR-293](../decisions/workspace/adr-293-archive-in-workspace-menu-reset-recommendation.md)）。
   归档不属于 Git 操作：入口在左侧栏的 Workspace 菜单、标题左侧的 Workspace 操作菜单、命令面板和快捷键，非 Git Workspace 同样可用。
+- PR 标签和面板共用草稿状态。宿主公布 `checkout.pr.update.request` 时，面板允许把草稿转为可评审、
+  合并非草稿或关闭仍开放的变更请求。合并沿用 Git 控件的条件与方式，面板在合并和关闭前要求确认。
+  宿主在写入前重新解析当前分支的变更请求，拒绝 URL 与面板不符、已关闭、已合并或状态不允许的操作。
+  操作成功后客户端刷新 checkout 与 PR 状态。旧客户端的合并请求可以省略预期 URL
+  （[ADR-304](../decisions/workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)、
+  [ADR-1089](../decisions/workspace/adr-1089-pull-request-actions.md)）。
 - `checkout.rebase.request` 把分支变基到 `branchStatus` 使用的优先远端同名分支，客户端不传引用，从公布的方法列表判断支持。
   宿主在进行中的操作、不在分支上、没有远端、已跟踪文件有改动、推送会发往该远端分支以外的位置（按 `push` 的解析追到回退到 `origin`）、fetch 后远端分支不存在时拒绝，
   各用独立错误。它执行 `git rebase --rebase-merges --no-fork-point`，关闭 `rebase.updateRefs`；成功后若被替换的提交已被远端跟踪引用包含，就重置回原位并拒绝，
