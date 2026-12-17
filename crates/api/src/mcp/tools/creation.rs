@@ -67,6 +67,7 @@ pub(super) async fn agent(
     mut arguments: Value,
     caller: Option<&Value>,
     notify: bool,
+    actor: model::share::Actor,
 ) -> Result<Value, ErrorCode> {
     let (provider, model) = provider_model(&arguments["provider"], true)?;
     let provider = provider.to_owned();
@@ -89,7 +90,8 @@ pub(super) async fn agent(
             arguments["notifyCaller"] = json!(true);
         }
     }
-    let reply = super::execute_input(state, "agent.create.request", arguments, caller).await?;
+    let reply =
+        rpc::execute_observed(state, "agent.create.request", arguments, actor, None).await?;
     Ok(created(reply))
 }
 

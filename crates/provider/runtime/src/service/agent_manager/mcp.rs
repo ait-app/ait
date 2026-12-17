@@ -40,12 +40,11 @@ impl LaunchOverlay {
     }
 }
 
-fn owner_agent(record: &PersistedAgentRuntimeRecord) -> bool {
+fn public_agent(record: &PersistedAgentRuntimeRecord) -> bool {
     !record.internal
         && record.owner.is_none()
         && record.archived_at.is_none()
         && record.observation.is_none()
-        && !record.labels.contains_key(domain::bot::BOT_SCOPE_LABEL)
 }
 
 impl AgentManager {
@@ -103,7 +102,8 @@ impl AgentManager {
         record: &PersistedAgentRuntimeRecord,
         grant: model::share::VisitorGrant,
     ) -> bool {
-        owner_agent(record)
+        public_agent(record)
+            && !record.labels.contains_key(domain::bot::BOT_SCOPE_LABEL)
             && self.supports_shared_input(&record.provider)
             && self
                 .share_binding()
@@ -117,7 +117,7 @@ impl AgentManager {
         record: &PersistedAgentRuntimeRecord,
         author: &model::share::GuestAuthor,
     ) -> bool {
-        owner_agent(record)
+        public_agent(record)
             && self
                 .share_binding()
                 .and_then(AgentMcp::shares)

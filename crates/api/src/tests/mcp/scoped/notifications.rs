@@ -551,3 +551,59 @@ async fn agent_inputs_use_resolved_caller_for_initial_and_followup_messages() {
     }
     scoped.stop().await;
 }
+
+#[tokio::test]
+async fn only_bound_credentials_sign_inputs_even_with_the_same_caller_header() {
+    let scoped = Scoped::start().await;
+    scoped.setup(codex_modes(&["auto"])).await;
+    let caller = scoped.agent(json!({})).await;
+    let token = scoped
+        .fixture
+        .api
+        .shared
+        .agent_tokens
+        .as_ref()
+        .unwrap()
+        .issue(&caller);
+    for (credential, verified) in [(TOKEN, false), (token.secret().expose_secret(), true)] {
+        let reply = scoped
+            .call(
+                credential,
+                Some(&caller),
+                "agent_create",
+                json!({"provider":"codex/offline-model","title":"Child","initialPrompt":"hello"}),
+            )
+            .await;
+        let id = structured(&reply)["agentId"].as_str().unwrap();
+        let wait = json!({"agentId":id,"timeoutMs":10_000});
+        scoped.rpc("agent.finish.wait.request", wait.clone()).await;
+        let result = scoped
+            .call(
+                credential,
+                Some(&caller),
+                "agent_prompt",
+                json!({"agentId":id,"prompt":"hello"}),
+            )
+            .await;
+        assert_eq!(structured(&result)["accepted"], true);
+        scoped.rpc("agent.finish.wait.request", wait).await;
+        let page = scoped
+            .rpc("agent.timeline.get.request", json!({"agentId":id}))
+            .await;
+        let authors: Vec<_> = page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| &e["item"])
+            .filter(|i| i["type"] == "user_message")
+            .map(|i| i["author"].clone())
+            .collect();
+        let expected = if verified {
+            json!({"kind":"agent","shortId":&caller[..8]})
+        } else {
+            Value::Null
+        };
+        assert_eq!(authors, vec![expected; 2]);
+    }
+    scoped.stop().await;
+}

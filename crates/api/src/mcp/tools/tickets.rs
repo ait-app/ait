@@ -119,6 +119,7 @@ pub(super) async fn create_agent(
     scope: &Scope,
     mut arguments: Value,
     context: Option<&Value>,
+    actor: model::share::Actor,
 ) -> Result<Value, Failure> {
     let requested = take(&mut arguments, "ticketId")?;
     let joined = match (&scope.caller.kind, requested) {
@@ -138,12 +139,12 @@ pub(super) async fn create_agent(
     };
     let notify = super::waiter(Some(scope), context).is_some();
     let Some(joined) = joined else {
-        return Ok(creation::agent(state, arguments, context, notify).await?);
+        return Ok(creation::agent(state, arguments, context, notify, actor).await?);
     };
     let ticket = joined.ticket();
     let workspace = arguments["workspaceId"].clone();
     arguments["labels"][BOT_TICKET_LABEL] = json!(ticket);
-    let created = creation::agent(state, arguments, context, notify).await;
+    let created = creation::agent(state, arguments, context, notify, actor).await;
     let agent = created
         .as_ref()
         .ok()

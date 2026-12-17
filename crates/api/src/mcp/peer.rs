@@ -100,7 +100,7 @@ pub(crate) async fn serve(
         arguments,
         caller: None,
     };
-    run(state.clone(), call, None)
+    run(state.clone(), call, super::Identity::Host)
         .await
         .map_err(|(code, message)| match code {
             UNAVAILABLE => failed(BUSY, message),

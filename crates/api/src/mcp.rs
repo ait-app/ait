@@ -107,11 +107,17 @@ impl Identity {
         }
     }
 
-    /// The owned form of [`Self::scope`].
-    fn into_scope(self) -> Option<Scope> {
+    /// A Host may supply a caller for placement and notifications. Only a session
+    /// credential binds that caller to the author of a durable message.
+    fn input_actor(&self) -> model::share::Actor {
+        use model::share::Actor;
         match self {
-            Self::Host | Self::Agent(_) => None,
-            Self::Scoped(scope) => Some(scope),
+            Self::Host => Actor::Internal,
+            Self::Agent(id) => Actor::Agent(id.clone()),
+            Self::Scoped(scope) => match &scope.caller.kind {
+                CallerKind::Bot { .. } => Actor::Internal,
+                CallerKind::Subtree { agent_id, .. } => Actor::Agent(agent_id.clone()),
+            },
         }
     }
 }
@@ -259,7 +265,7 @@ async fn handle(
         "tools/call" => match prepare(&state, &identity, &headers, params, browser_enabled) {
             Ok(request) => timeout_at(
                 deadline + request.extra_wait(),
-                call(state, identity.into_scope(), request),
+                call(state, identity, request),
             )
             .await
             .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT))?,
@@ -431,27 +437,30 @@ fn prepare(
 
 async fn call(
     state: Arc<Shared>,
-    scope: Option<Scope>,
+    identity: Identity,
     mut request: ToolCall,
 ) -> Result<Value, (i32, &'static str)> {
     // Only host callers' calls of tools marked for peers are routed, the only schemas that offer
     // `hostId`; naming this Host is the same as naming none.
-    if let Some(host) =
-        hosts::destination(&state, scope.as_ref(), request.tool, &mut request.arguments)
-    {
+    if let Some(host) = hosts::destination(
+        &state,
+        identity.scope(),
+        request.tool,
+        &mut request.arguments,
+    ) {
         return hosts::route(state, request, host).await;
     }
-    run(state, request, scope).await
+    run(state, request, identity).await
 }
 
-/// Execute an authorized `request` for `scope`'s caller under the tool's time limit.
+/// Execute an authorized `request` for `identity` under the tool's time limit.
 /// # Errors
 /// Returns `UNAVAILABLE` when the call budget is exhausted or the server drains, `-32603` when the
 /// execution task failed, and the caller refusals of `invoke`.
 async fn run(
     state: Arc<Shared>,
     request: ToolCall,
-    scope: Option<Scope>,
+    identity: Identity,
 ) -> Result<Value, (i32, &'static str)> {
     let limit = CALL_TIMEOUT + request.extra_wait();
     let ToolCall {
@@ -462,14 +471,15 @@ async fn run(
     // A scoped `agent_create` opens or joins a Bot ticket and must finish its bookkeeping
     // (assign the Agent, or delete a ticket whose Agent was not created) even when the caller
     // stops waiting (ADR-274 section 6).
-    let detach = (scope.is_some() && tool.name == "agent_create").then_some(DETACHED_TIMEOUT);
+    let detach =
+        (identity.scope().is_some() && tool.name == "agent_create").then_some(DETACHED_TIMEOUT);
     let invocation_state = state.clone();
     let invocation = async move {
         invoke(
             &invocation_state,
             tool,
             arguments,
-            scope.as_ref(),
+            &identity,
             caller.as_deref(),
         )
         .await
@@ -570,9 +580,10 @@ async fn invoke(
     state: &Shared,
     tool: &catalog::Tool,
     mut arguments: Value,
-    scope: Option<&Scope>,
+    identity: &Identity,
     caller: Option<&str>,
 ) -> Result<Value, (i32, &'static str)> {
+    let scope = identity.scope();
     let context = match caller_record(state, caller).await {
         Ok(context) => context,
         Err(error) => return Ok(tool_result(Err(error.into()))),
@@ -588,7 +599,7 @@ async fn invoke(
     if let Err(refusal) = escalation::admit(state, tool, &mut arguments, scope, caller).await {
         return Ok(tool_result(Err(refusal)));
     }
-    let result = tools::execute(state, tool, arguments, scope, context.as_ref()).await;
+    let result = tools::execute(state, tool, arguments, identity, context.as_ref()).await;
     Ok(tool_result(result))
 }
 

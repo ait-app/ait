@@ -107,6 +107,10 @@ impl Timeline {
             CREATE TABLE IF NOT EXISTS retired_entries(agent TEXT NOT NULL, epoch TEXT NOT NULL,
                 seq INTEGER NOT NULL, identity TEXT NOT NULL, provider TEXT NOT NULL, entry TEXT NOT NULL,
                 PRIMARY KEY(agent,epoch,seq));
+            CREATE INDEX IF NOT EXISTS entries_client_id ON entries(agent,json_extract(entry,'$.item.clientMessageId'))
+                WHERE json_valid(entry) AND json_extract(entry,'$.item.type')='user_message';
+            CREATE INDEX IF NOT EXISTS retired_client_id ON retired_entries(agent,json_extract(entry,'$.item.clientMessageId'))
+                WHERE json_valid(entry) AND json_extract(entry,'$.item.type')='user_message';
             CREATE TABLE IF NOT EXISTS progress(agent TEXT NOT NULL, seq INTEGER NOT NULL,
                 identity TEXT NOT NULL, native_key TEXT NOT NULL, provider TEXT NOT NULL,
                 entry TEXT NOT NULL, PRIMARY KEY(agent,seq), UNIQUE(agent,identity));
@@ -150,25 +154,7 @@ impl Timeline {
             }
         }
         pagination::migrate(&database)?;
-        let has_author:bool=database.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='author')",[],|row|row.get(0)
-        ).map_err(io)?;
-        if !has_author {
-            database
-                .execute_batch("ALTER TABLE input_receipts ADD COLUMN author TEXT;")
-                .map_err(io)?;
-        }
-        let has_creation_flag: bool = database.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='is_creation')",
-            [], |row| row.get(0),
-        ).map_err(io)?;
-        if !has_creation_flag {
-            database
-                .execute_batch(
-                    "ALTER TABLE input_receipts ADD COLUMN is_creation INTEGER NOT NULL DEFAULT 0;",
-                )
-                .map_err(io)?;
-        }
+        inbox::migrate(&database)?;
         database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=9; COMMIT;").map_err(io)?;
         Ok(Self {
             database: Arc::new(Mutex::new(database)),
