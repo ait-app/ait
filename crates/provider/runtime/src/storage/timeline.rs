@@ -10,6 +10,7 @@ mod projection;
 mod side_context;
 mod subagents;
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -274,15 +275,22 @@ impl Timeline {
             .iter()
             .filter(|row| row.entry.item["type"] != "plugin" && !host_diagnostic(&row.entry))
             .collect();
-        let prefix = progress::covered(&transaction, agent, entries)?
-            && native.len() <= entries.len()
-            && native.iter().zip(entries).all(|(old, new)| {
-                old.entry.key == new.key
-                    && old.entry.item == new.item
-                    && old.entry.turn_id == new.turn_id
-            });
+        let mut prefix =
+            progress::covered(&transaction, agent, entries)? && native.len() <= entries.len();
         if prefix {
-            let appended = append_rows(&transaction, agent, provider, entries)?;
+            for (old, new) in native.iter().zip(entries) {
+                if old.entry.key != new.key
+                    || old.entry.turn_id != new.turn_id
+                    || old.entry.item != attributed_entry(&transaction, agent, new)?.item
+                {
+                    prefix = false;
+                    break;
+                }
+            }
+        }
+        if prefix {
+            // The prefix was already matched against stored rows, including their receipts.
+            let appended = append_rows(&transaction, agent, provider, &entries[native.len()..])?;
             transaction.commit().map_err(io)?;
             self.publish(&database, agent, provider, &old_epoch, &appended.entries)?;
             return Ok(old_epoch);
@@ -574,6 +582,20 @@ fn append_rows(
     insert_rows(transaction, agent, provider, entries, next)
 }
 
+/// Native history omits the Host's sender. Compare and persist the same projection so
+/// replay of an unchanged message does not invalidate every connected client's cursor.
+fn attributed_entry<'a>(
+    database: &Connection,
+    agent: &str,
+    entry: &'a NativeItem,
+) -> Result<Cow<'a, NativeItem>, ErrorCode> {
+    let mut projected = Cow::Borrowed(entry);
+    if entry.item["type"] == "user_message" {
+        inbox::attribute(database, agent, &mut projected.to_mut().item)?;
+    }
+    Ok(projected)
+}
+
 fn insert_rows(
     transaction: &Connection,
     agent: &str,
@@ -585,14 +607,8 @@ fn insert_rows(
     let mut positions = Vec::with_capacity(entries.len());
     let mut appended = Vec::new();
     for entry in entries {
-        let mut attributed;
-        let entry = if entry.item["type"] == "user_message" {
-            attributed = entry.clone();
-            inbox::attribute(transaction, agent, &mut attributed.item)?;
-            &attributed
-        } else {
-            entry
-        };
+        let projected = attributed_entry(transaction, agent, entry)?;
+        let entry = projected.as_ref();
         let existing: Option<(u64, String)> = transaction
             .query_row(
                 "SELECT seq,entry FROM entries WHERE agent=? AND identity=?",

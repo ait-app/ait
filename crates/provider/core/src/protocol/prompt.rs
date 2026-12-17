@@ -116,12 +116,10 @@ impl AgentPrompt {
     }
 
     /// Whether a legacy text-only provider can receive this input without losing intent.
+    /// Receipt IDs and sender metadata stay with the Host even when the provider cannot echo them.
     #[must_use]
     pub(crate) fn is_plain_text(&self) -> bool {
-        self.images.is_empty()
-            && self.attachments.is_empty()
-            && self.output_schema.is_none()
-            && self.client_message_id.is_none()
+        self.images.is_empty() && self.attachments.is_empty() && self.output_schema.is_none()
     }
 
     /// Produce provider-independent ordered text/image blocks after validation.

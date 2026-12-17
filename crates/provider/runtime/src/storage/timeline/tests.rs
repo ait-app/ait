@@ -38,6 +38,33 @@ fn item(key: &str, text: &str) -> NativeItem {
 }
 
 #[test]
+fn replay_uses_receipt_author_for_prefix_comparison_but_detects_changed_text() {
+    let timeline = Timeline::memory().unwrap();
+    let mut prompt = provider_core::protocol::prompt::AgentPrompt::text("hello");
+    prompt.author = Some(Box::new(model::share::MessageAuthor::Owner));
+    prompt.client_message_id = Some("m".into());
+    timeline
+        .claim_immediate("agent", "m", &prompt, "creation")
+        .unwrap();
+    timeline
+        .finish_input("agent", "m", inbox::Receipt::Accepted)
+        .unwrap();
+    let mut row = item("one", "hello");
+    row.item["clientMessageId"] = json!("m");
+    let replay = |entry| timeline.reconcile("agent", "codex", &[entry]).unwrap();
+    let epoch = replay(row.clone());
+    assert_eq!(replay(row.clone()), epoch);
+    row.item["author"] = json!({"kind":"agent","shortId":"spoofed"});
+    assert_eq!(replay(row.clone()), epoch);
+    assert_eq!(
+        timeline.read("agent").unwrap().1[0].entry.item["author"]["kind"],
+        "owner"
+    );
+    row.item["text"] = json!("rewritten");
+    assert_ne!(replay(row), epoch);
+}
+
+#[test]
 fn host_failure_notices_survive_append_rewrite_and_restart_at_their_turn_boundary() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("timeline.sqlite3");

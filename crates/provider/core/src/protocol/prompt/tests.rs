@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn receipt_identity_does_not_require_rich_input_support() {
+    let mut prompt = AgentPrompt::text("hello");
+    prompt.client_message_id = Some("receipt".into());
+    prompt.author = Some(Box::new(model::share::MessageAuthor::Owner));
+    assert!(prompt.is_plain_text());
+    prompt.output_schema = Some(json!({"type":"object"}));
+    assert!(!prompt.is_plain_text());
+}
+
+#[test]
 fn rich_blocks_keep_chat_history_before_user_text_and_map_native_images() {
     let prompt: AgentPrompt = serde_json::from_value(
         json!({"text":"Inspect","images":[{"data":"aGVsbG8=","mimeType":"image/png"}],
