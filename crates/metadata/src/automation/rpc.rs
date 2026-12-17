@@ -4,15 +4,15 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.setup.status.request").read(),
-    MethodSpec::request("workspace.setup.summary.request").read(),
-    MethodSpec::request("workspace.setup.subscribe.request").read(),
-    MethodSpec::request("workspace.setup.run.request"),
-    MethodSpec::request("workspace.script.list.request").read(),
-    MethodSpec::request("workspace.script.start.request").write(),
-    MethodSpec::request("workspace.script.stop.request").write(),
-    MethodSpec::request("workspace.script.run.get.request").read(),
-    MethodSpec::request("workspace.script.run.wait.request").read(),
+    MethodSpec::request("workspace.setup.status.request").read(GuestTarget::Workspace),
+    MethodSpec::request("workspace.setup.summary.request").read(GuestTarget::Workspace),
+    MethodSpec::request("workspace.setup.subscribe.request").read(GuestTarget::Workspace),
+    MethodSpec::request("workspace.setup.run.request").legacy(),
+    MethodSpec::request("workspace.script.list.request").read(GuestTarget::Workspace),
+    MethodSpec::request("workspace.script.start.request").write(GuestTarget::Workspace),
+    MethodSpec::request("workspace.script.stop.request").write(GuestTarget::Workspace),
+    MethodSpec::request("workspace.script.run.get.request").read(GuestTarget::Workspace),
+    MethodSpec::request("workspace.script.run.wait.request").read(GuestTarget::Workspace),
 ];
 
 /// Wait bound applied when a run wait omits `timeoutMs`.
@@ -21,7 +21,7 @@ const DEFAULT_WAIT_MS: u64 = 30_000;
 const MAX_WAIT_MS: u64 = 45_000;
 
 use domain::workspace::records::UntrustedWorkspaceSource;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use serde_json::Value;
 
 use crate::automation::ports::{

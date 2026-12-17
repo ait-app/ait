@@ -219,9 +219,12 @@ describe("TerminalPanel", () => {
       listTerminals.mockResolvedValue({
         terminals: [{ id: "terminal-1", name: "shell", createdBy: { userId, shareId } }],
       });
-      useSessionStore
-        .getState()
-        .initializeSession(serverId, { listTerminals } as unknown as DaemonClient);
+      useSessionStore.getState().initializeSession(serverId, {
+        listTerminals,
+        getLastServerInfoMessage: () => ({
+          shareCapabilities: { terminalInput: permission === "read_write" },
+        }),
+      } as unknown as DaemonClient);
       render(
         <>
           <Probe serverId={serverId} />

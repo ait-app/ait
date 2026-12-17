@@ -41,6 +41,18 @@ impl LaunchOverlay {
 }
 
 impl AgentManager {
+    pub(crate) fn share_binding(&self) -> Option<&crate::service::agent_mcp::AgentMcp> {
+        self.mcp.as_ref()
+    }
+
+    pub(crate) fn supports_shared_input(&self, provider: &str) -> bool {
+        self.mcp.is_some()
+            && self
+                .clients
+                .get(provider)
+                .is_some_and(|client| client.supports_mcp_isolation())
+    }
+
     /// An owner session may predate its share. Reopen only an idle, resumable session
     /// and verify the actual binding. Never deliver to the old process on failure.
     pub(super) async fn prepare_shared_input(
@@ -83,9 +95,7 @@ impl AgentManager {
         record: &PersistedAgentRuntimeRecord,
         grant: model::share::VisitorGrant,
     ) -> bool {
-        self.clients
-            .get(&record.provider)
-            .is_some_and(|client| client.supports_mcp_isolation())
+        self.supports_shared_input(&record.provider)
             && !record.internal
             && record.owner.is_none()
             && record.archived_at.is_none()

@@ -4,23 +4,23 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("directory.suggestions.request").read(),
-    MethodSpec::request("fs.explorer.request").read(),
-    MethodSpec::request("fs.file.subscribe.request").read(),
-    MethodSpec::request("fs.file.unsubscribe.request").read(),
-    MethodSpec::request("fs.file.write.request").write(),
-    MethodSpec::request("fs.entry.create.request").write(),
-    MethodSpec::request("fs.entry.rename.request").write(),
-    MethodSpec::request("fs.entry.duplicate.request").write(),
-    MethodSpec::request("fs.entry.delete.request").write(),
-    MethodSpec::request("fs.file.download_token.request").read(),
-    MethodSpec::request("file.upload.request"),
+    MethodSpec::request("directory.suggestions.request").read(GuestTarget::Path),
+    MethodSpec::request("fs.explorer.request").read(GuestTarget::File),
+    MethodSpec::request("fs.file.subscribe.request").read(GuestTarget::File),
+    MethodSpec::request("fs.file.unsubscribe.request").read(GuestTarget::Open),
+    MethodSpec::request("fs.file.write.request").write(GuestTarget::File),
+    MethodSpec::request("fs.entry.create.request").write(GuestTarget::Edit),
+    MethodSpec::request("fs.entry.rename.request").write(GuestTarget::Edit),
+    MethodSpec::request("fs.entry.duplicate.request").write(GuestTarget::Edit),
+    MethodSpec::request("fs.entry.delete.request").write(GuestTarget::Edit),
+    MethodSpec::request("fs.file.download_token.request").read(GuestTarget::Download),
+    MethodSpec::request("file.upload.request").legacy(),
 ];
 
 use crate::files::ports as port;
 use crate::files::rpc::project_version;
 use model::ErrorCode;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use serde_json::Value;
 
 use crate::dispatch::State as Shared;

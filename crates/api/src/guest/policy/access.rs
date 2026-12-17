@@ -1,43 +1,42 @@
-//! Map wire names to component-owned actions before any resource lookup.
-use std::collections::HashMap;
-use std::sync::LazyLock;
-
+//! Evaluate registered methods against the Host's current guest policy.
+use authz::Resource;
 use chrono::{Datelike, Local, Timelike};
-use model::methods::{Action, MethodSpec};
-use model::share::Permission;
+use model::methods::{InboundKind, MethodSpec};
 
 use super::Session;
-
-static METHODS: LazyLock<HashMap<&'static str, MethodSpec>> = LazyLock::new(|| {
-    crate::capabilities::implemented_methods()
-        .chain([MethodSpec::request("server.status.unsubscribe").read()])
-        .map(|spec| (spec.name, spec))
-        .collect()
-});
+use crate::connection::validation::lookup;
 
 /// Arbitrary guest strings, unknown methods and request parameters must never enter the log.
 pub(crate) fn record_denial(session: &Session, state: &crate::Shared, method: &str) {
-    if let Some(spec) = METHODS.get(method) {
-        state.shares.record_denial(&session.author, spec.name);
+    if let Some(metadata) = lookup(method) {
+        state
+            .shares
+            .record_denial(&session.author, metadata.spec.name);
     }
 }
 
-pub(super) fn allows(session: &Session, method: &str) -> bool {
-    let Some(&spec) = METHODS.get(method) else {
-        return false;
-    };
-    if session.cancellation().is_cancelled() {
-        return false;
-    }
-    let policies = &session.registration.policies;
-    if session.visitor.permission == Permission::Operate
-        && (policies.rules().is_empty() || spec.action == Action::Admin)
-    {
-        // Preserve the old scope policy for existing grants. Legacy node management
-        // still goes through node::allows and never reaches owner-only RPCs.
-        return true;
-    }
-    policies.allows(&session.visitor, spec, time_at(Local::now().naive_local()))
+pub(super) fn authorize(
+    session: &Session,
+    method: &str,
+    resource: Resource<'_>,
+) -> Option<MethodSpec> {
+    let spec = lookup(method)?.spec;
+    let now = time_at(Local::now().naive_local());
+    (!session.cancellation().is_cancelled()
+        && session
+            .registration
+            .policies
+            .allows(&session.visitor, spec, now, resource))
+    .then_some(spec)
+}
+
+/// Check both authorization and the inbound envelope direction.
+pub(crate) fn accepts(session: &Session, method: &str, kind: InboundKind) -> bool {
+    authorize(session, method, Resource::Method).is_some_and(|spec| spec.kind == kind)
+}
+
+pub(super) fn resource(session: &Session, method: &str, created: bool) -> bool {
+    authorize(session, method, Resource::CreatedByVisitor(created)).is_some()
 }
 
 pub(super) fn time_at(now: chrono::NaiveDateTime) -> authz::Time {

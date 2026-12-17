@@ -159,7 +159,7 @@ fn only_accepted_matching_shares_admit_visitors() {
         resource_key: "w".into(),
         permission: Permission::Operate,
     };
-    assert!(!setting.admits(&visitor));
+    assert!(!setting.matches_visitor(&visitor));
     setting.accept(&Accepted {
         share_id,
         resource_kind: ResourceKind::Workspace,
@@ -168,39 +168,39 @@ fn only_accepted_matching_shares_admit_visitors() {
         setting_id: setting.id,
         missing_recipients: Vec::new(),
     });
-    assert!(setting.admits(&visitor));
+    assert!(setting.matches_visitor(&visitor));
     assert_eq!(setting.published().setting_id, setting.id);
     for permission in [Permission::Read, Permission::Write, Permission::ReadWrite] {
         setting.permission = permission;
         assert_eq!(setting.published().permission, Permission::Operate);
-        assert!(setting.admits(&visitor));
+        assert!(setting.matches_visitor(&visitor));
     }
     let stranger = Visitor {
         user_id: Uuid::from_u128(1),
         ..visitor.clone()
     };
-    assert!(!setting.admits(&stranger));
+    assert!(!setting.matches_visitor(&stranger));
     let wrong_share = Visitor {
         share_id: Uuid::from_u128(1),
         ..visitor.clone()
     };
-    assert!(!setting.admits(&wrong_share));
+    assert!(!setting.matches_visitor(&wrong_share));
     let other_workspace = Visitor {
         resource_key: "x".into(),
         ..visitor.clone()
     };
-    assert!(!setting.admits(&other_workspace));
+    assert!(!setting.matches_visitor(&other_workspace));
     let other_kind = Visitor {
         resource_kind: ResourceKind::Project,
         ..visitor.clone()
     };
-    assert!(!setting.admits(&other_kind));
+    assert!(!setting.matches_visitor(&other_kind));
     // A recipient who left the group waits until the center accepts them again.
     setting.missing_recipients = vec![user];
-    assert!(!setting.admits(&visitor));
+    assert!(!setting.matches_visitor(&visitor));
     setting.missing_recipients.clear();
     setting.reject("group_inactive");
-    assert!(!setting.admits(&visitor));
+    assert!(!setting.matches_visitor(&visitor));
     assert_eq!(setting.share_id, Some(share_id));
 }
 

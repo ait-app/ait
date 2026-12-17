@@ -255,6 +255,7 @@ async fn single_agent_collaborators_only_send_plain_idle_text_to_the_exact_agent
     guest.session.visitor.resource_key = id.clone();
     guest.session.visitor.permission = Permission::ReadWrite;
     let method = "agent.message.send.request";
+    assert!(advertises(&guest.session, method));
     let params = json!({"agentId":id,"text":" hello ","messageId":message,
         "author":{"kind":"owner"},"waiterAgentId":"other","activeTurnBehavior":"interrupt",
         "attachments":[{"path":"private"}],"quotaFailureId":message});
@@ -304,4 +305,50 @@ async fn single_agent_collaborators_only_send_plain_idle_text_to_the_exact_agent
             .await,
         ErrorCode::InvalidMessage
     );
+}
+
+fn everyone(operation: authz::Operation, allow: bool) -> Arc<authz::Policies> {
+    Arc::new(
+        authz::Policies::compile(vec![authz::Rule {
+            subject: authz::Subject::Everyone,
+            operation,
+            share_id: None,
+            when: authz::When::Always,
+            allow,
+        }])
+        .unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn owner_permits_cannot_open_an_inbox_or_a_read_only_agent() {
+    let mut guest = Guest::new().await;
+    guest.session.visitor.permission = Permission::Write;
+    guest.session.registration.policies = everyone(authz::Operation::Read, true);
+    assert!(advertises(&guest.session, "share.task.list.request"));
+    assert!(advertises(&guest.session, "share.task.submit.request"));
+    let info = guest.private("server.info", json!({})).await;
+    let methods = info["implemented_capabilities"].as_array().unwrap();
+    assert!(!methods.iter().any(|name| name == "workspace.list.request"));
+    for method in [
+        "workspace.list.request",
+        "agent.list.request",
+        "terminal.input",
+    ] {
+        assert!(!advertises(&guest.session, method));
+        assert_eq!(guest.refused(method, json!({})).await, ErrorCode::Forbidden);
+    }
+    guest.session.visitor.resource_kind = ResourceKind::Agent;
+    let method = "agent.message.send.request";
+    let params = json!({"agentId":guest.session.visitor.resource_key,"messageId":uuid::Uuid::new_v4(),"text":"hello"});
+    for (role, allow) in [(Permission::Read, true), (Permission::ReadWrite, false)] {
+        guest.session.visitor.permission = role;
+        guest.session.registration.policies = everyone(authz::Operation::Write, allow);
+        assert!(advertises(&guest.session, "agent.timeline.get.request"));
+        assert!(!advertises(&guest.session, method));
+        assert_eq!(
+            guest.refused(method, params.clone()).await,
+            ErrorCode::Forbidden
+        );
+    }
 }

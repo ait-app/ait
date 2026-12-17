@@ -1,15 +1,15 @@
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("terminal.list.request").read(),
-    MethodSpec::request("terminal.list.subscribe.request").read(),
-    MethodSpec::request("terminal.list.unsubscribe.request").read(),
-    MethodSpec::request("terminal.create.request").write(),
-    MethodSpec::request("terminal.rename.request").write(),
-    MethodSpec::request("terminal.subscribe.request").read(),
-    MethodSpec::request("terminal.unsubscribe.request").read(),
-    MethodSpec::request("terminal.kill.request").write(),
-    MethodSpec::request("terminal.capture.request").read(),
-    MethodSpec::event("terminal.input").write(),
+    MethodSpec::request("terminal.list.request").read(GuestTarget::TerminalFilter),
+    MethodSpec::request("terminal.list.subscribe.request").read(GuestTarget::TerminalFilter),
+    MethodSpec::request("terminal.list.unsubscribe.request").read(GuestTarget::TerminalFilter),
+    MethodSpec::request("terminal.create.request").write(GuestTarget::TerminalCreate),
+    MethodSpec::request("terminal.rename.request").write(GuestTarget::TerminalDrive),
+    MethodSpec::request("terminal.subscribe.request").read(GuestTarget::Terminal),
+    MethodSpec::request("terminal.unsubscribe.request").read(GuestTarget::Terminal),
+    MethodSpec::request("terminal.kill.request").write(GuestTarget::TerminalDrive),
+    MethodSpec::request("terminal.capture.request").read(GuestTarget::Terminal),
+    MethodSpec::event("terminal.input").write(GuestTarget::TerminalDrive),
 ];
 
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ use crate::ports::Observation;
 use crate::protocol::{self as wire, Input, Opcode};
 use crate::rpc::decode;
 use crate::service::Terminals;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::{ErrorCode, ServerMessage};
 use serde_json::{Value, json};
 use uuid::Uuid;

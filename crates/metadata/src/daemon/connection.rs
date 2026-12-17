@@ -1,15 +1,15 @@
 //! Connection-owned request integration.
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("daemon.get_status.request"),
-    MethodSpec::request("daemon.host_stats.request"),
-    MethodSpec::request("daemon.config.reload.request"),
-    MethodSpec::request("daemon.update.request"),
-    MethodSpec::request("diagnostics.request"),
-    MethodSpec::request("daemon.config.get.request"),
-    MethodSpec::request("daemon.config.set.request"),
-    MethodSpec::request("server.restart.request"),
-    MethodSpec::request("server.shutdown.request"),
+    MethodSpec::request("daemon.get_status.request").legacy(),
+    MethodSpec::request("daemon.host_stats.request").legacy(),
+    MethodSpec::request("daemon.config.reload.request").legacy(),
+    MethodSpec::request("daemon.update.request").legacy(),
+    MethodSpec::request("diagnostics.request").legacy(),
+    MethodSpec::request("daemon.config.get.request").legacy(),
+    MethodSpec::request("daemon.config.set.request").legacy(),
+    MethodSpec::request("server.restart.request").legacy(),
+    MethodSpec::request("server.shutdown.request").legacy(),
 ];
 
 use model::ErrorCode;

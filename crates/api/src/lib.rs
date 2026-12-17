@@ -494,9 +494,9 @@ impl Api {
     }
 
     fn start_runtime_services(self) -> Result<Self, ConfigError> {
-        if let Some(bots) = &self.shared.bot.bots {
+        if let Some(execution) = &self.shared.provider.agent_execution {
             let book: Arc<dyn provider::ports::mcp_scope::AgentShares> = self.shared.shares.clone();
-            if !bots.scopes().attach_shares(Arc::downgrade(&book)) {
+            if !execution.attach_shares(Arc::downgrade(&book)) {
                 return Err(ConfigError::SharedConfiguration);
             }
         }

@@ -46,32 +46,9 @@ pub(super) async fn confine(
                 Err(ErrorCode::Forbidden)
             }
         }
-        Rule::Paths(keys) => paths(session, state, params, keys).await,
-        Rule::Open
-        | Rule::Catalog
-        | Rule::Workspace
-        | Rule::Notepad
-        | Rule::WorkspaceManage
-        | Rule::WorkspaceList
-        | Rule::ProjectList
-        | Rule::Node
-        | Rule::AgentCreate
-        | Rule::Agent(_)
-        | Rule::AgentDrive(_)
-        | Rule::AgentUpdate
-        | Rule::AgentCommands
-        | Rule::AgentFilter
-        | Rule::AgentSubscription
-        | Rule::ItemsClose
-        | Rule::TerminalCreate
-        | Rule::TerminalFilter
-        | Rule::Terminal
-        | Rule::TerminalDrive
-        | Rule::Path
-        | Rule::File
-        | Rule::Download
-        | Rule::AgentDownload
-        | Rule::Deny => Err(ErrorCode::Forbidden),
+        Rule::RepoRoot => paths(session, state, params, &["repoRoot"]).await,
+        Rule::WorktreePaths => paths(session, state, params, &["cwd", "repoRoot"]).await,
+        _ => Err(ErrorCode::Forbidden),
     }
 }
 

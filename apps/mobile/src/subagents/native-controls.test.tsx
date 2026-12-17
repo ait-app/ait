@@ -373,8 +373,18 @@ it("exposes no control without a feature, a managed parent writer or a current r
       () => {
         fixture.guest = true;
         fixture.guestPermission = "read";
+        fixture.enabled = false;
       },
       [],
+    ],
+    [
+      "workspace viewer with an explicit Host control permit",
+      () => {
+        fixture.guest = true;
+        fixture.guestPermission = "read";
+        fixture.enabled = true;
+      },
+      ["native-guide-worker", "native-stop-worker"],
     ],
     [
       "whole-node collaborator on another guest's agent",

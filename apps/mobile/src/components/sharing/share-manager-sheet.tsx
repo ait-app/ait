@@ -21,7 +21,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isSharedResourceHost, useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
 import { useAccountState } from "@/runtime/account-state";
 import { openExternalUrl } from "@/utils/open-external-url";
-import { refreshOutgoingShares } from "@/sharing/share-lists";
+import { loadHostShares, refreshOutgoingShares } from "@/sharing/share-lists";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { ShareInvitationForm } from "./share-invitation-form";
 
@@ -128,6 +128,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
   const [hostPickerOpen, setHostPickerOpen] = useState(false);
   const hostPickerAnchorRef = useRef<View>(null);
   const [groups, setGroups] = useState<ShareGroup[]>([]);
+  const [initialRoles, setInitialRoles] = useState<Record<string, SharePermission>>({});
   const [settings, setSettings] = useState<ShareSetting[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "loaded" | "failed">("loading");
   const [pendingAudience, setPendingAudience] = useState<string | null>(null);
@@ -152,6 +153,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
     setLoadState("loading");
     setError(null);
     setGroups([]);
+    setInitialRoles({});
     setSettings([]);
     if (isGuest) {
       setError(t("sharing.ownerOnly"));
@@ -165,7 +167,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
     }
     void (async () => {
       try {
-        const result = await client.listShares();
+        const result = await loadHostShares(target.serverId, client);
         if (cancelled) return;
         setGroups(result.groups);
         setSettings(result.shares.filter((setting) => sameResource(setting, target)));
@@ -196,7 +198,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
     let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
       try {
-        const result = await client.listShares();
+        const result = await loadHostShares(target.serverId, client);
         if (cancelled) return;
         const updated = result.shares.find((setting) => setting.settingId === pendingDirectId);
         if (updated?.state !== "pending") {
@@ -243,6 +245,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                   resourceKind: target.resourceKind,
                   resourceKey: target.resourceKey,
                   ...(groupId ? { groupId } : { audience: "people" }),
+                  ...(permission ? { permission } : {}),
                   displayName: target.displayName,
                   projectName: target.projectName,
                 },
@@ -391,20 +394,32 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                             : t("sharing.status.groupMember")}
                   </Text>
                 </View>
-                {setting ? (
-                  <ShareRole
-                    setting={setting}
-                    disabled={pendingAudience !== null}
-                    onChange={(p) => void toggleShare(group.groupId, p)}
-                  />
-                ) : null}
+                <ShareRole
+                  setting={
+                    setting ?? {
+                      resourceKind: target.resourceKind,
+                      settingId: group.groupId,
+                      permission: initialRoles[group.groupId] ?? "read",
+                    }
+                  }
+                  disabled={pendingAudience !== null}
+                  onChange={(permission) => {
+                    if (setting) void toggleShare(group.groupId, permission);
+                    else setInitialRoles((roles) => ({ ...roles, [group.groupId]: permission }));
+                  }}
+                />
                 {pendingAudience === group.groupId ? (
                   <LoadingSpinner size="small" color={theme.colors.foregroundMuted} />
                 ) : null}
                 <Switch
                   value={selected}
                   disabled={pendingAudience !== null}
-                  onValueChange={() => void toggleShare(group.groupId)}
+                  onValueChange={() =>
+                    void toggleShare(
+                      group.groupId,
+                      setting ? undefined : initialRoles[group.groupId],
+                    )
+                  }
                   accessibilityLabel={group.name}
                   testID={`share-group-${group.groupId}`}
                 />

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use domain::workspace::notepad::{Author, AuthorKind, NotepadError, Write};
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::rpc::{decode, encode};
 use model::workspace::notepad::NotepadStoreError;
 use serde_json::Value;
@@ -17,8 +17,8 @@ use crate::support::time::now_timestamp;
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.notepad.get.request").read(),
-    MethodSpec::request("workspace.notepad.write.request").write(),
+    MethodSpec::request("workspace.notepad.get.request").read(GuestTarget::Notepad),
+    MethodSpec::request("workspace.notepad.write.request").write(GuestTarget::Notepad),
 ];
 
 /// Decode and execute one notepad request.

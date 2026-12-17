@@ -1,7 +1,6 @@
 //! Scoped Ait MCP credentials chosen when a native session opens.
 //!
-//! The registry is owned by the Bot domain; Provider only asks for a decision and revokes the
-//! credential when the session it was issued for ends.
+//! The Host supplies single-Agent grants independently of the Bot credential registry.
 
 use std::collections::BTreeMap;
 
@@ -37,8 +36,6 @@ pub enum McpAccess {
         /// tool adapters with additive pre-approval run without asking.
         worker: bool,
     },
-    /// Single-Agent writer. Disable configured and inherited MCP servers for the session.
-    Conversation,
     /// Inject no `ait` server and remove any configured `ait` entry.
     Denied,
 }
@@ -51,11 +48,6 @@ pub trait AgentShares: std::fmt::Debug + Send + Sync {
 
 /// Issues and revokes scoped Ait MCP credentials for native sessions.
 pub trait McpScopes: std::fmt::Debug + Send + Sync {
-    /// Recheck the exact single-Agent share immediately before dispatching a guest prompt.
-    fn admits_writer(&self, _agent: &str, _grant: model::share::VisitorGrant) -> bool {
-        false
-    }
-
     /// Decide the credential for a session opening; a new credential supersedes the
     /// previous one issued for the same Agent.
     fn access(&self, subject: &McpSubject<'_>) -> McpAccess;

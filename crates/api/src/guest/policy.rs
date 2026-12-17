@@ -15,6 +15,8 @@ pub(crate) mod private;
 mod resources;
 pub(crate) mod terminals;
 
+use authz::Resource;
+use model::methods::{GuestTarget as Rule, InboundKind, MethodSpec};
 use model::share::ResourceKind;
 use model::{ErrorCode, Request};
 use serde_json::{Map, Value, json};
@@ -22,7 +24,7 @@ use serde_json::{Map, Value, json};
 use super::{Session, conceal};
 use crate::Shared;
 
-pub(crate) use access::{record_denial, time_boundary};
+pub(crate) use access::{accepts, record_denial, time_boundary};
 use private::Private;
 
 /// What the connection does with a guest request.
@@ -47,231 +49,6 @@ pub(crate) enum EventDecision {
     Refuse(ErrorCode),
 }
 
-/// How one method is confined to the guest's shared scope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Rule {
-    /// Reveals nothing outside the scope.
-    Open,
-    /// Provider catalog read with an optional `cwd`.
-    Catalog,
-    /// `workspaceId` must name only workspaces inside the scope.
-    Workspace,
-    /// As [`Rule::Workspace`] for the Workspace notepad, with host-assigned attribution.
-    Notepad,
-    /// As [`Rule::Workspace`] for renaming or archiving; project and node shares only.
-    WorkspaceManage,
-    /// Listed workspaces are filtered to the scope.
-    WorkspaceList,
-    /// Workspace creation is forced into the shared project; project and node shares only.
-    WorkspaceCreate,
-    /// Worktree creation is forced into the shared project; project and node shares only.
-    WorktreeCreate,
-    /// Worktree archive names only workspaces and paths in scope; project and node shares only.
-    WorktreeArchive,
-    /// Opening reuses a workspace of the shared project; project and node shares only.
-    WorkspaceOpen,
-    /// Listed projects are filtered to the shared project; project and node shares only.
-    ProjectList,
-    /// `projectId` must name the shared project; project and node shares only.
-    Project,
-    /// Every listed path parameter that is present must be in scope and one must be present;
-    /// project and node shares only.
-    Paths(&'static [&'static str]),
-    /// Host-wide project and workspace management; node shares only.
-    Node,
-    /// Agent creation is forced into the scope and labelled as guest-created.
-    AgentCreate,
-    /// The Agent named by this parameter must belong to the scope; read-only.
-    Agent(&'static str),
-    /// The Agent named by this parameter must have been created by a guest of this
-    /// share. Owner Agents keep the daemon MCP, which reaches every workspace, so
-    /// guests may read them but never instruct them.
-    AgentDrive(&'static str),
-    /// As [`Rule::AgentDrive`], without changing labels.
-    AgentUpdate,
-    /// As [`Rule::Agent`], without draft configurations.
-    AgentCommands,
-    /// Directory filters are forced to the scope.
-    AgentFilter,
-    /// Every listed Agent must belong to the scope.
-    AgentSubscription,
-    /// Every listed Agent and terminal must belong to the scope.
-    ItemsClose,
-    /// Terminal creation is forced into a workspace in scope.
-    TerminalCreate,
-    /// Terminal listings are forced to a workspace in scope.
-    TerminalFilter,
-    /// The terminal named by `terminalId` must belong to the scope. A subscription to a
-    /// terminal the visitor did not create cannot claim its size.
-    Terminal,
-    /// The terminal named by `terminalId` must have been created by this visitor.
-    TerminalDrive,
-    /// `cwd` must resolve inside the scope.
-    Path,
-    /// As [`Rule::Path`], or `cwd` is the notepad directory of a Workspace in scope: the
-    /// Notepad tab opens that file with the file editor (ADR-297).
-    File,
-    /// As [`Rule::Path`], within the guest's download token budget.
-    Download,
-    /// Read a scoped Agent's saved Timeline and bind its artifact to the visiting account.
-    AgentDownload,
-    /// Not available to guests.
-    Deny,
-}
-
-impl Rule {
-    /// Whether a share of `kind` may use methods of this rule at all.
-    fn admits(self, kind: ResourceKind) -> bool {
-        match self {
-            Self::Deny => false,
-            Self::Node => kind == ResourceKind::Node,
-            Self::WorkspaceManage
-            | Self::WorkspaceCreate
-            | Self::WorktreeCreate
-            | Self::WorktreeArchive
-            | Self::WorkspaceOpen
-            | Self::ProjectList
-            | Self::Project
-            | Self::Paths(_) => kind != ResourceKind::Workspace,
-            Self::Open
-            | Self::Catalog
-            | Self::Workspace
-            | Self::Notepad
-            | Self::WorkspaceList
-            | Self::AgentCreate
-            | Self::Agent(_)
-            | Self::AgentDownload
-            | Self::AgentDrive(_)
-            | Self::AgentUpdate
-            | Self::AgentCommands
-            | Self::AgentFilter
-            | Self::AgentSubscription
-            | Self::ItemsClose
-            | Self::TerminalCreate
-            | Self::TerminalFilter
-            | Self::Terminal
-            | Self::TerminalDrive
-            | Self::Path
-            | Self::File
-            | Self::Download => true,
-        }
-    }
-}
-
-/// Classify a scoped resource method; whole-node grants use the separate node policy.
-fn classify(method: &str) -> Rule {
-    match method {
-        "server.info"
-        | "connection.ping"
-        | "subscription.release.request"
-        | "server.status.subscribe"
-        | "server.status.unsubscribe"
-        | "fs.file.unsubscribe.request"
-        | "checkout.diff.unsubscribe.request" => Rule::Open,
-        "provider.available.list.request"
-        | "provider.models.list.request"
-        | "provider.modes.list.request"
-        | "provider.features.list.request"
-        | "provider.snapshot.get.request" => Rule::Catalog,
-        "workspace.get.request"
-        | "workspace.setup.status.request"
-        | "workspace.setup.summary.request"
-        | "workspace.setup.subscribe.request"
-        | "workspace.script.list.request"
-        | "workspace.script.start.request"
-        | "workspace.script.stop.request"
-        | "workspace.script.run.get.request"
-        | "workspace.script.run.wait.request"
-        | "workspace.clear_attention.request"
-        | "workspace.mark_unread.request" => Rule::Workspace,
-        "workspace.notepad.get.request" | "workspace.notepad.write.request" => Rule::Notepad,
-        "workspace.archive.request" | "workspace.title.set.request" => Rule::WorkspaceManage,
-        "workspace.list.request" => Rule::WorkspaceList,
-        "workspace.create.request" => Rule::WorkspaceCreate,
-        "workspace.worktree.create.request" => Rule::WorktreeCreate,
-        "workspace.worktree.archive.request" => Rule::WorktreeArchive,
-        "workspace.worktree.list.request" => Rule::Paths(&["cwd", "repoRoot"]),
-        "workspace.open.request" => Rule::WorkspaceOpen,
-        "project.list.request" => Rule::ProjectList,
-        "project.icon.get.request" => Rule::Project,
-        "project.config.read.request" => Rule::Paths(&["repoRoot"]),
-        "project.add.request"
-        | "project.create_directory.request"
-        | "project.github.clone.request"
-        | "project.rename.request"
-        | "project.remove.request"
-        | "project.config.write.request"
-        | "project.icon.set.request"
-        | "workspace.pin.set.request"
-        | "workspace.setup.run.request"
-        | "workspace.recovery.inspect.request"
-        | "workspace.recovery.restore.request"
-        | "workspace.github.search_repositories.request" => Rule::Node,
-        method if method.starts_with("workspace.label.") => Rule::Node,
-        method => classify_resource(method),
-    }
-}
-
-/// Classify Agent, terminal and file methods.
-fn classify_resource(method: &str) -> Rule {
-    match method {
-        "agent.create.request" => Rule::AgentCreate,
-        "agent.timeline.export.request" => Rule::AgentDownload,
-        "agent.get.request"
-        | "agent.attention.clear.request"
-        | "agent.timeline.export.cancel.request"
-        | "agent.finish.wait.request"
-        | "agent.timeline.get.request"
-        | "agent.timeline.search.request"
-        | "agent.timeline.list_prompts.request" => Rule::Agent("agentId"),
-        "agent.side_question.history.request" | "agent.side_question.transfer.request" => {
-            Rule::Agent("agentId")
-        }
-        "agent.side_question.ask.request" | "agent.side_question.cancel.request" => {
-            Rule::AgentDrive("agentId")
-        }
-        "agent.archive.request"
-        | "agent.message.send.request"
-        | "agent.cancel.request"
-        | "agent.model.set.request"
-        | "agent.thinking.set.request"
-        | "agent.mode.set.request"
-        | "agent.feature.set.request"
-        | "agent.permission.resolve.request"
-        | "agent.rewind.request"
-        | "agent.context.compact.request" => Rule::AgentDrive("agentId"),
-        "agent.provider_subagents.list.request"
-        | "agent.provider_subagents.timeline.get.request" => Rule::Agent("parentAgentId"),
-        "agent.subagents.guide.request" | "agent.subagents.stop.request" => {
-            Rule::AgentDrive("parentAgentId")
-        }
-        "agent.update.request" => Rule::AgentUpdate,
-        "agent.commands.list.request" | "agent.commands.list.v2.request" => Rule::AgentCommands,
-        "agent.list.request" | "agent.history.get.request" => Rule::AgentFilter,
-        "agent.timeline.set_subscription.request" => Rule::AgentSubscription,
-        "agent.items.close.request" => Rule::ItemsClose,
-        "terminal.create.request" => Rule::TerminalCreate,
-        "terminal.list.request"
-        | "terminal.list.subscribe.request"
-        | "terminal.list.unsubscribe.request" => Rule::TerminalFilter,
-        "terminal.subscribe.request"
-        | "terminal.unsubscribe.request"
-        | "terminal.capture.request" => Rule::Terminal,
-        "terminal.rename.request" | "terminal.kill.request" => Rule::TerminalDrive,
-        "fs.file.download_token.request" => Rule::Download,
-        "fs.explorer.request" | "fs.file.subscribe.request" | "fs.file.write.request" => Rule::File,
-        "directory.suggestions.request"
-        | "fs.entry.create.request"
-        | "fs.entry.rename.request"
-        | "fs.entry.duplicate.request"
-        | "fs.entry.delete.request"
-        | "forge.search.request"
-        | "github.search.request" => Rule::Path,
-        method if method.starts_with("checkout.") => Rule::Path,
-        _ => Rule::Deny,
-    }
-}
-
 /// Confine one guest request to the guest's shared scope.
 pub(crate) async fn request(session: &Session, state: &Shared, request: Request) -> Decision {
     let decision = decide(session, state, request).await;
@@ -281,19 +58,11 @@ pub(crate) async fn request(session: &Session, state: &Shared, request: Request)
     decision
 }
 
-fn single_agent(session: &Session, mut request: Request) -> Decision {
+fn single_agent(session: &Session, spec: MethodSpec, mut request: Request) -> Decision {
     // Do not expose a parent workspace, directory, sibling, subscription or Agent config.
-    match request.method.as_str() {
-        "server.info" | "connection.ping" => Decision::Forward(request),
-        "agent.timeline.get.request"
-            if request.params["agentId"] == session.visitor.resource_key =>
-        {
-            Decision::Private(request, Private::AgentTimeline)
-        }
-        "agent.message.send.request"
-            if session.visitor.permission == model::share::Permission::ReadWrite
-                && request.params["agentId"] == session.visitor.resource_key =>
-        {
+    match spec.target {
+        Rule::Timeline => Decision::Private(request, Private::AgentTimeline),
+        Rule::Send => {
             let Some(text) = request.params["text"]
                 .as_str()
                 .map(str::trim)
@@ -320,20 +89,27 @@ fn single_agent(session: &Session, mut request: Request) -> Decision {
 }
 
 async fn decide(session: &Session, state: &Shared, mut request: Request) -> Decision {
-    if !access::allows(session, &request.method) {
+    let resource = if session.kind() == ResourceKind::Agent {
+        Resource::Agent(request.params["agentId"].as_str().unwrap_or_default())
+    } else {
+        Resource::Method
+    };
+    let Some(spec) = access::authorize(session, &request.method, resource)
+        .filter(|spec| spec.kind == InboundKind::Request)
+    else {
         return Decision::Refuse(request, ErrorCode::Forbidden);
+    };
+    if request.method == "server.info" {
+        return Decision::Private(request, Private::ServerInfo);
+    }
+    if spec.target == Rule::Handshake {
+        return Decision::Forward(request);
     }
     if session.kind() == ResourceKind::Agent {
-        return single_agent(session, request);
+        return single_agent(session, spec, request);
     }
-    if session.visitor.permission == model::share::Permission::Write {
-        match request.method.as_str() {
-            "share.task.submit.request" | "share.task.list.request" => {
-                return Decision::Private(request, Private::Inbox);
-            }
-            "server.info" | "connection.ping" => {}
-            _ => return Decision::Refuse(request, ErrorCode::Forbidden),
-        }
+    if spec.target == Rule::Inbox {
+        return Decision::Private(request, Private::Inbox);
     }
     if request.method == "workspace.notepad.write.request" {
         let visitor = &session.visitor;
@@ -352,29 +128,22 @@ async fn decide(session: &Session, state: &Shared, mut request: Request) -> Deci
             params.insert("author".into(), json!({"kind":"guest","title":title}));
         }
     }
-    if session.legacy_node() {
+    if session.kind() == ResourceKind::Node
+        && session.registration.policies.manages_host(&session.visitor)
+    {
         return node::request(session, state, request).await;
     }
     if let Err(code) = resources::check(session, state, &request.method, &request.params).await {
         return Decision::Refuse(request, code);
     }
-    if session.kind() == ResourceKind::Node
-        && matches!(
-            request.method.as_str(),
-            "bot.ticket.list.request" | "bot.ticket.get.request" | "bot.get.request"
-        )
-    {
-        return Decision::Forward(request);
-    }
-    let rule = classify(&request.method);
     if request.method == "agent.attention.clear.request" && request.params["agentId"].is_array() {
-        return match agents::many(session, state, &mut request.params, "agentId", false).await {
+        return match agents::many(session, state, &mut request.params, "agentId", spec.name).await {
             Ok(()) => Decision::Private(request, Private::Personal),
             Err(code) => Decision::Refuse(request, code),
         };
     }
     let params = std::mem::take(&mut request.params);
-    match confine(session, state, rule, params).await {
+    match confine(session, state, spec, params).await {
         Ok(Confined::Forward(params)) if attention::handles(&request.method) => {
             Decision::Private(Request { params, ..request }, Private::Personal)
         }
@@ -394,15 +163,13 @@ enum Confined {
 async fn confine(
     session: &Session,
     state: &Shared,
-    rule: Rule,
+    spec: MethodSpec,
     mut params: Value,
 ) -> Result<Confined, ErrorCode> {
-    if !rule.admits(session.kind()) {
-        return Err(ErrorCode::Forbidden);
-    }
+    let rule = spec.target;
     match rule {
-        Rule::Open | Rule::Node => {}
-        Rule::Deny => return Err(ErrorCode::Forbidden),
+        Rule::Open | Rule::Node | Rule::Handshake => {}
+        Rule::Owner | Rule::Legacy | Rule::Inbox => return Err(ErrorCode::Forbidden),
         Rule::Catalog => optional_path(session, state, &params).await?,
         Rule::Workspace | Rule::WorkspaceManage | Rule::Notepad => {
             workspaces(session, state, &params["workspaceId"]).await?;
@@ -420,7 +187,8 @@ async fn confine(
         | Rule::WorktreeArchive
         | Rule::WorkspaceOpen
         | Rule::Project
-        | Rule::Paths(_) => directory::confine(session, state, rule, &mut params).await?,
+        | Rule::RepoRoot
+        | Rule::WorktreePaths => directory::confine(session, state, rule, &mut params).await?,
         Rule::TerminalCreate => {
             terminals::place(session, state, &mut params).await?;
             return Ok(Confined::Private(params, Private::TerminalCreate));
@@ -429,7 +197,7 @@ async fn confine(
         Rule::Terminal => {
             let id = params["terminalId"].as_str().ok_or(ErrorCode::Forbidden)?;
             terminals::check(session, state, id).await?;
-            if !session.owns_terminal(id) || !access::allows(session, "terminal.input") {
+            if terminals::owned(session, id).is_err() {
                 terminals::watch_only(&mut params);
             }
         }
@@ -437,7 +205,7 @@ async fn confine(
             let id = params["terminalId"].as_str().ok_or(ErrorCode::Forbidden)?;
             terminals::owned(session, id)?;
         }
-        Rule::Path => path(session, state, &params).await?,
+        Rule::Path | Rule::Edit => path(session, state, &params).await?,
         Rule::File => {
             let notepad = match params["cwd"].as_str() {
                 Some(cwd) => notepad_workspace(state, cwd).await.map_err(conceal)?,
@@ -456,7 +224,7 @@ async fn confine(
             return Ok(Confined::Private(params, Private::Download));
         }
         Rule::AgentDownload => {
-            agents::confine(session, state, Rule::Agent("agentId"), &mut params).await?;
+            agents::confine(session, state, spec, &mut params).await?;
             if !session.take_download(std::time::Instant::now()) {
                 return Err(ErrorCode::ResourceExhausted);
             }
@@ -466,35 +234,37 @@ async fn confine(
             agents::create(session, state, &mut params).await?;
             return Ok(Confined::Private(params, Private::AgentCreate));
         }
-        Rule::Agent(_)
-        | Rule::AgentDrive(_)
+        Rule::Agent
+        | Rule::ParentAgent
+        | Rule::Timeline
+        | Rule::Send
+        | Rule::Approve
+        | Rule::AgentDrive
+        | Rule::ParentAgentDrive
         | Rule::AgentUpdate
         | Rule::AgentCommands
         | Rule::AgentFilter
         | Rule::AgentSubscription
-        | Rule::ItemsClose => agents::confine(session, state, rule, &mut params).await?,
+        | Rule::ItemsClose => agents::confine(session, state, spec, &mut params).await?,
     }
     Ok(Confined::Forward(params))
 }
 
 /// Confine one guest event; heartbeats are dropped because a guest is not the owner's client.
 pub(crate) fn event(session: &Session, method: &str, params: &Value) -> EventDecision {
-    if session.legacy_node()
-        && access::allows(session, method)
-        && node::allows(method, model::methods::InboundKind::Event)
-    {
-        return EventDecision::Forward;
+    if method == "session.heartbeat" {
+        return EventDecision::Drop;
     }
-    match method {
-        "session.heartbeat" => EventDecision::Drop,
-        "terminal.input" => match params["terminalId"].as_str() {
-            Some(id) => match terminals::owned(session, id) {
-                Ok(()) => EventDecision::Forward,
-                Err(code) => EventDecision::Refuse(code),
-            },
-            None => EventDecision::Refuse(ErrorCode::Forbidden),
-        },
-        _ => EventDecision::Refuse(ErrorCode::Forbidden),
+    if method == "terminal.input" {
+        return match params["terminalId"].as_str() {
+            Some(id) if terminals::owned(session, id).is_ok() => EventDecision::Forward,
+            _ => EventDecision::Refuse(ErrorCode::Forbidden),
+        };
+    }
+    if accepts(session, method, InboundKind::Event) {
+        EventDecision::Forward
+    } else {
+        EventDecision::Refuse(ErrorCode::Forbidden)
     }
 }
 
@@ -580,35 +350,13 @@ mod tests;
 /// Limit discovery to a guest's effective actions. Every dispatch still rechecks
 /// policy, time, ownership and the exact target.
 pub(crate) fn advertises(session: &Session, method: &str) -> bool {
-    if !access::allows(session, method) {
-        return false;
-    }
-    if session.kind() == ResourceKind::Agent {
-        return matches!(
-            method,
-            "server.info" | "connection.ping" | "agent.timeline.get.request"
-        );
-    }
-    if session.visitor.permission == model::share::Permission::Write {
-        return matches!(
-            method,
-            "server.info"
-                | "connection.ping"
-                | "share.task.list.request"
-                | "share.task.submit.request"
-        );
-    }
-    if session.legacy_node() {
-        return node::allows(method, model::methods::InboundKind::Request)
-            || node::allows(method, model::methods::InboundKind::Event);
-    }
-    if session.kind() == ResourceKind::Node
-        && matches!(
-            method,
-            "bot.ticket.list.request" | "bot.ticket.get.request" | "bot.get.request"
-        )
-    {
-        return true;
-    }
-    method == "terminal.input" || classify(method).admits(session.kind())
+    access::authorize(session, method, Resource::Method).is_some()
+}
+
+/// Use the same guest capability projection for hello and subsequent server info requests.
+pub(crate) fn server_info(session: &Session, state: &Shared) -> model::server::ServerInfo {
+    let mut info = state.info();
+    info.implemented_capabilities
+        .retain(|method| advertises(session, method));
+    info
 }

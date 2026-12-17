@@ -292,7 +292,16 @@ export function serverInfo(
   };
   return session("status", {
     status: "server_info",
-    ...(sharePermission ? { sharePermission } : {}),
+    ...(sharePermission
+      ? {
+          sharePermission,
+          shareCapabilities: {
+            sendMessage: has("agent.message.send.request"),
+            submitTask: has("share.task.submit.request"),
+            terminalInput: has("terminal.input"),
+          },
+        }
+      : {}),
     serverId: info.server_id,
     hostname: null,
     version: typeof info.version === "string" ? info.version : null,

@@ -254,8 +254,10 @@ fn scoped(
     client.0.lock().unwrap().mcp_support = Support::Http;
     let scopes = FakeScopes::new(grant);
     let policy = Arc::new(Policy(Mutex::new(flags)));
-    let manager = manager.with_agent_mcp(connection(policy, 7316).with_scopes(scopes.clone()));
-    (manager, registry, client, scopes)
+    let mcp = connection(policy, 7316).with_scopes(scopes.clone());
+    let book: Arc<dyn crate::ports::mcp_scope::AgentShares> = scopes.clone();
+    assert!(mcp.attach_shares(Arc::downgrade(&book)));
+    (manager.with_agent_mcp(mcp), registry, client, scopes)
 }
 
 fn bot_registration() -> AgentRegistration {

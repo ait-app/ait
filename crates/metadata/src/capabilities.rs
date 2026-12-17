@@ -1,17 +1,17 @@
 //! Connection method declarations and metadata service installation.
 
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 
 const CONNECTION_METHODS: &[MethodSpec] = &[
-    MethodSpec::request("server.info").connect(),
-    MethodSpec::request("connection.ping").connect(),
-    MethodSpec::request("server.status.subscribe").read(),
-    MethodSpec::request("subscription.release.request").read(),
-    MethodSpec::request("editor.available.list.request"),
-    MethodSpec::request("editor.open.request"),
+    MethodSpec::request("server.info").connect(GuestTarget::Handshake),
+    MethodSpec::request("connection.ping").connect(GuestTarget::Handshake),
+    MethodSpec::request("server.status.subscribe").read(GuestTarget::Open),
+    MethodSpec::request("subscription.release.request").read(GuestTarget::Open),
+    MethodSpec::request("editor.available.list.request").legacy(),
+    MethodSpec::request("editor.open.request").legacy(),
     MethodSpec::event("session.heartbeat"),
-    MethodSpec::request("session.events.set_subscription.request"),
-    MethodSpec::request("creation.subscribe.request"),
+    MethodSpec::request("session.events.set_subscription.request").legacy(),
+    MethodSpec::request("creation.subscribe.request").legacy(),
 ];
 
 /// Return the connection methods available independently of metadata service installation.

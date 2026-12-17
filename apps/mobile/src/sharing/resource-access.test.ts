@@ -12,18 +12,26 @@ describe("resource control on a shared Host", () => {
     center: account.center,
     shareResourceKind: "node" as const,
   };
-  it("downgrades restored terminals and grants no broad control to new node shares", () => {
-    expect(canDriveResource({ ...connection, sharePermission: "read" }, account, creator)).toBe(
-      false,
-    );
+  it("follows Host overrides for the current method", () => {
     expect(
-      canDriveResource({ ...connection, sharePermission: "read_write" }, account, creator),
+      canDriveResource({ ...connection, sharePermission: "read" }, account, creator, true),
     ).toBe(true);
     expect(
-      canDriveResource({ ...connection, sharePermission: "read_write" }, account, undefined),
+      canDriveResource({ ...connection, sharePermission: "read_write" }, account, creator, false),
+    ).toBe(false);
+  });
+  it("downgrades restored terminals and grants no broad control to new node shares", () => {
+    expect(
+      canDriveResource({ ...connection, sharePermission: "read" }, account, creator, false),
     ).toBe(false);
     expect(
-      canDriveResource({ ...connection, sharePermission: "operate" }, account, undefined),
+      canDriveResource({ ...connection, sharePermission: "read_write" }, account, creator, true),
+    ).toBe(true);
+    expect(
+      canDriveResource({ ...connection, sharePermission: "read_write" }, account, undefined, true),
+    ).toBe(false);
+    expect(
+      canDriveResource({ ...connection, sharePermission: "operate" }, account, undefined, true),
     ).toBe(true);
   });
 });

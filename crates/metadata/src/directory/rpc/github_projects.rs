@@ -2,8 +2,8 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.github.search_repositories.request"),
-    MethodSpec::request("project.github.clone.request"),
+    MethodSpec::request("workspace.github.search_repositories.request").legacy(),
+    MethodSpec::request("project.github.clone.request").legacy(),
 ];
 
 /// Connection event emitted for each requested GitHub clone progress observation.

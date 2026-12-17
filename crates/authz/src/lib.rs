@@ -1,11 +1,11 @@
-//! Cedar policies for already admitted guests. Resource resolution stays in the API.
+//! Cedar policies for guest admission and access. Resource resolution stays in the API.
 use std::sync::LazyLock;
 
 use cedar_policy::{
     Authorizer, Context, Decision, Entities, EntityUid, PolicySet, Request, Schema, ValidationMode,
     Validator,
 };
-use model::methods::{Action, MethodSpec};
+use model::methods::{Action, GuestTarget, MethodSpec};
 use model::share::{ClientKind, Permission, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -98,10 +98,11 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     r"
     entity User;
     entity Share;
-    action read, write appliesTo {
+    action admit, read, write, connect, admin appliesTo {
         principal: [User], resource: [Share],
-        context: { granted: Bool, group: String, device: String, kind: String, night: Bool, weekend: Bool,
-                   terminal: Bool, files: Bool, download: Bool, approve: Bool }
+        context: { role: String, scope: String, target: String, otherCreator: Bool,
+                   group: String, device: String, kind: String, night: Bool, weekend: Bool,
+                   revoked: Bool, requiredDevice: String, exactAgent: Bool }
     };
 "
     .parse()
@@ -145,10 +146,14 @@ impl Rule {
         let operation = match self.operation {
             Operation::Read => "action == Action::\"read\"",
             Operation::Write => "action == Action::\"write\"",
-            Operation::Terminal => "context.terminal",
-            Operation::Files => "context.files",
-            Operation::Download => "context.download",
-            Operation::Approve => "context.approve",
+            Operation::Terminal => {
+                r#"["Terminal", "TerminalDrive", "TerminalFilter", "TerminalCreate", "ItemsClose"].contains(context.target)"#
+            }
+            Operation::Files => {
+                r#"action == Action::"write" && ["File", "Edit"].contains(context.target)"#
+            }
+            Operation::Download => r#"["Download", "AgentDownload"].contains(context.target)"#,
+            Operation::Approve => r#"context.target == "Approve""#,
         };
         let effect = if self.allow { "permit" } else { "forbid" };
         format!(
@@ -163,6 +168,26 @@ impl Default for Policies {
     }
 }
 
+/// Facts available at the current stage of a method invocation.
+#[derive(Clone, Copy, Debug)]
+pub enum Resource<'a> {
+    /// Capability discovery or initial check before looking up a resource.
+    Method,
+    /// Exact identifier supplied for a single-Agent request.
+    Agent(&'a str),
+    /// Whether the resolved object belongs to this visitor and grant.
+    CreatedByVisitor(bool),
+}
+
+/// Host facts for checks that cannot be made at capability discovery.
+#[derive(Clone, Copy, Default)]
+struct Facts {
+    other_creator: bool,
+    different_agent: bool,
+    required_device: Option<Uuid>,
+    revoked: bool,
+}
+
 impl Policies {
     /// Compile a complete owner update before installing it.
     ///
@@ -172,8 +197,7 @@ impl Policies {
         if rules.len() > 64 {
             return Err(InvalidRules);
         }
-        let mut source =
-            String::from("permit(principal,action,resource) when { context.granted };");
+        let mut source = String::from(include_str!("guest.cedar"));
         for rule in &rules {
             source.push_str(&rule.cedar());
         }
@@ -191,29 +215,92 @@ impl Policies {
         &self.rules
     }
 
-    /// Evaluate a method for an admitted visitor at Host time. Errors fail closed.
+    /// Check an accepted grant against revocations and verified device restrictions.
+    /// The role comes from the Host setting, never the relay assertion.
     #[must_use]
-    pub fn allows(&self, visitor: &Visitor, method: MethodSpec, time: Time) -> bool {
-        self.decide(visitor, method, time).unwrap_or(false)
+    pub fn admits(
+        &self,
+        visitor: &Visitor,
+        role: Permission,
+        required_device: Option<Uuid>,
+        revoked: bool,
+    ) -> bool {
+        self.decide(
+            visitor,
+            role,
+            ("admit", GuestTarget::Handshake),
+            Time::default(),
+            Facts {
+                required_device,
+                revoked,
+                ..Facts::default()
+            },
+        )
+        .unwrap_or(false)
     }
 
-    fn decide(&self, visitor: &Visitor, method: MethodSpec, time: Time) -> Option<bool> {
-        let (action, granted) = match method.action {
-            Action::Admin => return Some(false),
-            Action::Connect => return Some(true),
-            Action::Read => ("read", visitor.permission != Permission::Write),
-            Action::Write => ("write", visitor.permission != Permission::Read),
+    /// Whether this session uses the whole-Host management projection.
+    #[must_use]
+    pub fn manages_host(&self, visitor: &Visitor) -> bool {
+        self.decide(
+            visitor,
+            visitor.permission,
+            ("admin", GuestTarget::Legacy),
+            Time::default(),
+            Facts::default(),
+        )
+        .unwrap_or(false)
+    }
+
+    /// Evaluate a method and its resolved resource at Host time. Errors fail closed.
+    #[must_use]
+    pub fn allows(
+        &self,
+        visitor: &Visitor,
+        method: MethodSpec,
+        time: Time,
+        resource: Resource<'_>,
+    ) -> bool {
+        let facts = Facts {
+            other_creator: matches!(resource, Resource::CreatedByVisitor(false)),
+            different_agent: matches!(resource, Resource::Agent(id) if visitor.resource_key != id),
+            ..Facts::default()
         };
-        let name = method.name;
+        let action = match method.action {
+            Action::Admin => "admin",
+            Action::Connect => "connect",
+            Action::Read => "read",
+            Action::Write => "write",
+        };
+        self.decide(
+            visitor,
+            visitor.permission,
+            (action, method.target),
+            time,
+            facts,
+        )
+        .unwrap_or(false)
+    }
+
+    fn decide(
+        &self,
+        visitor: &Visitor,
+        role: Permission,
+        (action, target): (&str, GuestTarget),
+        time: Time,
+        facts: Facts,
+    ) -> Option<bool> {
         let context = Context::from_json_value(json!({
-            "granted": granted,
+            "role": role,
+            "scope": visitor.resource_kind,
+            "target": target,
+            "otherCreator": facts.other_creator,
+            "revoked": facts.revoked,
+            "requiredDevice": facts.required_device.map(|id| id.to_string()).unwrap_or_default(),
+            "exactAgent": !facts.different_agent,
             "device": visitor.client.as_ref().map(|client|client.node_id.to_string()).unwrap_or_default(),
             "kind":visitor.client.as_ref().map_or_else(||json!(""), |client|json!(client.kind)),
             "group": visitor.group_id.map(|id| id.to_string()).unwrap_or_default(),
-            "terminal": name.starts_with("terminal.") || name == "agent.items.close.request",
-            "files": method.action == Action::Write && (name.starts_with("fs.") || name.starts_with("checkout.")),
-            "download": matches!(name, "fs.file.download_token.request" | "agent.timeline.export.request"),
-            "approve": name == "agent.permission.resolve.request",
             "night": time.night,
             "weekend": time.weekend,
         }), None).ok()?;

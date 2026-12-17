@@ -122,7 +122,7 @@ fn project(session: &Session, activity: &Activities, agent: &mut Value) {
         &grant.share_id.to_string(),
         &grant.user_id.to_string(),
     );
-    if (!own || !super::access::allows(session, "agent.message.send.request"))
+    if !super::access::resource(session, "agent.message.send.request", own)
         && let Some(flags) = agent["capabilities"].as_object_mut()
     {
         for key in [

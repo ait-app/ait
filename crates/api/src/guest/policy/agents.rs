@@ -43,67 +43,46 @@ pub(super) fn touches_waiters(params: &Value) -> bool {
 pub(super) async fn confine(
     session: &Session,
     state: &Shared,
-    rule: Rule,
+    spec: model::methods::MethodSpec,
     params: &mut Value,
 ) -> Result<(), ErrorCode> {
     if touches_waiters(params) {
         return Err(ErrorCode::Forbidden);
     }
-    match rule {
+    match spec.target {
         Rule::AgentCreate => create(session, state, params).await,
-        Rule::Agent(key) => scoped(session, state, params, key).await,
-        Rule::AgentDrive(key) => driven(session, state, params, key).await,
+        Rule::Agent
+        | Rule::AgentDownload
+        | Rule::Timeline
+        | Rule::AgentDrive
+        | Rule::Approve
+        | Rule::Send => scoped(session, state, params, "agentId", spec.name).await,
+        Rule::ParentAgent | Rule::ParentAgentDrive => {
+            scoped(session, state, params, "parentAgentId", spec.name).await
+        }
         Rule::AgentUpdate => {
             if present(params.get("labels")) {
                 return Err(ErrorCode::Forbidden);
             }
-            driven(session, state, params, "agentId").await
+            scoped(session, state, params, "agentId", spec.name).await
         }
         Rule::AgentCommands => {
             if present(params.get("draftConfig")) {
                 return Err(ErrorCode::Forbidden);
             }
-            scoped(session, state, params, "agentId").await
+            scoped(session, state, params, "agentId", spec.name).await
         }
         Rule::AgentFilter => filter(session, state, params).await,
-        Rule::AgentSubscription => many(session, state, params, "agentIds", false).await,
+        Rule::AgentSubscription => many(session, state, params, "agentIds", spec.name).await,
         Rule::ItemsClose => {
-            many(session, state, params, "agentIds", true).await?;
+            many(session, state, params, "agentIds", spec.name).await?;
             terminals(session, params)
         }
-        Rule::Open
-        | Rule::Catalog
-        | Rule::Workspace
-        | Rule::Notepad
-        | Rule::WorkspaceManage
-        | Rule::WorkspaceList
-        | Rule::WorkspaceCreate
-        | Rule::WorktreeCreate
-        | Rule::WorktreeArchive
-        | Rule::WorkspaceOpen
-        | Rule::ProjectList
-        | Rule::Project
-        | Rule::Paths(_)
-        | Rule::Node
-        | Rule::TerminalCreate
-        | Rule::TerminalFilter
-        | Rule::Terminal
-        | Rule::TerminalDrive
-        | Rule::Path
-        | Rule::File
-        | Rule::Download
-        | Rule::AgentDownload
-        | Rule::Deny => Err(ErrorCode::Forbidden),
+        _ => Err(ErrorCode::Forbidden),
     }
 }
 
-/// Resolve `identifier` like the provider (full ID, unique prefix, exact title) and return
-/// the full ID when the Agent belongs to a workspace in scope.
-async fn resolve(session: &Session, state: &Shared, identifier: &str) -> Result<String, ErrorCode> {
-    lookup(session, state, identifier).await.map(|(id, _)| id)
-}
-
-/// As [`resolve`], also returning whether a guest of this share created the Agent.
+/// Resolve an identifier like the provider, then return its full ID and creator relationship.
 async fn lookup(
     session: &Session,
     state: &Shared,
@@ -141,44 +120,30 @@ pub(super) fn created_under(agent: &Value, share: &str, user: &str) -> bool {
         && agent["labels"][GUEST_USER_LABEL].as_str() == Some(user)
 }
 
-/// Require the Agent named by `key` to be created by this visitor under this share and pin
-/// its full ID.
-async fn driven(
+/// Pin the canonical ID after evaluating the resolved Agent with the original method.
+async fn scoped(
     session: &Session,
     state: &Shared,
     params: &mut Value,
     key: &str,
+    method: &str,
 ) -> Result<(), ErrorCode> {
     let identifier = params[key].as_str().ok_or(ErrorCode::Forbidden)?;
-    let (id, guest_created) = lookup(session, state, identifier).await?;
-    if !guest_created {
+    let (id, created) = lookup(session, state, identifier).await?;
+    if !super::access::resource(session, method, created) {
         return Err(ErrorCode::Forbidden);
     }
     params[key] = json!(id);
     Ok(())
 }
 
-/// Require the Agent named by `key` to be in scope and pin its full ID.
-async fn scoped(
-    session: &Session,
-    state: &Shared,
-    params: &mut Value,
-    key: &str,
-) -> Result<(), ErrorCode> {
-    let identifier = params[key].as_str().ok_or(ErrorCode::Forbidden)?;
-    let id = resolve(session, state, identifier).await?;
-    params[key] = json!(id);
-    Ok(())
-}
-
-/// Require every Agent listed under `key` to be in scope, and guest-created when
-/// `drive` is set, and pin their full IDs.
+/// Resolve and check all Agents before rewriting the request.
 pub(super) async fn many(
     session: &Session,
     state: &Shared,
     params: &mut Value,
     key: &str,
-    drive: bool,
+    method: &str,
 ) -> Result<(), ErrorCode> {
     let Some(ids) = params.get(key).filter(|ids| !ids.is_null()) else {
         return Ok(());
@@ -191,7 +156,7 @@ pub(super) async fn many(
     for identifier in ids {
         let identifier = identifier.as_str().ok_or(ErrorCode::InvalidMessage)?;
         let (id, guest_created) = lookup(session, state, identifier).await?;
-        if drive && !guest_created {
+        if !super::access::resource(session, method, guest_created) {
             return Err(ErrorCode::Forbidden);
         }
         resolved.push(id);
@@ -302,7 +267,10 @@ pub(super) async fn create(
         request.insert("workspaceId".to_owned(), json!(workspace));
     }
     if scoped_creation && present(params.get("callerAgentId")) {
-        scoped(session, state, params, "callerAgentId").await?;
+        let caller = params["callerAgentId"]
+            .as_str()
+            .ok_or(ErrorCode::Forbidden)?;
+        params["callerAgentId"] = json!(lookup(session, state, caller).await?.0);
     }
     Ok(())
 }

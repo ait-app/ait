@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use model::methods::InboundKind;
+use model::methods::{GuestTarget, InboundKind, MethodSpec};
 use model::server::ErrorCode;
 
 use crate::capabilities::implemented_methods;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Method {
-    pub(super) kind: InboundKind,
+pub(crate) struct Method {
+    pub(crate) spec: MethodSpec,
     pub(super) capability: &'static str,
 }
 
@@ -22,7 +22,7 @@ fn methods() -> &'static BTreeMap<&'static str, Method> {
             let previous = methods.insert(
                 spec.name,
                 Method {
-                    kind: spec.kind,
+                    spec,
                     capability: spec.name,
                 },
             );
@@ -31,7 +31,7 @@ fn methods() -> &'static BTreeMap<&'static str, Method> {
         let previous = methods.insert(
             "server.status.unsubscribe",
             Method {
-                kind: InboundKind::Request,
+                spec: MethodSpec::request("server.status.unsubscribe").read(GuestTarget::Open),
                 capability: "server.status.subscribe",
             },
         );
@@ -40,7 +40,7 @@ fn methods() -> &'static BTreeMap<&'static str, Method> {
     })
 }
 
-pub(super) fn lookup(method: &str) -> Option<Method> {
+pub(crate) fn lookup(method: &str) -> Option<Method> {
     methods().get(method).copied()
 }
 
@@ -50,7 +50,7 @@ pub(super) fn request(
     negotiated: &[String],
 ) -> Result<(), ErrorCode> {
     let metadata = lookup(method).ok_or(ErrorCode::MethodNotFound)?;
-    if metadata.kind != InboundKind::Request {
+    if metadata.spec.kind != InboundKind::Request {
         return Err(ErrorCode::InvalidMessage);
     }
     if !negotiated
@@ -71,7 +71,7 @@ pub(super) fn placeholder(method: &str, kind: InboundKind, negotiated: &[String]
     let Some(metadata) = lookup(method) else {
         return ErrorCode::MethodNotFound;
     };
-    if metadata.kind != kind {
+    if metadata.spec.kind != kind {
         return ErrorCode::InvalidMessage;
     }
     if !negotiated

@@ -552,3 +552,20 @@ it("offers Viewer and Collaborator on an individual session, without the task in
   );
   expect(await view.findByText(i18n.t("sharing.agentWrite"))).toBeTruthy();
 });
+
+it("publishes a submit-only group directly without a temporary viewer grant", async () => {
+  const remote = client();
+  state.clients.set("remote", remote);
+  const view = render(sheet());
+  fireEvent.click(await view.findByTestId("share-role-" + group.groupId));
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.role.write") }));
+  expect(remote.setShare).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(view.getByRole("switch", { name: "Team" })));
+  expect(remote.setShare).toHaveBeenCalledTimes(1);
+  expect(remote.setShare).toHaveBeenCalledWith(
+    expect.objectContaining({
+      groupId: group.groupId,
+      permission: "write",
+    }),
+  );
+});

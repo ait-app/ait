@@ -2,20 +2,20 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.list.request").read(),
-    MethodSpec::request("agent.history.get.request").read(),
-    MethodSpec::request("agent.get.request").read(),
-    MethodSpec::request("agent.update.request").write(),
-    MethodSpec::request("agent.archive.request").write(),
-    MethodSpec::request("agent.delete.request"),
-    MethodSpec::request("agent.detach.request"),
-    MethodSpec::request("agent.attention.clear.request").read(),
-    MethodSpec::request("agent.items.close.request").write(),
+    MethodSpec::request("agent.list.request").read(GuestTarget::AgentFilter),
+    MethodSpec::request("agent.history.get.request").read(GuestTarget::AgentFilter),
+    MethodSpec::request("agent.get.request").read(GuestTarget::Agent),
+    MethodSpec::request("agent.update.request").write(GuestTarget::AgentUpdate),
+    MethodSpec::request("agent.archive.request").write(GuestTarget::AgentDrive),
+    MethodSpec::request("agent.delete.request").legacy(),
+    MethodSpec::request("agent.detach.request").legacy(),
+    MethodSpec::request("agent.attention.clear.request").read(GuestTarget::Agent),
+    MethodSpec::request("agent.items.close.request").write(GuestTarget::ItemsClose),
 ];
 
 use std::collections::BTreeSet;
 
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 
 pub(crate) mod listing;
 

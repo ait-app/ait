@@ -1,5 +1,6 @@
 import { devicesForShare, type SeenDevice } from "./share-devices";
 import { useMemo } from "react";
+import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { ShareSetting, ShareListResponse } from "@ait/protocol/messages";
 import type { HubAccountSnapshot } from "@ait/client/internal/hub";
 import { useFetchQueries, useFetchQuery } from "@/data/query";
@@ -51,14 +52,33 @@ export function selectIncomingShares(snapshot: Pick<HubAccountSnapshot, "shares"
   return snapshot?.shares ?? EMPTY_INCOMING_SHARES;
 }
 
-async function fetchHostShares(serverId: string): Promise<HostShare[] | null> {
-  const client = getHostRuntimeStore().getClient(serverId);
+type HostAnswer = ShareListResponse["payload"];
+
+async function fetchHostShares(
+  serverId: string,
+  client = getHostRuntimeStore().getClient(serverId),
+): Promise<HostAnswer | null> {
   if (!client) throw new Error(i18n.t("sharing.hostUnavailable"));
-  const result = await client.listShares().catch((cause: unknown) => {
+  return client.listShares().catch((cause: unknown) => {
     const code = cause && typeof cause === "object" && "code" in cause ? cause.code : null;
     if (code === "not_implemented") return null;
     throw cause;
   });
+}
+
+/** Managers and list observers share one in-flight request and one complete Host answer. */
+export async function loadHostShares(serverId: string, client: DaemonClient): Promise<HostAnswer> {
+  const result = await queryClient.fetchQuery({
+    queryKey: outgoingSharesKey(serverId),
+    queryFn: () => fetchHostShares(serverId, client),
+    staleTime: 0,
+    retry: false,
+  });
+  if (!result) throw Object.assign(new Error("Sharing unavailable"), { code: "not_implemented" });
+  return result;
+}
+
+function projectShares(result: HostAnswer | null): HostShare[] | null {
   if (!result) return null;
   const groupNames = new Map(result.groups.map((group) => [group.groupId, group.name]));
   return result.shares
@@ -76,7 +96,7 @@ function hostSharesQuery(serverId: string) {
   return {
     queryKey: outgoingSharesKey(serverId),
     queryFn: () => fetchHostShares(serverId),
-    dataShape: "list" as const,
+    dataShape: "value" as const,
     staleTimeMs: 0,
     retry: false,
   };
@@ -84,7 +104,7 @@ function hostSharesQuery(serverId: string) {
 
 /** One connected owner's Host. A null answer means sharing is unsupported. */
 export function useHostShares(serverId: string, enabled: boolean) {
-  return useFetchQuery({ ...hostSharesQuery(serverId), enabled });
+  return useFetchQuery({ ...hostSharesQuery(serverId), select: projectShares, enabled });
 }
 
 // The Host publishes an empty recipients array for people shares. Only the
@@ -120,14 +140,11 @@ export function useAgentShares(serverId: string, agentId: string) {
   const online = useHostRuntimeIsConnected(serverId);
   const result = useFetchQuery(
     {
-      queryKey: outgoingSharesKey(serverId),
-      queryFn: () => fetchHostShares(serverId),
+      ...hostSharesQuery(serverId),
       enabled: online,
-      dataShape: "value",
       staleTimeMs: 30000,
-      retry: false,
-      select: (shares) =>
-        (shares ?? []).filter(
+      select: (result) =>
+        (projectShares(result) ?? []).filter(
           ({ setting }) =>
             setting.resourceKind === "agent" &&
             setting.resourceKey === agentId &&
@@ -164,7 +181,7 @@ export function useOutgoingShares(): OutgoingShares {
     if (!result || statuses.get(host.serverId) !== "online") return;
     loading ||= result.isFetching;
     error ??= result.error;
-    for (const share of result.data ?? []) {
+    for (const share of projectShares(result.data ?? null) ?? []) {
       shares.push({ serverId: host.serverId, hostLabel: host.label, ...share });
     }
   });
@@ -190,7 +207,12 @@ export async function forgetOutgoingShare(serverId: string, settingId: string): 
   const queryKey = outgoingSharesKey(serverId);
   // A list request started before the removal must not restore the stopped share.
   await queryClient.cancelQueries({ queryKey });
-  queryClient.setQueryData<HostShare[] | null>(queryKey, (current) =>
-    current?.filter((share) => share.setting.settingId !== settingId),
+  queryClient.setQueryData<HostAnswer | null>(
+    queryKey,
+    (current) =>
+      current && {
+        ...current,
+        shares: current.shares.filter((setting) => setting.settingId !== settingId),
+      },
   );
 }

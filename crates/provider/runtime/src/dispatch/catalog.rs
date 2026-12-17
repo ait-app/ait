@@ -2,18 +2,18 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("provider.usage.list.request"),
+    MethodSpec::request("provider.usage.list.request").legacy(),
     MethodSpec::request("provider.usage.get.request"),
-    MethodSpec::request("provider.available.list.request").read(),
-    MethodSpec::request("provider.models.list.request").read(),
-    MethodSpec::request("provider.modes.list.request").read(),
-    MethodSpec::request("provider.features.list.request").read(),
-    MethodSpec::request("provider.snapshot.get.request").read(),
-    MethodSpec::request("provider.snapshot.refresh.request"),
+    MethodSpec::request("provider.available.list.request").read(GuestTarget::Catalog),
+    MethodSpec::request("provider.models.list.request").read(GuestTarget::Catalog),
+    MethodSpec::request("provider.modes.list.request").read(GuestTarget::Catalog),
+    MethodSpec::request("provider.features.list.request").read(GuestTarget::Catalog),
+    MethodSpec::request("provider.snapshot.get.request").read(GuestTarget::Catalog),
+    MethodSpec::request("provider.snapshot.refresh.request").legacy(),
 ];
 
 use model::Context;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::outbound::QueueError;
 
 use super::State;

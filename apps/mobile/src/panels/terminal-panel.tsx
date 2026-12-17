@@ -78,7 +78,13 @@ function usePanelTerminal(serverId: string, workspaceId: string, terminalId: str
     (item) => item.type === "accountRelay" && item.shareId && serverId === `shared:${item.shareId}`,
   );
   const readOnly =
-    serverId.startsWith("shared:") && !canDriveResource(connection, account, terminal?.createdBy);
+    serverId.startsWith("shared:") &&
+    !canDriveResource(
+      connection,
+      account,
+      terminal?.createdBy,
+      client?.getLastServerInfoMessage()?.shareCapabilities?.terminalInput === true,
+    );
   return { terminal, loading: terminalsQuery.isPending, readOnly };
 }
 

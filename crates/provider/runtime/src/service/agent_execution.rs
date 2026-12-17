@@ -109,6 +109,29 @@ impl fmt::Debug for AgentExecution {
 }
 
 impl AgentExecution {
+    /// Attach the Host share book before serving. Hosts without MCP cannot accept shared input.
+    #[must_use]
+    pub fn attach_shares(
+        &self,
+        shares: std::sync::Weak<dyn crate::ports::mcp_scope::AgentShares>,
+    ) -> bool {
+        self.0.template.lock().is_ok_and(|state| {
+            state
+                .manager
+                .share_binding()
+                .is_none_or(|binding| binding.attach_shares(shares))
+        })
+    }
+
+    /// Whether the registered adapter can isolate a shared conversation on resume.
+    #[must_use]
+    pub fn supports_shared_input(&self, provider: &str) -> bool {
+        self.0
+            .template
+            .lock()
+            .is_ok_and(|state| state.manager.supports_shared_input(provider))
+    }
+
     /// Start a dedicated current-thread runtime with independent execution and discovery lanes.
     ///
     /// # Errors

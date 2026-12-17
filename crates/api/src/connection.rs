@@ -23,7 +23,7 @@ mod dispatch;
 pub(super) mod rpc;
 mod single;
 mod timeline_export;
-mod validation;
+pub(crate) mod validation;
 mod workspace_archive;
 mod workspace_creation;
 
@@ -279,11 +279,10 @@ async fn read(
         Err(code) => return error(outbound, None, code),
     };
     let session = state.metadata.session_events.connect();
-    let mut info = state.info();
-    if let Some(session) = guest {
-        info.implemented_capabilities
-            .retain(|method| policy::advertises(session, method));
-    }
+    let info = guest.map_or_else(
+        || state.info(),
+        |session| policy::server_info(session, state),
+    );
     outbound.send(&ServerMessage::ServerInfo {
         info: Box::new(info),
         share_permission: guest.map(crate::guest::Session::permission),
@@ -474,7 +473,10 @@ async fn process_message(
             },
             _lease,
         ))) if valid_id(&method) && request_id.as_deref().is_none_or(valid_id) => {
-            if peer.guest.is_some_and(|guest| !guest.legacy_node()) {
+            if peer
+                .guest
+                .is_some_and(|guest| !policy::accepts(guest, &method, InboundKind::Response))
+            {
                 error(outbound, request_id, ErrorCode::Forbidden)?;
             } else if method == "browser.automation.execute.response"
                 && capabilities.iter().any(|name| name == &method)
@@ -495,7 +497,11 @@ async fn process_message(
             process_terminal_frame(&bytes, state, outbound, peer, &mut subscriptions.terminals)
                 .await?;
         }
-        Some(Ok(Incoming::Binary(_))) if peer.guest.is_some_and(|guest| !guest.legacy_node()) => {
+        Some(Ok(Incoming::Binary(_)))
+            if peer.guest.is_some_and(|guest| {
+                !policy::accepts(guest, "file.upload.request", InboundKind::Request)
+            }) =>
+        {
             error(outbound, None, ErrorCode::Forbidden)?;
         }
         Some(Ok(Incoming::Binary(bytes)))
@@ -577,7 +583,7 @@ async fn process_event(
             }
         }
     }
-    if validation::lookup(&method).is_some_and(|metadata| metadata.kind == InboundKind::Event)
+    if validation::lookup(&method).is_some_and(|metadata| metadata.spec.kind == InboundKind::Event)
         && voice::capabilities::implemented_methods().any(|spec| spec.name == method)
         && capabilities.iter().any(|capability| capability == &method)
         && state.voice.speech.is_some()

@@ -37,7 +37,7 @@ export function SharedAgent({ share, onBack }: { share: HubShare; onBack: () => 
       ),
     [page],
   );
-  const writable = share.permission === "read_write";
+  const writable = client?.getLastServerInfoMessage()?.shareCapabilities?.sendMessage === true;
   const [draft, setDraft] = useState("");
   const [focused, setFocused] = useState(false);
   const [sending, setSending] = useState(false);

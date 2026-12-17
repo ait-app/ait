@@ -4,11 +4,11 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.label.list.request"),
-    MethodSpec::request("workspace.label.assignment.set.request"),
-    MethodSpec::request("workspace.label.update.request"),
-    MethodSpec::request("workspace.label.delete.inspect.request"),
-    MethodSpec::request("workspace.label.delete.request"),
+    MethodSpec::request("workspace.label.list.request").legacy(),
+    MethodSpec::request("workspace.label.assignment.set.request").legacy(),
+    MethodSpec::request("workspace.label.update.request").legacy(),
+    MethodSpec::request("workspace.label.delete.inspect.request").legacy(),
+    MethodSpec::request("workspace.label.delete.request").legacy(),
 ];
 
 use std::sync::{Arc, Mutex};

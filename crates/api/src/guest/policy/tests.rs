@@ -113,39 +113,39 @@ impl Guest {
     }
 }
 
-#[test]
-fn methods_are_classified_by_default_deny() {
+fn classify(method: &str) -> Rule {
+    crate::connection::validation::lookup(method)
+        .map_or(Rule::Owner, |metadata| metadata.spec.target)
+}
+
+#[tokio::test]
+async fn methods_are_classified_by_default_deny() {
+    let guest = Guest::new().await;
     for (method, rule) in [
-        ("server.info", Rule::Open),
+        ("server.info", Rule::Handshake),
         ("subscription.release.request", Rule::Open),
         ("checkout.diff.unsubscribe.request", Rule::Open),
         ("provider.models.list.request", Rule::Catalog),
-        ("provider.snapshot.refresh.request", Rule::Deny),
-        ("provider.usage.get.request", Rule::Deny),
+        ("provider.snapshot.refresh.request", Rule::Legacy),
+        ("provider.usage.get.request", Rule::Owner),
         ("workspace.mark_unread.request", Rule::Workspace),
         ("workspace.script.run.get.request", Rule::Workspace),
         ("workspace.script.run.wait.request", Rule::Workspace),
         ("workspace.list.request", Rule::WorkspaceList),
-        ("agent.get.request", Rule::Agent("agentId")),
-        ("agent.timeline.get.request", Rule::Agent("agentId")),
-        ("agent.message.send.request", Rule::AgentDrive("agentId")),
+        ("agent.get.request", Rule::Agent),
+        ("agent.timeline.get.request", Rule::Timeline),
+        ("agent.message.send.request", Rule::Send),
         ("agent.commands.list.v2.request", Rule::AgentCommands),
-        (
-            "agent.permission.resolve.request",
-            Rule::AgentDrive("agentId"),
-        ),
-        ("agent.cancel.request", Rule::AgentDrive("agentId")),
-        (
-            "agent.provider_subagents.list.request",
-            Rule::Agent("parentAgentId"),
-        ),
+        ("agent.permission.resolve.request", Rule::Approve),
+        ("agent.cancel.request", Rule::AgentDrive),
+        ("agent.provider_subagents.list.request", Rule::ParentAgent),
         ("agent.history.get.request", Rule::AgentFilter),
         ("agent.items.close.request", Rule::ItemsClose),
-        ("terminal.input", Rule::Deny),
+        ("terminal.input", Rule::TerminalDrive),
         ("terminal.kill.request", Rule::TerminalDrive),
         ("terminal.rename.request", Rule::TerminalDrive),
         ("terminal.subscribe.request", Rule::Terminal),
-        ("checkout.push.request", Rule::Path),
+        ("checkout.push.request", Rule::Edit),
         ("fs.file.download_token.request", Rule::Download),
     ] {
         assert_eq!(classify(method), rule, "{method}");
@@ -188,37 +188,40 @@ fn methods_are_classified_by_default_deny() {
         "file.upload.request",
         "unknown.method",
     ] {
-        assert_eq!(classify(denied), Rule::Deny, "{denied}");
+        assert!(!advertises(&guest.session, denied), "{denied}");
     }
 }
 
-#[test]
-fn workspace_management_rules_obey_share_scope() {
+#[tokio::test]
+async fn workspace_management_rules_obey_share_scope() {
+    let workspace = Guest::new().await;
+    let project = Guest::with(ResourceKind::Project).await;
+    let node = Guest::with(ResourceKind::Node).await;
     for (method, rule) in [
         ("workspace.create.request", Rule::WorkspaceCreate),
         ("workspace.archive.request", Rule::WorkspaceManage),
         ("workspace.worktree.create.request", Rule::WorktreeCreate),
         ("workspace.worktree.archive.request", Rule::WorktreeArchive),
-        (
-            "workspace.worktree.list.request",
-            Rule::Paths(&["cwd", "repoRoot"]),
-        ),
+        ("workspace.worktree.list.request", Rule::WorktreePaths),
         ("workspace.open.request", Rule::WorkspaceOpen),
         ("project.list.request", Rule::ProjectList),
         ("project.icon.get.request", Rule::Project),
-        ("project.add.request", Rule::Node),
-        ("project.rename.request", Rule::Node),
-        ("workspace.label.list.request", Rule::Node),
-        ("workspace.recovery.inspect.request", Rule::Node),
-        ("workspace.setup.run.request", Rule::Node),
+        ("project.add.request", Rule::Legacy),
+        ("project.rename.request", Rule::Legacy),
+        ("workspace.label.list.request", Rule::Legacy),
+        ("workspace.recovery.inspect.request", Rule::Legacy),
+        ("workspace.setup.run.request", Rule::Legacy),
     ] {
         assert_eq!(classify(method), rule, "{method}");
-        assert!(!rule.admits(ResourceKind::Workspace), "{method}");
-        assert!(rule.admits(ResourceKind::Node), "{method}");
+        assert!(!advertises(&workspace.session, method), "{method}");
+        assert!(advertises(&node.session, method), "{method}");
+        assert_eq!(
+            advertises(&project.session, method),
+            rule != Rule::Legacy,
+            "{method}"
+        );
     }
-    assert!(!Rule::Node.admits(ResourceKind::Project));
-    assert!(Rule::WorkspaceCreate.admits(ResourceKind::Project));
-    assert!(!Rule::Deny.admits(ResourceKind::Node));
+    assert!(!advertises(&node.session, "unknown.method"));
 }
 
 #[test]
@@ -227,12 +230,12 @@ fn child_controls_require_drive_on_parent() {
         "agent.subagents.guide.request",
         "agent.subagents.stop.request",
     ] {
-        assert_eq!(classify(method), Rule::AgentDrive("parentAgentId"));
+        assert_eq!(classify(method), Rule::ParentAgentDrive);
     }
 }
 
-#[test]
-fn the_workspace_notepad_follows_the_workspace_share() {
+#[tokio::test]
+async fn the_workspace_notepad_follows_the_workspace_share() {
     // Guests of a shared Workspace see its Notepad tab, so they reach its notepad (ADR-296).
     for method in ["get", "write"] {
         let rule = classify(&format!("workspace.notepad.{method}.request"));
@@ -242,10 +245,13 @@ fn the_workspace_notepad_follows_the_workspace_share() {
             ResourceKind::Project,
             ResourceKind::Node,
         ] {
-            assert!(rule.admits(kind), "{method}");
+            assert!(advertises(
+                &Guest::with(kind).await.session,
+                &format!("workspace.notepad.{method}.request")
+            ));
         }
     }
-    assert_eq!(classify("workspace.notepad.list.request"), Rule::Deny);
+    assert_eq!(classify("workspace.notepad.list.request"), Rule::Owner);
 }
 
 #[tokio::test]
@@ -848,17 +854,16 @@ async fn node_timeline_exports_use_private_visitor_bound_download_delivery() {
     assert!(matches!(decision, Decision::Private(_, Private::Download)));
 }
 
-#[test]
-fn preset_source_operations_follow_node_or_scoped_authority() {
+#[tokio::test]
+async fn preset_source_operations_follow_node_or_scoped_authority() {
+    let node = Guest::with(ResourceKind::Node).await;
+    let workspace = Guest::new().await;
     for method in [
         "agent.model_preset.select.request",
         "agent.model_preset.context.request",
     ] {
-        assert_eq!(classify(method), Rule::Deny);
-        assert!(super::node::allows(
-            method,
-            model::methods::InboundKind::Request
-        ));
+        assert!(!advertises(&workspace.session, method));
+        assert!(advertises(&node.session, method));
     }
 }
 

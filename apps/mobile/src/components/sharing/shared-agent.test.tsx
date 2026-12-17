@@ -8,6 +8,7 @@ import { i18n } from "@/i18n/i18next";
 import { SharedAgent } from "./shared-agent";
 
 const client = vi.hoisted(() => ({
+  getLastServerInfoMessage: vi.fn(() => ({ shareCapabilities: { sendMessage: false } })),
   fetchAgentTimeline: vi.fn(
     async (): Promise<{ agentRunning?: boolean; entries: unknown[] }> => ({ entries: [] }),
   ),
@@ -46,6 +47,7 @@ const share: HubShare = {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  client.getLastServerInfoMessage.mockReturnValue({ shareCapabilities: { sendMessage: false } });
   await i18n.changeLanguage("en");
 });
 afterEach(cleanup);
@@ -62,6 +64,7 @@ it("only fetches the shared timeline and offers no input for a viewer", async ()
 
 it("retries plain text with one message ID after a failed send, refreshing after admission", async () => {
   client.sendAgentMessage.mockRejectedValueOnce(new Error("busy"));
+  client.getLastServerInfoMessage.mockReturnValue({ shareCapabilities: { sendMessage: true } });
   const view = render(
     <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "read_write" }} />,
   );
@@ -92,6 +95,7 @@ it("polls a running turn, disables send and slows down after the reply arrives",
         entries: [{ seqStart: 1, item: { type: "assistant_message", text: "All done" } }],
       });
     const back = vi.fn();
+    client.getLastServerInfoMessage.mockReturnValue({ shareCapabilities: { sendMessage: true } });
     const view = render(
       <SharedAgent onBack={back} share={{ ...share, permission: "read_write" }} />,
     );
@@ -128,6 +132,7 @@ it("follows the reply after sending and cancels an outstanding poll on exit", as
         agentRunning: true,
         entries: [{ seqStart: 1, item: { type: "assistant_message", text: "Working" } }],
       });
+    client.getLastServerInfoMessage.mockReturnValue({ shareCapabilities: { sendMessage: true } });
     const view = render(
       <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "read_write" }} />,
     );
@@ -187,4 +192,12 @@ it("discovers an owner's new turn for an idle viewer and pauses offscreen", asyn
     visibility.focused = true;
     vi.useRealTimers();
   }
+});
+
+it("hides the composer when a collaborator's Host denies sending", async () => {
+  const view = render(
+    <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "read_write" }} />,
+  );
+  await waitFor(() => expect(client.fetchAgentTimeline).toHaveBeenCalled());
+  expect(view.queryByRole("textbox")).toBeNull();
 });

@@ -22,7 +22,7 @@ export function ShareRole({
   disabled,
   onChange,
 }: {
-  setting: ShareSetting;
+  setting: Pick<ShareSetting, "resourceKind" | "permission" | "settingId">;
   disabled: boolean;
   onChange: (role: SharePermission) => void;
 }) {

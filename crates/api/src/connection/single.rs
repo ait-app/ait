@@ -313,6 +313,14 @@ fn reject_release(
 }
 
 fn validate_request(method: &str, context: &WorkerContext<'_>) -> Result<(), ErrorCode> {
+    // These fast paths finish here without entering a worker's request dispatcher.
+    if matches!(method, "connection.ping" | "subscription.release.request")
+        && let Some(guest) = context.peer.guest
+        && !super::policy::accepts(guest, method, model::methods::InboundKind::Request)
+    {
+        super::policy::record_denial(guest, context.state, method);
+        return Err(ErrorCode::Forbidden);
+    }
     super::validation::request(
         method,
         &context.state.info.implemented_capabilities,

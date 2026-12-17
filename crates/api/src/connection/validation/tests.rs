@@ -19,17 +19,11 @@ fn catalog_and_implemented_methods_keep_their_envelope_metadata() {
         "provider.presets.delete.request",
     ] {
         assert!(names.contains(method), "{method}");
-        assert_eq!(
-            lookup(method),
-            Some(Method {
-                kind: InboundKind::Request,
-                capability: method,
-            })
-        );
+        assert_eq!(lookup(method).unwrap().spec.kind, InboundKind::Request);
     }
     for spec in specs {
         let metadata = lookup(spec.name).expect("declared method must exist");
-        assert_eq!(metadata.kind, spec.kind, "{}", spec.name);
+        assert_eq!(metadata.spec, spec, "{}", spec.name);
         assert_eq!(metadata.capability, spec.name);
     }
     assert!(lookup("connection.single.v1").is_none());

@@ -337,14 +337,19 @@ impl Shares {
             share_id: visitor.share_id,
             user_id: visitor.user_id,
         };
-        if book.denied.contains(&grant) {
-            return None;
-        }
-        let permission = book
+        let setting = book
             .settings
             .iter()
-            .find(|setting| setting.admits(visitor))?
-            .permission;
+            .find(|setting| setting.matches_visitor(visitor))?;
+        let permission = setting.permission;
+        if !book.policies.admits(
+            visitor,
+            permission,
+            setting.required_device_id,
+            book.denied.contains(&grant),
+        ) {
+            return None;
+        }
         Some(Registration::new(self, &mut book, grant, permission))
     }
 

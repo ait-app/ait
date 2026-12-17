@@ -14,6 +14,8 @@ use crate::Shared;
 /// Reply post-processing for a privately executed guest request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Private {
+    /// Advertise only methods available to this session.
+    ServerInfo,
     /// Return only a task receipt or the visitor's own statuses.
     Inbox,
     /// A single timeline with no accompanying Agent snapshot.
@@ -172,6 +174,10 @@ pub(crate) async fn execute(
     params: Value,
     private: Private,
 ) -> Result<Value, ErrorCode> {
+    if private == Private::ServerInfo {
+        return serde_json::to_value(super::server_info(session, state))
+            .map_err(|_| ErrorCode::InvalidMessage);
+    }
     if private == Private::Inbox {
         if method == "share.task.list.request" {
             return super::inbox::list(session, state).await;
@@ -237,6 +243,7 @@ pub(crate) async fn execute(
         }
         (
             Private::Inbox
+            | Private::ServerInfo
             | Private::Personal
             | Private::WorkspaceList
             | Private::ProjectList
@@ -362,6 +369,7 @@ async fn create(
                     .await?;
                 }
                 Private::AgentTimeline
+                | Private::ServerInfo
                 | Private::Inbox
                 | Private::Personal
                 | Private::WorkspaceList

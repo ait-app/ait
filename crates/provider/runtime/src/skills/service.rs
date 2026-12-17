@@ -4,11 +4,11 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.skills.get_status.request"),
-    MethodSpec::request("agent.skills.reconcile.request"),
-    MethodSpec::request("agent.skills.uninstall.request"),
-    MethodSpec::request("agent.skills.save_selection.request"),
-    MethodSpec::request("agent.skills.import_legacy_selection.request"),
+    MethodSpec::request("agent.skills.get_status.request").legacy(),
+    MethodSpec::request("agent.skills.reconcile.request").legacy(),
+    MethodSpec::request("agent.skills.uninstall.request").legacy(),
+    MethodSpec::request("agent.skills.save_selection.request").legacy(),
+    MethodSpec::request("agent.skills.import_legacy_selection.request").legacy(),
 ];
 
 use model::ErrorCode;

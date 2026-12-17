@@ -2,15 +2,16 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.timeline.get.request").read(),
-    MethodSpec::request("agent.timeline.search.request").read(),
-    MethodSpec::request("agent.timeline.list_prompts.request").read(),
-    MethodSpec::request("agent.timeline.append.request"),
-    MethodSpec::request("agent.timeline.set_subscription.request").read(),
+    MethodSpec::request("agent.timeline.get.request").read(GuestTarget::Timeline),
+    MethodSpec::request("agent.timeline.search.request").read(GuestTarget::Agent),
+    MethodSpec::request("agent.timeline.list_prompts.request").read(GuestTarget::Agent),
+    MethodSpec::request("agent.timeline.append.request").legacy(),
+    MethodSpec::request("agent.timeline.set_subscription.request")
+        .read(GuestTarget::AgentSubscription),
 ];
 
 use model::ErrorCode;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use serde_json::{Value, json};
 
 #[cfg(test)]

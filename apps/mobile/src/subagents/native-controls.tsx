@@ -38,14 +38,20 @@ function mayDriveParent(
   connectionId: string | null | undefined,
   account: Pick<AccountState, "status" | "center" | "accountId">,
   parent: Agent | undefined,
+  controlsEnabled: boolean,
 ): boolean {
   const connection = host?.connections.find((candidate) => candidate.id === connectionId);
   return Boolean(
     parent &&
-    canDriveResource(connection, account, {
-      shareId: parent.labels["ait.guest.share-id"],
-      userId: parent.labels["ait.guest.user-id"],
-    }),
+    canDriveResource(
+      connection,
+      account,
+      {
+        shareId: parent.labels["ait.guest.share-id"],
+        userId: parent.labels["ait.guest.user-id"],
+      },
+      controlsEnabled,
+    ),
   );
 }
 
@@ -150,7 +156,13 @@ export function NativeSubagentControls({
         state.sessions[serverId]?.agentDetails.get(parentAgentId))
       : undefined,
   );
-  const mayDrive = mayDriveParent(host, runtime?.activeConnectionId, account, parent);
+  const mayDrive = mayDriveParent(
+    host,
+    runtime?.activeConnectionId,
+    account,
+    parent,
+    controlsEnabled,
+  );
   const [mode, setMode] = useState<"guide" | "stop" | null>(null);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);

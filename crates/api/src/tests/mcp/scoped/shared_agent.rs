@@ -36,6 +36,20 @@ async fn share_agent(scoped: &Scoped, id: &str) -> Visitor {
     }
 }
 
+fn assert_collaborator_methods(info: &ServerInfo) {
+    assert!(
+        info.implemented_capabilities
+            .iter()
+            .any(|name| name == "agent.message.send.request")
+    );
+    assert!(
+        !info
+            .implemented_capabilities
+            .iter()
+            .any(|name| name == "agent.get.request")
+    );
+}
+
 #[tokio::test]
 async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input() {
     let scoped = Scoped::with_injection().await;
@@ -55,6 +69,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     }));
     drop(admit_visitor(state, &visitor).await.unwrap());
     let session = admit_visitor(state, &visitor).await.unwrap();
+    assert_collaborator_methods(&policy::server_info(&session, state));
     assert!(state.shares.list().get("timelineVisits").is_none());
     for _ in 0..2 {
         let page = policy::private::execute(
@@ -100,6 +115,30 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     .await
     .unwrap();
     assert_eq!(result["accepted"], true, "{result}");
+    assert_isolated_resume(&scoped);
+    scoped
+        .rpc(
+            "share.remove.request",
+            json!({"resourceKind":"agent","resourceKey":id}),
+        )
+        .await;
+    assert!(session.cancellation().is_cancelled());
+    assert!(state.shares.list().get("recentDevices").is_none());
+    assert!(
+        policy::server_info(&session, state)
+            .implemented_capabilities
+            .is_empty()
+    );
+    assert!(state.shares.list().get("timelineVisits").is_none());
+    assert!(matches!(
+        policy::request(&session, state, send()).await,
+        policy::Decision::Refuse(_, model::ErrorCode::Forbidden)
+    ));
+    drop(session);
+    scoped.stop().await;
+}
+
+fn assert_isolated_resume(scoped: &Scoped) {
     let calls: Vec<Value> = std::fs::read_to_string(scoped.cwd.join("native-requests.jsonl"))
         .unwrap()
         .lines()
@@ -120,19 +159,4 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     let turn = calls.iter().rfind(|c| c["method"] == "turn/start").unwrap();
     assert_eq!(turn["pid"], last["pid"]);
     assert_ne!(turn["pid"], first["pid"]);
-    scoped
-        .rpc(
-            "share.remove.request",
-            json!({"resourceKind":"agent","resourceKey":id}),
-        )
-        .await;
-    assert!(session.cancellation().is_cancelled());
-    assert!(state.shares.list().get("recentDevices").is_none());
-    assert!(state.shares.list().get("timelineVisits").is_none());
-    assert!(matches!(
-        policy::request(&session, state, send()).await,
-        policy::Decision::Refuse(_, model::ErrorCode::Forbidden)
-    ));
-    drop(session);
-    scoped.stop().await;
 }

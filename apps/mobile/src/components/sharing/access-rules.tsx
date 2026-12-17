@@ -1,3 +1,4 @@
+import { loadHostShares } from "@/sharing/share-lists";
 import { VisitorName } from "./visitor-name";
 import { SettingsSection, SettingsCard, SettingsRow } from "@/components/settings";
 import { settingsStyles } from "@/styles/settings";
@@ -61,7 +62,7 @@ export function AccessRules({ serverId }: { serverId: string }) {
     setError(null);
     setData(null);
     if (!client) return;
-    void Promise.all([client.listAccessRules(), client.listShares()])
+    void Promise.all([client.listAccessRules(), loadHostShares(serverId, client)])
       .then(([{ rules, recentDenials = [] }, { groups, shares, recentDevices = [] }]) => {
         if (active)
           setData({
@@ -78,7 +79,7 @@ export function AccessRules({ serverId }: { serverId: string }) {
     return () => {
       active = false;
     };
-  }, [client, t]);
+  }, [client, serverId, t]);
   async function save(rules: AccessRule[]) {
     if (!client || busy || !data) return;
     setBusy(true);

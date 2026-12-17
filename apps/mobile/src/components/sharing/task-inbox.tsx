@@ -36,6 +36,7 @@ function taskTime(value: string | undefined, locale: string | undefined) {
 export function TaskInbox({ share, onBack }: { share: HubShare; onBack: () => void }) {
   const { theme } = useUnistyles();
   const client = useHostRuntimeClient(`shared:${share.shareId}`);
+  const canSubmit = client?.getLastServerInfoMessage()?.shareCapabilities?.submitTask === true;
   const { t, i18n } = useTranslation();
   const [provider, setProvider] = useState<Provider>("codex");
   const [workspaceId, setWorkspace] = useState("");
@@ -62,7 +63,7 @@ export function TaskInbox({ share, onBack }: { share: HubShare; onBack: () => vo
     () => setListFailed(true),
   );
   async function submit() {
-    if (!client || busy || !prompt.trim()) return;
+    if (!client || !canSubmit || busy || !prompt.trim()) return;
     setBusy(true);
     setError(null);
     try {
@@ -89,7 +90,7 @@ export function TaskInbox({ share, onBack }: { share: HubShare; onBack: () => vo
       setBusy(false);
     }
   }
-  const disabled = busy || !client || !prompt.trim();
+  const disabled = busy || !canSubmit || !prompt.trim();
   return (
     <SharedPage share={share} onBack={onBack}>
       <ScrollView

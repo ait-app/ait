@@ -18,11 +18,12 @@ class ComponentMethodSpecsTest(unittest.TestCase):
             root = Path(temporary)
             self.write_source(root, "crates/owner/src/connection.rs", '''
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("connection.ping"),
-    MethodSpec::event("terminal.input"),
+    MethodSpec::request("connection.ping").connect(GuestTarget::Handshake),
+    MethodSpec::event("terminal.input")
+        .write(GuestTarget::TerminalDrive),
     MethodSpec::response(
         "browser.automation.execute.response",
-    ),
+    ).legacy(),
 ];
 ''')
             self.write_source(root, "crates/owner/src/tests/fixture.rs", '''
@@ -30,7 +31,7 @@ const METHODS: &[MethodSpec] = &[MethodSpec::request("connection.ping")];
 ''')
             # A crate one level down, as under `crates/provider`, is read as well.
             self.write_source(root, "crates/group/member/src/rpc.rs", '''
-const METHODS: &[MethodSpec] = &[MethodSpec::request("agent.list.request")];
+const METHODS: &[MethodSpec] = &[MethodSpec::request("agent.list.request").read(GuestTarget::AgentFilter)];
 ''')
             self.assertEqual(read_method_specs(root), {
                 "connection.ping": "request",

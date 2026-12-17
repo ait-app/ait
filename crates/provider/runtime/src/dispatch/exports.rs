@@ -1,6 +1,6 @@
 //! Typed saved-Timeline exports; the API only finishes existing download-grant composition.
 
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::{Context, DispatchError, ErrorCode};
 
 use crate::ports::timeline_export::{CancelRequest, Request};
@@ -8,8 +8,8 @@ use crate::ports::timeline_export::{CancelRequest, Request};
 use super::{Completion, State};
 
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.timeline.export.request").read(),
-    MethodSpec::request("agent.timeline.export.cancel.request").read(),
+    MethodSpec::request("agent.timeline.export.request").read(GuestTarget::AgentDownload),
+    MethodSpec::request("agent.timeline.export.cancel.request").read(GuestTarget::Agent),
 ];
 
 pub(super) async fn dispatch(

@@ -2,14 +2,14 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("voice.mode.set.request"),
-    MethodSpec::request("voice.abort.request"),
-    MethodSpec::event("dictation.stream.start"),
-    MethodSpec::event("dictation.stream.finish"),
-    MethodSpec::event("dictation.stream.cancel"),
-    MethodSpec::event("voice.audio.chunk"),
-    MethodSpec::event("voice.audio.played"),
-    MethodSpec::event("dictation.stream.chunk"),
+    MethodSpec::request("voice.mode.set.request").legacy(),
+    MethodSpec::request("voice.abort.request").legacy(),
+    MethodSpec::event("dictation.stream.start").legacy(),
+    MethodSpec::event("dictation.stream.finish").legacy(),
+    MethodSpec::event("dictation.stream.cancel").legacy(),
+    MethodSpec::event("voice.audio.chunk").legacy(),
+    MethodSpec::event("voice.audio.played").legacy(),
+    MethodSpec::event("dictation.stream.chunk").legacy(),
 ];
 
 mod dictation;

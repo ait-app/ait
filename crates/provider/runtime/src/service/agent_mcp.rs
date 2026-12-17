@@ -1,14 +1,14 @@
 //! Session-private MCP configuration, separate from durable Agent settings.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 
 use domain::agent_runtime::StoredAgentConfig;
 use model::storage::daemon_config::DaemonConfigStore;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 
-use crate::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
+use crate::ports::mcp_scope::{AgentShares, McpAccess, McpScopes, McpSubject};
 
 pub mod tokens;
 
@@ -32,6 +32,7 @@ pub struct AgentMcp {
     tokens: Arc<AgentTokens>,
     config: Arc<dyn DaemonConfigStore>,
     scopes: Option<Arc<dyn McpScopes>>,
+    shares: Arc<OnceLock<Weak<dyn AgentShares>>>,
 }
 
 /// Session-lifetime MCP decision, re-applied to every effective config (launch, inputs, config
@@ -79,12 +80,18 @@ impl AgentMcp {
             tokens,
             config,
             scopes: None,
+            shares: Arc::default(),
         }
+    }
+
+    /// Attach the Host's live grant source to all execution lanes exactly once.
+    pub(super) fn attach_shares(&self, shares: Weak<dyn AgentShares>) -> bool {
+        self.shares.set(shares).is_ok()
     }
 
     /// Issue Bot-session and subtree credentials from `scopes` when sessions open.
     ///
-    /// Without scopes every session receives its Agent's own token.
+    /// Single-Agent grants always take precedence.
     #[must_use]
     pub fn with_scopes(mut self, scopes: Arc<dyn McpScopes>) -> Self {
         self.scopes = Some(scopes);
@@ -107,13 +114,19 @@ impl AgentMcp {
         deliverable: bool,
         additive_preapproval: bool,
     ) -> Result<Option<Binding>, model::ErrorCode> {
+        if let Some(shares) = self.shares.get() {
+            let book = shares.upgrade().ok_or(model::ErrorCode::Forbidden)?;
+            if book.writable(subject.agent_id, None) {
+                self.release(subject.agent_id);
+                return Ok(Some(Binding::Conversation));
+            }
+        }
         let unscoped = deliverable && !has_ait(config);
         let Some(scopes) = &self.scopes else {
             return self.unscoped(subject.agent_id, unscoped);
         };
         match scopes.access(subject) {
             McpAccess::Unscoped => self.unscoped(subject.agent_id, unscoped),
-            McpAccess::Conversation => Ok(Some(Binding::Conversation)),
             McpAccess::Denied => Ok(Some(Binding::Strip)),
             McpAccess::Scoped {
                 token,
@@ -145,9 +158,10 @@ impl AgentMcp {
 
     /// Whether the Host still recognizes this single-Agent writer.
     pub(super) fn admits_writer(&self, agent: &str, grant: model::share::VisitorGrant) -> bool {
-        self.scopes
-            .as_ref()
-            .is_some_and(|scopes| scopes.admits_writer(agent, grant))
+        self.shares
+            .get()
+            .and_then(Weak::upgrade)
+            .is_some_and(|book| book.writable(agent, Some(grant)))
     }
 
     /// Revoke the scoped credential held by a session that left this manager.

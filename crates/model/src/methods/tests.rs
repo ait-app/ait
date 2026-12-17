@@ -1,4 +1,4 @@
-use super::{InboundKind, MethodSpec};
+use super::{Action, GuestTarget, InboundKind, MethodSpec};
 
 #[test]
 fn declarations_preserve_names_and_explicit_message_directions() {
@@ -19,6 +19,8 @@ fn declarations_preserve_names_and_explicit_message_directions() {
             InboundKind::Response,
         ),
     ] {
+        assert_eq!(method.action, Action::Admin);
+        assert_eq!(method.target, GuestTarget::Owner);
         assert_eq!(method.name, name);
         assert_eq!(method.kind, kind);
     }

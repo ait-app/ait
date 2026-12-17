@@ -715,6 +715,36 @@ describe("Rust v1 connection", () => {
     const info = h.received.find((message) => object(message).type === "status");
     expect(object(object(info).payload).features).toMatchObject({ workspaceBots: false });
   });
+  it("sends a shared Agent message when the Host advertises it", () => {
+    const method = "agent.message.send.request";
+    const h = harness(
+      ["agent.timeline.get.request", method],
+      "ait+desktop://account-relay/host?center=https://center.test",
+      "agent",
+    );
+    try {
+      h.ready("test", [], "read_write");
+      expect(object(h.received[0].payload).shareCapabilities).toEqual({
+        sendMessage: true,
+        submitTask: false,
+        terminalInput: false,
+      });
+      h.send({
+        type: method,
+        requestId: "send",
+        agentId: "one",
+        text: "hello",
+        messageId: "dd565f34-c2b9-41b1-bd11-251b9d5c9a57",
+      });
+      expect(h.last(0)).toMatchObject({
+        method,
+        request_id: "send",
+        params: { agentId: "one", text: "hello" },
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
   it.each(["read", "write", "read_write", "operate", undefined])(
     "uses the guest hello grant %s for a node, including subsequent status events",
     (permission) => {

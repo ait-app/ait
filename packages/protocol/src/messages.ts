@@ -4065,6 +4065,14 @@ export const ServerInfoStatusPayloadSchema = z
     status: z.literal("server_info"),
     // Only guest handshakes carry a Host grant.
     sharePermission: SharePermissionSchema.optional(),
+    // Effective methods for this guest connection, after Host policy evaluation.
+    shareCapabilities: z
+      .object({
+        sendMessage: z.boolean(),
+        submitTask: z.boolean(),
+        terminalInput: z.boolean(),
+      })
+      .optional(),
     serverId: z.string().trim().min(1),
     hostname: ServerInfoHostnameSchema.optional(),
     version: ServerInfoVersionSchema.optional(),

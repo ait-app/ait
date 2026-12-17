@@ -79,11 +79,15 @@ impl FakeScopes {
     }
 }
 
-impl McpScopes for FakeScopes {
-    fn admits_writer(&self, agent: &str, grant: model::share::VisitorGrant) -> bool {
-        agent == "agent-1" && grant.share_id.is_nil()
+impl AgentShares for FakeScopes {
+    fn writable(&self, agent: &str, grant: Option<model::share::VisitorGrant>) -> bool {
+        matches!(*self.grant.lock().unwrap(), Grant::Conversation)
+            && agent == "agent-1"
+            && grant.is_none_or(|grant| grant.share_id.is_nil())
     }
+}
 
+impl McpScopes for FakeScopes {
     fn access(&self, subject: &McpSubject<'_>) -> McpAccess {
         self.calls
             .lock()
@@ -106,7 +110,7 @@ impl McpScopes for FakeScopes {
                 bot_session: false,
                 worker: true,
             },
-            Grant::Conversation => McpAccess::Conversation,
+            Grant::Conversation => panic!("single-Agent shares precede Bot credentials"),
             Grant::Denied => McpAccess::Denied,
         }
     }

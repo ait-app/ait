@@ -106,24 +106,28 @@ async fn node_visitors_drive_and_resize_other_peoples_terminals() {
     );
 }
 
-#[test]
-fn node_method_directions_and_authority_are_checked() {
-    use model::methods::InboundKind;
-    assert!(super::super::node::allows(
+#[tokio::test]
+async fn node_method_directions_and_authority_are_checked() {
+    let node = Guest::with(ResourceKind::Node).await;
+    assert!(accepts(
+        &node.session,
         "server.restart.request",
         InboundKind::Request
     ));
-    assert!(!super::super::node::allows(
+    assert!(!accepts(
+        &node.session,
         "server.restart.request",
         InboundKind::Event
     ));
-    assert!(!super::super::node::allows(
+    assert!(!accepts(
+        &node.session,
         "share.set.request",
         InboundKind::Request
     ));
-    assert!(!super::super::node::allows(
+    assert!(!accepts(
+        &node.session,
         "hub.shares.publish",
         InboundKind::Request
     ));
-    assert!(!super::super::node::allows("unknown", InboundKind::Request));
+    assert!(!accepts(&node.session, "unknown", InboundKind::Request));
 }

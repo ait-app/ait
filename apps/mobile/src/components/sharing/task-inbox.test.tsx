@@ -7,6 +7,7 @@ import { i18n } from "@/i18n/i18next";
 import { TaskInbox } from "./task-inbox";
 
 const client = vi.hoisted(() => ({
+  getLastServerInfoMessage: () => ({ shareCapabilities: { submitTask: true } }),
   listSharedTasks: vi.fn(async () => ({
     tasks: [
       { id: "1", title: "First task", status: "running", createdAt: "2026-11-13T12:32:00Z" },

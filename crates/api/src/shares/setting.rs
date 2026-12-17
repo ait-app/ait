@@ -32,7 +32,7 @@ pub(super) enum ShareState {
 pub(super) struct Setting {
     /// A Host-only admission constraint, independent of the publication.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    required_device_id: Option<Uuid>,
+    pub(super) required_device_id: Option<Uuid>,
     pub(super) resource_kind: ResourceKind,
     #[serde(default)]
     pub(super) resource_key: String,
@@ -98,18 +98,13 @@ impl Setting {
             && !self.missing_recipients.contains(&user_id)
     }
 
-    /// Whether this setting admits the guest session described by `visitor`.
-    pub(super) fn admits(&self, visitor: &Visitor) -> bool {
+    /// Match the accepted resource and recipient described by `visitor`.
+    pub(super) fn matches_visitor(&self, visitor: &Visitor) -> bool {
         self.is(
             visitor.resource_kind,
             &visitor.resource_key,
             visitor.group_id,
-        ) && self.required_device_id.is_none_or(|device| {
-            visitor
-                .client
-                .as_ref()
-                .is_some_and(|proof| proof.node_id == device)
-        }) && self.grants(visitor.share_id, visitor.user_id)
+        ) && self.grants(visitor.share_id, visitor.user_id)
     }
 
     /// Record the center's acceptance of this entry.

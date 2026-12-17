@@ -227,12 +227,6 @@ impl Session {
         self.visitor.permission
     }
 
-    /// Only the original whole-host grant retains broad administrative privileges.
-    pub(crate) fn legacy_node(&self) -> bool {
-        self.kind() == ResourceKind::Node
-            && self.visitor.permission == model::share::Permission::Operate
-    }
-
     /// Cancelled when the share stops admitting this guest.
     pub(crate) fn cancellation(&self) -> &CancellationToken {
         self.registration.cancellation()

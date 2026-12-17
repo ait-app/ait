@@ -2,7 +2,7 @@
 
 use domain::workspace::records::{PersistedProjectRecord, PersistedWorkspaceRecord};
 use model::hub::Center;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::share::ShareScope;
 use model::{Context, DispatchError, ErrorCode, Request};
 use serde::de::DeserializeOwned;
@@ -13,8 +13,8 @@ use crate::Shared;
 
 /// Share methods owned by the API crate.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("share.task.submit.request").write(),
-    MethodSpec::request("share.task.list.request").connect(),
+    MethodSpec::request("share.task.submit.request").write(GuestTarget::Inbox),
+    MethodSpec::request("share.task.list.request").connect(GuestTarget::Inbox),
     MethodSpec::request("rules.list.request"),
     MethodSpec::request("rules.set.request"),
     MethodSpec::request("share.list.request"),
@@ -142,8 +142,9 @@ pub(crate) async fn agent_workspace(
         return Err(ErrorCode::Forbidden);
     }
     if writable
-        && (state.bot.bots.is_none()
-            || !matches!(agent["provider"].as_str(), Some("codex" | "claude"))
+        && (!agent["provider"]
+            .as_str()
+            .is_some_and(|provider| execution.supports_shared_input(provider))
             || agent["labels"]
                 .get(provider::service::agent_mcp::GUEST_SHARE_LABEL)
                 .is_some()
