@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.21 - 2026-12-18
 
 - Usage history hides rows with zero tokens and excludes those model rows from the totals.
 
