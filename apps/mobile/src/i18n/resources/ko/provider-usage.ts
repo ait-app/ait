@@ -93,7 +93,7 @@ export const providerUsage = {
     cacheHitRate: "캐시 적중 {{value}}",
     reportedCost: "제공자 보고 비용 {{value}}",
     recordedSince: "사용 기록은 {{date}}부터 시작됩니다. 그 이전 기록은 없습니다.",
-    empty: "이 기간에 호출이 없습니다",
+    empty: "이 기간에 사용한 토큰이 없습니다",
     unreachable: "집계 제외, 연결할 수 없음: {{hosts}}",
     failed: "{{host}}에서 사용 기록을 불러올 수 없습니다: {{reason}}",
     notRecorded: "{{hosts}}에서는 사용 기록을 저장하지 않습니다",

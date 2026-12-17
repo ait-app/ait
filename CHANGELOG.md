@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Usage history hides rows with zero tokens and excludes those model rows from the totals.
+
 - **MiniMax Code** now shows subscription usage and reset times in Settings and live agent
   details. Plans without a five-hour limit show the weekly allowance. Update the Host daemon
   and use the npm installation of `mcode`.

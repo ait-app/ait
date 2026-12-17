@@ -89,7 +89,7 @@ export const providerUsage = {
     cacheHitRate: "缓存命中 {{value}}",
     reportedCost: "提供方报告的费用 {{value}}",
     recordedSince: "用量历史从 {{date}} 开始，更早的记录不存在。",
-    empty: "此期间没有调用",
+    empty: "此期间没有 Token 消耗",
     unreachable: "未计入，无法连接：{{hosts}}",
     failed: "无法从 {{host}} 加载用量历史：{{reason}}",
     notRecorded: "{{hosts}} 未记录用量历史",
