@@ -4,15 +4,15 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("agent.skills.get_status.request").legacy(),
-    MethodSpec::request("agent.skills.reconcile.request").legacy(),
-    MethodSpec::request("agent.skills.uninstall.request").legacy(),
-    MethodSpec::request("agent.skills.save_selection.request").legacy(),
-    MethodSpec::request("agent.skills.import_legacy_selection.request").legacy(),
+    MethodSpec::request("agent.skills.get_status.request").read(GuestTarget::Legacy),
+    MethodSpec::request("agent.skills.reconcile.request").write(GuestTarget::Legacy),
+    MethodSpec::request("agent.skills.uninstall.request").write(GuestTarget::Legacy),
+    MethodSpec::request("agent.skills.save_selection.request").write(GuestTarget::Legacy),
+    MethodSpec::request("agent.skills.import_legacy_selection.request").write(GuestTarget::Legacy),
 ];
 
 use model::ErrorCode;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::rpc::{decode, encode};
 use serde_json::{Value, json};
 

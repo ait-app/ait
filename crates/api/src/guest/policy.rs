@@ -58,6 +58,20 @@ pub(crate) async fn request(session: &Session, state: &Shared, request: Request)
     decision
 }
 
+/// Recheck an owner Agent send at delivery, including time limits and creator restrictions.
+pub(crate) fn allows_host_input(
+    policies: &authz::Policies,
+    visitor: &model::share::Visitor,
+) -> bool {
+    access::evaluate(
+        policies,
+        visitor,
+        "agent.message.send.request",
+        Resource::CreatedByVisitor(false),
+    )
+    .is_some()
+}
+
 fn single_agent(session: &Session, spec: MethodSpec, mut request: Request) -> Decision {
     // Do not expose a parent workspace, directory, sibling, subscription or Agent config.
     match spec.target {
@@ -94,9 +108,7 @@ async fn decide(session: &Session, state: &Shared, mut request: Request) -> Deci
     } else {
         Resource::Method
     };
-    let Some(spec) = access::authorize(session, &request.method, resource)
-        .filter(|spec| spec.kind == InboundKind::Request)
-    else {
+    let Some(spec) = access::request(session, &request, resource) else {
         return Decision::Refuse(request, ErrorCode::Forbidden);
     };
     if request.method == "server.info" {

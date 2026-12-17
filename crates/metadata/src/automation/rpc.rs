@@ -7,7 +7,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.setup.status.request").read(GuestTarget::Workspace),
     MethodSpec::request("workspace.setup.summary.request").read(GuestTarget::Workspace),
     MethodSpec::request("workspace.setup.subscribe.request").read(GuestTarget::Workspace),
-    MethodSpec::request("workspace.setup.run.request").legacy(),
+    MethodSpec::request("workspace.setup.run.request").write(GuestTarget::Legacy),
     MethodSpec::request("workspace.script.list.request").read(GuestTarget::Workspace),
     MethodSpec::request("workspace.script.start.request").write(GuestTarget::Workspace),
     MethodSpec::request("workspace.script.stop.request").write(GuestTarget::Workspace),

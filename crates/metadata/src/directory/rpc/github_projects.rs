@@ -2,15 +2,15 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.github.search_repositories.request").legacy(),
-    MethodSpec::request("project.github.clone.request").legacy(),
+    MethodSpec::request("workspace.github.search_repositories.request").read(GuestTarget::Legacy),
+    MethodSpec::request("project.github.clone.request").write(GuestTarget::Legacy),
 ];
 
 /// Connection event emitted for each requested GitHub clone progress observation.
 pub(crate) const PROGRESS_EVENT: &str = "project.github.clone.progress";
 
 use domain::workspace::protocol::projection::project_descriptor;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use serde_json::Value;
 
 use domain::workspace::provisioning::{

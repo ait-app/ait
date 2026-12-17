@@ -443,6 +443,7 @@ fn author_is_bound_to_an_agent_receipt_after_queue_cleanup() {
             owner_id: Some(uuid::Uuid::new_v4()),
             group_id: Some(uuid::Uuid::new_v4()),
             device_id: Some(uuid::Uuid::new_v4()),
+            device_kind: Some(model::share::ClientKind::Mobile),
             display_name: Some("Alice".into()),
             device_name: Some("Phone".into()),
             group_name: Some("Team".into()),
@@ -459,7 +460,12 @@ fn author_is_bound_to_an_agent_receipt_after_queue_cleanup() {
     let mut item =
         serde_json::json!({"type":"user_message","clientMessageId":"m","author":{"kind":"owner"}});
     attribute(&database, "agent", &mut item).unwrap();
-    assert_eq!(item["author"], serde_json::json!(prompt.author));
+    let mut expected = serde_json::json!(prompt.author);
+    assert_eq!(
+        expected.as_object_mut().unwrap().remove("deviceKind"),
+        Some("mobile".into())
+    );
+    assert_eq!(item["author"], expected);
     assert_eq!(item["author"]["userId"], uuid::Uuid::max().to_string());
     assert_eq!(item["author"]["deviceName"], "Phone");
     assert_eq!(item["author"]["groupName"], "Team");

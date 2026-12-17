@@ -156,12 +156,9 @@ impl AgentMcp {
         }
     }
 
-    /// Whether the Host still recognizes this single-Agent writer.
-    pub(super) fn admits_writer(&self, agent: &str, grant: model::share::VisitorGrant) -> bool {
-        self.shares
-            .get()
-            .and_then(Weak::upgrade)
-            .is_some_and(|book| book.writable(agent, Some(grant)))
+    /// Resolve current Host grants without keeping the Host alive across deliveries.
+    pub(super) fn shares(&self) -> Option<Arc<dyn AgentShares>> {
+        self.shares.get().and_then(Weak::upgrade)
     }
 
     /// Revoke the scoped credential held by a session that left this manager.

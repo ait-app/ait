@@ -20,14 +20,53 @@ pub(super) fn authorize(
     method: &str,
     resource: Resource<'_>,
 ) -> Option<MethodSpec> {
+    if session.cancellation().is_cancelled() {
+        return None;
+    }
+    evaluate(
+        &session.registration.policies,
+        &session.visitor,
+        method,
+        resource,
+    )
+}
+
+/// Resolve a registered method and apply the current Host clock at each authorization.
+pub(super) fn evaluate(
+    policies: &authz::Policies,
+    visitor: &model::share::Visitor,
+    method: &str,
+    resource: Resource<'_>,
+) -> Option<MethodSpec> {
     let spec = lookup(method)?.spec;
     let now = time_at(Local::now().naive_local());
-    (!session.cancellation().is_cancelled()
-        && session
-            .registration
-            .policies
-            .allows(&session.visitor, spec, now, resource))
-    .then_some(spec)
+    policies
+        .allows(visitor, spec, now, resource)
+        .then_some(spec)
+}
+
+/// A connection list is readable. Other actions also start work or change the catalog.
+pub(super) fn request(
+    session: &Session,
+    request: &model::Request,
+    resource: Resource<'_>,
+) -> Option<MethodSpec> {
+    let spec = authorize(session, &request.method, resource)?;
+    if spec.kind != InboundKind::Request {
+        return None;
+    }
+    if spec.name == "provider.connection.request" && request.params["action"]["type"] != "list" {
+        let now = time_at(Local::now().naive_local());
+        if !session.registration.policies.allows(
+            &session.visitor,
+            spec.write(spec.target),
+            now,
+            resource,
+        ) {
+            return None;
+        }
+    }
+    Some(spec)
 }
 
 /// Check both authorization and the inbound envelope direction.

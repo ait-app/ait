@@ -646,6 +646,41 @@ fn shared_text() -> provider_core::protocol::prompt::AgentPrompt {
 }
 
 #[tokio::test]
+async fn host_operator_delivers_to_owner_agent_without_a_conversation_share() {
+    use crate::protocol::agent_execution::ActiveTurnBehavior;
+    let (manager, registry, client, scopes) = scoped(Grant::HostOperator, json!({}));
+    let mut manager = manager.with_timeline(crate::storage::timeline::Timeline::memory().unwrap());
+    registry.upsert(&stored_record()).unwrap();
+    manager.mark_history_loaded("agent-1");
+    manager.resume("agent-1").await.unwrap();
+    manager
+        .deliver("agent-1", &shared_text(), ActiveTurnBehavior::Queue)
+        .await
+        .unwrap();
+    assert_eq!(client.0.lock().unwrap().start_calls, 1);
+
+    // The second input waits behind the first. Revoke before the queue drains.
+    manager
+        .deliver("agent-1", &shared_text(), ActiveTurnBehavior::Queue)
+        .await
+        .unwrap();
+    assert!(manager.has_pending_input("agent-1").unwrap());
+    *scopes.grant.lock().unwrap() = Grant::Unscoped;
+    client
+        .0
+        .lock()
+        .unwrap()
+        .events
+        .push_back(AgentTurnEvent::Completed(None));
+    manager.poll().await.unwrap();
+    manager.dispatch_pending_inputs().await.unwrap();
+    assert!(!manager.has_pending_input("agent-1").unwrap());
+    let state = client.0.lock().unwrap();
+    assert_eq!(state.start_calls, 1);
+    assert_eq!(state.resume_specs.len(), 1);
+}
+
+#[tokio::test]
 async fn accepting_http_mcp_does_not_qualify_a_session_for_guest_input() {
     use crate::protocol::agent_execution::ActiveTurnBehavior;
     let (manager, registry, client, _) = scoped(Grant::Conversation, json!({}));

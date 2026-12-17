@@ -42,6 +42,7 @@ impl DaemonConfigStore for Policy {
 #[derive(Debug, Clone)]
 pub(in crate::service) enum Grant {
     Unscoped,
+    HostOperator,
     Scoped(String, bool),
     /// A worker credential: an Agent working on a Bot ticket.
     Worker(String),
@@ -80,6 +81,10 @@ impl FakeScopes {
 }
 
 impl AgentShares for FakeScopes {
+    fn allows_host_input(&self, author: &model::share::GuestAuthor) -> bool {
+        matches!(*self.grant.lock().unwrap(), Grant::HostOperator) && author.grant.share_id.is_nil()
+    }
+
     fn writable(&self, agent: &str, grant: Option<model::share::VisitorGrant>) -> bool {
         matches!(*self.grant.lock().unwrap(), Grant::Conversation)
             && agent == "agent-1"
@@ -99,7 +104,7 @@ impl McpScopes for FakeScopes {
             labels: subject.labels.clone(),
         });
         match self.grant.lock().unwrap().clone() {
-            Grant::Unscoped => McpAccess::Unscoped,
+            Grant::Unscoped | Grant::HostOperator => McpAccess::Unscoped,
             Grant::Scoped(token, bot_session) => McpAccess::Scoped {
                 token: token.into(),
                 bot_session,

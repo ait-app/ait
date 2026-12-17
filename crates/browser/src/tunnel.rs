@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::{Context, ErrorCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,9 +22,9 @@ const MAX_CHUNK_BYTES: usize = 64 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("browser.tunnel.open.request").legacy(),
-    MethodSpec::request("browser.tunnel.read.request").legacy(),
-    MethodSpec::request("browser.tunnel.write.request").legacy(),
+    MethodSpec::request("browser.tunnel.open.request").write(GuestTarget::Legacy),
+    MethodSpec::request("browser.tunnel.read.request").read(GuestTarget::Legacy),
+    MethodSpec::request("browser.tunnel.write.request").write(GuestTarget::Legacy),
 ];
 
 #[derive(Debug, Default)]

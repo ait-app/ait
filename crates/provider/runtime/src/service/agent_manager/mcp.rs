@@ -7,7 +7,7 @@ use domain::agent_runtime::{PersistedAgentRuntimeRecord, StoredAgentConfig};
 use super::host_instructions::{self, HostInstructions};
 use super::{AgentManager, AgentManagerError};
 use crate::ports::mcp_scope::McpSubject;
-use crate::service::agent_mcp::Binding;
+use crate::service::agent_mcp::{AgentMcp, Binding};
 use provider_core::ports::agent_session::{AgentResumePurpose, AgentSessionSpec};
 
 /// What one session's launch layers over the Agent's durable configuration.
@@ -40,8 +40,16 @@ impl LaunchOverlay {
     }
 }
 
+fn owner_agent(record: &PersistedAgentRuntimeRecord) -> bool {
+    !record.internal
+        && record.owner.is_none()
+        && record.archived_at.is_none()
+        && record.observation.is_none()
+        && !record.labels.contains_key(domain::bot::BOT_SCOPE_LABEL)
+}
+
 impl AgentManager {
-    pub(crate) fn share_binding(&self) -> Option<&crate::service::agent_mcp::AgentMcp> {
+    pub(crate) fn share_binding(&self) -> Option<&AgentMcp> {
         self.mcp.as_ref()
     }
 
@@ -95,23 +103,32 @@ impl AgentManager {
         record: &PersistedAgentRuntimeRecord,
         grant: model::share::VisitorGrant,
     ) -> bool {
-        self.supports_shared_input(&record.provider)
-            && !record.internal
-            && record.owner.is_none()
-            && record.archived_at.is_none()
-            && record.observation.is_none()
-            && !record.labels.contains_key(domain::bot::BOT_SCOPE_LABEL)
+        owner_agent(record)
+            && self.supports_shared_input(&record.provider)
             && self
-                .mcp
-                .as_ref()
-                .is_some_and(|mcp| mcp.admits_writer(&record.id, grant))
+                .share_binding()
+                .and_then(AgentMcp::shares)
+                .is_some_and(|book| book.writable(&record.id, Some(grant)))
+    }
+
+    /// Whole-Host operators use the existing owner session, including after queue recovery.
+    pub(super) fn allows_host_input(
+        &self,
+        record: &PersistedAgentRuntimeRecord,
+        author: &model::share::GuestAuthor,
+    ) -> bool {
+        owner_agent(record)
+            && self
+                .share_binding()
+                .and_then(AgentMcp::shares)
+                .is_some_and(|book| book.allows_host_input(author))
     }
 
     /// Check the live credential again at native input, including after durable queue recovery.
     pub(super) fn guest_input_allowed(
         &self,
         record: &PersistedAgentRuntimeRecord,
-        grant: model::share::VisitorGrant,
+        author: &model::share::GuestAuthor,
     ) -> bool {
         if record
             .labels
@@ -122,7 +139,8 @@ impl AgentManager {
                 .get(&record.id)
                 .is_some_and(|live| matches!(live.overlay.mcp, Some(Binding::Strip)));
         }
-        self.stripped(&record.id) && self.admits_writer(record, grant)
+        self.allows_host_input(record, author)
+            || (self.stripped(&record.id) && self.admits_writer(record, author.grant))
     }
 
     /// Bind the daemon MCP for an interactive session; guest-created Agents are stripped.

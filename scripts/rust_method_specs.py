@@ -9,7 +9,8 @@ DECLARATION = re.compile(
     r"const\s+\w+\s*:\s*&\[MethodSpec\]\s*=\s*&\[(.*?)\];", re.S
 )
 ENTRY = re.compile(
-    r'MethodSpec::(request|event|response)\(\s*"([^"]+)"\s*,?\s*\)(?:\s*\.(?:(?:read|write|connect)\(\s*GuestTarget::\w+\s*,?\s*\)|legacy\(\)))?'
+    r'MethodSpec::(request|event|response)\(\s*"([^"]+)"\s*,?\s*\)'
+    r'(?:\s*\.(?:read|write|connect|admin)\(\s*GuestTarget::\w+\s*,?\s*\))?'
 )
 
 

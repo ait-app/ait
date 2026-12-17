@@ -66,10 +66,12 @@ impl MethodSpec {
         self
     }
 
-    /// Retain management access for existing whole-node grants.
+    /// Declare an administrative action outside the configurable read and write rules.
+    /// The target still sets the required scope.
     #[must_use]
-    pub const fn legacy(mut self) -> Self {
-        self.target = GuestTarget::Legacy;
+    pub const fn admin(mut self, target: GuestTarget) -> Self {
+        self.target = target;
+        self.action = Action::Admin;
         self
     }
 

@@ -2,11 +2,11 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.recovery.inspect.request").legacy(),
-    MethodSpec::request("workspace.recovery.restore.request").legacy(),
+    MethodSpec::request("workspace.recovery.inspect.request").read(GuestTarget::Legacy),
+    MethodSpec::request("workspace.recovery.restore.request").write(GuestTarget::Legacy),
 ];
 
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use serde::Serialize;
 use serde_json::Value;
 

@@ -2,12 +2,12 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("browser.host.register.request").legacy(),
-    MethodSpec::response("browser.automation.execute.response").legacy(),
+    MethodSpec::request("browser.host.register.request").write(GuestTarget::Legacy),
+    MethodSpec::response("browser.automation.execute.response").write(GuestTarget::Legacy),
 ];
 
 use crate::broker::{Broker, Registration};
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::{ErrorCode, outbound::Outbound};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};

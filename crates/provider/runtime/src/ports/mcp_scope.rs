@@ -40,8 +40,11 @@ pub enum McpAccess {
     Denied,
 }
 
-/// Current permission to send text through a single-Agent share.
+/// Current Host grants for guest input to owner Agents.
 pub trait AgentShares: std::fmt::Debug + Send + Sync {
+    /// Whether the authenticated author can still send as a whole-Host operator.
+    fn allows_host_input(&self, author: &model::share::GuestAuthor) -> bool;
+
     /// Check one authenticated grant, or whether any writer exists at session launch.
     fn writable(&self, agent: &str, grant: Option<model::share::VisitorGrant>) -> bool;
 }

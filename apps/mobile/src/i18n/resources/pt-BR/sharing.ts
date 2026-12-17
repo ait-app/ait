@@ -152,7 +152,7 @@ export const sharing = {
   ruleBuilder: "Adicionar regras",
   preview: "Prévia: ",
   ruleLimits:
-    "Convidados não gerenciam compartilhamentos, ajustes, Bots ou agendas. Compartilhar o espaço não permite controlar seus agentes.",
+    "Os convidados não podem gerenciar compartilhamentos, Bots ou tarefas agendadas. O acesso ao espaço de trabalho não dá controle sobre seus agentes. As regras de leitura e gravação não impedem que convidados com o antigo acesso total ao host atualizem, reiniciem ou parem o serviço.",
   ruleLink: "Ajustar acesso · {{host}}",
   readOnlyTitle: "Espaço somente para leitura",
   readOnlyBody:

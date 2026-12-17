@@ -7,11 +7,11 @@ const CONNECTION_METHODS: &[MethodSpec] = &[
     MethodSpec::request("connection.ping").connect(GuestTarget::Handshake),
     MethodSpec::request("server.status.subscribe").read(GuestTarget::Open),
     MethodSpec::request("subscription.release.request").read(GuestTarget::Open),
-    MethodSpec::request("editor.available.list.request").legacy(),
-    MethodSpec::request("editor.open.request").legacy(),
+    MethodSpec::request("editor.available.list.request").read(GuestTarget::Legacy),
+    MethodSpec::request("editor.open.request").write(GuestTarget::Legacy),
     MethodSpec::event("session.heartbeat"),
-    MethodSpec::request("session.events.set_subscription.request").legacy(),
-    MethodSpec::request("creation.subscribe.request").legacy(),
+    MethodSpec::request("session.events.set_subscription.request").read(GuestTarget::Legacy),
+    MethodSpec::request("creation.subscribe.request").read(GuestTarget::Legacy),
 ];
 
 /// Return the connection methods available independently of metadata service installation.

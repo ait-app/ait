@@ -2,14 +2,14 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("voice.mode.set.request").legacy(),
-    MethodSpec::request("voice.abort.request").legacy(),
-    MethodSpec::event("dictation.stream.start").legacy(),
-    MethodSpec::event("dictation.stream.finish").legacy(),
-    MethodSpec::event("dictation.stream.cancel").legacy(),
-    MethodSpec::event("voice.audio.chunk").legacy(),
-    MethodSpec::event("voice.audio.played").legacy(),
-    MethodSpec::event("dictation.stream.chunk").legacy(),
+    MethodSpec::request("voice.mode.set.request").write(GuestTarget::Legacy),
+    MethodSpec::request("voice.abort.request").write(GuestTarget::Legacy),
+    MethodSpec::event("dictation.stream.start").write(GuestTarget::Legacy),
+    MethodSpec::event("dictation.stream.finish").write(GuestTarget::Legacy),
+    MethodSpec::event("dictation.stream.cancel").write(GuestTarget::Legacy),
+    MethodSpec::event("voice.audio.chunk").write(GuestTarget::Legacy),
+    MethodSpec::event("voice.audio.played").write(GuestTarget::Legacy),
+    MethodSpec::event("dictation.stream.chunk").write(GuestTarget::Legacy),
 ];
 
 mod dictation;
@@ -19,7 +19,7 @@ mod voice;
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use model::{
     Runtime, ServerMessage,
     outbound::{Outbound, QueueError},

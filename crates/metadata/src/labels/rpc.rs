@@ -4,11 +4,11 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.label.list.request").legacy(),
-    MethodSpec::request("workspace.label.assignment.set.request").legacy(),
-    MethodSpec::request("workspace.label.update.request").legacy(),
-    MethodSpec::request("workspace.label.delete.inspect.request").legacy(),
-    MethodSpec::request("workspace.label.delete.request").legacy(),
+    MethodSpec::request("workspace.label.list.request").read(GuestTarget::Legacy),
+    MethodSpec::request("workspace.label.assignment.set.request").write(GuestTarget::Legacy),
+    MethodSpec::request("workspace.label.update.request").write(GuestTarget::Legacy),
+    MethodSpec::request("workspace.label.delete.inspect.request").read(GuestTarget::Legacy),
+    MethodSpec::request("workspace.label.delete.request").write(GuestTarget::Legacy),
 ];
 
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use domain::workspace::labels::{
     WorkspaceLabelColor as DomainColor, WorkspaceLabelDefinition as DomainDefinition,
 };
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;

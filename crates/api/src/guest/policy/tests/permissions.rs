@@ -322,6 +322,87 @@ fn everyone(operation: authz::Operation, allow: bool) -> Arc<authz::Policies> {
 }
 
 #[tokio::test]
+async fn whole_host_denials_cover_discovery_requests_events_and_responses() {
+    let mut guest = Guest::with(ResourceKind::Node).await;
+    let status = "daemon.get_status.request";
+    let upload = "file.upload.request";
+    let config = "project.config.write.request";
+    let restart = "server.restart.request";
+    let audio = "voice.audio.chunk";
+    let response = "browser.automation.execute.response";
+    guest.session.registration.policies = everyone(authz::Operation::Write, false);
+    for method in [
+        upload,
+        config,
+        "daemon.config.set.request",
+        "agent.resume.request",
+    ] {
+        assert!(!advertises(&guest.session, method));
+        assert_eq!(guest.refused(method, json!({})).await, ErrorCode::Forbidden);
+    }
+    assert!(!accepts(&guest.session, upload, InboundKind::Request));
+    assert_eq!(
+        event(&guest.session, audio, &json!({})),
+        EventDecision::Refuse(ErrorCode::Forbidden)
+    );
+    assert!(!accepts(&guest.session, response, InboundKind::Response));
+    guest.forwarded(status, json!({})).await;
+    guest.forwarded(restart, json!({})).await;
+
+    guest.session.registration.policies = everyone(authz::Operation::Read, false);
+    for method in [
+        status,
+        "schedule.logs.request",
+        "bot.history.get.request",
+        "browser.tunnel.read.request",
+    ] {
+        assert!(!advertises(&guest.session, method));
+        assert_eq!(guest.refused(method, json!({})).await, ErrorCode::Forbidden);
+    }
+    guest.forwarded(config, json!({})).await;
+    guest.forwarded(restart, json!({})).await;
+}
+
+#[tokio::test]
+async fn connection_listing_remains_available_when_modifications_are_denied() {
+    let mut guest = Guest::with(ResourceKind::Node).await;
+    let method = "provider.connection.request";
+    let params = |action: &str| json!({"provider":"ait","action":{"type":action}});
+    guest.session.registration.policies = everyone(authz::Operation::Write, false);
+    assert!(advertises(&guest.session, method));
+    guest.forwarded(method, params("list")).await;
+    for action in ["save", "test", "refresh", "delete", "unknown"] {
+        assert_eq!(
+            guest.refused(method, params(action)).await,
+            ErrorCode::Forbidden
+        );
+    }
+    guest.session.registration.policies = everyone(authz::Operation::Read, false);
+    assert!(!advertises(&guest.session, method));
+    assert_eq!(
+        guest.refused(method, params("list")).await,
+        ErrorCode::Forbidden
+    );
+}
+
+#[tokio::test]
+async fn read_and_write_permits_cannot_grant_whole_host_access() {
+    let mut guest = Guest::with(ResourceKind::Node).await;
+    guest.session.visitor.permission = Permission::ReadWrite;
+    for operation in [authz::Operation::Read, authz::Operation::Write] {
+        guest.session.registration.policies = everyone(operation, true);
+        for method in [
+            "daemon.get_status.request",
+            "project.config.write.request",
+            "server.shutdown.request",
+        ] {
+            assert!(!advertises(&guest.session, method));
+            assert_eq!(guest.refused(method, json!({})).await, ErrorCode::Forbidden);
+        }
+    }
+}
+
+#[tokio::test]
 async fn owner_permits_cannot_open_an_inbox_or_a_read_only_agent() {
     let mut guest = Guest::new().await;
     guest.session.visitor.permission = Permission::Write;

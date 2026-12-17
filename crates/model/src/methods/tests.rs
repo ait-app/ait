@@ -1,6 +1,19 @@
 use super::{Action, GuestTarget, InboundKind, MethodSpec};
 
 #[test]
+fn whole_host_scope_preserves_the_declared_action() {
+    let method = MethodSpec::request("example");
+    for (spec, action) in [
+        (method.read(GuestTarget::Legacy), Action::Read),
+        (method.write(GuestTarget::Legacy), Action::Write),
+        (method.admin(GuestTarget::Legacy), Action::Admin),
+    ] {
+        assert_eq!(spec.action, action);
+        assert_eq!(spec.target, GuestTarget::Legacy);
+    }
+}
+
+#[test]
 fn declarations_preserve_names_and_explicit_message_directions() {
     for (method, name, kind) in [
         (

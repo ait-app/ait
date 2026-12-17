@@ -7,8 +7,8 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("agent.get.request").read(GuestTarget::Agent),
     MethodSpec::request("agent.update.request").write(GuestTarget::AgentUpdate),
     MethodSpec::request("agent.archive.request").write(GuestTarget::AgentDrive),
-    MethodSpec::request("agent.delete.request").legacy(),
-    MethodSpec::request("agent.detach.request").legacy(),
+    MethodSpec::request("agent.delete.request").write(GuestTarget::Legacy),
+    MethodSpec::request("agent.detach.request").write(GuestTarget::Legacy),
     MethodSpec::request("agent.attention.clear.request").read(GuestTarget::Agent),
     MethodSpec::request("agent.items.close.request").write(GuestTarget::ItemsClose),
 ];

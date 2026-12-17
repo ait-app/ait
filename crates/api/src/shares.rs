@@ -92,6 +92,26 @@ struct Book {
 }
 
 impl Book {
+    /// Resolve an accepted visitor's current local role and device restrictions via Cedar.
+    fn admitted_permission(
+        &self,
+        visitor: &Visitor,
+        grant: Grant,
+    ) -> Option<model::share::Permission> {
+        let setting = self
+            .settings
+            .iter()
+            .find(|setting| setting.matches_visitor(visitor))?;
+        self.policies
+            .admits(
+                visitor,
+                setting.permission,
+                setting.required_device_id,
+                self.denied.contains(&grant),
+            )
+            .then_some(setting.permission)
+    }
+
     fn document(&self) -> Value {
         let mut document =
             json!({"revision": self.revision, "shares": self.settings, "groups": self.groups});
@@ -189,6 +209,37 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl provider::ports::mcp_scope::AgentShares for Shares {
+    fn allows_host_input(&self, author: &model::share::GuestAuthor) -> bool {
+        // Reconstruct only the authenticated facts. The current book supplies the role.
+        let mut visitor = Visitor {
+            owner_id: author.owner_id,
+            user_id: author.grant.user_id,
+            group_id: author.group_id,
+            share_id: author.grant.share_id,
+            resource_kind: ResourceKind::Node,
+            resource_key: String::new(),
+            permission: model::share::Permission::default(),
+            display_name: None,
+            username: None,
+            client: author
+                .device_id
+                .zip(author.device_kind)
+                .map(|(node_id, kind)| {
+                    Box::new(model::share::VerifiedClient {
+                        node_id,
+                        kind,
+                        name: String::new(),
+                    })
+                }),
+        };
+        let book = lock(&self.book);
+        let Some(role) = book.admitted_permission(&visitor, author.grant) else {
+            return false;
+        };
+        visitor.permission = role;
+        crate::guest::policy::allows_host_input(&book.policies, &visitor)
+    }
+
     fn writable(&self, agent: &str, grant: Option<Grant>) -> bool {
         let book = lock(&self.book);
         book.settings.iter().any(|setting| {
@@ -337,19 +388,7 @@ impl Shares {
             share_id: visitor.share_id,
             user_id: visitor.user_id,
         };
-        let setting = book
-            .settings
-            .iter()
-            .find(|setting| setting.matches_visitor(visitor))?;
-        let permission = setting.permission;
-        if !book.policies.admits(
-            visitor,
-            permission,
-            setting.required_device_id,
-            book.denied.contains(&grant),
-        ) {
-            return None;
-        }
+        let permission = book.admitted_permission(visitor, grant)?;
         Some(Registration::new(self, &mut book, grant, permission))
     }
 

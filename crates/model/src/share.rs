@@ -281,6 +281,9 @@ pub struct GuestAuthor {
     /// Verified installation, absent for legacy clients.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<Uuid>,
+    /// Verified client family for rechecking queued Host input against current Cedar rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_kind: Option<ClientKind>,
     /// Optional display label of the verified installation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_name: Option<String>,

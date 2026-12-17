@@ -7,7 +7,7 @@ pub enum GuestTarget {
     Handshake,
     /// Private task submission and receipts.
     Inbox,
-    /// Management reserved for existing whole-node grants.
+    /// Only whole-Host operators, still subject to the method's read or write rules.
     Legacy,
     /// Read the selected timeline.
     Timeline,

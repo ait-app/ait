@@ -79,7 +79,8 @@ export const sharing = {
     "访客能做什么先由共享决定。你可以在此之上继续加策略，放宽或收紧都行。策略只对访客生效，不约束你自己。",
   ruleBuilder: "在此之上继续加策略",
   preview: "预览：",
-  ruleLimits: "访客不能管理共享、设置、Bot 和定时任务，也不能通过工作区共享操作你的 Agent。",
+  ruleLimits:
+    "访客不能管理共享、Bot 或定时任务。共享工作区不会授予操作你名下 Agent 的权限。旧版整机访客仍可更新、重启或关闭服务，读写规则不限制这三项操作。",
   ruleLink: "在共享之上继续加策略 · {{host}}",
   readOnlyTitle: "你在这个工作区只有读权限",
   readOnlyBody:

@@ -51,6 +51,10 @@ pub(super) fn attribute(
         .flatten();
     if let Some(author) = author {
         item["author"] = serde_json::from_str(&author).map_err(io)?;
+        // Keep delivery policy facts out of the public attribution.
+        if let Some(fields) = item["author"].as_object_mut() {
+            fields.remove("deviceKind");
+        }
     }
     Ok(())
 }

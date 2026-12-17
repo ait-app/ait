@@ -931,6 +931,64 @@ async fn device_lock_survives_legacy_edits_and_requires_an_exact_verified_instal
 }
 
 #[tokio::test]
+async fn host_input_rechecks_role_device_and_write_rules_for_the_original_grant() {
+    use model::share::{ClientKind, GuestAuthor, Permission};
+    use provider::ports::mcp_scope::AgentShares;
+
+    let host = shares(None);
+    let group = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    let device = Uuid::new_v4();
+    let share = Uuid::new_v4();
+    let mut author: GuestAuthor = serde_json::from_value(json!({
+        "shareId":share, "userId":user, "groupId":group, "deviceId":device, "deviceKind":"mobile"
+    }))
+    .unwrap();
+    let mut request: SetRequest = serde_json::from_value(json!({
+        "resourceKind":"node", "groupId":group, "permission":"operate",
+        "audience":"members", "recipients":[user], "requiredDeviceId":device
+    }))
+    .unwrap();
+    host.set(request.clone()).await.unwrap();
+    assert!(!host.allows_host_input(&author));
+    host.apply(Outcome {
+        revision: 1,
+        accepted: vec![Accepted {
+            share_id: share,
+            resource_kind: ResourceKind::Node,
+            resource_key: String::new(),
+            group_id: Some(group),
+            setting_id: host.publication().shares[0].setting_id,
+            missing_recipients: vec![],
+        }],
+        ..Outcome::default()
+    });
+    assert!(host.allows_host_input(&author));
+    assert!(!host.writable("agent-1", None));
+    author.device_id = Some(Uuid::new_v4());
+    assert!(!host.allows_host_input(&author));
+    author.device_id = Some(device);
+    author.grant.user_id = Uuid::new_v4();
+    assert!(!host.allows_host_input(&author));
+    author.grant.user_id = user;
+    host.set_rules(vec![authz::Rule {
+        subject: authz::Subject::Kind(ClientKind::Mobile),
+        operation: authz::Operation::Write,
+        when: authz::When::Always,
+        allow: false,
+        share_id: Some(share),
+    }])
+    .await
+    .unwrap();
+    assert!(!host.allows_host_input(&author));
+    host.set_rules(vec![]).await.unwrap();
+    assert!(host.allows_host_input(&author));
+    request.permission = Permission::ReadWrite;
+    host.set(request).await.unwrap();
+    assert!(!host.allows_host_input(&author));
+}
+
+#[tokio::test]
 async fn single_agent_mcp_tracks_only_accepted_collaborators_and_restores_after_revocation() {
     use model::share::Permission;
     use provider::ports::mcp_scope::AgentShares;

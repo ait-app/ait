@@ -23,7 +23,8 @@ pub const METHODS: &[MethodSpec] = &[
         .write(GuestTarget::TerminalDrive),
     MethodSpec::response(
         "browser.automation.execute.response",
-    ).legacy(),
+    ).write(GuestTarget::Legacy),
+    MethodSpec::request("server.restart.request").admin(GuestTarget::Legacy),
 ];
 ''')
             self.write_source(root, "crates/owner/src/tests/fixture.rs", '''
@@ -37,6 +38,7 @@ const METHODS: &[MethodSpec] = &[MethodSpec::request("agent.list.request").read(
                 "connection.ping": "request",
                 "terminal.input": "event",
                 "browser.automation.execute.response": "response",
+                "server.restart.request": "request",
                 "agent.list.request": "request",
             })
 

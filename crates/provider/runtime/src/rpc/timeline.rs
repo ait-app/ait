@@ -5,7 +5,7 @@ pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("agent.timeline.get.request").read(GuestTarget::Timeline),
     MethodSpec::request("agent.timeline.search.request").read(GuestTarget::Agent),
     MethodSpec::request("agent.timeline.list_prompts.request").read(GuestTarget::Agent),
-    MethodSpec::request("agent.timeline.append.request").legacy(),
+    MethodSpec::request("agent.timeline.append.request").write(GuestTarget::Legacy),
     MethodSpec::request("agent.timeline.set_subscription.request")
         .read(GuestTarget::AgentSubscription),
 ];

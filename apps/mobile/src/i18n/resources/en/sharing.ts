@@ -84,7 +84,7 @@ export const sharing = {
   ruleBuilder: "Add rules to shared resources",
   preview: "Preview: ",
   ruleLimits:
-    "Guests cannot manage shares, settings, Bots or schedules. Workspace access cannot control your Agents.",
+    "Guests cannot manage shares, Bots or schedules. Workspace access does not grant control of your Agents. Guests with legacy full Host access can still update, restart or stop the service. Read and write rules do not restrict these three actions.",
   ruleLink: "Adjust guest access · {{host}}",
   readOnlyTitle: "You have read-only access to this workspace",
   readOnlyBody:

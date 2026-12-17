@@ -1,19 +1,19 @@
 //! Connection-owned request integration.
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("daemon.get_status.request").legacy(),
-    MethodSpec::request("daemon.host_stats.request").legacy(),
-    MethodSpec::request("daemon.config.reload.request").legacy(),
-    MethodSpec::request("daemon.update.request").legacy(),
-    MethodSpec::request("diagnostics.request").legacy(),
-    MethodSpec::request("daemon.config.get.request").legacy(),
-    MethodSpec::request("daemon.config.set.request").legacy(),
-    MethodSpec::request("server.restart.request").legacy(),
-    MethodSpec::request("server.shutdown.request").legacy(),
+    MethodSpec::request("daemon.get_status.request").read(GuestTarget::Legacy),
+    MethodSpec::request("daemon.host_stats.request").read(GuestTarget::Legacy),
+    MethodSpec::request("daemon.config.reload.request").write(GuestTarget::Legacy),
+    MethodSpec::request("daemon.update.request").admin(GuestTarget::Legacy),
+    MethodSpec::request("diagnostics.request").read(GuestTarget::Legacy),
+    MethodSpec::request("daemon.config.get.request").read(GuestTarget::Legacy),
+    MethodSpec::request("daemon.config.set.request").write(GuestTarget::Legacy),
+    MethodSpec::request("server.restart.request").admin(GuestTarget::Legacy),
+    MethodSpec::request("server.shutdown.request").admin(GuestTarget::Legacy),
 ];
 
 use model::ErrorCode;
-use model::methods::MethodSpec;
+use model::methods::{GuestTarget, MethodSpec};
 use serde_json::Value;
 
 use crate::daemon::rpc;

@@ -203,6 +203,7 @@ impl Session {
             group_id: visitor.group_id,
             group_name: group_name.and_then(label),
             device_id: visitor.client.as_ref().map(|client| client.node_id),
+            device_kind: visitor.client.as_ref().map(|client| client.kind),
             device_name: visitor
                 .client
                 .as_ref()

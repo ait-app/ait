@@ -1107,7 +1107,7 @@ impl AgentManager {
             return Err(AgentManagerError::Busy);
         }
         if let Some(model::share::MessageAuthor::Guest(author)) = prompt.author.as_deref()
-            && !self.guest_input_allowed(&record, author.grant)
+            && !self.guest_input_allowed(&record, author)
         {
             return Err(AgentManagerError::SessionRejected);
         }

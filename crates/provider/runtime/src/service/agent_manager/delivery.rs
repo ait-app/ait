@@ -219,6 +219,7 @@ impl AgentManager {
             && !record
                 .labels
                 .contains_key(crate::service::agent_mcp::GUEST_SHARE_LABEL)
+            && !self.allows_host_input(record, author)
         {
             if !matches!(behavior, ActiveTurnBehavior::Idle)
                 || prompt.text.trim_start().starts_with('/')
