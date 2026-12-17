@@ -16,6 +16,7 @@ import { toErrorMessage } from "@/utils/error-messages";
 import type { JsonValue as PluginTimelineData } from "@ait/protocol/agent-types";
 import {
   AgentStatusSchema,
+  MessageAuthorSchema,
   AgentTimelineItemPayloadSchema,
   CompactionTimelineItemPayloadSchema,
   WorkspaceGitHubRuntimePayloadSchema,
@@ -146,6 +147,7 @@ const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...TimelineItemBaseShape,
     kind: z.literal("user_message"),
+    author: MessageAuthorSchema.optional(),
     voiceTranscript: VoiceTranscriptSchema.optional(),
     origin: UserMessageOriginSchema.optional(),
     clientMessageId: z.string().optional(),
@@ -393,7 +395,8 @@ const StoredProjectSchema = z.strictObject({
 // Older projections may have appended a fetched snapshot to display-only cached text.
 // Refetch timeline rows once; directory state and daemon history remain authoritative.
 // Version 2 also drops copies persisted by repeated painted-cache preparation.
-const TIMELINE_PROJECTION_VERSION = 2;
+// Version 3 refetches rows that claimed complete coverage but omitted the sender.
+const TIMELINE_PROJECTION_VERSION = 3;
 const StoredTimelineSchema = z.strictObject({
   projectionVersion: z.literal(TIMELINE_PROJECTION_VERSION),
   agentId: z.string(),
@@ -507,6 +510,7 @@ function serializeTimelineItem(item: StreamItem): StoredTimelineItem | null {
       return {
         ...base,
         kind: item.kind,
+        ...(item.author ? { author: item.author } : {}),
         ...(item.clientMessageId ? { clientMessageId: item.clientMessageId } : {}),
         ...(item.messageId ? { messageId: item.messageId } : {}),
         text: item.text,
@@ -604,6 +608,7 @@ function deserializeBuiltinTimelineItem(
       return {
         ...base,
         kind: item.kind,
+        ...(item.author ? { author: item.author } : {}),
         ...(item.clientMessageId ? { clientMessageId: item.clientMessageId } : {}),
         ...(item.messageId ? { messageId: item.messageId } : {}),
         text: item.text,

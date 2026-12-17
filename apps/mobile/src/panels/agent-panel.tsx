@@ -1261,10 +1261,6 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
           onOpenWorkspaceFile={onOpenWorkspaceFile}
         />
       </RenderProfile>
-      {showsComposer && !serverId.startsWith("shared:") && !agentState.archivedAt && (
-        <WritingNotice serverId={serverId} agentId={agentId} />
-      )}
-      {viewer && !showsComposer && <ReadOnlyNotice />}
       {hasActiveComposer ? (
         <AgentTracks
           serverId={serverId}
@@ -1283,6 +1279,11 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const dockContent = (
     <View style={styles.contentContainer}>
       {streamContent}
+      {/* AgentTracks overlays the stream. Keep sharing notices outside its bounds. */}
+      {showsComposer && !serverId.startsWith("shared:") && !agentState.archivedAt && (
+        <WritingNotice serverId={serverId} agentId={agentId} />
+      )}
+      {viewer && !showsComposer && <ReadOnlyNotice />}
       {showsComposer &&
       hasActiveComposer &&
       agentState.status === "error" &&

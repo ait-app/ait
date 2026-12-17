@@ -895,6 +895,22 @@ const AgentNotificationMetadataSchema: z.ZodType<AgentNotificationMetadata> = z
   })
   .catchall(z.unknown());
 
+export const MessageAuthorSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("owner") }),
+  z.object({ kind: z.literal("agent"), shortId: z.string().min(1).max(8) }),
+  z.object({
+    kind: z.literal("guest"),
+    userId: z.uuid(),
+    shareId: z.uuid(),
+    ownerId: z.uuid().optional(),
+    displayName: z.string().optional(),
+    groupId: z.uuid().optional(),
+    groupName: z.string().optional(),
+    deviceId: z.uuid().optional(),
+    deviceName: z.string().optional(),
+  }),
+]);
+
 // zod-aot 0.20.4 miscompiles this as a nested discriminated union by omitting
 // the inner tool_call branch from the generated outer dispatch.
 export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknown> = z.union([
@@ -906,23 +922,7 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     clientMessageId: z.string().optional(),
     imageSources: z.array(z.string()).optional(),
     voiceTranscript: VoiceTranscriptSchema.optional(),
-    author: z
-      .discriminatedUnion("kind", [
-        z.object({ kind: z.literal("owner") }),
-        z.object({ kind: z.literal("agent"), shortId: z.string().min(1).max(8) }),
-        z.object({
-          kind: z.literal("guest"),
-          userId: z.uuid(),
-          shareId: z.uuid(),
-          ownerId: z.uuid().optional(),
-          displayName: z.string().optional(),
-          groupId: z.uuid().optional(),
-          groupName: z.string().optional(),
-          deviceId: z.uuid().optional(),
-          deviceName: z.string().optional(),
-        }),
-      ])
-      .optional(),
+    author: MessageAuthorSchema.optional(),
     origin: UserMessageOriginSchema.optional(),
   }),
   z.object({

@@ -313,6 +313,42 @@ describe("ReplicaCache", () => {
     expect(storage.rows.size).toBe(0);
   });
 
+  it("preserves senders and unattributed rows when restoring a complete timeline", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const authors = [
+      { kind: "owner" },
+      {
+        kind: "guest",
+        userId: crypto.randomUUID(),
+        shareId: crypto.randomUUID(),
+        displayName: "Alex",
+        deviceName: "Phone",
+      },
+      { kind: "agent", shortId: "af13d075" },
+      undefined,
+    ] as const;
+    const items = authors.map(
+      (author, index): StreamItem => ({
+        kind: "user_message",
+        id: String(index),
+        messageId: String(index),
+        text: "hello",
+        timestamp: new Date(index),
+        timelineCursor: { epoch: "epoch-1", seq: index + 1 },
+        ...(author ? { author } : {}),
+      }),
+    );
+    const value = {
+      ...timeline(),
+      items,
+      range: { epoch: "epoch-1", startSeq: 1, endSeq: items.length },
+    };
+    writer.commitTimeline(SERVER_ID, "agent-1", value);
+    await writer.flush();
+    expect(await createCache(storage).readTimeline(SERVER_ID, "agent-1")).toEqual(value);
+  });
+
   it("retains speech roles and text across a cache restart", async () => {
     const storage = new MemoryStorage();
     const writer = createCache(storage);
@@ -565,7 +601,7 @@ describe("ReplicaCache", () => {
     expect((await reader.readDirectory(SERVER_ID)).workspaces.get(workspace.id)).toEqual(workspace);
   });
 
-  it.each([undefined, 1])(
+  it.each([undefined, 1, 2])(
     "refetches old timeline projection %s without clearing the directory",
     async (version) => {
       const storage = new MemoryStorage();
