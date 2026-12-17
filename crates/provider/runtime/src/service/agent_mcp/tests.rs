@@ -41,6 +41,7 @@ impl DaemonConfigStore for Policy {
 /// Fixed decision returned by [`FakeScopes`].
 #[derive(Debug, Clone)]
 pub(in crate::service) enum Grant {
+    Loading,
     Unscoped,
     HostOperator,
     Scoped(String, bool),
@@ -81,6 +82,10 @@ impl FakeScopes {
 }
 
 impl AgentShares for FakeScopes {
+    fn loaded(&self) -> bool {
+        !matches!(*self.grant.lock().unwrap(), Grant::Loading)
+    }
+
     fn allows_host_input(&self, author: &model::share::GuestAuthor) -> bool {
         matches!(*self.grant.lock().unwrap(), Grant::HostOperator) && author.grant.share_id.is_nil()
     }
@@ -115,6 +120,7 @@ impl McpScopes for FakeScopes {
                 bot_session: false,
                 worker: true,
             },
+            Grant::Loading => panic!("cannot issue credentials before loading shares"),
             Grant::Conversation => panic!("single-Agent shares precede Bot credentials"),
             Grant::Denied => McpAccess::Denied,
         }

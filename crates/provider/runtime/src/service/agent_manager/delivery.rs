@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::{AgentManager, AgentManagerError};
 use crate::protocol::agent_execution::ActiveTurnBehavior;
+use crate::service::agent_mcp::AgentMcp;
 use crate::storage::timeline::Timeline;
 use crate::storage::timeline::inbox::{QueuedInput, Receipt};
 use crate::support::time::now_timestamp;
@@ -443,6 +444,14 @@ impl AgentManager {
         let Some(timeline) = self.timeline.clone() else {
             return Ok(());
         };
+        // The worker can poll before the API has restored grants. Keep the FIFO intact
+        // until we can both choose the session binding and check the sender.
+        if self
+            .share_binding()
+            .is_some_and(AgentMcp::awaiting_share_store)
+        {
+            return Ok(());
+        }
         let mut seen = std::collections::BTreeSet::new();
         for input in self.pending_inputs(&timeline, selected)? {
             if self

@@ -804,3 +804,45 @@ async fn only_whole_host_operators_can_drive_public_bot_subtree_agents() {
     record.owner = bot_registration().owner;
     assert!(!manager.allows_host_input(&record, author));
 }
+
+#[tokio::test]
+async fn recovered_inputs_wait_for_the_host_share_store_before_resuming() {
+    for authorized in [true, false] {
+        let (manager, registry, client) = make_manager();
+        client.0.lock().unwrap().mcp_support = Support::IsolatedHttp;
+        let mcp = connection(Arc::new(Policy(Mutex::new(json!({})))), 7316).require_share_store();
+        let timeline = crate::storage::timeline::Timeline::memory().unwrap();
+        let prompt = shared_text();
+        let message = prompt.client_message_id.as_deref().unwrap();
+        timeline
+            .reserve_input("agent-1", message, &prompt, "queue")
+            .unwrap();
+        registry.upsert(&stored_record()).unwrap();
+        let mut manager = manager
+            .with_agent_mcp(mcp.clone())
+            .with_timeline(timeline.clone());
+        manager.mark_history_loaded("agent-1");
+        manager.dispatch_pending_inputs().await.unwrap();
+        assert!(timeline.has_queued_input("agent-1").unwrap());
+        assert!(client.0.lock().unwrap().resume_specs.is_empty());
+
+        let scopes = FakeScopes::new(Grant::Loading);
+        let book: Arc<dyn crate::ports::mcp_scope::AgentShares> = scopes.clone();
+        assert!(mcp.attach_shares(Arc::downgrade(&book)));
+        manager.dispatch_pending_inputs().await.unwrap();
+        assert!(timeline.has_queued_input("agent-1").unwrap());
+        assert!(client.0.lock().unwrap().resume_specs.is_empty());
+
+        *scopes.grant.lock().unwrap() = if authorized {
+            Grant::HostOperator
+        } else {
+            Grant::Unscoped
+        };
+        manager.dispatch_pending_inputs().await.unwrap();
+        assert!(!timeline.has_queued_input("agent-1").unwrap());
+        assert_eq!(
+            client.0.lock().unwrap().start_calls,
+            usize::from(authorized)
+        );
+    }
+}

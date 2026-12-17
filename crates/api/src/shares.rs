@@ -209,6 +209,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl provider::ports::mcp_scope::AgentShares for Shares {
+    fn loaded(&self) -> bool {
+        self.journal.get().is_some()
+    }
+
     fn allows_host_input(&self, author: &model::share::GuestAuthor) -> bool {
         // Reconstruct only the authenticated facts. The current book supplies the role.
         let mut visitor = Visitor {
@@ -282,13 +286,14 @@ impl Shares {
             serde_json::from_value(value).map_err(|_| StoreError)?
         };
         let policies = authz::Policies::compile(document.rules).map_err(|_| StoreError)?;
+        // Publish readiness under the same lock used to read the restored grants.
+        let mut book = lock(&self.book);
         self.journal
             .set(Arc::new(Journal {
                 store,
                 saved: Mutex::new(0),
             }))
             .map_err(|_| StoreError)?;
-        let mut book = lock(&self.book);
         book.policies = Arc::new(policies);
         book.revision = document.revision;
         book.settings = readable(document.shares);

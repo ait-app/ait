@@ -33,6 +33,7 @@ pub struct AgentMcp {
     config: Arc<dyn DaemonConfigStore>,
     scopes: Option<Arc<dyn McpScopes>>,
     shares: Arc<OnceLock<Weak<dyn AgentShares>>>,
+    requires_share_store: bool,
 }
 
 /// Session-lifetime MCP decision, re-applied to every effective config (launch, inputs, config
@@ -81,7 +82,19 @@ impl AgentMcp {
             config,
             scopes: None,
             shares: Arc::default(),
+            requires_share_store: false,
         }
+    }
+
+    /// Defer queue recovery and session credentials until the Host has loaded its grants.
+    #[must_use]
+    pub const fn require_share_store(mut self) -> Self {
+        self.requires_share_store = true;
+        self
+    }
+
+    pub(super) fn awaiting_share_store(&self) -> bool {
+        self.requires_share_store && !self.shares().is_some_and(|book| book.loaded())
     }
 
     /// Attach the Host's live grant source to all execution lanes exactly once.
@@ -114,6 +127,9 @@ impl AgentMcp {
         deliverable: bool,
         additive_preapproval: bool,
     ) -> Result<Option<Binding>, model::ErrorCode> {
+        if self.awaiting_share_store() {
+            return Err(model::ErrorCode::Forbidden);
+        }
         if let Some(shares) = self.shares.get() {
             let book = shares.upgrade().ok_or(model::ErrorCode::Forbidden)?;
             if book.writable(subject.agent_id, None) {

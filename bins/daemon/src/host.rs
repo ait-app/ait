@@ -531,7 +531,9 @@ fn compose_agent_mcp(
     config: &FileDaemonConfigStore,
 ) -> (AgentMcp, Arc<::bot::mcp::Scopes>) {
     let scopes = ::bot::mcp::Scopes::new();
-    let mcp = AgentMcp::new(address, tokens, Arc::new(config.clone())).with_scopes(scopes.clone());
+    let mcp = AgentMcp::new(address, tokens, Arc::new(config.clone()))
+        .require_share_store()
+        .with_scopes(scopes.clone());
     (mcp, scopes)
 }
 

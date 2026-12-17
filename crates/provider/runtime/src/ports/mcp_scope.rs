@@ -42,6 +42,9 @@ pub enum McpAccess {
 
 /// Current Host grants for guest input to owner Agents.
 pub trait AgentShares: std::fmt::Debug + Send + Sync {
+    /// Whether the initial persistent grants are available for session and input decisions.
+    fn loaded(&self) -> bool;
+
     /// Whether the authenticated author can still send as a whole-Host operator.
     fn allows_host_input(&self, author: &model::share::GuestAuthor) -> bool;
 
