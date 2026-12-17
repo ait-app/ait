@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AccessRule, ShareGroup } from "@ait/protocol/messages";
 import { i18n } from "@/i18n/i18next";
@@ -44,19 +44,23 @@ it("shows only published defaults, ordered rule controls and a preview matching 
       controls[i].compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   expect(view.getByText(/22:00.*→/)).toBeTruthy();
-  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.add") }));
-  await waitFor(() =>
-    expect(client.setAccessRules).toHaveBeenCalledWith([
-      { subject: "everyone", operation: "write", shareId: null, when: "night", allow: false },
-    ]),
-  );
-  const remove = await view.findByRole("button", { name: /^Remove/ });
+  const add = view.getByRole("button", { name: i18n.t("sharing.add") });
+  await act(async () => fireEvent.click(add));
+  expect(client.setAccessRules).toHaveBeenCalledExactlyOnceWith([
+    { subject: "everyone", operation: "write", shareId: null, when: "night", allow: false },
+  ]);
+
+  const remove = () => view.getByRole("button", { name: /^Remove/ });
   client.setAccessRules.mockRejectedValueOnce(new Error("busy"));
-  fireEvent.click(remove);
-  await view.findByText(i18n.t("sharing.updateError"));
-  expect(view.getByRole("button", { name: /^Remove/ })).toBeTruthy();
-  fireEvent.click(remove);
-  await waitFor(() => expect(view.queryByRole("button", { name: /^Remove/ })).toBeNull());
+  // Pressable re-enables its press handler in an effect after the failed save.
+  await act(async () => fireEvent.click(remove()));
+  expect(client.setAccessRules).toHaveBeenNthCalledWith(2, []);
+  expect(view.getByText(i18n.t("sharing.updateError"))).toBeTruthy();
+
+  await act(async () => fireEvent.click(remove()));
+  expect(client.setAccessRules).toHaveBeenNthCalledWith(3, []);
+  expect(view.queryByText(i18n.t("sharing.updateError"))).toBeNull();
+  expect(view.queryByRole("button", { name: /^Remove/ })).toBeNull();
 });
 
 it("avoids repeating a share's group name when the rule targets that same group", async () => {

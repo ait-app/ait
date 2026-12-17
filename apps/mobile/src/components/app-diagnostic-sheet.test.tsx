@@ -205,12 +205,15 @@ describe("app diagnostic report", () => {
     mocks.hosts = [host("srv-1", "Studio")];
     const client = onlineClient();
     connect("srv-1", client);
-    renderSheet();
-    await reportText();
-    client.collectDiagnostics.mockResolvedValue({ diagnostic: "Second daemon report" });
-    fireEvent.click(screen.getByLabelText("Refresh diagnostic"));
-    await waitFor(() => expect(sheetText()).toContain("Second daemon report"));
+    // Flush the initial report and the effect that enables the refresh handler.
+    await act(async () => {
+      renderSheet();
+    });
+    expect(sheetText()).toContain("Daemon report");
+    client.collectDiagnostics.mockResolvedValueOnce({ diagnostic: "Second daemon report" });
+    await act(async () => fireEvent.click(screen.getByLabelText("Refresh diagnostic")));
     expect(client.collectDiagnostics).toHaveBeenCalledTimes(2);
+    expect(sheetText()).toContain("Second daemon report");
   });
 
   it("drops a run that finishes after the sheet was hidden", async () => {
