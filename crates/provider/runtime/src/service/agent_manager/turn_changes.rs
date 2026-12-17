@@ -19,16 +19,52 @@ impl super::AgentManager {
     }
 }
 
+/// A checkout delta alone cannot attribute background edits to a conversational turn.
+#[derive(Debug)]
+pub(super) struct Observation {
+    baseline: Box<dyn TurnBaseline>,
+    may_write: bool,
+}
+
+impl Observation {
+    /// Recognize live tool activity or history explicitly attributed to the active turn.
+    pub(super) fn record(&mut self, event: &AgentTurnEvent, turn: Option<&str>) {
+        if self.may_write {
+            return;
+        }
+        let can_write = |entry: &NativeItem| {
+            entry.item["type"] == "tool_call"
+                && (matches!(
+                    entry.item["detail"]["type"].as_str(),
+                    Some("edit" | "write" | "shell")
+                ) || entry.item["name"] == "terminal")
+        };
+        self.may_write = match event {
+            AgentTurnEvent::Timeline(entry) | AgentTurnEvent::Progress { entry, .. } => {
+                (entry.turn_id.is_none() || entry.turn_id.as_deref() == turn) && can_write(entry)
+            }
+            AgentTurnEvent::History(entries) => entries.iter().any(|entry| {
+                turn.is_some() && entry.turn_id.as_deref() == turn && can_write(entry)
+            }),
+            _ => false,
+        };
+    }
+}
+
 pub(super) async fn begin(
     observer: Option<&Arc<dyn TurnChangeObserver>>,
     cwd: &str,
-) -> Option<Box<dyn TurnBaseline>> {
+) -> Option<Observation> {
     let observer = observer?.clone();
     let cwd = cwd.to_owned();
-    tokio::task::spawn_blocking(move || observer.begin(&cwd))
+    let baseline = tokio::task::spawn_blocking(move || observer.begin(&cwd))
         .await
         .ok()
-        .flatten()
+        .flatten()?;
+    Some(Observation {
+        baseline,
+        may_write: false,
+    })
 }
 
 pub(super) async fn settle(timeline: Option<&Timeline>, agent: &mut super::LiveAgent) {
@@ -38,12 +74,19 @@ pub(super) async fn settle(timeline: Option<&Timeline>, agent: &mut super::LiveA
     ) {
         return;
     }
-    let (Some(baseline), Some(timeline), Some(turn)) =
+    let (Some(observation), Some(timeline), Some(turn)) =
         (agent.baseline.take(), timeline, agent.turn.as_deref())
     else {
         return;
     };
-    let Ok(Some(mut files)) = tokio::task::spawn_blocking(move || baseline.finish()).await else {
+    let result = tokio::task::spawn_blocking(move || {
+        observation
+            .may_write
+            .then(|| observation.baseline.finish())
+            .flatten()
+    })
+    .await;
+    let Ok(Some(mut files)) = result else {
         return;
     };
     // Keep the file list atomic even when escaping the patches exceeds the entry budget.

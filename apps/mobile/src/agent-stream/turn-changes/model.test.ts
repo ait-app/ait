@@ -510,6 +510,41 @@ describe("recorded checkout changes", () => {
     ).toEqual([expect.objectContaining({ filePath: "/repo-other/path" })]);
   });
 
+  it("keeps a snapshot with its turn when a follow-up prompt is hidden", () => {
+    const tail = [
+      { ...assistant("first"), turnId: "one" },
+      { ...snapshot([file]), turnId: "one" },
+    ];
+    const head = [
+      { ...write("tool", "follow-up", "a"), turnId: "two" },
+      { ...assistant("second"), turnId: "two" },
+    ];
+    const index = createTurnChangesIndexer();
+    const live = index({ tail, head });
+    expect(live.get("first")?.files[0].filePath).toBe("generated.ts");
+    expect(live.get("second")?.files[0].filePath).toBe("follow-up");
+    const done = index({
+      tail,
+      head: [...head, { ...snapshot([]), id: "ait/end", turnId: "two" }],
+    });
+    expect(done.get("first")?.files[0].filePath).toBe("generated.ts");
+    expect(done.get("second")).toBeNull();
+  });
+
+  it("resolves parent segments and Windows separators before replacing tool estimates", () => {
+    const index = createTurnChangesIndexer();
+    const tail = [
+      write("external", "../notes", "text"),
+      write("internal", "c:\\Repo\\generated.ts", "old"),
+      assistant("answer"),
+    ];
+    const result = index({ tail, head: [snapshot([file])], cwd: "C:/repo" });
+    expect(result.latest?.files.map((change) => change.anchorCallId)).toEqual([
+      "ait/s",
+      "external",
+    ]);
+  });
+
   it("falls back for invalid or unrelated snapshots", () => {
     const tail = [{ ...assistant("answer"), turnId: "first" }];
     for (const item of [

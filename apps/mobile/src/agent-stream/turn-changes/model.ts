@@ -6,7 +6,8 @@ import {
 import type { StreamItem, ToolCallItem } from "@/types/stream";
 import { continuesResponse } from "@/types/turn-membership";
 import { parseUnifiedDiff } from "@/utils/tool-call-parsers";
-import { readTurnSnapshot, type TurnSnapshot } from "./snapshot";
+import { resolveWorkspaceFilePaths } from "@/workspace/file-open";
+import { isTurnSnapshot, readTurnSnapshot, type TurnSnapshot } from "./snapshot";
 import { changesShellDirectory, parseShellRemovals, type ShellRemoval } from "./shell-removals";
 
 /** Net checkout status, or the first tool action when only an estimate is available. */
@@ -349,12 +350,13 @@ function summarizeFileEffects(
       additions: file.additions,
       deletions: file.deletions,
     })) ?? [];
-  const root = normalizeChangedFilePath("", cwd);
   for (const { change, removedNames } of trackTurnFiles(effects, cwd)) {
     if (removedNames) continue;
     if (
       snapshot &&
-      (!isAbsolutePath(change.filePath) || (root && change.filePath.startsWith(root)))
+      (cwd
+        ? resolveWorkspaceFilePaths({ path: change.filePath, workspaceRoot: cwd })?.relativePath
+        : !isAbsolutePath(change.filePath))
     ) {
       continue;
     }
@@ -410,18 +412,28 @@ function scanResponses(
       : start.open;
   let lastItem = start.lastItem;
   for (const item of items) {
-    if (!open || !continuesResponse(lastItem, item)) {
+    // Injected prompts can be invisible. A different native turn must not inherit
+    // the previous snapshot or overwrite its file list when its own snapshot arrives.
+    const turnId = item.kind !== "voice" && !isTurnSnapshot(item) ? item.turnId : undefined;
+    if (
+      !open ||
+      !continuesResponse(lastItem, item) ||
+      (turnId && open.turnId && turnId !== open.turnId)
+    ) {
       if (open) {
         closed.push(open);
       }
       open = { key: item.id, effects: [], messageIds: [] };
     }
-    const snapshot = readTurnSnapshot(item);
-    if (snapshot) {
-      if (!open.turnId || !item.turnId || open.turnId === item.turnId) open.snapshot = snapshot;
+    if (isTurnSnapshot(item)) {
+      const snapshot = readTurnSnapshot(item);
+      if (snapshot && (!open.turnId || !item.turnId || open.turnId === item.turnId)) {
+        open.snapshot = snapshot;
+        open.turnId ??= item.turnId;
+      }
       continue;
     }
-    if (item.kind !== "voice" && item.turnId) open.turnId = item.turnId;
+    if (turnId) open.turnId = turnId;
     const effect = item.kind === "tool_call" ? readFileEffect(item) : null;
     if (effect) {
       open.effects.push(effect);

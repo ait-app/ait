@@ -144,7 +144,7 @@ struct LiveAgent {
     _permit: tokio::sync::OwnedSemaphorePermit,
     record: PersistedAgentRuntimeRecord,
     registered: bool,
-    baseline: Option<Box<dyn model::workspace::git::TurnBaseline>>,
+    baseline: Option<turn_changes::Observation>,
     turn: Option<String>,
     last_message: Option<String>,
     last_message_observer: Option<tokio::sync::watch::Sender<Option<String>>>,

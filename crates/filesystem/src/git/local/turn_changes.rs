@@ -1,6 +1,6 @@
 //! Net worktree changes without modifying the checkout's index, refs or object store.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -48,7 +48,7 @@ impl TurnChangeObserver for GitTurnChanges {
             }
         };
         let baseline = if exclusive.load(Ordering::Acquire) {
-            Checkout::open(root).and_then(|checkout| {
+            Checkout::open(root).and_then(|mut checkout| {
                 let tree = checkout.tree()?;
                 Some((checkout, tree))
             })
@@ -85,6 +85,7 @@ struct Checkout {
     root: PathBuf,
     scratch: TempDir,
     objects: PathBuf,
+    filters: BTreeSet<String>,
     deadline: Instant,
 }
 
@@ -100,6 +101,7 @@ impl Checkout {
             root,
             scratch: temp.prefix("ait-turn-").tempdir().ok()?,
             objects: PathBuf::new(),
+            filters: BTreeSet::new(),
             deadline: Instant::now() + DEADLINE,
         };
         let objects = checkout.git(
@@ -118,10 +120,21 @@ impl Checkout {
     fn git(&self, args: &[&str], private: bool) -> Option<String> {
         let mut command = process::git_command(&self.root);
         process::disable_git_prompts(&mut command, &self.root, args);
+        for driver in &self.filters {
+            for option in ["process=", "clean=", "smudge=", "required=false"] {
+                command.arg("-c").arg(format!("filter.{driver}.{option}"));
+            }
+        }
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_NO_LAZY_FETCH", "1")
-            .args(["-c", "core.fsmonitor=false", "-c"])
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.splitIndex=false",
+                "-c",
+            ])
             .arg(format!(
                 "core.hooksPath={}/no-hooks",
                 self.scratch.path().display()
@@ -151,7 +164,22 @@ impl Checkout {
 
     // Start with the current commit, then replace only dirty paths with their on-disk
     // versions. Staging or committing an existing edit therefore has no effect.
-    fn tree(&self) -> Option<String> {
+    fn tree(&mut self) -> Option<String> {
+        // Even status can invoke a clean filter. Recheck names at both ends since a
+        // command may change repository configuration or switch conditional includes.
+        self.filters.clear();
+        let names = self.git(&["config", "--name-only", "--null", "--list"], false)?;
+        for key in names.split_terminator('\0') {
+            if let Some((driver, _)) = key
+                .strip_prefix("filter.")
+                .and_then(|key| key.rsplit_once('.'))
+            {
+                if driver.contains(['=', '\n']) {
+                    return None;
+                }
+                self.filters.insert(driver.to_owned());
+            }
+        }
         let status = self.git(
             &[
                 "status",
@@ -176,9 +204,13 @@ impl Checkout {
             self.git(&["read-tree", "--reset", head], true)?;
         }
         let mut remaining = MAX_DIRTY_BYTES;
-        let mut paths = vec!["update-index", "--add", "--remove", "--"];
+        let mut paths = Vec::with_capacity(96);
         for entry in dirty {
             let path = if let Some(path) = entry.strip_prefix("? ") {
+                // With --untracked-files=all Git collapses nested checkouts to a directory.
+                if path.ends_with('/') {
+                    continue;
+                }
                 path
             } else if entry.starts_with("1 ") {
                 entry.splitn(9, ' ').nth(8)?
@@ -193,15 +225,38 @@ impl Checkout {
                 remaining = remaining.checked_sub(metadata.len())?;
             }
             paths.push(path);
-            if paths.len() >= 100 {
-                self.git(&paths, true)?;
-                paths.truncate(4);
+            if paths.len() == 96 {
+                self.index_paths(&paths)?;
+                paths.clear();
             }
         }
-        if paths.len() > 4 {
-            self.git(&paths, true)?;
+        if !paths.is_empty() {
+            self.index_paths(&paths)?;
         }
         Some(self.git(&["write-tree"], true)?.trim().to_owned())
+    }
+
+    fn index_paths(&self, paths: &[&str]) -> Option<()> {
+        // A smudged file may contain private data absent from its Git representation.
+        // Do not substitute the raw content when conversion has been disabled.
+        if !self.filters.is_empty() {
+            let mut args = vec!["check-attr", "-z", "filter", "--"];
+            args.extend_from_slice(paths);
+            let attrs = self.git(&args, false)?;
+            let mut fields = attrs.split_terminator('\0');
+            for path in paths {
+                if fields.next()? != *path
+                    || fields.next()? != "filter"
+                    || !matches!(fields.next()?, "unspecified" | "unset")
+                {
+                    return None;
+                }
+            }
+        }
+        let mut args = vec!["update-index", "--add", "--remove", "--"];
+        args.extend_from_slice(paths);
+        self.git(&args, true)?;
+        Some(())
     }
 
     fn compare(&self, before: &str, after: &str) -> Option<Vec<TurnFileChange>> {
@@ -272,9 +327,17 @@ fn attach_patches(changes: &mut [TurnFileChange], diff: &str) {
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        if name.starts_with(".env")
+        if matches!(
+            name.as_str(),
+            ".npmrc" | ".netrc" | ".pypirc" | ".git-credentials" | "auth.json"
+        ) || name.starts_with(".env")
             || name.contains("credential")
             || name.contains("secret")
+            || name.contains("token")
+            || change
+                .path
+                .split('/')
+                .any(|part| matches!(part, ".ssh" | ".aws" | ".docker" | ".kube"))
             || matches!(
                 Path::new(&name).extension().and_then(|ext| ext.to_str()),
                 Some("pem" | "key" | "p12" | "pfx")

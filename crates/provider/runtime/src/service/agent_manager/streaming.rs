@@ -409,6 +409,9 @@ fn persist_started(
 
 /// Take the processed pending event of Agent `id`, adopting a started turn or recording usage.
 fn take_processed(id: &str, agent: &mut super::LiveAgent) {
+    if let (Some(observation), Some(event)) = (&mut agent.baseline, &agent.pending) {
+        observation.record(event, agent.turn.as_deref());
+    }
     match agent.pending.take() {
         Some(AgentTurnEvent::Started(turn)) => adopt_started(agent, turn),
         Some(AgentTurnEvent::RequestUsage(usage)) => agent.calls.record(id, usage),

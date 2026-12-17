@@ -81,12 +81,20 @@ fn restored_files_net_to_zero_and_overlapping_turns_have_no_result() {
 #[test]
 fn rejects_inconsistent_stats_and_omits_sensitive_patches() {
     assert!(parse_stats(":a M\0a\x001\t0\tb\0").is_none());
-    let mut changes = parse_stats(":a A\0.env\0-\t-\t.env\0").unwrap();
-    attach_patches(
-        &mut changes,
-        "diff --git a/.env b/.env\n@@ -0,0 +1 @@\n+text",
-    );
-    assert!(changes[0].patch.is_none());
+    for path in [
+        ".env",
+        ".npmrc",
+        "sub/.netrc",
+        ".docker/config.json",
+        "auth.json",
+    ] {
+        let mut changes = parse_stats(&format!(":a A\0{path}\0-\t-\t{path}\0")).unwrap();
+        attach_patches(
+            &mut changes,
+            &format!("diff --git a/{path} b/{path}\n@@ -0,0 +1 @@\n+text"),
+        );
+        assert!(changes[0].patch.is_none());
+    }
 }
 
 #[test]
@@ -122,4 +130,46 @@ fn oversized_patch_does_not_hide_the_file_or_other_patches() {
     assert_eq!(files[0].additions, PATCH_BUDGET as u64 / 4);
     assert!(files[0].patch.is_none());
     assert!(files[1].patch.as_deref().unwrap().contains("+short"));
+}
+
+#[test]
+fn nested_checkouts_do_not_disable_sibling_changes_or_create_shared_indices() {
+    let dir = repo();
+    let root = dir.path();
+    git(root, &["config", "core.splitIndex", "true"]);
+    git(root, &["init", "-q", "nested"]);
+    fs::write(root.join("nested/other"), "unrelated").unwrap();
+    let baseline = GitTurnChanges::default()
+        .begin(root.to_str().unwrap())
+        .unwrap();
+    fs::write(root.join("b"), "new").unwrap();
+    let files = baseline.finish().unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, "b");
+    assert!(!fs::read_dir(root.join(".git")).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("sharedindex.")
+    }));
+}
+
+#[cfg(unix)]
+#[test]
+fn observations_do_not_execute_repository_filters_or_save_filtered_content() {
+    let dir = repo();
+    let root = dir.path();
+    git(
+        root,
+        &["config", "filter.marker.clean", "touch ran-filter; cat"],
+    );
+    fs::write(root.join(".gitattributes"), "*.custom filter=marker\n").unwrap();
+    let baseline = GitTurnChanges::default()
+        .begin(root.to_str().unwrap())
+        .unwrap();
+    fs::write(root.join("private.custom"), "filtered").unwrap();
+    let files = baseline.finish();
+    assert!(!root.join("ran-filter").exists());
+    assert!(files.is_none());
 }

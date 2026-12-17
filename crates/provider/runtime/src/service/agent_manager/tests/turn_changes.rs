@@ -25,6 +25,39 @@ impl TurnBaseline for Observer {
     }
 }
 
+fn tool(kind: &str, turn: &str) -> provider_core::protocol::timeline::NativeItem {
+    provider_core::protocol::timeline::NativeItem {
+        key: format!("native:{turn}:tool"),
+        turn_id: Some(turn.into()),
+        timestamp: "2026-12-16T00:00:00Z".into(),
+        item: serde_json::json!({"type":"tool_call","name":kind,"status":"completed",
+            "callId":"tool","detail":{"type":kind,"command":"generate"}}),
+    }
+}
+
+#[tokio::test]
+async fn ignores_background_edits_during_a_read_only_turn_and_unrelated_history() {
+    let (manager, _, client) = make_manager();
+    let timeline = Timeline::memory().unwrap();
+    let mut manager = manager
+        .with_timeline(timeline.clone())
+        .with_turn_changes(Arc::new(Observer));
+    manager
+        .create("agent-1", &spec(), AgentRegistration::default())
+        .await
+        .unwrap();
+    manager.send("agent-1", "hello").await.unwrap();
+    client.0.lock().unwrap().events.extend([
+        AgentTurnEvent::History(vec![tool("shell", "older")]),
+        AgentTurnEvent::Timeline(tool("read", "native-turn")),
+        AgentTurnEvent::Completed(None),
+    ]);
+    manager.poll().await.unwrap();
+    let (_, rows) = timeline.read("agent-1").unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.entry.item["type"] == "tool_call"));
+}
+
 #[tokio::test]
 async fn records_one_snapshot_on_settlement_without_a_native_edit() {
     let (manager, _, client) = make_manager();
@@ -37,12 +70,10 @@ async fn records_one_snapshot_on_settlement_without_a_native_edit() {
         .await
         .unwrap();
     manager.send("agent-1", "hello").await.unwrap();
-    client
-        .0
-        .lock()
-        .unwrap()
-        .events
-        .push_back(AgentTurnEvent::Completed(None));
+    client.0.lock().unwrap().events.extend([
+        AgentTurnEvent::Timeline(tool("shell", "native-turn")),
+        AgentTurnEvent::Completed(None),
+    ]);
     manager.poll().await.unwrap();
     manager.poll().await.unwrap();
     let (_, rows) = timeline.read("agent-1").unwrap();
@@ -74,9 +105,16 @@ async fn cancellation_settles_the_baseline_even_after_steering() {
     manager.send_steering("agent-1", "more").await.unwrap();
     manager.poll().await.unwrap();
     assert!(timeline.read("agent-1").unwrap().1.is_empty());
+    client
+        .0
+        .lock()
+        .unwrap()
+        .events
+        .push_back(AgentTurnEvent::History(vec![tool("edit", "native-turn")]));
+    manager.poll().await.unwrap();
     manager.cancel("agent-1").await.unwrap();
     manager.poll().await.unwrap();
     let (_, rows) = timeline.read("agent-1").unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].entry.item["kind"], "turn-changes");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].entry.item["kind"], "turn-changes");
 }

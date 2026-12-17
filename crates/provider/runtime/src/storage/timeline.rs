@@ -518,15 +518,19 @@ fn retain_host_entries(entries: Vec<NativeItem>, previous: &[Row]) -> Vec<Native
 fn read_rows(database: &Connection, agent: &str) -> Result<Vec<Row>, ErrorCode> {
     select_rows(
         database,
-        agent,
+        [agent],
         "SELECT seq, provider, entry FROM entries WHERE agent=? ORDER BY seq",
     )
 }
 
-fn select_rows(database: &Connection, agent: &str, sql: &str) -> Result<Vec<Row>, ErrorCode> {
+fn select_rows(
+    database: &Connection,
+    bindings: impl rusqlite::Params,
+    sql: &str,
+) -> Result<Vec<Row>, ErrorCode> {
     let mut query = database.prepare(sql).map_err(io)?;
     let rows = query
-        .query_map([agent], |row| {
+        .query_map(bindings, |row| {
             Ok((
                 row.get::<_, u64>(0)?,
                 row.get::<_, String>(1)?,

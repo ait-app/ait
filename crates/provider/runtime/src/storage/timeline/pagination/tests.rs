@@ -109,3 +109,29 @@ fn an_identical_annotation_on_two_pages_occupies_one_sequence() {
     assert_eq!(rows[0].seq, saved.first - 1);
     assert_eq!(rows[1].seq, saved.first);
 }
+
+#[test]
+fn turn_changes_stay_with_matching_turns_when_the_latest_window_is_replaced() {
+    let timeline = Timeline::memory().unwrap();
+    seed(&timeline);
+    let snapshot = |turn: &str| NativeItem {
+        key: format!("host:turn-changes:{turn}"),
+        turn_id: Some(turn.into()),
+        item: json!({"type":"plugin","kind":"turn-changes","data":{"files":[]}}),
+        ..page("snapshot", None).entries.remove(0)
+    };
+    timeline
+        .append("agent", "codex", &[snapshot("t"), snapshot("lost")])
+        .unwrap();
+    let saved = timeline.checkpoint("agent").unwrap();
+    let mut replacement = page("rewritten", Some("older"));
+    let mut latest = page("latest", None).entries.remove(0);
+    latest.turn_id = Some("new".into());
+    replacement.entries.push(latest);
+    timeline
+        .cache_tail("agent", "codex", &saved, &replacement)
+        .unwrap();
+    let (_, rows) = timeline.read("agent").unwrap();
+    let keys: Vec<_> = rows.iter().map(|row| row.entry.key.as_str()).collect();
+    assert_eq!(keys, ["rewritten", "host:turn-changes:t", "latest"]);
+}

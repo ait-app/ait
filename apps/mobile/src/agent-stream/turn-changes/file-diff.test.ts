@@ -28,6 +28,12 @@ function diff(...calls: ToolCallItem[]) {
 }
 
 describe("buildTurnFileDiff", () => {
+  it("excludes edits from another native turn without a visible prompt", () => {
+    const first = { ...write("first", "a"), turnId: "one" };
+    const second = { ...write("second", "b"), turnId: "two" };
+    expect(selectTurnFileCalls([first, second], path, "first")).toEqual([first]);
+  });
+
   it("shows only the selected turn and file (not later overwrites or failed calls)", () => {
     const calls = selectTurnFileCalls(
       [
