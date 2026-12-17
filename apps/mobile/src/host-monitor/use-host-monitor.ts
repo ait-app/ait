@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
 import { newestHostSnapshot } from "./model";
-import { useHostStats, useMonitorSelection } from "./queries";
+import { useHostStats, type useMonitorSelection } from "./queries";
 import type { HostMonitorViewProps } from "./view";
+
+export type MonitorSelection = ReturnType<typeof useMonitorSelection>;
 
 /**
  * One host monitor's state: which host it follows, whether its details are open, and its samples.
@@ -9,9 +11,11 @@ import type { HostMonitorViewProps } from "./view";
  * a host never has two monitor reads in flight. `active` false stops both, as does a hidden page
  * or an offline host (see `useHostStats`).
  */
-export function useHostMonitor(active: boolean): HostMonitorViewProps | null {
+export function useHostMonitor(
+  active: boolean,
+  selection: MonitorSelection,
+): HostMonitorViewProps | null {
   const [open, setOpen] = useState(false);
-  const selection = useMonitorSelection();
   const serverId = selection.host?.serverId ?? "";
   const summary = useHostStats(serverId, false, active && !open);
   const detail = useHostStats(serverId, true, active && open);

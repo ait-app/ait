@@ -233,6 +233,54 @@ describe("useUsageHostReports", () => {
     expect(client.listProviderUsage).not.toHaveBeenCalled();
   });
 
+  it("clears both views while switching hosts and hides the summary without a host", async () => {
+    setHosts([
+      { serverId: "laptop", label: "Laptop" },
+      { serverId: "server", label: "Server" },
+    ]);
+    const pending = deferred<ProviderUsage[]>();
+    runtime.clients.set(
+      "laptop",
+      usageClient(async () => [provider("codex")]),
+    );
+    runtime.clients.set(
+      "server",
+      usageClient(() => pending.promise),
+    );
+    const { result, rerender } = renderHook(
+      (id: string | null) => ({
+        summary: useUsageHostReports(id),
+        page: useHostUsage(id ?? "server").view,
+      }),
+      { wrapper, initialProps: "laptop" as string | null },
+    );
+    await waitFor(() => expect(reportIds(result.current.summary)).toEqual(["codex"]));
+
+    rerender("server");
+    expect(result.current.summary).toEqual([]);
+    expect(result.current.page.kind).toBe("loading");
+    pending.resolve([provider("claude")]);
+    await waitFor(() => expect(reportIds(result.current.summary)).toEqual(["claude"]));
+
+    rerender(null);
+    expect(result.current.summary).toEqual([]);
+  });
+
+  it.each(["online", "supported"] as const)(
+    "hides cached usage when the host is no longer %s",
+    async (flag) => {
+      const client = usageClient(async () => [provider("codex")]);
+      runtime.clients.set("laptop", client);
+      const { result, rerender } = renderHook(() => useUsageHostReports("laptop"), { wrapper });
+      await waitFor(() => expect(reportIds(result.current)).toEqual(["codex"]));
+
+      runtime[flag].delete("laptop");
+      rerender();
+      expect(result.current).toEqual([]);
+      expect(client.listProviderUsage).toHaveBeenCalledOnce();
+    },
+  );
+
   it("returns the host's reports once they load, sharing the host page's cache", async () => {
     const client = usageClient(async () => [provider("codex")]);
     runtime.clients.set("laptop", client);

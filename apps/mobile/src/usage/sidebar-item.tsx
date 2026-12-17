@@ -9,7 +9,7 @@ import {
   type PressableStateCallbackType,
 } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useUsagePreferences } from "./display";
+import { useAppSettings } from "@/hooks/use-settings";
 import { buildSettingsHostSectionRoute, buildSettingsRoute } from "@/utils/host-routes";
 import { useUsageHostId, useUsageSettingsHostId } from "./hosts";
 import { useUsageHostReports } from "./queries";
@@ -25,10 +25,11 @@ import {
 } from "./pinned";
 
 /** Each summary window with data on the usage host, under its source; empty while none has. */
-export function useUsageSummary(): readonly PinnedUsageSource[] {
+export function useUsageSummary(serverId: string | null): readonly PinnedUsageSource[] {
   const { t } = useTranslation();
-  const { preferences } = useUsagePreferences();
-  const reports = useUsageHostReports(useUsageHostId());
+  const { settings } = useAppSettings();
+  const preferences = settings.usage;
+  const reports = useUsageHostReports(serverId);
   return useMemo(() => resolvePinnedUsage(reports, preferences, t), [preferences, reports, t]);
 }
 
@@ -41,18 +42,17 @@ export function useUsageSummary(): readonly PinnedUsageSource[] {
 export function UsageSidebarItem({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   const { t } = useTranslation();
   const label = t("sidebar.sections.usage");
-  const openUsage = useOpenUsageSettings(onBeforeNavigate);
-  const sources = useUsageSummary();
+  const openUsage = useOpenUsageSettings(useUsageSettingsHostId(), onBeforeNavigate);
+  const sources = useUsageSummary(useUsageHostId());
   if (sources.length === 0) return null;
   return <PinnedUsageTrigger label={label} sources={sources} onPress={openUsage} />;
 }
 
-/**
- * Opens Usage, which lives on each host's settings page: the page of the host the sidebar summary
- * reads, or Settings itself while there is no host. `onBeforeNavigate` closes a compact sidebar.
- */
-export function useOpenUsageSettings(onBeforeNavigate?: () => void): () => void {
-  const serverId = useUsageSettingsHostId();
+/** Opens the given host's Usage page, closing the compact sidebar first when requested. */
+export function useOpenUsageSettings(
+  serverId: string | null,
+  onBeforeNavigate?: () => void,
+): () => void {
   return useCallback(() => {
     onBeforeNavigate?.();
     router.push(serverId ? buildSettingsHostSectionRoute(serverId, "usage") : buildSettingsRoute());

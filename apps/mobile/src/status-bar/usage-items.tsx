@@ -15,15 +15,17 @@ import { StatusBarCard, StatusBarItem, StatusBarSeparator, StatusBarValue } from
  * Only windows running low get a warning colour.
  */
 export function UsageItems({
+  serverId,
   sources,
   mode,
   leadingSeparator,
 }: {
+  serverId: string;
   sources: readonly PinnedUsageSource[];
   mode: StatusBarDensity["usageMode"];
   leadingSeparator: boolean;
 }) {
-  const openUsage = useOpenUsageSettings();
+  const openUsage = useOpenUsageSettings(serverId);
   if (sources.length === 0) return null;
   return (
     <>

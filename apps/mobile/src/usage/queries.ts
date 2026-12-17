@@ -147,19 +147,27 @@ function toQueryState(query: {
   return { data: query.data, error: query.error, isFetching: query.isFetching };
 }
 
+/** The settings page and the pinned summary always read the same host snapshot. */
+function useHostReportQuery(serverId: string | null) {
+  const queryClient = useQueryClient();
+  const isConnected = useHostRuntimeIsConnected(serverId ?? "");
+  const isSupported = useHostFeature(serverId, "providerUsageList");
+  const query = useFetchQuery({
+    queryKey: usageReportsQueryKey(serverId ?? ""),
+    queryFn: serverId ? () => listReports(queryClient, serverId) : skipToken,
+    enabled: isConnected && isSupported,
+    // Never show a different host's reports while this one loads.
+    dataShape: "value",
+    staleTimeMs: REPORTS_STALE_TIME_MS,
+  });
+  return { query, isConnected, isSupported };
+}
+
 /** Usage reports for one host, as shown on its settings page. */
 export function useHostUsage(serverId: string): { view: UsageView; refresh: () => void } {
   const usageCopy = useUsageCopy();
   const queryClient = useQueryClient();
-  const isConnected = useHostRuntimeIsConnected(serverId);
-  const isSupported = useHostFeature(serverId, "providerUsageList");
-  const query = useFetchQuery({
-    queryKey: usageReportsQueryKey(serverId),
-    queryFn: () => listReports(queryClient, serverId),
-    enabled: isConnected && isSupported,
-    dataShape: "list",
-    staleTimeMs: REPORTS_STALE_TIME_MS,
-  });
+  const { query, isConnected, isSupported } = useHostReportQuery(serverId);
   const refresh = useCallback(() => {
     void refreshReports(queryClient, serverId).catch(() => undefined);
   }, [queryClient, serverId]);
@@ -178,19 +186,10 @@ export function useHostUsage(serverId: string): { view: UsageView; refresh: () =
 
 const NO_REPORTS: UsageReportEntry[] = [];
 
-/**
- * The reports of the sidebar's usage host, which is connected and reports usage; none until they
- * load, or without a host.
- */
+/** Reports for this host only, empty while unavailable or loading. */
 export function useUsageHostReports(serverId: string | null): UsageReportEntry[] {
-  const queryClient = useQueryClient();
-  const query = useFetchQuery({
-    queryKey: usageReportsQueryKey(serverId ?? ""),
-    queryFn: serverId ? () => listReports(queryClient, serverId) : skipToken,
-    dataShape: "list",
-    staleTimeMs: REPORTS_STALE_TIME_MS,
-  });
-  return query.data ?? NO_REPORTS;
+  const { query, isConnected, isSupported } = useHostReportQuery(serverId);
+  return isConnected && isSupported ? (query.data ?? NO_REPORTS) : NO_REPORTS;
 }
 
 /**

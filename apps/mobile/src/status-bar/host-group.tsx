@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { bytes, memoryPercent, percent, resolveHostMonitorState } from "@/host-monitor/model";
-import { useHostMonitor } from "@/host-monitor/use-host-monitor";
+import { useHostMonitor, type MonitorSelection } from "@/host-monitor/use-host-monitor";
 import { HostMonitorDetailsMenu } from "@/host-monitor/view";
 import { getHostRuntimeStore, useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
 import { diskUsedPercent, isCpuAlert, systemDisk } from "./model";
@@ -22,18 +22,13 @@ interface HostGroupProps {
  * and opening upward. Mounted only with the bar, so the summary polls only while the bar shows;
  * `useHostStats` also pauses it while the page is hidden or the host is offline.
  */
-export function HostGroup({ showCpu, showMemory, showDisk, showNetwork }: HostGroupProps) {
-  const monitor = useHostMonitor(true);
+export function HostGroup({
+  selection,
+  ...items
+}: HostGroupProps & { selection: MonitorSelection }) {
+  const monitor = useHostMonitor(true, selection);
   if (!monitor) return null;
-  return (
-    <HostGroupItems
-      monitor={monitor}
-      showCpu={showCpu}
-      showMemory={showMemory}
-      showDisk={showDisk}
-      showNetwork={showNetwork}
-    />
-  );
+  return <HostGroupItems monitor={monitor} {...items} />;
 }
 
 function HostGroupItems({

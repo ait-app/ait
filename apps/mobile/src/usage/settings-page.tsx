@@ -68,7 +68,9 @@ function UsageDisplaySection({ serverId }: { serverId: string }) {
   const selectHost = useSelectUsageHost();
   const reportingHosts = useUsageHosts().filter((host) => host.isConnected && host.supportsUsage);
   const choosesSidebarHost =
-    reportingHosts.length > 1 && reportingHosts.some((host) => host.serverId === serverId);
+    compact &&
+    reportingHosts.length > 1 &&
+    reportingHosts.some((host) => host.serverId === serverId);
   const displayAsOptions: SegmentedControlOption<UsageDisplayAs>[] = [
     { value: "used", label: usageCopy.displayUsed, testID: "usage-display-used" },
     { value: "remaining", label: usageCopy.displayRemaining, testID: "usage-display-remaining" },

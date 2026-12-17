@@ -409,13 +409,22 @@ describe("display section", () => {
   });
 
   it("does not offer a sidebar host choice while only one host reports usage", () => {
+    state.compact = true;
     render(<UsageSettingsPage serverId="laptop" />);
 
     expect(screen.queryByTestId("usage-sidebar-host")).toBeNull();
     expect(screen.getByTestId("usage-display").textContent).toContain("Percentages");
   });
 
+  it("leaves host selection to the desktop status bar even with multiple reporting hosts", () => {
+    state.usageHosts = [usageHost("laptop"), usageHost("server")];
+    render(<UsageSettingsPage serverId="laptop" />);
+
+    expect(screen.queryByTestId("usage-sidebar-host")).toBeNull();
+  });
+
   it("marks the host the sidebar already reads when several report usage", () => {
+    state.compact = true;
     state.usageHosts = [usageHost("laptop"), usageHost("server")];
     render(<UsageSettingsPage serverId="laptop" />);
 
@@ -426,6 +435,7 @@ describe("display section", () => {
   });
 
   it("lets another reporting host take over the sidebar summary", () => {
+    state.compact = true;
     state.usageHosts = [usageHost("laptop"), usageHost("server")];
     state.sidebarHostId = "server";
     render(<UsageSettingsPage serverId="laptop" />);
@@ -437,6 +447,7 @@ describe("display section", () => {
   });
 
   it("does not offer the choice on a host that cannot report usage itself", () => {
+    state.compact = true;
     state.usageHosts = [
       usageHost("laptop", { supportsUsage: false }),
       usageHost("server"),

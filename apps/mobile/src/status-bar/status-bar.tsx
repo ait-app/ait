@@ -19,6 +19,7 @@ import { MenuLabel } from "@/components/ui/menu";
 import { isWeb } from "@/constants/platform";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { useAppSettings } from "@/hooks/use-settings";
+import { useMonitorSelection } from "@/host-monitor/queries";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useUsageSummary } from "@/usage/sidebar-item";
 import { resolveAppVersion } from "@/utils/app-version";
@@ -65,9 +66,11 @@ export function StatusBar() {
   const session = resolveSessionItems(sessionUsage);
   const hasSession =
     (shown("context") && session.percentage !== null) || (shown("sessionCost") && !!session.cost);
-  const usageSources = useUsageSummary();
+  const selection = useMonitorSelection();
+  const usageServerId = shown("usage") ? (selection.host?.serverId ?? null) : null;
+  const usageSources = useUsageSummary(usageServerId);
   const hasTasks = shown("tasks");
-  const hasUsage = shown("usage") && usageSources.length > 0;
+  const hasUsage = usageServerId !== null && usageSources.length > 0;
   const toggle = useCallback(
     (item: StatusBarItemKey) => {
       void updateSettings({ statusBarItems: { ...items, [item]: !items[item] } });
@@ -89,6 +92,7 @@ export function StatusBar() {
           <StatusBarRow>
             <View style={styles.zone}>
               <HostGroup
+                selection={selection}
                 showCpu={shown("cpu")}
                 showMemory={shown("memory")}
                 showDisk={shown("disk") && density.disk}
@@ -120,6 +124,7 @@ export function StatusBar() {
               ) : null}
               {hasUsage ? (
                 <UsageItems
+                  serverId={usageServerId}
                   sources={usageSources}
                   mode={density.usageMode}
                   leadingSeparator={hasSession || hasTasks}

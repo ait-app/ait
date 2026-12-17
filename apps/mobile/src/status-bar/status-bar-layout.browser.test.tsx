@@ -97,7 +97,7 @@ vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeIsConnected: () => true,
   useHostRuntimeLastError: () => null,
   useHostRuntimeSnapshot: () => null,
-  useHosts: () => [],
+  useHosts: () => [{ serverId: "local", label: "Lonnet的CachyOS" }],
 }));
 vi.mock("@/stores/navigation-active-workspace-store", () => ({
   getLastWorkspaceSelection: () => null,

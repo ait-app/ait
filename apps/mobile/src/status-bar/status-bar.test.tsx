@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostSnapshot } from "@ait/protocol/host-monitor";
+import type { MonitorSelection } from "@/host-monitor/use-host-monitor";
+import type { UsageReportEntry, UsageWindow } from "@/usage/types";
 import { i18n } from "@/i18n/i18next";
 import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItems, type StatusBarUsageMode } from "./items";
 import { StatusBar } from "./status-bar";
@@ -28,31 +30,56 @@ const h = vi.hoisted(() => ({
   workspace: null as FakeWorkspace | null,
   sessions: {} as Record<string, unknown>,
   roots: [] as { bucket: string; agent: { title: string } }[],
-  usage: [] as unknown[],
-  openUsage: vi.fn(),
+  reports: new Map<string, UsageReportEntry[]>(),
   openChanges: vi.fn(),
   openPullRequest: vi.fn(),
 }));
 
 vi.mock("@/hooks/use-settings", () => ({
   useAppSettings: () => ({
-    settings: { statusBarItems: h.items, statusBarUsageMode: h.usageMode },
+    settings: {
+      statusBarItems: h.items,
+      statusBarUsageMode: h.usageMode,
+      usage: { displayAs: "used", pins: null, serverId: "remote" },
+    },
     updateSettings: h.updateSettings,
   }),
   useSettings: (select: (settings: Record<string, unknown>) => unknown) =>
     select({ openInSidePane: { diffs: false }, pullRequestOpenLocation: "explorer" }),
 }));
-vi.mock("@/host-monitor/use-host-monitor", () => ({ useHostMonitor: () => h.monitor }));
+vi.mock("@/host-monitor/use-host-monitor", () => ({
+  useHostMonitor: (_active: boolean, selection: MonitorSelection) => ({
+    ...h.monitor,
+    host: selection.host,
+    onSelect: selection.select,
+  }),
+}));
 vi.mock("@/host-monitor/view", () => ({
-  HostMonitorDetailsMenu: ({ side, align }: { side: string; align: string }) => (
-    <div data-testid="host-monitor-details" data-side={side} data-align={align} />
+  HostMonitorDetailsMenu: ({
+    side,
+    align,
+    onSelect,
+  }: {
+    side: string;
+    align: string;
+    onSelect: (id: string | null) => void;
+  }) => (
+    <div data-testid="host-monitor-details" data-side={side} data-align={align}>
+      <button onClick={() => onSelect("remote")}>Monitor remote</button>
+      <button onClick={() => onSelect(null)}>Follow workspace</button>
+    </div>
   ),
 }));
 vi.mock("@/runtime/host-runtime", () => ({
+  useHosts: () => [
+    { serverId: "local", label: "localhost" },
+    { serverId: "remote", label: "Remote" },
+  ],
   getHostRuntimeStore: () => ({ retryConnection: h.retryConnection }),
   useHostRuntimeConnectionStatus: () => h.connection,
 }));
 vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  useLastWorkspaceSelection: () => null,
   useActiveWorkspaceSelection: () => h.selection,
 }));
 vi.mock("@/stores/session-store-hooks", () => ({
@@ -66,10 +93,9 @@ vi.mock("@/stores/session-store", () => ({
 vi.mock("@/task-board/use-task-board", () => ({
   useTaskBoardModel: () => ({ roots: h.roots }),
 }));
-vi.mock("@/usage/sidebar-item", () => ({
-  useUsageSummary: () => h.usage,
-  useOpenUsageSettings: () => h.openUsage,
-  UsageSidebarItem: () => null,
+vi.mock("@/usage/queries", () => ({
+  useUsageHostReports: (serverId: string | null) =>
+    serverId ? (h.reports.get(serverId) ?? []) : [],
 }));
 vi.mock("@/workspace-tabs/open-supporting-view", () => ({
   openComposerChanges: h.openChanges,
@@ -174,6 +200,18 @@ function monitor(patch: Record<string, unknown> = {}) {
   };
 }
 
+function report(sourceLabel: string, windows: UsageWindow[]): UsageReportEntry {
+  const id = sourceLabel.toLowerCase();
+  return {
+    id,
+    sourceId: id,
+    sourceLabel,
+    account: {},
+    fetchedAt: "2026-11-11T11:58:00Z",
+    report: { status: "available", windows },
+  };
+}
+
 function task(bucket: string, title: string) {
   return { bucket, agent: { title } };
 }
@@ -227,7 +265,7 @@ beforeEach(async () => {
     },
   };
   h.roots = [];
-  h.usage = [];
+  h.reports.clear();
 });
 
 afterEach(() => {
@@ -385,25 +423,9 @@ describe("StatusBar", () => {
     ["meter", "5h", true],
   ] as const)("shows pinned usage in %s mode and keeps the full summary", (mode, value, meter) => {
     h.usageMode = mode;
-    h.usage = [
-      {
-        key: "codex:default",
-        label: "Codex",
-        icon: null,
-        windows: [
-          {
-            key: "codex:default/5h",
-            label: "Codex 5-hour 86% used",
-            shortLabel: "5h",
-            summary: "5-hour 86% used",
-            resetsAt: null,
-            percent: 86,
-            percentText: "86%",
-            tone: "warning",
-          },
-        ],
-      },
-    ];
+    h.reports.set("local", [
+      report("Codex", [{ id: "5h", label: "5-hour", shortLabel: "5h", usedPct: 86 }]),
+    ]);
     render(<StatusBar />);
 
     const usage = screen.getByTestId("status-bar-usage");
@@ -416,35 +438,46 @@ describe("StatusBar", () => {
       "Codex plan usage5-hour 86% usedClick to open usage settings",
     );
     fireEvent.click(screen.getByTestId("status-bar-usage"));
-    expect(h.openUsage).toHaveBeenCalledOnce();
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/settings/hosts/local/usage");
+  });
+
+  it("reads and opens usage for the monitored host even with a different saved sidebar host", () => {
+    const session = { id: "5h", label: "5-hour", shortLabel: "5h" };
+    h.reports.set("local", [report("Codex", [{ ...session, usedPct: 12 }])]);
+    h.reports.set("remote", [report("Codex", [{ ...session, usedPct: 83 }])]);
+    render(<StatusBar />);
+    expect(text("status-bar-usage")).toBe("12% 5h");
+
+    fireEvent.click(screen.getByText("Monitor remote"));
+    expect(text("status-bar-host")).toBe("Remote");
+    expect(text("status-bar-usage")).toBe("83% 5h");
+    fireEvent.click(screen.getByTestId("status-bar-usage"));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/settings/hosts/remote/usage");
+
+    fireEvent.click(screen.getByText("Follow workspace"));
+    expect(text("status-bar-host")).toBe("localhost");
+    expect(text("status-bar-usage")).toBe("12% 5h");
   });
 
   it("pairs each pinned percentage with its period and keeps full names in the card", () => {
-    h.usage = [
-      {
-        key: "antigravity",
-        label: "Antigravity",
-        icon: null,
-        windows: [
-          {
-            key: "antigravity/gemini-weekly",
-            shortLabel: "wk",
-            summary: "Gemini Models · Weekly 31% used",
-            percent: 31,
-            percentText: "31%",
-            tone: "ok",
-          },
-          {
-            key: "antigravity/gemini-5h",
-            shortLabel: "5h",
-            summary: "Gemini Models · 5 hours 0% used",
-            percent: 0,
-            percentText: "0%",
-            tone: "ok",
-          },
-        ],
-      },
-    ];
+    h.reports.set("local", [
+      report("Antigravity", [
+        {
+          id: "gemini-weekly",
+          label: "Gemini Models · Weekly",
+          shortLabel: "wk",
+          usedPct: 31,
+          summary: true,
+        },
+        {
+          id: "gemini-5h",
+          label: "Gemini Models · 5 hours",
+          shortLabel: "5h",
+          usedPct: 0,
+          summary: true,
+        },
+      ]),
+    ]);
     render(<StatusBar />);
 
     expect(
