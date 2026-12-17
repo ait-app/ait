@@ -9,6 +9,7 @@ mod file_changes;
 mod live;
 mod mcp;
 mod questionnaire;
+mod quota;
 mod variants;
 
 fn fixture() -> (tempfile::TempDir, MiniMaxClient, AgentSessionSpec) {

@@ -4,6 +4,7 @@ mod catalog;
 mod config;
 mod file_changes;
 mod questions;
+mod quota;
 mod session;
 mod summary;
 
@@ -13,6 +14,7 @@ use std::time::Duration;
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig};
 use serde_json::{Value, json};
 
+use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::{
     AgentClient, AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
 };
@@ -111,6 +113,26 @@ impl AgentClient for MiniMaxClient {
 
     async fn is_available(&self) -> Result<bool, AgentSessionError> {
         Ok(provider_native::configuration::executable(&self.program))
+    }
+
+    async fn usage_cache_key(&self) -> Option<UsageIdentity> {
+        quota::login_key(self).await
+    }
+
+    async fn prepare_usage(&self) -> Result<PreparedUsage<'_>, AgentSessionError> {
+        quota::prepare(self, None, None).await
+    }
+
+    async fn usage(&self) -> Result<Value, AgentSessionError> {
+        self.prepare_usage().await?.report.await
+    }
+
+    async fn usage_cache_key_in(&self, _cwd: &str) -> Option<UsageIdentity> {
+        quota::login_key(self).await
+    }
+
+    async fn prepare_usage_in(&self, cwd: &str) -> Result<PreparedUsage<'_>, AgentSessionError> {
+        quota::prepare(self, Some(cwd), None).await
     }
 
     async fn diagnostic(&self) -> Result<String, AgentSessionError> {
