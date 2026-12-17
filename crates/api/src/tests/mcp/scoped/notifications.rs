@@ -238,6 +238,31 @@ async fn an_agent_caller_gets_waiting_from_agent_wait_without_blocking() {
 }
 
 #[tokio::test]
+async fn a_ten_minute_agent_wait_returns_its_own_timeout_over_http() {
+    let scoped = Scoped::start().await;
+    let target = running(&scoped, json!({})).await;
+    let arguments = json!({"agentId":target,"timeoutMs":600_000});
+
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    let waited = scoped.call(TOKEN, None, "agent_wait", arguments).await; // virtual time
+    let elapsed = started.elapsed();
+    tokio::time::resume();
+
+    assert_eq!(structured(&waited)["status"], "timeout", "{waited}");
+    assert!(elapsed >= Duration::from_secs(600));
+    let current = scoped
+        .call(TOKEN, None, "agent_get", json!({"agentId":target}))
+        .await;
+    assert_eq!(
+        structured(&current)["snapshot"]["status"],
+        "running",
+        "{current}"
+    );
+    scoped.stop().await;
+}
+
+#[tokio::test]
 async fn an_external_caller_still_blocks_in_agent_wait() {
     let scoped = Scoped::start().await;
     let target = running(&scoped, json!({})).await;
@@ -322,17 +347,19 @@ async fn a_peer_call_never_registers() {
     let target = running(&scoped, json!({})).await;
     let idle = scoped.agent(json!({})).await;
 
+    tokio::time::pause();
     let waited = scoped
         .peer(
             &from,
             peer::request(
                 "agent_wait",
-                json!({"agentId":target,"timeoutMs":1}),
+                json!({"agentId":target,"timeoutMs":600_000}),
                 Some(&caller),
             ),
         )
-        .await
+        .await // virtual time
         .expect("a tool result");
+    tokio::time::resume();
     let created = scoped
         .peer(
             &from,

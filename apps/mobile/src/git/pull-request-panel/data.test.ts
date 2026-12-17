@@ -10,13 +10,7 @@ import {
   mapPipelineStatus,
 } from "@/git/forges/gitlab";
 import { IDENTITY_COLOR_NAMES, identityColor } from "@/styles/identity-colors";
-import {
-  deriveAvatarColor,
-  formatAge,
-  getActivityVerb,
-  getStateLabel,
-  mapPrPaneData,
-} from "./data";
+import { deriveAvatarColor, formatAge, getActivityVerb, mapPrPaneData } from "./data";
 
 type CheckoutPrStatus = NonNullable<CheckoutPrStatusResponse["payload"]["status"]>;
 type PullRequestTimeline = PullRequestTimelineResponse["payload"];
@@ -776,17 +770,6 @@ describe("formatAge", () => {
     expect(formatAge(now - 3 * 24 * 60 * 60_000, now)).toBe("3d ago");
     expect(formatAge(now - 90 * 24 * 60 * 60_000, now)).toBe("3mo ago");
     expect(formatAge(now - 365 * 24 * 60 * 60_000, now)).toBe("1y ago");
-  });
-});
-
-describe("getStateLabel", () => {
-  it.each([
-    ["open", "Open"],
-    ["draft", "Draft"],
-    ["merged", "Merged"],
-    ["closed", "Closed"],
-  ] as const)("maps %s → %s", (state, expected) => {
-    expect(getStateLabel(state)).toBe(expected);
   });
 });
 

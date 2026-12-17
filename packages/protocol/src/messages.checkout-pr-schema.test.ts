@@ -6,6 +6,7 @@ import {
   CheckoutGithubSetAutoMergeRequestSchema,
   CheckoutGithubSetAutoMergeResponseSchema,
   CheckoutPrMergeRequestSchema,
+  CheckoutPrUpdateRequestSchema,
   CheckoutPrStatusSchema,
   ForgeSearchResponseSchema,
   GitHubSearchResponseSchema,
@@ -13,6 +14,33 @@ import {
 } from "./messages.js";
 
 describe("checkout PR schemas", () => {
+  test("binds pull request changes to the displayed request and restricts transitions", () => {
+    const request = {
+      type: "checkout.pr.update.request",
+      cwd: "/repo",
+      expectedUrl: "https://github.com/acme/app/pull/7",
+      action: "ready",
+      requestId: "req",
+    };
+    for (const action of ["ready", "close"]) {
+      const value = { ...request, action };
+      expect(CheckoutPrUpdateRequestSchema.parse(value)).toEqual(value);
+    }
+    expect(CheckoutPrUpdateRequestSchema.safeParse({ ...request, action: "merge" }).success).toBe(
+      false,
+    );
+    expect(
+      CheckoutPrUpdateRequestSchema.safeParse({ ...request, expectedUrl: undefined }).success,
+    ).toBe(false);
+    expect(
+      CheckoutPrMergeRequestSchema.parse({
+        ...request,
+        type: "checkout.pr.merge.request",
+        mergeMethod: "squash",
+      }).expectedUrl,
+    ).toBe(request.expectedUrl);
+  });
+
   test("preserves the recorded source commit for merged pull requests", () => {
     expect(
       CheckoutPrStatusSchema.parse({

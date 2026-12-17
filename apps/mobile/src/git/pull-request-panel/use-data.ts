@@ -7,7 +7,7 @@ import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { useCheckoutPrStatusQuery } from "@/git/use-pr-status-query";
 import type { Forge } from "@/git/forge";
 import { i18n } from "@/i18n/i18next";
-import { mapPrPaneData, type PrPaneData } from "./data";
+import { derivePrState, mapPrPaneData, type PrPaneData } from "./data";
 import { prPaneTimelineQueryKey } from "./query-keys";
 
 type CheckoutPrStatus = CheckoutPrStatusResponse["payload"]["status"];
@@ -25,6 +25,7 @@ export interface UsePrPaneDataResult {
   data: PrPaneData | null;
   forge: Forge;
   prNumber: number | null;
+  isDraft: boolean;
   isLoading: boolean;
   activityLoading: boolean;
   isRefreshing: boolean;
@@ -175,6 +176,7 @@ export function selectPrPaneState(input: SelectPrPaneStateInput): UsePrPaneDataR
     data,
     forge: input.forge ?? "github",
     prNumber: identity.prNumber,
+    isDraft: !!input.status && derivePrState(input.status) === "draft",
     isLoading: input.statusIsLoading || timelinePending,
     activityLoading: timelinePending,
     isRefreshing: statusRefreshing || timelineRefreshing,

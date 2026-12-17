@@ -11,7 +11,18 @@ export const bots = {
   permissionsHint: "As alterações de permissões entram em vigor no próximo turno do Bot.",
   groupObserve: "Ver agentes, agendamentos e provedores, e editar o bloco de notas",
   sectionAutomation: "Workspaces e automação",
-  modeCap: "Agentes que o Bot inicia usam",
+  modeCap: "Agentes que o Bot pode iniciar",
+  agentEmpty:
+    "A lista está vazia. Adicione uma configuração de sessão para o Bot poder iniciar um agente.",
+  agentAdd: "Adicionar agente",
+  agentEdit: "Editar",
+  agentRemove: "Remover",
+  agentDuplicate: "Esta configuração já está na lista.",
+  agentUnavailable: "O modelo ou modo de permissão está indisponível.",
+  agentUpgrade: "Atualize o Host para configurar cada agente.",
+  agentLegacy:
+    "As permissões antigas permitem qualquer modelo destes provedores. A primeira configuração substitui todas as permissões abaixo.",
+  agentClearLegacy: "Limpar permissões antigas",
   modeNotAllowed: "Não usar",
   levelTitle: "O que o Bot pode fazer",
   level: {

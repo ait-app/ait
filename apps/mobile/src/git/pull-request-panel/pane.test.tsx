@@ -13,6 +13,8 @@ import { PullRequestPane } from "./pane";
 
 const harness = vi.hoisted(() => ({
   compact: false,
+  confirm: vi.fn(async () => false),
+  mergeState: "CLEAN",
   client: null as Record<string, unknown> | null,
   openExternalUrl: vi.fn(async (_url: string) => undefined),
   writeMarkdownToRichClipboard: vi.fn(async (_markdown: string, _environment: unknown) => true),
@@ -39,6 +41,42 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeClient: () => harness.client,
   useHostRuntimeIsConnected: () => true,
+}));
+vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: harness.confirm }));
+vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  useActiveWorkspaceSelection: () => null,
+}));
+vi.mock("@/git/use-status-query", () => ({
+  useCheckoutStatusQuery: () => ({
+    status: {
+      isGit: true,
+      currentBranch: "feature",
+      baseRef: "main",
+      hasRemote: true,
+      aheadBehind: { ahead: 1, behind: 0 },
+      upstreamRef: "origin/feature",
+      aheadOfOrigin: 0,
+      behindOfOrigin: 0,
+    },
+  }),
+}));
+vi.mock("@/git/use-pr-status-query", () => ({
+  useCheckoutPrStatusQuery: () => ({
+    status: {
+      number: 7,
+      url: prUrl,
+      state: "open",
+      mergeable: "MERGEABLE",
+      forgeSpecific: {
+        forge: "github",
+        mergeStateStatus: harness.mergeState,
+        repository: { rebaseMergeAllowed: true },
+      },
+    },
+    forge: "github",
+    hasData: true,
+    githubFeaturesEnabled: true,
+  }),
 }));
 vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: harness.openExternalUrl }));
 vi.mock("@/utils/rich-clipboard", () => ({
@@ -221,6 +259,8 @@ const initialGitActionsState = useCheckoutGitActionsStore.getState();
 beforeEach(() => {
   vi.stubGlobal("React", React);
   harness.compact = false;
+  harness.confirm.mockResolvedValue(false);
+  harness.mergeState = "CLEAN";
   harness.client = null;
   harness.pipeline = {
     pipeline: null,
@@ -300,6 +340,109 @@ describe("PullRequestPane header", () => {
     expect(screen.queryByTestId("pr-pane-merge-queue")).toBeNull();
     expect(screen.getByTestId("pr-pane-checks")).toBeTruthy();
   });
+});
+
+describe("PullRequestPane actions", () => {
+  it("offers review and close on drafts and publishes the displayed PR", async () => {
+    seedSession({ checkoutPrUpdate: true });
+    const updatePr = vi.fn(async () => undefined);
+    useCheckoutGitActionsStore.setState({ updatePr });
+    const { api } = renderPane(paneData({ state: "draft" }));
+    expect(screen.queryByTestId("pr-pane-merge")).toBeNull();
+    expect(screen.getByTestId("pr-pane-close").textContent).toBe("Close PR");
+    fireEvent.click(screen.getByTestId("pr-pane-ready"));
+    expect(updatePr).toHaveBeenCalledWith({ serverId, cwd, expectedUrl: prUrl, action: "ready" });
+    await waitFor(() =>
+      expect(api.show).toHaveBeenCalledWith("PR #7 is ready for review", { variant: "success" }),
+    );
+    expect(harness.openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it("confirms the repository's allowed merge method before calling the shared merge action", async () => {
+    seedSession({ checkoutPrUpdate: true });
+    const mergePr = vi.fn(async () => undefined);
+    useCheckoutGitActionsStore.setState({ mergePr });
+    renderPane(paneData());
+    expect(screen.queryByTestId("pr-pane-ready")).toBeNull();
+    const button = screen.getByTestId("pr-pane-merge");
+    expect(button.textContent).toBe("Merge PR (rebase)");
+    await act(async () => fireEvent.click(button));
+    expect(harness.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Merge PR #7?",
+        message: "Add widgets",
+        confirmLabel: "Merge PR (rebase)",
+      }),
+    );
+    expect(mergePr).not.toHaveBeenCalled();
+    harness.confirm.mockResolvedValue(true);
+    await act(async () => fireEvent.click(button));
+    expect(mergePr).toHaveBeenCalledWith({ serverId, cwd, expectedUrl: prUrl, method: "rebase" });
+  });
+
+  it("never offers the merge action of a different PR while switching branches", () => {
+    seedSession({ checkoutPrUpdate: true });
+    renderPane(paneData({ number: 8, url: "https://github.com/acme/repo/pull/8" }));
+    expect(screen.queryByTestId("pr-pane-merge")).toBeNull();
+  });
+
+  it("explains a blocked merge and still permits closing", () => {
+    seedSession({ checkoutPrUpdate: true });
+    harness.mergeState = "BLOCKED";
+    renderPane(paneData());
+    expect(screen.getByText("PR isn't ready to merge")).toBeTruthy();
+    expect(screen.getByTestId("pr-pane-merge").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("pr-pane-close").getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(screen.getByTestId("pr-pane-merge"));
+    expect(harness.confirm).not.toHaveBeenCalled();
+  });
+
+  it("confirms closing an MR and reports a refusal", async () => {
+    seedSession({ checkoutPrUpdate: true });
+    const updatePr = vi.fn(async () => {
+      throw new Error("Permission denied");
+    });
+    useCheckoutGitActionsStore.setState({ updatePr });
+    const url = "https://gitlab.com/acme/repo/-/merge_requests/7";
+    const { api } = renderPane(paneData({ state: "draft", forge: "gitlab", url }));
+    const close = screen.getByTestId("pr-pane-close");
+    await act(async () => fireEvent.click(close));
+    expect(harness.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Close MR !7 without merging?",
+        confirmLabel: "Close MR",
+        destructive: true,
+      }),
+    );
+    expect(updatePr).not.toHaveBeenCalled();
+    harness.confirm.mockResolvedValue(true);
+    await act(async () => fireEvent.click(close));
+    expect(updatePr).toHaveBeenCalledWith({ serverId, cwd, expectedUrl: url, action: "close" });
+    expect(api.error).toHaveBeenCalledWith("Permission denied");
+    expect(api.show).not.toHaveBeenCalled();
+  });
+
+  it("locks both buttons while an update is pending", () => {
+    seedSession({ checkoutPrUpdate: true });
+    useCheckoutGitActionsStore.setState({
+      getStatus: ({ actionId }) => (actionId === "ready-pr" ? "pending" : "idle"),
+    });
+    renderPane(paneData({ state: "draft" }));
+    for (const id of ["pr-pane-ready", "pr-pane-close"]) {
+      expect(screen.getByTestId(id).getAttribute("aria-disabled")).toBe("true");
+    }
+  });
+
+  it.each(["closed", "merged", "open", "draft"] as const)(
+    "hides unsafe actions for %s PRs on unsupported hosts or terminal states",
+    (state) => {
+      seedSession({ checkoutPrUpdate: state === "closed" || state === "merged" });
+      renderPane(paneData({ state }));
+      for (const id of ["pr-pane-ready", "pr-pane-merge", "pr-pane-close"]) {
+        expect(screen.queryByTestId(id)).toBeNull();
+      }
+    },
+  );
 });
 
 describe("PullRequestPane refresh", () => {

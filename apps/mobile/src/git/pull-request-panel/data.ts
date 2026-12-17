@@ -187,7 +187,7 @@ export function formatAge(createdAtMs: number, nowMs = Date.now()): string {
   return `${Math.floor(elapsedDays / 365)}y ago`;
 }
 
-function derivePrState(status: NonNullable<CheckoutPrStatus>): PrState {
+export function derivePrState(status: NonNullable<CheckoutPrStatus>): PrState {
   if (status.isMerged || status.state === "merged") {
     return "merged";
   }
@@ -313,13 +313,6 @@ function parsePullRequestNumber(url: string): number | null {
   } catch {
     return null;
   }
-}
-
-export function getStateLabel(state: PrState): string {
-  if (state === "draft") return "Draft";
-  if (state === "merged") return "Merged";
-  if (state === "closed") return "Closed";
-  return "Open";
 }
 
 export function getActivityVerb(item: Pick<PrPaneActivity, "kind" | "reviewState">): string {

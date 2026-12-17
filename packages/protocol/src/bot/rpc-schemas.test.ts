@@ -230,6 +230,33 @@ describe("Bot wire contract", () => {
     expect(() => BotResponseSchema.parse(channel({ ...config, allowGroups: true }))).toThrow();
   });
 
+  it("accepts complete agent configurations without broad provider grants", () => {
+    const config = {
+      provider: "codex",
+      model: "vendor/model",
+      modeId: "auto",
+      thinkingOptionId: "high",
+      featureValues: { fast_mode: false, service_tier: "standard" },
+    };
+    const permissions = { groups: ["create_agents"], modes: {}, agentConfigs: [config] };
+    expect(BotPermissionsSchema.parse(permissions)).toEqual(permissions);
+    expect(() =>
+      BotPermissionsSchema.parse({ ...permissions, modes: { codex: ["auto"] } }),
+    ).toThrow();
+    for (const patch of [
+      { model: " " },
+      { model: "模".repeat(43) },
+      { thinkingOptionId: undefined },
+      { modeId: "" },
+      { cwd: "/" },
+      { featureValues: { fast_mode: {} } },
+    ]) {
+      expect(() =>
+        BotPermissionsSchema.parse({ ...permissions, agentConfigs: [{ ...config, ...patch }] }),
+      ).toThrow();
+    }
+  });
+
   it("parses permission profiles and the update method", () => {
     const parsed = BotRequestSchema.parse({
       type: "bot.permissions.update.request",

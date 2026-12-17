@@ -1,19 +1,18 @@
 export const agentPanel = {
   quotaResume: {
-    paused: "Tarea en pausa por límite de uso",
-    title: "Se alcanzó el límite de la suscripción a {{provider}}",
-    reset: "Se restablece a las {{time}} · Faltan {{remaining}}",
-    unknown: "Se desconoce la hora de restablecimiento. Elige cuándo continuar.",
-    description:
-      "La tarea se reanuda 2 minutos después del restablecimiento previsto o a la hora exacta que elijas. Puedes cerrar la aplicación si el host y el servicio AIT siguen en línea. Si continúas manualmente, se cancelará la programación.",
-    name: "Programar reanudación",
+    paused: "En pausa por límite",
+    title: "Límite de {{provider}} alcanzado",
+    reset: "Se restablece {{time}} · en {{remaining}}",
+    name: "Reanudación automática",
     prompt:
       "Continúa la tarea pendiente desde donde se interrumpió. Revisa el progreso para evitar repetir acciones ya completadas.",
     confirm: "Reanudar automáticamente",
-    custom: "Elegir otra hora",
+    confirmAt: "Reanudar {{time}}",
+    custom: "Hora personalizada",
     scheduled: "Reanudación programada",
-    waiting: "Se reanudará a las {{time}} · Faltan {{remaining}}",
-    cancel: "Cancelar reanudación",
+    scheduledAt: "Reanuda a las {{time}}",
+    waiting: "en {{remaining}}",
+    cancel: "Cancelar",
   },
   states: {
     notFound: "Agente no encontrado",

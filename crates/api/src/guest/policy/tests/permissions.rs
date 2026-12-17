@@ -24,6 +24,7 @@ async fn read_only_guests_cannot_modify_resources_even_on_a_whole_host() {
             "terminal.create.request",
             "fs.file.write.request",
             "checkout.push.request",
+            "checkout.pr.update.request",
             "share.set.request",
             "rules.set.request",
             "daemon.config.set.request",

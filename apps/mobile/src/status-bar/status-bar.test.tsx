@@ -240,6 +240,7 @@ describe("StatusBar", () => {
   it("shows the host, the workspace and the session when idle", () => {
     render(<StatusBar />);
 
+    expect(screen.getByTestId("status-bar-scroll")).toBeTruthy();
     expect(text("status-bar-host")).toBe("localhost");
     expect(text("status-bar-cpu")).toBe("4%");
     expect(text("status-bar-memory")).toBe("76%");

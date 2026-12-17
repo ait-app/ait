@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn only_valid_long_agent_waits_get_a_longer_http_timeout() {
+    let mut params = json!({"name":"agent_wait","arguments":{"agentId":"target"}});
+    let ordinary = Duration::from_secs(65);
+    assert_eq!(request_timeout("tools/call", &params), ordinary);
+    for millis in [30_000, 45_000, 600_001, u64::MAX] {
+        params["arguments"]["timeoutMs"] = json!(millis);
+        assert_eq!(request_timeout("tools/call", &params), ordinary);
+    }
+    params["arguments"]["timeoutMs"] = json!(600_000);
+    assert_eq!(
+        request_timeout("tools/call", &params),
+        Duration::from_secs(630)
+    );
+    assert_eq!(request_timeout("tools/list", &params), ordinary);
+    params["name"] = json!("script_run_wait");
+    assert_eq!(request_timeout("tools/call", &params), ordinary);
+}
+
+#[test]
 fn scoped_http_configuration_rejects_unrelated_servers_and_embedded_credentials() {
     for server in [
         json!({"type":"stdio","command":"unsafe"}),

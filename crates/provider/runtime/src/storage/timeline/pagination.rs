@@ -107,7 +107,7 @@ impl Timeline {
         let epoch = epoch(&db, agent)?;
         let rows = super::select_rows(
             &db,
-            agent,
+            [agent],
             "SELECT seq,provider,entry FROM entries INDEXED BY entries_prompts
              WHERE agent=? AND CASE WHEN json_valid(entry)
                  THEN json_extract(entry,'$.item.type')='user_message' ELSE 0 END ORDER BY seq",
@@ -172,11 +172,30 @@ impl Timeline {
         } else if expected.last != 0 && first_known(&tx, agent, entries)? == 0 {
             older = expected.older.as_deref();
         } else {
+            let restored;
             if expected.last != 0 {
-                // No common anchor. Keep the old generation for recovery and retain host rows.
+                // Only restore snapshots whose turn is present in the replacement window.
+                // Moving them all to the end can crowd the actual reply out of the latest page.
+                let turns: Vec<_> = entries
+                    .iter()
+                    .filter_map(|item| item.turn_id.as_deref())
+                    .collect();
+                let snapshots = super::select_rows(
+                    &tx,
+                    params![agent, serde_json::to_string(&turns).map_err(io)?],
+                    "SELECT seq,provider,entry FROM entries WHERE agent=?
+                     AND identity GLOB 'host:turn-changes:*'
+                     AND json_extract(entry,'$.turnId') IN (SELECT value FROM json_each(?))
+                     ORDER BY seq",
+                )?;
+                if !snapshots.is_empty() {
+                    restored = super::retain_host_entries(entries.to_vec(), &snapshots);
+                    entries = &restored;
+                }
                 retire(&tx, agent, &expected.epoch)?;
                 tx.execute("DELETE FROM entries WHERE agent=? AND identity NOT LIKE 'host:provider-failure:%'
-                    AND json_extract(entry,'$.item.type')!='plugin'", [agent]).map_err(io)?;
+                    AND (identity GLOB 'host:turn-changes:*'
+                         OR json_extract(entry,'$.item.type')!='plugin')", [agent]).map_err(io)?;
                 tx.execute("DELETE FROM progress WHERE agent=?", [agent])
                     .map_err(io)?;
                 tx.execute(

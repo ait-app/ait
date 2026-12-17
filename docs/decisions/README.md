@@ -14,6 +14,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Bot
 
+- [ADR-1088：Bot 逐项授权 Agent 启动配置](bot/adr-1088-bot-agent-configs.md)
 - [ADR-1076：外部 Channel 可单独收窄 Bot 权限](bot/adr-1076-bot-channel-access.md)
 - [ADR-1075：Bot 可只指挥自己启动的 Agent](bot/adr-1075-bot-manage-scope.md)
 - [ADR-1046：Workspace 管理者并入 Bot：Bot 可在本项目创建 Workspace，Agent 权限拆分](bot/adr-1046-bot-workspace-creation-and-agent-groups.md)（经 [ADR-1075](bot/adr-1075-bot-manage-scope.md) 修订）
@@ -36,9 +37,9 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-226：通过 Photon Beta 2.0 接入 iMessage Channel](bot/adr-226-photon-imessage-channel.md)（经 [ADR-290](bot/adr-290-open-channel-senders.md) 修订）
 - [ADR-225：微信与 QQ Channel 的扫码接入](bot/adr-225-weixin-and-qq-channels.md)（经 [ADR-289](bot/adr-289-qq-group-mention-admission.md)、[ADR-290](bot/adr-290-open-channel-senders.md) 修订）
 - [ADR-224：飞书扫码接入与 daemon 保存的 Channel 凭据](bot/adr-224-feishu-scan-onboarding-and-stored-secrets.md)（经 [ADR-272](bot/adr-272-lark-channel.md)、[ADR-290](bot/adr-290-open-channel-senders.md) 修订）
-- [ADR-222：每个 Provider 单一 Agent 模式，Bot 不创建 Workspace](bot/adr-222-single-agent-mode-no-bot-workspaces.md)（经 [ADR-1046](bot/adr-1046-bot-workspace-creation-and-agent-groups.md) 修订）
+- [ADR-222：每个 Provider 单一 Agent 模式，Bot 不创建 Workspace](bot/adr-222-single-agent-mode-no-bot-workspaces.md)（经 [ADR-1046](bot/adr-1046-bot-workspace-creation-and-agent-groups.md)、[ADR-1088](bot/adr-1088-bot-agent-configs.md) 修订）
 - [ADR-221：以子 Agent 形式只读查看 Bot 内部会话](bot/adr-221-read-only-bot-session-inspection.md)
-- [ADR-215：Bot 权限与作用域 MCP 凭据](bot/adr-215-bot-permissions-and-scoped-mcp.md)（经 [ADR-222](bot/adr-222-single-agent-mode-no-bot-workspaces.md)、[ADR-271](bot/adr-271-bot-notification-inbox-and-wake-turns.md)、[ADR-274](bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](bot/adr-280-bot-recall-reads-and-spill.md)、[ADR-296](workspace/adr-296-workspace-notepad.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-1001](daemon/adr-1001-mcp-caller-escalation-guard.md)、[ADR-1046](bot/adr-1046-bot-workspace-creation-and-agent-groups.md)、[ADR-1075](bot/adr-1075-bot-manage-scope.md)、[ADR-1080](daemon/adr-1080-per-agent-mcp-tokens.md) 修订）
+- [ADR-215：Bot 权限与作用域 MCP 凭据](bot/adr-215-bot-permissions-and-scoped-mcp.md)（经 [ADR-222](bot/adr-222-single-agent-mode-no-bot-workspaces.md)、[ADR-271](bot/adr-271-bot-notification-inbox-and-wake-turns.md)、[ADR-274](bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](bot/adr-280-bot-recall-reads-and-spill.md)、[ADR-296](workspace/adr-296-workspace-notepad.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-1001](daemon/adr-1001-mcp-caller-escalation-guard.md)、[ADR-1046](bot/adr-1046-bot-workspace-creation-and-agent-groups.md)、[ADR-1075](bot/adr-1075-bot-manage-scope.md)、[ADR-1080](daemon/adr-1080-per-agent-mcp-tokens.md)、[ADR-1088](bot/adr-1088-bot-agent-configs.md) 修订）
 - [ADR-213：单 Workspace 管理者 Bot 与 v2 接口](bot/adr-213-single-workspace-manager-bot.md)（经 [ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md)、[ADR-221](bot/adr-221-read-only-bot-session-inspection.md)、[ADR-227](bot/adr-227-bot-multi-message-output.md)、[ADR-233](bot/adr-233-webhook-channel-center-endpoints.md)、[ADR-271](bot/adr-271-bot-notification-inbox-and-wake-turns.md)、[ADR-274](bot/adr-274-bot-tickets-assignments-and-reports.md)、[ADR-280](bot/adr-280-bot-recall-reads-and-spill.md)、[ADR-321](bot/adr-321-github-app-review-channel.md) 修订）
 - [ADR-145：Bot 执行期间自动拒绝权限请求](bot/adr-145-bot-permission-denial.md)（经 [ADR-213](bot/adr-213-single-workspace-manager-bot.md)、[ADR-215](bot/adr-215-bot-permissions-and-scoped-mcp.md) 修订）
 - [ADR-139：Workspace Bot 与独占 Channel](bot/adr-139-workspace-bots-and-owned-channels.md)（经 [ADR-145](bot/adr-145-bot-permission-denial.md)、[ADR-213](bot/adr-213-single-workspace-manager-bot.md)、[ADR-224](bot/adr-224-feishu-scan-onboarding-and-stored-secrets.md)、[ADR-226](bot/adr-226-photon-imessage-channel.md)、[ADR-233](bot/adr-233-webhook-channel-center-endpoints.md)、[ADR-272](bot/adr-272-lark-channel.md)、[ADR-289](bot/adr-289-qq-group-mention-admission.md)、[ADR-290](bot/adr-290-open-channel-senders.md)、[ADR-306](bot/adr-306-shared-bot-context-and-chat-reception.md)、[ADR-307](bot/adr-307-bot-restart-recovery-and-delivery-drain.md)、[ADR-321](bot/adr-321-github-app-review-channel.md) 修订）
@@ -102,6 +103,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## 工作区、文件与 Git
 
+- [ADR-1089：将 PR 面板的写操作绑定到用户看到的变更请求](workspace/adr-1089-pull-request-actions.md)
 - [ADR-1034：订阅额度接力绑定原 Agent 的一次中断](workspace/adr-1034-quota-resume.md)
 - [ADR-1008：通过 cnb CLI 支持 CNB Forge](workspace/adr-1008-cnb-forge.md)
 - [ADR-956：文件工具拒绝访问 daemon 数据目录](workspace/adr-956-file-access-excludes-daemon-state.md)
@@ -110,7 +112,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-340：只读 Workspace 隔离级别](workspace/adr-340-read-only-workspace-isolation.md)（经 [ADR-1080](daemon/adr-1080-per-agent-mcp-tokens.md) 修订）
 - [ADR-330：Workspace 的基础分支记录在 worktree 的 Git 目录中](workspace/adr-330-workspace-base-branch-record.md)
 - [ADR-324：Workspace 运行时缓存的变化触发 checkout 状态推送，并携带 PR 状态](workspace/adr-324-checkout-status-push-from-runtime-cache.md)（经 [ADR-330](workspace/adr-330-workspace-base-branch-record.md) 修订）
-- [ADR-304：Git 控制合并为一个始终可按的主按钮与分组面板，分叉用 rebase 修复](workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)
+- [ADR-304：Git 控制合并为一个始终可按的主按钮与分组面板，分叉用 rebase 修复](workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)（经 [ADR-1089](workspace/adr-1089-pull-request-actions.md) 修订）
 - [ADR-297：记事本是数据目录下的 Markdown 文件，由文件编辑器打开](workspace/adr-297-notepad-file-in-data-directory.md)
 - [ADR-296：每个 Workspace 一份由 daemon 保存的记事本](workspace/adr-296-workspace-notepad.md)（经 [ADR-297](workspace/adr-297-notepad-file-in-data-directory.md) 修订）
 - [ADR-293：归档移入 Workspace 菜单，交付完成后主按钮推荐重置](workspace/adr-293-archive-in-workspace-menu-reset-recommendation.md)（经 [ADR-304](workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md) 修订）
@@ -149,6 +151,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-1092：轮次结束时记录 Git 工作树的净改动](providers/adr-1092-turn-changes.md)
 - [ADR-1086：按轮次确定 AIT Agent 的文件和命令审批权限](providers/adr-1086-ait-agent-tool-modes.md)
 - [ADR-1062：Codex 按需读取展示历史，独立恢复原生会话](providers/adr-1062-codex-on-demand-history.md)
 - [ADR-1055：主机系统提示作为会话私有的启动覆盖层](providers/adr-1055-host-system-prompt.md)

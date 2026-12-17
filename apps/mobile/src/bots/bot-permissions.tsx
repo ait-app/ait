@@ -31,6 +31,7 @@ import {
   type BotPermissionLevel,
   type BotPermissionSupport,
 } from "./permissions";
+import { BotAgentConfigs, type AgentHost } from "./bot-agent-configs";
 import { botPermissionStyles as styles } from "./styles";
 
 type GrantableGroup = Exclude<BotToolGroup, "observe" | "workspaces">;
@@ -320,7 +321,7 @@ function ManageRow({
 
 /**
  * Bot permissions shared by setup and settings: a preset level on top, the tool-group switches
- * below it, and the mode each provider's Agents get. `collapsed` (setup) shows the switches only
+ * below it, and the list of allowed Agent configurations. `collapsed` (setup) shows the switches only
  * for the custom level. Hosts without separate agent groups (`legacyGroups`) get the single
  * Agents switch and no Workspace creation; hosts with `manageScope` choose which Agents the Bot
  * manages instead of switching management on.
@@ -330,6 +331,8 @@ export function BotPermissionFields({
   value,
   onChange,
   disabled,
+  agentHost,
+  onEditingAgent,
   legacyGroups = false,
   manageScope = false,
   collapsed = false,
@@ -338,6 +341,8 @@ export function BotPermissionFields({
   value: BotPermissions;
   onChange: (value: BotPermissions) => void;
   disabled: boolean;
+  agentHost?: AgentHost;
+  onEditingAgent?: (editing: boolean) => void;
   legacyGroups?: boolean;
   /** COMPAT(botManageScope): the host accepts `manageScope`. */
   manageScope?: boolean;
@@ -369,7 +374,7 @@ export function BotPermissionFields({
       return;
     }
     setCustomPicked(false);
-    onChange(applyBotPermissionLevel(value, next, providers, support));
+    onChange(applyBotPermissionLevel(value, next, support));
   };
   const setManage = (choice: ManageChoice) => {
     const groups = value.groups.flatMap((id): BotToolGroup[] =>
@@ -403,7 +408,9 @@ export function BotPermissionFields({
     testID: `bot-level-${id}`,
   }));
   const showGroups = !collapsed || level === "custom";
-  const choices = modeChoices(providers, value.modes);
+  const choices = agentHost
+    ? []
+    : modeChoices(providers, value.modes).filter(({ provider }) => value.modes[provider]?.length);
   return (
     <View style={styles.root} testID="bot-permissions">
       <SettingsSection title={t("bots.levelTitle")} flush>
@@ -467,21 +474,34 @@ export function BotPermissionFields({
         </>
       ) : null}
       <SettingsSection title={t("bots.modeCap")} info={t("bots.modeCapWarning")} flush>
-        {choices.length ? (
-          <SettingsCard testID="bot-modes">
-            {choices.map((choice) => (
-              <ProviderModeRow
-                key={choice.provider}
-                choices={choice}
-                selected={value.modes[choice.provider]?.[0]}
-                definitions={definitions}
-                disabled={disabled}
-                onChange={(mode) => setMode(choice.provider, mode)}
-              />
-            ))}
-          </SettingsCard>
+        {agentHost ? (
+          <BotAgentConfigs
+            host={agentHost}
+            providers={providers}
+            value={value}
+            onChange={(agentConfigs) => onChange({ ...value, modes: {}, agentConfigs })}
+            onEditing={onEditingAgent}
+            disabled={disabled}
+            unattended={(provider, mode) => isUnattendedMode(provider, mode, definitions)}
+          />
         ) : (
-          <Text style={styles.summary}>{t("bots.noProviders")}</Text>
+          <>
+            <Text style={styles.summary}>{t("bots.agentUpgrade")}</Text>
+            {choices.length ? (
+              <SettingsCard testID="bot-modes">
+                {choices.map((choice) => (
+                  <ProviderModeRow
+                    key={choice.provider}
+                    choices={choice}
+                    selected={value.modes[choice.provider]?.[0]}
+                    definitions={definitions}
+                    disabled={disabled}
+                    onChange={(mode) => setMode(choice.provider, mode)}
+                  />
+                ))}
+              </SettingsCard>
+            ) : null}
+          </>
         )}
       </SettingsSection>
     </View>

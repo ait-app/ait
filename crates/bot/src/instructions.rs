@@ -204,7 +204,7 @@ pub(crate) fn review(memory: &str, language: StatusLanguage) -> String {
     instructions
 }
 
-/// Describes the enabled tool groups and the modes each provider may be started in.
+/// Describe the enabled tools and the complete choices for delegation.
 fn granted(permissions: &BotPermissions) -> String {
     let groups: Vec<_> = permissions
         .groups
@@ -213,8 +213,26 @@ fn granted(permissions: &BotPermissions) -> String {
         .filter_map(|group| group.as_str().map(str::to_owned))
         .collect();
     let mut text = format!("Enabled tool groups: {}.", groups.join(", "));
-    if permissions.modes.is_empty() {
-        text.push_str(" No provider may start agents yet.");
+    if let Some(configs) = &permissions.agent_configs
+        && !configs.is_empty()
+    {
+        text.push_str(
+            " For agent_create use exactly one listed provider/model and its settings. \
+            Never combine entries. Allowed launches (JSON): ",
+        );
+        for config in configs {
+            let settings = serde_json::json!({
+                "provider":format!("{}/{}",config.provider,config.model),
+                "settings":{"modeId":config.mode_id,"thinkingOptionId":config.thinking_option_id,
+                    "features":config.feature_values}
+            });
+            let _ = write!(text, "{} ", escape(&settings.to_string()));
+        }
+    } else if permissions.modes.is_empty() {
+        text.push_str(
+            " No provider may start agents yet. Do not attempt to start an agent. \
+            Ask the owner to add an Agent configuration in Bot settings first.",
+        );
     } else {
         text.push_str(" The only mode each provider may start agents in:");
         for (provider, modes) in &permissions.modes {

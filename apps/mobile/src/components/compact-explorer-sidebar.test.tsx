@@ -26,7 +26,12 @@ interface HandleProps {
 
 const mocks = vi.hoisted(() => ({
   panelActive: true,
-  pullRequest: { prNumber: null as number | null, isLoading: false, forge: "github" },
+  pullRequest: {
+    isDraft: false,
+    prNumber: null as number | null,
+    isLoading: false,
+    forge: "github",
+  },
   availabilityInput: null as null | Record<string, unknown>,
   canAddToChat: false,
   addFile: vi.fn(),
@@ -189,7 +194,7 @@ function paneIsShown(testId: string): boolean {
 
 beforeEach(() => {
   mocks.panelActive = true;
-  mocks.pullRequest = { prNumber: null, isLoading: false, forge: "github" };
+  mocks.pullRequest = { isDraft: false, prNumber: null, isLoading: false, forge: "github" };
   mocks.canAddToChat = false;
   mocks.addFile.mockReset();
   mocks.changes = null;
@@ -247,7 +252,7 @@ describe("compact explorer overlay", () => {
   });
 
   it("adds a pull request tab when the checkout has one", () => {
-    mocks.pullRequest = { prNumber: 12, isLoading: false, forge: "gitlab" };
+    mocks.pullRequest = { isDraft: false, prNumber: 12, isLoading: false, forge: "gitlab" };
     render(<CompactExplorerSidebar {...WORKSPACE} isGit />);
     expect(tabIds()).toEqual(["changes", "files", "pr"]);
     const prTab = screen.getByTestId("explorer-tab-pr");
@@ -282,9 +287,15 @@ describe("compact explorer overlay", () => {
     expect(screen.queryByTestId("pull-request-content")).toBeNull();
   });
 
+  it("shows draft status on the tab before the user opens it", () => {
+    mocks.pullRequest = { isDraft: true, prNumber: 12, isLoading: false, forge: "github" };
+    render(<CompactExplorerSidebar {...WORKSPACE} isGit />);
+    expect(screen.getByTestId("explorer-tab-pr").textContent).toBe("github12 · Draft");
+  });
+
   it("keeps the pull request tab while its data is still loading", () => {
     setExplorerTab("pr");
-    mocks.pullRequest = { prNumber: null, isLoading: true, forge: "github" };
+    mocks.pullRequest = { isDraft: false, prNumber: null, isLoading: true, forge: "github" };
     render(<CompactExplorerSidebar {...WORKSPACE} isGit />);
     expect(tabIds()).toEqual(["changes", "files", "pr"]);
     expect(screen.getByTestId("explorer-tab-pr").textContent).toBe("github—");

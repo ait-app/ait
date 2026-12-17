@@ -269,16 +269,6 @@ function buildLightSemanticColors(tint: LightThemeConfig) {
     accentText: tint.accent,
     // Behind a URL in typed text: the composer and the user's own messages.
     linkChip: withAlpha(tint.accent, 0.12),
-    quotaResume: {
-      background: "#eff8f4",
-      border: "#cfe6dc",
-      chip: "#d8eee4",
-      accent: "#25694e",
-      title: "#1c3d31",
-      caption: "#496959",
-      button: "#206747",
-      buttonText: "#ffffff",
-    },
 
     foreground: tint.foreground,
     foregroundMuted: tint.foregroundMuted,
@@ -415,16 +405,6 @@ function buildDarkSemanticColors(tint: DarkThemeConfig) {
     interactionHighlight: "rgba(255, 255, 255, 0.08)",
     accentText: tint.accentBright,
     linkChip: withAlpha(tint.accentBright, 0.16),
-    quotaResume: {
-      background: "#192d28",
-      border: "#2c4a41",
-      chip: "#243f36",
-      accent: "#8cd6ba",
-      title: "#e0f3ea",
-      caption: "#9dc3b6",
-      button: "#99dcbf",
-      buttonText: "#123728",
-    },
 
     foreground,
     foregroundMuted: tint.foregroundMuted,

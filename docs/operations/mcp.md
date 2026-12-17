@@ -191,11 +191,12 @@ Workspace Bot 的隐藏 Agent，以及 Bot 通过 `agent_create` 启动的 Agent
 
 - 调用携带的 `X-Ait-Agent-Id` 若存在必须与凭据所属 Agent 一致，否则 `-32602`。主机凭据通过该头指向带 `ait.bot.scope` 的 Agent 同样被拒绝，该 Agent 必须使用自己的凭据。
 - 每次请求按 Workspace 当前 Bot 的授权过滤：未授权工具不出现在 `tools/list`，调用返回 `-32602 "Unknown or unavailable tool"`；
-  作用域或模式上限违规返回 `isError: true` 的 `Forbidden` 结果。
+  作用域或启动配置违规返回 `isError: true` 的 `Forbidden` 结果。
 - 目标限于 Bot 的作用域（Bot 所在 Workspace 与它创建的未归档 worktree），目标 id 解析为规范 id 后再执行；`cwd` 参数被拒绝。
-- `agent_create`、`agent_mode_set`、`agent_update`、`schedule_create`、`schedule_update` 的 Provider 与模式须在 Bot 的模式上限内；
-  `schedule_update` 只能编辑带 `botScope` 的定时任务。
-- 作用域调用者不能使用 `workspace_create`。
+- 使用[逐项授权](bots.md#权限)时，`agent_create` 和 `schedule_create` 的 `provider` 为完整的 `provider/model`。
+  `settings` 可指定 `modeId`、`thinkingOptionId` 和 `features` 来区分同一模型的多条授权。Host 只在唯一匹配时补齐设置。
+  修改 Agent 设置、运行或恢复定时任务也要符合对应配置。`schedule_update` 只能编辑带 `botScope` 的定时任务。
+- `workspace_create` 需要 `create_workspaces` 授权，仅可在根工作区的项目内创建工作树。
 - `ait.` 与 `paseo.` 前缀对所有 MCP 调用者保留，由 daemon 写入：`agent_create`、`agent_update` 的标签键以它们开头时，
   主机凭据调用者得到 `-32602`（`Labels starting with ait. or paseo. are written by Ait only`），作用域调用者与对端得到 `Forbidden`。
   父子关系只能来自调用者身份（Agent 令牌、作用域凭据，或主机凭据的 `X-Ait-Agent-Id`），不能用标签指定。客户端 RPC 输入中的旧 `paseo.` 写法（如 `paseo.parent-agent-id`）仍被接受并改写为新名。
@@ -421,10 +422,14 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 跨主机调用在目标主机上没有调用者 Agent，因此按 `host` 列出。作用域凭据仍只列其可达的 Workspace 与 Agent。
 
 创建和 prompt 在输入接纳后返回。结果带 `notifies: true` 时，调用者会收到通知，见下节；
-否则用 `agent_get` / `agent_activity_read` 检查进展，或用 `agent_wait` 等待，默认 30 秒、最多 45 秒。超时返回 `status: "timeout"`，
-不会取消执行；通过 `agent_cancel` 显式取消。重试创建复用原 `idempotencyKey`，prompt 重试复用 `messageId`。
+否则用 `agent_get` / `agent_activity_read` 检查进展，或用 `agent_wait` 等待。重试创建复用原 `idempotencyKey`，prompt 重试复用 `messageId`。
 
 ### 等待与通知
+
+`agent_wait` 阻塞等待默认 30 秒，单次最长 10 分钟（`timeoutMs` 为 1 到 600000 的整数）。目标提前结束时立即返回。
+超时返回 `status: "timeout"`，Agent 继续执行，可以再次等待。要取消执行，请调用 `agent_cancel`。
+使用 `"timeoutMs": 600000` 时，建议把客户端的工具调用和 HTTP 超时都设为至少 630 秒，给结果回传留出时间。
+跨主机长等待需要两端的 daemon 都支持该时长。
 
 有调用者身份（Agent 令牌、子树凭据，或主机凭据的 `X-Ait-Agent-Id`）的本机 Agent 调用 `agent_create`（带 `initialPrompt`）、`agent_prompt`，或在目标正执行一轮时调用 `agent_wait`，
 即登记为目标的等待者，结果带 `notifies: true`。目标这一轮结束、失败、被停止、被归档、被删除或等待审批时，调用者在空闲时收到一条

@@ -53,21 +53,7 @@ async fn binary_serves_all_forge_and_pull_request_methods() {
     )
     .await;
     assert_eq!(created["result"]["number"], 3, "{created}");
-    let status = request(
-        &mut client,
-        "checkout.pr.status.request",
-        json!({"cwd":repository}),
-    )
-    .await;
-    assert_eq!(status["result"]["status"]["number"], 3, "{status}");
-    assert_eq!(status["result"]["status"]["checksStatus"], "success");
-    let merged = request(
-        &mut client,
-        "checkout.pr.merge.request",
-        json!({"cwd":repository,"mergeMethod":"squash"}),
-    )
-    .await;
-    assert_eq!(merged["result"]["success"], true, "{merged}");
+    publish_and_merge(&mut client, &repository).await;
 
     let enabled = request(
         &mut client,
@@ -118,6 +104,40 @@ async fn binary_serves_all_forge_and_pull_request_methods() {
     }
 
     terminate(&mut process).await;
+}
+
+async fn publish_and_merge(client: &mut super::transport::Socket, repository: &Path) {
+    let status = request(
+        client,
+        "checkout.pr.status.request",
+        json!({"cwd":repository}),
+    )
+    .await;
+    assert_eq!(status["result"]["status"]["number"], 3, "{status}");
+    assert_eq!(status["result"]["status"]["checksStatus"], "success");
+    let expected = &status["result"]["status"]["url"];
+    assert_eq!(status["result"]["status"]["isDraft"], true);
+    let published = request(
+        client,
+        "checkout.pr.update.request",
+        json!({"cwd":repository, "action":"ready", "expectedUrl":expected}),
+    )
+    .await;
+    assert_eq!(published["result"]["success"], true, "{published}");
+    let stale = request(
+        client,
+        "checkout.pr.update.request",
+        json!({"cwd":repository,"action":"close","expectedUrl":"https://github.com/acme/app/pull/4"}),
+    )
+    .await;
+    assert_eq!(stale["result"]["success"], false, "{stale}");
+    let merged = request(
+        client,
+        "checkout.pr.merge.request",
+        json!({"cwd":repository,"mergeMethod":"squash","expectedUrl":expected}),
+    )
+    .await;
+    assert_eq!(merged["result"]["success"], true, "{merged}");
 }
 
 fn create_repository(repository: &Path, remote: &Path) {
@@ -181,6 +201,12 @@ if [ "$1 $2" = "issue list" ]; then
   echo '[{"number":1,"title":"Issue","url":"https://github.com/acme/app/issues/1","state":"OPEN","body":"body","labels":[{"name":"bug"}],"updatedAt":"2026-01-01T00:00:00Z"}]'
 elif [ "$1 $2" = "pr list" ]; then
   echo '[{"number":3,"title":"PR","url":"https://github.com/acme/app/pull/3","state":"OPEN","body":null,"labels":[],"baseRefName":"main","headRefName":"feature","updatedAt":"2026-02-01T00:00:00Z"}]'
+elif [ "$1 $2" = "pr view" ] && [ ! -f "$0.ready" ]; then
+  echo '{"number":3,"url":"https://github.com/acme/app/pull/3","title":"PR","state":"OPEN","isDraft":true,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS","name":"tests","__typename":"CheckRun"}]}'
+elif [ "$1 $2 $3" = "pr ready https://github.com/acme/app/pull/3" ]; then
+  touch "$0.ready"
+elif [ "$1 $2 $3" = "pr close https://github.com/acme/app/pull/3" ]; then
+  exit 0
 elif [ "$1 $2" = "pr view" ]; then
   echo '{"number":3,"url":"https://github.com/acme/app/pull/3","title":"PR","state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","mergedAt":null,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://example/check","databaseId":9,"checkSuite":{"workflowRun":{"databaseId":44}}}]}'
 elif [ "$1 $2" = "pr merge" ]; then

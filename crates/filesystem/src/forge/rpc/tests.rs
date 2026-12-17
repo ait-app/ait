@@ -6,9 +6,9 @@ mod failures;
 use super::execute;
 use crate::forge::ports::{
     ChangeRequestDiffStat, CheckDetails, ForgeAuthState, ForgeRuntime, ForgeRuntimeError,
-    ForgeSearch, ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestCreated,
-    PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead, PullRequestTimeline,
-    PullRequestTimelineItem, TimelineReviewState,
+    ForgeSearch, ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestAction,
+    PullRequestCreated, PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead,
+    PullRequestTimeline, PullRequestTimelineItem, TimelineReviewState,
 };
 use crate::forge::service::Forge;
 
@@ -141,11 +141,21 @@ impl ForgeRuntime for FakeForge {
         })
     }
 
-    fn merge_current_pull_request(
+    fn update_current_pull_request(
         &self,
-        _cwd: &str,
-        _merge_method: PullRequestMergeMethod,
+        cwd: &str,
+        expected_url: Option<&str>,
+        action: PullRequestAction,
     ) -> Result<(), ForgeRuntimeError> {
+        assert_eq!(cwd, "/repo");
+        match action {
+            PullRequestAction::Merge(method) => {
+                assert_eq!(method, PullRequestMergeMethod::Squash);
+                assert_eq!(expected_url, None);
+            }
+            PullRequestAction::Ready => assert_eq!(expected_url, Some("https://example/pull/1")),
+            PullRequestAction::Close => assert_eq!(expected_url, Some("https://example/pull/2")),
+        }
         Ok(())
     }
 
@@ -275,6 +285,16 @@ fn serves_pr_mutations_status_timeline_and_check_details() {
     )
     .unwrap();
     assert_eq!(merged["success"], true);
+    for (action, number) in [("ready", 1), ("close", 2)] {
+        let url = format!("https://example/pull/{number}");
+        let updated = execute(
+            &forge(),
+            "checkout.pr.update.request",
+            json!({"cwd":"/repo","action":action,"expectedUrl":url}),
+        )
+        .unwrap();
+        assert_eq!(updated, json!({"cwd":"/repo","success":true,"error":null}));
+    }
     let auto = execute(
         &forge(),
         "checkout.forge.set_auto_merge.request",

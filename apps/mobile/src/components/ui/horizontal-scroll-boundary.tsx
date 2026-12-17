@@ -64,13 +64,29 @@ export function useHorizontalScrollBoundary() {
     viewportWidth.value = event.layoutMeasurement.width;
     contentWidth.value = event.contentSize.width;
   });
-  const leftShadeStyle = useAnimatedStyle(() => ({
-    opacity: edgeOpacity(offset.value),
-  }));
-  const rightShadeStyle = useAnimatedStyle(() => ({
-    opacity: edgeOpacity(contentWidth.value - viewportWidth.value - offset.value),
-  }));
-  return { onLayout, onContentSizeChange, onScroll, leftShadeStyle, rightShadeStyle };
+  const sync = useCallback(
+    (metrics: { viewport: number; content: number; offset?: number }) => {
+      viewportWidth.value = metrics.viewport;
+      contentWidth.value = metrics.content;
+      if (metrics.offset !== undefined) {
+        offset.value = metrics.offset;
+      }
+    },
+    [contentWidth, offset, viewportWidth],
+  );
+  const leftShadeStyle = useAnimatedStyle(
+    () => ({
+      opacity: edgeOpacity(offset.value),
+    }),
+    [offset],
+  );
+  const rightShadeStyle = useAnimatedStyle(
+    () => ({
+      opacity: edgeOpacity(contentWidth.value - viewportWidth.value - offset.value),
+    }),
+    [contentWidth, viewportWidth, offset],
+  );
+  return { onLayout, onContentSizeChange, onScroll, sync, leftShadeStyle, rightShadeStyle };
 }
 
 export function HorizontalScrollBoundaryShades({

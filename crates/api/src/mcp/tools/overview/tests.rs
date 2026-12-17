@@ -105,6 +105,28 @@ fn workspace_overview_is_bounded_and_scoped() {
 }
 
 #[test]
+fn large_launch_lists_fit_the_overview_without_splitting_an_entry() {
+    let workspaces = BTreeSet::from(["wks_root".to_owned()]);
+    let configs: Vec<_> = (0..64)
+        .map(|index| {
+            json!({"provider":"codex","model":format!("model-{index}"),
+            "modeId":"auto","thinkingOptionId":"high",
+            "featureValues":{"a":"a".repeat(128),"b":"b".repeat(128),"c":"c".repeat(128)}})
+        })
+        .collect();
+    let permissions: BotPermissions = serde_json::from_value(json!({
+        "groups":["observe"],"modes":{},"agentConfigs":configs
+    }))
+    .unwrap();
+    let overview = project(&sources(&[], &[], &[], &workspaces, &permissions));
+    assert!(overview.to_string().len() <= MAX_BYTES);
+    assert_eq!(overview["truncated"], true);
+    let shown = overview["permissions"]["agentConfigs"].as_array().unwrap();
+    assert!((1..configs.len()).contains(&shown.len()));
+    assert!(configs.starts_with(shown));
+}
+
+#[test]
 fn small_overview_lists_its_agents_and_is_not_truncated() {
     let own = [agent(0, "wks_root", true), agent(1, "wks_root", true)];
     let workspaces = BTreeSet::from(["wks_root".to_owned()]);

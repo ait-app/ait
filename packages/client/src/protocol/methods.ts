@@ -956,6 +956,12 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 2,
     response: "checkout.pr.create.response",
   },
+  "checkout.pr.update.request": {
+    method: "checkout.pr.update.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.pr.update.response",
+  },
   "checkout.pr.merge.request": {
     method: "checkout.pr.merge.request",
     kind: "request",

@@ -571,10 +571,11 @@ describe("useGitActions handlers", () => {
     }
     offered(result.current.gitControl, "pr").handler();
 
+    const expectedUrl = "https://github.com/acme/repo/pull/7";
     expect(client.checkoutPrMerge.mock.calls).toEqual([
-      [cwd, { method: "squash" }],
-      [cwd, { method: "merge" }],
-      [cwd, { method: "rebase" }],
+      [cwd, { method: "squash", expectedUrl }],
+      [cwd, { method: "merge", expectedUrl }],
+      [cwd, { method: "rebase", expectedUrl }],
     ]);
     expect(api.show).toHaveBeenCalledWith("PR merged", { variant: "success" });
     expect(harness.openExternalUrl).toHaveBeenCalledWith("https://github.com/acme/repo/pull/7");

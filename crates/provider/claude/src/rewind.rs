@@ -129,7 +129,7 @@ pub(super) async fn files(
         Ok(())
     }
     .await;
-    transport.close().await?;
+    transport.finish().await?;
     result
 }
 

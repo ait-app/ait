@@ -95,12 +95,19 @@ impl Tool {
                  providerModel from provider_model_list verbatim. Before delegating, call \
                  provider_usage_get for the target provider and exact model; unknown health \
                  is not healthy, and do not automatically switch models. workspaceId defaults to your \
-                 allowed workspace. Omit cwd; Ait resolves the directory. Omit settings.modeId \
-                 to use the configured Bot mode. Returns after initial prompt admission. When \
-                 the result has notifies true, an agent_notice input tells you when the agent \
+                 allowed workspace. Omit cwd; Ait resolves the directory. Use one permitted Bot \
+                 launch configuration. Omit settings only when the model identifies it uniquely. \
+                 Returns after initial prompt admission. When the result has notifies true, an \
+                 agent_notice input tells you when the agent \
                  finishes, fails, is stopped or waits for approval: do not poll, do not call \
                  agent_wait and do not predict the result; continue other work or end your \
                  turn. Reuse idempotencyKey on retries."
+            }
+            (true, "schedule_create")
+                if scope.is_some_and(|scope| scope.grant.permissions.agent_configs.is_some()) =>
+            {
+                "Schedule a new agent for each cron run. Supply the same approved provider/model \
+                 and settings as agent_create. Timezone defaults to UTC."
             }
             (true, "terminal_create") => {
                 "Create a managed PTY in an allowed workspace. workspaceId defaults to your \
@@ -168,6 +175,15 @@ impl Tool {
             }
             if omit_cwd {
                 properties.remove("cwd");
+            }
+            if self.name == "schedule_create"
+                && scope.is_some_and(|scope| scope.grant.permissions.agent_configs.is_some())
+                && let Some((create, _)) = resolve("agent_create")
+            {
+                properties.insert(
+                    "settings".to_owned(),
+                    create.input_schema["properties"]["settings"].clone(),
+                );
             }
             if routable {
                 properties.insert(

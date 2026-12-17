@@ -26,6 +26,12 @@ vi.mock("@/components/ui/dropdown-menu", () => ({ DropdownMenuTrigger: () => nul
 const NOW = Date.parse("2026-11-11T12:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const retry = vi.fn();
+const noTokens = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+};
 
 function row(key: LedgerRow["key"], figures: Partial<LedgerRow> = {}): LedgerRow {
   return {
@@ -185,11 +191,50 @@ describe("UsageHistoryBody", () => {
     expect(container.textContent).not.toContain("Unable to load");
   });
 
-  it("says there were no calls when the host answered with nothing", () => {
-    renderHistory([host({})]);
+  it("excludes zero-token rows from the tables and totals", () => {
+    const noUsage = {
+      ...noTokens,
+      calls: 207,
+      failedCalls: 11,
+      requests: 3,
+      reportedCostUsd: 0.25,
+      costReportedRequests: 3,
+    };
+    renderHistory([
+      host({
+        byModel: ready([
+          row({ provider: "claude", model: "opus" }, { ...noTokens, cacheWriteTokens: 1 }),
+          row({ provider: "claude", model: "sonnet" }, noUsage),
+          row({ provider: "codex", model: "gpt" }, noUsage),
+        ]),
+        byDay: ready([row({ day: "2026-11-09" }, noUsage), row({ day: "2026-11-10" })]),
+      }),
+    ]);
 
-    expect(screen.getByText("No calls in this period")).toBeTruthy();
+    expect(screen.getByTestId("usage-history-totals").textContent).toBe("Tokens1Calls2Requests3");
+    const byProvider = within(screen.getByTestId("usage-history-by-provider"));
+    expect(byProvider.getByText("Claude")).toBeTruthy();
+    expect(byProvider.queryByText("Codex")).toBeNull();
+    expect(byProvider.getByText(/^Calls 2 · Requests 3/)).toBeTruthy();
+    const byModel = within(screen.getByTestId("usage-history-by-model"));
+    expect(byModel.getByText("Claude · opus")).toBeTruthy();
+    expect(byModel.queryByText("Claude · sonnet")).toBeNull();
+    expect(byModel.queryByText("Codex · gpt")).toBeNull();
+    expect(screen.getByTestId("usage-history-by-day").textContent).not.toContain("Nov 9");
+  });
+
+  it("shows the empty state when no rows have token usage", () => {
+    renderHistory([
+      host({
+        byModel: ready([row({ provider: "codex", model: "gpt" }, noTokens)]),
+        byDay: ready([row({ day: "2026-11-10" }, noTokens)]),
+      }),
+    ]);
+
+    expect(screen.getByText("No token usage in this period")).toBeTruthy();
     expect(screen.queryByTestId("usage-history-totals")).toBeNull();
+    expect(screen.queryByTestId("usage-history-by-model")).toBeNull();
+    expect(screen.queryByTestId("usage-history-by-day")).toBeNull();
   });
 
   it("shows nothing but a loading message until every host has answered", () => {
@@ -308,12 +353,7 @@ describe("tokens per day chart", () => {
       [
         host({
           byModel: ready([row({ provider: "claude", model: "opus" })]),
-          byDay: ready([
-            row(
-              { day: "2026-11-10" },
-              { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
-            ),
-          ]),
+          byDay: ready([row({ day: "2026-11-10" }, noTokens)]),
         }),
       ],
       "7d",

@@ -149,6 +149,22 @@ describe("horizontal scroll boundary", () => {
     expect(shades()).toEqual({ left: "1", right: "0.5" });
   });
 
+  it("syncs viewport, content and offset metrics directly for web overflow containers", () => {
+    const { rerender } = render(<Strip />);
+
+    boundary.sync({ viewport: 300, content: 800, offset: 0 });
+    rerender(<Strip />);
+    expect(shades()).toEqual({ left: "0", right: "1" });
+
+    boundary.sync({ viewport: 300, content: 800, offset: 120 });
+    rerender(<Strip />);
+    expect(shades()).toEqual({ left: "1", right: "1" });
+
+    boundary.sync({ viewport: 800, content: 800, offset: 0 });
+    rerender(<Strip />);
+    expect(shades()).toEqual({ left: "0", right: "0" });
+  });
+
   it("renders no shades when they are turned off", () => {
     const { container } = render(<Strip visible={false} />);
 

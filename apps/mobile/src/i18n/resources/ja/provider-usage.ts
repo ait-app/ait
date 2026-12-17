@@ -93,7 +93,7 @@ export const providerUsage = {
     cacheHitRate: "キャッシュヒット {{value}}",
     reportedCost: "プロバイダー報告の費用 {{value}}",
     recordedSince: "使用履歴は {{date}} から始まります。それ以前の記録はありません。",
-    empty: "この期間の呼び出しはありません",
+    empty: "この期間のトークン使用量はありません",
     unreachable: "集計対象外、接続できません：{{hosts}}",
     failed: "{{host}} から使用履歴を読み込めません：{{reason}}",
     notRecorded: "{{hosts}} では使用履歴を記録していません",

@@ -5,9 +5,37 @@
 - New shares start with the Viewer role. Choose Submitter to receive tasks or Collaborator to
   work together. Hosts can set access rules and share an individual conversation for viewing.
   Account settings show registered devices and let you revoke another device.
+
+- Usage history hides rows with zero tokens and excludes those model rows from the totals.
+
+- **MiniMax Code** now shows subscription usage and reset times in Settings and live agent
+  details. Plans without a five-hour limit show the weekly allowance. Update the Host daemon
+  and use the npm installation of `mcode`.
+
+- Completed turns in Git workspaces show the net file changes, including edits made by
+  scripts and changes committed during the turn. Open a file to review the recorded diff.
+  Upgrade the Host daemon to record changes for new turns.
+
+## 0.3.20 - 2026-12-17
+
+- Ait's `agent_wait` MCP tool can now wait up to 10 minutes per call. The default is still 30
+  seconds. For a full 10-minute wait, set `timeoutMs` to `600000` and allow at least 630 seconds
+  in your MCP client. Upgrade the Host daemon on both ends for cross-host waits.
+
+- Claude Code processes that Ait starts briefly, to list models or MCP servers, write a summary or
+  rewind files, now get up to two seconds to exit before they are killed. Killing one while it
+  renewed its sign-in could sign you out of Claude Code.
+- New workspace Bots start with an empty **Agents the Bot can start** list. Add each model,
+  reasoning level, permission mode and session options together. Changing permission levels
+  keeps your list. Upgrade both the Host and the client to use this feature. Existing provider
+  grants stay in effect until you clear them or save the first configuration.
+
 - **Merge PR** stays available when the base branch advances and GitHub still allows the
   merge. The Git menu uses the target repository's merge methods and checks that your branch
   is in sync with its remote.
+- The PR tab now labels drafts. Mark a draft ready for review, merge with the method selected
+  in the Git menu, or close the request from the sidebar. Upgrade the Host daemon to use
+  these actions.
 - Stopping a Codex agent that does not react no longer leaves it refusing new messages: press
   Stop again after a couple of seconds and Ait ends the stuck Codex process, then continues the
   same conversation with your next message. A Codex agent can be reloaded before its first

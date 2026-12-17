@@ -11,6 +11,7 @@ import {
   type DiffLine,
 } from "@/utils/tool-call-parsers";
 import { normalizeChangedFilePath, readToolCallFileChange, summarizeTurnFile } from "./model";
+import { readTurnSnapshot } from "./snapshot";
 
 type Hunk = ParsedDiffFile["hunks"][number];
 
@@ -151,12 +152,15 @@ export function selectTurnFileCalls(
 ): ToolCallItem[] {
   const anchor = items.findIndex((item) => item.id === anchorCallId && item.kind === "tool_call");
   if (anchor === -1) return [];
+  const source = items[anchor];
+  if (source.kind !== "tool_call") return [];
   let start = anchor;
   while (start > 0 && continuesResponse(items[start - 1], items[start])) start--;
   let end = anchor + 1;
   while (end < items.length && continuesResponse(items[end - 1], items[end])) end++;
   return items.slice(start, end).filter((item): item is ToolCallItem => {
     if (item.kind !== "tool_call") return false;
+    if (source.turnId && item.turnId && source.turnId !== item.turnId) return false;
     const change = readToolCallFileChange(item);
     return !!change && normalizeChangedFilePath(change.filePath, cwd) === path;
   });
@@ -174,5 +178,24 @@ export function buildTurnFileDiff(calls: ToolCallItem[], cwd?: string): ParsedDi
     additions: change.additions,
     deletions: change.deletions,
     hunks: fileHunks(change.filePath, calls),
+  };
+}
+
+/** Reopen the precise recorded hunk set, even if the file has since changed or vanished. */
+export function buildSnapshotDiff(
+  item: StreamItem | undefined,
+  path: string,
+  cwd?: string,
+): ParsedDiffFile | null {
+  const snapshot = item && readTurnSnapshot(item);
+  const file = snapshot?.files.find((entry) => normalizeChangedFilePath(entry.path, cwd) === path);
+  if (!file?.patch) return null;
+  return {
+    path,
+    isNew: file.added,
+    isDeleted: file.deleted,
+    additions: file.additions,
+    deletions: file.deletions,
+    hunks: patchHunks(path, file.patch),
   };
 }

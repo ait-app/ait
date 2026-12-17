@@ -93,7 +93,7 @@ export const providerUsage = {
     cacheHitRate: "إصابات الذاكرة المؤقتة {{value}}",
     reportedCost: "التكلفة التي أبلغ عنها المزوّد {{value}}",
     recordedSince: "يبدأ سجل الاستخدام في {{date}}. لا توجد سجلات أقدم.",
-    empty: "لا توجد استدعاءات في هذه الفترة",
+    empty: "لم تُستهلك أي رموز خلال هذه الفترة",
     unreachable: "غير محسوبة، تعذّر الاتصال: {{hosts}}",
     failed: "تعذّر تحميل سجل الاستخدام من {{host}}: {{reason}}",
     notRecorded: "لا يُسجَّل سجل الاستخدام على {{hosts}}",

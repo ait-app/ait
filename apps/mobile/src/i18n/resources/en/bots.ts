@@ -8,7 +8,17 @@ export const bots = {
   permissionsHint: "Permission changes take effect on the Bot's next turn.",
   groupObserve: "View agents, schedules and providers, and edit the notepad",
   sectionAutomation: "Workspaces and automation",
-  modeCap: "Agents the Bot starts use",
+  modeCap: "Agents the Bot can start",
+  agentEmpty: "The list is empty. Add a session configuration to let the Bot start an agent.",
+  agentAdd: "Add agent",
+  agentEdit: "Edit",
+  agentRemove: "Remove",
+  agentDuplicate: "This configuration is already listed.",
+  agentUnavailable: "The model or permission mode is unavailable.",
+  agentUpgrade: "Upgrade the Host to configure individual agents.",
+  agentLegacy:
+    "Legacy permissions allow any model from these providers. Adding the first configuration replaces all legacy permissions below.",
+  agentClearLegacy: "Clear legacy permissions",
   modeNotAllowed: "Don't use",
   levelTitle: "What the Bot can do",
   level: {

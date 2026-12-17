@@ -288,7 +288,7 @@ impl Timeline {
             return Ok(old_epoch);
         }
         let entries = progress::retain_timestamps(&transaction, agent, &previous, entries)?;
-        let entries = retain_diagnostics(entries, &previous);
+        let entries = retain_host_entries(entries, &previous);
         retire(&transaction, agent, &old_epoch)?;
         transaction
             .execute("DELETE FROM progress WHERE agent=?", [agent])
@@ -300,7 +300,7 @@ impl Timeline {
         append_rows(&transaction, agent, provider, &entries)?;
         let plugins: Vec<_> = previous
             .into_iter()
-            .filter(|row| row.entry.item["type"] == "plugin")
+            .filter(|row| row.entry.item["type"] == "plugin" && !turn_changes(&row.entry))
             .map(|row| row.entry)
             .collect();
         append_rows(&transaction, agent, provider, &plugins)?;
@@ -465,9 +465,16 @@ fn host_diagnostic(entry: &NativeItem) -> bool {
     entry.key.starts_with("host:provider-failure:") && entry.item["type"] == "error"
 }
 
-fn retain_diagnostics(entries: Vec<NativeItem>, previous: &[Row]) -> Vec<NativeItem> {
+fn turn_changes(entry: &NativeItem) -> bool {
+    entry.key.starts_with("host:turn-changes:") && entry.item["type"] == "plugin"
+}
+
+fn retain_host_entries(entries: Vec<NativeItem>, previous: &[Row]) -> Vec<NativeItem> {
     use std::collections::BTreeMap;
-    if !previous.iter().any(|row| host_diagnostic(&row.entry)) {
+    if !previous
+        .iter()
+        .any(|row| host_diagnostic(&row.entry) || turn_changes(&row.entry))
+    {
         return entries;
     }
     let mut keys = BTreeMap::new();
@@ -481,14 +488,18 @@ fn retain_diagnostics(entries: Vec<NativeItem>, previous: &[Row]) -> Vec<NativeI
     let mut retained: BTreeMap<usize, Vec<NativeItem>> = BTreeMap::new();
     let mut predecessor = None;
     for row in previous {
-        if host_diagnostic(&row.entry) {
+        if host_diagnostic(&row.entry) || turn_changes(&row.entry) {
             let position = row
                 .entry
                 .turn_id
                 .as_deref()
                 .and_then(|turn| turns.get(turn).copied())
-                .or_else(|| predecessor.and_then(|key| keys.get(key).copied()))
-                .unwrap_or(entries.len());
+                .or_else(|| predecessor.and_then(|key| keys.get(key).copied()));
+            // A rollback can remove the whole turn. Never move its file card to a later reply.
+            if position.is_none() && turn_changes(&row.entry) {
+                continue;
+            }
+            let position = position.unwrap_or(entries.len());
             retained
                 .entry(position)
                 .or_default()
@@ -515,15 +526,19 @@ fn retain_diagnostics(entries: Vec<NativeItem>, previous: &[Row]) -> Vec<NativeI
 fn read_rows(database: &Connection, agent: &str) -> Result<Vec<Row>, ErrorCode> {
     select_rows(
         database,
-        agent,
+        [agent],
         "SELECT seq, provider, entry FROM entries WHERE agent=? ORDER BY seq",
     )
 }
 
-fn select_rows(database: &Connection, agent: &str, sql: &str) -> Result<Vec<Row>, ErrorCode> {
+fn select_rows(
+    database: &Connection,
+    bindings: impl rusqlite::Params,
+    sql: &str,
+) -> Result<Vec<Row>, ErrorCode> {
     let mut query = database.prepare(sql).map_err(io)?;
     let rows = query
-        .query_map([agent], |row| {
+        .query_map(bindings, |row| {
             Ok((
                 row.get::<_, u64>(0)?,
                 row.get::<_, String>(1)?,

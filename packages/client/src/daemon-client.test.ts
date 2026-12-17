@@ -4910,6 +4910,46 @@ test("records a checkout base branch via RPC", async () => {
   expect("workspaceId" in parseSentFrame(mock.sent[1])).toBe(false);
 });
 
+test("binds checkout PR updates and merges to the displayed URL", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const cwd = "/repo";
+  const expectedUrl = "https://github.com/acme/app/pull/7";
+  for (const action of ["ready", "close", "merge"] as const) {
+    const method = action === "merge" ? "merge" : "update";
+    const pending =
+      action === "merge"
+        ? client.checkoutPrMerge(cwd, { method: "squash", expectedUrl }, action)
+        : client.checkoutPrUpdate(cwd, { action, expectedUrl }, action);
+    expect(parseSentFrame(mock.sent.at(-1)!)).toMatchObject({
+      type: `checkout.pr.${method}.request`,
+      cwd,
+      expectedUrl,
+      requestId: action,
+      ...(action === "merge" ? { mergeMethod: "squash" } : { action }),
+    });
+    const payload = { cwd, requestId: action, success: true, error: null };
+    mock.triggerMessage(
+      JSON.stringify({
+        type: "session",
+        message: { type: `checkout.pr.${method}.response`, payload },
+      }),
+    );
+    await expect(pending).resolves.toEqual(payload);
+  }
+});
+
 test("requests checkout rebase via RPC", async () => {
   const logger = createMockLogger();
   const mock = createMockTransport();

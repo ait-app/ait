@@ -1,4 +1,31 @@
 #[tokio::test]
+#[ignore = "requires AIT_TEST_MINIMAX_CODE_BIN and a signed-in MiniMax subscription"]
+async fn installed_mcode_reports_subscription_windows() {
+    use super::*;
+
+    let program =
+        std::env::var_os("AIT_TEST_MINIMAX_CODE_BIN").expect("set AIT_TEST_MINIMAX_CODE_BIN");
+    let fixture = provider::testing::Workbench::new();
+    let (execution, _) = provider::testing::worker(
+        &fixture,
+        model::creation::Creations::default(),
+        Box::new(MiniMaxClient::new(program.into())),
+    );
+    let result =
+        provider::testing::request(&execution, "provider.usage.list.request", json!({})).await;
+    execution.shutdown().await.unwrap();
+    let reports = result["providers"].as_array().unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["providerId"], PROVIDER);
+    assert_eq!(reports[0]["status"], "available");
+    assert!(
+        reports[0]["windows"]
+            .as_array()
+            .is_some_and(|windows| !windows.is_empty())
+    );
+}
+
+#[tokio::test]
 #[ignore = "requires AIT_TEST_MINIMAX_CODE_BIN and native login; validates advertised model creation"]
 async fn installed_mcode_creates_sessions_for_every_selectable_model() {
     use super::*;

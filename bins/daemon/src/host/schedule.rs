@@ -405,13 +405,10 @@ impl AgentRunner {
         }
         match &schedule.target {
             Target::Agent { .. } => Ok(None),
-            Target::NewAgent { config } => {
-                let provider = config["provider"].as_str().ok_or(REVOKED)?;
-                permissions
-                    .mode(provider, config["modeId"].as_str())
-                    .map(Some)
-                    .map_err(|_| REVOKED)
-            }
+            Target::NewAgent { config } => permissions
+                .schedule_mode(config)
+                .map(Some)
+                .map_err(|_| REVOKED),
         }
     }
     async fn create_agent(

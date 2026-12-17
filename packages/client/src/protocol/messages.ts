@@ -149,6 +149,11 @@ export function serverInfo(
       serverFeatures.has("workspace-bot-permission-groups-v1") &&
       BOT_METHODS.every(has) &&
       BOT_PERMISSION_METHODS.every(has),
+    workspaceBotAgentConfigs:
+      serverFeatures.has("workspace-bots-v2") &&
+      serverFeatures.has("workspace-bot-agent-configs-v1") &&
+      BOT_METHODS.every(has) &&
+      BOT_PERMISSION_METHODS.every(has),
     workspaceBotManageScope:
       serverFeatures.has("workspace-bots-v2") &&
       serverFeatures.has("workspace-bot-manage-scope-v1") &&
@@ -176,6 +181,7 @@ export function serverInfo(
     workspaceTerminals: has("terminal.list.request"),
     checkoutForgeSetAutoMerge: has("checkout.forge.set_auto_merge.request"),
     checkoutRebase: has("checkout.rebase.request"),
+    checkoutPrUpdate: has("checkout.pr.update.request"),
     checkoutSetBase: has("checkout.set_base.request"),
     // Keep the legacy GitHub flags populated for clients that still select the
     // GitHub-specific RPCs while the forge-neutral aliases roll out.

@@ -1,9 +1,12 @@
-//! Bot permission profile: grantable MCP tool groups and the per-provider mode cap.
+//! Bot permission profile: grantable MCP tool groups and allowed Agent session configurations.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+const MAX_AGENT_CONFIGS: usize = 64;
+const MAX_FEATURES: usize = 64;
 const MAX_PROVIDERS: usize = 32;
 const MAX_MODES: usize = 16;
 
@@ -251,14 +254,66 @@ impl ChannelAccess {
     }
 }
 
+/// One complete, owner-approved launch. Context, title and task input belong to the caller.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentConfig {
+    /// Provider identifier, without a model suffix.
+    pub provider: String,
+    /// Exact model identifier, including any provider-native slashes.
+    pub model: String,
+    /// Native permission mode for this model.
+    pub mode_id: String,
+    /// Explicit reasoning level, or null for a model without a reasoning selector.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub thinking_option_id: Option<String>,
+    /// Values of the provider's session toggles and selectors, fixed by the owner.
+    pub feature_values: BTreeMap<String, Value>,
+}
+
+impl AgentConfig {
+    fn valid(&self) -> bool {
+        let exact = |id: &str| valid_identifier(id) && id.trim() == id;
+        exact(&self.provider)
+            && !self.provider.contains('/')
+            && exact(&self.model)
+            && exact(&self.mode_id)
+            && self.thinking_option_id.as_deref().is_none_or(exact)
+            && self.feature_values.len() <= MAX_FEATURES
+            && self.feature_values.iter().all(|(key, value)| {
+                exact(key) && (value.is_boolean() || value.as_str().is_some_and(exact))
+            })
+    }
+
+    fn matches_schedule(&self, config: &Value) -> bool {
+        config["provider"] == self.provider
+            && config["model"] == self.model
+            && config["modeId"] == self.mode_id
+            && config["thinkingOptionId"].as_str() == self.thinking_option_id.as_deref()
+            && match config.get("featureValues") {
+                None => self.feature_values.is_empty(),
+                Some(Value::Object(values)) => {
+                    values.len() == self.feature_values.len()
+                        && self
+                            .feature_values
+                            .iter()
+                            .all(|(key, value)| values.get(key) == Some(value))
+                }
+                Some(_) => false,
+            }
+    }
+}
+
 /// User-configured Bot permission profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BotPermissions {
     /// Granted tool groups.
     pub groups: BTreeSet<ToolGroup>,
-    /// Native mode per provider for the Agents a Bot starts. Only the first entry applies; the
-    /// list shape remains for profiles and clients that predate the single selector.
+    /// The launch list, empty by default. Absent only on legacy profiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_configs: Option<Vec<AgentConfig>>,
+    /// Legacy per-provider grants. Must be empty whenever the launch list is present.
     pub modes: BTreeMap<String, Vec<String>>,
     /// Which Agents `ManageAgents` reaches; absent means [`ManageScope::All`].
     #[serde(default, skip_serializing_if = "ManageScope::is_all")]
@@ -270,6 +325,7 @@ impl Default for BotPermissions {
     fn default() -> Self {
         Self {
             groups: BTreeSet::from([Observe, CreateAgents, ManageAgents, Stop, Schedules]),
+            agent_configs: Some(Vec::new()),
             modes: BTreeMap::new(),
             manage_scope: ManageScope::Bot,
         }
@@ -296,12 +352,25 @@ impl BotPermissions {
     ///
     /// Returns `PermissionError::Invalid` when there are more than 32 providers, a provider
     /// has no or more than 16 modes, modes repeat, or an identifier is empty, longer than
-    /// 128 bytes or contains control characters.
+    /// 128 bytes or contains control characters. Exact lists must be bounded, distinct,
+    /// well formed and free of legacy grants.
     pub fn normalized(mut self) -> Result<Self, PermissionError> {
         self.groups.insert(Observe);
         self.groups.remove(&ToolGroup::Workspaces);
         if self.groups.remove(&ToolGroup::Agents) {
             self.groups.extend([CreateAgents, ManageAgents]);
+        }
+        if let Some(configs) = &self.agent_configs {
+            if !self.modes.is_empty() || configs.len() > MAX_AGENT_CONFIGS {
+                return Err(PermissionError::Invalid);
+            }
+            let mut seen = HashSet::with_capacity(configs.len());
+            if !configs
+                .iter()
+                .all(|config| config.valid() && seen.insert(config))
+            {
+                return Err(PermissionError::Invalid);
+            }
         }
         let valid = self.modes.len() <= MAX_PROVIDERS
             && self
@@ -334,6 +403,31 @@ impl BotPermissions {
         }
     }
 
+    /// Return the mode of a stored new-Agent schedule permitted by this profile.
+    /// Only legacy grants can supply an omitted mode.
+    ///
+    /// # Errors
+    /// Refuses `config` if its session settings do not match a single grant.
+    pub fn schedule_mode(&self, config: &Value) -> Result<String, PermissionError> {
+        let Some(configs) = &self.agent_configs else {
+            let provider = config["provider"]
+                .as_str()
+                .ok_or(PermissionError::Invalid)?;
+            return self.mode(provider, config["modeId"].as_str());
+        };
+        if ["providerOptions", "systemPrompt", "mcpServers"]
+            .iter()
+            .any(|key| config.get(key).is_some())
+        {
+            return Err(PermissionError::Invalid);
+        }
+        configs
+            .iter()
+            .find(|entry| entry.matches_schedule(config))
+            .map(|entry| entry.mode_id.clone())
+            .ok_or(PermissionError::Mode)
+    }
+
     /// Resolve the mode for `provider`; `None` selects its configured mode.
     ///
     /// # Errors
@@ -352,11 +446,12 @@ impl BotPermissions {
         }
     }
 
-    /// Profile of a Bot saved before it had permissions: the default groups, and management of
-    /// every Agent as those Bots had.
+    /// Bots saved before permissions keep the legacy wire format until the owner opts in.
+    /// They have the default groups and manage every Agent as before.
     #[must_use]
     pub fn legacy() -> Self {
         Self {
+            agent_configs: None,
             manage_scope: ManageScope::All,
             ..Self::default()
         }
@@ -367,6 +462,7 @@ impl BotPermissions {
     pub fn observe_only() -> Self {
         Self {
             groups: BTreeSet::from([Observe]),
+            agent_configs: Some(Vec::new()),
             modes: BTreeMap::new(),
             manage_scope: ManageScope::Bot,
         }

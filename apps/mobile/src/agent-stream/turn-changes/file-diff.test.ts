@@ -1,7 +1,7 @@
 import type { ToolCallDetail } from "@ait/protocol/agent-types";
 import { describe, expect, it } from "vitest";
 import type { ToolCallItem } from "@/types/stream";
-import { buildTurnFileDiff, selectTurnFileCalls } from "./file-diff";
+import { buildSnapshotDiff, buildTurnFileDiff, selectTurnFileCalls } from "./file-diff";
 
 const path = "/tmp/release.yml";
 const timestamp = new Date(0);
@@ -28,6 +28,12 @@ function diff(...calls: ToolCallItem[]) {
 }
 
 describe("buildTurnFileDiff", () => {
+  it("excludes edits from another native turn without a visible prompt", () => {
+    const first = { ...write("first", "a"), turnId: "one" };
+    const second = { ...write("second", "b"), turnId: "two" };
+    expect(selectTurnFileCalls([first, second], path, "first")).toEqual([first]);
+  });
+
   it("shows only the selected turn and file (not later overwrites or failed calls)", () => {
     const calls = selectTurnFileCalls(
       [
@@ -148,4 +154,34 @@ describe("buildTurnFileDiff", () => {
     expect(result.additions).toBe(1);
     expect(result.hunks[0].lines.slice(1)).toMatchObject([{ type: "add", content: "part" }]);
   });
+});
+
+it("opens the selected snapshot's deletion after the file has gone", () => {
+  const file = buildSnapshotDiff(
+    {
+      kind: "plugin",
+      id: "ait/s",
+      pluginId: "ait",
+      pluginItemId: "s",
+      itemKind: "turn-changes",
+      version: 1,
+      timestamp,
+      data: {
+        files: [
+          {
+            path: "release.yml",
+            added: false,
+            deleted: true,
+            additions: 0,
+            deletions: 1,
+            patch: "@@ -1 +0,0 @@\n-old\n",
+          },
+        ],
+      },
+    },
+    path,
+    "/tmp",
+  );
+  expect(file).toMatchObject({ isDeleted: true, isNew: false, deletions: 1 });
+  expect(file?.hunks[0].lines[1]).toMatchObject({ type: "remove", content: "old" });
 });

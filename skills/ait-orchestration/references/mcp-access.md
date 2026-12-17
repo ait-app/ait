@@ -81,6 +81,8 @@ curl --silent --show-error --fail-with-body --connect-timeout 5 --max-time 70 \
 JSON
 ```
 
+For `agent_wait` with `timeoutMs: 600000`, use `--max-time 630` to allow for the full wait and reply.
+
 Check HTTP status, JSON-RPC `error`, and `result.isError`. Successful tool data is in
 `result.structuredContent`, with an equivalent text content block. An HTTP 200 alone does not prove
 that an operation succeeded. After a lost mutation response, use durable request identities and

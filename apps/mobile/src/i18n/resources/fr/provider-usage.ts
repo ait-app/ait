@@ -94,7 +94,7 @@ export const providerUsage = {
     reportedCost: "Coût indiqué par le fournisseur {{value}}",
     recordedSince:
       "L'historique d'utilisation commence le {{date}}. Rien n'a été enregistré avant.",
-    empty: "Aucun appel sur cette période",
+    empty: "Aucun jeton utilisé sur cette période",
     unreachable: "Non comptés, injoignables : {{hosts}}",
     failed: "Impossible de charger l'historique d'utilisation de {{host}} : {{reason}}",
     notRecorded: "L'historique d'utilisation n'est pas enregistré sur {{hosts}}",

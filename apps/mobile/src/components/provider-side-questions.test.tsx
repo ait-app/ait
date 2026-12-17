@@ -668,12 +668,17 @@ it("ignores close while the host has not acknowledged the last question", async 
 });
 
 it("keeps the window open with the reason when moving the conversation fails", async () => {
+  const history = Promise.withResolvers<SideQuestionsState>();
+  mocks.history.mockReturnValue(history.promise);
   mocks.transfer.mockRejectedValue(new Error("Workspace is busy"));
   render(panel());
-  await screen.findByText("First answer");
+  // Flush the history update and the press handler it enables before clicking.
+  await act(async () => history.resolve({ records: [topic], omitted: 0 }));
 
+  expect(screen.getByText("First answer")).toBeTruthy();
   fireEvent.click(screen.getByTestId("side-question-expand"));
 
+  expect(mocks.transfer).toHaveBeenCalledExactlyOnceWith("topic");
   expect(await screen.findByText("Workspace is busy")).toBeTruthy();
   expect(onOpenedChange).not.toHaveBeenCalled();
 });

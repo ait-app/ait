@@ -216,7 +216,7 @@
       }
     ],
     "methods": ["agent.finish.wait.request"],
-    "description": "Wait for an agent run to finish. An agent caller that can be notified is answered at once: status waiting with notifies true means an agent_notice input will tell you when the agent finishes, fails, is stopped or waits for approval. After status waiting, do not call agent_wait again for that agent; do not poll and do not predict the result; continue other work or end your turn. An agent that already stopped is reported with its status and notifies false. Other callers wait up to timeoutMs (default 30000, maximum 45000); a timeout does not cancel the run. final is the same compact snapshot agent_get returns.",
+    "description": "Wait for an agent run to finish. An agent caller that can be notified is answered at once: status waiting with notifies true means an agent_notice input will tell you when the agent finishes, fails, is stopped or waits for approval. After status waiting, do not call agent_wait again for that agent; do not poll and do not predict the result; continue other work or end your turn. An agent that already stopped is reported with its status and notifies false. Other callers wait up to timeoutMs (default 30000, maximum 600000). For long waits, allow time for the reply in your client timeout. A timeout does not cancel the run. final is the same compact snapshot agent_get returns.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -227,7 +227,7 @@
         "timeoutMs": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 45000
+          "maximum": 600000
         }
       },
       "required": ["agentId"],

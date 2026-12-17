@@ -10,7 +10,17 @@ export const bots = {
   permissionsHint: "권한 변경은 Bot의 다음 턴부터 적용됩니다.",
   groupObserve: "Agent, 예약 작업, 프로바이더 보기 및 메모장 편집",
   sectionAutomation: "워크스페이스와 자동화",
-  modeCap: "Bot이 시작하는 Agent의 모드",
+  modeCap: "Bot이 시작할 수 있는 Agent",
+  agentEmpty: "목록이 비어 있습니다. Bot이 Agent를 시작하려면 세션 설정을 추가하세요.",
+  agentAdd: "Agent 추가",
+  agentEdit: "편집",
+  agentRemove: "삭제",
+  agentDuplicate: "이미 추가한 설정입니다.",
+  agentUnavailable: "모델 또는 권한 모드를 사용할 수 없습니다.",
+  agentUpgrade: "Agent별로 설정하려면 Host를 업데이트하세요.",
+  agentLegacy:
+    "기존 권한으로는 아래 제공자의 모든 모델을 사용할 수 있습니다. 첫 설정을 추가하면 아래 권한이 모두 대체됩니다.",
+  agentClearLegacy: "기존 권한 지우기",
   modeNotAllowed: "사용 안 함",
   levelTitle: "Bot이 할 수 있는 일",
   level: {

@@ -25,7 +25,10 @@ function usePullRequestPanelDescriptor(
   const label =
     prPane.prNumber === null
       ? pullRequestPanelPresentation.label(t)
-      : formatPrTabLabel(prPane.prNumber);
+      : formatPrTabLabel(
+          prPane.prNumber,
+          prPane.isDraft ? t("workspace.git.pr.states.draft") : undefined,
+        );
   return {
     label,
     subtitle: pullRequestPanelPresentation.subtitle(t),

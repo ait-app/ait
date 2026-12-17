@@ -146,6 +146,7 @@ async fn methods_are_classified_by_default_deny() {
         ("terminal.rename.request", Rule::TerminalDrive),
         ("terminal.subscribe.request", Rule::Terminal),
         ("checkout.push.request", Rule::Edit),
+        ("checkout.pr.update.request", Rule::Edit),
         ("fs.file.download_token.request", Rule::Download),
     ] {
         assert_eq!(classify(method), rule, "{method}");

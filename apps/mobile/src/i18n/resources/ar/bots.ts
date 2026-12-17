@@ -10,7 +10,17 @@ export const bots = {
   permissionsHint: "تسري تغييرات الأذونات في الدور التالي لـ Bot.",
   groupObserve: "عرض الوكلاء والمهام المجدولة والمزوّدين وتحرير المفكرة",
   sectionAutomation: "مساحات العمل والأتمتة",
-  modeCap: "الوكلاء الذين يبدؤهم Bot يستخدمون",
+  modeCap: "الوكلاء الذين يمكن لـ Bot تشغيلهم",
+  agentEmpty: "القائمة فارغة. أضف إعدادات جلسة ليتمكن Bot من تشغيل وكيل.",
+  agentAdd: "إضافة وكيل",
+  agentEdit: "تعديل",
+  agentRemove: "إزالة",
+  agentDuplicate: "هذه الإعدادات موجودة بالفعل.",
+  agentUnavailable: "النموذج أو وضع الأذونات غير متاح.",
+  agentUpgrade: "حدّث Host لضبط إعدادات كل وكيل.",
+  agentLegacy:
+    "تسمح الأذونات القديمة بأي نموذج من هؤلاء المزوّدين. تحلّ أول إعدادات تضيفها محلّ جميع الأذونات أدناه.",
+  agentClearLegacy: "مسح الأذونات القديمة",
   modeNotAllowed: "عدم الاستخدام",
   levelTitle: "ما يستطيع Bot فعله",
   level: {

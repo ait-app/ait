@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useState, type ReactNode } from "react";
-import { View, type LayoutChangeEvent } from "react-native";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ScrollView, View, type LayoutChangeEvent } from "react-native";
 import Animated from "react-native-reanimated";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
@@ -14,7 +14,9 @@ import {
   HorizontalScrollBoundaryShades,
   useHorizontalScrollBoundary,
 } from "@/components/ui/horizontal-scroll-boundary";
+import { attachHorizontalWheelScroll } from "@/components/ui/horizontal-wheel-scroll";
 import { MenuLabel } from "@/components/ui/menu";
+import { isWeb } from "@/constants/platform";
 import { formatVersionWithPrefix } from "@/desktop/updates/desktop-updates";
 import { useAppSettings } from "@/hooks/use-settings";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
@@ -51,7 +53,6 @@ export function StatusBar() {
   const { settings, updateSettings } = useAppSettings();
   const items = settings.statusBarItems;
   const { coarse, frameStyle } = useStatusBarMetrics();
-  const Row = coarse ? TouchRow : Fragment;
   const [width, setWidth] = useState<number | null>(null);
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
     setWidth(event.nativeEvent.layout.width);
@@ -85,25 +86,25 @@ export function StatusBar() {
           onLayout={handleLayout}
           style={[styles.bar, frameStyle]}
         >
-          <Row>
-            <View style={[styles.zone, !coarse && styles.shrink]}>
+          <StatusBarRow>
+            <View style={styles.zone}>
               <HostGroup
                 showCpu={shown("cpu")}
                 showMemory={shown("memory")}
                 showDisk={shown("disk") && density.disk}
                 showNetwork={shown("network")}
               />
-              {workspace ? (
-                <WorkspaceGroup
-                  serverId={workspace.serverId}
-                  workspaceId={workspace.workspaceId}
-                  showBranch={shown("branch")}
-                  showSync={shown("sync") && density.sync}
-                  showDiff={shown("diff")}
-                  showPr={shown("pr")}
-                />
-              ) : null}
             </View>
+            {workspace ? (
+              <WorkspaceGroup
+                serverId={workspace.serverId}
+                workspaceId={workspace.workspaceId}
+                showBranch={shown("branch")}
+                showSync={shown("sync") && density.sync}
+                showDiff={shown("diff")}
+                showPr={shown("pr")}
+              />
+            ) : null}
             <View style={styles.spacer} />
             <View style={styles.zone}>
               <SessionItems
@@ -128,7 +129,7 @@ export function StatusBar() {
                 <AppVersionItem leadingSeparator={hasSession || hasTasks || hasUsage} />
               ) : null}
             </View>
-          </Row>
+          </StatusBarRow>
         </ContextMenuTrigger>
         <ContextMenuContent width={240} testID="status-bar-menu">
           {STATUS_BAR_ITEM_GROUPS.map((group, index) => (
@@ -156,22 +157,91 @@ export function StatusBar() {
   );
 }
 
-/** On unfolded phones the fixed-width readings alone can exceed the content column. */
-function TouchRow({ children }: { children: ReactNode }) {
+/**
+ * Holds all status bar items on a single horizontally scrollable row so narrow columns first
+ * truncate shrinkable items (such as the branch name) and then scroll instead of overlapping.
+ */
+function StatusBarRow({ children }: { children: ReactNode }) {
+  const scrollRef = useRef<ScrollView>(null);
   const boundary = useHorizontalScrollBoundary();
+  const { sync } = boundary;
+
+  useEffect(() => {
+    if (!isWeb) return;
+    const raw = scrollRef.current;
+    const candidate =
+      (raw as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.() ?? raw;
+    if (!(candidate instanceof HTMLElement)) return;
+    const scroller = candidate;
+
+    const syncOverflow = () => {
+      const viewport = scroller.clientWidth;
+      const content = scroller.scrollWidth;
+      const rtl = getComputedStyle(scroller).direction === "rtl";
+      const maxOffset = Math.max(0, content - viewport);
+      const offset = rtl
+        ? Math.max(0, Math.min(maxOffset, maxOffset + scroller.scrollLeft))
+        : Math.max(0, Math.min(maxOffset, scroller.scrollLeft));
+      sync({ viewport, content, offset });
+    };
+
+    const wheel = attachHorizontalWheelScroll(scroller);
+    const content = scroller.firstElementChild;
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            wheel.syncEdges();
+            syncOverflow();
+          })
+        : null;
+    const observeNodes = () => {
+      if (!resizeObserver) return;
+      resizeObserver.disconnect();
+      resizeObserver.observe(scroller);
+      if (content) {
+        resizeObserver.observe(content);
+        for (const child of Array.from(content.children)) {
+          resizeObserver.observe(child);
+        }
+      }
+    };
+    observeNodes();
+    const mutationObserver =
+      content && typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            observeNodes();
+            wheel.syncEdges();
+            syncOverflow();
+          })
+        : null;
+    if (content && mutationObserver) {
+      mutationObserver.observe(content, { childList: true });
+    }
+    scroller.addEventListener("scroll", syncOverflow, { passive: true });
+    syncOverflow();
+
+    return () => {
+      wheel.dispose();
+      scroller.removeEventListener("scroll", syncOverflow);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+    };
+  }, [sync]);
+
   return (
-    <View style={styles.touchRow}>
+    <View style={styles.row}>
       <Animated.ScrollView
+        ref={scrollRef}
         horizontal
         testID="status-bar-scroll"
-        contentContainerStyle={styles.touchContent}
+        contentContainerStyle={styles.rowContent}
         showsHorizontalScrollIndicator={false}
         alwaysBounceHorizontal={false}
         keyboardShouldPersistTaps="handled"
-        onLayout={boundary.onLayout}
-        onContentSizeChange={boundary.onContentSizeChange}
-        onScroll={boundary.onScroll}
-        scrollEventThrottle={16}
+        onLayout={isWeb ? undefined : boundary.onLayout}
+        onContentSizeChange={isWeb ? undefined : boundary.onContentSizeChange}
+        onScroll={isWeb ? undefined : boundary.onScroll}
+        scrollEventThrottle={isWeb ? undefined : 16}
       >
         {children}
       </Animated.ScrollView>
@@ -233,14 +303,12 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceSidebar,
     overflow: "hidden",
   },
-  touchRow: { flex: 1, minWidth: 0, alignSelf: "stretch" },
-  touchContent: { flexGrow: 1, flexDirection: "row", alignItems: "center" },
+  row: { flex: 1, minWidth: 0, alignSelf: "stretch" },
+  rowContent: { flexGrow: 1, flexShrink: 1, flexDirection: "row", alignItems: "center" },
   zone: {
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
   },
-  // On desktop the branch name ellipsizes before anything on the right moves.
-  shrink: { flexShrink: 1, minWidth: 0 },
   spacer: { flexGrow: 1, flexShrink: 1, minWidth: 8 },
 }));

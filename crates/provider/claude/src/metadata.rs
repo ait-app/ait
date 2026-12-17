@@ -35,7 +35,7 @@ impl ClaudeClient {
                 }
             }
         }.await;
-        let closed = transport.close().await;
+        let closed = transport.finish().await;
         closed.and(result)
     }
 }

@@ -101,7 +101,12 @@ fn serializes_paseo_status_timeline_and_check_shapes() {
 
 #[test]
 fn capability_names_are_canonical_and_complete() {
-    assert_eq!(crate::forge::rpc::METHODS.len(), 10);
+    assert_eq!(crate::forge::rpc::METHODS.len(), 11);
+    assert!(
+        crate::forge::rpc::METHODS
+            .iter()
+            .any(|method| method.name == "checkout.pr.update.request")
+    );
     assert!(
         crate::forge::rpc::METHODS
             .iter()

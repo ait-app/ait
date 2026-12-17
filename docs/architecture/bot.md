@@ -37,7 +37,7 @@ Bot（每个 Workspace 至多一个未退役）
 ### 各记录的关键字段
 
 **`Bot`**：`workspaceId`、`execution`（Provider、模型、模式、思考等级，凭据仍归 Provider 所有）、
-`state`、`builtinChannelId`、`permissions`（可授予的 MCP 工具组与模式上限）、`wakeScope`
+`state`、`builtinChannelId`、`permissions`（可授予的 MCP 工具组与 Agent 启动配置）、`wakeScope`
 （哪些通知会唤醒它）。`state` 为 `active`、`paused`（带原因：用户暂停或目录丢失）或 `retired`。
 
 **`Channel`**：归一个 Bot 独占的消息入口。`config` 是按平台区分的枚举（内置、Webhook、Telegram、飞书、
@@ -398,11 +398,13 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - Bot 凭据的授权按本轮来源 Channel 的 `access` 取交集：`observe` 只留 `observe` 分组中不写入的工具与 `bot_overview`、`bot_ticket_list`，
   `chat` 不留任何工具；`Scopes::origin` 记录每轮来源的 Channel，修改在下一次 MCP 请求生效。子树凭据不受影响
   （[ADR-1076](../decisions/bot/adr-1076-bot-channel-access.md)）。
-- `modes` 线上形状仍为 `{ [provider]: string[] }`，保存时截断为第一项，执行时也只放行第一项；未列出的 Provider
-  不可使用。`agent_create` 未指定模式时取该项；`agent_mode_set` 与 `agent_update` 按目标 Agent 当前 Provider 校验，
-  `agent_update` 的 features 只允许 `fast_mode`
-  （[ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)，修订
-  [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。
+- `permissions.agentConfigs` 是工作区所有者允许的会话配置，至多 64 条，初始为空，不可重复。每条固定 Provider、
+  精确模型 ID、权限模式、推理等级（无该选项时显式为 `null`）及 Provider 的开关和选择项。标题、输入与作用域内的目标 Workspace 按任务决定。
+  Bot 和子树的 `agent_create`、`schedule_create` 提供 `provider/model`，只有命中唯一条目时才由 Host 补全未指定的设置。
+  `agent_mode_set` 和 `agent_update` 变更会话设置时按变更后的组合检查，单改标题或标签不受此限制。
+- 兼容旧授权时，缺少 `agentConfigs` 的 `modes` 仍只取每个 Provider 的第一种模式，调用方只能额外指定 `fast_mode` 特性。
+  新授权必须同时清空 `modes`。已有新列表时拒绝缺少 `agentConfigs` 的权限更新，以免旧客户端写回宽泛授权
+  （[ADR-1088](../decisions/bot/adr-1088-bot-agent-configs.md)，修订 [ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)）。
 
 ## 作用域 MCP 凭据
 
@@ -435,8 +437,8 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   [ADR-1001](../decisions/daemon/adr-1001-mcp-caller-escalation-guard.md)）。
   客户端 RPC 输入中的旧 `paseo.` 写法仍被接受并改写为新名；发给客户端的快照同时带 `ait.agent.parent-id` 与由它派生的旧键 `paseo.parent-agent-id`
   （不落盘，移除不早于 2027-03-01），MCP 的视图只带新键（[ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)）。
-- 作用域调用者创建的定时任务与心跳记录 `botScope`。每次运行前按当前授权复核 `schedules` 分组与模式，不满足时以
-  `REVOKED` 失败、任务保持启用；`schedule_update` 只接受带 `botScope` 的任务，运行与恢复要求任务当前模式在上限内
+- 作用域调用者创建的定时任务与心跳记录 `botScope`。每次运行前按当前授权复核 `schedules` 分组以及新建 Agent 的完整配置，不满足时以
+  `REVOKED` 失败、任务保持启用；`schedule_update` 只接受带 `botScope` 的任务，运行与恢复要求任务当前配置仍在授权内
   （[ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 第 5 节、
   [ADR-222](../decisions/bot/adr-222-single-agent-mode-no-bot-workspaces.md)）。
 
@@ -511,11 +513,12 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   [ADR-208](../decisions/daemon/adr-208-workspace-share-guests.md)、[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md) 第 9 节）。
 - 外部会话接收配置位于 Settings 中对应 Channel 的单层设置卡片内，使用统一设置分组、行与分割线；账号标题与说明气泡不放入卡片。群聊每行选择停用、仅提及或全部消息，私聊只选择停用或接收。未接入飞书/Lark 时不展示接收配置。查询仅在页面可交互时轮询，单个会话保存不锁住其他行。
 - 权限设置（设置页与创建向导共用 `BotPermissionFields`）顶部是只观察、助手、管理者、自定义四个级别。级别是客户端概念，由分组推导、不写入 `BotPermissions`：
-  只观察为 `{observe}`，助手为新 Bot 默认分组，管理者再加 `create_workspaces` 与 `scripts`，`terminals` 不进入任何级别；Host 宣告 `workspace-bot-manage-scope-v1` 时助手还要求 `manageScope = bot`、管理者要求 `all`，“指挥 Agent”行为关闭、只限 Bot 启动的、所有 Agent 三选一；模式不参与推导，
-  应用需要启动 Agent 的级别且模式为空时填入各就绪 Provider 的默认非无人值守模式。下方用统一设置行列出分组开关与每个 Provider 的模式菜单，
-  模式菜单沿用输入框的模式标签、图标与 `colorTier` 颜色，“不使用”移除该 Provider。脚本与终端带高风险标记，指挥 Agent、脚本、终端只在开启后显示说明，
+  只观察为 `{observe}`，助手为新 Bot 默认分组，管理者再加 `create_workspaces` 与 `scripts`，`terminals` 不进入任何级别；Host 宣告 `workspace-bot-manage-scope-v1` 时助手还要求 `manageScope = bot`、管理者要求 `all`，“指挥 Agent”行为关闭、只限 Bot 启动的、所有 Agent 三选一。
+  Host 宣告 `workspace-bot-agent-configs-v1` 时，向导和设置页均可逐条添加、编辑和移除启动配置，切换权限级别保持列表。
+  旧授权单独显示，可清空或在保存第一条配置时整体替换。未升级 Host 时仅可调整已有模式。
+  脚本与终端带高风险标记，指挥 Agent、脚本、终端只在开启后显示说明，
   无人值守或 `dangerous` 模式在所在行提示。设置页每次修改立即以完整 `permissions` 调用 `bot.permissions.update.request`，修改按顺序排队，失败时回到 Host 保存的值；
-  向导只问级别和模式，选“自定义”才展开分组开关。
+  向导只问级别和启动配置，选“自定义”才展开分组开关。
 - Host 宣告 `workspace-bot-channel-access-v1`（客户端特性 `workspaceBotChannelAccess`）时，每个非 GitHub 外部 Channel 卡片多一行“权限”：
   与 Ait 相同、只查看、只对话，改动以 `bot.channel.update.request` 携带 `access` 立即保存（[ADR-1076](../decisions/bot/adr-1076-bot-channel-access.md)）。
 - `workspaceBotChatReception` 与 `workspaceBotSharedContext` 由完整方法集合协商；共享上下文重置使所有来源会话的列表与历史缓存失效。SDK 单连接保持一个 socket，兼容分拆模式将新增配置方法放在独立连接，所有 hello 均不超过 64 capability。

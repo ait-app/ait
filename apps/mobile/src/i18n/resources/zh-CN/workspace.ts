@@ -607,6 +607,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "标记为可评审",
+        close: "关闭 {{noun}}",
+        confirmClose: "关闭 {{ref}} 而不合并？",
+        confirmMerge: "合并 {{ref}}？",
+        readySuccess: "{{ref}} 已可评审",
+        closeSuccess: "{{ref}} 已关闭",
         viewPullRequest: "查看",
         openOn: "在 {{brand}} 上打开",
         addAllToChat: "全部添加到聊天",
@@ -639,6 +645,7 @@ export const workspace = {
         threadActions: "讨论主题操作",
       },
       states: {
+        draft: "草稿",
         open: "开启",
         merged: "已合并",
         closed: "已关闭",
@@ -649,6 +656,7 @@ export const workspace = {
         outdated: "已过时",
       },
       errors: {
+        updateFailed: "无法更新请求",
         statusLoadFailed: "无法加载拉取请求状态",
         activityLoadFailed: "无法加载拉取请求活动",
       },

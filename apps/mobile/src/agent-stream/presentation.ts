@@ -12,6 +12,7 @@ import type {
   UserMessageItem,
 } from "@/types/stream";
 import { splitMarkdownBlocks } from "@/utils/split-markdown-blocks";
+import { isTurnSnapshot } from "./turn-changes/snapshot";
 import { createTurnThinkingProjection } from "./thinking-by-turn";
 
 export interface OrchestrationHandoffGroup {
@@ -235,6 +236,7 @@ export function createStreamPresentation() {
    * always behaved this way; history now matches them.
    */
   function nativeBlocks(item: StreamItem): StreamItem[] {
+    if (isTurnSnapshot(item)) return [];
     if (item.kind === "user_message") return [presentUserMessage(item)];
     if (item.kind !== "assistant_message") return [item];
     const cached = blocksBySource.get(item);

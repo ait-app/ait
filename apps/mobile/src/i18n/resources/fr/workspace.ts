@@ -621,6 +621,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "Prête à relire",
+        close: "Fermer la {{noun}}",
+        confirmClose: "Fermer la {{ref}} sans la fusionner ?",
+        confirmMerge: "Fusionner la {{ref}} ?",
+        readySuccess: "La {{ref}} est prête à être relue",
+        closeSuccess: "La {{ref}} a été fermée",
         viewPullRequest: "Voir",
         openOn: "Ouvrir sur {{brand}}",
         addAllToChat: "Tout ajouter au chat",
@@ -653,6 +659,7 @@ export const workspace = {
         threadActions: "Actions du fil de discussion",
       },
       states: {
+        draft: "Brouillon",
         open: "Ouvert",
         merged: "Fusionné",
         closed: "Fermé",
@@ -663,6 +670,7 @@ export const workspace = {
         outdated: "Obsolète",
       },
       errors: {
+        updateFailed: "Impossible de mettre à jour la demande",
         statusLoadFailed: "Impossible de charger le statut de la demande d'extraction",
         activityLoadFailed: "Impossible de charger l'activité de demande d'extraction",
       },

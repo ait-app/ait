@@ -298,7 +298,11 @@ function ExplorerTabButton({
   return (
     <Pressable testID={testID} style={tabStyle} onPress={handlePress}>
       {children}
-      {label !== undefined ? <Text style={tabTextStyle}>{label}</Text> : null}
+      {label !== undefined ? (
+        <Text style={tabTextStyle} numberOfLines={1}>
+          {label}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -350,7 +354,10 @@ function ExplorerSidebarContent({
   const requestedTab: ExplorerTab =
     !isGit && (activeTab === "changes" || activeTab === "pr") ? "files" : activeTab;
   const resolvedTab: ExplorerTab = requestedTab === "pr" && !showPrTab ? "changes" : requestedTab;
-  const prTabLabel = formatPrTabLabel(prPane.prNumber);
+  const prTabLabel = formatPrTabLabel(
+    prPane.prNumber,
+    prPane.isDraft ? t("workspace.git.pr.states.draft") : undefined,
+  );
   const availableTabs = useMemo<ExplorerTab[]>(() => {
     const tabs: ExplorerTab[] = isGit ? ["changes", "files"] : ["files"];
     if (isGit && showPrTab) tabs.push("pr");
@@ -534,6 +541,7 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomColor: theme.colors.border,
   },
   tabsContainer: (isCompact: boolean) => ({
+    flexShrink: 1,
     flexDirection: "row",
     gap: theme.spacing[1],
     // With the tab's own horizontal padding this puts the label on the pane's
@@ -541,6 +549,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: isCompact ? EXPLORER_TAB_RAIL_INSET : theme.spacing[2],
   }),
   tab: (isCompact: boolean) => ({
+    flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
@@ -552,6 +561,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
   tabText: {
+    flexShrink: 1,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
     color: theme.colors.foregroundMuted,

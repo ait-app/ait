@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::file_changes::FileCalls;
-use super::{MiniMaxClient, PROVIDER, catalog, config, questions};
+use super::{MiniMaxClient, PROVIDER, catalog, config, questions, quota};
+use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::{
     AgentSession, AgentSessionError, AgentSessionSpec, AgentTurnEvent,
 };
@@ -27,8 +28,10 @@ use provider_native::{
 pub(super) struct Session {
     transport: Transport,
     id: String,
-    cwd: String,
-    initial_config: StoredAgentConfig,
+    client: MiniMaxClient,
+    spec: AgentSessionSpec,
+    /// Only read quota for the native login observed throughout ACP startup.
+    account: Option<UsageIdentity>,
     /// Last confirmed native configuration, including normalized workflow modes.
     pub(super) options: Value,
     capabilities: Value,
@@ -36,9 +39,6 @@ pub(super) struct Session {
     stream: Stream,
     /// File-tool calls of the active prompt, for typed change rows.
     files: FileCalls,
-    images: provider_native::images::ImageStore,
-    /// What the client's sessions learned about native model variants.
-    outcomes: catalog::Outcomes,
     permissions: BTreeMap<String, acp_permissions::Pending>,
     /// Latest `ask_user` tool update of the active prompt, which labels the form that follows.
     asked: Option<Value>,
@@ -79,6 +79,7 @@ pub(super) async fn open(
     if let Some(prompt) = &spec.config.system_prompt {
         command.arg("--append-system-prompt").arg(prompt);
     }
+    let account = quota::login_key(client).await;
     let mut transport = Transport::spawn(command, &spec.cwd, client.deadline, PROVIDER)?;
     let acp_session::Opened {
         capabilities,
@@ -91,18 +92,18 @@ pub(super) async fn open(
         handle,
     )
     .await?;
+    let observed = quota::login_key(client).await;
     let mut session = Session {
         transport,
         id,
-        cwd: spec.cwd.clone(),
-        initial_config: spec.config.clone(),
+        client: client.clone(),
+        spec: spec.clone(),
+        account: account.filter(|identity| Some(identity) == observed.as_ref()),
         options: config::state(&result, None)?,
         capabilities,
         active: None,
         stream: Stream::new(client.images.clone()),
         files: FileCalls::default(),
-        images: client.images.clone(),
-        outcomes: client.outcomes.clone(),
         permissions: BTreeMap::new(),
         asked: None,
         cancelled: false,
@@ -143,7 +144,7 @@ impl Session {
             }
             self.stream.events.clear();
         }
-        config::details(&initial, &probes, &self.outcomes)
+        config::details(&initial, &probes, &self.client.outcomes)
     }
 
     /// Report this disposable session's features without running prompts.
@@ -161,12 +162,14 @@ impl Session {
             Some(native) => catalog::alternate(native)?,
             None => None,
         };
-        if let Some(value) = alternate.filter(|value| self.outcomes.accepted(value).is_none()) {
+        if let Some(value) =
+            alternate.filter(|value| self.client.outcomes.accepted(value).is_none())
+        {
             // The features below describe the state before the probe, so its failure only
             // leaves the outcome unrecorded.
             let _ = self.probe(value).await;
         }
-        config::features(&initial, &self.outcomes, &self.initial_config)
+        config::features(&initial, &self.client.outcomes, &self.spec.config)
     }
 
     /// Select the native model `value` alone; `false` when the native agent refuses it.
@@ -192,7 +195,7 @@ impl Session {
             transport: &mut self.transport,
             id: &self.id,
             options: &mut self.options,
-            outcomes: &self.outcomes,
+            outcomes: &self.client.outcomes,
         };
         config::apply(native, config, apply_defaults).await
     }
@@ -205,11 +208,11 @@ impl Session {
         if self.closed
             || self.active.is_some()
             || !self.permissions.is_empty()
-            || config.mcp_servers != self.initial_config.mcp_servers
+            || config.mcp_servers != self.spec.config.mcp_servers
             || prompt.output_schema.is_some()
             || (!prompt.images.is_empty()
                 && self.capabilities["promptCapabilities"]["image"] != true)
-            || config.system_prompt != self.initial_config.system_prompt
+            || config.system_prompt != self.spec.config.system_prompt
         {
             return Err(AgentSessionError::Rejected);
         }
@@ -219,7 +222,8 @@ impl Session {
             .images
             .iter()
             .map(|image| {
-                self.images
+                self.client
+                    .images
                     .source(&json!({"data":image.data,"mimeType":image.mime_type}))
                     .map(Cow::into_owned)
             })
@@ -482,14 +486,30 @@ pub(super) fn turn_request(turn: &str, usage: &Value) -> Option<RequestUsage> {
 
 #[async_trait::async_trait]
 impl AgentSession for Session {
+    async fn prepare_account_usage(&self) -> Result<PreparedUsage<'_>, AgentSessionError> {
+        let expected = self
+            .account
+            .as_ref()
+            .ok_or(AgentSessionError::Unavailable)?;
+        let prepared = quota::prepare(&self.client, None, Some(&self.spec)).await?;
+        if prepared.identity.as_ref() != Some(expected) {
+            return Err(AgentSessionError::Unavailable);
+        }
+        Ok(prepared)
+    }
+
+    async fn account_usage(&self) -> Result<Value, AgentSessionError> {
+        self.prepare_account_usage().await?.report.await
+    }
+
     fn reports_token_usage(&self) -> bool {
         true
     }
 
     fn validate_config_update(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
         config::validate(config)?;
-        if config.system_prompt != self.initial_config.system_prompt
-            || config.mcp_servers != self.initial_config.mcp_servers
+        if config.system_prompt != self.spec.config.system_prompt
+            || config.mcp_servers != self.spec.config.mcp_servers
         {
             return Err(AgentSessionError::Rejected);
         }
@@ -497,7 +517,11 @@ impl AgentSession for Session {
     }
 
     fn control_settings(&self, config: &StoredAgentConfig) -> Option<Value> {
-        Some(config::settings(&self.options, &self.outcomes, config))
+        Some(config::settings(
+            &self.options,
+            &self.client.outcomes,
+            config,
+        ))
     }
 
     fn failure_diagnostic(&self) -> Option<provider_core::ports::diagnostics::Diagnostic> {
@@ -517,7 +541,7 @@ impl AgentSession for Session {
     }
 
     fn persistence(&self) -> Option<AgentPersistenceHandle> {
-        Some(acp_session::persistence(PROVIDER, &self.id, &self.cwd))
+        Some(acp_session::persistence(PROVIDER, &self.id, &self.spec.cwd))
     }
 
     async fn start_turn(

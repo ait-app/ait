@@ -54,6 +54,7 @@ case "$1 $2" in
   'issue list') cat "$root/issues.json" ;;
   'ci get') cat "$root/pipeline.json" ;;
   'mr create') printf 'Created\nhttps://gitlab.com/group/team/project/-/merge_requests/42\n' ;;
+  'mr update'|'mr close') echo "$2" >> "$root/mutations" ;;
   'mr merge') echo merge >> "$root/mutations" ;;
   'api --method') echo cancel >> "$root/mutations" ;;
   api*)
@@ -430,11 +431,34 @@ fn create_pushes_to_the_configured_remote_and_returns_the_mr_iid() {
 }
 
 #[test]
+fn publishes_and_closes_the_resolved_gitlab_draft() {
+    let fixture = Fixture::new();
+    let mut draft = mr();
+    draft["draft"] = json!(true);
+    fixture.payload("mr", &draft);
+    for action in [PullRequestAction::Ready, PullRequestAction::Close] {
+        fixture
+            .forge
+            .update_current_pull_request(fixture.cwd(), draft["web_url"].as_str(), action)
+            .unwrap();
+    }
+    let calls = fixture.calls();
+    assert!(
+        calls.contains("mr\nupdate\n42\n--ready\n--repo\nhttps://gitlab.com/group/team/project")
+    );
+    assert!(calls.contains("mr\nclose\n42\n--repo\nhttps://gitlab.com/group/team/project"));
+}
+
+#[test]
 fn merge_and_auto_merge_match_paseo_scheduling_guards() {
     let fixture = Fixture::new();
     fixture
         .forge
-        .merge_current_pull_request(fixture.cwd(), PullRequestMergeMethod::Squash)
+        .update_current_pull_request(
+            fixture.cwd(),
+            None,
+            PullRequestAction::Merge(PullRequestMergeMethod::Squash),
+        )
         .unwrap();
     assert!(
         fixture
@@ -480,7 +504,11 @@ fn merge_and_auto_merge_match_paseo_scheduling_guards() {
     assert!(
         fixture
             .forge
-            .merge_current_pull_request(fixture.cwd(), PullRequestMergeMethod::Merge)
+            .update_current_pull_request(
+                fixture.cwd(),
+                None,
+                PullRequestAction::Merge(PullRequestMergeMethod::Merge)
+            )
             .is_err()
     );
     assert_eq!(

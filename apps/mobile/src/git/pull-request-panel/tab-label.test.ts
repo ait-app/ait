@@ -6,6 +6,10 @@ describe("formatPrTabLabel", () => {
     expect(formatPrTabLabel(42)).toBe("42");
   });
 
+  it("labels drafts in the current language", () => {
+    expect(formatPrTabLabel(42, "草稿")).toBe("42 · 草稿");
+  });
+
   it("returns the — fallback when the pull request number is null", () => {
     expect(formatPrTabLabel(null)).toBe("—");
   });

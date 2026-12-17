@@ -12,7 +12,18 @@ export const bots = {
   groupObserve:
     "Voir les agents, les planifications et les fournisseurs, et modifier le bloc-notes",
   sectionAutomation: "Espaces de travail et automatisation",
-  modeCap: "Les agents lancés par le Bot utilisent",
+  modeCap: "Agents que le Bot peut lancer",
+  agentEmpty:
+    "La liste est vide. Ajoutez une configuration de session pour que le Bot puisse lancer un agent.",
+  agentAdd: "Ajouter un agent",
+  agentEdit: "Modifier",
+  agentRemove: "Retirer",
+  agentDuplicate: "Cette configuration existe déjà.",
+  agentUnavailable: "Le modèle ou le mode d’autorisation est indisponible.",
+  agentUpgrade: "Mettez à jour le Host pour configurer chaque agent.",
+  agentLegacy:
+    "Les anciennes autorisations permettent tous les modèles de ces fournisseurs. La première configuration remplace toutes les autorisations ci-dessous.",
+  agentClearLegacy: "Effacer les anciennes autorisations",
   modeNotAllowed: "Ne pas utiliser",
   levelTitle: "Ce que le Bot peut faire",
   level: {

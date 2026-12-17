@@ -214,6 +214,16 @@ pub(super) async fn drain(
         }
     }
     checkpoint_handle(registry, id, agent)?;
+    settle_pending(registry, timeline, events, id, agent).await
+}
+
+async fn settle_pending(
+    registry: &dyn domain::agent_runtime::registry::AgentRuntimeRegistry,
+    timeline: Option<&crate::storage::timeline::Timeline>,
+    events: &model::session::SessionEvents,
+    id: &str,
+    agent: &mut super::LiveAgent,
+) -> Result<(), AgentManagerError> {
     super::child_permissions::Context::new(registry, timeline, events).reconcile(agent)?;
     if matches!(agent.pending, Some(AgentTurnEvent::Cancelled)) {
         super::child_permissions::Context::new(registry, timeline, events).expire(agent)?;
@@ -222,6 +232,7 @@ pub(super) async fn drain(
         settle_failure(registry, timeline, events, id, agent).await?;
         super::child_permissions::Context::new(registry, timeline, events).expire(agent)?;
     }
+    super::turn_changes::settle(timeline, agent).await;
     Ok(())
 }
 
@@ -398,6 +409,9 @@ fn persist_started(
 
 /// Take the processed pending event of Agent `id`, adopting a started turn or recording usage.
 fn take_processed(id: &str, agent: &mut super::LiveAgent) {
+    if let (Some(observation), Some(event)) = (&mut agent.baseline, &agent.pending) {
+        observation.record(event, agent.turn.as_deref());
+    }
     match agent.pending.take() {
         Some(AgentTurnEvent::Started(turn)) => adopt_started(agent, turn),
         Some(AgentTurnEvent::RequestUsage(usage)) => agent.calls.record(id, usage),

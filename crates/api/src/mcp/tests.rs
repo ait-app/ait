@@ -1,6 +1,42 @@
 use super::*;
 
 #[test]
+fn only_long_agent_waits_extend_the_ordinary_deadlines() {
+    for name in ["agent_wait", "wait_for_agent"] {
+        let (tool, _) = catalog::resolve(name).unwrap();
+        let schema = tool.schema(None);
+        let mut call = ToolCall {
+            tool,
+            arguments: json!({"agentId":"target"}),
+            caller: None,
+        };
+        assert!(validation::matches(&schema, &call.arguments));
+        assert_eq!(call.extra_wait(), Duration::ZERO);
+        for (millis, extra) in [(1, 0), (45_000, 0), (45_001, 1), (600_000, 555_000)] {
+            call.arguments["timeoutMs"] = json!(millis);
+            assert!(validation::matches(&schema, &call.arguments));
+            assert_eq!(call.extra_wait(), Duration::from_millis(extra));
+        }
+        for invalid in [0, 600_001] {
+            call.arguments["timeoutMs"] = json!(invalid);
+            assert!(!validation::matches(&schema, &call.arguments));
+        }
+    }
+
+    let (tool, _) = catalog::resolve("script_run_wait").unwrap();
+    assert_eq!(
+        tool.input_schema["properties"]["timeoutMs"]["maximum"],
+        45_000
+    );
+    let other = ToolCall {
+        tool,
+        arguments: json!({"timeoutMs":600_000}),
+        caller: None,
+    };
+    assert_eq!(other.extra_wait(), Duration::ZERO);
+}
+
+#[test]
 fn catalog_has_unique_registered_methods_and_closed_schemas() {
     let mut names = std::collections::BTreeSet::new();
     let methods: Vec<_> = crate::capabilities::implemented_methods()

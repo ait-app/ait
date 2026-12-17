@@ -10,7 +10,18 @@ export const bots = {
   permissionsHint: "権限の変更は Bot の次のターンから反映されます。",
   groupObserve: "Agent・スケジュール・プロバイダーの閲覧とメモ帳の編集",
   sectionAutomation: "ワークスペースと自動化",
-  modeCap: "Bot が起動する Agent のモード",
+  modeCap: "Bot が起動できる Agent",
+  agentEmpty:
+    "リストは空です。Bot が Agent を起動できるようにするにはセッション設定を追加してください。",
+  agentAdd: "Agent を追加",
+  agentEdit: "編集",
+  agentRemove: "削除",
+  agentDuplicate: "同じ設定がすでにあります。",
+  agentUnavailable: "モデルまたは権限モードが利用できません。",
+  agentUpgrade: "Agent を個別に設定するには Host を更新してください。",
+  agentLegacy:
+    "従来の権限では以下のプロバイダーの全モデルを利用できます。最初の設定を追加すると、以下の権限はすべて置き換わります。",
+  agentClearLegacy: "従来の権限をクリア",
   modeNotAllowed: "使わない",
   levelTitle: "Bot にできること",
   level: {

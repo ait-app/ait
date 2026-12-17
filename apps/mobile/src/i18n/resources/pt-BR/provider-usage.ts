@@ -92,7 +92,7 @@ export const providerUsage = {
     cacheHitRate: "Acertos de cache {{value}}",
     reportedCost: "Custo informado pelo provedor {{value}}",
     recordedSince: "O histórico de uso começa em {{date}}. Nada anterior foi registrado.",
-    empty: "Nenhuma chamada neste período",
+    empty: "Nenhum token foi consumido neste período",
     unreachable: "Não contabilizados, sem conexão: {{hosts}}",
     failed: "Não foi possível carregar o histórico de uso de {{host}}: {{reason}}",
     notRecorded: "O histórico de uso não é registrado em {{hosts}}",

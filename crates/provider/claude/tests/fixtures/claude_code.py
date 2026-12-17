@@ -2,6 +2,7 @@
 """Offline Claude Code stream-json peer; no model, credentials, or external tools."""
 import json
 import os
+import signal
 import sys
 import uuid
 from pathlib import Path
@@ -247,3 +248,9 @@ for line in sys.stdin:
         save(record)
         emit(record)
         finish("Allowed" if allowed else "Denied")
+
+# Stdin closed: Claude Code ends by itself, finishing background work such as a sign-in renewal.
+if (cwd / "ignore-stdin-close").exists():
+    signal.pause()
+if (cwd / "record-exit").exists():
+    (cwd / "exited-by-itself").write_text("")

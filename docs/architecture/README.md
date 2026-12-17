@@ -38,7 +38,7 @@ Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 | [Provider](provider.md#结构)         | 可由 adapter 接入的进程内或外部编码工具                         | 通用设置在 `config.json`，连接由 adapter 保存 |
 | [Agent](agent.md)                    | 某个 Provider 在某个目录中的一次可恢复的运行实例及其对话        | `agents/agents.json`                          |
 | [Session](agent.md#agent-与-session) | 一个 Agent 当前持有的活动原生会话，即 `AgentSession`            | 无（只在 daemon 进程内）                      |
-| [轮次与输入](turn.md)                | 一段前台执行、发给 Agent 的一条提示词，以及执行中途的权限请求   | 轮次无；输入收据在 `agents/timeline.sqlite3`  |
+| [轮次与输入](turn.md)                | 一段前台执行、发给 Agent 的一条提示词，以及执行中途的权限请求   | 改动摘要和收据在 `agents/timeline.sqlite3`    |
 | [Timeline](timeline.md)              | 一个 Agent 的对话在 Ait 一侧的持久展示记录与输入收据            | `agents/timeline.sqlite3`                     |
 | [attention 与通知](attention.md)     | Agent 或终端“需要人看一眼”的标记，以及由它引出的通知            | Agent 记录；推送令牌在 `push-tokens.json`     |
 | [模型预设](model-preset.md)          | 某个 Provider 之下一组命名的模型、思考等级与角色选择            | daemon 配置，或 Provider 的原生库             |
@@ -187,6 +187,10 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   [ADR-286](../decisions/providers/adr-286-provider-preset-fallbacks-and-picker-priority.md) 修订）。
 - `metadata` 拥有 Project/Workspace 登记、setup、worktree/recovery/GitHub provisioning RPC；
   本地 Git、Forge 与目录操作由 `filesystem` 通过 model 端口提供。
+  PR 面板提交写操作时，`filesystem` 在执行前重新解析当前分支关联的变更请求，核对其身份和状态
+  （[ADR-1089](../decisions/workspace/adr-1089-pull-request-actions.md)）。
+- `filesystem` 通过 `model` 的工作树观察接口提供轮次前后的净改动，`provider` 将其保存在 Timeline
+  （[ADR-1092](../decisions/providers/adr-1092-turn-changes.md)）。
 - `provider` 拥有原生历史适配、Timeline SQLite 展示索引和 preset catalog；沙箱 Workspace 的写入
   confinement 由 agent manager 解析，`provider_native::sandbox` 负责生成平台命令（Linux bubblewrap 见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)，macOS Seatbelt 见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)，只读 Workspace 见 [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）；
   原生 Provider 的认证、工具和会话仍由各原生程序持有，不能合并为一个通用数据库入口。
@@ -264,6 +268,8 @@ Pi 扩展 `notify` 由 provider 投影为持久化的会话通知；通知队列
 新定时任务保存固定 Workspace 身份，执行时校验归属，在该 Workspace 内选择或创建 Agent。
 新建 Agent 的收尾不归档 Workspace；旧未绑定任务保留兼容分支，见[任务手册](../operations/schedules.md)。
 Bot 持有独占 Channel 与隐藏 Provider session，普通 Agent API 不能接管；Workspace 归档使 Bot 退役（`retired`）并删除其记忆，见 [ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)。
+Bot 与子树能启动的 Agent 由工作区所有者逐项授权。新列表默认为空，Host 按完整会话配置检查直接启动和定时任务，
+见 [ADR-1088](../decisions/bot/adr-1088-bot-agent-configs.md)。
 核心 Bot 方法保留已发布客户端的能力协商；旧单对话重置返回版本不兼容错误，不能扩大为共享上下文重置，见 [ADR-309](../decisions/bot/adr-309-bot-legacy-client-negotiation.md)。
 Telegram、飞书、Lark、微信、QQ 和 iMessage 均接纳任意发送者，旧发送者列表仅兼容读取；
 群聊仍需开启并遵守平台触发规则，QQ 全量推送也接纳普通群消息。见 [ADR-290](../decisions/bot/adr-290-open-channel-senders.md)。

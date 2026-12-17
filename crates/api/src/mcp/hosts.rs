@@ -23,9 +23,9 @@ use crate::connection::rpc;
 
 use super::catalog::{HOST_ARGUMENT, Tool};
 use super::scope::Scope;
-use super::{CALL_TIMEOUT, admitted, caller_record, own_credential, peer, tool_result};
+use super::{CALL_TIMEOUT, ToolCall, admitted, caller_record, own_credential, peer, tool_result};
 
-/// How long a call to another Host waits for its reply: less than `CALL_TIMEOUT`, so the Hub
+/// Base wait for a reply from another Host: less than `CALL_TIMEOUT`, so the Hub
 /// link, which knows whether the request was sent, answers before this API gives up.
 const PEER_CALL_TIMEOUT: Duration = Duration::from_secs(55);
 const _: () = assert!(PEER_CALL_TIMEOUT.as_secs() < CALL_TIMEOUT.as_secs());
@@ -182,8 +182,7 @@ pub(super) fn destination(
     (!here).then_some(host)
 }
 
-/// Run `tool` with `arguments` on Host `host` for this Host's `caller` Agent, under this API's
-/// call budget and time limit, all within `PEER_CALL_TIMEOUT` from now.
+/// Run `request` on Host `host` under this API's call budget and the tool's time limit.
 ///
 /// # Returns
 /// The other Host's result with `structuredContent.hostId` added, or a failed tool result
@@ -196,21 +195,22 @@ pub(super) fn destination(
 /// failed tool result, and `-32602` for host credentials acting for a Bot-scoped Agent.
 pub(super) async fn route(
     state: Arc<Shared>,
-    tool: &'static Tool,
-    arguments: Value,
-    caller: Option<String>,
+    request: ToolCall,
     host: String,
 ) -> Result<Value, (i32, &'static str)> {
+    let extra = request.extra_wait();
     let routed = Arc::new(Routed {
         host,
-        deadline: Instant::now() + PEER_CALL_TIMEOUT,
+        deadline: Instant::now() + PEER_CALL_TIMEOUT + extra,
         sent: AtomicBool::new(false),
     });
     let abandoned = routed.clone();
     let task_state = state.clone();
-    let call =
-        async move { forward(&task_state, tool, arguments, caller.as_deref(), &routed).await };
-    admitted(state, None, call, move |code| abandoned.abandoned(code)).await
+    let call = async move { forward(&task_state, request, &routed).await };
+    admitted(state, CALL_TIMEOUT + extra, None, call, move |code| {
+        abandoned.abandoned(code)
+    })
+    .await
 }
 
 /// One call bound for another Host.
@@ -218,8 +218,7 @@ pub(super) async fn route(
 struct Routed {
     /// The Host as the caller named it.
     host: String,
-    /// When the reply must have arrived: `PEER_CALL_TIMEOUT` after the call was routed, which is
-    /// before `CALL_TIMEOUT` runs out, since that starts only once the call is admitted.
+    /// The peer deadline starts at routing and expires before the API's call deadline.
     deadline: Instant,
     /// Whether the request was handed to the Hub link; from then on it may have run.
     sent: AtomicBool,
@@ -241,13 +240,11 @@ impl Routed {
 /// a call that was sent is never sent again, whatever happens to its reply.
 async fn forward(
     state: &Shared,
-    tool: &Tool,
-    arguments: Value,
-    caller: Option<&str>,
+    request: ToolCall,
     routed: &Routed,
 ) -> Result<Value, (i32, &'static str)> {
     let host = routed.host.as_str();
-    let context = match caller_record(state, caller).await {
+    let context = match caller_record(state, request.caller.as_deref()).await {
         Ok(context) => context,
         Err(error) => return Ok(tool_result(Err(error.into()))),
     };
@@ -270,9 +267,9 @@ async fn forward(
         return Ok(refused(host, &Error::Unavailable));
     }
     let request = Request {
-        tool: tool.name.clone(),
-        arguments,
-        caller: caller.map(str::to_owned),
+        tool: request.tool.name.clone(),
+        arguments: request.arguments,
+        caller: request.caller,
     };
     // Marked sent before the Hub link has it: a drain while the session opens then reports
     // `outcome_unknown` for a call that never left. That is the safe direction, since the

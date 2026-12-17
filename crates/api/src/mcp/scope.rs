@@ -18,9 +18,11 @@ use crate::connection::rpc;
 
 use super::tools::{creation, recall};
 
+mod agent_configs;
+
 /// Label namespaces only Ait writes: its own, and the legacy one whose keys it rewrites.
 const RESERVED_LABEL_PREFIXES: [&str; 2] = ["ait.", "paseo."];
-/// The only native feature a scoped caller may set; others can change execution permissions.
+/// The only native feature a caller can set without an explicit owner grant.
 const ALLOWED_FEATURE: &str = "fast_mode";
 /// Refusal for running or keeping a task without a stored mode, whose native default the cap
 /// cannot vouch for.
@@ -468,7 +470,6 @@ fn rewrite_create_agent(
     scope.contains(Some(&workspace))?;
     arguments["workspaceId"] = json!(workspace);
     cap_mode(&scope.grant.permissions, arguments)?;
-    features(arguments)?;
     reserved_labels(arguments)?;
     let labels = object(arguments, "labels")?;
     labels.insert(BOT_SCOPE_LABEL.to_owned(), json!(root));
@@ -491,6 +492,9 @@ fn record_origin(origin: Option<ConversationId>, arguments: &mut Value) {
 /// Returns `Forbidden` for reserved labels, features or a mode outside the cap.
 fn cap_update_agent(scope: &Scope, agent: &Value, arguments: &Value) -> Result<(), ErrorCode> {
     reserved_labels(arguments)?;
+    if let Some(configs) = &scope.grant.permissions.agent_configs {
+        return agent_configs::check_update(configs, agent, &arguments["settings"]);
+    }
     features(arguments)?;
     match arguments.pointer("/settings/modeId") {
         Some(mode) => cap_target(&scope.grant.permissions, agent, mode),
@@ -502,6 +506,9 @@ fn cap_update_agent(scope: &Scope, agent: &Value, arguments: &Value) -> Result<(
 /// # Errors
 /// Returns `Forbidden` for a mode outside the cap.
 fn cap_agent_mode(scope: &Scope, agent: &Value, arguments: &Value) -> Result<(), ErrorCode> {
+    if let Some(configs) = &scope.grant.permissions.agent_configs {
+        return agent_configs::check_update(configs, agent, arguments);
+    }
     cap_target(&scope.grant.permissions, agent, &arguments["modeId"])
 }
 
@@ -514,11 +521,14 @@ fn cap_target(permissions: &BotPermissions, agent: &Value, mode: &Value) -> Resu
         .map_err(|_| ErrorCode::Forbidden)
 }
 
-/// Require `agent_create`'s provider and `settings.modeId` to be within `permissions`' cap,
-/// selecting the provider's default mode when none is requested.
+/// Pin the approved launch settings, or apply the legacy mode and feature cap.
 /// # Errors
 /// Returns `InvalidMessage` for a malformed provider and `Forbidden` outside the cap.
 fn cap_mode(permissions: &BotPermissions, arguments: &mut Value) -> Result<(), ErrorCode> {
+    if let Some(configs) = &permissions.agent_configs {
+        return agent_configs::apply(configs, arguments);
+    }
+    features(arguments)?;
     let (provider, _) = creation::provider_model(&arguments["provider"], true)?;
     let requested = arguments
         .pointer("/settings/modeId")
@@ -530,7 +540,7 @@ fn cap_mode(permissions: &BotPermissions, arguments: &mut Value) -> Result<(), E
     Ok(())
 }
 
-/// Place a scoped `schedule_create` at its provider's default mode and in the Bot scope.
+/// Apply the same launch rules to a scoped schedule as to a direct Agent creation.
 ///
 /// The provider defaults to the subtree caller's own (`inherited`). The mode and scope are passed
 /// as `modeId` and `botScope`, which the tool schema does not let callers supply themselves.
@@ -548,6 +558,10 @@ fn rewrite_create_schedule(
             .cloned()
             .ok_or(ErrorCode::InvalidMessage)?;
     }
+    arguments["botScope"] = json!(scope.caller.root);
+    if let Some(configs) = &scope.grant.permissions.agent_configs {
+        return agent_configs::apply(configs, arguments);
+    }
     let (provider, _) = creation::provider_model(&arguments["provider"], false)?;
     let mode = scope
         .grant
@@ -555,7 +569,6 @@ fn rewrite_create_schedule(
         .mode(provider, None)
         .map_err(|_| ErrorCode::Forbidden)?;
     arguments["modeId"] = json!(mode);
-    arguments["botScope"] = json!(scope.caller.root);
     Ok(())
 }
 
@@ -593,7 +606,7 @@ fn cap_schedule(permissions: &BotPermissions, schedule: &Value) -> Result<(), Fa
     let config = &schedule["target"]["config"];
     let mode = config["modeId"].as_str();
     permissions
-        .mode(&text(&config["provider"])?, mode)
+        .schedule_mode(config)
         .map_err(|_| ErrorCode::Forbidden)?;
     if mode.is_none() && schedule.get("botScope").is_none() {
         return Err(Failure::Refused(UNSET_MODE));
@@ -615,6 +628,9 @@ fn cap_schedule_update(
     schedule: &Value,
     arguments: &mut Value,
 ) -> Result<bool, ErrorCode> {
+    if permissions.agent_configs.is_some() {
+        return agent_configs::check_schedule_patch(permissions, schedule, arguments);
+    }
     let provider = match arguments.get("provider") {
         Some(patch) => creation::provider_model(patch, false)?.0.to_owned(),
         None if arguments.get("modeId").is_some() => {
@@ -630,7 +646,7 @@ fn cap_schedule_update(
     Ok(true)
 }
 
-/// Refuse every `settings.features` entry except `fast_mode`.
+/// Only legacy grants and the unscoped caller guard use the fast-mode exception.
 /// # Errors
 /// Returns `Forbidden` when `arguments.settings.features` names another feature.
 pub(super) fn features(arguments: &Value) -> Result<(), ErrorCode> {

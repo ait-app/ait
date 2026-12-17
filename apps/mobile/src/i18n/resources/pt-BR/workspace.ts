@@ -616,6 +616,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "Marcar para revisão",
+        close: "Fechar {{noun}}",
+        confirmClose: "Fechar {{ref}} sem mesclar?",
+        confirmMerge: "Mesclar {{ref}}?",
+        readySuccess: "{{ref}} pronta para revisão",
+        closeSuccess: "{{ref}} fechada",
         viewPullRequest: "Ver",
         openOn: "Abrir no {{brand}}",
         addAllToChat: "Adicionar tudo ao chat",
@@ -648,6 +654,7 @@ export const workspace = {
         threadActions: "Ações do tópico",
       },
       states: {
+        draft: "Rascunho",
         open: "Aberto",
         merged: "Mergeada",
         closed: "Fechada",
@@ -658,6 +665,7 @@ export const workspace = {
         outdated: "Desatualizado",
       },
       errors: {
+        updateFailed: "Não foi possível atualizar a solicitação",
         statusLoadFailed: "Não foi possível carregar o status da pull request",
         activityLoadFailed: "Não foi possível carregar a atividade da pull request",
       },

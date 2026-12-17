@@ -488,7 +488,7 @@ describe("WorkspaceScheduleForm edits", () => {
         onSaved={vi.fn()}
       />,
     );
-    const time = screen.getByLabelText("Choose another time");
+    const time = screen.getByLabelText("Custom time");
     expect(screen.queryByText("Max runs")).toBeNull();
     fireEvent.change(time, { target: { value: "" } });
     submit();

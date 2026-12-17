@@ -615,6 +615,12 @@ export const workspace = {
     },
     pr: {
       actions: {
+        ready: "レビュー可能にする",
+        close: "{{noun}} を閉じる",
+        confirmClose: "マージせずに {{ref}} を閉じますか？",
+        confirmMerge: "{{ref}} をマージしますか？",
+        readySuccess: "{{ref}} がレビュー可能になりました",
+        closeSuccess: "{{ref}} を閉じました",
         viewPullRequest: "表示",
         openOn: "{{brand}}で開く",
         addAllToChat: "すべてチャットに追加",
@@ -647,6 +653,7 @@ export const workspace = {
         threadActions: "スレッドアクション",
       },
       states: {
+        draft: "ドラフト",
         open: "オープン",
         merged: "マージ済み",
         closed: "クローズ済み",
@@ -657,6 +664,7 @@ export const workspace = {
         outdated: "古い",
       },
       errors: {
+        updateFailed: "リクエストを更新できませんでした",
         statusLoadFailed: "プルリクエストのステータスを読み込めません",
         activityLoadFailed: "プルリクエストのアクティビティを読み込めません",
       },

@@ -29,6 +29,9 @@ const MAX_QUEUED_BYTES: usize = 2 * MAX_FRAME;
 // A frame larger than the whole budget could never be admitted and would stall the reader.
 const _: () = assert!(MAX_FRAME <= MAX_QUEUED_BYTES);
 const MAX_REPLIES: usize = 32;
+/// How long a finished process may take to exit by itself. Model discovery bounds a whole probe,
+/// start included, to five seconds (`summary_generation::candidates`), so this stays well below.
+const EXIT_GRACE: Duration = Duration::from_secs(2);
 
 /// One decoded stdout frame holding its share of [`MAX_QUEUED_BYTES`] until it is consumed.
 #[derive(Debug)]
@@ -42,7 +45,8 @@ pub(super) struct Transport {
     child: Child,
     pub(super) diagnostics: Diagnostics,
     _stderr: AbortOnDropHandle<()>,
-    input: Arc<Mutex<ChildStdin>>,
+    /// Taken by `finish`, which closes the process's stdin.
+    input: Arc<Mutex<Option<ChildStdin>>>,
     messages: mpsc::Receiver<Record>,
     reader: JoinHandle<()>,
     events: VecDeque<Record>,
@@ -143,9 +147,9 @@ impl Transport {
         let mut child = command
             .spawn()
             .map_err(|error| diagnostics.spawn_error(&error))?;
-        let input = Arc::new(Mutex::new(
+        let input = Arc::new(Mutex::new(Some(
             child.stdin.take().ok_or(AgentSessionError::Failed)?,
-        ));
+        )));
         let output = child.stdout.take().ok_or(AgentSessionError::Failed)?;
         let stderr = child.stderr.take().ok_or(AgentSessionError::Failed)?;
         let stderr_task = AbortOnDropHandle::new(tokio::spawn(diagnostics.clone().drain(stderr)));
@@ -312,6 +316,38 @@ impl Transport {
         true
     }
 
+    /// End a process that has answered everything it was asked: close its stdin and let it exit,
+    /// then `close` what is left. Claude Code renews its stored sign-in with a single-use refresh
+    /// token; killing it between the server's answer and the write to the credential store would
+    /// leave a spent token behind and sign the user out.
+    /// # Errors
+    /// Fails when the process cannot be reaped even after it is killed.
+    pub(super) async fn finish(&mut self) -> Result<(), AgentSessionError> {
+        if !self.closed {
+            // Waiting reaps the leader, after which its id no longer names the group.
+            let group = self.child.id();
+            let _ = tokio::time::timeout(EXIT_GRACE, self.exit()).await;
+            process_group::signal(group, Signal::Kill);
+        }
+        self.close().await
+    }
+
+    /// Close stdin and wait for the exit, discarding output so a full pipe cannot block it.
+    async fn exit(&mut self) {
+        drop(self.input.lock().await.take());
+        self.events.clear();
+        let messages = &mut self.messages;
+        let discard = async {
+            while messages.recv().await.is_some() {}
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            _ = self.child.wait() => {}
+            () = discard => {}
+        }
+    }
+
+    /// Kill the process group now, whatever it is doing, and reap the process.
     pub(super) async fn close(&mut self) -> Result<(), AgentSessionError> {
         self.diagnostics.flush();
         self.closed = true;
@@ -350,13 +386,14 @@ async fn send_record(sender: &mpsc::Sender<Record>, budget: &Arc<Semaphore>, fra
         .is_ok()
 }
 
-async fn write(input: &Mutex<ChildStdin>, value: &Value) -> Result<(), AgentSessionError> {
+async fn write(input: &Mutex<Option<ChildStdin>>, value: &Value) -> Result<(), AgentSessionError> {
     let mut bytes = serde_json::to_vec(value).map_err(|_| AgentSessionError::Failed)?;
     if bytes.len() >= 64 * 1024 * 1024 {
         return Err(AgentSessionError::Rejected);
     }
     bytes.push(b'\n');
     let mut input = input.lock().await;
+    let input = input.as_mut().ok_or(AgentSessionError::Failed)?;
     input
         .write_all(&bytes)
         .await

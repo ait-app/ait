@@ -253,6 +253,24 @@ it("routes preset selection and context on their negotiated split connections", 
   }
 });
 
+it("negotiates and sends PR updates on the extra split connection", () => {
+  const h = harness();
+  try {
+    h.ready();
+    const method = "checkout.pr.update.request";
+    const params = {
+      cwd: "/repo",
+      action: "ready",
+      expectedUrl: "https://github.com/acme/app/pull/7",
+    };
+    expect(CHANNEL_CAPABILITIES[4]).toContain(method);
+    h.send({ type: method, requestId: "publish", ...params });
+    expect(h.last(4)).toMatchObject({ method, request_id: "publish", params });
+  } finally {
+    h.transport.close();
+  }
+});
+
 it("releases a file subscription through its owning split connection", () => {
   const h = harness();
   try {
@@ -616,6 +634,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: false,
       workspaceBotPermissionGroups: false,
       workspaceBotManageScope: false,
+      workspaceBotAgentConfigs: false,
       workspaceBotChannelAccess: false,
     });
     const previous = harness();
@@ -626,6 +645,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: false,
       workspaceBotPermissionGroups: false,
       workspaceBotManageScope: false,
+      workspaceBotAgentConfigs: false,
       workspaceBotChannelAccess: false,
     });
     const current = harness();
@@ -634,6 +654,7 @@ describe("Rust v1 connection", () => {
       "github-app-slug-discovery-v1",
       "workspace-bot-permission-groups-v1",
       "workspace-bot-manage-scope-v1",
+      "workspace-bot-agent-configs-v1",
       "workspace-bot-channel-access-v1",
     ]);
     const info = current.received.find((message) => object(message).type === "status");
@@ -658,6 +679,7 @@ describe("Rust v1 connection", () => {
       workspaceBotGithubSlugDiscovery: true,
       workspaceBotPermissionGroups: true,
       workspaceBotManageScope: true,
+      workspaceBotAgentConfigs: true,
       workspaceBotChannelAccess: true,
     });
   });
