@@ -1117,7 +1117,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const { t } = useTranslation();
   const guest = useGuestShare(serverId);
   const grant = guest?.permission;
-  const viewer = grant === "read" ? guest : undefined;
+  const viewer = grant === "viewer" ? guest : undefined;
   const [sharing, setSharing] = useState(false);
   const shareTitle = useSessionStore(
     (state) => state.sessions[serverId]?.agents.get(agentId)?.title,
@@ -1125,7 +1125,10 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   // The workspace sheet is for looking; Open as tab brings the agent back with its composer.
   const showsComposer =
     usePaneContext().host !== "sheet" &&
-    (!serverId.startsWith("shared:") || grant === "operate" || grant === "read_write") &&
+    (!serverId.startsWith("shared:") ||
+      grant === "operate" ||
+      grant === "collaborator" ||
+      grant === "custom") &&
     agentState.capabilities?.supportsMessageSend !== false;
   // The dock lays out fullscreen for the same session the composer edits in.
   const connectionRecovering = useHubServices((state) => state.connectionRecovering);

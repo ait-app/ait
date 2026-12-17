@@ -17,7 +17,7 @@ import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-na
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { ChevronRight, RefreshCw, Shield } from "lucide-react-native";
 import { ShareRole, changeRole } from "@/components/sharing/share-permission";
-import type { SharePermission, ShareSetting } from "@ait/protocol/messages";
+import type { ShareGrant, SharePermission, ShareSetting } from "@ait/protocol/messages";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -80,7 +80,7 @@ export function SharedResourcesScreen() {
   const update = useCallback(
     async (
       entry: OutgoingShare,
-      permission?: SharePermission,
+      permission?: ShareGrant,
       requiredDeviceId?: string | null,
       recipient?: string,
     ) => {

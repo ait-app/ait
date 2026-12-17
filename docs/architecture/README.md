@@ -19,7 +19,7 @@ Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端�
 这些页面只写标识、层次、按用途分组的关键字段和不变量；完整字段、默认值与序列化细节以所链接的源码为准。
 Workspace、Provider 与 Bot 的结构写在各自规格的“结构”一节。
 
-[分享](share.md)的授权由 Host 上的 [Cedar 策略](../../crates/authz/src/guest.cedar)统一判定，握手和请求共用组件的方法声明。中心负责路由、受众和设备验证，单会话写入还需要 [MCP 凭据检查](mcp.md#单会话共享写入)。方法声明与资源约束见 [ADR-1048](../decisions/daemon/adr-1048-share-permissions.md)。
+[分享](share.md)的授权由 Host 上的 [Cedar 策略](../../crates/authz/src/guest.cedar)统一判定，握手和请求共用组件的方法声明。Host 按分享保存角色或自定义权限，全局规则只能收紧自定义权限。中心负责路由、受众和设备验证，单会话写入还需要 [MCP 凭据检查](mcp.md#单会话共享写入)。方法声明与资源约束见 [ADR-1048](../decisions/daemon/adr-1048-share-permissions.md)。
 
 表里有两类概念。一类是有持久记录的东西（Project、Workspace、Agent、Bot、Schedule、分享）；
 另一类没有自己的记录，是进程内的状态或跨组件的约定（Client、Session、终端、轮次、attention、目录同步、MCP 接口）。

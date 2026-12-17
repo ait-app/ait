@@ -35,7 +35,7 @@ vi.mock("@/runtime/host-runtime", () => ({
           {
             serverId: "shared:session-grant",
             connections: [
-              { type: "accountRelay", shareId: "session-grant", sharePermission: "read" },
+              { type: "accountRelay", shareId: "session-grant", sharePermission: "viewer" },
             ],
           },
         ]
@@ -179,7 +179,7 @@ describe("SharedResourcesScreen", () => {
     expect(view.queryByText(i18n.t("sharing.permission.operate"))).toBeNull();
     state.sessionConnected = true;
     view.rerender(screen());
-    expect(await view.findByText(i18n.t("sharing.permission.read"))).toBeTruthy();
+    expect(await view.findByText(i18n.t("sharing.permission.viewer"))).toBeTruthy();
     fireEvent.click(await view.findByRole("button", row));
     expect(view.queryByTestId("sharing-page-header")).toBeNull();
     fireEvent.click(view.getByRole("button", { name: i18n.t("common.back") }));

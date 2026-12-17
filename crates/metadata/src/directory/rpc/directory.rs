@@ -10,7 +10,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.open.request").write(GuestTarget::WorkspaceOpen),
     MethodSpec::request("workspace.create.request").write(GuestTarget::WorkspaceCreate),
     MethodSpec::request("workspace.list.request").read(GuestTarget::WorkspaceList),
-    MethodSpec::request("workspace.get.request").read(GuestTarget::Workspace),
+    MethodSpec::request("workspace.get.request").read(GuestTarget::WorkspaceInfo),
     MethodSpec::request("workspace.archive.request").write(GuestTarget::WorkspaceManage),
     MethodSpec::request("workspace.title.set.request").write(GuestTarget::WorkspaceManage),
     MethodSpec::request("workspace.pin.set.request").write(GuestTarget::Legacy),

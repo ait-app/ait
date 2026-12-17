@@ -10,7 +10,7 @@ test("only whole-node shares expose host management; unknown scopes stay hidden"
   expect(canManageHost(null, [])).toBe(false);
   expect(canManageHost({ connections: [{ type: "directTcp" }] } as HostProfile, [])).toBe(true);
   expect(canManageHost(shared, [])).toBe(false);
-  for (const sharePermission of [undefined, "read", "write", "read_write"]) {
+  for (const sharePermission of [undefined, "viewer", "submitter", "collaborator", "custom"]) {
     const host = { connections: [{ ...shared.connections[0], sharePermission }] } as HostProfile;
     expect(
       canManageHost(host, [

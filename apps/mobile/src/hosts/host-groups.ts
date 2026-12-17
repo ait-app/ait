@@ -73,8 +73,8 @@ export function getSharedHostScope(host: HostChoice): "node" | "project" | "work
   if (!connection) return null;
   if (
     connection.shareResourceKind === "agent" ||
-    connection.sharePermission === "write" ||
-    connection.sharePermission === "read"
+    connection.sharePermission === "submitter" ||
+    connection.sharePermission === "viewer"
   )
     return "workspace";
   return connection.shareResourceKind ?? "workspace";

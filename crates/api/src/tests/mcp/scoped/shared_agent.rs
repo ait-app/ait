@@ -2,12 +2,12 @@
 use super::*;
 use crate::connection::rpc;
 use crate::guest::{admit_visitor, policy};
-use model::share::{Accepted, Outcome, Permission, ResourceKind, Visitor};
+use model::share::{Accepted, Outcome, ResourceKind, ShareRole, Visitor};
 use uuid::Uuid;
 
 async fn share_agent(scoped: &Scoped, id: &str) -> Visitor {
     let stored = scoped.rpc("share.set.request",json!({
-        "resourceKind":"agent","resourceKey":id,"permission":"read_write","audience":"people"
+        "resourceKind":"agent","resourceKey":id,"permission":"collaborator","audience":"people"
     })).await;
     let share_id = Uuid::new_v4();
     scoped.fixture.api.share_book().apply(Outcome {
@@ -32,7 +32,7 @@ async fn share_agent(scoped: &Scoped, id: &str) -> Visitor {
         share_id,
         resource_kind: ResourceKind::Agent,
         resource_key: id.to_owned(),
-        permission: Permission::Operate,
+        permission: ShareRole::Operate,
     }
 }
 

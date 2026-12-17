@@ -964,7 +964,7 @@ describe("HostSettingsPage", () => {
       expect(view.queryByTestId("host-page-remove-host-button")).toBeNull();
     });
 
-    it.each([undefined, "read", "write", "read_write"] as const)(
+    it.each([undefined, "viewer", "submitter", "collaborator", "custom"] as const)(
       "hides restart when the Host grant is %s even with a whole-node share",
       (sharePermission) => {
         hostWith([{ ...SHARED_RELAY, sharePermission }]);

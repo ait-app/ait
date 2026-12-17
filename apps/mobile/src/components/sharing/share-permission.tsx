@@ -1,10 +1,13 @@
+import { useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { SelectField } from "@/components/ui/select-field";
 import { useTranslation } from "react-i18next";
-import type { ShareSetting, SharePermission } from "@ait/protocol/messages";
+import type { ShareSetting, ShareGrant, SharePermission } from "@ait/protocol/messages";
+import { CustomPermissions } from "./custom-permissions";
+
 // Editing a role must never turn a member selection into a group-wide share.
-export function changeRole(setting: ShareSetting, permission: SharePermission) {
+export function changeRole(setting: ShareSetting, permission: ShareGrant) {
   return {
     resourceKind: setting.resourceKind,
     resourceKey: setting.resourceKey,
@@ -24,29 +27,50 @@ export function ShareRole({
 }: {
   setting: Pick<ShareSetting, "resourceKind" | "permission" | "settingId">;
   disabled: boolean;
-  onChange: (role: SharePermission) => void;
+  onChange: (role: ShareGrant) => void;
 }) {
   const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const role = typeof setting.permission === "string" ? setting.permission : "custom";
   const roles: readonly SharePermission[] =
-    setting.resourceKind === "agent" ? ["read", "read_write"] : ["read", "write", "read_write"];
-  const label = t(`sharing.role.${setting.permission}`);
+    setting.resourceKind === "agent"
+      ? ["viewer", "collaborator"]
+      : ["viewer", "submitter", "collaborator", "custom"];
+  const label = t(`sharing.permission.${role}`);
   return (
     <View style={styles.control}>
       <SelectField<SharePermission>
         label={label}
         field={false}
         size="sm"
-        value={setting.permission}
+        value={role}
         disabled={disabled}
         placeholder={label}
         emptyText={label}
-        selectedDisplay={{ label: t(`sharing.permission.${setting.permission}`) }}
-        options={roles.map((value) => ({ id: value, value, label: t(`sharing.role.${value}`) }))}
+        selectedDisplay={{ label }}
+        options={roles.map((value) => ({
+          id: value,
+          value,
+          label: t(`sharing.permission.${value}`),
+        }))}
         triggerTestID={`share-role-${setting.settingId}`}
         onChange={(value) => {
-          if (value !== setting.permission) onChange(value);
+          if (value === "custom") setEditing(true);
+          else if (value !== role) onChange(value);
         }}
       />
+      {editing && (
+        <CustomPermissions
+          key={setting.settingId}
+          grant={setting.permission}
+          disabled={disabled}
+          onClose={() => setEditing(false)}
+          onSave={(custom) => {
+            setEditing(false);
+            onChange({ custom });
+          }}
+        />
+      )}
     </View>
   );
 }

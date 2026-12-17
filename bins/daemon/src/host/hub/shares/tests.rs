@@ -121,7 +121,7 @@ fn entry(key: &str) -> Published {
         resource_kind: ResourceKind::Workspace,
         resource_key: key.to_owned(),
         group_id: Some(Uuid::nil()),
-        permission: model::share::Permission::Operate,
+        permission: model::share::ShareRole::Operate,
         audience: Audience::Group,
         recipients: Vec::new(),
         display_name: None,

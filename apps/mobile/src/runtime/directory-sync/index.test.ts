@@ -2004,6 +2004,70 @@ describe("snapshot-only host directories", () => {
     }
   });
 
+  it("clears the previous workspace directory when a share becomes submitter-only", async () => {
+    const serverId = "shared:inbox";
+    const { client, directory } = targetDirectory(serverId);
+    try {
+      directory.acceptWorkspaces([normalizeWorkspaceDescriptor(createWorkspaceEntry("prior"))]);
+      const session = () => useSessionStore.getState().sessions[serverId];
+      expect(session().workspaces.has("prior")).toBe(true);
+      const info = {
+        serverId,
+        hostname: null,
+        version: "test",
+        features: { workspaceMultiplicity: false },
+        sharePermission: "submitter" as const,
+        shareCapabilities: {
+          listAgents: false,
+          sendMessage: false,
+          submitTask: true,
+          terminalInput: false,
+        },
+      };
+      Object.assign(client, { getLastServerInfoMessage: () => info });
+      useSessionStore.getState().updateSessionServerInfo(serverId, info);
+      await directory.refreshAll();
+      expect(client.fetchAgentsCalls).toBe(0);
+      expect(client.fetchWorkspacesCalls).toBe(0);
+      expect(client.listProjectsCalls).toBe(0);
+      expect(session().workspaces.size).toBe(0);
+      expect(session().projects.size).toBe(0);
+    } finally {
+      directory.dispose();
+    }
+  });
+
+  it("loads a file-only share without fetching the Agent directory", async () => {
+    const serverId = "shared:files";
+    const { client, directory } = createDirectory(serverId);
+    const info = {
+      status: "server_info" as const,
+      serverId,
+      hostname: null,
+      version: "1",
+      features: { directorySubscriptions: false, projectList: true, workspaceMultiplicity: true },
+      sharePermission: "custom" as const,
+      shareCapabilities: {
+        listAgents: false,
+        sendMessage: false,
+        submitTask: false,
+        terminalInput: false,
+      },
+    };
+    Object.assign(client, { getLastServerInfoMessage: () => info });
+    const sessions = useSessionStore.getState();
+    sessions.initializeSession(serverId, client as unknown as DaemonClient, 1);
+    sessions.updateSessionServerInfo(serverId, info);
+    try {
+      await directory.refreshAll();
+      expect(client.fetchAgentsCalls).toBe(0);
+      expect(client.listProjectsCalls).toBe(1);
+      expect(useSessionStore.getState().sessions[serverId]?.agents.size).toBe(0);
+    } finally {
+      directory.dispose();
+    }
+  });
+
   it("loads and polls snapshots without unsupported subscriptions, then stops without demand", async () => {
     vi.useFakeTimers();
     const serverId = "snapshot-only-host";

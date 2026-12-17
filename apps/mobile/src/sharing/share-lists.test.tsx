@@ -177,14 +177,14 @@ it("ignores presence permission until the Host enables a viewer, inbox or sessio
   expect(openableShare(session)).toBeUndefined();
   state.hosts = state.hosts.map((host) =>
     host.serverId === "shared:grant"
-      ? { ...host, connections: [{ ...connection, sharePermission: "read" }] }
+      ? { ...host, connections: [{ ...connection, sharePermission: "viewer" }] }
       : host,
   );
   rerender();
-  expect(result.current).toMatchObject({ shareId: "grant", permission: "read" });
-  expect(openableShare(share, "write")?.permission).toBe("write");
+  expect(result.current).toMatchObject({ shareId: "grant", permission: "viewer" });
+  expect(openableShare(share, "submitter")?.permission).toBe("submitter");
   expect(openableShare(share, "operate")).toBeUndefined();
-  expect(openableShare(session, "read")?.permission).toBe("read");
-  expect(openableShare(session, "read_write")?.permission).toBe("read_write");
+  expect(openableShare(session, "viewer")?.permission).toBe("viewer");
+  expect(openableShare(session, "collaborator")?.permission).toBe("collaborator");
   state.hosts[1]!.connections[0] = connection;
 });

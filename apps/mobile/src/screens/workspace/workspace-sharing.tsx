@@ -123,7 +123,9 @@ function ShareRow({ setting, groupName }: { setting: ShareSetting; groupName: st
     details.push(
       setting.permission === "operate"
         ? t("workspace.settings.operate")
-        : t(`sharing.permission.${setting.permission}`),
+        : t(
+            `sharing.permission.${typeof setting.permission === "string" ? setting.permission : "custom"}`,
+          ),
     );
   }
   return (

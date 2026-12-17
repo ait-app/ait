@@ -302,6 +302,7 @@ export function serverInfo(
       ? {
           sharePermission,
           shareCapabilities: {
+            listAgents: has("agent.list.request"),
             sendMessage: has("agent.message.send.request"),
             submitTask: has("share.task.submit.request"),
             terminalInput: has("terminal.input"),

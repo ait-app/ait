@@ -1941,7 +1941,7 @@ describe("HostRuntimeStore", () => {
     };
     const id = createAccountRelayHostConnection({ ...share, center }).id;
     const serverId = "shared:" + share.shareId;
-    let grant: "read" | "write" = "read";
+    let grant: "viewer" | "submitter" = "viewer";
     const serverInfo = vi
       .spyOn(FakeDaemonClient.prototype, "getLastServerInfoMessage")
       .mockImplementation(() => ({
@@ -1962,15 +1962,15 @@ describe("HostRuntimeStore", () => {
       store.setSharedAccountRelayResources([share], center);
       expect(permission()).toBeUndefined();
       await waitForHostOnline(store, serverId);
-      expect(permission()).toBe("read");
+      expect(permission()).toBe("viewer");
       store.setSharedAccountRelayResources([{ ...share, hostName: "Renamed" }], center);
-      expect(permission()).toBe("read");
+      expect(permission()).toBe("viewer");
       const client = store.getSnapshot(serverId)!.client as unknown as FakeDaemonClient;
       client.setConnectionState({ status: "disconnected", reason: "client_closed" });
       expect(permission()).toBeUndefined();
-      grant = "write";
+      grant = "submitter";
       client.setConnectionState({ status: "connected" });
-      expect(permission()).toBe("write");
+      expect(permission()).toBe("submitter");
     } finally {
       store.syncHosts([]);
       serverInfo.mockRestore();

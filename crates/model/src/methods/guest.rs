@@ -23,12 +23,20 @@ pub enum GuestTarget {
     RepoRoot,
     /// File mutations rooted at the working directory.
     Edit,
+    /// Inspect or modify a local checkout.
+    Git,
+    /// Publish local commits to a remote.
+    GitPush,
+    /// Other remote mutations and forge management.
+    GitRemote,
     /// Reveals nothing outside the scope.
     Open,
     /// Provider catalog read with an optional `cwd`.
     Catalog,
     /// `workspaceId` must name only workspaces inside the scope.
     Workspace,
+    /// Read workspace metadata without changing attention or running scripts.
+    WorkspaceInfo,
     /// As [`GuestTarget::Workspace`] for the Workspace notepad, with host-assigned attribution.
     Notepad,
     /// As [`GuestTarget::Workspace`] for renaming or archiving; project and node shares only.

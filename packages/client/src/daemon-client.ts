@@ -36,7 +36,7 @@ import type {
   ShareAudience,
   AccessRule,
   RecentDenial,
-  SharePermission,
+  ShareGrant,
   ShareListResponse,
   ShareRemoveResponse,
   ShareResourceKind,
@@ -2752,7 +2752,7 @@ export class DaemonClient {
   }
 
   setShare(input: {
-    permission?: SharePermission;
+    permission?: ShareGrant;
     requiredDeviceId?: string | null;
     resourceKind: ShareResourceKind;
     resourceKey: string;
@@ -2768,7 +2768,7 @@ export class DaemonClient {
         resourceKind: input.resourceKind,
         resourceKey: input.resourceKey,
         ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
-        permission: input.permission ?? "read",
+        permission: input.permission ?? "viewer",
         ...(input.requiredDeviceId === undefined
           ? {}
           : { requiredDeviceId: input.requiredDeviceId }),

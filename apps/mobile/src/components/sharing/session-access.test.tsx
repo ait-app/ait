@@ -34,7 +34,7 @@ it("shows activity for the current grants without copying the message into the s
         audience: "people",
         state: "accepted",
         shareId: "one",
-        permission: "read_write",
+        permission: "collaborator",
         recipients: [],
         missingRecipients: [],
       },

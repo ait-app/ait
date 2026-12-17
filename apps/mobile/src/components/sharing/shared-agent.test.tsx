@@ -42,7 +42,7 @@ const share: HubShare = {
   displayName: "One session",
   projectName: null,
   state: "online",
-  permission: "read",
+  permission: "viewer",
 };
 
 beforeEach(async () => {
@@ -66,7 +66,7 @@ it("retries plain text with one message ID after a failed send, refreshing after
   client.sendAgentMessage.mockRejectedValueOnce(new Error("busy"));
   client.getLastServerInfoMessage.mockReturnValue({ shareCapabilities: { sendMessage: true } });
   const view = render(
-    <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "read_write" }} />,
+    <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "collaborator" }} />,
   );
 
   const input = await view.findByRole("textbox");
@@ -97,7 +97,7 @@ it("polls a running turn, disables send and slows down after the reply arrives",
     const back = vi.fn();
     client.getLastServerInfoMessage.mockReturnValue({ shareCapabilities: { sendMessage: true } });
     const view = render(
-      <SharedAgent onBack={back} share={{ ...share, permission: "read_write" }} />,
+      <SharedAgent onBack={back} share={{ ...share, permission: "collaborator" }} />,
     );
     await act(async () => {
       await Promise.resolve();
@@ -134,7 +134,7 @@ it("follows the reply after sending and cancels an outstanding poll on exit", as
       });
     client.getLastServerInfoMessage.mockReturnValue({ shareCapabilities: { sendMessage: true } });
     const view = render(
-      <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "read_write" }} />,
+      <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "collaborator" }} />,
     );
     await act(async () => {
       await Promise.resolve();
@@ -196,7 +196,7 @@ it("discovers an owner's new turn for an idle viewer and pauses offscreen", asyn
 
 it("hides the composer when a collaborator's Host denies sending", async () => {
   const view = render(
-    <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "read_write" }} />,
+    <SharedAgent onBack={vi.fn()} share={{ ...share, permission: "collaborator" }} />,
   );
   await waitFor(() => expect(client.fetchAgentTimeline).toHaveBeenCalled());
   expect(view.queryByRole("textbox")).toBeNull();

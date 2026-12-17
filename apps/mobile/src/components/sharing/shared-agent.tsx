@@ -191,7 +191,7 @@ export function SharedAgent({ share, onBack }: { share: HubShare; onBack: () => 
         <View style={[settingsStyles.sectionHeader, settingsStyles.panel, styles.locked]}>
           <Lock size={16} color={theme.colors.foregroundMuted} />
           <View style={styles.fill}>
-            <Text style={settingsStyles.sectionHeaderTitle}>{t("sharing.role.read")}</Text>
+            <Text style={settingsStyles.sectionHeaderTitle}>{t("sharing.permission.viewer")}</Text>
             <Text style={settingsStyles.rowHint}>{t("sharing.agentOnly")}</Text>
           </View>
         </View>

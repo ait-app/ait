@@ -33,11 +33,11 @@ vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => [
     {
       serverId: "shared:first",
-      connections: [{ type: "accountRelay", shareId: "first", sharePermission: "read" }],
+      connections: [{ type: "accountRelay", shareId: "first", sharePermission: "viewer" }],
     },
     {
       serverId: "shared:second",
-      connections: [{ type: "accountRelay", shareId: "second", sharePermission: "read_write" }],
+      connections: [{ type: "accountRelay", shareId: "second", sharePermission: "collaborator" }],
     },
   ],
 }));
@@ -188,11 +188,11 @@ describe("sidebar workspace status indicator", () => {
       />
     );
     const view = render(row("shared:first"));
-    expect(view.queryByText("sharing.permission.read")).not.toBeNull();
+    expect(view.queryByText("sharing.permission.viewer")).not.toBeNull();
     view.rerender(row("shared:second"));
-    expect(view.queryByText("sharing.permission.read")).toBeNull();
+    expect(view.queryByText("sharing.permission.viewer")).toBeNull();
     view.rerender(row("host"));
-    expect(view.queryByText("sharing.permission.read")).toBeNull();
+    expect(view.queryByText("sharing.permission.viewer")).toBeNull();
   });
 
   it("shows one indicator per status, a loading ring first", () => {

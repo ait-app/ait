@@ -1,5 +1,5 @@
 use super::*;
-use model::share::Permission;
+use model::share::ShareRole;
 
 #[tokio::test]
 async fn read_only_guests_cannot_modify_resources_even_on_a_whole_host() {
@@ -9,7 +9,7 @@ async fn read_only_guests_cannot_modify_resources_even_on_a_whole_host() {
         ResourceKind::Node,
     ] {
         let mut guest = Guest::with(kind).await;
-        guest.session.visitor.permission = Permission::Read;
+        guest.session.visitor.permission = ShareRole::Viewer;
         guest
             .personal_params(
                 "workspace.get.request",
@@ -52,7 +52,7 @@ async fn read_only_guests_cannot_modify_resources_even_on_a_whole_host() {
 #[tokio::test]
 async fn write_only_cannot_read_or_subscribe_and_read_write_cannot_administer() {
     let mut guest = Guest::with(ResourceKind::Node).await;
-    guest.session.visitor.permission = Permission::Write;
+    guest.session.visitor.permission = ShareRole::Submitter;
     for method in [
         "workspace.list.request",
         "agent.list.request",
@@ -69,7 +69,7 @@ async fn write_only_cannot_read_or_subscribe_and_read_write_cannot_administer() 
             "{method}"
         );
     }
-    guest.session.visitor.permission = Permission::ReadWrite;
+    guest.session.visitor.permission = ShareRole::Collaborator;
     for method in [
         "daemon.config.set.request",
         "server.shutdown.request",
@@ -97,7 +97,7 @@ async fn write_only_cannot_read_or_subscribe_and_read_write_cannot_administer() 
 #[tokio::test]
 async fn submitters_only_create_plain_tasks_with_host_assigned_identity() {
     let mut guest = Guest::new().await;
-    guest.session.visitor.permission = Permission::Write;
+    guest.session.visitor.permission = ShareRole::Submitter;
     for method in [
         "agent.create.request",
         "terminal.create.request",
@@ -135,7 +135,7 @@ async fn single_timeline_never_opens_parents_siblings_or_owner_credentials() {
     let id = uuid::Uuid::new_v4().to_string();
     guest.session.visitor.resource_kind = ResourceKind::Agent;
     guest.session.visitor.resource_key = id.clone();
-    guest.session.visitor.permission = Permission::Read;
+    guest.session.visitor.permission = ShareRole::Viewer;
     assert!(matches!(
         guest
             .decide("agent.timeline.get.request", json!({"agentId":id}))
@@ -189,7 +189,7 @@ fn host_clock_changes_guest_policy_at_local_boundaries() {
 #[tokio::test]
 async fn task_receipts_exclude_other_visitors_and_workspaces_even_on_the_same_share() {
     let (mut guest, execution) = btw::guest_with_agent_directory().await;
-    guest.session.visitor.permission = Permission::Write;
+    guest.session.visitor.permission = ShareRole::Submitter;
     let tasks = guest.private("share.task.list.request", json!({})).await;
     assert_eq!(
         tasks,
@@ -205,7 +205,7 @@ async fn task_receipts_exclude_other_visitors_and_workspaces_even_on_the_same_sh
     guest.session = admit_visitor(&guest.fixture.api.shared, &other)
         .await
         .unwrap();
-    guest.session.visitor.permission = Permission::Write;
+    guest.session.visitor.permission = ShareRole::Submitter;
     assert_eq!(
         guest.private("share.task.list.request", json!({})).await,
         json!({"tasks":[]})
@@ -216,7 +216,7 @@ async fn task_receipts_exclude_other_visitors_and_workspaces_even_on_the_same_sh
 #[tokio::test]
 async fn recent_denials_are_owner_only_bounded_and_omit_untrusted_input() {
     let mut guest = Guest::new().await;
-    guest.session.visitor.permission = Permission::Read;
+    guest.session.visitor.permission = ShareRole::Viewer;
     for _ in 0..12 {
         assert_eq!(
             guest
@@ -254,7 +254,7 @@ async fn single_agent_collaborators_only_send_plain_idle_text_to_the_exact_agent
     let message = uuid::Uuid::new_v4();
     guest.session.visitor.resource_kind = ResourceKind::Agent;
     guest.session.visitor.resource_key = id.clone();
-    guest.session.visitor.permission = Permission::ReadWrite;
+    guest.session.visitor.permission = ShareRole::Collaborator;
     let method = "agent.message.send.request";
     assert!(advertises(&guest.session, method));
     let params = json!({"agentId":id,"text":" hello ","messageId":message,
@@ -388,7 +388,7 @@ async fn connection_listing_remains_available_when_modifications_are_denied() {
 #[tokio::test]
 async fn read_and_write_permits_cannot_grant_whole_host_access() {
     let mut guest = Guest::with(ResourceKind::Node).await;
-    guest.session.visitor.permission = Permission::ReadWrite;
+    guest.session.visitor.permission = ShareRole::Collaborator;
     for operation in [authz::Operation::Read, authz::Operation::Write] {
         guest.session.registration.policies = everyone(operation, true);
         for method in [
@@ -405,7 +405,7 @@ async fn read_and_write_permits_cannot_grant_whole_host_access() {
 #[tokio::test]
 async fn owner_permits_cannot_open_an_inbox_or_a_read_only_agent() {
     let mut guest = Guest::new().await;
-    guest.session.visitor.permission = Permission::Write;
+    guest.session.visitor.permission = ShareRole::Submitter;
     guest.session.registration.policies = everyone(authz::Operation::Read, true);
     assert!(advertises(&guest.session, "share.task.list.request"));
     assert!(advertises(&guest.session, "share.task.submit.request"));
@@ -423,7 +423,7 @@ async fn owner_permits_cannot_open_an_inbox_or_a_read_only_agent() {
     guest.session.visitor.resource_kind = ResourceKind::Agent;
     let method = "agent.message.send.request";
     let params = json!({"agentId":guest.session.visitor.resource_key,"messageId":uuid::Uuid::new_v4(),"text":"hello"});
-    for (role, allow) in [(Permission::Read, true), (Permission::ReadWrite, false)] {
+    for (role, allow) in [(ShareRole::Viewer, true), (ShareRole::Collaborator, false)] {
         guest.session.visitor.permission = role;
         guest.session.registration.policies = everyone(authz::Operation::Write, allow);
         assert!(advertises(&guest.session, "agent.timeline.get.request"));
@@ -433,4 +433,60 @@ async fn owner_permits_cannot_open_an_inbox_or_a_read_only_agent() {
             ErrorCode::Forbidden
         );
     }
+}
+
+#[tokio::test]
+async fn own_sessions_filter_lists_and_check_every_resolved_id() {
+    use model::share::{AgentVisibility, CustomAccess};
+    let (mut guest, execution) = btw::guest_with_agent_directory().await;
+    guest.session.visitor.permission = ShareRole::Custom(CustomAccess {
+        agents: AgentVisibility::Own,
+        ..CustomAccess::default()
+    });
+    for method in ["agent.list.request", "agent.history.get.request"] {
+        let reply = guest
+            .private(
+                method,
+                json!({
+                    "filter":{"labels":{"ait.guest.user-id":"someone-else"}}
+                }),
+            )
+            .await;
+        let entries = reply["entries"].as_array().expect("session page");
+        assert!(
+            entries
+                .iter()
+                .all(|entry| entry["agent"]["id"] == "guest-agent")
+        );
+        if method == "agent.list.request" {
+            assert_eq!(entries.len(), 1);
+        }
+    }
+    guest
+        .personal_params("agent.get.request", json!({"agentId":"guest-agent"}))
+        .await;
+    for method in [
+        "agent.get.request",
+        "agent.timeline.get.request",
+        "agent.message.send.request",
+    ] {
+        assert_eq!(
+            guest
+                .refused(method, json!({"agentId":"owner-agent"}))
+                .await,
+            ErrorCode::Forbidden
+        );
+    }
+    assert_eq!(
+        guest
+            .refused(
+                "agent.timeline.set_subscription.request",
+                json!({"agentIds":["guest-agent","owner-agent"]})
+            )
+            .await,
+        ErrorCode::Forbidden
+    );
+    assert!(!advertises(&guest.session, "terminal.input"));
+    assert!(!advertises(&guest.session, "workspace.mark_unread.request"));
+    execution.shutdown().await.expect("stop fixture");
 }

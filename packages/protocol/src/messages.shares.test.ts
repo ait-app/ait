@@ -153,7 +153,7 @@ it("accepts explicit roles and rejects an owner grant or an arbitrary rule opera
     groupId,
     audience: "group",
   };
-  for (const permission of ["read", "write", "read_write", "operate"])
+  for (const permission of ["viewer", "submitter", "collaborator", "operate"])
     expect(SessionInboundMessageSchema.safeParse({ ...base, permission }).success).toBe(true);
   for (const permission of [undefined, "admin", "owner", "unknown"])
     expect(SessionInboundMessageSchema.safeParse({ ...base, permission }).success).toBe(false);
@@ -177,7 +177,7 @@ it("distinguishes keeping a device restriction from binding or clearing it", () 
     requestId: "update",
     resourceKind: "workspace",
     resourceKey: "work",
-    permission: "read",
+    permission: "viewer",
     audience: "people",
   };
   expect(SessionInboundMessageSchema.parse(message)).not.toHaveProperty("requiredDeviceId");
@@ -204,4 +204,38 @@ it("decodes only a task receipt without a conversation or generated output", () 
     payload: { ...payload, tasks: [{ ...task, output: "private" }] },
   });
   expect(response.payload).toEqual(payload);
+});
+
+it("requires complete custom access and rejects obsolete permission strings", () => {
+  const custom = {
+    files: "view",
+    download: false,
+    agents: "own",
+    control: "own",
+    create: true,
+    approve: false,
+    terminal: "disabled",
+    git: "local",
+  };
+  const setting = (permission: unknown) =>
+    SessionInboundMessageSchema.safeParse({
+      type: "share.set.request",
+      requestId: "grant",
+      resourceKind: "workspace",
+      resourceKey: "work",
+      permission,
+      audience: "people",
+    });
+  expect(setting({ custom }).success).toBe(true);
+  for (const permission of [
+    "read",
+    "write",
+    "read_write",
+    "custom",
+    { custom: {} },
+    { custom: { ...custom, git: "admin" } },
+    { custom: { ...custom, extra: true } },
+  ]) {
+    expect(setting(permission).success).toBe(false);
+  }
 });

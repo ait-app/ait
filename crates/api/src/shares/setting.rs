@@ -2,7 +2,8 @@
 
 use model::ErrorCode;
 use model::share::{
-    Accepted, Audience, MAX_RECIPIENTS, Permission, Published, ResourceKind, ShareScope, Visitor,
+    Accepted, AgentControl, AgentVisibility, Audience, MAX_RECIPIENTS, Published, ResourceKind,
+    ShareRole, ShareScope, Visitor,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -39,7 +40,7 @@ pub(super) struct Setting {
     /// Absent for a direct share ([`Audience::People`]).
     #[serde(default)]
     pub(super) group_id: Option<Uuid>,
-    pub(super) permission: Permission,
+    pub(super) permission: ShareRole,
     pub(super) audience: Audience,
     #[serde(default)]
     pub(super) recipients: Vec<Uuid>,
@@ -74,7 +75,7 @@ impl Setting {
             resource_kind: self.resource_kind,
             resource_key: self.resource_key.clone(),
             group_id: self.group_id,
-            permission: Permission::Operate,
+            permission: ShareRole::Operate,
             audience: self.audience,
             recipients: self.recipients.clone(),
             display_name: self.display_name.clone(),
@@ -157,7 +158,7 @@ pub(crate) struct SetRequest {
     /// Required for group and members audiences; must be absent for [`Audience::People`].
     #[serde(default)]
     pub(super) group_id: Option<Uuid>,
-    pub(super) permission: Permission,
+    pub(super) permission: ShareRole,
     pub(super) audience: Audience,
     #[serde(default)]
     pub(super) recipients: Vec<Uuid>,
@@ -245,7 +246,14 @@ impl SetRequest {
         self.project_name = name(self.project_name)?;
         // A task inbox needs a workspace, and an existing Agent never receives legacy access.
         if self.resource_kind == ResourceKind::Agent
-            && !matches!(self.permission, Permission::Read | Permission::ReadWrite)
+            && !matches!(self.permission, ShareRole::Viewer | ShareRole::Collaborator)
+        {
+            return Err(ShareError::Resource);
+        }
+        if let ShareRole::Custom(access) = self.permission
+            && ((access.agents == AgentVisibility::Disabled
+                && (access.control == AgentControl::Own || access.create))
+                || (access.approve && access.control == AgentControl::Disabled))
         {
             return Err(ShareError::Resource);
         }

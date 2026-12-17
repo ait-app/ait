@@ -647,7 +647,10 @@ export class DirectorySync {
     this.callbacks.markAgentLoading();
     try {
       await this.waitForSession(client, source);
-      await this.fetchAgents(client, source, transaction, input);
+      // Commit an empty snapshot when a share no longer exposes the Agent directory.
+      if (client.getLastServerInfoMessage()?.shareCapabilities?.listAgents !== false) {
+        await this.fetchAgents(client, source, transaction, input);
+      }
       if (!this.isCurrent(client, source) || !this.hasMatchingSession(client, source)) {
         throw new DirectoryRefreshSupersededError("agent completion no longer current");
       }
@@ -699,6 +702,16 @@ export class DirectorySync {
     });
     try {
       await this.waitForSessionMetadata(client, source);
+      // A reconnect can replace a workspace grant with an inbox-only grant.
+      // Do not let the legacy workspace fallback query Agents or retain the old directory.
+      const grant = client.getLastServerInfoMessage();
+      if (grant?.sharePermission && grant.features?.workspaceMultiplicity === false) {
+        transaction.snapshot.workspaces.clear();
+        transaction.snapshot.projects.clear();
+        this.completeWorkspaceRefresh(client, source, transaction);
+        this.callbacks.markWorkspaceError?.(null);
+        return;
+      }
       const serverInfo = useSessionStore.getState().sessions[this.serverId]?.serverInfo;
       const supportsProjectList = serverInfo?.features?.projectList === true;
       const supportsDirectorySync = serverInfo?.features?.directorySync === true;

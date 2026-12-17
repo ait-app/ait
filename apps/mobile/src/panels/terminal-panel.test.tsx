@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
   directory: "/repo" as string | null,
   workspace: null as unknown,
   terminalPane: null as unknown,
-  sharePermission: undefined as "read" | "read_write" | undefined,
+  sharePermission: undefined as "viewer" | "collaborator" | undefined,
   openCompactFileExplorer: null as unknown as (input: unknown) => void,
 }));
 
@@ -205,11 +205,11 @@ describe("terminal tab descriptor", () => {
 
 describe("TerminalPanel", () => {
   it.each([
-    ["s", "alice", "read_write", false],
-    ["s", "alice", "read", true],
+    ["s", "alice", "collaborator", false],
+    ["s", "alice", "viewer", true],
     ["s", "alice", undefined, true],
-    ["s", "bob", "read_write", true],
-    ["other", "alice", "read_write", true],
+    ["s", "bob", "collaborator", true],
+    ["other", "alice", "collaborator", true],
   ] as const)(
     "checks the active share, creator and Host grant for %s / %s / %s",
     async (shareId, userId, permission, readOnly) => {
@@ -222,7 +222,7 @@ describe("TerminalPanel", () => {
       useSessionStore.getState().initializeSession(serverId, {
         listTerminals,
         getLastServerInfoMessage: () => ({
-          shareCapabilities: { terminalInput: permission === "read_write" },
+          shareCapabilities: { terminalInput: permission === "collaborator" },
         }),
       } as unknown as DaemonClient);
       render(

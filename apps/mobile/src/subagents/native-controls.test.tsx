@@ -12,7 +12,7 @@ const fixture = vi.hoisted(() => ({
   connected: true,
   guest: false,
   guestScope: "workspace",
-  guestPermission: "read_write",
+  guestPermission: "collaborator",
   accountId: "visitor-1",
   accountCenter: "https://center.test",
   accountStatus: "online",
@@ -217,7 +217,7 @@ function reset() {
   fixture.connected = true;
   fixture.guest = false;
   fixture.guestScope = "workspace";
-  fixture.guestPermission = "read_write";
+  fixture.guestPermission = "collaborator";
   fixture.accountId = "visitor-1";
   fixture.accountCenter = "https://center.test";
   fixture.accountStatus = "online";
@@ -372,7 +372,7 @@ it("exposes no control without a feature, a managed parent writer or a current r
       "read-only workspace guest's own agent",
       () => {
         fixture.guest = true;
-        fixture.guestPermission = "read";
+        fixture.guestPermission = "viewer";
         fixture.enabled = false;
       },
       [],
@@ -381,7 +381,7 @@ it("exposes no control without a feature, a managed parent writer or a current r
       "workspace viewer with an explicit Host control permit",
       () => {
         fixture.guest = true;
-        fixture.guestPermission = "read";
+        fixture.guestPermission = "viewer";
         fixture.enabled = true;
       },
       ["native-guide-worker", "native-stop-worker"],

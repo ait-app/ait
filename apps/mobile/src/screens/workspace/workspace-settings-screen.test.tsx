@@ -245,9 +245,9 @@ describe("workspace settings", () => {
     const pending = show("shared:grant");
     expect(screen.queryByText(i18n.t("workspace.settings.operate"))).toBeNull();
     pending.unmount();
-    state.grant = "read";
+    state.grant = "viewer";
     show("shared:grant");
-    expect(screen.getByText(i18n.t("sharing.permission.read"))).toBeTruthy();
+    expect(screen.getByText(i18n.t("sharing.permission.viewer"))).toBeTruthy();
     expect(screen.queryByText(i18n.t("workspace.settings.operate"))).toBeNull();
     expect(screen.queryByText(i18n.t("workspace.settings.scopedGuestHint"))).toBeNull();
   });
@@ -257,12 +257,12 @@ describe("workspace settings", () => {
       requestId: "list",
       groups: [],
       shares: [
-        share("direct", { permission: "read" }),
+        share("direct", { permission: "viewer" }),
         share("session", { resourceKind: "agent" }),
       ],
     });
     show();
-    expect(await screen.findByText("Workspace · Read only")).toBeTruthy();
+    expect(await screen.findByText("Workspace · Viewer")).toBeTruthy();
     expect(screen.getAllByText("Shared")).toHaveLength(1);
     expect(screen.queryByText(i18n.t("workspace.settings.scopedGuestHint"))).toBeNull();
   });

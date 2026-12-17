@@ -1645,7 +1645,25 @@ export const ShareGroupSchema = z.object({
   myRole: z.string(),
 });
 
-export const SharePermissionSchema = z.enum(["read", "write", "read_write", "operate"]);
+const SharePresetSchema = z.enum(["viewer", "submitter", "collaborator", "operate"]);
+export const SharePermissionSchema = SharePresetSchema.or(z.literal("custom"));
+const accessLevel = z.enum(["disabled", "view", "edit"]);
+export const CustomAccessSchema = z.strictObject({
+  files: accessLevel,
+  download: z.boolean(),
+  agents: z.enum(["disabled", "own", "all"]),
+  control: z.enum(["disabled", "own"]),
+  create: z.boolean(),
+  approve: z.boolean(),
+  terminal: accessLevel,
+  git: z.enum(["disabled", "view", "local", "push"]),
+});
+export type CustomAccess = z.infer<typeof CustomAccessSchema>;
+export const ShareGrantSchema = z.union([
+  SharePresetSchema,
+  z.strictObject({ custom: CustomAccessSchema }),
+]);
+export type ShareGrant = z.infer<typeof ShareGrantSchema>;
 export type SharePermission = z.infer<typeof SharePermissionSchema>;
 export const AccessRuleSchema = z.object({
   subject: z.union([
@@ -1731,7 +1749,7 @@ export const ShareSettingSchema = z.object({
   resourceKey: z.string(),
   // Absent for a direct share (`audience: "people"`).
   groupId: z.string().uuid().nullable().optional(),
-  permission: SharePermissionSchema,
+  permission: ShareGrantSchema,
   requiredDeviceId: z.string().uuid().nullish(),
   audience: ShareAudienceSchema,
   recipients: z.array(z.string().uuid()).default([]),
@@ -1761,7 +1779,7 @@ export const ShareSetRequestSchema = z.object({
   resourceKey: z.string(),
   // Omitted for a direct share (`audience: "people"`).
   groupId: z.string().uuid().optional(),
-  permission: SharePermissionSchema,
+  permission: ShareGrantSchema,
   requiredDeviceId: z.string().uuid().nullish(),
   audience: ShareAudienceSchema,
   recipients: z.array(z.string().uuid()).default([]),
@@ -4078,6 +4096,7 @@ export const ServerInfoStatusPayloadSchema = z
     // Effective methods for this guest connection, after Host policy evaluation.
     shareCapabilities: z
       .object({
+        listAgents: z.boolean(),
         sendMessage: z.boolean(),
         submitTask: z.boolean(),
         terminalInput: z.boolean(),

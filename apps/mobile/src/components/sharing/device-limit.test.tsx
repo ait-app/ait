@@ -78,7 +78,7 @@ const setting: ShareSetting = {
   audience: "people",
   recipients: [],
   missingRecipients: [],
-  permission: "read",
+  permission: "viewer",
   state: "accepted",
 };
 

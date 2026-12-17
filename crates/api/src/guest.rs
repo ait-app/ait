@@ -105,7 +105,7 @@ pub(crate) async fn admit_visitor(
     let reach = resolve(
         state,
         scope,
-        registration.permission == model::share::Permission::ReadWrite,
+        registration.permission == model::share::ShareRole::Collaborator,
     )
     .await?;
     if registration.cancellation().is_cancelled() {
@@ -224,7 +224,7 @@ impl Session {
     }
 
     /// Local permission advertised in the guest handshake.
-    pub(crate) fn permission(&self) -> model::share::Permission {
+    pub(crate) fn permission(&self) -> model::share::ShareRole {
         self.visitor.permission
     }
 

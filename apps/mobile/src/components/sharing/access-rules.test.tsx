@@ -16,7 +16,7 @@ const client = vi.hoisted(() => ({
         shareId: "grant",
         groupId: null as string | null,
         resourceKind: "workspace",
-        permission: "read",
+        permission: "viewer",
         displayName: "Review",
       },
       { state: "pending", settingId: "two", displayName: "Pending share" },
@@ -74,7 +74,7 @@ it("avoids repeating a share's group name when the rule targets that same group"
         shareId: "grant",
         groupId,
         resourceKind: "workspace",
-        permission: "read",
+        permission: "viewer",
         displayName: "Review",
       },
     ],
@@ -120,7 +120,7 @@ it("shows a readable preview, rule summary and blocked actions with share contex
   expect(view.getByText("这里收紧 · 每天 22:00–08:00")).toBeTruthy();
   for (const action of ["发消息", "在终端输入", "上传文件"])
     expect(view.container.textContent).toContain("14:20　陈雨 · Web " + action);
-  expect(view.getAllByText("Review · 只读共享")).toHaveLength(3);
+  expect(view.getAllByText("Review · 查看者")).toHaveLength(3);
   expect(view.container.textContent).not.toContain("597b8344");
 });
 
@@ -151,5 +151,5 @@ it("uses subject-first English rules and logs blocked actions in the past tense"
   );
   expect(view.getByText(/Sam · Web sent a message/)).toBeTruthy();
   expect(view.getByText(/Sam · Web typed in the terminal/)).toBeTruthy();
-  expect(view.getAllByText("Review · read-only share")).toHaveLength(2);
+  expect(view.getAllByText("Review · Viewer")).toHaveLength(2);
 });

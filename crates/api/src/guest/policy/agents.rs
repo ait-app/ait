@@ -1,5 +1,6 @@
 //! Scoped Agent methods and guest creation attribution, including whole-node grants.
 
+use model::share::{AgentVisibility, ShareRole};
 use provider::service::agent_mcp::{GUEST_SHARE_LABEL, GUEST_USER_LABEL};
 use serde_json::{Value, json};
 
@@ -180,10 +181,22 @@ fn terminals(session: &Session, params: &Value) -> Result<(), ErrorCode> {
     Ok(())
 }
 
+fn own_only(session: &Session) -> bool {
+    matches!(session.visitor.permission, ShareRole::Custom(access)
+        if access.agents == AgentVisibility::Own)
+}
+
 /// Force directory and history filters to the workspaces in scope: the shared workspace,
 /// or the requested workspaces of the shared project (all of them when none is requested).
-/// A node share keeps the filter.
+/// A node share keeps the workspace filter. Own-only listings always pin both grant labels.
 async fn filter(session: &Session, state: &Shared, params: &mut Value) -> Result<(), ErrorCode> {
+    if own_only(session) {
+        let grant = session.registration.grant();
+        let filter = object(object(params)?.entry("filter").or_insert_with(|| json!({})))?;
+        let labels = object(filter.entry("labels").or_insert_with(|| json!({})))?;
+        labels.insert(GUEST_SHARE_LABEL.to_owned(), json!(grant.share_id));
+        labels.insert(GUEST_USER_LABEL.to_owned(), json!(grant.user_id));
+    }
     let workspaces = match &session.reach {
         Reach::Node => return Ok(()),
         Reach::Workspace { id, .. } => vec![id.clone()],
@@ -265,6 +278,11 @@ pub(super) async fn create(
     let scoped_creation = placement.is_some();
     if let Some((workspace, _)) = placement {
         request.insert("workspaceId".to_owned(), json!(workspace));
+    }
+    if matches!(session.visitor.permission, ShareRole::Custom(_))
+        && present(params.get("callerAgentId"))
+    {
+        return Err(ErrorCode::Forbidden);
     }
     if scoped_creation && present(params.get("callerAgentId")) {
         let caller = params["callerAgentId"]

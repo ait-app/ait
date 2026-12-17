@@ -20,7 +20,8 @@ export function useSharePermissions() {
 }
 
 export function openableShare(share: HubShare | undefined, permission?: SharePermission) {
-  if (!share || !permission || (permission !== "write" && share.resourceKind !== "agent")) return;
+  if (!share || !permission || (permission !== "submitter" && share.resourceKind !== "agent"))
+    return;
   return { ...share, permission };
 }
 
@@ -44,5 +45,5 @@ export function useGuestShare(serverId: string) {
 
 export function useViewerShare(serverId: string) {
   const guest = useGuestShare(serverId);
-  return guest?.permission === "read" ? guest : undefined;
+  return guest?.permission === "viewer" ? guest : undefined;
 }

@@ -94,14 +94,14 @@ fn verified_clients(state: &Shared) -> bool {
 async fn require_active(
     state: &Shared,
     scope: ShareScope,
-    permission: model::share::Permission,
+    permission: model::share::ShareRole,
 ) -> Result<(), ErrorCode> {
     match scope {
         ShareScope::Agent(id) => {
             agent_workspace(
                 state,
                 &id,
-                permission == model::share::Permission::ReadWrite,
+                permission == model::share::ShareRole::Collaborator,
             )
             .await?;
         }

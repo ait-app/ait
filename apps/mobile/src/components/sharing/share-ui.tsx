@@ -1,3 +1,4 @@
+import type { ShareGrant } from "@ait/protocol/messages";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -6,11 +7,13 @@ import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 
-export function PermissionBadge({ permission }: { permission: string }) {
+export function PermissionBadge({ permission: grant }: { permission: ShareGrant | string }) {
   const { t } = useTranslation();
-  if (!["read", "write", "read_write", "operate"].includes(permission)) return null;
+  const permission = typeof grant === "string" ? grant : "custom";
+  if (!["custom", "viewer", "submitter", "collaborator", "operate"].includes(permission))
+    return null;
   return (
-    <View accessible accessibilityLabel={t(`sharing.role.${permission}`)}>
+    <View accessible accessibilityLabel={t(`sharing.permission.${permission}`)}>
       <StatusBadge label={t(`sharing.permission.${permission}`)} />
     </View>
   );

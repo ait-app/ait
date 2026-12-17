@@ -6,7 +6,7 @@ use cedar_policy::{
     Validator,
 };
 use model::methods::{Action, GuestTarget, MethodSpec};
-use model::share::{ClientKind, Permission, Visitor};
+use model::share::{ClientKind, CustomAccess, ShareRole, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -100,7 +100,10 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     entity Share;
     action admit, read, write, connect, admin appliesTo {
         principal: [User], resource: [Share],
-        context: { role: String, scope: String, target: String, otherCreator: Bool,
+        context: { role: String,
+                   custom: { files: String, download: Bool, agents: String, control: String,
+                             create: Bool, approve: Bool, terminal: String, git: String },
+                   scope: String, target: String, otherCreator: Bool,
                    group: String, device: String, kind: String, night: Bool, weekend: Bool,
                    revoked: Bool, requiredDevice: String, exactAgent: Bool }
     };
@@ -149,15 +152,25 @@ impl Rule {
             Operation::Terminal => {
                 r#"["Terminal", "TerminalDrive", "TerminalFilter", "TerminalCreate", "ItemsClose"].contains(context.target)"#
             }
+            // Preserve existing file restrictions on checkout mutations. A file permit,
+            // however, cannot grant a push or other Git capability.
+            Operation::Files if !self.allow => {
+                r#"action == Action::"write" && ["File", "Edit", "Git", "GitPush", "GitRemote"].contains(context.target)"#
+            }
             Operation::Files => {
                 r#"action == Action::"write" && ["File", "Edit"].contains(context.target)"#
             }
             Operation::Download => r#"["Download", "AgentDownload"].contains(context.target)"#,
             Operation::Approve => r#"context.target == "Approve""#,
         };
-        let effect = if self.allow { "permit" } else { "forbid" };
+        // Custom is an explicit ceiling. Only restrictions apply to custom grants.
+        let (effect, guard) = if self.allow {
+            ("permit", r#"context.role != "custom" && "#)
+        } else {
+            ("forbid", "")
+        };
         format!(
-            "{effect}(principal,action,resource) when {{ {subject} && {target} && {when} && {operation} }};"
+            "{effect}(principal,action,resource) when {{ {guard}{subject} && {target} && {when} && {operation} }};"
         )
     }
 }
@@ -221,7 +234,7 @@ impl Policies {
     pub fn admits(
         &self,
         visitor: &Visitor,
-        role: Permission,
+        role: ShareRole,
         required_device: Option<Uuid>,
         revoked: bool,
     ) -> bool {
@@ -285,13 +298,18 @@ impl Policies {
     fn decide(
         &self,
         visitor: &Visitor,
-        role: Permission,
+        role: ShareRole,
         (action, target): (&str, GuestTarget),
         time: Time,
         facts: Facts,
     ) -> Option<bool> {
+        let custom = match role {
+            ShareRole::Custom(access) => access,
+            _ => CustomAccess::default(),
+        };
         let context = Context::from_json_value(json!({
-            "role": role,
+            "role": role.name(),
+            "custom": custom,
             "scope": visitor.resource_kind,
             "target": target,
             "otherCreator": facts.other_creator,

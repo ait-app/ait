@@ -160,7 +160,7 @@ impl Guests {
 pub(crate) struct Registration {
     shares: Arc<Shares>,
     /// Local grant captured under the admission lock together with the rules.
-    pub(crate) permission: model::share::Permission,
+    pub(crate) permission: model::share::ShareRole,
     /// Policy snapshot taken under the same lock as admission and disconnect.
     pub(crate) policies: Arc<authz::Policies>,
     id: u64,
@@ -173,7 +173,7 @@ impl Registration {
         shares: &Arc<Shares>,
         book: &mut super::Book,
         grant: Grant,
-        permission: model::share::Permission,
+        permission: model::share::ShareRole,
     ) -> Self {
         let (id, cancel) = book.guests.register(grant);
         Self {

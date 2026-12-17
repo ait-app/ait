@@ -183,7 +183,7 @@ async fn confine(
         Rule::Open | Rule::Node | Rule::Handshake => {}
         Rule::Owner | Rule::Legacy | Rule::Inbox => return Err(ErrorCode::Forbidden),
         Rule::Catalog => optional_path(session, state, &params).await?,
-        Rule::Workspace | Rule::WorkspaceManage | Rule::Notepad => {
+        Rule::WorkspaceInfo | Rule::Workspace | Rule::WorkspaceManage | Rule::Notepad => {
             workspaces(session, state, &params["workspaceId"]).await?;
         }
         Rule::WorkspaceList | Rule::ProjectList => {
@@ -217,7 +217,9 @@ async fn confine(
             let id = params["terminalId"].as_str().ok_or(ErrorCode::Forbidden)?;
             terminals::owned(session, id)?;
         }
-        Rule::Path | Rule::Edit => path(session, state, &params).await?,
+        Rule::Path | Rule::Edit | Rule::Git | Rule::GitPush | Rule::GitRemote => {
+            path(session, state, &params).await?;
+        }
         Rule::File => {
             let notepad = match params["cwd"].as_str() {
                 Some(cwd) => notepad_workspace(state, cwd).await.map_err(conceal)?,

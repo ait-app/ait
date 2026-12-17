@@ -46,16 +46,106 @@ pub const MAX_VISITORS: usize = 4096;
 /// Wire permissions are closed. Unknown values cannot create or admit a grant.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Permission {
+pub enum ShareRole {
     /// New shares default to observation only.
     #[default]
-    Read,
+    Viewer,
     /// Submit work without seeing shared content.
-    Write,
+    Submitter,
     /// Observe and operate within the shared scope.
-    ReadWrite,
+    Collaborator,
+    /// A complete capability selection owned by this Host.
+    Custom(CustomAccess),
     /// Legacy grants retain their original scope-specific authority.
     Operate,
+}
+
+impl ShareRole {
+    /// Returns the role identifier for the policy context, excluding custom settings.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Viewer => "viewer",
+            Self::Submitter => "submitter",
+            Self::Collaborator => "collaborator",
+            Self::Custom(_) => "custom",
+            Self::Operate => "operate",
+        }
+    }
+}
+
+/// Access to files or terminals in the shared scope.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessLevel {
+    /// No direct access.
+    #[default]
+    Disabled,
+    /// Observe content.
+    View,
+    /// Modify files or drive the visitor's terminals.
+    Edit,
+}
+
+/// Visibility of Agent sessions within the resource.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentVisibility {
+    /// No session access.
+    #[default]
+    Disabled,
+    /// Only Agents created with this share and account.
+    Own,
+    /// All sessions in scope.
+    All,
+}
+
+/// Instruction and session control scope, always limited to visible Agents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentControl {
+    /// No interaction with existing Agents.
+    #[default]
+    Disabled,
+    /// Only Agents created by this grant.
+    Own,
+}
+
+/// Git RPC access. Remote review management stays outside custom grants.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitAccess {
+    /// No Git access.
+    #[default]
+    Disabled,
+    /// Inspect the checkout.
+    View,
+    /// Also change the local checkout.
+    Local,
+    /// Also push to the configured remote.
+    Push,
+}
+
+/// Explicit Host limits for a custom grant. Every field is required on the wire.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CustomAccess {
+    /// File browser and editor access.
+    pub files: AccessLevel,
+    /// Allow download tokens for visible files and timeline exports.
+    pub download: bool,
+    /// Agents visible to the visitor.
+    pub agents: AgentVisibility,
+    /// Drive Agents created by this grant.
+    pub control: AgentControl,
+    /// Start Agents in this scope.
+    pub create: bool,
+    /// Resolve permission requests on controlled Agents.
+    pub approve: bool,
+    /// Observe terminals or also start and control personal terminals.
+    pub terminal: AccessLevel,
+    /// Checkout operations.
+    pub git: GitAccess,
 }
 
 /// Kind of resource a share grants.
@@ -183,7 +273,7 @@ pub struct Visitor {
     /// Workspace or project ID; empty for a node share.
     pub resource_key: String,
     /// Legacy wire placeholder. Only the Host setting determines the effective permission.
-    pub permission: Permission,
+    pub permission: ShareRole,
 }
 
 impl Visitor {
@@ -229,7 +319,7 @@ pub struct Published {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_id: Option<Uuid>,
     /// Legacy wire placeholder. Only the Host setting determines the effective permission.
-    pub permission: Permission,
+    pub permission: ShareRole,
     /// Whole group, listed members, or invited people.
     pub audience: Audience,
     /// Recipients for [`Audience::Members`]; empty otherwise.

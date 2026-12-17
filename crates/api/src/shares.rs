@@ -97,7 +97,7 @@ impl Book {
         &self,
         visitor: &Visitor,
         grant: Grant,
-    ) -> Option<model::share::Permission> {
+    ) -> Option<model::share::ShareRole> {
         let setting = self
             .settings
             .iter()
@@ -218,7 +218,7 @@ impl provider::ports::mcp_scope::AgentShares for Shares {
             share_id: author.grant.share_id,
             resource_kind: ResourceKind::Node,
             resource_key: String::new(),
-            permission: model::share::Permission::default(),
+            permission: model::share::ShareRole::default(),
             display_name: None,
             username: None,
             client: author
@@ -245,7 +245,7 @@ impl provider::ports::mcp_scope::AgentShares for Shares {
         book.settings.iter().any(|setting| {
             setting.resource_kind == ResourceKind::Agent
                 && setting.resource_key == agent
-                && setting.permission == model::share::Permission::ReadWrite
+                && setting.permission == model::share::ShareRole::Collaborator
                 && setting.state == setting::ShareState::Accepted
                 && grant.is_none_or(|grant| {
                     !book.denied.contains(&grant) && setting.grants(grant.share_id, grant.user_id)

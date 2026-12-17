@@ -65,8 +65,21 @@ vi.mock("@/stores/navigation-active-workspace-store", () => ({
     state.activeServerId ? { serverId: state.activeServerId, workspaceId: "workspace" } : null,
 }));
 vi.mock("@/components/adaptive-modal-sheet", () => ({
-  AdaptiveModalSheet: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
-    visible ? children : null,
+  AdaptiveModalSheet: ({
+    visible,
+    children,
+    footer,
+  }: {
+    visible: boolean;
+    children: ReactNode;
+    footer?: ReactNode;
+  }) =>
+    visible ? (
+      <>
+        {children}
+        {footer}
+      </>
+    ) : null,
 }));
 vi.mock("@/components/ui/switch", () => ({
   Switch: ({
@@ -515,7 +528,7 @@ it("keeps the original member selection when switching from a legacy role to Vie
   state.clients.set("remote", remote);
   const view = render(sheet());
   fireEvent.click(await view.findByTestId(`share-role-${old.settingId}`));
-  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.role.read") }));
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.permission.viewer") }));
   await waitFor(() =>
     expect(remote.setShare).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -523,7 +536,7 @@ it("keeps the original member selection when switching from a legacy role to Vie
         groupId: group.groupId,
         resourceKey: "remote-project",
         recipients: old.recipients,
-        permission: "read",
+        permission: "viewer",
       }),
     ),
   );
@@ -531,7 +544,7 @@ it("keeps the original member selection when switching from a legacy role to Vie
 });
 
 it("offers Viewer and Collaborator on an individual session, without the task inbox", async () => {
-  const session = { ...share("agent-id", "agent"), permission: "read" as const };
+  const session = { ...share("agent-id", "agent"), permission: "viewer" as const };
   const local = client([session]);
   state.clients.set("local", local);
   const view = render(
@@ -543,11 +556,12 @@ it("offers Viewer and Collaborator on an individual session, without the task in
     }),
   );
   fireEvent.click(await view.findByTestId(`share-role-${session.settingId}`));
-  expect(view.queryByRole("button", { name: i18n.t("sharing.role.write") })).toBeNull();
-  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.role.read_write") }));
+  expect(view.queryByRole("button", { name: i18n.t("sharing.permission.submitter") })).toBeNull();
+  expect(view.queryByRole("button", { name: i18n.t("sharing.permission.custom") })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.permission.collaborator") }));
   await waitFor(() =>
     expect(local.setShare).toHaveBeenCalledWith(
-      expect.objectContaining({ resourceKey: "agent-id", permission: "read_write" }),
+      expect.objectContaining({ resourceKey: "agent-id", permission: "collaborator" }),
     ),
   );
   expect(await view.findByText(i18n.t("sharing.agentWrite"))).toBeTruthy();
@@ -558,14 +572,103 @@ it("publishes a submit-only group directly without a temporary viewer grant", as
   state.clients.set("remote", remote);
   const view = render(sheet());
   fireEvent.click(await view.findByTestId("share-role-" + group.groupId));
-  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.role.write") }));
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.permission.submitter") }));
   expect(remote.setShare).not.toHaveBeenCalled();
   await act(async () => fireEvent.click(view.getByRole("switch", { name: "Team" })));
   expect(remote.setShare).toHaveBeenCalledTimes(1);
   expect(remote.setShare).toHaveBeenCalledWith(
     expect.objectContaining({
       groupId: group.groupId,
-      permission: "write",
+      permission: "submitter",
+    }),
+  );
+});
+
+it("edits a collaborator draft, cancels without saving, and reopens custom access", async () => {
+  const existing = { ...share("remote-project"), permission: "collaborator" as const };
+  const remote = client([existing]);
+  remote.setShare.mockImplementation(async (input) => ({
+    requestId: "set",
+    share: { ...existing, permission: input.permission! },
+  }));
+  state.clients.set("remote", remote);
+  const view = render(sheet());
+  const open = async () => {
+    fireEvent.click(await view.findByTestId("share-role-" + existing.settingId));
+    fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.permission.custom") }));
+  };
+  const choice = (key: string, allowed: boolean) =>
+    view.getByRole("button", {
+      name:
+        i18n.t("sharing.custom." + key) +
+        " (" +
+        i18n.t(allowed ? "sharing.allow" : "sharing.custom.deny") +
+        ")",
+    });
+  const change = (key: string, allow: boolean) => {
+    fireEvent.click(choice(key, !allow));
+    fireEvent.click(
+      view.getByRole("button", {
+        name: i18n.t(allow ? "sharing.allow" : "sharing.custom.deny"),
+      }),
+    );
+  };
+  await open();
+  expect(choice("create", true)).toBeTruthy();
+  change("approve", true);
+  fireEvent.click(view.getByRole("button", { name: i18n.t("common.actions.cancel") }));
+  expect(remote.setShare).not.toHaveBeenCalled();
+  await open();
+  change("approve", true);
+  change("control", false);
+  expect(choice("approve", false).getAttribute("aria-disabled")).toBe("true");
+  expect(view.getByText(i18n.t("sharing.custom.needsControl"))).toBeTruthy();
+  await act(async () =>
+    fireEvent.click(view.getByRole("button", { name: i18n.t("common.actions.save") })),
+  );
+  expect(remote.setShare).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      permission: {
+        custom: {
+          files: "edit",
+          download: true,
+          agents: "all",
+          control: "disabled",
+          create: true,
+          approve: false,
+          terminal: "edit",
+          git: "local",
+        },
+      },
+    }),
+  );
+  await open();
+  expect(choice("control", false)).toBeTruthy();
+});
+
+it("sets a direct share's custom grant before opening access", async () => {
+  const remote = client();
+  state.clients.set("remote", remote);
+  const view = render(sheet());
+  fireEvent.click(await view.findByTestId("share-role-people"));
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.permission.custom") }));
+  fireEvent.click(
+    view.getByRole("button", {
+      name: i18n.t("sharing.custom.download") + " (" + i18n.t("sharing.allow") + ")",
+    }),
+  );
+  fireEvent.click(view.getByRole("button", { name: i18n.t("sharing.custom.deny") }));
+  fireEvent.click(view.getByRole("button", { name: i18n.t("common.actions.save") }));
+  expect(remote.setShare).not.toHaveBeenCalled();
+  await act(async () =>
+    fireEvent.click(view.getByRole("switch", { name: i18n.t("sharing.direct") })),
+  );
+  expect(remote.setShare).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      audience: "people",
+      permission: {
+        custom: expect.objectContaining({ files: "view", download: false, control: "disabled" }),
+      },
     }),
   );
 });

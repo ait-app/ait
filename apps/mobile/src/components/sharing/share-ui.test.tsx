@@ -8,10 +8,10 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 afterEach(cleanup);
 
 it("keeps permissions neutral even when their sync states are colored", () => {
-  const view = render(<PermissionBadge permission="read" />);
-  const read = view.getByText("sharing.permission.read").style.color;
+  const view = render(<PermissionBadge permission="viewer" />);
+  const read = view.getByText("sharing.permission.viewer").style.color;
   expect(read).toBeTruthy();
-  for (const role of ["read_write", "write", "operate"]) {
+  for (const role of ["collaborator", "submitter", "custom", "operate"]) {
     view.rerender(<PermissionBadge permission={role} />);
     expect(view.getByText(`sharing.permission.${role}`).style.color).toBe(read);
   }

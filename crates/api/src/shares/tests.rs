@@ -116,7 +116,7 @@ fn visitor(share_id: Uuid, group: Uuid, user_id: Uuid) -> Visitor {
         share_id,
         resource_kind: ResourceKind::Workspace,
         resource_key: "w".into(),
-        permission: model::share::Permission::Operate,
+        permission: model::share::ShareRole::Operate,
     }
 }
 
@@ -842,24 +842,24 @@ async fn local_role_changes_disconnect_without_changing_the_wire_grant() {
     host.set(set("w", group, &[])).await.unwrap();
     host.apply(accepted(&host, "w", group, guest.share_id));
     let old = host.admit(&guest).unwrap();
-    request.permission = model::share::Permission::Read;
+    request.permission = model::share::ShareRole::Viewer;
     host.set(request).await.unwrap();
     assert!(old.cancellation().is_cancelled());
     assert_eq!(
         host.publication().shares[0].permission,
-        model::share::Permission::Operate
+        model::share::ShareRole::Operate
     );
     assert_eq!(
         host.admit(&guest).unwrap().permission,
-        model::share::Permission::Read
+        model::share::ShareRole::Viewer
     );
     let stale = Visitor {
-        permission: model::share::Permission::ReadWrite,
+        permission: model::share::ShareRole::Collaborator,
         ..guest
     };
     assert_eq!(
         host.admit(&stale).unwrap().permission,
-        model::share::Permission::Read
+        model::share::ShareRole::Viewer
     );
 }
 
@@ -932,7 +932,7 @@ async fn device_lock_survives_legacy_edits_and_requires_an_exact_verified_instal
 
 #[tokio::test]
 async fn host_input_rechecks_role_device_and_write_rules_for_the_original_grant() {
-    use model::share::{ClientKind, GuestAuthor, Permission};
+    use model::share::{ClientKind, GuestAuthor, ShareRole};
     use provider::ports::mcp_scope::AgentShares;
 
     let host = shares(None);
@@ -983,14 +983,14 @@ async fn host_input_rechecks_role_device_and_write_rules_for_the_original_grant(
     assert!(!host.allows_host_input(&author));
     host.set_rules(vec![]).await.unwrap();
     assert!(host.allows_host_input(&author));
-    request.permission = Permission::ReadWrite;
+    request.permission = ShareRole::Collaborator;
     host.set(request).await.unwrap();
     assert!(!host.allows_host_input(&author));
 }
 
 #[tokio::test]
 async fn single_agent_mcp_tracks_only_accepted_collaborators_and_restores_after_revocation() {
-    use model::share::Permission;
+    use model::share::ShareRole;
     use provider::ports::mcp_scope::AgentShares;
     let shares = shares(None);
     let admits = |id: &str, grant| shares.writable(id, Some(grant));
@@ -1003,12 +1003,12 @@ async fn single_agent_mcp_tracks_only_accepted_collaborators_and_restores_after_
     };
     let mut request = set(&id, group, &[user]);
     request.resource_kind = ResourceKind::Agent;
-    request.permission = Permission::Write;
+    request.permission = ShareRole::Submitter;
     assert_eq!(
         shares.set(request.clone()).await,
         Err(ErrorCode::InvalidMessage)
     );
-    request.permission = Permission::ReadWrite;
+    request.permission = ShareRole::Collaborator;
     shares.set(request).await.unwrap();
     assert!(!admits(&id, grant));
     let setting_id = shares.publication().shares[0].setting_id;
@@ -1047,4 +1047,36 @@ async fn single_agent_mcp_tracks_only_accepted_collaborators_and_restores_after_
         .unwrap();
     assert!(!admits(&id, grant));
     assert!(!shares.writable(&id, None));
+}
+
+#[tokio::test]
+async fn changing_custom_limits_disconnects_and_restores_only_the_new_limits() {
+    use model::share::{AccessLevel, CustomAccess, ShareRole};
+    let store = Arc::new(MemoryStore::default());
+    let host = shares(Some(store.clone()));
+    let group = Uuid::new_v4();
+    let guest = visitor(Uuid::new_v4(), group, Uuid::new_v4());
+    let set_access = |files| {
+        let mut request = set("w", group, &[]);
+        request.permission = ShareRole::Custom(CustomAccess {
+            files,
+            ..CustomAccess::default()
+        });
+        request
+    };
+    host.set(set_access(AccessLevel::Edit))
+        .await
+        .expect("create");
+    host.apply(accepted(&host, "w", group, guest.share_id));
+    let registration = host.admit(&guest).expect("initial grant");
+    host.set(set_access(AccessLevel::View))
+        .await
+        .expect("restrict");
+    assert!(registration.cancellation().is_cancelled());
+    assert_eq!(host.publication().shares[0].permission, ShareRole::Operate);
+    let restored = shares(Some(store));
+    assert_eq!(
+        restored.admit(&guest).expect("restore").permission,
+        set_access(AccessLevel::View).permission
+    );
 }

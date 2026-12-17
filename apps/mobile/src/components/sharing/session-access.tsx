@@ -234,7 +234,7 @@ export function WritingNotice({ serverId, agentId }: { serverId: string; agentId
   const shares = useAgentShares(serverId, agentId);
   const { theme } = useUnistyles();
   const { t } = useTranslation();
-  if (!shares.some((s) => s.setting.permission === "read_write")) return null;
+  if (!shares.some((s) => s.setting.permission === "collaborator")) return null;
   return (
     <View style={styles.rail}>
       <View style={[styles.pill, styles.banner]}>
@@ -253,7 +253,7 @@ export function ViewerBadge({ owner }: { owner: string }) {
       <View style={[styles.pill, styles.viewerPill]}>
         <Eye size={13} color={theme.colors.foregroundMuted} />
         <Text numberOfLines={1} style={[styles.meta, styles.name]}>
-          {t("sharing.permission.read")} · {owner}
+          {t("sharing.permission.viewer")} · {owner}
         </Text>
       </View>
     </View>

@@ -253,7 +253,7 @@ function shares(payload: Uint8Array): HubShare[] {
         "displayName",
         "permission",
       ]) &&
-      ["read", "write", "read_write", "operate"].includes(String(share.permission)) &&
+      share.permission === "operate" &&
       ((typeof share.groupId === "string" && typeof share.groupName === "string") ||
         (share.groupId === null && share.groupName === null)) &&
       (share.resourceKind === "agent" ||

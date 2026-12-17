@@ -245,7 +245,7 @@ pub enum ServerMessage {
         info: Box<ServerInfo>,
         /// Effective grant from this Host, only on guest connections.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        share_permission: Option<crate::share::Permission>,
+        share_permission: Option<crate::share::ShareRole>,
         /// Physical connection identity, independent of `client_id`.
         connection_id: String,
         /// Capabilities negotiated on this connection.

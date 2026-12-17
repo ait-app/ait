@@ -82,7 +82,7 @@ function harness(
   transport.onError(errors);
   transport.onClose(closed);
   const stopHello = transport.onOpen(() => transport.send({ type: "hello", clientId: "test" }));
-  function ready(version?: string, features: string[] = [], permission?: string) {
+  function ready(version?: string, features: string[] = [], permission?: unknown) {
     for (const socket of sockets) socket.open();
     for (const [index, socket] of sockets.entries())
       socket.message({
@@ -737,6 +737,38 @@ describe("Rust v1 connection", () => {
     const info = h.received.find((message) => object(message).type === "status");
     expect(object(object(info).payload).features).toMatchObject({ workspaceBots: false });
   });
+  it("projects custom access from the Host without assuming Agent visibility", () => {
+    const h = harness(
+      ["workspace.list.request"],
+      "ait+desktop://account-relay/host?center=https://center.test",
+      "workspace",
+    );
+    try {
+      h.ready("test", [], {
+        custom: {
+          files: "edit",
+          download: false,
+          agents: "disabled",
+          control: "disabled",
+          create: false,
+          approve: false,
+          terminal: "disabled",
+          git: "view",
+        },
+      });
+      expect(h.received[0].payload).toMatchObject({
+        sharePermission: "custom",
+        shareCapabilities: {
+          listAgents: false,
+          sendMessage: false,
+          terminalInput: false,
+          submitTask: false,
+        },
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
   it("sends a shared Agent message when the Host advertises it", () => {
     const method = "agent.message.send.request";
     const h = harness(
@@ -745,8 +777,9 @@ describe("Rust v1 connection", () => {
       "agent",
     );
     try {
-      h.ready("test", [], "read_write");
+      h.ready("test", [], "collaborator");
       expect(object(h.received[0].payload).shareCapabilities).toEqual({
+        listAgents: false,
         sendMessage: true,
         submitTask: false,
         terminalInput: false,
@@ -767,7 +800,7 @@ describe("Rust v1 connection", () => {
       h.transport.close();
     }
   });
-  it.each(["read", "write", "read_write", "operate", undefined])(
+  it.each(["viewer", "submitter", "collaborator", "operate", undefined])(
     "uses the guest hello grant %s for a node, including subsequent status events",
     (permission) => {
       const h = harness(

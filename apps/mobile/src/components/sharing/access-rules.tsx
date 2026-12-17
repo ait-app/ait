@@ -56,7 +56,7 @@ export function AccessRules({ serverId }: { serverId: string }) {
   const [operation, setOperation] = useState<AccessRule["operation"]>("write");
   const [scope, setScope] = useState("");
   const [when, setWhen] = useState<AccessRule["when"]>("night");
-  const [effect, setEffect] = useState<"deny" | "allow">("deny");
+  const [requestedEffect, setEffect] = useState<"deny" | "allow">("deny");
   useEffect(() => {
     let active = true;
     setError(null);
@@ -156,9 +156,15 @@ export function AccessRules({ serverId }: { serverId: string }) {
   function denialContext(denial: RecentDenial) {
     const share = data?.shares.find((s) => s.shareId === denial.shareId);
     return share
-      ? shareLabel(share) + " · " + t(`sharing.shareContext.${share.permission}`)
+      ? shareLabel(share) +
+          " · " +
+          t(
+            `sharing.permission.${typeof share.permission === "string" ? share.permission : "custom"}`,
+          )
       : name("title");
   }
+  const customScope = typeof data?.shares.find((s) => s.shareId === scope)?.permission === "object";
+  const effect = customScope ? "deny" : requestedEffect;
   const selectedScope = scopes.find((s) => s.value === scope);
   function ruleSentence(
     who: AccessRule["subject"] | null,
@@ -296,6 +302,7 @@ export function AccessRules({ serverId }: { serverId: string }) {
                 <ShareField<"deny" | "allow">
                   label={name("effect")}
                   value={effect}
+                  disabled={customScope}
                   leading={
                     effect === "allow" ? (
                       <Check size={13} color={theme.colors.statusSuccess} />
@@ -341,6 +348,10 @@ export function AccessRules({ serverId }: { serverId: string }) {
                 </SharePrimaryButton>
               </View>
               <Text style={settingsStyles.rowHint}>{name("priority")}</Text>
+              {(customScope ||
+                (!scope && data.shares.some((s) => typeof s.permission === "object"))) && (
+                <Text style={settingsStyles.rowHint}>{name("customLimit")}</Text>
+              )}
             </View>
 
             <SettingsCard>
@@ -354,9 +365,11 @@ export function AccessRules({ serverId }: { serverId: string }) {
                     : undefined;
                 const relation = !rule.allow
                   ? "tighten"
-                  : share?.permission === "read" && rule.operation === "write"
-                    ? "relaxRead"
-                    : "relax";
+                  : typeof share?.permission === "object"
+                    ? "customLimit"
+                    : share?.permission === "viewer" && rule.operation === "write"
+                      ? "relaxRead"
+                      : "relax";
                 const hint = [name(relation), rule.when !== "always" && name(rule.when)]
                   .filter(Boolean)
                   .join(" · ");

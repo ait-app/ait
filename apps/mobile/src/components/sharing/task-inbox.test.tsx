@@ -35,7 +35,7 @@ const share: HubShare = {
   shareId: "inbox",
   resourceKey: "workspace",
   resourceKind: "workspace",
-  permission: "write",
+  permission: "submitter",
   hostId: "h",
   nodeId: "n",
   hostName: "Host",

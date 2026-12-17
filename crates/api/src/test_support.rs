@@ -173,7 +173,7 @@ impl Workspaces {
             share_id,
             resource_kind: kind,
             resource_key: key.to_owned(),
-            permission: model::share::Permission::Operate,
+            permission: model::share::ShareRole::Operate,
         }
     }
 }

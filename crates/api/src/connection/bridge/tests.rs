@@ -89,7 +89,16 @@ async fn guest_hello_uses_the_hosts_grant_in_both_connection_modes() {
     let fixture = Workspaces::new(address());
     let bridge = InProcess::new(&fixture.api.shared);
     let visitor = fixture.accept_share().await;
-    for permission in ["read", "write", "read_write", "operate"] {
+    for permission in [
+        json!("viewer"),
+        json!("submitter"),
+        json!("collaborator"),
+        json!("operate"),
+        json!({"custom": {
+            "files": "view", "download": false, "agents": "own", "control": "disabled",
+            "create": true, "approve": false, "terminal": "disabled", "git": "local"
+        }}),
+    ] {
         let setting = json!({
             "resourceKind":"workspace", "resourceKey":fixture.shared, "groupId":fixture.group,
             "permission":permission, "audience":"group"

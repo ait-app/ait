@@ -1,4 +1,4 @@
-import { SharePermissionSchema, type SharePermission } from "@ait/protocol/messages";
+import { ShareGrantSchema, type SharePermission } from "@ait/protocol/messages";
 import { UploadAcknowledgements } from "./upload-acks.js";
 import { PERMISSION_RESPONSE_TIMEOUT_MS } from "../permission-response.js";
 import { parseDaemonTransportUrl } from "./transport-url.js";
@@ -306,10 +306,11 @@ export function createDaemonConnection(
       if (guestScope) {
         // Only a completed hello from a legacy Host implies operate. Never use
         // share_presence or accept conflicting permissions on split channels.
-        const grant =
+        const role =
           message.share_permission === undefined
             ? "operate"
-            : SharePermissionSchema.parse(message.share_permission);
+            : ShareGrantSchema.parse(message.share_permission);
+        const grant = typeof role === "string" ? role : "custom";
         if (sharePermission && grant !== sharePermission)
           throw new Error("Share permission changed during handshake");
         sharePermission = grant;

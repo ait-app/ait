@@ -5,7 +5,7 @@ import { TriangleAlert, UserRound, Users } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { ShareRole, changeRole } from "./share-permission";
 import type {
-  SharePermission,
+  ShareGrant,
   ShareGroup,
   ShareResourceKind,
   ShareSetting,
@@ -128,7 +128,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
   const [hostPickerOpen, setHostPickerOpen] = useState(false);
   const hostPickerAnchorRef = useRef<View>(null);
   const [groups, setGroups] = useState<ShareGroup[]>([]);
-  const [initialRoles, setInitialRoles] = useState<Record<string, SharePermission>>({});
+  const [initialRoles, setInitialRoles] = useState<Record<string, ShareGrant>>({});
   const [settings, setSettings] = useState<ShareSetting[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "loaded" | "failed">("loading");
   const [pendingAudience, setPendingAudience] = useState<string | null>(null);
@@ -139,6 +139,10 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
   const direct = settings.find(
     (setting) => setting.audience === "people" && setting.state !== "revoked",
   );
+  const roles = [
+    ...settings.filter((s) => s.state !== "revoked").map((s) => s.permission),
+    ...Object.values(initialRoles),
+  ];
   const pendingDirectId = direct?.state === "pending" ? direct.settingId : null;
   const openHostPicker = useCallback(() => setHostPickerOpen(true), []);
   const selectHost = useCallback(
@@ -223,7 +227,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
   }, [client, pendingAudience, pendingDirectId, target.serverId]);
 
   const toggleShare = useCallback(
-    async (groupId?: string, permission?: SharePermission) => {
+    async (groupId?: string, permission?: ShareGrant) => {
       if (!client || isGuest || pendingAudience) return;
       const matches = (setting: ShareSetting) => (setting.groupId ?? undefined) === groupId;
       const existing = settings.find((setting) => matches(setting) && setting.state !== "revoked");
@@ -250,6 +254,11 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                   projectName: target.projectName,
                 },
           );
+          setInitialRoles((roles) => {
+            const next = { ...roles };
+            delete next[groupId ?? "people"];
+            return next;
+          });
           setSettings((current) => [
             ...current.filter((setting) => !matches(setting)),
             result.share,
@@ -331,20 +340,29 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                       : t("sharing.directHint")}
               </Text>
             </View>
-            {direct ? (
-              <ShareRole
-                setting={direct}
-                disabled={pendingAudience !== null}
-                onChange={(p) => void toggleShare(undefined, p)}
-              />
-            ) : null}
+            <ShareRole
+              setting={
+                direct ?? {
+                  resourceKind: target.resourceKind,
+                  settingId: "people",
+                  permission: initialRoles.people ?? "viewer",
+                }
+              }
+              disabled={pendingAudience !== null}
+              onChange={(permission) => {
+                if (direct) void toggleShare(undefined, permission);
+                else setInitialRoles((roles) => ({ ...roles, people: permission }));
+              }}
+            />
             {pendingAudience === "people" ? (
               <LoadingSpinner size="small" color={theme.colors.foregroundMuted} />
             ) : null}
             <Switch
               value={Boolean(direct)}
               disabled={pendingAudience !== null}
-              onValueChange={() => void toggleShare()}
+              onValueChange={() =>
+                void toggleShare(undefined, direct ? undefined : initialRoles.people)
+              }
               accessibilityLabel={t("sharing.direct")}
             />
           </View>
@@ -399,7 +417,7 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
                     setting ?? {
                       resourceKind: target.resourceKind,
                       settingId: group.groupId,
-                      permission: initialRoles[group.groupId] ?? "read",
+                      permission: initialRoles[group.groupId] ?? "viewer",
                     }
                   }
                   disabled={pendingAudience !== null}
@@ -428,14 +446,20 @@ function ShareManagerContent({ target: initialTarget }: { target: ShareResourceT
           })}
         </View>
       ) : null}
-      {settings.some((s) => s.state !== "revoked" && s.permission !== "read") ? (
+      {roles.some((role) =>
+        typeof role === "string"
+          ? role !== "viewer"
+          : role.custom.create || role.custom.control === "own" || role.custom.terminal === "edit",
+      ) ? (
         <View style={styles.riskSection}>
           {target.resourceKind === "agent" ? (
             <Text style={styles.description}>{t("sharing.agentWrite")}</Text>
           ) : null}
           <View style={styles.riskCallout}>
             <TriangleAlert size={14} color={theme.colors.statusWarning} style={styles.riskIcon} />
-            <Text style={styles.warning}>{t("sharing.writeRisk")}</Text>
+            <Text style={styles.warning}>
+              {t(roles.includes("submitter") ? "sharing.submitRisk" : "sharing.writeRisk")}
+            </Text>
           </View>
         </View>
       ) : null}

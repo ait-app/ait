@@ -1,6 +1,6 @@
 use super::*;
 
-fn guest(permission: Permission) -> Visitor {
+fn guest(permission: ShareRole) -> Visitor {
     serde_json::from_value(json!({
         "user_id":Uuid::nil(), "share_id":Uuid::max(), "resource_kind":"workspace",
         "resource_key":"w", "permission":permission, "group_id":Uuid::nil()
@@ -12,10 +12,10 @@ fn guest(permission: Permission) -> Visitor {
 fn share_bits_and_immutable_floor() {
     let policies = Policies::compile(vec![]).expect("base");
     for (permission, read, write) in [
-        (Permission::Read, true, false),
-        (Permission::Write, false, false),
-        (Permission::ReadWrite, true, true),
-        (Permission::Operate, true, true),
+        (ShareRole::Viewer, true, false),
+        (ShareRole::Submitter, false, false),
+        (ShareRole::Collaborator, true, true),
+        (ShareRole::Operate, true, true),
     ] {
         let allows =
             |spec| policies.allows(&guest(permission), spec, Time::default(), Resource::Method);
@@ -53,7 +53,7 @@ fn deny_wins_in_either_order_and_grants_stay_scoped() {
     let terminal = MethodSpec::event("terminal.input").write(GuestTarget::TerminalDrive);
     for rules in [vec![rule.clone(), deny.clone()], vec![deny, rule.clone()]] {
         let policies = Policies::compile(rules).expect("valid");
-        let mut visitor = guest(Permission::Read);
+        let mut visitor = guest(ShareRole::Viewer);
         assert!(policies.allows(&visitor, terminal, Time::default(), Resource::Method));
         assert!(!policies.allows(
             &visitor,
@@ -75,7 +75,7 @@ fn deny_wins_in_either_order_and_grants_stay_scoped() {
 
 #[test]
 fn unverified_devices_cannot_match_allows_or_evade_denials() {
-    let mut visitor = guest(Permission::Read);
+    let mut visitor = guest(ShareRole::Viewer);
     let device = Uuid::max();
     let mut rule = Rule {
         subject: Subject::Device(device),
@@ -97,7 +97,7 @@ fn unverified_devices_cannot_match_allows_or_evade_denials() {
         name: "web".into(),
     }));
     assert!(permit.allows(&visitor, write, now, Resource::Method));
-    visitor.permission = Permission::ReadWrite;
+    visitor.permission = ShareRole::Collaborator;
     assert!(forbid.allows(&visitor, write, now, Resource::Method));
     visitor.client.as_mut().unwrap().kind = ClientKind::Web;
     assert!(!forbid.allows(&visitor, write, now, Resource::Method));
@@ -115,7 +115,7 @@ fn explicit_grants_cannot_override_creator_or_management_boundaries() {
         allow: true,
     }])
     .unwrap();
-    let mut visitor = guest(Permission::Read);
+    let mut visitor = guest(ShareRole::Viewer);
     let now = Time::default();
     for target in [
         GuestTarget::Send,
@@ -132,14 +132,14 @@ fn explicit_grants_cannot_override_creator_or_management_boundaries() {
     }
     visitor.resource_kind = model::share::ResourceKind::Node;
     assert!(!policies.manages_host(&visitor));
-    visitor.permission = Permission::Operate;
+    visitor.permission = ShareRole::Operate;
     assert!(policies.manages_host(&visitor));
     assert!(!policies.allows(&visitor, MethodSpec::request("new"), now, Resource::Method));
 }
 
 #[test]
 fn operation_rules_match_declared_targets_independently_of_wire_names() {
-    let visitor = guest(Permission::ReadWrite);
+    let visitor = guest(ShareRole::Collaborator);
     let now = Time::default();
     for (operation, target) in [
         (Operation::Terminal, GuestTarget::ItemsClose),
@@ -170,6 +170,123 @@ fn operation_rules_match_declared_targets_independently_of_wire_names() {
             method.read(GuestTarget::Open),
             now,
             Resource::Method
+        ));
+    }
+}
+
+#[test]
+fn custom_capabilities_are_independent_and_never_widened_by_global_permits() {
+    use model::share::{AccessLevel, AgentVisibility, GitAccess};
+
+    let rule = |operation, allow| Rule {
+        subject: Subject::Everyone,
+        share_id: None,
+        when: When::Always,
+        operation,
+        allow,
+    };
+    let policies = Policies::compile(vec![
+        rule(Operation::Read, true),
+        rule(Operation::Write, true),
+        rule(Operation::Approve, true),
+        rule(Operation::Terminal, true),
+    ])
+    .expect("global permits");
+    let access = CustomAccess {
+        files: AccessLevel::View,
+        download: false,
+        agents: AgentVisibility::Own,
+        control: model::share::AgentControl::Own,
+        create: false,
+        approve: false,
+        terminal: AccessLevel::View,
+        git: GitAccess::Local,
+    };
+    let allows = |access, spec, own| {
+        policies.allows(
+            &guest(ShareRole::Custom(access)),
+            spec,
+            Time::default(),
+            Resource::CreatedByVisitor(own),
+        )
+    };
+    let method = MethodSpec::request("example");
+    for target in [
+        GuestTarget::Agent,
+        GuestTarget::Timeline,
+        GuestTarget::ParentAgent,
+    ] {
+        assert!(allows(access, method.read(target), true));
+        assert!(!allows(access, method.read(target), false));
+    }
+    for target in [GuestTarget::File, GuestTarget::Terminal, GuestTarget::Git] {
+        assert!(allows(access, method.read(target), true));
+    }
+    for target in [GuestTarget::Download, GuestTarget::AgentDownload] {
+        assert!(!allows(access, method.read(target), true));
+    }
+    assert!(allows(access, method.write(GuestTarget::Git), true));
+    assert!(allows(access, method.write(GuestTarget::Send), true));
+    assert!(!allows(access, method.write(GuestTarget::Send), false));
+    for target in [
+        GuestTarget::AgentCreate,
+        GuestTarget::Approve,
+        GuestTarget::GitPush,
+        GuestTarget::Edit,
+        GuestTarget::TerminalDrive,
+        GuestTarget::TerminalCreate,
+        GuestTarget::Workspace,
+        GuestTarget::Owner,
+        GuestTarget::Inbox,
+    ] {
+        assert!(!allows(access, method.write(target), true), "{target:?}");
+    }
+
+    let full = CustomAccess {
+        files: AccessLevel::Edit,
+        download: true,
+        agents: AgentVisibility::All,
+        control: model::share::AgentControl::Own,
+        create: true,
+        approve: true,
+        terminal: AccessLevel::Edit,
+        git: GitAccess::Push,
+    };
+    for target in [
+        GuestTarget::AgentCreate,
+        GuestTarget::Approve,
+        GuestTarget::GitPush,
+        GuestTarget::Edit,
+        GuestTarget::TerminalDrive,
+        GuestTarget::TerminalCreate,
+    ] {
+        assert!(allows(full, method.write(target), true), "{target:?}");
+    }
+    assert!(!allows(full, method.write(GuestTarget::Approve), false));
+    assert!(allows(full, method.read(GuestTarget::AgentDownload), false));
+    let deny = Policies::compile(vec![rule(Operation::Download, false)]).expect("restriction");
+    assert!(!deny.allows(
+        &guest(ShareRole::Custom(full)),
+        method.read(GuestTarget::Download),
+        Time::default(),
+        Resource::Method
+    ));
+}
+
+#[test]
+fn collaborator_needs_separate_authorization_for_approvals_and_push() {
+    let policies = Policies::default();
+    let guest = guest(ShareRole::Collaborator);
+    for target in [
+        GuestTarget::Approve,
+        GuestTarget::GitPush,
+        GuestTarget::GitRemote,
+    ] {
+        assert!(!policies.allows(
+            &guest,
+            MethodSpec::request("example").write(target),
+            Time::default(),
+            Resource::CreatedByVisitor(true)
         ));
     }
 }

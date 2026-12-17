@@ -254,7 +254,7 @@ function WorkspaceViewerBadge({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
   return viewer ? (
     <Text style={styles.viewerBadge} numberOfLines={1}>
-      {t("sharing.permission.read")}
+      {t("sharing.permission.viewer")}
     </Text>
   ) : null;
 }
