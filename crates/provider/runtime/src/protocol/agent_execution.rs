@@ -169,6 +169,7 @@ impl SendRequest {
             images: self.images,
             attachments: self.attachments,
             client_message_id: self.message_id,
+            host_generated_id: false,
             output_schema: self.output_schema,
         }
     }

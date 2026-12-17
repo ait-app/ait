@@ -61,8 +61,12 @@ pub struct AgentPrompt {
     /// Existing Paseo text, review, forge and uploaded-file attachment objects.
     #[serde(default)]
     pub attachments: Vec<Value>,
-    /// Client-supplied stable input identity, preserved independently of native turn IDs.
+    /// Stable input identity, preserved independently of native turn IDs.
     pub client_message_id: Option<String>,
+    /// Only a Host-generated correlation ID may be omitted by a text-only adapter.
+    /// Keep this distinction through durable queueing without changing old fingerprints.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host_generated_id: bool,
     /// Optional native structured-output constraint for this input.
     pub output_schema: Option<Value>,
 }
@@ -74,6 +78,14 @@ impl AgentPrompt {
         Self {
             text: text.to_owned(),
             ..Self::default()
+        }
+    }
+
+    /// Assign a Host receipt only if the caller did not require its own message ID.
+    pub fn ensure_receipt_id(&mut self, generate: impl FnOnce() -> String) {
+        if self.client_message_id.is_none() {
+            self.client_message_id = Some(generate());
+            self.host_generated_id = true;
         }
     }
 
@@ -119,7 +131,10 @@ impl AgentPrompt {
     /// Receipt IDs and sender metadata stay with the Host even when the provider cannot echo them.
     #[must_use]
     pub(crate) fn is_plain_text(&self) -> bool {
-        self.images.is_empty() && self.attachments.is_empty() && self.output_schema.is_none()
+        self.images.is_empty()
+            && self.attachments.is_empty()
+            && self.output_schema.is_none()
+            && (self.client_message_id.is_none() || self.host_generated_id)
     }
 
     /// Produce provider-independent ordered text/image blocks after validation.

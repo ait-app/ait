@@ -1,10 +1,17 @@
 use super::*;
 
 #[test]
-fn receipt_identity_does_not_require_rich_input_support() {
+fn only_host_generated_ids_are_optional_for_text_only_adapters() {
     let mut prompt = AgentPrompt::text("hello");
-    prompt.client_message_id = Some("receipt".into());
     prompt.author = Some(Box::new(model::share::MessageAuthor::Owner));
+    let mut explicit = prompt.clone();
+    explicit.client_message_id = Some("client-id".into());
+    explicit.ensure_receipt_id(|| panic!("must preserve the client ID"));
+    assert!(!explicit.is_plain_text());
+    assert!(json!(explicit).get("hostGeneratedId").is_none());
+    prompt.ensure_receipt_id(|| "receipt".into());
+    let mut prompt: AgentPrompt = serde_json::from_value(json!(prompt)).unwrap();
+    assert_eq!(prompt.client_message_id.as_deref(), Some("receipt"));
     assert!(prompt.is_plain_text());
     prompt.output_schema = Some(json!({"type":"object"}));
     assert!(!prompt.is_plain_text());

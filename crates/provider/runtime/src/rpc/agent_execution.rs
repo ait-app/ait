@@ -914,9 +914,7 @@ impl ExecutionState {
                 .await
                 .map_err(|error| map_manager(&error));
         };
-        prompt
-            .client_message_id
-            .get_or_insert_with(|| id.to_owned());
+        prompt.ensure_receipt_id(|| id.to_owned());
         let message = prompt
             .client_message_id
             .as_deref()
@@ -977,12 +975,13 @@ impl ExecutionState {
         )?;
         let mut prompt = prompt;
         if let Some(prompt) = &mut prompt {
+            prompt.ensure_receipt_id(|| id.to_owned());
             let message = prompt
                 .client_message_id
-                .get_or_insert_with(|| id.to_owned())
-                .clone();
+                .as_deref()
+                .expect("initial input has an ID");
             let timeline = self.manager.timeline().ok_or(ErrorCode::AgentIo)?;
-            match timeline.reserve_creation_input(id, &message, prompt)? {
+            match timeline.reserve_creation_input(id, message, prompt)? {
                 crate::storage::timeline::inbox::Receipt::New => {}
                 _ => return Err(ErrorCode::IdempotencyConflict),
             }
@@ -1043,8 +1042,8 @@ impl ExecutionState {
             .map(|waiter| self.register_waiter(&id, waiter))
             .transpose()?;
         let mut prompt = request.into_prompt();
-        if prompt.author.is_some() && prompt.client_message_id.is_none() {
-            prompt.client_message_id = Some(Uuid::new_v4().to_string());
+        if prompt.author.is_some() {
+            prompt.ensure_receipt_id(|| Uuid::new_v4().to_string());
         }
         let result = self.manager.deliver(&id, &prompt, behavior).await;
         let accepted = result.is_ok();
@@ -1335,6 +1334,7 @@ fn parse_creation(
         images: std::mem::take(&mut request.images),
         attachments: std::mem::take(&mut request.attachments),
         client_message_id: request.client_message_id.take(),
+        host_generated_id: false,
         output_schema: request.output_schema.take(),
     });
     if let Some(prompt) = &prompt {
