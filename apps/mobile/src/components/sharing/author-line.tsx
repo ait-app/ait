@@ -18,6 +18,18 @@ export function AuthorLine({
   duplicates?: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
+  if (author.kind === "agent") {
+    const label = authorLabel(author, owner, t);
+    return (
+      <View accessible accessibilityLabel={label} style={styles.line}>
+        <View style={styles.roleBadge}>
+          <Text selectable style={styles.roleText}>
+            {label}
+          </Text>
+        </View>
+      </View>
+    );
+  }
   const guest = author.kind === "guest";
   const name = guest
     ? author.displayName?.trim() && duplicates

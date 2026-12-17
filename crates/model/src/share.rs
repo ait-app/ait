@@ -343,6 +343,8 @@ pub enum Actor {
     Owner,
     /// Visiting account and the particular grant checked at admission.
     Guest(Arc<GuestAuthor>),
+    /// Agent resolved from the MCP caller context.
+    Agent(String),
     /// Center automation, independently confined by its own policy.
     Automation,
     /// Daemon service work without a client identity.
@@ -379,7 +381,7 @@ pub struct GuestAuthor {
     pub device_name: Option<String>,
 }
 
-/// Host-authenticated author of a human input. Provider imports have no inferred author.
+/// Host-resolved sender of an input. Provider imports have no inferred author.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -391,15 +393,23 @@ pub enum MessageAuthor {
     Owner,
     /// A guest and the share used for this input.
     Guest(GuestAuthor),
+    /// An Agent submitted the input through MCP.
+    Agent {
+        /// Display identifier only. Do not expose another session's title or full ID.
+        short_id: String,
+    },
 }
 
 impl Actor {
-    /// Human identity for an admission receipt. Automation and daemon work remain unattributed.
+    /// Sender identity for an admission receipt. Automation and daemon work remain unattributed.
     #[must_use]
     pub fn message_author(&self) -> Option<MessageAuthor> {
         match self {
             Self::Owner => Some(MessageAuthor::Owner),
             Self::Guest(author) => Some(MessageAuthor::Guest(author.as_ref().clone())),
+            Self::Agent(id) => Some(MessageAuthor::Agent {
+                short_id: id.chars().take(8).collect(),
+            }),
             Self::Automation | Self::Internal => None,
         }
     }

@@ -900,6 +900,40 @@ impl ExecutionState {
         result
     }
 
+    async fn send_initial_input(
+        &mut self,
+        id: &str,
+        mut prompt: provider_core::protocol::prompt::AgentPrompt,
+    ) -> Result<(), ErrorCode> {
+        use crate::storage::timeline::inbox::Receipt;
+
+        let Some(timeline) = self.manager.timeline().filter(|_| prompt.author.is_some()) else {
+            return self
+                .manager
+                .send_input(id, &prompt)
+                .await
+                .map_err(|error| map_manager(&error));
+        };
+        prompt
+            .client_message_id
+            .get_or_insert_with(|| id.to_owned());
+        let message = prompt
+            .client_message_id
+            .as_deref()
+            .expect("initial input has an ID");
+        if timeline.claim_immediate(id, message, &prompt, "creation")? != Receipt::New {
+            return Err(ErrorCode::IdempotencyConflict);
+        }
+        let result = self.manager.send_input(id, &prompt).await;
+        let state = if result.is_ok() {
+            Receipt::Accepted
+        } else {
+            Receipt::Uncertain
+        };
+        timeline.finish_input(id, message, state)?;
+        result.map_err(|error| map_manager(&error))
+    }
+
     async fn finish_creation(
         &mut self,
         id: &str,
@@ -916,9 +950,9 @@ impl ExecutionState {
             let mut progress =
                 creations.advance(admission, Phase::AgentReady, Some(result), None)?;
             if let Some(prompt) = prompt {
-                if let Err(error) = self.manager.send_input(id, &prompt).await {
+                if let Err(error) = self.send_initial_input(id, prompt).await {
                     creations.advance(&progress, Phase::Failed, None, Some(error.to_string()))?;
-                    return Err(map_manager(&error));
+                    return Err(error);
                 }
                 progress = creations.advance(&progress, Phase::PromptStarted, None, None)?;
             }
@@ -1008,7 +1042,10 @@ impl ExecutionState {
             .as_deref()
             .map(|waiter| self.register_waiter(&id, waiter))
             .transpose()?;
-        let prompt = request.into_prompt();
+        let mut prompt = request.into_prompt();
+        if prompt.author.is_some() && prompt.client_message_id.is_none() {
+            prompt.client_message_id = Some(Uuid::new_v4().to_string());
+        }
         let result = self.manager.deliver(&id, &prompt, behavior).await;
         let accepted = result.is_ok();
         // Machine-readable for the daemon's notice delivery, which retries a busy waiter

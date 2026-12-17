@@ -909,6 +909,7 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
     author: z
       .discriminatedUnion("kind", [
         z.object({ kind: z.literal("owner") }),
+        z.object({ kind: z.literal("agent"), shortId: z.string().min(1).max(8) }),
         z.object({
           kind: z.literal("guest"),
           userId: z.uuid(),

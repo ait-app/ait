@@ -95,7 +95,12 @@ async fn prepare(context: &mut Context<'_>, state: &Shared) -> Result<Input, Err
     let request: domain::workspace::protocol::directory::WorkspaceCreateRequest =
         serde_json::from_value(context.request.params.clone())
             .map_err(|_| ErrorCode::InvalidMessage)?;
-    let agent = request.agent.ok_or(ErrorCode::InvalidMessage)?;
+    let mut agent = request.agent.ok_or(ErrorCode::InvalidMessage)?;
+    let fields = agent.as_object_mut().ok_or(ErrorCode::InvalidMessage)?;
+    fields.remove("author");
+    if let Some(author) = context.actor.message_author() {
+        fields.insert("author".into(), json!(author));
+    }
     let intent = provider::rpc::agent_execution::workspace_creation::validate(&agent)?;
     let observe = request.subscribe.unwrap_or(false);
     if observe && context.available_subscriptions == 0 {

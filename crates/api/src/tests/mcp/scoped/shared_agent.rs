@@ -85,18 +85,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
         assert_eq!(page["agentRunning"], false);
     }
     let listed = state.shares.list();
-    let visits = listed["timelineVisits"].as_array().unwrap();
-    assert_eq!(visits.len(), 1);
-    assert_eq!(visits[0]["deviceId"], json!(device_id));
-    assert_eq!(visits[0]["deviceName"], "Phone");
-    let devices = listed["recentDevices"].as_array().unwrap();
-    assert_eq!(devices.len(), 1);
-    assert_eq!(devices[0]["deviceId"], json!(device_id));
-    assert_eq!(devices[0]["shareId"], json!(visitor.share_id));
-    assert_eq!(visits[0]["displayName"], "Guest");
-    assert_eq!(visits[0]["shareId"], json!(visitor.share_id));
-    assert_eq!(visits[0]["userId"], json!(visitor.user_id));
-    assert!(visits[0]["openedAt"].is_string());
+    assert_visit(&listed, device_id, &visitor);
     let send = || model::Request {
         id: "input".to_owned(),
         method: "agent.message.send.request".to_owned(),
@@ -115,6 +104,31 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     .await
     .unwrap();
     assert_eq!(result["accepted"], true, "{result}");
+    scoped
+        .rpc(
+            "agent.finish.wait.request",
+            json!({"agentId":id,"timeoutMs":10_000}),
+        )
+        .await;
+    let page = policy::private::execute(
+        &session,
+        state,
+        "agent.timeline.get.request",
+        json!({"agentId":id,"limit":10}),
+        policy::private::Private::AgentTimeline,
+    )
+    .await
+    .unwrap();
+    let input = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["item"])
+        .find(|item| item["text"] == "check this")
+        .unwrap_or_else(|| panic!("{page}"));
+    assert_eq!(input["author"]["kind"], "guest", "{input}");
+    assert_eq!(input["author"]["userId"], json!(visitor.user_id));
+    assert!(input["author"].get("deviceKind").is_none());
     assert_isolated_resume(&scoped);
     scoped
         .rpc(
@@ -136,6 +150,21 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     ));
     drop(session);
     scoped.stop().await;
+}
+
+fn assert_visit(listed: &Value, device_id: Uuid, visitor: &Visitor) {
+    let visits = listed["timelineVisits"].as_array().unwrap();
+    assert_eq!(visits.len(), 1);
+    assert_eq!(visits[0]["deviceId"], json!(device_id));
+    assert_eq!(visits[0]["deviceName"], "Phone");
+    let devices = listed["recentDevices"].as_array().unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0]["deviceId"], json!(device_id));
+    assert_eq!(devices[0]["shareId"], json!(visitor.share_id));
+    assert_eq!(visits[0]["displayName"], "Guest");
+    assert_eq!(visits[0]["shareId"], json!(visitor.share_id));
+    assert_eq!(visits[0]["userId"], json!(visitor.user_id));
+    assert!(visits[0]["openedAt"].is_string());
 }
 
 fn assert_isolated_resume(scoped: &Scoped) {

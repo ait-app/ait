@@ -52,6 +52,26 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+it("shows each verified sender even when the messages have identical text", async () => {
+  const authors = [
+    { kind: "owner" },
+    { kind: "agent", shortId: "af13d075" },
+    { kind: "guest", userId: "12345678", shareId: "one", displayName: "Alex" },
+    undefined,
+  ];
+  client.fetchAgentTimeline.mockResolvedValueOnce({
+    entries: authors.map((author, seqStart) => ({
+      seqStart,
+      item: { type: "user_message", text: "Hello", author },
+    })),
+  });
+  const view = render(<SharedAgent onBack={vi.fn()} share={share} />);
+  expect(await view.findByText("Agent · af13d075")).toBeTruthy();
+  expect(view.getAllByText("Hello")).toHaveLength(4);
+  expect(view.getByText("Alex")).toBeTruthy();
+  expect(view.getAllByText("Owner")).toHaveLength(2);
+});
+
 it("only fetches the shared timeline and offers no input for a viewer", async () => {
   const view = render(<SharedAgent onBack={vi.fn()} share={share} />);
 

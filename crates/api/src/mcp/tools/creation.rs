@@ -89,7 +89,7 @@ pub(super) async fn agent(
             arguments["notifyCaller"] = json!(true);
         }
     }
-    let reply = rpc::execute(state, "agent.create.request", arguments).await?;
+    let reply = super::execute_input(state, "agent.create.request", arguments, caller).await?;
     Ok(created(reply))
 }
 

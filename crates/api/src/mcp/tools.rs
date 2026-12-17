@@ -7,6 +7,7 @@ use bot::recall::Sight;
 use chrono::{DateTime, Utc};
 use model::ErrorCode;
 use model::agent_wait::Observed;
+use model::share::Actor;
 use serde_json::{Value, json};
 
 use crate::Shared;
@@ -23,6 +24,20 @@ mod queries;
 pub(super) mod recall;
 mod schedules;
 mod tickets;
+
+/// Only the caller resolved by the MCP transport can sign an input. In particular, a
+/// parent or waiter named in tool arguments does not establish sender identity.
+async fn execute_input(
+    state: &Shared,
+    method: &str,
+    params: Value,
+    caller: Option<&Value>,
+) -> Result<Value, ErrorCode> {
+    let actor = caller
+        .and_then(|agent| agent["id"].as_str())
+        .map_or(Actor::Internal, |id| Actor::Agent(id.to_owned()));
+    rpc::execute_observed(state, method, params, actor, None).await
+}
 
 /// Execute `tool` with validated `arguments` using `state`, confining them to `scope` for scoped
 /// credentials and inheriting placement and parentage from the resolved `caller` Agent, which
@@ -184,7 +199,7 @@ async fn dispatch(
         "workspace_create" => {
             let project = arguments.get("projectId").cloned();
             let params = creation::workspace(arguments, caller)?;
-            let created = rpc::execute(state, "workspace.create.request", params).await?;
+            let created = execute_input(state, "workspace.create.request", params, caller).await?;
             if let Some(scope) = scope {
                 scope::adopt(state, scope, project.as_ref(), &created).await?;
             }
@@ -196,7 +211,7 @@ async fn dispatch(
         }
         "agent_prompt" => {
             let params = prompt_arguments(arguments, waiter)?;
-            rpc::execute(state, "agent.message.send.request", params).await
+            execute_input(state, "agent.message.send.request", params, caller).await
         }
         "agent_get" => queries::status(state, arguments).await,
         "agent_list" => {

@@ -500,3 +500,54 @@ async fn reading_a_settled_agent_reports_the_observation_once() {
     assert!(scoped.reads.taken().is_empty());
     scoped.stop().await;
 }
+
+#[tokio::test]
+async fn agent_inputs_use_resolved_caller_for_initial_and_followup_messages() {
+    let scoped = Scoped::start().await;
+    scoped.setup(codex_modes(&["auto"])).await;
+    let caller = scoped.subtree_agent().await;
+    let token = scoped.subtree_credential(&caller);
+    let created = scoped
+        .call(
+            &token,
+            None,
+            "agent_create",
+            json!({"provider":"codex/offline-model","title":"Child","initialPrompt":"hello"}),
+        )
+        .await;
+    let child = structured(&created)["agentId"].as_str().unwrap();
+    let target = json!({"agentId":child,"timeoutMs":10_000});
+    scoped
+        .rpc("agent.finish.wait.request", target.clone())
+        .await;
+    let reply = scoped
+        .call(
+            &token,
+            None,
+            "agent_prompt",
+            json!({"agentId":child,"prompt":"hello"}),
+        )
+        .await;
+    assert_eq!(structured(&reply)["accepted"], true, "{reply}");
+    scoped.rpc("agent.finish.wait.request", target).await;
+    let page = scoped
+        .rpc("agent.timeline.get.request", json!({"agentId":child}))
+        .await;
+    let inputs: Vec<_> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["item"])
+        .filter(|item| item["type"] == "user_message")
+        .collect();
+    assert_eq!(inputs.len(), 2, "{page}");
+    assert_ne!(inputs[0]["clientMessageId"], inputs[1]["clientMessageId"]);
+    for input in inputs {
+        assert_eq!(
+            input["author"],
+            json!({"kind":"agent","shortId":&caller[..8]}),
+            "{input}"
+        );
+    }
+    scoped.stop().await;
+}

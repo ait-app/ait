@@ -20,6 +20,16 @@ it("keeps account attribution distinct even for a guest named Owner", () => {
   );
 });
 
+it("identifies the calling Agent separately from the account that owns it", () => {
+  expect(
+    authorLabel(
+      { kind: "agent", shortId: "af13d075" },
+      { userId: "owner", displayName: "Alex" },
+      t,
+    ),
+  ).toBe("Agent · af13d075");
+});
+
 it("keeps old receipts readable without guessing a group or device", () => {
   expect(
     authorLabel({ kind: "guest", userId: "11111111-2222", shareId: "share" }, undefined, t),

@@ -414,6 +414,7 @@ export type UserMessageOrigin =
   | { kind: "other"; other: string };
 
 export type MessageAuthor =
+  | { kind: "agent"; shortId: string }
   | { kind: "owner" }
   | {
       kind: "guest";

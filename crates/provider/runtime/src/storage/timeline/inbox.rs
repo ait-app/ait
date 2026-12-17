@@ -109,9 +109,21 @@ impl Timeline {
         message: &str,
         prompt: &AgentPrompt,
     ) -> Result<Receipt, ErrorCode> {
+        self.claim_immediate(agent, message, prompt, "answer")
+    }
+
+    /// Record an input before direct native admission. This path must never enqueue or
+    /// replay an input on recovery, even if the process exits during the native call.
+    pub(crate) fn claim_immediate(
+        &self,
+        agent: &str,
+        message: &str,
+        prompt: &AgentPrompt,
+        policy: &str,
+    ) -> Result<Receipt, ErrorCode> {
         prompt.validate().map_err(|_| ErrorCode::InvalidMessage)?;
         let encoded = serde_json::to_string(prompt).map_err(io)?;
-        let fingerprint = fingerprint("answer", &encoded);
+        let fingerprint = fingerprint(policy, &encoded);
         let mut database = self.database.lock().map_err(io)?;
         let tx = database.transaction().map_err(io)?;
         if let Some(state) = existing_receipt(&tx, agent, message, &fingerprint)? {

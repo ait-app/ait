@@ -35,6 +35,7 @@ export function authorLabel(
   owner: HubShare["owner"] | undefined,
   t: TFunction,
 ): string {
+  if (author.kind === "agent") return `Agent · ${author.shortId}`;
   if (author.kind === "owner") {
     return [t("sharing.owner"), owner?.displayName || owner?.username, owner?.userId.slice(0, 8)]
       .filter(Boolean)
