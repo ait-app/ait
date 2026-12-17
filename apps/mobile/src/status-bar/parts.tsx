@@ -164,10 +164,12 @@ export function StatusBarValue({
 }
 
 export const ICON_SIZE = 13;
+/** Floor for shrinkable items (padding + icon + gap + truncated label) so they never collapse. */
+export const SHRINK_MIN_WIDTH = 72;
 
 const styles = StyleSheet.create((theme) => ({
   slot: { flexShrink: 0 },
-  slotShrink: { flexShrink: 1, minWidth: 0 },
+  slotShrink: { flexShrink: 1, minWidth: SHRINK_MIN_WIDTH, overflow: "hidden" },
   item: {
     height: BAR_HEIGHT,
     flexDirection: "row",
@@ -177,7 +179,7 @@ const styles = StyleSheet.create((theme) => ({
     userSelect: "none",
   },
   itemCoarse: { height: BAR_HEIGHT_COARSE },
-  itemShrink: { minWidth: 0 },
+  itemShrink: { minWidth: 0, overflow: "hidden" },
   itemActive: { backgroundColor: theme.colors.surfaceSidebarHover },
   value: {
     flexShrink: 1,

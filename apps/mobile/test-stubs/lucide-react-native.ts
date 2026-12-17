@@ -42,6 +42,7 @@ export const ChevronsUpDown = StubIcon;
 export const Circle = StubIcon;
 export const CircleAlert = StubIcon;
 export const CircleCheck = StubIcon;
+export const CircleDashed = StubIcon;
 export const CircleDot = StubIcon;
 export const CircleHelp = StubIcon;
 export const CircleSlash = StubIcon;

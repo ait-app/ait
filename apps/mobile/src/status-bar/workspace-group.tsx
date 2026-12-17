@@ -106,7 +106,7 @@ export function WorkspaceGroup({
         key="branch"
         id="branch"
         zone="left"
-        shrink
+        shrink={branch.length > 5}
         onPress={openChanges}
         accessibilityLabel={t("statusBar.branch.headline", { name: branch })}
         content={
@@ -116,7 +116,7 @@ export function WorkspaceGroup({
           />
         }
       >
-        <GitBranch size={ICON_SIZE} color={muted} />
+        <GitBranch size={ICON_SIZE} color={muted} style={styles.icon} />
         <StatusBarValue>{branch}</StatusBarValue>
       </StatusBarItem>
     ) : null,
@@ -302,6 +302,7 @@ function checkLines(
 }
 
 const styles = StyleSheet.create((theme) => ({
+  icon: { flexShrink: 0 },
   additions: {
     color: theme.colors.statusSuccess,
     fontSize: theme.fontSize.sm,
