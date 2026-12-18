@@ -18,6 +18,8 @@ export const modelSelector = {
   editProfilesLabel: "Edit agent profiles",
   modelCount: "{{count}} model",
   modelCountPlural: "{{count}} models",
+  showAllModels: "Show all models ({{count}} more)",
+  showShownModels: "Show only checked models",
   retry: "Retry",
   retrying: "Retrying...",
   noMatches: "No models match your search",

@@ -17,6 +17,8 @@ export const modelSelector = {
   editProfilesLabel: "编辑智能体配置文件",
   modelCount: "{{count}} 个模型",
   modelCountPlural: "{{count}} 个模型",
+  showAllModels: "显示全部模型（另有 {{count}} 个）",
+  showShownModels: "只显示已勾选的模型",
   retry: "重试",
   retrying: "正在重试...",
   noMatches: "没有匹配的模型",

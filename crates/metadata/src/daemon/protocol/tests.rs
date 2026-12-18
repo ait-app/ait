@@ -66,6 +66,9 @@ fn partial_configuration_validates_nested_values_without_requiring_a_full_docume
         json!({"providers":{"codex":{"additionalModels":[false]}}}),
         json!({"providers":{"codex":{"additionalModels":[{"id":"custom"}]}}}),
         json!({"providers":{"codex":{"additionalModels":[{"id":"","label":"Model"}]}}}),
+        json!({"providers":{"omp":{"shownModels":"magpie/deepseek/deepseek-flash"}}}),
+        json!({"providers":{"omp":{"shownModels":[""]}}}),
+        json!({"providers":{"omp":{"shownModels":[1]}}}),
         json!({"removeProviders":[""]}),
     ] {
         let patch: DaemonConfigPatch = serde_json::from_value(invalid.clone()).unwrap();
@@ -77,6 +80,8 @@ fn partial_configuration_validates_nested_values_without_requiring_a_full_docume
         json!({"metadataGeneration":{"providers":[{"provider":"codex"}]}}),
         json!({"providers":{"codex":{"additionalModels":[{"id":"custom","label":"Model","future":true}]}}}),
         json!({"removeProviders":["codex"]}),
+        json!({"providers":{"omp":{"shownModels":[]}}}),
+        json!({"providers":{"omp":{"shownModels":["magpie/deepseek/deepseek-flash"]}}}),
     ] {
         serde_json::from_value::<DaemonConfigPatch>(valid.clone())
             .unwrap()

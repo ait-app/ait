@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ModelBrowser, type ModelBrowserState } from "./model-browser";
 
 const available = vi.hoisted(() => ({ presets: true, roles: true, unresolved: false }));
+vi.mock("@/hooks/use-daemon-config", () => ({ useDaemonConfig: () => ({ config: null }) }));
 vi.mock("@/data/provider-presets", () => ({
   useProviderPresets: () => ({
     isSupported: true,

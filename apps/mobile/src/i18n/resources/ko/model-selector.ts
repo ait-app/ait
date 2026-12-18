@@ -17,6 +17,8 @@ export const modelSelector = {
   editProfilesLabel: "에이전트 프로필 편집",
   modelCount: "모델 {{count}}개",
   modelCountPlural: "모델 {{count}}개",
+  showAllModels: "모든 모델 보기 ({{count}}개 더)",
+  showShownModels: "선택한 모델만 보기",
   retry: "다시 시도",
   retrying: "다시 시도 중...",
   noMatches: "검색과 일치하는 모델이 없습니다",

@@ -532,6 +532,15 @@ fn invalid_provider_patch(value: &Value) -> bool {
     {
         return true;
     }
+    if provider.get("shownModels").is_some_and(|models| {
+        models.as_array().is_none_or(|models| {
+            models
+                .iter()
+                .any(|model| model.as_str().is_none_or(str::is_empty))
+        })
+    }) {
+        return true;
+    }
     provider.get("additionalModels").is_some_and(|models| {
         models.as_array().is_none_or(|models| {
             models.iter().any(|model| {

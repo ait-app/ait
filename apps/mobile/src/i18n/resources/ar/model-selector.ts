@@ -17,6 +17,8 @@ export const modelSelector = {
   editProfilesLabel: "تحرير ملفات تعريف الوكيل",
   modelCount: "{{count}} نموذج",
   modelCountPlural: "{{count}} نماذج",
+  showAllModels: "عرض كل النماذج ({{count}} أخرى)",
+  showShownModels: "عرض النماذج المحددة فقط",
   retry: "أعد المحاولة",
   retrying: "جارٍ إعادة المحاولة...",
   noMatches: "لا توجد نماذج تطابق بحثك",

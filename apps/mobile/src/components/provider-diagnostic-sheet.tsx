@@ -1,11 +1,12 @@
 import * as Clipboard from "expo-clipboard";
-import { AlertTriangle, Copy, FileText, Plus, RotateCw, Trash2 } from "lucide-react-native";
+import { AlertTriangle, Check, Copy, FileText, Plus, RotateCw, Trash2 } from "lucide-react-native";
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { Pressable, type PressableStateCallbackType, Text, View } from "react-native";
-import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
+import { accentForegroundIconColorMapping } from "@/components/ui/icon-color";
 import {
   AdaptiveModalSheet,
   AdaptiveTextInput,
@@ -35,7 +36,16 @@ import {
   resolveProviderDiscoveredModels,
   type ProviderDiscoveredModelsCache,
 } from "./provider-diagnostic-models";
+import {
+  countModelSources,
+  modelSource,
+  pickShownModels,
+  toggleShownModel,
+  type ModelSourceCount,
+} from "@/provider-selection/model-curation";
 import { AitConnections } from "./ait-connections";
+
+const ThemedCheck = withUnistyles(Check);
 import { ProviderPresetsSection } from "./provider-presets-section";
 
 interface ProviderDiagnosticSheetProps {
@@ -57,9 +67,41 @@ function rankModels<T>(items: T[], query: string, fields: (item: T) => string[])
   return scored.map((entry) => entry.item);
 }
 
-function DiscoveredModelRow({ model }: { model: AgentModelDefinition }) {
+function DiscoveredModelRow({
+  model,
+  shown,
+  onToggleShown,
+}: {
+  model: AgentModelDefinition;
+  shown: boolean;
+  /** Absent when the host's configuration is read-only. */
+  onToggleShown?: (modelId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const handleToggle = useCallback(() => onToggleShown?.(model.id), [model.id, onToggleShown]);
+  const rowStyle = useCallback(
+    ({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
+      sheetStyles.modelRow,
+      Boolean(hovered) && onToggleShown ? sheetStyles.modelRowHovered : null,
+    ],
+    [onToggleShown],
+  );
   return (
-    <View style={sheetStyles.modelRow}>
+    <Pressable
+      style={rowStyle}
+      onPress={handleToggle}
+      disabled={!onToggleShown}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: shown, disabled: !onToggleShown }}
+      aria-checked={shown}
+      accessibilityLabel={t("settings.providers.models.showInPicker", { name: model.label })}
+      testID={`provider-model-shown-${model.id}`}
+    >
+      {onToggleShown ? (
+        <View style={[sheetStyles.checkbox, shown ? sheetStyles.checkboxChecked : null]}>
+          {shown ? <ThemedCheck size={14} uniProps={accentForegroundIconColorMapping} /> : null}
+        </View>
+      ) : null}
       <Text style={sheetStyles.modelTitle} numberOfLines={1}>
         {model.label}
       </Text>
@@ -73,11 +115,59 @@ function DiscoveredModelRow({ model }: { model: AgentModelDefinition }) {
           {model.id}
         </Text>
       ) : null}
-      {model.description ? (
+      {model.description && model.description !== model.id ? (
         <Text style={sheetStyles.descriptionInline} numberOfLines={1}>
           {model.description}
         </Text>
       ) : null}
+    </Pressable>
+  );
+}
+
+/** Narrows the list to one service of a provider that fronts several (OMP, Pi). */
+function ModelSourceFilter({
+  sources,
+  total,
+  selected,
+  onSelect,
+}: {
+  sources: ModelSourceCount[];
+  total: number;
+  selected: string | null;
+  onSelect: (source: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const chips: { key: string; source: string | null; label: string; count: number }[] = [
+    { key: "*", source: null, label: t("settings.providers.models.allSources"), count: total },
+    ...sources.map(({ source, count }) => ({ key: source, source, label: source, count })),
+  ];
+  return (
+    <View style={sheetStyles.sourceChips} testID="provider-model-sources">
+      {chips.map((chip) => {
+        const active = chip.source === selected;
+        return (
+          <Pressable
+            key={chip.key}
+            onPress={() => onSelect(chip.source)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            style={({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
+              sheetStyles.sourceChip,
+              active
+                ? sheetStyles.sourceChipActive
+                : hovered
+                  ? sheetStyles.sourceChipHovered
+                  : null,
+            ]}
+            testID={`provider-model-source-${chip.key}`}
+          >
+            <Text style={active ? sheetStyles.sourceChipTextActive : sheetStyles.sourceChipText}>
+              {chip.label}
+            </Text>
+            <Text style={sheetStyles.sourceChipCount}>{chip.count}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -133,11 +223,24 @@ function CustomModelRow({
   );
 }
 
-function SectionHeader({ title, count }: { title: string; count: number }) {
+function SectionHeader({
+  title,
+  count,
+  action,
+}: {
+  title: string;
+  count: number;
+  action?: { label: string; onPress: () => void; testID: string } | null;
+}) {
   return (
     <View style={sheetStyles.sectionHeader}>
       <Text style={settingsStyles.sectionHeaderTitle}>{title}</Text>
       <View style={sheetStyles.sectionHeaderMeta}>
+        {action ? (
+          <Button variant="ghost" size="sm" onPress={action.onPress} testID={action.testID}>
+            {action.label}
+          </Button>
+        ) : null}
         <Text style={settingsStyles.sectionHeaderTitle}>{count}</Text>
       </View>
     </View>
@@ -408,6 +511,16 @@ interface ProviderModalBodyProps {
   searchActive: boolean;
   filteredDiscovered: AgentModelDefinition[];
   filteredCustom: ProviderProfileModel[];
+  shownModels: readonly string[];
+  sources: ModelSourceCount[];
+  selectedSource: string | null;
+  onSelectSource: (source: string | null) => void;
+  /** Absent when the host's configuration is read-only. */
+  curation: {
+    onToggleShown: (modelId: string) => void;
+    onResetShown: () => void;
+    onShowAll: (modelIds: string[]) => void;
+  } | null;
   deletingModelId: string | null;
   onRefresh: () => void;
   onDeleteCustom: (modelId: string) => void;
@@ -545,11 +658,28 @@ function ProviderModalBody(props: ProviderModalBodyProps) {
     searchActive,
     filteredDiscovered,
     filteredCustom,
+    shownModels,
+    sources,
+    selectedSource,
+    onSelectSource,
+    curation,
     deletingModelId,
     onRefresh,
     onDeleteCustom,
     theme,
   } = props;
+  const shownIds = new Set(shownModels);
+  const shownRows = pickShownModels(filteredDiscovered, shownModels, (model) => model.id);
+  const restRows = filteredDiscovered.filter((model) => !shownIds.has(model.id));
+  const sourceFilter =
+    sources.length > 0 ? (
+      <ModelSourceFilter
+        sources={sources}
+        total={discoveredCount}
+        selected={selectedSource}
+        onSelect={onSelectSource}
+      />
+    ) : null;
 
   if (discoveredCount === 0 && additionalCount === 0 && providerSnapshotRefreshing) {
     return (
@@ -574,9 +704,14 @@ function ProviderModalBody(props: ProviderModalBodyProps) {
   }
   if (filteredDiscovered.length === 0 && filteredCustom.length === 0 && searchActive) {
     return (
-      <View style={sheetStyles.emptyState}>
-        <Text style={sheetStyles.mutedText}>{t("settings.providers.models.noSearchMatches")}</Text>
-      </View>
+      <>
+        {sourceFilter}
+        <View style={sheetStyles.emptyState}>
+          <Text style={sheetStyles.mutedText}>
+            {t("settings.providers.models.noSearchMatches")}
+          </Text>
+        </View>
+      </>
     );
   }
   if (discoveredCount === 0 && additionalCount === 0) {
@@ -588,15 +723,64 @@ function ProviderModalBody(props: ProviderModalBodyProps) {
   }
   return (
     <>
-      {filteredDiscovered.length > 0 ? (
-        <View style={sheetStyles.section}>
+      {sourceFilter}
+      {curation && discoveredCount > 0 ? (
+        <Text style={sheetStyles.curationHint}>{t("settings.providers.models.shownHint")}</Text>
+      ) : null}
+      {shownRows.length > 0 ? (
+        <View style={sheetStyles.section} testID="provider-models-shown">
           <SectionHeader
-            title={t("settings.providers.models.discovered")}
-            count={filteredDiscovered.length}
+            title={t("settings.providers.models.shown")}
+            count={shownRows.length}
+            action={
+              curation
+                ? {
+                    label: t("settings.providers.models.resetShown"),
+                    onPress: curation.onResetShown,
+                    testID: "provider-models-shown-reset",
+                  }
+                : null
+            }
           />
           <View style={settingsStyles.panel}>
-            {filteredDiscovered.map((model) => (
-              <DiscoveredModelRow key={model.id} model={model} />
+            {shownRows.map((model) => (
+              <DiscoveredModelRow
+                key={model.id}
+                model={model}
+                shown
+                onToggleShown={curation?.onToggleShown}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
+      {restRows.length > 0 ? (
+        <View style={sheetStyles.section}>
+          <SectionHeader
+            title={
+              selectedSource
+                ? t("settings.providers.models.fromSource", { source: selectedSource })
+                : t("settings.providers.models.discovered")
+            }
+            count={restRows.length}
+            action={
+              curation && selectedSource
+                ? {
+                    label: t("settings.providers.models.showAllFromSource"),
+                    onPress: () => curation.onShowAll(restRows.map((model) => model.id)),
+                    testID: "provider-models-show-source",
+                  }
+                : null
+            }
+          />
+          <View style={settingsStyles.panel}>
+            {restRows.map((model) => (
+              <DiscoveredModelRow
+                key={model.id}
+                model={model}
+                shown={false}
+                onToggleShown={curation?.onToggleShown}
+              />
             ))}
           </View>
         </View>
@@ -705,15 +889,59 @@ export function ProviderDiagnosticSheet({
   useEffect(() => {
     if (!visible) {
       setQuery("");
+      setSelectedSource(null);
       setAddSheetOpen(false);
       setDiagSheetOpen(false);
     }
   }, [visible]);
 
   const q = query.trim();
+  const [selectedSource, setSelectedSource] = useState<string | null>(null);
+  const sources = useMemo(() => countModelSources(discoveredModels), [discoveredModels]);
+  const activeSource = sources.some(({ source }) => source === selectedSource)
+    ? selectedSource
+    : null;
   const filteredDiscovered = useMemo(
-    () => rankModels(discoveredModels, q, (m) => [m.label, m.id, m.description ?? ""]),
-    [discoveredModels, q],
+    () =>
+      rankModels(
+        activeSource
+          ? discoveredModels.filter((model) => modelSource(model) === activeSource)
+          : discoveredModels,
+        q,
+        (m) => [m.label, m.id, m.description ?? ""],
+      ),
+    [activeSource, discoveredModels, q],
+  );
+  const shownModels = useMemo(
+    () => config?.providers?.[provider]?.shownModels ?? [],
+    [config?.providers, provider],
+  );
+  // `patchConfig` shows the change at once and rolls it back if the host refuses it.
+  const saveShownModels = useCallback(
+    (next: string[]) => {
+      void patchConfig({ providers: { [provider]: { shownModels: next } } }).catch((err) => {
+        toast.error(
+          err instanceof Error ? err.message : t("settings.providers.models.failedToSave"),
+        );
+      });
+    },
+    [patchConfig, provider, t, toast],
+  );
+  const curation = useMemo(
+    () =>
+      canConfigure
+        ? {
+            onToggleShown: (modelId: string) =>
+              saveShownModels(toggleShownModel(shownModels, modelId)),
+            onResetShown: () => saveShownModels([]),
+            onShowAll: (modelIds: string[]) =>
+              saveShownModels([
+                ...shownModels,
+                ...modelIds.filter((id) => !shownModels.includes(id)),
+              ]),
+          }
+        : null,
+    [canConfigure, saveShownModels, shownModels],
   );
   const filteredCustom = useMemo(
     () => rankModels(additionalModels, q, (m) => [m.label, m.id]),
@@ -844,9 +1072,14 @@ export function ProviderDiagnosticSheet({
           providerSnapshotRefreshing={providerSnapshotRefreshing}
           providerErrorMessage={providerErrorMessage}
           modelsRefreshing={modelsRefreshing}
-          searchActive={Boolean(q)}
+          searchActive={Boolean(q) || activeSource !== null}
           filteredDiscovered={filteredDiscovered}
           filteredCustom={filteredCustom}
+          shownModels={shownModels}
+          sources={sources}
+          selectedSource={activeSource}
+          onSelectSource={setSelectedSource}
+          curation={curation}
           deletingModelId={deletingModelId}
           onRefresh={handleRefreshModels}
           onDeleteCustom={handleDeleteCustom}
@@ -949,6 +1182,54 @@ const sheetStyles = StyleSheet.create((theme) => ({
     gap: theme.spacing[3],
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
+  },
+  modelRowHovered: {
+    backgroundColor: theme.colors.surface2,
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: theme.borderRadius.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  checkboxChecked: { backgroundColor: theme.colors.accent, borderColor: theme.colors.accent },
+  sourceChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.spacing[1.5],
+    marginBottom: theme.spacing[3],
+  },
+  sourceChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    paddingVertical: theme.spacing[1],
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  sourceChipHovered: { backgroundColor: theme.colors.surface2 },
+  sourceChipActive: {
+    backgroundColor: theme.colors.surface2,
+    borderColor: theme.colors.borderAccent,
+  },
+  sourceChipText: { fontSize: theme.fontSize.sm, color: theme.colors.foregroundMuted },
+  sourceChipTextActive: { fontSize: theme.fontSize.sm, color: theme.colors.foreground },
+  sourceChipCount: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+    fontVariant: ["tabular-nums"],
+  },
+  curationHint: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+    marginBottom: theme.spacing[3],
+    marginLeft: theme.spacing[1],
   },
   modelTitle: {
     color: theme.colors.foreground,

@@ -29,6 +29,7 @@ const host = vi.hoisted(() => ({
             enabled?: boolean;
             additionalModels?: Array<{ id: string; label: string }>;
             promptSuggestions?: boolean;
+            shownModels?: string[];
           }
         >;
       }
@@ -158,12 +159,14 @@ vi.mock("@/components/ui/button", () => ({
     onPress,
     children,
     disabled,
+    testID,
   }: {
     onPress: () => void;
     children: ReactNode;
     disabled?: boolean;
+    testID?: string;
   }) => (
-    <button type="button" onClick={onPress} disabled={disabled}>
+    <button type="button" onClick={onPress} disabled={disabled} data-testid={testID}>
       {children}
     </button>
   ),
@@ -423,6 +426,74 @@ describe("ProviderDiagnosticSheet model list", () => {
     host.entries = [];
     renderSheet();
     expect(main().getByText("No models detected")).toBeTruthy();
+  });
+});
+
+describe("ProviderDiagnosticSheet shown models", () => {
+  const routed = (source: string, model: string, label = model) => ({
+    provider: "omp",
+    id: `${source}/${model}`,
+    label,
+    description: `${source}/${model}`,
+    metadata: { provider: source, modelId: model },
+  });
+  beforeEach(() => {
+    host.entries = [
+      entry({
+        provider: "omp",
+        label: "Oh My Pi",
+        models: [
+          routed("huggingface", "deepseek-ai/DeepSeek-V3", "DeepSeek-V3"),
+          routed("huggingface", "Qwen/Qwen3", "Qwen3"),
+          routed("deepseek", "deepseek-flash", "DeepSeek Flash Direct"),
+          routed("magpie", "deepseek/deepseek-flash", "DeepSeek Flash via Magpie"),
+        ],
+      }),
+    ];
+  });
+
+  it("narrows the list to one service and shows all of its models at once", () => {
+    host.daemonConfig = { providers: { omp: {} } };
+    renderSheet({ provider: "omp" });
+    expect(main().getByTestId("provider-model-source-*").textContent).toBe("All4");
+    expect(main().getByTestId("provider-model-source-huggingface").textContent).toBe(
+      "huggingface2",
+    );
+
+    fireEvent.click(main().getByTestId("provider-model-source-magpie"));
+    expect(main().queryByText("DeepSeek-V3")).toBeNull();
+    expect(main().getByText("DeepSeek Flash via Magpie")).toBeTruthy();
+
+    fireEvent.click(main().getByTestId("provider-models-show-source"));
+    expect(host.patchConfig).toHaveBeenCalledWith({
+      providers: { omp: { shownModels: ["magpie/deepseek/deepseek-flash"] } },
+    });
+  });
+
+  it("checks a model into the shown list and resets the list", () => {
+    host.daemonConfig = { providers: { omp: { shownModels: ["magpie/deepseek/deepseek-flash"] } } };
+    renderSheet({ provider: "omp" });
+    const shown = within(main().getByTestId("provider-models-shown"));
+    expect(shown.getByText("DeepSeek Flash via Magpie")).toBeTruthy();
+    expect(shown.queryByText("DeepSeek-V3")).toBeNull();
+
+    fireEvent.click(main().getByTestId("provider-model-shown-huggingface/Qwen/Qwen3"));
+    expect(host.patchConfig).toHaveBeenLastCalledWith({
+      providers: {
+        omp: { shownModels: ["magpie/deepseek/deepseek-flash", "huggingface/Qwen/Qwen3"] },
+      },
+    });
+
+    fireEvent.click(main().getByTestId("provider-models-shown-reset"));
+    expect(host.patchConfig).toHaveBeenLastCalledWith({ providers: { omp: { shownModels: [] } } });
+  });
+
+  it("offers no checkboxes on a host whose configuration is read-only", () => {
+    host.providerConfiguration = false;
+    renderSheet({ provider: "omp" });
+    expect(main().queryByTestId("provider-models-show-source")).toBeNull();
+    fireEvent.click(main().getByTestId("provider-model-shown-huggingface/Qwen/Qwen3"));
+    expect(host.patchConfig).not.toHaveBeenCalled();
   });
 });
 

@@ -187,6 +187,17 @@ const MutableDaemonProviderConfigSchema = z
     promptSuggestions: z.boolean().optional(),
     additionalModels: z.array(MutableDaemonProviderModelSchema).optional(),
     modelPresets: z.array(MutableDaemonProviderPresetSchema).max(64).optional(),
+    // Models the picker lists first, in the order picked; the rest fold behind them. Empty or
+    // absent lists every model. The same key Paseo stores, so a shared config reads the same.
+    shownModels: z
+      .array(
+        z
+          .string()
+          .min(1)
+          .max(16 * 1024),
+      )
+      .max(1024)
+      .optional(),
   })
   .passthrough();
 

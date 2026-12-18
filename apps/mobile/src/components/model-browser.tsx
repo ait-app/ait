@@ -44,6 +44,8 @@ import {
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
 import { isModelReference } from "@/provider-selection/model-catalog";
+import { partitionShownModels } from "@/provider-selection/model-curation";
+import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useProviderSettingsStore } from "@/stores/provider-settings-store";
 import { useCurrentOverlayLayer } from "@/lib/overlay-root";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
@@ -1036,13 +1038,33 @@ function ProviderModelBrowserContent({
   scrolling: "sheet" | "independent";
 }) {
   const { t } = useTranslation();
+  const { config } = useDaemonConfig(serverId);
+  const shownModels = config?.providers?.[view.providerId]?.shownModels;
+  const [showAllModels, setShowAllModels] = useState(false);
+  // The models the user picked in Settings lead; the rest stay one press (or a search) away.
+  const { primary: shownRows, folded: foldedRows } = useMemo(
+    () =>
+      partitionShownModels(
+        provider ? getProviderModelRows(provider) : [],
+        shownModels,
+        view.providerId === selectedProvider ? selectedModel : "",
+        (row) => row.modelId,
+      ),
+    [provider, selectedModel, selectedProvider, shownModels, view.providerId],
+  );
+  const folding = foldedRows.length > 0 && normalizedQuery.length === 0 && !view.connection;
   const { rows: visibleRows, connections } = useMemo(
     () =>
       groupModelRows(
-        provider ? filterAndRankModelRows(getProviderModelRows(provider), normalizedQuery) : [],
+        provider
+          ? filterAndRankModelRows(
+              folding && !showAllModels ? shownRows : getProviderModelRows(provider),
+              normalizedQuery,
+            )
+          : [],
         view.connection,
       ),
-    [normalizedQuery, provider, view.connection],
+    [folding, normalizedQuery, provider, showAllModels, shownRows, view.connection],
   );
   const providerProfileRows = useMemo(
     () => profiles?.rows.filter((row) => row.provider === view.providerId) ?? [],
@@ -1175,9 +1197,32 @@ function ProviderModelBrowserContent({
       ))}
     </>
   );
+  const foldToggle = folding ? (
+    <ModelBrowserRow
+      label={
+        showAllModels
+          ? t("modelSelector.showShownModels")
+          : t("modelSelector.showAllModels", { count: foldedRows.length })
+      }
+      labelMuted
+      leadingSlot={<ThemedChevronRight size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />}
+      onPress={() => setShowAllModels((value) => !value)}
+      testID="model-browser-toggle-folded"
+    />
+  ) : null;
   const orchestrationFooter =
-    normalizedQuery.length === 0 && view.providerId === selectedProvider && orchestrationConfig ? (
-      <OrchestrationConfigSection configuration={orchestrationConfig} />
+    foldToggle ||
+    (normalizedQuery.length === 0 &&
+      view.providerId === selectedProvider &&
+      orchestrationConfig) ? (
+      <>
+        {foldToggle}
+        {normalizedQuery.length === 0 &&
+        view.providerId === selectedProvider &&
+        orchestrationConfig ? (
+          <OrchestrationConfigSection configuration={orchestrationConfig} />
+        ) : null}
+      </>
     ) : undefined;
   if (visibleRows.length === 0) {
     const content = (

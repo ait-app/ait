@@ -17,6 +17,8 @@ export const modelSelector = {
   editProfilesLabel: "エージェントプロファイルを編集",
   modelCount: "{{count}}つのモデル",
   modelCountPlural: "{{count}}つのモデル",
+  showAllModels: "すべてのモデルを表示（他 {{count}} 件）",
+  showShownModels: "チェックしたモデルのみ表示",
   retry: "再試行",
   retrying: "再試行中...",
   noMatches: "検索に一致するモデルがありません",
