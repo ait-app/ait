@@ -32,6 +32,7 @@ export const statusBar = {
   },
   memory: {
     headline: "メモリ使用量 {{value}}",
+    pressureHeadline: "メモリプレッシャー {{value}}",
   },
   disk: {
     headline: "システムディスク使用量 {{value}}",

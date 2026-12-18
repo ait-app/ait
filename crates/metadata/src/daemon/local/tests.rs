@@ -24,3 +24,19 @@ fn computes_rates_from_elapsed_time_without_overflow() {
 fn sampler_construction_does_not_read_the_host() {
     assert!(LocalHostSampler::default().counters.is_none());
 }
+
+#[test]
+fn memory_pressure_is_the_complement_of_available_memory() {
+    assert_eq!(pressure_from_available(68), Some(32.0));
+    assert_eq!(pressure_from_available(100), Some(0.0));
+    assert_eq!(pressure_from_available(0), Some(100.0));
+    assert_eq!(pressure_from_available(-1), None);
+    assert_eq!(pressure_from_available(101), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_reports_memory_pressure() {
+    let pressure = MemoryPressure::new().percent().unwrap();
+    assert!((0.0..=100.0).contains(&pressure));
+}

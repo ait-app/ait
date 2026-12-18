@@ -25,6 +25,7 @@ import {
   bytes,
   historyPath,
   memoryPercent,
+  reportsMemoryPressure,
   networkHistory,
   percent,
   resolveHostMonitorState,
@@ -81,7 +82,9 @@ export function HostMonitorView(props: HostMonitorViewProps) {
           />
           <SummaryMetric
             icon={MemoryStick}
-            label={t("hostMonitor.memory")}
+            label={t(
+              reportsMemoryPressure(current) ? "hostMonitor.memoryPressure" : "hostMonitor.memory",
+            )}
             testID="sidebar-host-monitor-memory"
             value={!stale && current ? memoryPercent(current) : null}
             alert={false}
@@ -261,6 +264,7 @@ function HostDetails({ snapshot, stale }: { snapshot: HostSnapshot; stale: boole
   const { t, i18n } = useTranslation();
   const { theme } = useUnistyles();
   const { current, history } = snapshot;
+  const pressure = reportsMemoryPressure(current);
   const cpuColor = stale
     ? theme.colors.foregroundMuted
     : (current.cpuPercent ?? 0) >= 90
@@ -280,11 +284,13 @@ function HostDetails({ snapshot, stale }: { snapshot: HostSnapshot; stale: boole
             color={cpuColor}
           />
           <MetricCard
-            label={t("hostMonitor.memory")}
+            label={t(pressure ? "hostMonitor.memoryPressure" : "hostMonitor.memory")}
             value={percent(memoryPercent(current))}
             description={`${bytes(current.memoryUsedBytes)} / ${bytes(current.memoryTotalBytes)}`}
             path={historyPath(history, "memory")}
-            chartLabel={t("hostMonitor.memoryHistory")}
+            chartLabel={t(
+              pressure ? "hostMonitor.memoryPressureHistory" : "hostMonitor.memoryHistory",
+            )}
             color={memoryColor}
           />
         </View>

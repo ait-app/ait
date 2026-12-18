@@ -6,6 +6,8 @@ export const HostSampleSchema = z.object({
   cpuPercent: z.number().min(0).max(100).nullable(),
   memoryUsedBytes: bytes,
   memoryTotalBytes: bytes,
+  // Absent on hosts older than the field and on platforms without a kernel pressure level.
+  memoryPressurePercent: z.number().min(0).max(100).nullable().optional(),
   rxBytesPerSecond: bytes.nullable(),
   txBytesPerSecond: bytes.nullable(),
 });

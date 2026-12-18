@@ -61,7 +61,17 @@ export function percent(value: number | null): string {
   return `${bounded < 10 ? Number(bounded.toFixed(1)) : Math.round(bounded)}%`;
 }
 
+/** Whether `sample` carries the kernel's memory pressure (macOS) rather than only usage. */
+export function reportsMemoryPressure(sample: HostSample | null | undefined): boolean {
+  return typeof sample?.memoryPressurePercent === "number";
+}
+
+/**
+ * Memory load: the kernel's pressure where the host reports one, otherwise the share used.
+ * macOS counts file cache and compressed pages as used, so usage sits high on an idle Mac.
+ */
 export function memoryPercent(sample: HostSample): number | null {
+  if (typeof sample.memoryPressurePercent === "number") return sample.memoryPressurePercent;
   return sample.memoryTotalBytes > 0
     ? (sample.memoryUsedBytes / sample.memoryTotalBytes) * 100
     : null;

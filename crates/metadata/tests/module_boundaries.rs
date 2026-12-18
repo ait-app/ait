@@ -14,6 +14,8 @@ use model as _;
 use persistence as _;
 use serde as _;
 use serde_json as _;
+#[cfg(target_os = "macos")]
+use sysctl as _;
 use sysinfo as _;
 use tempfile as _;
 use thiserror as _;

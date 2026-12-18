@@ -18,6 +18,7 @@ impl HostSampler for Sampler {
                 cpu_percent: Some(25.0),
                 memory_used_bytes: 512,
                 memory_total_bytes: 1024,
+                memory_pressure_percent: None,
                 rx_bytes_per_second: None,
                 tx_bytes_per_second: None,
             },

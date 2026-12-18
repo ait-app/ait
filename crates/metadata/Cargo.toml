@@ -23,6 +23,10 @@ tracing.workspace = true
 uuid.workspace = true
 sysinfo = { version = "0.40.1", default-features = false, features = ["system", "disk", "network"] }
 
+# macOS memory pressure: the kernel's `kern.memorystatus_level`, read without `unsafe`.
+[target.'cfg(target_os = "macos")'.dependencies]
+sysctl = { version = "0.7.1", default-features = false }
+
 [lints]
 workspace = true
 

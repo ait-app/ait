@@ -4,6 +4,7 @@ import {
   bytes,
   historyPath,
   memoryPercent,
+  reportsMemoryPressure,
   networkHistory,
   newestHostSnapshot,
   percent,
@@ -57,6 +58,15 @@ describe("host monitor presentation", () => {
     expect(bytes(null)).toBe("—");
     expect(memoryPercent(sample)).toBe(50);
     expect(memoryPercent({ ...sample, memoryTotalBytes: 0 })).toBeNull();
+  });
+  it("reports the kernel's memory pressure instead of usage where the host has one", () => {
+    expect(reportsMemoryPressure(sample)).toBe(false);
+    expect(reportsMemoryPressure({ ...sample, memoryPressurePercent: null })).toBe(false);
+    expect(reportsMemoryPressure(undefined)).toBe(false);
+    const mac = { ...sample, memoryPressurePercent: 32 };
+    expect(reportsMemoryPressure(mac)).toBe(true);
+    expect(memoryPercent(mac)).toBe(32);
+    expect(historyPath([mac], "memory")).toBe(historyPath([{ ...sample, memoryUsedBytes: 32 * (sample.memoryTotalBytes / 100) }], "memory"));
   });
   it("plots real sample times and breaks charts across sampling pauses", () => {
     expect(historyPath([], "cpu")).toBe("");

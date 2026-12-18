@@ -14,6 +14,9 @@ pub struct HostSample {
     pub memory_used_bytes: u64,
     /// Physical memory available to this operating system.
     pub memory_total_bytes: u64,
+    /// Kernel-reported memory pressure from 0 to 100, on hosts that report one (macOS).
+    #[serde(default)]
+    pub memory_pressure_percent: Option<f32>,
     /// Received bytes per second; absent during warmup or without supported interfaces.
     pub rx_bytes_per_second: Option<u64>,
     /// Transmitted bytes per second; absent during warmup or without supported interfaces.

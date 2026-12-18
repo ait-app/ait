@@ -3,7 +3,13 @@ import { Pressable, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
-import { bytes, memoryPercent, percent, resolveHostMonitorState } from "@/host-monitor/model";
+import {
+  bytes,
+  memoryPercent,
+  percent,
+  reportsMemoryPressure,
+  resolveHostMonitorState,
+} from "@/host-monitor/model";
 import { useHostMonitor, type MonitorSelection } from "@/host-monitor/use-host-monitor";
 import { HostMonitorDetailsMenu } from "@/host-monitor/view";
 import { getHostRuntimeStore, useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
@@ -46,6 +52,7 @@ function HostGroupItems({
   const current = stale ? undefined : snapshot?.current;
   const cpu = current?.cpuPercent ?? null;
   const memory = current ? memoryPercent(current) : null;
+  const memoryPressure = reportsMemoryPressure(current);
   const disk = stale ? null : systemDisk(snapshot);
   const diskUsed = diskUsedPercent(disk);
   // A host still connecting is not offline yet: it stays neutral until the connection fails.
@@ -153,10 +160,13 @@ function HostGroupItems({
           zone="left"
           onPress={openDetails}
           cardDisabled={cardDisabled}
-          accessibilityLabel={`${t("hostMonitor.memory")} ${percent(memory)}`}
+          accessibilityLabel={`${t(memoryPressure ? "hostMonitor.memoryPressure" : "hostMonitor.memory")} ${percent(memory)}`}
           content={
             <StatusBarCard
-              headline={t("statusBar.memory.headline", { value: percent(memory) })}
+              headline={t(
+                memoryPressure ? "statusBar.memory.pressureHeadline" : "statusBar.memory.headline",
+                { value: percent(memory) },
+              )}
               lines={[
                 current
                   ? {
