@@ -5,7 +5,7 @@ import { Dimensions, Text, type View } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { i18n } from "@/i18n/i18next";
-import { WorkspaceHoverCard } from "./workspace-hover-card";
+import { WorkspaceHoverCard, WorkspaceHoverCardGroup } from "./workspace-hover-card";
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -298,5 +298,66 @@ describe("pull request in the hover card", () => {
 
     fireEvent.click(row);
     expect(card.openExternalUrl).toHaveBeenCalledWith(`${pr.url}/checks`);
+  });
+});
+
+describe("workspace hover cards in one group", () => {
+  const other: SidebarWorkspaceEntry = {
+    ...workspace,
+    workspaceKey: "host:other",
+    workspaceId: "other",
+    name: "add-search",
+  };
+
+  function renderGroup() {
+    render(
+      <WorkspaceHoverCardGroup>
+        <WorkspaceHoverCard workspace={workspace}>
+          <Text testID="row-a">a</Text>
+        </WorkspaceHoverCard>
+        <WorkspaceHoverCard workspace={other}>
+          <Text testID="row-b">b</Text>
+        </WorkspaceHoverCard>
+      </WorkspaceHoverCardGroup>,
+    );
+  }
+
+  function pointer(testID: string, type: "pointerover" | "pointerout") {
+    fireEvent(screen.getByTestId(testID), new Event(type, { bubbles: true }));
+  }
+
+  it("moves the one open card to the next row instead of opening a second", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Dimensions, "get").mockReturnValue({
+      width: 1000,
+      height: 600,
+      scale: 1,
+      fontScale: 1,
+    });
+    renderGroup();
+    pointer("row-a", "pointerover");
+    await act(async () => card.measured?.({ x: 10, y: 20, width: 200, height: 30 }));
+    act(() => card.onLayout?.({ nativeEvent: { layout: { width: 260, height: 100 } } }));
+    expect(screen.getByTestId("frame").dataset.top).toBe("20");
+
+    pointer("row-a", "pointerout");
+    pointer("row-b", "pointerover");
+    expect(screen.getAllByTestId("workspace-hover-card")).toHaveLength(1);
+    expect(screen.getByTestId("hover-card-workspace-name").textContent).toBe("add-search");
+
+    await act(async () => card.measured?.({ x: 10, y: 50, width: 200, height: 30 }));
+    expect(screen.getByTestId("frame").dataset.top).toBe("50");
+
+    // Leaving the first row no longer closes the card that now belongs to the second.
+    act(() => {
+      vi.advanceTimersByTime(500); // virtual time
+    });
+    expect(screen.getByTestId("hover-card-workspace-name").textContent).toBe("add-search");
+
+    pointer("row-b", "pointerout");
+    act(() => {
+      vi.advanceTimersByTime(100); // virtual time
+    });
+    expect(screen.queryByTestId("workspace-hover-card")).toBeNull();
   });
 });

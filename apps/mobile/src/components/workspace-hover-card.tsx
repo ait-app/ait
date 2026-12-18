@@ -1,6 +1,9 @@
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -10,7 +13,7 @@ import {
 } from "react";
 import { Dimensions, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { FadeIn, FadeOut } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   Check,
@@ -93,6 +96,114 @@ function computeHoverCardPosition({
 
 const HOVER_GRACE_MS = 100;
 const HOVER_CARD_WIDTH = 260;
+// Moving between rows slides the one open card to the new row instead of closing it and opening
+// another, which read as a flicker: two cards briefly stacked, the new one fading in from nothing.
+const CARD_MOVE_TRANSITION = {
+  transitionProperty: "top, left",
+  transitionDuration: "160ms",
+  transitionTimingFunction: "cubic-bezier(0.2, 0, 0, 1)",
+} as const;
+const CARD_CONTENT_SWAP_MS = 120;
+
+interface HoverCardTarget {
+  id: string;
+  workspace: SidebarWorkspaceEntry;
+  triggerRef: React.RefObject<View | null>;
+}
+
+interface WorkspaceHoverCardGroupApi {
+  enter: (target: HoverCardTarget) => void;
+  leave: (id: string) => void;
+  update: (id: string, workspace: SidebarWorkspaceEntry) => void;
+  close: (id: string) => void;
+}
+
+const WorkspaceHoverCardGroupContext = createContext<WorkspaceHoverCardGroupApi | null>(null);
+
+/**
+ * Rows inside one group share a single hover card. While it is open, hovering another row moves the
+ * card there and swaps its content, rather than closing one card and opening the next.
+ */
+export function WorkspaceHoverCardGroup({ children }: PropsWithChildren): ReactNode {
+  if (!isWeb) return children;
+  return <WorkspaceHoverCardGroupWeb>{children}</WorkspaceHoverCardGroupWeb>;
+}
+
+function WorkspaceHoverCardGroupWeb({ children }: PropsWithChildren): ReactElement {
+  const [active, setActive] = useState<HoverCardTarget | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  const activeTriggerRef = useRef<View | null>(null);
+  const contentRef = useRef<View>(null);
+  const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearGraceTimer = useCallback(() => {
+    if (graceTimerRef.current) {
+      clearTimeout(graceTimerRef.current);
+      graceTimerRef.current = null;
+    }
+  }, []);
+
+  const closeNow = useCallback(() => {
+    clearGraceTimer();
+    activeIdRef.current = null;
+    activeTriggerRef.current = null;
+    setActive(null);
+  }, [clearGraceTimer]);
+
+  const scheduleClose = useCallback(() => {
+    if (graceTimerRef.current) return;
+    graceTimerRef.current = setTimeout(() => {
+      graceTimerRef.current = null;
+      closeNow();
+    }, HOVER_GRACE_MS);
+  }, [closeNow]);
+
+  const api = useMemo<WorkspaceHoverCardGroupApi>(
+    () => ({
+      enter: (target) => {
+        clearGraceTimer();
+        activeIdRef.current = target.id;
+        activeTriggerRef.current = target.triggerRef.current;
+        setActive(target);
+      },
+      leave: (id) => {
+        if (activeIdRef.current === id) scheduleClose();
+      },
+      update: (id, workspace) => {
+        setActive((current) =>
+          current && current.id === id && current.workspace !== workspace
+            ? { ...current, workspace }
+            : current,
+        );
+      },
+      close: (id) => {
+        if (activeIdRef.current === id) closeNow();
+      },
+    }),
+    [clearGraceTimer, closeNow, scheduleClose],
+  );
+
+  // While open, the safe zone covers the active row + content + the bridge between them. Close
+  // only fires when the pointer leaves the safe zone; re-entering it cancels the pending close.
+  useHoverSafeZone({
+    enabled: active !== null,
+    triggerRef: activeTriggerRef,
+    contentRef,
+    onEnterSafeZone: clearGraceTimer,
+    onLeaveSafeZone: scheduleClose,
+  });
+
+  useEffect(() => clearGraceTimer, [clearGraceTimer]);
+
+  // The card is the rows' sibling, not a child: React reports the pointer entering and leaving by
+  // its own tree, so a card portaled from inside a row would count as part of that row.
+  return (
+    <WorkspaceHoverCardGroupContext.Provider value={api}>
+      {children}
+      {active ? <WorkspaceHoverCardContent target={active} contentRef={contentRef} /> : null}
+    </WorkspaceHoverCardGroupContext.Provider>
+  );
+}
 
 interface WorkspaceHoverCardProps {
   workspace: SidebarWorkspaceEntry;
@@ -117,144 +228,123 @@ export function WorkspaceHoverCard({
   );
 }
 
-function WorkspaceHoverCardDesktop({
+function WorkspaceHoverCardDesktop(
+  props: PropsWithChildren<WorkspaceHoverCardProps>,
+): ReactElement {
+  const group = useContext(WorkspaceHoverCardGroupContext);
+  // A row outside any group still gets a card: it is a group of one.
+  if (!group) {
+    return (
+      <WorkspaceHoverCardGroupWeb>
+        <WorkspaceHoverCardTrigger {...props} />
+      </WorkspaceHoverCardGroupWeb>
+    );
+  }
+  return <WorkspaceHoverCardTrigger {...props} />;
+}
+
+function WorkspaceHoverCardTrigger({
   workspace,
   disabled = false,
   children,
 }: PropsWithChildren<WorkspaceHoverCardProps>): ReactElement {
+  const group = useContext(WorkspaceHoverCardGroupContext);
+  const id = useId();
   const triggerRef = useRef<View>(null);
-  const contentRef = useRef<View>(null);
-  const [open, setOpen] = useState(false);
-  const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const triggerHoveredRef = useRef(false);
-
-  const clearGraceTimer = useCallback(() => {
-    if (graceTimerRef.current) {
-      clearTimeout(graceTimerRef.current);
-      graceTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleClose = useCallback(() => {
-    if (graceTimerRef.current) return;
-    graceTimerRef.current = setTimeout(() => {
-      graceTimerRef.current = null;
-      setOpen(false);
-    }, HOVER_GRACE_MS);
-  }, []);
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
 
   const handleTriggerEnter = useCallback(() => {
-    triggerHoveredRef.current = true;
-    clearGraceTimer();
     if (!disabled) {
-      setOpen(true);
+      group?.enter({ id, workspace: workspaceRef.current, triggerRef });
     }
-  }, [clearGraceTimer, disabled]);
+  }, [disabled, group, id]);
 
   const handleTriggerLeave = useCallback(() => {
-    triggerHoveredRef.current = false;
-    scheduleClose();
-  }, [scheduleClose]);
+    group?.leave(id);
+  }, [group, id]);
 
-  // While open, the safe zone covers trigger + content + the bridge between
-  // them. Close only fires when the pointer leaves the safe zone; re-entering
-  // it (including the bridge) cancels the pending close.
-  useHoverSafeZone({
-    enabled: open,
-    triggerRef,
-    contentRef,
-    onEnterSafeZone: clearGraceTimer,
-    onLeaveSafeZone: scheduleClose,
-  });
+  useEffect(() => {
+    group?.update(id, workspace);
+  }, [group, id, workspace]);
 
   // Close while another row interaction owns attention.
   useEffect(() => {
-    if (disabled) {
-      clearGraceTimer();
-      setOpen(false);
-    }
-  }, [clearGraceTimer, disabled]);
+    if (disabled) group?.close(id);
+  }, [disabled, group, id]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      clearGraceTimer();
-    };
-  }, [clearGraceTimer]);
+  useEffect(() => () => group?.close(id), [group, id]);
 
-  // The card is the row's sibling, not its child: React reports the pointer entering and leaving
-  // by its own tree, so a card portaled from inside the row would count as part of the row.
   return (
-    <>
-      <View
-        ref={triggerRef}
-        collapsable={false}
-        onPointerEnter={handleTriggerEnter}
-        onPointerLeave={handleTriggerLeave}
-      >
-        {children}
-      </View>
-      {open ? (
-        <WorkspaceHoverCardContent
-          workspace={workspace}
-          triggerRef={triggerRef}
-          contentRef={contentRef}
-        />
-      ) : null}
-    </>
+    <View
+      ref={triggerRef}
+      collapsable={false}
+      onPointerEnter={handleTriggerEnter}
+      onPointerLeave={handleTriggerLeave}
+    >
+      {children}
+    </View>
   );
 }
 
 function WorkspaceHoverCardContent({
-  workspace,
-  triggerRef,
+  target,
   contentRef,
 }: {
-  workspace: SidebarWorkspaceEntry;
-  triggerRef: React.RefObject<View | null>;
+  target: HoverCardTarget;
   contentRef: React.RefObject<View | null>;
 }): ReactElement | null {
   const { t } = useTranslation();
+  const { workspace } = target;
   const { prHint } = workspace;
   const layer = useOverlayLayer("floating");
   const [triggerRect, setTriggerRect] = useState<Rect | null>(null);
   const [contentSize, setContentSize] = useState<{ width: number; height: number } | null>(null);
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [animateMoves, setAnimateMoves] = useState(false);
+  const firstTargetIdRef = useRef(target.id);
 
-  // Measure trigger — same pattern as tooltip.tsx
+  // Measure the row each time the card moves to a new one — same pattern as tooltip.tsx.
   useEffect(() => {
-    if (!triggerRef.current) return;
+    const trigger = target.triggerRef.current;
+    if (!trigger) return;
 
     let cancelled = false;
-    measureElement(triggerRef.current).then((rect) => {
-      if (cancelled) return;
-      setTriggerRect(rect);
-      return;
+    void measureElement(trigger).then((rect) => {
+      if (!cancelled) setTriggerRect(rect);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [triggerRef]);
+  }, [target.id, target.triggerRef]);
 
-  // Compute position when both measurements are available
-  useEffect(() => {
-    if (!triggerRect || !contentSize) return;
+  const position = useMemo(() => {
+    if (!triggerRect || !contentSize) return null;
     const { width: screenWidth, height: screenHeight } = Dimensions.get("window");
-    const displayArea = { x: 0, y: 0, width: screenWidth, height: screenHeight };
-    const result = computeHoverCardPosition({
+    return computeHoverCardPosition({
       triggerRect,
       contentSize,
-      displayArea,
+      displayArea: { x: 0, y: 0, width: screenWidth, height: screenHeight },
       offset: 4,
     });
-    setPosition(result);
   }, [triggerRect, contentSize]);
+
+  // The first placement jumps into place; every later move (another row, a taller card) glides.
+  const placed = position !== null;
+  useEffect(() => {
+    if (!placed || animateMoves) return;
+    const frame = requestAnimationFrame(() => setAnimateMoves(true));
+    return () => cancelAnimationFrame(frame);
+  }, [placed, animateMoves]);
 
   const handleLayout = useCallback(
     (event: { nativeEvent: { layout: { width: number; height: number } } }) => {
       const { width, height } = event.nativeEvent.layout;
-      setContentSize({ width, height });
+      setContentSize((current) =>
+        current && current.width === width && current.height === height
+          ? current
+          : { width, height },
+      );
     },
     [],
   );
@@ -264,9 +354,14 @@ function WorkspaceHoverCardContent({
       position: "absolute" as const,
       top: position?.y ?? -9999,
       left: position?.x ?? -9999,
+      ...(animateMoves ? CARD_MOVE_TRANSITION : null),
     }),
-    [position?.x, position?.y],
+    [position?.x, position?.y, animateMoves],
   );
+
+  // The card's own fade covers its first content; content it switches to fades in briefly as the
+  // card moves, so the swap reads as one motion.
+  const isSwitchedContent = target.id !== firstTargetIdRef.current;
 
   return (
     <HoverCardPortal layer={layer}>
@@ -282,46 +377,55 @@ function WorkspaceHoverCardContent({
         style={styles.card}
         frameStyle={frameStyle}
       >
-        <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle} testID="hover-card-workspace-name">
-            {workspace.name}
-          </Text>
-        </View>
-        {prHint ? <PrBadge hint={prHint} style={styles.cardInfoRow} /> : null}
-        {workspace.diffStat ? (
-          <View style={styles.cardInfoRow}>
-            <ThemedFileDiff size={12} uniProps={mutedIconColorMapping} />
-            <DiffStat
-              additions={workspace.diffStat.additions}
-              deletions={workspace.diffStat.deletions}
-            />
+        <Animated.View
+          key={target.id}
+          entering={isSwitchedContent ? FadeIn.duration(CARD_CONTENT_SWAP_MS) : undefined}
+        >
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle} testID="hover-card-workspace-name">
+              {workspace.name}
+            </Text>
           </View>
-        ) : null}
-        <HostRow serverId={workspace.serverId} />
-        {workspace.currentBranch ? (
-          <CopyableInfoRow
-            icon={ThemedGitBranch}
-            value={workspace.currentBranch}
-            copyValue={workspace.currentBranch}
-            copyLabel={t("workspace.hoverCard.copyBranchName")}
-            testID="hover-card-workspace-branch"
-          />
-        ) : null}
-        {workspace.workspaceDirectoryLabel ? (
-          <CopyableInfoRow
-            icon={ThemedFolder}
-            value={workspace.workspaceDirectoryLabel}
-            copyValue={workspace.workspaceDirectory}
-            copyLabel={t("workspace.hoverCard.copyPath")}
-            testID="hover-card-workspace-cwd"
-          />
-        ) : null}
-        {prHint?.checks && prHint.checks.length > 0 ? (
-          <>
-            <View style={styles.separator} />
-            <ChecksSummaryPressable checks={prHint.checks} url={prHint.url} forge={prHint.forge} />
-          </>
-        ) : null}
+          {prHint ? <PrBadge hint={prHint} style={styles.cardInfoRow} /> : null}
+          {workspace.diffStat ? (
+            <View style={styles.cardInfoRow}>
+              <ThemedFileDiff size={12} uniProps={mutedIconColorMapping} />
+              <DiffStat
+                additions={workspace.diffStat.additions}
+                deletions={workspace.diffStat.deletions}
+              />
+            </View>
+          ) : null}
+          <HostRow serverId={workspace.serverId} />
+          {workspace.currentBranch ? (
+            <CopyableInfoRow
+              icon={ThemedGitBranch}
+              value={workspace.currentBranch}
+              copyValue={workspace.currentBranch}
+              copyLabel={t("workspace.hoverCard.copyBranchName")}
+              testID="hover-card-workspace-branch"
+            />
+          ) : null}
+          {workspace.workspaceDirectoryLabel ? (
+            <CopyableInfoRow
+              icon={ThemedFolder}
+              value={workspace.workspaceDirectoryLabel}
+              copyValue={workspace.workspaceDirectory}
+              copyLabel={t("workspace.hoverCard.copyPath")}
+              testID="hover-card-workspace-cwd"
+            />
+          ) : null}
+          {prHint?.checks && prHint.checks.length > 0 ? (
+            <>
+              <View style={styles.separator} />
+              <ChecksSummaryPressable
+                checks={prHint.checks}
+                url={prHint.url}
+                forge={prHint.forge}
+              />
+            </>
+          ) : null}
+        </Animated.View>
       </FloatingSurface>
     </HoverCardPortal>
   );
