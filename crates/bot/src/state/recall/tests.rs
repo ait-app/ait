@@ -65,6 +65,7 @@ fn said(state: &mut State, channel: ChannelId, sender: &str, message: &str) -> C
             peer: "chat-7".into(),
             sender: sender.into(),
             thread: None,
+            root: None,
             message_id: message.into(),
             text: format!("{sender} asks for a fix"),
             reply_to: None,

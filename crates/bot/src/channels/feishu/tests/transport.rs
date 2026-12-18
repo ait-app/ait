@@ -15,6 +15,9 @@ use crate::test_support::{Fixture, WORKSPACE, setup};
 async fn tenant_token_is_cached_and_native_reply_uses_the_original_chat() {
     let count = Arc::new(AtomicUsize::new(0));
     let token_count = count.clone();
+    let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let accepted = observed.clone();
+    let refused = observed.clone();
     let app = Router::new()
         .route(
             "/open-apis/auth/v3/tenant_access_token/internal",
@@ -48,11 +51,32 @@ async fn tenant_token_is_cached_and_native_reply_uses_the_original_chat() {
         )
         .route(
             "/open-apis/im/v1/messages/om_original/reply",
-            post(|Json(body): Json<Value>| async move {
-                assert!(body.get("receive_id").is_none());
-                assert_eq!(body["reply_in_thread"], true);
-                assert_eq!(body["msg_type"], "text");
-                Json(json!({"code":0,"data":{"message_id":"om_reply"}}))
+            post(move |Json(body): Json<Value>| {
+                let observed = accepted.clone();
+                async move {
+                    assert!(body.get("receive_id").is_none());
+                    assert_eq!(body["msg_type"], "text");
+                    observed
+                        .lock()
+                        .unwrap()
+                        .push(body["reply_in_thread"] == true);
+                    Json(json!({"code":0,"data":{"message_id":"om_reply"}}))
+                }
+            }),
+        )
+        .route(
+            "/open-apis/im/v1/messages/om_refused/reply",
+            post(move |Json(body): Json<Value>| {
+                let observed = refused.clone();
+                async move {
+                    let in_thread = body["reply_in_thread"] == true;
+                    observed.lock().unwrap().push(in_thread);
+                    Json(if in_thread {
+                        json!({"code":230_071,"msg":"this chat does not support reply in thread"})
+                    } else {
+                        json!({"code":0,"data":{"message_id":"om_reply"}})
+                    })
+                }
             }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -73,6 +97,7 @@ async fn tenant_token_is_cached_and_native_reply_uses_the_original_chat() {
             peer: "oc_original".into(),
             sender: "ou_alice".into(),
             thread: None,
+            root: None,
             message_id: "event-1".into(),
             text: "hello".into(),
             reply_to: None,
@@ -111,13 +136,32 @@ async fn tenant_token_is_cached_and_native_reply_uses_the_original_chat() {
         "ou_bot"
     );
     connection
-        .reply(turn.clone(), conversation.clone())
+        .reply(turn.clone(), conversation.clone(), false)
         .await
         .unwrap();
     turn.reply_to = Some("om_original".into());
-    let mut threaded = conversation;
+    // A direct chat quotes, a group opens a topic, and a topic already opened keeps its
+    // replies; a chat that refuses topics is answered plainly instead of losing the reply.
+    connection
+        .reply(turn.clone(), conversation.clone(), false)
+        .await
+        .unwrap();
+    connection
+        .reply(turn.clone(), conversation.clone(), true)
+        .await
+        .unwrap();
+    let mut threaded = conversation.clone();
     threaded.thread = Some("om_root".into());
-    connection.reply(turn, threaded).await.unwrap();
+    connection
+        .reply(turn.clone(), threaded, false)
+        .await
+        .unwrap();
+    turn.reply_to = Some("om_refused".into());
+    connection.reply(turn, conversation, true).await.unwrap();
+    assert_eq!(
+        *observed.lock().unwrap(),
+        vec![false, true, true, true, false]
+    );
     assert_eq!(count.load(Ordering::SeqCst), 1);
     connection.token.lock().await.as_mut().unwrap().expires = Instant::now();
     connection.token().await.unwrap();

@@ -465,7 +465,7 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   飞书扫码流程仍只接入中国区应用（[ADR-272](../decisions/bot/adr-272-lark-channel.md)）。
 - QQ 群聊接收 `GROUP_AT_MESSAGE_CREATE`；开启 QQ 的群全量消息能力后，也兼容
   `GROUP_MESSAGE_CREATE`，将群内普通消息一并接纳。
-- Telegram、微信、QQ、iMessage 的接收规则沿用对应平台适配器。飞书与 Lark 按平台 chat_id 保存启用和全量监听策略，旧 allowGroups 字段仅保留配置兼容；私聊为直接呼叫。未被接纳的正文不进入模型上下文。飞书与 Lark 接收人员及其他机器人文字、富文本和卡片的可读正文，过滤自身消息，以 message_id 去重；平台权限决定事件是否可达（[ADR-306](../decisions/bot/adr-306-shared-bot-context-and-chat-reception.md)）。
+- Telegram、微信、QQ、iMessage 的接收规则沿用对应平台适配器。飞书与 Lark 按平台 chat_id 保存启用和全量监听策略，旧 allowGroups 字段仅保留配置兼容；私聊为直接呼叫。未被接纳的正文不进入模型上下文。飞书与 Lark 接收人员及其他机器人文字、富文本和卡片的可读正文，过滤自身消息，以 message_id 去重；平台权限决定事件是否可达（[ADR-306](../decisions/bot/adr-306-shared-bot-context-and-chat-reception.md)）。群聊回复以话题形式发在被回复的消息下，话题内的输入按话题根消息归入原 Conversation；不支持话题回复的群或聚合消息改回普通回复，私聊保持直接回复。
 - QQ 入站消息 ID 超过通用关联 ID 限制时，以 `qq:` 前缀的 SHA-256 十六进制摘要作内部去重键；
   原消息 ID 完整保存在 `replyTo`，用于 QQ 被动回复。已有短 ID 的去重键保持不变。
 - Provider 回复中的 Markdown 图片会在 Telegram、飞书、Lark 与 QQ 走各自的原生图片发送接口；图片来源支持 HTTPS URL、data URL，

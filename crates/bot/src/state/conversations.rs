@@ -31,6 +31,7 @@ impl State {
             peer: "owner".into(),
             sender: "owner".into(),
             thread: None,
+            root: None,
             message_id: String::new(),
             text: String::new(),
             reply_to: None,
@@ -58,6 +59,21 @@ impl State {
                 && conversation.sender == incoming.sender
                 && conversation.thread == incoming.thread
         }) {
+            return Ok(conversation.clone());
+        }
+        // A platform topic carries its own thread identity, so input inside a topic continues
+        // the conversation that owns the topic's root message instead of starting a second one
+        // for the same sender.
+        if let Some(root) = &incoming.root
+            && let Some(conversation) = self
+                .inputs
+                .get(&(incoming.channel_id, root.clone()))
+                .and_then(|turn| self.receipts.get(turn))
+                .and_then(|receipt| self.conversations.get(&receipt.conversation))
+                .filter(|conversation| {
+                    conversation.peer == incoming.peer && conversation.sender == incoming.sender
+                })
+        {
             return Ok(conversation.clone());
         }
         if self.conversations.len() >= 4096 {
@@ -95,6 +111,7 @@ impl State {
             peer: conversation.peer,
             sender: conversation.sender,
             thread: conversation.thread,
+            root: None,
             message_id: request.message_id,
             text: request.text,
             reply_to: None,
@@ -160,6 +177,10 @@ impl State {
                 .thread
                 .as_ref()
                 .is_some_and(|thread| !model::valid_id(thread))
+            || incoming
+                .root
+                .as_ref()
+                .is_some_and(|root| !model::valid_id(root))
             || incoming
                 .reply_to
                 .as_ref()

@@ -133,6 +133,8 @@ pub(crate) struct Incoming {
     pub(crate) peer: String,
     pub(crate) sender: String,
     pub(crate) thread: Option<String>,
+    /// Root message of the platform topic this input replies in, when it is a topic message.
+    pub(crate) root: Option<String>,
     pub(crate) message_id: String,
     pub(crate) text: String,
     pub(crate) reply_to: Option<String>,

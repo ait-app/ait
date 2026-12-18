@@ -517,6 +517,7 @@ fn external(channel: ChannelId, sender: usize, index: usize) -> Incoming {
         peer: format!("space-{sender}/agent"),
         sender: format!("sender-{sender}"),
         thread: None,
+        root: None,
         message_id: format!("filler-{sender}-{index}"),
         text: "filler".to_owned(),
         reply_to: None,

@@ -719,6 +719,7 @@ fn owner_input(bot: &Bot) -> Incoming {
         peer: "owner".into(),
         sender: "owner".into(),
         thread: None,
+        root: None,
         message_id: String::new(),
         text: String::new(),
         reply_to: None,

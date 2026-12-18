@@ -161,6 +161,7 @@ enum Operation {
     RecordWorkspace(String, String),
     ChannelAdmission(String),
     ChatAdmission(ChannelId, String, bool, bool),
+    ChatGroup(ChannelId, String),
     AccountAvailable(String),
     CreateStored(StoredChannel, SecretString),
     SaveGithub(Box<GithubSave>),
@@ -900,6 +901,20 @@ impl Bots {
             == true)
     }
 
+    /// Whether `channel`'s chat `peer` is a group, as its events last reported it.
+    /// # Errors
+    /// Returns worker failures while the service is unreachable.
+    pub(crate) async fn chat_group(
+        &self,
+        channel: ChannelId,
+        peer: &str,
+    ) -> Result<bool, ErrorCode> {
+        Ok(self
+            .call(Operation::ChatGroup(channel, peer.to_owned()))
+            .await?
+            == true)
+    }
+
     /// Resolve once the service stops admitting work, so host feeders can end with it.
     pub async fn stopped(&self) {
         self.0.cancellation.cancelled().await;
@@ -1463,6 +1478,7 @@ fn apply(
         Operation::ChatAdmission(channel, peer, group, mentioned) => {
             state.admit_chat(channel, peer, group, mentioned)
         }
+        Operation::ChatGroup(channel, peer) => Ok(Value::Bool(state.chat_group(channel, &peer))),
         Operation::Github(operation) => apply_github(state, *operation),
         Operation::SaveGithub(setup) => state.save_github_channel(*setup, credentials),
         Operation::DeliveryNext(channel) => {

@@ -558,6 +558,7 @@ fn inbound(channel: &Channel, event: &str, data: &Value) -> Result<Option<Incomi
         peer,
         sender: sender.to_owned(),
         thread: None,
+        root: None,
         // QQ's opaque IDs can exceed Ait's correlation-ID limit. Keep existing short keys
         // stable for deduplication across upgrades, and retain the full passive-reply anchor.
         message_id: if model::valid_id(message_id) {

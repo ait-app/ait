@@ -381,6 +381,7 @@ fn incoming(
         peer: sender.to_owned(),
         sender: sender.to_owned(),
         thread: None,
+        root: None,
         message_id,
         text: text.to_owned(),
         reply_to: message["context_token"]

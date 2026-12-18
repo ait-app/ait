@@ -171,6 +171,7 @@ fn incoming(channel: &Channel, event: &Value) -> Option<Incoming> {
         peer: format!("{space}/{agent}"),
         sender: sender.to_owned(),
         thread: None,
+        root: None,
         message_id: id.to_owned(),
         text: text.to_owned(),
         reply_to: None,

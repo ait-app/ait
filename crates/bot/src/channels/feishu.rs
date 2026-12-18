@@ -24,6 +24,9 @@ use frames::{Fragments, Frame, Header};
 
 const API: &str = "https://open.feishu.cn";
 const LARK_API: &str = "https://open.larksuite.com";
+/// Codes Feishu answers a topic reply with when it refuses one: the chat does not support
+/// topics, or the message replied to is aggregated.
+const TOPIC_REFUSED: [i64; 2] = [230_071, 230_072];
 
 /// Region selected by the channel kind and its credential-verification RPC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,7 +188,14 @@ where
     let stop = cancel.child_token();
     let sending = Box::pin(deliver(bots, channel.id, &stop, |turn, conversation| {
         let connection = connection.clone();
-        async move { connection.reply(turn, conversation).await }
+        let bots = bots.clone();
+        async move {
+            let group = bots
+                .chat_group(channel.id, &conversation.peer)
+                .await
+                .unwrap_or(false);
+            connection.reply(turn, conversation, group).await
+        }
     }));
     supervise(cancel, &stop, receiving, sending).await
 }
@@ -291,6 +301,10 @@ fn incoming(channel: &Channel, event: &Value, bot_id: &str) -> Result<Option<Inc
     }
     let message = &event["event"]["message"];
     let group = message["chat_type"] != "p2p";
+    // A topic message carries both identities: `thread_id` for the topic and `root_id` for
+    // the message the topic hangs on. A quote reply outside a topic carries only `root_id`.
+    let topic = message["thread_id"].as_str().filter(|id| !id.is_empty());
+    let root = message["root_id"].as_str().filter(|id| !id.is_empty());
     let mentioned = message["mentions"].as_array().is_some_and(|mentions| {
         mentions
             .iter()
@@ -308,11 +322,8 @@ fn incoming(channel: &Channel, event: &Value, bot_id: &str) -> Result<Option<Inc
             .ok_or(ErrorCode::BotIo)?
             .to_owned(),
         sender: sender_id.to_owned(),
-        thread: message["thread_id"]
-            .as_str()
-            .or_else(|| message["root_id"].as_str())
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned),
+        thread: topic.or(root).map(str::to_owned),
+        root: topic.and(root).map(str::to_owned),
         message_id: message["message_id"]
             .as_str()
             .ok_or(ErrorCode::BotIo)?
@@ -330,11 +341,15 @@ impl Connection<'_> {
         &self,
         turn: domain::bot::Turn,
         conversation: domain::bot::Conversation,
+        group: bool,
     ) -> Result<(), ErrorCode> {
         let parts = media::reply_parts(&turn);
         if parts.is_empty() {
             return Err(ErrorCode::BotIo);
         }
+        // A group answer opens a topic on the message it answers and stays in the topic of a
+        // message that already arrived in one; a direct chat keeps quoting.
+        let in_thread = group || conversation.thread.is_some();
         let mut index = 0;
         for part in parts {
             match part {
@@ -343,7 +358,7 @@ impl Connection<'_> {
                         self.post_text(
                             &conversation.peer,
                             turn.reply_to.as_deref(),
-                            conversation.thread.is_some(),
+                            in_thread,
                             chunk,
                             &format!("{}-{index}", turn.id),
                         )
@@ -356,7 +371,7 @@ impl Connection<'_> {
                     self.post_image(
                         &conversation.peer,
                         turn.reply_to.as_deref(),
-                        conversation.thread.is_some(),
+                        in_thread,
                         image,
                         &format!("{}-{index}", turn.id),
                     )
@@ -418,13 +433,7 @@ impl Connection<'_> {
             body.as_object_mut()
                 .ok_or(ErrorCode::BotIo)?
                 .remove("receive_id");
-            body["reply_in_thread"] = json!(in_thread);
-            self.call(
-                "POST",
-                &format!("/open-apis/im/v1/messages/{message}/reply"),
-                Some(body),
-            )
-            .await?;
+            self.reply_message(message, body, in_thread).await?;
         } else {
             self.call(
                 "POST",
@@ -437,6 +446,7 @@ impl Connection<'_> {
     }
 
     /// Send one text message, as a reply to `reply_to` when present; `uuid` deduplicates retries.
+    /// `in_thread` asks for a topic reply, which `reply_message` may still answer plainly.
     async fn post_text(
         &self,
         peer: &str,
@@ -458,13 +468,7 @@ impl Connection<'_> {
             body.as_object_mut()
                 .ok_or(ErrorCode::BotIo)?
                 .remove("receive_id");
-            body["reply_in_thread"] = json!(in_thread);
-            self.call(
-                "POST",
-                &format!("/open-apis/im/v1/messages/{message}/reply"),
-                Some(body),
-            )
-            .await?;
+            self.reply_message(message, body, in_thread).await?;
         } else {
             self.call(
                 "POST",
@@ -472,6 +476,37 @@ impl Connection<'_> {
                 Some(body),
             )
             .await?;
+        }
+        Ok(())
+    }
+
+    /// Reply to `message`, in a topic when `in_thread`; a chat or message that refuses a
+    /// topic reply is answered plainly instead of losing the reply.
+    async fn reply_message(
+        &self,
+        message: &str,
+        mut body: Value,
+        in_thread: bool,
+    ) -> Result<(), ErrorCode> {
+        let path = format!("/open-apis/im/v1/messages/{message}/reply");
+        if in_thread {
+            body["reply_in_thread"] = json!(true);
+            let code = self.request("POST", &path, Some(&body)).await?["code"].as_i64();
+            if code == Some(0) {
+                return Ok(());
+            }
+            if !code.is_some_and(|code| TOPIC_REFUSED.contains(&code)) {
+                return Err(ErrorCode::BotIo);
+            }
+            tracing::info!(
+                channel = %self.channel.id,
+                message,
+                "Feishu refused a topic reply; replying plainly"
+            );
+        }
+        body["reply_in_thread"] = json!(false);
+        if self.request("POST", &path, Some(&body)).await?["code"] != 0 {
+            return Err(ErrorCode::BotIo);
         }
         Ok(())
     }
@@ -485,10 +520,14 @@ impl Connection<'_> {
             Ok(Disposition::Retry) | Err(_) => false,
             Ok(Disposition::Busy) => {
                 let uuid = format!("busy-{}", incoming.message_id);
+                let group = bots
+                    .chat_group(self.channel.id, &incoming.peer)
+                    .await
+                    .unwrap_or(false);
                 let notice = self.post_text(
                     &incoming.peer,
                     incoming.reply_to.as_deref(),
-                    incoming.thread.is_some(),
+                    group || incoming.thread.is_some(),
                     BUSY_NOTICE,
                     &uuid,
                 );
@@ -545,6 +584,20 @@ impl Connection<'_> {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, ErrorCode> {
+        let value = self.request(method, path, body.as_ref()).await?;
+        if value["code"] != 0 {
+            return Err(ErrorCode::BotIo);
+        }
+        Ok(value)
+    }
+
+    /// Send one API request and return its JSON body, whatever code the platform answers with.
+    async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, ErrorCode> {
         let token = self.token().await?;
         let request = self
             .client
@@ -558,15 +611,11 @@ impl Connection<'_> {
             )
             .bearer_auth(expose(&token));
         let request = if let Some(body) = body {
-            request.json(&body)
+            request.json(body)
         } else {
             request
         };
-        let value = json_response(request.send().await.map_err(|_| ErrorCode::BotIo)?).await?;
-        if value["code"] != 0 {
-            return Err(ErrorCode::BotIo);
-        }
-        Ok(value)
+        json_response(request.send().await.map_err(|_| ErrorCode::BotIo)?).await
     }
 }
 

@@ -30,6 +30,7 @@ fn input(channel: ChannelId, peer: &str, message: &str) -> Incoming {
         peer: peer.into(),
         sender: "alert-bot".into(),
         thread: Some("origin-thread".into()),
+        root: None,
         message_id: message.into(),
         text: message.into(),
         reply_to: Some(message.into()),

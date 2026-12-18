@@ -83,6 +83,7 @@ impl State {
             peer: request.peer,
             sender: request.sender,
             thread: Some(request.thread),
+            root: None,
             message_id: request.message_id,
             text: request.text,
             reply_to: None,

@@ -441,6 +441,7 @@ fn incoming(
         thread: message["message_thread_id"]
             .as_i64()
             .map(|id| id.to_string()),
+        root: None,
         message_id: update["update_id"]
             .as_i64()
             .ok_or(ErrorCode::BotIo)?

@@ -19,6 +19,7 @@ fn input(channel: ChannelId, peer: &str, message: &str) -> Incoming {
         peer: peer.into(),
         sender: "user".into(),
         thread: None,
+        root: None,
         message_id: message.into(),
         text: message.into(),
         reply_to: Some(message.into()),
@@ -137,6 +138,45 @@ fn legacy_feishu_receipt_is_deduplicated_by_platform_message_after_restart() {
         accepted["turn"]["id"]
     );
     assert_eq!(restarted.receipts.len(), 1);
+}
+
+#[test]
+fn a_topic_reply_continues_the_conversation_of_its_root_message() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    let channel = channel(&mut state);
+    let root = state.accept(input(channel, "group-a", "om_root")).unwrap();
+    let mut follow_up = input(channel, "group-a", "om_follow_up");
+    follow_up.thread = Some("omt_topic".into());
+    follow_up.root = Some("om_root".into());
+    let continued = state.accept(follow_up).unwrap();
+    assert_eq!(
+        continued["turn"]["conversationId"],
+        root["turn"]["conversationId"]
+    );
+    // Another sender in the same topic, and a topic whose root the Bot never admitted, each
+    // keep their own conversation.
+    let mut other = input(channel, "group-a", "om_other");
+    other.sender = "other".into();
+    other.thread = Some("omt_topic".into());
+    other.root = Some("om_root".into());
+    assert_ne!(
+        state.accept(other).unwrap()["turn"]["conversationId"],
+        root["turn"]["conversationId"]
+    );
+    let mut unrelated = input(channel, "group-a", "om_unrelated");
+    unrelated.thread = Some("omt_other".into());
+    unrelated.root = Some("om_unknown".into());
+    assert_ne!(
+        state.accept(unrelated).unwrap()["turn"]["conversationId"],
+        root["turn"]["conversationId"]
+    );
+    let mut invalid = input(channel, "group-a", "om_invalid");
+    invalid.root = Some("bad\nroot".into());
+    assert!(matches!(
+        state.accept(invalid),
+        Err(ErrorCode::InvalidMessage)
+    ));
 }
 
 #[test]

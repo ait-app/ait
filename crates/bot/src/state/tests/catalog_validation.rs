@@ -375,6 +375,7 @@ fn reply_references_may_exceed_the_identifier_limit_but_stay_bounded() {
         peer: "peer".into(),
         sender: "1".into(),
         thread: None,
+        root: None,
         message_id: message.into(),
         text: "hello".into(),
         reply_to: Some(reply_to),

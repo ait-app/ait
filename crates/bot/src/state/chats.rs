@@ -58,6 +58,15 @@ impl State {
         Ok(json!({"accepted":chat.enabled && (!group || (mentioned || chat.listen_all_messages))}))
     }
 
+    /// Whether `channel`'s chat `peer` is a group; a chat no event has registered is not.
+    pub(crate) fn chat_group(&self, channel: ChannelId, peer: &str) -> bool {
+        self.catalog
+            .chats
+            .iter()
+            .find(|chat| chat.channel_id == channel && chat.peer == peer)
+            .is_some_and(|chat| chat.group)
+    }
+
     pub(super) fn list_chats(&self, request: &WorkspaceRequest) -> Result<Value, ErrorCode> {
         let bot = self.current(&request.workspace_id)?.id;
         let chats: Vec<_> = self
