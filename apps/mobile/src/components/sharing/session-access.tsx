@@ -6,7 +6,7 @@ import { duplicateNames, visitorName } from "@/sharing/author";
 import { Pressable, View, Text } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSessionStore } from "@/stores/session-store";
 import { refreshOutgoingShares, useAgentShares } from "@/sharing/share-lists";
 import {
@@ -37,6 +37,9 @@ export function OwnerSharing({
   const { theme } = useUnistyles();
   const shares = useAgentShares(serverId, agentId, scope);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!shares.length) setOpen(false);
+  }, [shares.length]);
   if (!shares.length)
     return (
       <View style={inTabBar ? styles.tabAction : styles.bar}>

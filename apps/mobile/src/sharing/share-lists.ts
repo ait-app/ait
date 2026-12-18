@@ -143,7 +143,11 @@ export function useAgentShares(serverId: string, agentId: string, scope?: AgentS
     {
       ...hostSharesQuery(serverId),
       enabled: online,
-      staleTimeMs: 30000,
+      // The Host has no outgoing-share event. Only the visible owner action refreshes
+      // this Host's cache. The direct-write banner observes the same answer.
+      staleTimeMs: 15_000,
+      refetchOnWindowFocus: scope ? "always" : false,
+      refetchInterval: (query) => (scope && query.state.data !== null ? 15_000 : false),
       select: (result) =>
         (projectShares(result) ?? [])
           .filter(({ setting }) => coversAgent(setting, agentId, scope))

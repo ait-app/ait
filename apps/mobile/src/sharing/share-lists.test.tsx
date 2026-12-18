@@ -270,6 +270,43 @@ describe("session sharing sources", () => {
       true,
     );
   });
+  it("refreshes external changes on an open owner tab without polling once per consumer", async () => {
+    vi.useFakeTimers();
+    try {
+      const list = ownedHostLists([workspace, direct]);
+      const hook = renderHook(
+        () => ({
+          sources: useAgentShares("owned", "a1", context),
+          banner: useAgentShares("owned", "a1"),
+        }),
+        { wrapper },
+      );
+      const advance = async (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      await advance(10);
+      expect(hook.result.current.sources).toHaveLength(2);
+      expect(hook.result.current.banner).toHaveLength(1);
+      list.mockResolvedValue(listing([]));
+      await advance(15_010);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.sources).toHaveLength(0);
+      expect(hook.result.current.banner).toHaveLength(0);
+      list.mockResolvedValue(listing([workspace]));
+      await advance(15_010);
+      expect(hook.result.current.sources).toHaveLength(1);
+      state.offline.add("owned");
+      hook.rerender();
+      await advance(30_010);
+      expect(hook.result.current.sources).toHaveLength(0);
+      expect(list).toHaveBeenCalledTimes(3);
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps single-session write warnings and visits separate from parent grants", async () => {
     const list = ownedHostLists([]);
     list.mockResolvedValue({
