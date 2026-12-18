@@ -14,6 +14,7 @@ import { PullRequestPane } from "./pane";
 const harness = vi.hoisted(() => ({
   compact: false,
   confirm: vi.fn(async () => false),
+  isDirty: false,
   mergeState: "CLEAN",
   client: null as Record<string, unknown> | null,
   openExternalUrl: vi.fn(async (_url: string) => undefined),
@@ -50,6 +51,7 @@ vi.mock("@/git/use-status-query", () => ({
   useCheckoutStatusQuery: () => ({
     status: {
       isGit: true,
+      isDirty: harness.isDirty,
       currentBranch: "feature",
       baseRef: "main",
       hasRemote: true,
@@ -260,6 +262,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   harness.compact = false;
   harness.confirm.mockResolvedValue(false);
+  harness.isDirty = false;
   harness.mergeState = "CLEAN";
   harness.client = null;
   harness.pipeline = {
@@ -358,8 +361,9 @@ describe("PullRequestPane actions", () => {
     expect(harness.openExternalUrl).not.toHaveBeenCalled();
   });
 
-  it("confirms the repository's allowed merge method before calling the shared merge action", async () => {
+  it.each([false, true])("confirms the allowed PR merge method (dirty %s)", async (isDirty) => {
     seedSession({ checkoutPrUpdate: true });
+    harness.isDirty = isDirty;
     const mergePr = vi.fn(async () => undefined);
     useCheckoutGitActionsStore.setState({ mergePr });
     renderPane(paneData());

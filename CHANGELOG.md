@@ -1,5 +1,10 @@
 # Ait changelog
 
+## Unreleased
+
+- You can merge a PR from the Git menu or PR panel while you have uncommitted changes.
+  Those changes stay local, and the main Git button still offers **Commit**.
+
 ## 0.3.21 - 2026-12-18
 
 - New shares start with the Viewer role. Choose Submitter to receive tasks or Collaborator to

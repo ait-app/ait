@@ -695,8 +695,8 @@ function getMergePrReason(
   if (input.pullRequestMergeable === "CONFLICTING") {
     return i18n.t("workspace.git.actions.reason.mergePrConflicts", forge);
   }
-  if (input.hasUncommittedChanges) {
-    return i18n.t("workspace.git.actions.reason.mergeDirty");
+  if (input.hasConflicts) {
+    return i18n.t(STATE_LABEL_KEYS.conflicts);
   }
   if (input.aheadCount === 0) {
     return i18n.t("workspace.git.actions.reason.mergeNothing");

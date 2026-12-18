@@ -223,6 +223,18 @@ describe("buildGitControl main button", () => {
     });
   });
 
+  it("keeps Commit primary and offers Merge PR with uncommitted changes", () => {
+    const control = buildGitControl(openPullRequest({ hasUncommittedChanges: true }));
+
+    expect(control.primary).toMatchObject({ kind: "action", action: { id: "commit" } });
+    const mergePr = findAction(control, "merge-pr");
+    expect(mergePr?.disabled).toBe(false);
+    expect(mergePr?.unavailableReason).toBeUndefined();
+    expect(findAction(control, "merge-branch")?.unavailableReason).toBe(
+      "Commit your changes first",
+    );
+  });
+
   it("offers Merge PR without an upstream when the same-named remote branch is in sync", () => {
     const control = buildGitControl(
       openPullRequest({
@@ -521,6 +533,7 @@ describe("buildGitControl merge method", () => {
   });
 
   it.each([
+    ["local conflicts", { hasConflicts: true, hasUncommittedChanges: true }, "Conflicts"],
     ["conflicts", { pullRequestMergeable: "CONFLICTING" as const }, "PR has conflicts"],
     [
       "a merge queue",
