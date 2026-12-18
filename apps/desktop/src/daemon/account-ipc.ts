@@ -71,8 +71,9 @@ export function createAccountIpc(
   let installationId: string = randomUUID();
   let installationKey = false;
   let saved: SavedAccount | null = null;
-  // Ciphertext this launch could not decrypt; a locked keychain must not become a sign-out.
-  let undecryptedAccount: string | null = null;
+  // Retain the last ciphertext even after decrypting. The keychain can lock again
+  // before a background renewal, and preference writes must preserve the login.
+  let encryptedAccount: string | null = null;
   let syncBuiltInDaemon = true;
   let savedEntry: SavedAccountEntry | undefined;
   try {
@@ -88,22 +89,18 @@ export function createAccountIpc(
     installationKey = stored.installationKey === true;
     if (typeof stored.syncBuiltInDaemon === "boolean") syncBuiltInDaemon = stored.syncBuiltInDaemon;
     savedEntry = readSavedAccountEntry(stored.entry);
-    undecryptedAccount = stored.account ?? null;
+    encryptedAccount = stored.account ?? null;
     if (stored.account && canRemember()) {
       saved = JSON.parse(
         safeStorage.decryptString(Buffer.from(stored.account, "base64")),
       ) as SavedAccount;
-      undecryptedAccount = null;
     }
   } catch {
     /* First run, unavailable keychain or invalid stored state: require login. */
   }
   let saveTail = Promise.resolve();
   const persist = (): Promise<void> => {
-    const encoded =
-      saved && canRemember()
-        ? safeStorage.encryptString(JSON.stringify(saved)).toString("base64")
-        : undecryptedAccount;
+    const encoded = encryptedAccount;
     const device = { installationId, installationKey };
     const syncPreference = syncBuiltInDaemon;
     const entry = savedEntry;
@@ -126,19 +123,20 @@ export function createAccountIpc(
     saveTail = next.catch(() => undefined);
     return next;
   };
-  // A login or sign-out supersedes any credential this launch could not read.
   const save = async (value: SavedAccount | null): Promise<void> => {
-    const previous = saved;
-    const previousCiphertext = undecryptedAccount;
-    saved = value;
-    undecryptedAccount = null;
+    const previous = encryptedAccount;
+    const encoded =
+      value && canRemember()
+        ? safeStorage.encryptString(JSON.stringify(value)).toString("base64")
+        : null;
+    // A new login can be memory-only, but only sign-out may erase a saved one.
+    if (value && previous && !encoded)
+      throw new Error("Account credential storage is unavailable.");
+    encryptedAccount = encoded;
     try {
       await persist();
     } catch (error) {
-      if (saved === value) {
-        saved = previous;
-        undecryptedAccount = previousCiphertext;
-      }
+      if (encryptedAccount === encoded) encryptedAccount = previous;
       throw error;
     }
   };

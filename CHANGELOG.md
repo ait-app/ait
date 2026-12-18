@@ -2,6 +2,9 @@
 
 ## 0.3.21 - 2026-12-18
 
+- Ait now renews active Authing sign-ins on supported services. Desktop, mobile and web
+  clients keep their existing Hub connection when the login is renewed.
+
 - New shares start with the Viewer role. Choose Submitter to receive tasks or Collaborator to
   work together. Hosts can set access rules and share an individual conversation for viewing.
   Account settings show registered devices and let you revoke another device.

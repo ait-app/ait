@@ -562,6 +562,165 @@ function fixture(autoHub = true) {
   };
 }
 
+describe("Authing login renewal", () => {
+  function setup() {
+    const f = fixture();
+    const now = Math.floor(Date.now() / 1000);
+    const jwt = (seconds: number, session = "login", sub = "subject") => {
+      const payload = { sub, oidc_session: session, exp: now + seconds };
+      return `header.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
+    };
+    const original = f.http.getMockImplementation()!;
+    const initial = {
+      center: DEFAULT_ACCOUNT_CENTER,
+      centerUserId: "user",
+      token: jwt(90),
+      expiresAt: (now + 90) * 1000,
+      name: "Me",
+    };
+    const user = { id: "user", email: "me@example.test" };
+    const renewal = (token = jwt(3600)) =>
+      Response.json({ access_token: token, expires_in: 3600, user });
+    const refresh = vi.fn(async () => renewal());
+    const providers = {
+      authing_enabled: true,
+      native_login_enabled: true,
+      session_refresh_enabled: true,
+    };
+    f.http.mockImplementation(async (url, options) => {
+      if (String(url).endsWith("/auth/providers")) return Response.json(providers);
+      if (String(url).endsWith("/auth/client/exchange"))
+        return Response.json({ access_token: initial.token, expires_in: 90, user });
+      if (String(url).endsWith("/auth/refresh")) return refresh();
+      return original(url, options);
+    });
+    return { ...f, jwt, initial, refresh, renewal, providers, save: vi.mocked(f.deps.save) };
+  }
+
+  it("extends an online Hub node once and keeps its login past the original expiry", async () => {
+    const f = setup();
+    await f.login();
+    await vi.advanceTimersByTimeAsync(59_000); // virtual time
+    expect(f.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(35_000); // virtual time
+    expect(f.refresh).toHaveBeenCalledOnce();
+    expect(f.calls("/renew")).toBe(1);
+    expect(f.http).toHaveBeenCalledWith(
+      `${DEFAULT_ACCOUNT_CENTER}/v1/node-sessions/lease/renew`,
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: `Bearer ${f.jwt(3600)}` }),
+      }),
+    );
+    expect(f.calls("/nodes/register")).toBe(1);
+    expect(f.manager.snapshot().status).toBe("online");
+    expect(f.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ token: f.jwt(3600), nodeSessionId: "lease" }),
+    );
+    await f.manager.logout();
+  });
+
+  it("retries a cooldown reissue before a short restored login expires", async () => {
+    const f = setup();
+    vi.setSystemTime(Date.now() + 40_000);
+    f.refresh.mockResolvedValueOnce(f.renewal(f.initial.token));
+    await f.manager.restore(f.initial);
+    await vi.advanceTimersByTimeAsync(51_000); // virtual time
+    expect(f.refresh).toHaveBeenCalledTimes(2);
+    expect(f.calls("/renew")).toBe(1);
+    expect(f.manager.snapshot().status).toBe("online");
+    await f.manager.logout();
+  });
+
+  it("coalesces foreground checks and ignores an answer received after logout", async () => {
+    const f = setup();
+    let finish!: (res: Response) => void;
+    f.refresh.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await f.manager.restore(f.initial);
+    await vi.advanceTimersByTimeAsync(1); // virtual time
+    f.manager.refresh();
+    f.manager.refresh();
+    expect(f.refresh).toHaveBeenCalledOnce();
+    const logout = f.manager.logout();
+    finish(f.renewal());
+    await logout;
+    expect(f.save).toHaveBeenCalledExactlyOnceWith(null);
+    expect(f.calls("/nodes/register")).toBe(0);
+  });
+
+  it("keeps the existing login through an outage and retries a failed save without rotating twice", async () => {
+    const f = setup();
+    f.refresh.mockRejectedValueOnce(new Error("offline"));
+    await f.manager.restore(f.initial);
+    await vi.advanceTimersByTimeAsync(1); // virtual time
+    expect(f.manager.snapshot().status).toBe("online");
+    expect(f.save).toHaveBeenLastCalledWith(expect.objectContaining({ token: f.initial.token }));
+    f.save.mockRejectedValueOnce(new Error("locked"));
+    await vi.advanceTimersByTimeAsync(10_000); // virtual time
+    expect(f.refresh).toHaveBeenCalledTimes(2);
+    expect(f.save).toHaveBeenCalledTimes(3);
+    expect(f.save).toHaveBeenLastCalledWith(expect.objectContaining({ token: f.jwt(3600) }));
+    expect(f.calls("/renew")).toBe(1);
+    await f.manager.logout();
+  });
+
+  it.each(["disabled", "unavailable"])(
+    "keeps a valid %s login until its own expiry",
+    async (reason) => {
+      const f = setup();
+      f.providers.session_refresh_enabled = reason !== "disabled";
+      f.refresh.mockResolvedValueOnce(
+        Response.json({ error: { code: "session_refresh_unavailable" } }, { status: 409 }),
+      );
+      await f.manager.restore(f.initial);
+      await vi.advanceTimersByTimeAsync(85_000); // virtual time
+      expect(f.manager.snapshot().status).toBe("online");
+      expect(f.refresh).toHaveBeenCalledTimes(reason === "disabled" ? 0 : 1);
+      await vi.advanceTimersByTimeAsync(10_000); // virtual time
+      expect(f.save).toHaveBeenLastCalledWith(null);
+      expect(f.manager.snapshot().status).toBe("logged_out");
+    },
+  );
+
+  it("signs out on a revoked login before attempting device registration", async () => {
+    const f = setup();
+    f.refresh.mockResolvedValueOnce(
+      Response.json({ error: { code: "unauthorized" } }, { status: 401 }),
+    );
+    await f.manager.restore(f.initial);
+    await vi.advanceTimersByTimeAsync(1); // virtual time
+    expect(f.save).toHaveBeenLastCalledWith(null);
+    expect(f.calls("/nodes/register")).toBe(0);
+    expect(f.manager.snapshot().status).toBe("logged_out");
+  });
+
+  it("ignores a different login and retries an expired ticket request with the adopted bearer", async () => {
+    const f = setup();
+    f.refresh.mockResolvedValueOnce(f.renewal(f.jwt(3600, "different")));
+    await f.manager.restore(f.initial);
+    await vi.advanceTimersByTimeAsync(1); // virtual time
+    expect(f.save).toHaveBeenLastCalledWith(expect.objectContaining({ token: f.initial.token }));
+    expect(f.manager.adoptRenewedToken(f.jwt(3600, "login", "other"))).toBe(false);
+    f.http.mockImplementationOnce(async () => {
+      f.manager.adoptRenewedToken(f.jwt(7200));
+      return Response.json({ error: { code: "token_expired" } }, { status: 401 });
+    });
+    await f.manager.openHubTicket();
+    expect(f.http).toHaveBeenLastCalledWith(
+      expect.stringContaining("/hub-tickets"),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: `Bearer ${f.jwt(7200)}` }),
+      }),
+    );
+    expect(f.manager.adoptRenewedToken(f.jwt(3600))).toBe(false);
+    await f.manager.logout();
+  });
+});
+
 function browserFixture() {
   const context = fixture();
   const original = context.http.getMockImplementation()!;

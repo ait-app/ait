@@ -9,7 +9,7 @@
 | [Workspace Bot 后续工作](workspace-bot-followups.md)            | [管理者重设计](../archive/plans/workspace-bot-manager.md)四个阶段已实现                    | 真实平台与会话验收、工单与 PR 跟随、重启与降级、Channel 能力         |
 | [用 Ait 开发 Ait](ait-on-ait.md)                                | 脚本输出、运行记录、参数与 teardown 已实现                                                 | 关联 PR 与合并、构建缓存、配置来源、移动端停止脚本                   |
 | [远程 Workspace 打开性能](remote-workspace-open-performance.md) | 可先显示缓存页，模型目录已预热并落盘，有本地响应预算                                       | TCP、SSH、Hub 实网基线，存储读取与投影量，跨平台验收                 |
-| [客户端登录续期](relay-client-session-persistence.md)           | 用户凭据可持久化，与 daemon 机器授权分离                                                   | 用户会话自动续期、凭据轮换、部署与安装包验收                         |
+| [客户端登录续期](relay-client-session-persistence.md)           | 客户端自动续期并同步节点授权，与 daemon 机器授权分离                                       | 中心部署、真实 Authing 授权与安装包验收                              |
 | [审查遗留事项](review-followups.md)                             | 归档时已[停止脚本并清理运行记录](../../crates/metadata/src/automation/local/retirement.rs) | 11 月 13 日审查余 10 项，另有 2 项待确认、等待超时策略和文档人工复核 |
 
 ## PR #612 后续

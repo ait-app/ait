@@ -297,6 +297,8 @@ daemon 先预绑定 TCP 端口，再以 `instance.lock` 排他持有数据目录
 
 所有 daemon 通过 `host-link` 自主管理机器授权、节点注册、续租和 Hub serve；daemon 不再建立 Relay control 或下载 Relay。
 Desktop/移动客户端批准 device authorization 后把待领取授权交给 daemon；客户端只维护自身 access 节点。
+[用户登录续期](../operations/authing-client-login.md#登录保持)由共享客户端管理。中心保管 Authing 续期凭据，
+客户端用新的 Ait 令牌更新自身 access 节点的授权期限。
 退出客户端账号不撤销 daemon 授权；显式断开清除机器凭据，重启后也不会自动恢复发布。
 见 [ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md)。
 

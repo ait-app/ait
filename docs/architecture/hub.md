@@ -235,6 +235,9 @@ main 链路上；这种链路不上报 `state`、不订阅分享，空闲 60 秒
 节点会话是一份有期限的租约。链路存在期间（在线或续传中）由中心续租，daemon 不再经 HTTP 续租；
 链路不存在时才由 `host-link` 自己续。这是 feature `lease` 的含义。
 
+链路续租受登录授权期限约束。客户端[续期登录](../operations/authing-client-login.md#登录保持)后，
+即使链路在线，也要用新令牌调用一次 `POST /v1/node-sessions/{id}/renew`，让原 access 节点的授权期限同步延长。
+
 各层暴露的状态：
 
 - serve：`Status`，包含是否在线、是否正在连接、当前 `link`、最近的失败和中心给出的拒绝原因。

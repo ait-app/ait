@@ -49,15 +49,18 @@ macOS/Linux Desktop 默认尝试授权内置 daemon；Windows 没有内置 daemo
 
 ## 登录保持
 
-共享客户端按中心返回的 `expires_in` 保存 `expiresAt`；当前没有用户会话自动续期。
-Desktop 使用系统安全存储，Android/iOS 使用 SecureStore；Desktop 没有可用安全存储时不落盘凭据。
-Web 使用持久存储恢复有效登录，禁止存储时只能保留当前页面会话。
-关闭应用不主动删除凭据；主动注销、明确授权失效或会话到期后需要重新登录。
+中心在 `GET /v1/auth/providers` 中返回 `session_refresh_enabled: true` 时，客户端会在启动、
+回到前台和运行期间检查 Authing 登录。剩余有效期进入 7 天内时，客户端用仍有效的 Ait 令牌请求
+`POST /v1/auth/refresh`。Authing 的续期凭据只保存在中心。续期不会延长账号本身的有效期，
+也不会使用或变更 daemon 的机器授权。
 
-不要把历史“最长 14 天”部署值当作客户端保证，也不要把账号有效期当作登录有效期。
-期限调整记录见[旧登录保持方案](../archive/plans/relay-client-session-persistence.md)，
-尚未实施的轮换协议见[客户端续期待办](../plans/relay-client-session-persistence.md)。
-机器 refresh token 只由 daemon 使用，不能拿来延长用户登录。
+Desktop 使用系统安全存储，Android/iOS 使用 SecureStore。Web 与同源控制台共享登录，
+同一登录的其他标签页会采用更新后的令牌。关闭应用会保留已保存的凭据。安全存储不可用时，
+当前进程仍可继续使用新令牌，重启能否恢复取决于新令牌是否已保存。
+
+网络故障时，客户端保留有效登录并重试。旧中心或没有续期凭据的会话可以用到原到期时间。
+主动退出、授权被撤销或应用关闭、离线直至令牌已过期时，需要重新登录。
+部署和安装包验收见[客户端登录续期](../plans/relay-client-session-persistence.md)。
 
 ## 构建与验收
 
