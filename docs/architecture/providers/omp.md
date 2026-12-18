@@ -64,6 +64,10 @@ flowchart LR
   `fallbackChains`（`modelFallback.<role>`，支持 `provider/model[:effort]`、`provider/*` 通配与 `@role` 别名）；
   使用 OMP 的公开 `config` 命令，不直接编辑用户配置文件，不为元数据启动 RPC 探针。原生库读取失败时显示原因，
   不回退到 Ait 存储。
+- 角色选择的模型选项只发送基础 `provider/model` 与 `metadata.efforts`，不逐个展开 `:effort` 选项；
+  客户端读取 `provider.features.list` 时展开回具体 `:effort` 选项，保持预设编辑、profile 与 Bot 的取值兼容。
+  已保存的 `:effort` 赋值在后端仍解析为具体选项；活动会话的角色快照只含继承、未分配与已选值，不重复模型目录。
+  整个目录特性控制在 800 KiB 内，留在 900 KiB RPC 响应预算之下。
 - 预设切换复用私有 `--config` overlay，按需生成 `modelRoles` 与 `retry.fallbackChains`：遗漏角色与备选链回继承
   `native`（不写入 overlay），显式 `unset` 写 `null`，默认模型与思考等级随预设一起应用；原生 `model_changed`
   同步更新会话已选模型快照，确保切回原预设默认模型时仍触发切换；会话仍用 `rpc-ui`

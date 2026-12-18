@@ -1557,7 +1557,7 @@ impl AgentSession for Session {
         let mut features = config::features(pending, Some(&self.state));
         // Role assignments are catalog data; a missing catalog renders stored keys only.
         features.extend(match self.catalog() {
-            Some(catalog) => catalog.features(config),
+            Some(catalog) => catalog.session_features(config),
             None => roles::stored_features(config),
         });
         Some(json!({"availableModes":config::modes(),"features":features}))

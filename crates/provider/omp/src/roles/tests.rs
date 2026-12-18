@@ -83,24 +83,100 @@ fn features_render_native_inherit_and_model_effort_options() {
     assert_eq!(options[0]["id"], "native");
     assert_eq!(options[0]["metadata"]["nativeSelector"], "test/model:high");
     assert_eq!(options[0]["metadata"]["supportsFallbacks"], true);
-    assert!(options.iter().any(|option| option["id"] == "test/model"));
+    let base = options
+        .iter()
+        .find(|option| option["id"] == "test/model")
+        .expect("base model option");
+    assert_eq!(base["label"], "Test · test/model");
+    assert_eq!(
+        base["metadata"]["efforts"],
+        json!(["auto", "off", "low", "high"])
+    );
+    // Effort levels ride metadata instead of one option per effort; clients expand them.
     assert!(
-        options
+        !options
             .iter()
             .any(|option| option["id"] == "test/model:auto")
     );
     assert!(
-        options
+        !options
             .iter()
             .any(|option| option["id"] == "test/model:off")
     );
     assert!(
-        options
+        !options
             .iter()
             .any(|option| option["id"] == "test/model:high")
     );
     // Image-kind model is not offered to a chat role.
     assert!(!options.iter().any(|option| option["id"] == "test/image"));
+}
+
+#[test]
+fn selected_effort_assignment_stays_resolved_in_features_and_session_controls() {
+    let (roles, tags, cycle, models) = catalog_json();
+    let catalog = Catalog::parse(&roles, &tags, &cycle, &models).unwrap();
+    let config = config_with(&[("modelRole.task", "test/model:high")]);
+
+    let features = catalog.features(&config);
+    let task = features
+        .iter()
+        .find(|feature| feature["id"] == "modelRole.task")
+        .unwrap();
+    assert_eq!(task["value"], "test/model:high");
+    let selected = task["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|option| option["id"] == "test/model:high")
+        .expect("selected effort option");
+    assert_eq!(selected["label"], "Test · test/model (high)");
+    assert!(selected["metadata"].get("unresolved").is_none());
+
+    let session = catalog.session_features(&config);
+    let task = session
+        .iter()
+        .find(|feature| feature["id"] == "modelRole.task")
+        .unwrap();
+    assert_eq!(task["value"], "test/model:high");
+    let options = task["options"].as_array().unwrap();
+    assert!(options.iter().all(|option| option["id"] != "test/tiny"));
+    assert!(
+        options
+            .iter()
+            .any(|option| option["id"] == "test/model:high")
+    );
+    assert_eq!(options[0]["metadata"]["supportsFallbacks"], true);
+}
+
+#[test]
+fn role_feature_catalog_stays_within_the_provider_feature_response_budget() {
+    let models: Vec<Value> = (0..280)
+        .map(|index| {
+            json!({
+                "selector": format!("provider/model-{index}"),
+                "name": format!("Reasoning Model {index}"),
+                "kind": "chat",
+                "input": ["text", "image"],
+                "reasoning": true,
+                "thinking": ["low", "high", "max"],
+            })
+        })
+        .collect();
+    let catalog = Catalog::parse(
+        &json!({"key":"modelRoles","value":{}}),
+        &json!({"key":"modelTags","value":{}}),
+        &json!({"key":"cycleOrder","value":[]}),
+        &json!({"models":models}),
+    )
+    .unwrap();
+    let features = catalog.features(&StoredAgentConfig::default());
+    let bytes = serde_json::to_vec(&features).unwrap().len();
+    assert!(bytes <= MAX_FEATURE_BYTES, "{bytes} bytes");
+    assert!(bytes < 900 * 1024, "{bytes} bytes");
+    let session = catalog.session_features(&StoredAgentConfig::default());
+    let session_bytes = serde_json::to_vec(&session).unwrap().len();
+    assert!(session_bytes < 16 * 1024, "{session_bytes} bytes");
 }
 
 #[test]

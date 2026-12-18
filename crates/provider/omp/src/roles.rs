@@ -34,7 +34,9 @@ const MAX_SELECTOR: usize = 2048;
 const MAX_ROLE_ID: usize = 128;
 const MAX_EFFORTS: usize = 64;
 const MAX_FALLBACK_CHAIN: usize = 32;
-const MAX_FEATURE_BYTES: usize = 4 * 1024 * 1024;
+/// Serialized role feature budget, below the 900 KiB provider RPC response limit so the
+/// response envelope still fits after discovery.
+const MAX_FEATURE_BYTES: usize = 800 * 1024;
 
 /// OMP's built-in role identifiers and display names (`packages/coding-agent/src/config/model-roles.ts`).
 const BUILTIN_ROLES: [(&str, &str); 16] = [
@@ -66,7 +68,6 @@ const ALL_REASONING_EFFORTS: [&str; 8] = [
 struct Model {
     selector: String,
     provider: String,
-    id: String,
     name: String,
     kind: String,
     input: Vec<String>,
@@ -304,7 +305,24 @@ impl Catalog {
     }
 
     /// Render standard select controls with actual native choices and explicit inheritance.
+    ///
+    /// Effort levels stay on each model option's `metadata.efforts` instead of repeating one
+    /// option per effort per role; clients expand them into concrete `:effort` choices. This
+    /// keeps a large OMP catalog (hundreds of models across every role) inside the provider
+    /// feature response budget.
     pub(super) fn features(&self, config: &StoredAgentConfig) -> Vec<Value> {
+        self.render_features(config, true)
+    }
+
+    /// Render role controls for live session snapshots without repeating the model catalog.
+    ///
+    /// Session snapshots only need role ids, defaults and fallback support; full model choices
+    /// are read through `provider.features.list` so snapshots stay inside timeline budgets.
+    pub(super) fn session_features(&self, config: &StoredAgentConfig) -> Vec<Value> {
+        self.render_features(config, false)
+    }
+
+    fn render_features(&self, config: &StoredAgentConfig, include_models: bool) -> Vec<Value> {
         let mut features: Vec<Value> = self
             .roles
             .iter()
@@ -331,12 +349,15 @@ impl Catalog {
                     }
                 })];
                 options.push(json!({"id":UNSET,"label":"Unassigned"}));
-                options.extend(
-                    self.models
-                        .iter()
-                        .filter(|model| accepts(&role.id, model))
-                        .flat_map(model_options),
-                );
+                if include_models {
+                    options.extend(
+                        self.models
+                            .iter()
+                            .filter(|model| accepts(&role.id, model))
+                            .map(model_option),
+                    );
+                }
+                self.push_selected_model_option(config, &role.id, &mut options);
                 feature(role, config, options)
             })
             .collect();
@@ -358,6 +379,45 @@ impl Catalog {
             }));
         }
         features
+    }
+
+    /// Keep a stored model/effort assignment selectable even when base options omit the
+    /// explicit `:effort` variant, and never mark a known selector as unresolved.
+    fn push_selected_model_option(
+        &self,
+        config: &StoredAgentConfig,
+        role: &str,
+        options: &mut Vec<Value>,
+    ) {
+        let id = format!("{PREFIX}{role}");
+        let Some(value) = config
+            .feature_values
+            .as_ref()
+            .and_then(|values| values.get(&id))
+            .and_then(Value::as_str)
+            .filter(|value| !matches!(*value, INHERIT | UNSET))
+        else {
+            return;
+        };
+        if options.iter().any(|option| option["id"] == value) {
+            return;
+        }
+        if let Some(option) = self.selected_model_option(value) {
+            options.push(option);
+        }
+    }
+
+    fn selected_model_option(&self, value: &str) -> Option<Value> {
+        self.models.iter().find_map(|model| {
+            if value == model.selector {
+                return Some(model_option(model));
+            }
+            let effort = value
+                .strip_prefix(&model.selector)
+                .and_then(|suffix| suffix.strip_prefix(':'))
+                .filter(|effort| model.thinking.iter().any(|known| known == effort))?;
+            Some(model_effort_option(model, effort))
+        })
     }
 
     /// Whether the selected advisor role resolves to a usable chat model.
@@ -432,7 +492,7 @@ fn parse_models(models: &Value) -> Result<(Vec<Model>, BTreeSet<String>), AgentS
         if !valid_selector(selector) || !selectors.insert(selector.to_owned()) {
             return Err(AgentSessionError::Failed);
         }
-        let (provider, id) = selector.split_once('/').ok_or(AgentSessionError::Failed)?;
+        let (provider, _) = selector.split_once('/').ok_or(AgentSessionError::Failed)?;
         providers.insert(provider.to_owned());
         let name = text(model, "name")?;
         let kind = text(model, "kind")?;
@@ -452,7 +512,6 @@ fn parse_models(models: &Value) -> Result<(Vec<Model>, BTreeSet<String>), AgentS
         parsed.push(Model {
             selector: selector.to_owned(),
             provider: provider.to_owned(),
-            id: id.to_owned(),
             name: name.to_owned(),
             kind: kind.to_owned(),
             input,
@@ -735,8 +794,9 @@ fn selected(model: &Model, value: &str) -> bool {
             .is_some_and(|effort| model.thinking.iter().any(|known| known == effort))
 }
 
-fn model_options(model: &Model) -> impl Iterator<Item = Value> + '_ {
-    let label = format!(
+/// Human label shared by a model's base option and selected effort options.
+fn model_label(model: &Model) -> String {
+    format!(
         "{}{} · {}",
         model.name,
         if model.input.iter().any(|input| input == "image") {
@@ -745,19 +805,24 @@ fn model_options(model: &Model) -> impl Iterator<Item = Value> + '_ {
             ""
         },
         model.selector
-    );
-    let base = json!({
-        "id": model.selector,
-        "label": label,
-        "metadata": {
-            "provider": model.provider,
-            "modelId": model.id,
-            "efforts": model.thinking,
-        }
-    });
-    std::iter::once(base).chain(model.thinking.iter().map(move |effort| {
-        json!({"id":format!("{}:{effort}",model.selector),"label":format!("{label} ({effort})")})
-    }))
+    )
+}
+
+/// One base model option carrying its supported efforts as metadata for client expansion.
+fn model_option(model: &Model) -> Value {
+    let mut option = json!({"id": model.selector, "label": model_label(model)});
+    if !model.thinking.is_empty() {
+        option["metadata"] = json!({"efforts": model.thinking});
+    }
+    option
+}
+
+/// One concrete `:effort` choice, emitted only for an actively assigned selector.
+fn model_effort_option(model: &Model, effort: &str) -> Value {
+    json!({
+        "id": format!("{}:{effort}", model.selector),
+        "label": format!("{} ({effort})", model_label(model)),
+    })
 }
 
 fn accepts(role: &str, model: &Model) -> bool {

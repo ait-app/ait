@@ -194,6 +194,7 @@ import {
   type WebSocketFactory,
 } from "./daemon-client-transport.js";
 import { describeValidationIssues, formatDiagnosticFields } from "./diagnostic-log.js";
+import { normalizeListProviderFeaturesPayload } from "./compat/normalize-provider-features.js";
 import {
   normalizeListProviderModelsPayload,
   normalizeProviderSnapshotUpdateMessage,
@@ -5604,7 +5605,7 @@ export class DaemonClient {
     draftConfig: ListCommandsDraftConfig,
     options?: { requestId?: string },
   ): Promise<ListProviderFeaturesPayload> {
-    return this.sendCorrelatedSessionRequest({
+    const payload = await this.sendCorrelatedSessionRequest({
       requestId: options?.requestId,
       message: {
         type: "provider.features.list.request",
@@ -5613,6 +5614,7 @@ export class DaemonClient {
       responseType: "provider.features.list.response",
       timeout: 90000,
     });
+    return normalizeListProviderFeaturesPayload(payload);
   }
 
   async listAvailableProviders(options?: {
