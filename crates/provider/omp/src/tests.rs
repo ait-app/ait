@@ -4,6 +4,7 @@ use std::time::Duration;
 use super::*;
 use provider_core::ports::agent_session::AgentTurnEvent;
 use provider_core::protocol::prompt::{AgentPrompt, PromptImage};
+use provider_core::protocol::timeline::NativeItem;
 
 mod advisor;
 mod blocked_commands;
@@ -498,7 +499,8 @@ async fn native_tools_custom_messages_telemetry_and_todos_follow_paseo_and_repla
             .all(|entry| entry.item["name"] != "hidden-context")
     );
 
-    // History replays every recorded row identically; telemetry exists only live.
+    // History replays every recorded row with the same content; turn ids belong to live
+    // turns and telemetry exists only live.
     let handle = session.persistence().unwrap();
     session.close().await.unwrap();
     let history = client.history(&handle, &spec.cwd).await.unwrap();
@@ -506,7 +508,18 @@ async fn native_tools_custom_messages_telemetry_and_todos_follow_paseo_and_repla
         .into_iter()
         .filter(|entry| !entry.key.contains(":notice:"))
         .collect();
-    assert_eq!(history, recorded);
+    assert_eq!(history, untagged(recorded));
+}
+
+/// Drop live turn tags so rows read from native history compare by content.
+fn untagged(entries: Vec<NativeItem>) -> Vec<NativeItem> {
+    entries
+        .into_iter()
+        .map(|mut entry| {
+            entry.turn_id = None;
+            entry
+        })
+        .collect()
 }
 
 /// Check that `events` carry unique OMP request segments, all queued before the terminal event.
@@ -1119,7 +1132,7 @@ async fn steered_slash_commands_never_reach_omp_and_late_steering_refusals_keep_
 }
 
 /// The user messages among `events`' timeline items.
-fn user_messages(events: &[AgentTurnEvent]) -> Vec<provider_core::protocol::timeline::NativeItem> {
+fn user_messages(events: &[AgentTurnEvent]) -> Vec<NativeItem> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -1201,7 +1214,7 @@ async fn user_messages_are_named_by_native_entries_shown_once_and_match_history(
         .into_iter()
         .filter(|entry| entry.item["type"] == "user_message")
         .collect();
-    assert_eq!(replayed, live);
+    assert_eq!(replayed, untagged(live));
     let calls = calls_after(root.path(), 0);
     assert_eq!(count(&calls, "get_branch_messages"), 2);
 }

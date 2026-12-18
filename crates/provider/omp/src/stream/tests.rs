@@ -829,7 +829,7 @@ fn todo_results_and_reminders_show_lists_without_tool_rows_or_repeats() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].key, "native:omp:session:todo:t1");
     assert_eq!(rows[0].item["items"][0]["text"], "one");
-    assert!(rows[0].turn_id.is_none());
+    assert_eq!(rows[0].turn_id.as_deref(), Some("turn"));
     assert_eq!(rows[0].item["items"].as_array().unwrap().len(), 2);
     assert_eq!(rows[0].item["items"][0]["group"]["title"], "Build");
     assert!(stream.tools.is_empty());
@@ -890,6 +890,66 @@ fn telemetry_events_show_rows_and_compactions_pair_their_lifecycle() {
         .consume(&json!({"type":"auto_compaction_start","reason":"overflow"}))
         .unwrap();
     assert_eq!(timeline(&mut stream).len(), 1);
+}
+
+#[test]
+fn live_rows_and_progress_carry_the_turn_id_while_replay_stays_untagged() {
+    let mut stream = Stream::new("session".to_owned(), ImageStore::default());
+    stream.begin("turn".to_owned(), Some("/help".to_owned()), None);
+    stream
+        .pending_inputs
+        .push_back(("prompt".to_owned(), Some("client-1".to_owned())));
+    stream.handled_locally("prompt");
+    stream.settle_prompt();
+    let message = json!({"role":"assistant","timestamp":1000,"content":[
+        {"type":"thinking","thinking":"Plan"},
+        {"type":"text","text":"Hello"},
+        {"type":"toolCall","id":"t1","name":"bash","arguments":{"command":"ls"}}
+    ],"stopReason":"stop"});
+    stream
+        .consume(&json!({"type":"message_start","message":message}))
+        .unwrap();
+    stream
+        .consume(&update(&message, "msg-1", "text_delta", 1, "Hel")[0])
+        .unwrap();
+    stream
+        .consume(
+            &json!({"type":"tool_execution_start","toolCallId":"t1","toolName":"bash",
+            "args":{"command":"ls"}}),
+        )
+        .unwrap();
+    stream
+        .consume(&json!({"type":"message_end","message":message}))
+        .unwrap();
+    stream.terminalize();
+
+    let mut live = 0;
+    for event in stream.events.drain(..) {
+        let entry = match event {
+            AgentTurnEvent::Timeline(entry) | AgentTurnEvent::Progress { entry, .. } => entry,
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_eq!(entry.turn_id.as_deref(), Some("turn"), "{}", entry.key);
+        live += 1;
+    }
+    assert!(
+        live >= 5,
+        "expected prompt, messages, tool rows and terminal rows"
+    );
+
+    // History replay and settled-entry rows have no active turn to attach to.
+    let mut replay = Stream::new("session".to_owned(), ImageStore::default());
+    replay.message(&message).unwrap();
+    replay.running_calls(
+        &json!({"role":"assistant","timestamp":1001,"content":[
+            {"type":"toolCall","id":"t3","name":"bash","arguments":{"command":"ls"}}
+        ]}),
+        &HashSet::new(),
+    );
+    replay.compaction(&json!({"id":"c1"}));
+    let rows = timeline(&mut replay);
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(rows.iter().all(|row| row.turn_id.is_none()));
 }
 
 #[test]

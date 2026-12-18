@@ -397,7 +397,7 @@ impl Stream {
             }
             self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
                 key,
-                turn_id: None,
+                turn_id: self.turn.clone(),
                 timestamp: Utc::now().to_rfc3339(),
                 item,
             }));
@@ -425,7 +425,7 @@ impl Stream {
             for item in items {
                 self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
                     key: self.row_key(&id, &item),
-                    turn_id: None,
+                    turn_id: self.turn.clone(),
                     timestamp: timestamp.clone(),
                     item,
                 }));
@@ -497,10 +497,10 @@ impl Stream {
         }
     }
 
-    fn item(key: String, message: &Value, item: Value) -> Result<NativeItem, Error> {
+    fn item(&self, key: String, message: &Value, item: Value) -> Result<NativeItem, Error> {
         Ok(NativeItem {
             key,
-            turn_id: None,
+            turn_id: self.turn.clone(),
             timestamp: message_time(message)?,
             item,
         })
@@ -587,7 +587,7 @@ impl Stream {
         };
         let item = json!({"type":"tool_call","callId":call,"name":"bash","status":status,
             "detail":detail,"error":null});
-        let entry = Self::item(self.tool_key(&call), message, item)?;
+        let entry = self.item(self.tool_key(&call), message, item)?;
         self.events.push_back(AgentTurnEvent::Timeline(entry));
         Ok(())
     }
@@ -609,7 +609,7 @@ impl Stream {
             self.task_card(id, &mut item, None);
             self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
                 key: self.tool_key(id),
-                turn_id: None,
+                turn_id: self.turn.clone(),
                 timestamp: timestamp.clone(),
                 item,
             }));
@@ -630,7 +630,7 @@ impl Stream {
             );
         self.events.push_back(AgentTurnEvent::Timeline(NativeItem {
             key: format!("native:omp:{}:compaction:{id}", self.session),
-            turn_id: None,
+            turn_id: self.turn.clone(),
             timestamp,
             item: events::compaction_entry(entry),
         }));
@@ -695,7 +695,7 @@ impl Stream {
         self.task_card(call, &mut item, None);
         self.progress(NativeItem {
             key: self.tool_key(call),
-            turn_id: None,
+            turn_id: self.turn.clone(),
             timestamp: Utc::now().to_rfc3339(),
             item,
         });
@@ -739,7 +739,7 @@ impl Stream {
         let key = self.message_key(message)?;
         let display = self.text(&message["content"])?;
         let item = self.user_item(&key, native.unwrap_or(&key), &display);
-        let entry = Self::item(key, message, item)?;
+        let entry = self.item(key, message, item)?;
         self.identities.shown.insert(shown);
         match native {
             Some(id) => {
@@ -780,7 +780,7 @@ impl Stream {
         // The row's key is deterministic, so live output and replay share its call id.
         let item = events::custom(message, &text, &key);
         self.events
-            .push_back(AgentTurnEvent::Timeline(Self::item(key, message, item)?));
+            .push_back(AgentTurnEvent::Timeline(self.item(key, message, item)?));
         Ok(())
     }
 
@@ -794,7 +794,7 @@ impl Stream {
         }
         let key = self.message_key(message)?;
         let item = self.user_item(&key, &key, text);
-        let entry = Self::item(key, message, item)?;
+        let entry = self.item(key, message, item)?;
         self.identities.shown.insert(shown);
         self.events.push_back(AgentTurnEvent::Timeline(entry));
         Ok(())
@@ -823,7 +823,7 @@ impl Stream {
                     let key = format!("{key}:{index}");
                     let item = json!({"type":if thinking{"reasoning"}else{"assistant_message"},"messageId":key,"text":preview(text)});
                     self.events
-                        .push_back(AgentTurnEvent::Timeline(Self::item(key, message, item)?));
+                        .push_back(AgentTurnEvent::Timeline(self.item(key, message, item)?));
                 }
                 Some("toolCall") => {
                     let id = super::config::text(block, "id")
@@ -844,7 +844,7 @@ impl Stream {
                     let image = self.display_image(block)?;
                     let item = json!({"type":"assistant_message","messageId":key,"text":image});
                     self.events
-                        .push_back(AgentTurnEvent::Timeline(Self::item(key, message, item)?));
+                        .push_back(AgentTurnEvent::Timeline(self.item(key, message, item)?));
                 }
                 _ => {}
             }
@@ -909,7 +909,7 @@ impl Stream {
             if index == 0 {
                 self.task_card(id, &mut item, Some(report));
             }
-            let entry = Self::item(self.row_key(id, &item), message, item)?;
+            let entry = self.item(self.row_key(id, &item), message, item)?;
             self.events.push_back(AgentTurnEvent::Timeline(entry));
         }
         Ok(())
@@ -972,7 +972,7 @@ impl Stream {
         for item in items {
             self.progress(NativeItem {
                 key: self.row_key(id, &item),
-                turn_id: None,
+                turn_id: self.turn.clone(),
                 timestamp: Utc::now().to_rfc3339(),
                 item,
             });
@@ -995,7 +995,7 @@ impl Stream {
         self.todos.recorded = Some(item.clone());
         self.todos.shown = Some(item.clone());
         let key = format!("native:omp:{}:todo:{id}", self.session);
-        let entry = Self::item(key, message, item)?;
+        let entry = self.item(key, message, item)?;
         self.events.push_back(AgentTurnEvent::Timeline(entry));
         Ok(())
     }
@@ -1146,7 +1146,7 @@ impl Stream {
         let item = json!({"type":kind,"messageId":key,"text":preview(delta)});
         self.progress(NativeItem {
             key,
-            turn_id: None,
+            turn_id: self.turn.clone(),
             timestamp,
             item,
         });
