@@ -187,10 +187,9 @@ describe("buildSidebarProjection", () => {
       "project",
     ]);
     expect(projection.pinnedGroups.unpinnedProjects[0]?.workspaces).toEqual([
-      pinned.placement,
       input.projects[1]!.workspaces[0],
     ]);
-    expect(projection.pinnedGroups.pinnedChats).toEqual([]);
+    expect(projection.pinnedGroups.pinnedChats).toEqual([pinned.placement]);
     expect(projection.shortcutModel.shortcutTargets).toEqual([
       { serverId: "srv", workspaceId: "first" },
     ]);
@@ -244,8 +243,8 @@ describe("buildSidebarProjection", () => {
 
     const projection = buildSidebarProjection(input);
 
+    expect(projection.pinnedGroups.pinnedChats).toEqual([pinned.placement]);
     expect(projection.pinnedGroups.unpinnedProjects[0]?.workspaces).toEqual([
-      pinned.placement,
       newer.placement,
       older.placement,
     ]);
@@ -264,7 +263,6 @@ describe("buildSidebarProjection", () => {
       }),
     });
     expect(updated.pinnedGroups.unpinnedProjects[0]?.workspaces).toEqual([
-      pinned.placement,
       older.placement,
       newer.placement,
     ]);
@@ -350,15 +348,14 @@ describe("buildSidebarProjection", () => {
     });
   }
 
-  it("uses one pin-aware projection for project rows and shortcut order", () => {
+  it("lifts pinned chats out of their project to the top in project mode", () => {
     const projection = buildSidebarProjection(projectionInput());
 
-    expect(projection.pinnedGroups.pinnedChats).toEqual([]);
-    const remainingProject = projection.pinnedGroups.unpinnedProjects[0];
-    expect(remainingProject?.workspaces.map((entry) => entry.workspaceId)).toEqual([
+    expect(projection.pinnedGroups.pinnedChats.map((entry) => entry.workspaceId)).toEqual([
       "pinned",
-      "unpinned",
     ]);
+    const remainingProject = projection.pinnedGroups.unpinnedProjects[0];
+    expect(remainingProject?.workspaces.map((entry) => entry.workspaceId)).toEqual(["unpinned"]);
     expect(projection.shortcutModel.shortcutTargets).toEqual([
       { serverId: "srv", workspaceId: "pinned" },
       { serverId: "srv", workspaceId: "unpinned" },

@@ -2,7 +2,7 @@ import { Pin } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { mutedIconColorMapping } from "@/components/ui/icon-color";
+import { mutedFilledIconColorMapping } from "@/components/ui/icon-color";
 
 const ThemedPin = withUnistyles(Pin);
 
@@ -15,7 +15,7 @@ export function SidebarPinIndicator({ testID }: { testID: string }) {
       accessibilityLabel={t("sidebar.pinned.title")}
       pointerEvents="none"
     >
-      <ThemedPin size={12} uniProps={mutedIconColorMapping} />
+      <ThemedPin size={12} uniProps={mutedFilledIconColorMapping} />
     </View>
   );
 }

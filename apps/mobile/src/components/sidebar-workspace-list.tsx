@@ -1003,10 +1003,10 @@ function ProjectWorkspaceList({
   project: SidebarProjectGroup;
   renderWorkspaceRow: (workspace: SidebarWorkspacePlacement) => ReactElement;
 }) {
-  const { viewKey: projectViewKey, workspaces, pinnedWorkspaceCount = 0 } = project;
-  const unpinnedCount = workspaces.length - pinnedWorkspaceCount;
+  const { viewKey: projectViewKey, workspaces } = project;
+  const unpinnedCount = workspaces.length;
   const [unpinnedLimit, setUnpinnedLimit] = useState(INITIAL_VISIBLE_UNPINNED_WORKSPACES);
-  const visibleCount = pinnedWorkspaceCount + unpinnedLimit;
+  const visibleCount = unpinnedLimit;
   const showMore = useCallback(() => {
     setUnpinnedLimit((current) => Math.min(current + PROJECT_WORKSPACE_PAGE_SIZE, unpinnedCount));
   }, [unpinnedCount]);

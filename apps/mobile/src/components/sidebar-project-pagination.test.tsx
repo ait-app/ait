@@ -179,19 +179,23 @@ describe("project workspace pagination", () => {
     },
   );
 
-  it("keeps the unpinned page size as pins change", () => {
+  it("lists pins in the Pinned section and paginates only the project's other chats", () => {
     const view = renderSidebar([makeProject("project", 18, 2)]);
     const rows = () => workspaceRows(view.getByTestId("sidebar-workspace-list-project"));
+    expect(
+      workspaceRows(view.getByTestId("sidebar-pinned-list")).map((row) => row.dataset.testid),
+    ).toEqual([1, 0].map((index) => `sidebar-workspace-row-host:project-${index}`));
     expect(rows().map((row) => row.dataset.testid)).toEqual(
-      [1, 0, 17, 16, 15, 14, 13].map((index) => `sidebar-workspace-row-host:project-${index}`),
+      [17, 16, 15, 14, 13].map((index) => `sidebar-workspace-row-host:project-${index}`),
     );
 
     fireEvent.click(view.getByTestId("sidebar-project-show-more-project"));
-    expect(rows()).toHaveLength(17);
+    expect(rows()).toHaveLength(15);
     view.rerender(<Sidebar projects={[makeProject("project", 18, 3)]} />);
-    expect(rows()).toHaveLength(18);
+    expect(rows()).toHaveLength(15);
     expect(view.queryByTestId("sidebar-project-show-more-project")).toBeNull();
     view.rerender(<Sidebar projects={[makeProject("project", 18)]} />);
+    expect(view.queryByTestId("sidebar-pinned-list")).toBeNull();
     expect(rows()).toHaveLength(15);
     expect(view.getByTestId("sidebar-project-show-more-project")).toBeTruthy();
   });

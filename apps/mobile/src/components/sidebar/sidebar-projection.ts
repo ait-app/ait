@@ -49,26 +49,21 @@ export interface SidebarProjectionInput {
 }
 
 export function buildSidebarProjection(input: SidebarProjectionInput): SidebarProjection {
+  // Pinned chats lead the sidebar in every mode, project mode included, under their own header
+  // rather than at the top of their project.
   const pinnedGroups = splitPinnedSidebarGroups({
     // Include pinned chats when computing project recency.
     projects: input.groupMode === "project" ? orderProjectsByActivity(input) : input.projects,
     keys: input.pinnedKeys,
-    keepInProjects: input.groupMode === "project",
   });
   if (input.groupMode === "project") {
     pinnedGroups.unpinnedProjects = pinnedGroups.unpinnedProjects.map((project) => {
-      const workspaces = [...project.workspaces].sort(
-        (a, b) =>
-          Number(input.pinnedKeys.pinnedWorkspaceKeys.includes(b.workspaceKey)) -
-            Number(input.pinnedKeys.pinnedWorkspaceKeys.includes(a.workspaceKey)) ||
-          (input.pinnedKeys.pinnedAtByKey[b.workspaceKey] ?? "").localeCompare(
-            input.pinnedKeys.pinnedAtByKey[a.workspaceKey] ?? "",
-          ) ||
-          compareSidebarWorkspaces(
-            input.workspaceEntriesByKey.get(a.workspaceKey) ?? a,
-            input.workspaceEntriesByKey.get(b.workspaceKey) ?? b,
-            input.projectNamesByViewKey,
-          ),
+      const workspaces = [...project.workspaces].sort((a, b) =>
+        compareSidebarWorkspaces(
+          input.workspaceEntriesByKey.get(a.workspaceKey) ?? a,
+          input.workspaceEntriesByKey.get(b.workspaceKey) ?? b,
+          input.projectNamesByViewKey,
+        ),
       );
       return workspaces.every((workspace, index) => workspace === project.workspaces[index])
         ? project

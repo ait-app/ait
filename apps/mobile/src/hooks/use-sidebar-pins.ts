@@ -13,15 +13,12 @@ export interface PinnedSidebarKeys {
   pinnedAtByKey: Record<string, string>;
 }
 
-export interface SidebarProjectGroup extends SidebarProjectEntry {
-  /** Number of pinned workspaces at the start of this project's list. */
-  pinnedWorkspaceCount?: number;
-}
+export type SidebarProjectGroup = SidebarProjectEntry;
 
 export interface PinnedSidebarGroups {
-  // A separate Pinned section for flat grouping modes; empty in project mode.
+  // The Pinned section at the top of the sidebar, in every grouping mode.
   pinnedChats: SidebarWorkspacePlacement[];
-  // Project mode retains every chat under its parent, with pinned chats first.
+  // Every project, minus the chats that moved to Pinned.
   unpinnedProjects: SidebarProjectGroup[];
 }
 
@@ -112,11 +109,10 @@ export function usePinnedSidebarKeys(projects: SidebarProjectEntry[]): PinnedSid
   }, [projects, serverIds, workspaceMaps]);
 }
 
-// Project mode keeps chats under their owner. Flat modes use a separate Pinned section.
+// Pinned chats leave their project for a Pinned section at the top, in every grouping mode.
 export function splitPinnedSidebarGroups(input: {
   projects: SidebarProjectEntry[];
   keys: PinnedSidebarKeys;
-  keepInProjects?: boolean;
 }): PinnedSidebarGroups {
   const { projects, keys } = input;
   if (keys.pinnedWorkspaceKeys.length === 0) {
@@ -141,25 +137,5 @@ export function splitPinnedSidebarGroups(input: {
     ),
   );
 
-  if (input.keepInProjects) {
-    return {
-      pinnedChats: [],
-      unpinnedProjects: projects.map((project) => {
-        const ownKeys = new Set(project.workspaces.map((workspace) => workspace.workspaceKey));
-        const pins = pinnedChats.filter((workspace) => ownKeys.has(workspace.workspaceKey));
-        if (pins.length === 0) return project;
-        return {
-          ...project,
-          pinnedWorkspaceCount: pins.length,
-          workspaces: [
-            ...pins,
-            ...project.workspaces.filter(
-              (workspace) => !pinnedWorkspaceKeySet.has(workspace.workspaceKey),
-            ),
-          ],
-        };
-      }),
-    };
-  }
   return { pinnedChats, unpinnedProjects };
 }
