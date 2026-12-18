@@ -116,6 +116,19 @@ export function attachLinkHighlights(
     layer.scrollLeft = textArea.scrollLeft;
   };
 
+  // The offset the textarea shows can be set after the event that changed it: when an IME
+  // replaces marked text the browser scrolls the textarea to the top while `input` runs and
+  // then puts it back at the caret without dispatching `scroll`. Copy the offset again after
+  // the browser has settled, before the next paint, so the layer never draws the old window.
+  let frame: number | null = null;
+  const settle = () => {
+    if (!visible || frame !== null || typeof requestAnimationFrame !== "function") return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      place();
+    });
+  };
+
   const paint = (chip: HTMLElement) => {
     chip.style.color = linkColors.text;
     chip.style.backgroundColor = linkColors.chip;
@@ -130,12 +143,18 @@ export function attachLinkHighlights(
     layer.scrollLeft = textArea.scrollLeft;
   };
   textArea.addEventListener("scroll", follow);
+  // Moving the caret can scroll the textarea without an edit or a `scroll` reaching the layer.
+  const followCaret = () => {
+    if (document.activeElement === textArea) settle();
+  };
+  document.addEventListener("selectionchange", followCaret);
 
   return {
     show(text, links) {
       const key = `${links.map((link) => `${link.start}-${link.end}`).join(",")}:${text}`;
       if (key === shown) {
         place();
+        settle();
         return;
       }
       shown = key;
@@ -163,6 +182,7 @@ export function attachLinkHighlights(
       nodes.push(document.createTextNode(`${text.slice(consumed)}​`));
       layer.replaceChildren(...nodes);
       place();
+      settle();
     },
     refresh(next) {
       if (next.text !== linkColors.text || next.chip !== linkColors.chip) {
@@ -170,10 +190,13 @@ export function attachLinkHighlights(
         for (const chip of layer.querySelectorAll("span")) paint(chip);
       }
       place();
+      settle();
     },
     detach() {
       resizeObserver?.disconnect();
       textArea.removeEventListener("scroll", follow);
+      document.removeEventListener("selectionchange", followCaret);
+      if (frame !== null) cancelAnimationFrame(frame);
       layer.remove();
       textArea.style.webkitTextFillColor = "";
     },

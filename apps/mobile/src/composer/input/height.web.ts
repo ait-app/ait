@@ -128,6 +128,20 @@ export function useComposerHeight({
     return () => observer.disconnect();
   }, [measure, textareaRef, presentationKey]);
 
+  useEffect(() => {
+    const source = textareaRef.current;
+    if (!source) return;
+    // An IME composes inside the DOM: the value changes and `input` fires on each update
+    // while `onChangeText` waits for the composition to commit. Measure the live value right
+    // away so the box grows with the candidate instead of scrolling inside a frozen height.
+    const followLiveValue = () => {
+      const live = (source as HTMLTextAreaElement).value;
+      measure(typeof live === "string" ? live : paramsRef.current.getText());
+    };
+    source.addEventListener("input", followLiveValue);
+    return () => source.removeEventListener("input", followLiveValue);
+  }, [measure, textareaRef, presentationKey]);
+
   const onTextChange = useCallback(
     (_previousText: string, nextText: string) => measure(nextText),
     [measure],

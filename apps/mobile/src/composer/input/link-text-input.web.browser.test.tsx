@@ -1,6 +1,6 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { userEvent } from "vitest/browser";
+import { cdp, userEvent } from "vitest/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EditingTextInputHandle } from "@/components/ui/text-input";
 import { LinkTextInput } from "./link-text-input.web";
@@ -63,6 +63,10 @@ function paste(text: string): void {
   if (!document.execCommand("insertText", false, text)) {
     throw new Error("the browser refused to insert text");
   }
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 function layerOf(editor: Mounted): HTMLElement | null {
@@ -224,6 +228,44 @@ describe("LinkTextInput link marks", () => {
     const layer = marks(editor)[0].parentElement as HTMLElement;
     expect(layer.scrollTop).toBe(editor.textarea.scrollTop);
     expect(layer.scrollTop).toBeGreaterThan(0);
+  });
+
+  it("keeps the marks scrolled with the textarea while an IME composition grows", async () => {
+    const editor = mount(`${URL}\n\n`, {
+      style: {
+        width: 500,
+        height: 63,
+        padding: 0,
+        fontSize: 15,
+        lineHeight: 21,
+        color: TEXT_COLOR,
+      },
+    });
+    editor.textarea.setSelectionRange(editor.textarea.value.length, editor.textarea.value.length);
+    const sentence =
+      "你用我的Ego Lite浏览器去看一下这篇文章，你把这个里边的几个插图都拿出来，就是那个流程图和演示图一类的插图。然后你来思考一下，怎样写一个skill能让以后我的模型可以做出类似的草图呢？".repeat(
+        2,
+      );
+    const composed = sentence.slice(0, 168);
+    for (let end = 14; end <= composed.length; end += 14) {
+      const text = composed.slice(0, end);
+      await cdp().send("Input.imeSetComposition", {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      });
+      await nextFrame();
+    }
+    await nextFrame();
+
+    const layer = layerOf(editor);
+    if (!layer) throw new Error("the URLs were not marked during composition");
+    const offset = editor.textarea.scrollTop;
+    expect(editor.textarea.value).toContain(composed);
+    expect(offset).toBeGreaterThan(0);
+    expect(layer.scrollTop).toBe(offset);
+
+    await cdp().send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
   });
 
   it("marks nothing in an editor whose text is not prose", () => {

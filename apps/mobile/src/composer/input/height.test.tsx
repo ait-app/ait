@@ -135,6 +135,32 @@ describe("useComposerHeight on the web", () => {
     expect(result.current.style).toMatchObject({ height: 48 });
   });
 
+  it("measures the live editor value on input before onChangeText reports a composition", () => {
+    const { source } = createSource(300);
+    const textareaRef = { current: source };
+    let text = "one";
+    const getText = () => text;
+    const { result } = renderHook(() =>
+      useComposerHeight({
+        getText,
+        textareaRef,
+        minHeight: 46,
+        maxHeight: 100,
+      }),
+    );
+    expect(result.current.style).toMatchObject({ height: 46 });
+
+    // An IME writes the candidate into the DOM and fires `input` while `onChangeText` waits
+    // for the composition to commit; the last published text (`getText`) is still stale.
+    source.value = "one\ntwo\nthree";
+    act(() => {
+      source.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    expect(getText()).toBe("one");
+    expect(result.current.style).toMatchObject({ height: 68 });
+  });
+
   it("re-measures when the editor's width changes, and only then", () => {
     const { source, resize } = createSource(300);
     const textareaRef = { current: source };
