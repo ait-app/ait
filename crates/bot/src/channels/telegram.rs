@@ -17,6 +17,8 @@ mod format;
 pub(crate) mod onboarding;
 
 const API: &str = "https://api.telegram.org";
+// Telegram reserves topic 1 for the General topic in every forum supergroup.
+const GENERAL_TOPIC: i64 = 1;
 const INPUT_TEXT_LIMIT: usize = 16 * 1024;
 /// Longest wait between admission attempts while the Bot's global backlog is full.
 const MAX_BACKLOG_RETRY: Duration = Duration::from_secs(30);
@@ -62,29 +64,114 @@ async fn run_at(
         username,
         api,
     };
+    let private_topics = me["has_topics_enabled"] == true;
     let image_directory = bots.image_directory();
     let receiving = receiver.receive(cancel);
     let stop = cancel.child_token();
-    let sending = Box::pin(deliver(bots, channel.id, &stop, |turn, conversation| {
-        let image_directory = image_directory.clone();
-        async move {
-            send_reply(
-                client,
-                token,
-                &turn,
-                &conversation,
-                image_directory.as_deref(),
-                api,
-            )
-            .await
-        }
-    }));
+    let sending = Box::pin(deliver(
+        bots,
+        channel.id,
+        &stop,
+        |turn, mut conversation| {
+            let image_directory = image_directory.clone();
+            async move {
+                // The outbox claims this turn before the first Telegram request, so replaying an
+                // update or recovering an interrupted send cannot create a second topic.
+                let general = is_group_general(&conversation.peer, conversation.thread.as_deref());
+                if general {
+                    // Sending to General (including a permissions fallback) omits the topic ID.
+                    conversation.thread = None;
+                }
+                let private_root = private_topics
+                    && conversation.thread.is_none()
+                    && conversation.peer.parse::<u64>().is_ok_and(|id| id > 0);
+                if (general || private_root)
+                    && turn.wake.is_none()
+                    && !turn.passive
+                    && turn.reply_to.is_some()
+                {
+                    conversation.thread =
+                        create_topic(client, token, &conversation.peer, &turn.text, api).await?;
+                }
+                send_reply(
+                    client,
+                    token,
+                    &turn,
+                    &conversation,
+                    image_directory.as_deref(),
+                    api,
+                )
+                .await
+            }
+        },
+    ));
     supervise(cancel, &stop, receiving, sending).await
+}
+
+fn is_group_general(peer: &str, thread: Option<&str>) -> bool {
+    peer.starts_with('-') && thread.and_then(|id| id.parse::<i64>().ok()) == Some(GENERAL_TOPIC)
+}
+
+async fn create_topic(
+    client: &reqwest::Client,
+    token: &SecretString,
+    peer: &str,
+    prompt: &str,
+    api: &str,
+) -> Result<Option<String>, ErrorCode> {
+    let response = request_at(
+        client,
+        token,
+        "createForumTopic",
+        json!({"chat_id": peer, "name": topic_name(prompt)}),
+        api,
+    )
+    .await?;
+    if response["ok"] != true {
+        // A rejected group creation (e.g. missing admin rights) is safe to answer in General.
+        // An ambiguous result may already have created a topic; the outbox records uncertainty.
+        if peer.starts_with('-')
+            && response["ok"] == false
+            && matches!(response["error_code"].as_i64(), Some(400 | 403))
+        {
+            return Ok(None);
+        }
+        return Err(ErrorCode::BotIo);
+    }
+    let id = response["result"]["message_thread_id"]
+        .as_i64()
+        .filter(|id| *id > 0)
+        .ok_or(ErrorCode::BotIo)?;
+    Ok(Some(id.to_string()))
+}
+
+/// Telegram accepts up to 128 characters. Use the first line and at most 64 Unicode scalars
+/// so even a title made entirely of surrogate pairs fits in 128 UTF-16 code units.
+fn topic_name(text: &str) -> String {
+    let title: String = text
+        .trim()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(64)
+        .collect();
+    if title.trim().is_empty() {
+        "Conversation".to_owned()
+    } else {
+        title
+    }
 }
 
 /// The status of a connected account, warning when group privacy hides mentions the channel accepts.
 fn connected_status(channel: &Channel, me: &Value, identity: i64) -> Value {
-    let mut status = json!({"state":"connected","accountId":identity.to_string()});
+    let mut status = json!({
+        "state": "connected",
+        "accountId": identity.to_string(),
+        "hasTopicsEnabled": me["has_topics_enabled"] == true,
+        "allowsUsersToCreateTopics": me["allows_users_to_create_topics"] == true,
+    });
     if matches!(
         channel.config,
         ChannelConfig::Telegram {
@@ -370,7 +457,9 @@ fn message_body(
         body["reply_parameters"] =
             json!({"message_id":message.parse::<i64>().map_err(|_| ErrorCode::BotIo)?});
     }
-    if let Some(thread) = thread {
+    if let Some(thread) = thread
+        && !is_group_general(peer, Some(thread))
+    {
         body["message_thread_id"] = json!(thread.parse::<i64>().map_err(|_| ErrorCode::BotIo)?);
     }
     Ok(body)
@@ -431,6 +520,16 @@ fn incoming(
     {
         return Ok(None);
     }
+    // General messages can carry a reply-chain ID. Only a topic message identifies a named
+    // topic. Retain General's canonical ID so delivery can distinguish it from a non-forum chat.
+    let forum = message["chat"]["type"] == "supergroup" && message["chat"]["is_forum"] == true;
+    let thread = if forum && message["is_topic_message"] != true {
+        Some(GENERAL_TOPIC)
+    } else {
+        message["message_thread_id"]
+            .as_i64()
+            .filter(|id| *id != GENERAL_TOPIC || forum || message["chat"]["type"] == "private")
+    };
     Ok(Some(Incoming {
         channel_id: channel.id,
         peer: message["chat"]["id"]
@@ -438,9 +537,7 @@ fn incoming(
             .ok_or(ErrorCode::BotIo)?
             .to_string(),
         sender,
-        thread: message["message_thread_id"]
-            .as_i64()
-            .map(|id| id.to_string()),
+        thread: thread.map(|id| id.to_string()),
         message_id: update["update_id"]
             .as_i64()
             .ok_or(ErrorCode::BotIo)?
@@ -500,6 +597,21 @@ async fn call_at(
     body: Value,
     api: &str,
 ) -> Result<Value, ErrorCode> {
+    let mut response = request_at(client, token, method, body, api).await?;
+    if response["ok"] == true {
+        Ok(response["result"].take())
+    } else {
+        Err(ErrorCode::BotIo)
+    }
+}
+
+async fn request_at(
+    client: &reqwest::Client,
+    token: &SecretString,
+    method: &str,
+    body: Value,
+    api: &str,
+) -> Result<Value, ErrorCode> {
     let endpoint = format!("{api}/bot{}/{method}", expose(token));
     for attempt in 0..3 {
         let response = client
@@ -509,9 +621,6 @@ async fn call_at(
             .await
             .map_err(|_| ErrorCode::BotIo)?;
         let value = json_response(response).await?;
-        if value["ok"] == true {
-            return Ok(value["result"].clone());
-        }
         if attempt < 2
             && value["error_code"] == 429
             && let Some(seconds) = value["parameters"]["retry_after"].as_u64()
@@ -519,8 +628,8 @@ async fn call_at(
             tokio::time::sleep(Duration::from_secs(seconds.min(60))).await;
             continue;
         }
-        // The response may contain a token-bearing URL or personal data; discard it.
-        return Err(ErrorCode::BotIo);
+        // Callers inspect the envelope locally. Never log it or expose its description.
+        return Ok(value);
     }
     Err(ErrorCode::BotIo)
 }
