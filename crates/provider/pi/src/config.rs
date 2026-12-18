@@ -102,10 +102,21 @@ pub(super) fn spec(spec: &AgentSessionSpec) -> Result<(), AgentSessionError> {
     validate(&spec.config)
 }
 
-/// Project native model facts into the catalog, omitting endpoints and credentials.
+/// Project native model facts into the catalog, omitting endpoints and credentials. The model
+/// `state` reports is the default.
 /// Returns `Failed` for malformed, duplicate or oversized model identities.
 pub(super) fn models(data: &Value, state: &Value) -> Result<Vec<Value>, AgentSessionError> {
     let entries = model_entries(data)?;
+    // The first entry stands in only when Pi reports no model or one outside its catalog.
+    let current = model_identity(&state["model"]);
+    let default_index = data["models"]
+        .as_array()
+        .and_then(|models| {
+            models
+                .iter()
+                .position(|model| current.is_some() && model_identity(model) == current)
+        })
+        .unwrap_or(0);
     data["models"]
         .as_array()
         .into_iter()
@@ -132,7 +143,7 @@ pub(super) fn models(data: &Value, state: &Value) -> Result<Vec<Value>, AgentSes
                 .collect();
             let mut projected = json!({"provider":PROVIDER,"id":qualified,"label":label,
                 "isSelectable":true,
-                "isDefault":index == 0,
+                "isDefault":index == default_index,
                 "thinkingOptions":options});
             if let Some(default) = default {
                 projected["defaultThinkingOptionId"] = json!(default);

@@ -216,8 +216,13 @@ async fn unavailable_or_invalid_models_fail_discovery_and_selection_validation()
 }
 
 #[tokio::test]
-async fn model_preselection_is_independent_of_optional_state_and_native_model() {
-    for scenario in ["", "discovery-state-late", "discovery-second-model"] {
+async fn model_preselection_follows_the_native_model_and_falls_back_to_the_first() {
+    // Late state leaves the first entry; a native model elsewhere in the catalog is the default.
+    for (scenario, expected) in [
+        ("", "fixture/model"),
+        ("discovery-state-late", "fixture/model"),
+        ("discovery-second-model", "fixture/other"),
+    ] {
         let (_directory, client, spec) = fixture(scenario);
         let details = client.discover(&spec.cwd).await.unwrap();
         let selected = details
@@ -226,6 +231,6 @@ async fn model_preselection_is_independent_of_optional_state_and_native_model() 
             .find(|model| model["isDefault"] == true)
             .or_else(|| details.models.first())
             .unwrap();
-        assert_eq!(selected["id"], "fixture/model", "{scenario}");
+        assert_eq!(selected["id"], expected, "{scenario}");
     }
 }

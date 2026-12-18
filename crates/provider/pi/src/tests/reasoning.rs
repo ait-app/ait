@@ -1277,3 +1277,32 @@ async fn a_single_notification_remains_ambiguous_until_a_snapshot_catches_up() {
     );
     session.close().await.unwrap();
 }
+
+#[test]
+fn catalog_default_is_the_configured_model_not_the_first_entry() {
+    // A gateway can serve a native id that equals another provider's qualified id: Pi's
+    // `defaultProvider: magpie` with `defaultModel: deepseek/deepseek-flash` must not select
+    // DeepSeek's own `deepseek-flash`, which is listed first.
+    let data = json!({"models":[
+        {"provider":"deepseek","id":"deepseek-flash"},
+        {"provider":"magpie","id":"deepseek/deepseek-flash"}
+    ]});
+    let configured = config::models(
+        &data,
+        &json!({"model":{"provider":"magpie","id":"deepseek/deepseek-flash"}}),
+    )
+    .unwrap();
+    assert_eq!(configured[0]["id"], "deepseek/deepseek-flash");
+    assert_eq!(configured[0]["isDefault"], false);
+    assert_eq!(configured[1]["id"], "magpie/deepseek/deepseek-flash");
+    assert_eq!(configured[1]["isDefault"], true);
+
+    for state in [
+        Value::Null,
+        json!({"model":{"provider":"missing","id":"model"}}),
+    ] {
+        let models = config::models(&data, &state).unwrap();
+        assert_eq!(models[0]["isDefault"], true);
+        assert_eq!(models[1]["isDefault"], false);
+    }
+}
