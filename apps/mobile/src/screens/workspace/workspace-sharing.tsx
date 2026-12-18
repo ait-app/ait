@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { coversWorkspace } from "@/sharing/share-scope";
 import { useHostShares } from "@/sharing/share-lists";
 import { useGuestShare } from "@/sharing/use-viewer-share";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
@@ -21,22 +22,6 @@ interface WorkspaceSharingProps {
   host: HostProfile;
   workspace: WorkspaceDescriptor;
   interactive: boolean;
-}
-
-function coversWorkspace(
-  share: Pick<ShareSetting, "resourceKind" | "resourceKey">,
-  workspace: WorkspaceDescriptor,
-): boolean {
-  switch (share.resourceKind) {
-    case "workspace":
-      return share.resourceKey === workspace.id;
-    case "project":
-      return share.resourceKey === workspace.projectId;
-    case "node":
-      return true;
-    case "agent":
-      return false;
-  }
 }
 
 function AccessDetails({ owner, scopes }: { owner: boolean; scopes: ShareResourceKind[] }) {

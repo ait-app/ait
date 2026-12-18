@@ -146,6 +146,7 @@ export const sharing = {
     custom: "사용자 지정",
     operate: "이전 권한",
   },
+  sessionSharing: "대화 공유",
   sharedNow: "공유 중",
   opened: "세션 열기",
   sent: "메시지 전송",

@@ -1,3 +1,4 @@
+import { coversAgent, type AgentScope } from "./share-scope";
 import { devicesForShare, type SeenDevice } from "./share-devices";
 import { useMemo } from "react";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
@@ -136,7 +137,7 @@ export function useSoleShareRecipient(serverId: string, setting: ShareSetting) {
 }
 
 /** Observe the same Host cache as the share manager, without polling sibling Hosts. */
-export function useAgentShares(serverId: string, agentId: string) {
+export function useAgentShares(serverId: string, agentId: string, scope?: AgentScope) {
   const online = useHostRuntimeIsConnected(serverId);
   const result = useFetchQuery(
     {
@@ -144,12 +145,10 @@ export function useAgentShares(serverId: string, agentId: string) {
       enabled: online,
       staleTimeMs: 30000,
       select: (result) =>
-        (projectShares(result) ?? []).filter(
-          ({ setting }) =>
-            setting.resourceKind === "agent" &&
-            setting.resourceKey === agentId &&
-            setting.state === "accepted",
-        ),
+        (projectShares(result) ?? [])
+          .filter(({ setting }) => coversAgent(setting, agentId, scope))
+          // Visits carry a share ID only. A broader grant cannot identify the session being watched.
+          .map((row) => (row.setting.resourceKind === "agent" ? row : { ...row, visits: [] })),
     },
     queryClient,
   );

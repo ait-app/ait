@@ -156,6 +156,7 @@ export const sharing = {
     custom: "Personnalisé",
     operate: "Ancien accès",
   },
+  sessionSharing: "Partage de session",
   sharedNow: "Partage en cours",
   opened: "A ouvert la session",
   sent: "A envoyé un message",

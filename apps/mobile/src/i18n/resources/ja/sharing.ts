@@ -147,6 +147,7 @@ export const sharing = {
     custom: "カスタム",
     operate: "従来の権限",
   },
+  sessionSharing: "会話の共有",
   sharedNow: "共有中",
   opened: "会話を開きました",
   sent: "メッセージを送信しました",

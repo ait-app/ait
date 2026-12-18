@@ -87,6 +87,7 @@ export const sharing = {
     custom: "自定义",
     operate: "旧版读写",
   },
+  sessionSharing: "单会话分享",
   sharedNow: "共享中",
   opened: "打开了会话",
   sent: "发送了消息",

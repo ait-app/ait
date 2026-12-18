@@ -152,6 +152,7 @@ export const sharing = {
     custom: "Настроить",
     operate: "Старый доступ",
   },
+  sessionSharing: "Доступ к сессии",
   sharedNow: "Общий доступ",
   opened: "Открыл сеанс",
   sent: "Отправил сообщение",

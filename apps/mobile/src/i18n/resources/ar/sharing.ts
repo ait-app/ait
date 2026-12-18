@@ -145,6 +145,7 @@ export const sharing = {
     custom: "مخصص",
     operate: "وصول سابق",
   },
+  sessionSharing: "مشاركة الجلسة",
   sharedNow: "مشاركة نشطة",
   opened: "فتح الجلسة",
   sent: "أرسل رسالة",

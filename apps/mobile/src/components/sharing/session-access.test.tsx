@@ -64,3 +64,35 @@ it("shows activity for the current grants without copying the message into the s
   fireEvent.click(view.getByRole("button"));
   expect(onManage).toHaveBeenCalledOnce();
 });
+
+it("manages the covering workspace separately from sharing just the current session", async () => {
+  await i18n.changeLanguage("en");
+  const shares: ComponentProps<typeof SharingDetails>["shares"] = [
+    {
+      setting: {
+        settingId: "parent",
+        resourceKind: "workspace",
+        resourceKey: "w1",
+        displayName: "Atlas",
+        audience: "people",
+        state: "accepted",
+        shareId: "one",
+        permission: "viewer",
+        recipients: [],
+        missingRecipients: [],
+      },
+      groupName: null,
+      visits: [],
+    },
+  ];
+  const onManage = vi.fn();
+  const view = render(
+    <SharingDetails shares={shares} serverId="host" agentId="a1" onManage={onManage} />,
+  );
+  expect(view.container.textContent).toContain(i18n.t("sharing.sent"));
+  expect(view.container.textContent).not.toContain(i18n.t("sharing.opened"));
+  fireEvent.click(view.getByRole("button", { name: "Manage · Workspace · Atlas" }));
+  expect(onManage).toHaveBeenLastCalledWith(shares[0].setting);
+  fireEvent.click(view.getByRole("button", { name: "Session sharing…" }));
+  expect(onManage).toHaveBeenLastCalledWith();
+});

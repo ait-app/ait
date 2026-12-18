@@ -91,6 +91,7 @@ export const sharing = {
     custom: "Custom",
     operate: "Legacy access",
   },
+  sessionSharing: "Session sharing",
   sharedNow: "Sharing",
   opened: "Opened the session",
   sent: "Sent a message",

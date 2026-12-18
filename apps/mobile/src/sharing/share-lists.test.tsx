@@ -9,7 +9,13 @@ import type { ShareSetting } from "@ait/protocol/messages";
 import { queryClient } from "@/data/query-client";
 import { useHubServices } from "@/runtime/hub-service-store";
 import { openableShare, useViewerShare } from "./use-viewer-share";
-import { refreshOutgoingShares, selectIncomingShares, useHasAnyShares } from "./share-lists";
+import { coversAgent } from "./share-scope";
+import {
+  useAgentShares,
+  refreshOutgoingShares,
+  selectIncomingShares,
+  useHasAnyShares,
+} from "./share-lists";
 
 type ShareListing = Awaited<ReturnType<DaemonClient["listShares"]>>;
 
@@ -28,6 +34,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => state.hosts,
+  useHostRuntimeIsConnected: (id: string) => !state.offline.has(id),
   isSharedResourceHost: (host: { connections: { shareId?: string }[] }) =>
     host.connections.some((connection) => connection.shareId !== undefined),
   useHostRuntimeConnectionStatuses: (serverIds: readonly string[]) =>
@@ -187,4 +194,107 @@ it("ignores presence permission until the Host enables a viewer, inbox or sessio
   expect(openableShare(session, "viewer")?.permission).toBe("viewer");
   expect(openableShare(session, "collaborator")?.permission).toBe("collaborator");
   state.hosts[1]!.connections[0] = connection;
+});
+
+describe("session sharing sources", () => {
+  const context = {
+    workspaceId: "w1",
+    projectId: "p1",
+    creatorShareId: "s1",
+    creatorUserId: "alex",
+  };
+  const workspace: ShareSetting = {
+    ...setting(),
+    resourceKind: "workspace",
+    resourceKey: "w1",
+    shareId: "s1",
+    permission: "collaborator",
+  };
+  const direct: ShareSetting = {
+    ...workspace,
+    resourceKind: "agent",
+    resourceKey: "a1",
+    shareId: "s2",
+  };
+  function custom(agents: "disabled" | "own" | "all"): ShareSetting {
+    return {
+      ...workspace,
+      permission: {
+        custom: {
+          agents,
+          files: "view",
+          terminal: "disabled",
+          git: "view",
+          download: false,
+          control: "disabled",
+          create: false,
+          approve: false,
+        },
+      },
+    };
+  }
+  it("matches accepted grants by scope and excludes task-only and disabled sessions", () => {
+    for (const [resourceKind, resourceKey, expected] of [
+      ["agent", "a1", true],
+      ["agent", "other", false],
+      ["workspace", "w1", true],
+      ["workspace", "w2", false],
+      ["project", "p1", true],
+      ["project", "p2", false],
+      ["node", "", true],
+    ] as const) {
+      expect(
+        coversAgent(
+          { ...workspace, resourceKind, resourceKey, permission: "viewer" },
+          "a1",
+          context,
+        ),
+      ).toBe(expected);
+    }
+    for (const state of ["revoked", "rejected", "pending"] as const)
+      expect(coversAgent({ ...workspace, state }, "a1", context)).toBe(false);
+    expect(coversAgent({ ...workspace, permission: "submitter" }, "a1", context)).toBe(false);
+    expect(coversAgent(custom("disabled"), "a1", context)).toBe(false);
+    expect(coversAgent(custom("all"), "a1", { workspaceId: "w1" })).toBe(true);
+  });
+  it("limits own sessions to the creating share and an eligible creator", () => {
+    const own = custom("own");
+    expect(coversAgent(own, "a1", context)).toBe(true);
+    expect(coversAgent(own, "a1", { workspaceId: "w1" })).toBe(false);
+    expect(coversAgent(own, "a1", { ...context, creatorShareId: "s2" })).toBe(false);
+    expect(coversAgent(own, "a1", { ...context, creatorUserId: undefined })).toBe(false);
+    expect(coversAgent({ ...own, audience: "members", recipients: ["mia"] }, "a1", context)).toBe(
+      false,
+    );
+    expect(coversAgent({ ...own, audience: "members", recipients: ["alex"] }, "a1", context)).toBe(
+      true,
+    );
+  });
+  it("keeps single-session write warnings and visits separate from parent grants", async () => {
+    const list = ownedHostLists([]);
+    list.mockResolvedValue({
+      ...listing([workspace, direct]),
+      timelineVisits: ["s1", "s2"].map((shareId) => ({
+        shareId,
+        userId: "alex",
+        openedAt: "2026-11-13T10:00:00Z",
+      })),
+    });
+    const hook = renderHook(
+      () => ({
+        sources: useAgentShares("owned", "a1", context),
+        direct: useAgentShares("owned", "a1"),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(hook.result.current.sources).toHaveLength(2));
+    expect(hook.result.current.sources.map((row) => row.visits.length)).toEqual([0, 1]);
+    expect(hook.result.current.direct.map((row) => row.setting.resourceKind)).toEqual(["agent"]);
+    list.mockResolvedValue(listing([workspace]));
+    await act(async () => {
+      await refreshOutgoingShares("owned");
+    });
+    await waitFor(() => expect(hook.result.current.direct).toHaveLength(0));
+    expect(hook.result.current.sources).toHaveLength(1);
+  });
 });
