@@ -208,6 +208,60 @@ it("lets the engine own code boundaries while classifying candidate values", asy
   ]);
 });
 
+describe("bare URLs with Markdown delimiters", () => {
+  it.each(["_", "__", "**", "~~"])("keeps surrounding %s outside the destination", async (mark) => {
+    const url = "https://example.com/d?a=$__all&b=$__all";
+    const source = prepareMarkdownSource(`${mark}${url}${mark}`).render();
+    const tree = await parseMarkdown(source, { latexMath: true });
+    expect(tree.children?.[0]?.children?.[0]?.children?.[0]?.attributes?.url).toBe(url);
+  });
+
+  it("does not turn just the ASCII prefix of a Unicode URL into a link", async () => {
+    const url = "https://example.com/api_v2/查询?q=1";
+    const prepared = prepareMarkdownSource(`Read ${url}`);
+    const tree = recognizeTextLinks(
+      await parseMarkdown(prepared.render()),
+      prepared.linkRecognition.text,
+      prepared.linkRecognition.inlineCode,
+    );
+    expect(tree.children?.[0]?.children?.[1]?.attributes?.url).toBe(url);
+  });
+
+  it("leaves code, authored links, images, references and math literal", () => {
+    const url = "https://example.com/d?a=$__all&b=$__all";
+    const source = [
+      `\`${url}\``,
+      `\`\`\`text\n${url}\n\`\`\``,
+      `<${url}> [link](${url}) ![image](${url})`,
+      `[${url}][ref]\n\n[ref]: ${url}`,
+      String.raw`$\text{https://example.com/a_b}$`,
+    ].join("\n\n");
+    expect(prepareMarkdownSource(source).render()).toBe(source);
+  });
+
+  it.each([
+    "https://example.com/d?timezone=Asia%2FShanghai&var-a=$__all&var-b=$__all&refresh=10s",
+    "https://example.com/d?var-a=$__all&amp;var-b=$__all",
+    "https://example.com/d?var-a=$__all",
+    "https://example.com/path[1]?ids[]=a*b*c",
+    "https://example.com/q=_name_&view=1",
+    "https://example.com/?filter=~~value~~",
+  ])("keeps %s intact before a TeX formula", async (url) => {
+    const prepared = prepareMarkdownSource(`See (${url}), then \\(\\lambda\\)`);
+    const tree = recognizeTextLinks(
+      await parseMarkdown(prepared.render(), { latexMath: true }),
+      prepared.linkRecognition.text,
+      prepared.linkRecognition.inlineCode,
+    );
+    expect(tree.children?.[0]?.children).toMatchObject([
+      { type: "Text", content: "See (" },
+      { type: "Link", attributes: { url }, children: [{ type: "Text", content: url }] },
+      { type: "Text", content: "), then " },
+      { type: "LatexMathInline", children: [{ content: "\\lambda" }] },
+    ]);
+  });
+});
+
 describe("bare URL sentence punctuation", () => {
   it.each([".", ",", ";", ":", "!", "?", ")", ").", "...", "?!"])(
     "leaves %s outside the link and preserves the rendered sentence",

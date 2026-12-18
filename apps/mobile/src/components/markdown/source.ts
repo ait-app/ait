@@ -1,8 +1,10 @@
 import { classifyAssistantFileLink } from "@/assistant-file-links";
 import { ASSISTANT_FILE_EXTENSIONS } from "@/assistant-file-links/extensions";
-import { normalizeCjkEmphasis } from "./cjk-emphasis";
+import { findLinks } from "@/utils/text-links";
+import { normalizeCjkEmphasis, touchesWord } from "./cjk-emphasis";
 import { normalizeMarkdownHtml } from "./html";
-import { normalizeLatexDelimiters } from "./latex";
+import { mathSpans, normalizeLatexDelimiters } from "./latex";
+import { markdownLiteralRanges } from "./literal-ranges";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import type { AssistantFileLinkSource } from "@/assistant-file-links";
@@ -104,6 +106,37 @@ function workspaceHoverTitle(link: Link, markup: string, workspaceRoot?: string)
   return link.url.slice(workspaceRoot.length + 1);
 }
 
+// MD4C can consume parts of a URL as math, emphasis or strikethrough before
+// link recognition runs. Give those URLs Markdown autolink boundaries first.
+function protectBareUrls(source: string): string {
+  if (!source.includes("://")) return source;
+  // findLinks is ASCII-only. Leave Unicode paths to the renderer instead of
+  // making their ASCII prefix a separate link.
+  const urls = findLinks(source).filter(
+    ({ start, end }) =>
+      !touchesWord(source, end, "after") && /[$*_~]/.test(source.slice(start, end)),
+  );
+  if (!urls.length) return source;
+  const literals = markdownLiteralRanges(source, { skipLinks: true });
+  const formulas = mathSpans(source, literals, urls).filter((span) => span.kind !== "literal");
+  const protectedRanges = [...literals, ...formulas].sort((a, b) => a.start - b.start);
+  let index = 0;
+  let cursor = 0;
+  let result = "";
+  for (const { start, end } of urls) {
+    while (index < protectedRanges.length && protectedRanges[index].end <= start) index++;
+    if (protectedRanges[index]?.start < end) continue;
+    // findLinks trims trailing stars but allows underscores and tildes in paths.
+    const wrapper = ["__", "_", "~~"].find(
+      (mark) => source.endsWith(mark, start) && source.endsWith(mark, end),
+    );
+    const linkEnd = end - (wrapper?.length ?? 0);
+    result += source.slice(cursor, start) + `<${source.slice(start, linkEnd)}>`;
+    cursor = linkEnd;
+  }
+  return result + source.slice(cursor);
+}
+
 /** Preserve source spelling; adapt workspace images, spoiler delimiters, and entity text. */
 export function prepareMarkdownSource(
   source: string,
@@ -111,6 +144,7 @@ export function prepareMarkdownSource(
   options: { supportsSvg?: boolean } = {},
 ) {
   source = normalizeMarkdownHtml(source);
+  source = protectBareUrls(source);
   source = normalizeLatexDelimiters(source);
   // Reorders characters without changing length; offsets below index this source.
   source = normalizeCjkEmphasis(source);
@@ -207,6 +241,9 @@ export function prepareMarkdownSource(
     if (start !== undefined && end !== undefined) {
       if (node.type === "paragraph") splitStandaloneImages(node, start, end);
       if (node.type === "link") {
+        // An autolink's label is the destination itself. Escaping prose entities
+        // inside <...> would put literal backslashes into the URL.
+        if (source[start] === "<") return;
         const title = workspaceHoverTitle(node, source.slice(start, end), workspaceRoot);
         if (title !== null)
           edits.push({ start: end - 1, end: end - 1, text: ` ${JSON.stringify(title)}` });

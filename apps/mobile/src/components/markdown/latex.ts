@@ -6,9 +6,10 @@ type Span = Range & { kind: "tex" | "dollar" | "literal" };
 
 /** Only a matched dollar pair owns its contents. A shell variable or a price can
  * otherwise hide every following TeX pair until the next paragraph. */
-export function mathSpans(source: string, literals: Range[]): Span[] {
+export function mathSpans(source: string, literals: Range[], urls: Range[] = []): Span[] {
   const spans: Span[] = [];
   let rangeIndex = 0;
+  let urlIndex = 0;
   let tex = -1;
   let dollar = -1;
   // Consume escaped backslashes in pairs, including TeX row breaks before [spacing].
@@ -23,6 +24,10 @@ export function mathSpans(source: string, literals: Range[]): Span[] {
     if (literals[rangeIndex]?.start <= start) continue;
     if (token === "\\\\" || token === "\\$") continue;
     if (token[0] === "$") {
+      // A URL can itself occur inside a formula. Ignore its dollars without
+      // breaking the enclosing pair as we would for a code block.
+      while (urlIndex < urls.length && urls[urlIndex].end <= start) urlIndex++;
+      if (urls[urlIndex]?.start <= start) continue;
       tex = -1;
       const opener = spans[dollar];
       if (
@@ -62,9 +67,7 @@ export function mathSpans(source: string, literals: Range[]): Span[] {
 /** Adapt complete TeX pairs for MD4C without changing the stored or copied message. */
 export function normalizeLatexDelimiters(source: string): string {
   if (!source.includes("\\(") && !source.includes("\\[")) return source;
-  const literals = /`|~~~|\][(:]|^(?: {4}|\t)/m.test(source)
-    ? markdownLiteralRanges(source, { skipLinks: true })
-    : [];
+  const literals = markdownLiteralRanges(source, { skipLinks: true });
   const spans = mathSpans(source, literals);
   let result = "";
   let cursor = 0;

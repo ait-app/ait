@@ -4,6 +4,10 @@ import type { Nodes } from "mdast";
 /** Find literal code even inside HTML wrappers. Math also skips links and images. */
 export function markdownLiteralRanges(source: string, { skipLinks = false } = {}) {
   const ranges: { start: number; end: number }[] = [];
+  // Avoid building a tree on each streaming update for ordinary prose and bare URLs.
+  if (!/`|~~~| {4}|\t/.test(source) && !(skipLinks && /\][(:]|<https?:/i.test(source))) {
+    return ranges;
+  }
   // Disable HTML parsing so code inside <details> remains visible to the Markdown parser.
   const tree = fromMarkdown(source, {
     extensions: [{ disable: { null: ["htmlFlow", "htmlText"] } }],
@@ -12,7 +16,12 @@ export function markdownLiteralRanges(source: string, { skipLinks = false } = {}
     if (
       node.type === "code" ||
       node.type === "inlineCode" ||
-      (skipLinks && (node.type === "link" || node.type === "image" || node.type === "definition"))
+      (skipLinks &&
+        (node.type === "link" ||
+          node.type === "linkReference" ||
+          node.type === "image" ||
+          node.type === "imageReference" ||
+          node.type === "definition"))
     ) {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;

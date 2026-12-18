@@ -181,6 +181,26 @@ it("preserves literal XML, shell variables and comparisons in prompts and replie
   }
 });
 
+it("keeps a dashboard URL clickable alongside math in a sent prompt", async () => {
+  const url = "https://example.com/d/view?var-aid=$__all&var-emi=$__all&refresh=10s";
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () =>
+    root!.render(
+      <QueryClientProvider client={client!}>
+        <UserMessageBody message={`- 看板： ${url}，计算 $x^2$。`} textStyle={{}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await expect.poll(() => host.querySelector("math")).not.toBeNull();
+  const link = host.querySelector("li a");
+  expect(link?.getAttribute("href")).toBe(url);
+  expect(link?.textContent).toBe(url);
+  expect(host.querySelectorAll("[role=math]")).toHaveLength(1);
+  expect(host.querySelector(".katex-error")).toBeNull();
+});
+
 it("renders sent Markdown and keeps XML examples inside code blocks", async () => {
   const text =
     "# 标题\n\n**重点**\n\n- item\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```xml\n<system-reminder>example</system-reminder>\n```";
