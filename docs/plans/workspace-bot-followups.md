@@ -7,12 +7,17 @@
 ## 待验收
 
 - [ ] 用**真实账号**核对 Telegram、飞书、QQ、微信的唤醒回复能否回到来源对话。
-      重点检查飞书在话题外回复的体验、QQ 被动回复窗口和锚点过期后的投递状态。Lark 国际区域仍需实网验收。
-- [ ] 在**真实 Provider 会话**中检查 Bot 交办后是否结束本轮，能否按指针读全文、先读工单再跟进，
+      [飞书与 Lark](../operations/bots.md#飞书接入) 群聊有回复锚点时优先使用话题。分别在中国区和国际区核对同一发送者的
+      话题追问能否延续原对话、平台拒绝话题时能否回退普通回复，以及无锚点时的投递去向。
+      检查 QQ 被动回复窗口和锚点过期后的投递状态。
+- [ ] 在**真实 Provider 会话**中检查交办。新 Bot 需先[配置允许启动的 Agent](../decisions/bot/adr-1088-bot-agent-configs.md)，
+      新接入的外部聊天 [Channel](../decisions/bot/adr-1076-bot-channel-access.md) 默认只查看，交办前核对该入口的授权。
+      检查 Bot 交办后是否结束本轮，能否按指针读全文、先读工单再跟进，
       并在回报用户后关闭工单。检查工作者是否调用 `ticket_report`、报告 PR 与受阻问题、
       接收回答并处理审查意见。
 - [ ] 在**桌面和移动真机**上检查通知唤醒、任务列表和详情、外部对话切换及回答框。
-      在[浏览器端到端用例](../../apps/mobile/e2e/browser/workspace-bots.spec.ts)中补齐这些场景。
+      [组件用例](../../apps/mobile/src/bots/bot-chat.test.tsx)已覆盖从唤醒卡片打开任务和切换外部对话，
+      仍需在[浏览器端到端用例](../../apps/mobile/e2e/browser/workspace-bots.spec.ts)中补齐上述场景。
 - [ ] 在 GitHub、GitLab 的**真实仓库**中核对工单跟随，检查大型 PR 上 GitHub GraphQL
       的 `last` 窗口和 GitLab 只读最近 100 条备注的影响。具体未验证条件见
       [ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md#验证)。
@@ -31,7 +36,8 @@
 - **PR 跟随**仍依赖轮询，[GitHub App 审阅](../operations/github-bot-review.md)的
   Webhook 尚未接入工单跟随。需改进本账号评论的识别，尤其是通过文件或转义文本提交的评论。
   连续 8 次找不到 PR 时已有处理规则，其他读取错误长期重试时是否主动提醒仍未决定。
-- **降级后**旧 daemon 可能无法读取通知、工单枚举及共享上下文。需决定是否提供导出或清理工具。
+- **降级后**旧 daemon 可能无法读取通知、工单枚举及共享上下文。还需考虑旧版无法解析的
+  [管理范围](../decisions/bot/adr-1075-bot-manage-scope.md)、Channel 权限和 Agent 配置。需决定是否提供导出或清理工具。
   当前降级依赖升级前的完整备份，见[共享上下文](../operations/bots.md#按外部会话接收与共享上下文)。
 - **Channel 后续工作**包括 Email、流式事件订阅、微信／iMessage／Webhook 富媒体和投递结果为 `uncertain`
   时的自动恢复。恢复需避免盲目重发，见

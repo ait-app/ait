@@ -2,7 +2,7 @@
 
 [0.3.3 发布记录](../../CHANGELOG.md#033---2026-12-01)已列出原生子代理、
 Orchestrator 阶段、额度查询和 [`/btw`](../operations/btw.md#provider-接入)。
-截至 2026-12-13，活动子项权限变更、迟到交接的显示顺序、并发身份隔离与重启、升级回退和 AGY 多端 UI 验收仍待完成或验证。
+活动子项权限变更、迟到交接的显示顺序、并发身份隔离与重启、升级回退和 AGY 多端 UI 验收仍待完成或验证。
 运行中的 Switchyard 会话不在测试或重启范围内。实现边界见
 [ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)。
 
@@ -47,7 +47,10 @@ Orchestrator 阶段、额度查询和 [`/btw`](../operations/btw.md#provider-接
 - AGY 已验收合成数据的组件预览，见[后续修复验证](#后续修复验证2026-12-02)。
   完整应用的 Web、iOS／Android 和读屏验收仍缺记录。
 - 晚到交接目前仍可能按到达顺序出现在 ACP 新阶段文本之后；按原生顺序插入及滚动稳定性尚未完成，
-  不以去重测试替代这项能力。最新 daemon 重启、跨 Workspace 并发 MCP 身份和升级回退仍待验收。
+  不以去重测试替代这项能力。
+- [AGY 离线用例](../../crates/provider/antigravity/src/tests/mcp.rs)已覆盖模拟重启后重新绑定
+  [会话令牌](../decisions/daemon/adr-1080-per-agent-mcp-tokens.md)。仍需在真实 daemon 重启前后核对各 Workspace
+  并发委托时的调用者、权限和工具可用性，尤其是原生子项继承根身份的情况。升级回退仍待验收。
 - AGY 1.5.15 原生子代理审批转发缺陷已在 1.5.16 修复；旧 daemon 的自动拒绝策略仍需通过更新 daemon
   才能修复。原生 CLI 升级不会替换已运行的旧进程。操作说明见[Antigravity](../operations/antigravity.md)。
 - 本机 1.5.16 对指定 child 的 permissionPreset 更新明确返回

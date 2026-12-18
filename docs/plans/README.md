@@ -1,15 +1,15 @@
 # 未完成工作
 
 这里只保留尚需实施、决策或验收的工作。已完成或被取代的设计见[归档](../archive/README.md)。
-2026-12-13 对照仓库源码、测试用例和发布记录复核了下列六份计划。实网、真机及人工验收单独列出。
+2026-12-19 复核了下列六份计划和索引中的独立待办。实网、真机及人工验收单独列出。
 
 | 计划                                                            | 已有进展                                                                                   | 剩余工作                                                             |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| [AGY 编排与原生子代理](agy-orchestration.md)                    | 0.3.3 已支持编排、子代理、额度查询和 `/btw`                                                | 子项权限、交接顺序、并发与重启、升级回退、AGY 多端界面验收           |
-| [Workspace Bot 后续工作](workspace-bot-followups.md)            | [管理者重设计](../archive/plans/workspace-bot-manager.md)四个阶段已实现                    | 真实平台与会话验收、工单与 PR 跟随、重启与降级、Channel 能力         |
-| [用 Ait 开发 Ait](ait-on-ait.md)                                | 脚本输出、运行记录、参数与 teardown 已实现                                                 | 关联 PR 与合并、构建缓存、配置来源、移动端停止脚本                   |
-| [远程 Workspace 打开性能](remote-workspace-open-performance.md) | 可先显示缓存页，模型目录已预热并落盘，有本地响应预算                                       | TCP、SSH、Hub 实网基线，存储读取与投影量，跨平台验收                 |
-| [客户端登录续期](relay-client-session-persistence.md)           | 客户端自动续期并同步节点授权，与 daemon 机器授权分离                                       | 中心部署、真实 Authing 授权与安装包验收                              |
+| [AGY 编排与原生子代理](agy-orchestration.md)                    | 已支持编排、子代理、额度查询和 `/btw`，离线用例覆盖 MCP 令牌重新绑定                       | 子项权限、交接顺序、并发与重启、升级回退、AGY 多端界面验收           |
+| [Workspace Bot 后续工作](workspace-bot-followups.md)            | [管理者重设计](../archive/plans/workspace-bot-manager.md)、工单与 PR 跟随已实现            | 真实平台、会话与仓库验收，PR 跟随改进、重启与降级、Channel 能力      |
+| [用 Ait 开发 Ait](ait-on-ait.md)                                | 已有脚本输出、运行记录、参数与 teardown，可从 PR 面板合并                                  | 关联本地验证与 PR、构建缓存、配置来源、移动端停止脚本及沙箱验收      |
+| [远程 Workspace 打开性能](remote-workspace-open-performance.md) | 可先显示缓存页、按需补读原生历史，模型目录已预热并落盘                                     | TCP、SSH、Hub 实网基线，存储读取与投影量，跨平台验收                 |
+| [客户端登录续期](relay-client-session-persistence.md)           | 主线已实现续期与节点授权同步，模拟 Authing 下已验证双标签页续期                            | 中心部署、真实 Authing 授权、安装包与多设备验收                      |
 | [审查遗留事项](review-followups.md)                             | 归档时已[停止脚本并清理运行记录](../../crates/metadata/src/automation/local/retirement.rs) | 11 月 13 日审查余 10 项，另有 2 项待确认、等待超时策略和文档人工复核 |
 
 ## PR #612 后续
@@ -19,7 +19,8 @@
 - DeepSeek Harness 与 MiniMax 仍缺 [BTW](../operations/btw.md#provider-接入) 和[原生 Goal](../architecture/provider.md#原生-goal)。
   [会话导出](../architecture/provider.md#会话导出)仍缺 OMP 原生 HTML 与 DSH ZIP。
 - [桌面状态栏](../../apps/mobile/src/status-bar/session-group.tsx)已显示当前会话的上下文用量和费用。
-  只读统计（#650）仍需核对轮次、账号与子 Agent 的统计范围。
+  [套餐用量](../architecture/provider.md#账号用量)跟随左侧监控的主机，已接入 [MiniMax Code 订阅](../operations/minimax-code.md#订阅用量)。
+  只读统计（#650）仍需分清当前会话、轮次、账号和子 Agent 的统计范围，避免重复累加。
 - [OMP](../architecture/providers/omp.md#交互)已有表单和多行输入，[AGY](../operations/antigravity.md#提问)已有提问卡片。
   启动问答、密文输入与草稿恢复（#657）、临时 widget 和编辑器状态同步仍待核对。
 - [DSH 输入](../../crates/provider/deepseek-harness/src/native/content.rs)把文件链接转为文本，附件上传回执仍待接入。
@@ -37,7 +38,8 @@
 ## MCP 与连接
 
 - [跨主机 MCP 设计](../archive/plans/cross-host-mcp.md)已归档。需确认账号中心 `ait-server` 的部署情况，
-  再做[真实两主机验收](../operations/mcp.md#跨主机调用)。跨主机完成通知与级联归档不在范围内。
+  再用两台真实主机按[原验收步骤](../archive/plans/cross-host-mcp-plan.md#验收)核对[跨主机调用](../operations/mcp.md#跨主机调用)、
+  远程父子关系及关闭接收后的拒绝行为。跨主机完成通知与级联归档不在范围内。
 - [工具命名和 Workspace 记事本](../archive/plans/mcp-catalog-reorganization.md)已实现。
   记事本仍需变更事件、并发编辑合并、投递、已读位置和 Project 级支持。定时任务、终端和待处理权限列表待补分页。
   需决定是否将 `agent_mode_set` 并入 `agent_update`，并在发布后更新 ait-web 公开文档中的工具名。
@@ -45,9 +47,11 @@
   待确认中心发布 `deflate` 后的实际传输字节数、Android 和 iOS 真机直连协商，以及同机反向代理的回环判定。
   React Native 的 Hub 会话仍缺解压支持，需决定是否引入 JS 或原生实现。
   客户端发往 daemon 的消息、`download` 与 `peer` 会话仍未压缩。
-- **daemon 凭据隔离**仍待解决。允许运行命令的 Agent 可读到 `local-api.token` 和临时 MCP 配置，绕过 Bot 的 Ait 限制。
-  Worktree 沙箱只限制写入。见 [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)
-  和 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)。
+- **daemon 凭据隔离**仍待解决。普通 Agent 自动注入的 [MCP 令牌](../decisions/daemon/adr-1080-per-agent-mcp-tokens.md)已绑定调用者，
+  会话绑定释放时令牌失效。Worktree 沙箱限制写入，同一系统用户下的进程仍可能读到临时 MCP 配置。
+  能运行命令的 Agent 还可能读取
+  `local-api.token`，以主机身份绕过 Bot 限制。见 [MCP 调用方](../architecture/mcp.md#调用方)、
+  [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md) 和 [Worktree 沙箱](../decisions/workspace/adr-223-linux-worktree-sandbox.md)。
 
 ## 兼容性清理
 

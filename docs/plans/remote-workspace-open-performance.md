@@ -1,6 +1,6 @@
 # 远程 Workspace 打开性能：剩余工作
 
-截至 2026-12-13，仓库中仍缺少实网打开耗时基线。改造前调用链、估算和旧 Relay 分析见
+仓库中仍缺少实网打开耗时基线。改造前调用链、估算和旧 Relay 分析见
 [原方案](../archive/plans/remote-workspace-open-performance.md)。原方案没有实网性能采样。
 
 ## 已有实现
@@ -10,11 +10,13 @@
 - 目标 Workspace 读取与缓存/事件衔接见
   [ADR-126](../decisions/workspace/adr-126-workspace-target-read.md)。
 - 持久化展示索引和页级读取见
-  [ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)；Codex 增量历史投影见
-  [ADR-192](../decisions/providers/adr-192-codex-incremental-history-projection.md)。
+  [ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)。
+  [按需分页](../decisions/providers/adr-1062-codex-on-demand-history.md)已修订 [Codex 增量投影](../decisions/providers/adr-192-codex-incremental-history-projection.md)的读取规则。
 - [客户端](../../apps/mobile/src/timeline/fetch-agent-timeline-page.ts)可先显示已保存的 Timeline 页，
   再按 `historyNeedsRefresh` 后台校验，见 [ADR-133](../decisions/providers/adr-133-cached-timeline-first.md)。
-  空历史首次导入仍会等待原生读取，见[缓存读取测试](../../crates/provider/runtime/src/service/agent_execution/tests/concurrency/cached_timeline.rs)。
+  已登记的 Codex、Claude Code、Oh My Pi、DeepSeek Harness 原生 Host 和 OpenCode 会话可在历史加载期间接收输入。
+  打开时校验最近窗口，向前翻到缓存起点才补读更早的记录。无缓存时首屏仍需等待原生读取，见
+  [缓存读取测试](../../crates/provider/runtime/src/service/agent_execution/tests/concurrency/cached_timeline.rs)。
 - daemon 启动时预热 home 目录的模型列表，新目录先复用已知条目，再后台刷新。
   重启后优先使用同一目录的落盘记录，见 [ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)
   与 [ADR-343](../decisions/providers/adr-343-persisted-provider-catalog.md)。
@@ -24,7 +26,8 @@
 ## 待完成
 
 - [ ] 在实际 TCP、SSH、Hub 连接上采集打开瀑布，分别记录首次连接、在线切换、恢复和冷缓存。
-- [ ] 分别测量首次导入和重复打开，定位缓存页展示、原生历史校验与模型目录预热后的剩余阻塞。
+- [ ] 分开测量完整导入、已登记会话无缓存时的首次打开和缓存命中后的重开。分别记录首屏、最近窗口校验、向前补页和模型目录预热的耗时。
+      [OpenCode](../../crates/provider/opencode/src/history.rs) 仍需接收完整 ACP 回放，[Oh My Pi](../../crates/provider/omp/src/history/reader.rs) 仍需扫描文件建立分支索引。
 - [ ] 根据实测决定标题和 Git 状态渐进呈现、目录增量分页的优先级。
 - [x] 本地线路预算测试覆盖目录规模、每页返回条目与响应字节：目录读取见
       [Workspace 规格](../architecture/workspace.md#登记与生命周期)，Agent 目录与 Timeline 页见

@@ -5,8 +5,8 @@
 [2026-11-03 daemon 审查](../archive/plans/daemon-review-2026-11-03.md)、
 [2026-11-10 文档后续事项](../archive/plans/docs-followups-2026-11-10.md)。
 
-2026-12-13 对照源码复核了 2026-11-13 仓库审查的遗留项。下列条目保留触发条件和建议做法，
-实际影响仍需结合运行环境验证。修复后从本页删除该项，修复与回归测试写进 PR 描述。
+下列条目保留触发条件和建议做法，实际影响仍需结合运行环境验证。
+修复后从本页删除该项，修复与回归测试写进 PR 描述。
 
 ## 需要先确认
 
@@ -19,9 +19,9 @@
       尚未用真实会话复现 `reload` 后的子会话通知，仍不能关闭。
 
 - [ ] **（待确认）被拒访客可能在下一次结果中被重新放行。**
-      `shares.rs` 的 `apply_outcome` 用每次新结果替换 `book.denied`，被拒授权又已从发布的
-      `visitors` 中移除，下一次结果可能清空拒绝记录。仅当中心仍会为被拒访客路由会话时才有影响，
-      需确认中心行为。
+      [Host](../../crates/api/src/shares.rs) 每次用中心的新结果替换 `book.denied`，被拒授权又已从发布的
+      `visitors` 中移除。[现有用例](../../crates/api/src/shares/tests.rs)覆盖首次拒绝。需在分享仍有效时，
+      核对下一次结果不再列出该访客后，中心是否仍为其路由会话，以及 Host 是否会再次准入。
 
 ## 2026-11-13 仓库审查
 
@@ -60,20 +60,23 @@
       建议：先解析 id，再逐个报告失败。
 
 - [ ] **归档后可能保留路由别名和历史标记。**
-      `Owners::agent` 会在每次改动时插入 `id -> agent:{id}`，只有 lane 拆除时才会移除；
-      硬删除和会话回退会清除 `loaded_timelines` 标记，普通归档没有对应清理。
-      建议：作用域查询不生成路由别名；归档时一并清理历史标记。
+      [作用域查询](../../crates/provider/runtime/src/service/agent_execution/routing/mutation.rs)调用 `Owners::agent` 时会补入缺失的路由别名。
+      若没有对应的 lane 执行清理，别名可能一直保留。
+      [历史状态](../../crates/provider/runtime/src/service/agent_manager/execution.rs)已改为 `history_states`，
+      包含完整加载标记和[分页读取状态](../../crates/provider/runtime/src/service/agent_manager/pagination.rs)。
+      硬删除和会话回退会使历史状态失效，普通归档没有对应清理。
+      建议让作用域查询只读，归档时清理内存中的历史状态，保留已落盘的 Timeline。
 
 - [ ] **排队输入的 Agent 列表被截断在 1024 个。**
       `crates/provider/runtime/src/storage/timeline/inbox.rs` 的 `queued_agents` 用
-      `ORDER BY agent LIMIT 1024`，超出部分在没有活跃 lane 时不会获得 lane，其排队输入一直
-      得不到投递。
+      `ORDER BY agent LIMIT 1024`。[后台扫描](../../crates/provider/runtime/src/service/agent_execution/routing.rs)每次从头读取。
+      如果前 1024 个 Agent 持续有排队输入，排在后面且没有活跃 lane 的 Agent 可能一直得不到唤醒。
       建议：对身份查询分页，或去掉该上限（它不读取提示正文）。
 
 - [ ] **DSH 的 `cancel_turn` 在回合真正结束前就返回。**
-      `crates/provider/deepseek-harness/src/native/session.rs` 只发送 `session/cancel`，
-      `self.active` 要等原生 `turn/end` 才清空；原生不再发这个事件时，运行时又会因为
-      `interruption_requested` 放弃重试，该会话此后的每次 `start` 都被拒绝。
+      [DSH 原生会话](../../crates/provider/deepseek-harness/src/native/session.rs)收到 `session/cancel` 回执后仍需
+      `turn/end` 才能清空 `self.active`。[取消用例](../../crates/provider/deepseek-harness/src/native/tests/session.rs)会补发该事件。
+      若事件一直未到，排队输入触发的中断会因 `interruption_requested` 跳过重试，后续轮次无法启动。
       建议：在有界超时内等待回合结束，超时后清空 `self.active` 并给出取消事件。
 
 - [ ] **ACP 未答复的权限请求被丢弃，却告诉宿主已经解决。**

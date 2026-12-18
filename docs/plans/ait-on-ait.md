@@ -2,7 +2,7 @@
 
 本仓库已成为 Ait 的第一个客户：[`ait.json`](../../ait.json) 在新 Worktree 中克隆 `target/`，
 `verify` 脚本把改动文件映射到格式、lint、受影响测试和文档检查，CI 调用同一个
-[`scripts/verify.mjs`](../../scripts/verify.mjs)。2026-12-13 对照源码复核，以下四项仍待处理。
+[`scripts/verify.mjs`](../../scripts/verify.mjs)。以下四项仍待处理。
 
 ## 范围语义
 
@@ -18,10 +18,11 @@
 
 按对“任务到已验证合并”闭环的影响排序。
 
-1. **验证结果不影响 PR 或合并。** 脚本运行已有记录（提交、是否有未提交改动、结果、耗时、有界输出），
+1. **本地脚本验证尚未关联 PR。** 脚本运行已有记录（提交、是否有未提交改动、结果、耗时、有界输出），
    Agent 可以带参数启动并等待结束，见 [ADR-229](../decisions/workspace/adr-229-workspace-script-runs.md)。
-   [运行记录](../operations/workspace-automation.md#脚本)只在 daemon 内存中，重启或归档即丢失，
-   也不关联 PR 状态或合并门禁。需要决定持久化位置以及是否、如何作为门禁。
+   [PR 面板](../decisions/workspace/adr-1089-pull-request-actions.md)合并时核对 PR 的 URL，同一 PR 的头提交仍可能变化。
+   [本地运行记录](../operations/workspace-automation.md#脚本)只在 daemon 内存中，重启或归档即丢失。
+   需决定如何持久化、如何确认验证覆盖了待合并的提交，以及是否作为合并门禁。
 2. **没有构建缓存原语。** `AIT_SOURCE_CHECKOUT_PATH` 总指向主检出，而主检出常常最旧。
    [种子脚本](../../scripts/seed-worktree-target.mjs)自己遍历 `git worktree list`，比较工具链、卷和新旧，还要清除工作区 crate 的 fingerprint，
    否则 Cargo 可能把其他分支的产物当作最新。应在配置中声明缓存目录，由 daemon 选择来源并克隆；
