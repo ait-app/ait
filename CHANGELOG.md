@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.22 - 2026-12-19
 
 - You can merge a PR from the Git menu or PR panel while you have uncommitted changes.
   Those changes stay local, and the main Git button still offers **Commit**.
