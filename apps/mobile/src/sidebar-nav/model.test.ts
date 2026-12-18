@@ -15,11 +15,50 @@ describe("built-in sidebar navigation", () => {
     ).toEqual([
       { key: "search", visible: false },
       { key: "history", visible: true },
-      { key: "new-workspace", visible: true },
+      { key: "new-project", visible: true },
       { key: "tasks", visible: true },
       { key: "shared", visible: true },
       { key: "schedules", visible: true },
     ]);
+  });
+
+  it("offers History only to users who turn it on", () => {
+    const items = resolveSidebarNavItems({ preferences: [] });
+    expect(items.find(({ key }) => key === "history")?.visible).toBe(false);
+    expect(items.filter(({ visible }) => visible).map(({ key }) => key)).toEqual([
+      "new-project",
+      "tasks",
+      "search",
+      "shared",
+      "schedules",
+    ]);
+  });
+
+  it("gives New project the place and visibility saved for the New workspace button", () => {
+    const previous = [
+      { key: "search", visible: true },
+      { key: "new-workspace", visible: false },
+    ];
+    expect(
+      resolveSidebarNavItems({ preferences: previous })
+        .slice(0, 2)
+        .map(({ key, visible }) => ({ key, visible })),
+    ).toEqual([
+      { key: "search", visible: true },
+      { key: "new-project", visible: false },
+    ]);
+
+    const saved = setSidebarNavItemVisible({
+      items: resolveSidebarNavItems({ preferences: previous }),
+      key: "search",
+      visible: false,
+      previous,
+    });
+    expect(saved.slice(0, 2)).toEqual([
+      { key: "search", visible: false },
+      { key: "new-project", visible: false },
+    ]);
+    expect(saved.some(({ key }) => key === "new-workspace")).toBe(false);
   });
   it("updates visibility and reorders built-ins", () => {
     const items = resolveSidebarNavItems({ preferences: [] });
@@ -36,7 +75,7 @@ describe("built-in sidebar navigation", () => {
       previous: preferences,
     });
     expect(moved.map(({ key }) => key)).toEqual([
-      "new-workspace",
+      "new-project",
       "tasks",
       "search",
       "history",
@@ -65,7 +104,7 @@ describe("built-in sidebar navigation", () => {
       resolveSidebarNavItems({ preferences: moved }).map(({ key, visible }) => ({ key, visible })),
     ).toEqual([
       { key: "history", visible: false },
-      { key: "new-workspace", visible: true },
+      { key: "new-project", visible: true },
       { key: "tasks", visible: true },
       { key: "shared", visible: false },
       { key: "search", visible: true },

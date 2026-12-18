@@ -52,6 +52,7 @@ export const sidebar = {
   },
   actions: {
     addProject: "Ajouter un projet",
+    newProject: "Nouveau projet",
     newWorkspace: "Nouvel espace de travail",
     hosts: "Hôtes",
     settings: "Paramètres",

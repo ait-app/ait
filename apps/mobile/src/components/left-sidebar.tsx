@@ -34,6 +34,7 @@ import { Shortcut } from "@/components/ui/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { HEADER_INNER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
 import { useOpenAddProject } from "@/hooks/use-open-add-project";
+import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { useImportSession } from "@/components/use-import-session";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useTrackedRefresh } from "@/hooks/use-tracked-refresh";
@@ -422,6 +423,9 @@ function SidebarFooter({
   handleOpenHostSettings: (serverId: string) => void;
 }) {
   const newAgentKeys = useShortcutKeys("new-agent");
+  // The sidebar's top New project button and this one are the same action; show one of them.
+  const { items: navItems } = useSidebarNavItems();
+  const topNewProjectVisible = navItems.some((item) => item.id === "new-project" && item.visible);
   const settingsKeys = useShortcutKeys("toggle-settings");
   const signedIn = useIsAccountSignedIn();
   const statusBar = useStatusBarMetrics();
@@ -441,16 +445,18 @@ function SidebarFooter({
         onOpenHostSettings={handleOpenHostSettings}
         rowHeight={rowHeight}
       />
-      <FooterIconButton
-        onPress={handleOpenProject}
-        testID="sidebar-add-project"
-        label={labels.addProject}
-        icon={FolderPlus}
-        iconSize={theme.iconSize.sm}
-        shortcutKeys={newAgentKeys}
-        theme={theme}
-        rowHeight={rowHeight}
-      />
+      {topNewProjectVisible ? null : (
+        <FooterIconButton
+          onPress={handleOpenProject}
+          testID="sidebar-add-project"
+          label={labels.addProject}
+          icon={FolderPlus}
+          iconSize={theme.iconSize.sm}
+          shortcutKeys={newAgentKeys}
+          theme={theme}
+          rowHeight={rowHeight}
+        />
+      )}
     </>
   );
 

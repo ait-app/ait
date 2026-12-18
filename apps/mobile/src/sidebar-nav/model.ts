@@ -1,5 +1,5 @@
 const BUILTIN_SIDEBAR_NAV_IDS = [
-  "new-workspace",
+  "new-project",
   "tasks",
   "history",
   "search",
@@ -25,7 +25,7 @@ export interface BuiltinSidebarNavItem {
 export type SidebarNavItem = BuiltinSidebarNavItem;
 
 const BUILTIN_LABEL_KEYS: Record<BuiltinSidebarNavId, string> = {
-  "new-workspace": "sidebar.actions.newWorkspace",
+  "new-project": "sidebar.actions.newProject",
   tasks: "taskBoard.title",
   history: "sidebar.sections.sessions",
   search: "sidebar.sections.search",
@@ -44,7 +44,8 @@ export function builtinSidebarNavLabelKey(id: BuiltinSidebarNavId): string {
  * two never disagree about which shortcut belongs to which item.
  */
 const BUILTIN_SHORTCUT_ACTIONS: Record<BuiltinSidebarNavId, string | null> = {
-  "new-workspace": "new-workspace",
+  // The add-project binding kept the id "new-agent" so existing overrides still apply.
+  "new-project": "new-agent",
   tasks: null,
   history: null,
   search: "toggle-command-center",
@@ -60,6 +61,25 @@ export function builtinSidebarNavShortcutAction(id: BuiltinSidebarNavId): string
 function isBuiltinSidebarNavId(key: string): key is BuiltinSidebarNavId {
   return (BUILTIN_SIDEBAR_NAV_IDS as readonly string[]).includes(key);
 }
+
+/**
+ * The top button created a workspace until it became New project: a workspace is created from
+ * its project's row, so one button no longer does the same job at two levels of the tree. A saved
+ * position and visibility carry over to the button that took its place.
+ */
+const RENAMED_SIDEBAR_NAV_KEYS: Readonly<Record<string, BuiltinSidebarNavId>> = {
+  "new-workspace": "new-project",
+};
+
+function currentSidebarNavKey(key: string): string {
+  return RENAMED_SIDEBAR_NAV_KEYS[key] ?? key;
+}
+
+/**
+ * Items a user must opt into. History repeats the recent sessions listed under the composer,
+ * which link to the full history, so it no longer takes a row by default.
+ */
+const HIDDEN_BY_DEFAULT_SIDEBAR_NAV_IDS: ReadonlySet<BuiltinSidebarNavId> = new Set(["history"]);
 
 /** Items offered only while the client's experimental features are on. */
 const EXPERIMENTAL_SIDEBAR_NAV_IDS: ReadonlySet<BuiltinSidebarNavId> = new Set(["bots"]);
@@ -79,21 +99,22 @@ export function resolveSidebarNavItems(input: {
     input.experimentalFeatures === true || !EXPERIMENTAL_SIDEBAR_NAV_IDS.has(id);
 
   for (const preference of input.preferences) {
-    if (placed.has(preference.key)) continue;
-    if (isBuiltinSidebarNavId(preference.key) && offered(preference.key)) {
-      placed.add(preference.key);
-      items.push({
-        kind: "builtin",
-        key: preference.key,
-        id: preference.key,
-        visible: preference.visible,
-      });
+    const key = currentSidebarNavKey(preference.key);
+    if (placed.has(key)) continue;
+    if (isBuiltinSidebarNavId(key) && offered(key)) {
+      placed.add(key);
+      items.push({ kind: "builtin", key, id: key, visible: preference.visible });
     }
   }
 
   for (const id of BUILTIN_SIDEBAR_NAV_IDS) {
     if (placed.has(id) || !offered(id)) continue;
-    items.push({ kind: "builtin", key: id, id, visible: true });
+    items.push({
+      kind: "builtin",
+      key: id,
+      id,
+      visible: !HIDDEN_BY_DEFAULT_SIDEBAR_NAV_IDS.has(id),
+    });
   }
   return items;
 }
@@ -111,17 +132,18 @@ function toPreferences(
   const seenPrevious = new Set<string>();
 
   for (const preference of previous) {
-    if (seenPrevious.has(preference.key)) continue;
-    seenPrevious.add(preference.key);
+    const key = currentSidebarNavKey(preference.key);
+    if (seenPrevious.has(key)) continue;
+    seenPrevious.add(key);
 
-    if (availableKeys.has(preference.key)) {
+    if (availableKeys.has(key)) {
       const next = remaining.shift();
       if (next) preferences.push(next);
       continue;
     }
 
-    if (isBuiltinSidebarNavId(preference.key)) {
-      preferences.push({ key: preference.key, visible: preference.visible });
+    if (isBuiltinSidebarNavId(key)) {
+      preferences.push({ key, visible: preference.visible });
     }
   }
 

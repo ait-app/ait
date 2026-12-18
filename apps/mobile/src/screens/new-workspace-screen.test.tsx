@@ -57,6 +57,7 @@ configure({ defaultHidden: true });
 
 const h = vi.hoisted(() => ({
   hosts: [] as unknown[],
+  routerPush: vi.fn(),
   projects: [] as unknown[],
   features: new Map<string, Set<string>>(),
   clients: new Map<string, unknown>(),
@@ -98,7 +99,10 @@ vi.mock("@/hooks/use-aggregated-agents", () => ({
   useAggregatedAgents: () => ({ agents: h.agents.current }),
 }));
 vi.mock("@/navigation/navigate-to-agent", () => ({ navigateToAgent: h.navigateToAgent }));
-vi.mock("expo-router", () => ({ usePathname: () => h.pathname.current }));
+vi.mock("expo-router", () => ({
+  usePathname: () => h.pathname.current,
+  router: { push: h.routerPush },
+}));
 
 vi.mock("@/runtime/host-runtime", () => ({
   getHostRuntimeStore: () => ({
@@ -904,6 +908,7 @@ describe("NewWorkspaceScreen recent sessions", () => {
       expect.stringContaining("Session a"),
       expect.stringContaining("Session b"),
       expect.stringContaining("Session c"),
+      "Show more",
     ]);
     fireEvent.click(view.getByTestId("new-workspace-recent-local-b"));
     expect(h.navigateToAgent).toHaveBeenCalledExactlyOnceWith({
@@ -912,6 +917,13 @@ describe("NewWorkspaceScreen recent sessions", () => {
       workspaceId: "ws-b",
       pin: true,
     });
+  });
+
+  it("opens the full, searchable history from Show more", () => {
+    h.agents.current = [recentAgent("a", 5)];
+    const view = renderScreen();
+    fireEvent.click(view.getByTestId("new-workspace-recent-show-more"));
+    expect(h.routerPush).toHaveBeenCalledExactlyOnceWith("/sessions");
   });
 
   it("hides the section without sessions", () => {

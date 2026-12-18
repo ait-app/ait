@@ -422,15 +422,13 @@ describe("AppearanceSection", () => {
     }
 
     it("lists every top-level sidebar item with its label and shortcut", () => {
-      mocks.shortcutKeys = { "new-workspace": [["mod", "N"]] };
+      mocks.shortcutKeys = { "new-agent": [["mod", "N"]] };
       const view = render(<AppearanceSection />);
       const order = rowOrder(view);
       expect([...order].sort()).toEqual(
-        ["history", "new-workspace", "schedules", "search", "shared", "tasks"].sort(),
+        ["history", "new-project", "schedules", "search", "shared", "tasks"].sort(),
       );
-      expect(view.getByTestId("sidebar-nav-item-new-workspace").textContent).toBe(
-        "New workspacemod+N",
-      );
+      expect(view.getByTestId("sidebar-nav-item-new-project").textContent).toBe("New projectmod+N");
       expect(view.getByTestId("sidebar-nav-item-history").textContent).toBe("History");
     });
 

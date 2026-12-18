@@ -43,18 +43,20 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("useSidebarNavItems", () => {
-  it("lists every built-in item, visible, in the default order", () => {
+  it("lists every built-in item in the default order, all but History visible", () => {
     const { result } = renderHook(() => useSidebarNavItems());
 
     expect(order(result.current.items)).toEqual([
-      "new-workspace",
+      "new-project",
       "tasks",
       "history",
       "search",
       "shared",
       "schedules",
     ]);
-    expect(result.current.items.every((item) => item.visible)).toBe(true);
+    expect(result.current.items.filter((item) => !item.visible).map((item) => item.key)).toEqual([
+      "history",
+    ]);
   });
 
   it("lists Bots last once experimental features are on, and can hide it", () => {
@@ -78,7 +80,7 @@ describe("useSidebarNavItems", () => {
     };
     const { result } = renderHook(() => useSidebarNavItems());
 
-    expect(order(result.current.items).slice(0, 3)).toEqual(["search", "tasks", "new-workspace"]);
+    expect(order(result.current.items).slice(0, 3)).toEqual(["search", "tasks", "new-project"]);
     expect(result.current.items[0]).toMatchObject({ key: "search", visible: false });
   });
 
@@ -98,13 +100,13 @@ describe("useSidebarNavItems", () => {
     const { result } = renderHook(() => useSidebarNavItems());
 
     act(() => result.current.move("tasks", "up"));
-    expect(order(result.current.items).slice(0, 2)).toEqual(["tasks", "new-workspace"]);
+    expect(order(result.current.items).slice(0, 2)).toEqual(["tasks", "new-project"]);
 
     act(() => result.current.move("tasks", "up"));
-    expect(order(result.current.items).slice(0, 2)).toEqual(["tasks", "new-workspace"]);
+    expect(order(result.current.items).slice(0, 2)).toEqual(["tasks", "new-project"]);
 
     act(() => result.current.move("tasks", "down"));
-    expect(order(result.current.items).slice(0, 2)).toEqual(["new-workspace", "tasks"]);
+    expect(order(result.current.items).slice(0, 2)).toEqual(["new-project", "tasks"]);
 
     act(() => result.current.move("schedules", "down"));
     expect(order(result.current.items).at(-1)).toBe("schedules");

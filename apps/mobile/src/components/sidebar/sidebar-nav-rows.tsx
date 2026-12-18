@@ -1,7 +1,6 @@
 import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
+import { useOpenAddProject } from "@/hooks/use-open-add-project";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
-import { canCreateWorktreeForProjectKind } from "@/projects/host-projects";
-import { useHostFeature } from "@/runtime/host-features";
 import {
   builtinSidebarNavLabelKey,
   builtinSidebarNavShortcutAction,
@@ -9,11 +8,8 @@ import {
 } from "@/sidebar-nav/model";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
-import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
-import { useWorkspace } from "@/stores/session-store-hooks";
 import {
   buildBotsRoute,
-  buildNewWorkspaceRoute,
   buildSchedulesRoute,
   buildTasksRoute,
   buildSessionsRoute,
@@ -22,9 +18,9 @@ import { router, usePathname, type Href } from "expo-router";
 import {
   Bot,
   CalendarClock,
+  FolderPlus,
   History,
   LayoutDashboard,
-  Plus,
   Search,
   Users,
 } from "lucide-react-native";
@@ -66,7 +62,7 @@ export function SidebarNavRows({ style, onBeforeNavigate }: SidebarNavRowsProps)
     <View style={style}>
       {visibleItems.map((item, index) => {
         const Row = BUILTIN_ROWS[item.id];
-        if (item.id === "new-workspace") {
+        if (item.id === "new-project") {
           // The button stands apart from the nav rows wherever the user has placed it: space
           // on each side that has a neighbour, none against the group's own edge.
           return (
@@ -87,47 +83,23 @@ export function SidebarNavRows({ style, onBeforeNavigate }: SidebarNavRowsProps)
   );
 }
 
-const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
+const SidebarNewProjectRow = memo(function SidebarNewProjectRow({
   onBeforeNavigate,
 }: SidebarNavRowProps) {
   const { t } = useTranslation();
-  const shortcutKeys = useShortcutKeys(builtinSidebarNavShortcutAction("new-workspace"));
-  const activeWorkspaceSelection = useActiveWorkspaceSelection();
-  const activeWorkspaceServerId = activeWorkspaceSelection?.serverId ?? null;
-  const activeWorkspaceId = activeWorkspaceSelection?.workspaceId ?? null;
-  const activeWorkspace = useWorkspace(activeWorkspaceServerId, activeWorkspaceId);
-  const supportsWorkspaceMultiplicity = useHostFeature(
-    activeWorkspaceServerId,
-    "workspaceMultiplicity",
-  );
-  const canUseActiveWorkspaceContext = Boolean(
-    activeWorkspace &&
-    (supportsWorkspaceMultiplicity || canCreateWorktreeForProjectKind(activeWorkspace.projectKind)),
-  );
-
+  const shortcutKeys = useShortcutKeys(builtinSidebarNavShortcutAction("new-project"));
+  const openAddProject = useOpenAddProject();
   const handlePress = useCallback(() => {
     onBeforeNavigate?.();
-    router.push(
-      activeWorkspaceServerId
-        ? buildNewWorkspaceRoute(
-            activeWorkspace && canUseActiveWorkspaceContext
-              ? {
-                  serverId: activeWorkspaceServerId,
-                  sourceDirectory: activeWorkspace.projectRootPath,
-                  projectId: activeWorkspace.projectId,
-                }
-              : { serverId: activeWorkspaceServerId },
-          )
-        : buildNewWorkspaceRoute(),
-    );
-  }, [activeWorkspace, activeWorkspaceServerId, canUseActiveWorkspaceContext, onBeforeNavigate]);
+    openAddProject();
+  }, [onBeforeNavigate, openAddProject]);
 
   return (
     <SidebarHeaderRow
-      icon={Plus}
-      label={t(builtinSidebarNavLabelKey("new-workspace"))}
+      icon={FolderPlus}
+      label={t(builtinSidebarNavLabelKey("new-project"))}
       onPress={handlePress}
-      testID="sidebar-global-new-workspace"
+      testID="sidebar-global-new-project"
       variant="button"
       shortcutKeys={shortcutKeys}
     />
@@ -260,7 +232,7 @@ function SidebarBotsRow({ onBeforeNavigate }: SidebarNavRowProps) {
 }
 
 const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps>> = {
-  "new-workspace": SidebarNewWorkspaceRow,
+  "new-project": SidebarNewProjectRow,
   tasks: SidebarTasksRow,
   history: SidebarHistoryRow,
   search: SidebarSearchRow,

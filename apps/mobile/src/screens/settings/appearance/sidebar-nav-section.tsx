@@ -21,7 +21,7 @@ import {
   CalendarClock,
   History,
   LayoutDashboard,
-  Plus,
+  FolderPlus,
   Search,
   Users,
   type LucideIcon,
@@ -38,7 +38,7 @@ const moveUpIcon = <ThemedArrowUp size={ICON_SIZE.sm} uniProps={mutedIconColorMa
 const moveDownIcon = <ThemedArrowDown size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />;
 
 const BUILTIN_ICONS: Record<BuiltinSidebarNavId, LucideIcon> = {
-  "new-workspace": Plus,
+  "new-project": FolderPlus,
   tasks: LayoutDashboard,
   history: History,
   search: Search,

@@ -52,6 +52,7 @@ export const sidebar = {
   },
   actions: {
     addProject: "プロジェクトを追加",
+    newProject: "新規プロジェクト",
     newWorkspace: "新しいワークスペース",
     hosts: "ホスト",
     settings: "設定",

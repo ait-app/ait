@@ -1,5 +1,6 @@
 export const newWorkspace = {
   recent: "最近",
+  showAllHistory: "查看更多",
   title: "新建工作区",
   create: "创建",
   isolation: {

@@ -51,6 +51,7 @@ export const sidebar = {
   },
   actions: {
     addProject: "添加项目",
+    newProject: "新建项目",
     newWorkspace: "新建工作区",
     hosts: "主机",
     settings: "设置",

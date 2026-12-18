@@ -24,7 +24,7 @@ interface SidebarHeaderRowProps {
    * "compact": a workspace-row-height row with no separator, for entries that
    * sit in a header group whose wrapper owns the single divider.
    * "button": the compact row drawn as a bordered button, for the one entry that creates
-   * something (New workspace) rather than navigating somewhere.
+   * something (New project) rather than navigating somewhere.
    */
   variant?: SidebarHeaderRowVariant;
   shortcutKeys?: ShortcutKey[][] | null;
@@ -155,7 +155,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[3],
     borderRadius: theme.borderRadius.lg,
   },
-  // Compact header entries (New workspace / History) sit tighter than the
+  // Compact header entries (New project, Search, Schedules) sit tighter than the
   // workspace-row shape the base button mirrors.
   buttonCompact: {
     minHeight: 32,

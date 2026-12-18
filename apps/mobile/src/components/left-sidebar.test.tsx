@@ -41,6 +41,7 @@ const shell = vi.hoisted(() => ({
   resizeGesture: null as unknown,
   closeGesture: { kind: "close-gesture" },
   closeGestureRef: { current: null },
+  topNewProjectVisible: false,
 }));
 
 vi.hoisted(() => {
@@ -243,6 +244,18 @@ vi.mock("@/components/sidebar/sidebar-nav-rows", () => ({
     </button>
   ),
 }));
+vi.mock("@/sidebar-nav/use-sidebar-nav-items", () => ({
+  useSidebarNavItems: () => ({
+    items: [
+      {
+        kind: "builtin",
+        key: "new-project",
+        id: "new-project",
+        visible: shell.topNewProjectVisible,
+      },
+    ],
+  }),
+}));
 vi.mock("@/components/sidebar/sidebar-help-menu", () => ({
   SidebarHelpMenu: ({ rowHeight }: { rowHeight?: number }) => (
     <div data-testid="help-menu" data-row-height={String(rowHeight)} />
@@ -342,6 +355,7 @@ function styleHeight(testId: string): string {
 beforeEach(async () => {
   vi.stubGlobal("React", React);
   shell.isCompact = false;
+  shell.topNewProjectVisible = false;
   shell.finePointer = true;
   shell.signedIn = false;
   shell.ownsTopLeft = false;
@@ -376,6 +390,14 @@ describe("LeftSidebar on a desktop layout", () => {
     expect(shell.showMobileAgent).not.toHaveBeenCalled();
     expect(screen.getByTestId("import-session-sheet")).toBeTruthy();
     expect(screen.queryByTestId("mobile-panel")).toBeNull();
+  });
+
+  it("leaves adding a project to the top New project button while that button shows", () => {
+    shell.topNewProjectVisible = true;
+    render(<LeftSidebar active />);
+
+    expect(screen.queryByTestId("sidebar-add-project")).toBeNull();
+    expect(screen.getByTestId("sidebar-hosts-trigger")).toBeTruthy();
   });
 
   it("names each footer action with its keyboard shortcut in the tooltip", () => {

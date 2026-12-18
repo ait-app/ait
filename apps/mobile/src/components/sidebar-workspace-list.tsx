@@ -1179,23 +1179,26 @@ function ProjectBlock({
     onToggleCollapsed(project.viewKey);
   }, [onToggleCollapsed, project.viewKey]);
 
-  let projectChildren = null;
-  if (!collapsed) {
-    if (project.workspaces.length > 0) {
-      projectChildren = (
-        <ProjectWorkspaceList project={project} renderWorkspaceRow={renderWorkspaceRow} />
-      );
-    } else if (rowModel.trailingAction.kind === "new_workspace") {
-      projectChildren = (
-        <NewWorkspaceGhostRow
-          project={project}
-          displayName={displayName}
-          worktreeTarget={rowModel.trailingAction.target}
-          onWorkspacePress={onWorkspacePress}
-        />
-      );
-    }
-  }
+  // Every project that can take another workspace ends with a row that creates one, so the
+  // project's own list is where its workspaces start; the sidebar's top button adds projects.
+  const newWorkspaceRow =
+    rowModel.trailingAction.kind === "new_workspace" ? (
+      <NewWorkspaceGhostRow
+        project={project}
+        displayName={displayName}
+        worktreeTarget={rowModel.trailingAction.target}
+        onWorkspacePress={onWorkspacePress}
+      />
+    ) : null;
+  const projectChildren =
+    collapsed || (project.workspaces.length === 0 && !newWorkspaceRow) ? null : (
+      <>
+        {project.workspaces.length > 0 ? (
+          <ProjectWorkspaceList project={project} renderWorkspaceRow={renderWorkspaceRow} />
+        ) : null}
+        {newWorkspaceRow}
+      </>
+    );
 
   return (
     <View

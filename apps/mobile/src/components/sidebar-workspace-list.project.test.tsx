@@ -123,15 +123,15 @@ const project: SidebarProjectEntry = {
 
 const toastApi = { show: vi.fn(), copied: vi.fn(), error: vi.fn() };
 
-function renderProject(onWorkspacePress = vi.fn()) {
+function renderProject(onWorkspacePress = vi.fn(), entry: SidebarProjectEntry = project) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ToastApiProvider api={toastApi}>
         <SidebarWorkspaceList
           workspaceGroups={[]}
           projectIconTargets={[]}
-          pinnedGroups={{ pinnedChats: [], unpinnedProjects: [project] }}
-          projects={[project]}
+          pinnedGroups={{ pinnedChats: [], unpinnedProjects: [entry] }}
+          projects={[entry]}
           hasProjectsBeforeFilter
           hasActiveProjectFilter={false}
           workspaceEntriesByKey={new Map()}
@@ -237,6 +237,31 @@ describe("sidebar project row menu", () => {
     const route = String(h.navigate.mock.calls[0]?.[0]);
     expect(route).toContain("host");
     expect(decodeURIComponent(route)).toContain("/code/alpha");
+  });
+});
+
+describe("creating a workspace from a project that already has one", () => {
+  it("keeps the New workspace row under the project's workspaces", () => {
+    const withWorkspace: SidebarProjectEntry = {
+      ...project,
+      workspaces: [
+        {
+          workspaceKey: "host:ws-1",
+          serverId: "host",
+          workspaceId: "ws-1",
+          projectViewKey: KEY,
+          projectName: "Alpha",
+          projectKind: "git",
+          workspaceKind: "worktree",
+          name: "feature",
+        },
+      ],
+    };
+    const { onWorkspacePress } = renderProject(vi.fn(), withWorkspace);
+
+    fireEvent.click(screen.getByTestId(`sidebar-project-new-workspace-row-${KEY}`));
+    expect(onWorkspacePress).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(String(h.navigate.mock.calls[0]?.[0]))).toContain("/code/alpha");
   });
 });
 

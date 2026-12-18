@@ -1,5 +1,6 @@
 export const newWorkspace = {
   recent: "최근",
+  showAllHistory: "더 보기",
   title: "새 워크스페이스",
   create: "생성",
   isolation: {

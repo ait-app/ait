@@ -1,5 +1,6 @@
 export const newWorkspace = {
   recent: "Recent",
+  showAllHistory: "Show more",
   title: "New workspace",
   create: "Create",
   isolation: {

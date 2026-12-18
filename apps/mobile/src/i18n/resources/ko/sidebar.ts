@@ -51,6 +51,7 @@ export const sidebar = {
   },
   actions: {
     addProject: "프로젝트 추가",
+    newProject: "새 프로젝트",
     newWorkspace: "새 워크스페이스",
     hosts: "호스트",
     settings: "설정",

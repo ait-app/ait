@@ -16,6 +16,7 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Pressable, Text, View } from "react-native";
+import { router } from "expo-router";
 import type { PressableStateCallbackType } from "react-native";
 import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,6 +60,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { useAggregatedAgents, type AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { useTimeAgo } from "@/hooks/use-time-ago";
 import { navigateToAgent } from "@/navigation/navigate-to-agent";
+import { buildSessionsRoute } from "@/utils/host-routes";
 import { useAgentInputDraft } from "@/composer/draft/input-draft";
 import { useForgeSearchQuery } from "@/git/use-forge-search-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
@@ -2744,8 +2746,21 @@ function RecentSessions() {
       {recent.map((agent) => (
         <RecentSessionRow key={`${agent.serverId}:${agent.id}`} agent={agent} />
       ))}
+      <Pressable
+        accessibilityRole="button"
+        onPress={openHistory}
+        style={recentRowStyle}
+        testID="new-workspace-recent-show-more"
+      >
+        <Text style={styles.recentShowMore}>{t("newWorkspace.showAllHistory")}</Text>
+      </Pressable>
     </View>
   );
+}
+
+/** The full, searchable history; the sidebar no longer shows a History row by default. */
+function openHistory() {
+  router.push(buildSessionsRoute());
 }
 
 function RecentSessionRow({ agent }: { agent: AggregatedAgent }) {
@@ -2864,6 +2879,10 @@ const styles = StyleSheet.create((theme) => ({
   recentRowMeta: {
     flexShrink: 1,
     maxWidth: 160,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
+  recentShowMore: {
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },
