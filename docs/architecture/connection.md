@@ -277,7 +277,9 @@
   摘要不冒充实时读数；仅在状态栏（桌面）或侧栏（紧凑布局）挂载且页面可见时刷新，主机离线时停刷。
   摘要和详情在桌面显示于内容区底部状态栏，详情向上展开；紧凑布局的摘要在侧栏底部按钮上方，详情为底部面板。每主机只保留一个监控请求，
   摘要与详情合并读取；业务订阅恢复完成后才启动监控。
-- 计数来自 daemon 所在 OS，容器不保证与配额一致；不枚举进程、不采集内存压力。
+- 计数来自 daemon 所在 OS，容器不保证与配额一致；不枚举进程。macOS 额外报告内核内存压力
+  `memoryPressurePercent`（`100 − kern.memorystatus_level`），客户端有该值时以「内存压力」取代占用率，
+  其他平台为 `null` 并保持占用率（[ADR-1112](../decisions/daemon/adr-1112-macos-memory-pressure.md)）。
   平台统计口径和权限、生命周期边界见 [ADR-247](../decisions/daemon/adr-247-host-resource-monitor.md)。
 
 ## 恢复与操作确认

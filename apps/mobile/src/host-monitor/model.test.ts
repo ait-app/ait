@@ -66,7 +66,9 @@ describe("host monitor presentation", () => {
     const mac = { ...sample, memoryPressurePercent: 32 };
     expect(reportsMemoryPressure(mac)).toBe(true);
     expect(memoryPercent(mac)).toBe(32);
-    expect(historyPath([mac], "memory")).toBe(historyPath([{ ...sample, memoryUsedBytes: 32 * (sample.memoryTotalBytes / 100) }], "memory"));
+    expect(historyPath([mac], "memory")).toBe(
+      historyPath([{ ...sample, memoryUsedBytes: 32 * (sample.memoryTotalBytes / 100) }], "memory"),
+    );
   });
   it("plots real sample times and breaks charts across sampling pauses", () => {
     expect(historyPath([], "cpu")).toBe("");
