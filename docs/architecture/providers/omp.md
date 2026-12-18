@@ -22,9 +22,10 @@ flowchart LR
 - 每个会话一个未修改的 `omp --mode rpc-ui` 进程，由 argv 启动，不经过 shell；环境为 daemon
   环境加上 Agent 的私有覆盖，私有覆盖不进入持久配置（`transport`）。模型目录与命令发现各用一个
   `--no-session` 临时进程，完成后关闭（`session::probe`）。
-- 启动参数顺序：`--mode rpc-ui --approval-mode <档位>`，然后依次是可选的 `--smol`/`--slow`/`--plan <模型>`、
+- 启动参数顺序：`--mode rpc-ui --approval-mode <档位> --allow-home`，然后依次是可选的 `--smol`/`--slow`/`--plan <模型>`、
   `--model <provider/id>`、`--thinking <级别>`、`--no-session` 或 `--session <会话文件>`、
-  `--append-system-prompt <文本>`（`config::launch_arguments`）。
+  `--append-system-prompt <文本>`（`config::launch_arguments`）。`--allow-home` 防止 OMP 在工作目录为
+  `~` 时自动切到临时目录：AIT 会以工作目录为根启动 OMP，而历史读取会拒绝记录 cwd 与工作目录不符的会话。
 - 握手：等待 `ready`（默认 20 秒）。OMP 宣告支持 v2 且帧尺寸为 1 MiB / 64 MiB 时，发送
   `negotiate_protocol`，并要求返回 v2；否则留在 v1。随后依次执行 `set_ask_dialog`、
   `set_subagent_subscription`（`events`，被拒绝时退到 `progress`）、

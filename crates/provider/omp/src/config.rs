@@ -285,15 +285,20 @@ pub(super) struct Launch<'a> {
     pub(super) overlay: Option<&'a str>,
 }
 
-/// Build OMP's argv in Paseo's order: `--mode rpc-ui --approval-mode X [--smol m] [--slow m]
-/// [--plan m] [--model p/id] [--thinking level] [--no-session | --session file]
-/// [--append-system-prompt text]`.
+/// Build OMP's argv in Paseo's order: `--mode rpc-ui --approval-mode X --allow-home
+/// [--smol m] [--slow m] [--plan m] [--model p/id] [--thinking level]
+/// [--no-session | --session file] [--append-system-prompt text]`.
+///
+/// `--allow-home` keeps OMP from moving a session started in the home directory to a temporary
+/// directory; AIT launches OMP in the workspace root, which can be `~`, and history lookup
+/// rejects sessions whose recorded cwd differs from that root.
 pub(super) fn launch_arguments(config: &StoredAgentConfig, launch: &Launch<'_>) -> Vec<String> {
     let mut args = vec![
         "--mode".to_owned(),
         "rpc-ui".to_owned(),
         "--approval-mode".to_owned(),
         approval_mode(config.mode_id.as_deref()).to_owned(),
+        "--allow-home".to_owned(),
     ];
     if let Some(options) = &config.provider_options {
         for (option, flag) in MODEL_ROLES {

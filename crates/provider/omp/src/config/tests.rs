@@ -123,6 +123,7 @@ fn launch_arguments_follow_paseo_order_and_default_to_full_access() {
             "rpc-ui",
             "--approval-mode",
             "yolo",
+            "--allow-home",
             "--model",
             "provider/model/variant",
             "--thinking",
@@ -149,6 +150,7 @@ fn launch_arguments_follow_paseo_order_and_default_to_full_access() {
             "rpc-ui",
             "--approval-mode",
             "always-ask-cached",
+            "--allow-home",
             "--no-session"
         ]
     );
@@ -326,6 +328,7 @@ fn provider_options_follow_paseos_strict_schema() {
             "rpc-ui",
             "--approval-mode",
             "yolo",
+            "--allow-home",
             "--smol",
             "p/small",
             "--slow",

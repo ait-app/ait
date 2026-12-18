@@ -292,7 +292,7 @@ async fn images_reach_text_only_models_too_and_provider_options_reach_the_launch
     }
     let launches = launches(&calls);
     assert_eq!(launches.len(), 2);
-    assert_eq!(launches[0][4..6], ["--smol", "test/plain"]);
+    assert_eq!(launches[0][5..7], ["--smol", "test/plain"]);
     assert!(!launches[1].contains(&"--smol".to_owned()));
 }
 

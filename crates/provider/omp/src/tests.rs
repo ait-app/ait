@@ -777,6 +777,7 @@ async fn launch_passes_model_and_thinking_as_flags_in_paseos_order() {
             "rpc-ui",
             "--approval-mode",
             "yolo",
+            "--allow-home",
             "--model",
             "other/model",
             "--thinking",
