@@ -4,6 +4,12 @@ export const mutedIconColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
 
+/** A solid glyph, such as the pin that marks a pinned row. */
+export const mutedFilledIconColorMapping = (theme: Theme) => ({
+  color: theme.colors.foregroundMuted,
+  fill: theme.colors.foregroundMuted,
+});
+
 export const extraMutedIconColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundExtraMuted,
 });
