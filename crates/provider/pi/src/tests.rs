@@ -21,6 +21,7 @@ mod preview;
 mod reasoning;
 mod review;
 mod rewind;
+mod steering;
 mod text_storage;
 mod thinking_delivery;
 mod tool_schema;

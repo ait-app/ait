@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{
     PROVIDER, PiClient, config,
-    streaming::Stream,
+    streaming::{self, Stream},
     transport::{self, Transport},
 };
 use provider_core::ports::agent_session::{
@@ -424,16 +424,14 @@ impl Session {
         let result = self
             .transport
             .prompt(request, |event| {
-                observe_thinking(&mut self.state, &mut self.runtime_changed, event);
-                self.stream.consume(event).map(|_| ()).map_err(|_| {
-                    let diagnostic = self
-                        .stream
-                        .failure
-                        .filter(|failure| failure.source == "display_limit")
-                        .unwrap_or(Diagnostic::new(Category::Protocol, "prompt_event"));
-                    self.stream.failure = Some(diagnostic);
-                    diagnostic
-                })
+                consume_native(
+                    &mut self.state,
+                    &mut self.runtime_changed,
+                    &mut self.stream,
+                    event,
+                    "prompt_event",
+                )
+                .map(|_| ())
             })
             .await;
         // A definitive rejection takes precedence over unrelated extension activity.
@@ -649,6 +647,16 @@ impl Session {
         }
     }
 
+    /// Retire the writer after a native event read or consumption failure.
+    fn fail_event_stream(&mut self) {
+        self.transport
+            .diagnostics
+            .observe(Diagnostic::new(Category::Protocol, "event"), "poll");
+        self.closed = true;
+        self.active = None;
+        self.stream.fail();
+    }
+
     fn consume(&mut self, event: &Value) -> Result<(), AgentSessionError> {
         observe_thinking(&mut self.state, &mut self.runtime_changed, event);
         self.consume_stream(event)
@@ -706,6 +714,25 @@ async fn saved_session_matches(path: &str, id: &str, cwd: &str) -> bool {
     tokio::task::spawn_blocking(move || super::history::matches_session_header(&path, &id, &cwd))
         .await
         .unwrap_or(false)
+}
+
+/// Consume one native event while a blocking prompt or control request waits.
+fn consume_native(
+    state: &mut Value,
+    changed: &mut bool,
+    stream: &mut Stream,
+    event: &Value,
+    fallback: &'static str,
+) -> Result<bool, Diagnostic> {
+    observe_thinking(state, changed, event);
+    stream.consume(event).map_err(|_| {
+        let diagnostic = stream
+            .failure
+            .filter(|failure| failure.source == "display_limit")
+            .unwrap_or(Diagnostic::new(Category::Protocol, fallback));
+        stream.failure = Some(diagnostic);
+        diagnostic
+    })
 }
 
 fn observe_thinking(state: &mut Value, changed: &mut bool, event: &Value) {
@@ -817,6 +844,117 @@ impl AgentSession for Session {
         self.start(prompt, config).await
     }
 
+    async fn steer_input(
+        &mut self,
+        turn: &str,
+        prompt: &AgentPrompt,
+    ) -> Result<(), AgentSessionError> {
+        prompt.validate()?;
+        if self.closed
+            || self.active.as_deref() != Some(turn)
+            || self.stream.settled
+            || prompt.text.starts_with('/')
+            || prompt.output_schema.is_some()
+        {
+            return Err(AgentSessionError::Rejected);
+        }
+        let (text, images) = prompt_blocks::split(prompt.blocks()?);
+        if !images.is_empty()
+            && !self.state["model"]["input"]
+                .as_array()
+                .is_some_and(|types| types.iter().any(|kind| kind == "image"))
+        {
+            return Err(AgentSessionError::Rejected);
+        }
+        let sources = streaming::image_sources(&self.images, prompt)?;
+        // Consume already-available native frames before steering so the projected input
+        // follows output that predates it and a settled turn rejects instead of enqueuing.
+        let mut ready = Ok(());
+        for _ in 0..128 {
+            match self.transport.poll() {
+                Ok(Some(event)) => {
+                    if let Err(error) = self.consume(&event) {
+                        ready = Err(error);
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    ready = Err(error);
+                    break;
+                }
+            }
+        }
+        if let Err(error) = ready {
+            self.fail_event_stream();
+            return Err(error);
+        }
+        if self.closed || self.active.as_deref() != Some(turn) || self.stream.settled {
+            return Err(AgentSessionError::Rejected);
+        }
+        self.transport.diagnostics.clear();
+        let response = self
+            .transport
+            .request_consuming(
+                json!({"type":"steer","message":text,"images":images}),
+                |event| {
+                    if consume_native(
+                        &mut self.state,
+                        &mut self.runtime_changed,
+                        &mut self.stream,
+                        event,
+                        "steer_event",
+                    )? {
+                        self.active = None;
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(AgentSessionError::Rejected) => {
+                // Definitive native refusal returns the input to the runtime queue.
+                self.transport.diagnostics.clear();
+                return Err(AgentSessionError::Rejected);
+            }
+            Err(error) => {
+                self.closed = true;
+                self.active = None;
+                self.stream.fail();
+                return Err(error);
+            }
+        };
+        if !matches!(response["disposition"].as_str(), Some("queued" | "handled")) {
+            self.transport
+                .diagnostics
+                .observe(Diagnostic::new(Category::Protocol, "disposition"), "steer");
+            self.closed = true;
+            self.active = None;
+            let _ = self.close_transport().await;
+            self.stream.fail();
+            return Err(AgentSessionError::Failed);
+        }
+        if self.stream.settled {
+            self.report_failure();
+        }
+        let entries =
+            self.stream
+                .steering(turn, prompt.client_message_id.as_deref(), &text, &sources);
+        if let Err(error) = self.stream.append_steering(entries) {
+            self.closed = true;
+            self.active = None;
+            let _ = self.close_transport().await;
+            self.stream.fail();
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    async fn steer_turn(&mut self, turn: &str, text: &str) -> Result<(), AgentSessionError> {
+        self.steer_input(turn, &AgentPrompt::text(text)).await
+    }
+
     fn poll_turn(&mut self) -> Result<Option<AgentTurnEvent>, AgentSessionError> {
         if std::mem::take(&mut self.runtime_changed) {
             return Ok(Some(AgentTurnEvent::RuntimeInfo(self.info())));
@@ -834,12 +972,7 @@ impl AgentSession for Session {
             Ok(())
         });
         if result.is_err() {
-            self.transport
-                .diagnostics
-                .observe(Diagnostic::new(Category::Protocol, "event"), "poll");
-            self.closed = true;
-            self.active = None;
-            self.stream.fail();
+            self.fail_event_stream();
         }
         if std::mem::take(&mut self.runtime_changed) {
             return Ok(Some(AgentTurnEvent::RuntimeInfo(self.info())));
@@ -851,7 +984,36 @@ impl AgentSession for Session {
         if self.closed || self.active.as_deref() != Some(turn_id) {
             return Err(AgentSessionError::Rejected);
         }
-        self.transport.request(json!({"type":"abort"})).await?;
+        // Consume events while abort waits: a streaming burst must not overflow a
+        // bounded control buffer, which would close the writer and fail cancellation.
+        let request = self
+            .transport
+            .request_consuming(json!({"type":"abort"}), |event| {
+                if consume_native(
+                    &mut self.state,
+                    &mut self.runtime_changed,
+                    &mut self.stream,
+                    event,
+                    "abort_event",
+                )? {
+                    self.active = None;
+                }
+                Ok(())
+            })
+            .await;
+        match request {
+            Ok(_) => {}
+            Err(error @ AgentSessionError::Rejected) => return Err(error),
+            Err(error) => {
+                self.closed = true;
+                self.active = None;
+                self.stream.fail();
+                return Err(error);
+            }
+        }
+        if self.stream.settled {
+            self.report_failure();
+        }
         let result = tokio::time::timeout(ABORT_SETTLEMENT_TIMEOUT, async {
             while self.active.is_some() {
                 let event = self.transport.receive().await?;

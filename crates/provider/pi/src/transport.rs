@@ -365,7 +365,31 @@ impl Transport {
 
     /// Correlate a control response while retaining bounded intervening records.
     pub(super) async fn request(&mut self, message: Value) -> Result<Value, AgentSessionError> {
-        self.request_with(message, self.deadline, |_| Ok(())).await
+        self.request_with(message, self.deadline, |_| Ok(()), false)
+            .await
+    }
+
+    /// Correlate a control response while consuming intervening records in arrival order.
+    ///
+    /// Used for mid-turn controls such as abort and steer: a streaming token or tool burst can
+    /// exceed the bounded pending buffer, and discarding required events or closing the writer
+    /// would fail the cancel or steering request.
+    pub(super) async fn request_consuming(
+        &mut self,
+        message: Value,
+        mut consume: impl FnMut(&Value) -> Result<(), Diagnostic>,
+    ) -> Result<Value, AgentSessionError> {
+        while let Some(event) = self.pending() {
+            if let Err(diagnostic) = consume(&event) {
+                self.diagnostics.observe(diagnostic, "request");
+                self.diagnostics
+                    .observe(Diagnostic::new(Category::Protocol, "response"), "request");
+                let _ = self.close().await;
+                return Err(AgentSessionError::Failed);
+            }
+        }
+        self.request_with(message, self.deadline, consume, true)
+            .await
     }
 
     /// Submit a prompt with a distinct admission budget, consuming events as they arrive.
@@ -375,7 +399,7 @@ impl Transport {
         message: Value,
         consume: impl FnMut(&Value) -> Result<(), Diagnostic>,
     ) -> Result<Value, AgentSessionError> {
-        self.request_with(message, self.admission_deadline, consume)
+        self.request_with(message, self.admission_deadline, consume, true)
             .await
     }
 
@@ -384,6 +408,7 @@ impl Transport {
         mut message: Value,
         deadline: Duration,
         mut consume: impl FnMut(&Value) -> Result<(), Diagnostic>,
+        direct: bool,
     ) -> Result<Value, AgentSessionError> {
         let prompt = message["type"] == "prompt";
         self.sequence += 1;
@@ -412,9 +437,10 @@ impl Transport {
                         None => Err(AgentSessionError::Failed),
                     };
                 }
-                if prompt {
+                if direct {
                     if let Err(diagnostic) = consume(response) {
-                        self.diagnostics.observe(diagnostic, "prompt");
+                        self.diagnostics
+                            .observe(diagnostic, if prompt { "prompt" } else { "request" });
                         return Err(AgentSessionError::Failed);
                     }
                 } else {

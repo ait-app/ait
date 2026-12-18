@@ -134,6 +134,72 @@ fn submitted_input_reclaims_notice_capacity() {
     ));
 }
 
+#[test]
+fn steering_rows_use_scoped_keys_and_precede_queued_terminal_events() {
+    let mut stream = Stream::default();
+    stream.begin("turn".into());
+    stream
+        .consume(&json!({"type":"message_update","assistantMessageEvent":{
+            "type":"text_delta","contentIndex":0,"delta":"partial"}}))
+        .unwrap();
+    let first = stream.steering("turn", Some("client-1"), "first", &[]);
+    assert_eq!(first.len(), 1);
+    let AgentTurnEvent::Timeline(entry) = &first[0] else {
+        panic!("expected steering row");
+    };
+    assert_eq!(entry.key, "native:pi:turn:steer:1:0");
+    assert_eq!(entry.item["messageId"], "native:pi:turn:steer:1");
+    assert_eq!(entry.item["clientMessageId"], "client-1");
+    assert_eq!(entry.turn_id.as_deref(), Some("turn"));
+    stream.append_steering(first).unwrap();
+
+    stream
+        .consume(&json!({"type":"agent_settled","aborted":false}))
+        .unwrap();
+    let second = stream.steering("turn", None, &"x".repeat(MAX_TEXT + 1), &[]);
+    assert_eq!(second.len(), 2);
+    assert!(matches!(&second[0], AgentTurnEvent::Timeline(entry)
+        if entry.key == "native:pi:turn:steer:2:0"
+            && entry.item["messageId"] == "native:pi:turn:steer:2"));
+    assert!(matches!(&second[1], AgentTurnEvent::Timeline(entry)
+        if entry.key == "native:pi:turn:steer:2:1"
+            && entry.item["messageId"] == "native:pi:turn:steer:2:1"));
+    stream.append_steering(second).unwrap();
+
+    let events: Vec<_> = std::iter::from_fn(|| stream.pop()).collect();
+    assert!(matches!(events[0], AgentTurnEvent::Progress { .. }));
+    assert!(matches!(&events[1], AgentTurnEvent::Timeline(entry)
+        if entry.key == "native:pi:turn:steer:1:0"));
+    assert!(matches!(&events[2], AgentTurnEvent::Timeline(entry)
+        if entry.key == "native:pi:turn:steer:2:0"));
+    assert!(matches!(&events[3], AgentTurnEvent::Timeline(entry)
+        if entry.key == "native:pi:turn:steer:2:1"));
+    assert!(matches!(events.last(), Some(AgentTurnEvent::Completed(_))));
+}
+
+#[test]
+fn steering_batch_preserves_cleanup_capacity_and_rejects_atomically() {
+    let mut stream = Stream::default();
+    stream.begin("turn".into());
+    let limit = stream.event_limit();
+    for _ in 0..limit - 3 {
+        stream.push(AgentTurnEvent::Cancelled).unwrap();
+    }
+    let batch = stream.steering("turn", None, &"x".repeat(MAX_TEXT + 1), &[]);
+    assert_eq!(
+        stream.append_steering(batch),
+        Err(AgentSessionError::Failed)
+    );
+    assert_eq!(stream.events.len(), limit - 3);
+    let input = stream.steering("turn", None, "input", &[]);
+    stream.append_steering(input).unwrap();
+    assert_eq!(stream.events.len() + stream.tools.len() + 2, limit);
+    assert!(matches!(
+        stream.events.back(),
+        Some(AgentTurnEvent::Timeline(_))
+    ));
+}
+
 fn assistant_end(usage: &Value) -> Value {
     json!({"type":"message_end","message":{"role":"assistant","model":"m",
         "content":[{"type":"text","text":"hi"}],"stopReason":"stop","usage":usage}})

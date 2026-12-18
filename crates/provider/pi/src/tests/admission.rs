@@ -199,6 +199,41 @@ async fn cancellation_preserves_undrained_admission_items_and_session_reuse() {
     session.close().await.unwrap();
 }
 
+#[tokio::test]
+async fn cancellation_consumes_event_floods_without_closing_the_session() {
+    for (scenario, prompt) in [("", "stream-flood"), ("abort-flood", "wait")] {
+        let (_directory, client, spec) = fixture(scenario);
+        let mut session = client.create_session(&spec).await.unwrap();
+        let turn = session.start_turn(prompt, &spec.config).await.unwrap();
+        // Do not poll: a token burst must not overflow abort's bounded control buffering.
+        session.cancel_turn(&turn).await.unwrap();
+        let events = terminal(session.as_mut()).await;
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(
+                    event,
+                    AgentTurnEvent::Progress { entry, .. }
+                        if entry.item["type"] == "assistant_message" && entry.item["text"] == "x"
+                ))
+                .count(),
+            150,
+            "{scenario}"
+        );
+        assert!(
+            matches!(events.last(), Some(AgentTurnEvent::Cancelled)),
+            "{scenario}"
+        );
+        assert!(session.failure_diagnostic().is_none(), "{scenario}");
+        session.start_turn("hello", &spec.config).await.unwrap();
+        assert!(matches!(
+            terminal(session.as_mut()).await.last(),
+            Some(AgentTurnEvent::Completed(Some(text))) if text == "Hello"
+        ));
+        session.close().await.unwrap();
+    }
+}
+
 #[test]
 fn duplicate_queued_tool_identity_cannot_overwrite_byte_accounting() {
     let mut stream = streaming::Stream::default();
