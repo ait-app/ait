@@ -9,13 +9,8 @@ import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
-import {
-  OwnerSharing,
-  ViewerBadge,
-  ReadOnlyNotice,
-  WritingNotice,
-} from "@/components/sharing/session-access";
-import { ShareManagerSheet } from "@/components/sharing/share-manager-sheet";
+import { ViewerBadge, ReadOnlyNotice, WritingNotice } from "@/components/sharing/session-access";
+import { AgentShareAction } from "@/components/sharing/agent-share-action";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { getProviderIcon } from "@/components/provider-icons";
@@ -1118,13 +1113,11 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const guest = useGuestShare(serverId);
   const grant = guest?.permission;
   const viewer = grant === "viewer" ? guest : undefined;
-  const [sharing, setSharing] = useState(false);
-  const shareTitle = useSessionStore(
-    (state) => state.sessions[serverId]?.agents.get(agentId)?.title,
-  );
+  const { host } = usePaneContext();
+  const compact = useIsCompactFormFactor();
   // The workspace sheet is for looking; Open as tab brings the agent back with its composer.
   const showsComposer =
-    usePaneContext().host !== "sheet" &&
+    host !== "sheet" &&
     (!serverId.startsWith("shared:") ||
       grant === "operate" ||
       grant === "collaborator" ||
@@ -1219,22 +1212,8 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   ) : null;
   const streamContent = (
     <View style={animatedStaticStyles.content} testID="agent-conversation-panel">
-      {!serverId.startsWith("shared:") && !agentState.archivedAt ? (
-        <>
-          <OwnerSharing serverId={serverId} agentId={agentId} onPress={() => setSharing(true)} />
-          {sharing ? (
-            <ShareManagerSheet
-              visible
-              target={{
-                serverId,
-                resourceKey: agentId,
-                resourceKind: "agent",
-                displayName: shareTitle || agentId,
-              }}
-              onClose={() => setSharing(false)}
-            />
-          ) : null}
-        </>
+      {(compact || host === "sheet") && !serverId.startsWith("shared:") ? (
+        <AgentShareAction key={agentId} serverId={serverId} agentId={agentId} />
       ) : viewer ? (
         <ViewerBadge owner={viewer.owner.displayName || viewer.owner.username || viewer.hostName} />
       ) : null}

@@ -7,6 +7,11 @@ import type { HubShare } from "@ait/client/internal/hub";
 import { i18n } from "@/i18n/i18next";
 import { SharedAgent } from "./shared-agent";
 
+vi.mock("@/runtime/account-state", () => ({
+  useAccountState: (select: (state: { centerUserId: string }) => unknown) =>
+    select({ centerUserId: "current" }),
+}));
+
 const client = vi.hoisted(() => ({
   getLastServerInfoMessage: vi.fn(() => ({ shareCapabilities: { sendMessage: false } })),
   fetchAgentTimeline: vi.fn(
@@ -52,9 +57,10 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
-it("shows each verified sender even when the messages have identical text", async () => {
+it("omits the current guest byline but keeps other senders on identical messages", async () => {
   const authors = [
     { kind: "owner" },
+    { kind: "guest", userId: "current", shareId: "one", displayName: "Me" },
     { kind: "agent", shortId: "af13d075" },
     { kind: "guest", userId: "12345678", shareId: "one", displayName: "Alex" },
     undefined,
@@ -67,7 +73,8 @@ it("shows each verified sender even when the messages have identical text", asyn
   });
   const view = render(<SharedAgent onBack={vi.fn()} share={share} />);
   expect(await view.findByText("Agent · af13d075")).toBeTruthy();
-  expect(view.getAllByText("Hello")).toHaveLength(4);
+  expect(view.getAllByText("Hello")).toHaveLength(5);
+  expect(view.queryByText("Me")).toBeNull();
   expect(view.getByText("Alex")).toBeTruthy();
   expect(view.getAllByText("Owner")).toHaveLength(2);
 });

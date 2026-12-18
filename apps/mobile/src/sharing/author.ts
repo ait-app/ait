@@ -29,6 +29,17 @@ export function visitorName(
   return duplicates.has(name) ? name + " · " + visitor.userId.slice(0, 8) : name;
 }
 
+// The Host speaks as owner. A guest can recognize only their own verified account.
+export function shouldShowAuthor(
+  author: MessageAuthor | undefined,
+  guestView: boolean,
+  centerUserId?: string,
+): author is MessageAuthor {
+  if (!author) return false;
+  if (author.kind === "owner") return guestView;
+  return author.kind === "agent" || !guestView || !centerUserId || author.userId !== centerUserId;
+}
+
 // Spoken labels retain authenticated identity even when an account changes its display name.
 export function authorLabel(
   author: MessageAuthor,

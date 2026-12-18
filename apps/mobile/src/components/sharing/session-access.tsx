@@ -19,10 +19,14 @@ import { PermissionBadge } from "./share-ui";
 export function OwnerSharing({
   serverId,
   agentId,
+  inTabBar,
+  iconOnly,
   onPress,
 }: {
   serverId: string;
   agentId: string;
+  inTabBar: boolean;
+  iconOnly: boolean;
   onPress: () => void;
 }) {
   const { t } = useTranslation();
@@ -31,7 +35,7 @@ export function OwnerSharing({
   const [open, setOpen] = useState(false);
   if (!shares.length)
     return (
-      <View style={styles.bar}>
+      <View style={inTabBar ? styles.tabAction : styles.bar}>
         <Pressable
           onPress={onPress}
           style={({ hovered, pressed }) => [
@@ -43,12 +47,16 @@ export function OwnerSharing({
           accessibilityLabel={t("sharing.action")}
         >
           <Users size={13} color={theme.colors.foregroundMuted} />
-          <Text style={styles.meta}>{t("sharing.action")}</Text>
+          {!iconOnly && (
+            <Text numberOfLines={1} style={styles.meta}>
+              {t("sharing.action")}
+            </Text>
+          )}
         </Pressable>
       </View>
     );
   return (
-    <View style={styles.bar}>
+    <View style={inTabBar ? styles.tabAction : styles.bar}>
       <DropdownMenu
         open={open}
         onOpenChange={(next) => {
@@ -63,9 +71,11 @@ export function OwnerSharing({
         >
           <View style={styles.liveDot} />
           <Users size={13} color={theme.colors.foregroundMuted} />
-          <Text style={[styles.meta, styles.pillLabel]}>
-            {t("sharing.sharedNow")} · {shares.length}
-          </Text>
+          {!iconOnly && (
+            <Text numberOfLines={1} style={[styles.meta, styles.pillLabel]}>
+              {t("sharing.sharedNow")} · {shares.length}
+            </Text>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent width={332} side="bottom" align="end">
           {open && (
@@ -342,6 +352,7 @@ const styles = StyleSheet.create((theme) => ({
   eventAction: {
     flexShrink: 0,
   },
+  tabAction: { flexDirection: "row", alignItems: "center", paddingHorizontal: theme.spacing[1] },
   bar: {
     flexDirection: "row",
     gap: 8,

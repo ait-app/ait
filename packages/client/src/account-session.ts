@@ -49,6 +49,7 @@ export interface AccountHost {
 }
 
 interface LoginUser {
+  id?: string;
   display_name?: string | null;
   email?: string | null;
   phone_number?: string | null;
@@ -78,6 +79,7 @@ interface RegistrationHub {
 }
 
 export interface SavedAccount {
+  centerUserId?: string;
   center: string;
   token: string;
   expiresAt: number;
@@ -106,6 +108,8 @@ export interface AccountSnapshot {
   entry?: AccountEntry;
   /** Stable subject of the signed-in account; scopes hosts persisted from this account. */
   accountId?: string;
+  /** The center's user ID on share receipts can differ from the login subject. */
+  centerUserId?: string;
 }
 
 export interface AccountDevice {
@@ -407,6 +411,7 @@ export class AccountSessionManager {
       selected,
       synchronizedHosts: [],
       ...(this.account ? { accountId: accountSubject(this.account.token) } : {}),
+      ...(this.account?.centerUserId ? { centerUserId: this.account.centerUserId } : {}),
     };
   }
 
@@ -647,6 +652,7 @@ export class AccountSessionManager {
     this.account = {
       center,
       token: result.access_token,
+      ...(typeof result.user.id === "string" ? { centerUserId: result.user.id } : {}),
       expiresAt: Date.now() + result.expires_in * 1000,
       name:
         typeof result.user.display_name === "string" && result.user.display_name.trim()

@@ -591,7 +591,11 @@ function browserFixture() {
         Response.json({
           access_token: "browser-jwt",
           expires_in: 3600,
-          user: { email: "browser@example.test", expires_at: "2030-01-01T00:00:00Z" },
+          user: {
+            id: "center-user",
+            email: "browser@example.test",
+            expires_at: "2030-01-01T00:00:00Z",
+          },
         }),
       );
     return original(url, options);
@@ -646,6 +650,7 @@ describe("hosted account login", () => {
     expect(deps.save).not.toHaveBeenCalled();
     await manager.loginWithBrowser("");
     expect(manager.snapshot().name).toBe("browser@example.test");
+    expect(manager.snapshot().centerUserId).toBe("center-user");
     expect(http.mock.calls.some(([url]) => String(url).endsWith("/auth/login"))).toBe(false);
     await manager.logout();
   });

@@ -118,6 +118,7 @@ async function createAccount(): Promise<AccountSessionManager> {
       } else {
         if (!response.ok) throw new Error("Could not reach the account service. Try again.");
         const user = (await response.json()) as {
+          id?: string;
           email?: string | null;
           phone_number?: string | null;
           display_name?: string | null;
@@ -137,6 +138,7 @@ async function createAccount(): Promise<AccountSessionManager> {
           if (read(localStorage, TOKEN_KEY) === token) localStorage.removeItem(TOKEN_KEY);
         } else {
           const saved: SavedAccount = {
+            ...(typeof user.id === "string" ? { centerUserId: user.id } : {}),
             center,
             token,
             expiresAt: exp * 1000,

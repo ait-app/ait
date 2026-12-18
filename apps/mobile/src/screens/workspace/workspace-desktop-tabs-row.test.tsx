@@ -245,6 +245,13 @@ vi.mock("@/components/ui/horizontal-scroll-boundary", () => ({
   ),
 }));
 
+vi.mock("@/components/sharing/share-manager-sheet", () => ({
+  ShareManagerSheet: ({ target }: { target: { resourceKey: string } }) => (
+    <div data-testid="sharing-target">{target.resourceKey}</div>
+  ),
+}));
+vi.mock("@/sharing/share-lists", () => ({ useAgentShares: () => [] }));
+
 vi.mock("@/components/ui/loading-spinner", () => ({
   LoadingSpinner: () => <span data-testid="closing-spinner" />,
 }));
@@ -287,6 +294,7 @@ vi.mock("lucide-react-native", async () => {
   const Icon = () => null;
   return {
     ...(await vi.importActual<Record<string, unknown>>("lucide-react-native")),
+    Users: Icon,
     ArrowRightToLine: Icon,
     Columns2: Icon,
     CopyX: Icon,
@@ -483,6 +491,30 @@ afterEach(() => {
 });
 
 describe("WorkspaceDesktopTabsRow", () => {
+  it("places sharing outside scrolling tabs only for an active owner Agent", () => {
+    const store = useSessionStore.getState();
+    store.initializeSession(SERVER_ID, null);
+    const id = "agent-a-1234567";
+    const agent = { id, title: "Fix login", archivedAt: null } as unknown as Agent;
+    store.setAgents(SERVER_ID, new Map([[id, agent]]));
+    const tabs = [item(agentA, { isActive: true }), item(terminal)];
+    const { rerender } = renderRow(tabs);
+    measure();
+    const action = screen.getByLabelText(t("sharing.action"));
+    expect(screen.getByTestId("workspace-tabs-row").contains(action)).toBe(true);
+    expect(screen.getByTestId("workspace-tabs-scroll").contains(action)).toBe(false);
+    fireEvent.click(action);
+    expect(screen.getByTestId("sharing-target").textContent).toBe(id);
+    rerender([item(agentA), item(terminal, { isActive: true })]);
+    expect(screen.queryByTestId("sharing-target")).toBeNull();
+    expect(screen.queryByLabelText(t("sharing.action"))).toBeNull();
+    rerender(tabs, { normalizedServerId: "shared:guest" });
+    expect(screen.queryByLabelText(t("sharing.action"))).toBeNull();
+    rerender(tabs);
+    act(() => store.setAgents(SERVER_ID, new Map([[id, { ...agent, archivedAt: new Date() }]])));
+    expect(screen.queryByLabelText(t("sharing.action"))).toBeNull();
+  });
+
   it("shows tabs only once the row and every label have been measured", () => {
     renderRow([item(agentA, { isActive: true }), item(terminal)]);
     expect(screen.queryByTestId(chipTestId(agentA))).toBeNull();

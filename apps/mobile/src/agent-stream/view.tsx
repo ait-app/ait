@@ -42,7 +42,8 @@ import { resolveContentMaxWidth, useSettings } from "@/hooks/use-settings";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
-import { duplicateNames } from "@/sharing/author";
+import { duplicateNames, shouldShowAuthor } from "@/sharing/author";
+import { useAccountState } from "@/runtime/account-state";
 import { AuthorLine } from "@/components/sharing/author-line";
 import { useHubServices } from "@/runtime/hub-service-store";
 import { useSessionStore } from "@/stores/session-store";
@@ -390,8 +391,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const resolvedServerId = serverId ?? context.serverId ?? "";
 
     const client = useSessionStore((state) => state.sessions[resolvedServerId]?.client ?? null);
+    const guestView = resolvedServerId.startsWith("shared:");
+    const centerUserId = useAccountState((state) => (guestView ? state.centerUserId : undefined));
     const sharingGrant = useHubServices((state) =>
-      resolvedServerId.startsWith("shared:")
+      guestView
         ? state.snapshot?.shares?.find((share) => share.shareId === resolvedServerId.slice(7))
         : undefined,
     );
@@ -765,7 +768,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           <UserMessage
             guest={item.author?.kind === "guest"}
             attribution={
-              item.author ? (
+              shouldShowAuthor(item.author, guestView, centerUserId) ? (
                 <AuthorLine
                   author={item.author}
                   owner={sharingGrant?.owner}
@@ -802,6 +805,8 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         pendingClientMessageIds,
         resolvedServerId,
         sharingGrant,
+        guestView,
+        centerUserId,
         duplicates,
       ],
     );

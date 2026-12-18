@@ -460,6 +460,19 @@ describe("AgentStreamView rows", () => {
     expect(duplicates([first, second, ordinary])).toBe(collision);
     expect(duplicates([first])).toBe(empty);
   });
+  it("omits the owner's own byline but keeps it when viewing a shared host", () => {
+    const streamItems = [
+      userMessage("own", 1, { author: { kind: "owner" } }),
+      userMessage("peer", 2, { author: { kind: "agent", shortId: "af13d075" } }),
+    ];
+    render(createProps({ streamItems }));
+    expect(propsOf("UserMessage")[0].attribution).toBeNull();
+    expect(container?.textContent).toContain("Agent · af13d075");
+
+    render(createProps({ streamItems, serverId: "shared:team" }));
+    expect(container?.textContent).toContain("Owner");
+  });
+
   it("shows verified attribution and leaves imported messages unattributed", () => {
     const item = userMessage("u1", 1, {
       author: {

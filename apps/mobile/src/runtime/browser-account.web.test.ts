@@ -12,7 +12,8 @@ const windowListeners: [string, EventListenerOrEventListenerObject | null][] = [
 const addWindowListener = window.addEventListener.bind(window);
 
 async function defaultResponse(url: string) {
-  if (url.endsWith("/v1/me")) return Response.json({ email: "web@example.test" });
+  if (url.endsWith("/v1/me"))
+    return Response.json({ id: "center-user", email: "web@example.test" });
   if (url.endsWith("/v1/nodes/register"))
     return Response.json({
       node_id: "node",
@@ -96,6 +97,7 @@ describe("browser console account", () => {
       status: "online",
       center: `${location.origin}/api`,
       name: "web@example.test",
+      centerUserId: "center-user",
       hostOnline: false,
     });
     const registration = request.mock.calls.find(([url]) => url.endsWith("/v1/nodes/register"));

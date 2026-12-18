@@ -1,3 +1,4 @@
+import { AgentShareAction } from "@/components/sharing/agent-share-action";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import React, {
   useCallback,
@@ -1082,6 +1083,12 @@ function ResolvedWorkspaceDesktopTabsRow({
   );
   const newTabKeys = useShortcutKeys("workspace-tab-new");
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
+  const activeTarget = tabs.find((item) => item.isActive)?.tab.target;
+  const shareAgentId =
+    activeTarget?.kind === "agent" && !normalizedServerId.startsWith("shared:")
+      ? activeTarget.agentId
+      : undefined;
+  const [shareWidth, setShareWidth] = useState(0);
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
   const tabScrollBoundary = useHorizontalScrollBoundary();
   const tabScrollRef = useRef<ScrollView>(null);
@@ -1100,6 +1107,10 @@ function ResolvedWorkspaceDesktopTabsRow({
     updateMeasuredWidth(setTabsContainerWidth, event);
   }, []);
 
+  const handleShareLayout = useCallback((event: LayoutChangeEvent) => {
+    updateMeasuredWidth(setShareWidth, event);
+  }, []);
+
   const handleExitFocusModeLayout = useCallback((event: LayoutChangeEvent) => {
     updateMeasuredWidth(setExitFocusModeWidth, event);
   }, []);
@@ -1110,6 +1121,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       actionsReservedWidth: Math.max(
         0,
         DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH +
+          (shareAgentId ? shareWidth : 0) +
           (focusModeEnabled ? exitFocusModeWidth : 0) +
           (showPaneSplitActions ? PANE_SPLIT_ACTIONS_RESERVED_WIDTH : 0) +
           (showPaneMaximizeAction ? PANE_MAXIMIZE_ACTION_RESERVED_WIDTH : 0),
@@ -1123,7 +1135,14 @@ function ResolvedWorkspaceDesktopTabsRow({
       tabHorizontalPadding: TAB_CHIP_HORIZONTAL_PADDING,
       closeButtonWidth: TAB_CLOSE_BUTTON_RESERVED_WIDTH,
     }),
-    [exitFocusModeWidth, focusModeEnabled, showPaneMaximizeAction, showPaneSplitActions],
+    [
+      exitFocusModeWidth,
+      focusModeEnabled,
+      shareAgentId,
+      shareWidth,
+      showPaneMaximizeAction,
+      showPaneSplitActions,
+    ],
   );
 
   const panePanelKinds = useMemo(() => tabs.map(({ tab }) => tab.kind), [tabs]);
@@ -1534,6 +1553,17 @@ function ResolvedWorkspaceDesktopTabsRow({
         />
       </View>
       {renderScrollButton(scrollEdges.rtl ? "left" : "right")}
+      {shareAgentId ? (
+        <View onLayout={handleShareLayout} style={styles.shareSlot}>
+          <AgentShareAction
+            key={`${normalizedServerId}:${shareAgentId}`}
+            serverId={normalizedServerId}
+            agentId={shareAgentId}
+            inTabBar
+            iconOnly={tabsContainerWidth < 480}
+          />
+        </View>
+      ) : null}
       <WorkspacePaneToolbarActions
         panePanelKinds={panePanelKinds}
         host={host}
@@ -1739,6 +1769,7 @@ const styles = StyleSheet.create((theme) => ({
     width: buttonControlHeight.xs,
     height: buttonControlHeight.xs,
   },
+  shareSlot: { flexShrink: 0, maxWidth: "35%" },
   paneSplitActions: {
     paddingHorizontal: PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING,
     marginRight: PANE_SPLIT_ACTIONS_OUTER_MARGIN,

@@ -39,6 +39,7 @@ export interface AccountState {
   loginPending?: boolean;
   entry?: AccountEntry;
   accountId?: string;
+  centerUserId?: string;
 }
 
 /** Account hosts offline longer than this leave the host list until they report again. */
@@ -127,7 +128,7 @@ async function receiveAccountSnapshot(
   snapshot: AccountState,
   isActive?: () => boolean,
 ): Promise<void> {
-  useAccountState.setState(snapshot);
+  useAccountState.setState({ ...snapshot, centerUserId: snapshot.centerUserId });
   if (snapshot.status === "online") {
     markStartupPhase("node_registered");
     if (!snapshot.stale) markStartupPhase("hosts_listed");

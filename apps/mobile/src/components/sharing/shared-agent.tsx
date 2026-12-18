@@ -6,7 +6,8 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import type { HubShare } from "@ait/client/internal/hub";
-import { duplicateNames } from "@/sharing/author";
+import { duplicateNames, shouldShowAuthor } from "@/sharing/author";
+import { useAccountState } from "@/runtime/account-state";
 import { SharedPage, composerStyles } from "./shared-page";
 import { useSharedTimeline } from "./use-shared-timeline";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import { useHostRuntimeClient } from "@/runtime/host-runtime";
 export function SharedAgent({ share, onBack }: { share: HubShare; onBack: () => void }) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
+  const centerUserId = useAccountState((state) => state.centerUserId);
   const client = useHostRuntimeClient(`shared:${share.shareId}`);
   const { page, failed, older, loadingOlder, afterSend, pending } = useSharedTimeline(
     client,
@@ -126,7 +128,7 @@ export function SharedAgent({ share, onBack }: { share: HubShare; onBack: () => 
                   {item.text}
                 </Text>
               </View>
-              {item.author && (
+              {shouldShowAuthor(item.author, true, centerUserId) && (
                 <AuthorLine
                   author={item.author}
                   owner={share.owner}
