@@ -460,13 +460,17 @@ describe("AgentStreamView rows", () => {
     expect(duplicates([first, second, ordinary])).toBe(collision);
     expect(duplicates([first])).toBe(empty);
   });
-  it("omits the owner's own byline but keeps it when viewing a shared host", () => {
+  it("keeps local owner bubbles plain, labels agent handoffs and identifies the owner to guests", () => {
     const streamItems = [
       userMessage("own", 1, { author: { kind: "owner" } }),
       userMessage("peer", 2, { author: { kind: "agent", shortId: "af13d075" } }),
     ];
     render(createProps({ streamItems }));
-    expect(propsOf("UserMessage")[0].attribution).toBeNull();
+    const [own, peer] = propsOf("UserMessage");
+    expect(own.attribution).toBeNull();
+    expect(own.guest).toBe(false);
+    expect(peer.guest).toBe(false);
+    expect(container?.textContent).not.toContain("Owner");
     expect(container?.textContent).toContain("Agent · af13d075");
 
     render(createProps({ streamItems, serverId: "shared:team" }));

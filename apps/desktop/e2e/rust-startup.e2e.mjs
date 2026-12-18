@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -43,6 +51,10 @@ try {
     timeout: 60000,
   });
   page = await app.firstWindow();
+  // Keep the workspace sidebar visible even on a small virtual display.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].setContentSize(1260, 850);
+  });
   const errors = [];
   page.on("pageerror", (error) => {
     errors.push(error.message);
@@ -72,10 +84,13 @@ try {
     status.serverId,
     { timeout: 30000 },
   );
-  const projects = await page.evaluate(async (id) => {
-    const runtime = globalThis.__paseoHostRuntimeStore;
-    return await runtime.getSnapshot(id).client.listProjects();
+  // Share and rule management are owner-only, even for a guest who can operate a Host.
+  const [projects, shares, access] = await page.evaluate(async (id) => {
+    const client = globalThis.__paseoHostRuntimeStore.getSnapshot(id).client;
+    return Promise.all([client.listProjects(), client.listShares(), client.listAccessRules()]);
   }, status.serverId);
+  assert.deepEqual(shares.shares, []);
+  assert.deepEqual(access.rules, []);
   assert(Array.isArray(projects.projects), "Authenticated renderer RPC did not return projects");
   const terminals = await page.evaluate(
     async ({ id, cwd }) => {
@@ -158,6 +173,7 @@ try {
         const page = await client.fetchAgentTimeline(agent.id, { timeout: 5000 });
         return {
           agentId: agent.id,
+          workspaceId: created.workspace.id,
           cwd: project.directoryPath,
           initialEntries: initial.entries,
           running: running.entries.find((entry) => entry.agent.id === agent.id)?.agent.status,
@@ -187,6 +203,65 @@ try {
   const nativeRequests = readFileSync(path.join(live.cwd, "native-requests.jsonl"), "utf8");
   assert(nativeRequests.includes('"method": "turn/steer"'), "Offline peer was not exercised");
 
+  const operations = await page.evaluate(
+    async ({ id, cwd, workspaceId }) => {
+      const client = globalThis.__paseoHostRuntimeStore.getSnapshot(id).client;
+      const name = "owner.txt";
+      await client.createFileEntry({ cwd, parentPath: ".", name, kind: "file" });
+      const initial = await client.readFile(cwd, name);
+      await client.writeFile({
+        cwd,
+        path: name,
+        content: "owner edit",
+        expectedRevision: initial.revision,
+        expectedModifiedAt: initial.modifiedAt,
+      });
+      await client.renameFileEntry({ cwd, path: name, name: "renamed.txt" });
+      const file = await client.readFile(cwd, "renamed.txt");
+      await client.deleteFileEntry({ cwd, path: "renamed.txt" });
+      const { terminal, error } = await client.createTerminal(cwd, "owner shell", undefined, {
+        workspaceId,
+      });
+      if (!terminal) throw new Error(error ?? "Local terminal did not start");
+      const killed = await client.killTerminal(terminal.id);
+      return {
+        text: new TextDecoder().decode(file.bytes),
+        guest: terminal.createdBy,
+        killed: killed.success,
+      };
+    },
+    { id: status.serverId, cwd: live.cwd, workspaceId: live.workspaceId },
+  );
+  assert.equal(operations.text, "owner edit");
+  assert(!existsSync(path.join(live.cwd, "renamed.txt")));
+  assert.equal(operations.guest, undefined);
+  assert(operations.killed);
+
+  const prompts = ["first conversation", "stream", "continue"];
+  async function checkOwnerMessages(entries) {
+    const messages = entries.filter((entry) => entry.item.type === "user_message");
+    assert.deepEqual(
+      messages.map((entry) => entry.item.text),
+      prompts,
+    );
+    assert(messages.every((entry) => entry.item.author?.kind === "owner"));
+    for (const text of prompts) {
+      const message = page.getByTestId("user-message").filter({ hasText: text }).last();
+      const trailing = message.getByTestId("user-message-trailing-row");
+      await trailing.waitFor({ state: "attached" });
+      // The bubble and the original timestamp/actions row have no author row between them.
+      const content = await trailing.evaluate((row) =>
+        Array.from(row.parentElement.children)
+          .filter((child) => child !== row)
+          .map((child) => child.textContent),
+      );
+      assert.deepEqual(content, [text]);
+    }
+  }
+  await page.getByText("first-chat", { exact: true }).filter({ visible: true }).last().click();
+  await page.mouse.move(8, 8);
+  await checkOwnerMessages(live.entries);
+
   const reloaded = await page.evaluate(() => window.paseoDesktop.invoke("restart_desktop_daemon"));
   assert.throws(() => process.kill(pid, 0), "Previous Rust process survived second restart");
   pid = reloaded.pid;
@@ -207,15 +282,9 @@ try {
   assert.equal(persisted.count, 1);
   // Cold history has canonical items; live pages can contain incremental deltas.
   assert.equal(assistantText(persisted.entries), assistantText(live.entries));
-  assert.deepEqual(
-    persisted.entries
-      .filter((entry) => entry.item.type === "user_message")
-      .map((entry) => entry.item.text),
-    ["first conversation", "stream", "continue"],
-  );
+  await checkOwnerMessages(persisted.entries);
   assert(persisted.entries.some((entry) => entry.item.type === "tool_call"));
 
-  await page.waitForTimeout(2000);
   assert.equal(errors.length, 0, errors.join("\n"));
   if (process.env.PASEO_SMOKE_SCREENSHOT)
     await page.screenshot({ path: process.env.PASEO_SMOKE_SCREENSHOT });
