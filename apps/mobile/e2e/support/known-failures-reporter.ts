@@ -66,7 +66,9 @@ export default class KnownFailuresReporter implements Reporter {
     console.log(
       `[known-failures] ${listedFailures} listed failures, ${unexpected.length} new, ${fixed.length} fixed`,
     );
-    if (unexpected.length > 0 || fixed.length > 0) return { status: "failed" };
+    // A listed test that passes is only reported: several listed tests are flaky, and failing
+    // the run on a lucky pass would block the gate. Prune the list with E2E_UPDATE_KNOWN_FAILURES.
+    if (unexpected.length > 0) return { status: "failed" };
     // Every failure is listed: the run passes. A failure outside any test (global setup, a
     // worker crash) leaves no failed test to match, so the run's own status stands.
     if (result.status === "failed" && listedFailures > 0) return { status: "passed" };

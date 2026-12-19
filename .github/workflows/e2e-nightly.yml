@@ -63,14 +63,14 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run browser E2E shard
         env:
+          # No E2E_AIT_DATA_ROOT: a fixed root keeps every worker's home (~800 MB each,
+          # one per worker restart) and fills the runner disk; temp homes are removed on close.
           E2E_AITD_BIN: ${{ github.workspace }}/target/debug/daemon
-          E2E_AIT_DATA_ROOT: ${{ runner.temp }}/ait-e2e
         run: >-
           npm exec --workspace=@ait/mobile -- playwright test --project=browser
           --shard=${{ matrix.shard }}/6
-      - name: Show daemon logs and disk use
+      - name: Show disk use
         if: failure()
         run: |
           df -h /
-          du -sh "$RUNNER_TEMP"/ait-e2e/* apps/mobile/test-results 2>/dev/null || true
-          tail -n 300 "$RUNNER_TEMP"/ait-e2e/*/server.log || true
+          du -sh apps/mobile/test-results 2>/dev/null || true
