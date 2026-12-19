@@ -1,7 +1,7 @@
 import { classifyAssistantFileLink } from "@/assistant-file-links";
 import { ASSISTANT_FILE_EXTENSIONS } from "@/assistant-file-links/extensions";
-import { findLinks } from "@/utils/text-links";
-import { normalizeCjkEmphasis, touchesWord } from "./cjk-emphasis";
+import { URL_CHARACTER, findLinks } from "@/utils/text-links";
+import { normalizeCjkEmphasis } from "./cjk-emphasis";
 import { normalizeMarkdownHtml } from "./html";
 import { mathSpans, normalizeLatexDelimiters } from "./latex";
 import { markdownLiteralRanges } from "./literal-ranges";
@@ -26,12 +26,14 @@ const HAS_PATH_LETTER = String.raw`(?=${PATH_CHARACTER}*(?:[\\/]${PATH_CHARACTER
 const SEPARATED_PATH = String.raw`${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})+`;
 const FILE_NAME = String.raw`${PATH_SEGMENT}\.(?:${FILE_EXTENSIONS})`;
 // Bare prose paths need a known extension, a line suffix, or at least two separators.
+// Bare URLs take only ASCII URL characters, so "见 https://a.com/1。下一句" links `https://a.com/1`.
+const BARE_URL = String.raw`https?://${URL_CHARACTER}+`;
 const PROSE_PATH = String.raw`(?:${PATH_PREFIX}${HAS_PATH_LETTER}${SEPARATED_PATH}|${HAS_PATH_LETTER}(?:${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})*[\\/]${FILE_NAME}|${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT}){2,}|${SEPARATED_PATH}(?=:)))`;
 
 function createFilePattern(path: string): RegExp {
   // The native adapter mistakes a literal + in lookbehind for a quantifier; use its hex escape.
   return new RegExp(
-    String.raw`(?:https?://[^\s<>]+|(?<![a-zA-Z0-9\u0080-\uFFFF_@.%\x2b~:/\\-])(?:${path}|${FILE_NAME})${LINE_SUFFIX}(?![a-zA-Z0-9\u0080-\uFFFF_@%+:/\\-]|\.${PATH_CHARACTER}))`,
+    String.raw`(?:${BARE_URL}|(?<![a-zA-Z0-9\u0080-\uFFFF_@.%\x2b~:/\\-])(?:${path}|${FILE_NAME})${LINE_SUFFIX}(?![a-zA-Z0-9\u0080-\uFFFF_@%+:/\\-]|\.${PATH_CHARACTER}))`,
     "g",
   );
 }
@@ -47,7 +49,7 @@ function linkMetadata(inlineCodePaths: ReadonlySet<string>) {
     linkRecognition: {
       text: FILE_PATTERN,
       inlineCode: new RegExp(
-        String.raw`^(?:https?://[^\s<>]+${alternatives.length ? `|${alternatives.join("|")}` : ""})$`,
+        String.raw`^(?:${BARE_URL}${alternatives.length ? `|${alternatives.join("|")}` : ""})$`,
       ),
     },
     linkSource: markdownLinkSource,
@@ -110,11 +112,9 @@ function workspaceHoverTitle(link: Link, markup: string, workspaceRoot?: string)
 // link recognition runs. Give those URLs Markdown autolink boundaries first.
 function protectBareUrls(source: string): string {
   if (!source.includes("://")) return source;
-  // findLinks is ASCII-only. Leave Unicode paths to the renderer instead of
-  // making their ASCII prefix a separate link.
-  const urls = findLinks(source).filter(
-    ({ start, end }) =>
-      !touchesWord(source, end, "after") && /[$*_~]/.test(source.slice(start, end)),
+  // Both findLinks and the renderer end a URL at its first non-ASCII character.
+  const urls = findLinks(source).filter(({ start, end }) =>
+    /[$*_~]/.test(source.slice(start, end)),
   );
   if (!urls.length) return source;
   const literals = markdownLiteralRanges(source, { skipLinks: true });
