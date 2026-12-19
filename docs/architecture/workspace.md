@@ -149,6 +149,9 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 归档托管 worktree 时先把 Workspace 记录标记为已归档，再由宿主实现的 `WorktreeArchiveCleanup` 关闭
   相关资源；清理失败保留 checkout，仍有未归档 Workspace 引用时也不删除 checkout
   （[ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
+  删除 checkout 时先把目录改名移入托管根目录下的 `.trash/`，执行 `git worktree prune` 注销后立即返回，
+  文件在后台线程删除；大型 checkout 因此不再让归档请求超时，也不会长期占用 worktree 服务与任务额度。
+  daemon 启动时清空上次未删完的 `.trash/`；无法改名（跨卷、Windows 上文件被占用）时退回原地同步删除。
 
 ## Git 操作与重置
 

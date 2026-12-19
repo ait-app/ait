@@ -860,12 +860,23 @@ fn compose_worktrees(
         Arc::new(LocalForge::new()),
     );
     adopt_saved_bases(&managed, workspaces);
+    purge_removed_worktrees(managed.clone());
     Worktrees::new(
         Box::new(projects.clone()),
         Box::new(workspaces.clone()),
         Box::new(managed),
         server_id.to_owned(),
     )
+}
+
+/// Delete, on a background thread, archived checkouts an earlier run did not finish deleting.
+fn purge_removed_worktrees(managed: LocalManagedWorktrees) {
+    let spawned = std::thread::Builder::new()
+        .name("worktree-trash-purge".to_owned())
+        .spawn(move || managed.purge_removed());
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "could not start trashed worktree purge");
+    }
 }
 
 /// Give worktrees that have no base branch of their own the base their workspace saved: the

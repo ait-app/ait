@@ -233,6 +233,41 @@ fn ownership_accepts_descendants_and_removal_rejects_external_paths() {
 }
 
 #[test]
+fn removal_unregisters_the_checkout_and_frees_its_branch_at_once() {
+    let fixture = Fixture::new();
+    let adapter = fixture.adapter();
+    let created = adapter
+        .create(&ManagedWorktreeCreate {
+            cwd: path(&fixture.repository),
+            slug: "large".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: None,
+                branch_name: "large".to_owned(),
+            },
+        })
+        .expect("create removal target");
+    let dependencies = Path::new(&created.worktree_path).join("node_modules/package");
+    std::fs::create_dir_all(&dependencies).expect("dependency directory");
+    std::fs::write(dependencies.join("index.js"), "module.exports = 1;\n").expect("dependency");
+
+    adapter
+        .remove(&OwnedWorktree {
+            path: created.worktree_path.clone(),
+            repo_root: Some(created.repo_root.clone()),
+        })
+        .expect("remove managed worktree");
+
+    assert!(!Path::new(&created.worktree_path).exists());
+    assert!(
+        adapter
+            .list(&path(&fixture.repository))
+            .expect("list worktrees")
+            .is_empty()
+    );
+    run(&fixture.repository, &["switch", "--quiet", "large"]);
+}
+
+#[test]
 fn repositories_receive_distinct_hashed_roots() {
     let first = Fixture::new();
     let second = Fixture::new();

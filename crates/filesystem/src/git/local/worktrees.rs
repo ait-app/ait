@@ -3,6 +3,7 @@
 mod change_request;
 mod directory;
 mod include;
+mod removal;
 
 use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
@@ -118,6 +119,13 @@ impl LocalManagedWorktrees {
         // can also be a tag, an abbreviated commit or another remote's branch.
         (saved.starts_with("refs/") || branch_exists(&root, base))
             && checkout_base::write(&git_dir, base).is_ok()
+    }
+
+    /// Delete the checkouts that earlier removals moved aside but did not finish deleting,
+    /// such as when the daemon stopped mid-deletion. Blocks until done; run it off the
+    /// startup path.
+    pub fn purge_removed(&self) {
+        removal::purge(&self.root);
     }
 
     /// Managed worktree root containing `path`: `<root>/<repository-hash>/<slug>`.
@@ -286,6 +294,14 @@ impl ManagedWorktrees for LocalManagedWorktrees {
             .as_deref()
             .or(owned.repo_root.as_deref())
             .map(PathBuf::from);
+        if let Some(trashed) = removal::move_aside(&self.root, &path) {
+            // The moved checkout's `.git` pointer no longer leads back, so prune unregisters it.
+            if let Some(repo_root) = &repo_root {
+                let _ = git(repo_root, &["worktree", "prune"], READ_TIMEOUT, &[0]);
+            }
+            removal::delete_in_background(trashed);
+            return Ok(());
+        }
         if let Some(repo_root) = &repo_root {
             let _ = git(
                 repo_root,
