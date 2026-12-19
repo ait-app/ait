@@ -12,6 +12,10 @@ type Status = "idle" | "connecting" | "online" | "offline" | "error";
 
 const h = vi.hoisted(() => ({
   hosts: { current: [] as { serverId: string; label: string; connections?: unknown[] }[] },
+  availableHosts: {
+    current: null as { serverId: string; label: string; connections?: unknown[] }[] | null,
+  },
+  useHostsOptions: [] as (undefined | { availableOnly?: boolean })[],
   statuses: {} as Record<string, string>,
   demands: [] as string[],
   request: vi.fn(),
@@ -32,7 +36,12 @@ vi.mock("@/runtime/host-runtime", () => {
     }),
   };
   return {
-    useHosts: () => h.hosts.current,
+    useHosts: (options?: { availableOnly?: boolean }) => {
+      h.useHostsOptions.push(options);
+      return options?.availableOnly
+        ? (h.availableHosts.current ?? h.hosts.current)
+        : h.hosts.current;
+    },
     getHostRuntimeStore: () => runtime,
     useHostRuntimeConnectionStatuses: (serverIds: string[]) =>
       new Map(serverIds.map((serverId) => [serverId, h.statuses[serverId] ?? "connecting"])),
@@ -114,6 +123,8 @@ const remote = { serverId: "remote", label: "Build box" };
 
 beforeEach(() => {
   h.hosts.current = [local, remote];
+  h.availableHosts.current = null;
+  h.useHostsOptions.length = 0;
   h.statuses = {};
   h.demands.length = 0;
   h.request.mockReset();
@@ -313,5 +324,20 @@ describe("useBotDirectory", () => {
 
     seed({ local: { workspaces: [{ id: "w1", name: "main", archivingAt: "now" }] } });
     expect(result.current.rows).toEqual([]);
+  });
+
+  it("ignores unavailable saved hosts instead of reporting them unreachable", () => {
+    online("local");
+    h.availableHosts.current = [local];
+    h.statuses.remote = "offline";
+    seed({
+      local: { workspaces: [] },
+      remote: { workspaces: [], reported: false },
+    });
+    const { result } = mount();
+
+    expect(h.useHostsOptions).toContainEqual({ availableOnly: true });
+    expect(result.current).toMatchObject({ status: "loaded", rows: [], failed: 0, unreachable: 0 });
+    expect(h.demands).toEqual(["local"]);
   });
 });
