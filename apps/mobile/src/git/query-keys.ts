@@ -31,10 +31,8 @@ export function checkoutDiffQueryKey(
   return ["checkoutDiff", serverId, cwd, mode, baseRef ?? "", ignoreWhitespace === true] as const;
 }
 
-export const checkoutPrStatusQueryKind = "checkoutPrStatus";
-
 export function checkoutPrStatusQueryKey(serverId: string, cwd: string) {
-  return [checkoutPrStatusQueryKind, serverId, cwd] as const;
+  return ["checkoutPrStatus", serverId, cwd] as const;
 }
 
 export function checkoutCommitsQueryKey(serverId: string, cwd: string) {
@@ -62,7 +60,7 @@ export async function invalidateCheckoutGitQueriesForClient(
       predicate: checkoutQueryPredicate("checkoutDiff", identity),
     }),
     queryClient.invalidateQueries({
-      predicate: checkoutQueryPredicate(checkoutPrStatusQueryKind, identity),
+      predicate: checkoutQueryPredicate("checkoutPrStatus", identity),
     }),
     queryClient.invalidateQueries({
       queryKey: checkoutCommitsQueryKey(identity.serverId, identity.cwd),
@@ -85,7 +83,7 @@ export async function invalidateCheckoutGitQueriesForServer(
 ) {
   const kinds = [
     "checkoutStatus",
-    checkoutPrStatusQueryKind,
+    "checkoutPrStatus",
     "checkoutCommits",
     prPaneTimelineQueryKind,
     prPanePipelineQueryKind,

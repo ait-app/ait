@@ -1,6 +1,5 @@
 import type { PrHint } from "@/git/pr-hint";
 import { selectPrHintFromStatus } from "@/git/pr-hint";
-import type { CheckoutPrStatusPayload } from "@/git/pr-status";
 import { type HostProjectListItem } from "@/projects/host-project-model";
 import type { PendingCreateAttempt } from "@/stores/create-flow-store";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
@@ -147,22 +146,12 @@ function normalizeCurrentBranch(currentBranch: string | null | undefined): strin
 export function createSidebarWorkspaceEntry(input: {
   serverId: string;
   workspace: WorkspaceDescriptor;
-  checkoutPr?: CheckoutPrStatusPayload;
   projectViewKey?: string;
   pendingCreateAttempts?: Record<string, PendingCreateAttempt>;
   workspaceAgentActivity?: ReadonlyMap<string, WorkspaceAgentActivity>;
 }): SidebarWorkspaceEntry {
   const projectViewKey = input.projectViewKey ?? input.workspace.projectId;
   const effectiveStatus = deriveEffectiveWorkspaceStatus(input);
-  const branch = input.workspace.gitRuntime?.currentBranch;
-  const currentBranch = normalizeCurrentBranch(branch);
-  const checkout = input.checkoutPr;
-  // A successful null clears the badge. A failed read or a previous branch's PR
-  // cannot supersede the directory's last usable summary.
-  const hasCheckoutResult =
-    checkout &&
-    !checkout.error &&
-    (!checkout.status || branch === undefined || checkout.status.headRefName === currentBranch);
   return {
     workspaceKey: `${input.serverId}:${input.workspace.id}`,
     serverId: input.serverId,
@@ -179,14 +168,15 @@ export function createSidebarWorkspaceEntry(input: {
     title: input.workspace.title ?? null,
     pinnedAt: input.workspace.pinnedAt,
     labels: input.workspace.labels ?? EMPTY_WORKSPACE_LABELS,
-    currentBranch,
+    currentBranch: normalizeCurrentBranch(input.workspace.gitRuntime?.currentBranch),
     statusBucket: effectiveStatus.status,
     statusEnteredAt: effectiveStatus.enteredAt,
     archivingAt: input.workspace.archivingAt,
     diffStat: input.workspace.diffStat,
-    prHint: hasCheckoutResult
-      ? selectPrHintFromStatus(checkout.status, checkout.forge)
-      : selectPrHintFromStatus(input.workspace.githubRuntime?.pullRequest, input.workspace.forge),
+    prHint: selectPrHintFromStatus(
+      input.workspace.githubRuntime?.pullRequest,
+      input.workspace.forge,
+    ),
     archiveHasUncommittedChanges: input.workspace.gitRuntime?.isDirty ?? null,
     archiveUnpushedCommitCount: input.workspace.gitRuntime?.aheadOfOrigin ?? null,
     scripts: input.workspace.scripts,
@@ -388,7 +378,6 @@ export function buildSidebarWorkspaceEntries(input: {
   sessions: SidebarWorkspaceSession[];
   pendingCreateAttempts?: Record<string, PendingCreateAttempt>;
   previousEntries?: ReadonlyMap<string, SidebarWorkspaceEntry>;
-  readCheckoutPr?: (serverId: string, cwd: string) => CheckoutPrStatusPayload | undefined;
 }): ReadonlyMap<string, SidebarWorkspaceEntry> {
   if (input.placements.length === 0 || input.sessions.length === 0) {
     return new Map();
@@ -412,10 +401,6 @@ export function buildSidebarWorkspaceEntries(input: {
     const entry = createSidebarWorkspaceEntry({
       serverId: placement.serverId,
       workspace,
-      checkoutPr:
-        workspace.projectKind === "git" && workspace.workspaceDirectory
-          ? input.readCheckoutPr?.(placement.serverId, workspace.workspaceDirectory)
-          : undefined,
       projectViewKey: placement.projectViewKey,
       pendingCreateAttempts: input.pendingCreateAttempts,
       workspaceAgentActivity: session.workspaceAgentActivity,
@@ -446,8 +431,6 @@ function areSidebarWorkspaceEntriesEqual(
   const keys = Object.keys(left) as Array<keyof SidebarWorkspaceEntry>;
   if (keys.length !== Object.keys(right).length) return false;
   return keys.every((key) => {
-    // Pending attempts derive a fresh Date from the same timestamp on each read.
-    if (key === "statusEnteredAt") return Object.is(left[key]?.getTime(), right[key]?.getTime());
     if (key !== "prHint") return Object.is(left[key], right[key]);
     const leftHint = left.prHint;
     const rightHint = right.prHint;
@@ -457,7 +440,6 @@ function areSidebarWorkspaceEntriesEqual(
         rightHint !== null &&
         leftHint.url === rightHint.url &&
         leftHint.number === rightHint.number &&
-        leftHint.forge === rightHint.forge &&
         leftHint.state === rightHint.state &&
         leftHint.checks === rightHint.checks &&
         leftHint.checksStatus === rightHint.checksStatus &&

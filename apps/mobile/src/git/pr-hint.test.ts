@@ -25,6 +25,11 @@ describe("selectPrHintFromStatus", () => {
     expect(hint?.forge).toBe("github");
   });
 
+  it("shows a draft from the Workspace summary until it is ready for review", () => {
+    expect(selectPrHintFromStatus({ ...githubStatus, isDraft: true })?.state).toBe("draft");
+    expect(selectPrHintFromStatus({ ...githubStatus, isDraft: false })?.state).toBe("open");
+  });
+
   it("uses the reported number even for an unfamiliar forge URL", () => {
     const status = { ...githubStatus, number: 7, url: "https://example.com/changes/7" };
     expect(selectPrHintFromStatus(status)?.number).toBe(7);
