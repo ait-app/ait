@@ -97,17 +97,13 @@ impl Tunnels {
     pub(crate) fn dispatch(
         &mut self,
         mut context: Context<'_>,
-    ) -> Result<(), model::DispatchError> {
+    ) -> Result<(), model::outbound::QueueError> {
         if context.runtime.cancellation.is_cancelled() {
-            return context
-                .respond(Err(ErrorCode::ServerDraining))
-                .map_err(Into::into);
+            return context.respond(Err(ErrorCode::ServerDraining));
         }
         let prepared = self.prepare(&mut context);
         let Ok((id, stream, operation)) = prepared else {
-            return context
-                .respond(prepared.map(|_| Value::Null))
-                .map_err(Into::into);
+            return context.respond(prepared.map(|_| Value::Null));
         };
         let outbound = context.outbound.clone();
         let stopped = context.runtime.cancellation.clone();

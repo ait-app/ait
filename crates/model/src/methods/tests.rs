@@ -38,3 +38,19 @@ fn declarations_preserve_names_and_explicit_message_directions() {
         assert_eq!(method.kind, kind);
     }
 }
+
+#[test]
+fn namespace_strips_request_suffix_and_splits_first_segment() {
+    assert_eq!(
+        super::namespace("checkout.diff.get.request"),
+        ("checkout", "diff.get")
+    );
+    assert_eq!(super::namespace("diagnostics.request"), ("diagnostics", ""));
+    assert_eq!(super::namespace("server.info"), ("server", "info"));
+}
+
+#[test]
+fn split_yields_empty_remainder_for_last_segment() {
+    assert_eq!(super::split("stash.save"), ("stash", "save"));
+    assert_eq!(super::split("refresh"), ("refresh", ""));
+}

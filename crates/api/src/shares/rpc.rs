@@ -2,9 +2,10 @@
 
 use domain::workspace::records::{PersistedProjectRecord, PersistedWorkspaceRecord};
 use model::hub::Center;
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{self, GuestTarget, MethodSpec};
+use model::outbound::QueueError;
 use model::share::ShareScope;
-use model::{Context, DispatchError, ErrorCode, Request};
+use model::{Context, ErrorCode, Request};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -23,41 +24,31 @@ pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("share.groups.list.request"),
 ];
 
-/// Handle a share method, leaving other requests for later handlers.
+/// Execute a share or rules request routed here by its namespace.
 ///
 /// # Errors
-/// Returns `NotImplemented` for other methods and `Delivery` when the reply cannot be queued.
-pub(crate) async fn request(
-    context: &mut Option<Context<'_>>,
-    state: &Shared,
-) -> Result<(), DispatchError> {
-    let Some(context) = context.take_if(|context| {
-        METHODS
-            .iter()
-            .any(|method| method.name == context.request.method)
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub(crate) async fn request(context: Context<'_>, state: &Shared) -> Result<(), QueueError> {
     let result = execute(&context.request, state).await;
-    context.respond(result).map_err(Into::into)
+    context.respond(result)
 }
 
 async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> {
-    match request.method.as_str() {
-        "rules.list.request" => Ok(state.shares.rules()),
-        "rules.set.request" => {
+    match methods::namespace(&request.method) {
+        ("rules", "list") => Ok(state.shares.rules()),
+        ("rules", "set") => {
             state
                 .shares
                 .set_rules(decode(&request.params["rules"])?)
                 .await
         }
-        "share.list.request" => {
+        ("share", "list") => {
             let mut list = state.shares.list();
             list["verifiedClients"] = Value::Bool(verified_clients(state));
             Ok(list)
         }
-        "share.groups.list.request" => Ok(state.shares.groups()),
-        "share.set.request" => {
+        ("share", "groups.list") => Ok(state.shares.groups()),
+        ("share", "set") => {
             let set: SetRequest = decode(&request.params)?;
             if set.requires_verified_client() && !verified_clients(state) {
                 return Err(ErrorCode::UnsupportedCapability);
@@ -70,7 +61,7 @@ async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> 
             .await?;
             state.shares.set(set).await
         }
-        "share.remove.request" => {
+        ("share", "remove") => {
             let remove: RemoveRequest = decode(&request.params)?;
             state
                 .shares

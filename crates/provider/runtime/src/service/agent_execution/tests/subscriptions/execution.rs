@@ -12,7 +12,7 @@ impl Drop for ResumeGate {
 
 impl Peer {
     pub(super) async fn dispatch(&mut self, id: &str, method: &str, params: Value) {
-        let mut context = Some(Context {
+        let context = Context {
             request: Request {
                 id: id.to_owned(),
                 method: method.to_owned(),
@@ -22,15 +22,14 @@ impl Peer {
             outbound: &self.outbound,
             actor: model::share::Actor::Owner,
             available_subscriptions: 8,
-        });
+        };
         tokio::time::timeout(
             Duration::from_secs(3),
-            crate::dispatch::dispatch(&mut context, &self.state, &mut self.connection),
+            crate::dispatch::dispatch(context, &self.state, &mut self.connection),
         )
         .await
         .expect("Provider admission must not await native I/O")
         .unwrap();
-        assert!(context.is_none());
     }
 
     pub(super) async fn response(&mut self, id: &str) -> Value {

@@ -4,7 +4,7 @@ mod summary;
 
 use std::sync::{Arc, Mutex};
 
-use model::{Context, DispatchError, ErrorCode, Runtime};
+use model::{Context, ErrorCode, Runtime};
 
 mod requests;
 
@@ -32,63 +32,36 @@ impl std::ops::Deref for State {
 }
 
 use crate::connection::Connection;
-use crate::support::segments;
+use model::methods::{namespace, split};
 use model::outbound::QueueError;
 use model::valid_id;
 use serde_json::{Value, json};
 
-/// Service in this crate that owns a method prefix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Route {
-    Checkout,
-    Forge,
-    Files,
-}
-
-/// Choose the owning service from the method's leading segments.
-fn route(method: &str) -> Option<Route> {
-    match segments::request(method)? {
-        ("checkout", path) => match segments::split(path).0 {
-            "pr" | "forge" | "github" => Some(Route::Forge),
-            _ => Some(Route::Checkout),
-        },
-        ("forge" | "github", _) => Some(Route::Forge),
-        ("directory" | "fs" | "file", _) => Some(Route::Files),
-        _ => None,
-    }
-}
-
-/// Dispatch an admitted request through filesystem-owned services and connection state.
-/// Routes by the method's leading segments; each service matches the remaining segments.
-/// Returns `DispatchError::NotImplemented` while leaving an unmatched Context available.
+/// Dispatch a request routed to this crate by its method namespace.
+/// The leading segments select the owning service; each service matches the remaining segments.
 ///
 /// # Arguments
-/// * `pending` - Pending request, consumed only when this crate owns its method prefix.
+/// * `context` - Request whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
 /// # Errors
-/// Returns `NotImplemented` for a foreign prefix and `Delivery` for an outbound failure.
-/// Business failures, including unknown methods under an owned prefix, use the request's
-/// error envelope.
+/// Returns an encoding or queue failure when the response cannot be delivered.
+/// Business failures, including unknown methods, use the request's error envelope.
 pub async fn dispatch(
-    pending: &mut Option<Context<'_>>,
+    context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take() else {
-        return Ok(());
-    };
-    let Some(route) = route(&context.request.method) else {
-        *pending = Some(context);
-        return Err(DispatchError::NotImplemented);
-    };
-    match route {
-        Route::Checkout => checkout(context, state, connection).await,
-        Route::Forge => requests::forge(context, state).await,
-        Route::Files => requests::files(context, state, connection).await,
+) -> Result<(), QueueError> {
+    match namespace(&context.request.method) {
+        ("checkout", path) => match split(path).0 {
+            "pr" | "forge" | "github" => requests::forge(context, state).await,
+            _ => checkout(context, state, connection).await,
+        },
+        ("forge" | "github", _) => requests::forge(context, state).await,
+        ("directory" | "fs" | "file", _) => requests::files(context, state, connection).await,
+        _ => context.respond(Err(ErrorCode::MethodNotFound)),
     }
-    .map_err(Into::into)
 }
 
 async fn checkout(
@@ -101,9 +74,9 @@ async fn checkout(
     {
         return context.respond(Err(error));
     }
-    let path = segments::request(&context.request.method).map_or("", |(_, path)| path);
+    let (_, path) = namespace(&context.request.method);
     let params = std::mem::take(&mut context.request.params);
-    let reply = match segments::split(path) {
+    let reply = match split(path) {
         ("diff", "unsubscribe") => return unsubscribe_diff(context, params, connection),
         ("diff", "subscribe") => {
             let replacement = params
@@ -151,6 +124,3 @@ fn unsubscribe_diff(
     }
     context.respond(Ok(json!({"subscriptionId":request.subscription_id})))
 }
-
-#[cfg(test)]
-mod tests;

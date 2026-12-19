@@ -79,7 +79,7 @@ impl Harness {
     }
 
     async fn request(&mut self, method: &str, params: Value) -> Value {
-        let mut context = Some(Context {
+        let context = Context {
             request: Request {
                 id: "request".to_owned(),
                 method: method.to_owned(),
@@ -89,11 +89,10 @@ impl Harness {
             outbound: &self.outbound,
             actor: model::share::Actor::Owner,
             available_subscriptions: self.available,
-        });
-        dispatch(&mut context, &self.state, &mut self.connection)
+        };
+        dispatch(context, &self.state, &mut self.connection)
             .await
             .unwrap();
-        assert!(context.is_none(), "request was not handled: {method}");
         let response = self.receive().await;
         assert_eq!(
             response["request_id"], "request",

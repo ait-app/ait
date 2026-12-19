@@ -68,7 +68,7 @@ async fn unavailable_speech_requests_keep_correlation_and_do_not_emit_success_ev
         if available {
             state.runtime.cancellation.cancel();
         }
-        let mut context = Some(model::Context {
+        let context = model::Context {
             request: model::Request {
                 id: "speech-request".to_owned(),
                 method: "voice.abort.request".to_owned(),
@@ -78,11 +78,10 @@ async fn unavailable_speech_requests_keep_correlation_and_do_not_emit_success_ev
             outbound: &fixture.outbound,
             actor: model::share::Actor::Owner,
             available_subscriptions: 0,
-        });
-        crate::dispatch::dispatch(&mut context, &state, &mut fixture.connection)
+        };
+        crate::dispatch::dispatch(context, &state, &mut fixture.connection)
             .await
             .unwrap();
-        assert!(context.is_none());
         let Frame::Text(text) = fixture.receiver.try_recv().unwrap().message else {
             panic!("expected correlated error");
         };

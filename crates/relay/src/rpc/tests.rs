@@ -51,19 +51,19 @@ fn decode(frame: Frame) -> Value {
 }
 
 #[tokio::test]
-async fn unrelated_requests_keep_their_context_and_consumed_requests_are_skipped() {
+async fn unknown_relay_methods_reply_method_not_found() {
     let (connector, runtime) = resources();
     let (outbound, mut receiver) = Outbound::new();
-    let mut pending = Some(context("connection.ping", json!({}), &runtime, &outbound));
-
-    assert!(matches!(
-        request(&mut pending, &connector, None),
-        Err(DispatchError::NotImplemented)
-    ));
-    assert_eq!(pending.as_ref().unwrap().request.method, "connection.ping");
-    assert!(receiver.try_recv().is_err());
-    request(&mut None, &connector, None).unwrap();
-    assert!(receiver.try_recv().is_err());
+    request(
+        context("relay.future.request", json!({}), &runtime, &outbound),
+        &connector,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        decode(receiver.try_recv().unwrap().message)["code"],
+        "method_not_found"
+    );
 }
 
 #[tokio::test]
@@ -71,10 +71,13 @@ async fn status_and_stop_reply_once_with_only_the_connectors_public_identity_and
     let (connector, runtime) = resources();
     let (outbound, mut receiver) = Outbound::new();
     for method in ["relay.status.request", "relay.stop.request"] {
-        let mut pending = Some(context(method, json!({}), &runtime, &outbound));
-        request(&mut pending, &connector, None).unwrap();
+        request(
+            context(method, json!({}), &runtime, &outbound),
+            &connector,
+            None,
+        )
+        .unwrap();
 
-        assert!(pending.is_none());
         assert_eq!(
             decode(receiver.try_recv().unwrap().message),
             json!({
@@ -89,7 +92,6 @@ async fn status_and_stop_reply_once_with_only_the_connectors_public_identity_and
                 }
             })
         );
-        request(&mut pending, &connector, None).unwrap();
         assert!(receiver.try_recv().is_err());
     }
 }
@@ -104,15 +106,13 @@ async fn start_never_opens_a_relay_control_connection() {
         (None, "not_implemented"),
         (Some(json!({"mode":"managed"})), "relay_managed"),
     ] {
-        let mut pending = Some(context(
-            "relay.start.request",
-            grant.clone(),
-            &runtime,
-            &outbound,
-        ));
-        request(&mut pending, &connector, management).unwrap();
+        request(
+            context("relay.start.request", grant.clone(), &runtime, &outbound),
+            &connector,
+            management,
+        )
+        .unwrap();
 
-        assert!(pending.is_none());
         let response = decode(receiver.try_recv().unwrap().message);
         assert_eq!(response["type"], "error");
         assert_eq!(response["request_id"], "relay-request");
@@ -122,21 +122,17 @@ async fn start_never_opens_a_relay_control_connection() {
 }
 
 #[tokio::test]
-async fn delivery_failure_consumes_the_handled_request_and_stops_dispatch() {
+async fn delivery_failure_propagates() {
     let (connector, runtime) = resources();
     let (outbound, receiver) = Outbound::new();
     drop(receiver);
-    let mut pending = Some(context(
-        "relay.status.request",
-        json!({}),
-        &runtime,
-        &outbound,
-    ));
-
-    assert!(matches!(
-        request(&mut pending, &connector, None),
-        Err(DispatchError::Delivery(_))
-    ));
-    assert!(pending.is_none());
+    assert!(
+        request(
+            context("relay.status.request", json!({}), &runtime, &outbound),
+            &connector,
+            None,
+        )
+        .is_err()
+    );
     assert!(outbound.failure().is_cancelled());
 }

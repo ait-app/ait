@@ -3,39 +3,29 @@
 use metadata::worktrees::service::worktrees::{
     ArchiveScope, ArchiveWorktree, PendingArchive, WorktreesError,
 };
-use model::{Context, DispatchError, ErrorCode};
+use model::methods::namespace;
+use model::outbound::QueueError;
+use model::{Context, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::Shared;
 
-pub(super) async fn request(
-    context: &mut Option<Context<'_>>,
-    state: &Shared,
-) -> Result<(), DispatchError> {
-    if context.is_none() {
-        return Ok(());
-    }
-    let Some(mut context) = context.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.archive.request"
-                | "project.remove.request"
-                | "workspace.worktree.archive.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    let result = if context.request.method == "workspace.worktree.archive.request" {
+/// Archive a Workspace, Project or worktree, closing its resources before checkout removal.
+///
+/// # Errors
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub(super) async fn request(mut context: Context<'_>, state: &Shared) -> Result<(), QueueError> {
+    let result = if namespace(&context.request.method) == ("workspace", "worktree.archive") {
         worktree(state, std::mem::take(&mut context.request.params)).await
     } else {
         metadata(state, &mut context).await
     };
-    context.respond(result).map_err(Into::into)
+    context.respond(result)
 }
 
 async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, ErrorCode> {
     let method = context.request.method.clone();
-    let removes_project = method == "project.remove.request";
+    let removes_project = namespace(&method).0 == "project";
     let params = std::mem::take(&mut context.request.params);
     let (value, workspace_ids) = state
         .runtime
@@ -88,7 +78,7 @@ fn prepare_metadata(
     method: &str,
     params: Value,
 ) -> Result<(Value, Vec<String>), ErrorCode> {
-    let mut ids = if method == "project.remove.request" {
+    let mut ids = if namespace(method).0 == "project" {
         let project = params["projectId"]
             .as_str()
             .ok_or(ErrorCode::InvalidMessage)?;
@@ -104,7 +94,7 @@ fn prepare_metadata(
         Vec::new()
     };
     let value = metadata::directory::rpc::directory::execute(directory, method, params)?;
-    if method == "workspace.archive.request"
+    if namespace(method) == ("workspace", "archive")
         && value["archivedAt"].is_string()
         && let Some(id) = value["workspaceId"].as_str()
     {

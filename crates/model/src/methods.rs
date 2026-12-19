@@ -4,6 +4,31 @@ mod guest;
 
 pub use guest::GuestTarget;
 
+/// Split a method name into its namespace and the dotted path after it, so dispatchers route
+/// segment by segment. The `.request` suffix of a correlated request is not part of the path.
+///
+/// # Arguments
+/// * `method` - Canonical method name such as `checkout.diff.get.request` or `server.info`.
+///
+/// # Returns
+/// The first segment and the remaining path, such as `("checkout", "diff.get")`.
+#[must_use]
+pub fn namespace(method: &str) -> (&str, &str) {
+    split(method.strip_suffix(".request").unwrap_or(method))
+}
+
+/// Split a dotted method path at its first segment.
+///
+/// # Arguments
+/// * `path` - Remaining path returned by [`namespace`] or an earlier `split`.
+///
+/// # Returns
+/// The first segment and the remainder; the remainder is empty for the last segment.
+#[must_use]
+pub fn split(path: &str) -> (&str, &str) {
+    path.split_once('.').unwrap_or((path, ""))
+}
+
 /// Direction and correlation behavior of an inbound method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InboundKind {

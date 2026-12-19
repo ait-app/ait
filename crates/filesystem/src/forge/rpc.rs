@@ -25,7 +25,7 @@ use crate::forge::protocol;
 use crate::forge::service::Forge;
 use crate::git::protocol::{CheckoutError, CheckoutErrorCode};
 use crate::support::error::ErrorCode;
-use crate::support::segments;
+use model::methods::{namespace, split};
 use model::rpc::{decode, encode};
 
 /// Execute a filesystem request.
@@ -33,10 +33,10 @@ use model::rpc::{decode, encode};
 /// # Errors
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
 pub(crate) fn execute(forge: &Forge, method: &str, params: Value) -> Result<Value, ErrorCode> {
-    match segments::request(method).ok_or(ErrorCode::MethodNotFound)? {
+    match namespace(method) {
         ("forge", "search") => search(forge, &decode(params)?, false),
         ("github", "search") => search(forge, &decode(params)?, true),
-        ("checkout", path) => match segments::split(path) {
+        ("checkout", path) => match split(path) {
             ("pr", action) => match action {
                 "create" => create(forge, decode(params)?),
                 "merge" => merge(forge, &decode(params)?),

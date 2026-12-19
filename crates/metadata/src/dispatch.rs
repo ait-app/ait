@@ -2,8 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use model::methods;
 use model::outbound::QueueError;
-use model::{Context, DispatchError, ErrorCode, Runtime};
+use model::{Context, ErrorCode, Runtime};
 
 mod requests;
 
@@ -116,144 +117,61 @@ impl State {
     }
 }
 
-/// Dispatch metadata requests and reusable API connection protocol operations.
-/// This crate owns connection method declarations; those operations require no metadata service.
-/// Leaves `context` unchanged for other crates; takes it when this crate handles the method.
-/// Returns `DispatchError::NotImplemented` while leaving an unmatched Context available.
+/// Dispatch a request routed to this crate by its method namespace, including reusable API
+/// connection protocol operations that require no metadata service.
+/// The namespace and next segment select the owning branch; each branch matches the rest.
 /// Returns optional work for the API to finish before ending request processing.
 ///
 /// # Arguments
-/// * `context` - Pending request, consumed only when this crate recognizes its method.
+/// * `context` - Request whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
 /// # Errors
-/// Returns `NotImplemented` for an unmatched method and `Delivery` for an outbound failure.
-/// Business errors are sent using the request's correlation ID.
+/// Returns an encoding or queue failure when the response cannot be delivered.
+/// Business errors, including unknown methods, are sent using the request's correlation ID.
 pub async fn dispatch(
-    context: &mut Option<Context<'_>>,
+    context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<Option<Completion>, DispatchError> {
-    if context.is_none() {
-        return Ok(None);
-    }
-    match base(context, state, connection) {
-        Ok(completion) => return Ok(completion),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "metadata::base"),
-        Err(error) => return Err(error),
-    }
-    match requests::push(context, state, connection).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "metadata::push"),
-        Err(error) => return Err(error),
-    }
-    match requests::editor(context, state) {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::editor");
+) -> Result<Option<Completion>, QueueError> {
+    let (root, path) = methods::namespace(&context.request.method);
+    let none = |result: Result<(), QueueError>| result.map(|()| None);
+    match (root, methods::split(path)) {
+        ("server", ("info" | "status", _)) | ("connection" | "subscription", _) => {
+            base(context, state, connection)
         }
-        Err(error) => return Err(error),
-    }
-    match requests::creation(context, state, connection).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::creation");
+        ("server" | "daemon" | "diagnostics", _) => requests::daemon(context, state).await,
+        ("push", _) => none(crate::push::connection::unregister(context, state, connection).await),
+        ("editor", _) => none(requests::editor(context)),
+        ("creation", _) => {
+            none(crate::server::connection::creation::dispatch(context, state, connection).await)
         }
-        Err(error) => return Err(error),
+        ("session", _) => none(crate::server::connection::session::subscribe(
+            context, state, connection,
+        )),
+        ("project", ("github", _)) => none(requests::github_projects(context, state).await),
+        ("project", _) => none(requests::directory(context, state, connection).await),
+        ("workspace", (area, _)) => none(match area {
+            "setup" | "script" => requests::automation(context, state, connection).await,
+            "label" => labels(context, state, connection).await,
+            "notepad" => requests::notepad(context, state).await,
+            "clear_attention" | "mark_unread" => requests::workspace_state(context, state).await,
+            "worktree" => requests::worktrees(context, state).await,
+            "recovery" => requests::workspace_recovery(context, state).await,
+            "github" => requests::github_projects(context, state).await,
+            _ => requests::directory(context, state, connection).await,
+        }),
+        _ => none(context.respond(Err(ErrorCode::MethodNotFound))),
     }
-    match requests::session(context, state, connection).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::session");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::directory(context, state, connection).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::directory");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::daemon(context, state).await {
-        Ok(completion) => return Ok(completion),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::daemon");
-        }
-        Err(error) => return Err(error),
-    }
-    match labels(context, state, connection).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::labels");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::notepad(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::notepad");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::automation(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::automation");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::workspace_state(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::workspace_state");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::worktrees(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::worktrees");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::workspace_recovery(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::workspace_recovery");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::github_projects(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "metadata::github_projects");
-        }
-        Err(error) => return Err(error),
-    }
-    Err(DispatchError::NotImplemented)
 }
 
 async fn labels(
-    pending: &mut Option<Context<'_>>,
+    mut context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(mut context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.label.list.request"
-                | "workspace.label.assignment.set.request"
-                | "workspace.label.update.request"
-                | "workspace.label.delete.inspect.request"
-                | "workspace.label.delete.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-
-    if context.request.method == "workspace.label.list.request"
+) -> Result<(), QueueError> {
+    if methods::namespace(&context.request.method).1 == "label.list"
         && context
             .request
             .params
@@ -261,9 +179,7 @@ async fn labels(
             .is_some_and(|value| !value.is_null())
         && context.available_subscriptions == 0
     {
-        return context
-            .respond(Err(ErrorCode::ResourceExhausted))
-            .map_err(Into::into);
+        return context.respond(Err(ErrorCode::ResourceExhausted));
     }
     let params = std::mem::take(&mut context.request.params);
     let reply = crate::labels::connection::dispatch(
@@ -285,29 +201,17 @@ async fn labels(
             }
             Ok(())
         }
-        Err(error) => context.respond(Err(error)).map_err(Into::into),
+        Err(error) => context.respond(Err(error)),
     }
 }
 
 fn base(
-    pending: &mut Option<Context<'_>>,
+    context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<Option<Completion>, DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "server.info"
-                | "connection.ping"
-                | "server.status.subscribe"
-                | "subscription.release.request"
-                | "server.status.unsubscribe"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-
-    if context.request.method == "subscription.release.request" {
+) -> Result<Option<Completion>, QueueError> {
+    let (root, path) = methods::namespace(&context.request.method);
+    if root == "subscription" {
         let request =
             serde_json::from_value::<SubscriptionReleaseRequest>(context.request.params.clone());
         if let Ok(request) = request
@@ -323,12 +227,14 @@ fn base(
     }
     let mut status = None;
     let result = (|| {
-        Ok(match context.request.method.as_str() {
-            "server.info" => {
+        Ok(match (root, path) {
+            ("server", "info") => {
                 serde_json::to_value(state.info()).map_err(|_| ErrorCode::InvalidMessage)?
             }
-            "connection.ping" => crate::server::rpc::server::ping(context.request.params.clone())?,
-            "server.status.subscribe" => {
+            ("connection", "ping") => {
+                crate::server::rpc::server::ping(context.request.params.clone())?
+            }
+            ("server", "status.subscribe") => {
                 if context.available_subscriptions == 0 {
                     return Err(ErrorCode::ResourceExhausted);
                 }
@@ -337,7 +243,7 @@ fn base(
                 status = Some(id.clone());
                 json!({"subscription_id":id})
             }
-            "server.status.unsubscribe" => {
+            ("server", "status.unsubscribe") => {
                 let id = context
                     .request
                     .params

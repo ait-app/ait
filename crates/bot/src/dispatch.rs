@@ -1,6 +1,7 @@
 //! Ait request dispatch for the installed Bot service.
 
-use model::{Context, DispatchError, ErrorCode};
+use model::outbound::QueueError;
+use model::{Context, ErrorCode};
 
 use crate::service::Bots;
 
@@ -11,20 +12,15 @@ pub struct State {
     pub bots: Option<Bots>,
 }
 
-/// Consume Bot requests and leave other component requests available for dispatch.
+/// Execute a request routed to this crate by its `bot` namespace.
+///
+/// # Arguments
+/// * `context` - Request whose namespace belongs to this crate.
+/// * `state` - Installed Bot service.
+///
 /// # Errors
-/// Returns `NotImplemented` for other methods and `Delivery` for outbound failures.
-pub async fn dispatch(
-    context: &mut Option<Context<'_>>,
-    state: &State,
-) -> Result<(), DispatchError> {
-    let Some(mut context) = context.take_if(|context| {
-        crate::capabilities::METHODS
-            .iter()
-            .any(|method| method.name == context.request.method)
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub async fn dispatch(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
     let result = if context.runtime.cancellation.is_cancelled() {
         Err(ErrorCode::ServerDraining)
     } else if let Some(bots) = &state.bots {
@@ -33,5 +29,5 @@ pub async fn dispatch(
     } else {
         Err(ErrorCode::UnsupportedCapability)
     };
-    context.respond(result).map_err(Into::into)
+    context.respond(result)
 }

@@ -24,8 +24,7 @@ async fn label_subscription_waits_for_busy_jobs_and_keeps_its_connection_owner()
     let mut request = context("workspace.label.list.request", &api.shared, &outbound);
     request.request.params = json!({"subscribe":{}});
     {
-        let mut pending = Some(request);
-        let task = try_handlers(&mut pending, &api.shared, &mut subscriptions);
+        let task = super::request(request, &api.shared, &mut subscriptions);
         tokio::pin!(task);
 
         // Before this fix the admitted subscription immediately returned ResourceExhausted.

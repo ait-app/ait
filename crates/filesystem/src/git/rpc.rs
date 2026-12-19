@@ -11,7 +11,7 @@ use crate::git::protocol;
 use crate::git::service::checkout::Checkout;
 use crate::support::budget::fits as fits_diff_output_budget;
 use crate::support::error::ErrorCode;
-use crate::support::segments;
+use model::methods::{namespace, split};
 use model::rpc::{decode, encode};
 
 /// Client methods implemented by this component; consumed by capability discovery.
@@ -50,10 +50,10 @@ pub(crate) fn execute(
     method: &str,
     params: Value,
 ) -> Result<Value, ErrorCode> {
-    let Some(("checkout", path)) = segments::request(method) else {
+    let ("checkout", path) = namespace(method) else {
         return Err(ErrorCode::MethodNotFound);
     };
-    match segments::split(path) {
+    match split(path) {
         ("status", "get") => status(checkout, &decode(params)?),
         ("diff", "get") => diff(checkout, decode(params)?),
         ("commits", "list") => commits(checkout, &decode(params)?),

@@ -3,8 +3,9 @@
 //! the methods stay negotiable; the control connection itself is gone and its
 //! status is always offline.
 
-use model::methods::MethodSpec;
-use model::{Context, DispatchError, ErrorCode};
+use model::methods::{MethodSpec, namespace};
+use model::outbound::QueueError;
+use model::{Context, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::{Connector, Status};
@@ -21,32 +22,20 @@ pub const METHODS: &[MethodSpec] = &[
 /// `not_implemented`; `relay.stop.request` has nothing left to stop.
 ///
 /// # Arguments
-/// * `context` - Negotiated, authenticated request; retained when its method is not recognized.
+/// * `context` - Negotiated, authenticated request routed here by its `relay` namespace.
 /// * `connector` - The host-owned connector shared with other control transports.
 /// * `management` - Optional non-secret host ownership status; managed hosts reject external control.
 /// # Returns
 /// Delivers the public connector status and its runtime identity once, consuming the request.
-/// An already consumed context requires no further work.
 /// # Errors
-/// Returns `NotImplemented` for another method, or `Delivery` if outbound delivery fails.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub fn request(
-    context: &mut Option<Context<'_>>,
+    context: Context<'_>,
     connector: &Connector,
     management: Option<Value>,
-) -> Result<(), DispatchError> {
-    if context.is_none() {
-        return Ok(());
-    }
-    let Some(context) = context.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "relay.status.request" | "relay.start.request" | "relay.stop.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     let result = execute(&context.request, connector, management);
-    context.respond(result).map_err(Into::into)
+    context.respond(result)
 }
 
 fn execute(
@@ -57,16 +46,13 @@ fn execute(
     if management
         .as_ref()
         .is_some_and(|status| status["mode"] == "managed")
-        && matches!(
-            request.method.as_str(),
-            "relay.start.request" | "relay.stop.request"
-        )
+        && matches!(namespace(&request.method).1, "start" | "stop")
     {
         return Err(ErrorCode::RelayManaged);
     }
-    match request.method.as_str() {
-        "relay.start.request" => return Err(ErrorCode::NotImplemented),
-        "relay.stop.request" | "relay.status.request" => {}
+    match namespace(&request.method) {
+        ("relay", "start") => return Err(ErrorCode::NotImplemented),
+        ("relay", "stop" | "status") => {}
         _ => return Err(ErrorCode::MethodNotFound),
     }
     Ok(json!({

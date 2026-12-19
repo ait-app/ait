@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::dispatch::State as Shared;
-use crate::support::segments;
+use model::methods::{namespace, split};
 use model::outbound::{Outbound, QueueError};
 
 #[derive(Default)]
@@ -67,29 +67,27 @@ impl FileConnection {
             params,
             available_subscriptions,
         } = request;
-        let result = match segments::request(&method)
-            .map(|(namespace, path)| (namespace, segments::split(path)))
-        {
-            Some(("fs", ("file", "subscribe"))) => {
+        let (root, path) = namespace(&method);
+        let result = match (root, split(path)) {
+            ("fs", ("file", "subscribe")) => {
                 return self
                     .subscribe((id, params, available_subscriptions), state, outbound)
                     .await;
             }
-            Some(("fs", ("file", "unsubscribe"))) => decode::<wire::UnsubscribeRequest>(params)
-                .and_then(|request| {
+            ("fs", ("file", "unsubscribe")) => {
+                decode::<wire::UnsubscribeRequest>(params).and_then(|request| {
                     if !valid_id(&request.subscription_id) {
                         return Err(ErrorCode::InvalidMessage);
                     }
                     self.release(&request.subscription_id);
                     Ok(json!({"subscriptionId":request.subscription_id}))
-                }),
-            Some(("file", ("upload", ""))) => {
-                match self.uploads.begin(&id, params).map_err(Into::into) {
-                    Ok(()) => return Ok(()),
-                    Err(error) => Err(error),
-                }
+                })
             }
-            Some(("fs", ("explorer", "")))
+            ("file", ("upload", "")) => match self.uploads.begin(&id, params).map_err(Into::into) {
+                Ok(()) => return Ok(()),
+                Err(error) => Err(error),
+            },
+            ("fs", ("explorer", ""))
                 if params.get("acceptBinary") == Some(&Value::Bool(true))
                     && params.get("mode").and_then(Value::as_str) == Some("file") =>
             {
