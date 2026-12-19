@@ -1,7 +1,7 @@
 import { classifyAssistantFileLink } from "@/assistant-file-links";
 import { ASSISTANT_FILE_EXTENSIONS } from "@/assistant-file-links/extensions";
-import { URL_CHARACTER, findLinks } from "@/utils/text-links";
-import { normalizeCjkEmphasis } from "./cjk-emphasis";
+import { findLinks } from "@/utils/text-links";
+import { normalizeCjkEmphasis, touchesWord } from "./cjk-emphasis";
 import { normalizeMarkdownHtml } from "./html";
 import { mathSpans, normalizeLatexDelimiters } from "./latex";
 import { markdownLiteralRanges } from "./literal-ranges";
@@ -14,9 +14,14 @@ import type { Link, Nodes, Paragraph, PhrasingContent, Root } from "mdast";
 
 // Keep this regex in the syntax shared by JavaScript, ICU and java.util.regex.
 // The Unicode flag makes Metro expand it to escapes rejected by native engines.
-const PATH_CHARACTER = String.raw`[a-zA-Z0-9\u0080-\uFFFF_@.%+-]`;
+// Full-width and CJK punctuation ends a bare URL or path, so "见 https://a.com/1。下一句"
+// links `https://a.com/1`. Other non-ASCII text, such as Chinese names, stays inside.
+const CJK_PUNCTUATION = String.raw`\u00B7\u2014\u2015\u2018\u2019\u201C\u201D\u2026\u3000-\u303F\u30FB\uFE10-\uFE1F\uFE30-\uFE6F\uFF00-\uFFEF`;
+const NON_ASCII_WORD = String.raw`[^\x00-\x7F${CJK_PUNCTUATION}]`;
+const BARE_URL = String.raw`https?://[^\s<>${CJK_PUNCTUATION}]+`;
+const PATH_CHARACTER = String.raw`(?:[a-zA-Z0-9_@.%+-]|${NON_ASCII_WORD})`;
 const PATH_LETTER = String.raw`[a-zA-Z]`;
-const PATH_SEGMENT = String.raw`${PATH_CHARACTER}*[a-zA-Z0-9\u0080-\uFFFF_@%+-]`;
+const PATH_SEGMENT = String.raw`${PATH_CHARACTER}*(?:[a-zA-Z0-9_@%+-]|${NON_ASCII_WORD})`;
 const LINE_SUFFIX = String.raw`(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?)?`;
 const FILE_EXTENSIONS = [...ASSISTANT_FILE_EXTENSIONS]
   .map((extension) => extension.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`))
@@ -26,14 +31,12 @@ const HAS_PATH_LETTER = String.raw`(?=${PATH_CHARACTER}*(?:[\\/]${PATH_CHARACTER
 const SEPARATED_PATH = String.raw`${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})+`;
 const FILE_NAME = String.raw`${PATH_SEGMENT}\.(?:${FILE_EXTENSIONS})`;
 // Bare prose paths need a known extension, a line suffix, or at least two separators.
-// Bare URLs take only ASCII URL characters, so "见 https://a.com/1。下一句" links `https://a.com/1`.
-const BARE_URL = String.raw`https?://${URL_CHARACTER}+`;
 const PROSE_PATH = String.raw`(?:${PATH_PREFIX}${HAS_PATH_LETTER}${SEPARATED_PATH}|${HAS_PATH_LETTER}(?:${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})*[\\/]${FILE_NAME}|${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT}){2,}|${SEPARATED_PATH}(?=:)))`;
 
 function createFilePattern(path: string): RegExp {
   // The native adapter mistakes a literal + in lookbehind for a quantifier; use its hex escape.
   return new RegExp(
-    String.raw`(?:${BARE_URL}|(?<![a-zA-Z0-9\u0080-\uFFFF_@.%\x2b~:/\\-])(?:${path}|${FILE_NAME})${LINE_SUFFIX}(?![a-zA-Z0-9\u0080-\uFFFF_@%+:/\\-]|\.${PATH_CHARACTER}))`,
+    String.raw`(?:${BARE_URL}|(?<!(?:[a-zA-Z0-9_@.%\x2b~:/\\-]|${NON_ASCII_WORD}))(?:${path}|${FILE_NAME})${LINE_SUFFIX}(?![a-zA-Z0-9_@%+:/\\-]|${NON_ASCII_WORD}|\.${PATH_CHARACTER}))`,
     "g",
   );
 }
@@ -112,9 +115,11 @@ function workspaceHoverTitle(link: Link, markup: string, workspaceRoot?: string)
 // link recognition runs. Give those URLs Markdown autolink boundaries first.
 function protectBareUrls(source: string): string {
   if (!source.includes("://")) return source;
-  // Both findLinks and the renderer end a URL at its first non-ASCII character.
-  const urls = findLinks(source).filter(({ start, end }) =>
-    /[$*_~]/.test(source.slice(start, end)),
+  // findLinks is ASCII-only. Leave Unicode paths to the renderer instead of
+  // making their ASCII prefix a separate link.
+  const urls = findLinks(source).filter(
+    ({ start, end }) =>
+      !touchesWord(source, end, "after") && /[$*_~]/.test(source.slice(start, end)),
   );
   if (!urls.length) return source;
   const literals = markdownLiteralRanges(source, { skipLinks: true });

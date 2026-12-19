@@ -3,13 +3,8 @@
  * URL the same way. The composer shows it whole; a message shortens a long one to its head and tail.
  */
 
-/**
- * The characters a URL may hold: RFC 3986's unreserved, reserved and percent characters.
- * ASCII only, so text written right after a URL without a space, such as Chinese prose or
- * full-width punctuation, stays outside it. Non-ASCII in a URL must be percent-encoded.
- */
-export const URL_CHARACTER = String.raw`[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]`;
-const URL_PATTERN = new RegExp(String.raw`https?://${URL_CHARACTER}+`, "gi");
+/** ASCII only, so text written right after a URL without a space stays outside it. */
+const URL_PATTERN = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
 /** A URL longer than this is shortened to `URL_HEAD_LENGTH + 1 + URL_TAIL_LENGTH` characters. */
 export const MAX_FULL_URL_LENGTH = 64;
 export const URL_HEAD_LENGTH = 32;
