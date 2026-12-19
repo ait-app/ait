@@ -23,6 +23,17 @@ export type CheckPresentation = CountedCheckPresentation | "ignored";
 
 export type CheckPresentationCounts = Record<CountedCheckPresentation, number>;
 
+export type ChecksOutcome = "actionRequired" | "failure" | "pending" | "success" | "none";
+
+/** Required intervention and unsuccessful checks take precedence over work in progress. */
+export function getChecksOutcome(counts: CheckPresentationCounts, total: number): ChecksOutcome {
+  if (total === 0) return "none";
+  if (counts.actionRequired > 0) return "actionRequired";
+  if (counts.failure > 0 || counts.warning > 0) return "failure";
+  if (counts.pending > 0) return "pending";
+  return "success";
+}
+
 export function classifyCheck(check: PresentableCheck): CheckPresentation {
   const traits = check.traits ?? [];
   if (traits.includes(CHECK_TRAIT_ACTION_REQUIRED)) return "actionRequired";

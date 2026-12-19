@@ -221,6 +221,24 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
     expect(queryClient.getQueryData(checkoutPrStatusQueryKey(serverId, otherCwd))).toBeUndefined();
   });
 
+  it("keeps a pushed merge when an earlier PR refresh finishes late", async () => {
+    const queryClient = createQueryClient();
+    const queryKey = checkoutPrStatusQueryKey(serverId, cwd);
+    const open = prStatus();
+    const merged = prStatus({ status: { ...open.status!, state: "merged", isMerged: true } });
+    const refresh = Promise.withResolvers<CheckoutPrStatusPayload>();
+    const pending = queryClient.fetchQuery({ queryKey, queryFn: () => refresh.promise });
+
+    applyCheckoutStatusUpdateFromEvent({
+      queryClient,
+      serverId,
+      message: checkoutStatusUpdate(checkoutStatus(), merged),
+    });
+    refresh.resolve(open);
+    await Promise.allSettled([pending]);
+    expect(queryClient.getQueryData(queryKey)).toEqual(merged);
+  });
+
   it("normalizes legacy PR auth state at the pushed-cache boundary", () => {
     const queryClient = createQueryClient();
     const { authState: _authState, ...legacyPrStatus } = prStatus({

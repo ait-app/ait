@@ -1,5 +1,6 @@
 import type { CheckoutPrStatusResponse, PullRequestTimelineResponse } from "@ait/protocol/messages";
 import { type Forge, getForgePresentation } from "@/git/forge";
+import { derivePrState, type PrState } from "@/git/pr-status";
 import type { PresentableCheck } from "@/git/check-presentation";
 import { parseClientForgeFacts } from "@/git/forges";
 import type { ForgeSpecificStatusFacts } from "@/git/merge-capability";
@@ -9,7 +10,6 @@ import { getNativeFallbackChecks } from "./native-data";
 
 export type { CheckStatus } from "./check-status";
 
-export type PrState = "open" | "draft" | "merged" | "closed";
 export type ReviewState = "approved" | "changes_requested" | "commented";
 export type ActivityKind = "review" | "comment";
 export type PullRequestProvider = Forge;
@@ -185,19 +185,6 @@ export function formatAge(createdAtMs: number, nowMs = Date.now()): string {
   }
 
   return `${Math.floor(elapsedDays / 365)}y ago`;
-}
-
-export function derivePrState(status: NonNullable<CheckoutPrStatus>): PrState {
-  if (status.isMerged || status.state === "merged") {
-    return "merged";
-  }
-  if (status.state !== "open") {
-    return "closed";
-  }
-  if (status.isDraft) {
-    return "draft";
-  }
-  return "open";
 }
 
 function mapChecks(status: NonNullable<CheckoutPrStatus>, forge: Forge): PrPaneCheck[] {

@@ -62,6 +62,14 @@ describe("selectCheckSummary", () => {
     });
   });
 
+  it.each([
+    ["success", ["warning"], "failed"],
+    ["pending", ["manual", "action_required"], "actionRequired"],
+  ] as const)("uses the pane outcome for %s checks with %j", (status, traits, expected) => {
+    const check = { name: "build", url: null, status, traits };
+    expect(selectCheckSummary(hint({ checks: [check] }))?.state).toBe(expected);
+  });
+
   it("falls back to the summary status when individual checks are absent", () => {
     expect(selectCheckSummary(hint({ checksStatus: "pending" }))).toEqual({
       state: "running",

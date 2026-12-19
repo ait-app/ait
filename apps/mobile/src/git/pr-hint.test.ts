@@ -25,6 +25,11 @@ describe("selectPrHintFromStatus", () => {
     expect(hint?.forge).toBe("github");
   });
 
+  it("uses the reported number even for an unfamiliar forge URL", () => {
+    const status = { ...githubStatus, number: 7, url: "https://example.com/changes/7" };
+    expect(selectPrHintFromStatus(status)?.number).toBe(7);
+  });
+
   it("parses a GitLab merge-request URL and carries the gitlab forge", () => {
     const hint = selectPrHintFromStatus(gitlabStatus, "gitlab");
     expect(hint).toMatchObject({ number: 7, forge: "gitlab" });

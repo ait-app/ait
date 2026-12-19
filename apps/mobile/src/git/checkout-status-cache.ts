@@ -81,10 +81,11 @@ export function applyCheckoutStatusUpdateFromEvent({
     return;
   }
 
-  const previous = queryClient.getQueryData<CheckoutPrStatusPayload>(
-    checkoutPrStatusQueryKey(serverId, prStatus.cwd),
-  );
-  queryClient.setQueryData(checkoutPrStatusQueryKey(serverId, prStatus.cwd), prStatus);
+  const queryKey = checkoutPrStatusQueryKey(serverId, prStatus.cwd);
+  const previous = queryClient.getQueryData<CheckoutPrStatusPayload>(queryKey);
+  // A refresh started before this push can still resolve with the old PR.
+  void queryClient.cancelQueries({ queryKey, exact: true });
+  queryClient.setQueryData(queryKey, prStatus);
 
   // The PR activity timeline has no push channel; mark it stale when the pushed PR status
   // meaningfully changed. Active panes refetch immediately, evicted ones on next mount.

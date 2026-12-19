@@ -1,18 +1,12 @@
-import { mapCheckStatus } from "@/git/pull-request-panel/check-status";
+import { countCheckPresentations, getChecksOutcome } from "@/git/check-presentation";
 import type { PrHint } from "@/git/pr-hint";
 
-/**
- * What the sidebar reports about a change request's CI, reduced to the three things a row
- * can show. "running" carries a fraction so the indicator can fill as checks land.
- */
-export type CheckSummaryState = "passed" | "failed" | "running";
-
-export interface CheckSummary {
-  state: CheckSummaryState;
-  /** Checks that have reached a terminal status. Equals `total` when state is not "running". */
+export type CheckSummary = {
   completed: number;
   total: number;
-}
+} & ({ state: "passed" | "failed" | "running" } | { state: "actionRequired"; count: number });
+
+export type CheckSummaryState = CheckSummary["state"];
 
 /**
  * Failure wins over progress. A run that is half done with one failure already needs the
@@ -44,18 +38,25 @@ export function toFilledQuarters(summary: CheckSummary): number {
 function summarizeChecks(checks: PrHint["checks"]): CheckSummary | null {
   if (!checks || checks.length === 0) return null;
 
-  let completed = 0;
-  let failed = false;
-  for (const check of checks) {
-    const status = mapCheckStatus(check.status);
-    if (status === "failure") failed = true;
-    if (status !== "pending") completed += 1;
-  }
-
+  const counts = countCheckPresentations(checks);
   const total = checks.length;
-  if (failed) return { state: "failed", completed: total, total };
-  if (completed === total) return { state: "passed", completed: total, total };
-  return { state: "running", completed, total };
+  switch (getChecksOutcome(counts, total)) {
+    case "actionRequired":
+      return {
+        state: "actionRequired",
+        count: counts.actionRequired,
+        completed: total - counts.pending - counts.actionRequired,
+        total,
+      };
+    case "failure":
+      return { state: "failed", completed: total, total };
+    case "pending":
+      return { state: "running", completed: total - counts.pending, total };
+    case "success":
+      return { state: "passed", completed: total, total };
+    case "none":
+      return null;
+  }
 }
 
 function summarizeChecksStatus(checksStatus: PrHint["checksStatus"]): CheckSummary | null {

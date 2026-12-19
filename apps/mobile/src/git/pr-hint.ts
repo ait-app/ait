@@ -1,10 +1,11 @@
 import { normalizeForge, type Forge } from "@/git/forge";
 import type { PresentableCheck } from "@/git/check-presentation";
+import { derivePrState, type PrState } from "@/git/pr-status";
 
 export interface PrHint {
   url: string;
   number: number;
-  state: "open" | "merged" | "closed";
+  state: PrState;
   /** Forge backing this change request, so badges render the right brand mark. */
   forge: Forge;
   checks?: PrHintCheck[];
@@ -18,9 +19,11 @@ export interface PrHintCheck extends PresentableCheck {
 }
 
 interface PrStatusLike {
+  number?: number;
   url: string;
   state: string;
   isMerged: boolean;
+  isDraft?: boolean;
   checks?: PrHintCheck[];
   checksStatus?: string;
   reviewDecision?: string | null;
@@ -52,20 +55,15 @@ export function selectPrHintFromStatus(
     return null;
   }
 
-  const number = parsePullRequestNumber(status.url);
+  const number = status.number ?? parsePullRequestNumber(status.url);
   if (number === null) {
     return null;
   }
 
-  let state: "merged" | "open" | "closed";
-  if (status.isMerged || status.state === "merged") state = "merged";
-  else if (status.state === "open") state = "open";
-  else state = "closed";
-
   return {
     url: status.url,
     number,
-    state,
+    state: derivePrState(status),
     forge: normalizeForge(forge ?? status.forge),
     checks: status.checks,
     checksStatus: status.checksStatus as PrHint["checksStatus"],

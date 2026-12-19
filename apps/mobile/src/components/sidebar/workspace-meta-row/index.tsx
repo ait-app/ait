@@ -220,8 +220,6 @@ function PullRequestItem({ hint }: { hint: PrHint }) {
       )}
       <Text style={isHovered ? styles.prTextHovered : styles.prText} numberOfLines={1}>
         {hint.number}
-        {/* An open change request is the unremarkable case and says nothing extra; a merged
-            or closed one is why the row still looks like it has work in it. */}
         {hint.state === "open" ? "" : ` ${t(PR_STATE_LABEL_KEYS[hint.state])}`}
       </Text>
     </Pressable>
@@ -243,16 +241,22 @@ function PullRequestItem({ hint }: { hint: PrHint }) {
  */
 function ChecksItem({ summary, label }: { summary: CheckSummary; label: boolean }) {
   const { t } = useTranslation();
+  const text =
+    summary.state === "actionRequired"
+      ? t("sidebar.workspace.checks.actionRequired", { count: summary.count })
+      : t(CHECK_STATE_LABEL_KEYS[summary.state]);
   return (
     <View
       style={styles.item}
-      accessibilityLabel={t(CHECK_STATE_ACCESSIBLE_KEYS[summary.state])}
+      accessibilityLabel={
+        summary.state === "actionRequired" ? text : t(CHECK_STATE_ACCESSIBLE_KEYS[summary.state])
+      }
       testID={`sidebar-workspace-checks-${summary.state}`}
     >
       <CheckIndicator summary={summary} size={META_ICON_SIZE} />
       {label ? (
         <Text style={checksTextStyle(summary.state)} numberOfLines={1}>
-          {t(CHECK_STATE_LABEL_KEYS[summary.state])}
+          {text}
         </Text>
       ) : null}
     </View>
@@ -300,6 +304,7 @@ function ServiceItem({ summary }: { summary: WorkspaceServiceSummary }) {
 }
 
 const PR_STATE_LABEL_KEYS = {
+  draft: "workspace.git.pr.states.draft",
   merged: "workspace.git.pr.states.merged",
   closed: "workspace.git.pr.states.closed",
 } as const;
@@ -419,6 +424,6 @@ const styles = StyleSheet.create((theme) => ({
 // freezes on whatever theme happened to be active first.
 function checksTextStyle(state: CheckSummaryState) {
   if (state === "failed") return styles.checksTextFailed;
-  if (state === "running") return styles.checksTextRunning;
+  if (state === "running" || state === "actionRequired") return styles.checksTextRunning;
   return styles.checksTextPassed;
 }

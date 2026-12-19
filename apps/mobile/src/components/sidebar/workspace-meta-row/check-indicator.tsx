@@ -1,6 +1,11 @@
 import Svg, { Circle, Path } from "react-native-svg";
 import { withUnistyles } from "react-native-unistyles";
-import type { Theme } from "@/styles/theme";
+import {
+  statusDangerIconColorMapping,
+  statusSuccessIconColorMapping,
+  statusWarningIconColorMapping,
+} from "@/components/ui/icon-color";
+import { CheckPresentationIcon } from "@/git/check-presentation.view";
 import { toFilledQuarters, type CheckSummary } from "./check-summary";
 
 /**
@@ -85,13 +90,16 @@ function Pie({ fraction, color }: { fraction: number; color: string }) {
 
 const ThemedCheckIndicatorSvg = withUnistyles(CheckIndicatorSvg);
 
-const COLOR_MAPPINGS: Record<CheckSummary["state"], (theme: Theme) => { color: string }> = {
-  passed: (theme) => ({ color: theme.colors.statusSuccess }),
-  failed: (theme) => ({ color: theme.colors.statusDanger }),
-  running: (theme) => ({ color: theme.colors.statusWarning }),
+const COLOR_MAPPINGS = {
+  passed: statusSuccessIconColorMapping,
+  failed: statusDangerIconColorMapping,
+  running: statusWarningIconColorMapping,
 };
 
 export function CheckIndicator({ summary, size }: { summary: CheckSummary; size: number }) {
+  if (summary.state === "actionRequired") {
+    return <CheckPresentationIcon presentation="actionRequired" size={size} />;
+  }
   return (
     <ThemedCheckIndicatorSvg
       summary={summary}

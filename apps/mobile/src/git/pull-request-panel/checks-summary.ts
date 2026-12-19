@@ -1,4 +1,10 @@
-import { classifyCheck, type CheckPresentation } from "@/git/check-presentation";
+import {
+  classifyCheck,
+  countCheckPresentations,
+  getChecksOutcome,
+  type CheckPresentation,
+  type ChecksOutcome,
+} from "@/git/check-presentation";
 import type { PrPaneCheck } from "./data";
 
 /**
@@ -26,9 +32,6 @@ const PRESENTATION_NOUN: Record<CheckPresentation, string> = {
   success: "successful",
   ignored: "skipped",
 };
-
-/** The worst thing happening in the run, which is what the headline and the ring report. */
-export type ChecksOutcome = "actionRequired" | "failure" | "pending" | "success" | "none";
 
 const OUTCOME_HEADLINE: Record<ChecksOutcome, string> = {
   actionRequired: "Some checks need your attention",
@@ -93,7 +96,7 @@ export function summarizeChecks(checks: readonly PrPaneCheck[]): ChecksSummary {
     });
   }
 
-  const outcome = selectOutcome(checks);
+  const outcome = getChecksOutcome(countCheckPresentations(checks), checks.length);
   const noun = countNoun(checks.length);
   return {
     outcome,
@@ -104,31 +107,6 @@ export function summarizeChecks(checks: readonly PrPaneCheck[]): ChecksSummary {
     total: checks.length,
     groups,
   };
-}
-
-/**
- * A failure outranks anything still running: a run that is half done with one failure
- * already needs the user, and reporting it as in progress buries that.
- */
-function selectOutcome(checks: readonly PrPaneCheck[]): ChecksOutcome {
-  if (checks.length === 0) {
-    return "none";
-  }
-  if (checks.some((check) => classifyCheck(check) === "actionRequired")) {
-    return "actionRequired";
-  }
-  if (
-    checks.some((check) => {
-      const presentation = classifyCheck(check);
-      return presentation === "failure" || presentation === "warning";
-    })
-  ) {
-    return "failure";
-  }
-  if (checks.some((check) => check.status === "pending")) {
-    return "pending";
-  }
-  return "success";
 }
 
 function countNoun(count: number): string {

@@ -209,7 +209,10 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   （[ADR-084](../decisions/workspace/adr-084-workspace-primary-git-action.md)、
   [ADR-293](../decisions/workspace/adr-293-archive-in-workspace-menu-reset-recommendation.md)）。
   归档不属于 Git 操作：入口在左侧栏的 Workspace 菜单、标题左侧的 Workspace 操作菜单、命令面板和快捷键，非 Git Workspace 同样可用。
-- PR 标签和面板共用草稿状态。宿主公布 `checkout.pr.update.request` 时，面板允许把草稿转为可评审、
+- Workspace 列表、PR 标签和面板共用草稿状态。列表按主机和工作目录读取 PR 面板已有的 checkout 查询结果，
+  不为每一行发起请求。查询成功且没有 PR 时清除徽标。没有可用结果、读取失败或 PR 属于其他分支时，
+  列表使用目录摘要。列表与面板按同一规则判断 CI 结果，包括需手动操作的检查。
+- 宿主公布 `checkout.pr.update.request` 时，面板允许把草稿转为可评审、
   合并非草稿或关闭仍开放的变更请求。合并沿用 Git 控件的条件与方式，面板在合并和关闭前要求确认。
   宿主在写入前重新解析当前分支的变更请求，拒绝 URL 与面板不符、已关闭、已合并或状态不允许的操作。
   操作成功后客户端刷新 checkout 与 PR 状态。旧客户端的合并请求可以省略预期 URL

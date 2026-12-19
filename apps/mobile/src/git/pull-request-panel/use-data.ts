@@ -7,7 +7,8 @@ import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { useCheckoutPrStatusQuery } from "@/git/use-pr-status-query";
 import type { Forge } from "@/git/forge";
 import { i18n } from "@/i18n/i18next";
-import { derivePrState, mapPrPaneData, type PrPaneData } from "./data";
+import { derivePrState } from "@/git/pr-status";
+import { mapPrPaneData, type PrPaneData } from "./data";
 import { prPaneTimelineQueryKey } from "./query-keys";
 
 type CheckoutPrStatus = CheckoutPrStatusResponse["payload"]["status"];

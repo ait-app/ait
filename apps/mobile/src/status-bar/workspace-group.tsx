@@ -14,6 +14,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { formatDiffCount } from "@/git/file-header-presentation";
 import { getForgePresentation } from "@/git/forge";
 import { selectPrHintFromStatus } from "@/git/pr-hint";
+import type { PrState } from "@/git/pr-status";
 import { useSettings } from "@/hooks/use-settings";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
@@ -211,7 +212,7 @@ function PrItem({
   onPress,
 }: {
   number: number;
-  state: "open" | "merged" | "closed";
+  state: PrState;
   prefix: string;
   context: "mr" | undefined;
   checks: PrCheckSummary;

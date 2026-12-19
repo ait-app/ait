@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Workspace badges now update with the PR panel after a refresh, merge or close. They also
+  show drafts and identify checks that need manual action.
+
 - The Host daemon no longer fails to start with `Bot initialization failed` after a workspace
   Bot was woken by a notification in a Feishu or Lark chat. Stored Bot data needs no change.
 

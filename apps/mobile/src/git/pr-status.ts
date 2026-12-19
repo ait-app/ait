@@ -7,6 +7,18 @@ export type CheckoutPrStatusPayload = Omit<WireCheckoutPrStatusPayload, "authSta
   authState: ForgeAuthState;
 };
 
+export type PrState = "open" | "draft" | "merged" | "closed";
+
+export function derivePrState(status: {
+  state: string;
+  isMerged: boolean;
+  isDraft?: boolean;
+}): PrState {
+  if (status.isMerged || status.state === "merged") return "merged";
+  if (status.state !== "open") return "closed";
+  return status.isDraft ? "draft" : "open";
+}
+
 export function normalizeCheckoutPrStatusPayload(
   payload: WireCheckoutPrStatusPayload,
 ): CheckoutPrStatusPayload {
