@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.23 - 2026-12-20
 
 - Refreshing a PR updates Workspace badges and PR panels across clients connected to the
   same Host. Badges also show drafts and identify checks that need manual action.
