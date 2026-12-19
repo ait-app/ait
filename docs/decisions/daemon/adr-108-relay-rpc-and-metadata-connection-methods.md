@@ -12,6 +12,7 @@ paths:
 
 # ADR-108：Relay RPC 与基础连接方法归所属 crate
 
+- 后续修订：[ADR-1133](adr-1133-capabilities-without-installation-filter.md) 删除 `installed_methods(bool)`，能力清单与 feature 不再按服务安装筛选。
 - 修订：[ADR-100](adr-100-crate-level-service-installation.md) 中由 API 声明基础连接方法的归属，
   以及 [ADR-074](../clients/adr-074-account-host-relay.md) 中 relay 不依赖 workspace crate 的约束。
 
