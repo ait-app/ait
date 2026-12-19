@@ -2,12 +2,26 @@
 
 use super::*;
 
+async fn running(scenario: &str, text: &str) -> (tempfile::TempDir, Box<dyn AgentSession>, String) {
+    let (root, client, spec) = fixture();
+    std::fs::write(root.path().join("scenario"), scenario).unwrap();
+    let mut session = client.create_session(&spec).await.unwrap();
+    let turn = session.start_turn(text, &spec.config).await.unwrap();
+    (root, session, turn)
+}
+
+fn steer_requests(root: &tempfile::TempDir) -> Vec<Value> {
+    std::fs::read_to_string(root.path().join("requests.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|frame| frame["method"] == "mcode/session/steer")
+        .collect()
+}
+
 #[tokio::test]
 async fn steer_records_the_acknowledged_input_once_in_the_running_turn() {
-    let (root, client, spec) = fixture();
-    std::fs::write(root.path().join("scenario"), "steer").unwrap();
-    let mut session = client.create_session(&spec).await.unwrap();
-    let turn = session.start_turn("wait", &spec.config).await.unwrap();
+    let (root, mut session, turn) = running("steer", "wait").await;
     let prompt = AgentPrompt {
         client_message_id: Some("follow-up".into()),
         ..AgentPrompt::text("revised")
@@ -35,12 +49,7 @@ async fn steer_records_the_acknowledged_input_once_in_the_running_turn() {
     assert_ne!(messages[0].key, messages[2].key);
     assert_eq!(messages[3].item["text"], "revised");
     assert_eq!(prompt_count(&root), 1);
-    let requests = std::fs::read_to_string(root.path().join("requests.jsonl")).unwrap();
-    let steers = requests
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).unwrap())
-        .filter(|frame| frame["method"] == "mcode/session/steer")
-        .collect::<Vec<_>>();
+    let steers = steer_requests(&root);
     assert_eq!(steers.len(), 1);
     assert_eq!(
         steers[0]["params"],
@@ -51,11 +60,29 @@ async fn steer_records_the_acknowledged_input_once_in_the_running_turn() {
 }
 
 #[tokio::test]
+async fn ids_that_mcode_would_trim_stay_on_the_host() {
+    for id in [" ", " padded", "padded ", "\u{feff}"] {
+        let (root, mut session, turn) = running("steer", "wait").await;
+        let prompt = AgentPrompt {
+            client_message_id: Some(id.into()),
+            ..AgentPrompt::text("revised")
+        };
+        session.steer_input(&turn, &prompt).await.unwrap();
+        let events = finish(session.as_mut()).await;
+        session.close().await.unwrap();
+
+        let steers = steer_requests(&root);
+        assert_eq!(steers.len(), 1);
+        assert!(steers[0]["params"].get("clientRequestId").is_none());
+        assert!(events.iter().any(|event| matches!(event,
+            AgentTurnEvent::Timeline(entry) if entry.item["clientMessageId"] == id
+        )));
+    }
+}
+
+#[tokio::test]
 async fn steering_preserves_an_in_flight_permission_callback() {
-    let (root, client, spec) = fixture();
-    std::fs::write(root.path().join("scenario"), "steer").unwrap();
-    let mut session = client.create_session(&spec).await.unwrap();
-    let turn = session.start_turn("approve", &spec.config).await.unwrap();
+    let (_root, mut session, turn) = running("steer", "approve").await;
     // No poll yet. The callback arrives on the same stream before the steer reply.
     session.steer_turn(&turn, "follow-up").await.unwrap();
     let permissions = session.pending_permissions();
@@ -81,10 +108,7 @@ async fn steering_preserves_an_in_flight_permission_callback() {
 
 #[tokio::test]
 async fn rejected_steer_preserves_a_racing_prompt_completion() {
-    let (root, client, spec) = fixture();
-    std::fs::write(root.path().join("scenario"), "steer-race").unwrap();
-    let mut session = client.create_session(&spec).await.unwrap();
-    let turn = session.start_turn("wait", &spec.config).await.unwrap();
+    let (_root, mut session, turn) = running("steer-race", "wait").await;
     assert_eq!(
         session.steer_turn(&turn, "late").await,
         Err(AgentSessionError::Rejected)
@@ -110,10 +134,7 @@ async fn only_definite_refusals_allow_the_host_to_requeue() {
         ("steer-mismatch", AgentSessionError::Failed),
         ("steer-disconnect", AgentSessionError::Failed),
     ] {
-        let (root, client, spec) = fixture();
-        std::fs::write(root.path().join("scenario"), scenario).unwrap();
-        let mut session = client.create_session(&spec).await.unwrap();
-        let turn = session.start_turn("wait", &spec.config).await.unwrap();
+        let (_root, mut session, turn) = running(scenario, "wait").await;
         assert_eq!(session.steer_turn(&turn, "follow-up").await, Err(expected));
         session.close().await.unwrap();
     }
@@ -121,10 +142,7 @@ async fn only_definite_refusals_allow_the_host_to_requeue() {
 
 #[tokio::test]
 async fn accepted_steer_precedes_even_a_racing_terminal_event() {
-    let (root, client, spec) = fixture();
-    std::fs::write(root.path().join("scenario"), "steer-late-ack").unwrap();
-    let mut session = client.create_session(&spec).await.unwrap();
-    let turn = session.start_turn("wait", &spec.config).await.unwrap();
+    let (_root, mut session, turn) = running("steer-late-ack", "wait").await;
     session.steer_turn(&turn, "updated").await.unwrap();
     let events = finish(session.as_mut()).await;
     assert!(events.iter().any(|event| matches!(event,
@@ -142,10 +160,7 @@ async fn accepted_steer_precedes_even_a_racing_terminal_event() {
 #[tokio::test]
 async fn unsupported_steers_send_no_partial_input() {
     for scenario in ["normal", "queue-only", "steer"] {
-        let (root, client, spec) = fixture();
-        std::fs::write(root.path().join("scenario"), scenario).unwrap();
-        let mut session = client.create_session(&spec).await.unwrap();
-        let turn = session.start_turn("wait", &spec.config).await.unwrap();
+        let (root, mut session, turn) = running(scenario, "wait").await;
         if scenario == "steer" {
             let image = AgentPrompt {
                 images: vec![provider_core::protocol::prompt::PromptImage {
@@ -170,8 +185,7 @@ async fn unsupported_steers_send_no_partial_input() {
         }
         session.cancel_turn(&turn).await.unwrap();
         session.close().await.unwrap();
-        let frames = std::fs::read_to_string(root.path().join("requests.jsonl")).unwrap();
-        assert!(!frames.contains("mcode/session/steer"));
+        assert!(steer_requests(&root).is_empty());
         assert_eq!(prompt_count(&root), 1);
     }
 }

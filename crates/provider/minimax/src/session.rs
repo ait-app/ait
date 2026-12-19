@@ -267,7 +267,11 @@ impl Session {
     /// A failed exchange leaves admission uncertain. Close the writer before any later input.
     async fn send_steer(&mut self, prompt: &AgentPrompt) -> Result<(), AgentSessionError> {
         let mut params = json!({"sessionId":self.id,"text":prompt.text});
-        if let Some(id) = &prompt.client_message_id {
+        // mcode applies JavaScript String.trim() to this idempotency key. Let it generate
+        // a key if trimming could merge distinct host IDs or leave an empty string.
+        if let Some(id) = prompt.client_message_id.as_deref()
+            && id.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}') == id
+        {
             params["clientRequestId"] = json!(id);
         }
         let id = self.transport.begin(STEER, params).await?;
