@@ -10,6 +10,7 @@ import {
 } from "@/screens/workspace/compact-workspace-header";
 import { WorkspaceHeaderBreadcrumb } from "@/screens/workspace/workspace-header-breadcrumb";
 import { ImportSessionSheet } from "@/components/import-session-sheet";
+import { WorkspaceShareStatus } from "@/components/sharing/workspace-share-status";
 import { SplitContainer } from "@/components/split-container";
 import {
   FloatingPanelPortalHost,
@@ -3213,6 +3214,13 @@ function WorkspaceScreenContent({
   const headerRight = useMemo(
     () => (
       <View style={styles.headerRight}>
+        {!isMobile && !normalizedServerId.startsWith("shared:") ? (
+          <WorkspaceShareStatus
+            serverId={normalizedServerId}
+            workspaceId={normalizedWorkspaceId}
+            agentId={focusedPaneAgentId}
+          />
+        ) : null}
         {!isMobile && workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
           <WorkspaceScriptsButton
             serverId={normalizedServerId}
@@ -3249,6 +3257,8 @@ function WorkspaceScreenContent({
       </View>
     ),
     [
+      isMobile,
+      focusedPaneAgentId,
       workspaceDescriptor,
       normalizedServerId,
       normalizedWorkspaceId,

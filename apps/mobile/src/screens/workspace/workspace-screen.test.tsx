@@ -323,6 +323,13 @@ vi.mock("@/screens/workspace/workspace-header-menu", () => ({
   },
 }));
 
+vi.mock("@/components/sharing/workspace-share-status", () => ({
+  WorkspaceShareStatus: (props: Record<string, unknown>) => {
+    h.captured.shareStatus = props;
+    return <div data-testid="share-status" />;
+  },
+}));
+
 vi.mock("@/screens/workspace/workspace-scripts-button", () => ({
   WorkspaceScriptsButton: (props: Record<string, unknown>) => {
     h.captured.scriptsButton = props;
@@ -1398,6 +1405,25 @@ describe("WorkspaceScreen header", () => {
       t("workspace.header.toasts.branchNameUnavailable"),
     );
     expect(fn("setStringAsync")).not.toHaveBeenCalled();
+  });
+
+  it("shows the share status for the session in view and keeps it for other tabs", async () => {
+    seedSession();
+    seedAgents([makeAgent({ id: "agent-a" })]);
+    seedTerminals(["term-1"]);
+    await renderScreen();
+    openTab({ kind: "agent", agentId: "agent-a" });
+
+    const header = screen.getByTestId("screen-header");
+    expect(header.contains(screen.getByTestId("share-status"))).toBe(true);
+    expect(props("shareStatus")).toEqual({
+      serverId: SERVER_ID,
+      workspaceId: WORKSPACE_ID,
+      agentId: "agent-a",
+    });
+
+    openTab({ kind: "terminal", terminalId: "term-1" });
+    expect(props("shareStatus")).toMatchObject({ workspaceId: WORKSPACE_ID, agentId: null });
   });
 
   it("opens the import sheet from the header menu and closes it again", async () => {

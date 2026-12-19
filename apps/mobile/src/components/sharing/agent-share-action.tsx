@@ -3,18 +3,20 @@ import { useShallow } from "zustand/shallow";
 import { useSessionStore } from "@/stores/session-store";
 import { OwnerSharing } from "./session-access";
 import { ShareManagerSheet, type ShareResourceTarget } from "./share-manager-sheet";
+import type { ShareSetting } from "@ait/protocol/messages";
 
-export function AgentShareAction({
-  serverId,
-  agentId,
-  inTabBar = false,
-  iconOnly = false,
-}: {
-  serverId: string;
-  agentId: string;
-  inTabBar?: boolean;
-  iconOnly?: boolean;
-}) {
+/** The manager target for a grant listed as the source of a session's access. */
+export function sourceTarget(serverId: string, source: ShareSetting): ShareResourceTarget {
+  return {
+    serverId,
+    resourceKey: source.resourceKey,
+    resourceKind: source.resourceKind,
+    displayName: source.displayName || source.resourceKey || serverId,
+    projectName: source.projectName ?? undefined,
+  };
+}
+
+export function AgentShareAction({ serverId, agentId }: { serverId: string; agentId: string }) {
   const [target, setTarget] = useState<ShareResourceTarget | null>(null);
   const scope = useSessionStore(
     useShallow((state) => {
@@ -38,18 +40,10 @@ export function AgentShareAction({
         serverId={serverId}
         agentId={agentId}
         scope={scope}
-        inTabBar={inTabBar}
-        iconOnly={iconOnly}
         onPress={(source) =>
           setTarget(
             source
-              ? {
-                  serverId,
-                  resourceKey: source.resourceKey,
-                  resourceKind: source.resourceKind,
-                  displayName: source.displayName || source.resourceKey || serverId,
-                  projectName: source.projectName ?? undefined,
-                }
+              ? sourceTarget(serverId, source)
               : { serverId, resourceKey: agentId, resourceKind: "agent", displayName: scope.title },
           )
         }

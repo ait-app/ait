@@ -245,12 +245,17 @@ vi.mock("@/components/ui/horizontal-scroll-boundary", () => ({
   ),
 }));
 
-vi.mock("@/components/sharing/share-manager-sheet", () => ({
-  ShareManagerSheet: ({ target }: { target: { resourceKey: string } }) => (
-    <div data-testid="sharing-target">{target.resourceKey}</div>
+vi.mock("@/components/sharing/workspace-share-status", () => ({
+  WorkspaceShareStatus: (props: {
+    serverId: string;
+    workspaceId: string;
+    agentId: string | null;
+  }) => (
+    <div data-testid="share-status">
+      {JSON.stringify(props, ["serverId", "workspaceId", "agentId"])}
+    </div>
   ),
 }));
-vi.mock("@/sharing/share-lists", () => ({ useAgentShares: () => [] }));
 
 vi.mock("@/components/ui/loading-spinner", () => ({
   LoadingSpinner: () => <span data-testid="closing-spinner" />,
@@ -491,28 +496,29 @@ afterEach(() => {
 });
 
 describe("WorkspaceDesktopTabsRow", () => {
-  it("places sharing outside scrolling tabs only for an active owner Agent", () => {
-    const store = useSessionStore.getState();
-    store.initializeSession(SERVER_ID, null);
-    const id = "agent-a-1234567";
-    const agent = { id, title: "Fix login", archivedAt: null } as unknown as Agent;
-    store.setAgents(SERVER_ID, new Map([[id, agent]]));
+  it("hosts the share status outside scrolling tabs only for an owner in focus mode", () => {
     const tabs = [item(agentA, { isActive: true }), item(terminal)];
     const { rerender } = renderRow(tabs);
     measure();
-    const action = screen.getByLabelText(t("sharing.action"));
-    expect(screen.getByTestId("workspace-tabs-row").contains(action)).toBe(true);
-    expect(screen.getByTestId("workspace-tabs-scroll").contains(action)).toBe(false);
-    fireEvent.click(action);
-    expect(screen.getByTestId("sharing-target").textContent).toBe(id);
-    rerender([item(agentA), item(terminal, { isActive: true })]);
-    expect(screen.queryByTestId("sharing-target")).toBeNull();
-    expect(screen.queryByLabelText(t("sharing.action"))).toBeNull();
-    rerender(tabs, { normalizedServerId: "shared:guest" });
-    expect(screen.queryByLabelText(t("sharing.action"))).toBeNull();
-    rerender(tabs);
-    act(() => store.setAgents(SERVER_ID, new Map([[id, { ...agent, archivedAt: new Date() }]])));
-    expect(screen.queryByLabelText(t("sharing.action"))).toBeNull();
+    // Outside focus mode the screen header shows it.
+    expect(screen.queryByTestId("share-status")).toBeNull();
+
+    rerender(tabs, { focusModeEnabled: true });
+    const status = screen.getByTestId("share-status");
+    expect(screen.getByTestId("workspace-tabs-row").contains(status)).toBe(true);
+    expect(screen.getByTestId("workspace-tabs-scroll").contains(status)).toBe(false);
+    expect(JSON.parse(status.textContent ?? "")).toEqual({
+      serverId: SERVER_ID,
+      workspaceId: WORKSPACE_ID,
+      agentId: "agent-a-1234567",
+    });
+
+    // A shared workspace stays marked while a terminal is in view.
+    rerender([item(agentA), item(terminal, { isActive: true })], { focusModeEnabled: true });
+    expect(JSON.parse(screen.getByTestId("share-status").textContent ?? "").agentId).toBeNull();
+
+    rerender(tabs, { focusModeEnabled: true, normalizedServerId: "shared:guest" });
+    expect(screen.queryByTestId("share-status")).toBeNull();
   });
 
   it("shows tabs only once the row and every label have been measured", () => {

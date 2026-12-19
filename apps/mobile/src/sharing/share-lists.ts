@@ -1,4 +1,4 @@
-import { coversAgent, type AgentScope } from "./share-scope";
+import { coversAgent, coversWorkspace, type AgentScope } from "./share-scope";
 import { devicesForShare, type SeenDevice } from "./share-devices";
 import { useMemo } from "react";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
@@ -137,7 +137,11 @@ export function useSoleShareRecipient(serverId: string, setting: ShareSetting) {
 }
 
 /** Observe the same Host cache as the share manager, without polling sibling Hosts. */
-export function useAgentShares(serverId: string, agentId: string, scope?: AgentScope) {
+function useSharesWhere(
+  serverId: string,
+  covers: (setting: ShareSetting) => boolean,
+  refreshes: boolean,
+) {
   const online = useHostRuntimeIsConnected(serverId);
   const result = useFetchQuery(
     {
@@ -146,17 +150,45 @@ export function useAgentShares(serverId: string, agentId: string, scope?: AgentS
       // The Host has no outgoing-share event. Only the visible owner action refreshes
       // this Host's cache. The direct-write banner observes the same answer.
       staleTimeMs: 15_000,
-      refetchOnWindowFocus: scope ? "always" : false,
-      refetchInterval: (query) => (scope && query.state.data !== null ? 15_000 : false),
+      refetchOnWindowFocus: refreshes ? "always" : false,
+      refetchInterval: (query) => (refreshes && query.state.data !== null ? 15_000 : false),
       select: (result) =>
         (projectShares(result) ?? [])
-          .filter(({ setting }) => coversAgent(setting, agentId, scope))
+          .filter(({ setting }) => covers(setting))
           // Visits carry a share ID only. A broader grant cannot identify the session being watched.
           .map((row) => (row.setting.resourceKind === "agent" ? row : { ...row, visits: [] })),
     },
     queryClient,
   );
   return online ? (result.data ?? []) : [];
+}
+
+export function useAgentShares(serverId: string, agentId: string, scope?: AgentScope) {
+  return useSharesWhere(
+    serverId,
+    (setting) => coversAgent(setting, agentId, scope),
+    Boolean(scope),
+  );
+}
+
+/**
+ * The accepted grants in force for a workspace: every one that covers it, and the one for the
+ * session in view. A task-only grant counts here; the workspace is shared even if no session is.
+ */
+export function useWorkspaceShares(
+  serverId: string,
+  workspace: { id: string; projectId?: string },
+  agentId?: string,
+) {
+  return useSharesWhere(
+    serverId,
+    (setting) =>
+      setting.state === "accepted" &&
+      (setting.resourceKind === "agent"
+        ? setting.resourceKey === agentId
+        : coversWorkspace(setting, workspace)),
+    true,
+  );
 }
 
 /**

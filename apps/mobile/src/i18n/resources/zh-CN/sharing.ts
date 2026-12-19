@@ -88,7 +88,7 @@ export const sharing = {
     operate: "旧版读写",
   },
   sessionSharing: "单会话分享",
-  sharedNow: "共享中",
+  sharedNow: "正在分享",
   opened: "打开了会话",
   sent: "发送了消息",
   noShare: "没被共享的资源，访客看不到也做不了任何事。",

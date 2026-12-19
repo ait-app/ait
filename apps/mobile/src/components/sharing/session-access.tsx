@@ -6,7 +6,7 @@ import { duplicateNames, visitorName } from "@/sharing/author";
 import { Pressable, View, Text } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSessionStore } from "@/stores/session-store";
 import { refreshOutgoingShares, useAgentShares } from "@/sharing/share-lists";
 import {
@@ -22,27 +22,19 @@ export function OwnerSharing({
   serverId,
   agentId,
   scope,
-  inTabBar,
-  iconOnly,
   onPress,
 }: {
   serverId: string;
   agentId: string;
   scope: AgentScope;
-  inTabBar: boolean;
-  iconOnly: boolean;
   onPress: (source?: ShareSetting) => void;
 }) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const shares = useAgentShares(serverId, agentId, scope);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!shares.length) setOpen(false);
-  }, [shares.length]);
   if (!shares.length)
     return (
-      <View style={inTabBar ? styles.tabAction : styles.bar}>
+      <View style={styles.bar}>
         <Pressable
           onPress={() => onPress()}
           style={({ hovered, pressed }) => [
@@ -54,11 +46,9 @@ export function OwnerSharing({
           accessibilityLabel={t("sharing.action")}
         >
           <Users size={13} color={theme.colors.foregroundMuted} />
-          {!iconOnly && (
-            <Text numberOfLines={1} style={styles.meta}>
-              {t("sharing.action")}
-            </Text>
-          )}
+          <Text numberOfLines={1} style={styles.meta}>
+            {t("sharing.action")}
+          </Text>
         </Pressable>
       </View>
     );
@@ -67,42 +57,70 @@ export function OwnerSharing({
   const label =
     t("sharing.sharedNow") + " · " + (inherited ? t(`sharing.scope.${kind}`) : shares.length);
   return (
-    <View style={inTabBar ? styles.tabAction : styles.bar}>
-      <DropdownMenu
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) refreshOutgoingShares(serverId);
-        }}
-      >
-        <DropdownMenuTrigger
-          accessibilityRole="button"
-          accessibilityLabel={inherited ? label : t("sharing.sharedNow")}
-          style={[styles.pill, styles.active]}
-        >
-          <View style={styles.liveDot} />
-          <Users size={13} color={theme.colors.foregroundMuted} />
-          {!iconOnly && (
-            <Text numberOfLines={1} style={[styles.meta, styles.pillLabel]}>
-              {label}
-            </Text>
-          )}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent width={332} side="bottom" align="end">
-          {open && (
-            <SharingDetails
-              shares={shares}
-              serverId={serverId}
-              agentId={agentId}
-              onManage={(source) => {
-                setOpen(false);
-                onPress(source);
-              }}
-            />
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <View style={styles.bar}>
+      <SharingStatus
+        shares={shares}
+        serverId={serverId}
+        agentId={agentId}
+        label={label}
+        accessibilityLabel={inherited ? label : t("sharing.sharedNow")}
+        onManage={onPress}
+      />
     </View>
+  );
+}
+
+/** The live pill for grants in force. Mount it only while there are some. */
+export function SharingStatus({
+  shares,
+  serverId,
+  agentId,
+  label,
+  accessibilityLabel = label,
+  onManage,
+}: {
+  shares: ReturnType<typeof useAgentShares>;
+  serverId: string;
+  agentId?: string;
+  label: string;
+  accessibilityLabel?: string;
+  onManage: (source?: ShareSetting) => void;
+}) {
+  const { theme } = useUnistyles();
+  const [open, setOpen] = useState(false);
+  return (
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) refreshOutgoingShares(serverId);
+      }}
+    >
+      <DropdownMenuTrigger
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        style={[styles.pill, styles.active]}
+      >
+        <View style={styles.liveDot} />
+        <Users size={13} color={theme.colors.foregroundMuted} />
+        <Text numberOfLines={1} style={[styles.meta, styles.pillLabel]}>
+          {label}
+        </Text>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent width={332} side="bottom" align="end">
+        {open && (
+          <SharingDetails
+            shares={shares}
+            serverId={serverId}
+            agentId={agentId}
+            onManage={(source) => {
+              setOpen(false);
+              onManage(source);
+            }}
+          />
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -114,12 +132,15 @@ export function SharingDetails({
 }: {
   shares: ReturnType<typeof useAgentShares>;
   serverId: string;
-  agentId: string;
+  /** The session in view. Without one there is no single session to share or to read activity from. */
+  agentId?: string;
   onManage: (source?: ShareSetting) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { theme } = useUnistyles();
-  const tail = useSessionStore((state) => state.sessions[serverId]?.agentStreamTail?.get(agentId));
+  const tail = useSessionStore((state) =>
+    agentId ? state.sessions[serverId]?.agentStreamTail?.get(agentId) : undefined,
+  );
   const hasInherited = shares.some((row) => row.setting.resourceKind !== "agent");
   const ids = new Set(shares.map((s) => s.setting.shareId));
   const recent = [];
@@ -164,16 +185,18 @@ export function SharingDetails({
         <Text style={[settingsStyles.sectionHeaderTitle, settingsStyles.rowContent]}>
           {t("sharing.sharedNow")}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={6}
-          style={({ pressed }) => [pressed && styles.pressed]}
-          onPress={() => onManage()}
-        >
-          <Text numberOfLines={1} style={[styles.meta, styles.link, styles.manageText]}>
-            {hasInherited ? t("sharing.sessionSharing") : t("sharing.manage")}…
-          </Text>
-        </Pressable>
+        {agentId ? (
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={6}
+            style={({ pressed }) => [pressed && styles.pressed]}
+            onPress={() => onManage()}
+          >
+            <Text numberOfLines={1} style={[styles.meta, styles.link, styles.manageText]}>
+              {hasInherited ? t("sharing.sessionSharing") : t("sharing.manage")}…
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
       <View style={styles.grantList}>
         {shares.map((row) => {
@@ -393,7 +416,6 @@ const styles = StyleSheet.create((theme) => ({
   eventAction: {
     flexShrink: 0,
   },
-  tabAction: { flexDirection: "row", alignItems: "center", paddingHorizontal: theme.spacing[1] },
   bar: {
     flexDirection: "row",
     gap: 8,

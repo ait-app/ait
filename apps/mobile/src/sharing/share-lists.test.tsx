@@ -12,6 +12,7 @@ import { openableShare, useViewerShare } from "./use-viewer-share";
 import { coversAgent } from "./share-scope";
 import {
   useAgentShares,
+  useWorkspaceShares,
   refreshOutgoingShares,
   selectIncomingShares,
   useHasAnyShares,
@@ -333,5 +334,35 @@ describe("session sharing sources", () => {
     });
     await waitFor(() => expect(hook.result.current.direct).toHaveLength(0));
     expect(hook.result.current.sources).toHaveLength(1);
+  });
+
+  it("counts every accepted grant over a workspace, and only the session in view", async () => {
+    ownedHostLists([
+      { ...workspace, settingId: "workspace" },
+      { ...workspace, settingId: "task-only", permission: "submitter" },
+      { ...workspace, settingId: "sessions-off", permission: custom("disabled").permission },
+      { ...workspace, settingId: "project", resourceKind: "project", resourceKey: "p1" },
+      { ...workspace, settingId: "node", resourceKind: "node", resourceKey: "" },
+      { ...workspace, settingId: "pending", state: "pending" },
+      { ...workspace, settingId: "rejected", state: "rejected" },
+      { ...workspace, settingId: "other-workspace", resourceKey: "w2" },
+      { ...direct, settingId: "session" },
+      { ...direct, settingId: "other-session", resourceKey: "a2" },
+    ]);
+    const target = { id: "w1", projectId: "p1" };
+    const hook = renderHook(
+      () => ({
+        inView: useWorkspaceShares("owned", target, "a1"),
+        noSession: useWorkspaceShares("owned", target),
+      }),
+      { wrapper },
+    );
+    const covering = ["workspace", "task-only", "sessions-off", "project", "node"];
+    const ids = (rows: { setting: ShareSetting }[]) => rows.map((row) => row.setting.settingId);
+    await waitFor(() => expect(ids(hook.result.current.inView)).toEqual([...covering, "session"]));
+    expect(ids(hook.result.current.noSession)).toEqual(covering);
+    state.offline.add("owned");
+    hook.rerender();
+    expect(hook.result.current.inView).toEqual([]);
   });
 });

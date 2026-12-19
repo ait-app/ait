@@ -1,4 +1,4 @@
-import { AgentShareAction } from "@/components/sharing/agent-share-action";
+import { WorkspaceShareStatus } from "@/components/sharing/workspace-share-status";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import React, {
   useCallback,
@@ -1084,10 +1084,8 @@ function ResolvedWorkspaceDesktopTabsRow({
   const newTabKeys = useShortcutKeys("workspace-tab-new");
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
   const activeTarget = tabs.find((item) => item.isActive)?.tab.target;
-  const shareAgentId =
-    activeTarget?.kind === "agent" && !normalizedServerId.startsWith("shared:")
-      ? activeTarget.agentId
-      : undefined;
+  // The screen header shows the share status; focus mode hides that header, so the row hosts it.
+  const showShareStatus = focusModeEnabled && !normalizedServerId.startsWith("shared:");
   const [shareWidth, setShareWidth] = useState(0);
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
   const tabScrollBoundary = useHorizontalScrollBoundary();
@@ -1121,7 +1119,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       actionsReservedWidth: Math.max(
         0,
         DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH +
-          (shareAgentId ? shareWidth : 0) +
+          (showShareStatus ? shareWidth : 0) +
           (focusModeEnabled ? exitFocusModeWidth : 0) +
           (showPaneSplitActions ? PANE_SPLIT_ACTIONS_RESERVED_WIDTH : 0) +
           (showPaneMaximizeAction ? PANE_MAXIMIZE_ACTION_RESERVED_WIDTH : 0),
@@ -1138,8 +1136,8 @@ function ResolvedWorkspaceDesktopTabsRow({
     [
       exitFocusModeWidth,
       focusModeEnabled,
-      shareAgentId,
       shareWidth,
+      showShareStatus,
       showPaneMaximizeAction,
       showPaneSplitActions,
     ],
@@ -1553,14 +1551,13 @@ function ResolvedWorkspaceDesktopTabsRow({
         />
       </View>
       {renderScrollButton(scrollEdges.rtl ? "left" : "right")}
-      {shareAgentId ? (
+      {showShareStatus ? (
         <View onLayout={handleShareLayout} style={styles.shareSlot}>
-          <AgentShareAction
-            key={`${normalizedServerId}:${shareAgentId}`}
+          <WorkspaceShareStatus
             serverId={normalizedServerId}
-            agentId={shareAgentId}
-            inTabBar
-            iconOnly={tabsContainerWidth < 480}
+            workspaceId={normalizedWorkspaceId}
+            agentId={activeTarget?.kind === "agent" ? activeTarget.agentId : null}
+            style={styles.shareStatus}
           />
         </View>
       ) : null}
@@ -1770,6 +1767,7 @@ const styles = StyleSheet.create((theme) => ({
     height: buttonControlHeight.xs,
   },
   shareSlot: { flexShrink: 0, maxWidth: "35%" },
+  shareStatus: { paddingHorizontal: theme.spacing[1] },
   paneSplitActions: {
     paddingHorizontal: PANE_SPLIT_ACTIONS_HORIZONTAL_PADDING,
     marginRight: PANE_SPLIT_ACTIONS_OUTER_MARGIN,
