@@ -5,7 +5,7 @@ use model::methods::InboundKind;
 use super::*;
 
 #[test]
-fn installation_selects_the_entire_crate() {
+fn declarations_are_complete_and_unique() {
     let declared: Vec<_> = implemented_methods().collect();
     let declarations: BTreeMap<_, _> = declared.iter().map(|spec| (spec.name, spec.kind)).collect();
     assert_eq!(
@@ -13,18 +13,6 @@ fn installation_selects_the_entire_crate() {
         declarations.len(),
         "duplicate method declaration"
     );
-    let installed: Vec<_> = installed_methods(true).collect();
-    let installation: BTreeMap<_, _> = installed
-        .iter()
-        .map(|spec| (spec.name, spec.kind))
-        .collect();
-    assert_eq!(
-        installed.len(),
-        installation.len(),
-        "duplicate installed method"
-    );
-    assert_eq!(installed, declared);
-    assert!(installed_methods(false).next().is_none());
 
     for method in [
         "agent.side_question.ask.request",
@@ -40,11 +28,6 @@ fn installation_selects_the_entire_crate() {
             declarations.get(method),
             Some(&InboundKind::Request),
             "{method} declaration"
-        );
-        assert_eq!(
-            installation.get(method),
-            Some(&InboundKind::Request),
-            "{method} installation"
         );
     }
 }

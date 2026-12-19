@@ -166,7 +166,7 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
 依赖守卫见 [`dependencies.rs`](../../bins/daemon/tests/dependencies.rs)，具体依赖以各 Cargo.toml 为准。
 
 每个功能 crate 对外提供完整 `Service`，API 按 crate 安装，组件声明方法和消息方向。
-`implemented_methods()` 与 `installed_methods()` 提供能力清单；metadata 声明基础连接方法。
+`implemented_methods()` 提供能力清单；metadata 声明基础连接方法。
 请求校验后通过可消费的 `Option<Context>` 逐级分发；未匹配的入口必须保留请求。
 见 [ADR-093](../decisions/daemon/adr-093-consumable-request-context.md)、
 [ADR-100](../decisions/daemon/adr-100-crate-level-service-installation.md)。

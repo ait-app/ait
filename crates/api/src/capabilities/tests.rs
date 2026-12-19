@@ -19,71 +19,57 @@ const PROVIDER_PRESET_METHODS: [&str; 4] = [
 ];
 
 #[test]
-fn empty_host_keeps_only_builtin_api_methods() {
+fn features_are_constant_without_runtime_dependent_markers_on_an_empty_host() {
+    let advertised = features(&Services::default());
+    assert_eq!(advertised.len(), FEATURES.len() + PLATFORM_FEATURES.len());
+    for feature in [
+        model::server::single::FEATURE,
+        "client-message-chunks-v1",
+        "workspace-bots-v2",
+        "checkout-diff-all-v1",
+        "creation-lifecycle-v1",
+    ] {
+        assert!(advertised.iter().any(|name| name == feature), "{feature}");
+    }
+    let unique: BTreeSet<_> = advertised.iter().collect();
+    assert_eq!(unique.len(), advertised.len());
+    for feature in ["forge-gitlab-v1", "forge-cnb-v1", "terminal-host-v1"] {
+        assert!(!advertised.iter().any(|name| name == feature), "{feature}");
+    }
+}
+
+#[test]
+fn registered_catalogue_adds_the_single_connection_capability_to_every_declared_method() {
+    let implemented = implemented_names();
+    let registered = crate::registered_capabilities(&implemented);
+    assert_eq!(registered[..implemented.len()], implemented[..]);
+    assert_eq!(registered.len(), implemented.len() + 1);
     assert_eq!(
-        features(&Services::default()),
-        ["ait-rust-single-v1", "client-message-chunks-v1"]
+        registered.last().map(String::as_str),
+        Some(model::server::single::CAPABILITY)
     );
-    let methods = installed_capabilities(&Services::default());
-    assert_eq!(
-        methods,
-        [
-            "server.info",
-            "connection.ping",
-            "server.status.subscribe",
-            "subscription.release.request",
-            "editor.available.list.request",
-            "editor.open.request",
-            "session.heartbeat",
-            "session.events.set_subscription.request",
-            "creation.subscribe.request",
-            "relay.status.request",
-            "relay.start.request",
-            "relay.stop.request",
-            "publication.status.request",
-            "publication.authorize.request",
-            "publication.stop.request",
-            "share.task.submit.request",
-            "share.task.list.request",
-            "rules.list.request",
-            "rules.set.request",
-            "share.list.request",
-            "share.set.request",
-            "share.remove.request",
-            "share.groups.list.request",
-        ]
-    );
-    let registered = crate::registered_capabilities();
-    assert!(methods.iter().all(|method| registered.contains(method)));
     for method in SIDE_QUESTION_METHODS
         .into_iter()
         .chain(PROVIDER_PRESET_METHODS)
+        .chain([
+            "workspace.get.request",
+            "terminal.input",
+            "checkout.reset_workspace.request",
+        ])
     {
         assert!(registered.iter().any(|name| name == method), "{method}");
-        assert!(!methods.iter().any(|name| name == method), "{method}");
     }
     assert!(
         !registered
             .iter()
             .any(|method| method == "daemon.get_pairing_offer.request")
     );
-    assert!(
-        registered
-            .iter()
-            .any(|method| method == "workspace.get.request")
-    );
-    assert!(
-        !methods
-            .iter()
-            .any(|method| method == "workspace.get.request")
-    );
-    assert!(registered.iter().any(|method| method == "terminal.input"));
-    assert!(!methods.iter().any(|method| method == "terminal.input"));
-    assert!(
-        registered
-            .iter()
-            .any(|method| method == "checkout.reset_workspace.request")
-    );
+}
+
+fn implemented_names() -> Vec<String> {
+    implemented_methods()
+        .map(|method| method.name.to_owned())
+        .collect()
 }
 
 #[test]
@@ -96,7 +82,7 @@ fn merged_components_have_one_owner_per_method_and_keep_placeholders_separate() 
     assert!(unique.contains("schedule.list.request"));
     assert!(unique.contains("provider.presets.list.request"));
     assert!(!unique.contains("server.status.unsubscribe"));
-    let registered = crate::registered_capabilities();
+    let registered = crate::registered_capabilities(&implemented_names());
     let registered_names: BTreeSet<_> = registered.iter().map(String::as_str).collect();
     assert_eq!(registered.len(), registered_names.len());
     let expected_registered = unique
@@ -251,7 +237,7 @@ fn component_declarations_preserve_all_event_and_response_directions() {
 }
 
 #[test]
-fn metadata_connection_methods_remain_available_without_its_business_service() {
+fn metadata_connection_methods_are_separate_from_its_business_methods() {
     let metadata: BTreeSet<_> = ::metadata::capabilities::implemented_methods()
         .map(|method| method.name)
         .collect();
@@ -260,11 +246,11 @@ fn metadata_connection_methods_remain_available_without_its_business_service() {
         .collect();
     assert_eq!(builtin.len(), 9);
     assert!(builtin.iter().all(|method| !metadata.contains(method)));
-    let installed = installed_capabilities(&Services::default());
+    let implemented = implemented_names();
     assert!(
         builtin
             .iter()
-            .all(|method| installed.iter().any(|name| name == method))
+            .all(|method| implemented.iter().any(|name| name == method))
     );
 }
 
@@ -272,7 +258,7 @@ fn metadata_connection_methods_remain_available_without_its_business_service() {
 fn advertised_catalogue_keeps_headroom_under_the_single_connection_budget() {
     // Clients echo the whole catalogue in one hello, so the budget must exceed it. Shrinking this
     // margin means the next added method fails in negotiation instead of here.
-    let advertised = crate::registered_capabilities();
+    let advertised = crate::registered_capabilities(&implemented_names());
     let budget = model::server::single::MAX_CAPABILITIES;
     assert!(
         advertised.len() < budget,

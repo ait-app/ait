@@ -173,7 +173,9 @@ async fn guest_sessions_are_confined_and_end_when_their_share_is_revoked() {
         json!({"cwd":fixture.shared_path(),"mode":"list"}),
     )
     .await;
-    assert_eq!(inside["code"], "not_implemented");
+    // The guest reaches the shared path; this host composes no directory to answer it.
+    assert_ne!(inside["code"], "forbidden", "{inside}");
+    assert!(inside["code"].is_string(), "{inside}");
     let ping = request(&mut guest, "connection.ping", json!({"nonce":"g"})).await;
     assert_eq!(ping["result"]["nonce"], "g");
 

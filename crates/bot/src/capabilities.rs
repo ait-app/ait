@@ -1,4 +1,4 @@
-//! Bot method declarations and installation-based capability discovery.
+//! Bot method declarations.
 //! Legacy clients require the per-chat reset capability to open their Bot page (ADR-309).
 
 use model::methods::{GuestTarget, MethodSpec};
@@ -65,9 +65,4 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 /// Return every Bot-owned request method for envelope validation.
 pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
     METHODS.iter().copied()
-}
-
-/// Advertise Bot methods only when the host installs the complete Bot service.
-pub fn installed_methods(installed: bool) -> impl Iterator<Item = MethodSpec> {
-    implemented_methods().filter(move |_| installed)
 }

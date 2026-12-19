@@ -1,4 +1,4 @@
-//! Crate-owned method metadata; the complete service is installed as one unit.
+//! Crate-owned method declarations.
 
 use model::methods::MethodSpec;
 
@@ -7,13 +7,6 @@ use model::methods::MethodSpec;
 /// Static names and message directions, independent of host installation or backend availability.
 pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
     crate::connection::METHODS.iter().copied()
-}
-
-/// Return this crate's complete method set when its service is `installed`.
-/// # Returns
-/// Every implemented method for a present service, or an empty iterator for an absent service.
-pub fn installed_methods(installed: bool) -> impl Iterator<Item = MethodSpec> {
-    implemented_methods().filter(move |_| installed)
 }
 
 #[cfg(test)]

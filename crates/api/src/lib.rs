@@ -48,7 +48,6 @@ use voice::service::Speech;
 
 pub use auth::validate_token;
 pub use browser_auth::validate_browser_origin;
-use capabilities::installed_capabilities;
 pub use listener::LocalAddress;
 use listener::allowed_authorities;
 
@@ -212,8 +211,10 @@ fn runtime_info(
     instance_id: String,
     services: &Services,
 ) -> Arc<Runtime> {
-    let implemented_capabilities = installed_capabilities(services);
-    let capabilities = registered_capabilities();
+    let implemented_capabilities: Vec<String> = capabilities::implemented_methods()
+        .map(|method| method.name.to_owned())
+        .collect();
+    let capabilities = registered_capabilities(&implemented_capabilities);
     Arc::new(Runtime::new(ServerInfo {
         server_id,
         version: Some(model::BUILD_VERSION.to_owned()),
@@ -624,13 +625,11 @@ impl Api {
     }
 }
 
-fn registered_capabilities() -> Vec<String> {
-    capabilities::implemented_methods()
-        .map(|method| method.name.to_owned())
-        .chain(std::iter::once(
-            model::server::single::CAPABILITY.to_owned(),
-        ))
-        .collect()
+fn registered_capabilities(implemented: &[String]) -> Vec<String> {
+    let mut capabilities = Vec::with_capacity(implemented.len() + 1);
+    capabilities.extend_from_slice(implemented);
+    capabilities.push(model::server::single::CAPABILITY.to_owned());
+    capabilities
 }
 
 #[derive(Debug)]

@@ -1,4 +1,4 @@
-//! Schedule capability discovery and installation.
+//! Schedule method declarations.
 
 use model::methods::MethodSpec;
 
@@ -7,15 +7,6 @@ use model::methods::MethodSpec;
 /// Method names and message directions, including events, without selecting a request handler.
 pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
     crate::service::METHODS.iter().copied()
-}
-
-/// Return installed methods when this service is composed by the host.
-/// # Arguments
-/// * `installed` - Whether the host installed this service.
-/// # Returns
-/// Method names and message directions; an absent service advertises no capabilities.
-pub fn installed_methods(installed: bool) -> impl Iterator<Item = MethodSpec> {
-    implemented_methods().filter(move |_| installed)
 }
 
 #[cfg(test)]

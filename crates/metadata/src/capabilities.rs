@@ -1,4 +1,4 @@
-//! Connection method declarations and metadata service installation.
+//! Connection and metadata service method declarations.
 
 use model::methods::{GuestTarget, MethodSpec};
 
@@ -14,14 +14,14 @@ const CONNECTION_METHODS: &[MethodSpec] = &[
     MethodSpec::request("creation.subscribe.request").read(GuestTarget::Legacy),
 ];
 
-/// Return the connection methods available independently of metadata service installation.
+/// Return the connection methods that are separate from the metadata business methods.
 /// # Returns
 /// Static names and message directions for host negotiation and envelope validation.
 pub fn connection_methods() -> impl Iterator<Item = MethodSpec> {
     CONNECTION_METHODS.iter().copied()
 }
 
-/// Return every optional metadata service method for negotiation and envelope validation.
+/// Return every metadata business method for negotiation and envelope validation.
 /// # Returns
 /// Static names and message directions, independent of host installation or backend availability.
 pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
@@ -41,16 +41,6 @@ pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
     ]
     .into_iter()
     .flat_map(|methods| methods.iter().copied())
-}
-
-/// Return the complete metadata service method set when its service is `installed`.
-/// # Arguments
-/// * `installed` - Whether the host provides this crate's optional business service.
-/// # Returns
-/// Every business method for a present service, or an empty iterator for an absent service.
-/// Always available connection methods are returned separately by [`connection_methods`].
-pub fn installed_methods(installed: bool) -> impl Iterator<Item = MethodSpec> {
-    implemented_methods().filter(move |_| installed)
 }
 
 #[cfg(test)]

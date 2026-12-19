@@ -1,10 +1,9 @@
 use super::*;
 
 #[test]
-fn errors_have_safe_stable_codes_and_methods_follow_service_installation() {
-    assert!(capabilities::installed_methods(false).next().is_none());
+fn errors_have_safe_stable_codes_and_methods_match_the_connection_declarations() {
     assert_eq!(
-        capabilities::installed_methods(true).collect::<Vec<_>>(),
+        capabilities::implemented_methods().collect::<Vec<_>>(),
         connection::METHODS.to_vec()
     );
     for error in [

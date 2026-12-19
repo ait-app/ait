@@ -137,7 +137,7 @@ npm run dev:mobile
 
 ## WebSocket 与能力
 
-功能 crate 通过一个完整服务安装，`implemented_capabilities` 按已安装 crate 汇总其全部方法。
+功能 crate 通过一个完整服务安装，`implemented_capabilities` 汇总全部功能 crate 声明的方法。
 基础连接与 relay 方法始终可用；业务后端的安装、认证和模型状态由调用结果与诊断表达。
 组装边界见 [ADR-100](../decisions/daemon/adr-100-crate-level-service-installation.md)。
 
@@ -154,7 +154,7 @@ npm run dev:mobile
 ```
 
 响应 `type=server_info` 包含连接身份、协商结果和服务信息。`info.capabilities` 表示可协商
-方法；`info.implemented_capabilities` 表示已安装处理器；行为版本由 feature 标记区分。
+方法；`info.implemented_capabilities` 表示组件已声明处理器的方法；行为版本由 feature 标记区分。
 不要用历史报告中的数量判断当前能力。未知 required capability 拒绝握手；未协商的方法
 不能调用。已登记占位方法返回 `not_implemented`，未知方法返回 `method_not_found`。
 

@@ -1,13 +1,11 @@
 use super::*;
 
 #[test]
-fn metadata_follows_service_installation() {
+fn declarations_have_expected_kinds() {
     let specs: Vec<_> = implemented_methods().collect();
     assert_eq!(specs.len(), 5);
     assert_eq!(specs[0].kind, model::methods::InboundKind::Request);
     assert_eq!(specs[1].kind, model::methods::InboundKind::Response);
-    assert_eq!(installed_methods(true).collect::<Vec<_>>(), specs);
-    assert_eq!(installed_methods(false).count(), 0);
 }
 
 #[test]

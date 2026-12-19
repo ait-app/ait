@@ -204,19 +204,8 @@ fn rejects_bad_config_and_redacts_debug() {
 }
 
 fn assert_default_capabilities(info: &ServerInfo) {
-    let expected: Vec<_> = CAPABILITIES
-        .iter()
-        .copied()
-        .chain([
-            "editor.available.list.request",
-            "editor.open.request",
-            "session.heartbeat",
-            "session.events.set_subscription.request",
-            "creation.subscribe.request",
-        ])
-        .chain(relay::rpc::METHODS.iter().map(|method| method.name))
-        .chain(publication::METHODS.iter().map(|method| method.name))
-        .chain(shares::rpc::METHODS.iter().map(|method| method.name))
+    let expected: Vec<_> = capabilities::implemented_methods()
+        .map(|method| method.name)
         .collect();
     assert_eq!(info.implemented_capabilities, expected);
     let advertised = info
@@ -225,42 +214,23 @@ fn assert_default_capabilities(info: &ServerInfo) {
         .map(String::as_str)
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(info.capabilities.len(), advertised.len());
-    let registered = capabilities::implemented_methods()
-        .map(|method| method.name)
+    let registered = expected
+        .iter()
+        .copied()
         .chain(std::iter::once(model::server::single::CAPABILITY))
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(advertised, registered);
     for method in [
         "agent.side_question.ask.request",
-        "agent.side_question.cancel.request",
-        "agent.side_question.history.request",
-        "agent.side_question.transfer.request",
-        "provider.presets.describe.request",
         "provider.presets.list.request",
-        "provider.presets.save.request",
-        "provider.presets.delete.request",
+        "schedule.list.request",
     ] {
         assert!(advertised.contains(method), "{method}");
-        assert!(
-            !info
-                .implemented_capabilities
-                .iter()
-                .any(|name| name == method),
-            "{method}"
-        );
     }
-    assert!(
-        info.capabilities
-            .contains(&"connection.single.v1".to_owned())
-    );
     assert!(
         !info
             .implemented_capabilities
             .contains(&"connection.single.v1".to_owned())
-    );
-    assert!(
-        info.capabilities
-            .contains(&"schedule.list.request".to_owned())
     );
 }
 

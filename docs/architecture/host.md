@@ -39,7 +39,7 @@ Host 是一台运行着 Ait daemon 的机器，更准确地说是一个 daemon �
 - 身份：`server_id`、`instance_id`、`version`（软件版本，与线路协议版本是两回事）、`listen`（实际绑定的地址）。
 - 状态：`lifecycle`，`ready` 或 `draining`（已开始关闭，拒绝新工作）。
 - 能力：`capabilities` 是可以协商的全部方法（包括已声明但未实现的占位），`implemented_capabilities`
-  是真正安装了实现的方法，`features` 表达已有方法内的可选行为。判断“这台 Host 能不能做某事”要看后两者。
+  是组件声明了处理器的方法，即 `capabilities` 去掉 `connection.single.v1`，`features` 表达已有方法内的可选行为。判断“这台 Host 能不能做某事”要看后两者。
 - 预算：`limits`，daemon 实际执行的传输上限。
 
 ## 在线发布状态

@@ -23,7 +23,7 @@
   成功后返回 `server_info`，包含新的 `connection_id` 与本连接协商结果
   （[daemon 手册](../operations/daemon.md#websocket-与能力)）。
 - `info.capabilities` 是全部组件声明的方法加 `connection.single.v1`，`implemented_capabilities`
-  只含已安装的完整 crate 服务、基础连接方法及 relay、publication、shares 方法；行为差异用 `features`
+  含全部功能 crate 声明的方法、基础连接方法及 relay、publication、shares 方法，不随宿主组装变化；行为差异用 `features`
   表达，不新增方法名（[ADR-100](../decisions/daemon/adr-100-crate-level-service-installation.md)、
   [ADR-108](../decisions/daemon/adr-108-relay-rpc-and-metadata-connection-methods.md)）。
 - 单连接模式的 hello 通常回显整份 `info.capabilities`，因此能力提议预算
