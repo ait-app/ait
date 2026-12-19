@@ -39,7 +39,7 @@ export function SchedulePromptBox({
         onChangeText={onChangeText}
         placeholder={placeholder}
         multiline
-        numberOfLines={10}
+        numberOfLines={20}
         textAlignVertical="top"
         style={styles.input}
       />
@@ -105,7 +105,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[4],
   },
   input: {
-    minHeight: 240,
+    minHeight: 480,
     padding: 0,
     fontSize: theme.fontSize.base,
     lineHeight: Math.round(theme.fontSize.base * 1.5),

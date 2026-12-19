@@ -320,6 +320,38 @@ describe("WorkspaceScheduleTab details", () => {
     expect(screen.queryByText(i18n.t("schedules.openAgent"))).toBeNull();
   });
 
+  it("shows each run's agent, how long it took and when it was due", () => {
+    mocks.agents = [
+      { id: "agent-1", serverId: "host-a", workspaceId: "workspace-a", title: "Nightly review" },
+    ];
+    mocks.detail.data = {
+      ...task,
+      runs: [
+        {
+          id: "run-1",
+          status: "succeeded",
+          scheduledFor: "2026-01-02T00:00:00Z",
+          startedAt: "2026-01-02T00:05:00Z",
+          endedAt: "2026-01-02T00:07:12Z",
+          workspaceId: "workspace-a",
+          agentId: "agent-1",
+          error: null,
+          output: null,
+        },
+      ],
+    } as StoredSchedule;
+    open();
+
+    const details = screen.getByTestId("schedule-run-details-run-1").textContent ?? "";
+    expect(details).toContain("Nightly review");
+    expect(details).toContain(i18n.t("schedules.runDetails.duration", { duration: "2m 12s" }));
+    expect(details).toContain(
+      i18n.t("schedules.runDetails.scheduledFor", {
+        time: new Date("2026-01-02T00:00:00Z").toLocaleString(i18n.resolvedLanguage),
+      }),
+    );
+  });
+
   it("lists runs newest first, expanding one to show its error and agent", () => {
     mocks.detail.data = {
       ...task,

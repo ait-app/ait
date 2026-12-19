@@ -5,13 +5,13 @@ import { StyleSheet } from "react-native-unistyles";
 import type { ScheduleCadence } from "@ait/protocol/schedule/types";
 import type { FieldControlSize } from "@/components/ui/control-geometry";
 import { Field, FormTextInput } from "@/components/ui/form-field";
-import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import { SelectField, type SelectFieldOption } from "@/components/ui/select-field";
-import type { ScheduleFormCadence } from "@/schedules/schedule-cadence-options";
+import { buildCronExpression, defaultCronBuilder } from "@/schedules/cron-builder";
+import type { CronFrequency, ScheduleFormCadence } from "@/schedules/schedule-cadence-options";
 import { getDeviceTimeZone } from "@/utils/device-timezone";
 import { everyMsToParts, partsToEveryMs, type IntervalUnit } from "@/utils/schedule-format";
 import { IntervalSummary } from "./cadence-summary";
-import { CronCadenceEditor } from "./cron-cadence-editor";
+import { CadenceChoiceChips, CronCadenceEditor, type CadenceChoice } from "./cron-cadence-editor";
 
 export interface CadenceEditorProps {
   value: ScheduleFormCadence;
@@ -21,65 +21,60 @@ export interface CadenceEditorProps {
 }
 
 /**
- * When a schedule runs: on calendar times (cron) or every fixed amount of elapsed time. Each
- * mode leads with a summary of the resulting runs so edits show their effect immediately.
+ * When a schedule runs. Fixed intervals and calendar (cron) shapes share one row of choices;
+ * each leads with a summary of the resulting runs so edits show their effect immediately.
  */
 export function CadenceEditor({ value, onChange, error, size = "md" }: CadenceEditorProps) {
-  const { t } = useTranslation();
   const timezone = useMemo(getDeviceTimeZone, []);
-  const options = useMemo<SegmentedControlOption<ScheduleFormCadence["type"]>[]>(
-    () => [
-      {
-        value: "cron",
-        label: t("schedules.cadence.calendar"),
-        testID: "schedule-cadence-kind-cron",
-      },
-      {
-        value: "every",
-        label: t("schedules.cadence.interval"),
-        testID: "schedule-cadence-kind-every",
-      },
-    ],
-    [t],
-  );
-  const selectKind = useCallback(
-    (kind: ScheduleFormCadence["type"]) => {
-      if (kind === value.type) return;
-      onChange(
-        kind === "every"
-          ? { type: "every", everyMs: 60 * 60 * 1000 }
-          : { type: "cron", expression: "0 9 * * *", timezone },
-      );
+  // Remembers which calendar chip was picked from the interval view, so "custom" stays custom
+  // even though its starter expression reads as a daily shape.
+  const [cronEntry, setCronEntry] = useState<{ key: number; frequency?: CronFrequency }>({
+    key: 0,
+  });
+  const selectChoice = useCallback(
+    (choice: CadenceChoice) => {
+      if (choice === "interval") {
+        if (value.type !== "every") onChange({ type: "every", everyMs: 60 * 60 * 1000 });
+        return;
+      }
+      const expression =
+        choice === "custom" ? "0 9 * * *" : buildCronExpression(defaultCronBuilder(choice));
+      setCronEntry((current) => ({ key: current.key + 1, frequency: choice }));
+      onChange({ type: "cron", expression, timezone });
     },
     [onChange, timezone, value.type],
   );
-  return (
-    <Field label={t("schedules.cadence.trigger")}>
-      <View style={styles.stack}>
-        <SegmentedControl
-          options={options}
-          value={value.type}
-          onValueChange={selectKind}
-          size="sm"
-          testID="schedule-cadence-kind-trigger"
-          style={styles.kind}
-        />
-        {value.type === "cron" ? (
-          <CronCadenceEditor value={value} onChange={onChange} error={error} size={size} />
-        ) : (
-          <IntervalCadenceEditor value={value} onChange={onChange} error={error} size={size} />
-        )}
-      </View>
-    </Field>
+  return value.type === "cron" ? (
+    <CronCadenceEditor
+      key={cronEntry.key}
+      value={value}
+      onChange={onChange}
+      onSelectInterval={() => selectChoice("interval")}
+      initialFrequency={cronEntry.frequency}
+      error={error}
+      size={size}
+    />
+  ) : (
+    <IntervalCadenceEditor
+      value={value}
+      onChange={onChange}
+      onSelectChoice={selectChoice}
+      error={error}
+      size={size}
+    />
   );
 }
 
 function IntervalCadenceEditor({
   value,
   onChange,
+  onSelectChoice,
   error,
   size,
-}: CadenceEditorProps & { value: Extract<ScheduleCadence, { type: "every" }> }) {
+}: CadenceEditorProps & {
+  value: Extract<ScheduleCadence, { type: "every" }>;
+  onSelectChoice: (choice: CadenceChoice) => void;
+}) {
   const { t } = useTranslation();
   const initial = everyMsToParts(value.everyMs);
   const [amount, setAmount] = useState(String(initial.value));
@@ -98,6 +93,7 @@ function IntervalCadenceEditor({
   return (
     <View style={styles.stack}>
       <IntervalSummary everyMs={value.everyMs} error={error ?? null} />
+      <CadenceChoiceChips selected="interval" onSelect={onSelectChoice} />
       <View style={styles.row}>
         <View style={styles.cell}>
           <Field label={t("schedules.cadence.intervalAmount")}>
@@ -139,9 +135,6 @@ function IntervalCadenceEditor({
 const styles = StyleSheet.create((theme) => ({
   stack: {
     gap: theme.spacing[3],
-  },
-  kind: {
-    alignSelf: "flex-start",
   },
   row: {
     flexDirection: "row",

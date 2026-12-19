@@ -103,6 +103,10 @@ export const schedules = {
     },
   },
   history: "История запусков",
+  runDetails: {
+    duration: "Длительность: {{duration}}",
+    scheduledFor: "По расписанию: {{time}}",
+  },
   noRuns: "Это расписание ещё не запускалось.",
   back: "Назад к расписанию",
   running: "Выполняется",
@@ -206,7 +210,8 @@ export const schedules = {
     noWorkspaces: "Активные рабочие пространства не найдены",
     workspaceHint: "Задача и все её агенты выполняются в этом рабочем пространстве.",
     executionAgent: "Агент-исполнитель",
-    newAgent: "Новый агент для каждого запуска",
+    newAgent: "Новый агент",
+    tempAgent: "Временный агент",
     searchAgents: "Поиск агентов...",
     noMatchingAgents: "Подходящих агентов нет",
     executionAgentHint:

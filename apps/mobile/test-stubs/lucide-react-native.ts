@@ -88,6 +88,7 @@ export const HardDrive = StubIcon;
 export const Heart = StubIcon;
 export const History = StubIcon;
 export const Home = StubIcon;
+export const Hourglass = StubIcon;
 export const Image = StubIcon;
 export const Import = StubIcon;
 export const Inbox = StubIcon;

@@ -13,15 +13,17 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { Bot, Brain, Plus, ShieldCheck } from "lucide-react-native";
+import { Bot, Brain, Hourglass, Plus, ShieldCheck } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { AgentFeature, AgentProvider } from "@ait/protocol/agent-types";
 import type { ScheduleSummary } from "@ait/protocol/schedule/types";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { ComboboxItem } from "@/components/ui/combobox";
-import { Switch } from "@/components/ui/switch";
 import { formatAgentFeatureLabel } from "@/agent-controls/labels";
+import { getAgentFeatureIcon } from "@/agent-controls/icons";
+import { SPEED_FEATURE_ID } from "@/agent-controls/policy";
+import { SpeedToggle } from "@/composer/agent-controls/speed-toggle";
 import { Button } from "@/components/ui/button";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -847,10 +849,18 @@ function ScheduleFormFields({
   const agentOptions = useMemo<SelectFieldOption<string>[]>(
     () => [
       {
-        id: "new-agent",
-        value: "new-agent",
+        id: NEW_AGENT_VALUE,
+        value: NEW_AGENT_VALUE,
         label: t("schedules.form.newAgent"),
+        description: t("schedules.form.keepSessionHint"),
         testID: "schedule-target-new-agent",
+      },
+      {
+        id: TEMP_AGENT_VALUE,
+        value: TEMP_AGENT_VALUE,
+        label: t("schedules.form.tempAgent"),
+        description: t("schedules.form.archiveSessionHint"),
+        testID: "schedule-target-temp-agent",
       },
       ...state.agentOptions.map((agent) => ({
         id: agent.id,
@@ -862,11 +872,18 @@ function ScheduleFormFields({
     [state.agentOptions, t],
   );
   const timeLabel = quotaResume ? t("agentPanel.quotaResume.custom") : t("schedules.form.startAt");
-  const selectedAgent = state.targetKind === "new-agent" ? "new-agent" : state.selectedAgentId;
+  const selectedAgent =
+    state.targetKind === "new-agent"
+      ? state.archiveOnFinish
+        ? TEMP_AGENT_VALUE
+        : NEW_AGENT_VALUE
+      : state.selectedAgentId;
   const handleSelectAgent = useCallback(
     (value: string) => {
-      if (value === "new-agent") model.setTargetKind("new-agent");
-      else model.setAgent(value);
+      if (value === NEW_AGENT_VALUE || value === TEMP_AGENT_VALUE) {
+        model.setTargetKind("new-agent");
+        model.setArchiveOnFinish(value === TEMP_AGENT_VALUE);
+      } else model.setAgent(value);
     },
     [model],
   );
@@ -930,13 +947,7 @@ function ScheduleFormFields({
                   renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
                     <PromptToolbarPill
                       label={display?.label ?? placeholder}
-                      leading={
-                        state.targetKind === "new-agent" ? (
-                          <Plus size={16} color={styles.providerIcon.color} />
-                        ) : (
-                          <Bot size={16} color={styles.providerIcon.color} />
-                        )
-                      }
+                      leading={<ExecutionAgentGlyph value={selectedAgent} />}
                       hovered={hovered}
                       active={active}
                       disabled={disabled}
@@ -945,11 +956,9 @@ function ScheduleFormFields({
                 />
                 {state.targetKind === "new-agent" ? (
                   <ScheduleNewAgentFields
-                    part="toolbar"
                     model={model}
                     state={state}
                     providerSnapshot={providerSnapshot}
-                    controlSize={controlSize}
                     mutationServerId={mutationServerId}
                   />
                 ) : null}
@@ -1014,16 +1023,6 @@ function ScheduleFormFields({
         </View>
         {!quotaResume ? (
           <MaxRunsField model={model} value={state.maxRuns} size={controlSize} />
-        ) : null}
-        {state.targetKind === "new-agent" ? (
-          <ScheduleNewAgentFields
-            part="options"
-            model={model}
-            state={state}
-            providerSnapshot={providerSnapshot}
-            controlSize={controlSize}
-            mutationServerId={mutationServerId}
-          />
         ) : null}
       </View>
       {state.submitError ? <Text style={styles.submitError}>{state.submitError}</Text> : null}
@@ -1096,57 +1095,58 @@ function MaxRunsField({
   );
 }
 
+/** The picker values for the two kinds of agent a schedule makes for each run. */
+const NEW_AGENT_VALUE = "new-agent";
+const TEMP_AGENT_VALUE = "temp-agent";
+
+function ExecutionAgentGlyph({ value }: { value: string }): ReactElement {
+  const color = styles.providerIcon.color;
+  if (value === NEW_AGENT_VALUE) return <Plus size={16} color={color} />;
+  if (value === TEMP_AGENT_VALUE) return <Hourglass size={16} color={color} />;
+  return <Bot size={16} color={color} />;
+}
+
 function renderExecutionAgentOption({
   option,
   selected,
   active,
   onPress,
 }: SelectFieldRenderOptionInput<string>): ReactElement {
-  const isNewAgent = option.value === "new-agent";
+  const isCreated = option.value === NEW_AGENT_VALUE || option.value === TEMP_AGENT_VALUE;
   return (
-    <View style={isNewAgent ? styles.newAgentOption : undefined}>
+    <View style={option.value === TEMP_AGENT_VALUE ? styles.newAgentOption : undefined}>
       <ComboboxItem
         testID={option.testID}
         label={option.label}
+        description={option.description}
+        descriptionBelow
         selected={selected}
         active={active}
         onPress={onPress}
-        leadingSlot={isNewAgent ? <Plus size={16} color={styles.providerIcon.color} /> : undefined}
+        leadingSlot={isCreated ? <ExecutionAgentGlyph value={option.value} /> : undefined}
       />
     </View>
   );
 }
 
 interface ScheduleNewAgentFieldsProps {
-  /** `toolbar`: model, thinking and mode in the prompt box; `options`: the rest. */
-  part: "toolbar" | "options";
   model: ScheduleFormModel;
   state: ScheduleFormState;
   providerSnapshot: ReturnType<typeof useScheduleFormProviderSnapshot>;
-  controlSize: FieldControlSize;
   mutationServerId: string;
 }
 
+/**
+ * The new agent's controls in the prompt box toolbar, as in the session composer: model,
+ * reasoning, mode, then the provider's features such as Codex's speed.
+ */
 function ScheduleNewAgentFields({
-  part,
   model,
   state,
   providerSnapshot,
-  controlSize,
   mutationServerId,
 }: ScheduleNewAgentFieldsProps): ReactElement {
   const { t } = useTranslation();
-  const completionOptions = useMemo<SelectFieldOption<"keep" | "archive">[]>(
-    () => [
-      { id: "keep", value: "keep", label: t("schedules.form.keepSession") },
-      { id: "archive", value: "archive", label: t("schedules.form.archiveSession") },
-    ],
-    [t],
-  );
-  const handleSelectCompletion = useCallback(
-    (value: "keep" | "archive") => model.setArchiveOnFinish(value === "archive"),
-    [model],
-  );
   const modeOptions = useMemo<SelectFieldOption<string>[]>(
     () =>
       state.modeOptions.map((option) => ({
@@ -1231,141 +1231,104 @@ function ScheduleNewAgentFields({
     [modelTriggerLeading, state.selectedModelDisplay],
   );
 
-  if (part === "toolbar") {
-    return (
-      <>
-        {state.disclosure.showModelField ? (
-          <CombinedModelSelector
-            providers={state.modelSelectorProviders}
-            selectedProvider={state.selectedProvider ?? ""}
-            selectedModel={state.selectedModel}
-            onSelect={handleSelectModel}
-            isLoading={providerSnapshot.isLoading || providerSnapshot.isFetching}
-            renderTrigger={renderModelTrigger}
-            // The list is otherwise as narrow as its pill; give it the composer's width.
-            desktopMinWidth={360}
-            serverId={mutationServerId}
-            disabled={!state.selectedServerId}
-            onOpen={handleModelOpen}
-            onRetryProvider={handleRetryProvider}
-            isRetryingProvider={providerSnapshot.isRefreshing}
-          />
-        ) : null}
-
-        {state.disclosure.showThinkingField ? (
-          <SelectField
-            label={t("schedules.form.thinking")}
-            value={state.selectedThinkingOptionId || null}
-            selectedDisplay={
-              state.selectedThinkingOptionId
-                ? {
-                    label: scheduleThinkingLabel(
-                      state.availableThinkingOptions.find(
-                        (option) => option.id === state.selectedThinkingOptionId,
-                      ) ?? { id: state.selectedThinkingOptionId },
-                      t,
-                    ),
-                  }
-                : null
-            }
-            options={thinkingOptions}
-            onChange={handleSelectThinking}
-            placeholder={t("schedules.form.selectThinking")}
-            emptyText={t("schedules.form.noThinking")}
-            searchable={thinkingOptions.length > 6}
-            title={t("schedules.form.selectThinking")}
-            triggerTestID="schedule-thinking-trigger"
-            renderOption={renderThinkingOption}
-            field={false}
-            renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
-              <PromptToolbarPill
-                label={display?.label ?? placeholder}
-                leading={<Brain size={16} color={styles.providerIcon.color} />}
-                hovered={hovered}
-                active={active}
-                disabled={disabled}
-              />
-            )}
-          />
-        ) : null}
-
-        {state.disclosure.showModeField ? (
-          <SelectField
-            label={t("schedules.form.mode")}
-            value={state.selectedMode || null}
-            selectedDisplay={
-              state.selectedMode
-                ? {
-                    label: scheduleModeLabel(
-                      state.modeOptions.find((option) => option.id === state.selectedMode) ?? {
-                        id: state.selectedMode,
-                      },
-                      t,
-                    ),
-                  }
-                : { label: t("schedules.form.defaultMode") }
-            }
-            options={modeOptions}
-            onChange={handleSelectMode}
-            placeholder={t("schedules.form.defaultMode")}
-            emptyText={t("schedules.form.noModes")}
-            disabled={modeOptions.length === 0}
-            searchable={modeOptions.length > 6}
-            title={t("schedules.form.selectMode")}
-            triggerTestID="schedule-mode-trigger"
-            field={false}
-            renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
-              <PromptToolbarPill
-                label={display?.label ?? placeholder}
-                leading={<ShieldCheck size={16} color={styles.providerIcon.color} />}
-                hovered={hovered}
-                active={active}
-                disabled={disabled}
-              />
-            )}
-          />
-        ) : null}
-      </>
-    );
-  }
-
   return (
     <>
-      {state.disclosure.showFeaturesField
-        ? state.features.map((feature) => (
-            <ScheduleFeatureField
-              key={feature.id}
-              feature={feature}
-              model={model}
-              size={controlSize}
-            />
-          ))
-        : null}
-
-      {state.disclosure.showArchiveOnFinishField ? (
-        <SelectField
-          label={t("schedules.form.afterRun")}
-          value={state.archiveOnFinish ? "archive" : "keep"}
-          selectedDisplay={{
-            label: state.archiveOnFinish
-              ? t("schedules.form.archiveSession")
-              : t("schedules.form.keepSession"),
-          }}
-          options={completionOptions}
-          onChange={handleSelectCompletion}
-          placeholder={t("schedules.form.afterRun")}
-          emptyText={t("schedules.form.afterRun")}
-          hint={
-            state.archiveOnFinish
-              ? t("schedules.form.archiveSessionHint")
-              : t("schedules.form.keepSessionHint")
-          }
-          searchable={false}
-          title={t("schedules.form.afterRun")}
-          size={controlSize}
-          triggerTestID="schedule-after-run-trigger"
+      {state.disclosure.showModelField ? (
+        <CombinedModelSelector
+          providers={state.modelSelectorProviders}
+          selectedProvider={state.selectedProvider ?? ""}
+          selectedModel={state.selectedModel}
+          onSelect={handleSelectModel}
+          isLoading={providerSnapshot.isLoading || providerSnapshot.isFetching}
+          renderTrigger={renderModelTrigger}
+          // The list is otherwise as narrow as its pill; give it the composer's width.
+          desktopMinWidth={360}
+          serverId={mutationServerId}
+          disabled={!state.selectedServerId}
+          onOpen={handleModelOpen}
+          onRetryProvider={handleRetryProvider}
+          isRetryingProvider={providerSnapshot.isRefreshing}
         />
       ) : null}
+
+      {state.disclosure.showThinkingField ? (
+        <SelectField
+          label={t("schedules.form.thinking")}
+          value={state.selectedThinkingOptionId || null}
+          selectedDisplay={
+            state.selectedThinkingOptionId
+              ? {
+                  label: scheduleThinkingLabel(
+                    state.availableThinkingOptions.find(
+                      (option) => option.id === state.selectedThinkingOptionId,
+                    ) ?? { id: state.selectedThinkingOptionId },
+                    t,
+                  ),
+                }
+              : null
+          }
+          options={thinkingOptions}
+          onChange={handleSelectThinking}
+          placeholder={t("schedules.form.selectThinking")}
+          emptyText={t("schedules.form.noThinking")}
+          searchable={thinkingOptions.length > 6}
+          title={t("schedules.form.selectThinking")}
+          triggerTestID="schedule-thinking-trigger"
+          renderOption={renderThinkingOption}
+          field={false}
+          renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
+            <PromptToolbarPill
+              label={display?.label ?? placeholder}
+              leading={<Brain size={16} color={styles.providerIcon.color} />}
+              hovered={hovered}
+              active={active}
+              disabled={disabled}
+            />
+          )}
+        />
+      ) : null}
+
+      {state.disclosure.showModeField ? (
+        <SelectField
+          label={t("schedules.form.mode")}
+          value={state.selectedMode || null}
+          selectedDisplay={
+            state.selectedMode
+              ? {
+                  label: scheduleModeLabel(
+                    state.modeOptions.find((option) => option.id === state.selectedMode) ?? {
+                      id: state.selectedMode,
+                    },
+                    t,
+                  ),
+                }
+              : { label: t("schedules.form.defaultMode") }
+          }
+          options={modeOptions}
+          onChange={handleSelectMode}
+          placeholder={t("schedules.form.defaultMode")}
+          emptyText={t("schedules.form.noModes")}
+          disabled={modeOptions.length === 0}
+          searchable={modeOptions.length > 6}
+          title={t("schedules.form.selectMode")}
+          triggerTestID="schedule-mode-trigger"
+          field={false}
+          renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
+            <PromptToolbarPill
+              label={display?.label ?? placeholder}
+              leading={<ShieldCheck size={16} color={styles.providerIcon.color} />}
+              hovered={hovered}
+              active={active}
+              disabled={disabled}
+            />
+          )}
+        />
+      ) : null}
+      {state.disclosure.showFeaturesField
+        ? state.features.map((feature) => (
+            <ScheduleFeatureField key={feature.id} feature={feature} model={model} />
+          ))
+        : null}
     </>
   );
 }
@@ -1373,17 +1336,15 @@ function ScheduleNewAgentFields({
 function ScheduleFeatureField({
   feature,
   model,
-  size,
 }: {
   feature: AgentFeature;
   model: ScheduleFormModel;
-  size: FieldControlSize;
-}): ReactElement {
+}): ReactElement | null {
   const { t } = useTranslation();
   const label = formatAgentFeatureLabel(feature, t);
   const handleToggle = useCallback(
-    (value: boolean) => model.setFeatureValue(feature.id, value),
-    [feature.id, model],
+    () => model.setFeatureValue(feature.id, feature.value !== true),
+    [feature.id, feature.value, model],
   );
   const handleSelect = useCallback(
     (value: string) => model.setFeatureValue(feature.id, value),
@@ -1402,6 +1363,19 @@ function ScheduleFeatureField({
         : [],
     [feature],
   );
+  const Icon = getAgentFeatureIcon(feature.icon, feature.id);
+
+  // The same Normal/Fast switch as the session composer's toolbar.
+  if (feature.type === "select" && feature.id === SPEED_FEATURE_ID) {
+    return (
+      <SpeedToggle
+        feature={feature}
+        surface="toolbar"
+        disabled={false}
+        onSetFeature={model.setFeatureValue}
+      />
+    );
+  }
 
   if (feature.type === "select") {
     const selected = feature.value
@@ -1416,26 +1390,49 @@ function ScheduleFeatureField({
         onChange={handleSelect}
         placeholder={label}
         emptyText={label}
-        {...(feature.description ? { hint: feature.description } : {})}
         searchable={selectOptions.length > 6}
         title={label}
-        size={size}
+        field={false}
         triggerTestID={`schedule-feature-trigger-${feature.id}`}
+        renderTrigger={({ display, placeholder, hovered, active, disabled }) => (
+          <PromptToolbarPill
+            label={display?.label ?? placeholder}
+            leading={<Icon size={16} color={styles.providerIcon.color} />}
+            hovered={hovered}
+            active={active}
+            disabled={disabled}
+          />
+        )}
       />
     );
   }
 
+  const enabled = feature.value === true;
+  const status = t(enabled ? "agentControls.features.on" : "agentControls.features.off");
   return (
-    <Field label={label} {...(feature.description ? { hint: feature.description } : {})}>
-      <View style={styles.featureToggleRow}>
-        <Switch
-          value={feature.value === true}
-          onValueChange={handleToggle}
-          accessibilityLabel={label}
-          testID={`schedule-feature-switch-${feature.id}`}
+    <Pressable
+      onPress={handleToggle}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: enabled }}
+      aria-checked={enabled}
+      accessibilityLabel={t("agentControls.features.withValue", { label, status })}
+      testID={`schedule-feature-switch-${feature.id}`}
+    >
+      {({ hovered }: { hovered?: boolean }) => (
+        <PromptToolbarPill
+          label={label}
+          leading={
+            <Icon
+              size={16}
+              color={enabled ? styles.featureIconOn.color : styles.providerIcon.color}
+            />
+          }
+          hovered={Boolean(hovered)}
+          active={enabled}
+          placeholder
         />
-      </View>
-    </Field>
+      )}
+    </Pressable>
   );
 }
 
@@ -1623,6 +1620,9 @@ const styles = StyleSheet.create((theme) => {
     },
     providerIcon: {
       color: theme.colors.foregroundMuted,
+    },
+    featureIconOn: {
+      color: theme.colors.accent,
     },
   };
 });

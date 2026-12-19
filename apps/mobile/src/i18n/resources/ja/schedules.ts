@@ -98,6 +98,10 @@ export const schedules = {
     },
   },
   history: "実行履歴",
+  runDetails: {
+    duration: "所要時間：{{duration}}",
+    scheduledFor: "予定時刻：{{time}}",
+  },
   noRuns: "このスケジュールはまだ実行されていません。",
   back: "スケジュールに戻る",
   running: "実行中",
@@ -201,7 +205,8 @@ export const schedules = {
     noWorkspaces: "有効なワークスペースが見つかりません",
     workspaceHint: "タスクとそのすべてのエージェントは、このワークスペースで実行されます。",
     executionAgent: "実行エージェント",
-    newAgent: "実行ごとに新しいエージェント",
+    newAgent: "新しいエージェント",
+    tempAgent: "一時エージェント",
     searchAgents: "エージェントを検索...",
     noMatchingAgents: "一致するエージェントがありません",
     executionAgentHint:

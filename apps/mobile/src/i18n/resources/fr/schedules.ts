@@ -105,6 +105,10 @@ export const schedules = {
     },
   },
   history: "Historique des exécutions",
+  runDetails: {
+    duration: "Durée : {{duration}}",
+    scheduledFor: "Prévue à {{time}}",
+  },
   noRuns: "Cette planification ne s’est pas encore exécutée.",
   back: "Retour à la planification",
   running: "En cours",
@@ -209,7 +213,8 @@ export const schedules = {
     noWorkspaces: "Aucun espace de travail actif trouvé",
     workspaceHint: "La tâche et tous ses agents s’exécutent dans cet espace de travail.",
     executionAgent: "Agent d’exécution",
-    newAgent: "Nouvel agent à chaque exécution",
+    newAgent: "Nouvel agent",
+    tempAgent: "Agent temporaire",
     searchAgents: "Rechercher des agents...",
     noMatchingAgents: "Aucun agent correspondant",
     executionAgentHint:

@@ -30,6 +30,10 @@ export const schedules = {
     },
   },
   history: "Run history",
+  runDetails: {
+    duration: "Took {{duration}}",
+    scheduledFor: "Scheduled for {{time}}",
+  },
   noRuns: "This schedule has not run yet.",
   back: "Back to schedule",
   running: "Running",
@@ -133,7 +137,8 @@ export const schedules = {
     noWorkspaces: "No active workspaces found",
     workspaceHint: "The task and all its agents run in this workspace.",
     executionAgent: "Execution agent",
-    newAgent: "New agent for each run",
+    newAgent: "New agent",
+    tempAgent: "Temporary agent",
     searchAgents: "Search agents...",
     noMatchingAgents: "No matching agents",
     executionAgentHint:

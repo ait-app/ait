@@ -447,10 +447,13 @@ describe("workspace schedule form", () => {
     chooseModel();
     fireEvent.change(getField("Max runs"), { target: { value: "1" } });
     showSection("execution");
-    const completion = screen.getByRole("combobox", { name: "After each run" });
-    expect((completion as HTMLSelectElement).value).toBe("archive");
-    expect(screen.getByRole("option", { name: "Keep session in workspace" })).toBeTruthy();
-    fireEvent.change(completion, { target: { value: choice } });
+    const agent = getExecutionAgent() as HTMLSelectElement;
+    expect(agent.value).toBe("temp-agent");
+    expect(screen.getByRole("option", { name: "New agent" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Temporary agent" })).toBeTruthy();
+    fireEvent.change(agent, {
+      target: { value: choice === "archive" ? "temp-agent" : "new-agent" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
 
     await waitFor(() =>
@@ -509,9 +512,11 @@ describe("workspace schedule form", () => {
         />,
       );
       showSection("execution");
-      const completion = screen.getByRole("combobox", { name: "After each run" });
-      expect((completion as HTMLSelectElement).value).toBe(stored === false ? "keep" : "archive");
-      fireEvent.change(completion, { target: { value: selected } });
+      const agent = getExecutionAgent() as HTMLSelectElement;
+      expect(agent.value).toBe(stored === false ? "new-agent" : "temp-agent");
+      fireEvent.change(agent, {
+        target: { value: selected === "archive" ? "temp-agent" : "new-agent" },
+      });
       fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
       await waitFor(() =>
@@ -568,7 +573,7 @@ describe("workspace schedule form", () => {
     expect(updatePreferences).not.toHaveBeenCalled();
   });
 
-  it("keeps the prompt and new-agent configuration when switching the unified selector", async () => {
+  it("keeps the prompt and new-agent configuration when switching the execution agent", async () => {
     render(
       <WorkspaceScheduleForm
         serverId="host-a"
@@ -578,23 +583,16 @@ describe("workspace schedule form", () => {
     );
     openBlankSchedule();
     const selector = getExecutionAgent() as HTMLSelectElement;
-    expect(selector.value).toBe("new-agent");
+    expect(selector.value).toBe("temp-agent");
     chooseModel();
     fireEvent.change(getField("Prompt"), {
       target: { value: "Keep my review instructions" },
     });
-    showSection("execution");
-    fireEvent.change(screen.getByRole("combobox", { name: "After each run" }), {
-      target: { value: "keep" },
-    });
     fireEvent.change(getExecutionAgent(), { target: { value: agentId } });
     expect(screen.queryByRole("button", { name: "Choose model" })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "After each run" })).toBeNull();
     fireEvent.change(getExecutionAgent(), { target: { value: "new-agent" } });
     expect(screen.getByRole("button", { name: "Choose model" })).toBeTruthy();
-    expect(
-      (screen.getByRole("combobox", { name: "After each run" }) as HTMLSelectElement).value,
-    ).toBe("keep");
+    expect((getExecutionAgent() as HTMLSelectElement).value).toBe("new-agent");
     expect((getField("Prompt") as HTMLInputElement).value).toBe("Keep my review instructions");
     fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     await waitFor(() =>

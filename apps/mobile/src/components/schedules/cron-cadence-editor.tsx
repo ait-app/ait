@@ -199,9 +199,58 @@ function CronBuilderFields({
   }
 }
 
+/** A choice in the merged trigger row: a fixed elapsed interval, or one of the cron shapes. */
+export type CadenceChoice = CronFrequency | "interval";
+
+/**
+ * One row of chips for every way a schedule can trigger. A fixed interval sits beside the
+ * calendar shapes, so choosing how often a schedule runs is a single decision.
+ */
+export function CadenceChoiceChips({
+  selected,
+  onSelect,
+}: {
+  selected: CadenceChoice;
+  onSelect: (choice: CadenceChoice) => void;
+}) {
+  const { t } = useTranslation();
+  const frequencyOptions = useMemo(() => getCronFrequencyOptions(t), [t]);
+  const options = useMemo<{ id: CadenceChoice; label: string }[]>(
+    () => [
+      ...frequencyOptions.filter((option) => option.id !== "custom"),
+      { id: "interval", label: t("schedules.cadence.interval") },
+      ...frequencyOptions.filter((option) => option.id === "custom"),
+    ],
+    [frequencyOptions, t],
+  );
+  return (
+    <Field label={t("schedules.cadence.trigger")}>
+      <View style={styles.chips} accessibilityRole="radiogroup">
+        {options.map((option) => (
+          <Chip
+            key={option.id}
+            testID={
+              option.id === "interval"
+                ? "schedule-cadence-kind-every"
+                : `schedule-cadence-preset-${option.id}`
+            }
+            label={option.label}
+            selected={option.id === selected}
+            onPress={() => onSelect(option.id)}
+          />
+        ))}
+      </View>
+    </Field>
+  );
+}
+
 export interface CronCadenceEditorProps {
   value: CronCadence;
   onChange: (next: CronCadence) => void;
+  /** Leaves calendar times for a fixed interval, from the shared trigger row. */
+  onSelectInterval: () => void;
+  /** The chip to show selected when the expression alone would read as another shape. */
+  initialFrequency?: CronFrequency;
   error?: string;
   size?: FieldControlSize;
 }
@@ -210,14 +259,20 @@ export interface CronCadenceEditorProps {
  * Calendar schedules: a live summary of when the schedule runs on top, then the frequency and
  * its few numbers, then the raw expression and time zone for anyone who wants them.
  */
-export function CronCadenceEditor({ value, onChange, error, size = "md" }: CronCadenceEditorProps) {
+export function CronCadenceEditor({
+  value,
+  onChange,
+  onSelectInterval,
+  initialFrequency,
+  error,
+  size = "md",
+}: CronCadenceEditorProps) {
   const { t } = useTranslation();
-  const frequencyOptions = useMemo(() => getCronFrequencyOptions(t), [t]);
   const deviceTimeZone = useMemo(getDeviceTimeZone, []);
   const cronTimeZone = value.timezone ?? deviceTimeZone;
   const [cronText, setCronText] = useState(() => value.expression);
-  const [frequency, setFrequency] = useState<CronFrequency>(() =>
-    resolveCronFrequency(value.expression),
+  const [frequency, setFrequency] = useState<CronFrequency>(
+    () => initialFrequency ?? resolveCronFrequency(value.expression),
   );
   const [draft, setDraft] = useState<BuilderDraft>(() =>
     draftFromBuilder(parseCronBuilder(value.expression), DEFAULT_DRAFT),
@@ -310,19 +365,12 @@ export function CronCadenceEditor({ value, onChange, error, size = "md" }: CronC
       />
 
       <View style={styles.panel}>
-        <Field label={t("schedules.cadence.label")}>
-          <View style={styles.chips} accessibilityRole="radiogroup">
-            {frequencyOptions.map((option) => (
-              <Chip
-                key={option.id}
-                testID={`schedule-cadence-preset-${option.id}`}
-                label={option.label}
-                selected={option.id === frequency}
-                onPress={() => handleFrequencyChange(option.id)}
-              />
-            ))}
-          </View>
-        </Field>
+        <CadenceChoiceChips
+          selected={frequency}
+          onSelect={(choice) =>
+            choice === "interval" ? onSelectInterval() : handleFrequencyChange(choice)
+          }
+        />
 
         {frequency === "custom" ? null : (
           <CronBuilderFields

@@ -89,15 +89,29 @@ describe("CadenceEditor kind", () => {
     fireEvent.click(screen.getByTestId("schedule-cadence-kind-every"));
     expect(onChange).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId("schedule-cadence-kind-cron"));
+    fireEvent.click(screen.getByTestId("schedule-cadence-preset-daily"));
     expect(lastCadence()).toMatchObject({
       type: "cron",
       expression: "0 9 * * *",
     });
     expect(input("cadence-cron-expression").value).toBe("0 9 * * *");
+    expect(screen.getByTestId("schedule-cadence-preset-daily").getAttribute("aria-selected")).toBe(
+      "true",
+    );
 
     fireEvent.click(screen.getByTestId("schedule-cadence-kind-every"));
     expect(lastCadence()).toEqual({ type: "every", everyMs: 3_600_000 });
+  });
+});
+
+describe("CadenceEditor merged trigger row", () => {
+  it("keeps custom selected when chosen from a fixed interval", () => {
+    render(<Editor initial={{ type: "every", everyMs: 30 * 60_000 }} />);
+    fireEvent.click(screen.getByTestId("schedule-cadence-preset-custom"));
+    expect(lastCadence()).toMatchObject({ type: "cron", expression: "0 9 * * *" });
+    expect(screen.getByTestId("schedule-cadence-preset-custom").getAttribute("aria-selected")).toBe(
+      "true",
+    );
   });
 });
 

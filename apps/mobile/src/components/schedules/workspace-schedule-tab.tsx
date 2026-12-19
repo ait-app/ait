@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { UserMessageBody } from "@/components/user-message-body";
+import { formatDuration } from "@/utils/time";
 import { WorkspaceScheduleForm } from "./schedule-form-sheet";
 import { useAggregatedAgents } from "@/hooks/use-aggregated-agents";
 import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
@@ -414,7 +416,11 @@ function ScheduleDetails({
       <Text style={styles.body}>
         {t("schedules.form.executionAgent")}:{" "}
         {schedule.target.type === "new-agent"
-          ? t("schedules.form.newAgent")
+          ? t(
+              (schedule.target.config.archiveOnFinish ?? true)
+                ? "schedules.form.tempAgent"
+                : "schedules.form.newAgent",
+            )
           : targetAgent?.title?.trim() || t("schedules.agentUnavailable")}
       </Text>
       {schedule.target.type === "agent" && targetAgent?.workspaceId === workspace.id ? (
@@ -485,9 +491,9 @@ function ScheduleDetails({
       ) : null}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>{t("schedules.prompt")}</Text>
-        <Text style={styles.body} selectable>
-          {schedule.prompt}
-        </Text>
+        <View testID="workspace-schedule-prompt">
+          <UserMessageBody message={schedule.prompt} textStyle={styles.promptText} />
+        </View>
         <Text style={styles.muted}>
           {t("schedules.runCount", {
             count: schedule.runs.filter((run) => run.status !== "running").length,
@@ -516,6 +522,13 @@ function ScheduleDetails({
               run={run}
               expanded={expandedRun === run.id}
               onToggle={() => setExpandedRun(expandedRun === run.id ? null : run.id)}
+              agentTitle={
+                run.agentId
+                  ? agents
+                      .find((agent) => agent.serverId === serverId && agent.id === run.agentId)
+                      ?.title?.trim() || t("schedules.untitledAgent")
+                  : null
+              }
               onOpenAgent={run.workspaceId === workspace.id ? onOpenAgent : undefined}
             />
           ))
@@ -528,28 +541,45 @@ function ScheduleDetails({
 
 function ScheduleRunCard({
   run,
+  agentTitle,
   expanded,
   onToggle,
   onOpenAgent,
 }: {
   run: ScheduleRun;
+  /** The run's agent, or null when the run never got one. */
+  agentTitle: string | null;
   expanded: boolean;
   onToggle: () => void;
   onOpenAgent?: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const date = (iso: string) => new Date(iso).toLocaleString(i18n.resolvedLanguage);
+  const durationMs = run.endedAt ? Date.parse(run.endedAt) - Date.parse(run.startedAt) : null;
+  // A run that started well after its slot (the host was asleep, or a prior run held it).
+  const lateMs = Date.parse(run.startedAt) - Date.parse(run.scheduledFor);
+  const details = [
+    agentTitle ? `${t("schedules.form.executionAgent")}: ${agentTitle}` : null,
+    durationMs !== null && Number.isFinite(durationMs)
+      ? t("schedules.runDetails.duration", { duration: formatDuration(durationMs) })
+      : run.status === "running"
+        ? t("schedules.running")
+        : null,
+    Number.isFinite(lateMs) && lateMs >= 60_000
+      ? t("schedules.runDetails.scheduledFor", { time: date(run.scheduledFor) })
+      : null,
+  ].filter((item): item is string => Boolean(item));
   return (
     <View style={styles.card} testID={`schedule-run-${run.id}`}>
       <Pressable
         onPress={onToggle}
+        style={styles.runHeader}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         accessibilityLabel={`${t(`schedules.${run.status}`)} ${new Date(run.startedAt).toLocaleString(i18n.resolvedLanguage)}`}
       >
         <View style={styles.row}>
-          <Text style={styles.body}>
-            {new Date(run.startedAt).toLocaleString(i18n.resolvedLanguage)}
-          </Text>
+          <Text style={styles.body}>{date(run.startedAt)}</Text>
           <StatusBadge
             label={t(`schedules.${run.status}`)}
             variant={
@@ -557,6 +587,11 @@ function ScheduleRunCard({
             }
           />
         </View>
+        {details.length ? (
+          <Text style={styles.muted} testID={`schedule-run-details-${run.id}`}>
+            {details.join(" · ")}
+          </Text>
+        ) : null}
       </Pressable>
       {run.error ? (
         <Text style={styles.error} selectable>
@@ -682,6 +717,12 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
   },
   body: { color: theme.colors.foreground, fontSize: theme.fontSize.sm },
+  runHeader: { gap: theme.spacing[1.5] },
+  promptText: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+    lineHeight: Math.round(theme.fontSize.base * 1.5),
+  },
   muted: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
   card: {
