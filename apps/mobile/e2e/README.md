@@ -30,7 +30,7 @@ implement Ait's v1 API. No installed or published Paseo server is used.
   into a temporary executable. They do not invoke an installed authenticated model CLI.
   With `AIT_E2E_STREAM_MODELS=1`, which the worker sets, the peer also offers timed stream
   models (`ten-second-stream`, `one-minute-stream`, ...) and prompt directives (`emit N agent
-  stream updates`, `... until interrupted`) that stand in for Paseo's synthetic `mock` provider,
+stream updates`, `... until interrupted`) that stand in for Paseo's synthetic `mock` provider,
   which the Rust daemon never had. Specs written for that provider now create `codex` agents.
 - `.github/workflows/e2e-nightly.yml` runs the whole `browser` project nightly in four shards.
   `e2e/known-failures.json` lists the tests that may still fail; any other failure, or a listed
