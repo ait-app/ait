@@ -1,5 +1,10 @@
 # Ait changelog
 
+## Unreleased
+
+- The Host daemon no longer fails to start with `Bot initialization failed` after a workspace
+  Bot was woken by a notification in a Feishu or Lark chat. Stored Bot data needs no change.
+
 ## 0.3.22 - 2026-12-19
 
 - You can merge a PR from the Git menu or PR panel while you have uncommitted changes.

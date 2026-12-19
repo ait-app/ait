@@ -199,11 +199,20 @@ impl State {
 
     /// Index every stored turn, mark those a stopped daemon left executing `uncertain`, and
     /// put the notifications of interrupted wake turns back in their inbox, as of `now`.
+    ///
+    /// The store returns turns in no particular order; whether they load must not depend on it.
     fn load_turns(&mut self, now: DateTime<Utc>) -> Result<(), ErrorCode> {
         let mut stored_wakes = Vec::new();
         let mut rewritten = Vec::new();
+        let mut aliases = Vec::new();
         for conversation in self.store.conversations().map_err(|_| ErrorCode::BotIo)? {
-            self.channel(conversation.bot_id, conversation.channel_id)?;
+            let channel = self.channel(conversation.bot_id, conversation.channel_id)?;
+            // Feishu and Lark input was once keyed by event id with the platform message id as
+            // its reply target, so such a turn still answers for that message id.
+            let keyed_by_event = matches!(
+                channel.config,
+                ChannelConfig::Feishu { .. } | ChannelConfig::Lark { .. }
+            );
             if self
                 .conversations
                 .insert(conversation.id, conversation.clone())
@@ -219,9 +228,7 @@ impl State {
                         TurnStatus::Sending | TurnStatus::Running | TurnStatus::NeedsApproval
                     );
                     let original_delivery = turn.delivery;
-                    if turn.conversation_id != conversation.id
-                        || turn.sequence >= conversation.next_sequence
-                    {
+                    if !self.indexable(&conversation, &turn) {
                         return Err(model::bot::StorageError);
                     }
                     if interrupted {
@@ -231,14 +238,6 @@ impl State {
                     if turn.delivery == DeliveryStatus::Sending {
                         turn.delivery = DeliveryStatus::Uncertain;
                     }
-                    if self.receipts.contains_key(&turn.id)
-                        || self.order.contains_key(&(conversation.id, turn.sequence))
-                        || self
-                            .inputs
-                            .contains_key(&(conversation.channel_id, turn.message_id.clone()))
-                    {
-                        return Err(model::bot::StorageError);
-                    }
                     if let Some(sequence) = turn.bot_sequence {
                         let next = self
                             .next_bot_sequence
@@ -246,15 +245,13 @@ impl State {
                             .or_insert(1);
                         *next = (*next).max(sequence.saturating_add(1));
                     }
-                    if matches!(
-                        self.channel(conversation.bot_id, conversation.channel_id)
-                            .map(|c| &c.config),
-                        Ok(ChannelConfig::Feishu { .. } | ChannelConfig::Lark { .. })
-                    ) && let Some(message) = &turn.reply_to
+                    // A wake turn only borrows the reply target of the input before it.
+                    if keyed_by_event
+                        && turn.wake.is_none()
+                        && let Some(message) = &turn.reply_to
+                        && *message != turn.message_id
                     {
-                        self.inputs
-                            .entry((conversation.channel_id, message.clone()))
-                            .or_insert(turn.id);
+                        aliases.push(((conversation.channel_id, message.clone()), turn.id));
                     }
                     self.index_turn(&turn)
                         .map_err(|_| model::bot::StorageError)?;
@@ -269,7 +266,18 @@ impl State {
                     }
                     Ok(())
                 })
-                .map_err(|_| ErrorCode::BotIo)?;
+                .map_err(|_| {
+                    tracing::error!(
+                        conversation = %conversation.id,
+                        "stored Bot turns could not be loaded"
+                    );
+                    ErrorCode::BotIo
+                })?;
+        }
+        // Only now, and never over a message id a turn was admitted under: a reply target
+        // read before that turn must not make it look like a second admission.
+        for (key, id) in aliases {
+            self.inputs.entry(key).or_insert(id);
         }
         // The inbox goes first: a crash before the rewrites leaves an interrupted wake turn
         // executing on disk with its notifications already pending, and the next start finds
@@ -283,6 +291,32 @@ impl State {
             self.store.save_turn(turn).map_err(|_| ErrorCode::BotIo)?;
         }
         Ok(())
+    }
+
+    /// Whether `turn`, stored under `conversation`, belongs there and repeats no turn indexed
+    /// so far; the turn that does not is logged, as the daemon cannot start with it.
+    fn indexable(&self, conversation: &Conversation, turn: &Turn) -> bool {
+        let reason = if turn.conversation_id != conversation.id
+            || turn.sequence >= conversation.next_sequence
+        {
+            "outside its conversation"
+        } else if self.receipts.contains_key(&turn.id)
+            || self.order.contains_key(&(conversation.id, turn.sequence))
+            || self
+                .inputs
+                .contains_key(&(conversation.channel_id, turn.message_id.clone()))
+        {
+            "repeats a turn id, sequence or message id"
+        } else {
+            return true;
+        };
+        tracing::error!(
+            conversation = %conversation.id,
+            turn = %turn.id,
+            reason,
+            "stored Bot turn rejected"
+        );
+        false
     }
 
     pub(crate) fn execute(&mut self, method: &str, params: Value) -> Result<Value, ErrorCode> {

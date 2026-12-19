@@ -12,6 +12,7 @@ use crate::test_support::{Fixture, OTHER_WORKSPACE, WORKSPACE, setup};
 
 mod catalog_validation;
 mod lifecycle;
+mod load_order;
 mod permissions;
 mod webhook;
 
