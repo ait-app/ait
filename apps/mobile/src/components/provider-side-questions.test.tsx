@@ -657,8 +657,11 @@ it("reports a stop the host did not confirm, and refreshes after one it did", as
 
 it("ignores close while the host has not acknowledged the last question", async () => {
   mocks.live = { records: [topic], omitted: 0, pendingAcceptance: true };
+  // The opening history read is newer than the snapshot, so it must agree.
+  mocks.history.mockResolvedValue(mocks.live);
   render(panel());
   await screen.findByTestId("btw-window");
+  await waitFor(() => expect(mocks.history).toHaveBeenCalled());
 
   fireEvent.click(screen.getByTestId("side-question-end"));
   await act(async () => {});

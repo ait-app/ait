@@ -1,0 +1,37 @@
+diff --git a/node_modules/react-native-web/dist/cjs/modules/usePressEvents/index.js b/node_modules/react-native-web/dist/cjs/modules/usePressEvents/index.js
+index 2e6ad44..fc5dda6 100644
+--- a/node_modules/react-native-web/dist/cjs/modules/usePressEvents/index.js
++++ b/node_modules/react-native-web/dist/cjs/modules/usePressEvents/index.js
+@@ -23,7 +23,8 @@ function usePressEvents(hostRef, config) {
+   var pressResponder = pressResponderRef.current;
+ 
+   // Re-configure to use the current node and configuration.
+-  (0, _react.useEffect)(() => {
++  // At commit, so a press after the commit never sees the previous disabled/onPress.
++  (0, _react.useLayoutEffect)(() => {
+     pressResponder.configure(config);
+   }, [config, pressResponder]);
+ 
+diff --git a/node_modules/react-native-web/dist/modules/usePressEvents/index.js b/node_modules/react-native-web/dist/modules/usePressEvents/index.js
+index e6be4c3..5b7e35e 100644
+--- a/node_modules/react-native-web/dist/modules/usePressEvents/index.js
++++ b/node_modules/react-native-web/dist/modules/usePressEvents/index.js
+@@ -11,7 +11,7 @@
+ 'use strict';
+ 
+ import PressResponder from './PressResponder';
+-import { useDebugValue, useEffect, useRef } from 'react';
++import { useDebugValue, useEffect, useLayoutEffect, useRef } from 'react';
+ export default function usePressEvents(hostRef, config) {
+   var pressResponderRef = useRef(null);
+   if (pressResponderRef.current == null) {
+@@ -20,7 +20,8 @@ export default function usePressEvents(hostRef, config) {
+   var pressResponder = pressResponderRef.current;
+ 
+   // Re-configure to use the current node and configuration.
+-  useEffect(() => {
++  // At commit, so a press after the commit never sees the previous disabled/onPress.
++  useLayoutEffect(() => {
+     pressResponder.configure(config);
+   }, [config, pressResponder]);
+ 

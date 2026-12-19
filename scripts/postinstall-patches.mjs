@@ -80,6 +80,12 @@ const patchedPackages = [
     nodeModulesPath: "node_modules/@mattermost/react-native-paste-input",
     patchPrefix: "@mattermost+react-native-paste-input+",
   },
+  // Pressable applies disabled/onPress in a passive effect, so a press between commit and that
+  // effect runs the previous config. Configure at commit instead (pressable-config.test.tsx).
+  {
+    nodeModulesPath: "node_modules/react-native-web",
+    patchPrefix: "react-native-web+",
+  },
 ];
 
 const installedPackages = patchedPackages.filter(({ nodeModulesPath }) =>
