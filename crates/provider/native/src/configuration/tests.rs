@@ -186,6 +186,32 @@ fn claude_emits_role_environment_through_the_settings_document() {
 }
 
 #[test]
+fn claude_settings_env_reaches_the_settings_document_beside_role_environment() {
+    // A host routes one session through a local proxy with `settings.env`: the `--settings`
+    // document outranks the user's `~/.claude/settings.json`, where the process environment does not.
+    let config = config(json!({"providerOptions":{"settings":{
+        "env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:52106/r/run/anthropic"},
+        "permissions":{"ask":["Edit"]}}}}));
+    let environment = [("CLAUDE_CODE_SUBAGENT_MODEL", "claude-opus-5-5".to_owned())];
+    let args = claude_with_environment(&config, false, &environment).unwrap();
+    let settings: Value = serde_json::from_str(
+        args.iter()
+            .find_map(|arg| arg.strip_prefix("--settings="))
+            .expect("settings.env produces a settings argument"),
+    )
+    .unwrap();
+    assert_eq!(
+        settings["env"]["ANTHROPIC_BASE_URL"],
+        json!("http://127.0.0.1:52106/r/run/anthropic")
+    );
+    assert_eq!(
+        settings["env"]["CLAUDE_CODE_SUBAGENT_MODEL"],
+        json!("claude-opus-5-5")
+    );
+    assert_eq!(settings["permissions"]["ask"], json!(["Edit"]));
+}
+
+#[test]
 fn an_empty_role_environment_adds_no_settings_argument() {
     let args = claude_with_environment(&StoredAgentConfig::default(), false, &[]).unwrap();
     assert!(
@@ -237,6 +263,14 @@ fn rejects_unknown_invalid_or_overbroad_advanced_configuration() {
         (
             "claude",
             json!({"providerOptions":{"settings":{"permissions":{"trust":true}}}}),
+        ),
+        (
+            "claude",
+            json!({"providerOptions":{"settings":{"env":{"ANTHROPIC_BASE_URL":true}}}}),
+        ),
+        (
+            "claude",
+            json!({"providerOptions":{"settings":{"env":["ANTHROPIC_BASE_URL"]}}}),
         ),
         (
             "claude",

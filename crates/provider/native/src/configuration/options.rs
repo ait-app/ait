@@ -210,6 +210,11 @@ const CLAUDE: &[(&str, Rule)] = &[
                 ]),
             ),
             ("sandbox", Rule::Object(CLAUDE_SANDBOX)),
+            // Environment for this one session, as the `env` of Claude Code's `--settings`
+            // document: unlike the process environment it outranks the user's own
+            // `~/.claude/settings.json`, so a host can point one session's `ANTHROPIC_BASE_URL`
+            // at a local recording proxy even where the user's settings set it too.
+            ("env", Rule::Map(&Rule::Text)),
         ]),
     ),
 ];
