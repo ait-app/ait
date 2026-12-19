@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { AgentFeature, AgentModelDefinition } from "@ait/protocol/agent-types";
+import type {
+  AgentFeature,
+  AgentFeatureSelect,
+  AgentModelDefinition,
+} from "@ait/protocol/agent-types";
 import {
+  expandRoleOptions,
   mergeModelPresetFeatureValues,
   modelPresetConfiguration,
   supportsModelFallbacks,
@@ -151,5 +156,57 @@ describe("provider model preset snapshots", () => {
     expect(supportsModelRoles(features)).toBe(true);
     expect(supportsModelRoles([features[2]])).toBe(false);
     expect(supportsModelRoles(undefined)).toBe(false);
+  });
+});
+
+describe("expandRoleOptions", () => {
+  const roleFeature = (id: string, options: AgentFeatureSelect["options"]): AgentFeatureSelect => ({
+    type: "select",
+    id,
+    label: "Task model (task)",
+    value: "native",
+    options,
+  });
+
+  it("lists each effort of a role model right after the model", () => {
+    const feature = roleFeature("modelRole.task", [
+      { id: "native", label: "Native", metadata: { nativeSelector: "test/model:high" } },
+      {
+        id: "test/model",
+        label: "Model · test/model",
+        metadata: { provider: "test", efforts: ["low", "high"] },
+      },
+      { id: "test/plain", label: "Plain · test/plain", metadata: { efforts: [] } },
+    ]);
+
+    expect(expandRoleOptions(feature).map(({ id, label }) => ({ id, label }))).toEqual([
+      { id: "native", label: "Native" },
+      { id: "test/model", label: "Model · test/model" },
+      { id: "test/model:low", label: "Model · test/model (low)" },
+      { id: "test/model:high", label: "Model · test/model (high)" },
+      { id: "test/plain", label: "Plain · test/plain" },
+    ]);
+  });
+
+  it("adds no effort an older daemon already lists as its own option", () => {
+    const feature = roleFeature("modelRole.task", [
+      { id: "test/model", label: "Model · test/model", metadata: { efforts: ["low", "high"] } },
+      { id: "test/model:low", label: "Model · test/model (low)" },
+      { id: "test/model:high", label: "Model · test/model (high)" },
+    ]);
+
+    expect(expandRoleOptions(feature).map((option) => option.id)).toEqual([
+      "test/model",
+      "test/model:low",
+      "test/model:high",
+    ]);
+  });
+
+  it("leaves features other than role controls as they are", () => {
+    const feature = roleFeature("sandbox", [
+      { id: "workspace", label: "Workspace", metadata: { efforts: ["low"] } },
+    ]);
+
+    expect(expandRoleOptions(feature)).toBe(feature.options);
   });
 });

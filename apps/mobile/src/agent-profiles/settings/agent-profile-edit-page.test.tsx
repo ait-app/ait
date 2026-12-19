@@ -374,6 +374,42 @@ describe("AgentProfileEditPage", () => {
     const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
     expect(saved[0].featureValues).toEqual({ "web-search": false, sandbox: "workspace" });
   });
+
+  it("offers a role model at each of its efforts and saves the one picked", async () => {
+    store.profiles = [{ ...STORED, featureValues: { "modelRole.task": "test/model:high" } }];
+    store.features = [
+      {
+        type: "select",
+        id: "modelRole.task",
+        label: "Task model (task)",
+        value: "native",
+        options: [
+          { id: "native", label: "Native" },
+          {
+            id: "test/model",
+            label: "Model · test/model",
+            metadata: { efforts: ["low", "high"] },
+          },
+        ],
+      },
+    ];
+    const { getByTestId } = renderEdit();
+    await waitFor(() => expect(getByTestId("agent-profile-features-card")).toBeTruthy());
+
+    const trigger = getByTestId("agent-profile-feature-trigger-modelRole.task");
+    await waitFor(() => expect(trigger.textContent).toContain("Model · test/model (high)"));
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await waitFor(() =>
+        getByTestId("agent-profile-feature-option-modelRole.task-test/model:low"),
+      ),
+    );
+    fireEvent.click(getByTestId("agent-profile-save-button"));
+
+    await waitFor(() => expect(store.saveProfiles).toHaveBeenCalledTimes(1));
+    const saved = store.saveProfiles.mock.calls[0][0] as AgentProfile[];
+    expect(saved[0].featureValues).toEqual({ "modelRole.task": "test/model:low" });
+  });
 });
 
 describe("AgentProfileEditPage choices and failures", () => {

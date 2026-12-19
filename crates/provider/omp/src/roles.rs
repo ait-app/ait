@@ -229,12 +229,21 @@ impl Catalog {
         })
     }
 
+    /// Reject role controls larger than the feature budget, logging their size: the caller's
+    /// error carries no detail, and a large native model pool is the usual cause.
     fn check_size(&self) -> Result<(), AgentSessionError> {
-        if serde_json::to_vec(&self.features(&StoredAgentConfig::default()))
+        let size = serde_json::to_vec(&self.features(&StoredAgentConfig::default()))
             .map_err(|_| AgentSessionError::Failed)?
-            .len()
-            > MAX_FEATURE_BYTES
-        {
+            .len();
+        if size > MAX_FEATURE_BYTES {
+            tracing::warn!(
+                phase = "role_catalog",
+                size_bytes = size,
+                limit_bytes = MAX_FEATURE_BYTES,
+                roles = self.roles.len(),
+                models = self.models.len(),
+                "OMP role catalog exceeds the feature size limit"
+            );
             return Err(AgentSessionError::Failed);
         }
         Ok(())
@@ -335,7 +344,7 @@ impl Catalog {
                     self.models
                         .iter()
                         .filter(|model| accepts(&role.id, model))
-                        .flat_map(model_options),
+                        .map(model_option),
                 );
                 feature(role, config, options)
             })
@@ -735,7 +744,9 @@ fn selected(model: &Model, value: &str) -> bool {
             .is_some_and(|effort| model.thinking.iter().any(|known| known == effort))
 }
 
-fn model_options(model: &Model) -> impl Iterator<Item = Value> + '_ {
+/// One option per model. Its efforts are metadata rather than an option per effort: every role
+/// repeats the model pool, and per-effort options multiplied it past the feature budget.
+fn model_option(model: &Model) -> Value {
     let label = format!(
         "{}{} · {}",
         model.name,
@@ -746,7 +757,7 @@ fn model_options(model: &Model) -> impl Iterator<Item = Value> + '_ {
         },
         model.selector
     );
-    let base = json!({
+    json!({
         "id": model.selector,
         "label": label,
         "metadata": {
@@ -754,10 +765,7 @@ fn model_options(model: &Model) -> impl Iterator<Item = Value> + '_ {
             "modelId": model.id,
             "efforts": model.thinking,
         }
-    });
-    std::iter::once(base).chain(model.thinking.iter().map(move |effort| {
-        json!({"id":format!("{}:{effort}",model.selector),"label":format!("{label} ({effort})")})
-    }))
+    })
 }
 
 fn accepts(role: &str, model: &Model) -> bool {
@@ -780,11 +788,28 @@ fn feature(role: &Role, config: &StoredAgentConfig, mut options: Vec<Value>) -> 
         .and_then(|values| values.get(&id))
         .and_then(Value::as_str)
         .unwrap_or(INHERIT);
-    if !options.iter().any(|option| option["id"] == value) {
+    if !options.iter().any(|option| offers(option, value)) {
         options.push(json!({"id":value,"label":value,"metadata":{"unresolved":true}}));
     }
     json!({"type":"select","id":id,"label":format!("{} model ({})",role.name,role.id),
         "value":value,"options":options})
+}
+
+/// Whether `option` offers the role value `value`: its own id, or its model at one of the
+/// efforts its metadata lists (`provider/model:effort`).
+fn offers(option: &Value, value: &str) -> bool {
+    let Some(id) = option["id"].as_str() else {
+        return false;
+    };
+    value == id
+        || value
+            .strip_prefix(id)
+            .and_then(|suffix| suffix.strip_prefix(':'))
+            .is_some_and(|effort| {
+                option["metadata"]["efforts"]
+                    .as_array()
+                    .is_some_and(|efforts| efforts.iter().any(|known| known == effort))
+            })
 }
 
 fn parse_efforts(value: &Value) -> Result<Vec<String>, AgentSessionError> {

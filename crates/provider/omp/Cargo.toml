@@ -39,3 +39,5 @@ model.workspace = true
 persistence.workspace = true
 # Offline native provider fixtures, without credentials or a model API.
 axum.workspace = true
+# Capture the diagnostics a rejected role catalog logs.
+tracing-subscriber.workspace = true

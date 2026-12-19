@@ -68,7 +68,7 @@ fn discovery_rejects_oversized_role_pool() {
 }
 
 #[test]
-fn features_render_native_inherit_and_model_effort_options() {
+fn features_render_native_inherit_and_each_model_once_with_its_efforts() {
     let (roles, tags, cycle, models) = catalog_json();
     let catalog = Catalog::parse(&roles, &tags, &cycle, &models).unwrap();
     let features = catalog.features(&StoredAgentConfig::default());
@@ -83,24 +83,107 @@ fn features_render_native_inherit_and_model_effort_options() {
     assert_eq!(options[0]["id"], "native");
     assert_eq!(options[0]["metadata"]["nativeSelector"], "test/model:high");
     assert_eq!(options[0]["metadata"]["supportsFallbacks"], true);
-    assert!(options.iter().any(|option| option["id"] == "test/model"));
-    assert!(
-        options
-            .iter()
-            .any(|option| option["id"] == "test/model:auto")
-    );
-    assert!(
-        options
-            .iter()
-            .any(|option| option["id"] == "test/model:off")
-    );
-    assert!(
-        options
-            .iter()
-            .any(|option| option["id"] == "test/model:high")
+    // A model is one option; its efforts are metadata rather than an option per effort.
+    let model: Vec<_> = options
+        .iter()
+        .filter(|option| {
+            option["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("test/model"))
+        })
+        .collect();
+    assert_eq!(model.len(), 1, "{model:?}");
+    assert_eq!(model[0]["id"], "test/model");
+    assert_eq!(
+        model[0]["metadata"]["efforts"],
+        json!(["auto", "off", "low", "high"])
     );
     // Image-kind model is not offered to a chat role.
     assert!(!options.iter().any(|option| option["id"] == "test/image"));
+}
+
+#[test]
+fn an_effort_assignment_selects_its_model_option_and_unknown_values_stay_unresolved() {
+    let (roles, tags, cycle, models) = catalog_json();
+    let catalog = Catalog::parse(&roles, &tags, &cycle, &models).unwrap();
+    let features = catalog.features(&config_with(&[
+        ("modelRole.task", "test/model:high"),
+        ("modelRole.default", "test/missing:high"),
+        ("modelRole.smol", "test/model:xhigh"),
+    ]));
+    let unresolved = |role: &str| -> Vec<Value> {
+        let feature = features
+            .iter()
+            .find(|feature| feature["id"] == format!("modelRole.{role}"))
+            .unwrap();
+        feature["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|option| option["metadata"]["unresolved"] == true)
+            .map(|option| option["id"].clone())
+            .collect()
+    };
+
+    assert_eq!(unresolved("task"), Vec::<Value>::new());
+    assert_eq!(unresolved("default"), [json!("test/missing:high")]);
+    assert_eq!(unresolved("smol"), [json!("test/model:xhigh")]);
+}
+
+/// Captured tracing output of one test.
+#[derive(Clone, Default)]
+struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Write for Capture {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Capture {
+    /// A scoped subscriber writing to this capture.
+    fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + 'static {
+        // Tracing's single-dispatcher fast path can cache callsites as disabled when parallel
+        // tests without a subscriber register them; a silent dispatcher keeps interest exact.
+        static SILENT: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+        SILENT.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+        let capture = self.clone();
+        tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || capture.clone())
+            .finish()
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+#[test]
+fn a_catalog_over_the_feature_budget_is_rejected_with_its_size_logged() {
+    let (roles, tags, cycle, _) = catalog_json();
+    let models: Vec<Value> = (0..4000)
+        .map(|index| {
+            json!({"selector":format!("test/model-{index}"),"name":format!("Model {index:0>64}"),
+                "kind":"chat","input":["text"],"thinking":["low","high"]})
+        })
+        .collect();
+    let catalog = Catalog::parse(&roles, &tags, &cycle, &json!({ "models": models })).unwrap();
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+
+    assert!(catalog.check_size().is_err());
+
+    let logs = capture.text();
+    assert!(logs.contains("exceeds the feature size limit"), "{logs}");
+    assert!(logs.contains("limit_bytes=4194304"), "{logs}");
+    assert!(logs.contains("size_bytes="), "{logs}");
 }
 
 #[test]

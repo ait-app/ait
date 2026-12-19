@@ -5,6 +5,7 @@ import { StyleSheet } from "react-native-unistyles";
 import type { AgentFeature } from "@ait/protocol/agent-types";
 import type { AgentProfile } from "@ait/protocol/messages";
 import { formatAgentFeatureLabel } from "@/agent-controls/labels";
+import { expandRoleOptions } from "@/agent-controls/model-presets";
 import { Button } from "@/components/ui/button";
 import { type FieldControlSize } from "@/components/ui/control-geometry";
 import { Field, FormTextInput } from "@/components/ui/form-field";
@@ -528,26 +529,28 @@ function AgentProfileFeatureRow({
     (value: string) => model.setFeatureValue(feature.id, value),
     [feature.id, model],
   );
+  const options = useMemo(
+    () => (feature.type === "select" ? expandRoleOptions(feature) : []),
+    [feature],
+  );
   const selectOptions = useMemo<SelectFieldOption<string>[]>(
     () =>
-      feature.type === "select"
-        ? feature.options.map((option) => ({
-            id: option.id,
-            value: option.id,
-            label: option.label,
-            ...(option.description ? { description: option.description } : {}),
-            testID: `agent-profile-feature-option-${feature.id}-${option.id}`,
-          }))
-        : [],
-    [feature],
+      options.map((option) => ({
+        id: option.id,
+        value: option.id,
+        label: option.label,
+        ...(option.description ? { description: option.description } : {}),
+        testID: `agent-profile-feature-option-${feature.id}-${option.id}`,
+      })),
+    [feature.id, options],
   );
   const selectedDisplay = useMemo<SelectFieldDisplay | null>(() => {
     if (feature.type !== "select" || !feature.value) {
       return null;
     }
-    const option = feature.options.find((candidate) => candidate.id === feature.value);
+    const option = options.find((candidate) => candidate.id === feature.value);
     return { label: option?.label ?? feature.value };
-  }, [feature]);
+  }, [feature, options]);
 
   if (feature.type === "select") {
     return (

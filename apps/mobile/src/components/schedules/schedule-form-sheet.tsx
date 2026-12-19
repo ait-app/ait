@@ -22,6 +22,7 @@ import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { ComboboxItem } from "@/components/ui/combobox";
 import { Switch } from "@/components/ui/switch";
 import { formatAgentFeatureLabel } from "@/agent-controls/labels";
+import { expandRoleOptions } from "@/agent-controls/model-presets";
 import { Button } from "@/components/ui/button";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -1389,23 +1390,25 @@ function ScheduleFeatureField({
     (value: string) => model.setFeatureValue(feature.id, value),
     [feature.id, model],
   );
+  const options = useMemo(
+    () => (feature.type === "select" ? expandRoleOptions(feature) : []),
+    [feature],
+  );
   const selectOptions = useMemo<SelectFieldOption<string>[]>(
     () =>
-      feature.type === "select"
-        ? feature.options.map((option) => ({
-            id: option.id,
-            value: option.id,
-            label: option.label,
-            ...(option.description ? { description: option.description } : {}),
-            testID: `schedule-feature-option-${feature.id}-${option.id}`,
-          }))
-        : [],
-    [feature],
+      options.map((option) => ({
+        id: option.id,
+        value: option.id,
+        label: option.label,
+        ...(option.description ? { description: option.description } : {}),
+        testID: `schedule-feature-option-${feature.id}-${option.id}`,
+      })),
+    [feature.id, options],
   );
 
   if (feature.type === "select") {
     const selected = feature.value
-      ? (feature.options.find((option) => option.id === feature.value) ?? null)
+      ? (options.find((option) => option.id === feature.value) ?? null)
       : null;
     return (
       <SelectField

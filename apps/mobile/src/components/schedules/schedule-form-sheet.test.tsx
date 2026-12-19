@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useEffect } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "zustand";
 import type { ScheduleSummary } from "@ait/protocol/schedule/types";
@@ -17,7 +17,9 @@ const harness = vi.hoisted(() => ({
   refetchIfStale: vi.fn(),
   refresh: vi.fn(async () => {}),
   preferences: {},
+  features: [] as unknown[],
 }));
+const FAST_FEATURE = { type: "toggle", id: "fast", label: "Fast", value: false };
 const hosts: HostChoice[] = [{ serverId: "host-a", label: "Host A" }];
 const projects: ProjectSummary[] = [];
 const scopeWorkspaces = [
@@ -103,9 +105,7 @@ vi.mock("@/schedules/use-schedule-form-features", () => ({
     const requestKey = state.featureRequestKey;
     useEffect(() => {
       if (!requestKey) return;
-      model.applyFeatures(requestKey, [
-        { type: "toggle", id: "fast", label: "Fast", value: false },
-      ] as never);
+      model.applyFeatures(requestKey, harness.features as never);
     }, [model, requestKey]);
   },
 }));
@@ -307,6 +307,7 @@ beforeEach(async () => {
   vi.stubGlobal("React", React);
   hosts.splice(0, hosts.length, { serverId: "host-a", label: "Host A" });
   harness.createSchedule.mockImplementation(async () => ({ id: "created" }));
+  harness.features = [FAST_FEATURE];
 });
 
 afterEach(() => {
@@ -440,6 +441,44 @@ describe("WorkspaceScheduleForm execution settings", () => {
             thinkingOptionId: "high",
             modeId: "plan",
             featureValues: { fast: true },
+          }),
+        },
+      }),
+    );
+  });
+});
+
+describe("WorkspaceScheduleForm model roles", () => {
+  it("offers a role model at each of its efforts and submits the one picked", async () => {
+    harness.features = [
+      {
+        type: "select",
+        id: "modelRole.task",
+        label: "Task model (task)",
+        value: "native",
+        options: [
+          { id: "native", label: "Native" },
+          { id: "test/model", label: "Model · test/model", metadata: { efforts: ["high"] } },
+        ],
+      },
+    ];
+    render(<WorkspaceScheduleForm serverId="host-a" workspace={workspace} onClose={vi.fn()} />);
+    showSection("execution");
+    fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
+
+    const role = screen.getByTestId("schedule-feature-trigger-modelRole.task");
+    expect(within(role).getByText("Model · test/model (high)")).toBeTruthy();
+    fireEvent.change(role, { target: { value: "test/model:high" } });
+    setPrompt("Check the build");
+    submit();
+
+    await waitFor(() => expect(harness.createSchedule).toHaveBeenCalledOnce());
+    expect(harness.createSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: {
+          type: "new-agent",
+          config: expect.objectContaining({
+            featureValues: { "modelRole.task": "test/model:high" },
           }),
         },
       }),

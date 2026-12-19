@@ -1,4 +1,9 @@
-import type { AgentFeature, AgentModelDefinition } from "@ait/protocol/agent-types";
+import type {
+  AgentFeature,
+  AgentFeatureSelect,
+  AgentModelDefinition,
+  AgentSelectOption,
+} from "@ait/protocol/agent-types";
 import type { AgentConfigApply, ProviderPreset, ProviderPresetEntry } from "@ait/protocol/messages";
 import { findModelByReference } from "@/provider-selection/model-catalog";
 
@@ -45,6 +50,26 @@ export function supportsModelRoles(features: readonly AgentFeature[] | undefined
   return Boolean(
     features?.some((feature) => feature.type === "select" && feature.id.startsWith(ROLE_PREFIX)),
   );
+}
+
+/**
+ * A role control's options with each model's efforts listed as `model:effort` right after it.
+ * The daemon sends each model once with its efforts as `metadata.efforts`, which keeps a large
+ * catalog within the feature budget; a plain select still needs one entry per role value.
+ */
+export function expandRoleOptions(feature: AgentFeatureSelect): AgentSelectOption[] {
+  if (!feature.id.startsWith(ROLE_PREFIX)) return feature.options;
+  // An older daemon lists each effort as an option of its own as well.
+  const listed = new Set(feature.options.map((option) => option.id));
+  return feature.options.flatMap((option) => {
+    const efforts = option.metadata?.efforts;
+    if (!Array.isArray(efforts)) return [option];
+    const added = efforts
+      .filter((effort): effort is string => typeof effort === "string" && effort.length > 0)
+      .map((effort) => ({ id: `${option.id}:${effort}`, label: `${option.label} (${effort})` }))
+      .filter((entry) => !listed.has(entry.id));
+    return [option, ...added];
+  });
 }
 
 /** Whether the provider's discovered role controls advertise ordered fallback chains. */

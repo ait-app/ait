@@ -60,6 +60,10 @@ flowchart LR
   `modelTags`/`modelRoles`/`cycleOrder` 以及预设或 `retry.fallbackChains` 引用的自定义角色；推理模型补齐
   `auto` 与 `off` 等级。预设库由 `provider-omp` 实现 `provider-core` 的预设端口，复用按工作目录缓存的角色目录，
   读取原生全局与项目 `modelPresets`，项目同名条目优先且只读。
+- 每个角色控件对每个可用模型只给一个选项，推理等级放在选项的 `metadata.efforts`；角色值仍可写
+  `provider/model:effort`，等级属于该模型时按已解析处理。预设编辑器据此构建等级选择；Agent Profile 与
+  Schedule 表单把角色控件当普通下拉框渲染，由客户端按 `metadata.efforts` 展开出各 `model:effort` 选项。
+  各角色重复同一模型池，序列化后超过 4 MiB 的目录不可用，记录其大小后回退为仅显示已存键。
 - 管理界面经统一预设 RPC 保存或删除全局记录，双向投影 `modelRoles`（`modelRole.<role>`）与按角色有序备选模型链
   `fallbackChains`（`modelFallback.<role>`，支持 `provider/model[:effort]`、`provider/*` 通配与 `@role` 别名）；
   使用 OMP 的公开 `config` 命令，不直接编辑用户配置文件，不为元数据启动 RPC 探针。原生库读取失败时显示原因，
