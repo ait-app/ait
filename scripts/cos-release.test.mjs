@@ -7,6 +7,7 @@ import test from "node:test";
 import { betaChannel, buildBetaManifest, cosAuthorization, mirrorRelease } from "./cos-release.mjs";
 
 const COS = "https://ait-release-1251719274.cos.ap-shanghai.myqcloud.com";
+const UPLOAD = "https://ait-release-1251719274.cos.accelerate.myqcloud.com";
 const PUBLIC = "https://download.aitapp.cn";
 const version = "0.3.3";
 const [dmg, zip] = [`Ait-${version}-macos-arm64.dmg`, `Ait-${version}-macos-arm64.zip`];
@@ -168,7 +169,7 @@ function bucket({ versioning = "", objects = {} } = {}) {
         headers: { "content-range": `bytes 0-0/${object.body.length}` },
       });
     }
-    assert.equal(url.origin, COS);
+    assert.equal(url.origin, method === "PUT" ? UPLOAD : COS);
     const signed = Object.fromEntries(
       headers
         .get("authorization")

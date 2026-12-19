@@ -10,6 +10,8 @@ import { daemonAssetNames, releaseAssetNames } from "./release-assets.mjs";
 // The bucket ait-release uploads to. AIT Server routes files/v<version>/<name> to this layout,
 // so objects sit at v<version>/<name> with no key prefix.
 const COS_ORIGIN = "https://ait-release-1251719274.cos.ap-shanghai.myqcloud.com";
+// Accelerate object uploads only. The bucket versioning check needs the regional endpoint.
+const COS_UPLOAD_ORIGIN = "https://ait-release-1251719274.cos.accelerate.myqcloud.com";
 // The bucket's default domain refuses to serve APKs; downloads go through the bound domain.
 const PUBLIC_ORIGIN = "https://download.aitapp.cn";
 const MANIFEST = "latest-macos.json";
@@ -79,7 +81,7 @@ async function retry(sleep, action) {
 
 function cosClient({ secretId, secretKey, token, fetch, now }) {
   return async function request(method, key, { query = {}, headers = {}, body, missing } = {}) {
-    const url = new URL(`/${key}`, COS_ORIGIN);
+    const url = new URL(`/${key}`, method === "PUT" ? COS_UPLOAD_ORIGIN : COS_ORIGIN);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     const sent = { ...headers, ...(token ? { "x-cos-security-token": token } : {}) };
     const authorization = cosAuthorization({
