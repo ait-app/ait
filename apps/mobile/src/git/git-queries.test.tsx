@@ -10,7 +10,11 @@ import { RetainedPanelActiveContext } from "@/hooks/use-retained-panel-active";
 import { useSessionStore } from "@/stores/session-store";
 import { useGitLabPipeline } from "./pull-request-panel/use-pipeline";
 import { usePrPaneData } from "./pull-request-panel/use-data";
-import { checkoutDiffQueryKey, checkoutStatusQueryKey } from "./query-keys";
+import {
+  checkoutDiffQueryKey,
+  checkoutPrStatusQueryKey,
+  checkoutStatusQueryKey,
+} from "./query-keys";
 import { useCheckoutCommitsQuery } from "./use-commits-query";
 import { useCommitDiffFiles } from "./use-diff-files";
 import { useCheckoutDiffQuery } from "./use-diff-query";
@@ -244,12 +248,17 @@ describe("useCheckoutPrStatusQuery", () => {
       prStatusPayload({ forge: "gitlab", authState: "unauthenticated" }),
     );
     runtime.client = { checkoutPrStatus };
+    const queryClient = createQueryClient();
     const { result } = renderHook(() => useCheckoutPrStatusQuery({ serverId, cwd }), {
-      wrapper: wrapperFor(createQueryClient()),
+      wrapper: wrapperFor(queryClient),
     });
 
     await waitFor(() => expect(result.current.hasData).toBe(true));
-    expect(checkoutPrStatus).toHaveBeenCalledWith(cwd);
+    expect(checkoutPrStatus).toHaveBeenCalledWith(cwd, undefined, { preferCached: true });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: checkoutPrStatusQueryKey(serverId, cwd) });
+    });
+    expect(checkoutPrStatus).toHaveBeenLastCalledWith(cwd);
     expect(result.current.status).toMatchObject({ number: 42 });
     expect(result.current.forge).toBe("gitlab");
     expect(result.current.resolvedForge).toBe("gitlab");

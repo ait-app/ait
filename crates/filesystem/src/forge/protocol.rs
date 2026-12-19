@@ -223,11 +223,15 @@ pub(crate) struct PullRequestAutoMergeRequest {
     pub(crate) merge_method: Option<PullRequestMergeMethod>,
 }
 
-/// A checkout-scoped forge read request.
+/// A checkout-scoped pull request observation.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub(crate) struct ForgePathRequest {
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PullRequestStatusRequest {
     /// Checkout directory.
     pub(crate) cwd: String,
+    /// Initial panel loads may share a recent observation. Existing callers refresh.
+    #[serde(default)]
+    pub(crate) prefer_cached: bool,
 }
 
 /// Pull request timeline request.

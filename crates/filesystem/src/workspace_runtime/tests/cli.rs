@@ -34,6 +34,7 @@ if [ "$1 $2" = "pr view" ]; then
   response=$(cat '{root}/status.json')
   while [ -f '{root}/block' ]; do sleep 0.01; done
   if [ -f '{root}/fail' ]; then printf 'network unavailable\n' >&2; exit 1; fi
+  if [ -f '{root}/absent' ]; then printf 'no pull requests found for branch\n' >&2; exit 1; fi
   printf '%s' "$response"
   exit 0
 fi
@@ -63,7 +64,7 @@ exit 0
     fn status(&self, number: u64, state: &str, check_status: &str, conclusion: Option<&str>) {
         fs::write(self.root.path().join("status.json"), serde_json::to_vec(&json!({
             "number":number,"url":format!("https://github.com/acme/repo/pull/{number}"),
-            "title":"Workspace status","state":state,"isDraft":false,
+            "title":"Workspace status","state":state,"isDraft":false,"headRefOid":"abc123",
             "baseRefName":"main","headRefName":"feature","mergeable":"MERGEABLE",
             "mergedAt":(state == "MERGED").then_some("2026-10-02T00:00:00Z"),
             "reviewDecision":"APPROVED","statusCheckRollup":[{
@@ -120,12 +121,172 @@ exit 0
             .lines()
             .count()
     }
+
+    fn panel(&self, prefer_cached: bool) -> serde_json::Value {
+        crate::forge::rpc::execute(
+            &self.source.forge_service(),
+            "checkout.pr.status.request",
+            json!({"cwd":self.repo, "preferCached":prefer_cached}),
+        )
+        .unwrap()
+    }
 }
 
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_file(self.root.path().join("block"));
     }
+}
+
+#[test]
+fn panel_and_directory_share_full_results_and_distinguish_failure_from_absence() {
+    let fixture = Fixture::new();
+    let cwd = fixture.repo.to_str().unwrap();
+    fixture.read(|forge| forge.pull_request.is_some());
+    assert_eq!(fixture.panel(true)["status"]["headSha"], "abc123");
+    assert_eq!(fixture.calls(), 1, "the directory warmed the panel");
+
+    fixture.status(136, "MERGED", "COMPLETED", Some("SUCCESS"));
+    let fresh = fixture.panel(false);
+    assert_eq!(fresh["status"]["isMerged"], true);
+    assert!(
+        fixture
+            .source
+            .snapshot(cwd)
+            .forge
+            .unwrap()
+            .pull_request
+            .unwrap()
+            .is_merged
+    );
+    assert_eq!(fixture.panel(true), fresh);
+    assert_eq!(fixture.calls(), 2);
+    assert_eq!(fixture.reported()[cwd], Some(136));
+
+    fs::write(fixture.root.path().join("fail"), "").unwrap();
+    assert!(fixture.panel(false)["error"].is_object());
+    assert!(
+        fixture
+            .source
+            .snapshot(cwd)
+            .forge
+            .unwrap()
+            .pull_request
+            .unwrap()
+            .is_merged
+    );
+    assert!(fixture.reported().is_empty());
+    fs::remove_file(fixture.root.path().join("fail")).unwrap();
+    fs::write(fixture.root.path().join("absent"), "").unwrap();
+    let absent = fixture.panel(true);
+    assert!(
+        absent["status"].is_null() && absent["error"].is_null(),
+        "{absent}"
+    );
+    assert!(
+        fixture
+            .source
+            .snapshot(cwd)
+            .forge
+            .unwrap()
+            .pull_request
+            .is_none()
+    );
+    assert_eq!(fixture.reported()[cwd], None);
+    assert_eq!(fixture.panel(true), absent);
+    assert_eq!(fixture.calls(), 4);
+}
+
+#[test]
+fn unchanged_panel_refresh_keeps_the_poll_deadline_and_cached_reads_expire() {
+    let fixture = Fixture::new();
+    let cwd = fixture.repo.canonicalize().unwrap();
+    fixture.read(|forge| forge.pull_request.is_some());
+    let cache = &fixture.source.inner.cache;
+    let deadline = cache.lock().unwrap()[&cwd].forge_read.completed_at;
+    assert_eq!(fixture.panel(false)["status"]["number"], 136);
+    {
+        let mut cache = cache.lock().unwrap();
+        let entry = cache.get_mut(&cwd).unwrap();
+        assert_eq!(entry.forge_read.completed_at, deadline);
+        assert_eq!(entry.forge_read.unchanged, 0);
+        entry.pull_request.as_mut().unwrap().0 =
+            Instant::now().checked_sub(FORGE_REFRESH.base).unwrap();
+    }
+    fixture.status(140, "OPEN", "IN_PROGRESS", None);
+    assert_eq!(fixture.panel(true)["status"]["number"], 140);
+    assert_eq!(fixture.calls(), 3);
+}
+
+#[test]
+fn panel_joins_a_poll_but_a_refresh_displaces_earlier_reads() {
+    let fixture = Fixture::new();
+    let cwd = fixture.repo.canonicalize().unwrap();
+    let source = &fixture.source;
+    assert_eq!(fixture.panel(true)["status"]["number"], 136);
+    fixture.read(|forge| forge.pull_request.is_some());
+    assert_eq!(fixture.calls(), 1, "the panel warmed the directory");
+    let poll = || {
+        source
+            .inner
+            .cache
+            .lock()
+            .unwrap()
+            .get_mut(&cwd)
+            .unwrap()
+            .start_forge()
+    };
+    let queued = poll();
+    fixture.status(137, "OPEN", "IN_PROGRESS", None);
+    assert_eq!(fixture.panel(true)["status"]["number"], 137);
+    assert!(queued.run(&source.inner, &cwd).is_some());
+    assert_eq!(fixture.calls(), 2, "the poll and panel read the Forge once");
+
+    let old = poll();
+    fixture.status(138, "OPEN", "IN_PROGRESS", None);
+    assert_eq!(fixture.panel(false)["status"]["number"], 138);
+    fixture.status(137, "OPEN", "IN_PROGRESS", None);
+    assert!(old.run(&source.inner, &cwd).is_none());
+    assert_eq!(fixture.panel(true)["status"]["number"], 138);
+    assert_eq!(
+        fixture.reported()[fixture.repo.to_str().unwrap()],
+        Some(138)
+    );
+}
+
+#[test]
+fn panel_checks_live_git_identity_and_revalidates_writes() {
+    use crate::forge::ports::PullRequestAction;
+
+    let fixture = Fixture::new();
+    let cwd = fixture.repo.to_str().unwrap();
+    let service = fixture.source.forge_service();
+    let url = "https://github.com/acme/repo/pull/136";
+    assert_eq!(fixture.panel(true)["status"]["number"], 136);
+    fixture.status(137, "OPEN", "IN_PROGRESS", None);
+    assert!(
+        service
+            .update_current_pull_request(cwd, Some(url), PullRequestAction::Close)
+            .is_err()
+    );
+    assert_eq!(fixture.calls(), 2, "the write checked the live target");
+
+    git(&fixture.repo, &["checkout", "-b", "other"]);
+    assert_eq!(fixture.panel(true)["status"]["number"], 137);
+    service
+        .update_current_pull_request(
+            cwd,
+            Some("https://github.com/acme/repo/pull/137"),
+            PullRequestAction::Close,
+        )
+        .unwrap();
+    fixture.status(137, "CLOSED", "COMPLETED", Some("SUCCESS"));
+    assert_eq!(fixture.panel(true)["status"]["state"], "closed");
+    assert_eq!(
+        fixture.calls(),
+        5,
+        "a successful write invalidated the observation"
+    );
 }
 
 #[test]

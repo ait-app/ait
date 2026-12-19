@@ -14,12 +14,14 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
         LocalCheckout::new(root.path().join("managed")),
         LocalForge::new(),
     );
-    let entry = Entry {
+    let mut entry = Entry {
         requested: cwd.to_string_lossy().into_owned(),
         value: WorkspaceRuntimeSnapshot::default(),
         head: None,
         base_ref: None,
         tracking_head: None,
+        forge_identity: CheckoutIdentity::default(),
+        flight: None,
         pull_request: None,
         forge_seen: false,
         git_read: ReadState {
@@ -34,7 +36,7 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
         roots: None,
         watched: false,
     };
-    let identity = Identity::from_entry(&entry);
+    let flight = entry.start_forge();
     source
         .inner
         .cache
@@ -43,7 +45,7 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
         .insert(cwd.clone(), entry);
     for job in [
         Job::Git(cwd.clone()),
-        Job::Forge(cwd.clone(), identity.clone()),
+        Job::Forge(cwd.clone(), flight.clone()),
     ] {
         assert!(!has_demand(&source.inner, &job));
     }
@@ -59,7 +61,7 @@ fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_re
     drop(cache);
     assert!(!has_demand(&source.inner, &Job::Git(cwd.clone())));
     read_git(&source.inner, &cwd);
-    read_forge(&source.inner, &cwd, &identity);
+    flight.run(&source.inner, &cwd);
     assert!(source.inner.cache.lock().unwrap().is_empty());
 }
 
@@ -73,6 +75,8 @@ fn idle_entry() -> Entry {
         head: None,
         base_ref: None,
         tracking_head: None,
+        forge_identity: CheckoutIdentity::default(),
+        flight: None,
         pull_request: None,
         forge_seen: false,
         git_read: ReadState {
@@ -160,7 +164,15 @@ fn unchanged_forge_reads_back_off_without_waking_directory_observers() {
     )
     .with_changes(changes);
     let entry = idle_entry();
-    let identity = Identity::from_entry(&entry);
+    let read_forge = || {
+        let flight = {
+            let mut cache = source.inner.cache.lock().unwrap();
+            let entry = cache.get_mut(&cwd).unwrap();
+            entry.forge_read.completed_at = None;
+            entry.start_forge()
+        };
+        flight.run(&source.inner, &cwd);
+    };
     source
         .inner
         .cache
@@ -168,11 +180,11 @@ fn unchanged_forge_reads_back_off_without_waking_directory_observers() {
         .unwrap()
         .insert(cwd.clone(), entry);
 
-    read_forge(&source.inner, &cwd, &identity);
+    read_forge();
     assert!(observer.has_changed().unwrap(), "first Forge facts publish");
     observer.borrow_and_update();
     for expected in 1..=2 {
-        read_forge(&source.inner, &cwd, &identity);
+        read_forge();
         assert!(
             !observer.has_changed().unwrap(),
             "identical Forge read stays silent"

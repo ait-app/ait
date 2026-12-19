@@ -261,6 +261,29 @@ async fn binary_pushes_a_changed_pull_request_with_the_checkout_status() {
         workspace = next_workspace(&mut client).await;
     }
 
+    // Another client refreshes the panel. The directory must already agree when the RPC
+    // returns, and the first client must receive the change without a Git edit or a poll.
+    let mut reader = connect(
+        &address,
+        &["checkout.pr.status.request", "workspace.list.request"],
+    )
+    .await;
+    fs::write(&pull_request, OPEN_PULL_REQUEST.replace("NUMBER", "140")).unwrap();
+    let refreshed = response(
+        &mut reader,
+        "checkout.pr.status.request",
+        json!({"cwd":repo}),
+    )
+    .await;
+    assert_eq!(refreshed["status"]["number"], 140, "{refreshed}");
+    let list = response(&mut reader, "workspace.list.request", json!({})).await;
+    assert_eq!(
+        list["entries"][0]["githubRuntime"]["pullRequest"]["number"],
+        140
+    );
+    let pushed = pull_request_push(&mut client).await;
+    assert_eq!(pushed["prStatus"]["status"], refreshed["status"]);
+
     // A commit makes the cache read the Forge again, which now answers with another pull request.
     fs::write(&pull_request, OPEN_PULL_REQUEST.replace("NUMBER", "137")).unwrap();
     git(&repo, &["commit", "-am", "feature"]);

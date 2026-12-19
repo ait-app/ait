@@ -197,8 +197,8 @@ fn auto_merge(
     }
 }
 
-fn status(forge: &Forge, request: &protocol::ForgePathRequest) -> Result<Value, ErrorCode> {
-    let result = forge.current_pull_request_status(&request.cwd);
+fn status(forge: &Forge, request: &protocol::PullRequestStatusRequest) -> Result<Value, ErrorCode> {
+    let result = forge.current_pull_request_status(&request.cwd, request.prefer_cached);
     match result {
         Ok(read) => encode(
             pull_request_status_result(&request.cwd, read),

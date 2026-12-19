@@ -1,7 +1,7 @@
 //! Bounded, demand-driven cache of Workspace Git and Forge presentation facts.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -12,10 +12,12 @@ use model::workspace::runtime::WorkspaceRuntimeSource;
 use crate::forge::local::forge::LocalForge;
 use crate::forge::ports::PullRequestStatusRead;
 use crate::git::local::checkout::LocalCheckout;
+use crate::git::local::checkout::summary::CheckoutIdentity;
 use crate::git::service::git_fetch::changes::CheckoutChanges;
 
 mod forge;
 mod reads;
+mod status;
 mod watch;
 
 const CACHE_CAPACITY: usize = 1024;
@@ -102,10 +104,12 @@ struct Entry {
     /// Commit of the current branch on `origin` in the latest Git read, which a push or a fetch
     /// moves.
     tracking_head: Option<String>,
-    /// The latest successful pull request read without its volatile fields, which later reads
-    /// are compared with to report a checkout change. The published Forge facts leave out
-    /// fields of it that clients of the checkout status show.
-    pull_request: Option<PullRequestStatusRead>,
+    /// A foreground RPC can discover a new identity before the next Git summary arrives.
+    forge_identity: CheckoutIdentity,
+    /// Only the current read may commit. Queued work and panel loads can share it.
+    flight: Option<status::Flight>,
+    /// Time and full result of the latest success, independent of the background schedule.
+    pull_request: Option<(Instant, Arc<PullRequestStatusRead>)>,
     /// A Forge read of this entry has completed, so a read that differs is a change.
     forge_seen: bool,
     git_read: ReadState,
@@ -243,60 +247,64 @@ impl LocalWorkspaceRuntime {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Identity {
-    head: Option<String>,
-    branch: Option<String>,
-    remote: Option<String>,
-}
+impl Entry {
+    fn git_matches_forge(&self) -> bool {
+        let git = self.value.git.as_ref();
+        self.forge_identity.head == self.head
+            && self.forge_identity.branch.as_ref() == git.and_then(|g| g.current_branch.as_ref())
+            && self.forge_identity.remote.as_ref() == git.and_then(|g| g.remote_url.as_ref())
+    }
 
-impl Identity {
-    fn from_entry(entry: &Entry) -> Self {
-        Self {
-            head: entry.head.clone(),
-            branch: entry
-                .value
-                .git
-                .as_ref()
-                .and_then(|git| git.current_branch.clone()),
-            remote: entry
-                .value
-                .git
-                .as_ref()
-                .and_then(|git| git.remote_url.clone()),
+    fn set_forge_identity(&mut self, identity: CheckoutIdentity) {
+        if self.forge_identity != identity {
+            self.forge_identity = identity;
+            self.flight = None;
+            self.forge_read = ReadState::default();
+            self.pull_request = None;
+            self.value.forge = None;
         }
+    }
+
+    fn start_forge(&mut self) -> status::Flight {
+        self.forge_read.start();
+        let flight = status::Flight::default();
+        self.flight = Some(flight.clone());
+        flight
     }
 }
 
-impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
-    fn snapshot(&self, requested: &str) -> WorkspaceRuntimeSnapshot {
-        let cwd = std::fs::canonicalize(requested).unwrap_or_else(|_| PathBuf::from(requested));
+impl LocalWorkspaceRuntime {
+    /// Admit both directory and panel readers to the same bounded cache. No I/O in `visit`.
+    fn with_entry<T>(
+        &self,
+        cwd: &Path,
+        requested: &str,
+        visit: impl FnOnce(&mut Entry) -> T,
+    ) -> Option<T> {
         let mut cache = self
             .inner
             .cache
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut evicted = false;
-        if !cache.contains_key(&cwd) && cache.len() >= CACHE_CAPACITY {
+        if !cache.contains_key(cwd) && cache.len() >= CACHE_CAPACITY {
             let oldest = cache
                 .iter()
                 .filter(|(_, entry)| !entry.git_read.running && !entry.forge_read.running)
                 .min_by_key(|(_, entry)| entry.accessed_at)
-                .map(|(cwd, _)| cwd.clone());
-            if let Some(oldest) = oldest {
-                evicted = cache
-                    .remove(&oldest)
-                    .is_some_and(|entry| entry.roots.is_some());
-            } else {
-                return WorkspaceRuntimeSnapshot::default();
-            }
+                .map(|(cwd, _)| cwd.clone())?;
+            evicted = cache
+                .remove(&oldest)
+                .is_some_and(|entry| entry.roots.is_some());
         }
-        let entry = cache.entry(cwd.clone()).or_insert_with(|| Entry {
+        let entry = cache.entry(cwd.to_path_buf()).or_insert_with(|| Entry {
             requested: requested.to_owned(),
             value: WorkspaceRuntimeSnapshot::default(),
             head: None,
             base_ref: None,
             tracking_head: None,
+            forge_identity: CheckoutIdentity::default(),
+            flight: None,
             pull_request: None,
             forge_seen: false,
             git_read: ReadState::default(),
@@ -306,40 +314,48 @@ impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
             watched: false,
         });
         entry.accessed_at = Instant::now();
-        if entry.requested != requested {
-            requested.clone_into(&mut entry.requested);
-        }
-        let git_due = entry.git_read.due(self.inner.git_refresh(entry));
-        if git_due {
-            entry.git_read.start();
-        }
-        let forge_due = if entry
-            .value
-            .git
-            .as_ref()
-            .is_some_and(|git| git.remote_url.is_some())
-        {
-            entry.forge_read.due(self.inner.forge_refresh)
-        } else {
-            if entry.git_read.completed_at.is_some() {
-                entry.value.forge = Some(WorkspaceForgeSnapshot::default());
-            }
-            false
-        };
-        if forge_due {
-            entry.forge_read.start();
-        }
-        let identity = Identity::from_entry(entry);
-        let snapshot = entry.value.clone();
+        let result = visit(entry);
         drop(cache);
         if evicted {
             watch::sync(&self.inner);
         }
+        Some(result)
+    }
+}
+
+impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
+    fn snapshot(&self, requested: &str) -> WorkspaceRuntimeSnapshot {
+        let cwd = std::fs::canonicalize(requested).unwrap_or_else(|_| PathBuf::from(requested));
+        let admitted = self.with_entry(&cwd, requested, |entry| {
+            if entry.requested != requested {
+                requested.clone_into(&mut entry.requested);
+            }
+            let git_due = entry.git_read.due(self.inner.git_refresh(entry));
+            if git_due {
+                entry.git_read.start();
+            }
+            // Never pair a new panel result with the previous branch in the directory.
+            let mut snapshot = entry.value.clone();
+            let mut flight = None;
+            if !entry.git_matches_forge() {
+                snapshot.forge = None;
+            } else if entry.forge_identity.remote.is_some() {
+                if entry.forge_read.due(self.inner.forge_refresh) {
+                    flight = Some(entry.start_forge());
+                }
+            } else if entry.git_read.completed_at.is_some() {
+                snapshot.forge = Some(WorkspaceForgeSnapshot::default());
+            }
+            (snapshot, git_due, flight)
+        });
+        let Some((snapshot, git_due, flight)) = admitted else {
+            return WorkspaceRuntimeSnapshot::default();
+        };
         if git_due {
             reads::enqueue(&self.inner, reads::Job::Git(cwd.clone()));
         }
-        if forge_due {
-            reads::enqueue(&self.inner, reads::Job::Forge(cwd, identity));
+        if let Some(flight) = flight {
+            reads::enqueue(&self.inner, reads::Job::Forge(cwd, flight));
         }
         snapshot
     }

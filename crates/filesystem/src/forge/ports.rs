@@ -448,6 +448,21 @@ pub struct CheckDetails {
     pub(crate) pipeline: Option<Value>,
 }
 
+/// Shared observations of the current pull request. Writes always use the live Forge adapter.
+pub(crate) trait PullRequestObservations: std::fmt::Debug + Send {
+    /// Read the status for `cwd`, sharing recent reads only when `prefer_cached` is set.
+    /// # Errors
+    /// Returns the local Git or Forge failure for this observation.
+    fn read(
+        &self,
+        cwd: &str,
+        prefer_cached: bool,
+    ) -> Result<PullRequestStatusRead, ForgeRuntimeError>;
+
+    /// Prevent reuse of observations of `cwd` that predate a successful write.
+    fn invalidate(&self, cwd: &str);
+}
+
 /// Blocking forge runtime.
 pub trait ForgeRuntime: std::fmt::Debug + Send {
     /// Whether `owner` and `name` identify the origin repository of `cwd`.

@@ -187,6 +187,9 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   [ADR-286](../decisions/providers/adr-286-provider-preset-fallbacks-and-picker-priority.md) 修订）。
 - `metadata` 拥有 Project/Workspace 登记、setup、worktree/recovery/GitHub provisioning RPC；
   本地 Git、Forge 与目录操作由 `filesystem` 通过 model 端口提供。
+  同一 Host 上，Workspace 目录摘要、当前 PR 查询和 checkout 推送共享
+  `LocalWorkspaceRuntime` 中的完整 PR 观测
+  （[ADR-1129](../decisions/workspace/adr-1129-shared-checkout-pr-status.md)）。
   PR 面板提交写操作时，`filesystem` 在执行前重新解析当前分支关联的变更请求，核对其身份和状态
   （[ADR-1089](../decisions/workspace/adr-1089-pull-request-actions.md)）。
 - `filesystem` 通过 `model` 的工作树观察接口提供轮次前后的净改动，`provider` 将其保存在 Timeline

@@ -4910,6 +4910,48 @@ test("records a checkout base branch via RPC", async () => {
   expect("workspaceId" in parseSentFrame(mock.sent[1])).toBe(false);
 });
 
+test("only opts into a cached PR observation on request", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  for (const requestId of ["initial", "refresh"]) {
+    const cwd = "/repo";
+    const pending =
+      requestId === "initial"
+        ? client.checkoutPrStatus(cwd, requestId, { preferCached: true })
+        : client.checkoutPrStatus(cwd, requestId);
+    const frame = parseSentFrame(mock.sent.at(-1)!);
+    expect(frame).toMatchObject({ type: "checkout.pr.status.request", cwd, requestId });
+    expect(frame.preferCached).toBe(requestId === "initial" ? true : undefined);
+    const payload = {
+      cwd,
+      requestId,
+      status: null,
+      githubFeaturesEnabled: true,
+      authState: "authenticated",
+      forge: "github",
+      error: null,
+    };
+    mock.triggerMessage(
+      JSON.stringify({
+        type: "session",
+        message: { type: "checkout.pr.status.response", payload },
+      }),
+    );
+    await expect(pending).resolves.toEqual(payload);
+  }
+});
+
 test("binds checkout PR updates and merges to the displayed URL", async () => {
   const mock = createMockTransport();
   const client = new DaemonClient({

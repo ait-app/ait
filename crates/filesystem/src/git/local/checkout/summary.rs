@@ -22,6 +22,27 @@ use crate::git::ports::checkout::{AheadBehind, CheckoutStatus};
 
 const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
 
+/// Git facts identifying the current pull request observation, shared with sidebar reads.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct CheckoutIdentity {
+    pub(crate) head: Option<String>,
+    pub(crate) branch: Option<String>,
+    pub(crate) remote: Option<String>,
+}
+
+impl CheckoutIdentity {
+    /// Resolve `cwd` before reusing an observation, even if the file watcher hasn't fired.
+    /// # Errors
+    /// Returns failures reading local Git references or remotes.
+    pub(crate) fn read(cwd: &Path) -> Result<Self, CheckoutRuntimeError> {
+        Ok(Self {
+            head: super::head_commit(cwd)?,
+            branch: git_optional(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?,
+            remote: preferred_remote_url(cwd)?,
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 /// Checkout presentation facts and commit identity used to invalidate Forge observations.
 pub(crate) struct GitSummary {

@@ -25,11 +25,18 @@ export function useCheckoutPrStatusQuery({
 
   const query = useQuery({
     queryKey: checkoutPrStatusQueryKey(serverId, cwd),
-    queryFn: async () => {
+    queryFn: async ({ client: queryClient, queryKey }) => {
       if (!client) {
         throw new Error(t("common.errors.daemonClientUnavailable"));
       }
-      return normalizeCheckoutPrStatusPayload(await client.checkoutPrStatus(cwd));
+      // Only the first load may reuse a recent Workspace observation. Invalidation
+      // after a write, a manual refresh or reconnect always asks the Forge again.
+      const state = queryClient.getQueryState(queryKey);
+      const initial = state?.data === undefined && !state?.isInvalidated;
+      const payload = initial
+        ? await client.checkoutPrStatus(cwd, undefined, { preferCached: true })
+        : await client.checkoutPrStatus(cwd);
+      return normalizeCheckoutPrStatusPayload(payload);
     },
     enabled: !!client && isConnected && !!cwd && enabled,
     staleTime: Infinity,

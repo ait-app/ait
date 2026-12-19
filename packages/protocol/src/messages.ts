@@ -2923,6 +2923,7 @@ export const CheckoutGithubGetCheckDetailsRequestSchema =
 export const CheckoutPrStatusRequestSchema = z.object({
   type: z.literal("checkout.pr.status.request"),
   cwd: z.string(),
+  preferCached: z.boolean().optional(),
   requestId: z.string(),
 });
 

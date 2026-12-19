@@ -4919,12 +4919,17 @@ export class DaemonClient {
     );
   }
 
-  async checkoutPrStatus(cwd: string, requestId?: string): Promise<CheckoutPrStatusPayload> {
+  async checkoutPrStatus(
+    cwd: string,
+    requestId?: string,
+    options?: { preferCached?: boolean },
+  ): Promise<CheckoutPrStatusPayload> {
     return this.sendCorrelatedSessionRequest({
       requestId,
       message: {
         type: "checkout.pr.status.request",
         cwd,
+        ...(options?.preferCached ? { preferCached: true } : {}),
       },
       responseType: "checkout.pr.status.response",
     });

@@ -246,11 +246,11 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   距同一目录的上一次读取至少 60 秒；缓存报告的是已经发生的变化，距上一次读取至少 5 秒，
   因为客户端按推送来的 `isDirty` 选择变更面板的比较方式，除重连和界面内的 Git 操作外不会自行刷新。同一目录待执行的请求合并为
   一次读取，按其中最早到期的时间执行；与后台 fetch 共用“上次发布”记录，任一来源只在状态变化时发布。
-- 运行时缓存读到的当前 PR 与上一次成功读取不同时，daemon 立即读取该目录的状态，并在同一条
+- 后台轮询或前台查询读到的当前 PR 与上一次成功读取不同时，daemon 立即读取该目录的状态，并在同一条
   `checkout.status.update` 中以 `prStatus` 携带新的 PR 状态，Git 控件和 PR 面板据此更新。
   比较时忽略检查的耗时（运行中的检查每次读取都不同）；缓存条目的首次读取和失败的 Forge 读取不触发推送，
   首次读取失败之后的第一次成功读取照常推送。并发的状态读取按开始的先后排序，较早开始的读取不覆盖已发布的
-  较新状态。没有目录订阅的 checkout 不刷新
+  较新状态。没有目录订阅的 checkout 不做周期性刷新
   （[ADR-324](../decisions/workspace/adr-324-checkout-status-push-from-runtime-cache.md)）。
 
 ## Checkout 刷新与背压
@@ -269,6 +269,12 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 目录服务只从 `model::workspace::runtime::WorkspaceRuntimeSource` 读取缓存，不阻塞也不执行 Git。
   daemon 在组合根安装一个共享的 `filesystem::workspace_runtime::LocalWorkspaceRuntime`
   （[ADR-068](../decisions/workspace/adr-068-workspace-runtime-summaries.md)）。
+- 当前 PR 的完整结果由运行时缓存持有。后台轮询和 `checkout.pr.status.request` 在同一处更新目录摘要与推送，
+  主动查询在返回前写入。首次加载面板可以传 `preferCached: true`，按规范化目录、分支、HEAD 和远端匹配，
+  复用未失效且不足 30 秒的成功结果或共用正在读取的结果。手动刷新、重连、操作后重新查询和未传该字段的
+  旧客户端直接查询 Forge。相同结果的提前刷新不推迟后台轮询。成功写入使旧观测失效，较早开始的读取
+  不能覆盖新结果。临时错误保留同一 Git 身份下的上次成功摘要，确认没有 PR 则清除
+  （[ADR-1129](../decisions/workspace/adr-1129-shared-checkout-pr-status.md)）。
 - 缓存按规范化 cwd 最多保留 1024 项。Git 与 Forge 各最多两个后台 worker，按 FIFO 读取；超过 5 秒
   无人请求的排队任务跳过，没有读者时不刷新
   （[ADR-068](../decisions/workspace/adr-068-workspace-runtime-summaries.md)）。
