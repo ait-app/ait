@@ -59,11 +59,27 @@ pub(super) fn validate(
         "claude" => CLAUDE,
         _ => return Err(AgentSessionError::Rejected),
     };
-    if options.iter().all(|(key, value)| field(fields, key, value)) {
+    if options
+        .iter()
+        .all(|(key, value)| field(fields, key, value) || provider_base_url(provider, key, value))
+    {
         Ok(())
     } else {
         Err(AgentSessionError::Rejected)
     }
+}
+
+/// A dotted `model_providers.<id>.base_url` override for Codex: Codex applies the runtime
+/// config layer key by key, so this replaces only where the user's own provider sends requests
+/// (a host routing one session through a local recording proxy) and keeps its name, auth and
+/// wire settings from `config.toml`.
+fn provider_base_url(provider: &str, key: &str, value: &Value) -> bool {
+    provider == "codex"
+        && key
+            .strip_prefix("model_providers.")
+            .and_then(|rest| rest.strip_suffix(".base_url"))
+            .is_some_and(|id| super::identifier(id) && !id.contains('.'))
+        && Rule::Text.accepts(value)
 }
 
 const CODEX: &[(&str, Rule)] = &[
