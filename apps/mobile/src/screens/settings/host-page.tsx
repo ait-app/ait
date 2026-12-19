@@ -42,6 +42,8 @@ import {
   useHosts,
 } from "@/runtime/host-runtime";
 import { HostAppearanceSection } from "@/screens/settings/host-appearance-section";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { HostMonitorSettingsSection } from "@/host-monitor/settings-section";
 import { ProvidersSection } from "@/screens/settings/providers-section";
 import {
   ProfileDraft,
@@ -347,6 +349,8 @@ export function HostSettingsPage({
 }) {
   const host = useHostProfile(serverId);
   const isLocalDaemon = useIsLocalDaemon(serverId);
+  // Desktop reads host status from the status bar; phones read it here.
+  const isCompact = useIsCompactFormFactor();
 
   if (!host) {
     return <HostNotFound />;
@@ -361,6 +365,8 @@ export function HostSettingsPage({
       </View>
 
       <HostStatusBadges serverId={serverId} />
+
+      {isCompact ? <HostMonitorSettingsSection serverId={serverId} /> : null}
 
       <HostAppearanceSection host={host} />
 

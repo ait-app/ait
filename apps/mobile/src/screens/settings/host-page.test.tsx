@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   serverVersion: null as string | null,
   isLocalDaemon: false,
   isElectron: false,
+  compact: false,
   accountRelay: false,
   browserAccount: false,
   config: null as unknown,
@@ -106,6 +107,15 @@ vi.mock("@/screens/settings/providers-section", () => ({
   ProvidersSection: ({ serverId }: { serverId: string }) => (
     <div data-testid="providers-section">{serverId}</div>
   ),
+}));
+vi.mock("@/host-monitor/settings-section", () => ({
+  HostMonitorSettingsSection: ({ serverId }: { serverId: string }) => (
+    <div data-testid="host-monitor-section">{serverId}</div>
+  ),
+}));
+vi.mock("@/constants/layout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/constants/layout")>()),
+  useIsCompactFormFactor: () => mocks.compact,
 }));
 vi.mock("@/usage/settings-page", () => ({
   UsageSettingsPage: ({ serverId }: { serverId: string }) => (
@@ -376,6 +386,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.hosts = [];
   mocks.shares = [];
+  mocks.compact = false;
   mocks.snapshot = null;
   mocks.runtimeSnapshot = { connectionStatus: "online" };
   mocks.runtimeStore = { getSnapshot: () => mocks.runtimeSnapshot };
@@ -846,6 +857,18 @@ describe("provider and usage pages", () => {
 });
 
 describe("HostSettingsPage", () => {
+  it("shows the host's status on phones and leaves it to the status bar on desktop", () => {
+    hostWith([TCP]);
+    mocks.compact = true;
+    const phone = render(<HostSettingsPage serverId="remote" />);
+    expect(phone.getByTestId("host-monitor-section").textContent).toBe("remote");
+    phone.unmount();
+
+    mocks.compact = false;
+    const desktop = render(<HostSettingsPage serverId="remote" />);
+    expect(desktop.queryByTestId("host-monitor-section")).toBeNull();
+  });
+
   describe("identity", () => {
     it("shows the host label, appearance settings and a connecting status before any snapshot", () => {
       hostWith([TCP]);

@@ -36,7 +36,6 @@ const shell = vi.hoisted(() => ({
   toggleProjectCollapsed: vi.fn(),
   model: { isInitialLoad: false, resolvedProjectFilters: [] as string[] },
   workspaceListProps: null as Record<string, unknown> | null,
-  hostMonitorActive: null as boolean | null,
   retainedActive: null as boolean | null,
   resizeGesture: null as unknown,
   closeGesture: { kind: "close-gesture" },
@@ -274,12 +273,6 @@ vi.mock("@/components/ui/tooltip", () => ({
     <span data-testid="tooltip">{children}</span>
   ),
 }));
-vi.mock("@/host-monitor/sidebar-item", () => ({
-  HostMonitorSidebar: ({ active }: { active: boolean }) => {
-    shell.hostMonitorActive = active;
-    return null;
-  },
-}));
 vi.mock("@/usage/sidebar-item", () => ({
   UsageSidebarItem: ({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) => (
     <button type="button" onClick={onBeforeNavigate}>
@@ -404,26 +397,22 @@ describe("LeftSidebar on a desktop layout", () => {
     expect(shell.openImportSession).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves usage and the host monitor to the status bar once signed in", () => {
+  it("leaves usage to the status bar once signed in", () => {
     shell.signedIn = true;
-    shell.hostMonitorActive = null;
     render(<LeftSidebar active />);
 
     expect(screen.getByTestId("account-menu")).toBeTruthy();
     expect(screen.queryByText("Usage")).toBeNull();
-    expect(shell.hostMonitorActive).toBeNull();
     fireEvent.click(screen.getByText("Account versions"));
     expect(router.push).toHaveBeenCalledWith("/settings/about");
   });
 
-  it("keeps the icon row when signed out and leaves usage and host status to the status bar", () => {
-    shell.hostMonitorActive = null;
+  it("keeps the icon row when signed out and leaves usage to the status bar", () => {
     render(<LeftSidebar active />);
 
     expect(screen.queryByTestId("account-menu")).toBeNull();
     expect(screen.getByTestId("help-menu")).toBeTruthy();
     expect(screen.queryByText("Usage")).toBeNull();
-    expect(shell.hostMonitorActive).toBeNull();
     expect(screen.getByTestId("sidebar-add-project")).toBeTruthy();
     expect(screen.getByTestId("sidebar-import-session")).toBeTruthy();
     expect(screen.getByTestId("sidebar-settings")).toBeTruthy();
@@ -634,13 +623,12 @@ describe("LeftSidebar on a compact layout", () => {
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
-  it("keeps the usage line and host monitor above the compact footer's account row", () => {
+  it("keeps the usage line above the compact footer's account row, with host status left to host settings", () => {
     shell.signedIn = true;
-    shell.hostMonitorActive = null;
     render(<LeftSidebar active />);
 
     expect(screen.getByText("Usage")).toBeTruthy();
-    expect(shell.hostMonitorActive).toBe(true);
+    expect(screen.queryByTestId("sidebar-host-monitor")).toBeNull();
     // The compact account row stays two lines.
     expect(screen.getByTestId("account-menu").getAttribute("data-row-height")).toBe("undefined");
     fireEvent.click(screen.getByText("Account versions"));
@@ -670,6 +658,5 @@ describe("LeftSidebar on a compact layout", () => {
     shell.hostFilters = ["server-1"];
     view.rerender(<LeftSidebar active={false} />);
     expect(screen.getByTestId("workspace-list")).toBeTruthy();
-    expect(shell.hostMonitorActive).toBe(false);
   });
 });

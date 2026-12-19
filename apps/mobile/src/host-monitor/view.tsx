@@ -1,24 +1,11 @@
 import { useRef, useState } from "react";
 import type { HostSnapshot } from "@ait/protocol/host-monitor";
-import {
-  Monitor,
-  ChevronDown,
-  ArrowDown,
-  ArrowUp,
-  Cpu,
-  HardDrive,
-  MemoryStick,
-  X,
-} from "lucide-react-native";
+import { Monitor, ChevronDown, ArrowDown, ArrowUp, HardDrive, X } from "lucide-react-native";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import Svg, { Line, Path } from "react-native-svg";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { Combobox, ComboboxItem } from "@/components/ui/combobox";
 import type { Alignment, Placement } from "@/components/ui/menu/menu-anchor";
 import {
@@ -50,64 +37,15 @@ export interface HostMonitorViewProps extends HostMonitorDetailsProps {
   open: boolean;
 }
 
-/** The compact sidebar's host row: name, CPU and memory, opening the details beside it. */
-export function HostMonitorView(props: HostMonitorViewProps) {
-  const { host, snapshot, open, onOpenChange } = props;
-  const { t } = useTranslation();
-  const { theme } = useUnistyles();
-  const current = snapshot?.current;
-  const { state, stale } = resolveHostMonitorState(props);
-  const statusColor = state ? theme.colors.foregroundMuted : theme.colors.statusDotSuccess;
-  return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange} compactMode="sheet">
-      <DropdownMenuTrigger
-        accessibilityLabel={t("hostMonitor.title")}
-        testID="sidebar-host-monitor"
-        style={({ hovered, open: expanded }) => [
-          styles.trigger,
-          (hovered || expanded) && styles.triggerActive,
-        ]}
-      >
-        <View style={[styles.dot, { backgroundColor: statusColor }]} />
-        <Text style={styles.host} numberOfLines={1}>
-          {host.label}
-        </Text>
-        <View style={styles.summaryMetrics}>
-          <SummaryMetric
-            icon={Cpu}
-            label="CPU"
-            testID="sidebar-host-monitor-cpu"
-            value={!stale && current ? current.cpuPercent : null}
-            alert={!stale && (current?.cpuPercent ?? 0) >= 90}
-          />
-          <SummaryMetric
-            icon={MemoryStick}
-            label={t(
-              reportsMemoryPressure(current) ? "hostMonitor.memoryPressure" : "hostMonitor.memory",
-            )}
-            testID="sidebar-host-monitor-memory"
-            value={!stale && current ? memoryPercent(current) : null}
-            alert={false}
-          />
-        </View>
-      </DropdownMenuTrigger>
-      <HostMonitorDetailsMenu {...props} side="right" align="end" offset={12} />
-    </DropdownMenu>
-  );
-}
-
-/**
- * The host details as the content of a `DropdownMenu`, so any trigger can open them: the compact
- * sidebar's row opens them beside it, the desktop status bar above it.
- */
+/** The host details as the content of a `DropdownMenu`: the desktop status bar opens them. */
 export function HostMonitorDetailsMenu(
   props: HostMonitorDetailsProps & { side: Placement; align: Alignment; offset: number },
 ) {
-  const { host, snapshot, connected, supported, restricted, failed, onOpenChange } = props;
+  const { host, snapshot, onOpenChange } = props;
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const { height: viewportHeight } = useWindowDimensions();
-  const { state, stale } = resolveHostMonitorState(props);
+  const { state } = resolveHostMonitorState(props);
   const statusColor = state ? theme.colors.foregroundMuted : theme.colors.statusDotSuccess;
   return (
     <DropdownMenuContent
@@ -163,47 +101,75 @@ export function HostMonitorDetailsMenu(
         {props.hosts.length > 1 ? (
           <HostSelection hosts={props.hosts} picked={props.picked} onSelect={props.onSelect} />
         ) : null}
-        {state && state !== "offline" ? (
-          <View style={styles.notice} testID="host-monitor-state">
-            <Text style={[styles.caption, styles.grow]}>{t(`hostMonitor.${state}`)}</Text>
-            {failed && connected && supported && !restricted ? (
-              <Pressable accessibilityRole="button" onPress={props.onRetry}>
-                <Text style={styles.retry}>{t("hostMonitor.retry")}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-        {snapshot ? <HostDetails snapshot={snapshot} stale={stale} /> : null}
+        <MonitorBody {...props} />
       </View>
     </DropdownMenuContent>
   );
 }
 
-function SummaryMetric({
-  icon: Icon,
-  label,
-  testID,
-  value,
-  alert,
-}: {
-  icon: typeof Cpu;
-  label: string;
-  testID: string;
-  value: number | null;
-  alert: boolean;
-}) {
-  const { theme } = useUnistyles();
+type HostMonitorStatusProps = Pick<
+  HostMonitorDetailsProps,
+  "connected" | "supported" | "restricted" | "failed" | "snapshot" | "onRetry"
+>;
+
+/** Why there are no live numbers, if so, then the charts and disks. */
+function MonitorBody(props: HostMonitorStatusProps) {
+  const { snapshot, connected, supported, restricted, failed } = props;
+  const { t } = useTranslation();
+  const { state, stale } = resolveHostMonitorState(props);
   return (
-    <View
-      style={styles.summaryMetric}
-      testID={testID}
-      accessible
-      accessibilityLabel={`${label} ${percent(value)}`}
-    >
-      <Icon size={15} strokeWidth={1.6} color={theme.colors.foregroundMuted} />
-      <Text style={[styles.summaryValue, alert && styles.summaryAlert]} numberOfLines={1}>
-        {percent(value)}
-      </Text>
+    <>
+      {state && state !== "offline" ? (
+        <View style={styles.notice} testID="host-monitor-state">
+          <Text style={[styles.caption, styles.grow]}>{t(`hostMonitor.${state}`)}</Text>
+          {failed && connected && supported && !restricted ? (
+            <Pressable accessibilityRole="button" onPress={props.onRetry}>
+              <Text style={styles.retry}>{t("hostMonitor.retry")}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      {snapshot ? <HostDetails snapshot={snapshot} stale={stale} /> : null}
+    </>
+  );
+}
+
+/**
+ * One host's status inline, for that host's settings: its platform and whether the numbers are
+ * live, then the same details the desktop status bar opens.
+ */
+export function HostMonitorPanel(props: HostMonitorStatusProps) {
+  const { snapshot } = props;
+  const { t } = useTranslation();
+  const { theme } = useUnistyles();
+  const { state } = resolveHostMonitorState(props);
+  const statusColor = state ? theme.colors.foregroundMuted : theme.colors.statusDotSuccess;
+  return (
+    <View style={styles.detail} testID="host-monitor-panel">
+      <View style={styles.row}>
+        <Text style={[styles.caption, styles.grow]} numberOfLines={1}>
+          {snapshot
+            ? `${snapshot.platform} · ${t("hostMonitor.cores", { count: snapshot.cpuCount })}`
+            : ""}
+        </Text>
+        <View style={styles.status}>
+          <View style={[styles.dot, { backgroundColor: statusColor }]} />
+          <Text
+            style={styles.caption}
+            numberOfLines={1}
+            testID={state === "offline" ? "host-monitor-state" : undefined}
+          >
+            {t(
+              state === "offline"
+                ? "hostMonitor.offline"
+                : state
+                  ? "hostMonitor.paused"
+                  : "hostMonitor.live",
+            )}
+          </Text>
+        </View>
+      </View>
+      <MonitorBody {...props} />
     </View>
   );
 }
@@ -542,44 +508,12 @@ function NetworkMetric({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  trigger: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    marginHorizontal: 6,
-    marginVertical: 5,
-  },
   triggerActive: { backgroundColor: theme.colors.surfaceSidebarHover },
   row: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
   grow: { flex: 1, minWidth: 0 },
   dot: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
-  host: {
-    flexShrink: 1,
-    minWidth: 0,
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.sm,
-    fontWeight: "500",
-  },
   caption: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   small: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm - 1 },
-  // Natural width, right-aligned: the host label gives way, the metrics never shrink or overlap it.
-  summaryMetrics: {
-    flexShrink: 0,
-    marginLeft: "auto",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-  },
-  summaryMetric: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 },
-  summaryValue: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontVariant: ["tabular-nums"],
-  },
-  summaryAlert: { color: theme.colors.destructive },
   detail: { padding: 14, gap: 10 },
   status: { flexDirection: "row", alignItems: "center", gap: 5 },
   close: { padding: 5, borderRadius: 6, marginRight: -5 },

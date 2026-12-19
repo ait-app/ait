@@ -4,7 +4,8 @@ import type { HostSnapshot } from "@ait/protocol/host-monitor";
 import { cleanup, configure, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
-import { HostMonitorView, type HostMonitorViewProps } from "./view";
+import { DropdownMenu } from "@/components/ui/dropdown-menu";
+import { HostMonitorDetailsMenu, HostMonitorPanel, type HostMonitorViewProps } from "./view";
 
 configure({ defaultHidden: true });
 
@@ -162,7 +163,14 @@ function setup(patch: Partial<HostMonitorViewProps> = {}) {
     onRetry: vi.fn(),
     ...patch,
   };
-  return { ...render(<HostMonitorView {...props} />), props };
+  return {
+    ...render(
+      <DropdownMenu open={props.open} onOpenChange={props.onOpenChange}>
+        <HostMonitorDetailsMenu {...props} side="top" align="start" offset={6} />
+      </DropdownMenu>,
+    ),
+    props,
+  };
 }
 
 beforeEach(async () => {
@@ -171,26 +179,12 @@ beforeEach(async () => {
 
 afterEach(cleanup);
 
-describe("HostMonitorView", () => {
-  it("summarises CPU and memory on the sidebar trigger", () => {
-    const { getByTestId, queryByTestId } = setup({ open: false });
-
-    expect(getByTestId("sidebar-host-monitor").getAttribute("aria-label")).toBe("Host status");
-    expect(getByTestId("sidebar-host-monitor").textContent).toContain("Desktop");
-    expect(getByTestId("sidebar-host-monitor-cpu").getAttribute("aria-label")).toBe("CPU 25%");
-    expect(getByTestId("sidebar-host-monitor-memory").getAttribute("aria-label")).toBe(
-      "Memory 25%",
-    );
-    expect(queryByTestId("host-monitor-details")).toBeNull();
-  });
-
-  it("toggles the details from the trigger and closes them from the header", () => {
-    const { getByTestId, getByLabelText, props } = setup();
+describe("HostMonitorDetailsMenu", () => {
+  it("closes the details from the header", () => {
+    const { getByLabelText, props } = setup();
 
     fireEvent.click(getByLabelText("Close"));
     expect(props.onOpenChange).toHaveBeenLastCalledWith(false);
-    fireEvent.click(getByTestId("sidebar-host-monitor"));
-    expect(props.onOpenChange).toHaveBeenCalledTimes(2);
   });
 
   it("details the live sample: identity, charts, network, disks and footer", () => {
@@ -260,27 +254,9 @@ describe("HostMonitorView", () => {
     expect(getByText("Download").parentElement!.textContent).toBe("Download—");
   });
 
-  it("flags a saturated CPU on the trigger", () => {
-    const hot = sample(2_000, { cpuPercent: 97 });
-    const cool = setup({ open: false });
-    const calm = cool.getByTestId("sidebar-host-monitor-cpu").lastElementChild as HTMLElement;
-    const calmColor = calm.style.color;
-    cleanup();
-
-    const { getByTestId } = setup({
-      open: false,
-      snapshot: snapshot({ current: hot, history: [sample(0), hot] }),
-    });
-    const value = getByTestId("sidebar-host-monitor-cpu").lastElementChild as HTMLElement;
-    expect(value.textContent).toBe("97%");
-    expect(value.style.color).not.toBe(calmColor);
-  });
-
-  it("blanks the summary and marks the host offline while keeping the last sample", () => {
+  it("marks the host offline while keeping the last sample", () => {
     const { getByTestId, queryByText } = setup({ connected: false });
 
-    expect(getByTestId("sidebar-host-monitor-cpu").getAttribute("aria-label")).toBe("CPU —");
-    expect(getByTestId("sidebar-host-monitor-memory").getAttribute("aria-label")).toBe("Memory —");
     expect(getByTestId("host-monitor-state").textContent).toBe("Host offline");
     expect(getByTestId("host-monitor-footer")).toBeTruthy();
     expect(queryByText("Retry")).toBeNull();
@@ -310,7 +286,6 @@ describe("HostMonitorView", () => {
     expect(getByTestId("host-monitor-state").textContent).toBe(
       "Refresh failed. Showing the last sample.Retry",
     );
-    expect(getByTestId("sidebar-host-monitor-cpu").getAttribute("aria-label")).toBe("CPU —");
     expect(getByTestId("host-monitor-footer")).toBeTruthy();
     fireEvent.click(getByText("Retry"));
     expect(props.onRetry).toHaveBeenCalledTimes(1);
@@ -365,5 +340,52 @@ describe("HostMonitorView", () => {
     expect(picker.textContent).toBe("Follow current workspace");
     fireEvent.click(picker);
     expect(getAllByRole("option")[0]!.getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("HostMonitorPanel", () => {
+  function panel(patch: Partial<HostMonitorViewProps> = {}) {
+    const props = {
+      connected: true,
+      supported: true,
+      restricted: false,
+      failed: false,
+      snapshot: snapshot(),
+      onRetry: vi.fn(),
+      ...patch,
+    };
+    return { ...render(<HostMonitorPanel {...props} />), props };
+  }
+
+  it("shows the host's details inline, with no menu, header or host picker", () => {
+    const { getByTestId, queryByTestId, queryByLabelText } = panel();
+    const view = within(getByTestId("host-monitor-panel"));
+
+    expect(queryByTestId("host-monitor-details")).toBeNull();
+    expect(queryByLabelText("Close")).toBeNull();
+    expect(queryByLabelText("Monitor host")).toBeNull();
+    expect(view.getByText("linux · 8 logical CPUs")).toBeTruthy();
+    expect(view.getByText("Live")).toBeTruthy();
+    expect(view.getByText("4 GiB / 16 GiB")).toBeTruthy();
+    expect(view.getByText("25 GiB free / 100 GiB")).toBeTruthy();
+    expect(getByTestId("host-monitor-footer")).toBeTruthy();
+  });
+
+  it("says when the host is offline and offers a retry after a failed refresh", () => {
+    const offline = panel({ connected: false });
+    expect(offline.getByTestId("host-monitor-state").textContent).toBe("Host offline");
+    cleanup();
+
+    const { getByText, props } = panel({ failed: true });
+    fireEvent.click(getByText("Retry"));
+    expect(props.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains a host that cannot report yet", () => {
+    const { getByTestId, queryByTestId } = panel({ supported: false, snapshot: undefined });
+    expect(getByTestId("host-monitor-state").textContent).toBe(
+      "Update this host to view resource statistics.",
+    );
+    expect(queryByTestId("host-monitor-footer")).toBeNull();
   });
 });

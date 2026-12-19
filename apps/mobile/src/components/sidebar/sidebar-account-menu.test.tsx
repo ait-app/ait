@@ -25,7 +25,6 @@ const mocks = vi.hoisted(() => ({
   account: {} as Account,
   visible: true,
   usageReads: 0,
-  monitorReads: 0,
   menuOpen: true,
 }));
 
@@ -53,12 +52,6 @@ vi.mock("@/usage/sidebar-item", () => ({
   UsageSidebarItem: () => {
     mocks.usageReads += 1;
     return <div data-testid="sidebar-usage" />;
-  },
-}));
-vi.mock("@/host-monitor/sidebar-item", () => ({
-  HostMonitorSidebar: () => {
-    mocks.monitorReads += 1;
-    return <div data-testid="sidebar-host-monitor" />;
   },
 }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
@@ -138,7 +131,6 @@ beforeEach(async () => {
   mocks.toastError.mockReset();
   mocks.visible = true;
   mocks.usageReads = 0;
-  mocks.monitorReads = 0;
   mocks.menuOpen = true;
   mocks.account = {
     status: "online",
@@ -354,7 +346,6 @@ describe("SidebarAccountMenu without a status block", () => {
     expect(view.queryByTestId("sidebar-usage")).toBeNull();
     expect(view.queryByTestId("sidebar-host-monitor")).toBeNull();
     expect(mocks.usageReads).toBe(0);
-    expect(mocks.monitorReads).toBe(0);
   });
 
   it("hands the versions entry its destination", () => {

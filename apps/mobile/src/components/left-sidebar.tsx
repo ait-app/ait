@@ -1,4 +1,3 @@
-import { HostMonitorSidebar } from "@/host-monitor/sidebar-item";
 import { UsageSidebarItem } from "@/usage/sidebar-item";
 import { router } from "expo-router";
 import { FolderPlus, GitBranch, Import, Server, Settings, X } from "lucide-react-native";
@@ -44,7 +43,6 @@ import {
 import { useSidebarModel } from "@/components/sidebar/sidebar-model";
 import type { PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
 import { RetainedPanelActivity } from "@/components/retained-panel";
-import { useRetainedPanelActive } from "@/hooks/use-retained-panel-active";
 import type { SidebarWorkspaceGroup } from "@/components/sidebar/sidebar-labels";
 import type { SidebarProjectIconTarget } from "@/utils/sidebar-project-row-model";
 import { type SidebarGroupMode, useSidebarViewStore } from "@/stores/sidebar-view-store";
@@ -523,7 +521,6 @@ function MobileSidebar({
   insetsBottom,
   closeSidebar,
 }: MobileSidebarProps) {
-  const active = useRetainedPanelActive();
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const { gesture: closeGesture, gestureRef: closeGestureRef } = useCloseAgentListGesture();
 
@@ -590,7 +587,6 @@ function MobileSidebar({
         )}
 
         <UsageSidebarItem onBeforeNavigate={closeSidebar} />
-        <HostMonitorSidebar active={active} />
         <SidebarFooter
           layout="compact"
           theme={theme}
