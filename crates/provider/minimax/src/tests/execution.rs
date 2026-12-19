@@ -149,3 +149,67 @@ async fn ait_catalog_execution_timeline_and_restart_preserve_conversation() {
     let program = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/acp.py");
     round_trip(&fixture, program, false).await;
 }
+
+#[tokio::test]
+async fn legacy_steer_waits_for_the_first_prompt_then_runs_once() {
+    let fixture = Workbench::new();
+    let program = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/acp.py");
+    let execution = worker(&fixture, program);
+    let created = request(
+        &execution,
+        "agent.create.request",
+        json!({"config":{"provider":PROVIDER,"cwd":fixture.cwd}}),
+    )
+    .await;
+    let id = &created["agentId"];
+    request(
+        &execution,
+        "agent.message.send.request",
+        json!({"agentId":id,"text":"approve"}),
+    )
+    .await;
+    let wait = request(
+        &execution,
+        "agent.finish.wait.request",
+        json!({"agentId":id}),
+    )
+    .await;
+    assert_eq!(wait["status"], "permission");
+    let permission = &wait["final"]["pendingPermissions"][0]["id"];
+    let steer = json!({"agentId":id,"text":"remember","messageId":"retry",
+        "activeTurnBehavior":"steer"});
+    for _ in 0..2 {
+        let sent = request(&execution, "agent.message.send.request", steer.clone()).await;
+        assert_eq!(sent["accepted"], true);
+    }
+    request(
+        &execution,
+        "agent.permission.resolve.request",
+        json!({"agentId":id,"requestId":permission,"response":{"behavior":"allow"}}),
+    )
+    .await;
+    let finished = request(
+        &execution,
+        "agent.finish.wait.request",
+        json!({"agentId":id}),
+    )
+    .await;
+    assert_eq!(finished["lastMessage"], "remembered");
+    execution.shutdown().await.unwrap();
+    let requests = std::fs::read_to_string(fixture.cwd.join("requests.jsonl")).unwrap();
+    let methods = requests
+        .lines()
+        .filter_map(|line| {
+            let frame = serde_json::from_str::<Value>(line).unwrap();
+            match frame["method"].as_str() {
+                Some("session/prompt") => Some(frame["params"]["prompt"][0]["text"].clone()),
+                None if frame["id"] == "permission" => Some(json!("approved")),
+                Some("session/cancel" | "mcode/session/steer") => {
+                    panic!("unexpected native request")
+                }
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(methods, ["approve", "approved", "remember"]);
+}

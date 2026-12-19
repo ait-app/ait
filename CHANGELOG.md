@@ -1,5 +1,10 @@
 # Ait changelog
 
+## Unreleased
+
+- **MiniMax Code** can now steer a running turn with a text message. If the installed
+  `mcode` lacks native steering, Ait queues the message until the turn finishes.
+
 ## 0.3.23 - 2026-12-20
 
 - Refreshing a PR updates Workspace badges and PR panels across clients connected to the

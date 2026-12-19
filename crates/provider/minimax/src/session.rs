@@ -35,6 +35,7 @@ pub(super) struct Session {
     /// Last confirmed native configuration, including normalized workflow modes.
     pub(super) options: Value,
     capabilities: Value,
+    supports_steer: bool,
     active: Option<(String, String)>,
     stream: Stream,
     /// File-tool calls of the active prompt, for typed change rows.
@@ -55,6 +56,7 @@ const ADMISSION_RETRY: Duration = Duration::from_millis(50);
 const ADMISSION_WINDOW: Duration = Duration::from_secs(1);
 /// Native refusal of a prompt while another Turn of the session is still running.
 const BUSY_REFUSAL: &str = "Session already has an active Turn";
+const STEER: &str = "mcode/session/steer";
 
 /// Create or resume a native ACP writer; rejects foreign handles and unsupported settings.
 /// Uses `client` launch settings and `spec`; `handle` selects native resume when present.
@@ -83,6 +85,7 @@ pub(super) async fn open(
     let mut transport = Transport::spawn(command, &spec.cwd, client.deadline, PROVIDER)?;
     let acp_session::Opened {
         capabilities,
+        initialize_meta,
         result,
         id,
     } = acp_session::open(
@@ -101,6 +104,9 @@ pub(super) async fn open(
         account: account.filter(|identity| Some(identity) == observed.as_ref()),
         options: config::state(&result, None)?,
         capabilities,
+        supports_steer: initialize_meta["minimax-code/extensions"]["methods"]
+            .as_array()
+            .is_some_and(|methods| methods.iter().any(|method| method == STEER)),
         active: None,
         stream: Stream::new(client.images.clone()),
         files: FileCalls::default(),
@@ -216,7 +222,6 @@ impl Session {
         {
             return Err(AgentSessionError::Rejected);
         }
-        prompt.validate()?;
         let blocks = prompt.blocks()?;
         let sources = prompt
             .images
@@ -239,24 +244,12 @@ impl Session {
             (self.transport.begin("session/prompt", params).await?, None)
         };
         self.stream.begin(turn.clone());
-        let mut item = json!({
-            "type":"user_message",
-            "messageId":format!("native:{turn}:user"),
-            "text":user_text
-        });
-        if !sources.is_empty() {
-            item["imageSources"] = json!(sources);
-        }
-        if let Some(id) = &prompt.client_message_id {
-            item["clientMessageId"] = json!(id);
-        }
-        self.stream.events.push_back(AgentTurnEvent::Timeline(
-            provider_core::protocol::timeline::NativeItem {
-                key: format!("native:{turn}:user"),
-                turn_id: Some(turn.clone()),
-                timestamp: chrono::Utc::now().to_rfc3339(),
-                item,
-            },
+        self.stream.events.push_back(user_message(
+            &turn,
+            format!("native:{turn}:user"),
+            &user_text,
+            prompt.client_message_id.as_deref(),
+            &sources,
         ));
         self.active = Some((turn.clone(), rpc_id));
         self.stream
@@ -269,6 +262,54 @@ impl Session {
             self.consume(&message)?;
         }
         Ok(turn)
+    }
+
+    /// A failed exchange leaves admission uncertain. Close the writer before any later input.
+    async fn send_steer(&mut self, prompt: &AgentPrompt) -> Result<(), AgentSessionError> {
+        let mut params = json!({"sessionId":self.id,"text":prompt.text});
+        if let Some(id) = &prompt.client_message_id {
+            params["clientRequestId"] = json!(id);
+        }
+        let id = self.transport.begin(STEER, params).await?;
+        let deadline = self.transport.control_deadline();
+        let reply = tokio::time::timeout(deadline, self.confirm_steer(&id)).await;
+        let result =
+            self.transport
+                .diagnostics
+                .settle(reply, STEER, &[AgentSessionError::Rejected]);
+        if result == Err(AgentSessionError::Failed) {
+            self.closed = true;
+            let _ = self.transport.close().await;
+        }
+        result
+    }
+
+    /// Keep polling the original prompt, including permission callbacks, until this RPC replies.
+    /// A transport control request would reject those callbacks and buffer the stream.
+    async fn confirm_steer(&mut self, id: &str) -> Result<(), AgentSessionError> {
+        loop {
+            let frame = self.transport.receive().await?;
+            if frame.get("method").is_some() || frame["id"] != id {
+                self.consume(&frame)
+                    .map_err(|_| AgentSessionError::Failed)?;
+                continue;
+            }
+            if let Some(error) = frame.get("error") {
+                if frame.get("result").is_none() && steer_refused(error) {
+                    return Err(AgentSessionError::Rejected);
+                }
+                self.transport
+                    .diagnostics
+                    .observe_native(error, "rpc", STEER);
+                return Err(AgentSessionError::Failed);
+            }
+            let result = &frame["result"];
+            // The native turn ID belongs to mcode. Ait identifies this prompt by a local UUID.
+            if result["mode"] != "steered" || text(result, "turnId")?.trim().is_empty() {
+                return Err(AgentSessionError::Failed);
+            }
+            return Ok(());
+        }
     }
 
     /// Submit a prompt after a cancelled one; resubmits while the native Turn is still ending.
@@ -449,6 +490,42 @@ impl Session {
     }
 }
 
+/// Only a definite refusal may fall back to the Host's durable queue. `MiniMax` also uses
+/// invalid params for a mismatched turn *after* delivery, so the code alone is insufficient.
+fn steer_refused(error: &Value) -> bool {
+    match error["code"].as_i64() {
+        Some(-32601) => true,
+        Some(-32602) => error["message"].as_str().is_some_and(|message| {
+            message.contains("Steering requires an admitted, active ACP prompt Turn")
+                || message.contains("Turn changed before steering was admitted")
+        }),
+        Some(-32603) => error["data"]["code"] == "local_session_busy",
+        _ => false,
+    }
+}
+
+fn user_message(
+    turn: &str,
+    key: String,
+    text: &str,
+    client_id: Option<&str>,
+    sources: &[String],
+) -> AgentTurnEvent {
+    let mut item = json!({"type":"user_message","messageId":key,"text":text});
+    if !sources.is_empty() {
+        item["imageSources"] = json!(sources);
+    }
+    if let Some(id) = client_id {
+        item["clientMessageId"] = json!(id);
+    }
+    AgentTurnEvent::Timeline(provider_core::protocol::timeline::NativeItem {
+        key,
+        turn_id: Some(turn.to_owned()),
+        timestamp: chrono::Utc::now().to_rfc3339(),
+        item,
+    })
+}
+
 /// Ledger segment for the whole-turn `usage` of a prompt result, or `None` when it is all zero.
 ///
 /// The provider reports one total per turn, so the segment is a `Turn` boundary; it is complete only
@@ -558,6 +635,60 @@ impl AgentSession for Session {
         config: &StoredAgentConfig,
     ) -> Result<String, AgentSessionError> {
         self.start(prompt, config).await
+    }
+
+    async fn steer_turn(&mut self, turn_id: &str, text: &str) -> Result<(), AgentSessionError> {
+        self.steer_input(turn_id, &AgentPrompt::text(text)).await
+    }
+
+    async fn steer_input(
+        &mut self,
+        turn_id: &str,
+        prompt: &AgentPrompt,
+    ) -> Result<(), AgentSessionError> {
+        if self.closed
+            || !self.supports_steer
+            || self.active.as_ref().is_none_or(|(turn, _)| turn != turn_id)
+            || !self.permissions.is_empty()
+            || !prompt.images.is_empty()
+            || !prompt.attachments.is_empty()
+            || prompt.output_schema.is_some()
+            || prompt.text.starts_with('/')
+        {
+            return Err(AgentSessionError::Rejected);
+        }
+        prompt.validate()?;
+        self.send_steer(prompt).await?;
+
+        self.stream.flush();
+        let event = user_message(
+            turn_id,
+            format!("native:{turn_id}:steer:{}", Uuid::new_v4()),
+            &prompt.text,
+            prompt.client_message_id.as_deref(),
+            &[],
+        );
+        // The original prompt can settle before the steer response. Its terminal event must
+        // still be the last event the Host sees for this turn.
+        if self.active.is_some() {
+            self.stream.events.push_back(event);
+        } else {
+            let terminal = self
+                .stream
+                .events
+                .iter()
+                .rposition(|event| {
+                    matches!(
+                        event,
+                        AgentTurnEvent::Completed(_)
+                            | AgentTurnEvent::Failed
+                            | AgentTurnEvent::Cancelled
+                    )
+                })
+                .ok_or(AgentSessionError::Failed)?;
+            self.stream.events.insert(terminal, event);
+        }
+        Ok(())
     }
 
     async fn cancel_turn(&mut self, turn_id: &str) -> Result<(), AgentSessionError> {

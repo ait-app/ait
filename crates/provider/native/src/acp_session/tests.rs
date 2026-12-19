@@ -99,11 +99,13 @@ fn recorded_handles_resume_only_the_same_provider_and_directory() {
 #[tokio::test]
 async fn open_initializes_and_creates_a_session_with_the_client_capabilities() {
     let mut transport = agent(&json!({
-        "initialize":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}},
+        "initialize":{"protocolVersion":1,"agentCapabilities":{"loadSession":true},
+            "_meta":{"extensions":["example"]}},
         "session/new":{"sessionId":"native","configOptions":[]}
     }));
     let Opened {
         capabilities,
+        initialize_meta,
         result,
         id,
     } = open(
@@ -116,6 +118,7 @@ async fn open_initializes_and_creates_a_session_with_the_client_capabilities() {
     .unwrap();
     assert_eq!(id, "native");
     assert_eq!(capabilities, json!({"loadSession":true}));
+    assert_eq!(initialize_meta, json!({"extensions":["example"]}));
     assert_eq!(result["configOptions"], json!([]));
     let frames = received(&mut transport);
     assert_eq!(frames[0]["method"], "initialize");
@@ -146,6 +149,7 @@ async fn open_resumes_the_handle_and_rejects_a_different_reported_session() {
         .await
         .unwrap();
     assert_eq!(opened.id, "native");
+    assert!(opened.initialize_meta.is_null());
     let frames = received(&mut transport);
     assert_eq!(frames[1]["method"], "session/resume");
     assert_eq!(

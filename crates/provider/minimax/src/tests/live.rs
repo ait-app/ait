@@ -85,6 +85,61 @@ async fn next_event(session: &mut dyn super::AgentSession) -> super::AgentTurnEv
 }
 
 #[tokio::test]
+#[ignore = "requires AIT_TEST_MINIMAX_CODE_BIN with steering and a configured model"]
+async fn installed_mcode_steers_the_running_turn() {
+    use super::*;
+
+    let program =
+        std::env::var_os("AIT_TEST_MINIMAX_CODE_BIN").expect("set AIT_TEST_MINIMAX_CODE_BIN");
+    let (root, mut client, spec) = fixture();
+    client.program = program.into();
+    std::fs::write(root.path().join("input.txt"), "AIT_ORIGINAL").unwrap();
+    let mut session = client.create_session(&spec).await.unwrap();
+    let turn = session
+        .start_turn(
+            "Use the file read tool to read input.txt in this directory. Then reply with only the \
+             text in that file. Do not modify files or use any other tools.",
+            &spec.config,
+        )
+        .await
+        .unwrap();
+    let guidance = AgentPrompt {
+        client_message_id: Some("live-steer".into()),
+        ..AgentPrompt::text("Change the final answer. Reply only with AIT_STEER_OK instead.")
+    };
+    let mut sent = false;
+    let mut echoes = 0;
+    let answer = tokio::time::timeout(Duration::from_secs(180), async {
+        loop {
+            match next_event(session.as_mut()).await {
+                AgentTurnEvent::Progress { .. } if !sent => {
+                    session.steer_input(&turn, &guidance).await.unwrap();
+                    sent = true;
+                }
+                AgentTurnEvent::Timeline(entry)
+                    if entry.item["clientMessageId"] == "live-steer" =>
+                {
+                    assert_eq!(entry.turn_id.as_ref(), Some(&turn));
+                    echoes += 1;
+                }
+                AgentTurnEvent::Completed(answer) => break answer,
+                AgentTurnEvent::PermissionRequested(_) => panic!("unexpected permission request"),
+                AgentTurnEvent::Failed | AgentTurnEvent::Cancelled => {
+                    panic!("native steer failed: {:?}", session.failure_message())
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    session.close().await.unwrap();
+    assert!(sent, "no streaming event before completion");
+    assert_eq!(echoes, 1);
+    assert_eq!(answer.as_deref().map(str::trim), Some("AIT_STEER_OK"));
+}
+
+#[tokio::test]
 #[ignore = "requires AIT_TEST_MINIMAX_CODE_BIN and native login; exercises tools and cancellation"]
 async fn installed_latest_mcode_tools_and_cancel() {
     use super::*;

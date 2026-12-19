@@ -18,6 +18,8 @@ const MAX_SESSION_ID: usize = 1024;
 pub struct Opened {
     /// Agent capabilities advertised by `initialize`.
     pub capabilities: Value,
+    /// Provider-specific `initialize` metadata, or null if omitted.
+    pub initialize_meta: Value,
     /// Native `session/new` or `session/resume` result, including its configuration options.
     pub result: Value,
     /// Native session identity that later requests address.
@@ -79,7 +81,7 @@ pub fn persistence(provider: &str, session_id: &str, cwd: &str) -> AgentPersiste
 /// * `handle` - Durable handle to resume, already checked with [`resumable`]; none creates.
 ///
 /// # Returns
-/// The advertised agent capabilities, the native session result and its identity.
+/// The advertised agent capabilities and metadata, the native session result and its identity.
 ///
 /// # Errors
 ///
@@ -92,7 +94,7 @@ pub async fn open(
     spec: &AgentSessionSpec,
     handle: Option<&AgentPersistenceHandle>,
 ) -> Result<Opened, AgentSessionError> {
-    let initialized = transport
+    let mut initialized = transport
         .request(
             "initialize",
             json!({"protocolVersion":1,"clientCapabilities":client_capabilities,
@@ -102,7 +104,7 @@ pub async fn open(
     if initialized["protocolVersion"] != 1 {
         return Err(AgentSessionError::Failed);
     }
-    let capabilities = initialized["agentCapabilities"].clone();
+    let capabilities = initialized["agentCapabilities"].take();
     let mut params = json!({"cwd":spec.cwd,"mcpServers":mcp_servers(&spec.config)});
     let method = if let Some(handle) = handle {
         if !capabilities["sessionCapabilities"]["resume"].is_object() {
@@ -129,6 +131,7 @@ pub async fn open(
     };
     Ok(Opened {
         capabilities,
+        initialize_meta: initialized["_meta"].take(),
         result,
         id,
     })

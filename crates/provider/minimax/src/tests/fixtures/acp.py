@@ -105,9 +105,16 @@ for line in sys.stdin:
     params = request.get("params", {})
     if method == "initialize":
         assert params["clientCapabilities"]["elicitation"]["form"] == {}
-        reply(identity, {"protocolVersion": 1, "agentCapabilities": {
+        initialized = {"protocolVersion": 1, "agentCapabilities": {
             "promptCapabilities": {"image": True}, "mcpCapabilities": {"http": True},
-            "sessionCapabilities": {"resume": {}, "close": {}}}})
+            "sessionCapabilities": {"resume": {}, "close": {}}}}
+        if scenario == "queue-only":
+            initialized["_meta"] = {"minimax-code/extensions": {
+                "version": 1, "methods": ["mcode/session/queue/steer"]}}
+        elif scenario.startswith("steer"):
+            initialized["_meta"] = {"minimax-code/extensions": {
+                "version": 1, "methods": ["mcode/session/steer"]}}
+        reply(identity, initialized)
     elif method in ("session/new", "session/resume"):
         if scenario == "auth":
             send({"id": identity, "error": {"code": -32000, "message": "Authentication required: run mcode login"}})
@@ -237,6 +244,37 @@ for line in sys.stdin:
             finish((root / "native-memory").read_text())
         else:
             finish("Hello from MiniMax")
+    elif method == "mcode/session/steer":
+        assert scenario.startswith("steer") and active is not None
+        assert params["sessionId"] == session_id
+        if awaiting_permission:
+            reply(identity, {"mode": "steered", "turnId": "native-turn"})
+        elif scenario == "steer-race":
+            finish("already finished")
+            send({"id": identity, "error": {"code": -32602, "message":
+                  "Steering requires an admitted, active ACP prompt Turn for this Session."}})
+        elif scenario == "steer-unknown":
+            reply(identity, {"mode": "queued", "turnId": "native-turn"})
+        elif scenario == "steer-late-ack":
+            finish(params["text"])
+            reply(identity, {"mode": "steered", "turnId": "native-turn"})
+        elif scenario == "steer-error":
+            send({"id": identity, "error": {"code": -32603, "message": "Internal error"}})
+        elif scenario == "steer-mismatch":
+            send({"id": identity, "error": {"code": -32602, "message":
+                  "Invalid params: The steer result did not match the active ACP prompt Turn."}})
+        elif scenario == "steer-missing":
+            send({"id": identity, "error": {"code": -32601, "message": "Method not found"}})
+        elif scenario == "steer-disconnect":
+            sys.exit(0)
+        elif scenario == "steer-busy":
+            send({"id": identity, "error": {"code": -32603, "data": {
+                "code": "local_session_busy", "reason": "prompt-turn-settling"}}})
+        else:
+            update({"sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "before"}})
+            reply(identity, {"mode": "steered", "turnId": "native-turn"})
+            finish(params["text"])
     elif method == "session/cancel":
         if scenario != "ignore-cancel" and not awaiting_permission and not awaiting_questionnaire:
             reply(active, {"stopReason": "cancelled"})

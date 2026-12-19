@@ -46,6 +46,7 @@ pub(super) async fn open(
         capabilities,
         result,
         id,
+        ..
     } = acp_session::open(&mut transport, json!({}), spec, handle).await?;
     let mut session = Session {
         transport,
