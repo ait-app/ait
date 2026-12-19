@@ -2,6 +2,7 @@
 """Offline stdio peer; the optional MCP probe calls only the injected local daemon."""
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -33,6 +34,13 @@ voice_history = []
 agent_mcp = None
 # In-flight `thread/sample` held until cancelled or until the next session turn starts.
 held_sample = None
+# Browser E2E only (set by apps/mobile/e2e): timed stream models that stand in for Paseo's
+# synthetic `mock` provider. A turn on one streams until its duration ends or it is interrupted.
+E2E_STREAMS = os.environ.get("AIT_E2E_STREAM_MODELS") == "1"
+STREAM_SECONDS = {"e2e-fast-stream": 0, "ten-second-stream": 10, "bursty-stream": 10,
+    "max-only-thinking-stream": 10, "one-minute-stream": 60, "five-minute-stream": 300,
+    "legacy-five-minute-stream": 300, "thirty-minute-stream": 1800}
+current_model = "offline-model"
 
 def bot_message_body(text):
     # Act on the message body while the recorded native input keeps Ait's source envelope.
@@ -207,6 +215,36 @@ def complete(turn_id, text):
         "threadId": thread_id, "turn": {"id": turn_id, "status": "failed" if text == "fail" else "completed"}}})
     pending = None
 
+def stream_turn(turn_id, text, chunks, seconds):
+    """Streams deltas for `seconds` (forever when None), then completes unless interrupted first."""
+    def run():
+        sent = 0
+        started = time.monotonic()
+        while pending == turn_id and (seconds is None or sent < chunks or time.monotonic() - started < seconds):
+            emit({"method": "item/agentMessage/delta", "params": {"threadId": thread_id, "turnId": turn_id,
+                "itemId": turn_id + "-assistant", "delta": "Chunk %d " % sent}})
+            sent += 1
+            if sent >= chunks and seconds == 0:
+                break
+            time.sleep(0.25)
+        complete(turn_id, text)
+    threading.Thread(target=run, daemon=True).start()
+
+def e2e_stream(turn_id, text):
+    """Returns whether a browser E2E stream model or directive owns this turn."""
+    if not E2E_STREAMS:
+        return False
+    burst = re.search(r"emit (\d+) (?:coalesced )?agent stream updates?", text, re.I)
+    if burst:
+        stream_turn(turn_id, text, int(burst.group(1)), 0)
+    elif re.search(r"until (?:the user )?interrupt|stay (?:running|busy)|withhold", text, re.I):
+        stream_turn(turn_id, text, 1, None)
+    elif STREAM_SECONDS.get(current_model, 0) > 0:
+        stream_turn(turn_id, text, 1, STREAM_SECONDS[current_model])
+    else:
+        return False
+    return True
+
 for line in sys.stdin:
     request = json.loads(line)
     with (root / "native-requests.jsonl").open("a") as log:
@@ -368,6 +406,7 @@ for line in sys.stdin:
             while not (root / "release-create").exists() and time.monotonic() < deadline:
                 time.sleep(0.01)
         thread_id = params.get("threadId", str(uuid.uuid4()))
+        current_model = params.get("model") or current_model
         if mode == "wrong-thread":
             thread_id = "wrong-thread"
         if thread_id == "missing-session":
@@ -453,6 +492,11 @@ for line in sys.stdin:
             while not (root / "release-discovery").exists() and time.monotonic() < deadline:
                 time.sleep(0.01)
         result = {"data": [{"id": "offline-model", "model": "offline-model", "displayName": "Offline model", "isDefault": True, "hidden": False, "description": "Offline fixture", "supportedReasoningEfforts": [{"reasoningEffort": "high", "description": "High effort"}], "defaultReasoningEffort": "high", "serviceTiers": [] if mode == "no-fast" else [{"id": "fast"}]}], "nextCursor": None}
+        if E2E_STREAMS:
+            result["data"] += [{"id": name, "model": name, "displayName": name.replace("-", " ").capitalize(),
+                "isDefault": False, "hidden": False, "description": "Browser E2E stream",
+                "supportedReasoningEfforts": [{"reasoningEffort": "high", "description": "High effort"}],
+                "defaultReasoningEffort": "high", "serviceTiers": []} for name in STREAM_SECONDS]
         if (root / "speed-models.json").exists():
             result = json.loads((root / "speed-models.json").read_text())
         elif mode == "workflows" or (
@@ -467,6 +511,7 @@ for line in sys.stdin:
             while not (root / "release-voice-admission").exists():
                 time.sleep(0.01)
         turn_client_id = params.get("clientUserMessageId")
+        current_model = params.get("model") or current_model
         pending = str(uuid.uuid4())
         stream_items = []
         steered_inputs = []
@@ -839,6 +884,8 @@ for line in sys.stdin:
             stream_items.append(tool)
             emit({"method": "item/completed", "params": {"threadId": thread_id, "turnId": pending, "item": tool}})
             complete(pending, text)
+        elif e2e_stream(pending, text):
+            pass
         elif text != "hang":
             timer = threading.Timer(0.05, complete, args=(pending, text))
             timer.daemon = True

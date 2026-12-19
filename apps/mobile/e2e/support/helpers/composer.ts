@@ -253,7 +253,7 @@ export async function startRunningMockAgent(
   }
   const workspace = createdWorkspace.workspace;
   const agent = await client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: repo.path,
     workspaceId: workspace.id,
     model: opts.model,

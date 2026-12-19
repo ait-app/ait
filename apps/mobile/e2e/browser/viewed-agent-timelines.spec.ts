@@ -33,11 +33,10 @@ async function seedViewedTimelineScenario(
   const workspace = await seedWorkspace({ repoPrefix: "viewed-timelines-" });
   const createAgent = (title: string, model = "ten-second-stream") =>
     workspace.client.createAgent({
-      provider: "mock",
+      provider: "codex",
       cwd: workspace.repoPath,
       workspaceId: workspace.workspaceId,
       title,
-      modeId: "load-test",
       model,
     });
   const [firstAgent, secondAgent] = await Promise.all([
@@ -80,11 +79,10 @@ async function seedRestoredLayoutScenario(): Promise<RestoredLayoutScenario> {
         [1, 2].map(async (chatIndex): Promise<RestoredLayoutChat> => {
           const title = `Restored chat ${workspaceIndex + 1}-${chatIndex}`;
           const agent = await workspace.client.createAgent({
-            provider: "mock",
+            provider: "codex",
             cwd: workspace.repoPath,
             workspaceId: workspace.workspaceId,
             title,
-            modeId: "load-test",
             model: "ten-second-stream",
           });
           return { workspaceId: workspace.workspaceId, agentId: agent.id, title };
@@ -228,11 +226,10 @@ async function openSevenChats(page: Page, scenario: ViewedTimelineScenario) {
   for (let index = 0; index < 5; index += 1) {
     additional.push(
       await scenario.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: scenario.repoPath,
         workspaceId: scenario.workspaceId,
         title: `Additional chat ${index + 1}`,
-        modeId: "load-test",
         model: "ten-second-stream",
       }),
     );

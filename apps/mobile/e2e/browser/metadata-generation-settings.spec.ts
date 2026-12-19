@@ -79,8 +79,8 @@ test("replaces only the first configured metadata model", async ({ page }) => {
     await client.patchDaemonConfig({
       metadataGeneration: {
         providers: [
-          { provider: "mock", model: "five-minute-stream" },
-          { provider: "mock", model: "thirty-minute-stream" },
+          { provider: "codex", model: "five-minute-stream" },
+          { provider: "codex", model: "thirty-minute-stream" },
         ],
       },
     });
@@ -96,8 +96,8 @@ test("replaces only the first configured metadata model", async ({ page }) => {
     await expect
       .poll(async () => (await client.getDaemonConfig()).config.metadataGeneration.providers)
       .toEqual([
-        { provider: "mock", model: "ten-second-stream" },
-        { provider: "mock", model: "thirty-minute-stream" },
+        { provider: "codex", model: "ten-second-stream" },
+        { provider: "codex", model: "thirty-minute-stream" },
       ]);
   } finally {
     try {

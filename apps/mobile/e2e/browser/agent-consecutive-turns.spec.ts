@@ -822,7 +822,7 @@ test("keeps the first prompt of a new agent in place through authoritative hydra
       localStorage.setItem(
         "@paseo:create-agent-preferences",
         JSON.stringify({
-          provider: "mock",
+          provider: "codex",
           providerPreferences: {
             mock: { mode: "load-test", model: "ten-second-stream" },
           },

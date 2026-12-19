@@ -104,9 +104,9 @@ export async function createMockIdleAgent(
   input: { cwd: string; workspaceId: string; title: string },
 ): Promise<ArchiveTabAgent> {
   return seedIdleAgent(client, input, {
-    provider: "mock",
+    provider: "codex",
     model: "e2e-fast-stream",
-    modeId: "load-test",
+    modeId: "auto",
   });
 }
 

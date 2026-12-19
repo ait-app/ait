@@ -22,7 +22,7 @@ const PROFILE = {
   id: "agent_profile_e2e_ui_work",
   name: "UI work",
   icon: "🎨",
-  provider: "mock",
+  provider: "codex",
   model: "one-minute-stream",
   modeId: "approval-test",
   notes: "Use for UI work.",
@@ -60,7 +60,6 @@ test.describe("Agent profiles in the model picker", () => {
       repoPrefix: "agent-profiles-picker-",
       title: "Agent profiles picker",
       model: "ten-second-stream",
-      modeId: "load-test",
     });
 
     try {
@@ -90,7 +89,7 @@ test.describe("Agent profiles in the model picker", () => {
         await expectComposerMode(page, "Approval test");
         await expectWorkspaceAgentConfiguration(workspace, {
           id: workspace.agentId,
-          provider: "mock",
+          provider: "codex",
           model: "one-minute-stream",
           modeId: "approval-test",
         });
@@ -107,7 +106,7 @@ test.describe("Agent profiles in the model picker", () => {
           name: PROFILE.name,
           summary: PROFILE_SUMMARY,
         });
-        await expectModelRowSelected(page, { provider: "mock", modelId: "one-minute-stream" });
+        await expectModelRowSelected(page, { provider: "codex", modelId: "one-minute-stream" });
         await closeModelPicker(page);
       });
     } finally {

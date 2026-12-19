@@ -167,11 +167,10 @@ async function expectSelectedAgent(page: Page, agentId: string) {
 
 async function addFinishedAgent(workspace: MockAgentWorkspace) {
   return workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.cwd,
     workspaceId: workspace.workspaceId,
     title: "Newest agent",
-    modeId: "load-test",
     model: "e2e-fast-stream",
   });
 }
