@@ -1,41 +1,24 @@
-//! Request branches tried in order by this crate; each owns recognition and consumption.
+//! Service branches entered after `dispatch` routes a method prefix to them.
 
-use model::{Context, DispatchError, ErrorCode};
+use model::outbound::QueueError;
+use model::{Context, ErrorCode};
 
 use super::State;
 use crate::connection::Connection;
 
-/// Try the forge request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed forge request and send its response.
+///
+/// # Arguments
+/// * `context` - Request whose method prefix belongs to the forge service.
+/// * `state` - Installed services used to fill missing wording and run the request.
+///
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
-pub(super) async fn forge(
-    pending: &mut Option<Context<'_>>,
-    state: &State,
-) -> Result<(), DispatchError> {
-    let Some(mut context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "forge.search.request"
-                | "github.search.request"
-                | "checkout.pr.create.request"
-                | "checkout.pr.merge.request"
-                | "checkout.pr.update.request"
-                | "checkout.pr.status.request"
-                | "checkout.pr.timeline.request"
-                | "checkout.forge.set_auto_merge.request"
-                | "checkout.forge.get_check_details.request"
-                | "checkout.github.set_auto_merge.request"
-                | "checkout.github.get_check_details.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub(super) async fn forge(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
     if let Err(error) =
         super::summary::fill(state, &context.request.method, &mut context.request.params).await
     {
-        return context.respond(Err(error)).map_err(Into::into);
+        return context.respond(Err(error));
     }
     context
         .rpc(
@@ -44,37 +27,22 @@ pub(super) async fn forge(
             |service, method, params| crate::forge::rpc::execute(service, method, params),
         )
         .await
-        .map_err(Into::into)
 }
 
-/// Try the files request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Hand a routed files request to the connection-owned files state.
+///
+/// # Arguments
+/// * `context` - Request whose method prefix belongs to the files service.
+/// * `state` - Installed services used to run the request.
+/// * `connection` - Connection-owned file subscriptions and uploads.
+///
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn files(
-    pending: &mut Option<Context<'_>>,
+    context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "directory.suggestions.request"
-                | "fs.explorer.request"
-                | "fs.file.subscribe.request"
-                | "fs.file.unsubscribe.request"
-                | "fs.file.write.request"
-                | "fs.entry.create.request"
-                | "fs.entry.rename.request"
-                | "fs.entry.duplicate.request"
-                | "fs.entry.delete.request"
-                | "fs.file.download_token.request"
-                | "file.upload.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     connection
         .files
         .request(
@@ -88,5 +56,4 @@ pub(super) async fn files(
             context.outbound,
         )
         .await
-        .map_err(Into::into)
 }

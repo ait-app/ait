@@ -94,15 +94,15 @@ impl PendingSubscription {
     }
 }
 
+/// Run one checkout request without a connection-owned subscription.
+///
+/// # Errors
+/// Returns admission, service or business errors as stable error codes.
 pub(crate) async fn dispatch(
     method: &str,
     params: Value,
     state: &Shared,
-    outbound: Outbound,
 ) -> Result<Dispatch, ErrorCode> {
-    if method == "checkout.diff.subscribe.request" {
-        return subscribe(params, state, outbound).await;
-    }
     let method = method.to_owned();
     state
         .run_checkout(
@@ -119,7 +119,11 @@ pub(crate) async fn dispatch(
         .await
 }
 
-async fn subscribe(
+/// Prepare a diff observation whose polling starts once the caller activates it.
+///
+/// # Errors
+/// Returns admission, service or parameter errors as stable error codes.
+pub(crate) async fn subscribe(
     params: Value,
     state: &Shared,
     outbound: Outbound,

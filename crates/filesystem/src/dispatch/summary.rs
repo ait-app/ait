@@ -8,10 +8,14 @@ use super::State;
 use crate::git::ports::checkout::{
     CheckoutDiff, CheckoutDiffCompare, CheckoutDiffMode, DiffLineKind,
 };
+use crate::support::segments;
 
 pub(super) async fn fill(state: &State, method: &str, params: &mut Value) -> Result<(), ErrorCode> {
-    let (kind, cwd, base_ref) = match method {
-        "checkout.commit.request" => {
+    let Some(("checkout", path)) = segments::request(method) else {
+        return Ok(());
+    };
+    let (kind, cwd, base_ref) = match segments::split(path) {
+        ("commit", "") => {
             let request: crate::git::protocol::CheckoutCommitRequest =
                 serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
             if !blank(request.message.as_deref()) {
@@ -19,7 +23,7 @@ pub(super) async fn fill(state: &State, method: &str, params: &mut Value) -> Res
             }
             (SummaryKind::CommitMessage, request.cwd, None)
         }
-        "checkout.pr.create.request" => {
+        ("pr", "create") => {
             let request: crate::forge::protocol::PullRequestCreateRequest =
                 serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
             if !blank(request.title.as_deref()) && !blank(request.body.as_deref()) {
