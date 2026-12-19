@@ -203,6 +203,8 @@ export async function startE2EWorker(
       environment: {
         NODE_ENV: "development",
         AIT_SERVER_CODEX_BIN: codexFixture,
+        // The fixture's timed stream models stand in for Paseo's `mock` provider.
+        AIT_E2E_STREAM_MODELS: "1",
         ...(process.env.E2E_REAL_PROVIDERS === "1"
           ? {
               AIT_SERVER_CODEX_BIN: process.env.AIT_SERVER_CODEX_BIN ?? "codex",

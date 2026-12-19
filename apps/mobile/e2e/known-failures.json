@@ -1,0 +1,4 @@
+{
+  "note": "Browser E2E tests that may still fail (see e2e/support/known-failures-reporter.ts). The list only shrinks: a fix removes its test here in the same change, and a new failure is fixed rather than added. Most entries date from the Paseo import and depend on its synthetic mock provider; they are being repaired against the offline Codex peer.",
+  "tests": []
+}

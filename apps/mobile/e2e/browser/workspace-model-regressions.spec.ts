@@ -167,11 +167,10 @@ test.describe("Workspace model regressions", () => {
 
     try {
       const ownedAgent = await seeded.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: seeded.repoPath,
         workspaceId: seeded.workspaceId,
         title: "Agent owned by original workspace",
-        modeId: "load-test",
         model: "ten-second-stream",
       });
       const secondWorkspace = await seeded.client.createWorkspace({
@@ -218,7 +217,7 @@ test.describe("Workspace model regressions", () => {
         localStorage.setItem(
           "@paseo:create-agent-preferences",
           JSON.stringify({
-            provider: "mock",
+            provider: "codex",
             providerPreferences: {
               mock: { mode: "load-test" },
             },
@@ -241,9 +240,8 @@ test.describe("Workspace model regressions", () => {
         })
         .toEqual({
           workspaceId: workspace.id,
-          provider: "mock",
+          provider: "codex",
           cwd: seeded.repoPath,
-          modeId: "load-test",
           model: "five-minute-stream",
         });
     } finally {
@@ -263,7 +261,7 @@ test.describe("Workspace model regressions", () => {
     try {
       await client.patchDaemonConfig({
         metadataGeneration: {
-          providers: [{ provider: "mock", model: "ten-second-stream" }],
+          providers: [{ provider: "codex", model: "ten-second-stream" }],
         },
       });
 
@@ -326,11 +324,10 @@ test.describe("Workspace model regressions", () => {
       const secondWorkspaceId = secondWorkspace.workspace.id;
 
       const runningAgent = await seeded.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: seeded.repoPath,
         workspaceId: seeded.workspaceId,
         title: "Running agent",
-        modeId: "load-test",
         model: "five-minute-stream",
         initialPrompt: "stay running",
       });
@@ -445,11 +442,10 @@ test.describe("Workspace model regressions", () => {
       const secondWorkspaceId = secondWorkspace.workspace.id;
 
       const agent = await seeded.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: seeded.repoPath,
         workspaceId: seeded.workspaceId,
         title: "Permission agent",
-        modeId: "load-test",
         model: "ten-second-stream",
       });
       await seeded.client.sendAgentMessage(agent.id, "Emit synthetic plan approval.");

@@ -77,7 +77,7 @@ test.describe("Agent profiles repair modeless provider preferences", () => {
       {
         id: "agent_profile_modeless_repair",
         name: "Approval work",
-        provider: "mock",
+        provider: "codex",
         model: "one-minute-stream",
         modeId: "approval-test",
       },

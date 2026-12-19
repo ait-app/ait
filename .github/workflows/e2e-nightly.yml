@@ -1,0 +1,67 @@
+name: Browser E2E nightly
+
+# The whole browser suite against a real daemon, split across four runners. Pull requests run only
+# the smoke specs and the onboarding journey (ci.yml); this run covers the rest every night.
+# e2e/known-failures.json lists tests that may still fail; anything else failing, or a listed test
+# that now passes, fails the run.
+on:
+  schedule:
+    # 18:00 UTC is 02:00 in China, before the next day's release.
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+  # A change to the list, the reporter or this workflow is checked against the whole suite.
+  pull_request:
+    paths:
+      - .github/workflows/e2e-nightly.yml
+      - apps/mobile/e2e/known-failures.json
+      - apps/mobile/e2e/support/known-failures-reporter.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    # Playwright 1.60 cannot install Chromium on the ubuntu-latest (26.04) image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      # See ci.yml: rust-cache leaves empty prebuilt sherpa directories behind.
+      - name: Prepare Rust native artifacts
+        run: |
+          cargo clean --package sherpa-onnx-sys
+          rm -rf target/sherpa-onnx-prebuilt
+      - run: npm ci
+      - name: Build daemon
+        run: cargo build --locked -p daemon --bin daemon
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Run browser E2E shard
+        env:
+          E2E_AITD_BIN: ${{ github.workspace }}/target/debug/daemon
+          E2E_AIT_DATA_ROOT: ${{ runner.temp }}/ait-e2e
+        run: >-
+          npm exec --workspace=@ait/mobile -- playwright test --project=browser
+          --shard=${{ matrix.shard }}/4
+      - name: Show daemon logs
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP"/ait-e2e/*/server.log || true

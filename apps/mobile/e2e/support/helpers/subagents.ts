@@ -42,19 +42,17 @@ export async function seedParentWithSubagent(
   input: { parentTitle: string; childTitle: string },
 ): Promise<SeededSubagentPair> {
   const parent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title: input.parentTitle,
-    modeId: "load-test",
     model: "ten-second-stream",
   });
   const child = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title: input.childTitle,
-    modeId: "load-test",
     model: "ten-second-stream",
     labels: {
       [PARENT_AGENT_ID_LABEL]: parent.id,
@@ -79,11 +77,10 @@ export async function seedParentWithCrossWorkspaceSubagent(
   input: { parentTitle: string; childTitle: string },
 ): Promise<SeededCrossWorkspaceSubagentPair> {
   const parent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title: input.parentTitle,
-    modeId: "load-test",
     model: "ten-second-stream",
   });
   const createdWorkspace = await workspace.client.createWorkspace({
@@ -99,11 +96,10 @@ export async function seedParentWithCrossWorkspaceSubagent(
   }
 
   const child = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: createdWorkspace.workspace.id,
     title: input.childTitle,
-    modeId: "load-test",
     model: "five-minute-stream",
     initialPrompt: "stay running",
     labels: {

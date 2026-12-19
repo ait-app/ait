@@ -25,7 +25,7 @@ async function seedMockDraftPreferences(page: import("@playwright/test").Page): 
       localStorage.setItem(
         preferencesKey,
         JSON.stringify({
-          provider: "mock",
+          provider: "codex",
           providerPreferences: {
             mock: {
               model: "five-minute-stream",
@@ -64,9 +64,9 @@ test.describe("Command Center agent controls", () => {
       });
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: null,
       });
       await openCommandCenter(page);
       await expectCommandCenterAgentControlSelected({
@@ -126,9 +126,9 @@ test.describe("Command Center agent controls", () => {
 
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: null,
       });
     } finally {
       await workspace.cleanup();
@@ -158,9 +158,9 @@ test.describe("Command Center agent controls", () => {
 
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: null,
       });
     } finally {
       await workspace.cleanup();
@@ -201,9 +201,9 @@ test.describe("Command Center agent controls", () => {
 
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: null,
       });
     } finally {
       await workspace.cleanup();
@@ -221,9 +221,9 @@ test.describe("Command Center agent controls", () => {
       await submitDraftAgent(page, "Create an agent with Command Center draft choices");
       await expectFocusedAgentControls(page, DRAFT_AGENT_CONTROL_CHOICES);
       await expectWorkspaceAgentConfiguration(workspace, {
-        provider: "mock",
+        provider: "codex",
         model: "ten-second-stream",
-        modeId: "load-test",
+        modeId: null,
       });
     } finally {
       await workspace.cleanup();

@@ -28,6 +28,15 @@ implement Ait's v1 API. No installed or published Paseo server is used.
   unknown ports, including local developer services on 6767, 6768 and 7316.
 - Ordinary tests use the offline Codex stdio peer from the Rust Provider tests, copied
   into a temporary executable. They do not invoke an installed authenticated model CLI.
+  With `AIT_E2E_STREAM_MODELS=1`, which the worker sets, the peer also offers timed stream
+  models (`ten-second-stream`, `one-minute-stream`, ...) and prompt directives (`emit N agent
+  stream updates`, `... until interrupted`) that stand in for Paseo's synthetic `mock` provider,
+  which the Rust daemon never had. Specs written for that provider now create `codex` agents.
+- `.github/workflows/e2e-nightly.yml` runs the whole `browser` project nightly in four shards.
+  `e2e/known-failures.json` lists the tests that may still fail; any other failure, or a listed
+  test that now passes, fails the run (`e2e/support/known-failures-reporter.ts`). Remove a test
+  from the list in the change that fixes it. `E2E_UPDATE_KNOWN_FAILURES=1` rewrites the list from
+  a run.
 - `test:e2e:real` explicitly opts into installed providers. `AIT_SERVER_CODEX_BIN` and
   `AIT_SERVER_CLAUDE_BIN` select their executable paths in that mode.
 - `E2E_AIT_DATA_ROOT` places worker directories beneath a selected root;

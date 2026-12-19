@@ -137,11 +137,10 @@ async function measureAppBurstEcho(input: {
       input.bigDiffBytes === undefined && input.agentStreamUpdateCount === undefined
         ? null
         : await input.harness.client.createAgent({
-            provider: "mock",
+            provider: "codex",
             cwd: input.harness.tempRepo.path,
             workspaceId: input.harness.workspaceId,
             title: "Large WebSocket payload",
-            modeId: "load-test",
           });
 
     const bigDiffBytes = input.bigDiffBytes;

@@ -16,11 +16,10 @@ async function createRunningMockAgent(
   title: string,
 ): Promise<SeededDirectoryAgent> {
   const agent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title,
-    modeId: "load-test",
     model: "five-minute-stream",
     initialPrompt: `Keep ${title} running for directory synchronization.`,
   });

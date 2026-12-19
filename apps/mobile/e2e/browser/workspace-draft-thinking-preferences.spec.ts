@@ -71,7 +71,7 @@ async function seedLegacyModelPreference(page: Page): Promise<void> {
       storageKey,
       JSON.stringify({
         ...preferences,
-        provider: "mock",
+        provider: "codex",
         providerPreferences: {
           ...(preferences.providerPreferences as Record<string, unknown> | undefined),
           mock: {

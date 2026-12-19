@@ -23,7 +23,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: Number(process.env.E2E_WORKERS ?? (process.env.CI ? "2" : "1")),
   retries: process.env.CI ? 1 : 0,
-  reporter: [["list"]],
+  // The known-failures reporter holds the run to e2e/known-failures.json; see that reporter.
+  reporter: [["list"], ["./e2e/support/known-failures-reporter.ts"]],
   use: {
     baseURL,
     trace: process.env.CI ? "on-first-retry" : "retain-on-failure",

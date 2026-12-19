@@ -30,13 +30,13 @@ test.describe("Agent profiles settings", () => {
     const migratedProfile = {
       id: "legacy_favorite:mock:one-minute-stream",
       name: "One minute stream",
-      provider: "mock",
+      provider: "codex",
       model: "one-minute-stream",
     };
 
     try {
       await stageLegacyFavoritesForHostMigration(page, [
-        { provider: "mock", modelId: "one-minute-stream" },
+        { provider: "codex", modelId: "one-minute-stream" },
       ]);
 
       await expectHostAgentProfiles([migratedProfile]);

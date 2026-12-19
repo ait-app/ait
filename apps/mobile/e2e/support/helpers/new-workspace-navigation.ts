@@ -143,9 +143,8 @@ export async function verifyDelayedWorkspaceCreation(
         expect(delay.agentRequests[0]).toMatchObject({
           initialPrompt: PROMPT,
           config: {
-            provider: "mock",
+            provider: "codex",
             model: "ten-second-stream",
-            modeId: "load-test",
             thinkingOptionId: "low",
             cwd: repo.path,
           },

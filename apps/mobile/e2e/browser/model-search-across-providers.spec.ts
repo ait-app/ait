@@ -39,7 +39,7 @@ const STUDIO = {
 const ROOT_VIEW_PROFILE = {
   id: "agent_profile_e2e_search_root",
   name: "Search anchor",
-  provider: "mock",
+  provider: "codex",
 };
 
 const LARGE_CATALOG_SIZE = 200;
@@ -73,7 +73,7 @@ test.describe("Cross-provider model search", () => {
       await test.step("one query returns the same model label from two providers", async () => {
         await searchAllModels(page, "ten second stream");
         await expectModelSearchResult(page, {
-          provider: "mock",
+          provider: "codex",
           modelId: "ten-second-stream",
           modelLabel: "Ten second stream",
           providerLabel: MOCK_PROVIDER_LABEL,

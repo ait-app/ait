@@ -38,11 +38,11 @@ export async function seedMockAgentWorkspace(
   });
   try {
     const agent = await workspace.client.createAgent({
-      provider: "mock",
+      provider: "codex",
       cwd: workspace.repoPath,
       workspaceId: workspace.workspaceId,
       title: options.title,
-      modeId: options.modeId ?? "load-test",
+      modeId: options.modeId,
       model: options.model ?? "e2e-fast-stream",
       thinkingOptionId: options.thinkingOptionId,
       initialPrompt: options.initialPrompt,

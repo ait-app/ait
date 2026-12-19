@@ -126,11 +126,10 @@ test.describe("explorer pane tab placement", () => {
 
     await test.step("an agent appearing now opens in the main pane, not the explorer pane", async () => {
       const agent = await e2eWorkerClient.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: workspace.repoPath,
         workspaceId: workspace.workspaceId,
         title: "Explorer Placement Agent",
-        modeId: "load-test",
         model: "ten-second-stream",
         // Keep the agent streaming through the drag so pane contents are live,
         // matching the reporter's "spinners were still going" environment.
