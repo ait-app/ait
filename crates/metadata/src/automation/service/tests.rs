@@ -104,6 +104,18 @@ impl WorkspaceAutomationRuntime for Runtime {
         Ok(())
     }
 
+    fn running_scripts(&self, workspace_id: &str) -> Result<u32, WorkspaceAutomationError> {
+        Ok(self
+            .scripts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(id, _)| id == workspace_id)
+            .count()
+            .try_into()
+            .unwrap())
+    }
+
     fn list_scripts(
         &self,
         workspace: &WorkspacePlacement,

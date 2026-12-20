@@ -547,6 +547,11 @@ export const workspace = {
         failedResetWorkspace: "فشلت إعادة ضبط مساحة العمل",
       },
       archiveWarning: {
+        unreachableCommits: "عدد الالتزامات التي ستُفقد: {{count}}",
+        runningAgents: "عدد الوكلاء الذين سيتوقفون: {{count}}",
+        runningScripts: "عدد البرامج النصية التي ستتوقف: {{count}}",
+        runningSetup: "سيتوقف إعداد مساحة العمل",
+        runningTerminals: "عدد الطرفيات التي ستُغلق: {{count}}",
         title: 'أرشفة "{{workspaceName}}"؟',
         confirm: "أرشفة",
         cancel: "إلغاء",

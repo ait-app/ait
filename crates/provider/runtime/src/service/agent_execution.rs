@@ -233,6 +233,41 @@ impl AgentExecution {
             .map_err(|_| ErrorCode::AgentIo)
     }
 
+    /// Count initializing or running Agents in each selected Workspace, excluding `except`.
+    ///
+    /// # Errors
+    /// Returns a registry error when the Agent snapshot cannot be read.
+    pub(crate) fn running_by_workspace(
+        &self,
+        workspace_ids: &[String],
+        except: Option<&str>,
+    ) -> Result<std::collections::BTreeMap<String, u32>, ErrorCode> {
+        let records = self.0.registry.list().map_err(|_| ErrorCode::AgentIo)?;
+        let selected: std::collections::BTreeSet<&str> =
+            workspace_ids.iter().map(String::as_str).collect();
+        let mut running = std::collections::BTreeMap::new();
+        for record in records {
+            if record.archived_at.is_some()
+                || except.is_some_and(|except| record.id == except)
+                || !matches!(
+                    record.last_status,
+                    domain::agent_runtime::AgentRuntimeStatus::Initializing
+                        | domain::agent_runtime::AgentRuntimeStatus::Running
+                )
+            {
+                continue;
+            }
+            let Some(workspace_id) = record.workspace_id.as_deref() else {
+                continue;
+            };
+            if !selected.contains(workspace_id) {
+                continue;
+            }
+            *running.entry(workspace_id.to_owned()).or_insert(0) += 1;
+        }
+        Ok(running)
+    }
+
     /// Whether Agent `id` still awaits a continuation for quota failure `failure`.
     /// Reads the shared record without opening a native session.
     ///

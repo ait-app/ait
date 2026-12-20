@@ -545,6 +545,11 @@ export const workspace = {
         failedResetWorkspace: "워크스페이스 초기화 실패",
       },
       archiveWarning: {
+        unreachableCommits: "손실될 커밋 수: {{count}}",
+        runningAgents: "중지될 에이전트 수: {{count}}",
+        runningScripts: "중지될 스크립트 수: {{count}}",
+        runningSetup: "작업 공간 설정이 중지됩니다",
+        runningTerminals: "닫힐 터미널 수: {{count}}",
         title: '"{{workspaceName}}"를 보관하시겠습니까?',
         confirm: "보관",
         cancel: "취소",

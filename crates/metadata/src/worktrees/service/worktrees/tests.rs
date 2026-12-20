@@ -401,6 +401,7 @@ struct ManagedState {
     listed: Vec<ManagedWorktreeInfo>,
     created_inputs: Vec<ManagedWorktreeCreate>,
     removed: Vec<String>,
+    unsaved: UnsavedWork,
     create_result: CreatedManagedWorktree,
 }
 
@@ -418,6 +419,7 @@ impl Default for Managed {
                 }],
                 created_inputs: Vec::new(),
                 removed: Vec::new(),
+                unsaved: UnsavedWork::default(),
                 create_result: CreatedManagedWorktree {
                     repo_root: "/repo".to_owned(),
                     source_cwd: "/repo/app".to_owned(),
@@ -492,6 +494,10 @@ impl ManagedWorktrees for Managed {
 
     fn contains(&self, root: &str, candidate: &str) -> bool {
         Path::new(candidate) == Path::new(root) || Path::new(candidate).starts_with(root)
+    }
+
+    fn unsaved_work(&self, _worktree: &OwnedWorktree) -> Result<UnsavedWork, WorktreeError> {
+        Ok(self.state.lock().expect("managed").unsaved)
     }
 
     fn remove(&self, worktree: &OwnedWorktree) -> Result<(), WorktreeError> {

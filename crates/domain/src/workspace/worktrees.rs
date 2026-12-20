@@ -210,6 +210,25 @@ pub struct OwnedWorktree {
     pub repo_root: Option<String>,
 }
 
+/// Work that removing a managed checkout would destroy.
+///
+/// Commits on a branch are not counted: removal keeps branches, so those commits survive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UnsavedWork {
+    /// Modified, staged or untracked files that are not ignored.
+    pub uncommitted_changes: bool,
+    /// Commits reachable only from a detached `HEAD`, which no branch, tag or remote keeps.
+    pub unreachable_commits: u32,
+}
+
+impl UnsavedWork {
+    /// Whether removing the checkout would destroy anything.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        !self.uncommitted_changes && self.unreachable_commits == 0
+    }
+}
+
 /// Stable worktree adapter failure categories.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WorktreeError {

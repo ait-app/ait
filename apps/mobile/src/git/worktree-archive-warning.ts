@@ -76,17 +76,20 @@ function formatDiffStat(
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
+export function hasUncommittedArchiveRisk(input: WorktreeArchiveRisk): boolean {
+  const diffStat = input.diffStat;
+  const hasDiffStatChanges = diffStat ? diffStat.additions > 0 || diffStat.deletions > 0 : false;
+  return input.isDirty === true || (input.isDirty == null && hasDiffStatChanges);
+}
+
 export function buildWorktreeArchiveRiskReasons(
   input: WorktreeArchiveRisk,
   labels: WorktreeArchiveWarningLabels = DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
 ): string[] {
   const reasons: string[] = [];
   const diffStat = input.diffStat;
-  const hasDiffStatChanges = diffStat ? diffStat.additions > 0 || diffStat.deletions > 0 : false;
-  const hasUncommittedChanges =
-    input.isDirty === true || (input.isDirty == null && hasDiffStatChanges);
 
-  if (hasUncommittedChanges) {
+  if (hasUncommittedArchiveRisk(input)) {
     const diffStatLabel = formatDiffStat(diffStat, labels);
     reasons.push(
       diffStatLabel ? labels.uncommittedChangesWithDiff(diffStatLabel) : labels.uncommittedChanges,

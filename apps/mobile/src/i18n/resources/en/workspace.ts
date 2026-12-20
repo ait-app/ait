@@ -545,6 +545,11 @@ export const workspace = {
         failedResetWorkspace: "Failed to reset workspace",
       },
       archiveWarning: {
+        unreachableCommits: "Commits that will be lost: {{count}}",
+        runningAgents: "Agents that will stop: {{count}}",
+        runningScripts: "Scripts that will stop: {{count}}",
+        runningSetup: "Workspace setup will stop",
+        runningTerminals: "Terminals that will close: {{count}}",
         title: 'Archive "{{workspaceName}}"?',
         confirm: "Archive",
         cancel: "Cancel",

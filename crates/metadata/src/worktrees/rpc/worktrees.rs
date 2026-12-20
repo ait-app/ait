@@ -171,13 +171,29 @@ fn archive(
             success: true,
             removed_agents: Some(Vec::new()),
             error: None,
+            warnings: Vec::new(),
         }),
         Err(error) => value(WorktreeArchiveResult {
             success: false,
             removed_agents: Some(Vec::new()),
             error: Some(checkout_error(&error)),
+            warnings: Vec::new(),
         }),
     }
+}
+
+/// Decode an archive request for the host's guarded resource-close coordination.
+///
+/// Returns the translated selection and whether the caller forces past archive warnings.
+///
+/// # Errors
+/// Returns `InvalidMessage` when the parameters do not match the archive request.
+pub fn archive_input_from_params(
+    params: Value,
+) -> Result<(ArchiveWorktree, bool), model::ErrorCode> {
+    let request: WorktreeArchiveRequest = decode(params)?;
+    let force = request.force;
+    Ok((archive_input(request), force))
 }
 
 /// Translate a decoded archive request for the host's resource-close coordination.

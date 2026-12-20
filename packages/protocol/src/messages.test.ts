@@ -1,10 +1,17 @@
 import { describe, expect, test } from "vitest";
 import {
+  ArchiveWarningSchema,
+  ArchiveWorkspaceRequestSchema,
+  ArchiveWorkspaceResponseMessageSchema,
   FileExplorerRequestSchema,
   PaseoWorktreeArchiveRequestSchema,
+  PaseoWorktreeArchiveResponseSchema,
   parseServerInfoStatusPayload,
+  ProjectRemoveResponseSchema,
   SessionInboundMessageSchema,
   SessionOutboundMessageSchema,
+  WorkspaceArchiveInspectRequestSchema,
+  WorkspaceArchiveInspectResponseMessageSchema,
   WorkspaceProjectDescriptorPayloadSchema,
 } from "./messages.js";
 import { validateWSOutboundMessage } from "./validation/ws-outbound.js";
@@ -548,6 +555,141 @@ describe("paseo worktree archive request compatibility", () => {
     });
     expect(parsed).not.toHaveProperty("extraField");
     expect(parsed.scope).toBe("workspace");
+  });
+
+  test("force is optional and passes through when set", () => {
+    const omitted = PaseoWorktreeArchiveRequestSchema.parse({
+      type: "workspace.worktree.archive.request",
+      worktreePath: "/repo/app",
+      requestId: "req-no-force",
+    });
+    expect(omitted).not.toHaveProperty("force");
+
+    const forced = PaseoWorktreeArchiveRequestSchema.parse({
+      type: "workspace.worktree.archive.request",
+      worktreePath: "/repo/app",
+      force: true,
+      requestId: "req-force",
+    });
+    expect(forced.force).toBe(true);
+  });
+});
+
+describe("workspace archive guard messages", () => {
+  test("archive workspace request omits force unless set", () => {
+    const omitted = ArchiveWorkspaceRequestSchema.parse({
+      type: "workspace.archive.request",
+      workspaceId: "ws-1",
+      requestId: "req-archive",
+    });
+    expect(omitted).not.toHaveProperty("force");
+
+    const confirmedWarnings = [{ kind: "runningTerminals", count: 1, workspaceId: "ws-1" }];
+    expect(ArchiveWorkspaceRequestSchema.parse({ ...omitted, confirmedWarnings })).toEqual({
+      ...omitted,
+      confirmedWarnings,
+    });
+    const forced = ArchiveWorkspaceRequestSchema.parse({
+      type: "workspace.archive.request",
+      workspaceId: "ws-1",
+      force: true,
+      requestId: "req-archive-force",
+    });
+    expect(forced.force).toBe(true);
+  });
+
+  test("archive warnings reject unknown kinds and non-positive counts", () => {
+    expect(ArchiveWarningSchema.safeParse({ kind: "unreachableCommits", count: 0 }).success).toBe(
+      false,
+    );
+    expect(ArchiveWarningSchema.safeParse({ kind: "somethingElse" }).success).toBe(false);
+    expect(ArchiveWarningSchema.safeParse({ kind: "uncommittedChanges" }).success).toBe(true);
+  });
+
+  test("archive workspace response carries typed warnings", () => {
+    const parsed = ArchiveWorkspaceResponseMessageSchema.parse({
+      type: "workspace.archive.response",
+      payload: {
+        requestId: "req-archive",
+        workspaceId: "ws-1",
+        archivedAt: null,
+        error: "blocked",
+        warnings: [
+          { kind: "uncommittedChanges" },
+          { kind: "unreachableCommits", count: 2 },
+          { kind: "runningAgents", workspaceId: "ws-1", count: 1 },
+          { kind: "runningScripts", workspaceId: "ws-1", count: 1 },
+          { kind: "runningSetup", workspaceId: "ws-1" },
+          { kind: "runningTerminals", workspaceId: "ws-1", count: 2 },
+        ],
+      },
+    });
+    expect(parsed.payload.warnings).toHaveLength(6);
+  });
+
+  test("worktree archive response carries optional warnings", () => {
+    const parsed = PaseoWorktreeArchiveResponseSchema.parse({
+      type: "workspace.worktree.archive.response",
+      payload: {
+        success: false,
+        error: { code: "NOT_ALLOWED", message: "Archive would lose work" },
+        warnings: [{ kind: "uncommittedChanges" }],
+        requestId: "req-wt-archive",
+      },
+    });
+    expect(parsed.payload.warnings).toEqual([{ kind: "uncommittedChanges" }]);
+  });
+
+  test("project remove response reports blocked workspaces", () => {
+    const parsed = ProjectRemoveResponseSchema.parse({
+      type: "project.remove.response",
+      payload: {
+        requestId: "req-remove",
+        projectId: "project-1",
+        accepted: false,
+        removedWorkspaceIds: [],
+        error: "blocked",
+        blocked: [
+          {
+            workspaceId: "ws-1",
+            warnings: [{ kind: "runningTerminals", workspaceId: "ws-1", count: 2 }],
+          },
+        ],
+      },
+    });
+    expect(parsed.payload.blocked).toEqual([
+      {
+        workspaceId: "ws-1",
+        warnings: [{ kind: "runningTerminals", workspaceId: "ws-1", count: 2 }],
+      },
+    ]);
+  });
+
+  test("archive inspect request and response round-trip", () => {
+    const request = WorkspaceArchiveInspectRequestSchema.parse({
+      type: "workspace.archive.inspect.request",
+      workspaceIds: ["ws-1", "ws-2"],
+      requestId: "req-inspect",
+    });
+    expect(request.workspaceIds).toEqual(["ws-1", "ws-2"]);
+
+    const response = WorkspaceArchiveInspectResponseMessageSchema.parse({
+      type: "workspace.archive.inspect.response",
+      payload: {
+        requestId: "req-inspect",
+        results: [
+          {
+            workspaceId: "ws-1",
+            warnings: [{ kind: "runningSetup", workspaceId: "ws-1" }],
+            error: null,
+          },
+          { workspaceId: "ws-2", warnings: [], error: "not found" },
+        ],
+        error: null,
+      },
+    });
+    expect(response.payload.results).toHaveLength(2);
+    expect(response.payload.results[1]).toMatchObject({ error: "not found" });
   });
 });
 

@@ -547,6 +547,11 @@ export const workspace = {
         failedResetWorkspace: "ワークスペースのリセットに失敗しました",
       },
       archiveWarning: {
+        unreachableCommits: "失われるコミット数：{{count}}",
+        runningAgents: "停止するエージェント数：{{count}}",
+        runningScripts: "停止するスクリプト数：{{count}}",
+        runningSetup: "ワークスペースのセットアップが停止します",
+        runningTerminals: "閉じるターミナル数：{{count}}",
         title: '"{{workspaceName}}"をアーカイブしますか？',
         confirm: "アーカイブ",
         cancel: "キャンセル",

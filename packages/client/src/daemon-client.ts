@@ -24,7 +24,7 @@ export {
   PermissionOutcomeUnknownError,
   PERMISSION_RESPONSE_TIMEOUT_MS,
 } from "./permission-response.js";
-import type { CreationSnapshot } from "@ait/protocol/messages";
+import type { ArchiveWarning, CreationSnapshot } from "@ait/protocol/messages";
 import type { z } from "zod";
 import type { SessionEventSubscription } from "@ait/protocol/messages";
 export type {
@@ -120,6 +120,7 @@ import type {
   ProjectGithubCloneProtocol,
   ProjectGithubCloneResponse,
   ArchiveWorkspaceResponseMessage,
+  WorkspaceArchiveInspectResponseMessage,
   WorkspaceSetupStatusResponseMessage,
   ListCommandsResponse,
   ListProviderFeaturesResponseMessage,
@@ -857,7 +858,18 @@ export type ProjectCreateDirectoryPayload = ProjectCreateDirectoryResponse["payl
 export type WorkspaceGithubSearchRepositoriesPayload =
   WorkspaceGithubSearchRepositoriesResponse["payload"];
 type ProjectGithubClonePayload = ProjectGithubCloneResponse["payload"];
+export class ProjectRemoveError extends Error {
+  constructor(
+    message: string,
+    readonly blocked: { workspaceId: string; warnings: ArchiveWarning[] }[],
+  ) {
+    super(message);
+    this.name = "ProjectRemoveError";
+  }
+}
+
 type ArchiveWorkspacePayload = ArchiveWorkspaceResponseMessage["payload"];
+type WorkspaceArchiveInspectPayload = WorkspaceArchiveInspectResponseMessage["payload"];
 type WorkspaceSetupStatusPayload = WorkspaceSetupStatusResponseMessage["payload"];
 
 export interface FetchAgentResult {
@@ -2900,14 +2912,31 @@ export class DaemonClient {
   async archiveWorkspace(
     workspaceId: string,
     requestId?: string,
+    options?: { force?: boolean; confirmedWarnings?: ArchiveWarning[] },
   ): Promise<ArchiveWorkspacePayload> {
     return this.sendCorrelatedSessionRequest({
       requestId,
       message: {
         type: "workspace.archive.request",
         workspaceId,
+        ...(options?.confirmedWarnings ? { confirmedWarnings: options.confirmedWarnings } : {}),
+        ...(options?.force === true ? { force: true } : {}),
       },
       responseType: "workspace.archive.response",
+    });
+  }
+
+  async inspectWorkspaceArchive(
+    workspaceIds: string[],
+    requestId?: string,
+  ): Promise<WorkspaceArchiveInspectPayload> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.archive.inspect.request",
+        workspaceIds,
+      },
+      responseType: "workspace.archive.inspect.response",
     });
   }
 
@@ -3255,16 +3284,21 @@ export class DaemonClient {
   async removeProject(
     projectId: string,
     requestId?: string,
+    options?: { force?: boolean },
   ): Promise<{ removedWorkspaceIds: string[] }> {
     const payload = await this.sendNamespacedCorrelatedSessionRequest<"project.remove.response">({
       requestId,
       message: {
         type: "project.remove.request",
         projectId,
+        ...(options?.force === true ? { force: true } : {}),
       },
     });
     if (!payload.accepted) {
-      throw new Error(payload.error ?? "removeProject rejected");
+      throw new ProjectRemoveError(
+        payload.error ?? "removeProject rejected",
+        payload.blocked ?? [],
+      );
     }
     return { removedWorkspaceIds: payload.removedWorkspaceIds };
   }
@@ -5034,6 +5068,7 @@ export class DaemonClient {
       branchName?: string;
       workspaceId?: string;
       scope?: "workspace" | "worktree";
+      force?: boolean;
     },
     requestId?: string,
   ): Promise<PaseoWorktreeArchivePayload> {
@@ -5046,6 +5081,7 @@ export class DaemonClient {
         branchName: input.branchName,
         ...(input.workspaceId !== undefined ? { workspaceId: input.workspaceId } : {}),
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.force === true ? { force: true } : {}),
       },
       responseType: "workspace.worktree.archive.response",
     });

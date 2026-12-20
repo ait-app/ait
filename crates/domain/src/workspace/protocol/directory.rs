@@ -271,6 +271,9 @@ pub struct ProjectRenameResult {
 pub struct ProjectRemoveRequest {
     /// Project identity.
     pub project_id: String,
+    /// Remove the project even when its workspaces would lose unsaved or running work.
+    #[serde(default)]
+    pub force: bool,
 }
 
 /// Project removal outcome.
@@ -285,6 +288,19 @@ pub struct ProjectRemoveResult {
     pub removed_workspace_ids: Vec<String>,
     /// Safe business error.
     pub error: Option<String>,
+    /// Workspaces whose unsaved or running work refused the removal, with why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocked: Vec<ArchiveBlockedWorkspace>,
+}
+
+/// One Workspace that refused an archive, grouped for batch removals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveBlockedWorkspace {
+    /// Workspace identity.
+    pub workspace_id: String,
+    /// Why archiving this Workspace needs confirmation.
+    pub warnings: Vec<ArchiveWarning>,
 }
 
 /// Workspace text filter.
@@ -407,6 +423,85 @@ pub struct WorkspaceListResult {
 pub struct WorkspaceArchiveRequest {
     /// Workspace identity.
     pub workspace_id: String,
+    /// Archive even when [`ArchiveWarning`]s would refuse it.
+    #[serde(default)]
+    pub force: bool,
+    /// Only proceed without force if all current risks were explicitly acknowledged.
+    #[serde(default)]
+    pub confirmed_warnings: Vec<ArchiveWarning>,
+}
+
+/// Something an archive would destroy or interrupt, reported instead of archiving.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ArchiveWarning {
+    /// The checkout to be removed has modified, staged or untracked files.
+    UncommittedChanges,
+    /// The checkout to be removed has a detached `HEAD` with commits no ref keeps.
+    UnreachableCommits {
+        /// Number of such commits.
+        count: u32,
+    },
+    /// Agents of the Workspace are running or starting.
+    RunningAgents {
+        /// Workspace whose Agents would be stopped.
+        #[serde(rename = "workspaceId")]
+        workspace_id: String,
+        /// Number of active Agents.
+        count: u32,
+    },
+    /// Configured scripts of the Workspace are running.
+    RunningScripts {
+        /// Workspace whose scripts would be stopped.
+        #[serde(rename = "workspaceId")]
+        workspace_id: String,
+        /// Number of running scripts.
+        count: u32,
+    },
+    /// Workspace setup is still running.
+    RunningSetup {
+        /// Workspace whose setup would be stopped.
+        #[serde(rename = "workspaceId")]
+        workspace_id: String,
+    },
+    /// Terminals of the Workspace still have live processes.
+    RunningTerminals {
+        /// Workspace whose terminals would be closed.
+        #[serde(rename = "workspaceId")]
+        workspace_id: String,
+        /// Number of live terminals.
+        count: u32,
+    },
+}
+
+/// Inspect what archiving a set of Workspaces would lose or interrupt.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceArchiveInspectRequest {
+    /// Workspaces that would be archived together.
+    pub workspace_ids: Vec<String>,
+}
+
+/// Archive risks of one inspected Workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceArchiveInspectEntry {
+    /// Workspace identity.
+    pub workspace_id: String,
+    /// Why archiving it needs confirmation.
+    pub warnings: Vec<ArchiveWarning>,
+    /// Safe business error for a missing Workspace.
+    pub error: Option<String>,
+}
+
+/// Result of inspecting archive risks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceArchiveInspectResult {
+    /// Per-Workspace results in requested order.
+    pub results: Vec<WorkspaceArchiveInspectEntry>,
+    /// Safe business error.
+    pub error: Option<String>,
 }
 
 /// Workspace archive outcome.
@@ -419,6 +514,9 @@ pub struct WorkspaceArchiveResult {
     pub archived_at: Option<String>,
     /// Safe business error.
     pub error: Option<String>,
+    /// Why the archive was refused; empty when it was not refused for unsaved or running work.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<ArchiveWarning>,
 }
 
 /// Set or clear a workspace title.

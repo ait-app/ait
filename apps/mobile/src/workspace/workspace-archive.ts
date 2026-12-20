@@ -1,3 +1,4 @@
+import type { ArchiveWarning } from "@ait/protocol/messages";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import {
   clearWorkspaceArchivePending,
@@ -12,7 +13,11 @@ export interface WorkspaceArchiveTarget {
 }
 
 interface WorkspaceArchiveClient {
-  archiveWorkspace: (workspaceId: string) => Promise<{ error: string | null }>;
+  archiveWorkspace: (
+    workspaceId: string,
+    requestId?: string,
+    options?: { confirmedWarnings?: ArchiveWarning[] },
+  ) => Promise<{ error: string | null; warnings?: ArchiveWarning[] }>;
 }
 
 interface OptimisticWorkspaceArchiveSnapshot {
@@ -50,33 +55,25 @@ function restoreOptimisticallyHiddenWorkspace(input: {
   }
 }
 
-async function archiveWorkspaceOrThrow(input: {
-  client: WorkspaceArchiveClient;
-  workspaceId: string;
-}): Promise<void> {
-  const payload = await input.client.archiveWorkspace(input.workspaceId);
-  if (payload.error) {
-    throw new Error(payload.error);
-  }
-}
-
+/** Returns the daemon's current risks after restoring a refused Workspace. */
 export async function archiveWorkspaceOptimistically(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
-}): Promise<void> {
+  confirmedWarnings?: ArchiveWarning[];
+}): Promise<ArchiveWarning[] | undefined> {
   const snapshot = hideWorkspaceOptimistically(input.workspace);
-
+  let archived = false;
   try {
-    await archiveWorkspaceOrThrow({
-      client: input.client,
-      workspaceId: input.workspace.workspaceId,
-    });
-  } catch (error) {
-    restoreOptimisticallyHiddenWorkspace({
-      serverId: input.workspace.serverId,
-      workspaceId: input.workspace.workspaceId,
-      snapshot,
-    });
-    throw error;
+    const result = await input.client.archiveWorkspace(
+      input.workspace.workspaceId,
+      undefined,
+      input.confirmedWarnings ? { confirmedWarnings: input.confirmedWarnings } : undefined,
+    );
+    if (result.warnings?.length) return result.warnings;
+    if (result.error) throw new Error(result.error);
+    archived = true;
+    return undefined;
+  } finally {
+    if (!archived) restoreOptimisticallyHiddenWorkspace({ ...input.workspace, snapshot });
   }
 }

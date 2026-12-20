@@ -504,13 +504,16 @@
       }
     ],
     "methods": ["workspace.archive.request"],
-    "description": "Archive a workspace and retire its agents, scripts and terminals before removing an owned worktree. An Agent finds its own workspace in the AIT_WORKSPACE_ID environment variable.",
+    "description": "Archive a workspace and retire its agents, scripts and terminals before removing an owned worktree. Refuses when uncommitted work or running agents, scripts or terminals would be lost; inspect the returned warnings and ask the user before retrying with force. An Agent finds its own workspace in the AIT_WORKSPACE_ID environment variable.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "workspaceId": {
           "type": "string",
           "minLength": 1
+        },
+        "force": {
+          "type": "boolean"
         }
       },
       "required": ["workspaceId"],

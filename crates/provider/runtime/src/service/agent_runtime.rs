@@ -254,6 +254,39 @@ impl AgentRuntimeDirectory {
             .map_err(map_agent_registry)
     }
 
+    /// Count initializing or running Agents in each selected Workspace, excluding `except`.
+    ///
+    /// # Errors
+    /// Returns a registry error when the Agent snapshot cannot be read.
+    pub(crate) fn running_by_workspace(
+        &self,
+        workspace_ids: &[String],
+        except: Option<&str>,
+    ) -> Result<BTreeMap<String, u32>, AgentRuntimeError> {
+        let records = self.agents.list().map_err(map_agent_registry)?;
+        let selected: BTreeSet<&str> = workspace_ids.iter().map(String::as_str).collect();
+        let mut running = BTreeMap::new();
+        for record in records {
+            if record.archived_at.is_some()
+                || except.is_some_and(|except| record.id == except)
+                || !matches!(
+                    record.last_status,
+                    AgentRuntimeStatus::Initializing | AgentRuntimeStatus::Running
+                )
+            {
+                continue;
+            }
+            let Some(workspace_id) = record.workspace_id.as_deref() else {
+                continue;
+            };
+            if !selected.contains(workspace_id) {
+                continue;
+            }
+            *running.entry(workspace_id.to_owned()).or_insert(0) += 1;
+        }
+        Ok(running)
+    }
+
     /// Resolve a full ID, unique ID prefix, or exact full title.
     ///
     /// # Errors

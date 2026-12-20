@@ -8,9 +8,18 @@ use model::workspace::registry::WorkspaceRegistry;
 
 use crate::automation::ports::{
     AutomationEvent, AutomationEventSink, ScriptRunCompletion, ScriptRunSnapshot, ScriptRunTarget,
-    ScriptSnapshot, SetupSnapshot, TeardownJob, WorkspaceAutomationError,
+    ScriptSnapshot, SetupLifecycle, SetupSnapshot, TeardownJob, WorkspaceAutomationError,
     WorkspaceAutomationRuntime, WorkspacePlacement,
 };
+
+/// Running automation processes of one Workspace.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AutomationActivity {
+    /// Configured scripts whose child process is running.
+    pub scripts: u32,
+    /// Whether setup commands are running.
+    pub setup_running: bool,
+}
 
 /// Setup status including a durable automation block when present.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +79,42 @@ impl WorkspaceAutomation {
         self.runtime
             .close_workspaces(workspace_ids)
             .map_err(Into::into)
+    }
+
+    /// Read running scripts and setup for the selected active Workspaces.
+    /// # Errors
+    /// Returns registry or process inspection failures.
+    pub fn running_workspaces(
+        &self,
+        workspace_ids: &[String],
+    ) -> Result<
+        std::collections::BTreeMap<String, AutomationActivity>,
+        WorkspaceAutomationServiceError,
+    > {
+        let mut running = std::collections::BTreeMap::new();
+        for workspace_id in workspace_ids {
+            let Some(workspace) = self.workspaces.get(workspace_id).map_err(map_registry)? else {
+                continue;
+            };
+            if workspace.is_archived() {
+                continue;
+            }
+            let scripts = self.runtime.running_scripts(workspace_id)?;
+            let setup_running = self
+                .runtime
+                .setup_snapshot(workspace_id)
+                .is_some_and(|snapshot| snapshot.lifecycle == SetupLifecycle::Running);
+            if scripts > 0 || setup_running {
+                running.insert(
+                    workspace_id.clone(),
+                    AutomationActivity {
+                        scripts,
+                        setup_running,
+                    },
+                );
+            }
+        }
+        Ok(running)
     }
 
     /// Compose the independent registry and process runtime.

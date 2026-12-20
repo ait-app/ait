@@ -156,6 +156,21 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         retirement::close(&self.inner, workspace_ids)
     }
 
+    fn running_scripts(&self, workspace_id: &str) -> Result<u32, WorkspaceAutomationError> {
+        let mut state = lock(&self.inner.state);
+        let mut count = 0_u32;
+        // Leave the child in place so the monitor can publish its exit even if archive is refused.
+        for ((id, _), process) in &mut state.scripts {
+            if id == workspace_id
+                && let Some(child) = &mut process.child
+                && script_status(child)?.is_none()
+            {
+                count = count.saturating_add(1);
+            }
+        }
+        Ok(count)
+    }
+
     fn list_scripts(
         &self,
         workspace: &WorkspacePlacement,
@@ -609,14 +624,17 @@ fn refresh_workspace_processes(
     Ok(exited)
 }
 
+fn script_status(child: &mut Child) -> Result<Option<ExitStatus>, WorkspaceAutomationError> {
+    child.try_wait().map_err(|error| {
+        WorkspaceAutomationError::Io(format!("Failed to inspect script process: {error}"))
+    })
+}
+
 fn refresh_process(process: &mut ScriptProcess) -> Result<(), WorkspaceAutomationError> {
     let Some(child) = process.child.as_mut() else {
         return Ok(());
     };
-    let status = child.try_wait().map_err(|error| {
-        WorkspaceAutomationError::Io(format!("Failed to inspect script process: {error}"))
-    })?;
-    if let Some(status) = status {
+    if let Some(status) = script_status(child)? {
         process.child = None;
         let outcome = if status.success() {
             ScriptRunOutcome::Succeeded

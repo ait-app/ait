@@ -553,6 +553,11 @@ export const workspace = {
         failedResetWorkspace: "Не удалось сбросить рабочую область",
       },
       archiveWarning: {
+        unreachableCommits: "Будет потеряно коммитов: {{count}}",
+        runningAgents: "Будет остановлено агентов: {{count}}",
+        runningScripts: "Будет остановлено скриптов: {{count}}",
+        runningSetup: "Настройка рабочего пространства будет прервана",
+        runningTerminals: "Будет закрыто терминалов: {{count}}",
         title: "Архивировать «{{workspaceName}}»?",
         confirm: "Архивировать",
         cancel: "Отмена",

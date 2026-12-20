@@ -267,6 +267,12 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 1,
     response: "workspace.archive.response",
   },
+  "workspace.archive.inspect.request": {
+    method: "workspace.archive.inspect.request",
+    kind: "request",
+    channel: 1,
+    response: "workspace.archive.inspect.response",
+  },
   "workspace.title.set.request": {
     method: "workspace.title.set.request",
     kind: "request",

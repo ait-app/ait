@@ -105,7 +105,8 @@ fn natural_script_exit_publishes_stopped_status() {
     runtime.set_event_sink(Arc::new(move |event| {
         sender.send(event).expect("script receiver");
     }));
-    let child = shell_command("exit 0").spawn().expect("script child");
+    let mut child = shell_command("exit 0").spawn().expect("script child");
+    child.wait().expect("child exit before archive inspection");
     lock(&runtime.inner.state).scripts.insert(
         (workspace.workspace_id.clone(), "once".to_owned()),
         ScriptProcess {
@@ -123,6 +124,7 @@ fn natural_script_exit_publishes_stopped_status() {
             ),
         },
     );
+    assert_eq!(runtime.running_scripts(&workspace.workspace_id).unwrap(), 0);
     let run_id = lock(&runtime.inner.state)
         .scripts
         .values()
@@ -173,6 +175,10 @@ fn removed_configuration_does_not_hide_running_scripts_and_drop_reaps_them() {
         .as_ref()
         .unwrap()
         .id();
+    fs::write(&config, "{").unwrap();
+    assert!(runtime.list_scripts(&workspace).is_err());
+    assert_eq!(runtime.running_scripts(&workspace.workspace_id).unwrap(), 1);
+    assert_eq!(runtime.running_scripts("other").unwrap(), 0);
     fs::write(&config, "{}").unwrap();
     assert_eq!(runtime.list_scripts(&workspace).unwrap(), [started]);
     assert!(matches!(

@@ -6,8 +6,8 @@ use std::fmt::Debug;
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree,
     CreatedWorktreeWorkspace, DirectoryGit, ManagedWorktreeCreate, ManagedWorktreeInfo,
-    OwnedWorktree, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation,
-    WorktreeCreationError, WorktreeError,
+    OwnedWorktree, UnsavedWork, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest,
+    WorktreeCreation, WorktreeCreationError, WorktreeError,
 };
 
 /// Blocking adapter that creates Git placement and registers it atomically with rollback.
@@ -111,6 +111,12 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
 
     /// Return whether `candidate` is the root or a descendant of `root` after normalization.
     fn contains(&self, root: &str, candidate: &str) -> bool;
+
+    /// Read what removing a proven managed worktree would destroy, without changing it.
+    ///
+    /// # Errors
+    /// Returns a categorized Git or filesystem error when the checkout cannot be inspected.
+    fn unsaved_work(&self, worktree: &OwnedWorktree) -> Result<UnsavedWork, WorktreeError>;
 
     /// Delete a proven managed worktree and prune stale Git administration state.
     ///

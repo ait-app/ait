@@ -14,6 +14,8 @@ paths:
 
 # ADR-130：Workspace 与 Project 方法归 metadata，filesystem 只保留本地适配器
 
+- 后续修订：[ADR-1145](adr-1145-workspace-archive-guard.md) 增加由 API 声明的只读
+  `workspace.archive.inspect.request`，并在 API 归档协调中对归档与移除操作做前置检查。
 - 后续修订：[ADR-131](adr-131-metadata-capability-groups.md) 将 metadata 改为能力组布局，本文的
   `service::`/`rpc::`/`protocol::`/`ports::` 路径移至对应组下，例如 `worktrees::ports::worktrees`。
 - 修订：[ADR-113](adr-113-filesystem-capability-groups.md) 的 filesystem 能力组集合、

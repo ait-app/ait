@@ -18,8 +18,8 @@ use sha2::{Digest, Sha256};
 
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree, DirectoryGit,
-    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree, WorkspaceRecoveryRuntimeError,
-    WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
+    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree, UnsavedWork,
+    WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
 };
 use model::workspace::worktrees::{
     ChangeRequestResolver, ManagedWorktrees, WorkspaceRecoveryRuntime,
@@ -284,6 +284,67 @@ impl ManagedWorktrees for LocalManagedWorktrees {
             return false;
         };
         candidate == root || candidate.starts_with(root)
+    }
+
+    fn unsaved_work(&self, worktree: &OwnedWorktree) -> Result<UnsavedWork, WorktreeError> {
+        let path = PathBuf::from(&worktree.path);
+        match std::fs::metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => {
+                return Err(WorktreeError::Io(format!(
+                    "Managed worktree is not a directory: {}",
+                    path.display()
+                )));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(UnsavedWork::default());
+            }
+            Err(error) => return Err(WorktreeError::Io(error.to_string())),
+        }
+        let status = git(
+            &path,
+            &["status", "--porcelain=v1", "--untracked-files=normal"],
+            READ_TIMEOUT,
+            &[0],
+        )?;
+        // Commits on a branch survive removal because the branch is kept. Only commits reachable
+        // from a detached HEAD alone are lost with the checkout; HEAD itself is excluded so a
+        // detached commit is not hidden by `--all`.
+        let unreachable = git(
+            &path,
+            &[
+                "rev-list",
+                "--count",
+                "HEAD",
+                "--not",
+                "--exclude=HEAD",
+                "--all",
+            ],
+            READ_TIMEOUT,
+            &[0],
+        );
+        let unreachable_commits = match unreachable {
+            Ok(output) => output.stdout.trim().parse::<u32>().map_err(|_| {
+                WorktreeError::Io("Git returned an invalid commit count".to_owned())
+            })?,
+            // An unborn HEAD has no commits to lose.
+            Err(_)
+                if git(
+                    &path,
+                    &["rev-parse", "--verify", "--quiet", "HEAD"],
+                    READ_TIMEOUT,
+                    &[0, 1, 128],
+                )
+                .is_ok_and(|output| !output.status.success()) =>
+            {
+                0
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(UnsavedWork {
+            uncommitted_changes: !status.stdout.trim().is_empty(),
+            unreachable_commits,
+        })
     }
 
     fn remove(&self, worktree: &OwnedWorktree) -> Result<(), WorktreeError> {

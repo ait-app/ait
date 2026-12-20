@@ -23,6 +23,11 @@ pub(super) fn implemented_methods() -> impl Iterator<Item = model::methods::Meth
         .chain(relay::rpc::METHODS.iter().copied())
         .chain(crate::publication::METHODS.iter().copied())
         .chain(crate::shares::rpc::METHODS.iter().copied())
+        .chain(
+            crate::connection::workspace_archive::METHODS
+                .iter()
+                .copied(),
+        )
 }
 
 /// Behavior markers of the composed services; every crate-level service is always installed.

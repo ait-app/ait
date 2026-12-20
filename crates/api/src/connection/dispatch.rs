@@ -38,9 +38,8 @@ fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Opti
         ("workspace", ("create", "")) if super::workspace_creation::launches_agent(params) => {
             Owner::WorkspaceCreation
         }
-        ("workspace", ("archive", "") | ("worktree", "archive")) | ("project", ("remove", "")) => {
-            Owner::WorkspaceArchive
-        }
+        ("workspace", ("archive", "" | "inspect") | ("worktree", "archive"))
+        | ("project", ("remove", "")) => Owner::WorkspaceArchive,
         ("share" | "rules", _) => Owner::Shares,
         ("relay", ("stop", "")) if publication => Owner::Publication,
         ("publication", _) => Owner::Publication,

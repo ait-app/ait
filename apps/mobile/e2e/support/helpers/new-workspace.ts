@@ -134,11 +134,12 @@ export async function openProjectViaDaemon(
 export async function archiveWorkspaceFromDaemon(
   client: NewWorkspaceDaemonClient,
   workspaceDirectory: string,
-  options?: { scope?: "workspace" | "worktree" },
+  options?: { scope?: "workspace" | "worktree"; force?: boolean },
 ): Promise<void> {
   const payload = await client.archivePaseoWorktree({
     worktreePath: workspaceDirectory,
     ...(options?.scope !== undefined ? { scope: options.scope } : {}),
+    ...(options?.force === true ? { force: true } : {}),
   });
   if (payload.error) {
     throw new Error(payload.error.message);
@@ -151,8 +152,13 @@ export async function archiveWorkspaceFromDaemon(
 export async function archiveLocalWorkspaceFromDaemon(
   client: NewWorkspaceDaemonClient,
   workspaceId: string,
+  options?: { force?: boolean },
 ): Promise<void> {
-  const payload = await client.archiveWorkspace(workspaceId);
+  const payload = await client.archiveWorkspace(
+    workspaceId,
+    undefined,
+    options?.force === true ? { force: true } : undefined,
+  );
   if (payload.error) {
     throw new Error(payload.error);
   }

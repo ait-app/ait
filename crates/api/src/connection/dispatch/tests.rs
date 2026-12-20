@@ -252,6 +252,7 @@ async fn workspace_composition_owns_its_requests_before_metadata() {
     for (method, params) in [
         ("workspace.create.request", json!({"agent":{}})),
         ("workspace.archive.request", json!({})),
+        ("workspace.archive.inspect.request", json!({})),
         ("project.remove.request", json!({})),
         ("workspace.worktree.archive.request", json!({})),
     ] {
@@ -382,6 +383,10 @@ async fn every_declared_request_routes_to_the_component_that_declares_it() {
         (
             names(terminal::capabilities::implemented_methods()),
             Owner::Terminal,
+        ),
+        (
+            names(super::super::workspace_archive::METHODS.iter().copied()),
+            Owner::WorkspaceArchive,
         ),
         (names(relay::rpc::METHODS.iter().copied()), Owner::Relay),
         (
