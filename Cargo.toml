@@ -30,6 +30,7 @@ publish = false
 
 [workspace.dependencies]
 async-trait = "0.1.89"
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 host-link = { path = "crates/host-link" }
 api = { path = "crates/api" }
 authz = { path = "crates/authz" }

@@ -5,7 +5,7 @@
 //! oversize output terminates the child's whole process group.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
@@ -196,6 +196,34 @@ pub(crate) fn run_bounded_tapping(
     command: &mut Command,
     bounds: Bounds,
     cancellation: Option<&CancellationToken>,
+    stderr_tap: Option<StderrTap<'_>>,
+) -> Result<Output, RunError> {
+    run_with_stdin(command, Stdio::null(), bounds, cancellation, stderr_tap)
+}
+
+/// [`run_bounded`] with `input` as the child's complete standard input.
+///
+/// The input is staged in an anonymous temporary file, like captured output, so neither side
+/// can block on a full pipe.
+///
+/// # Errors
+/// Returns the same failures as [`run_bounded`], plus failures staging the input.
+pub(crate) fn run_bounded_with_input(
+    command: &mut Command,
+    input: &[u8],
+    bounds: Bounds,
+) -> Result<Output, RunError> {
+    let mut stdin = tempfile::tempfile().map_err(RunError::Io)?;
+    stdin.write_all(input).map_err(RunError::Io)?;
+    stdin.seek(SeekFrom::Start(0)).map_err(RunError::Io)?;
+    run_with_stdin(command, Stdio::from(stdin), bounds, None, None)
+}
+
+fn run_with_stdin(
+    command: &mut Command,
+    stdin: Stdio,
+    bounds: Bounds,
+    cancellation: Option<&CancellationToken>,
     mut stderr_tap: Option<StderrTap<'_>>,
 ) -> Result<Output, RunError> {
     if cancellation.is_some_and(CancellationToken::is_cancelled) {
@@ -204,7 +232,7 @@ pub(crate) fn run_bounded_tapping(
     let mut stdout = tempfile::tempfile().map_err(RunError::Io)?;
     let mut stderr = tempfile::tempfile().map_err(RunError::Io)?;
     command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(stdout.try_clone().map_err(RunError::Io)?)
         .stderr(stderr.try_clone().map_err(RunError::Io)?);
     #[cfg(unix)]

@@ -1,14 +1,17 @@
 //! Bounded local Git reads for checkout status, diff, and commit history.
 
 mod base;
+mod blobs;
 mod branch_status;
 mod highlight;
+mod memo;
 mod naming;
 mod paths;
 mod rebase;
 mod renames;
 pub(crate) mod summary;
 mod switch_status;
+mod untracked;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -24,7 +27,7 @@ use crate::git::ports::checkout::{
     CheckoutRuntime, CheckoutRuntimeError, CheckoutStashEntry, CheckoutStatus, DiffHunk, DiffLine,
     DiffLineKind, ParsedDiffFile, ParsedDiffStatus,
 };
-use crate::support::directory;
+use crate::support::{budget, directory};
 use crate::support::process::{self, Bounds, RunError};
 use switch_status::SwitchObstacle;
 
@@ -52,6 +55,8 @@ pub struct LocalCheckout {
     managed_worktrees_root: PathBuf,
     config: Option<Arc<dyn DaemonConfigStore>>,
     highlighter: Arc<highlight::DiffHighlighter>,
+    memo: Arc<memo::DiffMemo>,
+    untracked: Arc<untracked::UntrackedPatches>,
     renames: Arc<renames::RenameCache>,
 }
 
@@ -63,6 +68,8 @@ impl LocalCheckout {
             managed_worktrees_root,
             config: None,
             highlighter: Arc::new(highlight::DiffHighlighter::default()),
+            memo: Arc::new(memo::DiffMemo::default()),
+            untracked: Arc::new(untracked::UntrackedPatches::default()),
             renames: Arc::new(renames::RenameCache::default()),
         }
     }
@@ -181,6 +188,106 @@ fn main_repo_root(common_dir: &Path) -> Option<PathBuf> {
         .flatten()
 }
 
+impl LocalCheckout {
+    /// Append the patch of every untracked file to `text`.
+    ///
+    /// # Returns
+    /// `false` when the files or their patches exceed the diff limits.
+    fn append_untracked(
+        &self,
+        cwd: &Path,
+        compare: &CheckoutDiffCompare,
+        text: &mut String,
+    ) -> Result<bool, CheckoutRuntimeError> {
+        let listed = match run_git(
+            cwd,
+            &["ls-files", "--others", "--exclude-standard", "-z"],
+            &[0],
+            SMALL_OUTPUT_LIMIT,
+        ) {
+            Ok(output) => output.stdout,
+            Err(error) if error.message == OUTPUT_EXCEEDED => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let paths = listed
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .collect::<Vec<_>>();
+        // Each untracked file not seen unchanged before costs one `git diff --no-index` process.
+        if paths.len() > UNTRACKED_DIFF_LIMIT {
+            return Ok(false);
+        }
+        let patches = match self
+            .untracked
+            .read(cwd, &paths, compare.ignore_whitespace)
+        {
+            Ok(patches) => patches,
+            Err(error) if error.message == OUTPUT_EXCEEDED => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let total = patches
+            .iter()
+            .fold(text.len(), |total, patch| total.saturating_add(patch.len()));
+        if u64::try_from(total).unwrap_or(u64::MAX) > DIFF_OUTPUT_LIMIT {
+            return Ok(false);
+        }
+        text.reserve(total - text.len());
+        for patch in patches {
+            text.push_str(&patch);
+        }
+        Ok(true)
+    }
+
+    /// Parse and highlight the patches in `text`, reusing every unchanged file from earlier
+    /// diffs. Tokens are skipped when the response could not carry them anyway.
+    fn files(
+        &self,
+        cwd: &Path,
+        text: &str,
+        old_ref: &str,
+        new_ref: Option<&str>,
+    ) -> Vec<ParsedDiffFile> {
+        let cwd_text = cwd.to_string_lossy();
+        let mut entries = diff_sections(text)
+            .filter_map(|section| {
+                let key = memo::key(&cwd_text, old_ref, new_ref, section);
+                match self.memo.get(&key) {
+                    Some(remembered) => Some((key, remembered.file, !remembered.highlighted)),
+                    None => parse_diff_section(section).map(|file| (key, file, true)),
+                }
+            })
+            .collect::<Vec<_>>();
+        // Output is sorted by path below, so files needing work can move to the front.
+        entries.sort_by_key(|(_, _, fresh)| !fresh);
+        let pending = entries.iter().filter(|(_, _, fresh)| *fresh).count();
+        let (keys, mut files): (Vec<_>, Vec<_>) =
+            entries.into_iter().map(|(key, file, _)| (key, file)).unzip();
+        let content_bytes = files
+            .iter()
+            .flat_map(|file| &file.hunks)
+            .flat_map(|hunk| &hunk.lines)
+            .map(|line| line.content.len())
+            .sum::<usize>();
+        // Tokens repeat every line's text, so a response with them encodes the content twice.
+        let highlighted = content_bytes.saturating_mul(2) <= budget::OUTPUT_BUDGET;
+        if highlighted {
+            self.highlighter
+                .highlight(&mut files[..pending], cwd, old_ref, new_ref);
+        }
+        for (key, file) in keys.into_iter().zip(&files).take(pending) {
+            self.memo.insert(
+                key,
+                memo::Remembered {
+                    file: file.clone(),
+                    highlighted,
+                },
+            );
+        }
+        files.sort_by(|left, right| left.path.cmp(&right.path));
+        files
+    }
+}
+
 impl CheckoutRuntime for LocalCheckout {
     fn status(&self, cwd: &str) -> Result<CheckoutStatus, CheckoutRuntimeError> {
         self.inspect(cwd)
@@ -242,55 +349,11 @@ impl CheckoutRuntime for LocalCheckout {
         };
         let mut text = tracked;
         // Untracked files belong to every comparison whose new side is the working tree.
-        if new_ref.is_none() {
-            let untracked = match run_git(
-                &cwd,
-                &["ls-files", "--others", "--exclude-standard", "-z"],
-                &[0],
-                SMALL_OUTPUT_LIMIT,
-            ) {
-                Ok(output) => output.stdout,
-                Err(error) if error.message == OUTPUT_EXCEEDED => return Ok(too_large_diff()),
-                Err(error) => return Err(error),
-            };
-            let untracked = untracked
-                .split('\0')
-                .filter(|path| !path.is_empty())
-                .collect::<Vec<_>>();
-            // Each untracked file costs one `git diff --no-index` process.
-            if untracked.len() > UNTRACKED_DIFF_LIMIT {
-                return Ok(too_large_diff());
-            }
-            for path in untracked {
-                validate_relative_path(path)?;
-                let mut untracked_arguments =
-                    vec!["diff", "--no-ext-diff", "--no-color", "--no-index"];
-                if compare.ignore_whitespace {
-                    untracked_arguments.push("--ignore-all-space");
-                }
-                untracked_arguments.extend(["--", "/dev/null", path]);
-                let output = match run_git(&cwd, &untracked_arguments, &[0, 1], DIFF_OUTPUT_LIMIT) {
-                    Ok(output) => output.stdout,
-                    Err(error) if error.message == OUTPUT_EXCEEDED => {
-                        return Ok(too_large_diff());
-                    }
-                    Err(error) => return Err(error),
-                };
-                let combined = text.len().saturating_add(output.len());
-                if u64::try_from(combined).unwrap_or(u64::MAX) > DIFF_OUTPUT_LIMIT {
-                    return Ok(too_large_diff());
-                }
-                text.push_str(&output);
-            }
+        if new_ref.is_none() && !self.append_untracked(&cwd, compare, &mut text)? {
+            return Ok(too_large_diff());
         }
-        let mut files = parse_diff(&text);
-        for file in &mut files {
-            self.highlighter
-                .highlight(file, &cwd, &old_ref, new_ref.as_deref());
-        }
-        files.sort_by(|left, right| left.path.cmp(&right.path));
         Ok(CheckoutDiff {
-            files,
+            files: self.files(&cwd, &text, &old_ref, new_ref.as_deref()),
             diff_too_large: false,
         })
     }
@@ -400,8 +463,12 @@ impl CheckoutRuntime for LocalCheckout {
             .into_iter()
             .find(|file| file.path == path);
         if let Some(file) = &mut file {
-            self.highlighter
-                .highlight(file, &cwd, &format!("{sha}^"), Some(sha));
+            self.highlighter.highlight(
+                std::slice::from_mut(file),
+                &cwd,
+                &format!("{sha}^"),
+                Some(sha),
+            );
         }
         Ok(file)
     }
@@ -885,6 +952,39 @@ fn run_git_with_interaction(
     output_limit: u64,
     options: GitRunOptions,
 ) -> Result<CommandOutput, CheckoutRuntimeError> {
+    let output = run_git_raw(
+        cwd,
+        GitInvocation {
+            arguments,
+            input: None,
+            accepted_exit_codes,
+            output_limit,
+        },
+        options,
+    )?;
+    Ok(CommandOutput {
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        exit_code: output.code(),
+    })
+}
+
+/// One bounded Git command and the outcomes its caller accepts.
+#[derive(Debug, Clone, Copy)]
+struct GitInvocation<'a> {
+    arguments: &'a [&'a str],
+    /// Complete standard input; `None` gives the child null input.
+    input: Option<&'a [u8]>,
+    accepted_exit_codes: &'a [i32],
+    output_limit: u64,
+}
+
+/// Run Git and return its raw output, for callers that parse binary content.
+fn run_git_raw(
+    cwd: &Path,
+    invocation: GitInvocation<'_>,
+    options: GitRunOptions,
+) -> Result<process::Output, CheckoutRuntimeError> {
+    let arguments = invocation.arguments;
     let mut command = process::git_command(cwd);
     command
         .arg("--no-optional-locks")
@@ -899,10 +999,14 @@ fn run_git_with_interaction(
     }
     let bounds = Bounds {
         timeout: options.timeout,
-        stdout_limit: output_limit,
+        stdout_limit: invocation.output_limit,
         stderr_limit: STDERR_LIMIT,
     };
-    let output = process::run_bounded(&mut command, bounds, None).map_err(|error| match error {
+    let output = match invocation.input {
+        Some(input) => process::run_bounded_with_input(&mut command, input, bounds),
+        None => process::run_bounded(&mut command, bounds, None),
+    }
+    .map_err(|error| match error {
         RunError::StdoutExceeded => checkout_error(CheckoutFailureKind::Unknown, OUTPUT_EXCEEDED),
         RunError::TimedOut | RunError::StderrExceeded | RunError::Cancelled => {
             checkout_error(CheckoutFailureKind::Unknown, "Git command timed out")
@@ -910,7 +1014,7 @@ fn run_git_with_interaction(
         RunError::Spawn(error) | RunError::Io(error) => io_error(&error),
     })?;
     let code = output.code();
-    if !accepted_exit_codes.contains(&code) {
+    if !invocation.accepted_exit_codes.contains(&code) {
         let diagnostic = String::from_utf8_lossy(&output.stderr)
             .trim()
             .replace(['\r', '\n'], " ");
@@ -924,10 +1028,7 @@ fn run_git_with_interaction(
             },
         ));
     }
-    Ok(CommandOutput {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        exit_code: code,
-    })
+    Ok(output)
 }
 
 fn git_write(cwd: &Path, arguments: &[&str]) -> Result<String, CheckoutRuntimeError> {
@@ -1846,20 +1947,22 @@ fn all_changes_start(
 }
 
 fn parse_diff(text: &str) -> Vec<ParsedDiffFile> {
+    diff_sections(text).filter_map(parse_diff_section).collect()
+}
+
+/// Each file's patch in `text`, after its `diff --git ` header prefix.
+fn diff_sections(text: &str) -> impl Iterator<Item = &str> {
     const HEADER_PREFIX: &str = "diff --git ";
     let mut headers = text
         .match_indices(HEADER_PREFIX)
         .filter(|(start, _)| *start == 0 || text.as_bytes()[*start - 1] == b'\n')
         .map(|(start, _)| start)
         .peekable();
-    let mut files = Vec::new();
-    while let Some(start) = headers.next() {
+    std::iter::from_fn(move || {
+        let start = headers.next()?;
         let end = headers.peek().copied().unwrap_or(text.len());
-        if let Some(file) = parse_diff_section(&text[start + HEADER_PREFIX.len()..end]) {
-            files.push(file);
-        }
-    }
-    files
+        Some(&text[start + HEADER_PREFIX.len()..end])
+    })
 }
 
 fn parse_diff_section(section: &str) -> Option<ParsedDiffFile> {

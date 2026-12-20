@@ -89,7 +89,7 @@ async fn large_diff_snapshot_limits_stay_inline_and_recover() {
     let repository = root.path().join("repository");
     create_clean_repository(&repository);
     std::fs::write(repository.join("first.txt"), "a\n".repeat(20_000)).unwrap();
-    std::fs::write(repository.join("second.txt"), "b\n".repeat(20_000)).unwrap();
+    std::fs::write(repository.join("second.txt"), "b\n".repeat(20_001)).unwrap();
     let log = root.path().join("server.log");
     let mut process = start(&root.path().join("state"), &log);
     let address = ready(&mut process, &log).await;
@@ -100,9 +100,14 @@ async fn large_diff_snapshot_limits_stay_inline_and_recover() {
         json!({"subscriptionId":"large-live","cwd":repository,"compare":{"mode":"uncommitted"}}),
     )
     .await;
-    assert_eq!(initial["result"]["diffTooLarge"], true);
-    assert_eq!(initial["result"]["files"], json!([]));
+    // Together the files exceed the response budget: the larger one collapses to its counts.
+    assert!(initial["result"].get("diffTooLarge").is_none());
     assert!(initial["result"]["error"].is_null());
+    assert_eq!(initial["result"]["files"][0]["path"], "first.txt");
+    assert!(initial["result"]["files"][0].get("status").is_none());
+    assert_eq!(initial["result"]["files"][1]["path"], "second.txt");
+    assert_eq!(initial["result"]["files"][1]["status"], "too_large");
+    assert_eq!(initial["result"]["files"][1]["additions"], 20_001);
 
     std::fs::remove_file(repository.join("second.txt")).unwrap();
     std::fs::write(repository.join("first.txt"), "small\n").unwrap();

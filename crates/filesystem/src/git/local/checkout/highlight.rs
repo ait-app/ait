@@ -1,6 +1,6 @@
 //! Paseo-style server highlighting using both comparison snapshots and hunk fallback.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -12,7 +12,9 @@ use two_face::re_exports::syntect::parsing::{
     ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet,
 };
 
-use super::{run_git, validate_relative_path};
+use super::blobs::{self, BlobId};
+use super::validate_relative_path;
+use crate::support::parallel;
 use crate::git::ports::checkout::{DiffLineKind, HighlightToken, ParsedDiffFile};
 
 // Paseo skips pathological single lines. Also bound full-file and cache memory
@@ -76,7 +78,8 @@ struct CacheEntry {
 #[derive(Debug, PartialEq, Eq)]
 enum CacheKey {
     Content([u8; 32]),
-    Snapshot([u8; 32]),
+    /// Full Git object name of a committed snapshot.
+    Blob(String),
 }
 
 #[derive(Debug, Default)]
@@ -99,59 +102,84 @@ impl TokenLookup {
 impl DiffHighlighter {
     /// Populate syntax roles from old/new snapshots; failures leave plain diff text intact.
     /// `new_ref: None` denotes the working tree, while commit/base diffs use an explicit ref.
+    ///
+    /// Every committed snapshot of all `files` is resolved and read by two batched Git
+    /// processes, and files are tokenized in parallel.
     pub(super) fn highlight(
         &self,
-        file: &mut ParsedDiffFile,
+        files: &mut [ParsedDiffFile],
         cwd: &Path,
         old_ref: &str,
         new_ref: Option<&str>,
     ) {
-        if file.hunks.is_empty()
-            || file.hunks.iter().flat_map(|hunk| &hunk.lines).any(|line| {
-                line.content.len() > MAX_LINE_CHARS && line.content.chars().count() > MAX_LINE_CHARS
-            })
-        {
-            return;
+        let syntaxes = files.iter().map(highlightable_syntax).collect::<Vec<_>>();
+        let mut requests = Vec::new();
+        let mut sides = Vec::with_capacity(files.len());
+        for (file, syntax) in files.iter().zip(&syntaxes) {
+            let mut request = |revision: &str, path: &str| {
+                requests.push(format!("{revision}:{path}"));
+                requests.len() - 1
+            };
+            let old = (syntax.is_some() && !file.is_new)
+                .then(|| request(old_ref, file.old_path.as_deref().unwrap_or(&file.path)));
+            let new = new_ref
+                .filter(|_| syntax.is_some() && !file.is_deleted)
+                .map(|revision| request(revision, &file.path));
+            sides.push((old, new));
         }
-        let Some(syntax) = syntax_for_path(&file.path) else {
-            return;
-        };
-        let old_path = file.old_path.as_deref().unwrap_or(&file.path);
-        let old_tokens = (!file.is_new)
-            .then(|| self.snapshot(cwd, old_path, old_ref, syntax))
-            .flatten();
-        let new_tokens = if file.is_deleted {
-            None
-        } else if let Some(revision) = new_ref {
-            self.snapshot(cwd, &file.path, revision, syntax)
-        } else {
-            let content = read_content(cwd, &file.path, None);
-            self.lookup(file, syntax, content.as_deref(), DiffLineKind::Add)
-        };
-        let old_tokens =
-            old_tokens.or_else(|| self.lookup(file, syntax, None, DiffLineKind::Remove));
-        let new_tokens = new_tokens.or_else(|| self.lookup(file, syntax, None, DiffLineKind::Add));
-        apply_tokens(file, old_tokens.as_ref(), new_tokens.as_ref());
+        let ids = blobs::resolve(cwd, &requests);
+        let mut unread = BTreeMap::new();
+        for ((old, new), syntax) in sides.iter().zip(&syntaxes) {
+            let Some(syntax) = syntax else {
+                continue;
+            };
+            for id in [old, new].into_iter().flatten().filter_map(|side| ids[*side].as_ref()) {
+                if usize::try_from(id.size).is_ok_and(|size| size <= MAX_FILE_BYTES)
+                    && self.cached(syntax, &CacheKey::Blob(id.oid.clone())).is_none()
+                {
+                    unread.entry(id.oid.as_str()).or_insert(id);
+                }
+            }
+        }
+        let contents = blobs::read(cwd, &unread.into_values().collect::<Vec<_>>());
+        let snapshot = |side: Option<usize>| side.and_then(|side| ids[side].as_ref());
+        let indices = (0..files.len())
+            .filter(|index| syntaxes[*index].is_some())
+            .collect::<Vec<_>>();
+        let shared: &[ParsedDiffFile] = files;
+        let tokens = parallel::map(&indices, |index| {
+            let (file, (old, new)) = (&shared[*index], sides[*index]);
+            let syntax = syntaxes[*index].expect("Only highlightable files are tokenized");
+            let old_tokens = self
+                .blob_tokens(snapshot(old), &contents, syntax)
+                .or_else(|| self.lookup(file, syntax, None, DiffLineKind::Remove));
+            let new_tokens = if file.is_deleted {
+                None
+            } else if new_ref.is_some() {
+                self.blob_tokens(snapshot(new), &contents, syntax)
+            } else {
+                let content = read_content(cwd, &file.path);
+                self.lookup(file, syntax, content.as_deref(), DiffLineKind::Add)
+            }
+            .or_else(|| self.lookup(file, syntax, None, DiffLineKind::Add));
+            (old_tokens, new_tokens)
+        });
+        for (index, (old_tokens, new_tokens)) in indices.into_iter().zip(tokens) {
+            apply_tokens(&mut files[index], old_tokens.as_ref(), new_tokens.as_ref());
+        }
     }
 
-    fn snapshot(
+    fn blob_tokens(
         &self,
-        cwd: &Path,
-        path: &str,
-        revision: &str,
+        id: Option<&BlobId>,
+        contents: &HashMap<&str, String>,
         syntax: &SyntaxReference,
     ) -> Option<TokenLookup> {
-        let mut digest = Sha256::new();
-        for part in [cwd.to_str()?, path, revision] {
-            digest.update(part.as_bytes());
-            digest.update([0]);
-        }
-        let key = CacheKey::Snapshot(digest.finalize().into());
-        let lines = if let Some(lines) = self.cached(syntax, &key) {
-            lines
-        } else {
-            let content = read_content(cwd, path, Some(revision))?;
-            self.tokenize_with_key(&content, syntax, key)?
+        let id = id?;
+        let key = CacheKey::Blob(id.oid.clone());
+        let lines = match self.cached(syntax, &key) {
+            Some(lines) => lines,
+            None => self.tokenize_with_key(contents.get(id.oid.as_str())?, syntax, key)?,
         };
         Some(TokenLookup {
             first_line: 1,
@@ -258,18 +286,9 @@ fn syntax_for_path(path: &str) -> Option<&'static SyntaxReference> {
         .filter(|syntax| syntax.name != "Plain Text")
 }
 
-fn read_content(cwd: &Path, path: &str, revision: Option<&str>) -> Option<String> {
+/// Working-tree content of `path`, limited to regular files inside `cwd`.
+fn read_content(cwd: &Path, path: &str) -> Option<String> {
     validate_relative_path(path).ok()?;
-    if let Some(revision) = revision {
-        return run_git(
-            cwd,
-            &["show", &format!("{revision}:{path}")],
-            &[0],
-            u64::try_from(MAX_FILE_BYTES).ok()?,
-        )
-        .ok()
-        .map(|output| output.stdout);
-    }
     let path = cwd.join(path).canonicalize().ok()?;
     if !path.starts_with(cwd) || !path.is_file() {
         return None;
@@ -281,6 +300,18 @@ fn read_content(cwd: &Path, path: &str, revision: Option<&str>) -> Option<String
         .read_to_string(&mut content)
         .ok()?;
     (content.len() <= MAX_FILE_BYTES).then_some(content)
+}
+
+/// Syntax of a file worth tokenizing: it has hunks, a known language and no pathological line.
+fn highlightable_syntax(file: &ParsedDiffFile) -> Option<&'static SyntaxReference> {
+    if file.hunks.is_empty()
+        || file.hunks.iter().flat_map(|hunk| &hunk.lines).any(|line| {
+            line.content.len() > MAX_LINE_CHARS && line.content.chars().count() > MAX_LINE_CHARS
+        })
+    {
+        return None;
+    }
+    syntax_for_path(&file.path)
 }
 
 fn reconstruct(file: &ParsedDiffFile, side: DiffLineKind) -> Option<(u64, String)> {

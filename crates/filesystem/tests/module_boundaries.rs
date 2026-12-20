@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 // Cargo passes the complete package dependency set to this integration test.
 use base64 as _;
 use chrono as _;
+use criterion as _;
 use domain as _;
 use filesystem as _;
 #[cfg(unix)]

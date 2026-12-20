@@ -9,7 +9,10 @@ use serde_json::Value;
 use crate::git::ports::checkout as port;
 use crate::git::protocol;
 use crate::git::service::checkout::Checkout;
-use crate::support::budget::fits as fits_diff_output_budget;
+use crate::support::budget::{
+    OUTPUT_BUDGET as DIFF_OUTPUT_BUDGET, encoded_len as encoded_diff_len,
+    fits as fits_diff_output_budget,
+};
 use crate::support::error::ErrorCode;
 use model::methods::Method;
 use model::rpc::{decode, encode};
@@ -480,8 +483,7 @@ fn protocol_diff_result(
                     clear_diff_tokens(file);
                 }
                 if !fits_diff_output_budget(&result) {
-                    result.files.clear();
-                    result.diff_too_large = Some(true);
+                    collapse_largest_files(&mut result);
                 }
             }
             result
@@ -492,6 +494,32 @@ fn protocol_diff_result(
             error: Some(protocol_error(error)),
             diff_too_large: None,
         },
+    }
+}
+
+/// Replace the largest files' hunks with the `too_large` placeholder until the snapshot fits,
+/// keeping every path and count; a file list that alone exceeds the budget is dropped whole.
+fn collapse_largest_files(result: &mut protocol::CheckoutDiffResult) {
+    let mut remaining = encoded_diff_len(&*result);
+    let mut sizes = result
+        .files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| (encoded_diff_len(file), index))
+        .collect::<Vec<_>>();
+    sizes.sort_unstable_by(|left, right| right.cmp(left));
+    for (size, index) in sizes {
+        if remaining <= DIFF_OUTPUT_BUDGET {
+            break;
+        }
+        let file = &mut result.files[index];
+        file.hunks.clear();
+        file.status = Some(protocol::ParsedDiffStatus::TooLarge);
+        remaining = remaining.saturating_sub(size) + encoded_diff_len(&*file);
+    }
+    if !fits_diff_output_budget(&*result) {
+        result.files.clear();
+        result.diff_too_large = Some(true);
     }
 }
 

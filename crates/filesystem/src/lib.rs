@@ -5,6 +5,8 @@
 //! `ports`/`protocol`/`service`/`rpc`/`connection`/`local` layering. Groups reference each
 //! other only through `ports` and `protocol`; the top-level modules compose concrete types.
 
+#[cfg(test)]
+use criterion as _;
 mod installation;
 
 /// Complete crate-level service and its required composition inputs.

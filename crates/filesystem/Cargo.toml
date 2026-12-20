@@ -36,6 +36,12 @@ workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+criterion.workspace = true
 persistence.workspace = true
 tokio.workspace = true
 tokio.features = ["test-util"]
+
+# Server-side checkout diff loading; see benches/checkout_diff.rs.
+[[bench]]
+name = "checkout_diff"
+harness = false

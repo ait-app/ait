@@ -201,19 +201,59 @@ fn plain_diff_output_budget_counts_json_escaping() {
 }
 
 #[test]
-fn plain_diff_output_budget_applies_to_the_entire_snapshot() {
-    let mut second = plain_file(12_000);
+fn plain_diff_output_budget_collapses_the_largest_files_of_a_snapshot() {
+    let mut second = plain_file(12_001);
     second.path = "second.rs".to_owned();
+    let mut small = plain_file(10);
+    small.path = "small.rs".to_owned();
     let result = super::protocol_diff_result(
         "/repo",
         Ok(CheckoutDiff {
-            files: vec![plain_file(12_000), second],
+            files: vec![plain_file(12_000), second, small],
+            diff_too_large: false,
+        }),
+    );
+    assert!(result.diff_too_large.is_none());
+    assert!(result.error.is_none());
+    let [first, second, small] = result.files.as_slice() else {
+        panic!("every file keeps its entry: {:?}", result.files.len());
+    };
+    assert_eq!(second.path, "second.rs");
+    assert_eq!(
+        second.status,
+        Some(crate::git::protocol::ParsedDiffStatus::TooLarge)
+    );
+    assert!(second.hunks.is_empty());
+    assert_eq!(second.additions, 12_001);
+    assert!(first.status.is_none());
+    assert_eq!(first.hunks[0].lines.len(), 12_000);
+    assert_eq!(small.hunks[0].lines.len(), 10);
+    assert!(super::fits_diff_output_budget(&result));
+}
+
+/// Files whose paths and counts alone exceed the output budget.
+fn crowded_files() -> Vec<ParsedDiffFile> {
+    (0..12_000)
+        .map(|index| {
+            let mut file = plain_file(1);
+            file.path = format!("{index:0>100}.rs");
+            file
+        })
+        .collect()
+}
+
+#[test]
+fn plain_diff_output_budget_drops_a_file_list_that_alone_exceeds_it() {
+    let files = crowded_files();
+    let result = super::protocol_diff_result(
+        "/repo",
+        Ok(CheckoutDiff {
+            files,
             diff_too_large: false,
         }),
     );
     assert_eq!(result.diff_too_large, Some(true));
     assert!(result.files.is_empty());
-    assert!(result.error.is_none());
     assert!(super::fits_diff_output_budget(&result));
 }
 
@@ -229,7 +269,9 @@ fn plain_diff_output_budget_subscription_recovers_after_oversized_update() {
         diff_too_large: false,
     };
     let update = observation.update(Ok(large.clone())).unwrap().unwrap();
-    assert_eq!(update["diffTooLarge"], true);
+    assert!(update.get("diffTooLarge").is_none());
+    assert!(update["files"][0].get("status").is_none());
+    assert_eq!(update["files"][1]["status"], "too_large");
     assert_eq!(update["subscriptionId"], "large-diff");
     assert!(super::fits_diff_output_budget(&update));
     assert!(observation.update(Ok(large)).unwrap().is_none());
@@ -818,7 +860,7 @@ fn diff_subscription_payload_keeps_its_wire_fields_and_compares_structurally() {
     assert_eq!(initial["cwd"], "/repo");
     assert!(initial["error"].is_null());
     let large = CheckoutDiff {
-        files: vec![plain_file(12_000), plain_file(12_000)],
+        files: crowded_files(),
         diff_too_large: false,
     };
     let update = observation.update(Ok(large)).unwrap().unwrap();
