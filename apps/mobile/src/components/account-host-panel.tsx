@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 import { AdaptiveTextInput } from "./adaptive-text-input";
+import { AccountProRow } from "./account-pro-row";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import type { AccountEntry } from "@ait/client/internal/account-session";
 import { confirmDialog } from "@/utils/confirm-dialog";
@@ -234,13 +235,7 @@ export function AccountHostPanel({
           {children ?? (
             <SettingsSection title={t("onlineService.accountInfo")} flush>
               <SettingsCard>
-                <SettingsRow label={t("onlineService.accountExpiry")}>
-                  <Text selectable style={styles.value}>
-                    {account.accountExpiresAt
-                      ? new Date(account.accountExpiresAt).toLocaleString()
-                      : "—"}
-                  </Text>
-                </SettingsRow>
+                <AccountProRow expiresAt={account.accountExpiresAt} />
               </SettingsCard>
             </SettingsSection>
           )}

@@ -7,7 +7,12 @@ import { accountCommand } from "@/runtime/account-state";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { AccountHostPanel } from "./account-host-panel";
 
-const state = vi.hoisted(() => ({ loginPending: false, status: "logged_out", accountId: "first" }));
+const state = vi.hoisted(() => ({
+  loginPending: false,
+  status: "logged_out",
+  accountId: "first",
+  accountExpiresAt: undefined as string | null | undefined,
+}));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: vi.fn(async () => false) }));
 vi.mock("@/runtime/account-state", () => ({
   accountCommand: vi.fn(async () => ({ status: "connecting" })),
@@ -17,6 +22,7 @@ vi.mock("@/runtime/account-state", () => ({
     center: "https://aitapp.cn/api",
     error: null,
     loginPending: state.loginPending,
+    accountExpiresAt: state.accountExpiresAt,
   }),
 }));
 
@@ -33,6 +39,7 @@ beforeEach(() => {
   state.loginPending = false;
   state.status = "logged_out";
   state.accountId = "first";
+  state.accountExpiresAt = undefined;
   vi.mocked(confirmDialog).mockReset().mockResolvedValue(false);
   vi.mocked(accountCommand)
     .mockReset()
@@ -207,5 +214,29 @@ describe("AccountHostPanel account deletion", () => {
     view.rerender(<AccountHostPanel />);
     await act(async () => confirm(true));
     expect(accountCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe("AccountHostPanel account information", () => {
+  it("shows Pro with no end date for an account without an expiry", () => {
+    state.status = "online";
+    state.accountExpiresAt = null;
+    const view = render(<AccountHostPanel />);
+
+    expect(view.getByText("Active")).toBeTruthy();
+    expect(view.getByText("No end date")).toBeTruthy();
+    expect(view.queryByTestId("account-activate-pro")).toBeNull();
+  });
+
+  it("offers Pro, without acting on it yet, once Pro has ended", async () => {
+    state.status = "online";
+    state.accountExpiresAt = "2020-01-01T00:00:00Z";
+    const view = render(<AccountHostPanel />);
+
+    await clickAndSettle(view.getByTestId("account-activate-pro"));
+
+    expect(view.getByTestId("account-activate-pro").textContent).toBe("Get Pro");
+    expect(accountCommand).not.toHaveBeenCalled();
+    expect(confirmDialog).not.toHaveBeenCalled();
   });
 });

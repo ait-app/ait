@@ -5,6 +5,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { ExternalLink } from "lucide-react-native";
 import type { AccountInfo } from "@ait/client/internal/account-session";
 import { AccountHostPanel } from "@/components/account-host-panel";
+import { AccountProRow } from "@/components/account-pro-row";
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { loadAccountInfo, useAccountState } from "@/runtime/account-state";
@@ -16,7 +17,7 @@ import { settingsStyles } from "@/styles/settings";
 import { openExternalUrl } from "@/utils/open-external-url";
 
 function AccountInformation({ refreshKey }: { refreshKey: number }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const account = useAccountState();
   const visible = useAppVisible();
   const [info, setInfo] = useState<AccountInfo | null>(null);
@@ -49,12 +50,6 @@ function AccountInformation({ refreshKey }: { refreshKey: number }) {
     };
   }, [visible, refreshKey]);
 
-  const expiresAt = info
-    ? info.expiresAt === null
-      ? t("onlineService.neverExpires")
-      : new Date(info.expiresAt).toLocaleString(i18n.language)
-    : "—";
-
   return (
     <SettingsSection title={t("onlineService.accountInfo")} testID="settings-account-info" flush>
       <SettingsCard>
@@ -63,11 +58,7 @@ function AccountInformation({ refreshKey }: { refreshKey: number }) {
             {info?.loginName ?? "—"}
           </Text>
         </SettingsRow>
-        <SettingsRow label={t("onlineService.accountExpiry")} testID="account-info-expiry">
-          <Text selectable style={styles.value}>
-            {expiresAt}
-          </Text>
-        </SettingsRow>
+        <AccountProRow expiresAt={info ? info.expiresAt : undefined} testID="account-info-pro" />
         {!supportsBrowserAccount() ? (
           <SettingsRow label={t("onlineService.serviceUrl")}>
             <Text selectable style={styles.value}>

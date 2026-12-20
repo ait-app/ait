@@ -7,8 +7,13 @@ export const onlineService = {
   accountInfoHint:
     "Les informations du compte sont actualisées toutes les 15 secondes tant que cette page est visible.",
   loginName: "Nom de connexion",
-  accountExpiry: "Expiration du compte",
-  neverExpires: "N’expire jamais",
+  pro: "Pro",
+  proActive: "Actif",
+  proUntil: "Se termine le {{date}}",
+  proPermanent: "Sans date de fin",
+  proUpsell:
+    "Avec Pro, gardez plusieurs hôtes en ligne en même temps et recevez les notifications.",
+  activatePro: "Passer à Pro",
   accountInfoFailed:
     "Impossible de charger les informations du compte. Utilisez Actualiser pour réessayer.",
   signIn: "Se connecter",
@@ -21,7 +26,6 @@ export const onlineService = {
   unifiedHint:
     "Poursuivez dans votre navigateur avec votre adresse e-mail, Google ou WeChat. Vous pouvez aussi y vérifier votre adresse ou réinitialiser votre mot de passe.",
   browserWaiting: "En attente de la connexion dans le navigateur…",
-  expiresAt: "L’accès au compte expire le {{date}}",
   signOut: "Se déconnecter",
   deleteAccount: "Supprimer le compte",
   deleteAccountTitle: "Supprimer votre compte ?",

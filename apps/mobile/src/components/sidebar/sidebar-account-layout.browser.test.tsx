@@ -20,7 +20,7 @@ vi.mock("@/runtime/account-state", () => ({
     select({ name: "oowl@example.com", status: "logged_in" }),
   accountCommand: vi.fn(),
 }));
-vi.mock("./account-expiry", () => ({ useAccountExpiry: () => ({ kind: "never" }) }));
+vi.mock("./account-pro", () => ({ useAccountPro: () => "pro" }));
 vi.mock("@/contexts/toast-context", () => ({ useToast: () => ({}) }));
 vi.mock("@/hooks/use-shortcut-keys", () => ({ useShortcutKeys: () => null }));
 vi.mock("@/keyboard/availability", () => ({ useKeyboardShortcutsAvailable: () => true }));
@@ -87,7 +87,7 @@ it("keeps the open account menu in place through disconnects and host list refre
   }
 });
 
-it("keeps the account name readable and the expiry beneath it in a narrow footer", async () => {
+it("keeps the account name readable and the Pro badge beside it in a narrow footer", async () => {
   await i18n.changeLanguage("en");
   const container = document.createElement("div");
   container.style.cssText = "position:fixed;bottom:0;left:0;width:200px;display:flex";
@@ -99,10 +99,10 @@ it("keeps the account name readable and the expiry beneath it in a narrow footer
     );
     const trigger = element("sidebar-account").getBoundingClientRect();
     const name = element("sidebar-account-name").getBoundingClientRect();
-    const expiry = element("sidebar-account-expiry").getBoundingClientRect();
+    const badge = element("sidebar-account-pro").getBoundingClientRect();
     expect(name.width).toBeGreaterThanOrEqual(40);
-    expect(expiry.top).toBeGreaterThanOrEqual(name.bottom - 1);
-    for (const box of [name, expiry]) {
+    expect(badge.left).toBeGreaterThan(name.right);
+    for (const box of [name, badge]) {
       expect(box.left).toBeGreaterThanOrEqual(trigger.left);
       expect(box.right).toBeLessThanOrEqual(trigger.right);
       expect(box.top).toBeGreaterThanOrEqual(trigger.top);
@@ -114,7 +114,7 @@ it("keeps the account name readable and the expiry beneath it in a narrow footer
   }
 });
 
-it("fits the desktop footer's row: name then expiry on one line, the name giving way first", async () => {
+it("fits the desktop footer's row: name then Pro badge on one line, the name giving way first", async () => {
   await i18n.changeLanguage("en");
   const container = document.createElement("div");
   container.style.cssText = "position:fixed;bottom:0;left:0;width:260px;display:flex";
@@ -123,7 +123,7 @@ it("fits the desktop footer's row: name then expiry on one line, the name giving
   const measure = () => ({
     trigger: element("sidebar-account").getBoundingClientRect(),
     name: element("sidebar-account-name").getBoundingClientRect(),
-    expiry: element("sidebar-account-expiry").getBoundingClientRect(),
+    badge: element("sidebar-account-pro").getBoundingClientRect(),
   });
   try {
     flushSync(() =>
@@ -133,20 +133,19 @@ it("fits the desktop footer's row: name then expiry on one line, the name giving
     );
     const wide = measure();
     expect(wide.trigger.height).toBe(28);
-    expect(element("sidebar-account-expiry").textContent).toBe("Never expires");
-    // One line: the expiry sits after the name, not beneath it, and neither wraps.
-    expect(wide.expiry.left).toBeGreaterThan(wide.name.right);
-    expect(Math.abs(wide.expiry.bottom - wide.name.bottom)).toBeLessThanOrEqual(3);
+    expect(element("sidebar-account-pro").textContent).toBe("Pro");
+    // One line: the badge sits after the name, not beneath it, and the name does not wrap.
+    expect(wide.badge.left).toBeGreaterThan(wide.name.right);
+    expect(wide.badge.top).toBeLessThan(wide.name.bottom);
     expect(wide.name.height).toBeLessThanOrEqual(20);
-    expect(wide.expiry.height).toBeLessThanOrEqual(20);
 
     container.style.width = "180px";
     const narrow = measure();
-    // The name ellipsizes while the expiry keeps its full width.
+    // The name ellipsizes while the badge keeps its full width.
     expect(narrow.name.width).toBeLessThan(wide.name.width);
-    expect(narrow.expiry.width).toBe(wide.expiry.width);
-    for (const { trigger, name, expiry } of [wide, narrow]) {
-      for (const box of [name, expiry]) {
+    expect(narrow.badge.width).toBe(wide.badge.width);
+    for (const { trigger, name, badge } of [wide, narrow]) {
+      for (const box of [name, badge]) {
         expect(box.left).toBeGreaterThanOrEqual(trigger.left);
         expect(box.right).toBeLessThanOrEqual(trigger.right);
         expect(box.top).toBeGreaterThanOrEqual(trigger.top);

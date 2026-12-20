@@ -6,8 +6,12 @@ export const onlineService = {
   accountInfo: "Данные аккаунта",
   accountInfoHint: "Данные аккаунта обновляются каждые 15 секунд, пока эта страница открыта.",
   loginName: "Имя для входа",
-  accountExpiry: "Аккаунт истекает",
-  neverExpires: "Не истекает",
+  pro: "Pro",
+  proActive: "Активен",
+  proUntil: "Действует до {{date}}",
+  proPermanent: "Бессрочно",
+  proUpsell: "С Pro несколько хостов могут быть онлайн одновременно, а вы получаете уведомления.",
+  activatePro: "Подключить Pro",
   accountInfoFailed:
     "Не удалось загрузить данные аккаунта. Нажмите «Обновить» и повторите попытку.",
   signIn: "Войти",
@@ -19,7 +23,6 @@ export const onlineService = {
   unifiedHint:
     "Продолжите в браузере с электронной почтой, Google или WeChat. Там же можно подтвердить почту или сбросить пароль.",
   browserWaiting: "Ожидание входа в браузере…",
-  expiresAt: "Доступ к аккаунту истекает: {{date}}",
   signOut: "Выйти",
   deleteAccount: "Удалить аккаунт",
   deleteAccountTitle: "Удалить аккаунт?",

@@ -70,20 +70,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "Аккаунт",
-    expiry: {
-      never: "Не истекает",
-      months: "Остались месяцы",
-      weeks: "Остались недели",
-      days_one: "Остался {{count}} день",
-      days_few: "Осталось {{count}} дня",
-      days_many: "Осталось {{count}} дней",
-      days_other: "Осталось {{count}} дня",
-      hours_one: "Остался {{count}} час",
-      hours_few: "Осталось {{count}} часа",
-      hours_many: "Осталось {{count}} часов",
-      hours_other: "Осталось {{count}} часа",
-      expired: "Срок действия истёк",
-    },
   },
   tasks: {
     needYou_one: "{{count}} задача ждёт вас",

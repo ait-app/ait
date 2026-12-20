@@ -69,16 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "Account",
-    expiry: {
-      never: "Never expires",
-      months: "Months left",
-      weeks: "Weeks left",
-      days_one: "{{count}} day left",
-      days_other: "{{count}} days left",
-      hours_one: "{{count}} hour left",
-      hours_other: "{{count}} hours left",
-      expired: "Expired",
-    },
   },
   tasks: {
     needYou_one: "{{count}} task needs you",

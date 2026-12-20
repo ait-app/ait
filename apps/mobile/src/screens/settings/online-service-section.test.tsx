@@ -52,32 +52,52 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("groups the login name, account expiry and service address in the account card", async () => {
+it("groups the login name, Pro and service address in the account card", async () => {
   const view = render(<OnlineServiceSection />);
   await waitFor(() =>
     expect(view.getByTestId("account-info-login-name").textContent).toContain("me@example.test"),
   );
-  expect(view.getByTestId("account-info-expiry").textContent).toContain("Never expires");
+  // An account without an expiry has Pro with no end date.
+  expect(view.getByTestId("account-info-pro").textContent).toBe("ProActiveNo end date");
+  expect(view.queryByTestId("account-activate-pro")).toBeNull();
   expect(
     view.getByTestId("settings-online-service").contains(view.getByTestId("settings-account-info")),
   ).toBeTruthy();
   expect(view.getByTestId("settings-account-info").textContent).toContain(mocks.account.center);
 });
 
-it("refreshes account expiry from the existing Refresh action", async () => {
+it("refreshes when Pro ends from the existing Refresh action", async () => {
   const view = render(<OnlineServiceSection />);
   await waitFor(() => expect(mocks.load).toHaveBeenCalledOnce());
-  const expiresAt = "2027-03-04T05:06:07Z";
+  const expiresAt = "2099-03-04T05:06:07Z";
   mocks.load.mockResolvedValue({
     loginName: "me@example.test",
     expiresAt,
   });
   fireEvent.click(view.getByText("Refresh"));
   await waitFor(() =>
-    expect(view.getByTestId("account-info-expiry").textContent).toContain(
-      new Date(expiresAt).toLocaleString("en"),
+    expect(view.getByTestId("account-info-pro").textContent).toBe(
+      `ProActiveEnds ${new Date(expiresAt).toLocaleString("en")}`,
     ),
   );
+});
+
+it("offers Pro once it has ended, with a button that does nothing yet", async () => {
+  mocks.load.mockResolvedValue({
+    loginName: "me@example.test",
+    expiresAt: "2020-01-01T00:00:00Z",
+  });
+  const view = render(<OnlineServiceSection />);
+  await waitFor(() => expect(view.getByTestId("account-activate-pro").textContent).toBe("Get Pro"));
+  expect(view.getByTestId("account-info-pro").textContent).toBe(
+    "ProGet Pro to keep several hosts online at once and receive notifications.Get Pro",
+  );
+
+  fireEvent.click(view.getByTestId("account-activate-pro"));
+
+  expect(view.getByTestId("account-activate-pro").getAttribute("aria-disabled")).not.toBe("true");
+  expect(view.getByTestId("account-info-pro").textContent).toContain("Get Pro");
+  expect(mocks.load).toHaveBeenCalledOnce();
 });
 
 it("reports failures and clears stale account information", async () => {
@@ -90,7 +110,7 @@ it("reports failures and clears stale account information", async () => {
   await waitFor(() =>
     expect(view.getByRole("alert").textContent).toContain("Could not load account information"),
   );
-  expect(view.getByTestId("account-info-expiry").textContent).toBe("Account expires at—");
+  expect(view.getByTestId("account-info-pro").textContent).toBe("Pro—");
   expect(view.getByTestId("account-info-login-name").textContent).toBe("Login name—");
 });
 

@@ -148,7 +148,8 @@ test("aitd run brings the host online and opens the client", async ({ app, aitd,
   await expect(app).toHaveURL(`${center.origin}/open-project`, { timeout: 60_000 });
   await expect(app.getByTestId("sidebar-project-empty-state")).toBeVisible();
   await expect(app.getByTestId("sidebar-account-name")).toHaveText(ACCOUNT.name);
-  await expect(app.getByTestId("sidebar-account-expiry")).toHaveText("Never expires");
+  // The test account has no expiry: Pro with no end date.
+  await expect(app.getByTestId("sidebar-account-pro")).toHaveText("Pro");
   // Signed in, the account button replaces the footer's own Settings button.
   await expect(app.getByTestId("sidebar-settings")).toHaveCount(0);
 
@@ -245,7 +246,7 @@ test("settings show the account and how the host is connected", async ({ app }) 
   const service = app.getByTestId("settings-online-service");
   await expect(service).toContainText(ACCOUNT.name);
   await expect(app.getByTestId("account-info-login-name")).toContainText(ACCOUNT.email);
-  await expect(app.getByTestId("account-info-expiry")).toContainText("Never expires");
+  await expect(app.getByTestId("account-info-pro")).toContainText("No end date");
   await expect(service).toContainText("Online");
 
   await expect(navigation.getByRole("button", { name: "Switch host" })).toContainText(HOST_NAME);

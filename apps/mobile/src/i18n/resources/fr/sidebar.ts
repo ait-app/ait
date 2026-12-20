@@ -70,18 +70,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "Compte",
-    expiry: {
-      never: "N’expire jamais",
-      months: "Des mois restants",
-      weeks: "Des semaines restantes",
-      days_one: "{{count}} jour restant",
-      days_many: "{{count}} jours restants",
-      days_other: "{{count}} jours restants",
-      hours_one: "{{count}} heure restante",
-      hours_many: "{{count}} heures restantes",
-      hours_other: "{{count}} heures restantes",
-      expired: "Expiré",
-    },
   },
   tasks: {
     needYou_one: "{{count}} tâche vous attend",

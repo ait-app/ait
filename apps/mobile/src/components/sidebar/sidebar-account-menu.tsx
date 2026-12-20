@@ -12,11 +12,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 import { Shortcut } from "@/components/ui/shortcut";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useToast } from "@/contexts/toast-context";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import { ICON_SIZE } from "@/styles/theme";
-import { type AccountExpiry, useAccountExpiry } from "./account-expiry";
+import { useAccountPro } from "./account-pro";
 import { SidebarHelpMenuItems } from "./sidebar-help-menu";
 
 const ThemedChevronsUpDown = withUnistyles(ChevronsUpDown);
@@ -34,11 +35,10 @@ export function useIsAccountSignedIn(): boolean {
 }
 
 /**
- * The signed-in footer button: who is signed in and how long the account has left. The compact
- * footer stacks them so the name keeps the full width; the desktop footer, as tall as the status
- * bar's row, puts the expiry after the name on one line, and the name gives way first. It opens
- * the menu that holds what the three footer buttons it replaces used to do, and signs the
- * account out.
+ * The signed-in footer button: who is signed in, and a Pro badge after the name when the account
+ * has Pro. Without Pro it shows only the name; how long Pro lasts is in Settings. The name gives
+ * way before the badge. It opens the menu that holds what the three footer buttons it replaces
+ * used to do, and signs the account out.
  *
  * Host status and usage are not in the menu: desktop shows them in the status bar, and the
  * compact sidebar stacks them above its footer.
@@ -53,44 +53,31 @@ export function SidebarAccountMenu({
   onImportSession: () => void;
   /** Opens the page listing every host's version; without it the menu lists them inline. */
   onOpenVersions?: () => void;
-  /** Lays the row out on one line this tall, as on the desktop footer; stacked without it. */
+  /** Makes the row exactly this tall, as on the desktop footer, whose row matches the status bar. */
   rowHeight?: number;
 }) {
   const { t } = useTranslation();
   const accountName = useAccountState((state) => state.name);
-  const expiry = useAccountExpiry();
+  const pro = useAccountPro() === "pro";
   const settingsKeys = useShortcutKeys("toggle-settings");
   const [open, setOpen] = useState(false);
   const signOut = useSignOut();
 
   const name = accountName || t("sidebar.account.fallbackName");
-  const expiryLabel = useExpiryLabel(expiry);
-  const rowLabel = expiryLabel ? `${name}, ${expiryLabel}` : name;
+  const proLabel = t("onlineService.pro");
+  const rowLabel = pro ? `${name}, ${proLabel}` : name;
   const inline = rowHeight !== undefined;
   const rowContent = (
     <>
       <ThemedCircleUserRound size={ICON_SIZE.md} uniProps={mutedIconColorMapping} />
-      <View style={inline ? styles.textInline : styles.text}>
-        <Text
-          style={inline ? styles.nameInline : styles.name}
-          numberOfLines={1}
-          testID="sidebar-account-name"
-        >
+      <View style={styles.text}>
+        <Text style={styles.name} numberOfLines={1} testID="sidebar-account-name">
           {name}
         </Text>
-        {expiryLabel && inline ? (
-          <Text style={styles.separatorInline} numberOfLines={1}>
-            ·
-          </Text>
-        ) : null}
-        {expiryLabel ? (
-          <Text
-            style={[expiryStyle(expiry), inline && styles.expiryInline]}
-            numberOfLines={1}
-            testID="sidebar-account-expiry"
-          >
-            {expiryLabel}
-          </Text>
+        {pro ? (
+          <View style={styles.badge} testID="sidebar-account-pro">
+            <StatusBadge label={proLabel} variant="success" />
+          </View>
         ) : null}
       </View>
     </>
@@ -171,33 +158,6 @@ function useSignOut(): () => void {
   }, [t, toast]);
 }
 
-function useExpiryLabel(expiry: AccountExpiry): string | null {
-  const { t } = useTranslation();
-  switch (expiry.kind) {
-    case "unknown":
-      return null;
-    case "never":
-      return t("sidebar.account.expiry.never");
-    case "months":
-      return t("sidebar.account.expiry.months");
-    case "weeks":
-      return t("sidebar.account.expiry.weeks");
-    case "days":
-      return t("sidebar.account.expiry.days", { count: expiry.count });
-    case "hours":
-      return t("sidebar.account.expiry.hours", { count: expiry.count });
-    case "expired":
-      return t("sidebar.account.expiry.expired");
-  }
-}
-
-function expiryStyle(expiry: AccountExpiry) {
-  if (expiry.kind === "expired") return styles.expiryExpired;
-  // Less than a week left is the part that is counted.
-  if (expiry.kind === "days" || expiry.kind === "hours") return styles.expirySoon;
-  return styles.expiry;
-}
-
 const styles = StyleSheet.create((theme) => ({
   trigger: {
     flex: 1,
@@ -219,60 +179,22 @@ const styles = StyleSheet.create((theme) => ({
   triggerActive: {
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
-  // Name over expiry, sharing the full width between the icon and the chevron.
+  // The name, then the Pro badge, between the icon and the chevron. The name ellipsizes first.
   text: {
     flex: 1,
     minWidth: 0,
-    justifyContent: "center",
-  },
-  // Name, a dot, then the expiry on one line. The name ellipsizes first; the expiry keeps its
-  // width until it would take more than most of the row, then it ellipsizes too.
-  textInline: {
-    flex: 1,
-    minWidth: 0,
     flexDirection: "row",
-    alignItems: "baseline",
-    gap: theme.spacing[1],
+    alignItems: "center",
+    gap: theme.spacing[2],
   },
-  nameInline: {
+  name: {
     flexShrink: 1,
     minWidth: 0,
     color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.medium,
   },
-  separatorInline: {
+  badge: {
     flexShrink: 0,
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-  },
-  expiryInline: {
-    flexShrink: 0,
-    maxWidth: "60%",
-  },
-  name: {
-    minWidth: 0,
-    lineHeight: 18,
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.medium,
-  },
-  expiry: {
-    minWidth: 0,
-    lineHeight: 15,
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-  },
-  expirySoon: {
-    minWidth: 0,
-    lineHeight: 15,
-    color: theme.colors.statusWarning,
-    fontSize: theme.fontSize.sm,
-  },
-  expiryExpired: {
-    minWidth: 0,
-    lineHeight: 15,
-    color: theme.colors.statusDanger,
-    fontSize: theme.fontSize.sm,
   },
 }));

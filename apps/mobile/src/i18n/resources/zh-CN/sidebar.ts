@@ -69,16 +69,6 @@ export const sidebar = {
   },
   account: {
     fallbackName: "账户",
-    expiry: {
-      never: "永不过期",
-      months: "剩余数月",
-      weeks: "剩余数周",
-      days_one: "剩余 {{count}} 天",
-      days_other: "剩余 {{count}} 天",
-      hours_one: "剩余 {{count}} 小时",
-      hours_other: "剩余 {{count}} 小时",
-      expired: "已过期",
-    },
   },
   tasks: {
     needYou_one: "{{count}} 个任务待你处理",

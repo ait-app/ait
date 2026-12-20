@@ -12,6 +12,8 @@ export { SettingsSection } from "./headings/settings-section";
 
 interface AppSettingsRowProps extends Omit<SettingsRowProps, "hint"> {
   hint?: ReactNode;
+  /** Shown after the label on its line, such as a status badge. */
+  labelAccessory?: ReactNode;
 }
 
 export function SettingsCard({ children, testID }: { children: ReactNode; testID?: string }) {
@@ -29,13 +31,27 @@ export function SettingsCard({ children, testID }: { children: ReactNode; testID
   );
 }
 
-export function SettingsRow({ label, hint, error, children, testID }: AppSettingsRowProps) {
+export function SettingsRow({
+  label,
+  hint,
+  error,
+  children,
+  testID,
+  labelAccessory,
+}: AppSettingsRowProps) {
   const compact = useIsCompactFormFactor();
   const rowStyle = useMemo(() => [settingsStyles.row, compact && styles.compactRow], [compact]);
   return (
     <View style={rowStyle} testID={testID}>
       <View style={styles.label}>
-        <Text style={settingsStyles.rowTitle}>{label}</Text>
+        {labelAccessory ? (
+          <View style={styles.title}>
+            <Text style={settingsStyles.rowTitle}>{label}</Text>
+            {labelAccessory}
+          </View>
+        ) : (
+          <Text style={settingsStyles.rowTitle}>{label}</Text>
+        )}
         {typeof hint === "string" ? <Text style={settingsStyles.rowHint}>{hint}</Text> : hint}
         {error ? (
           <Text accessibilityRole="alert" style={settingsStyles.rowError}>
@@ -115,6 +131,7 @@ export function SettingsSelect<Value extends string>({
 const styles = StyleSheet.create((theme) => ({
   compactRow: { flexWrap: "wrap", gap: theme.spacing[3] },
   label: { flexGrow: 1, flexShrink: 1, flexBasis: 160, marginRight: theme.spacing[3] },
+  title: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   control: { flexShrink: 1, maxWidth: "100%" },
   value: { color: theme.colors.foreground, fontSize: theme.fontSize.base },
 }));
