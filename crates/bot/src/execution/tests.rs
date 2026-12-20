@@ -260,3 +260,121 @@ async fn error_after_epoch_replacement_updates_or_clears_retracted_messages() {
         bots.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn idle_after_empty_replacement_clears_retracted_messages_and_marks_uncertain() {
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    bots.execute(
+        "bot.setup.request",
+        json!({"workspaceId": WORKSPACE, "execution": {"provider": "opencode"}}),
+    )
+    .await
+    .unwrap();
+    let conversation = bots
+        .execute(
+            "bot.conversation.open.request",
+            json!({"workspaceId": WORKSPACE}),
+        )
+        .await
+        .unwrap()["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    *fixture.native.status.lock().unwrap() = Some(json!({
+        "status": "running",
+        "messages": [["msg-1", "retracted draft"]],
+    }));
+    let turn_id = bots
+        .execute(
+            "bot.message.send.request",
+            json!({"workspaceId": WORKSPACE, "conversationId": conversation, "messageId": "m1", "text": "hi"}),
+        )
+        .await
+        .unwrap()["turn"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait_turn(&bots, &turn_id, |t| t["reply"] == "retracted draft").await;
+
+    *fixture.native.status.lock().unwrap() = Some(json!({
+        "status": "idle",
+        "messages": [],
+        "messagesReplaced": true,
+        "lastMessage": null,
+    }));
+    let uncertain = wait_turn(&bots, &turn_id, |t| t["status"] == "uncertain").await;
+    assert!(uncertain["reply"].is_null());
+    assert!(uncertain["messages"].as_array().unwrap().is_empty());
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn error_after_prior_empty_replacement_persists_late_messages() {
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    bots.execute(
+        "bot.setup.request",
+        json!({"workspaceId": WORKSPACE, "execution": {"provider": "opencode"}}),
+    )
+    .await
+    .unwrap();
+    let conversation = bots
+        .execute(
+            "bot.conversation.open.request",
+            json!({"workspaceId": WORKSPACE}),
+        )
+        .await
+        .unwrap()["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    *fixture.native.status.lock().unwrap() = Some(json!({
+        "status": "running",
+        "messages": [["msg-1", "retracted draft"]],
+    }));
+    let turn_id = bots
+        .execute(
+            "bot.message.send.request",
+            json!({"workspaceId": WORKSPACE, "conversationId": conversation, "messageId": "m1", "text": "hi"}),
+        )
+        .await
+        .unwrap()["turn"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait_turn(&bots, &turn_id, |t| t["reply"] == "retracted draft").await;
+
+    // First replacement poll clears the retracted draft and refreshes the cursor.
+    *fixture.native.status.lock().unwrap() = Some(json!({
+        "status": "running",
+        "messages": [],
+        "messagesReplaced": true,
+    }));
+    wait_turn(&bots, &turn_id, |t| {
+        t["reply"].is_null() && t["messages"].as_array().unwrap().is_empty()
+    })
+    .await;
+
+    // Subsequent same-epoch poll delivers replacement B together with terminal error (no messagesReplaced).
+    *fixture.native.status.lock().unwrap() = Some(json!({
+        "status": "error",
+        "messages": [["msg-2", "replacement B"]],
+    }));
+    let failed = wait_turn(&bots, &turn_id, |t| t["status"] == "failed").await;
+    assert!(failed["reply"].is_null());
+    let texts: Vec<&str> = failed["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, vec!["replacement B"]);
+    bots.shutdown().await.unwrap();
+}
