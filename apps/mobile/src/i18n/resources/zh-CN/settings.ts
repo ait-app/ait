@@ -546,15 +546,6 @@ export const settings = {
         updateFailed: "无法更新工作区",
       },
     },
-    terminalAgents: {
-      title: "终端智能体",
-    },
-    terminalAgentHooks: {
-      title: "启用终端智能体钩子",
-      hint: "获取终端智能体的通知和状态。此操作会在智能体配置文件中安装钩子。",
-      accessibilityLabel: "启用终端智能体钩子",
-      updateFailed: "无法更新终端智能体钩子",
-    },
     terminalProfiles: {
       unavailable: "连接到该主机以管理终端配置",
       sectionTitle: "终端配置",
