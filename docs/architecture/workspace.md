@@ -154,13 +154,13 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - `source.kind: "super_workspace"` 带 1 到 16 个互不相同的 `projectIds`，Host 以 feature
   `workspace-super-v1` 声明。目录是 `<data-dir>/worktrees/<name>`，名字必须含连字符，以此与同一层的仓库
   哈希目录和点开头的内部目录区分；成员在 `<name>/<仓库目录名>`，各自从默认基准新建与目录同名的分支。
-  名字已被目录占用、或在任一成员仓库里已是本地分支时加数字后缀，成员不会接着已有分支继续。
+  名字已被目录占用、或在任一成员仓库里不能再建成本地分支时加数字后缀，成员不会接着已有分支继续。
   未知、已归档、不在 Git 中或指向同一仓库的 Project 在创建目录之前拒绝；任何成员或登记失败时移除整个
-  目录、注销已建成员并删除为它们新建的分支。同一请求创建的初始 Agent 在这个目录中启动，忽略草稿的
+  目录、注销已建成员并删除这次创建新建的分支。同一请求创建的初始 Agent 在这个目录中启动，忽略草稿的
   `cwd`（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - super workspace 的 setup 与 teardown 按成员执行：读每个成员 checkout 里的 `ait.json`，在该成员目录中
-  运行并使用该成员的变量；super workspace 目录自身的 `ait.json` 不执行。任何成员的配置读不出来时 setup
-  一条命令都不运行，teardown 只跳过那个成员；运行时一个成员在第一条失败的命令处停止，其余成员继续，
+  运行并使用该成员的变量；super workspace 目录自身的 `ait.json` 不执行。某个成员的配置读不出来时两个
+  阶段都只跳过那个成员，结束后报告这个配置错误；运行时一个成员在第一条失败的命令处停止，其余成员继续，
   报告第一处失败（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - `workspace.get.request` 按准确 ID 读取单个 Workspace，返回 `ready`、`archived` 或 `missing`；
   不创建、不恢复，也不枚举完整目录（[ADR-126](../decisions/workspace/adr-126-workspace-target-read.md)）。

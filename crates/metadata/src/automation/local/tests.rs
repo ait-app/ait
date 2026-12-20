@@ -213,6 +213,7 @@ fn setup_spawn_failure_finishes_the_attempt_and_releases_running_state() {
             commands: vec!["printf never".into()],
         }],
         3000,
+        None,
     );
     let result = runtime.setup_snapshot(&workspace.workspace_id).unwrap();
     assert_eq!(result.lifecycle, SetupLifecycle::Failed);

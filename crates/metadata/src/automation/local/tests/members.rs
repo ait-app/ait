@@ -111,23 +111,44 @@ fn a_failed_member_stops_alone_and_the_setup_reports_the_first_failure() {
 }
 
 #[test]
-fn an_unreadable_member_configuration_fails_the_setup_before_any_command() {
+fn an_unreadable_member_configuration_costs_only_that_member_its_setup() {
     let root = tempfile::tempdir().expect("tempdir");
     let workspace = super_workspace(
         root.path(),
-        "wks_broken",
+        "wks_half",
         &[
-            ("api", r#"{"worktree":{"setup":["touch ran.txt"]}}"#),
-            ("web", "not json"),
+            ("api", "not json"),
+            ("web", r#"{"worktree":{"setup":["touch ran.txt"]}}"#),
         ],
     );
     let automation = automation();
-    let error = automation.start_setup(&workspace).unwrap_err();
+    // Nothing runs setup again for this Workspace, so the readable member is not held back.
+    assert!(automation.start_setup(&workspace).expect("start"));
+    let snapshot = wait_for(&automation, "wks_half", SetupLifecycle::Failed);
+    assert_eq!(
+        snapshot
+            .commands
+            .iter()
+            .map(|command| (command.cwd.as_str(), command.exit_code))
+            .collect::<Vec<_>>(),
+        [(workspace.members[1].cwd.as_str(), Some(0))]
+    );
+    let error = snapshot.error.expect("the unreadable configuration");
+    assert!(error.contains("ait.json"), "{error}");
+    assert!(root.path().join("web/ran.txt").exists());
+
+    // With nothing left to run, the unreadable configuration is the whole answer.
+    let other = tempfile::tempdir().expect("tempdir");
+    let broken = super_workspace(
+        other.path(),
+        "wks_broken",
+        &[("api", "not json"), ("web", "")],
+    );
+    let error = automation.start_setup(&broken).unwrap_err();
     assert!(matches!(error, WorkspaceAutomationError::InvalidConfig(_)));
     let snapshot = automation.setup_snapshot("wks_broken").expect("snapshot");
     assert_eq!(snapshot.lifecycle, SetupLifecycle::Failed);
     assert!(snapshot.commands.is_empty());
-    assert!(!root.path().join("api/ran.txt").exists());
 }
 
 #[test]

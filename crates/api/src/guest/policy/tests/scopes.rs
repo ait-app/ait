@@ -278,6 +278,11 @@ async fn project_shares_archive_nothing_inside_a_super_workspace_of_another_proj
             "workspace.worktree.archive.request",
             json!({"worktreePath": guest.path("sibling")}),
         ),
+        // Without a scope the daemon archives the identity and ignores the path beside it.
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.sibling, "worktreePath": guest.root()}),
+        ),
     ];
     record(&guest.fixture.other_project);
     for (method, params) in requests.clone() {

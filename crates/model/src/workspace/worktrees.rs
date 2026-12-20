@@ -132,7 +132,7 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
     ///
     /// `name` is the wanted directory name. Its members take the directory name as their
     /// branch, so a numeric suffix is added until the name is free below the managed root
-    /// and names no local branch in any repository of `repo_roots`.
+    /// and can be created as a local branch in every repository of `repo_roots`.
     ///
     /// # Returns
     /// The absolute path of the created directory.
@@ -153,8 +153,9 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
     ///
     /// # Errors
     /// Returns `NotAllowed` for a slot outside a super workspace directory of the managed
-    /// root, `Invalid` when the branch already exists or the mode does not branch off, and
-    /// the failures of [`Self::create`], with the same rollback.
+    /// root, `Invalid` when the branch name is taken or the mode does not branch off, and
+    /// the failures of [`Self::create`]. A failed call leaves neither the checkout nor the
+    /// branch it made, unless that branch already holds commits of its own.
     fn create_member(
         &self,
         input: &ManagedWorktreeCreate,

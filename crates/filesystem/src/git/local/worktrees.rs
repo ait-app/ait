@@ -363,7 +363,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         let unused = |candidate: &String| {
             repo_roots
                 .iter()
-                .all(|repo_root| !local_branch_exists(Path::new(repo_root), candidate))
+                .all(|repo_root| !branch_name_taken(Path::new(repo_root), candidate))
         };
         // Creating, not probing, claims the name: two creations never share a directory.
         let directory = std::iter::once(name.to_owned())
@@ -406,29 +406,42 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         }
         let repository = Self::repository(&input.cwd)?;
         let repo_root = path_text(&repository.repo_root)?;
-        let taken = || {
-            WorktreeError::Invalid(format!(
-                "Branch {branch_name} already exists in {repo_root}"
-            ))
-        };
-        if local_branch_exists(&repository.repo_root, branch_name) {
+        let taken =
+            || WorktreeError::Invalid(format!("Branch name {branch_name} is taken in {repo_root}"));
+        if branch_name_taken(&repository.repo_root, branch_name) {
             return Err(taken());
         }
         let command = self.subcommand()?;
-        let created = self.create_at(input, repository, &target, command.as_str())?;
+        // The branch did not exist, so whatever a failure leaves of it was made here. Git
+        // keeps a branch that is checked out, so the checkout goes first.
+        let forget = |path: String, branch: &str| {
+            let owned = OwnedWorktree {
+                path,
+                repo_root: Some(repo_root.clone()),
+            };
+            let _ = self.remove_worktree(&owned, command.as_str());
+            let _ = git(
+                Path::new(&repo_root),
+                &[command.as_str(), "prune"],
+                READ_TIMEOUT,
+                &[0],
+            );
+            let _ = self.discard_branch(&repo_root, branch);
+        };
+        let created = match self.create_at(input, repository, &target, command.as_str()) {
+            Ok(created) => created,
+            Err(error) => {
+                // `git worktree add -b` makes the branch before the checkout.
+                forget(path_text(&target)?, branch_name);
+                return Err(error);
+            }
+        };
         if created.branch_name == *branch_name {
             return Ok(created);
         }
         // The branch appeared after the check, so the checkout started from it under
         // another name.
-        let _ = self.remove_worktree(
-            &OwnedWorktree {
-                path: created.worktree_path,
-                repo_root: Some(repo_root.clone()),
-            },
-            command.as_str(),
-        );
-        let _ = self.discard_branch(&repo_root, &created.branch_name);
+        forget(created.worktree_path, &created.branch_name);
         Err(taken())
     }
 
@@ -967,6 +980,22 @@ fn local_branch_exists(repo_root: &Path, branch: &str) -> bool {
         &[0],
     )
     .is_ok()
+}
+
+/// Whether Git cannot create the local branch `name`: it exists, or a branch below
+/// `name/` occupies the place its reference would take.
+fn branch_name_taken(repo_root: &Path, name: &str) -> bool {
+    if local_branch_exists(repo_root, name) {
+        return true;
+    }
+    let below = format!("refs/heads/{name}/");
+    git(
+        repo_root,
+        &["for-each-ref", "--count=1", "--format=%(refname)", &below],
+        READ_TIMEOUT,
+        &[0],
+    )
+    .is_ok_and(|output| !output.stdout.trim().is_empty())
 }
 
 fn unique_branch(repo_root: &Path, candidate: &str) -> String {

@@ -60,30 +60,38 @@ impl LocalWorkspaceAutomation {
 
     /// Read the `phase` commands of every checkout that runs the worktree lifecycle of
     /// `workspace`: the members of a super workspace in order, otherwise the Workspace itself.
-    /// A checkout whose configuration cannot be read yields its error in place.
+    ///
+    /// A checkout whose configuration cannot be read is left out, and the first such error is
+    /// returned beside the others. Neither phase can be repeated for a checkout later: teardown
+    /// is followed by its removal, and no request runs setup again for a trusted Workspace. So
+    /// one unreadable configuration costs that checkout alone its turn.
     fn lifecycle_steps(
         &self,
         workspace: &WorkspacePlacement,
         phase: Phase,
-    ) -> Vec<Result<LifecycleStep, WorkspaceAutomationError>> {
+    ) -> (Vec<LifecycleStep>, Option<WorkspaceAutomationError>) {
         let checkouts = if workspace.members.is_empty() {
             std::slice::from_ref(workspace)
         } else {
             workspace.members.as_slice()
         };
-        checkouts
-            .iter()
-            .map(|checkout| {
-                let config = self.read_config(checkout)?;
-                Ok(LifecycleStep {
+        let mut unreadable = None;
+        let mut steps = Vec::with_capacity(checkouts.len());
+        for checkout in checkouts {
+            match self.read_config(checkout) {
+                Ok(config) => steps.push(LifecycleStep {
                     checkout: checkout.clone(),
                     commands: match phase {
                         Phase::Setup => config.setup,
                         Phase::Teardown => config.teardown,
                     },
-                })
-            })
-            .collect()
+                }),
+                Err(error) => {
+                    unreadable.get_or_insert(error);
+                }
+            }
+        }
+        (steps, unreadable)
     }
 }
 
@@ -363,18 +371,7 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         &self,
         workspace: &WorkspacePlacement,
     ) -> Result<Option<TeardownJob>, WorkspaceAutomationError> {
-        // The checkouts are deleted after teardown, so this is each one's only chance to
-        // clean up: a configuration that cannot be read costs that checkout alone its turn.
-        let mut unreadable = None;
-        let mut steps = Vec::new();
-        for step in self.lifecycle_steps(workspace, Phase::Teardown) {
-            match step {
-                Ok(step) => steps.push(step),
-                Err(error) => {
-                    unreadable.get_or_insert(error);
-                }
-            }
-        }
+        let (steps, unreadable) = self.lifecycle_steps(workspace, Phase::Teardown);
         if steps.iter().all(|step| step.commands.is_empty()) {
             return unreadable.map_or(Ok(None), Err);
         }
@@ -383,7 +380,14 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         let workspace_id = workspace.workspace_id.clone();
         Ok(Some(TeardownJob::new(move || {
             let ran = run_teardown(&inner, &workspace_id, &steps, port);
-            unreadable.map_or(ran, Err)
+            let Some(unreadable) = unreadable else {
+                return ran;
+            };
+            // One error is returned; the other is kept in the log.
+            if let Err(error) = ran {
+                tracing::warn!(%error, workspace_id, "a member teardown failed");
+            }
+            Err(unreadable)
         })))
     }
 
@@ -391,14 +395,11 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         &self,
         workspace: &WorkspacePlacement,
     ) -> Result<bool, WorkspaceAutomationError> {
-        // Setup can be run again once the configuration is fixed, so it starts only whole.
-        let steps = match self
-            .lifecycle_steps(workspace, Phase::Setup)
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(steps) => steps,
-            Err(error) => {
+        let (steps, unreadable) = self.lifecycle_steps(workspace, Phase::Setup);
+        // With nothing left to run, the configuration error is the whole outcome. Otherwise
+        // the other checkouts run and the attempt then ends as failed with that error.
+        let unreadable = match unreadable {
+            Some(error) if steps.iter().all(|step| step.commands.is_empty()) => {
                 lock(&self.inner.state).store_setup(
                     workspace.workspace_id.clone(),
                     failed_setup(workspace, error.to_string()),
@@ -406,6 +407,7 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
                 publish_setup_snapshot(&self.inner, workspace);
                 return Err(error);
             }
+            unreadable => unreadable.map(|error| error.to_string()),
         };
         let mut state = lock(&self.inner.state);
         if state.setup_cleanup.contains_key(&workspace.workspace_id) {
@@ -441,7 +443,7 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         let placement = workspace.clone();
         if let Err(error) = thread::Builder::new()
             .name(format!("workspace-setup-{}", workspace.workspace_id))
-            .spawn(move || run_setup(&inner, &placement, steps, port))
+            .spawn(move || run_setup(&inner, &placement, steps, port, unreadable))
         {
             let message = format!("Failed to start workspace setup: {error}");
             let mut state = lock(&self.inner.state);
@@ -864,17 +866,22 @@ fn failed_setup(workspace: &WorkspacePlacement, error: String) -> SetupSnapshot 
 /// A checkout stops at its first failed command and the next checkout still runs, so one
 /// member of a super workspace cannot keep the others from being set up. The first failure
 /// is the one reported. A cancelled setup stops altogether.
+/// Run the setup commands of `steps` in order and publish the outcome.
+///
+/// `unreadable` is the configuration error of a checkout that was left out of `steps`: the
+/// others still run, and the attempt ends as failed with that error.
 fn run_setup(
     inner: &Weak<Inner>,
     workspace: &WorkspacePlacement,
     steps: Vec<LifecycleStep>,
     port: u16,
+    unreadable: Option<String>,
 ) {
     let total = steps.iter().map(|step| step.commands.len()).sum::<usize>();
     let mut snapshots = Vec::with_capacity(total);
     let mut rendered = String::new();
     let mut truncated = false;
-    let mut failure: Option<String> = None;
+    let mut failure = unreadable;
     let mut index = 0_usize;
     'checkouts: for step in steps {
         for command in step.commands {

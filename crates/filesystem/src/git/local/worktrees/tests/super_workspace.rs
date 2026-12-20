@@ -244,6 +244,8 @@ fn a_member_that_cannot_be_finished_leaves_no_checkout_behind() {
     ));
     assert!(!Path::new(&directory).join("repository").exists());
     assert_eq!(registered(&fixture.repository).len(), 1);
+    // Git made the branch before the checkout failed; it goes with the checkout.
+    assert_eq!(branches(&fixture.repository), ["main"]);
 
     let plain = fixture.root.path().join("plain");
     std::fs::create_dir(&plain).expect("plain directory");
@@ -465,11 +467,60 @@ fn a_reused_name_starts_every_member_from_its_base_on_one_new_branch() {
         )
         .expect_err("existing branch");
     assert!(
-        matches!(&refused, WorktreeError::Invalid(text) if text.contains("already exists")),
+        matches!(&refused, WorktreeError::Invalid(text) if text.contains("is taken")),
         "{refused}"
     );
     assert!(!Path::new(&directory).join("stale").exists());
     assert_eq!(registered(&fixture.repository).len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_checkout_that_git_cannot_finish_leaves_neither_directory_nor_branch() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let adapter = fixture.adapter();
+    let directory = adapter
+        .create_super_directory("brave-otter", &[path(&fixture.repository)])
+        .expect("directory");
+    // `git worktree add` creates the branch and the directory, then fails in the hook.
+    let hook = fixture.repository.join(".git/hooks/post-checkout");
+    std::fs::create_dir_all(hook.parent().expect("hooks directory")).expect("hooks directory");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").expect("write hook");
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("hook mode");
+
+    adapter
+        .create_member(
+            &member_input(&fixture.repository),
+            &slot(&directory, "repository"),
+        )
+        .expect_err("the hook fails the checkout");
+
+    assert_eq!(std::fs::read_dir(&directory).expect("directory").count(), 0);
+    assert_eq!(registered(&fixture.repository).len(), 1);
+    assert_eq!(branches(&fixture.repository), ["main"]);
+}
+
+#[test]
+fn a_branch_below_the_name_takes_the_name_too() {
+    let fixture = Fixture::new();
+    let adapter = fixture.adapter();
+    // Git cannot hold `brave-otter` beside `brave-otter/api`.
+    run(&fixture.repository, &["branch", "brave-otter/api"]);
+
+    let directory = adapter
+        .create_super_directory("brave-otter", &[path(&fixture.repository)])
+        .expect("directory");
+    assert!(directory.ends_with("/brave-otter-1"), "{directory}");
+    assert!(matches!(
+        adapter.create_member(
+            &member_input(&fixture.repository),
+            &slot(&directory, "repository"),
+        ),
+        Err(WorktreeError::Invalid(message)) if message.contains("is taken")
+    ));
+    assert_eq!(std::fs::read_dir(&directory).expect("directory").count(), 0);
+    assert_eq!(branches(&fixture.repository), ["brave-otter/api", "main"]);
 }
 
 #[test]
