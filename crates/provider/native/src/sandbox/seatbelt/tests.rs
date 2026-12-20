@@ -200,3 +200,43 @@ fn only_a_read_only_root_has_its_ancestors_denied() {
     }
     assert!(!sealed.contains("(literal \"/\")"));
 }
+
+#[test]
+fn hidden_trees_deny_reads_then_allow_revealed_entries() {
+    let mut policy = WritePolicy::default();
+    policy.allow_tree(PathBuf::from("/Users/dev/wt"));
+    policy.hide(PathBuf::from("/Users/dev/.ait"));
+    policy.reveal_tree(PathBuf::from("/Users/dev/.ait/uploads"));
+    policy.reveal_file(PathBuf::from("/Users/dev/.ait/readable.json"));
+
+    let profile = profile(&policy).expect("renderable policy");
+
+    let deny = profile
+        .rfind("(deny file-read*")
+        .expect("read denial block");
+    let allow = profile
+        .rfind("(allow file-read*")
+        .expect("read allowance block");
+    assert!(allow > deny, "{profile}");
+    let denied = &profile[deny..allow];
+    assert!(
+        denied.contains("(subpath \"/Users/dev/.ait\")"),
+        "{profile}"
+    );
+    let allowed = &profile[allow..];
+    assert!(
+        allowed.contains("(subpath \"/Users/dev/.ait/uploads\")"),
+        "{profile}"
+    );
+    assert!(
+        allowed.contains("(literal \"/Users/dev/.ait/readable.json\")"),
+        "{profile}"
+    );
+}
+
+#[test]
+fn policy_without_hidden_trees_has_no_read_rules() {
+    let profile = profile(&policy()).expect("renderable policy");
+
+    assert!(!profile.contains("file-read*"));
+}

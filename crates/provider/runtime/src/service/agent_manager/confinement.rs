@@ -80,7 +80,13 @@ impl AgentManager {
             .get(id)
             .map_err(|_| AgentManagerError::Registry)?
             .as_ref()
-            .and_then(WriteConfinement::for_workspace))
+            .and_then(WriteConfinement::for_workspace)
+            .map(|confinement| match self.data_directory() {
+                Some(data_directory) => {
+                    confinement.hiding_daemon_state(data_directory.to_path_buf())
+                }
+                None => confinement,
+            }))
     }
 }
 

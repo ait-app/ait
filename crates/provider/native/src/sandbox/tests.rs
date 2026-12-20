@@ -399,3 +399,101 @@ fn unresolvable_read_only_workspace_fails_the_launch() {
 
     assert_eq!(result.err(), Some(AgentSessionError::Failed));
 }
+
+#[test]
+fn hidden_daemon_state_is_resolved_and_keeps_user_content_readable() {
+    let worktree = LinkedWorktree::absolute();
+    let data = tempfile::tempdir().expect("data directory");
+    let real_worktree = worktree.base.join("wt");
+    let confinement = confinement(&real_worktree).hiding_daemon_state(data.path().to_path_buf());
+    let real_data = data.path().canonicalize().expect("real data");
+
+    let policy = policy(&confinement, &[], &lookup(&[("HOME", "/nonexistent-home")]))
+        .expect("resolvable policy");
+
+    assert_eq!(policy.hidden(), [real_data.clone()]);
+    let readable: Vec<_> = policy.readable_trees().collect();
+    for content in DAEMON_USER_CONTENT {
+        assert!(
+            readable.contains(&real_data.join(content).as_path()),
+            "{content}"
+        );
+    }
+}
+
+#[test]
+fn hidden_masks_cover_only_daemon_state_outside_user_content() {
+    let data = tempfile::tempdir().expect("data directory");
+    let root = data.path();
+    for directory in [
+        "worktrees/wt",
+        "uploads",
+        "agents/provider-images",
+        "notepads/np",
+        "agents/timeline",
+        "hub",
+    ] {
+        fs::create_dir_all(root.join(directory)).expect("fixture directory");
+    }
+    for file in [
+        "local-api.token",
+        "config.json",
+        "agents/timeline.sqlite3",
+        "hub/shares.json",
+    ] {
+        fs::write(root.join(file), "secret").expect("fixture file");
+    }
+    let mut policy = WritePolicy::default();
+    policy.hide(root.to_path_buf());
+    for content in DAEMON_USER_CONTENT {
+        policy.reveal_tree(root.join(content));
+    }
+
+    let masks = hidden_masks(&policy).expect("masks");
+    let paths: Vec<_> = masks.iter().map(|mask| mask.path()).collect();
+    for hidden in [
+        "local-api.token",
+        "config.json",
+        "agents/timeline.sqlite3",
+        "hub",
+        "agents/timeline",
+    ] {
+        assert!(paths.contains(&root.join(hidden).as_path()), "{hidden}");
+    }
+    for kept in ["worktrees", "uploads", "agents/provider-images", "notepads"] {
+        assert!(
+            !paths
+                .iter()
+                .any(|path| path.starts_with(root.join(kept)) || *path == root),
+            "{kept}"
+        );
+    }
+    assert!(matches!(
+        masks
+            .iter()
+            .find(|mask| mask.path() == root.join("local-api.token"))
+            .expect("token mask"),
+        HiddenMask::File(_)
+    ));
+    assert!(matches!(
+        masks
+            .iter()
+            .find(|mask| mask.path() == root.join("hub"))
+            .expect("hub mask"),
+        HiddenMask::Directory(_)
+    ));
+}
+
+#[test]
+fn hidden_masks_refuse_symlinks_in_masked_regions() {
+    let data = tempfile::tempdir().expect("data directory");
+    let root = data.path().canonicalize().expect("real data");
+    fs::create_dir_all(root.join("uploads")).expect("upload directory");
+    std::os::unix::fs::symlink("/etc/passwd", root.join("local-api.token")).expect("symlink");
+    let mut policy = WritePolicy::default();
+    policy.hide(root.clone());
+    policy.reveal_tree(root.join("uploads"));
+
+    let error = hidden_masks(&policy).expect_err("symlink rejected");
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+}

@@ -279,3 +279,40 @@ fn worktree_policy_never_reopens_added_locations() {
     assert!(policy.reopened().is_empty());
     assert!(policy.reopened_prefixes().is_empty());
 }
+
+#[test]
+fn hiding_daemon_state_keeps_revealed_trees_inside_it_readable() {
+    let workspace = record(
+        Some(WorkspaceSandbox::WorktreeWrites),
+        Some("/data/worktrees/wt"),
+    );
+    let confinement = WriteConfinement::for_workspace(&workspace)
+        .expect("sandboxed")
+        .hiding_daemon_state(PathBuf::from("/home/me/.ait"));
+    assert_eq!(confinement.daemon_state(), Some(Path::new("/home/me/.ait")));
+
+    let mut policy = WritePolicy::worktree(
+        Path::new("/data/worktrees/wt"),
+        Path::new("/data/worktrees/wt/.git"),
+        Path::new("/data/worktrees/wt/.git"),
+    );
+    policy.hide(PathBuf::from("/data"));
+    for content in DAEMON_USER_CONTENT {
+        policy.reveal_tree(PathBuf::from("/data").join(content));
+    }
+    policy.reveal_file(PathBuf::from("/data/readable.json"));
+
+    assert_eq!(policy.hidden(), [PathBuf::from("/data")]);
+    let readable: Vec<_> = policy.readable_trees().collect();
+    for content in DAEMON_USER_CONTENT {
+        assert!(
+            readable.contains(&Path::new("/data").join(content).as_path()),
+            "{content}"
+        );
+    }
+    assert!(readable.contains(&Path::new("/data/worktrees/wt")));
+    assert_eq!(
+        policy.readable_files(),
+        [PathBuf::from("/data/readable.json")]
+    );
+}

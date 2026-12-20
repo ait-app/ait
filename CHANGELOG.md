@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
+  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
+  worktrees, uploaded files, provider images and notepads stay readable. Restart running
+  Agents after upgrading the Host daemon.
+
 - **MiniMax Code** can now steer a running turn with a text message. If the installed
   `mcode` lacks native steering, Ait queues the message until the turn finishes.
 

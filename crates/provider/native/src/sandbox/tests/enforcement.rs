@@ -349,3 +349,47 @@ if git stash -q 2>/dev/null; then exit 12; fi
     );
     assert_eq!(fs::read(repo.join(".git/HEAD")).expect("HEAD"), head);
 }
+
+#[tokio::test]
+async fn shell_cannot_read_daemon_state_but_keeps_user_content_readable() {
+    let scratch = build_scratch();
+    let worktree = scratch.path().join("wt");
+    let data = scratch.path().join("data");
+    for directory in ["worktrees", "uploads", "agents/provider-images", "notepads"] {
+        fs::create_dir_all(data.join(directory)).expect("user content directory");
+    }
+    fs::create_dir_all(worktree.join(".git")).expect("worktree");
+    fs::write(data.join("local-api.token"), "secret-token\n").expect("token");
+    fs::write(data.join("agents/timeline.sqlite3"), "secret-timeline").expect("timeline");
+    fs::write(data.join("uploads/photo.txt"), "uploaded").expect("upload");
+    fs::write(data.join("agents/provider-images/pic.png"), "picture").expect("picture");
+    fs::write(data.join("notepads/note.md"), "notepad").expect("notepad");
+    std::os::unix::fs::symlink(data.join("local-api.token"), worktree.join("token-link"))
+        .expect("token symlink");
+    let confinement = confinement(&worktree).hiding_daemon_state(data.clone());
+    let script = format!(
+        r#"set -eu
+[ "$(cat '{data}/uploads/photo.txt')" = uploaded ]
+[ "$(cat '{data}/agents/provider-images/pic.png')" = picture ]
+[ "$(cat '{data}/notepads/note.md')" = notepad ]
+printf ok > inside
+if (cat '{data}/local-api.token') >/dev/null 2>&1; then exit 20; fi
+if (cat token-link) >/dev/null 2>&1; then exit 21; fi
+if (cat '{data}/agents/timeline.sqlite3') >/dev/null 2>&1; then exit 22; fi
+if (ls '{data}') >/dev/null 2>&1; then exit 23; fi
+"#,
+        data = data.display(),
+    );
+
+    let output = shell(&confinement, &worktree, &script).await;
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(data.join("local-api.token")).expect("token"),
+        "secret-token\n"
+    );
+    assert_eq!(
+        fs::read_to_string(worktree.join("inside")).expect("write"),
+        "ok"
+    );
+}

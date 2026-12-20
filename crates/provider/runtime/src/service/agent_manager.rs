@@ -260,6 +260,8 @@ pub struct AgentManager {
     presets: Option<super::presets::PresetService>,
     /// Daemon configuration that can turn background `finished` notifications off.
     daemon_config: Option<Arc<dyn model::storage::daemon_config::DaemonConfigStore>>,
+    /// Daemon data directory hidden from sandboxed Agent processes, when the host named one.
+    data_directory: Option<std::path::PathBuf>,
 }
 
 impl AgentManager {
@@ -307,7 +309,20 @@ impl AgentManager {
             usage_ledger: Arc::new(NoopUsageLedger),
             presets: None,
             daemon_config: None,
+            data_directory: None,
         }
+    }
+
+    /// Hide the daemon data directory from sandboxed Agent processes, except user content.
+    #[must_use]
+    pub fn with_data_directory(mut self, data_directory: std::path::PathBuf) -> Self {
+        self.data_directory = Some(data_directory);
+        self
+    }
+
+    /// Daemon data directory installed with [`Self::with_data_directory`], if any.
+    pub(super) fn data_directory(&self) -> Option<&std::path::Path> {
+        self.data_directory.as_deref()
     }
 
     /// Install the daemon configuration that decides whether background turns notify.

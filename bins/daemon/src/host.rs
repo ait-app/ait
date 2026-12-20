@@ -1005,6 +1005,7 @@ fn compose_provider(
         ))
         .with_workspace_names(Arc::new(names))
         .with_workspaces(Arc::new(workspace_registry.clone()))
+        .with_data_directory(data_dir.to_path_buf())
         .with_daemon_config(presets.daemon_config())
         .with_presets(presets);
     if let Some(ledger) = usage_ledger {

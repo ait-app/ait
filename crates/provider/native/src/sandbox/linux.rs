@@ -49,6 +49,10 @@ pub(super) fn command(program: &OsStr, policy: &WritePolicy) -> Result<Command, 
         tracing::error!(error_kind = ?error.kind(), "Linux sandbox mount preparation failed");
         AgentSessionError::Failed
     })?;
+    let hidden = super::hidden_masks(policy).map_err(|error| {
+        tracing::error!(error_kind = ?error.kind(), "Linux sandbox hidden-state preparation failed");
+        AgentSessionError::Failed
+    })?;
     let mut command = Command::new(BWRAP);
     command.args([
         "--die-with-parent",
@@ -83,6 +87,22 @@ pub(super) fn command(program: &OsStr, policy: &WritePolicy) -> Result<Command, 
     }
     for path in policy.reprotected() {
         mount(&mut command, "--ro-bind", path);
+    }
+    // Hide daemon state last, after allowances and protections are in place. Revealed trees
+    // are never part of a mask, so their existing mounts stay visible.
+    for mask in hidden {
+        match mask {
+            super::HiddenMask::Directory(path) => {
+                command.arg("--tmpfs").arg(path);
+            }
+            super::HiddenMask::File(path) => {
+                command
+                    .arg("--ro-bind")
+                    .arg("/dev/null")
+                    .arg(&path)
+                    .arg(&path);
+            }
+        }
     }
     command.arg("--").arg(program);
     Ok(command)

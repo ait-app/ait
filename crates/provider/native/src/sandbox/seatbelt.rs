@@ -102,11 +102,13 @@ pub(super) fn profile(policy: &WritePolicy) -> Result<String, ProfileError> {
     block(
         &mut profile,
         "deny",
+        "file-write*",
         subpaths(policy.protected()).chain(ancestors),
     )?;
     block(
         &mut profile,
         "allow",
+        "file-write*",
         subpaths(policy.reopened()).chain(
             policy
                 .reopened_prefixes()
@@ -117,7 +119,25 @@ pub(super) fn profile(policy: &WritePolicy) -> Result<String, ProfileError> {
     block(
         &mut profile,
         "deny",
+        "file-write*",
         policy.reprotected().map(|path| ("subpath", path)),
+    )?;
+    block(
+        &mut profile,
+        "deny",
+        "file-read*",
+        subpaths(policy.hidden()),
+    )?;
+    block(
+        &mut profile,
+        "allow",
+        "file-read*",
+        policy.readable_trees().map(|path| ("subpath", path)).chain(
+            policy
+                .readable_files()
+                .iter()
+                .map(|path| ("literal", path.as_path())),
+        ),
     )?;
     Ok(profile)
 }
@@ -127,17 +147,18 @@ fn subpaths(paths: &[PathBuf]) -> impl Iterator<Item = (&'static str, &Path)> {
     paths.iter().map(|path| ("subpath", path.as_path()))
 }
 
-/// Append one `file-write*` rule of `action` over `(filter, path)` `rules`, unless it is empty.
+/// Append one `operation` rule of `action` over `(filter, path)` `rules`, unless it is empty.
 fn block<'a>(
     profile: &mut String,
     action: &str,
+    operation: &str,
     rules: impl Iterator<Item = (&'static str, &'a Path)>,
 ) -> Result<(), ProfileError> {
     let mut rules = rules.peekable();
     if rules.peek().is_none() {
         return Ok(());
     }
-    let _ = write!(profile, "({action} file-write*");
+    let _ = write!(profile, "({action} {operation}");
     for (filter, path) in rules {
         rule(profile, filter, &escape(path)?);
     }

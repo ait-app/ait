@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use domain::agent_runtime::StoredAgentConfig;
@@ -249,5 +250,25 @@ fn unreadable_workspace_registry_fails_closed() {
     assert_eq!(
         manager.confine_control(spec(), Some(SANDBOXED)).err(),
         Some(ErrorCode::AgentIo)
+    );
+}
+
+#[test]
+fn sandboxed_workspace_hides_the_host_data_directory() {
+    let fixture = Fixture::new();
+    fixture.workspace(SANDBOXED, Some("worktree_writes"));
+    let manager = fixture
+        .manager(true)
+        .with_data_directory(PathBuf::from("/home/user/.ait"));
+    let spec = spec();
+
+    let launch = manager
+        .confine(Cow::Borrowed(&spec), Some(SANDBOXED))
+        .expect("confined launch");
+
+    let confinement = launch.confinement.as_ref().expect("confinement");
+    assert_eq!(
+        confinement.daemon_state(),
+        Some(Path::new("/home/user/.ait"))
     );
 }

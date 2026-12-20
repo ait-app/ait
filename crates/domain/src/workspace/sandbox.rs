@@ -1,7 +1,8 @@
 //! OS-enforced write confinement for Agent processes in a sandboxed Workspace.
 //!
 //! The Workspace record carries the isolation level; this module states which paths a
-//! confined Agent process tree may write. Platform adapters resolve and enforce the policy.
+//! confined Agent process tree may write, and which daemon state it may not read.
+//! Platform adapters resolve and enforce the policy.
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +30,17 @@ pub enum WorkspaceSandbox {
 pub struct WriteConfinement {
     level: WorkspaceSandbox,
     root: PathBuf,
+    daemon_state: Option<PathBuf>,
 }
+
+/// Daemon data directory subtrees that hold user content rather than daemon state.
+///
+/// Managed worktrees are checkouts, `uploads` holds files clients sent, Timeline entries name
+/// pictures in `agents/provider-images` by absolute path, and `notepads` holds the Workspace
+/// notepads. Everything else in the data directory, such as `local-api.token`, Bot and Hub
+/// credentials and the Timeline databases, is daemon state.
+pub const DAEMON_USER_CONTENT: [&str; 4] =
+    ["worktrees", "uploads", "agents/provider-images", "notepads"];
 
 impl WriteConfinement {
     /// Return the confinement required by `workspace`, or none for an unsandboxed Workspace.
@@ -41,7 +52,22 @@ impl WriteConfinement {
         workspace.sandbox.map(|level| Self {
             level,
             root: PathBuf::from(workspace.worktree_root.as_deref().unwrap_or(&workspace.cwd)),
+            daemon_state: None,
         })
+    }
+
+    /// Hide the daemon data directory `data_directory`, except [`DAEMON_USER_CONTENT`], from
+    /// the confined process tree's reads.
+    #[must_use]
+    pub fn hiding_daemon_state(mut self, data_directory: PathBuf) -> Self {
+        self.daemon_state = Some(data_directory);
+        self
+    }
+
+    /// Daemon data directory the confined process tree may not read, when the host named one.
+    #[must_use]
+    pub fn daemon_state(&self) -> Option<&Path> {
+        self.daemon_state.as_deref()
     }
 
     /// Isolation level recorded with the Workspace.
@@ -128,7 +154,11 @@ pub mod split {
     }
 }
 
-/// Writable locations for one confined process tree; reads are never restricted.
+/// Writable locations for one confined process tree, and the trees it may not read.
+///
+/// Reads are restricted only below hidden trees, which hold daemon credentials and other
+/// sessions' secrets; revealed trees and files inside them stay readable, and so do the
+/// writable locations inside them.
 ///
 /// Paths are absolute and already resolved to their real locations. Protected paths stay
 /// read-only even inside an allowed tree, because unconfined processes execute them later.
@@ -143,6 +173,9 @@ pub struct WritePolicy {
     reopened_prefixes: Vec<PathBuf>,
     /// Root of a read-only Workspace: protected, with later allowances inside it reopened.
     sealed: Option<PathBuf>,
+    hidden: Vec<PathBuf>,
+    revealed: Vec<PathBuf>,
+    revealed_files: Vec<PathBuf>,
 }
 
 /// Shared Git directory entries that unconfined Git or the daemon would execute or obey: the
@@ -279,6 +312,46 @@ impl WritePolicy {
     #[must_use]
     pub fn reopened_prefixes(&self) -> &[PathBuf] {
         &self.reopened_prefixes
+    }
+
+    /// Keep `path` and everything below it unreadable, apart from revealed locations.
+    pub fn hide(&mut self, path: PathBuf) {
+        self.hidden.push(path);
+    }
+
+    /// Keep the tree at `path` readable inside a hidden tree.
+    pub fn reveal_tree(&mut self, path: PathBuf) {
+        self.revealed.push(path);
+    }
+
+    /// Keep the single file at `path` readable inside a hidden tree.
+    pub fn reveal_file(&mut self, path: PathBuf) {
+        self.revealed_files.push(path);
+    }
+
+    /// Trees whose contents the confined process tree may not read.
+    #[must_use]
+    pub fn hidden(&self) -> &[PathBuf] {
+        &self.hidden
+    }
+
+    /// Trees readable inside a hidden tree: the revealed ones and the writable trees there,
+    /// which a process could not use without reading them.
+    pub fn readable_trees(&self) -> impl Iterator<Item = &Path> {
+        self.revealed
+            .iter()
+            .chain(
+                self.trees
+                    .iter()
+                    .filter(|tree| self.hidden.iter().any(|hidden| tree.starts_with(hidden))),
+            )
+            .map(PathBuf::as_path)
+    }
+
+    /// Files readable inside a hidden tree.
+    #[must_use]
+    pub fn readable_files(&self) -> &[PathBuf] {
+        &self.revealed_files
     }
 
     /// Protected paths inside a reopened tree, which backends protect again after reopening.

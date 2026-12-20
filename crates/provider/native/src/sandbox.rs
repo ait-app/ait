@@ -8,7 +8,9 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use domain::workspace::sandbox::{WorkspaceSandbox, WriteConfinement, WritePolicy};
+use domain::workspace::sandbox::{
+    DAEMON_USER_CONTENT, WorkspaceSandbox, WriteConfinement, WritePolicy,
+};
 use tokio::process::Command;
 
 use provider_core::ports::agent_session::AgentSessionError;
@@ -264,7 +266,120 @@ fn policy(
     if let Some(temporary) = variable("TMPDIR").filter(|path| Path::new(path).is_absolute()) {
         policy.allow_tree(real_path(Path::new(&temporary))?);
     }
+    if let Some(data_directory) = confinement.daemon_state() {
+        let hidden = real_path(data_directory)?;
+        for content in DAEMON_USER_CONTENT {
+            policy.reveal_tree(hidden.join(content));
+        }
+        policy.hide(hidden);
+    }
     Ok(policy)
+}
+
+/// One part of a hidden tree that a backend must mask instead of exposing as-is.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum HiddenMask {
+    /// A regular file or other non-directory entry.
+    File(PathBuf),
+    /// A directory and everything below it.
+    Directory(PathBuf),
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl HiddenMask {
+    pub(super) fn path(&self) -> &Path {
+        match self {
+            Self::File(path) | Self::Directory(path) => path,
+        }
+    }
+}
+
+/// Split the hidden trees of `policy` into disjoint files and directories to mask.
+///
+/// Entries inside readable trees or files are left untouched, and ancestors of readable
+/// entries stay visible so those entries remain reachable. Symlinks in masked regions are
+/// refused rather than followed, because masking their path could act on another target.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn hidden_masks(policy: &WritePolicy) -> io::Result<Vec<HiddenMask>> {
+    let trees: Vec<&Path> = policy.readable_trees().collect();
+    let files: Vec<&Path> = policy
+        .readable_files()
+        .iter()
+        .map(PathBuf::as_path)
+        .collect();
+    let readable = [trees, files].concat();
+    let mut masks = Vec::new();
+    for hidden in policy.hidden() {
+        collect_hidden_masks(hidden, &readable, &mut masks)?;
+    }
+    masks.sort_by(|left, right| left.path().cmp(right.path()));
+    Ok(masks)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn collect_hidden_masks(
+    path: &Path,
+    readable: &[&Path],
+    masks: &mut Vec<HiddenMask>,
+) -> io::Result<()> {
+    if readable.iter().any(|entry| path.starts_with(entry)) {
+        return Ok(());
+    }
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "hidden daemon state contains a symlink",
+        ));
+    }
+    let has_readable_below = readable
+        .iter()
+        .any(|entry| *entry != path && entry.starts_with(path));
+    if !has_readable_below {
+        masks.push(if metadata.is_dir() {
+            HiddenMask::Directory(path.to_owned())
+        } else {
+            HiddenMask::File(path.to_owned())
+        });
+        return Ok(());
+    }
+    if !metadata.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "a readable path lies below a non-directory hidden path",
+        ));
+    }
+    let mut entries = std::fs::read_dir(path)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<io::Result<Vec<_>>>()?;
+    entries.sort();
+    for entry in entries {
+        if readable.iter().any(|kept| entry.starts_with(kept)) {
+            continue;
+        }
+        if readable.iter().any(|kept| kept.starts_with(&entry)) {
+            collect_hidden_masks(&entry, readable, masks)?;
+        } else {
+            let metadata = std::fs::symlink_metadata(&entry)?;
+            if metadata.file_type().is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "hidden daemon state contains a symlink",
+                ));
+            }
+            masks.push(if metadata.is_dir() {
+                HiddenMask::Directory(entry)
+            } else {
+                HiddenMask::File(entry)
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Return the private and common Git directories of the checkout at real path `worktree`.
