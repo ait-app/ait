@@ -6,6 +6,7 @@ vi.mock("electron", () => ({ shell: { openExternal } }));
 
 import {
   applyMacWindowControlsUpdate,
+  buildAppWindowContextMenuItems,
   buildStandardContextMenuItems,
   DEFAULT_WINDOW_HEIGHT,
   DEFAULT_WINDOW_WIDTH,
@@ -230,5 +231,50 @@ describe("window-manager", () => {
         expect(openLinkItem(linkURL)).toBeUndefined();
       },
     );
+  });
+  describe("buildAppWindowContextMenuItems", () => {
+    type ContextMenuInput = Parameters<typeof buildAppWindowContextMenuItems>;
+    const itemsFor = (overrides: Record<string, unknown>) =>
+      buildAppWindowContextMenuItems(
+        {} as ContextMenuInput[0],
+        {
+          linkURL: "",
+          misspelledWord: "",
+          dictionarySuggestions: [],
+          hasImageContents: false,
+          srcURL: "",
+          isEditable: false,
+          selectionText: "",
+          editFlags: { canCut: true, canCopy: true, canPaste: true },
+          ...overrides,
+        } as unknown as ContextMenuInput[1],
+      );
+    const describeItems = (items: ReturnType<typeof itemsFor>) =>
+      items.map((item) => item.role ?? item.label ?? item.type);
+
+    it("shows nothing on a right click over plain app UI", () => {
+      expect(itemsFor({})).toEqual([]);
+    });
+
+    it("keeps cut, copy, paste and select all in a text field", () => {
+      expect(describeItems(itemsFor({ isEditable: true }))).toEqual([
+        "cut",
+        "copy",
+        "paste",
+        "separator",
+        "selectAll",
+      ]);
+    });
+
+    it("offers only copy for selected text", () => {
+      expect(describeItems(itemsFor({ selectionText: "hello" }))).toEqual(["copy"]);
+    });
+
+    it("offers link actions without copy or paste on a link", () => {
+      expect(describeItems(itemsFor({ linkURL: "https://example.com" }))).toEqual([
+        "Open Link in Browser",
+        "Copy Link Address",
+      ]);
+    });
   });
 });
