@@ -411,7 +411,7 @@ fn hidden_daemon_state_is_resolved_and_keeps_user_content_readable() {
     let policy = policy(&confinement, &[], &lookup(&[("HOME", "/nonexistent-home")]))
         .expect("resolvable policy");
 
-    assert_eq!(policy.hidden(), [real_data.clone()]);
+    assert_eq!(policy.hidden(), std::slice::from_ref(&real_data));
     let readable: Vec<_> = policy.readable_trees().collect();
     for content in DAEMON_USER_CONTENT {
         assert!(
@@ -450,7 +450,7 @@ fn hidden_masks_cover_only_daemon_state_outside_user_content() {
     }
 
     let masks = hidden_masks(&policy).expect("masks");
-    let paths: Vec<_> = masks.iter().map(|mask| mask.path()).collect();
+    let paths: Vec<_> = masks.iter().map(HiddenMask::path).collect();
     for hidden in [
         "local-api.token",
         "config.json",

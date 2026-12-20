@@ -96,11 +96,7 @@ pub(super) fn command(program: &OsStr, policy: &WritePolicy) -> Result<Command, 
                 command.arg("--tmpfs").arg(path);
             }
             super::HiddenMask::File(path) => {
-                command
-                    .arg("--ro-bind")
-                    .arg("/dev/null")
-                    .arg(&path)
-                    .arg(&path);
+                command.arg("--ro-bind").arg("/dev/null").arg(path);
             }
         }
     }

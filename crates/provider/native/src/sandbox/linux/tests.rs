@@ -178,6 +178,67 @@ fn linked_worktrees(root: &Path) -> PathBuf {
 }
 
 #[tokio::test]
+async fn linux_sandbox_masks_a_state_file_and_launches_the_requested_program() {
+    let root = scratch();
+    let token = root.path().join("local-api.token");
+    let visible = root.path().join("upload.txt");
+    fs::write(&token, "fixture-token").expect("state file");
+    fs::write(&visible, "fixture-upload").expect("visible file");
+    let mut policy = WritePolicy::default();
+    policy.hide(root.path().to_path_buf());
+    policy.reveal_file(visible.clone());
+
+    let mut process = command(OsStr::new("/bin/sh"), &policy).expect("sandbox command");
+    let expected = [
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-ipc",
+        "--disable-userns",
+        "--cap-drop",
+        "ALL",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--bind",
+        "/tmp",
+        "/tmp",
+        "--bind",
+        "/var/tmp",
+        "/var/tmp",
+        "--ro-bind",
+        "/dev/null",
+    ]
+    .map(OsStr::new)
+    .into_iter()
+    .chain([token.as_os_str(), OsStr::new("--"), OsStr::new("/bin/sh")]);
+    assert_eq!(
+        process.as_std().get_args().collect::<Vec<_>>(),
+        expected.collect::<Vec<_>>()
+    );
+
+    // A nodev mount may deny reads from the device instead of returning EOF.
+    // Require a device at the masked path and no leaked bytes in either case.
+    let output = process
+        .arg("-c")
+        .arg(r#"test -c "$1" && test -z "$(cat "$1" 2>/dev/null)" && cat "$2""#)
+        .arg("check-mask")
+        .arg(&token)
+        .arg(visible)
+        .output()
+        .await
+        .expect("bubblewrap launched");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"fixture-upload");
+    assert_eq!(fs::read(token).expect("host token"), b"fixture-token");
+}
+
+#[tokio::test]
 async fn linux_sandbox_enforces_writes_preserves_auth_and_allows_git_commit() {
     let root = scratch();
     let worktree = linked_worktrees(root.path());
