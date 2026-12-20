@@ -73,6 +73,8 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 - Client 可以直连 Host，也可以经 [Hub](hub.md) 在线连接。两种方式到达 daemon 后走同一套准入与分发，
   下面这些记录不区分连接是怎么来的。
 - Workspace 通过 `projectId` 属于且只属于一个 Project；多个 Workspace 可以共享同一个 Project。
+  super workspace 属于每台 Host 上的一个合成 Project，它的每个成员另外引用一个真实的 Project
+  （[Workspace](workspace.md#结构)）。
 - Agent 通过可空的 `workspaceId` 归属 Workspace，另外自带 `cwd`。目录相同不代表归属相同：
   Workspace 的活动状态只按 `workspaceId` 汇总。
 - Agent 之间有父子关系：一类是经编排接口创建的受管子 Agent，一类是从原生 Provider 观测到的只读子 Agent。

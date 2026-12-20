@@ -51,7 +51,7 @@ const FEATURES: &[&str] = &[
     "agent-timeline-cached-reads-v1",
     "creation-lifecycle-v1",
     // The `super_workspace` creation source: one Workspace holding a worktree of each
-    // selected project (ADR-PENDING).
+    // selected project (ADR-1160).
     "workspace-super-v1",
 ];
 

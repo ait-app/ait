@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **New workspace** has a new type, **Super workspace**, for work that spans repositories. Pick
+  several Git projects and Ait creates one workspace folder holding a worktree of each project,
+  all on a new branch with the same name. Each project's `worktree.setup` and
+  `worktree.teardown` from its `ait.json` run in its own worktree. Super workspaces are listed
+  above your other projects. Archiving one removes all of its worktrees from disk; the branches
+  stay in each repository. The Host daemon must be updated as well.
+
 - In **Host settings → Workspaces**, you can replace `git worktree` with a compatible Git
   subcommand such as `git cow`. Enter just `cow`. Ait keeps all arguments unchanged.
 
